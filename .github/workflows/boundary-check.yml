@@ -1,0 +1,90 @@
+# Dependency Boundary Check (REPORT-ONLY)
+# This workflow reports module boundary violations without blocking CI.
+# Task 4 will fix the violations documented in docs/reports/dependency-baseline.md
+
+name: boundary-check
+
+on:
+  push:
+    branches:
+      - 'main'
+      - '*.*.*'
+  pull_request:
+    types: [synchronize, reopened]
+  workflow_dispatch:  # Allow manual trigger
+
+# Report-only: always run, don't cancel in-progress runs
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  boundary_check_report:
+    name: Module Boundary Report
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci') }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install import-linter
+        run: |
+          pip install import-linter
+
+      - name: Generate boundary report
+        continue-on-error: true  # Report-only: don't fail the workflow
+        run: |
+          mkdir -p reports
+
+          # Run manual dependency scan (import-linter config pending)
+          echo "# Module Boundary Report" > reports/boundary-report.md
+          echo "**Generated:** $(date -u +"%Y-%m-%d %H:%M:%S UTC")" >> reports/boundary-report.md
+          echo "**Commit:** ${{ github.sha }}" >> reports/boundary-report.md
+          echo "" >> reports/boundary-report.md
+          echo "## Current Violations" >> reports/boundary-report.md
+          echo "" >> reports/boundary-report.md
+
+          # Count reverse dependencies
+          rag_count=$(grep -r "^from api\." rag/ --include="*.py" 2>/dev/null | wc -l)
+          agent_count=$(grep -r "^from api\." agent/ --include="*.py" 2>/dev/null | wc -l)
+          deepdoc_count=$(grep -r "^from api\." deepdoc/ --include="*.py" 2>/dev/null | wc -l)
+
+          echo "| Module | Imports from api/ |" >> reports/boundary-report.md
+          echo "|--------|-------------------|" >> reports/boundary-report.md
+          echo "| rag/   | $rag_count              |" >> reports/boundary-report.md
+          echo "| agent/ | $agent_count            |" >> reports/boundary-report.md
+          echo "| deepdoc/| $deepdoc_count         |" >> reports/boundary-report.md
+          echo "" >> reports/boundary-report.md
+
+          total_violations=$((rag_count + agent_count + deepdoc_count))
+          echo "**Total reverse dependencies:** $total_violations" >> reports/boundary-report.md
+          echo "" >> reports/boundary-report.md
+          echo "> See [docs/reports/dependency-baseline.md](../blob/main/docs/reports/dependency-baseline.md) for detailed analysis." >> reports/boundary-report.md
+
+          cat reports/boundary-report.md
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: boundary-report
+          path: reports/boundary-report.md
+          retention-days: 30
+
+      - name: Comment on PR (if applicable)
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('reports/boundary-report.md', 'utf8');
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: report
+            });

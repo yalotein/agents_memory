@@ -1,0 +1,1850 @@
+{
+  "context": {
+    "mcp_url": "http://127.0.0.1:9382/mcp/",
+    "ts": 1769685247,
+    "tools": [
+      "ragflow_create_dataset",
+      "ragflow_list_datasets",
+      "ragflow_update_dataset",
+      "ragflow_list_documents",
+      "ragflow_update_document",
+      "ragflow_upload_documents",
+      "ragflow_parse_documents",
+      "ragflow_stop_parsing_documents",
+      "ragflow_list_chunks",
+      "ragflow_add_chunk",
+      "ragflow_update_chunk",
+      "ragflow_delete_chunks",
+      "ragflow_download_document",
+      "ragflow_create_chat_assistant",
+      "ragflow_list_chat_assistants",
+      "ragflow_update_chat_assistant",
+      "ragflow_delete_chat_assistants",
+      "ragflow_create_session_with_chat_assistant",
+      "ragflow_list_sessions_with_chat_assistant",
+      "ragflow_update_session_with_chat_assistant",
+      "ragflow_delete_sessions_with_chat_assistant",
+      "ragflow_web_create_kb",
+      "ragflow_web_list_kbs",
+      "ragflow_web_update_kb",
+      "ragflow_web_rm_kb",
+      "ragflow_web_detail_kb",
+      "ragflow_web_upload_documents",
+      "ragflow_web_list_documents",
+      "ragflow_web_rm_documents",
+      "ragflow_web_parse_documents",
+      "ragflow_web_add_chunk",
+      "ragflow_web_list_chunks",
+      "ragflow_web_update_chunk",
+      "ragflow_web_delete_chunks",
+      "ragflow_web_retrieval_test",
+      "ragflow_web_set_dialog",
+      "ragflow_web_list_dialogs",
+      "ragflow_web_get_dialog",
+      "ragflow_web_rm_dialog",
+      "ragflow_delete_documents",
+      "ragflow_delete_datasets",
+      "ragflow_retrieval"
+    ],
+    "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+    "document_id": "a0f94de8fd0311f09c08ac1f6b488f57",
+    "chunk_id": ""
+  },
+  "results": [
+    {
+      "tool": "ragflow_list_datasets",
+      "arguments": {
+        "page": 1,
+        "page_size": 30
+      },
+      "ok": true,
+      "latency_ms": 17,
+      "text": "{\"code\": 0, \"data\": [{\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"create_time\": 1769684938561, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769684938\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"update_time\": 1769684938605, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:08:41 GMT\", \"create_time\": 1769684921298, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp tool matrix test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"de7ce2f2fd0211f0a138ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769684921\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:08:41 GMT\", \"update_time\": 1769684921298, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 18:57:50 GMT\", \"create_time\": 1769684270965, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769684921\", \"document_count\": 2, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"5adbe552fd0111f091f3ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769684270\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:08:41 GMT\", \"update_time\": 1769684921375, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:51:11 GMT\", \"create_time\": 1769680271307, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"BAAI/bge-m3@Builtin\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"0ae0391cfcf811f08031ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769680271\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:51:11 GMT\", \"update_time\": 1769680271346, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:45:32 GMT\", \"create_time\": 1769679932868, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"4126ef58fcf711f0a664ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769679932\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:45:32 GMT\", \"update_time\": 1769679932910, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:36:52 GMT\", \"create_time\": 1769679412655, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"0b149b46fcf611f0b2cbac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"debug-ds2-1769679412\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:36:52 GMT\", \"update_time\": 1769679412655, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:36:03 GMT\", \"create_time\": 1769679363983, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": null, \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"ee11df7cfcf511f0bf64ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"debug-ds-1769679363\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:36:03 GMT\", \"update_time\": 1769679363983, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:26:10 GMT\", \"create_time\": 1769678770070, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": null, \"document_count\": 0, \"embedding_model\": \"BAAI/bge-m3@Builtin\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"8c11be06fcf411f0aa90ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-create-1769678770\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:26:10 GMT\", \"update_time\": 1769678770070, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 16:58:12 GMT\", \"create_time\": 1769677092540, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"BAAI/bge-m3@Builtin\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"a42ed55efcf011f08816ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769677092\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 16:58:12 GMT\", \"update_time\": 1769677092586, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 07:35:29 GMT\", \"create_time\": 1769643329021, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp tool matrix test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"078efd8afca211f0a488ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769643329\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 07:35:29 GMT\", \"update_time\": 1769643329021, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 06:39:00 GMT\", \"create_time\": 1769639940394, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769643329\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"23c79028fc9a11f09a86ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769639940\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 07:35:29 GMT\", \"update_time\": 1769643329098, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 06:38:35 GMT\", \"create_time\": 1769639915156, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769639940\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"14bca154fc9a11f09b5aac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769639915\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 06:39:00 GMT\", \"update_time\": 1769639940478, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 06:32:46 GMT\", \"create_time\": 1769639566992, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769639915\", \"document_count\": 2, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"4536fc22fc9911f0a43aac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769639566\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 06:38:35 GMT\", \"update_time\": 1769639915230, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 06:32:40 GMT\", \"create_time\": 1769639560638, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp tool matrix test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"416d6cf2fc9911f0ac26ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769639560\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 06:32:40 GMT\", \"update_time\": 1769639560638, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Wed, 28 Jan 2026 06:28:15 GMT\", \"create_time\": 1769552895838, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769639560\", \"document_count\": 2, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"792e0aaefbcf11f0ba79ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769552895\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 06:32:40 GMT\", \"update_time\": 1769639560729, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Wed, 28 Jan 2026 06:22:45 GMT\", \"create_time\": 1769552565346, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"b4310904fbce11f0b94aac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769552565\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Wed, 28 Jan 2026 06:22:45 GMT\", \"update_time\": 1769552565407, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Wed, 28 Jan 2026 06:21:33 GMT\", \"create_time\": 1769552493937, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"89a0ea56fbce11f0a808ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769552493\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Wed, 28 Jan 2026 06:21:34 GMT\", \"update_time\": 1769552494006, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Wed, 12 Nov 2025 19:08:00 GMT\", \"create_time\": 1762945680079, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": null, \"document_count\": 1, \"embedding_model\": \"BAAI/bge-m3@Builtin\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"d9b2cdc8bfb711f098d2ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"database\", \"pagerank\": 0, \"parser_config\": {\"auto_keywords\": 0, \"auto_questions\": 0, \"chunk_token_num\": 512, \"delimiter\": \"\\n\", \"graphrag\": {\"entity_types\": [\"organization\", \"person\", \"geo\", \"event\", \"category\"], \"method\": \"light\", \"use_graphrag\": true}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"max_cluster\": 64, \"max_token\": 256, \"prompt\": \"Please summarize the following paragraphs. Be careful with the numbers, do not make things up. Paragraphs as following:\\n      {cluster_content}\\nThe above is the content you need to summarize.\", \"random_seed\": 0, \"threshold\": 0.1, \"use_raptor\": true}, \"topn_tags\": 3}, \"permission\": \"me\", \"pipeline_id\": \"\", \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Fri, 16 Jan 2026 13:45:50 GMT\", \"update_time\": 1768542350991, \"vector_similarity_weight\": 0.3}], \"total_datasets\": 18}",
+      "json": {
+        "code": 0,
+        "data": [
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 19:08:58 GMT",
+            "create_time": 1769684938561,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp integration test",
+            "document_count": 1,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769684938",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 19:08:58 GMT",
+            "update_time": 1769684938605,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 19:08:41 GMT",
+            "create_time": 1769684921298,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp tool matrix test",
+            "document_count": 0,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "de7ce2f2fd0211f0a138ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-matrix-1769684921",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 19:08:41 GMT",
+            "update_time": 1769684921298,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 18:57:50 GMT",
+            "create_time": 1769684270965,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "updated by mcp matrix at 1769684921",
+            "document_count": 2,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "5adbe552fd0111f091f3ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769684270",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 19:08:41 GMT",
+            "update_time": 1769684921375,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 17:51:11 GMT",
+            "create_time": 1769680271307,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp integration test",
+            "document_count": 1,
+            "embedding_model": "BAAI/bge-m3@Builtin",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "0ae0391cfcf811f08031ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769680271",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 17:51:11 GMT",
+            "update_time": 1769680271346,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 17:45:32 GMT",
+            "create_time": 1769679932868,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp integration test",
+            "document_count": 1,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "4126ef58fcf711f0a664ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769679932",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 17:45:32 GMT",
+            "update_time": 1769679932910,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 17:36:52 GMT",
+            "create_time": 1769679412655,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp integration test",
+            "document_count": 0,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "0b149b46fcf611f0b2cbac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "debug-ds2-1769679412",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 17:36:52 GMT",
+            "update_time": 1769679412655,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 17:36:03 GMT",
+            "create_time": 1769679363983,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": null,
+            "document_count": 0,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "ee11df7cfcf511f0bf64ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "debug-ds-1769679363",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 17:36:03 GMT",
+            "update_time": 1769679363983,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 17:26:10 GMT",
+            "create_time": 1769678770070,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": null,
+            "document_count": 0,
+            "embedding_model": "BAAI/bge-m3@Builtin",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "8c11be06fcf411f0aa90ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-create-1769678770",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 17:26:10 GMT",
+            "update_time": 1769678770070,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 16:58:12 GMT",
+            "create_time": 1769677092540,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp integration test",
+            "document_count": 1,
+            "embedding_model": "BAAI/bge-m3@Builtin",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "a42ed55efcf011f08816ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769677092",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 16:58:12 GMT",
+            "update_time": 1769677092586,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 07:35:29 GMT",
+            "create_time": 1769643329021,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp tool matrix test",
+            "document_count": 0,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "078efd8afca211f0a488ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-matrix-1769643329",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 07:35:29 GMT",
+            "update_time": 1769643329021,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 06:39:00 GMT",
+            "create_time": 1769639940394,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "updated by mcp matrix at 1769643329",
+            "document_count": 1,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "23c79028fc9a11f09a86ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-matrix-1769639940",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 07:35:29 GMT",
+            "update_time": 1769643329098,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 06:38:35 GMT",
+            "create_time": 1769639915156,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "updated by mcp matrix at 1769639940",
+            "document_count": 1,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "14bca154fc9a11f09b5aac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-matrix-1769639915",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 06:39:00 GMT",
+            "update_time": 1769639940478,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 06:32:46 GMT",
+            "create_time": 1769639566992,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "updated by mcp matrix at 1769639915",
+            "document_count": 2,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "4536fc22fc9911f0a43aac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769639566",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 06:38:35 GMT",
+            "update_time": 1769639915230,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 06:32:40 GMT",
+            "create_time": 1769639560638,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp tool matrix test",
+            "document_count": 0,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "416d6cf2fc9911f0ac26ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-matrix-1769639560",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 06:32:40 GMT",
+            "update_time": 1769639560638,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Wed, 28 Jan 2026 06:28:15 GMT",
+            "create_time": 1769552895838,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "updated by mcp matrix at 1769639560",
+            "document_count": 2,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "792e0aaefbcf11f0ba79ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769552895",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Thu, 29 Jan 2026 06:32:40 GMT",
+            "update_time": 1769639560729,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Wed, 28 Jan 2026 06:22:45 GMT",
+            "create_time": 1769552565346,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp integration test",
+            "document_count": 1,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "b4310904fbce11f0b94aac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769552565",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Wed, 28 Jan 2026 06:22:45 GMT",
+            "update_time": 1769552565407,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Wed, 28 Jan 2026 06:21:33 GMT",
+            "create_time": 1769552493937,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": "created by mcp integration test",
+            "document_count": 1,
+            "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "89a0ea56fbce11f0a808ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "mcp-integration-1769552493",
+            "pagerank": 0,
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "permission": "me",
+            "pipeline_id": null,
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Wed, 28 Jan 2026 06:21:34 GMT",
+            "update_time": 1769552494006,
+            "vector_similarity_weight": 0.3
+          },
+          {
+            "avatar": null,
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Wed, 12 Nov 2025 19:08:00 GMT",
+            "create_time": 1762945680079,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "description": null,
+            "document_count": 1,
+            "embedding_model": "BAAI/bge-m3@Builtin",
+            "graphrag_task_finish_at": null,
+            "graphrag_task_id": null,
+            "id": "d9b2cdc8bfb711f098d2ac1f6b488f57",
+            "language": "English",
+            "mindmap_task_finish_at": null,
+            "mindmap_task_id": null,
+            "name": "database",
+            "pagerank": 0,
+            "parser_config": {
+              "auto_keywords": 0,
+              "auto_questions": 0,
+              "chunk_token_num": 512,
+              "delimiter": "\n",
+              "graphrag": {
+                "entity_types": [
+                  "organization",
+                  "person",
+                  "geo",
+                  "event",
+                  "category"
+                ],
+                "method": "light",
+                "use_graphrag": true
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "max_cluster": 64,
+                "max_token": 256,
+                "prompt": "Please summarize the following paragraphs. Be careful with the numbers, do not make things up. Paragraphs as following:\n      {cluster_content}\nThe above is the content you need to summarize.",
+                "random_seed": 0,
+                "threshold": 0.1,
+                "use_raptor": true
+              },
+              "topn_tags": 3
+            },
+            "permission": "me",
+            "pipeline_id": "",
+            "raptor_task_finish_at": null,
+            "raptor_task_id": null,
+            "similarity_threshold": 0.2,
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "token_num": 0,
+            "update_date": "Fri, 16 Jan 2026 13:45:50 GMT",
+            "update_time": 1768542350991,
+            "vector_similarity_weight": 0.3
+          }
+        ],
+        "total_datasets": 18
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": [{\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"create_time\": 1769684938561, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769684938\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"update_time\": 1769684938605, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:08:41 GMT\", \"create_time\": 1769684921298, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp tool matrix test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"de7ce2f2fd0211f0a138ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769684921\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:08:41 GMT\", \"update_time\": 1769684921298, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 18:57:50 GMT\", \"create_time\": 1769684270965, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769684921\", \"document_count\": 2, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"5adbe552fd0111f091f3ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769684270\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:08:41 GMT\", \"update_time\": 1769684921375, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:51:11 GMT\", \"create_time\": 1769680271307, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"BAAI/bge-m3@Builtin\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"0ae0391cfcf811f08031ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769680271\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:51:11 GMT\", \"update_time\": 1769680271346, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:45:32 GMT\", \"create_time\": 1769679932868, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"4126ef58fcf711f0a664ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769679932\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:45:32 GMT\", \"update_time\": 1769679932910, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:36:52 GMT\", \"create_time\": 1769679412655, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"0b149b46fcf611f0b2cbac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"debug-ds2-1769679412\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:36:52 GMT\", \"update_time\": 1769679412655, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:36:03 GMT\", \"create_time\": 1769679363983, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": null, \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"ee11df7cfcf511f0bf64ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"debug-ds-1769679363\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:36:03 GMT\", \"update_time\": 1769679363983, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 17:26:10 GMT\", \"create_time\": 1769678770070, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": null, \"document_count\": 0, \"embedding_model\": \"BAAI/bge-m3@Builtin\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"8c11be06fcf411f0aa90ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-create-1769678770\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 17:26:10 GMT\", \"update_time\": 1769678770070, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 16:58:12 GMT\", \"create_time\": 1769677092540, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"BAAI/bge-m3@Builtin\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"a42ed55efcf011f08816ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769677092\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 16:58:12 GMT\", \"update_time\": 1769677092586, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 07:35:29 GMT\", \"create_time\": 1769643329021, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp tool matrix test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"078efd8afca211f0a488ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769643329\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 07:35:29 GMT\", \"update_time\": 1769643329021, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 06:39:00 GMT\", \"create_time\": 1769639940394, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769643329\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"23c79028fc9a11f09a86ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769639940\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 07:35:29 GMT\", \"update_time\": 1769643329098, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 06:38:35 GMT\", \"create_time\": 1769639915156, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769639940\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"14bca154fc9a11f09b5aac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769639915\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 06:39:00 GMT\", \"update_time\": 1769639940478, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 06:32:46 GMT\", \"create_time\": 1769639566992, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769639915\", \"document_count\": 2, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"4536fc22fc9911f0a43aac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769639566\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 06:38:35 GMT\", \"update_time\": 1769639915230, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 06:32:40 GMT\", \"create_time\": 1769639560638, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp tool matrix test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"416d6cf2fc9911f0ac26ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769639560\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 06:32:40 GMT\", \"update_time\": 1769639560638, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Wed, 28 Jan 2026 06:28:15 GMT\", \"create_time\": 1769552895838, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769639560\", \"document_count\": 2, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"792e0aaefbcf11f0ba79ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769552895\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 06:32:40 GMT\", \"update_time\": 1769639560729, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Wed, 28 Jan 2026 06:22:45 GMT\", \"create_time\": 1769552565346, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"b4310904fbce11f0b94aac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769552565\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Wed, 28 Jan 2026 06:22:45 GMT\", \"update_time\": 1769552565407, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Wed, 28 Jan 2026 06:21:33 GMT\", \"create_time\": 1769552493937, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp integration test\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"89a0ea56fbce11f0a808ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769552493\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Wed, 28 Jan 2026 06:21:34 GMT\", \"update_time\": 1769552494006, \"vector_similarity_weight\": 0.3}, {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Wed, 12 Nov 2025 19:08:00 GMT\", \"create_time\": 1762945680079, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": null, \"document_count\": 1, \"embedding_model\": \"BAAI/bge-m3@Builtin\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"d9b2cdc8bfb711f098d2ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"database\", \"pagerank\": 0, \"parser_config\": {\"auto_keywords\": 0, \"auto_questions\": 0, \"chunk_token_num\": 512, \"delimiter\": \"\\n\", \"graphrag\": {\"entity_types\": [\"organization\", \"person\", \"geo\", \"event\", \"category\"], \"method\": \"light\", \"use_graphrag\": true}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"max_cluster\": 64, \"max_token\": 256, \"prompt\": \"Please summarize the following paragraphs. Be careful with the numbers, do not make things up. Paragraphs as following:\\n      {cluster_content}\\nThe above is the content you need to summarize.\", \"random_seed\": 0, \"threshold\": 0.1, \"use_raptor\": true}, \"topn_tags\": 3}, \"permission\": \"me\", \"pipeline_id\": \"\", \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Fri, 16 Jan 2026 13:45:50 GMT\", \"update_time\": 1768542350991, \"vector_similarity_weight\": 0.3}], \"total_datasets\": 18}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_create_dataset",
+      "arguments": {
+        "name": "mcp-matrix-1769685247",
+        "description": "created by mcp tool matrix test"
+      },
+      "ok": true,
+      "latency_ms": 19,
+      "text": "{\"code\": 0, \"data\": {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"create_time\": 1769685247524, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp tool matrix test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"a0ef167afd0311f0923aac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769685247\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"update_time\": 1769685247525, \"vector_similarity_weight\": 0.3}}",
+      "json": {
+        "code": 0,
+        "data": {
+          "avatar": null,
+          "chunk_count": 0,
+          "chunk_method": "naive",
+          "create_date": "Thu, 29 Jan 2026 19:14:07 GMT",
+          "create_time": 1769685247524,
+          "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+          "description": "created by mcp tool matrix test",
+          "document_count": 0,
+          "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+          "graphrag_task_finish_at": null,
+          "graphrag_task_id": null,
+          "id": "a0ef167afd0311f0923aac1f6b488f57",
+          "language": "English",
+          "mindmap_task_finish_at": null,
+          "mindmap_task_id": null,
+          "name": "mcp-matrix-1769685247",
+          "pagerank": 0,
+          "parser_config": {
+            "chunk_token_num": 512,
+            "delimiter": "\\n",
+            "graphrag": {
+              "use_graphrag": false
+            },
+            "html4excel": false,
+            "layout_recognize": "DeepDOC",
+            "raptor": {
+              "use_raptor": false
+            }
+          },
+          "permission": "me",
+          "pipeline_id": null,
+          "raptor_task_finish_at": null,
+          "raptor_task_id": null,
+          "similarity_threshold": 0.2,
+          "status": "1",
+          "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+          "token_num": 0,
+          "update_date": "Thu, 29 Jan 2026 19:14:07 GMT",
+          "update_time": 1769685247525,
+          "vector_similarity_weight": 0.3
+        }
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"create_time\": 1769685247524, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"created by mcp tool matrix test\", \"document_count\": 0, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"a0ef167afd0311f0923aac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-matrix-1769685247\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"update_time\": 1769685247525, \"vector_similarity_weight\": 0.3}}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_update_dataset",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "patch": {
+          "description": "updated by mcp matrix at 1769685247"
+        }
+      },
+      "ok": true,
+      "latency_ms": 15,
+      "text": "{\"code\": 0, \"data\": {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"create_time\": 1769684938561, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769685247\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769684938\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"update_time\": 1769685247540, \"vector_similarity_weight\": 0.3}}",
+      "json": {
+        "code": 0,
+        "data": {
+          "avatar": null,
+          "chunk_count": 0,
+          "chunk_method": "naive",
+          "create_date": "Thu, 29 Jan 2026 19:08:58 GMT",
+          "create_time": 1769684938561,
+          "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+          "description": "updated by mcp matrix at 1769685247",
+          "document_count": 1,
+          "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+          "graphrag_task_finish_at": null,
+          "graphrag_task_id": null,
+          "id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+          "language": "English",
+          "mindmap_task_finish_at": null,
+          "mindmap_task_id": null,
+          "name": "mcp-integration-1769684938",
+          "pagerank": 0,
+          "parser_config": {
+            "chunk_token_num": 512,
+            "delimiter": "\\n",
+            "graphrag": {
+              "use_graphrag": false
+            },
+            "html4excel": false,
+            "layout_recognize": "DeepDOC",
+            "raptor": {
+              "use_raptor": false
+            }
+          },
+          "permission": "me",
+          "pipeline_id": null,
+          "raptor_task_finish_at": null,
+          "raptor_task_id": null,
+          "similarity_threshold": 0.2,
+          "status": "1",
+          "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+          "token_num": 0,
+          "update_date": "Thu, 29 Jan 2026 19:14:07 GMT",
+          "update_time": 1769685247540,
+          "vector_similarity_weight": 0.3
+        }
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": {\"avatar\": null, \"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"create_time\": 1769684938561, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"description\": \"updated by mcp matrix at 1769685247\", \"document_count\": 1, \"embedding_model\": \"openai/text-embedding-3-large@OpenRouter\", \"graphrag_task_finish_at\": null, \"graphrag_task_id\": null, \"id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"language\": \"English\", \"mindmap_task_finish_at\": null, \"mindmap_task_id\": null, \"name\": \"mcp-integration-1769684938\", \"pagerank\": 0, \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"permission\": \"me\", \"pipeline_id\": null, \"raptor_task_finish_at\": null, \"raptor_task_id\": null, \"similarity_threshold\": 0.2, \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"token_num\": 0, \"update_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"update_time\": 1769685247540, \"vector_similarity_weight\": 0.3}}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_list_documents",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "page": 1,
+        "page_size": 10
+      },
+      "ok": true,
+      "latency_ms": 18,
+      "text": "{\"code\": 0, \"data\": {\"docs\": [{\"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"create_time\": 1769684938603, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"dataset_id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"id\": \"e8cd9800fd0211f0955bac1f6b488f57\", \"location\": \"ragflow-mcp-bb8gmmfw.txt\", \"meta_fields\": {}, \"name\": \"mcp-updated-1769684938.txt\", \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"pipeline_id\": null, \"process_begin_at\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"process_duration\": 4.17325, \"progress\": -1.0, \"progress_msg\": \"\\n19:09:01 Task has been received.\\n19:09:02 Page(1~100000001): [ERROR]Fail to bind embedding model: 'NoneType' object is not iterable\\n19:09:02 [ERROR][Exception]: 'NoneType' object is not iterable\", \"run\": \"FAIL\", \"size\": 40, \"source_type\": \"local\", \"status\": \"1\", \"suffix\": \"txt\", \"thumbnail\": \"\", \"title\": null, \"token_count\": 0, \"type\": \"doc\", \"update_date\": \"Thu, 29 Jan 2026 19:09:02 GMT\", \"update_time\": 1769684942173}], \"total\": 1}}",
+      "json": {
+        "code": 0,
+        "data": {
+          "docs": [
+            {
+              "chunk_count": 0,
+              "chunk_method": "naive",
+              "create_date": "Thu, 29 Jan 2026 19:08:58 GMT",
+              "create_time": 1769684938603,
+              "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+              "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+              "id": "e8cd9800fd0211f0955bac1f6b488f57",
+              "location": "ragflow-mcp-bb8gmmfw.txt",
+              "meta_fields": {},
+              "name": "mcp-updated-1769684938.txt",
+              "parser_config": {
+                "chunk_token_num": 512,
+                "delimiter": "\\n",
+                "graphrag": {
+                  "use_graphrag": false
+                },
+                "html4excel": false,
+                "layout_recognize": "DeepDOC",
+                "raptor": {
+                  "use_raptor": false
+                }
+              },
+              "pipeline_id": null,
+              "process_begin_at": "Thu, 29 Jan 2026 19:08:58 GMT",
+              "process_duration": 4.17325,
+              "progress": -1.0,
+              "progress_msg": "\n19:09:01 Task has been received.\n19:09:02 Page(1~100000001): [ERROR]Fail to bind embedding model: 'NoneType' object is not iterable\n19:09:02 [ERROR][Exception]: 'NoneType' object is not iterable",
+              "run": "FAIL",
+              "size": 40,
+              "source_type": "local",
+              "status": "1",
+              "suffix": "txt",
+              "thumbnail": "",
+              "title": null,
+              "token_count": 0,
+              "type": "doc",
+              "update_date": "Thu, 29 Jan 2026 19:09:02 GMT",
+              "update_time": 1769684942173
+            }
+          ],
+          "total": 1
+        }
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": {\"docs\": [{\"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"create_time\": 1769684938603, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"dataset_id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"id\": \"e8cd9800fd0211f0955bac1f6b488f57\", \"location\": \"ragflow-mcp-bb8gmmfw.txt\", \"meta_fields\": {}, \"name\": \"mcp-updated-1769684938.txt\", \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"pipeline_id\": null, \"process_begin_at\": \"Thu, 29 Jan 2026 19:08:58 GMT\", \"process_duration\": 4.17325, \"progress\": -1.0, \"progress_msg\": \"\\n19:09:01 Task has been received.\\n19:09:02 Page(1~100000001): [ERROR]Fail to bind embedding model: 'NoneType' object is not iterable\\n19:09:02 [ERROR][Exception]: 'NoneType' object is not iterable\", \"run\": \"FAIL\", \"size\": 40, \"source_type\": \"local\", \"status\": \"1\", \"suffix\": \"txt\", \"thumbnail\": \"\", \"title\": null, \"token_count\": 0, \"type\": \"doc\", \"update_date\": \"Thu, 29 Jan 2026 19:09:02 GMT\", \"update_time\": 1769684942173}], \"total\": 1}}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_upload_documents",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "paths": [
+          "/tmp/ragflow-mcp-matrix-thcle4sk.txt"
+        ]
+      },
+      "ok": true,
+      "latency_ms": 33,
+      "text": "{\"code\": 0, \"data\": [{\"chunk_method\": \"naive\", \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"dataset_id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"id\": \"a0f94de8fd0311f09c08ac1f6b488f57\", \"location\": \"ragflow-mcp-matrix-thcle4sk.txt\", \"name\": \"ragflow-mcp-matrix-thcle4sk.txt\", \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"pipeline_id\": null, \"run\": \"UNSTART\", \"size\": 40, \"suffix\": \"txt\", \"thumbnail\": \"\", \"type\": \"doc\"}]}",
+      "json": {
+        "code": 0,
+        "data": [
+          {
+            "chunk_method": "naive",
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+            "id": "a0f94de8fd0311f09c08ac1f6b488f57",
+            "location": "ragflow-mcp-matrix-thcle4sk.txt",
+            "name": "ragflow-mcp-matrix-thcle4sk.txt",
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "pipeline_id": null,
+            "run": "UNSTART",
+            "size": 40,
+            "suffix": "txt",
+            "thumbnail": "",
+            "type": "doc"
+          }
+        ]
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": [{\"chunk_method\": \"naive\", \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"dataset_id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"id\": \"a0f94de8fd0311f09c08ac1f6b488f57\", \"location\": \"ragflow-mcp-matrix-thcle4sk.txt\", \"name\": \"ragflow-mcp-matrix-thcle4sk.txt\", \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"pipeline_id\": null, \"run\": \"UNSTART\", \"size\": 40, \"suffix\": \"txt\", \"thumbnail\": \"\", \"type\": \"doc\"}]}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_update_document",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "document_id": "a0f94de8fd0311f09c08ac1f6b488f57",
+        "patch": {
+          "name": "updated-1769685247.txt"
+        }
+      },
+      "ok": true,
+      "latency_ms": 27,
+      "text": "{\"code\": 0, \"data\": {\"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"create_time\": 1769685247590, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"dataset_id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"id\": \"a0f94de8fd0311f09c08ac1f6b488f57\", \"location\": \"ragflow-mcp-matrix-thcle4sk.txt\", \"meta_fields\": {}, \"name\": \"updated-1769685247.txt\", \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"pipeline_id\": null, \"process_begin_at\": null, \"process_duration\": 0.0, \"progress\": 0.0, \"progress_msg\": \"\", \"run\": \"UNSTART\", \"size\": 40, \"source_type\": \"local\", \"status\": \"1\", \"suffix\": \"txt\", \"thumbnail\": \"\", \"token_count\": 0, \"type\": \"doc\", \"update_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"update_time\": 1769685247614}}",
+      "json": {
+        "code": 0,
+        "data": {
+          "chunk_count": 0,
+          "chunk_method": "naive",
+          "create_date": "Thu, 29 Jan 2026 19:14:07 GMT",
+          "create_time": 1769685247590,
+          "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+          "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+          "id": "a0f94de8fd0311f09c08ac1f6b488f57",
+          "location": "ragflow-mcp-matrix-thcle4sk.txt",
+          "meta_fields": {},
+          "name": "updated-1769685247.txt",
+          "parser_config": {
+            "chunk_token_num": 512,
+            "delimiter": "\\n",
+            "graphrag": {
+              "use_graphrag": false
+            },
+            "html4excel": false,
+            "layout_recognize": "DeepDOC",
+            "raptor": {
+              "use_raptor": false
+            }
+          },
+          "pipeline_id": null,
+          "process_begin_at": null,
+          "process_duration": 0.0,
+          "progress": 0.0,
+          "progress_msg": "",
+          "run": "UNSTART",
+          "size": 40,
+          "source_type": "local",
+          "status": "1",
+          "suffix": "txt",
+          "thumbnail": "",
+          "token_count": 0,
+          "type": "doc",
+          "update_date": "Thu, 29 Jan 2026 19:14:07 GMT",
+          "update_time": 1769685247614
+        }
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": {\"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"create_time\": 1769685247590, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"dataset_id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"id\": \"a0f94de8fd0311f09c08ac1f6b488f57\", \"location\": \"ragflow-mcp-matrix-thcle4sk.txt\", \"meta_fields\": {}, \"name\": \"updated-1769685247.txt\", \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"pipeline_id\": null, \"process_begin_at\": null, \"process_duration\": 0.0, \"progress\": 0.0, \"progress_msg\": \"\", \"run\": \"UNSTART\", \"size\": 40, \"source_type\": \"local\", \"status\": \"1\", \"suffix\": \"txt\", \"thumbnail\": \"\", \"token_count\": 0, \"type\": \"doc\", \"update_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"update_time\": 1769685247614}}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_download_document",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "document_id": "a0f94de8fd0311f09c08ac1f6b488f57"
+      },
+      "ok": true,
+      "latency_ms": 24,
+      "text": "{\"filename\": \"updated-1769685247.txt\", \"bytes\": 40}",
+      "json": {
+        "filename": "updated-1769685247.txt",
+        "bytes": 40
+      },
+      "has_blob": true,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"filename\": \"updated-1769685247.txt\", \"bytes\": 40}",
+            "annotations": null,
+            "meta": null
+          },
+          {
+            "type": "resource",
+            "resource": {
+              "uri": "ragflow://dataset/e8c6fbc6fd0211f0b5f2ac1f6b488f57/document/a0f94de8fd0311f09c08ac1f6b488f57",
+              "mimeType": "application/octet-stream",
+              "meta": null,
+              "blob": "aGVsbG8gZnJvbSByYWdmbG93IE1DUCB0b29sIG1hdHJpeCB0ZXN0Cg=="
+            },
+            "annotations": null,
+            "meta": {
+              "filename": "updated-1769685247.txt"
+            }
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_parse_documents",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "document_ids": [
+          "a0f94de8fd0311f09c08ac1f6b488f57"
+        ]
+      },
+      "ok": true,
+      "latency_ms": 36,
+      "text": "{\"code\": 0}",
+      "json": {
+        "code": 0
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_stop_parsing_documents",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "document_ids": [
+          "a0f94de8fd0311f09c08ac1f6b488f57"
+        ]
+      },
+      "ok": true,
+      "latency_ms": 21,
+      "text": "{\"code\": 0}",
+      "json": {
+        "code": 0
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_list_chunks",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "document_id": "a0f94de8fd0311f09c08ac1f6b488f57",
+        "page": 1,
+        "page_size": 5
+      },
+      "ok": true,
+      "latency_ms": 24,
+      "text": "{\"code\": 0, \"data\": {\"chunks\": [], \"doc\": {\"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"create_time\": 1769685247590, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"dataset_id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"id\": \"a0f94de8fd0311f09c08ac1f6b488f57\", \"location\": \"ragflow-mcp-matrix-thcle4sk.txt\", \"meta_fields\": {}, \"name\": \"updated-1769685247.txt\", \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"pipeline_id\": null, \"process_begin_at\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"process_duration\": 0.0, \"progress\": 0.0, \"progress_msg\": \"Task is queued...\", \"run\": \"CANCEL\", \"size\": 40, \"source_type\": \"local\", \"status\": \"1\", \"suffix\": \"txt\", \"thumbnail\": \"\", \"token_count\": 0, \"type\": \"doc\", \"update_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"update_time\": 1769685247699}, \"total\": 0}}",
+      "json": {
+        "code": 0,
+        "data": {
+          "chunks": [],
+          "doc": {
+            "chunk_count": 0,
+            "chunk_method": "naive",
+            "create_date": "Thu, 29 Jan 2026 19:14:07 GMT",
+            "create_time": 1769685247590,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+            "id": "a0f94de8fd0311f09c08ac1f6b488f57",
+            "location": "ragflow-mcp-matrix-thcle4sk.txt",
+            "meta_fields": {},
+            "name": "updated-1769685247.txt",
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "pipeline_id": null,
+            "process_begin_at": "Thu, 29 Jan 2026 19:14:07 GMT",
+            "process_duration": 0.0,
+            "progress": 0.0,
+            "progress_msg": "Task is queued...",
+            "run": "CANCEL",
+            "size": 40,
+            "source_type": "local",
+            "status": "1",
+            "suffix": "txt",
+            "thumbnail": "",
+            "token_count": 0,
+            "type": "doc",
+            "update_date": "Thu, 29 Jan 2026 19:14:07 GMT",
+            "update_time": 1769685247699
+          },
+          "total": 0
+        }
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": {\"chunks\": [], \"doc\": {\"chunk_count\": 0, \"chunk_method\": \"naive\", \"create_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"create_time\": 1769685247590, \"created_by\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"dataset_id\": \"e8c6fbc6fd0211f0b5f2ac1f6b488f57\", \"id\": \"a0f94de8fd0311f09c08ac1f6b488f57\", \"location\": \"ragflow-mcp-matrix-thcle4sk.txt\", \"meta_fields\": {}, \"name\": \"updated-1769685247.txt\", \"parser_config\": {\"chunk_token_num\": 512, \"delimiter\": \"\\\\n\", \"graphrag\": {\"use_graphrag\": false}, \"html4excel\": false, \"layout_recognize\": \"DeepDOC\", \"raptor\": {\"use_raptor\": false}}, \"pipeline_id\": null, \"process_begin_at\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"process_duration\": 0.0, \"progress\": 0.0, \"progress_msg\": \"Task is queued...\", \"run\": \"CANCEL\", \"size\": 40, \"source_type\": \"local\", \"status\": \"1\", \"suffix\": \"txt\", \"thumbnail\": \"\", \"token_count\": 0, \"type\": \"doc\", \"update_date\": \"Thu, 29 Jan 2026 19:14:07 GMT\", \"update_time\": 1769685247699}, \"total\": 0}}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_add_chunk",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "document_id": "a0f94de8fd0311f09c08ac1f6b488f57",
+        "content": "test chunk from mcp matrix"
+      },
+      "ok": false,
+      "latency_ms": 2162,
+      "text": "ragflow add_chunk failed: TypeError(\"'NoneType' object is not iterable\")",
+      "json": null,
+      "has_blob": false,
+      "is_error": true,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "ragflow add_chunk failed: TypeError(\"'NoneType' object is not iterable\")",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": true
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_delete_chunks",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "document_id": "a0f94de8fd0311f09c08ac1f6b488f57"
+      },
+      "ok": false,
+      "latency_ms": 8,
+      "text": "Deleting all chunks requires confirm='DELETE_CHUNKS'",
+      "json": null,
+      "has_blob": false,
+      "is_error": true,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "Deleting all chunks requires confirm='DELETE_CHUNKS'",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": true
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_retrieval",
+      "arguments": {
+        "dataset_ids": [
+          "e8c6fbc6fd0211f0b5f2ac1f6b488f57"
+        ],
+        "question": "What does this dataset contain?"
+      },
+      "ok": false,
+      "latency_ms": 25,
+      "text": "No dataset has parsed chunks (chunk_count=0). Run `ragflow_parse_documents` and ensure the embedding model is configured/working, then retry retrieval. dataset_ids_checked=['e8c6fbc6fd0211f0b5f2ac1f6b488f57']",
+      "json": null,
+      "has_blob": false,
+      "is_error": true,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "No dataset has parsed chunks (chunk_count=0). Run `ragflow_parse_documents` and ensure the embedding model is configured/working, then retry retrieval. dataset_ids_checked=['e8c6fbc6fd0211f0b5f2ac1f6b488f57']",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": true
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_create_chat_assistant",
+      "arguments": {
+        "payload": {
+          "name": "mcp-matrix-chat-1769685249",
+          "dataset_ids": []
+        }
+      },
+      "ok": true,
+      "latency_ms": 20,
+      "text": "{\"code\": 0, \"data\": {\"avatar\": \"\", \"create_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"create_time\": 1769685249943, \"dataset_ids\": [], \"description\": \"A helpful Assistant\", \"do_refer\": \"1\", \"id\": \"a25ffacefd0311f09428ac1f6b488f57\", \"language\": \"English\", \"llm\": {\"frequency_penalty\": 0.7, \"max_tokens\": 512, \"model_name\": \"openai/gpt-4o@OpenRouter\", \"presence_penalty\": 0.4, \"temperature\": 0.1, \"top_p\": 0.3}, \"meta_data_filter\": {}, \"name\": \"mcp-matrix-chat-1769685249\", \"prompt\": {\"empty_response\": \"Sorry! No relevant content was found in the knowledge base!\", \"keywords_similarity_weight\": 0.7, \"opener\": \"Hi! I'm your assistant. What can I do for you?\", \"prompt\": \"You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \\\"The answer you are looking for is not found in the knowledge base!\\\" Answers need to consider chat history.\\n      Here is the knowledge base:\\n      {knowledge}\\n      The above is the knowledge base.\", \"refine_multiturn\": true, \"rerank_model\": \"\", \"show_quote\": true, \"similarity_threshold\": 0.2, \"top_n\": 6, \"tts\": false, \"variables\": [{\"key\": \"knowledge\", \"optional\": false}]}, \"prompt_type\": \"simple\", \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"update_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"update_time\": 1769685249943}}",
+      "json": {
+        "code": 0,
+        "data": {
+          "avatar": "",
+          "create_date": "Thu, 29 Jan 2026 19:14:09 GMT",
+          "create_time": 1769685249943,
+          "dataset_ids": [],
+          "description": "A helpful Assistant",
+          "do_refer": "1",
+          "id": "a25ffacefd0311f09428ac1f6b488f57",
+          "language": "English",
+          "llm": {
+            "frequency_penalty": 0.7,
+            "max_tokens": 512,
+            "model_name": "openai/gpt-4o@OpenRouter",
+            "presence_penalty": 0.4,
+            "temperature": 0.1,
+            "top_p": 0.3
+          },
+          "meta_data_filter": {},
+          "name": "mcp-matrix-chat-1769685249",
+          "prompt": {
+            "empty_response": "Sorry! No relevant content was found in the knowledge base!",
+            "keywords_similarity_weight": 0.7,
+            "opener": "Hi! I'm your assistant. What can I do for you?",
+            "prompt": "You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \"The answer you are looking for is not found in the knowledge base!\" Answers need to consider chat history.\n      Here is the knowledge base:\n      {knowledge}\n      The above is the knowledge base.",
+            "refine_multiturn": true,
+            "rerank_model": "",
+            "show_quote": true,
+            "similarity_threshold": 0.2,
+            "top_n": 6,
+            "tts": false,
+            "variables": [
+              {
+                "key": "knowledge",
+                "optional": false
+              }
+            ]
+          },
+          "prompt_type": "simple",
+          "status": "1",
+          "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+          "update_date": "Thu, 29 Jan 2026 19:14:09 GMT",
+          "update_time": 1769685249943
+        }
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": {\"avatar\": \"\", \"create_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"create_time\": 1769685249943, \"dataset_ids\": [], \"description\": \"A helpful Assistant\", \"do_refer\": \"1\", \"id\": \"a25ffacefd0311f09428ac1f6b488f57\", \"language\": \"English\", \"llm\": {\"frequency_penalty\": 0.7, \"max_tokens\": 512, \"model_name\": \"openai/gpt-4o@OpenRouter\", \"presence_penalty\": 0.4, \"temperature\": 0.1, \"top_p\": 0.3}, \"meta_data_filter\": {}, \"name\": \"mcp-matrix-chat-1769685249\", \"prompt\": {\"empty_response\": \"Sorry! No relevant content was found in the knowledge base!\", \"keywords_similarity_weight\": 0.7, \"opener\": \"Hi! I'm your assistant. What can I do for you?\", \"prompt\": \"You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \\\"The answer you are looking for is not found in the knowledge base!\\\" Answers need to consider chat history.\\n      Here is the knowledge base:\\n      {knowledge}\\n      The above is the knowledge base.\", \"refine_multiturn\": true, \"rerank_model\": \"\", \"show_quote\": true, \"similarity_threshold\": 0.2, \"top_n\": 6, \"tts\": false, \"variables\": [{\"key\": \"knowledge\", \"optional\": false}]}, \"prompt_type\": \"simple\", \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"update_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"update_time\": 1769685249943}}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_list_chat_assistants",
+      "arguments": {
+        "page": 1,
+        "page_size": 10
+      },
+      "ok": true,
+      "latency_ms": 15,
+      "text": "{\"code\": 0, \"data\": [{\"avatar\": \"\", \"create_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"create_time\": 1769685249943, \"datasets\": [], \"description\": \"A helpful Assistant\", \"do_refer\": \"1\", \"id\": \"a25ffacefd0311f09428ac1f6b488f57\", \"language\": \"English\", \"llm\": {\"frequency_penalty\": 0.7, \"max_tokens\": 512, \"model_name\": \"openai/gpt-4o@OpenRouter\", \"presence_penalty\": 0.4, \"temperature\": 0.1, \"top_p\": 0.3}, \"meta_data_filter\": {}, \"name\": \"mcp-matrix-chat-1769685249\", \"prompt\": {\"empty_response\": \"Sorry! No relevant content was found in the knowledge base!\", \"keywords_similarity_weight\": 0.7, \"opener\": \"Hi! I'm your assistant. What can I do for you?\", \"prompt\": \"You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \\\"The answer you are looking for is not found in the knowledge base!\\\" Answers need to consider chat history.\\n      Here is the knowledge base:\\n      {knowledge}\\n      The above is the knowledge base.\", \"refine_multiturn\": true, \"rerank_model\": \"\", \"show_quote\": true, \"similarity_threshold\": 0.2, \"top_n\": 6, \"tts\": false, \"variables\": [{\"key\": \"knowledge\", \"optional\": false}]}, \"prompt_type\": \"simple\", \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"top_k\": 1024, \"update_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"update_time\": 1769685249943}, {\"avatar\": \"\", \"create_date\": \"Wed, 05 Nov 2025 19:09:52 GMT\", \"create_time\": 1762340992608, \"datasets\": [], \"description\": \"\", \"do_refer\": \"1\", \"id\": \"f3e14510ba3711f08032ac1f6b488f57\", \"language\": \"English\", \"llm\": {\"model_name\": \"\"}, \"meta_data_filter\": {}, \"name\": \"try\", \"prompt\": {\"empty_response\": \"\", \"keyword\": false, \"keywords_similarity_weight\": 0.7, \"opener\": \"Hi! I'm your assistant. What can I do for you?\", \"prompt\": \"You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \\\"The answer you are looking for is not found in the knowledge base!\\\" Answers need to consider chat history.\\n      Here is the knowledge base:\\n      {knowledge}\\n      The above is the knowledge base.\", \"reasoning\": false, \"refine_multiturn\": false, \"rerank_model\": \"\", \"show_quote\": true, \"similarity_threshold\": 0.2, \"toc_enhance\": false, \"top_n\": 8, \"tts\": false, \"use_kg\": false, \"variables\": [{\"key\": \"knowledge\", \"optional\": false}]}, \"prompt_type\": \"simple\", \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"top_k\": 1024, \"update_date\": \"Wed, 05 Nov 2025 19:09:52 GMT\", \"update_time\": 1762340992608}]}",
+      "json": {
+        "code": 0,
+        "data": [
+          {
+            "avatar": "",
+            "create_date": "Thu, 29 Jan 2026 19:14:09 GMT",
+            "create_time": 1769685249943,
+            "datasets": [],
+            "description": "A helpful Assistant",
+            "do_refer": "1",
+            "id": "a25ffacefd0311f09428ac1f6b488f57",
+            "language": "English",
+            "llm": {
+              "frequency_penalty": 0.7,
+              "max_tokens": 512,
+              "model_name": "openai/gpt-4o@OpenRouter",
+              "presence_penalty": 0.4,
+              "temperature": 0.1,
+              "top_p": 0.3
+            },
+            "meta_data_filter": {},
+            "name": "mcp-matrix-chat-1769685249",
+            "prompt": {
+              "empty_response": "Sorry! No relevant content was found in the knowledge base!",
+              "keywords_similarity_weight": 0.7,
+              "opener": "Hi! I'm your assistant. What can I do for you?",
+              "prompt": "You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \"The answer you are looking for is not found in the knowledge base!\" Answers need to consider chat history.\n      Here is the knowledge base:\n      {knowledge}\n      The above is the knowledge base.",
+              "refine_multiturn": true,
+              "rerank_model": "",
+              "show_quote": true,
+              "similarity_threshold": 0.2,
+              "top_n": 6,
+              "tts": false,
+              "variables": [
+                {
+                  "key": "knowledge",
+                  "optional": false
+                }
+              ]
+            },
+            "prompt_type": "simple",
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "top_k": 1024,
+            "update_date": "Thu, 29 Jan 2026 19:14:09 GMT",
+            "update_time": 1769685249943
+          },
+          {
+            "avatar": "",
+            "create_date": "Wed, 05 Nov 2025 19:09:52 GMT",
+            "create_time": 1762340992608,
+            "datasets": [],
+            "description": "",
+            "do_refer": "1",
+            "id": "f3e14510ba3711f08032ac1f6b488f57",
+            "language": "English",
+            "llm": {
+              "model_name": ""
+            },
+            "meta_data_filter": {},
+            "name": "try",
+            "prompt": {
+              "empty_response": "",
+              "keyword": false,
+              "keywords_similarity_weight": 0.7,
+              "opener": "Hi! I'm your assistant. What can I do for you?",
+              "prompt": "You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \"The answer you are looking for is not found in the knowledge base!\" Answers need to consider chat history.\n      Here is the knowledge base:\n      {knowledge}\n      The above is the knowledge base.",
+              "reasoning": false,
+              "refine_multiturn": false,
+              "rerank_model": "",
+              "show_quote": true,
+              "similarity_threshold": 0.2,
+              "toc_enhance": false,
+              "top_n": 8,
+              "tts": false,
+              "use_kg": false,
+              "variables": [
+                {
+                  "key": "knowledge",
+                  "optional": false
+                }
+              ]
+            },
+            "prompt_type": "simple",
+            "status": "1",
+            "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "top_k": 1024,
+            "update_date": "Wed, 05 Nov 2025 19:09:52 GMT",
+            "update_time": 1762340992608
+          }
+        ]
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": [{\"avatar\": \"\", \"create_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"create_time\": 1769685249943, \"datasets\": [], \"description\": \"A helpful Assistant\", \"do_refer\": \"1\", \"id\": \"a25ffacefd0311f09428ac1f6b488f57\", \"language\": \"English\", \"llm\": {\"frequency_penalty\": 0.7, \"max_tokens\": 512, \"model_name\": \"openai/gpt-4o@OpenRouter\", \"presence_penalty\": 0.4, \"temperature\": 0.1, \"top_p\": 0.3}, \"meta_data_filter\": {}, \"name\": \"mcp-matrix-chat-1769685249\", \"prompt\": {\"empty_response\": \"Sorry! No relevant content was found in the knowledge base!\", \"keywords_similarity_weight\": 0.7, \"opener\": \"Hi! I'm your assistant. What can I do for you?\", \"prompt\": \"You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \\\"The answer you are looking for is not found in the knowledge base!\\\" Answers need to consider chat history.\\n      Here is the knowledge base:\\n      {knowledge}\\n      The above is the knowledge base.\", \"refine_multiturn\": true, \"rerank_model\": \"\", \"show_quote\": true, \"similarity_threshold\": 0.2, \"top_n\": 6, \"tts\": false, \"variables\": [{\"key\": \"knowledge\", \"optional\": false}]}, \"prompt_type\": \"simple\", \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"top_k\": 1024, \"update_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"update_time\": 1769685249943}, {\"avatar\": \"\", \"create_date\": \"Wed, 05 Nov 2025 19:09:52 GMT\", \"create_time\": 1762340992608, \"datasets\": [], \"description\": \"\", \"do_refer\": \"1\", \"id\": \"f3e14510ba3711f08032ac1f6b488f57\", \"language\": \"English\", \"llm\": {\"model_name\": \"\"}, \"meta_data_filter\": {}, \"name\": \"try\", \"prompt\": {\"empty_response\": \"\", \"keyword\": false, \"keywords_similarity_weight\": 0.7, \"opener\": \"Hi! I'm your assistant. What can I do for you?\", \"prompt\": \"You are an intelligent assistant. Please summarize the content of the knowledge base to answer the question. Please list the data in the knowledge base and answer in detail. When all knowledge base content is irrelevant to the question, your answer must include the sentence \\\"The answer you are looking for is not found in the knowledge base!\\\" Answers need to consider chat history.\\n      Here is the knowledge base:\\n      {knowledge}\\n      The above is the knowledge base.\", \"reasoning\": false, \"refine_multiturn\": false, \"rerank_model\": \"\", \"show_quote\": true, \"similarity_threshold\": 0.2, \"toc_enhance\": false, \"top_n\": 8, \"tts\": false, \"use_kg\": false, \"variables\": [{\"key\": \"knowledge\", \"optional\": false}]}, \"prompt_type\": \"simple\", \"status\": \"1\", \"tenant_id\": \"158a1dbeba3711f0bb69ac1f6b488f57\", \"top_k\": 1024, \"update_date\": \"Wed, 05 Nov 2025 19:09:52 GMT\", \"update_time\": 1762340992608}]}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_create_session_with_chat_assistant",
+      "arguments": {
+        "chat_id": "a25ffacefd0311f09428ac1f6b488f57",
+        "payload": {
+          "name": "valid_name"
+        }
+      },
+      "ok": true,
+      "latency_ms": 16,
+      "text": "{\"code\": 0, \"data\": {\"chat_id\": \"a25ffacefd0311f09428ac1f6b488f57\", \"create_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"create_time\": 1769685249976, \"id\": \"a2654808fd0311f0bdedac1f6b488f57\", \"messages\": [{\"content\": \"Hi! I'm your assistant. What can I do for you?\", \"role\": \"assistant\"}], \"name\": \"valid_name\", \"update_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"update_time\": 1769685249976, \"user_id\": \"\"}}",
+      "json": {
+        "code": 0,
+        "data": {
+          "chat_id": "a25ffacefd0311f09428ac1f6b488f57",
+          "create_date": "Thu, 29 Jan 2026 19:14:09 GMT",
+          "create_time": 1769685249976,
+          "id": "a2654808fd0311f0bdedac1f6b488f57",
+          "messages": [
+            {
+              "content": "Hi! I'm your assistant. What can I do for you?",
+              "role": "assistant"
+            }
+          ],
+          "name": "valid_name",
+          "update_date": "Thu, 29 Jan 2026 19:14:09 GMT",
+          "update_time": 1769685249976,
+          "user_id": ""
+        }
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": {\"chat_id\": \"a25ffacefd0311f09428ac1f6b488f57\", \"create_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"create_time\": 1769685249976, \"id\": \"a2654808fd0311f0bdedac1f6b488f57\", \"messages\": [{\"content\": \"Hi! I'm your assistant. What can I do for you?\", \"role\": \"assistant\"}], \"name\": \"valid_name\", \"update_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"update_time\": 1769685249976, \"user_id\": \"\"}}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_list_sessions_with_chat_assistant",
+      "arguments": {
+        "chat_id": "a25ffacefd0311f09428ac1f6b488f57",
+        "page": 1,
+        "page_size": 10
+      },
+      "ok": true,
+      "latency_ms": 14,
+      "text": "{\"code\": 0, \"data\": [{\"chat_id\": \"a25ffacefd0311f09428ac1f6b488f57\", \"create_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"create_time\": 1769685249976, \"id\": \"a2654808fd0311f0bdedac1f6b488f57\", \"messages\": [{\"content\": \"Hi! I'm your assistant. What can I do for you?\", \"reference\": [], \"role\": \"assistant\"}], \"name\": \"valid_name\", \"update_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"update_time\": 1769685249976, \"user_id\": \"\"}]}",
+      "json": {
+        "code": 0,
+        "data": [
+          {
+            "chat_id": "a25ffacefd0311f09428ac1f6b488f57",
+            "create_date": "Thu, 29 Jan 2026 19:14:09 GMT",
+            "create_time": 1769685249976,
+            "id": "a2654808fd0311f0bdedac1f6b488f57",
+            "messages": [
+              {
+                "content": "Hi! I'm your assistant. What can I do for you?",
+                "reference": [],
+                "role": "assistant"
+              }
+            ],
+            "name": "valid_name",
+            "update_date": "Thu, 29 Jan 2026 19:14:09 GMT",
+            "update_time": 1769685249976,
+            "user_id": ""
+          }
+        ]
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0, \"data\": [{\"chat_id\": \"a25ffacefd0311f09428ac1f6b488f57\", \"create_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"create_time\": 1769685249976, \"id\": \"a2654808fd0311f0bdedac1f6b488f57\", \"messages\": [{\"content\": \"Hi! I'm your assistant. What can I do for you?\", \"reference\": [], \"role\": \"assistant\"}], \"name\": \"valid_name\", \"update_date\": \"Thu, 29 Jan 2026 19:14:09 GMT\", \"update_time\": 1769685249976, \"user_id\": \"\"}]}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_update_session_with_chat_assistant",
+      "arguments": {
+        "chat_id": "a25ffacefd0311f09428ac1f6b488f57",
+        "session_id": "a2654808fd0311f0bdedac1f6b488f57",
+        "patch": {
+          "name": "case insensitive"
+        }
+      },
+      "ok": true,
+      "latency_ms": 13,
+      "text": "{\"code\": 0}",
+      "json": {
+        "code": 0
+      },
+      "has_blob": false,
+      "is_error": false,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "{\"code\": 0}",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": false
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_delete_documents",
+      "arguments": {
+        "dataset_id": "e8c6fbc6fd0211f0b5f2ac1f6b488f57",
+        "document_ids": [
+          "a0f94de8fd0311f09c08ac1f6b488f57"
+        ],
+        "confirm": "DELETE_DOCUMENTS"
+      },
+      "ok": false,
+      "latency_ms": 6,
+      "text": "ragflow_delete_documents is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.",
+      "json": null,
+      "has_blob": false,
+      "is_error": true,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "ragflow_delete_documents is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": true
+      },
+      "error": null
+    },
+    {
+      "tool": "ragflow_delete_datasets",
+      "arguments": {
+        "dataset_ids": [
+          "e8c6fbc6fd0211f0b5f2ac1f6b488f57"
+        ],
+        "confirm": "DELETE_DATASETS"
+      },
+      "ok": false,
+      "latency_ms": 6,
+      "text": "ragflow_delete_datasets is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.",
+      "json": null,
+      "has_blob": false,
+      "is_error": true,
+      "raw": {
+        "meta": null,
+        "content": [
+          {
+            "type": "text",
+            "text": "ragflow_delete_datasets is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.",
+            "annotations": null,
+            "meta": null
+          }
+        ],
+        "structuredContent": null,
+        "isError": true
+      },
+      "error": null
+    }
+  ]
+}
