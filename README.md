@@ -380,6 +380,15 @@ docker build --platform linux/amd64 -f Dockerfile -t infiniflow/ragflow:nightly 
 - [References](https://ragflow.io/docs/dev/category/references)
 - [FAQs](https://ragflow.io/docs/dev/faq)
 
+## 🛠️ Secondary Development (This Repository)
+
+This repository is a secondary-development fork of RAGFlow `v0.21.1`. Custom extensions live alongside upstream code.
+
+- [Secondary Development Changelog](./docs/develop/SECONDARY_DEV_CHANGELOG.md) — full diff vs upstream v0.21.1, upgrade guide, conflict risk table
+- [Extensions Index](./extensions/README.md) — list of all custom modules and scripts
+- [How to Start (Local Dev)](./docs/guides/how_to_start.md) — local backend + Vue frontend startup
+- [LangChain Agent](./langchain_agent/README.md) — custom multi-agent service with Supabase memory
+
 ## 📜 Roadmap
 
 See the [RAGFlow Roadmap 2025](https://github.com/infiniflow/ragflow/issues/4214)

@@ -119,8 +119,7 @@ Common api.db imports that should move to neutral core:
 
 **Files to modify:**
 - `docker/service_conf.yaml.template`
-- `run_mvp_test.sh`
-- `supabase-project/.gitignore`
+- `scripts/run_mvp_test.sh`
 - `sandbox/docker-compose.yml`
 - `docker/launch_backend_service.sh`
 
@@ -140,7 +139,7 @@ Removed hardcoded secrets and improved env-file hygiene without changing busines
 
 | File | Changes |
 |------|---------|
-| `run_mvp_test.sh` | Removed hardcoded SUPABASE_URL, SUPABASE_ANON_KEY, DATASET_IDS; now requires environment variables |
+| `scripts/run_mvp_test.sh` | Removed hardcoded SUPABASE_URL, SUPABASE_ANON_KEY, DATASET_IDS; now requires environment variables |
 | `docker/launch_backend_service.sh` | Removed hardcoded default RAGFLOW_SECRET_KEY; now requires environment variable |
 | `.gitignore` | Added `.env.old` ignore rule |
 
@@ -148,13 +147,13 @@ Removed hardcoded secrets and improved env-file hygiene without changing busines
 
 | File | Purpose |
 |------|---------|
-| `run_mvp_test.env.example` | Template for MVP testing environment variables |
+| `scripts/run_mvp_test.env.example` | Template for MVP testing environment variables |
 
 ### Step-by-Step Changes
 
 #### Step 2.1: Secret closure ✅
 **Fixed hardcoded secrets:**
-- `run_mvp_test.sh`:
+- `scripts/run_mvp_test.sh`:
   - Removed: `SUPABASE_URL="https://onmsolyfvldzgortcvup.supabase.co"`
   - Removed: `SUPABASE_ANON_KEY="sb_publishable_ndYGJtXrYvMRvlUIhm6RrA_X_yGSXXn"`
   - Removed: `RAGFLOW_DATASET_IDS="25b3588a00f611f1b505ac1f6b488f57"`
@@ -182,7 +181,7 @@ Removed hardcoded secrets and improved env-file hygiene without changing busines
 
 | Date | Action | Owner |
 |------|--------|-------|
-| 2026-04-02 | Removed hardcoded Supabase credentials from run_mvp_test.sh | @rebeccaz4 |
+| 2026-04-02 | Removed hardcoded Supabase credentials from scripts/run_mvp_test.sh | @rebeccaz4 |
 | 2026-04-02 | Removed hardcoded RAGFLOW_SECRET_KEY default from launch_backend_service.sh | @rebeccaz4 |
 | 2026-04-02 | **密钥轮换建议**: 请立即更换以下已泄露的密钥 | @rebeccaz4 |
 | | - Supabase project: onmsolyfvldzgortcvup | |

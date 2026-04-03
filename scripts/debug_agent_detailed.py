@@ -4,8 +4,8 @@ import traceback
 import sys
 from pathlib import Path
 
-# 添加项目路径
-sys.path.insert(0, str(Path(__file__).parent))
+# 添加项目根路径（scripts/ 的上一级目录）
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from langchain_agent.config import get_settings
 from langchain_agent.supabase_memory import SupabaseRlsMemory

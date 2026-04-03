@@ -22,8 +22,8 @@ export OPENROUTER_BASE_URL="https://openrouter.ai/api/v1"
 export OPENROUTER_MODEL="qwen/qwen3-30b-a3b-thinking-2507"
 export LANGCHAIN_AGENT_MODE="tool_calling"
 
-# 进入项目目录
-cd "$(cd "$(dirname "$0")" && pwd)"
+# 进入项目根目录（scripts/ 的上一级）
+cd "$(cd "$(dirname "$0")/.." && pwd)"
 
 # 运行测试
 echo "======================================"

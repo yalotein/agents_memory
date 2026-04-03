@@ -44,7 +44,7 @@ Expected: PASS (or only pre-existing failures documented).
 
 **Files:**
 - Modify: `docker/service_conf.yaml.template`
-- Modify: `run_mvp_test.sh`
+- Modify: `scripts/run_mvp_test.sh`
 - Modify: `supabase-project/.gitignore`
 - Modify: `sandbox/docker-compose.yml`
 - Modify: `docker/launch_backend_service.sh`

@@ -12,7 +12,12 @@ docs/
 ├── runbooks/         # Operational procedures and troubleshooting
 ├── modules/          # Module-specific documentation
 ├── operations/       # Deployment and operations guides
+├── proposals/        # Design proposals (LangChain agent, etc.)
+├── guides/           # How-to guides (startup, migration, etc.)
+├── assets/
+│   └── screenshots/  # Screenshot assets (consolidated)
 └── develop/          # Development internals
+    ├── SECONDARY_DEV_CHANGELOG.md  ← diff vs upstream RAGFlow v0.21.1
     ├── api-internals/
     └── knowledge-subsystem/
 ```
@@ -23,6 +28,7 @@ docs/
 - **Operations** → See [operations/README.md](operations/README.md)
 - **Architecture Decisions** → See [adr/000-template.md](adr/000-template.md)
 - **Current Plans** → See [plans/](../plans/)
+- **Secondary Development Changelog** → See [develop/SECONDARY_DEV_CHANGELOG.md](develop/SECONDARY_DEV_CHANGELOG.md)
 
 ## Documentation Types
 
