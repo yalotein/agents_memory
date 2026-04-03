@@ -64,6 +64,10 @@
 - 🔧 [Build a docker image without embedding models](#-build-a-docker-image-without-embedding-models)
 - 🔧 [Build a docker image including embedding models](#-build-a-docker-image-including-embedding-models)
 - 🔨 [Launch service from source for development](#-launch-service-from-source-for-development)
+- 🧭 [Team Guide for This Repo](#-team-guide-for-this-repo)
+- 🔄 [Migration & Upstream Sync Workflow](#-migration--upstream-sync-workflow)
+- 🧪 [Workflow Upgrade Checklist](#-workflow-upgrade-checklist)
+- 🚀 [Deployment Paths](#-deployment-paths)
 - 📚 [Documentation](#-documentation)
 - 📜 [Roadmap](#-roadmap)
 - 🏄 [Community](#-community)
@@ -369,6 +373,64 @@ docker build --platform linux/amd64 -f Dockerfile -t infiniflow/ragflow:nightly 
    ```bash
    pkill -f "ragflow_server.py|task_executor.py"
    ```
+
+## 🧭 Team Guide for This Repo
+
+This repository is a **secondary-development fork** of upstream RAGFlow `v0.21.1`.
+
+- **Upstream baseline:** RAGFlow `v0.21.1` (`de24e74b4c90ec154965c1bc7dc7a0fe79e669a1`)
+- **Goal of this repo:** keep upstream RAGFlow usable while adding custom business extensions (LangChain agent, Vue frontend, MCP testing, infra utilities)
+- **Where custom work is indexed:** [`./extensions/README.md`](./extensions/README.md)
+- **Where full upstream diff log is maintained:** [`./docs/develop/SECONDARY_DEV_CHANGELOG.md`](./docs/develop/SECONDARY_DEV_CHANGELOG.md)
+
+## 🔄 Migration & Upstream Sync Workflow
+
+When upstream RAGFlow releases a new version, sync with this process:
+
+1. Fetch new upstream tag.
+2. Compare upstream changes vs current baseline.
+3. Merge in a dedicated upgrade branch.
+4. Resolve conflicts with priority on high-risk files listed in the changelog.
+5. Run validation and update the secondary-development changelog.
+
+Reference (detailed commands + risk files):
+- [`./docs/develop/SECONDARY_DEV_CHANGELOG.md`](./docs/develop/SECONDARY_DEV_CHANGELOG.md)
+
+## 🧪 Workflow Upgrade Checklist
+
+Use this checklist whenever doing version sync or major refactors:
+
+- [ ] Confirm upstream target version/tag
+- [ ] Open dedicated branch (for example: `upgrade/ragflow-vX.Y.Z`)
+- [ ] Follow migration steps in `SECONDARY_DEV_CHANGELOG.md`
+- [ ] Re-run dependency boundary check: `bash scripts/check_dependencies.sh`
+- [ ] Re-run critical tests (HTTP + SDK + MCP paths)
+- [ ] Update changelog sections:
+  - added custom files
+  - modified upstream files
+  - deleted upstream files
+  - high-risk conflict files
+
+## 🚀 Deployment Paths
+
+This repo supports three common deployment/run paths:
+
+1. **Docker deployment (recommended for stable environments)**
+   - Use `docker/docker-compose.yml`
+   - Configure env via `docker/.env` and `docker/service_conf.yaml.template`
+
+2. **Source-code backend deployment (development)**
+   - Start dependencies with `docker/docker-compose-base.yml`
+   - Launch backend via `bash docker/launch_backend_service.sh`
+   - Start task executor + API server from source
+
+3. **Frontend deployment**
+   - React/Umi frontend (`web/`) or custom Vue frontend (`knowledge/frontend-vue/`)
+   - Optional: serve Vue dist from backend (`RAGFLOW_SERVE_FRONTEND=1`)
+
+Detailed runbook:
+- [`./docs/guides/how_to_start.md`](./docs/guides/how_to_start.md)
+- [`./docker/README.md`](./docker/README.md)
 
 ## 📚 Documentation
 
