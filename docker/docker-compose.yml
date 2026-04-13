@@ -1,0 +1,203 @@
+# agents_memory Base Docker Compose Configuration
+# Version: 0.1.0
+# Description: Base services for agents_memory project
+#
+# This file contains common service definitions used across all environments.
+# Use docker-compose.dev.yml or docker-compose.prod.yml for environment-specific overrides.
+#
+# Usage:
+#   Development: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#   Production:  docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+services:
+  # ============================================
+  # RAGFlow Core Services
+  # ============================================
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: agents_memory_postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-ragflow}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      TZ: ${TZ:-Asia/Shanghai}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: agents_memory_redis
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: agents_memory_minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  # ============================================
+  # Supabase Integration
+  # ============================================
+
+  supabase_db:
+    image: supabase/postgres:15.1.0.147
+    container_name: agents_memory_supabase_db
+    environment:
+      POSTGRES_DB: ${SUPABASE_DB:-supabase}
+      POSTGRES_USER: ${SUPABASE_USER:-postgres}
+      POSTGRES_PASSWORD: ${SUPABASE_PASSWORD:-postgres}
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - supabase_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "${SUPABASE_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  supabase_auth:
+    image: supabase/gotrue:v2.138.3
+    container_name: agents_memory_supabase_auth
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      DATABASE_URL: postgres://${SUPABASE_USER:-postgres}:${SUPABASE_PASSWORD:-postgres}@supabase_db:5432/${SUPABASE_DB:-supabase}
+      GOTRUE_SITE_URL: ${SITE_URL:-http://localhost:3000}
+      GOTRUE_JWT_SECRET: ${SUPABASE_JWT_SECRET:-your-jwt-secret}
+    depends_on:
+      supabase_db:
+        condition: service_healthy
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  supabase_rest:
+    image: postgrest/postgrest:v12.0.1
+    container_name: agents_memory_supabase_rest
+    environment:
+      PGRST_DB_URI: postgres://${SUPABASE_USER:-postgres}:${SUPABASE_PASSWORD:-postgres}@supabase_db:5432/${SUPABASE_DB:-supabase}
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET:-your-jwt-secret}
+    depends_on:
+      supabase_db:
+        condition: service_healthy
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  supabase_realtime:
+    image: supabase/realtime:v2.25.29
+    container_name: agents_memory_supabase_realtime
+    environment:
+      PORT: 4000
+      DB_HOST: supabase_db
+      DB_PORT: 5432
+      DB_USER: ${SUPABASE_USER:-postgres}
+      DB_PASSWORD: ${SUPABASE_PASSWORD:-postgres}
+      DB_NAME: ${SUPABASE_DB:-supabase}
+      SLOT_NAME: supabase_realtime
+      JWT_SECRET: ${SUPABASE_JWT_SECRET:-your-jwt-secret}
+    depends_on:
+      supabase_db:
+        condition: service_healthy
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  # ============================================
+  # Monitoring (Optional)
+  # ============================================
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: agents_memory_prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+    profiles:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: agents_memory_grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: false
+    volumes:
+      - grafana_data:/var/lib/grafana
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+    profiles:
+      - monitoring
+
+# ============================================
+# Networks
+# ============================================
+
+networks:
+  agents_memory_network:
+    name: agents_memory_network
+    driver: bridge
+
+# ============================================
+# Volumes
+# ============================================
+
+volumes:
+  postgres_data:
+    name: agents_memory_postgres_data
+  redis_data:
+    name: agents_memory_redis_data
+  minio_data:
+    name: agents_memory_minio_data
+  supabase_db_data:
+    name: agents_memory_supabase_db_data
+  prometheus_data:
+    name: agents_memory_prometheus_data
+  grafana_data:
+    name: agents_memory_grafana_data

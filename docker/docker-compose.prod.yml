@@ -1,0 +1,268 @@
+# agents_memory Production Docker Compose Configuration
+# Version: 0.1.0
+# Description: Production environment overrides
+#
+# This file extends docker-compose.yml with production-specific configurations.
+# Features:
+#   - Resource limits
+#   - Health checks
+#   - Security hardening
+#   - Logging configuration
+#   - No volume mounts (use images)
+#   - Restart policies
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+services:
+  # ============================================
+  # RAGFlow Production Services
+  # ============================================
+
+  ragflow_api:
+    image: ${REGISTRY:-localhost}/agents_memory/ragflow-api:${VERSION:-latest}
+    container_name: agents_memory_ragflow_api_prod
+    environment:
+      PYTHONUNBUFFERED: 1
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RAGFLOW_API_URL: ${RAGFLOW_API_URL}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+    deploy:
+      resources:
+        limits:
+          cpus: '${RAGFLOW_API_CPUS:-2}'
+          memory: ${RAGFLOW_API_MEMORY:-4G}
+        reservations:
+          cpus: '${RAGFLOW_API_CPUS_RESERVE:-0.5}'
+          memory: ${RAGFLOW_API_MEMORY_RESERVE:-1G}
+      replicas: ${RAGFLOW_API_REPLICAS:-1}
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - agents_memory_network
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  ragflow_worker:
+    image: ${REGISTRY:-localhost}/agents_memory/ragflow-worker:${VERSION:-latest}
+    container_name: agents_memory_ragflow_worker_prod
+    environment:
+      PYTHONUNBUFFERED: 1
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+    deploy:
+      resources:
+        limits:
+          cpus: '${RAGFLOW_WORKER_CPUS:-1}'
+          memory: ${RAGFLOW_WORKER_MEMORY:-2G}
+        reservations:
+          cpus: '${RAGFLOW_WORKER_CPUS_RESERVE:-0.25}'
+          memory: ${RAGFLOW_WORKER_MEMORY_RESERVE:-512M}'
+      replicas: ${RAGFLOW_WORKER_REPLICAS:-2}
+    healthcheck:
+      test: ["CMD", "ps aux | grep '[c]elery'"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - agents_memory_network
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ============================================
+  # Custom Extensions - Production
+  # ============================================
+
+  langchain_agent:
+    image: ${REGISTRY:-localhost}/agents_memory/langchain-agent:${VERSION:-latest}
+    container_name: agents_memory_langchain_agent_prod
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      RAGFLOW_API_URL: http://ragflow_api:80
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY}
+      LANGCHAIN_TRACING_V2: ${LANGCHAIN_TRACING_V2:-true}
+    deploy:
+      resources:
+        limits:
+          cpus: '${LANGCHAIN_AGENT_CPUS:-1}'
+          memory: ${LANGCHAIN_AGENT_MEMORY:-2G}
+        reservations:
+          cpus: '${LANGCHAIN_AGENT_CPUS_RESERVE:-0.25}'
+          memory: ${LANGCHAIN_AGENT_MEMORY_RESERVE:-512M}'
+      replicas: ${LANGCHAIN_AGENT_REPLICAS:-1}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    depends_on:
+      ragflow_api:
+        condition: service_healthy
+    networks:
+      - agents_memory_network
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ============================================
+  # Production Services Hardening
+  # ============================================
+
+  postgres:
+    deploy:
+      resources:
+        limits:
+          cpus: '${POSTGRES_CPUS:-2}'
+          memory: ${POSTGRES_MEMORY:-4G}
+        reservations:
+          cpus: '${POSTGRES_CPUS_RESERVE:-0.5}'
+          memory: ${POSTGRES_MEMORY_RESERVE:-1G}'
+    environment:
+      POSTGRES_SHARED_BUFFERS: ${POSTGRES_SHARED_BUFFERS:-256MB}
+      POSTGRES_EFFECTIVE_CACHE_SIZE: ${POSTGRES_EFFECTIVE_CACHE_SIZE:-1GB}
+      POSTGRES_MAINTENANCE_WORK_MEM: ${POSTGRES_MAINTENANCE_WORK_MEM:-64MB}
+      POSTGRES_WORK_MEM: ${POSTGRES_WORK_MEM:-16MB}
+    networks:
+      - agents_memory_network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    deploy:
+      resources:
+        limits:
+          cpus: '${REDIS_CPUS:-0.5}'
+          memory: ${REDIS_MEMORY:-512M}
+        reservations:
+          cpus: '${REDIS_CPUS_RESERVE:-0.1}'
+          memory: ${REDIS_MEMORY_RESERVE:-128M}'
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD} --maxmemory ${REDIS_MAX_MEMORY:-256mb} --maxmemory-policy allkeys-lru
+    networks:
+      - agents_memory_network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  minio:
+    deploy:
+      resources:
+        limits:
+          cpus: '${MINIO_CPUS:-1}'
+          memory: ${MINIO_MEMORY:-1G}
+        reservations:
+          cpus: '${MINIO_CPUS_RESERVE:-0.25}'
+          memory: ${MINIO_MEMORY_RESERVE:-256M}'
+    environment:
+      MINIO_PROMETHEUS_AUTH_TYPE: public
+    networks:
+      - agents_memory_network
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ============================================
+  # Monitoring - Production
+  # ============================================
+
+  prometheus:
+    deploy:
+      resources:
+        limits:
+          cpus: '${PROMETHEUS_CPUS:-0.5}'
+          memory: ${PROMETHEUS_MEMORY:-1G}
+        reservations:
+          cpus: '${PROMETHEUS_CPUS_RESERVE:-0.1}'
+          memory: ${PROMETHEUS_MEMORY_RESERVE:-256M}'
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=${PROMETHEUS_RETENTION:-15d}'
+      - '--web.enable-lifecycle'
+    networks:
+      - agents_memory_network
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  grafana:
+    deploy:
+      resources:
+        limits:
+          cpus: '${GRAFANA_CPUS:-0.5}'
+          memory: ${GRAFANA_MEMORY:-512M}
+        reservations:
+          cpus: '${GRAFANA_CPUS_RESERVE:-0.1}'
+          memory: ${GRAFANA_MEMORY_RESERVE:-128M}'
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_INSTALL_PLUGINS: ${GRAFANA_PLUGINS}
+      GF_SERVER_ROOT_URL: ${GRAFANA_URL:-http://localhost:3000}
+    networks:
+      - agents_memory_network
+    restart: always
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+# ============================================
+# Production Networks
+# ============================================
+
+networks:
+  agents_memory_network:
+    name: agents_memory_network_prod
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: br_agents_memory_prod
+    ipam:
+      config:
+        - subnet: ${DOCKER_SUBNET:-172.20.0.0/16}

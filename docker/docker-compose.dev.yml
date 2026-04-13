@@ -1,0 +1,137 @@
+# agents_memory Development Docker Compose Configuration
+# Version: 0.1.0
+# Description: Development environment overrides
+#
+# This file extends docker-compose.yml with development-specific configurations.
+# Features:
+#   - Hot-reload for code changes
+#   - Debug ports exposed
+#   - Volume mounts for live coding
+#   - Enhanced logging
+#   - Development tools
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+
+services:
+  # ============================================
+  # RAGFlow Development Services
+  # ============================================
+
+  ragflow_api:
+    build:
+      context: ../ragflow
+      dockerfile: docker/Dockerfile.api
+      target: development
+    container_name: agents_memory_ragflow_api_dev
+    environment:
+      PYTHONUNBUFFERED: 1
+      LOG_LEVEL: DEBUG
+      RAGFLOW_API_URL: http://localhost:80
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ragflow}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis}@redis:6379/0
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    volumes:
+      # Mount source code for hot-reload
+      - ../ragflow/api:/app/ragflow/api:ro
+      - ../ragflow/rag:/app/ragflow/rag:ro
+      - ../ragflow/agent:/app/ragflow/agent:ro
+      # Mount custom extensions
+      - ../extensions/custom-services/langchain_agent:/app/extensions/langchain_agent:ro
+      - ../extensions/integrations/supabase:/app/extensions/supabase:ro
+    ports:
+      - "80:80"
+      - "5678:5678"  # Debugpy port
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  ragflow_worker:
+    build:
+      context: ../ragflow
+      dockerfile: docker/Dockerfile.worker
+      target: development
+    container_name: agents_memory_ragflow_worker_dev
+    environment:
+      PYTHONUNBUFFERED: 1
+      LOG_LEVEL: DEBUG
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ragflow}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis}@redis:6379/0
+    volumes:
+      - ../ragflow:/app/ragflow:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  # ============================================
+  # Custom Extensions - Development
+  # ============================================
+
+  langchain_agent:
+    build:
+      context: ../extensions/custom-services/langchain_agent
+      dockerfile: Dockerfile
+      target: development
+    container_name: agents_memory_langchain_agent_dev
+    environment:
+      PYTHONUNBUFFERED: 1
+      LOG_LEVEL: DEBUG
+      RAGFLOW_API_URL: http://ragflow_api:80
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      LANGCHAIN_API_KEY: ${LANGCHAIN_API_KEY}
+      LANGCHAIN_TRACING_V2: ${LANGCHAIN_TRACING_V2:-false}
+    volumes:
+      - ../extensions/custom-services/langchain_agent:/app:ro
+    ports:
+      - "8001:8000"
+    depends_on:
+      - ragflow_api
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  # ============================================
+  # Development Tools
+  # ============================================
+
+  adminer:
+    image: adminer:latest
+    container_name: agents_memory_adminer
+    ports:
+      - "8080:8080"
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+  redis_insight:
+    image: redislabs/redisinsight:latest
+    container_name: agents_memory_redis_insight
+    ports:
+      - "8001:8001"
+    volumes:
+      - redis_insight_data:/db
+    networks:
+      - agents_memory_network
+    restart: unless-stopped
+
+# ============================================
+# Development Volumes
+# ============================================
+
+volumes:
+  redis_insight_data:
+    name: agents_memory_redis_insight_data

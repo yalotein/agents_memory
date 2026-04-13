@@ -1,0 +1,126 @@
+{
+  "timestamp": "2026-03-04T05:44:20.089257",
+  "code_metrics": {
+    "total_files": 15,
+    "total_lines_of_code": 2691,
+    "total_classes": 33,
+    "total_functions": 50,
+    "async_files": 0,
+    "error_handling_files": 6,
+    "avg_loc_per_file": 179.4,
+    "top_dependencies": {
+      "typing": 12,
+      "dataclasses": 9,
+      "json": 7,
+      "pathlib": 5,
+      "ragflow_mcp": 5,
+      "asyncio": 4,
+      "supabase_memory": 4,
+      "config": 4,
+      "datetime": 3,
+      "mcp": 2
+    }
+  },
+  "dependencies": {
+    "external_dependencies": [
+      "typing",
+      "dataclasses",
+      "json",
+      "pathlib",
+      "ragflow_mcp",
+      "asyncio",
+      "supabase_memory",
+      "config",
+      "datetime",
+      "mcp"
+    ],
+    "dependency_summary": {
+      "total_unique": 10,
+      "most_used": [
+        "typing",
+        "dataclasses",
+        "json",
+        "pathlib",
+        "ragflow_mcp"
+      ]
+    }
+  },
+  "performance_baseline": {
+    "current_architecture": {
+      "components": [
+        {
+          "file": "agent_runner.py",
+          "description": "Agent 执行器",
+          "async": true,
+          "uses_langchain": true,
+          "uses_supabase": true
+        },
+        {
+          "file": "supabase_memory.py",
+          "description": "历史存储",
+          "async": true,
+          "uses_langchain": false,
+          "uses_supabase": true
+        },
+        {
+          "file": "api.py",
+          "description": "API 服务",
+          "async": true,
+          "uses_langchain": true,
+          "uses_supabase": true
+        },
+        {
+          "file": "config.py",
+          "description": "配置管理",
+          "async": false,
+          "uses_langchain": true,
+          "uses_supabase": true
+        }
+      ],
+      "data_flow": [],
+      "storage": []
+    },
+    "bottlenecks": [
+      {
+        "component": "Agent 执行器",
+        "issue": "使用旧版 AgentExecutor",
+        "severity": "high",
+        "recommendation": "迁移到 LangGraph StateGraph",
+        "phase": "1.2"
+      }
+    ],
+    "performance_estimates": {
+      "p50_latency_ms": {
+        "estimated": 1500,
+        "note": "估算值：包含数据库查询 + LLM 调用"
+      },
+      "p95_latency_ms": {
+        "estimated": 3000,
+        "note": "估算值：考虑网络延迟"
+      },
+      "concurrent_capacity": {
+        "estimated": 50,
+        "note": "估算值：受数据库连接限制"
+      },
+      "cache_hit_rate": {
+        "estimated": 0,
+        "note": "当前无缓存"
+      }
+    }
+  },
+  "optimization_opportunities": [
+    "🎯 [HIGH] Agent 执行器: 使用旧版 AgentExecutor -> 迁移到 LangGraph StateGraph (Phase 1.2)",
+    "💡 部分代码未使用异步，可考虑改造以提升并发性能",
+    "💡 部分代码缺少错误处理，建议增强健壮性"
+  ],
+  "phase_0_recommendations": [
+    "✅ 环境准备已就绪",
+    "📊 代码分析完成",
+    "🔍 已识别 1 个主要瓶颈",
+    "",
+    "下一步行动:",
+    "  1. 配置环境变量（复制 .env.example 为 .env）",
+    "  2. 启动 Supabase 服务（如需测试数据库性能）",
+    "  3. 开始 Phase 1.1: 实现 SupabaseChatMessageHistory"
+  ]
+}

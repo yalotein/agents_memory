@@ -1,0 +1,49 @@
+# .gitmodules - Git Submodules Configuration
+#
+# IMPORTANT: agents_memory uses a FORK architecture, NOT submodules!
+#
+# This file exists only for documentation purposes to clarify:
+# - ragflow/ is NOT a submodule
+# - ragflow/ is a separate git repository (your fork)
+# - Use Git remotes for upstream synchronization
+#
+# Architecture:
+#   agents_memory/
+#   ├── ragflow/          ← Your fork (separate git repo)
+#   │   ├── .git/         ← Separate git history
+#   │   └── ...
+#   └── extensions/       ← Your custom code
+#
+# Git Remotes Configuration:
+#   cd ragflow
+#   git remote -v
+#   origin        https://github.com/YOUR_USERNAME/ragflow.git (fetch)
+#   origin        https://github.com/YOUR_USERNAME/ragflow.git (push)
+#   upstream      https://github.com/infiniflow/ragflow.git (fetch)
+#   upstream      https://github.com/infiniflow/ragflow.git (push)
+#
+# Synchronization Workflow:
+#   1. cd ragflow
+#   2. git fetch upstream
+#   3. git checkout main
+#   4. git merge upstream/main
+#   5. # Resolve conflicts if any
+#   6. git push origin main
+#
+# Why NOT Git Submodules?
+#   ❌ Submodules add complexity for contributors
+#   ❌ Submodules require explicit initialization/update
+#   ❌ Submodules make development workflow slower
+#   ❌ Submodules don't allow easy upstream contribution
+#
+# Why Fork Architecture?
+#   ✅ Simple and familiar Git workflow
+#   ✅ Easy upstream synchronization
+#   ✅ Can contribute back to RAGFlow via PRs
+#   ✅ Full control over RAGFlow version
+#   ✅ No extra commands for contributors
+#
+# For more information, see:
+#   - ADR-001: Why Fork RAGFlow
+#   - docs/guides/getting-started.md
+#   - docs/guides/development-workflow.md
