@@ -21,6 +21,8 @@ Calls:
 
 from __future__ import annotations
 
+import logging
+import os
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
@@ -39,6 +41,13 @@ from .models import (
 )
 from .ragflow_mcp import RagflowMcpError, RagflowMcpTransportError, RagflowMcpToolError, RagflowMcpClient
 from .supabase_memory import SupabaseAuthError, SupabaseRequestError, SupabaseRlsMemory
+
+# A2A 相关导入
+from extensions.a2a.server import app as a2a_app, init_registry, register_handler
+from extensions.a2a.models import A2ARequest
+from . import a2a_handlers
+
+logger = logging.getLogger(__name__)
 
 
 def _extract_bearer_token(authorization: str | None) -> str:
@@ -59,6 +68,35 @@ def create_app() -> FastAPI:
     ragflow = RagflowMcpClient(mcp_url=s.ragflow_mcp_url)
     chat_chain = build_chat_chain(memory=memory, ragflow=ragflow, default_dataset_ids=s.ragflow_dataset_ids)
     true_agent = EnhancedTrueAgent(settings=s, memory=memory, ragflow=ragflow)
+
+    # ========== A2A 初始化 ==========
+    # 初始化 A2A Registry
+    a2a_config_path = os.getenv("A2A_CONFIG_PATH", "config/agents.yaml")
+    my_agent_id = os.getenv("A2A_AGENT_ID", "ragflow_agent")
+
+    try:
+        registry = init_registry(config_path=a2a_config_path, my_agent_id=my_agent_id)
+        logger.info(f"A2A Registry initialized: agent_id={my_agent_id}, config={a2a_config_path}")
+    except Exception as e:
+        logger.warning(f"A2A Registry initialization failed: {e}. A2A features may be limited.")
+
+    # 初始化 A2A Handlers
+    try:
+        a2a_handlers.init_a2a_handlers(agent=true_agent, ragflow=ragflow)
+
+        # 注册 A2A Handlers
+        for action_name in a2a_handlers.list_actions():
+            handler = a2a_handlers.get_handler(action_name)
+            if handler:
+                register_handler(action_name, handler)
+                logger.info(f"Registered A2A handler: {action_name}")
+    except Exception as e:
+        logger.warning(f"A2A Handlers initialization failed: {e}")
+
+    # 挂载 A2A Server 到 /a2a 路径
+    app.mount("/a2a", a2a_app)
+    logger.info("A2A Server mounted at /a2a")
+    # ========== A2A 初始化结束 ==========
 
     async def _jwt_dep(authorization: str | None = Header(default=None, alias="Authorization")) -> str:
         return _extract_bearer_token(authorization)

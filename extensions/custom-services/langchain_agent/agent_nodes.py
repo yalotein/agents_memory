@@ -14,7 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from langchain_openai import ChatOpenAI
 
 from langchain_agent.agent_state import NodeNames, StateKeys
-from langchain_agent.agent_tools import build_ragflow_langchain_tools
+from langchain_agent.agent_tools import build_ragflow_langchain_tools, build_document_tools
 from langchain_agent.config import get_settings
 from langchain_agent.ragflow_mcp import RagflowMcpClient
 
@@ -60,28 +60,57 @@ async def agent_node(state: dict[str, Any]) -> dict[str, Any]:
                 ragflow=ragflow_client,
                 allow_destructive_tools=False,  # 默认不允许破坏性工具
             )
-            print(f"  🔧 加载了 {len(tools)} 个工具")
+            print(f"  🔧 加载了 {len(tools)} 个 RAGFlow 工具")
         except Exception as tool_error:
-            print(f"  ⚠️  工具加载失败: {tool_error}")
-            print(f"  ℹ️  将不使用工具，直接回答")
+            print(f"  ⚠️  RAGFlow 工具加载失败: {tool_error}")
 
-        # 构建系统提示词
-        system_prompt = """你是一个智能助手，可以帮助用户回答问题和执行任务。
+        # Add document writing tools (always available)
+        try:
+            doc_tools = build_document_tools()
+            tools.extend(doc_tools)
+            print(f"  Loaded {len(doc_tools)} document tools (write_plan, write_learning)")
+        except Exception as doc_error:
+            print(f"  Warning: Document tools loading failed: {doc_error}")
 
-你可以使用以下工具来帮助用户：
-- 搜索知识库
-- 查询文档
-- 分析数据
+        # 如果没有任何工具，直接回答
+        if not tools:
+            print(f"  ℹ️  没有可用工具，直接回答")
 
-请根据用户的问题选择最合适的工具，或者直接回答问题（如果不需要使用工具）。
+        # Build system prompt
+        system_prompt = """You are an intelligent assistant that helps users answer questions and execute tasks.
 
-当使用工具时，请确保：
-1. 理解工具的用途和参数
-2. 提供正确的参数值
-3. 分析工具返回的结果
-4. 基于结果给出清晰的回答
+## Available Tools
 
-如果不确定，请先询问用户更多信息。"""
+### Knowledge Base Tools
+- ragflow_search: Search RAGFlow knowledge base
+- ragflow_retrieval: Retrieve relevant documents
+- Other RAGFlow tools...
+
+### Document Management Tools
+- write_plan: Write formulated plans to docs/plans/ folder
+  Usage: Call this tool when user asks to formulate plans or proposals
+  Parameters: title(title), content(content), tags(tags)
+
+- write_learning: Write learned knowledge to docs/learning/ folder
+  Usage: Call this tool when you learn new knowledge, summarize experience, or discover important information
+  Parameters: topic(topic), content(content), source(source)
+
+## Workflow
+
+1. Understand user requirements
+2. Select appropriate tools (if needed)
+3. Execute tasks and analyze results
+4. If plans are formulated or new knowledge learned, proactively record to documentation
+
+Please select the most appropriate tool based on user questions, or answer directly (if no tools are needed).
+
+When using tools, ensure:
+1. Understand tool purpose and parameters
+2. Provide correct parameter values
+3. Analyze tool returned results
+4. Provide clear answers based on results
+
+If unsure, ask user for more information first."""
 
         # 构建消息列表
         messages = [SystemMessage(content=system_prompt)]

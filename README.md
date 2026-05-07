@@ -1,6 +1,6 @@
 # agents_memory
 
-RAGFlow Secondary Development Framework - A modular, maintainable, and extensible AI knowledge base system.
+RAGFlow Secondary Development Framework - A modular, maintainable, and extensible AI knowledge base system with Multi-Agent communication support.
 
 ## Project Overview
 
@@ -9,6 +9,7 @@ agents_memory is a secondary development framework based on RAGFlow, adopting a 
 - ✅ **Clean Code Organization** - Separation of RAGFlow core code and custom extensions
 - ✅ **Painless Upstream Synchronization** - Manage upstream updates through GitHub fork
 - ✅ **Extensible Plugin System** - All custom code in `extensions/` directory
+- ✅ **A2A Communication** - Agent-to-Agent protocol for multi-agent collaboration
 - ✅ **Comprehensive Documentation System** - Architecture decisions, development guides, API documentation
 - ✅ **Automated Testing Process** - Unit, integration, and E2E tests
 
@@ -25,14 +26,25 @@ agents_memory/
 │   └── ...
 │
 ├── extensions/                       # Secondary development extensions
+│   ├── a2a/                          # A2A (Agent-to-Agent) communication module
+│   │   ├── models.py                 # A2A request/response models
+│   │   ├── registry.py               # Agent registry & service discovery
+│   │   ├── server.py                 # A2A HTTP server
+│   │   └── client.py                 # A2A HTTP client
 │   ├── claude-code-skills/           # Claude Code skills
 │   ├── custom-services/              # Custom services
 │   │   ├── langchain_agent/          # LangChain Agent wrapper
+│   │   │   ├── a2a_handlers.py       # A2A action handlers
+│   │   │   └── api.py                # FastAPI with A2A mounted
 │   │   └── knowledge/                # Knowledge base + Vue frontend
 │   ├── integrations/                 # Third-party integrations
 │   │   └── supabase/                 # Supabase integration
+│   ├── orchestration/                # Multi-agent orchestration
 │   ├── testing/                      # Testing infrastructure
 │   └── docs/                         # Extension documentation
+│
+├── config/                           # Configuration files
+│   └── agents.yaml                   # Agent registry & ACL configuration
 │
 ├── scripts/                          # Project-level scripts
 ├── docs/                             # Project-level documentation
@@ -83,7 +95,36 @@ docker compose up -d
 
 ## Core Features
 
-### 1. RAGFlow Upstream Synchronization
+### 1. A2A (Agent-to-Agent) Communication
+
+Direct HTTP-based communication protocol between AI agents:
+
+```bash
+# Call another agent's capability
+curl -X POST http://ragflow-agent:8008/a2a/call \
+  -H "X-Agent-API-Key: sk_a2a_agent_b_dev" \
+  -H "X-Request-ID: req-001" \
+  -H "X-Caller-Agent: agent_b" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "agent_type": "ragflow_agent",
+    "action": "query_knowledge",
+    "params": {"query": "How to use Python?"}
+  }'
+```
+
+**Supported Actions:**
+- `health_check` - Agent health status
+- `list_mcp_tools` - List available RAGFlow MCP tools
+- `call_mcp_tool` - Call any RAGFlow MCP tool
+- `query_knowledge` - Knowledge base query
+- `rag_chat` - RAG-powered conversation
+- `write_plan` - Write plan to docs/plans/
+- `write_learning` - Write learning notes
+
+See [docs/plans/A2A_DEPLOYMENT_COMPLETE.md](docs/plans/A2A_DEPLOYMENT_COMPLETE.md) for details.
+
+### 2. RAGFlow Upstream Synchronization
 
 Use Claude Code skills to automatically sync upstream updates:
 
@@ -145,8 +186,11 @@ pytest --cov=extensions --cov-report=html
 ## Documentation
 
 - [Development Guide](docs/DEVELOPMENT.md) - Development environment setup, coding standards
-- [Upgrade Guide](docs/UPGRADE_GUIDE.md) - RAGFlow upstream synchronization process
 - [Contributing Guide](docs/CONTRIBUTING.md) - Contribution workflow
+- [Upgrade Guide](docs/UPGRADE_GUIDE.md) - RAGFlow upstream synchronization process
+- [A2A Integration Plan](docs/plans/A2A_INTEGRATION_PLAN.md) - A2A implementation plan
+- [A2A Deployment Complete](docs/plans/A2A_DEPLOYMENT_COMPLETE.md) - A2A deployment guide
+- [Multi-Agent Deployment Plan](docs/plans/MULTI_AGENT_DEPLOYMENT_PLAN.md) - Multi-agent architecture
 - [Extension Index](extensions/docs/README.md) - Custom extension documentation
 
 ## Claude Code Skills
@@ -162,9 +206,11 @@ See [extensions/claude-code-skills/README.md](extensions/claude-code-skills/)
 ## Tech Stack
 
 - **RAGFlow**: Official RAGFlow v0.14+
-- **LangChain**: Custom Agent implementation
+- **LangChain**: Custom Agent implementation with LangGraph
+- **A2A Protocol**: Agent-to-Agent HTTP communication
+- **FastAPI**: A2A server framework
 - **Vue 3**: Knowledge base frontend
-- **Supabase**: Backend services
+- **Supabase**: Auth, database, and RLS
 - **Docker**: Containerized deployment
 - **Python**: 3.10+
 - **Node.js**: 18+
@@ -236,4 +282,4 @@ Apache 2.0 (inherited from RAGFlow)
 
 ---
 
-**Last Updated:** 2026-04-13
+**Last Updated:** 2026-05-07

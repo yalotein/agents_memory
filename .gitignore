@@ -308,3 +308,9 @@ dump.rdb
 
 extensions/integrations/supabase/.temp/
 extensions/integrations/supabase/functions/node_modules/
+
+# A2A environment (contains API keys)
+.env.a2a
+
+# Production environment example is OK to commit
+!.env.production.example

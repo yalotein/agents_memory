@@ -1,7 +1,7 @@
 # agents_memory Contributing Guide
 
-**Version**: v0.1.0
-**Last Updated**: 2026-04-13
+**Version**: v0.2.0
+**Last Updated**: 2026-05-07
 
 ---
 
@@ -16,6 +16,7 @@ Thank you for your interest in the agents_memory project! We welcome all forms o
 - [Code of Conduct](#code-of-conduct)
 - [How to Contribute](#how-to-contribute)
 - [Development Workflow](#development-workflow)
+- [A2A Development Guide](#a2a-development-guide)
 - [Code Review](#code-review)
 - [Commit Conventions](#commit-conventions)
 
@@ -281,6 +282,140 @@ Closes #123
 
 ## Screenshots/Demos
 (If there are UI changes, add screenshots or GIFs)
+```
+
+---
+
+## 🤝 A2A Development Guide
+
+### What is A2A?
+
+A2A (Agent-to-Agent) is a communication protocol that allows multiple AI agents to call each other's capabilities directly via HTTP.
+
+### A2A Architecture
+
+```
+Agent A                    Agent B (RAGFlow Agent)
+  │                            │
+  │  HTTP POST /a2a/call       │
+  │  ─────────────────────────▶│
+  │                            │
+  │  A2AResponse               │
+  │  ◀─────────────────────────│
+  │                            │
+```
+
+### Adding a New A2A Handler
+
+**Step 1: Define the handler function in `a2a_handlers.py`**
+
+```python
+from extensions.a2a.models import A2ARequest
+from typing import Dict, Any
+
+async def handle_my_new_action(request: A2ARequest) -> Dict[str, Any]:
+    """Handle my new action.
+
+    Args:
+        request: A2A request with params containing:
+            - param1 (str): Description
+            - param2 (int): Description
+
+    Returns:
+        Dict with action results
+    """
+    param1 = request.params.get("param1")
+    param2 = request.params.get("param2")
+
+    # Your implementation here
+    result = do_something(param1, param2)
+
+    return {"status": "success", "result": result}
+```
+
+**Step 2: Register the handler in `A2A_HANDLERS`**
+
+```python
+# In a2a_handlers.py
+A2A_HANDLERS = {
+    # ... existing handlers ...
+    "my_new_action": handle_my_new_action,
+}
+```
+
+**Step 3: Update `config/agents.yaml` if needed**
+
+```yaml
+agents:
+  my_agent:
+    name: "My Agent"
+    host: "my-agent"
+    port: 8010
+    capabilities:
+      - "my_new_action"  # Add your new capability
+    api_key: "sk_a2a_my_agent_dev"
+
+acl:
+  my_agent:
+    - "ragflow_agent"  # Agents that can call this agent
+```
+
+**Step 4: Test your handler**
+
+```bash
+# Run A2A tests
+./scripts/test_a2a.sh
+
+# Manual test
+curl -X POST http://localhost:8008/a2a/call \
+  -H "X-Agent-API-Key: sk_a2a_agent_b_dev" \
+  -H "X-Request-ID: test-001" \
+  -H "X-Caller-Agent: agent_b" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "agent_type": "ragflow_agent",
+    "action": "my_new_action",
+    "params": {"param1": "value1", "param2": 123}
+  }'
+```
+
+### A2A Best Practices
+
+1. **Always validate input parameters**
+2. **Return consistent response format** (`A2AResponse`)
+3. **Log all A2A calls** for debugging
+4. **Handle errors gracefully** with meaningful messages
+5. **Use type hints** for all handler functions
+6. **Document parameters** in docstrings
+
+### A2A Handler Examples
+
+**Simple query handler:**
+```python
+async def handle_get_status(request: A2ARequest) -> Dict[str, Any]:
+    """Get agent status."""
+    return {
+        "status": "healthy",
+        "version": "1.0.0",
+        "uptime": get_uptime()
+    }
+```
+
+**Complex handler with external calls:**
+```python
+async def handle_process_data(request: A2ARequest) -> Dict[str, Any]:
+    """Process data using external service."""
+    data = request.params.get("data")
+
+    # Call external service
+    result = await external_service.process(data)
+
+    # Transform result
+    return {
+        "processed": True,
+        "result": result,
+        "timestamp": datetime.now().isoformat()
+    }
 ```
 
 ---

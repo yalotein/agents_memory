@@ -1,0 +1,166 @@
+# Docker Compose - Core Components for Multi-Agent Deployment
+#
+# This file defines the core services needed to run the Multi-Agent system.
+# Use: docker-compose -f docker-compose.core.yml up -d
+#
+# Environment variables should be set in .env.production
+
+version: '3.8'
+
+services:
+  # ============================================================
+  # Multi-Agent API Service
+  # ============================================================
+  langchain-agent:
+    build:
+      context: .
+      dockerfile: extensions/custom-services/langchain_agent/Dockerfile
+    container_name: agents_memory_api
+    ports:
+      - "${LANGCHAIN_AGENT_PORT:-8008}:8008"
+    environment:
+      # Agent Configuration
+      - LANGCHAIN_AGENT_MODE=multi_agent
+      - LANGCHAIN_AGENT_HOST=0.0.0.0
+      - LANGCHAIN_AGENT_PORT=8008
+
+      # Database
+      - DATABASE_URL=postgresql://agent:${DB_PASSWORD}@postgres:5432/agents_db
+      - REDIS_URL=redis://redis:6379/0
+
+      # Supabase
+      - SUPABASE_URL=${SUPABASE_URL:-http://supabase:8000}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+
+      # RAGFlow MCP
+      - RAGFLOW_MCP_URL=${RAGFLOW_MCP_URL:-http://ragflow:9382/mcp/}
+      - RAGFLOW_DATASET_IDS=${RAGFLOW_DATASET_IDS:-["dataset1"]}
+
+      # LLM
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - OPENROUTER_MODEL=${OPENROUTER_MODEL:-qwen/qwen3-30b-a3b-thinking-2507}
+
+      # API Keys
+      - API_KEY_INTERNAL=${API_KEY_INTERNAL}
+      - API_KEY_EXTERNAL=${API_KEY_EXTERNAL}
+      - API_KEY_WEB=${API_KEY_WEB}
+
+      # Object Storage
+      - MINIO_ENDPOINT=minio:9000
+      - MINIO_ACCESS_KEY=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-minioadmin}
+      - MINIO_BUCKET=${MINIO_BUCKET:-agent-storage}
+
+      # A2A (Agent-to-Agent) Communication
+      - A2A_AGENT_ID=${A2A_AGENT_ID:-ragflow_agent}
+      - A2A_API_KEY=${A2A_API_KEY:-sk_a2a_ragflow_agent_dev}
+      - A2A_CONFIG_PATH=${A2A_CONFIG_PATH:-/app/config/agents.yaml}
+
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+    volumes:
+      - ./extensions:/app/extensions:ro
+      - ./config:/app/config:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8008/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================================
+  # PostgreSQL with pgvector
+  # ============================================================
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: agents_memory_postgres
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      - POSTGRES_USER=agent
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - POSTGRES_DB=agents_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agent -d agents_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================
+  # Redis - Cache and Queue
+  # ============================================================
+  redis:
+    image: redis:7-alpine
+    container_name: agents_memory_redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-}
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================
+  # MinIO - Object Storage
+  # ============================================================
+  minio:
+    image: minio/minio:latest
+    container_name: agents_memory_minio
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-minioadmin}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-minioadmin}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ============================================================
+  # Supabase (Optional - for auth and request tracking)
+  # ============================================================
+  supabase:
+    image: supabase/postgres:latest
+    container_name: agents_memory_supabase
+    ports:
+      - "${SUPABASE_PORT:-8000}:8000"
+    environment:
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+      - JWT_SECRET=${SUPABASE_JWT_SECRET}
+      - ANON_KEY=${SUPABASE_ANON_KEY}
+      - SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+    volumes:
+      - supabase_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    profiles:
+      - optional  # Only start with --profile optional
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  minio_data:
+    driver: local
+  supabase_data:
+    driver: local
+
+networks:
+  default:
+    name: agents_memory_network

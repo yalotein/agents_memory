@@ -1,7 +1,7 @@
 # agents_memory Development Guide
 
-**Version**: v0.1.0
-**Last Updated**: 2026-04-13
+**Version**: v0.2.0
+**Last Updated**: 2026-05-07
 
 ---
 
@@ -9,6 +9,7 @@
 
 - [Environment Setup](#environment-setup)
 - [Development Workflow](#development-workflow)
+- [A2A Development](#a2a-development)
 - [Coding Standards](#coding-standards)
 - [Testing Strategy](#testing-strategy)
 - [Debugging Tips](#debugging-tips)
@@ -159,6 +160,140 @@ git commit -m "feat: add my extension
 # Push
 git push origin feature/<feature-name>
 ```
+
+---
+
+## 🤝 A2A Development
+
+### What is A2A?
+
+A2A (Agent-to-Agent) enables direct HTTP communication between AI agents. See [docs/plans/MULTI_AGENT_DEPLOYMENT_PLAN.md](../docs/plans/MULTI_AGENT_DEPLOYMENT_PLAN.md) for details.
+
+### A2A Project Structure
+
+```
+extensions/
+├── a2a/                              # A2A communication module
+│   ├── __init__.py
+│   ├── models.py                      # A2ARequest/A2AResponse models
+│   ├── registry.py                    # Agent registry (service discovery)
+│   ├── server.py                      # A2A Server (/a2a/call endpoint)
+│   └── client.py                      # A2A Client (call other agents)
+│
+└── custom-services/
+    └── langchain_agent/
+        └── a2a_handlers.py            # A2A action handlers
+
+config/
+└── agents.yaml                        # Agent configuration & ACL
+
+scripts/
+└── test_a2a.sh                        # A2A deployment test script
+```
+
+### A2A Environment Setup
+
+```bash
+# 1. Set A2A environment variables
+export A2A_AGENT_ID=ragflow_agent
+export A2A_API_KEY=sk_a2a_ragflow_agent_dev
+export A2A_CONFIG_PATH=/app/config/agents.yaml
+
+# Or use the provided .env file
+source .env.a2a
+
+# 2. Verify agent configuration
+cat config/agents.yaml
+
+# 3. Start services with A2A enabled
+docker compose -f docker-compose.core.yml up -d --build
+
+# 4. Verify A2A is running
+curl http://localhost:8008/a2a/health
+```
+
+### A2A Configuration
+
+**config/agents.yaml:**
+```yaml
+agents:
+  ragflow_agent:
+    name: "RAGFlow Agent"
+    host: "ragflow-agent"
+    port: 8008
+    capabilities:
+      - "knowledge_retrieval"
+      - "rag_chat"
+    api_key: "sk_a2a_ragflow_agent_dev"
+
+  agent_b:
+    name: "Agent B"
+    host: "agent-b"
+    port: 8009
+    api_key: "sk_a2a_agent_b_dev"
+
+# ACL: who can call whom
+acl:
+  ragflow_agent:
+    - "agent_b"      # ragflow_agent can call agent_b
+  agent_b:
+    - "ragflow_agent"  # agent_b can call ragflow_agent
+```
+
+### Testing A2A
+
+```bash
+# Run automated A2A tests
+./scripts/test_a2a.sh
+
+# Manual health check
+curl http://localhost:8008/a2a/health
+
+# List available actions
+curl http://localhost:8008/a2a/actions
+
+# Call an action
+curl -X POST http://localhost:8008/a2a/call \
+  -H "X-Agent-API-Key: sk_a2a_agent_b_dev" \
+  -H "X-Request-ID: test-001" \
+  -H "X-Caller-Agent: agent_b" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "agent_type": "ragflow_agent",
+    "action": "health_check",
+    "params": {}
+  }'
+```
+
+### Available A2A Actions
+
+| Action | Description | Parameters |
+|--------|-------------|------------|
+| `health_check` | Agent health status | None |
+| `list_mcp_tools` | List RAGFlow MCP tools | None |
+| `call_mcp_tool` | Call any RAGFlow MCP tool | tool_name, arguments |
+| `query_knowledge` | Query knowledge base | query, dataset_ids, limit |
+| `rag_chat` | RAG-powered chat | message, session_id |
+| `write_plan` | Write plan to docs/plans/ | title, content, tags |
+| `write_learning` | Write learning notes | topic, content |
+
+### Debugging A2A
+
+**View A2A logs:**
+```bash
+# View agent logs
+docker compose -f docker-compose.core.yml logs -f langchain-agent
+
+# Filter A2A messages
+docker compose -f docker-compose.core.yml logs langchain-agent | grep "A2A"
+```
+
+**Common issues:**
+
+1. **401 Unauthorized** - Check API Key in config/agents.yaml matches X-Agent-API-Key header
+2. **403 Forbidden** - Check ACL configuration allows the caller
+3. **Handler not found** - Verify handler is registered in A2A_HANDLERS
+4. **Connection refused** - Ensure both agents are on the same Docker network
 
 ---
 

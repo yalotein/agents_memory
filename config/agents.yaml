@@ -1,0 +1,71 @@
+# Agent 配置文件
+# 用于 A2A (Agent-to-Agent) 通信的服务发现
+
+agents:
+  # RAGFlow Agent - 知识库检索 Agent
+  ragflow_agent:
+    name: "RAGFlow Agent"
+    host: "ragflow-agent"
+    port: 8008
+    protocol: "http"
+    capabilities:
+      - "knowledge_retrieval"
+      - "rag_chat"
+      - "semantic_search"
+    api_key: "sk_a2a_ragflow_agent_dev"
+    health_check: "/health"
+
+  # Agent B - 数据分析 Agent (示例)
+  agent_b:
+    name: "Agent B"
+    host: "agent-b"
+    port: 8009
+    protocol: "http"
+    capabilities:
+      - "data_analysis"
+      - "report_generation"
+      - "statistics"
+    api_key: "sk_a2a_agent_b_dev"
+    health_check: "/health"
+
+  # Agent C - 代码执行 Agent (示例)
+  agent_c:
+    name: "Agent C"
+    host: "agent-c"
+    port: 8010
+    protocol: "http"
+    capabilities:
+      - "code_execution"
+      - "api_call"
+      - "web_scraping"
+    api_key: "sk_a2a_agent_c_dev"
+    health_check: "/health"
+
+# ACL (Access Control List) - 定义哪些 Agent 可以调用哪些 Agent
+# 格式: caller_agent: [list of callee agents they can call]
+acl:
+  ragflow_agent:
+    - "agent_b"
+    - "agent_c"
+
+  agent_b:
+    - "ragflow_agent"
+    - "agent_c"
+
+  agent_c:
+    - "ragflow_agent"
+    - "agent_b"
+
+# 通用配置
+settings:
+  # 请求超时时间（秒）
+  request_timeout: 30
+
+  # 最大重试次数
+  max_retries: 3
+
+  # 重试延迟（秒）
+  retry_delay: 1.0
+
+  # 是否启用分布式追踪
+  enable_tracing: false
