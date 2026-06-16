@@ -1,0 +1,27 @@
+{
+  "context": {
+    "mcp_url": "http://127.0.0.1:9382/mcp/",
+    "web_base_url": "http://127.0.0.1:9380",
+    "ts": 1770114506,
+    "create_dataset": true,
+    "fixed_dataset_id": "",
+    "cleanup": false,
+    "skip_annotations": false,
+    "test_files": [
+      "/home/xiaozhou/Projects/test_files/csv.csv",
+      "/home/xiaozhou/Projects/test_files/figure.png",
+      "/home/xiaozhou/Projects/test_files/pdf.pdf",
+      "/home/xiaozhou/Projects/test_files/word.docx"
+    ],
+    "ok": false
+  },
+  "records": [
+    {
+      "name": "exception",
+      "ok": false,
+      "latency_ms": null,
+      "detail": null,
+      "error": "ModuleNotFoundError(\"No module named 'api'\")"
+    }
+  ]
+}

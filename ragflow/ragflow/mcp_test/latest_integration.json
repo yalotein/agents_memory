@@ -1,0 +1,393 @@
+{
+  "context": {
+    "mcp_url": "http://127.0.0.1:9382/mcp/",
+    "web_base_url": "http://127.0.0.1:9380",
+    "ts": 1769723032,
+    "create_dataset": true,
+    "fixed_dataset_id": "",
+    "cleanup": false,
+    "skip_annotations": false,
+    "web_auth_obtained": true,
+    "tools_count": 49,
+    "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+    "document_id": "9b376996fd5b11f08be0ac1f6b488f57",
+    "chunk_id": "b5c7283a544f7d4a",
+    "ok": false
+  },
+  "records": [
+    {
+      "name": "web_get_or_create_authorization",
+      "ok": true,
+      "latency_ms": 506,
+      "detail": {
+        "has_token": true
+      },
+      "error": null
+    },
+    {
+      "name": "mcp_list_tools",
+      "ok": true,
+      "latency_ms": 10,
+      "detail": {
+        "tools_count": 49
+      },
+      "error": null
+    },
+    {
+      "name": "ragflow_create_dataset",
+      "ok": true,
+      "latency_ms": 32,
+      "detail": {
+        "code": 0,
+        "data": {
+          "avatar": null,
+          "chunk_count": 0,
+          "chunk_method": "naive",
+          "create_date": "Fri, 30 Jan 2026 05:43:53 GMT",
+          "create_time": 1769723033569,
+          "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+          "description": "created by mcp integration test",
+          "document_count": 0,
+          "embedding_model": "openai/text-embedding-3-large@OpenRouter",
+          "graphrag_task_finish_at": null,
+          "graphrag_task_id": null,
+          "id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+          "language": "English",
+          "mindmap_task_finish_at": null,
+          "mindmap_task_id": null,
+          "name": "mcp-integration-1769723033",
+          "pagerank": 0,
+          "parser_config": {
+            "chunk_token_num": 512,
+            "delimiter": "\\n",
+            "graphrag": {
+              "use_graphrag": false
+            },
+            "html4excel": false,
+            "layout_recognize": "DeepDOC",
+            "raptor": {
+              "use_raptor": false
+            }
+          },
+          "permission": "me",
+          "pipeline_id": null,
+          "raptor_task_finish_at": null,
+          "raptor_task_id": null,
+          "similarity_threshold": 0.2,
+          "status": "1",
+          "tenant_id": "158a1dbeba3711f0bb69ac1f6b488f57",
+          "token_num": 0,
+          "update_date": "Fri, 30 Jan 2026 05:43:53 GMT",
+          "update_time": 1769723033569,
+          "vector_similarity_weight": 0.3
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "ragflow_upload_documents",
+      "ok": true,
+      "latency_ms": 83,
+      "detail": {
+        "code": 0,
+        "data": [
+          {
+            "chunk_method": "naive",
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+            "id": "9b376996fd5b11f08be0ac1f6b488f57",
+            "location": "ragflow_test.txt",
+            "name": "ragflow_test.txt",
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "pipeline_id": null,
+            "run": "UNSTART",
+            "size": 179,
+            "suffix": "txt",
+            "thumbnail": "",
+            "type": "doc"
+          }
+        ]
+      },
+      "error": null
+    },
+    {
+      "name": "ragflow_list_documents",
+      "ok": true,
+      "latency_ms": 39,
+      "detail": {
+        "code": 0,
+        "data": {
+          "docs": [
+            {
+              "chunk_count": 0,
+              "chunk_method": "naive",
+              "create_date": "Fri, 30 Jan 2026 05:43:53 GMT",
+              "create_time": 1769723033644,
+              "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+              "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+              "id": "9b376996fd5b11f08be0ac1f6b488f57",
+              "location": "ragflow_test.txt",
+              "meta_fields": {},
+              "name": "ragflow_test.txt",
+              "parser_config": {
+                "chunk_token_num": 512,
+                "delimiter": "\\n",
+                "graphrag": {
+                  "use_graphrag": false
+                },
+                "html4excel": false,
+                "layout_recognize": "DeepDOC",
+                "raptor": {
+                  "use_raptor": false
+                }
+              },
+              "pipeline_id": null,
+              "process_begin_at": null,
+              "process_duration": 0.0,
+              "progress": 0.0,
+              "progress_msg": "",
+              "run": "UNSTART",
+              "size": 179,
+              "source_type": "local",
+              "status": "1",
+              "suffix": "txt",
+              "thumbnail": "",
+              "title": null,
+              "token_count": 0,
+              "type": "doc",
+              "update_date": "Fri, 30 Jan 2026 05:43:53 GMT",
+              "update_time": 1769723033644
+            }
+          ],
+          "total": 1
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "ragflow_parse_documents",
+      "ok": true,
+      "latency_ms": 184,
+      "detail": {
+        "code": 0
+      },
+      "error": null
+    },
+    {
+      "name": "ragflow_list_chunks",
+      "ok": true,
+      "latency_ms": 753,
+      "detail": {
+        "code": 0,
+        "data": {
+          "chunks": [
+            {
+              "available": true,
+              "content": "\nThis is the content of a test TXT file.It contains multiple lines for testing chunking and retrieval.Line 3: More test content.Line 4: Even more content for retrieval testing.",
+              "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+              "docnm_kwd": "ragflow_test.txt",
+              "document_id": "9b376996fd5b11f08be0ac1f6b488f57",
+              "id": "88a2cc4a01114ee7",
+              "image_id": "",
+              "important_keywords": [],
+              "positions": [
+                [
+                  2,
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              ],
+              "questions": []
+            }
+          ],
+          "doc": {
+            "chunk_count": 1,
+            "chunk_method": "naive",
+            "create_date": "Fri, 30 Jan 2026 05:43:53 GMT",
+            "create_time": 1769723033644,
+            "created_by": "158a1dbeba3711f0bb69ac1f6b488f57",
+            "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+            "id": "9b376996fd5b11f08be0ac1f6b488f57",
+            "location": "ragflow_test.txt",
+            "meta_fields": {},
+            "name": "ragflow_test.txt",
+            "parser_config": {
+              "chunk_token_num": 512,
+              "delimiter": "\\n",
+              "graphrag": {
+                "use_graphrag": false
+              },
+              "html4excel": false,
+              "layout_recognize": "DeepDOC",
+              "raptor": {
+                "use_raptor": false
+              }
+            },
+            "pipeline_id": null,
+            "process_begin_at": "Fri, 30 Jan 2026 05:43:53 GMT",
+            "process_duration": 7.24263,
+            "progress": 1.0,
+            "progress_msg": "\n05:43:53 Task has been received.\n05:43:56 Page(1~100000001): Start to parse.\n05:43:56 Page(1~100000001): Finish parsing.\n05:43:56 Page(1~100000001): Generate 1 chunks\n05:43:59 Page(1~100000001): Embedding chunks (3.49s)\n05:44:00 Page(1~100000001): Indexing done (0.32s).\n05:44:00 Page(1~100000001): Task done (6.28s)",
+            "run": "DONE",
+            "size": 179,
+            "source_type": "local",
+            "status": "1",
+            "suffix": "txt",
+            "thumbnail": "",
+            "token_count": 44,
+            "type": "doc",
+            "update_date": "Fri, 30 Jan 2026 05:44:00 GMT",
+            "update_time": 1769723040243
+          },
+          "total": 1
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "ragflow_add_chunk",
+      "ok": true,
+      "latency_ms": 1844,
+      "detail": {
+        "code": 0,
+        "data": {
+          "chunk": {
+            "content": "chunk test 0",
+            "create_time": "2026-01-30 05:44:02",
+            "create_timestamp": 1769723042.92235,
+            "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+            "document_id": "9b376996fd5b11f08be0ac1f6b488f57",
+            "id": "b5c7283a544f7d4a",
+            "important_keywords": [],
+            "questions": []
+          }
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "ragflow_update_chunk",
+      "ok": true,
+      "latency_ms": 2185,
+      "detail": {
+        "code": 0
+      },
+      "error": null
+    },
+    {
+      "name": "ragflow_retrieval",
+      "ok": true,
+      "latency_ms": 2288,
+      "detail": {
+        "chunks": [
+          {
+            "content": "chunk test 0 updated",
+            "content_ltks": "chunk test 0 updat",
+            "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+            "doc_type_kwd": "",
+            "document_id": "9b376996fd5b11f08be0ac1f6b488f57",
+            "document_keyword": "ragflow_test.txt",
+            "highlight": "<em>chunk</em> test 0 updat",
+            "id": "b5c7283a544f7d4a",
+            "image_id": "",
+            "important_keywords": [],
+            "positions": [],
+            "similarity": 0.3856137994451325,
+            "term_similarity": 0.25000000075,
+            "vector_similarity": 0.7020459964004419,
+            "dataset_name": "mcp-integration-1769723033",
+            "document_name": "ragflow_test.txt",
+            "document_metadata": {
+              "document_id": "9b376996fd5b11f08be0ac1f6b488f57",
+              "name": "ragflow_test.txt",
+              "location": "ragflow_test.txt",
+              "type": "doc",
+              "size": 179,
+              "chunk_count": 2,
+              "create_date": "Fri, 30 Jan 2026 05:43:53 GMT",
+              "update_date": "Fri, 30 Jan 2026 05:44:04 GMT",
+              "token_count": 54,
+              "thumbnail": "",
+              "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+              "meta_fields": {}
+            }
+          },
+          {
+            "content": "\nThis is the content of a test TXT file.It contains multiple lines for testing chunking and retrieval.Line 3: More test content.Line 4: Even more content for retrieval testing.",
+            "content_ltks": "thi is the content of a test txt file it contain multipl line for test chunk and retriev line 3 more test content line 4 even more content for retriev test",
+            "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+            "doc_type_kwd": "",
+            "document_id": "9b376996fd5b11f08be0ac1f6b488f57",
+            "document_keyword": "ragflow_test.txt",
+            "highlight": "thi is the content of a test txt file it contain multipl line for test <em>chunk</em> and retriev line 3 more",
+            "id": "88a2cc4a01114ee7",
+            "image_id": "",
+            "important_keywords": [],
+            "positions": [
+              [
+                2,
+                1,
+                1,
+                1,
+                1
+              ]
+            ],
+            "similarity": 0.3317315671155194,
+            "term_similarity": 0.25000000075,
+            "vector_similarity": 0.5224385553017312,
+            "dataset_name": "mcp-integration-1769723033",
+            "document_name": "ragflow_test.txt",
+            "document_metadata": {
+              "document_id": "9b376996fd5b11f08be0ac1f6b488f57",
+              "name": "ragflow_test.txt",
+              "location": "ragflow_test.txt",
+              "type": "doc",
+              "size": 179,
+              "chunk_count": 2,
+              "create_date": "Fri, 30 Jan 2026 05:43:53 GMT",
+              "update_date": "Fri, 30 Jan 2026 05:44:04 GMT",
+              "token_count": 54,
+              "thumbnail": "",
+              "dataset_id": "9b2bcba4fd5b11f0bf3cac1f6b488f57",
+              "meta_fields": {}
+            }
+          }
+        ],
+        "pagination": {
+          "page": 1,
+          "page_size": 10,
+          "total_chunks": 2,
+          "total_pages": 1
+        },
+        "query_info": {
+          "question": "chunk",
+          "similarity_threshold": 0.2,
+          "vector_weight": 0.3,
+          "keyword_search": false,
+          "dataset_count": 1
+        }
+      },
+      "error": null
+    },
+    {
+      "name": "exception",
+      "ok": false,
+      "latency_ms": null,
+      "detail": null,
+      "error": "ExceptionGroup('unhandled errors in a TaskGroup', [ExceptionGroup('unhandled errors in a TaskGroup', [TypeError(\"object of type 'NoneType' has no len()\")])])"
+    }
+  ]
+}

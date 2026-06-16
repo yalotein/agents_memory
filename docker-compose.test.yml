@@ -1,0 +1,198 @@
+# agents_memory 真实多智能体测试环境
+# Version: 1.0.0
+# Description: 真实多智能体 A2A 通信测试环境
+#
+# 这个配置创建一个完整的多智能体测试环境，包括：
+# - 3个轻量级 Agent 容器（Alpha, Beta, Gamma）
+# - 共享基础设施（PostgreSQL, Redis, Supabase）
+# - 独立网络用于 A2A 通信
+#
+# Usage:
+#   docker compose -f docker-compose.test.yml up -d --build
+#   docker compose -f docker-compose.test.yml logs -f
+#   docker compose -f docker-compose.test.yml down -v
+
+services:
+  # ============================================
+  # 测试 Agent 容器
+  # ============================================
+
+  agent-alpha:
+    build:
+      context: .
+      dockerfile: extensions/testing/demo_agent/Dockerfile
+    container_name: test_agent_alpha
+    hostname: agent-alpha
+    ports:
+      - "8010:8000"
+    environment:
+      - AGENT_ID=agent_alpha
+      - AGENT_NAME=Alpha
+      - AGENT_PORT=8000
+      - A2A_API_KEY=sk_a2a_agent_alpha_test
+      - A2A_CONFIG_PATH=/app/config/test_agents.yaml
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
+      - REDIS_URL=redis://redis:6379
+      - SUPABASE_URL=http://supabase_rest:3000
+      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./config:/app/config:ro
+      - ./extensions/testing/demo_agent:/app/demo_agent:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - test_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  agent-beta:
+    build:
+      context: .
+      dockerfile: extensions/testing/demo_agent/Dockerfile
+    container_name: test_agent_beta
+    hostname: agent-beta
+    ports:
+      - "8011:8000"
+    environment:
+      - AGENT_ID=agent_beta
+      - AGENT_NAME=Beta
+      - AGENT_PORT=8000
+      - A2A_API_KEY=sk_a2a_agent_beta_test
+      - A2A_CONFIG_PATH=/app/config/test_agents.yaml
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
+      - REDIS_URL=redis://redis:6379
+      - SUPABASE_URL=http://supabase_rest:3000
+      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./config:/app/config:ro
+      - ./extensions/testing/demo_agent:/app/demo_agent:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - test_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  agent-gamma:
+    build:
+      context: .
+      dockerfile: extensions/testing/demo_agent/Dockerfile
+    container_name: test_agent_gamma
+    hostname: agent-gamma
+    ports:
+      - "8012:8000"
+    environment:
+      - AGENT_ID=agent_gamma
+      - AGENT_NAME=Gamma
+      - AGENT_PORT=8000
+      - A2A_API_KEY=sk_a2a_agent_gamma_test
+      - A2A_CONFIG_PATH=/app/config/test_agents.yaml
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
+      - REDIS_URL=redis://redis:6379
+      - SUPABASE_URL=http://supabase_rest:3000
+      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
+      - LOG_LEVEL=INFO
+    volumes:
+      - ./config:/app/config:ro
+      - ./extensions/testing/demo_agent:/app/demo_agent:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - test_network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # ============================================
+  # 基础设施层
+  # ============================================
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: test_postgres
+    environment:
+      POSTGRES_DB: agents_test
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      TZ: Asia/Shanghai
+    ports:
+      - "5433:5432"
+    volumes:
+      - test_postgres_data:/var/lib/postgresql/data
+      - ./extensions/testing/demo_agent/sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - test_network
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: test_redis
+    command: redis-server --appendonly yes
+    ports:
+      - "6380:6379"
+    volumes:
+      - test_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - test_network
+    restart: unless-stopped
+
+  # 简化版 Supabase（仅 REST API）
+  supabase_rest:
+    image: postgrest/postgrest:v12.0.1
+    container_name: test_supabase_rest
+    environment:
+      PGRST_DB_URI: postgres://postgres:postgres@postgres:5432/agents_test
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET:-your-jwt-secret-for-testing}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    networks:
+      - test_network
+    restart: unless-stopped
+
+networks:
+  test_network:
+    name: agents_test_network
+    driver: bridge
+
+volumes:
+  test_postgres_data:
+    name: test_postgres_data
+  test_redis_data:
+    name: test_redis_data
