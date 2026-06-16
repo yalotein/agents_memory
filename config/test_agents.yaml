@@ -1,0 +1,56 @@
+# agents_memory 真实测试环境 Agent 配置
+# 用于 docker-compose.test.yml
+
+version: "1.0"
+
+# Agent 注册表
+agents:
+  agent_alpha:
+    name: "Alpha"
+    host: "agent-alpha"
+    port: 8000
+    protocol: "http"
+    capabilities:
+      - "chat"
+      - "technical_discussion"
+      - "ask_opinion"
+    api_key: "sk_a2a_agent_alpha_test"
+    health_check: "/health"
+
+  agent_beta:
+    name: "Beta"
+    host: "agent-beta"
+    port: 8000
+    protocol: "http"
+    capabilities:
+      - "chat"
+      - "code_review"
+      - "ask_opinion"
+    api_key: "sk_a2a_agent_beta_test"
+    health_check: "/health"
+
+  agent_gamma:
+    name: "Gamma"
+    host: "agent-gamma"
+    port: 8000
+    protocol: "http"
+    capabilities:
+      - "chat"
+      - "architecture_design"
+      - "ask_opinion"
+    api_key: "sk_a2a_agent_gamma_test"
+    health_check: "/health"
+
+# ACL 配置（哪些 Agent 可以调用哪些 Agent）
+acl:
+  agent_alpha:
+    can_call: ["agent_beta", "agent_gamma"]
+    can_be_called_by: ["agent_beta", "agent_gamma"]
+
+  agent_beta:
+    can_call: ["agent_alpha", "agent_gamma"]
+    can_be_called_by: ["agent_alpha", "agent_gamma"]
+
+  agent_gamma:
+    can_call: ["agent_alpha", "agent_beta"]
+    can_be_called_by: ["agent_alpha", "agent_beta"]
