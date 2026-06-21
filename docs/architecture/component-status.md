@@ -23,7 +23,8 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
 | RAGFlow **MCP server** (49 tools) | ✅ | `ragflow/mcp/server/server.py` | Present; 25 `ragflow_*` (SDK) + 24 locally-added `ragflow_web_*` (incl. PDF annotations). |
 | RAGFlow `rag/` module (embeddings, `task_executor`) | 📐 | — | **Absent.** Referenced by run scripts + `TIMEOUT_CONFIG_CHANGES.md`, but the dir isn't in this checkout. |
 | RAGFlow Vue frontend (`knowledge/frontend-vue`) | 📐 | — | **Absent.** `LEGACY_NEXT.md`/`MIGRATION_VUE.md` claim a React→Vue migration; the tree still ships React `web/` and has no `knowledge/`. |
-| **LangGraph/LangChain orchestrator** (`langchain_agent/`: `enhanced_agent_runner`, `supabase_memory`, `ragflow_mcp`, `agent_graph`, `checkpointer`, `cache_sync`, FastAPI `api.py`) | 📐 | — | **Absent.** This is the heart of Layer 2 and it is entirely design-stage in this checkout (verified `ls`/`find`). |
+| **LangGraph/LangChain orchestrator — agent body** (`langchain_agent/`: `enhanced_agent_runner`, `supabase_memory`, `ragflow_mcp`, `agent_graph`, `checkpointer`, `cache_sync`) | 📐 | — | **Absent.** The execution brain of Layer 2 is still design-stage in this checkout (verified `ls`/`find`). It slots in behind the now-real `POST /agent` route (next row), which authenticates + resolves tenant and returns a structured placeholder `{status, note, echo}` until the runner is vendored. |
+| **User-auth seam** (login + Supabase-JWT verification + tenant resolution + app front door) | ✅ | `extensions/custom_services/langchain_agent/{auth/jwt_verify.py,auth/gotrue.py,auth/provisioning.py,app.py,__main__.py}` | **New — REAL & tested.** `create_app()` factory mounts `POST /login`, `POST /refresh`, `GET /tenant` (Bearer), `POST /agent` (Bearer), `GET /health`, and wires the hardening middleware (tracing/error/rate-limit). HS256 JWT verification against `JWT_SECRET` (fails closed; `alg` pinned; `aud`+`exp` enforced); `sub` → tenant. `python -m extensions.custom_services.langchain_agent` serves `:8009`. Config from env (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `JWT_SECRET`, optional `SUPABASE_SERVICE_ROLE_KEY`, `AGENT_PORT`). The agent **body** behind `/agent` is still 📐 (row above). See [`orchestrator.md`](orchestrator.md#auth-seam-real-the-orchestrator-front-door). |
 | Agent hardening: cache / rate-limit / tracing / errors | ✅🟡 | `extensions/custom_services/langchain_agent/` | Present & runnable. Now an **importable package** (P1): `__init__.py` added and discovered by the root `pyproject.toml`, so the path is `extensions.custom_services.langchain_agent.*`. Still 🟡 — the cross-module imports of the absent `langchain_agent.{supabase_memory,ragflow_mcp}` siblings and the L3 vector cache remain stubs/broken. See [`agent-services.md`](agent-services.md). |
 | Packaging & tooling (`pyproject.toml`, lint/test config) | ✅ | `pyproject.toml` | **New (P1).** PEP 621 metadata (`agents-memory` 0.1.0, `requires-python>=3.11`) + setuptools `packages.find` (`include = ["extensions*"]`) + `[tool.ruff]` + `[tool.pytest.ini_options]`. `pip install -e .[dev]` is the dev setup; `ragflow/` and `supabase-project/` are excluded from both ruff and pytest. |
 | A2A **protocol** (wire format, auth, dispatch) | ✅ | `extensions/testing/demo_agent/main.py` | The real implementation lives in the *demo agent*. |
@@ -33,7 +34,7 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
 | Claude Code skills (request entry) | 🟡📐 | `extensions/claude-code-skills/auto_commit.py` | Only a **git automation** helper exists. The "skill builds a structured request → calls orchestrator" flow is unimplemented. |
 | Self-hosted Supabase stack | 🔌✅ | `supabase-project/` | Vendored official stack; present and bootable. |
 | App DB schema (`agent_requests`, `session_history`, `document_vectors` …) | ✅ | `scripts/init-db.sql` | Present, but **not** auto-mounted by Supabase compose — applied separately. |
-| User → RAGFlow **provisioning** | ✅🟡 | `scripts/{create_provisioning_table.sql,setup_provisioning.py,supabase_login.py}` | Works, but the scripts hardcode a **hosted/cloud** Supabase project + `AGENT_URL:8009`, inconsistent with the self-hosted stack on `localhost:8000`. |
+| User → RAGFlow **provisioning** | ✅ | `extensions/custom_services/langchain_agent/auth/provisioning.py`, `scripts/{create_provisioning_table.sql,setup_provisioning.py,supabase_login.py}` | **Now owned by the backend seam.** `auth/provisioning.py` does `sub`→`tenant_id` + best-effort `user_provisioning` upsert (service-role; never raises). The client scripts were **rewired** to broker through the backend: `supabase_login.py` logs in via `POST {AGENT_URL}/login` (GoTrue fallback if the backend is unreachable) and saves `access_token`→`~/.supabase_jwt` + `refresh_token`→`~/.supabase_refresh`; `setup_provisioning.py` reads `GET {AGENT_URL}/tenant` (Bearer) for `{sub, tenant_id, email, provisioned}` instead of decoding the JWT client-side. No hardcoded hosted-project URL/keys remain (config from env; secret-scan rc=0). The `user_provisioning` DDL still needs a one-time manual run in Supabase. |
 | Memory tables (checkpointer / store / `interaction_events`) | 📐 | — | DDL is owned by the (absent) orchestrator; only the Postgres host for them is present. |
 
 ## Known doc ↔ code drift (don't get tripped up)
@@ -59,9 +60,12 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
 6. **Two `/a2a/skills`, two "skill" concepts.** `extensions/a2a/skills.py` (`SkillRegistry`) and the
    demo agent's hardcoded `/a2a/skills` are separate; and "skill" also means a Claude Code skill.
    Don't conflate them.
-7. **Provisioning scripts target the cloud, not the local stack.** `setup_provisioning.py` /
-   `supabase_login.py` hardcode a public hosted project URL + publishable key + a long-lived test
-   JWT, not the self-hosted Supabase on `localhost:8000`.
+7. **Provisioning scripts now broker through the backend (fixed).** `supabase_login.py` /
+   `setup_provisioning.py` previously hardcoded a public hosted project URL + publishable key + a
+   long-lived test JWT. They were **rewired** to call the orchestrator auth seam
+   (`POST {AGENT_URL}/login`, `GET {AGENT_URL}/tenant`; `AGENT_URL` defaults to the local `:8009`),
+   read all config from env, and contain no hardcoded hosted-project secrets (secret-scan rc=0).
+   `supabase_login.py` keeps a direct-GoTrue fallback for when the backend is unreachable.
 8. **The Phase-1 blocker.** `todo.md` records RAGFlow parsing/embedding failing with
    `Fail to bind embedding model: 'NoneType' object is not iterable`, which blocks end-to-end
    retrieval, `ragflow_add_chunk`, and `ragflow_retrieval`. Resolve this before expecting real RAG.

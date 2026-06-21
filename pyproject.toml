@@ -10,21 +10,28 @@ requires-python = ">=3.11"
 # Core deps = third-party imports executed at module load by the importable
 # package (extensions/custom_services/langchain_agent/*.py). error_handlers,
 # tracing, and rate_limit import fastapi at module top-level; error_handlers
-# also imports pydantic. redis is a lazy import inside a function in
-# unified_cache.py, so it is NOT a core dependency (see [dev]).
+# also imports pydantic. The auth seam (auth/jwt_verify.py) imports PyJWT at
+# module top-level for HS256 verification, and the GoTrue broker + provisioning
+# (auth/gotrue.py, auth/provisioning.py) import httpx at module top-level for
+# the outbound Supabase calls — so both are core runtime deps. redis is a lazy
+# import inside a function in unified_cache.py, so it is NOT a core dependency
+# (see [dev]).
 dependencies = [
     "fastapi",
     "pydantic",
+    "pyjwt",
+    "httpx",
 ]
 
 [project.optional-dependencies]
 # Everything the test suite and demo agents need so that
-# `pip install -e .[dev]` enables the full suite.
+# `pip install -e .[dev]` enables the full suite. httpx is no longer listed
+# here because it is now a core runtime dep (auth seam) — it is still installed
+# transitively for the suite; fastapi's TestClient also requires it.
 dev = [
     "ruff",
     "pytest",
     "pytest-asyncio",
-    "httpx",
     "pyyaml",
     "uvicorn",
     "redis",

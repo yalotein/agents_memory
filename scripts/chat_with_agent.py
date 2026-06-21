@@ -10,10 +10,11 @@
 import os
 import sys
 import uuid
+
 import requests
 
 # 配置
-BASE_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8009")
+BASE_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8009").rstrip("/")
 # 用户访问令牌（短期、不存放在 secrets.env）。运行时解析：
 # 环境变量 SUPABASE_USER_JWT -> 旧名 JWT -> ~/.supabase_jwt 文件 -> 交互输入。
 JWT = os.getenv("SUPABASE_USER_JWT") or os.getenv("JWT") or ""
@@ -41,28 +42,9 @@ YELLOW = "\033[93m"
 RED = "\033[91m"
 RESET = "\033[0m"
 
-# 创建 Supabase 会话
-try:
-    supabase_url = "http://127.0.0.1:8000/rest/v1/chat_sessions"
-    supabase_key = os.getenv("SUPABASE_ANON_KEY", "YOUR_SUPABASE_ANON_KEY")
-    create_response = requests.post(
-        supabase_url,
-        headers={
-            "apikey": supabase_key,
-            "Authorization": f"Bearer {JWT}",
-            "Content-Type": "application/json",
-            "Prefer": "return=representation",
-        },
-        json={"title": "CLI 对话会话"},
-        timeout=10,
-    )
-    if create_response.status_code == 201:
-        session_id = create_response.json()[0]["id"]
-    else:
-        session_id = str(uuid.uuid4())
-except Exception as e:
-    print(f"{YELLOW}创建会话失败，使用随机 ID: {e}{RESET}")
-    session_id = str(uuid.uuid4())
+# 会话 ID：本地生成并随每条消息发给后端 /agent（其 session_id 字段可选）。
+# 内存/会话归属由编排后端拥有，客户端不再直连 Supabase 建会话。
+session_id = str(uuid.uuid4())
 
 print(f"{GREEN}╔══════════════════════════════════════╗{RESET}")
 print(f"{GREEN}║     RAGFlow Agent 对话工具          ║{RESET}")
@@ -93,13 +75,26 @@ while True:
 
             if response.status_code == 200:
                 result = response.json()
-                answer = result.get("answer", "No answer")
-                trace = result.get("trace", "")
 
-                print(f"{GREEN}Agent:{RESET} {answer}")
-
-                if trace:
-                    print(f"{YELLOW}[Trace]{RESET} {trace[:100]}...")
+                # 当前后端：agent body 仍缺席，/agent 在鉴权 + 解析 tenant 后
+                # 返回结构化占位响应 {status, note, echo}。这里优雅处理该形态，
+                # 同时向后兼容未来真实 agent 的 {answer, trace}。
+                if "answer" in result:
+                    answer = result.get("answer") or "No answer"
+                    print(f"{GREEN}Agent:{RESET} {answer}")
+                    trace = result.get("trace", "")
+                    if trace:
+                        print(f"{YELLOW}[Trace]{RESET} {trace[:100]}...")
+                else:
+                    status = result.get("status", "ok")
+                    note = result.get("note", "")
+                    echo = result.get("echo", "")
+                    print(f"{GREEN}Agent[{status}]:{RESET} {echo}")
+                    if note:
+                        print(f"{YELLOW}[Note]{RESET} {note}")
+            elif response.status_code == 401:
+                print(f"{RED}未授权 (401): 令牌缺失或无效/过期。{RESET}")
+                print("请重新登录: python scripts/supabase_login.py")
             else:
                 print(f"{RED}错误: HTTP {response.status_code}{RESET}")
                 print(response.text)

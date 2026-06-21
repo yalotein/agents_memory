@@ -74,9 +74,20 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 
 **Not in `secrets.env` — the per-user token `SUPABASE_USER_JWT`:** it is an *ephemeral* end-user
 access token (issued at login, ~1h expiry), not set-once infra, so it is resolved at **runtime**, not
-stored in the file. Mint it with `python scripts/supabase_login.py` (writes `~/.supabase_jwt`); the
-scripts read it automatically in this order: `$SUPABASE_USER_JWT` → legacy `$JWT` → `~/.supabase_jwt`.
-Only needed if you run the hosted-Supabase provisioning/chat scripts.
+stored in the file. **Login now goes through the orchestrator backend, not straight to GoTrue.** Start
+the backend (it owns login + JWT verification + tenant resolution):
+
+```bash
+python -m extensions.custom_services.langchain_agent      # serves :8009 (AGENT_PORT overrides)
+```
+
+Then mint the token: `python scripts/supabase_login.py` brokers `POST {AGENT_URL}/login`
+(`AGENT_URL` defaults to `http://127.0.0.1:8009`) and writes the `access_token` to `~/.supabase_jwt`
+and the `refresh_token` to `~/.supabase_refresh`. If the backend is unreachable it falls back to
+direct GoTrue using `SUPABASE_URL` + `SUPABASE_ANON_KEY`. The scripts read the access token
+automatically in this order: `$SUPABASE_USER_JWT` → legacy `$JWT` → `~/.supabase_jwt`. The backend
+verifies it with **HS256 against `JWT_SECRET`** (the same secret behind the self-hosted Supabase
+triad), so `JWT_SECRET` must be set in the backend's environment.
 
 `gen_secrets.sh` re-runs safely: it only overwrites a var that is still a placeholder, so values you
 filled by hand are preserved. It backs up an existing `secrets.env` to `secrets.env.bak` first.
