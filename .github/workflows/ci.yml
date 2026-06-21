@@ -1,0 +1,77 @@
+name: CI
+
+# Minimal CI floor: lint, secret scan, test collection, unit tests, and a
+# compose-config smoke check. Uses PUBLIC PyPI only (no private mirror).
+# Contributors behind a mirror can set PIP_INDEX_URL locally — see CONTRIBUTING.md.
+
+on:
+  push:
+  pull_request:
+
+# Cancel superseded runs on the same ref to save CI minutes.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-test:
+    name: lint + test (py3.11)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install package (editable, with dev extras)
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Ruff (lint only, no auto-fix)
+        run: ruff check .
+
+      - name: Secret scan (tracked files, fail on default sentinels)
+        run: python scripts/security/scan_secrets.py --tracked --fail-on-defaults
+
+      - name: Pytest collection (catch import/collection errors)
+        run: pytest --collect-only -q tests extensions/testing
+
+      - name: Pytest (unit, excluding e2e)
+        run: pytest -q tests extensions/testing -m "not e2e"
+
+  compose:
+    name: compose config smoke
+    runs-on: ubuntu-latest
+    # Dummy A2A keys so docker-compose env interpolation (${A2A_*_KEY:?...})
+    # succeeds. These are placeholders for `config`/`build` only — never real
+    # secrets and never used to run the fleet.
+    env:
+      A2A_ALPHA_KEY: ci-dummy-alpha-key
+      A2A_BETA_KEY: ci-dummy-beta-key
+      A2A_GAMMA_KEY: ci-dummy-gamma-key
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve compose command (docker compose with docker-compose fallback)
+        id: compose
+        run: |
+          if docker compose version >/dev/null 2>&1; then
+            echo "cmd=docker compose" >> "$GITHUB_OUTPUT"
+          elif command -v docker-compose >/dev/null 2>&1; then
+            echo "cmd=docker-compose" >> "$GITHUB_OUTPUT"
+          else
+            echo "No docker compose or docker-compose available" >&2
+            exit 1
+          fi
+
+      - name: Validate compose config
+        run: ${{ steps.compose.outputs.cmd }} -f docker-compose.test.yml config
+
+      - name: Build agent-alpha (best effort)
+        continue-on-error: true
+        run: ${{ steps.compose.outputs.cmd }} -f docker-compose.test.yml build agent-alpha

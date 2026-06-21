@@ -309,57 +309,18 @@ class ExceptionHandler:
         )
 
 
-class ErrorHandlerMiddleware:
-    """
-    错误处理中间件
-
-    为 FastAPI 应用添加全局异常处理。
-    """
-
-    def __init__(self, app, debug: bool = False):
-        """
-        初始化中间件
-
-        Args:
-            app: FastAPI 应用
-            debug: 是否启用调试模式
-        """
-        self.app = app
-        self.exception_handler = ExceptionHandler(debug=debug)
-
-    async def __call__(self, scope, receive, send):
-        """
-        ASGI 中间件入口
-
-        Args:
-            scope: ASGI scope
-            receive: ASGI receive
-            send: ASGI send
-        """
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
-            return
-
-        # 创建包装的 send 函数以捕获异常
-        async def send_wrapper(message):
-            await send(message)
-
-        try:
-            await self.app(scope, receive, send_wrapper)
-        except Exception as exc:
-            # 处理异常
-            from fastapi import Request
-            request = Request(scope, receive)
-
-            response = await self.exception_handler.handle_exception(request, exc)
-
-            # 发送响应
-            await response(scope, receive, send_wrapper)
-
-
 def add_error_handlers(app, debug: bool = False) -> None:
     """
     为 FastAPI 应用添加错误处理器
+
+    NOTE (status): INTENTIONAL-BUT-UNWIRED integration point. This is the
+    documented hook the orchestrator app-factory is meant to call once the
+    LangGraph core lands (see docs/architecture/agent-services.md and
+    docs/architecture/component-status.md). It is not invoked by any app in
+    this partial snapshot — and ``_handle_known_exceptions`` lazily imports
+    ``langchain_agent.{supabase_memory,ragflow_mcp}`` which are absent here, so
+    the handler is not exercisable until those siblings are vendored. Kept
+    deliberately; do not delete (it is a public contract, not dead code).
 
     Args:
         app: FastAPI 应用实例
@@ -394,6 +355,11 @@ def add_error_handlers(app, debug: bool = False) -> None:
 
 
 # 测试
+# NOTE (status): INTENTIONAL-BUT-UNWIRED self-test harness, runnable via
+# `python -m ... error_handlers`. Not part of the public contract and not
+# imported anywhere; kept as a manual smoke test for the absent orchestrator
+# core. It imports `langchain_agent.supabase_memory`, which is absent in this
+# snapshot, so it only runs once that sibling is vendored.
 async def main():
     """测试异常处理器"""
     print("=" * 70)

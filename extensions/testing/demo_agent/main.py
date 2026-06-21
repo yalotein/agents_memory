@@ -111,6 +111,11 @@ class AgentState:
         self.agent_id = os.getenv("AGENT_ID", AGENT_ID)
         self.agent_name = os.getenv("AGENT_NAME", AGENT_NAME)
         self.capabilities = []
+        # EPHEMERAL conversation memory: in-process only (session_id -> messages).
+        # This is NOT persisted — it lives in this process's heap and is lost on
+        # restart/redeploy, and is not shared across replicas. It exists only to
+        # give the demo agent short-term context within a single run; durable
+        # memory is the orchestrator's Supabase-backed store, not this dict.
         self.memory: Dict[str, list[Message]] = {}  # session_id -> messages
         self.other_agents: Dict[str, Dict[str, Any]] = {}
         # Per-caller auth + ACL state (populated by _load_config()).

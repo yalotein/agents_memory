@@ -20,13 +20,17 @@ import asyncio
 import fnmatch
 import hashlib
 import json
+import logging
 import os
 import time
+import weakref
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional, Protocol
+
+logger = logging.getLogger(__name__)
 
 # 缓存配置默认值（可通过环境变量覆盖；未设置时保持原有默认行为）
 DEFAULT_CACHE_REDIS_URL = "redis://localhost:6379/0"
@@ -213,6 +217,8 @@ class RedisCacheBackend(CacheBackend):
         self.prefix = prefix
         self._client = None
         self._connected = False
+        # Redis 操作错误计数（可见性指标）。每次 get/set/delete/exists 失败 +1。
+        self.errors = 0
 
     async def _connect(self):
         """连接 Redis"""
@@ -227,6 +233,25 @@ class RedisCacheBackend(CacheBackend):
             raise RuntimeError("redis 包未安装，请安装: pip install redis")
         except Exception as e:
             raise RuntimeError(f"Redis 连接失败: {e}")
+
+    def _record_failure(self, op: str, key: str, exc: Exception) -> None:
+        """记录一次 Redis 操作失败并重置连接，使下次调用重连。
+
+        - 记日志（带操作名/键/异常），让失败可见（不再静默吞掉）。
+        - 递增 ``self.errors`` 计数指标。
+        - 丢弃当前 client 并标记未连接，下一次 ``_connect`` 会重建连接。
+
+        调用方仍返回安全回退值（miss/False），不向上抛出，避免拖垮上层。
+        """
+        self.errors += 1
+        logger.warning(
+            "Redis cache %s failed for key %r: %s; resetting connection",
+            op,
+            key,
+            exc,
+        )
+        self._client = None
+        self._connected = False
 
     def _make_key(self, key: str) -> str:
         """生成带前缀的键"""
@@ -245,7 +270,8 @@ class RedisCacheBackend(CacheBackend):
                 return json.loads(value)
             except json.JSONDecodeError:
                 return value.decode("utf-8")
-        except Exception:
+        except Exception as e:
+            self._record_failure("get", key, e)
             return None
 
     async def set(self, key: str, value: Any, ttl: int = 3600) -> bool:
@@ -264,7 +290,8 @@ class RedisCacheBackend(CacheBackend):
                 serialized
             )
             return True
-        except Exception:
+        except Exception as e:
+            self._record_failure("set", key, e)
             return False
 
     async def delete(self, key: str) -> bool:
@@ -273,7 +300,8 @@ class RedisCacheBackend(CacheBackend):
         try:
             result = await self._client.delete(self._make_key(key))
             return result > 0
-        except Exception:
+        except Exception as e:
+            self._record_failure("delete", key, e)
             return False
 
     async def clear(self) -> bool:
@@ -320,7 +348,8 @@ class RedisCacheBackend(CacheBackend):
         try:
             result = await self._client.exists(self._make_key(key))
             return result > 0
-        except Exception:
+        except Exception as e:
+            self._record_failure("exists", key, e)
             return False
 
 
@@ -417,7 +446,7 @@ class UnifiedCache:
             try:
                 self.l2 = RedisCacheBackend(url=self.config.l2_url)
             except RuntimeError:
-                print("⚠️  Redis 初始化失败，L2 缓存不可用")
+                logger.warning("Redis 初始化失败，L2 缓存不可用", exc_info=True)
 
         self.l3 = VectorCacheBackend(vector_cache) if self.config.l3_enabled else None
 
@@ -430,14 +459,26 @@ class UnifiedCache:
             "errors": 0,
         }
 
-        # 防击穿锁
-        self._locks: dict[str, asyncio.Lock] = {}
+        # 防击穿锁：用 WeakValueDictionary，锁在无人持有引用时被 GC 自动回收，
+        # 从而避免高基数（大量不同 key）工作负载下 _locks 无限增长。
+        # 仍保证防击穿语义：对**同一个 key** 的并发 get 会拿到同一把锁——
+        # 只要至少有一个调用方持有该锁的强引用（_get_lock 的调用方会把返回值
+        # 绑定到局部变量，在 ``async with lock`` 期间一直存活）。
+        self._locks: "weakref.WeakValueDictionary[str, asyncio.Lock]" = (
+            weakref.WeakValueDictionary()
+        )
 
     def _get_lock(self, key: str) -> asyncio.Lock:
-        """获取键的锁"""
-        if key not in self._locks:
-            self._locks[key] = asyncio.Lock()
-        return self._locks[key]
+        """获取键的锁（弱引用缓存，无人持有时自动回收）。
+
+        返回的锁必须由调用方绑定到局部变量（保持强引用），否则可能在使用前被
+        GC 回收。并发的同 key 调用方共享同一把锁，前提是已有调用方持有强引用。
+        """
+        lock = self._locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[key] = lock
+        return lock
 
     def _make_key(self, namespace: str, *args: Any) -> str:
         """生成缓存键"""
@@ -578,9 +619,8 @@ class UnifiedCache:
             if not await self.l2.delete(full_key):
                 success = False
 
-        # 清理锁
-        if full_key in self._locks:
-            del self._locks[full_key]
+        # 清理锁（WeakValueDictionary 条目可能已被 GC 回收，用 pop 容错）
+        self._locks.pop(full_key, None)
 
         return success
 

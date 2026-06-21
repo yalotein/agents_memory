@@ -77,8 +77,8 @@ in-process integration test's `AgentRegistry` (importing the absent `extensions.
 remains a *second*, unreconciled enforcement path — see Gotchas.
 
 A **real (non-test) deployment** identity lives in `.env.a2a`:
-`A2A_AGENT_ID=ragflow_agent`, `A2A_API_KEY=***REMOVED-A2A-DEV-KEY***`,
-`A2A_CONFIG_PATH=/app/config/agents.yaml`.
+`A2A_AGENT_ID=ragflow_agent`, `A2A_API_KEY=sk_a2a_ragflow_agent_CHANGEME` (placeholder;
+the real value lives only in the git-ignored `.env.a2a`), `A2A_CONFIG_PATH=/app/config/agents.yaml`.
 
 ## The Skill registry (`extensions/a2a/skills.py`)
 

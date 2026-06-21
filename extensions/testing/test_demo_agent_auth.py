@@ -28,11 +28,11 @@ from extensions.a2a.skills import get_demo_a2a_skill_names
 
 # Target agent identity for the configured-mode tests.
 TARGET_AGENT_ID = "agent_alpha"
-TARGET_KEY = "sk_a2a_alpha_secret_for_tests"      # expected key for THIS agent
+TARGET_KEY = "sk_a2a_alpha_placeholder"      # expected key for THIS agent
 CALLER_AGENT_ID = "agent_beta"
-CALLER_KEY = "sk_a2a_beta_secret_for_tests"        # expected key for the caller
+CALLER_KEY = "sk_a2a_beta_placeholder"        # expected key for the caller
 GAMMA_AGENT_ID = "agent_gamma"
-GAMMA_KEY = "sk_a2a_gamma_secret_for_tests"
+GAMMA_KEY = "sk_a2a_gamma_placeholder"
 
 # Config: alpha may be called only by beta, and only for the `health_check`
 # action. gamma is a registered caller but NOT permitted to call alpha (target
@@ -112,13 +112,13 @@ def _call(client, caller, key, action, params=None):
 
 def test_unknown_caller_returns_401(configured_client):
     """A caller with no registered key is rejected (configured/strict mode)."""
-    resp = _call(configured_client, "agent_unknown", "sk_a2a_whatever", "health_check")
+    resp = _call(configured_client, "agent_unknown", "sk_a2a_unknown_placeholder", "health_check")
     assert resp.status_code == 401
 
 
 def test_known_caller_wrong_key_returns_401(configured_client):
     """A registered caller presenting the wrong key is rejected."""
-    resp = _call(configured_client, CALLER_AGENT_ID, "sk_a2a_wrong_key", "health_check")
+    resp = _call(configured_client, CALLER_AGENT_ID, "sk_a2a_wrong_placeholder", "health_check")
     assert resp.status_code == 401
 
 

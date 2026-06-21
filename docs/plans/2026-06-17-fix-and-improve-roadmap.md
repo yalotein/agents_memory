@@ -509,6 +509,28 @@ Not executed: requires the per-surface exposure matrix (sandbox `/run`, ExeSQL, 
 + a vendored-RAGFlow security exception sign-off. User confirmed nothing is deployed, so it is not
 urgent; documented as deferred in `ragflow-capability-layer.md`.
 
+### P5 — Reliability/ops + CI floor + honest conventions — DONE
+Workflow `p5-reliability-ci` (6 agents) + orchestrator secret-fix + `ruff` cleanup. Evidence:
+`pytest -m "not e2e"` → **79 passed, 10 skipped, 0 failed**; leak tests (`test_cache_reliability`,
+`test_tracing_leak`) → 13 passed; secret gate rc=0.
+- **Reliability:** `_locks` → `WeakValueDictionary` (bounded, anti-stampede preserved); Redis errors
+  now logged + counted + connection-reset (no silent miss); `_context` bounded LRU + `@traced`
+  finishes traces it created (leak fixed); tracing OTel claim made honest (structured-log emit);
+  library `print()` → module logger; dead `ErrorHandlerMiddleware` removed, unwired helpers marked
+  intentional-but-unwired; demo memory documented ephemeral.
+- **CI/ops:** `.github/workflows/ci.yml` (install, ruff, secret scan, scoped collect-only, non-e2e
+  pytest, compose config/build with dummy keys; public PyPI, `PIP_INDEX_URL` fallback documented);
+  `NOTICE` (RAGFlow v0.21.1 Apache-2.0 §4(b) + local-mods); `CONTRIBUTING.md` bilingual policy;
+  `docs/architecture/dependencies.md` (pip-audit report — flagged `anthropic==0.34.1` for a bump,
+  **not** applied per frozen-pins rule #8).
+- **Secret-fix (orchestrator):** redacted a real dev A2A key that docs-sync had copied into
+  `multi-agent-a2a.md`; aligned auth-test fixtures to the `placeholder` convention; excluded the
+  scanner's own ruleset/fixtures from `--tracked`.
+
+### Ruff mechanical cleanup (`imp-ruff-mechanical-cleanup`) — DONE
+Ran `ruff check --fix` + `ruff format` on `extensions/ scripts/ tests/` (vendored excluded) as the
+final, separate reviewable change (hard rule #5: after P2 import rewrites). See its own commit.
+
 ## Outcome
 
 In progress. P0 repo-side containment complete and gate-green; P1+ underway via dynamic workflows.

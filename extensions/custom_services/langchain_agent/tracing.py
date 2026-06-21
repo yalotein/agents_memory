@@ -8,21 +8,35 @@
 - 请求上下文管理
 - 链路追踪
 - 性能监控
-- 与 OpenTelemetry 集成（可选）
+
+注意 (export 行为):
+- 本模块**不**集成 OpenTelemetry，也不向任何外部后端导出 span。
+- 完成的 trace（`finish_trace`）会通过本模块的标准 logger（``tracing``）
+  以结构化记录（``extra={"trace": ...}``）的形式发出，便于日志聚合，
+  但 span 数据本身仅驻留在内存中，进程退出即丢失。
+- 活跃的 trace 上下文（``Tracer._context``）被限制为有界的 LRU 映射，
+  以防止被装饰器/中间件自动创建却未显式 finish 的 trace 无限累积。
 """
 
 import asyncio
 import contextvars
+import logging
 import time
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass, field
-from datetime import datetime
 from enum import Enum
 from typing import Any, Callable, Optional
 from functools import wraps
 
 from fastapi import Request, Response
-from fastapi.responses import JSONResponse
+
+
+logger = logging.getLogger("tracing")
+
+# 活跃 trace 上下文映射的最大条目数。超出后按 LRU 淘汰最旧的条目，
+# 避免自动创建但未 finish 的 trace 导致 _context 无界增长。
+DEFAULT_MAX_ACTIVE_TRACES = 1024
 
 
 # ========== 追踪上下文 ==========
@@ -123,9 +137,18 @@ class Tracer:
     管理追踪上下文和 Span 的创建。
     """
 
-    def __init__(self, service_name: str = "langchain-agent"):
+    def __init__(
+        self,
+        service_name: str = "langchain-agent",
+        max_active_traces: int = DEFAULT_MAX_ACTIVE_TRACES,
+    ):
         self.service_name = service_name
-        self._context: dict[str, TraceContext] = {}
+        self.max_active_traces = max_active_traces
+        # Bounded LRU map of active traces. Auto-created traces (from the
+        # @traced decorator / start_span) that are never explicitly finished
+        # would otherwise grow this map without limit; the bound evicts the
+        # oldest entries once max_active_traces is exceeded.
+        self._context: "OrderedDict[str, TraceContext]" = OrderedDict()
 
     def start_trace(
         self,
@@ -166,6 +189,8 @@ class Tracer:
         )
 
         self._context[trace_id] = context
+        self._context.move_to_end(trace_id)
+        self._evict_overflow()
 
         # 设置上下文变量
         trace_id_context.set(trace_id)
@@ -173,6 +198,15 @@ class Tracer:
         parent_span_id_context.set(None)
 
         return context
+
+    def _evict_overflow(self) -> None:
+        """淘汰超出 max_active_traces 的最旧 trace 上下文 (LRU)。"""
+        if self.max_active_traces <= 0:
+            return
+        while len(self._context) > self.max_active_traces:
+            old_trace_id, old_context = self._context.popitem(last=False)
+            # 视作隐式完成：补齐 end_time 并发出结构化记录。
+            self._emit_finished_trace(old_context, reason="evicted")
 
     def start_span(
         self,
@@ -223,6 +257,7 @@ class Tracer:
         # 添加到追踪上下文
         if trace_id in self._context:
             self._context[trace_id].add_span(span)
+            self._context.move_to_end(trace_id)
 
         return span
 
@@ -259,12 +294,38 @@ class Tracer:
         return self._context.get(trace_id)
 
     def finish_trace(self, trace_id: str) -> TraceContext | None:
-        """完成追踪"""
+        """完成追踪
+
+        从活跃映射中移除该 trace，补齐 root span 的 end_time，并通过
+        模块 logger 以结构化记录发出已完成的 trace（不导出到外部后端）。
+        """
         context = self._context.pop(trace_id, None)
         if context and context.root_span:
             if context.root_span.end_time is None:
                 self.end_span(context.root_span)
+        if context is not None:
+            self._emit_finished_trace(context, reason="finished")
         return context
+
+    def _emit_finished_trace(self, context: TraceContext, *, reason: str) -> None:
+        """通过 logger 以结构化记录发出已完成的 trace（in-memory only，无 OTel 导出）。"""
+        root = context.root_span
+        if root is not None and root.end_time is None:
+            self.end_span(root)
+        try:
+            logger.info(
+                "trace %s %s (spans=%d)",
+                context.trace_id,
+                reason,
+                len(context.spans),
+                extra={
+                    "trace": context.to_dict(),
+                    "trace_reason": reason,
+                    "service": self.service_name,
+                },
+            )
+        except Exception:  # pragma: no cover - logging must never break tracing
+            pass
 
     def _generate_trace_id(self) -> str:
         """生成追踪 ID"""
@@ -311,6 +372,9 @@ def traced(
         @wraps(func)
         async def async_wrapper(*args, **kwargs):
             tracer = get_tracer()
+            # 若当前没有活跃 trace，start_span 会隐式创建一个。此时本装饰器
+            # 拥有该 trace，需在结束时 finish_trace，避免 _context 泄漏。
+            owns_trace = not trace_id_context.get()
             span = tracer.start_span(span_name, kind=kind)
 
             try:
@@ -320,10 +384,14 @@ def traced(
             except Exception as e:
                 tracer.end_span(span, status="error", attributes={"error": str(e)})
                 raise
+            finally:
+                if owns_trace:
+                    tracer.finish_trace(span.trace_id)
 
         @wraps(func)
         def sync_wrapper(*args, **kwargs):
             tracer = get_tracer()
+            owns_trace = not trace_id_context.get()
             span = tracer.start_span(span_name, kind=kind)
 
             try:
@@ -333,6 +401,9 @@ def traced(
             except Exception as e:
                 tracer.end_span(span, status="error", attributes={"error": str(e)})
                 raise
+            finally:
+                if owns_trace:
+                    tracer.finish_trace(span.trace_id)
 
         # 根据函数类型返回对应的包装器
         if asyncio.iscoroutinefunction(func):

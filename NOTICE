@@ -1,0 +1,49 @@
+agents_memory
+Copyright (c) the agents_memory contributors.
+
+This product includes software developed by third parties, as described below.
+
+================================================================================
+RAGFlow (vendored, MODIFIED)
+================================================================================
+
+This repository vendors a copy of RAGFlow under `ragflow/`.
+
+    RAGFlow
+    Version: 0.21.1
+    Copyright (c) InfiniFlow and the RAGFlow contributors.
+    Licensed under the Apache License, Version 2.0.
+    https://github.com/infiniflow/ragflow
+    License text: ragflow/LICENSE
+
+NOTICE (Apache License 2.0, Section 4(b) — modified files):
+The vendored RAGFlow tree under `ragflow/` has been LOCALLY MODIFIED by the
+agents_memory project. It is NOT a pristine upstream checkout. Modifications
+include integration shims, configuration, and local fixes layered on top of
+RAGFlow v0.21.1. Files carrying prominent notices stating that they were
+changed are marked accordingly. Consult the project documentation
+(`docs/architecture/`) and version control history for the authoritative list
+of local changes. The original RAGFlow copyright and Apache-2.0 license
+(`ragflow/LICENSE`) continue to apply to the upstream-derived portions.
+
+================================================================================
+Supabase (self-hosted stack)
+================================================================================
+
+This repository includes a self-hosted Supabase stack under `supabase-project/`
+used as the backing store (Postgres, gateway, and related services).
+
+    Supabase
+    Copyright (c) Supabase, Inc. and the Supabase contributors.
+    Apache License, Version 2.0 (Supabase platform components).
+    https://github.com/supabase/supabase
+
+The `supabase-project/` tree is derived from upstream Supabase self-hosting
+configuration and may contain local configuration changes. The respective
+upstream copyrights and licenses apply to those components.
+
+================================================================================
+
+The agents_memory project's own (non-vendored) code is licensed separately;
+see the top-level LICENSE file for that license. The notices above apply to the
+third-party, vendored, and derived components identified herein.
