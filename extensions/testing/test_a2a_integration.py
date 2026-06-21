@@ -19,6 +19,13 @@ from typing import Any
 
 import httpx
 
+# 真实的 A2A server 尚未 vendored 到本仓库（仅有 extensions/a2a/skills.py）。
+# 在导入时整体跳过本模块，而不是 stub 服务端（absent A2A server）。
+pytest.importorskip(
+    "extensions.a2a.server",
+    reason="absent A2A server: extensions.a2a.server not vendored (only skills.py present)",
+)
+
 # 项目根目录
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 

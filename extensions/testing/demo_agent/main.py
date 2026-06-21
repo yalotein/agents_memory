@@ -347,7 +347,18 @@ async def a2a_call(
                 "agents": list(agent_state.other_agents.keys())
             }
         else:
-            data = {"error": f"Unknown action: {request.action}"}
+            # Unknown action: reject with HTTP 400 and a failed-status body.
+            error_msg = f"Unknown action: {request.action}"
+            failed = A2AResponse(
+                request_id=request_id,
+                status="failed",
+                error=error_msg,
+                trace_id=trace_id,
+            )
+            return JSONResponse(
+                status_code=400,
+                content=failed.model_dump(mode="json"),
+            )
 
         return A2AResponse(
             request_id=request_id,

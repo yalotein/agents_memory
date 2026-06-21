@@ -17,11 +17,13 @@ Unified Cache Interface - 统一缓存接口
 """
 
 import asyncio
+import fnmatch
 import hashlib
 import json
 import os
 import time
 from abc import ABC, abstractmethod
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional, Protocol
@@ -105,10 +107,17 @@ class CacheBackend(ABC):
 
 
 class MemoryCacheBackend(CacheBackend):
-    """内存缓存后端（L1）"""
+    """内存缓存后端（L1）
+
+    使用 ``collections.OrderedDict`` 实现真正的 LRU（最近最少使用）淘汰：
+    每次 ``get``/``set`` 命中都会 ``move_to_end``，容量满时用
+    ``popitem(last=False)`` 淘汰**最久未使用**的项（而不是按过期时间）。
+    TTL/过期语义保持不变。
+    """
 
     def __init__(self, max_size: int = 1000):
-        self._cache: dict[str, tuple[Any, float, int]] = {}  # key -> (value, expiry, ttl)
+        # key -> (value, expiry, ttl)，OrderedDict 保留访问顺序（队尾 = 最近使用）
+        self._cache: "OrderedDict[str, tuple[Any, float, int]]" = OrderedDict()
         self._max_size = max_size
         self._lock = asyncio.Lock()
         self._hits = 0
@@ -128,19 +137,21 @@ class MemoryCacheBackend(CacheBackend):
                 self._misses += 1
                 return None
 
+            # LRU：标记为最近使用
+            self._cache.move_to_end(key)
             self._hits += 1
             return value
 
     async def set(self, key: str, value: Any, ttl: int = 3600) -> bool:
         async with self._lock:
-            # LRU 淘汰
+            # LRU 淘汰：容量满且为新键时，移除最久未使用的项（队首）
             if len(self._cache) >= self._max_size and key not in self._cache:
-                # 删除最旧的项
-                oldest_key = min(self._cache.keys(), key=lambda k: self._cache[k][1])
-                del self._cache[oldest_key]
+                self._cache.popitem(last=False)
 
             expiry = time.time() + ttl
             self._cache[key] = (value, expiry, ttl)
+            # 写入也视为一次使用，移动到队尾（覆盖已有键时刷新顺序）
+            self._cache.move_to_end(key)
             return True
 
     async def delete(self, key: str) -> bool:
@@ -166,6 +177,18 @@ class MemoryCacheBackend(CacheBackend):
                 return False
 
             return True
+
+    async def delete_matching(self, predicate: Callable[[str], bool]) -> int:
+        """删除所有满足 ``predicate(key)`` 的键，返回删除数量。
+
+        用于按命名空间 + 通配符模式失效（见 ``UnifiedCache.invalidate_pattern``）。
+        不影响过期/LRU 顺序之外的其它键。
+        """
+        async with self._lock:
+            matched = [k for k in self._cache if predicate(k)]
+            for k in matched:
+                del self._cache[k]
+            return len(matched)
 
     def get_stats(self) -> dict[str, Any]:
         """获取统计信息"""
@@ -269,6 +292,28 @@ class RedisCacheBackend(CacheBackend):
         except Exception:
             return False
 
+    async def delete_pattern(self, pattern: str) -> int:
+        """删除匹配 ``pattern`` 的键（仅限本后端前缀下），返回删除数量。
+
+        ``pattern`` 针对的是**未加 Redis 前缀**的逻辑键（含 ``*`` 通配符）；
+        这里加上 ``self.prefix`` 后用 ``scan_iter`` 在服务端匹配，再批量 ``delete``。
+        失败时返回 0（与本后端其它方法的容错策略一致）。
+        """
+        await self._connect()
+
+        try:
+            match = self._make_key(pattern)
+            keys = []
+            async for key in self._client.scan_iter(match=match):
+                keys.append(key)
+
+            if not keys:
+                return 0
+            deleted = await self._client.delete(*keys)
+            return int(deleted)
+        except Exception:
+            return 0
+
     async def exists(self, key: str) -> bool:
         await self._connect()
 
@@ -328,7 +373,9 @@ class UnifiedCacheConfig:
     l2_ttl: int = 3600  # 1 小时
 
     # L3 向量缓存
-    l3_enabled: bool = True
+    # 默认关闭：VectorCacheBackend 目前是 no-op 占位实现（get/set/delete 不做
+    # 任何真实工作），开启只会增加无意义的一层。待 L3 真正落地后再改为 True。
+    l3_enabled: bool = False
     l3_ttl: int = 86400  # 24 小时
 
     # 缓存保护
@@ -539,26 +586,35 @@ class UnifiedCache:
 
     async def invalidate_pattern(self, pattern: str, namespace: str = "default") -> int:
         """
-        按模式失效缓存
+        按模式失效缓存（仅删除匹配的键，不再整体清空）。
+
+        键的内部形态由 ``_make_key`` 生成，为 ``"{namespace}:{key}"``。本方法把
+        调用方传入的 ``pattern``（针对 key 部分，支持 ``*`` 通配符）拼接成完整的
+        命名空间匹配模式 ``"{namespace}:{pattern}"``，仅删除匹配该模式的键：
+
+        - L1：遍历内存键，用 ``fnmatch`` 逐一匹配后删除。
+        - L2：用 Redis ``scan_iter(match=...)`` 找到匹配键（含 Redis 前缀）后批量删除。
 
         Args:
-            pattern: 模式（支持 * 通配符）
-            namespace: 命名空间
+            pattern: 针对 key 部分的模式（支持 ``*`` 通配符）。
+            namespace: 命名空间。
 
         Returns:
-            失效的缓存数量
+            实际失效（删除）的缓存键数量（L1 + L2 之和）。
         """
-        # 简化实现：清空所有缓存
-        # 实际应该根据模式匹配
+        full_pattern = self._make_key(namespace, pattern)
+
         count = 0
 
+        # L1：内存键直接用 fnmatch 匹配
         if self.l1:
-            if await self.l1.clear():
-                count += 1
+            count += await self.l1.delete_matching(
+                lambda k: fnmatch.fnmatchcase(k, full_pattern)
+            )
 
+        # L2：交给 Redis 的 scan_iter(match=...) 做服务端匹配后删除
         if self.l2:
-            if await self.l2.clear():
-                count += 1
+            count += await self.l2.delete_pattern(full_pattern)
 
         return count
 

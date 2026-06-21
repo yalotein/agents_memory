@@ -463,6 +463,25 @@ Workflow `p1-packaging` (5 agents). Evidence (verifier `overall_pass: true`): `p
   regression test; docs-sync of `component-status`, `repository-layout`, `agent-services`,
   `testing-and-development`, `AGENTS.md`, `CLAUDE.md`.
 
+### P2 — Make-it-run (test collection, Docker build, correctness) — DONE
+Workflow `p2-make-it-run` (6 agents) + orchestrator fixups. Evidence: `pytest --collect-only` → 74
+collected, **0 errors**; `pytest -m "not e2e"` → **58 passed, 10 skipped, 0 failures**; `docker-compose
+-f docker-compose.test.yml config` → rc=0 and `build agent-alpha` → rc=0 (image bakes `/app/main.py`).
+- **Done:** Dockerfile COPY paths fixed for repo-root context + dropped redundant `:ro` mount + compose
+  fallback note; MySQL inline `INDEX`→`CREATE INDEX` in demo `sql/init.sql`; `scripts/init-db.sql`
+  "auto-run" comment corrected (reference-only); image pins (`redis:7.4.5-alpine`,
+  `pgvector:0.8.0-pg16`, test PostgREST aligned to prod `v14.3`); `invalidate_pattern` real
+  namespace+fnmatch matching (returns count, no full flush); true LRU (`OrderedDict.move_to_end` +
+  `popitem(last=False)`); `l3_enabled=False` default; rate-limiter docstring truthful (per-process);
+  benchmark `unified_cache` imports repointed + `vector_cache_v2` `importorskip` + `benchmark_runner`
+  fixture; `test_a2a_integration` top-level `importorskip('extensions.a2a.server')`; demo `/a2a/call`
+  unknown action → **HTTP 400 / status="failed"** + live `TestClient` test; `auto_commit.py` porcelain
+  parser reads fixed-width `XY` (rename-aware) + test; `test_real_a2a.py` marked `e2e` + unknown-agent
+  guard. New tests: `test_cache_correctness`, `test_demo_agent`, `test_auto_commit_porcelain`.
+- **Note:** `compose config` needs `A2A_*_KEY` interpolation vars at parse time; the file is valid (rc=0
+  with them set). Local `.env.a2a` is stale vs. the updated example — operator refreshes it from
+  `.env.a2a.example` (or I generate it on request).
+
 ## Outcome
 
 In progress. P0 repo-side containment complete and gate-green; P1+ underway via dynamic workflows.

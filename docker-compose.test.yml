@@ -7,10 +7,11 @@
 # - 共享基础设施（PostgreSQL, Redis, Supabase）
 # - 独立网络用于 A2A 通信
 #
-# Usage:
-#   docker compose -f docker-compose.test.yml up -d --build
-#   docker compose -f docker-compose.test.yml logs -f
-#   docker compose -f docker-compose.test.yml down -v
+# Usage (use `docker compose` (v2 plugin); fall back to `docker-compose` (v1) if absent):
+#   COMPOSE="docker compose"; $COMPOSE version >/dev/null 2>&1 || COMPOSE="docker-compose"
+#   $COMPOSE -f docker-compose.test.yml up -d --build
+#   $COMPOSE -f docker-compose.test.yml logs -f
+#   $COMPOSE -f docker-compose.test.yml down -v
 
 services:
   # ============================================
@@ -41,8 +42,10 @@ services:
       - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
+      # Agent code is baked into the image at /app (see the Dockerfile COPY).
+      # Do NOT bind-mount the source here: the image expects /app/main.py
+      # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
       - ./config:/app/config:ro
-      - ./extensions/testing/demo_agent:/app/demo_agent:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -81,8 +84,10 @@ services:
       - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
+      # Agent code is baked into the image at /app (see the Dockerfile COPY).
+      # Do NOT bind-mount the source here: the image expects /app/main.py
+      # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
       - ./config:/app/config:ro
-      - ./extensions/testing/demo_agent:/app/demo_agent:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -121,8 +126,10 @@ services:
       - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
+      # Agent code is baked into the image at /app (see the Dockerfile COPY).
+      # Do NOT bind-mount the source here: the image expects /app/main.py
+      # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
       - ./config:/app/config:ro
-      - ./extensions/testing/demo_agent:/app/demo_agent:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -142,7 +149,8 @@ services:
   # ============================================
 
   postgres:
-    image: pgvector/pgvector:pg16
+    # Pinned to a specific published patch (floating `pg16` avoided for reproducible builds).
+    image: pgvector/pgvector:0.8.0-pg16
     container_name: test_postgres
     environment:
       POSTGRES_DB: agents_test
@@ -164,7 +172,8 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    # Pinned to a specific published patch (floating `7-alpine` avoided for reproducible builds).
+    image: redis:7.4.5-alpine
     container_name: test_redis
     command: redis-server --appendonly yes
     ports:
@@ -182,7 +191,9 @@ services:
 
   # 简化版 Supabase（仅 REST API）
   supabase_rest:
-    image: postgrest/postgrest:v12.0.1
+    # Aligned with the prod supabase-project major (supabase-project/docker-compose.yml
+    # uses postgrest/postgrest:v14.3) to avoid PostgREST major-version divergence.
+    image: postgrest/postgrest:v14.3
     container_name: test_supabase_rest
     environment:
       PGRST_DB_URI: postgres://postgres:postgres@postgres:5432/agents_test

@@ -18,6 +18,12 @@ from datetime import datetime, timezone
 import httpx
 import json
 
+import pytest
+
+# These tests drive a LIVE multi-agent fleet (docker-compose.test.yml).
+# Mark the whole module e2e so `pytest -m "not e2e"` excludes it from unit runs.
+pytestmark = pytest.mark.e2e
+
 # ============== 配置 ==============
 
 # Agent 端点配置
@@ -88,8 +94,11 @@ async def a2a_call(
     trace_id: str = None
 ) -> Dict[str, Any]:
     """发起 A2A 调用"""
-    url = f"{AGENTS[callee]}/a2a/call"
     start = time.time()
+    if callee not in AGENTS:
+        log(f"✗ 未知 Agent: {callee}", "ERROR")
+        return {"success": False, "error": f"Unknown agent: {callee}", "duration": 0.0}
+    url = f"{AGENTS[callee]}/a2a/call"
 
     headers = {
         "X-Agent-API-Key": API_KEYS[caller],

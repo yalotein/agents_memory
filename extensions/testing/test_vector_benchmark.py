@@ -155,6 +155,20 @@ class BenchmarkRunner:
         print(f"结果已保存到: {output_path}")
 
 
+# ========== Pytest Fixtures ==========
+
+@pytest.fixture
+def benchmark_runner():
+    """提供一个全新的基准测试运行器。
+
+    测试通过 ``benchmark_runner.run_benchmark(name=..., func=..., iterations=...,
+    warmup=...)`` 调用，返回的 ``BenchmarkResult`` 暴露
+    ``avg_time`` / ``min_time`` / ``max_time`` / ``total_time`` /
+    ``throughput`` / ``operation_count`` 等计时字段。
+    """
+    return BenchmarkRunner()
+
+
 # ========== Embedding 性能测试 ==========
 
 class TestEmbeddingPerformance:
@@ -163,9 +177,13 @@ class TestEmbeddingPerformance:
     @pytest.fixture
     def embedding_provider(self):
         """创建 Embedding Provider"""
-        from langchain_agent.vector_cache_v2 import EmbeddingProvider
+        # 编排核心尚未 vendored 到本仓库（absent orchestrator core）：跳过依赖它的测试
+        vc2 = pytest.importorskip(
+            "langchain_agent.vector_cache_v2",
+            reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
+        )
 
-        return EmbeddingProvider(
+        return vc2.EmbeddingProvider(
             vector_size=1024
         )
 
@@ -241,9 +259,13 @@ class TestVectorCachePerformance:
     @pytest.fixture
     def vector_cache(self):
         """创建向量缓存"""
-        from langchain_agent.vector_cache_v2 import VectorCache
+        # 编排核心尚未 vendored 到本仓库（absent orchestrator core）：跳过依赖它的测试
+        vc2 = pytest.importorskip(
+            "langchain_agent.vector_cache_v2",
+            reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
+        )
 
-        return VectorCache(force_memory_mode=True)
+        return vc2.VectorCache(force_memory_mode=True)
 
     def test_cache_write_performance(self, vector_cache, benchmark_runner):
         """测试缓存写入性能"""
@@ -341,11 +363,15 @@ class TestQdrantPerformance:
     @pytest.fixture
     def qdrant_cache(self):
         """创建 Qdrant 缓存"""
-        from langchain_agent.vector_cache_v2 import VectorCache
+        # 编排核心尚未 vendored 到本仓库（absent orchestrator core）：跳过依赖它的测试
+        vc2 = pytest.importorskip(
+            "langchain_agent.vector_cache_v2",
+            reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
+        )
 
         # 尝试连接 Qdrant
         try:
-            cache = VectorCache(
+            cache = vc2.VectorCache(
                 qdrant_url="http://localhost:6333",
                 force_memory_mode=False
             )
@@ -411,7 +437,7 @@ class TestUnifiedCachePerformance:
     @pytest.fixture
     def unified_cache(self):
         """创建统一缓存"""
-        from langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
+        from extensions.custom_services.langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
 
         config = UnifiedCacheConfig(
             l1_enabled=True,
@@ -459,7 +485,7 @@ class TestUnifiedCachePerformance:
 
     def test_cached_decorator_performance(self, unified_cache, benchmark_runner):
         """测试 @cached 装饰器性能"""
-        from langchain_agent.unified_cache import cached
+        from extensions.custom_services.langchain_agent.unified_cache import cached
 
         call_count = {"count": 0}
 
@@ -506,9 +532,13 @@ class TestComprehensivePerformance:
 
     def test_end_to_end_rag_pipeline(self):
         """端到端 RAG 流程性能测试"""
-        from langchain_agent.vector_cache_v2 import VectorCache
+        # 编排核心尚未 vendored 到本仓库（absent orchestrator core）：跳过依赖它的测试
+        vc2 = pytest.importorskip(
+            "langchain_agent.vector_cache_v2",
+            reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
+        )
 
-        cache = VectorCache(force_memory_mode=True)
+        cache = vc2.VectorCache(force_memory_mode=True)
         runner = BenchmarkRunner()
 
         # 模拟 RAG 流程
@@ -547,7 +577,7 @@ class TestComprehensivePerformance:
     @pytest.mark.asyncio
     async def test_concurrent_cache_operations(self):
         """并发缓存操作测试"""
-        from langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
+        from extensions.custom_services.langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
 
         config = UnifiedCacheConfig(l1_enabled=True)
         cache = UnifiedCache(config)
@@ -655,7 +685,7 @@ def run_all_benchmarks():
 
     # 3. 统一缓存
     print("\n3️⃣ 统一缓存性能")
-    from langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
+    from extensions.custom_services.langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
 
     unified = UnifiedCache(UnifiedCacheConfig(l1_enabled=True))
 
