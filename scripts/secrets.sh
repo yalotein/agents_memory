@@ -96,7 +96,7 @@ _secrets_warn_placeholders() {
         S3_PROTOCOL_ACCESS_KEY_SECRET \
         RAGFLOW_SECRET_KEY MYSQL_PASSWORD MINIO_PASSWORD ELASTIC_PASSWORD \
         OPENSEARCH_PASSWORD REDIS_PASSWORD RAGFLOW_LLM_API_KEY \
-        SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_USER_JWT OPENAI_API_KEY
+        SUPABASE_URL SUPABASE_ANON_KEY OPENAI_API_KEY
     do
         # Indirect expansion that works in both bash and POSIX sh.
         eval "_val=\${${_v}:-}"

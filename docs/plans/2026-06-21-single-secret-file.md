@@ -75,6 +75,12 @@ So a single `KEY=VALUE` file is the source of truth for the first two natively, 
   filter (allow "example" in a URL). Built via dynamic workflow (build→verify→adversarial review:
   pass); Supabase-standard names (`JWT_SECRET`/`ANON_KEY`/`SERVICE_ROLE_KEY`) left intact (Compose
   consumes them by name). Existing local `secrets.env` patched in place.
+- **2026-06-21 (user feedback: drop the ephemeral user token from the static file)** — Removed
+  `SUPABASE_USER_JWT` from `secrets.env`/`secrets.env.example` (it is an end-user login token, ~1h
+  expiry — not set-once infra). The provisioning/chat scripts now resolve it at **runtime**:
+  `$SUPABASE_USER_JWT` → legacy `$JWT` → `~/.supabase_jwt` (written by `supabase_login.py`). Dropped it
+  from the `secrets.sh` warning list and `gen_secrets.sh` output; `SECRETS.md` documents it as a
+  runtime/ephemeral token, not a stored secret.
 - **Outcome:** single source of truth = `secrets.env` (git-ignored, from `secrets.env.example`); one
   entry point = `source scripts/secrets.sh` (exports all + renders RAGFlow YAML); `./scripts/gen_secrets.sh`
   populates the auto-generatable values (incl. the derived Supabase JWT triad). Gates green: secret-scan

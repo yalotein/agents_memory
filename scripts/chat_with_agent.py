@@ -14,13 +14,20 @@ import requests
 
 # 配置
 BASE_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8009")
-# 优先读取 SUPABASE_USER_JWT；为兼容旧用法回退到旧的 JWT 变量名。
+# 用户访问令牌（短期、不存放在 secrets.env）。运行时解析：
+# 环境变量 SUPABASE_USER_JWT -> 旧名 JWT -> ~/.supabase_jwt 文件 -> 交互输入。
 JWT = os.getenv("SUPABASE_USER_JWT") or os.getenv("JWT") or ""
+if not JWT:
+    _jwt_file = os.path.expanduser("~/.supabase_jwt")
+    if os.path.exists(_jwt_file):
+        with open(_jwt_file) as _fh:
+            JWT = _fh.read().strip()
 
 if not JWT:
-    print("请先设置 SUPABASE_USER_JWT 环境变量:")
-    print('  export SUPABASE_USER_JWT="your_jwt_token"')
-    print("\n或者在此输入:")
+    print("未找到 Supabase 用户访问令牌。请任选其一：")
+    print("  python scripts/supabase_login.py   # 生成 ~/.supabase_jwt")
+    print('  export SUPABASE_USER_JWT="<token>"')
+    print("\n或者在此直接输入:")
     JWT = input("SUPABASE_USER_JWT: ").strip()
 
 if not JWT:

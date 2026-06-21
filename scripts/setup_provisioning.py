@@ -27,13 +27,26 @@ def _require_env(name: str) -> str:
 SUPABASE_URL = _require_env("SUPABASE_URL")
 SUPABASE_ANON_KEY = _require_env("SUPABASE_ANON_KEY")
 
-# 用户 JWT（从环境变量读取，缺失即报错）。
-# 优先读取 SUPABASE_USER_JWT；为兼容旧用法回退到旧的 JWT 变量名。
-JWT = os.environ.get("SUPABASE_USER_JWT") or os.environ.get("JWT")
+# 用户访问令牌（短期、随登录签发，故不存放在 secrets.env）。运行时按序解析：
+#   1) 环境变量 SUPABASE_USER_JWT
+#   2) 旧变量名 JWT（向后兼容）
+#   3) ~/.supabase_jwt 文件（由 scripts/supabase_login.py 写入）
+def _resolve_user_jwt() -> str:
+    token = os.environ.get("SUPABASE_USER_JWT") or os.environ.get("JWT")
+    if not token:
+        jwt_file = os.path.expanduser("~/.supabase_jwt")
+        if os.path.exists(jwt_file):
+            with open(jwt_file) as fh:
+                token = fh.read().strip()
+    return token or ""
+
+
+JWT = _resolve_user_jwt()
 if not JWT:
     raise SystemExit(
-        "错误: 必需的环境变量 SUPABASE_USER_JWT 未设置。"
-        "\n请先导出该值后再运行，例如: export SUPABASE_USER_JWT=...（请勿提交真实密钥）"
+        "错误: 未找到 Supabase 用户访问令牌。"
+        "\n请先运行 `python scripts/supabase_login.py` 生成 ~/.supabase_jwt，"
+        "\n或导出 SUPABASE_USER_JWT=...（短期令牌，请勿提交）"
     )
 
 # Agent URL（非密钥，可用默认本地地址）
