@@ -7,7 +7,6 @@
 """
 
 import os
-import sys
 import requests
 import json
 
@@ -84,7 +83,7 @@ def test_tenant_endpoint():
         data = response.json()
         tenant_id = data.get("tenant_id")
         print(f"✓ 成功获取 tenant_id: {tenant_id}")
-        print(f"  解码 JWT sub: test-user-001")
+        print("  解码 JWT sub: test-user-001")
         return tenant_id
     else:
         print(f"✗ 失败: {response.status_code} - {response.text}")
@@ -103,7 +102,6 @@ def check_provisioning_status():
 
     # 解码 JWT 获取 sub
     import base64
-    import json
 
     parts = JWT.split(".")
     payload = parts[1]
@@ -115,17 +113,13 @@ def check_provisioning_status():
     decoded = base64.b64decode(payload)
     sub = json.loads(decoded)["sub"]
 
-    response = requests.get(
-        url,
-        headers=headers,
-        params={"sub": f"eq.{sub}", "select": "*"}
-    )
+    response = requests.get(url, headers=headers, params={"sub": f"eq.{sub}", "select": "*"})
 
     if response.status_code == 200:
         data = response.json()
         if data and len(data) > 0:
             record = data[0]
-            print(f"✓ 找到 provisioning 记录:")
+            print("✓ 找到 provisioning 记录:")
             print(f"  sub: {record.get('sub')}")
             print(f"  ragflow_provisioned: {record.get('ragflow_provisioned')}")
             print(f"  ragflow_user_id: {record.get('ragflow_user_id')}")

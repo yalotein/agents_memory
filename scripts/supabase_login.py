@@ -6,9 +6,9 @@ Supabase 用户登录工具
     python scripts/supabase_login.py
     输入 email 和 password，获取 JWT
 """
+
 import requests
 import os
-import json
 
 
 def _require_env(name: str) -> str:
@@ -26,62 +26,52 @@ def _require_env(name: str) -> str:
 SUPABASE_URL = _require_env("SUPABASE_URL")
 SUPABASE_KEY = _require_env("SUPABASE_ANON_KEY")
 
+
 def login(email, password):
     """
     通过 Supabase 登录获取 JWT
-    
+
     参数:
         email: 用户邮箱
         password: 用户密码
-    
+
     返回:
         JWT token (字符串)
     """
     url = f"{SUPABASE_URL}/auth/v1/token?grant_type=password"
-    
-    headers = {
-        "apikey": SUPABASE_KEY,
-        "Content-Type": "application/json"
-    }
-    
-    payload = {
-        "email": email,
-        "password": password
-    }
-    
+
+    headers = {"apikey": SUPABASE_KEY, "Content-Type": "application/json"}
+
+    payload = {"email": email, "password": password}
+
     response = requests.post(url, headers=headers, json=payload)
-    
+
     if response.status_code == 200:
         data = response.json()
         return data.get("access_token")
     else:
         raise Exception(f"登录失败: {response.status_code} - {response.text}")
 
+
 def sign_up(email, password):
     """
     在 Supabase 注册新用户
-    
+
     参数:
         email: 用户邮箱
         password: 用户密码
-    
+
     返回:
         JWT token (字符串)
     """
     url = f"{SUPABASE_URL}/auth/v1/signup"
-    
-    headers = {
-        "apikey": SUPABASE_KEY,
-        "Content-Type": "application/json"
-    }
-    
-    payload = {
-        "email": email,
-        "password": password
-    }
-    
+
+    headers = {"apikey": SUPABASE_KEY, "Content-Type": "application/json"}
+
+    payload = {"email": email, "password": password}
+
     response = requests.post(url, headers=headers, json=payload)
-    
+
     if response.status_code == 200:
         data = response.json()
         # 尝试从不同的位置获取 access_token
@@ -93,6 +83,7 @@ def sign_up(email, password):
         return token
     else:
         raise Exception(f"操作失败: {response.status_code} - {response.text}")
+
 
 def magic_link_login(email):
     """
@@ -106,14 +97,9 @@ def magic_link_login(email):
     """
     url = f"{SUPABASE_URL}/auth/v1/magiclink"
 
-    headers = {
-        "apikey": SUPABASE_KEY,
-        "Content-Type": "application/json"
-    }
+    headers = {"apikey": SUPABASE_KEY, "Content-Type": "application/json"}
 
-    payload = {
-        "email": email
-    }
+    payload = {"email": email}
 
     response = requests.post(url, headers=headers, json=payload)
 
@@ -121,6 +107,7 @@ def magic_link_login(email):
         return True, "Magic Link 已发送到你的邮箱，请点击邮件中的链接登录"
     else:
         return False, f"发送失败: {response.status_code} - {response.text}"
+
 
 if __name__ == "__main__":
     print("=== Supabase 用户认证 ===\n")
@@ -142,7 +129,7 @@ if __name__ == "__main__":
             password = input("Password: ").strip()
             print("\n注册中...")
             jwt = sign_up(email, password)
-            print(f"✓ 注册成功！")
+            print("✓ 注册成功！")
         elif action == "2":
             success, msg = magic_link_login(email)
             if success:
@@ -156,7 +143,7 @@ if __name__ == "__main__":
             password = input("Password: ").strip()
             print("\n登录中...")
             jwt = login(email, password)
-            print(f"✓ 登录成功！")
+            print("✓ 登录成功！")
 
         if jwt:
             print(f"\n你的 JWT:\n{jwt}")
@@ -165,10 +152,10 @@ if __name__ == "__main__":
 
             # 保存到文件
             jwt_file = os.path.expanduser("~/.supabase_jwt")
-            with open(jwt_file, 'w') as f:
+            with open(jwt_file, "w") as f:
                 f.write(jwt)
             print(f"\n✓ JWT 已自动保存到 {jwt_file}")
-            print(f"导出命令: export JWT=\"$(cat ~/.supabase_jwt)\"")
+            print('导出命令: export JWT="$(cat ~/.supabase_jwt)"')
 
     except Exception as e:
         print(f"\n✗ 错误: {e}")

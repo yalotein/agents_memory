@@ -22,9 +22,11 @@ import pytest
 
 # ========== 基准测试结果 ==========
 
+
 @dataclass
 class BenchmarkResult:
     """基准测试结果"""
+
     name: str
     operation_count: int
     total_time: float
@@ -43,11 +45,12 @@ class BenchmarkResult:
             "min_time": round(self.min_time * 1000, 2),  # ms
             "max_time": round(self.max_time * 1000, 2),  # ms
             "throughput": round(self.throughput, 2),
-            "metadata": self.metadata
+            "metadata": self.metadata,
         }
 
 
 # ========== 基准测试工具 ==========
+
 
 class BenchmarkRunner:
     """基准测试运行器"""
@@ -56,12 +59,7 @@ class BenchmarkRunner:
         self.results: list[BenchmarkResult] = []
 
     def run_benchmark(
-        self,
-        name: str,
-        func,
-        iterations: int = 100,
-        warmup: int = 10,
-        **kwargs
+        self, name: str, func, iterations: int = 100, warmup: int = 10, **kwargs
     ) -> BenchmarkResult:
         """
         运行基准测试
@@ -87,6 +85,7 @@ class BenchmarkRunner:
         times = []
 
         if asyncio.iscoroutinefunction(func):
+
             async def _run():
                 for _ in range(iterations):
                     start = time.perf_counter()
@@ -117,7 +116,7 @@ class BenchmarkRunner:
             min_time=min_time,
             max_time=max_time,
             throughput=throughput,
-            metadata={"iterations": iterations, "warmup": warmup}
+            metadata={"iterations": iterations, "warmup": warmup},
         )
 
         self.results.append(result)
@@ -146,16 +145,17 @@ class BenchmarkRunner:
 
         data = {
             "timestamp": datetime.now().isoformat(),
-            "results": [r.to_dict() for r in self.results]
+            "results": [r.to_dict() for r in self.results],
         }
 
-        with open(output_path, 'w') as f:
+        with open(output_path, "w") as f:
             json.dump(data, f, indent=2)
 
         print(f"结果已保存到: {output_path}")
 
 
 # ========== Pytest Fixtures ==========
+
 
 @pytest.fixture
 def benchmark_runner():
@@ -171,6 +171,7 @@ def benchmark_runner():
 
 # ========== Embedding 性能测试 ==========
 
+
 class TestEmbeddingPerformance:
     """Embedding 性能测试"""
 
@@ -183,12 +184,11 @@ class TestEmbeddingPerformance:
             reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
         )
 
-        return vc2.EmbeddingProvider(
-            vector_size=1024
-        )
+        return vc2.EmbeddingProvider(vector_size=1024)
 
     def test_embedding_generation_performance(self, embedding_provider, benchmark_runner):
         """测试 Embedding 生成性能"""
+
         async def generate_embedding():
             return await embedding_provider.get_embedding("测试查询文本")
 
@@ -196,7 +196,7 @@ class TestEmbeddingPerformance:
             name="Embedding Generation (hash-based)",
             func=generate_embedding,
             iterations=50,
-            warmup=5
+            warmup=5,
         )
 
         # hash-based embedding 应该非常快
@@ -214,7 +214,7 @@ class TestEmbeddingPerformance:
 
         provider = EmbeddingProvider(
             openai_api_key=os.environ["OPENAI_API_KEY"],
-            vector_size=1536  # OpenAI embedding dimension
+            vector_size=1536,  # OpenAI embedding dimension
         )
 
         runner = BenchmarkRunner()
@@ -226,7 +226,7 @@ class TestEmbeddingPerformance:
             name="Real Embedding Generation (OpenAI)",
             func=generate_embedding,
             iterations=10,
-            warmup=2
+            warmup=2,
         )
 
         # 真实 API 调用应该 < 500ms
@@ -241,10 +241,7 @@ class TestEmbeddingPerformance:
             return await asyncio.gather(*tasks)
 
         result = benchmark_runner.run_benchmark(
-            name="Batch Embedding (10 texts)",
-            func=generate_batch,
-            iterations=20,
-            warmup=3
+            name="Batch Embedding (10 texts)", func=generate_batch, iterations=20, warmup=3
         )
 
         # 批量应该更快
@@ -252,6 +249,7 @@ class TestEmbeddingPerformance:
 
 
 # ========== 向量缓存性能测试 ==========
+
 
 class TestVectorCachePerformance:
     """向量缓存性能测试"""
@@ -269,19 +267,17 @@ class TestVectorCachePerformance:
 
     def test_cache_write_performance(self, vector_cache, benchmark_runner):
         """测试缓存写入性能"""
+
         async def cache_write():
             await vector_cache.update(
                 query="测试查询",
                 result={"data": "test result"},
                 dataset_ids=["dataset-1"],
-                version=1
+                version=1,
             )
 
         result = benchmark_runner.run_benchmark(
-            name="Cache Write",
-            func=cache_write,
-            iterations=100,
-            warmup=10
+            name="Cache Write", func=cache_write, iterations=100, warmup=10
         )
 
         # 缓存写入应该 < 1ms
@@ -289,6 +285,7 @@ class TestVectorCachePerformance:
 
     def test_cache_read_performance(self, vector_cache, benchmark_runner):
         """测试缓存读取性能"""
+
         # 先写入一些数据
         async def setup():
             for i in range(10):
@@ -296,23 +293,16 @@ class TestVectorCachePerformance:
                     query=f"查询 {i}",
                     result={"data": f"result {i}"},
                     dataset_ids=["dataset-1"],
-                    version=1
+                    version=1,
                 )
 
         asyncio.run(setup())
 
         async def cache_read():
-            return await vector_cache.query(
-                query="查询 5",
-                dataset_ids=["dataset-1"],
-                top_k=5
-            )
+            return await vector_cache.query(query="查询 5", dataset_ids=["dataset-1"], top_k=5)
 
         result = benchmark_runner.run_benchmark(
-            name="Cache Read",
-            func=cache_read,
-            iterations=100,
-            warmup=10
+            name="Cache Read", func=cache_read, iterations=100, warmup=10
         )
 
         # 缓存读取应该 < 1ms
@@ -320,6 +310,7 @@ class TestVectorCachePerformance:
 
     def test_cache_hit_rate(self, vector_cache):
         """测试缓存命中率"""
+
         # 写入 100 个查询
         async def setup():
             for i in range(100):
@@ -327,7 +318,7 @@ class TestVectorCachePerformance:
                     query=f"查询 {i}",
                     result={"data": f"result {i}"},
                     dataset_ids=["dataset-1"],
-                    version=1
+                    version=1,
                 )
 
         asyncio.run(setup())
@@ -337,11 +328,9 @@ class TestVectorCachePerformance:
         misses = 0
 
         for i in range(100):
-            result = asyncio.run(vector_cache.query(
-                query=f"查询 {i}",
-                dataset_ids=["dataset-1"],
-                top_k=5
-            ))
+            result = asyncio.run(
+                vector_cache.query(query=f"查询 {i}", dataset_ids=["dataset-1"], top_k=5)
+            )
 
             if result:
                 hits += 1
@@ -357,6 +346,7 @@ class TestVectorCachePerformance:
 
 # ========== Qdrant 性能测试 ==========
 
+
 class TestQdrantPerformance:
     """Qdrant 向量搜索性能测试"""
 
@@ -371,35 +361,31 @@ class TestQdrantPerformance:
 
         # 尝试连接 Qdrant
         try:
-            cache = vc2.VectorCache(
-                qdrant_url="http://localhost:6333",
-                force_memory_mode=False
-            )
+            cache = vc2.VectorCache(qdrant_url="http://localhost:6333", force_memory_mode=False)
             return cache
         except Exception:
             pytest.skip("Qdrart 不可用")
 
     def test_qdrant_write_performance(self, qdrant_cache, benchmark_runner):
         """测试 Qdrant 写入性能"""
+
         async def qdrant_write():
             await qdrant_cache.update(
                 query=f"测试查询 {time.time()}",
                 result={"data": "test"},
                 dataset_ids=["dataset-1"],
-                version=1
+                version=1,
             )
 
         result = benchmark_runner.run_benchmark(
-            name="Qdrant Write",
-            func=qdrant_write,
-            iterations=20,
-            warmup=3
+            name="Qdrant Write", func=qdrant_write, iterations=20, warmup=3
         )
 
         print(f"Qdrant 写入平均时间: {result.avg_time * 1000:.2f}ms")
 
     def test_qdrant_search_performance(self, qdrant_cache, benchmark_runner):
         """测试 Qdrant 搜索性能"""
+
         # 先写入一些数据
         async def setup():
             for i in range(50):
@@ -407,23 +393,16 @@ class TestQdrantPerformance:
                     query=f"查询文本 {i} 这是测试内容",
                     result={"id": i, "text": f"result {i}"},
                     dataset_ids=["dataset-1"],
-                    version=1
+                    version=1,
                 )
 
         asyncio.run(setup())
 
         async def qdrant_search():
-            return await qdrant_cache.query(
-                query="查询文本 25",
-                dataset_ids=["dataset-1"],
-                top_k=5
-            )
+            return await qdrant_cache.query(query="查询文本 25", dataset_ids=["dataset-1"], top_k=5)
 
         result = benchmark_runner.run_benchmark(
-            name="Qdrant Search",
-            func=qdrant_search,
-            iterations=50,
-            warmup=5
+            name="Qdrant Search", func=qdrant_search, iterations=50, warmup=5
         )
 
         print(f"Qdrant 搜索平均时间: {result.avg_time * 1000:.2f}ms")
@@ -431,53 +410,47 @@ class TestQdrantPerformance:
 
 # ========== 统一缓存性能测试 ==========
 
+
 class TestUnifiedCachePerformance:
     """统一缓存性能测试"""
 
     @pytest.fixture
     def unified_cache(self):
         """创建统一缓存"""
-        from extensions.custom_services.langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
+        from extensions.custom_services.langchain_agent.unified_cache import (
+            UnifiedCache,
+            UnifiedCacheConfig,
+        )
 
         config = UnifiedCacheConfig(
             l1_enabled=True,
             l2_enabled=False,  # 跳过 Redis 测试
-            l3_enabled=False
+            l3_enabled=False,
         )
 
         return UnifiedCache(config)
 
     def test_unified_cache_get_set(self, unified_cache, benchmark_runner):
         """测试统一缓存读写"""
+
         # 写入测试
         async def cache_set():
             await unified_cache.set(
-                key="test_key",
-                value={"data": "test value"},
-                ttl=3600,
-                namespace="benchmark"
+                key="test_key", value={"data": "test value"}, ttl=3600, namespace="benchmark"
             )
 
         write_result = benchmark_runner.run_benchmark(
-            name="Unified Cache Set",
-            func=cache_set,
-            iterations=100,
-            warmup=10
+            name="Unified Cache Set", func=cache_set, iterations=100, warmup=10
         )
 
         # 读取测试
         async def cache_get():
             return await unified_cache.get(
-                key="test_key",
-                fetch_func=lambda: {"data": "fallback"},
-                namespace="benchmark"
+                key="test_key", fetch_func=lambda: {"data": "fallback"}, namespace="benchmark"
             )
 
         read_result = benchmark_runner.run_benchmark(
-            name="Unified Cache Get",
-            func=cache_get,
-            iterations=100,
-            warmup=10
+            name="Unified Cache Get", func=cache_get, iterations=100, warmup=10
         )
 
         print(f"\n写入性能: {write_result.throughput:.2f} ops/s")
@@ -499,10 +472,7 @@ class TestUnifiedCachePerformance:
             return await expensive_function(42)
 
         result1 = benchmark_runner.run_benchmark(
-            name="Cached Function (first call)",
-            func=first_call,
-            iterations=10,
-            warmup=0
+            name="Cached Function (first call)", func=first_call, iterations=10, warmup=0
         )
 
         # 第二次调用（缓存命中）
@@ -510,10 +480,7 @@ class TestUnifiedCachePerformance:
             return await expensive_function(42)
 
         result2 = benchmark_runner.run_benchmark(
-            name="Cached Function (cached)",
-            func=cached_call,
-            iterations=100,
-            warmup=5
+            name="Cached Function (cached)", func=cached_call, iterations=100, warmup=5
         )
 
         # 缓存命中应该快得多
@@ -526,6 +493,7 @@ class TestUnifiedCachePerformance:
 
 
 # ========== 综合性能测试 ==========
+
 
 class TestComprehensivePerformance:
     """综合性能测试"""
@@ -548,27 +516,20 @@ class TestComprehensivePerformance:
             await embedding_provider.get_embedding("用户查询")
 
             # 2. 缓存查询
-            await cache.query(
-                query="用户查询",
-                dataset_ids=["dataset-1"],
-                top_k=5
-            )
+            await cache.query(query="用户查询", dataset_ids=["dataset-1"], top_k=5)
 
             # 3. 缓存更新
             await cache.update(
                 query="用户查询",
                 result={"documents": ["doc1", "doc2"]},
                 dataset_ids=["dataset-1"],
-                version=1
+                version=1,
             )
 
             return True
 
         result = runner.run_benchmark(
-            name="RAG Pipeline (hash-based)",
-            func=rag_pipeline,
-            iterations=20,
-            warmup=3
+            name="RAG Pipeline (hash-based)", func=rag_pipeline, iterations=20, warmup=3
         )
 
         print(f"\nRAG 流程平均时间: {result.avg_time * 1000:.2f}ms")
@@ -577,7 +538,10 @@ class TestComprehensivePerformance:
     @pytest.mark.asyncio
     async def test_concurrent_cache_operations(self):
         """并发缓存操作测试"""
-        from extensions.custom_services.langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
+        from extensions.custom_services.langchain_agent.unified_cache import (
+            UnifiedCache,
+            UnifiedCacheConfig,
+        )
 
         config = UnifiedCacheConfig(l1_enabled=True)
         cache = UnifiedCache(config)
@@ -586,11 +550,7 @@ class TestComprehensivePerformance:
         async def concurrent_writes():
             tasks = []
             for i in range(100):
-                task = cache.set(
-                    key=f"key_{i}",
-                    value={"id": i},
-                    namespace="concurrent_test"
-                )
+                task = cache.set(key=f"key_{i}", value={"id": i}, namespace="concurrent_test")
                 tasks.append(task)
 
             start = time.perf_counter()
@@ -604,10 +564,7 @@ class TestComprehensivePerformance:
         async def concurrent_reads():
             tasks = []
             for i in range(100):
-                task = cache.get(
-                    key=f"key_{i}",
-                    namespace="concurrent_test"
-                )
+                task = cache.get(key=f"key_{i}", namespace="concurrent_test")
                 tasks.append(task)
 
             start = time.perf_counter()
@@ -624,6 +581,7 @@ class TestComprehensivePerformance:
 
 
 # ========== 运行所有基准测试 ==========
+
 
 def run_all_benchmarks():
     """运行所有基准测试"""
@@ -642,11 +600,7 @@ def run_all_benchmarks():
     async def embedding_test():
         return await provider.get_embedding("测试查询")
 
-    runner.run_benchmark(
-        "Hash-based Embedding",
-        embedding_test,
-        iterations=100
-    )
+    runner.run_benchmark("Hash-based Embedding", embedding_test, iterations=100)
 
     # 2. 缓存操作
     print("\n2️⃣ 缓存操作性能")
@@ -656,36 +610,25 @@ def run_all_benchmarks():
 
     async def cache_write_test():
         await cache.update(
-            query="测试查询",
-            result={"data": "test"},
-            dataset_ids=["dataset-1"],
-            version=1
+            query="测试查询", result={"data": "test"}, dataset_ids=["dataset-1"], version=1
         )
 
-    runner.run_benchmark(
-        "Cache Write",
-        cache_write_test,
-        iterations=100
-    )
+    runner.run_benchmark("Cache Write", cache_write_test, iterations=100)
 
     async def cache_read_test():
         await cache.update(
-            query="test",
-            result={"data": "value"},
-            dataset_ids=["dataset-1"],
-            version=1
+            query="test", result={"data": "value"}, dataset_ids=["dataset-1"], version=1
         )
         return await cache.query("test", ["dataset-1"])
 
-    runner.run_benchmark(
-        "Cache Read",
-        cache_read_test,
-        iterations=100
-    )
+    runner.run_benchmark("Cache Read", cache_read_test, iterations=100)
 
     # 3. 统一缓存
     print("\n3️⃣ 统一缓存性能")
-    from extensions.custom_services.langchain_agent.unified_cache import UnifiedCache, UnifiedCacheConfig
+    from extensions.custom_services.langchain_agent.unified_cache import (
+        UnifiedCache,
+        UnifiedCacheConfig,
+    )
 
     unified = UnifiedCache(UnifiedCacheConfig(l1_enabled=True))
 
@@ -693,11 +636,7 @@ def run_all_benchmarks():
         await unified.set("key", {"value": "data"}, namespace="bench")
         return await unified.get("key", namespace="bench")
 
-    runner.run_benchmark(
-        "Unified Cache Get/Set",
-        unified_get_set,
-        iterations=100
-    )
+    runner.run_benchmark("Unified Cache Get/Set", unified_get_set, iterations=100)
 
     # 打印结果
     runner.print_results()

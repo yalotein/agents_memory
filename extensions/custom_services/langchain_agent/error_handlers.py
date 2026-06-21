@@ -18,7 +18,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from fastapi import Request, Response, status
+from fastapi import Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -64,6 +64,7 @@ class ErrorCode(str, Enum):
 @dataclass
 class ErrorDetail:
     """错误详情"""
+
     code: ErrorCode
     message: str
     details: dict[str, Any] = field(default_factory=dict)
@@ -74,6 +75,7 @@ class ErrorDetail:
 
 class ErrorResponse(BaseModel):
     """标准错误响应模型"""
+
     error: ErrorDetail
 
     class Config:
@@ -87,22 +89,18 @@ STATUS_CODE_MAP = {
     ErrorCode.NOT_FOUND: status.HTTP_404_NOT_FOUND,
     ErrorCode.CONFLICT: status.HTTP_409_CONFLICT,
     ErrorCode.RATE_LIMIT_EXCEEDED: status.HTTP_429_TOO_MANY_REQUESTS,
-
     ErrorCode.UNAUTHORIZED: status.HTTP_401_UNAUTHORIZED,
     ErrorCode.FORBIDDEN: status.HTTP_403_FORBIDDEN,
     ErrorCode.INVALID_TOKEN: status.HTTP_401_UNAUTHORIZED,
     ErrorCode.TOKEN_EXPIRED: status.HTTP_401_UNAUTHORIZED,
-
     ErrorCode.SUPABASE_AUTH_ERROR: status.HTTP_401_UNAUTHORIZED,
     ErrorCode.SUPABASE_RLS_ERROR: status.HTTP_403_FORBIDDEN,
     ErrorCode.SUPABASE_REQUEST_ERROR: status.HTTP_502_BAD_GATEWAY,
     ErrorCode.SUPABASE_ERROR: status.HTTP_502_BAD_GATEWAY,
-
     ErrorCode.RAGFLOW_TRANSPORT_ERROR: status.HTTP_504_GATEWAY_TIMEOUT,
     ErrorCode.RAGFLOW_TOOL_ERROR: status.HTTP_502_BAD_GATEWAY,
     ErrorCode.RAGFLOW_TIMEOUT: status.HTTP_504_GATEWAY_TIMEOUT,
     ErrorCode.RAGFLOW_ERROR: status.HTTP_502_BAD_GATEWAY,
-
     ErrorCode.AGENT_ERROR: status.HTTP_500_INTERNAL_SERVER_ERROR,
     ErrorCode.AGENT_EXECUTION_ERROR: status.HTTP_500_INTERNAL_SERVER_ERROR,
     ErrorCode.CACHE_ERROR: status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -115,7 +113,7 @@ def create_error_response(
     details: dict[str, Any] | None = None,
     include_stack: bool = False,
     request_id: str | None = None,
-    status_override: int | None = None
+    status_override: int | None = None,
 ) -> JSONResponse:
     """
     创建标准错误响应
@@ -135,18 +133,17 @@ def create_error_response(
         code=code,
         message=message,
         details=details or {},
-        request_id=request_id or str(uuid.uuid4())
+        request_id=request_id or str(uuid.uuid4()),
     )
 
     if include_stack:
         error_detail.stack_trace = traceback.format_exc()
 
-    http_status = status_override or STATUS_CODE_MAP.get(code, status.HTTP_500_INTERNAL_SERVER_ERROR)
-
-    return JSONResponse(
-        status_code=http_status,
-        content={"error": error_detail.__dict__}
+    http_status = status_override or STATUS_CODE_MAP.get(
+        code, status.HTTP_500_INTERNAL_SERVER_ERROR
     )
+
+    return JSONResponse(status_code=http_status, content={"error": error_detail.__dict__})
 
 
 class ExceptionHandler:
@@ -167,11 +164,7 @@ class ExceptionHandler:
         self.debug = debug
         self.log_errors = log_errors
 
-    async def handle_exception(
-        self,
-        request: Request,
-        exc: Exception
-    ) -> JSONResponse:
+    async def handle_exception(self, request: Request, exc: Exception) -> JSONResponse:
         """
         处理异常
 
@@ -183,7 +176,9 @@ class ExceptionHandler:
             JSONResponse
         """
         # 生成请求 ID
-        request_id = request.state.request_id if hasattr(request.state, "request_id") else str(uuid.uuid4())
+        request_id = (
+            request.state.request_id if hasattr(request.state, "request_id") else str(uuid.uuid4())
+        )
 
         # 记录错误日志
         if self.log_errors:
@@ -192,17 +187,14 @@ class ExceptionHandler:
                 f"path={request.url.path}, "
                 f"method={request.method}, "
                 f"error={type(exc).__name__}: {str(exc)}",
-                exc_info=exc if self.debug else None
+                exc_info=exc if self.debug else None,
             )
 
         # 根据异常类型返回响应
         return await self._handle_known_exceptions(request, exc, request_id)
 
     async def _handle_known_exceptions(
-        self,
-        request: Request,
-        exc: Exception,
-        request_id: str
+        self, request: Request, exc: Exception, request_id: str
     ) -> JSONResponse:
         """处理已知异常类型"""
 
@@ -210,7 +202,7 @@ class ExceptionHandler:
         from langchain_agent.supabase_memory import (
             SupabaseAuthError,
             SupabaseRequestError,
-            SupabaseRlsError
+            SupabaseRlsError,
         )
 
         if isinstance(exc, SupabaseAuthError):
@@ -218,7 +210,7 @@ class ExceptionHandler:
                 code=ErrorCode.SUPABASE_AUTH_ERROR,
                 message=str(exc),
                 request_id=request_id,
-                include_stack=self.debug
+                include_stack=self.debug,
             )
 
         if isinstance(exc, SupabaseRlsError):
@@ -226,7 +218,7 @@ class ExceptionHandler:
                 code=ErrorCode.SUPABASE_RLS_ERROR,
                 message=str(exc),
                 request_id=request_id,
-                include_stack=self.debug
+                include_stack=self.debug,
             )
 
         if isinstance(exc, SupabaseRequestError):
@@ -234,14 +226,14 @@ class ExceptionHandler:
                 code=ErrorCode.SUPABASE_REQUEST_ERROR,
                 message=str(exc),
                 request_id=request_id,
-                include_stack=self.debug
+                include_stack=self.debug,
             )
 
         # RAGFlow MCP 异常
         from langchain_agent.ragflow_mcp import (
             RagflowMcpError,
             RagflowMcpTransportError,
-            RagflowMcpToolError
+            RagflowMcpToolError,
         )
 
         if isinstance(exc, RagflowMcpTransportError):
@@ -249,7 +241,7 @@ class ExceptionHandler:
                 code=ErrorCode.RAGFLOW_TRANSPORT_ERROR,
                 message=str(exc),
                 request_id=request_id,
-                include_stack=self.debug
+                include_stack=self.debug,
             )
 
         if isinstance(exc, RagflowMcpToolError):
@@ -257,7 +249,7 @@ class ExceptionHandler:
                 code=ErrorCode.RAGFLOW_TOOL_ERROR,
                 message=str(exc),
                 request_id=request_id,
-                include_stack=self.debug
+                include_stack=self.debug,
             )
 
         if isinstance(exc, RagflowMcpError):
@@ -265,11 +257,12 @@ class ExceptionHandler:
                 code=ErrorCode.RAGFLOW_ERROR,
                 message=str(exc),
                 request_id=request_id,
-                include_stack=self.debug
+                include_stack=self.debug,
             )
 
         # FastAPI HTTPException
         from fastapi import HTTPException
+
         if isinstance(exc, HTTPException):
             code = ErrorCode.VALIDATION_ERROR
             if exc.status_code == 401:
@@ -286,18 +279,19 @@ class ExceptionHandler:
                 message=exc.detail or str(exc),
                 request_id=request_id,
                 include_stack=self.debug,
-                status_override=exc.status_code
+                status_override=exc.status_code,
             )
 
         # Pydantic 验证错误
         from pydantic import ValidationError
+
         if isinstance(exc, ValidationError):
             return create_error_response(
                 code=ErrorCode.VALIDATION_ERROR,
                 message="请求参数验证失败",
                 details={"errors": exc.errors()},
                 request_id=request_id,
-                include_stack=self.debug
+                include_stack=self.debug,
             )
 
         # 通用异常
@@ -305,7 +299,7 @@ class ExceptionHandler:
             code=ErrorCode.INTERNAL_ERROR,
             message=str(exc) if self.debug else "内部服务器错误",
             request_id=request_id,
-            include_stack=self.debug
+            include_stack=self.debug,
         )
 
 
@@ -346,6 +340,7 @@ def add_error_handlers(app, debug: bool = False) -> None:
     async def request_id_middleware(request: Request, call_next):
         """添加请求 ID 中间件"""
         import uuid
+
         request_id = str(uuid.uuid4())
         request.state.request_id = request_id
 
@@ -372,7 +367,7 @@ async def main():
         code=ErrorCode.VALIDATION_ERROR,
         message="测试错误",
         details={"field": "username"},
-        include_stack=False
+        include_stack=False,
     )
     print(f"  状态码: {response.status_code}")
     print(f"  内容: {response.body.decode()}")
@@ -382,11 +377,15 @@ async def main():
     from langchain_agent.supabase_memory import SupabaseAuthError
 
     handler = ExceptionHandler(debug=True)
-    mock_request = type("MockRequest", (), {
-        "url": type("MockURL", (), {"path": "/test", "method": "POST"})(),
-        "method": "POST",
-        "state": type("MockState", (), {})()
-    })()
+    mock_request = type(
+        "MockRequest",
+        (),
+        {
+            "url": type("MockURL", (), {"path": "/test", "method": "POST"})(),
+            "method": "POST",
+            "state": type("MockState", (), {})(),
+        },
+    )()
 
     exc = SupabaseAuthError("测试认证错误")
     response = await handler.handle_exception(mock_request, exc)
@@ -399,4 +398,5 @@ async def main():
 
 if __name__ == "__main__":
     import asyncio
+
     asyncio.run(main())

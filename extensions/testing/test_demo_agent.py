@@ -11,6 +11,7 @@ Note: a valid /a2a/call request still requires the X-Agent-API-Key header to
 start with 'sk_a2a_' (auth logic is intentionally untouched here); the tests
 send a valid-looking key so requests reach action dispatch.
 """
+
 from fastapi.testclient import TestClient
 
 # Importing the app may try to load A2A_CONFIG_PATH; main.py wraps that in a

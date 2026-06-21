@@ -24,9 +24,7 @@ import importlib
 
 import pytest
 
-_tracing = importlib.import_module(
-    "extensions.custom_services.langchain_agent.tracing"
-)
+_tracing = importlib.import_module("extensions.custom_services.langchain_agent.tracing")
 
 Tracer = _tracing.Tracer
 traced = _tracing.traced
@@ -54,6 +52,7 @@ def _fresh_tracer(**kwargs):
 # async decorated function does not leak                                       #
 # --------------------------------------------------------------------------- #
 
+
 async def test_async_traced_does_not_leak_context():
     tracer = _fresh_tracer()
 
@@ -78,6 +77,7 @@ async def test_async_traced_does_not_leak_context():
 # sync decorated function does not leak                                        #
 # --------------------------------------------------------------------------- #
 
+
 async def test_sync_traced_does_not_leak_context():
     tracer = _fresh_tracer()
 
@@ -97,6 +97,7 @@ async def test_sync_traced_does_not_leak_context():
 # --------------------------------------------------------------------------- #
 # decorated call that raises still cleans up                                   #
 # --------------------------------------------------------------------------- #
+
 
 async def test_traced_cleans_up_on_exception():
     tracer = _fresh_tracer()
@@ -118,6 +119,7 @@ async def test_traced_cleans_up_on_exception():
 # --------------------------------------------------------------------------- #
 # bounded LRU backstop: even unfinished start_trace calls stay bounded        #
 # --------------------------------------------------------------------------- #
+
 
 async def test_context_is_bounded_lru_even_without_finish():
     """Directly start many traces without finishing — the LRU bound caps size."""

@@ -44,11 +44,14 @@ DEFAULT_MAX_ACTIVE_TRACES = 1024
 # 上下文变量（用于在异步调用间传递追踪信息）
 trace_id_context: contextvars.ContextVar[str] = contextvars.ContextVar("trace_id", default="")
 span_id_context: contextvars.ContextVar[str] = contextvars.ContextVar("span_id", default="")
-parent_span_id_context: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("parent_span_id", default=None)
+parent_span_id_context: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "parent_span_id", default=None
+)
 
 
 class SpanKind(str, Enum):
     """Span 类型"""
+
     SERVER = "server"
     CLIENT = "client"
     PRODUCER = "producer"
@@ -63,6 +66,7 @@ class Span:
 
     表示一个操作的时间跨度。
     """
+
     trace_id: str
     span_id: str
     parent_span_id: Optional[str] = None
@@ -106,6 +110,7 @@ class TraceContext:
 
     包含当前请求的所有追踪信息。
     """
+
     trace_id: str
     root_span: Span
     current_span: Span | None = None
@@ -129,6 +134,7 @@ class TraceContext:
 
 
 # ========== 追踪器 ==========
+
 
 class Tracer:
     """
@@ -155,7 +161,7 @@ class Tracer:
         trace_id: str | None = None,
         span_name: str = "request",
         kind: SpanKind = SpanKind.SERVER,
-        attributes: dict[str, Any] | None = None
+        attributes: dict[str, Any] | None = None,
     ) -> TraceContext:
         """
         开始新的追踪
@@ -179,14 +185,10 @@ class Tracer:
             span_id=span_id,
             name=span_name,
             kind=kind,
-            attributes=attributes or {}
+            attributes=attributes or {},
         )
 
-        context = TraceContext(
-            trace_id=trace_id,
-            root_span=root_span,
-            current_span=root_span
-        )
+        context = TraceContext(trace_id=trace_id, root_span=root_span, current_span=root_span)
 
         self._context[trace_id] = context
         self._context.move_to_end(trace_id)
@@ -213,7 +215,7 @@ class Tracer:
         name: str,
         kind: SpanKind = SpanKind.INTERNAL,
         parent_span_id: str | None = None,
-        attributes: dict[str, Any] | None = None
+        attributes: dict[str, Any] | None = None,
     ) -> Span:
         """
         开始新的 Span
@@ -246,7 +248,7 @@ class Tracer:
             parent_span_id=parent_span_id or None,
             name=name,
             kind=kind,
-            attributes=attributes or {}
+            attributes=attributes or {},
         )
 
         # 更新上下文
@@ -262,10 +264,7 @@ class Tracer:
         return span
 
     def end_span(
-        self,
-        span: Span,
-        status: str = "ok",
-        attributes: dict[str, Any] | None = None
+        self, span: Span, status: str = "ok", attributes: dict[str, Any] | None = None
     ) -> None:
         """
         结束 Span
@@ -350,10 +349,8 @@ def get_tracer(service_name: str = "langchain-agent") -> Tracer:
 
 # ========== 装饰器 ==========
 
-def traced(
-    name: str | None = None,
-    kind: SpanKind = SpanKind.INTERNAL
-):
+
+def traced(name: str | None = None, kind: SpanKind = SpanKind.INTERNAL):
     """
     追踪装饰器
 
@@ -366,6 +363,7 @@ def traced(
         async def fetch_data():
             ...
     """
+
     def decorator(func: Callable):
         span_name = name or func.__name__
 
@@ -416,6 +414,7 @@ def traced(
 
 # ========== FastAPI 中间件 ==========
 
+
 class TracingMiddleware:
     """
     追踪中间件
@@ -427,7 +426,7 @@ class TracingMiddleware:
         self,
         service_name: str = "langchain-agent",
         tracer: Tracer | None = None,
-        enable_trace_header: bool = True
+        enable_trace_header: bool = True,
     ):
         self.service_name = service_name
         self.tracer = tracer or get_tracer(service_name)
@@ -468,7 +467,7 @@ class TracingMiddleware:
                 "http.host": request.url.hostname,
                 "http.path": request.url.path,
                 "user_agent": request.headers.get("user-agent", ""),
-            }
+            },
         )
 
         # 设置请求状态
@@ -487,7 +486,7 @@ class TracingMiddleware:
                 attributes={
                     "http.status_code": response.status_code,
                     "http.response_size": response.headers.get("content-length", "0"),
-                }
+                },
             )
 
             # 添加追踪头
@@ -509,7 +508,7 @@ class TracingMiddleware:
                 attributes={
                     "error.message": str(e),
                     "error.type": type(e).__name__,
-                }
+                },
             )
 
             # 完成追踪
@@ -523,9 +522,7 @@ class TracingMiddleware:
 
 
 def add_tracing(
-    app,
-    service_name: str = "langchain-agent",
-    enable_trace_header: bool = True
+    app, service_name: str = "langchain-agent", enable_trace_header: bool = True
 ) -> TracingMiddleware:
     """
     为 FastAPI 应用添加追踪中间件
@@ -548,8 +545,7 @@ def add_tracing(
         ```
     """
     middleware = TracingMiddleware(
-        service_name=service_name,
-        enable_trace_header=enable_trace_header
+        service_name=service_name, enable_trace_header=enable_trace_header
     )
 
     app.middleware("http")(middleware)
@@ -571,6 +567,7 @@ def add_tracing(
 
 # ========== 上下文管理器 ==========
 
+
 class span:
     """
     Span 上下文管理器
@@ -584,7 +581,7 @@ class span:
         self,
         name: str,
         kind: SpanKind = SpanKind.INTERNAL,
-        attributes: dict[str, Any] | None = None
+        attributes: dict[str, Any] | None = None,
     ):
         self.name = name
         self.kind = kind
@@ -593,11 +590,7 @@ class span:
         self._span: Span | None = None
 
     def __enter__(self):
-        self._span = self.tracer.start_span(
-            self.name,
-            kind=self.kind,
-            attributes=self.attributes
-        )
+        self._span = self.tracer.start_span(self.name, kind=self.kind, attributes=self.attributes)
         return self._span
 
     def __exit__(self, exc_type, exc_val, exc_tb):
@@ -622,6 +615,7 @@ class async_span(span):
 
 # ========== 测试 ==========
 
+
 async def main():
     """测试追踪功能"""
     print("=" * 70)
@@ -632,10 +626,7 @@ async def main():
 
     # 测试基本追踪
     print("\n1. 基本追踪测试")
-    context = tracer.start_trace(
-        span_name="test_request",
-        attributes={"test": "value"}
-    )
+    context = tracer.start_trace(span_name="test_request", attributes={"test": "value"})
 
     # 创建子 Span
     span1 = tracer.start_span("database_query", kind=SpanKind.CLIENT)

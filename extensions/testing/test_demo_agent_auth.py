@@ -16,8 +16,8 @@ time from environment + ``A2A_CONFIG_PATH``. To exercise *configured* mode we
 write a temp config yaml, set per-agent ``A2A_*_KEY`` env vars, then reload the
 module so a fresh, consistent (app, agent_state) pair is constructed.
 """
+
 import importlib
-import os
 
 import pytest
 import yaml
@@ -28,9 +28,9 @@ from extensions.a2a.skills import get_demo_a2a_skill_names
 
 # Target agent identity for the configured-mode tests.
 TARGET_AGENT_ID = "agent_alpha"
-TARGET_KEY = "sk_a2a_alpha_placeholder"      # expected key for THIS agent
+TARGET_KEY = "sk_a2a_alpha_placeholder"  # expected key for THIS agent
 CALLER_AGENT_ID = "agent_beta"
-CALLER_KEY = "sk_a2a_beta_placeholder"        # expected key for the caller
+CALLER_KEY = "sk_a2a_beta_placeholder"  # expected key for the caller
 GAMMA_AGENT_ID = "agent_gamma"
 GAMMA_KEY = "sk_a2a_gamma_placeholder"
 
@@ -41,16 +41,28 @@ GAMMA_KEY = "sk_a2a_gamma_placeholder"
 TEST_CONFIG = {
     "version": "1.0",
     "agents": {
-        TARGET_AGENT_ID: {"name": "Alpha", "host": "agent-alpha", "port": 8000,
-                          "capabilities": ["chat", "ask_opinion"]},
-        CALLER_AGENT_ID: {"name": "Beta", "host": "agent-beta", "port": 8000,
-                          "capabilities": ["chat", "ask_opinion"]},
-        GAMMA_AGENT_ID: {"name": "Gamma", "host": "agent-gamma", "port": 8000,
-                         "capabilities": ["chat", "ask_opinion"]},
+        TARGET_AGENT_ID: {
+            "name": "Alpha",
+            "host": "agent-alpha",
+            "port": 8000,
+            "capabilities": ["chat", "ask_opinion"],
+        },
+        CALLER_AGENT_ID: {
+            "name": "Beta",
+            "host": "agent-beta",
+            "port": 8000,
+            "capabilities": ["chat", "ask_opinion"],
+        },
+        GAMMA_AGENT_ID: {
+            "name": "Gamma",
+            "host": "agent-gamma",
+            "port": 8000,
+            "capabilities": ["chat", "ask_opinion"],
+        },
     },
     "acl": {
         TARGET_AGENT_ID: {
-            "can_be_called_by": [CALLER_AGENT_ID],   # gamma intentionally excluded
+            "can_be_called_by": [CALLER_AGENT_ID],  # gamma intentionally excluded
             "allowed_actions": ["health_check", "chat"],  # ask_opinion excluded
         },
     },
@@ -86,8 +98,14 @@ def configured_client(tmp_path, monkeypatch):
         yield TestClient(module.app)
     finally:
         # Restore the default (unconfigured) module state for other test files.
-        for var in ("AGENT_ID", "AGENT_NAME", "A2A_CONFIG_PATH",
-                    "A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY"):
+        for var in (
+            "AGENT_ID",
+            "AGENT_NAME",
+            "A2A_CONFIG_PATH",
+            "A2A_ALPHA_KEY",
+            "A2A_BETA_KEY",
+            "A2A_GAMMA_KEY",
+        ):
             monkeypatch.delenv(var, raising=False)
         importlib.reload(demo_main)
 
@@ -110,6 +128,7 @@ def _call(client, caller, key, action, params=None):
 
 # ----------------------------- auth (401) --------------------------------
 
+
 def test_unknown_caller_returns_401(configured_client):
     """A caller with no registered key is rejected (configured/strict mode)."""
     resp = _call(configured_client, "agent_unknown", "sk_a2a_unknown_placeholder", "health_check")
@@ -124,10 +143,10 @@ def test_known_caller_wrong_key_returns_401(configured_client):
 
 # ----------------------------- ACL (403) ---------------------------------
 
+
 def test_correct_key_forbidden_action_returns_403(configured_client):
     """Valid key but an action outside the agent's allowlist -> 403."""
-    resp = _call(configured_client, CALLER_AGENT_ID, CALLER_KEY, "ask_opinion",
-                 {"question": "hi"})
+    resp = _call(configured_client, CALLER_AGENT_ID, CALLER_KEY, "ask_opinion", {"question": "hi"})
     assert resp.status_code == 403
 
 
@@ -139,6 +158,7 @@ def test_correct_key_forbidden_target_returns_403(configured_client):
 
 
 # ----------------------------- allowed (200) -----------------------------
+
 
 def test_correct_key_allowed_action_returns_200(configured_client):
     """Valid key + allowed caller + allowed action -> 200 / success."""
@@ -160,6 +180,7 @@ def test_unknown_action_still_400_when_authorized(configured_client):
     # Allow the bogus action through ACL so we reach the dispatcher's 400 path.
     state = configured_client.app  # noqa: F841 (kept for clarity)
     import extensions.testing.demo_agent.main as m
+
     m.agent_state.allowed_actions.add("does_not_exist")
     try:
         resp = _call(configured_client, CALLER_AGENT_ID, CALLER_KEY, "does_not_exist")
@@ -171,6 +192,7 @@ def test_unknown_action_still_400_when_authorized(configured_client):
 
 # --------------------------- skills drift guard --------------------------
 
+
 def test_skills_endpoint_matches_canonical_source(configured_client):
     """The /a2a/skills set must be a subset of (== or fewer than) the canonical
     source in extensions/a2a/skills.py — proving a single source of truth."""
@@ -181,8 +203,7 @@ def test_skills_endpoint_matches_canonical_source(configured_client):
 
     assert endpoint_names, "skills endpoint returned no skills"
     assert endpoint_names <= canonical_names, (
-        f"endpoint skills {endpoint_names} drifted from canonical "
-        f"{canonical_names}"
+        f"endpoint skills {endpoint_names} drifted from canonical {canonical_names}"
     )
     # The demo currently mirrors the full canonical set exactly.
     assert endpoint_names == canonical_names

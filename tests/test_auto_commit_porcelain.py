@@ -5,6 +5,7 @@ not an importable package; load the module by file path. The parser is fed
 porcelain text directly and ``status()`` is exercised with a mocked ``_run`` so
 no real git repository is required.
 """
+
 import importlib.util
 from pathlib import Path
 
@@ -12,10 +13,7 @@ import pytest
 
 # Locate the in-scope module by file path (hyphenated dir is not a package).
 _MODULE_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "extensions"
-    / "claude-code-skills"
-    / "auto_commit.py"
+    Path(__file__).resolve().parent.parent / "extensions" / "claude-code-skills" / "auto_commit.py"
 )
 
 if not _MODULE_PATH.exists():
@@ -76,9 +74,9 @@ def test_modified_file_leading_space_not_stripped():
     # The classic .strip() bug: ' M file.py' must NOT become 'M file.py'.
     entries = auto_commit.parse_porcelain(" M file.py\n")
     assert entries == [" M file.py"]
-    assert entries[0][0] == " "          # X (index) column empty
-    assert entries[0][1] == "M"          # Y (worktree) column modified
-    assert entries[0][3:] == "file.py"   # path intact
+    assert entries[0][0] == " "  # X (index) column empty
+    assert entries[0][1] == "M"  # Y (worktree) column modified
+    assert entries[0][3:] == "file.py"  # path intact
 
 
 def test_untracked_bucket_detection():

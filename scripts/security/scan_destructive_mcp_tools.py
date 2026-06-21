@@ -80,11 +80,19 @@ def _find_registry(tree: ast.Module) -> dict[str, str]:
             targets = [node.target]
             value = node.value
         for tgt in targets:
-            if isinstance(tgt, ast.Name) and tgt.id == REGISTRY_NAME and isinstance(value, ast.Dict):
+            if (
+                isinstance(tgt, ast.Name)
+                and tgt.id == REGISTRY_NAME
+                and isinstance(value, ast.Dict)
+            ):
                 mapping: dict[str, str] = {}
                 for k, v in zip(value.keys, value.values):
                     if isinstance(k, ast.Constant) and isinstance(k.value, str):
-                        token = v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else ""
+                        token = (
+                            v.value
+                            if isinstance(v, ast.Constant) and isinstance(v.value, str)
+                            else ""
+                        )
                         mapping[k.value] = token
                 return mapping
     return {}
@@ -107,7 +115,11 @@ def _tool_names_from_list_tools(tree: ast.Module) -> set[str]:
         if not is_tool:
             continue
         for kw in node.keywords:
-            if kw.arg == "name" and isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+            if (
+                kw.arg == "name"
+                and isinstance(kw.value, ast.Constant)
+                and isinstance(kw.value.value, str)
+            ):
                 names.add(kw.value.value)
     return names
 
@@ -123,7 +135,12 @@ def _branch_test_tool_name(test: ast.expr) -> str | None:
     """If ``test`` is ``name == "X"``, return X, else None."""
     if isinstance(test, ast.Compare) and len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq):
         left, right = test.left, test.comparators[0]
-        if isinstance(left, ast.Name) and left.id == "name" and isinstance(right, ast.Constant) and isinstance(right.value, str):
+        if (
+            isinstance(left, ast.Name)
+            and left.id == "name"
+            and isinstance(right, ast.Constant)
+            and isinstance(right.value, str)
+        ):
             return right.value
     return None
 
@@ -154,7 +171,9 @@ def scan(server_path: Path) -> int:
 
     registry = _find_registry(tree)
     if not registry:
-        print(f"FAIL: {REGISTRY_NAME} registry not found or empty in {server_path}", file=sys.stderr)
+        print(
+            f"FAIL: {REGISTRY_NAME} registry not found or empty in {server_path}", file=sys.stderr
+        )
         return 1
 
     call_tool = _find_call_tool(tree)

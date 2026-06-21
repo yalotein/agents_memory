@@ -27,8 +27,7 @@ import weakref
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-from typing import Any, Callable, Optional, Protocol
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +52,12 @@ def _env_int(name: str, default: int) -> int:
     except (TypeError, ValueError):
         return default
 
+
 # 缓存结果类型
 @dataclass
 class CacheResult:
     """缓存结果"""
+
     hit: bool
     value: Any = None
     source: str = ""  # "l1", "l2", "l3", "origin"
@@ -227,6 +228,7 @@ class RedisCacheBackend(CacheBackend):
 
         try:
             import redis.asyncio as aioredis
+
             self._client = await aioredis.from_url(self.url)
             self._connected = True
         except ImportError:
@@ -284,11 +286,7 @@ class RedisCacheBackend(CacheBackend):
             else:
                 serialized = str(value)
 
-            await self._client.setex(
-                self._make_key(key),
-                ttl,
-                serialized
-            )
+            await self._client.setex(self._make_key(key), ttl, serialized)
             return True
         except Exception as e:
             self._record_failure("set", key, e)
@@ -387,14 +385,13 @@ class VectorCacheBackend(CacheBackend):
 @dataclass
 class UnifiedCacheConfig:
     """统一缓存配置"""
+
     # L1 内存缓存（默认值可由环境变量覆盖，未设置时保持原有默认）
     l1_enabled: bool = True
     l1_max_size: int = field(
         default_factory=lambda: _env_int("CACHE_L1_MAX_SIZE", DEFAULT_L1_MAX_SIZE)
     )
-    l1_ttl: int = field(
-        default_factory=lambda: _env_int("CACHE_L1_TTL", DEFAULT_L1_TTL)
-    )  # 5 分钟
+    l1_ttl: int = field(default_factory=lambda: _env_int("CACHE_L1_TTL", DEFAULT_L1_TTL))  # 5 分钟
 
     # L2 Redis 缓存（单一来源：CACHE_REDIS_URL）
     l2_enabled: bool = False
@@ -430,16 +427,14 @@ class UnifiedCache:
         ```
     """
 
-    def __init__(
-        self,
-        config: UnifiedCacheConfig | None = None,
-        vector_cache=None
-    ):
+    def __init__(self, config: UnifiedCacheConfig | None = None, vector_cache=None):
         self.config = config or UnifiedCacheConfig()
         self.vector_cache = vector_cache
 
         # 初始化缓存后端
-        self.l1 = MemoryCacheBackend(max_size=self.config.l1_max_size) if self.config.l1_enabled else None
+        self.l1 = (
+            MemoryCacheBackend(max_size=self.config.l1_max_size) if self.config.l1_enabled else None
+        )
 
         self.l2 = None
         if self.config.l2_enabled:
@@ -497,7 +492,7 @@ class UnifiedCache:
         key: str,
         fetch_func: Callable[[], Any] | None = None,
         ttl: int | None = None,
-        namespace: str = "default"
+        namespace: str = "default",
     ) -> CacheResult:
         """
         获取缓存值
@@ -528,7 +523,9 @@ class UnifiedCache:
                 # 回填 L1
                 if self.l1:
                     await self.l1.set(full_key, value, ttl or self.config.l1_ttl)
-                return CacheResult(hit=True, value=value, source="l2", ttl=ttl or self.config.l2_ttl)
+                return CacheResult(
+                    hit=True, value=value, source="l2", ttl=ttl or self.config.l2_ttl
+                )
 
         # 缓存未命中
         self.stats["misses"] += 1
@@ -571,11 +568,7 @@ class UnifiedCache:
         return CacheResult(hit=False)
 
     async def set(
-        self,
-        key: str,
-        value: Any,
-        ttl: int | None = None,
-        namespace: str = "default"
+        self, key: str, value: Any, ttl: int | None = None, namespace: str = "default"
     ) -> bool:
         """
         设置缓存值
@@ -648,9 +641,7 @@ class UnifiedCache:
 
         # L1：内存键直接用 fnmatch 匹配
         if self.l1:
-            count += await self.l1.delete_matching(
-                lambda k: fnmatch.fnmatchcase(k, full_pattern)
-            )
+            count += await self.l1.delete_matching(lambda k: fnmatch.fnmatchcase(k, full_pattern))
 
         # L2：交给 Redis 的 scan_iter(match=...) 做服务端匹配后删除
         if self.l2:
@@ -662,13 +653,12 @@ class UnifiedCache:
         """获取缓存统计"""
         stats = self.stats.copy()
 
-        total_requests = (
-            stats["l1_hits"] + stats["l2_hits"] +
-            stats["l3_hits"] + stats["misses"]
-        )
+        total_requests = stats["l1_hits"] + stats["l2_hits"] + stats["l3_hits"] + stats["misses"]
 
         if total_requests > 0:
-            stats["hit_rate"] = (stats["l1_hits"] + stats["l2_hits"] + stats["l3_hits"]) / total_requests
+            stats["hit_rate"] = (
+                stats["l1_hits"] + stats["l2_hits"] + stats["l3_hits"]
+            ) / total_requests
         else:
             stats["hit_rate"] = 0
 
@@ -696,10 +686,7 @@ class UnifiedCache:
 _global_cache: UnifiedCache | None = None
 
 
-def get_global_cache(
-    config: UnifiedCacheConfig | None = None,
-    vector_cache=None
-) -> UnifiedCache:
+def get_global_cache(config: UnifiedCacheConfig | None = None, vector_cache=None) -> UnifiedCache:
     """获取全局缓存实例"""
     global _global_cache
     if _global_cache is None:
@@ -714,11 +701,7 @@ def set_global_cache(cache: UnifiedCache) -> None:
 
 
 # 便捷装饰器
-def cached(
-    ttl: int = 3600,
-    namespace: str = "default",
-    key_func: Callable[..., str] | None = None
-):
+def cached(ttl: int = 3600, namespace: str = "default", key_func: Callable[..., str] | None = None):
     """
     缓存装饰器
 
@@ -732,6 +715,7 @@ def cached(
         async def get_user(user_id: str):
             return await fetch_user(user_id)
     """
+
     def decorator(func: Callable):
         async def wrapper(*args, **kwargs):
             cache = get_global_cache()
@@ -744,15 +728,13 @@ def cached(
 
             # 尝试获取缓存
             result = await cache.get(
-                key,
-                fetch_func=lambda: func(*args, **kwargs),
-                ttl=ttl,
-                namespace=namespace
+                key, fetch_func=lambda: func(*args, **kwargs), ttl=ttl, namespace=namespace
             )
 
             return result.value
 
         return wrapper
+
     return decorator
 
 

@@ -26,9 +26,7 @@ def _load(module_name: str, filename: str):
     """Load a module from scripts/security by absolute path."""
     if SEC_DIR not in sys.path:
         sys.path.insert(0, SEC_DIR)
-    spec = importlib.util.spec_from_file_location(
-        module_name, os.path.join(SEC_DIR, filename)
-    )
+    spec = importlib.util.spec_from_file_location(module_name, os.path.join(SEC_DIR, filename))
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     sys.modules[module_name] = mod
@@ -70,10 +68,7 @@ def test_scanner_does_not_leak_full_secret():
     findings = scan_secrets.scan_env_file(INSECURE_ENV)
     # redacted output must not contain the full JWT secret literal
     for f in findings:
-        assert (
-            "your-super-secret-jwt-token-with-at-least-32-characters-long"
-            not in f.redacted
-        )
+        assert "your-super-secret-jwt-token-with-at-least-32-characters-long" not in f.redacted
 
 
 # --- scanner: context suppression of curated known-defaults ---------------
@@ -93,7 +88,8 @@ def test_example_file_with_placeholder_does_not_trip():
     is clean (placeholder + .example context both suppress)."""
     text = "MYSQL_PASSWORD=infini_rag_flow_CHANGEME\n"
     findings = scan_secrets.scan_text(
-        text, location_prefix="supabase-project/.env.example",
+        text,
+        location_prefix="supabase-project/.env.example",
         path="supabase-project/.env.example",
     )
     assert findings == [], [f.label for f in findings]
@@ -104,7 +100,8 @@ def test_template_file_known_default_is_suppressed():
     (it is scaffolding, not a live leak)."""
     text = "password: 'infini_rag_flow'\n"
     findings = scan_secrets.scan_text(
-        text, location_prefix="ragflow/docker/service_conf.yaml.template",
+        text,
+        location_prefix="ragflow/docker/service_conf.yaml.template",
         path="ragflow/docker/service_conf.yaml.template",
     )
     assert findings == [], [f.label for f in findings]
@@ -116,7 +113,8 @@ def test_comment_documenting_old_default_does_not_trip():
     shell_comment = "# DB_ENC_KEY was the hardcoded 'supabaserealtime'\n"
     for line in (yaml_comment, shell_comment):
         findings = scan_secrets.scan_text(
-            line, location_prefix="ragflow/conf/service_conf.yaml",
+            line,
+            location_prefix="ragflow/conf/service_conf.yaml",
             path="ragflow/conf/service_conf.yaml",
         )
         assert findings == [], (line, [f.label for f in findings])
@@ -127,7 +125,8 @@ def test_regex_default_placeholder_is_suppressed():
     in real code/config is suppressed."""
     text = 'api_key: "sk_a2a_agent_alpha_CHANGEME"  # placeholder via env\n'
     findings = scan_secrets.scan_text(
-        text, location_prefix="config/test_agents.yaml",
+        text,
+        location_prefix="config/test_agents.yaml",
         path="config/test_agents.yaml",
     )
     assert findings == [], [f.label for f in findings]
@@ -135,9 +134,11 @@ def test_regex_default_placeholder_is_suppressed():
 
 def test_real_a2a_key_still_trips():
     """A genuine (non-placeholder) sk_a2a_ key is still flagged."""
-    text = 'A2A_API_KEY=sk_a2a_agent_alpha_test\n'
+    text = "A2A_API_KEY=sk_a2a_agent_alpha_test\n"
     findings = scan_secrets.scan_text(
-        text, location_prefix="config/real.yaml", path="config/real.yaml",
+        text,
+        location_prefix="config/real.yaml",
+        path="config/real.yaml",
     )
     labels = {f.label for f in findings}
     assert "a2a.api_key.sk_a2a_pattern" in labels
@@ -157,7 +158,8 @@ def test_known_default_in_vendored_upstream_path_not_flagged():
     (e.g. ragflow/helm/values.yaml) is out of scope and NOT flagged."""
     text = "  password: infini_rag_flow\n  os_password: infini_rag_flow_OS_01\n"
     findings = scan_secrets.scan_text(
-        text, location_prefix="ragflow/helm/values.yaml",
+        text,
+        location_prefix="ragflow/helm/values.yaml",
         path="ragflow/helm/values.yaml",
     )
     assert findings == [], [f.label for f in findings]
@@ -176,7 +178,9 @@ def test_known_default_in_other_vendored_paths_not_flagged():
     text = "password = infini_rag_flow\n"
     for p in vendored_paths:
         findings = scan_secrets.scan_text(
-            text, location_prefix=p, path=p,
+            text,
+            location_prefix=p,
+            path=p,
         )
         assert findings == [], (p, [f.label for f in findings])
 
@@ -186,7 +190,8 @@ def test_known_default_in_supabase_inscope_path_is_flagged():
     (e.g. supabase-project/.env) IS flagged."""
     text = "MYSQL_PASSWORD=infini_rag_flow\n"
     findings = scan_secrets.scan_text(
-        text, location_prefix="supabase-project/.env",
+        text,
+        location_prefix="supabase-project/.env",
         path="supabase-project/.env",
     )
     labels = {f.label for f in findings}
@@ -198,7 +203,8 @@ def test_known_default_in_whitelisted_ragflow_config_is_flagged():
     (ragflow/conf/service_conf.yaml) IS in scope and flagged."""
     text = "password: infini_rag_flow\n"
     findings = scan_secrets.scan_text(
-        text, location_prefix="ragflow/conf/service_conf.yaml",
+        text,
+        location_prefix="ragflow/conf/service_conf.yaml",
         path="ragflow/conf/service_conf.yaml",
     )
     labels = {f.label for f in findings}
@@ -212,15 +218,9 @@ def test_known_default_in_whitelisted_template_is_flagged_when_not_example_conte
     whitelist itself does not exclude the file.)"""
     # Use the .yaml conf (not .template) to isolate scope from example-suffix
     # suppression; the template is covered by the example-context tests.
-    assert scan_secrets._in_scope_for_known_defaults(
-        "ragflow/docker/service_conf.yaml.template"
-    )
-    assert scan_secrets._in_scope_for_known_defaults(
-        "ragflow/conf/service_conf.yaml"
-    )
-    assert not scan_secrets._in_scope_for_known_defaults(
-        "ragflow/helm/values.yaml"
-    )
+    assert scan_secrets._in_scope_for_known_defaults("ragflow/docker/service_conf.yaml.template")
+    assert scan_secrets._in_scope_for_known_defaults("ragflow/conf/service_conf.yaml")
+    assert not scan_secrets._in_scope_for_known_defaults("ragflow/helm/values.yaml")
 
 
 def test_live_key_in_vendored_path_still_flagged():
@@ -228,7 +228,9 @@ def test_live_key_in_vendored_path_still_flagged():
     IS still flagged -- live secrets are global, scope policy does not apply."""
     text = f'API_KEY = "{FAKE_LIVE_OPENROUTER_KEY}"\n'
     findings = scan_secrets.scan_text(
-        text, location_prefix="ragflow/test/foo.py", path="ragflow/test/foo.py",
+        text,
+        location_prefix="ragflow/test/foo.py",
+        path="ragflow/test/foo.py",
     )
     labels = {f.label for f in findings}
     assert "live.openrouter.api_key" in labels, labels
@@ -241,7 +243,8 @@ def test_live_key_trips_in_template_file():
     """A live sk-or-v1- key DOES trip even inside a .template file."""
     text = f'api_key: "{FAKE_LIVE_OPENROUTER_KEY}"\n'
     findings = scan_secrets.scan_text(
-        text, location_prefix="ragflow/docker/service_conf.yaml.template",
+        text,
+        location_prefix="ragflow/docker/service_conf.yaml.template",
         path="ragflow/docker/service_conf.yaml.template",
     )
     labels = {f.label for f in findings}
@@ -252,7 +255,9 @@ def test_live_key_trips_in_comment():
     """A live sk-or-v1- key DOES trip even when commented out."""
     text = f"# leftover: {FAKE_LIVE_OPENROUTER_KEY}\n"
     findings = scan_secrets.scan_text(
-        text, location_prefix="ragflow/test/foo.py", path="ragflow/test/foo.py",
+        text,
+        location_prefix="ragflow/test/foo.py",
+        path="ragflow/test/foo.py",
     )
     labels = {f.label for f in findings}
     assert "live.openrouter.api_key" in labels, labels
@@ -262,7 +267,9 @@ def test_live_key_placeholder_does_not_trip():
     """A placeholder-shaped live key (contains <YOUR...>) is NOT flagged."""
     text = 'api_key: "sk-or-v1-<YOUR_OPENROUTER_KEY_HERE>"\n'
     findings = scan_secrets.scan_text(
-        text, location_prefix="config/x.yaml", path="config/x.yaml",
+        text,
+        location_prefix="config/x.yaml",
+        path="config/x.yaml",
     )
     assert findings == [], [f.label for f in findings]
 
@@ -271,7 +278,9 @@ def test_live_jwt_token_detected():
     """A three-segment JWT is caught by the live catch-all."""
     text = "TOKEN=eyJabcdefghij.eyKlmnopqrst.SiGnAtUrEvAlUe123\n"
     findings = scan_secrets.scan_text(
-        text, location_prefix="config/x.yaml", path="config/x.yaml",
+        text,
+        location_prefix="config/x.yaml",
+        path="config/x.yaml",
     )
     labels = {f.label for f in findings}
     assert "live.jwt.token" in labels, labels
@@ -281,11 +290,11 @@ def test_live_supabase_sb_key_detected():
     """An sb_publishable_/sb_secret_ key is caught everywhere unless placeholder."""
     real = "SUPABASE_KEY=sb_secret_AbCdEf0123456789AbCdEf01\n"
     findings = scan_secrets.scan_text(
-        real, location_prefix="config/x.yaml", path="config/x.yaml",
+        real,
+        location_prefix="config/x.yaml",
+        path="config/x.yaml",
     )
-    assert "live.supabase.publishable_or_secret_key" in {
-        f.label for f in findings
-    }
+    assert "live.supabase.publishable_or_secret_key" in {f.label for f in findings}
 
 
 # --- scanner: CLI exit codes ---------------------------------------------

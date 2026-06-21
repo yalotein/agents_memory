@@ -31,6 +31,7 @@
     [Trace: trace-abc123] [A2A Call] Alpha -> Beta: ask_opinion
     [Agent Beta] 我觉得这个问题需要考虑...
 """
+
 import asyncio
 import json
 import os
@@ -55,16 +56,17 @@ API_KEYS = {
 }
 
 COLORS = {
-    "user": "\033[94m",     # 蓝色
-    "alpha": "\033[92m",    # 绿色
-    "beta": "\033[93m",     # 黄色
-    "gamma": "\033[95m",    # 紫色
+    "user": "\033[94m",  # 蓝色
+    "alpha": "\033[92m",  # 绿色
+    "beta": "\033[93m",  # 黄色
+    "gamma": "\033[95m",  # 紫色
     "system": "\033[96m",  # 青色
-    "error": "\033[91m",    # 红色
+    "error": "\033[91m",  # 红色
     "reset": "\033[0m",
 }
 
 # ============== 状态管理 ==============
+
 
 class TestSession:
     """测试会话状态"""
@@ -80,12 +82,14 @@ class TestSession:
 
     def add_message(self, role: str, content: str, agent_id: str = None):
         """添加消息到历史"""
-        self.history.append({
-            "role": role,
-            "content": content,
-            "agent_id": agent_id,
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        })
+        self.history.append(
+            {
+                "role": role,
+                "content": content,
+                "agent_id": agent_id,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            }
+        )
 
     def save(self, filename: str = None):
         """保存会话"""
@@ -96,12 +100,17 @@ class TestSession:
         filepath = self.save_path / filename
 
         with open(filepath, "w") as f:
-            json.dump({
-                "session_id": self.session_id,
-                "current_agent": self.current_agent,
-                "history": self.history,
-                "created_at": datetime.now(timezone.utc).isoformat()
-            }, f, indent=2, ensure_ascii=False)
+            json.dump(
+                {
+                    "session_id": self.session_id,
+                    "current_agent": self.current_agent,
+                    "history": self.history,
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                },
+                f,
+                indent=2,
+                ensure_ascii=False,
+            )
 
         return filepath
 
@@ -120,14 +129,17 @@ class TestSession:
 
         return True
 
+
 session = TestSession()
 
 # ============== 工具函数 ==============
+
 
 def print_colored(text: str, color: str = "reset"):
     """打印彩色文本"""
     color_code = COLORS.get(color, COLORS["reset"])
     print(f"{color_code}{text}{COLORS['reset']}")
+
 
 def log(message: str, level: str = "INFO"):
     """打印日志"""
@@ -135,19 +147,19 @@ def log(message: str, level: str = "INFO"):
         timestamp = datetime.now(timezone.utc).strftime("%H:%M:%S")
         print_colored(f"  [{timestamp}] [{level}] {message}", "system")
 
+
 def get_agent_color(agent_id: str) -> str:
     """获取 Agent 颜色"""
     return agent_id.replace("agent_", "")
 
+
 # ============== Agent 通信 ==============
+
 
 async def chat_with_agent(agent_id: str, message: str) -> Optional[str]:
     """与 Agent 聊天"""
     url = f"{AGENTS[agent_id]['url']}/chat"
-    body = {
-        "message": message,
-        "session_id": session.session_id
-    }
+    body = {"message": message, "session_id": session.session_id}
 
     log(f"POST {url}")
     log(f"Body: {message[:50]}...")
@@ -173,6 +185,7 @@ async def chat_with_agent(agent_id: str, message: str) -> Optional[str]:
         log(f"Exception: {e}", "ERROR")
         return None
 
+
 async def a2a_call(caller: str, callee: str, action: str, params: Dict[str, Any]) -> Optional[Dict]:
     """发起 A2A 调用"""
     url = f"{AGENTS[callee]['url']}/a2a/call"
@@ -192,13 +205,15 @@ async def a2a_call(caller: str, callee: str, action: str, params: Dict[str, Any]
         "agent_type": callee,
         "action": action,
         "params": params,
-        "context": {"session_id": session.session_id}
+        "context": {"session_id": session.session_id},
     }
 
     log(f"[A2A] {caller} -> {callee}: {action}")
 
     if session.show_trace:
-        print_colored(f"  [Trace: {session.trace_id}] [A2A Call] {caller} -> {callee}: {action}", "system")
+        print_colored(
+            f"  [Trace: {session.trace_id}] [A2A Call] {caller} -> {callee}: {action}", "system"
+        )
 
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
@@ -213,6 +228,7 @@ async def a2a_call(caller: str, callee: str, action: str, params: Dict[str, Any]
         log(f"A2A Exception: {e}", "ERROR")
         return None
 
+
 async def get_agent_info(agent_id: str) -> Optional[Dict]:
     """获取 Agent 信息"""
     url = f"{AGENTS[agent_id]['url']}/health"
@@ -222,9 +238,10 @@ async def get_agent_info(agent_id: str) -> Optional[Dict]:
             response = await client.get(url)
             if response.status_code == 200:
                 return response.json()
-    except:
+    except Exception:
         pass
     return None
+
 
 async def list_agents(agent_id: str = None) -> List[Dict]:
     """列出所有 Agent"""
@@ -238,26 +255,31 @@ async def list_agents(agent_id: str = None) -> List[Dict]:
                 if response.status_code == 200:
                     data = response.json()
                     for aid, info in data.get("agents", {}).items():
-                        results.append({
-                            "id": aid,
-                            "name": info.get("name", aid),
-                            "capabilities": info.get("capabilities", [])
-                        })
-        except:
+                        results.append(
+                            {
+                                "id": aid,
+                                "name": info.get("name", aid),
+                                "capabilities": info.get("capabilities", []),
+                            }
+                        )
+        except Exception:
             pass
     else:
         # 从本地配置获取
         for aid, info in AGENTS.items():
             health = await get_agent_info(aid)
-            results.append({
-                "id": aid,
-                "name": info["name"],
-                "url": info["url"],
-                "health": health is not None,
-                "capabilities": health.get("capabilities", []) if health else []
-            })
+            results.append(
+                {
+                    "id": aid,
+                    "name": info["name"],
+                    "url": info["url"],
+                    "health": health is not None,
+                    "capabilities": health.get("capabilities", []) if health else [],
+                }
+            )
 
     return results
+
 
 async def list_skills(agent_id: str) -> List[Dict]:
     """列出 Agent 的 Skills"""
@@ -269,11 +291,13 @@ async def list_skills(agent_id: str) -> List[Dict]:
             if response.status_code == 200:
                 data = response.json()
                 return data.get("skills", [])
-    except:
+    except Exception:
         pass
     return []
 
+
 # ============== 命令处理 ==============
+
 
 async def process_command(cmd: str) -> bool:
     """处理命令"""
@@ -281,7 +305,8 @@ async def process_command(cmd: str) -> bool:
     command = parts[0].lower()
 
     if command == "/help":
-        print_colored("""
+        print_colored(
+            """
 可用命令:
   /help           - 显示帮助
   /agents         - 列出所有 Agent
@@ -298,7 +323,9 @@ async def process_command(cmd: str) -> bool:
 使用方式:
   直接输入消息与当前 Agent 对话
   提及其他 Agent 名称会自动触发 A2A 询问
-        """, "system")
+        """,
+            "system",
+        )
         return True
 
     elif command == "/agents":
@@ -306,8 +333,9 @@ async def process_command(cmd: str) -> bool:
         print_colored("\n可用 Agent:", "system")
         for agent in agents:
             health = "✓" if agent.get("health", True) else "✗"
-            print_colored(f"  {health} {agent['id']}: {agent['name']}",
-                        get_agent_color(agent['id']))
+            print_colored(
+                f"  {health} {agent['id']}: {agent['name']}", get_agent_color(agent["id"])
+            )
             if agent.get("capabilities"):
                 print_colored(f"      Skills: {', '.join(agent['capabilities'])}", "system")
         print()
@@ -319,7 +347,7 @@ async def process_command(cmd: str) -> bool:
         print_colored(f"\n{AGENTS[target]['name']} 的 Skills:", "system")
         for skill in skills:
             print_colored(f"  • {skill['name']}: {skill['description']}", get_agent_color(target))
-            params = skill.get('parameters', {})
+            params = skill.get("parameters", {})
             if params:
                 print_colored(f"      参数: {params}", "system")
         print()
@@ -367,7 +395,9 @@ async def process_command(cmd: str) -> bool:
                 if role == "user":
                     print_colored(f"[你] {content}", "user")
                 else:
-                    print_colored(f"[{AGENTS[agent_id]['name']}] {content}", get_agent_color(agent_id))
+                    print_colored(
+                        f"[{AGENTS[agent_id]['name']}] {content}", get_agent_color(agent_id)
+                    )
         return True
 
     elif command == "/history":
@@ -375,7 +405,7 @@ async def process_command(cmd: str) -> bool:
         for i, msg in enumerate(session.history):
             role = msg.get("role", "unknown")
             content = msg.get("content", "")
-            print(f"{i+1}. [{role}] {content[:100]}...")
+            print(f"{i + 1}. [{role}] {content[:100]}...")
         print()
         return True
 
@@ -387,6 +417,7 @@ async def process_command(cmd: str) -> bool:
         return False
 
     return False
+
 
 async def process_message(message: str):
     """处理用户消息"""
@@ -401,19 +432,20 @@ async def process_message(message: str):
 
     if target_agent:
         # 通过 A2A 询问其他 Agent
-        print_colored(f"[{AGENTS[session.current_agent]['name']}] 我来询问 {AGENTS[target_agent]['name']}...",
-                    get_agent_color(session.current_agent))
+        print_colored(
+            f"[{AGENTS[session.current_agent]['name']}] 我来询问 {AGENTS[target_agent]['name']}...",
+            get_agent_color(session.current_agent),
+        )
 
         result = await a2a_call(
-            session.current_agent,
-            target_agent,
-            "ask_opinion",
-            {"question": message}
+            session.current_agent, target_agent, "ask_opinion", {"question": message}
         )
 
         if result and result.get("status") == "success":
             reply = result.get("data", {}).get("opinion", "")
-            print_colored(f"[{AGENTS[target_agent]['name']}] {reply}", get_agent_color(target_agent))
+            print_colored(
+                f"[{AGENTS[target_agent]['name']}] {reply}", get_agent_color(target_agent)
+            )
             session.add_message("assistant", reply, target_agent)
         else:
             print_colored(f"询问 {AGENTS[target_agent]['name']} 失败", "error")
@@ -421,14 +453,19 @@ async def process_message(message: str):
         # 与当前 Agent 直接对话
         reply = await chat_with_agent(session.current_agent, message)
         if reply:
-            print_colored(f"[{AGENTS[session.current_agent]['name']}] {reply}", get_agent_color(session.current_agent))
+            print_colored(
+                f"[{AGENTS[session.current_agent]['name']}] {reply}",
+                get_agent_color(session.current_agent),
+            )
             session.add_message("assistant", reply, session.current_agent)
         else:
             print_colored("没有收到回复", "error")
 
     session.add_message("user", message)
 
+
 # ============== 主程序 ==============
+
 
 async def main():
     """主循环"""
@@ -436,7 +473,10 @@ async def main():
     print_colored("# 交互式多智能体测试工具", "system")
     print_colored("#" * 60, "system")
     print()
-    print_colored(f"当前 Agent: {AGENTS[session.current_agent]['name']} ({session.current_agent})", get_agent_color(session.current_agent))
+    print_colored(
+        f"当前 Agent: {AGENTS[session.current_agent]['name']} ({session.current_agent})",
+        get_agent_color(session.current_agent),
+    )
     print_colored(f"Session ID: {session.session_id}", "system")
     print_colored("输入 /help 查看帮助", "system")
     print()
@@ -475,6 +515,7 @@ async def main():
     print_colored("\n保存会话...", "system")
     session.save()
     print_colored("再见！", "system")
+
 
 if __name__ == "__main__":
     try:

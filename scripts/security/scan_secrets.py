@@ -45,8 +45,8 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass, field
-from typing import Iterable, Iterator, Sequence
+from dataclasses import dataclass
+from typing import Iterable, Sequence
 
 
 # ---------------------------------------------------------------------------
@@ -505,9 +505,7 @@ def scan_text(
 # ---------------------------------------------------------------------------
 
 
-def scan_env_file(
-    path: str, sentinels: Sequence[Sentinel] = SENTINELS
-) -> list[Finding]:
+def scan_env_file(path: str, sentinels: Sequence[Sentinel] = SENTINELS) -> list[Finding]:
     if not os.path.isfile(path):
         raise FileNotFoundError(path)
     with open(path, "r", encoding="utf-8", errors="replace") as fh:

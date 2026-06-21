@@ -10,6 +10,7 @@
 运行测试:
     python tests/test_real_a2a.py
 """
+
 import asyncio
 import os
 import time
@@ -46,6 +47,7 @@ test_results = []
 
 # ============== 工具函数 ==============
 
+
 def log(message: str, level: str = "INFO"):
     """打印日志"""
     timestamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
@@ -54,13 +56,15 @@ def log(message: str, level: str = "INFO"):
 
 def record_result(test_name: str, success: bool, duration_ms: float, details: str = ""):
     """记录测试结果"""
-    test_results.append({
-        "test_name": test_name,
-        "success": success,
-        "duration_ms": round(duration_ms, 2),
-        "details": details,
-        "timestamp": datetime.now(timezone.utc).isoformat()
-    })
+    test_results.append(
+        {
+            "test_name": test_name,
+            "success": success,
+            "duration_ms": round(duration_ms, 2),
+            "details": details,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        }
+    )
 
 
 async def health_check(agent_id: str) -> Dict[str, Any]:
@@ -79,7 +83,11 @@ async def health_check(agent_id: str) -> Dict[str, Any]:
                 return {"success": True, "data": data, "duration": duration}
             else:
                 log(f"✗ {agent_id} 健康检查失败: {response.status_code}", "ERROR")
-                return {"success": False, "error": f"HTTP {response.status_code}", "duration": duration}
+                return {
+                    "success": False,
+                    "error": f"HTTP {response.status_code}",
+                    "duration": duration,
+                }
     except Exception as e:
         duration = (time.time() - start) * 1000
         log(f"✗ {agent_id} 健康检查异常: {e}", "ERROR")
@@ -87,11 +95,7 @@ async def health_check(agent_id: str) -> Dict[str, Any]:
 
 
 async def a2a_call(
-    caller: str,
-    callee: str,
-    action: str,
-    params: Dict[str, Any],
-    trace_id: str = None
+    caller: str, callee: str, action: str, params: Dict[str, Any], trace_id: str = None
 ) -> Dict[str, Any]:
     """发起 A2A 调用"""
     start = time.time()
@@ -109,19 +113,16 @@ async def a2a_call(
     if trace_id:
         headers["X-Trace-ID"] = trace_id
 
-    body = {
-        "agent_type": callee,
-        "action": action,
-        "params": params,
-        "context": {}
-    }
+    body = {"agent_type": callee, "action": action, "params": params, "context": {}}
 
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
             response = await client.post(url, json=body, headers=headers)
             duration = (time.time() - start) * 1000
 
-            log(f"  [A2A] {caller} -> {callee}: {action} ({response.status_code}, {duration:.0f}ms)")
+            log(
+                f"  [A2A] {caller} -> {callee}: {action} ({response.status_code}, {duration:.0f}ms)"
+            )
 
             if response.status_code == 200:
                 return {"success": True, "data": response.json(), "duration": duration}
@@ -135,6 +136,7 @@ async def a2a_call(
 
 
 # ============== 测试用例 ==============
+
 
 async def test_01_health_checks():
     """测试 1: 所有 Agent 健康检查"""
@@ -152,7 +154,7 @@ async def test_01_health_checks():
             f"health_check_{agent_id}",
             result["success"],
             result.get("duration", 0),
-            json.dumps(result.get("data", {}), ensure_ascii=False)
+            json.dumps(result.get("data", {}), ensure_ascii=False),
         )
 
     return all_success
@@ -176,7 +178,9 @@ async def test_02_list_agents():
                     record_result(f"list_agents_{agent_id}", True, 0, str(known_agents))
                 else:
                     log(f"  ✗ {agent_id} 列出失败: {response.status_code}", "ERROR")
-                    record_result(f"list_agents_{agent_id}", False, 0, f"HTTP {response.status_code}")
+                    record_result(
+                        f"list_agents_{agent_id}", False, 0, f"HTTP {response.status_code}"
+                    )
         except Exception as e:
             log(f"  ✗ {agent_id} 异常: {e}", "ERROR")
             record_result(f"list_agents_{agent_id}", False, 0, str(e))
@@ -197,22 +201,30 @@ async def test_03_point_to_point_communication():
         "agent_beta",
         "ask_opinion",
         {"question": "A2A 和 Orchestrator 哪个更好？"},
-        trace_id
+        trace_id,
     )
-    record_result("a2a_alpha_beta", result["success"], result.get("duration", 0),
-                  result.get("data", {}).get("data", {}).get("opinion", "") if result["success"] else result.get("error", ""))
+    record_result(
+        "a2a_alpha_beta",
+        result["success"],
+        result.get("duration", 0),
+        result.get("data", {}).get("data", {}).get("opinion", "")
+        if result["success"]
+        else result.get("error", ""),
+    )
 
     # Beta -> Gamma
     log("  测试: Beta -> Gamma (ask_opinion)")
     result = await a2a_call(
-        "agent_beta",
-        "agent_gamma",
-        "ask_opinion",
-        {"question": "如何设计多智能体系统？"},
-        trace_id
+        "agent_beta", "agent_gamma", "ask_opinion", {"question": "如何设计多智能体系统？"}, trace_id
     )
-    record_result("a2a_beta_gamma", result["success"], result.get("duration", 0),
-                  result.get("data", {}).get("data", {}).get("opinion", "") if result["success"] else result.get("error", ""))
+    record_result(
+        "a2a_beta_gamma",
+        result["success"],
+        result.get("duration", 0),
+        result.get("data", {}).get("data", {}).get("opinion", "")
+        if result["success"]
+        else result.get("error", ""),
+    )
 
 
 async def test_04_cascade_communication():
@@ -227,27 +239,22 @@ async def test_04_cascade_communication():
     # Alpha 询问 Beta，Beta 询问 Gamma
     log("  步骤 1: Alpha -> Beta")
     result1 = await a2a_call(
-        "agent_alpha",
-        "agent_beta",
-        "ask_opinion",
-        {"question": "Gamma 怎么看这个问题？"},
-        trace_id
+        "agent_alpha", "agent_beta", "ask_opinion", {"question": "Gamma 怎么看这个问题？"}, trace_id
     )
 
     # 直接调用 Gamma
     log("  步骤 2: Alpha -> Gamma")
     result2 = await a2a_call(
-        "agent_alpha",
-        "agent_gamma",
-        "ask_opinion",
-        {"question": "你的看法是什么？"},
-        trace_id
+        "agent_alpha", "agent_gamma", "ask_opinion", {"question": "你的看法是什么？"}, trace_id
     )
 
     cascade_success = result1["success"] and result2["success"]
-    record_result("cascade_communication", cascade_success,
-                  result1.get("duration", 0) + result2.get("duration", 0),
-                  f"Trace ID: {trace_id}")
+    record_result(
+        "cascade_communication",
+        cascade_success,
+        result1.get("duration", 0) + result2.get("duration", 0),
+        f"Trace ID: {trace_id}",
+    )
 
 
 async def test_05_chat_conversation():
@@ -257,7 +264,6 @@ async def test_05_chat_conversation():
     log("=" * 60)
 
     session_id = f"session-{int(time.time() * 1000)}"
-    trace_id = f"trace-chat-{int(time.time() * 1000)}"
 
     conversations = [
         ("agent_alpha", "我想设计一个多智能体协作系统"),
@@ -267,10 +273,7 @@ async def test_05_chat_conversation():
 
     for agent_id, message in conversations:
         url = f"{AGENTS[agent_id]}/chat"
-        body = {
-            "message": message,
-            "session_id": session_id
-        }
+        body = {"message": message, "session_id": session_id}
 
         log(f"  用户 -> {agent_id}: {message}")
 
@@ -301,11 +304,7 @@ async def test_06_concurrent_calls():
 
     async def make_call(i: int):
         return await a2a_call(
-            "agent_alpha",
-            "agent_beta",
-            "health_check",
-            {},
-            f"trace-concurrent-{i}"
+            "agent_alpha", "agent_beta", "health_check", {}, f"trace-concurrent-{i}"
         )
 
     start = time.time()
@@ -319,8 +318,12 @@ async def test_06_concurrent_calls():
     log(f"  总耗时: {total_duration:.0f}ms")
     log(f"  平均耗时: {avg_duration:.0f}ms")
 
-    record_result("concurrent_calls", success_count == 10, total_duration,
-                  f"成功: {success_count}/10, 平均: {avg_duration:.0f}ms")
+    record_result(
+        "concurrent_calls",
+        success_count == 10,
+        total_duration,
+        f"成功: {success_count}/10, 平均: {avg_duration:.0f}ms",
+    )
 
 
 async def test_07_error_handling():
@@ -332,11 +335,7 @@ async def test_07_error_handling():
     # 测试无效的 Action
     log("  测试: 无效的 Action")
     result = await a2a_call(
-        "agent_alpha",
-        "agent_beta",
-        "invalid_action",
-        {},
-        f"trace-error-{int(time.time() * 1000)}"
+        "agent_alpha", "agent_beta", "invalid_action", {}, f"trace-error-{int(time.time() * 1000)}"
     )
     log(f"  结果: {'成功（返回错误）' if not result['success'] else '意外成功'}")
 
@@ -347,7 +346,7 @@ async def test_07_error_handling():
         "agent_nonexistent",
         "health_check",
         {},
-        f"trace-error-{int(time.time() * 1000)}"
+        f"trace-error-{int(time.time() * 1000)}",
     )
     log(f"  结果: {'成功（返回错误）' if not result2['success'] else '意外成功'}")
 
@@ -355,6 +354,7 @@ async def test_07_error_handling():
 
 
 # ============== 主程序 ==============
+
 
 async def main():
     """主测试函数"""
@@ -407,15 +407,19 @@ async def main():
     )
     report_path = os.path.join(report_dir, "test_report.json")
     with open(report_path, "w") as f:
-        json.dump({
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "total_tests": total_count,
-            "success": success_count,
-            "failed": total_count - success_count,
-            "success_rate": f"{success_count / total_count * 100:.1f}%",
-            "total_duration_ms": round(total_duration, 2),
-            "results": test_results
-        }, f, indent=2)
+        json.dump(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "total_tests": total_count,
+                "success": success_count,
+                "failed": total_count - success_count,
+                "success_rate": f"{success_count / total_count * 100:.1f}%",
+                "total_duration_ms": round(total_duration, 2),
+                "results": test_results,
+            },
+            f,
+            indent=2,
+        )
     log(f"\n报告已保存到: {report_path}")
 
     # 生成 Markdown 报告
@@ -423,15 +427,15 @@ async def main():
     with open(md_report_path, "w") as f:
         f.write("# A2A 真实环境测试报告\n\n")
         f.write(f"**测试时间**: {datetime.now(timezone.utc).isoformat()}\n\n")
-        f.write(f"## 概要\n\n")
+        f.write("## 概要\n\n")
         f.write(f"- 总测试数: {total_count}\n")
         f.write(f"- 成功: {success_count}\n")
         f.write(f"- 失败: {total_count - success_count}\n")
         f.write(f"- 成功率: {success_count / total_count * 100:.1f}%\n")
         f.write(f"- 总耗时: {total_duration:.0f}ms\n\n")
-        f.write(f"## 详细结果\n\n")
-        f.write(f"| 测试名称 | 状态 | 耗时(ms) | 详情 |\n")
-        f.write(f"|---------|------|----------|------|\n")
+        f.write("## 详细结果\n\n")
+        f.write("| 测试名称 | 状态 | 耗时(ms) | 详情 |\n")
+        f.write("|---------|------|----------|------|\n")
         for r in test_results:
             status = "✓" if r["success"] else "✗"
             details = r["details"][:50] + "..." if len(r["details"]) > 50 else r["details"]

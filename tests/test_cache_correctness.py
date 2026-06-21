@@ -25,14 +25,13 @@ import importlib
 
 import pytest
 
-_uc = importlib.import_module(
-    "extensions.custom_services.langchain_agent.unified_cache"
-)
+_uc = importlib.import_module("extensions.custom_services.langchain_agent.unified_cache")
 
 
 # --------------------------------------------------------------------------- #
 # (a) invalidate_pattern: matched-only invalidation + accurate count          #
 # --------------------------------------------------------------------------- #
+
 
 async def test_invalidate_pattern_invalidates_only_matched_keys():
     """Only keys matching `{namespace}:{pattern}` are removed; count is exact."""
@@ -92,6 +91,7 @@ async def test_memory_backend_delete_matching_predicate():
 # (b) MemoryCacheBackend: TRUE LRU eviction (by recency of use, not expiry)    #
 # --------------------------------------------------------------------------- #
 
+
 async def test_lru_evicts_least_recently_used_not_by_expiry():
     """
     With a full cache, eviction must remove the least-recently-USED entry.
@@ -113,9 +113,9 @@ async def test_lru_evicts_least_recently_used_not_by_expiry():
     # Inserting a third key forces one eviction. True LRU drops "a".
     await backend.set("c", 3, ttl=10)
 
-    assert await backend.get("a") is None        # evicted (LRU), despite long TTL
-    assert await backend.get("b") == 2           # survived (recently used)
-    assert await backend.get("c") == 3           # newly inserted
+    assert await backend.get("a") is None  # evicted (LRU), despite long TTL
+    assert await backend.get("b") == 2  # survived (recently used)
+    assert await backend.get("c") == 3  # newly inserted
 
 
 async def test_lru_get_refreshes_recency():
@@ -140,7 +140,7 @@ async def test_lru_get_stats_shape_preserved():
     """get_stats keeps its documented keys after the OrderedDict rewrite."""
     backend = _uc.MemoryCacheBackend(max_size=5)
     await backend.set("k", "v")
-    await backend.get("k")        # hit
+    await backend.get("k")  # hit
     await backend.get("missing")  # miss
 
     stats = backend.get_stats()
@@ -155,6 +155,7 @@ async def test_lru_get_stats_shape_preserved():
 # --------------------------------------------------------------------------- #
 # (c) L3 default-off: default config -> cache.l3 is None                       #
 # --------------------------------------------------------------------------- #
+
 
 async def test_default_config_l3_disabled():
     """Default UnifiedCacheConfig leaves the (no-op stub) L3 backend off."""

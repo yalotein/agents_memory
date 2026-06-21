@@ -13,9 +13,7 @@ import importlib
 import pytest
 
 # Single source of truth for the importable hardening modules.
-_uc = importlib.import_module(
-    "extensions.custom_services.langchain_agent.unified_cache"
-)
+_uc = importlib.import_module("extensions.custom_services.langchain_agent.unified_cache")
 
 DEFAULT_REDIS_URL = "redis://localhost:6379/0"
 
@@ -23,6 +21,7 @@ DEFAULT_REDIS_URL = "redis://localhost:6379/0"
 # --------------------------------------------------------------------------- #
 # CACHE_REDIS_URL: override + unset-preserves-default                          #
 # --------------------------------------------------------------------------- #
+
 
 def test_cache_redis_url_override(monkeypatch):
     """Setting CACHE_REDIS_URL overrides the effective URL everywhere."""
@@ -55,6 +54,7 @@ def test_cache_redis_url_explicit_arg_wins(monkeypatch):
 # --------------------------------------------------------------------------- #
 # L1 tunables: override + unset-preserves-default                             #
 # --------------------------------------------------------------------------- #
+
 
 def test_l1_tunables_override(monkeypatch):
     monkeypatch.setenv("CACHE_L1_MAX_SIZE", "4096")

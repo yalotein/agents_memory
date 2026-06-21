@@ -6,6 +6,7 @@
     export JWT="your_jwt_token"
     python scripts/chat_with_agent.py
 """
+
 import os
 import sys
 import uuid
@@ -17,7 +18,7 @@ JWT = os.getenv("JWT", "")
 
 if not JWT:
     print("请先设置 JWT 环境变量:")
-    print("  export JWT=\"your_jwt_token\"")
+    print('  export JWT="your_jwt_token"')
     print("\n或者在此输入:")
     JWT = input("JWT: ").strip()
 
@@ -42,10 +43,10 @@ try:
             "apikey": supabase_key,
             "Authorization": f"Bearer {JWT}",
             "Content-Type": "application/json",
-            "Prefer": "return=representation"
+            "Prefer": "return=representation",
         },
         json={"title": "CLI 对话会话"},
-        timeout=10
+        timeout=10,
     )
     if create_response.status_code == 201:
         session_id = create_response.json()[0]["id"]
@@ -60,7 +61,7 @@ print(f"{GREEN}║     RAGFlow Agent 对话工具          ║{RESET}")
 print(f"{GREEN}╚══════════════════════════════════════╝{RESET}")
 print(f"\n会话 ID: {session_id[:12]}...")
 print(f"Agent URL: {BASE_URL}")
-print(f"\n输入 'quit' 或 'exit' 退出\n")
+print("\n输入 'quit' 或 'exit' 退出\n")
 
 while True:
     try:
@@ -69,7 +70,7 @@ while True:
         if not user_input:
             continue
 
-        if user_input.lower() in ['quit', 'exit', 'q']:
+        if user_input.lower() in ["quit", "exit", "q"]:
             print(f"{YELLOW}再见！{RESET}")
             break
 
@@ -78,17 +79,14 @@ while True:
             response = requests.post(
                 f"{BASE_URL}/agent",
                 headers={"Authorization": f"Bearer {JWT}"},
-                json={
-                    "message": user_input,
-                    "session_id": session_id
-                },
-                timeout=120
+                json={"message": user_input, "session_id": session_id},
+                timeout=120,
             )
 
             if response.status_code == 200:
                 result = response.json()
-                answer = result.get('answer', 'No answer')
-                trace = result.get('trace', '')
+                answer = result.get("answer", "No answer")
+                trace = result.get("trace", "")
 
                 print(f"{GREEN}Agent:{RESET} {answer}")
 

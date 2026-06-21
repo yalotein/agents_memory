@@ -23,9 +23,8 @@ import os
 import time
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
 from enum import Enum
-from typing import Any, Callable, Optional
+from typing import Any, Callable
 
 from fastapi import Request, Response, HTTPException
 from fastapi.responses import JSONResponse
@@ -61,33 +60,27 @@ def _env_int(name: str, default: int) -> int:
 
 # ========== 限流器 ==========
 
+
 class RateLimitExceeded(HTTPException):
     """限流异常"""
+
     def __init__(self, retry_after: int | None = None):
-        super().__init__(
-            status_code=429,
-            detail="Rate limit exceeded"
-        )
+        super().__init__(status_code=429, detail="Rate limit exceeded")
         self.retry_after = retry_after
 
 
 @dataclass
 class RateLimitConfig:
     """限流配置（默认值可由环境变量覆盖，未设置时保持原有默认）"""
+
     requests_per_second: float = field(
-        default_factory=lambda: _env_float(
-            "RATE_LIMIT_PER_SECOND", DEFAULT_RATE_LIMIT_PER_SECOND
-        )
+        default_factory=lambda: _env_float("RATE_LIMIT_PER_SECOND", DEFAULT_RATE_LIMIT_PER_SECOND)
     )
     requests_per_minute: int = field(
-        default_factory=lambda: _env_int(
-            "RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE
-        )
+        default_factory=lambda: _env_int("RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE)
     )
     burst_size: int = field(
-        default_factory=lambda: _env_int(
-            "RATE_LIMIT_BURST_SIZE", DEFAULT_RATE_LIMIT_BURST
-        )
+        default_factory=lambda: _env_int("RATE_LIMIT_BURST_SIZE", DEFAULT_RATE_LIMIT_BURST)
     )
     enabled: bool = True
 
@@ -102,7 +95,7 @@ class TokenBucket:
     def __init__(
         self,
         rate: float,  # 令牌生成速率（令牌/秒）
-        capacity: int  # 桶容量
+        capacity: int,  # 桶容量
     ):
         self.rate = rate
         self.capacity = capacity
@@ -125,10 +118,7 @@ class TokenBucket:
             elapsed = now - self.last_update
 
             # 添加新令牌
-            self.tokens = min(
-                self.capacity,
-                self.tokens + elapsed * self.rate
-            )
+            self.tokens = min(self.capacity, self.tokens + elapsed * self.rate)
             self.last_update = now
 
             # 检查是否有足够令牌
@@ -173,7 +163,7 @@ class SlidingWindowLimiter:
     def __init__(
         self,
         window_size: int = 60,  # 窗口大小（秒）
-        max_requests: int = 100  # 最大请求数
+        max_requests: int = 100,  # 最大请求数
     ):
         self.window_size = window_size
         self.max_requests = max_requests
@@ -241,12 +231,10 @@ class RateLimiter:
     def __init__(self, config: RateLimitConfig | None = None):
         self.config = config or RateLimitConfig()
         self.token_bucket = TokenBucket(
-            rate=self.config.requests_per_second,
-            capacity=self.config.burst_size
+            rate=self.config.requests_per_second, capacity=self.config.burst_size
         )
         self.sliding_window = SlidingWindowLimiter(
-            window_size=60,
-            max_requests=self.config.requests_per_minute
+            window_size=60, max_requests=self.config.requests_per_minute
         )
 
     async def is_allowed(self) -> bool:
@@ -274,8 +262,10 @@ class RateLimiter:
 
 # ========== 熔断器 ==========
 
+
 class CircuitState(Enum):
     """熔断器状态"""
+
     CLOSED = "closed"  # 正常状态
     OPEN = "open"  # 熔断状态
     HALF_OPEN = "half_open"  # 半开状态（尝试恢复）
@@ -284,6 +274,7 @@ class CircuitState(Enum):
 @dataclass
 class CircuitBreakerConfig:
     """熔断器配置"""
+
     failure_threshold: int = 5  # 失败阈值
     success_threshold: int = 2  # 恢复阈值（半开状态）
     timeout: float = 60.0  # 熔断超时（秒）
@@ -298,11 +289,7 @@ class CircuitBreaker:
     当失败率达到阈值时打开熔断器，阻止后续请求。
     """
 
-    def __init__(
-        self,
-        config: CircuitBreakerConfig | None = None,
-        name: str = "default"
-    ):
+    def __init__(self, config: CircuitBreakerConfig | None = None, name: str = "default"):
         self.config = config or CircuitBreakerConfig()
         self.name = name
         self.state = CircuitState.CLOSED
@@ -329,7 +316,11 @@ class CircuitBreaker:
             CircuitBreakerOpenError: 熔断器打开时
         """
         if not self.config.enabled:
-            return await func(*args, **kwargs) if asyncio.iscoroutinefunction(func) else func(*args, **kwargs)
+            return (
+                await func(*args, **kwargs)
+                if asyncio.iscoroutinefunction(func)
+                else func(*args, **kwargs)
+            )
 
         # 检查是否可以调用
         async with self._lock:
@@ -356,7 +347,7 @@ class CircuitBreaker:
 
             return result
 
-        except Exception as e:
+        except Exception:
             # 记录失败
             await self.on_failure()
             raise
@@ -417,10 +408,9 @@ class CircuitBreaker:
             "success_threshold": self.config.success_threshold,
             "enabled": self.config.enabled,
             "last_failure_time": self.last_failure_time,
-            "time_until_retry": max(
-                0,
-                self.config.timeout - (time.time() - self.last_failure_time)
-            ) if self.state == CircuitState.OPEN else 0,
+            "time_until_retry": max(0, self.config.timeout - (time.time() - self.last_failure_time))
+            if self.state == CircuitState.OPEN
+            else 0,
         }
 
     def reset(self) -> None:
@@ -434,14 +424,17 @@ class CircuitBreaker:
 
 class CircuitBreakerOpenError(Exception):
     """熔断器打开异常"""
+
     pass
 
 
 # ========== FastAPI 中间件 ==========
 
+
 @dataclass
 class MiddlewareConfig:
     """中间件配置"""
+
     # 限流配置
     rate_limit_enabled: bool = True
     rate_limit_per_second: float = 10.0
@@ -472,7 +465,7 @@ class RateLimitMiddleware:
             RateLimitConfig(
                 requests_per_second=self.config.rate_limit_per_second,
                 requests_per_minute=self.config.rate_limit_per_minute,
-                enabled=self.config.rate_limit_enabled
+                enabled=self.config.rate_limit_enabled,
             )
         )
 
@@ -484,9 +477,9 @@ class RateLimitMiddleware:
             CircuitBreakerConfig(
                 failure_threshold=self.config.circuit_breaker_failure_threshold,
                 timeout=self.config.circuit_breaker_timeout,
-                enabled=self.config.circuit_breaker_enabled
+                enabled=self.config.circuit_breaker_enabled,
             ),
-            name="api"
+            name="api",
         )
 
     async def __call__(self, request: Request, call_next) -> Response:
@@ -512,14 +505,14 @@ class RateLimitMiddleware:
                         "error": {
                             "code": "RATE_LIMIT_EXCEEDED",
                             "message": "IP rate limit exceeded",
-                            "details": {"limit_type": "ip"}
+                            "details": {"limit_type": "ip"},
                         }
                     },
                     headers={
                         "X-RateLimit-Limit": str(self.config.ip_limit_per_minute),
                         "X-RateLimit-Remaining": "0",
-                        "Retry-After": "60"
-                    }
+                        "Retry-After": "60",
+                    },
                 )
 
         # 检查全局限流
@@ -532,14 +525,16 @@ class RateLimitMiddleware:
                         "error": {
                             "code": "RATE_LIMIT_EXCEEDED",
                             "message": "Global rate limit exceeded",
-                            "details": stats
+                            "details": stats,
                         }
                     },
                     headers={
                         "X-RateLimit-Limit": str(self.config.rate_limit_per_minute),
-                        "X-RateLimit-Remaining": str(max(0, self.config.rate_limit_per_minute - stats["window_requests"])),
-                        "Retry-After": "60"
-                    }
+                        "X-RateLimit-Remaining": str(
+                            max(0, self.config.rate_limit_per_minute - stats["window_requests"])
+                        ),
+                        "Retry-After": "60",
+                    },
                 )
 
         # 通过熔断器处理请求
@@ -551,15 +546,9 @@ class RateLimitMiddleware:
             return JSONResponse(
                 status_code=503,
                 content={
-                    "error": {
-                        "code": "SERVICE_UNAVAILABLE",
-                        "message": str(e),
-                        "details": stats
-                    }
+                    "error": {"code": "SERVICE_UNAVAILABLE", "message": str(e), "details": stats}
                 },
-                headers={
-                    "Retry-After": str(int(stats["time_until_retry"]))
-                }
+                headers={"Retry-After": str(int(stats["time_until_retry"]))},
             )
 
     def _get_client_ip(self, request: Request) -> str:
@@ -583,8 +572,7 @@ class RateLimitMiddleware:
         """检查 IP 限流"""
         if ip not in self.ip_limiters:
             self.ip_limiters[ip] = SlidingWindowLimiter(
-                window_size=60,
-                max_requests=self.config.ip_limit_per_minute
+                window_size=60, max_requests=self.config.ip_limit_per_minute
             )
 
         return await self.ip_limiters[ip].is_allowed()
@@ -597,14 +585,11 @@ class RateLimitMiddleware:
             "ip_limiters": {
                 ip: limiter.get_request_count()
                 for ip, limiter in list(self.ip_limiters.items())[:10]  # 只显示前 10 个
-            }
+            },
         }
 
 
-def add_rate_limiting(
-    app,
-    config: MiddlewareConfig | None = None
-) -> RateLimitMiddleware:
+def add_rate_limiting(app, config: MiddlewareConfig | None = None) -> RateLimitMiddleware:
     """
     为 FastAPI 应用添加限流中间件
 
@@ -639,6 +624,7 @@ def add_rate_limiting(
 
 # ========== 装饰器 ==========
 
+
 def rate_limit(max_calls: int = 10, period: float = 1.0):
     """
     限流装饰器
@@ -665,14 +651,11 @@ def rate_limit(max_calls: int = 10, period: float = 1.0):
                 return func(*args, **kwargs)
 
         return wrapper
+
     return decorator
 
 
-def circuit_breaker(
-    failure_threshold: int = 5,
-    timeout: float = 60.0,
-    name: str | None = None
-):
+def circuit_breaker(failure_threshold: int = 5, timeout: float = 60.0, name: str | None = None):
     """
     熔断器装饰器
 
@@ -687,11 +670,8 @@ def circuit_breaker(
             ...
     """
     breaker = CircuitBreaker(
-        CircuitBreakerConfig(
-            failure_threshold=failure_threshold,
-            timeout=timeout
-        ),
-        name=name or "decorator"
+        CircuitBreakerConfig(failure_threshold=failure_threshold, timeout=timeout),
+        name=name or "decorator",
     )
 
     def decorator(func: Callable):
@@ -706,6 +686,7 @@ def circuit_breaker(
 
 # ========== 测试 ==========
 
+
 async def main():
     """测试限流和熔断"""
     print("=" * 70)
@@ -718,7 +699,7 @@ async def main():
 
     for i in range(25):
         allowed = await bucket.acquire()
-        print(f"  请求 {i+1}: {'允许' if allowed else '拒绝'} (令牌: {bucket.tokens:.1f})")
+        print(f"  请求 {i + 1}: {'允许' if allowed else '拒绝'} (令牌: {bucket.tokens:.1f})")
 
     # 测试滑动窗口
     print("\n2. 滑动窗口测试")
@@ -726,14 +707,13 @@ async def main():
 
     for i in range(10):
         allowed = await window.is_allowed()
-        print(f"  请求 {i+1}: {'允许' if allowed else '拒绝'} (计数: {window.get_request_count()})")
+        print(
+            f"  请求 {i + 1}: {'允许' if allowed else '拒绝'} (计数: {window.get_request_count()})"
+        )
 
     # 测试熔断器
     print("\n3. 熔断器测试")
-    breaker = CircuitBreaker(
-        CircuitBreakerConfig(failure_threshold=3, timeout=5),
-        name="test"
-    )
+    breaker = CircuitBreaker(CircuitBreakerConfig(failure_threshold=3, timeout=5), name="test")
 
     async def failing_function():
         raise RuntimeError("模拟失败")
@@ -743,7 +723,7 @@ async def main():
         try:
             await breaker.call(failing_function)
         except (CircuitBreakerOpenError, RuntimeError):
-            print(f"  调用 {i+1}: 状态={breaker.get_state().value}")
+            print(f"  调用 {i + 1}: 状态={breaker.get_state().value}")
 
     print(f"  熔断器统计: {breaker.get_stats()}")
 

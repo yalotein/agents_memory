@@ -12,10 +12,9 @@
     - COMMIT_INTERVAL: 自动 commit 间隔（秒）
     - AUTO_PUSH: 是否自动 push
 """
-import os
+
 import subprocess
 import logging
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -65,11 +64,7 @@ class GitManager:
         full_cmd = ["git"] + cmd
         logger.debug(f"Running: {' '.join(full_cmd)}")
         result = subprocess.run(
-            full_cmd,
-            cwd=self.repo_path,
-            capture_output=True,
-            text=True,
-            check=check
+            full_cmd, cwd=self.repo_path, capture_output=True, text=True, check=check
         )
         return result
 
@@ -78,7 +73,7 @@ class GitManager:
         try:
             result = self._run(["rev-parse", "--abbrev-ref", "HEAD"])
             return result.stdout.strip()
-        except:
+        except Exception:
             return "unknown"
 
     def status(self) -> dict:
@@ -97,7 +92,7 @@ class GitManager:
             "changed_files": len(changed_files),
             "staged": len(staged),
             "untracked": len(untracked),
-            "files": changed_files
+            "files": changed_files,
         }
 
     def add(self, files: Optional[List[str]] = None) -> bool:
@@ -131,16 +126,18 @@ class GitManager:
         """获取最近的 commits"""
         result = self._run(["log", "-n", str(n), "--pretty=format:%H|%s|%an|%ad", "--date=iso"])
         commits = []
-        for line in result.stdout.strip().split('\n'):
+        for line in result.stdout.strip().split("\n"):
             if line:
-                parts = line.split('|')
+                parts = line.split("|")
                 if len(parts) >= 4:
-                    commits.append({
-                        "hash": parts[0],
-                        "message": parts[1],
-                        "author": parts[2],
-                        "date": parts[3]
-                    })
+                    commits.append(
+                        {
+                            "hash": parts[0],
+                            "message": parts[1],
+                            "author": parts[2],
+                            "date": parts[3],
+                        }
+                    )
         return commits
 
     def has_remote(self) -> bool:
@@ -167,7 +164,9 @@ def generate_commit_message(additions: List[str], modifications: List[str]) -> s
     # 检测主要变更类型
     has_tests = any("test" in f.lower() for f in additions + modifications)
     has_docs = any("docs/" in f or "README" in f or ".md" in f for f in additions + modifications)
-    has_docker = any("docker" in f.lower() or "compose" in f.lower() for f in additions + modifications)
+    has_docker = any(
+        "docker" in f.lower() or "compose" in f.lower() for f in additions + modifications
+    )
 
     if has_tests:
         prefix = "test"
@@ -185,9 +184,9 @@ def generate_commit_message(additions: List[str], modifications: List[str]) -> s
     # 添加具体文件列表
     details = []
     if additions:
-        details.append(f"\nAdded:\n  - " + "\n  - ".join(additions[:5]))
+        details.append("\nAdded:\n  - " + "\n  - ".join(additions[:5]))
     if modifications:
-        details.append(f"\nModified:\n  - " + "\n  - ".join(modifications[:5]))
+        details.append("\nModified:\n  - " + "\n  - ".join(modifications[:5]))
 
     return f"{prefix}: {summary}" + "".join(details)
 
@@ -210,10 +209,7 @@ def auto_commit(message: str = None, push: bool = False) -> dict:
     logger.info(f"Changed files: {status['changed_files']}")
 
     if not status["files"]:
-        return {
-            "success": False,
-            "message": "No changes to commit"
-        }
+        return {"success": False, "message": "No changes to commit"}
 
     # 解析文件
     additions = [f[3:] for f in status["files"] if f.startswith("?? ")]
@@ -233,17 +229,14 @@ def auto_commit(message: str = None, push: bool = False) -> dict:
 
     # Commit
     if not git.commit(message):
-        return {
-            "success": False,
-            "message": "Commit failed"
-        }
+        return {"success": False, "message": "Commit failed"}
 
     result = {
         "success": True,
         "message": "Changes committed",
         "commit_message": message,
         "branch": git.branch,
-        "files": status["files"]
+        "files": status["files"],
     }
 
     # Push

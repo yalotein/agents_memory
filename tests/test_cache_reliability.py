@@ -27,14 +27,13 @@ import gc
 import importlib
 import logging
 
-_uc = importlib.import_module(
-    "extensions.custom_services.langchain_agent.unified_cache"
-)
+_uc = importlib.import_module("extensions.custom_services.langchain_agent.unified_cache")
 
 
 # --------------------------------------------------------------------------- #
 # (1) rel-cache-locks-leak: bounded _locks under high-cardinality workload     #
 # --------------------------------------------------------------------------- #
+
 
 async def test_locks_dict_does_not_grow_unbounded_high_cardinality():
     """Many distinct keys must NOT leave `_locks` growing without limit.
@@ -106,6 +105,7 @@ async def test_lock_reclaimed_after_reference_dropped():
 # (2) rel-redis-error-visibility: failures are logged + counted + connection   #
 #     reset, not silently swallowed.                                           #
 # --------------------------------------------------------------------------- #
+
 
 class _RaisingRedisClient:
     """Fake redis.asyncio client whose every op raises a connection error."""
