@@ -45,8 +45,8 @@ export RAGFLOW_API_URL="http://127.0.0.1:9380"
 # OpenRouter 配置
 export OPENROUTER_API_KEY="YOUR_OPENROUTER_API_KEY"
 
-# JWT Token（本地 Supabase）
-export JWT="YOUR_SUPABASE_JWT_TOKEN"
+# Supabase 用户访问令牌（本地 Supabase 的 per-user bearer token）
+export SUPABASE_USER_JWT="YOUR_SUPABASE_JWT_TOKEN"
 
 # RAGFLOW 数据集 ID（需要手动创建后更新）
 export RAGFLOW_DATASET_IDS='["test_dataset"]'

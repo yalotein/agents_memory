@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-设置 Supabase user_provisioning 表并测试 JWT Provisioning
+设置 Supabase user_provisioning 表并测试 SUPABASE_USER_JWT Provisioning
 
 用法:
+    export SUPABASE_USER_JWT="<hosted-Supabase 用户访问令牌>"
     python scripts/setup_provisioning.py
 """
 
@@ -26,8 +27,14 @@ def _require_env(name: str) -> str:
 SUPABASE_URL = _require_env("SUPABASE_URL")
 SUPABASE_ANON_KEY = _require_env("SUPABASE_ANON_KEY")
 
-# 用户 JWT（从环境变量读取，缺失即报错）
-JWT = _require_env("JWT")
+# 用户 JWT（从环境变量读取，缺失即报错）。
+# 优先读取 SUPABASE_USER_JWT；为兼容旧用法回退到旧的 JWT 变量名。
+JWT = os.environ.get("SUPABASE_USER_JWT") or os.environ.get("JWT")
+if not JWT:
+    raise SystemExit(
+        "错误: 必需的环境变量 SUPABASE_USER_JWT 未设置。"
+        "\n请先导出该值后再运行，例如: export SUPABASE_USER_JWT=...（请勿提交真实密钥）"
+    )
 
 # Agent URL（非密钥，可用默认本地地址）
 AGENT_URL = os.environ.get("AGENT_URL", "http://127.0.0.1:8009")
@@ -132,7 +139,7 @@ def check_provisioning_status():
 
 def main():
     print("=" * 60)
-    print("JWT Provisioning 设置与测试")
+    print("SUPABASE_USER_JWT Provisioning 设置与测试")
     print("=" * 60)
 
     # 1. 创建表

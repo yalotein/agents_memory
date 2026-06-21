@@ -74,7 +74,7 @@ docker compose -f docker-compose.test.yml down -v
 
 # Single-agent RAG path (needs RAGFlow :9380 + MCP :9382 up first; orchestrator code must be vendored)
 bash scripts/start_all.sh                     # launches the LangChain agent on :8009
-export JWT=...; python scripts/chat_with_agent.py
+export SUPABASE_USER_JWT=...; python scripts/chat_with_agent.py
 bash scripts/stop_all.sh
 
 # Self-hosted Supabase backing store

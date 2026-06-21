@@ -3,7 +3,7 @@
 与 Agent 对话的交互式脚本
 
 使用方式:
-    export JWT="your_jwt_token"
+    export SUPABASE_USER_JWT="your_jwt_token"
     python scripts/chat_with_agent.py
 """
 
@@ -14,16 +14,17 @@ import requests
 
 # 配置
 BASE_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8009")
-JWT = os.getenv("JWT", "")
+# 优先读取 SUPABASE_USER_JWT；为兼容旧用法回退到旧的 JWT 变量名。
+JWT = os.getenv("SUPABASE_USER_JWT") or os.getenv("JWT") or ""
 
 if not JWT:
-    print("请先设置 JWT 环境变量:")
-    print('  export JWT="your_jwt_token"')
+    print("请先设置 SUPABASE_USER_JWT 环境变量:")
+    print('  export SUPABASE_USER_JWT="your_jwt_token"')
     print("\n或者在此输入:")
-    JWT = input("JWT: ").strip()
+    JWT = input("SUPABASE_USER_JWT: ").strip()
 
 if not JWT:
-    print("JWT 不能为空")
+    print("SUPABASE_USER_JWT 不能为空")
     sys.exit(1)
 
 # 颜色

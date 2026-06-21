@@ -148,14 +148,14 @@ if __name__ == "__main__":
         if jwt:
             print(f"\n你的 JWT:\n{jwt}")
             print("\n导出命令:")
-            print(f'export JWT="{jwt}"')
+            print(f'export SUPABASE_USER_JWT="{jwt}"')
 
             # 保存到文件
             jwt_file = os.path.expanduser("~/.supabase_jwt")
             with open(jwt_file, "w") as f:
                 f.write(jwt)
             print(f"\n✓ JWT 已自动保存到 {jwt_file}")
-            print('导出命令: export JWT="$(cat ~/.supabase_jwt)"')
+            print('导出命令: export SUPABASE_USER_JWT="$(cat ~/.supabase_jwt)"')
 
     except Exception as e:
         print(f"\n✗ 错误: {e}")

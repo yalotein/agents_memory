@@ -67,6 +67,14 @@ So a single `KEY=VALUE` file is the source of truth for the first two natively, 
   Verified: rendered `mysql` keeps all keys; shallow-merge sim preserves `mysql.name`; LLM key
   JSON-wrapped with `factory` preserved. Also made `docker-compose.test.yml` `env_file: secrets.env`
   **optional** (`required: false`) so `config`/`build`/CI succeed before the git-ignored file exists.
+- **2026-06-21 (naming/UX follow-up, user feedback)** — Renamed the opaque `JWT` env var to
+  **`SUPABASE_USER_JWT`** (purpose-revealing; back-compat fallback to legacy `JWT` in the scripts) and
+  added provider config alongside the LLM key: **`RAGFLOW_LLM_BASE_URL`**, **`RAGFLOW_LLM_FACTORY`**,
+  and optional **`OPENAI_BASE_URL`**, wired into the renderer (overrides `user_default_llm.base_url`/
+  `factory`/`api_key`, whole-section copy preserved). `base_url`/`factory` use a lenient placeholder
+  filter (allow "example" in a URL). Built via dynamic workflow (build→verify→adversarial review:
+  pass); Supabase-standard names (`JWT_SECRET`/`ANON_KEY`/`SERVICE_ROLE_KEY`) left intact (Compose
+  consumes them by name). Existing local `secrets.env` patched in place.
 - **Outcome:** single source of truth = `secrets.env` (git-ignored, from `secrets.env.example`); one
   entry point = `source scripts/secrets.sh` (exports all + renders RAGFlow YAML); `./scripts/gen_secrets.sh`
   populates the auto-generatable values (incl. the derived Supabase JWT triad). Gates green: secret-scan

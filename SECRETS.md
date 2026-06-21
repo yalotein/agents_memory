@@ -22,7 +22,8 @@ secrets.env.example   (tracked)   →  copy/generate  →  secrets.env   (git-ig
 ./scripts/gen_secrets.sh
 
 # 2. Fill the provider/hosted placeholders it left for you (see below), e.g.
-#    RAGFLOW_LLM_API_KEY, OPENAI_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY, JWT.
+#    RAGFLOW_LLM_API_KEY, OPENAI_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY,
+#    SUPABASE_USER_JWT.
 
 # 3. Export everything + render the RAGFlow override.
 source scripts/secrets.sh
@@ -69,8 +70,9 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 - `RAGFLOW_LLM_API_KEY` — your OpenRouter (or other) default-LLM key. Stored as the **bare** key;
   `secrets.sh` wraps it into `api_key: '{"api_key": "<key>"}'` for RAGFlow.
 - `OPENAI_API_KEY` — OpenAI key (Supabase Studio SQL assistant + any OpenAI-backed features).
-- `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `JWT` — your **hosted** Supabase project URL, its anon key,
-  and a user session JWT (mint via `scripts/supabase_login.py`). Used by `scripts/*.py`.
+- `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_USER_JWT` — your **hosted** Supabase project URL,
+  its anon key, and a user session access token / JWT (mint via `scripts/supabase_login.py`). Used by
+  `scripts/*.py`. (The old `JWT` env var name is still honored as a fallback by the scripts.)
 
 `gen_secrets.sh` re-runs safely: it only overwrites a var that is still a placeholder, so values you
 filled by hand are preserved. It backs up an existing `secrets.env` to `secrets.env.bak` first.

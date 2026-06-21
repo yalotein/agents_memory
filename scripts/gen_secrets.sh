@@ -12,7 +12,8 @@
 # - The Supabase key set is generated via supabase-project/utils/generate-keys.sh
 #   so the JWT triad (JWT_SECRET -> ANON_KEY / SERVICE_ROLE_KEY) stays derived.
 # - Provider/hosted secrets (RAGFLOW_LLM_API_KEY, OPENAI_API_KEY, SUPABASE_URL,
-#   SUPABASE_ANON_KEY, JWT) are LEFT as placeholders — only you have them.
+#   SUPABASE_ANON_KEY, SUPABASE_USER_JWT) are LEFT as placeholders — only you
+#   have them.
 # - NEVER echoes a secret value; prints only WHICH vars were set vs left.
 #
 # Safe to run repeatedly. Requires openssl (and python3 for the strong tokens).
@@ -157,7 +158,7 @@ for _v in ${SET_LIST}; do echo "  + ${_v}"; done
 
 echo ""
 echo "Left untouched (already set, or you must supply):"
-echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENAI_API_KEY SUPABASE_URL SUPABASE_ANON_KEY JWT"
+echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENAI_API_KEY SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_USER_JWT"
 for _v in ${SKIP_LIST}; do echo "  . ${_v} (already set)"; done
 
 echo ""
