@@ -14,13 +14,22 @@ CREATE TABLE IF NOT EXISTS user_provisioning (
 -- 启用 RLS
 ALTER TABLE user_provisioning ENABLE ROW LEVEL SECURITY;
 
--- RLS 策略：只允许通过 service_role key 进行读写，普通认证用户只读
+-- RLS 策略：service_role key 可读写全部行（用于 provisioning 后端）
 CREATE POLICY "Service role can do anything"
     ON user_provisioning
     FOR ALL
     TO service_role
     USING (true)
     WITH CHECK (true);
+
+-- RLS 策略：普通认证用户只能读取属于自己的 provisioning 行
+-- 通过 JWT 的 sub claim (auth.jwt()->>'sub') 与行主键 sub 匹配，
+-- 确保用户无法看到其他用户的 provisioning 状态。
+CREATE POLICY "Authenticated users can read own provisioning row"
+    ON user_provisioning
+    FOR SELECT
+    TO authenticated
+    USING (sub = auth.jwt() ->> 'sub');
 
 -- 可选：创建索引加速查询
 CREATE INDEX IF NOT EXISTS idx_user_provisioning_email ON user_provisioning(email);

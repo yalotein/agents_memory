@@ -355,7 +355,8 @@ services:
     image: supabase/logflare:1.30.3
     restart: unless-stopped
     ports:
-      - 4000:4000
+      # Internal data/analytics port: bind to loopback only, never publish on 0.0.0.0.
+      - 127.0.0.1:4000:4000
     # Uncomment to use Big Query backend for analytics
     # volumes:
     #   - type: bind
@@ -493,8 +494,9 @@ services:
     ports:
       # Host port for *session* pooling connections.
       # Why: host 5432 is often already used by a local Postgres; keep internal ports unchanged.
-      - ${POOLER_PROXY_PORT_SESSION:-5432}:5432
-      - ${POOLER_PROXY_PORT_TRANSACTION}:6543
+      # DB data ports bind to loopback only; do not publish the pooler on 0.0.0.0.
+      - 127.0.0.1:${POOLER_PROXY_PORT_SESSION:-5432}:5432
+      - 127.0.0.1:${POOLER_PROXY_PORT_TRANSACTION}:6543
     volumes:
       - ./volumes/pooler/pooler.exs:/etc/pooler/pooler.exs:ro,z
     healthcheck:

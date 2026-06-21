@@ -17,6 +17,7 @@
 import base64
 import json
 import logging
+import os
 import random
 import time
 from collections import OrderedDict
@@ -58,6 +59,94 @@ JSON_RESPONSE = True
 ALLOW_DESTRUCTIVE_TOOLS = False
 
 
+def _env_bool(key: str, default: bool = False) -> bool:
+    """Parse a boolean environment flag (1/true/yes/on -> True)."""
+    val = os.environ.get(key)
+    if val is None:
+        return default
+    return str(val).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _http_timeout() -> float:
+    """Default per-request HTTP timeout (seconds), overridable via env."""
+    try:
+        return float(os.environ.get("RAGFLOW_MCP_HTTP_TIMEOUT", "30"))
+    except (TypeError, ValueError):
+        return 30.0
+
+
+# --- Local file-read path confinement (mcp-paths-confine) -----------------
+#
+# Reading local files (e.g. for upload tools) is OPT-IN and confined to an
+# allowlisted base directory. Both conditions must hold:
+#   * RAGFLOW_MCP_ENABLE_FILE_READ is truthy, AND
+#   * RAGFLOW_MCP_FILE_ROOT names an existing directory the path resolves under.
+# Disabled entirely in host (multi-tenant) mode. The resolved (symlink-followed)
+# path is asserted to live within the resolved root, so attempts to read
+# /etc/passwd or escape via `..`/symlinks are rejected.
+
+
+def _confine_file_path(path: str) -> Path:
+    """Resolve ``path`` and assert it is inside the configured allowlist root.
+
+    Raises ValueError if local file reads are disabled, no root is configured,
+    or the resolved path escapes the root. Returns the resolved Path on success.
+    """
+    if MODE == LaunchMode.HOST:
+        raise ValueError("Local file reads are disabled in host mode.")
+    if not _env_bool("RAGFLOW_MCP_ENABLE_FILE_READ", False):
+        raise ValueError("Local file reads are disabled. Set RAGFLOW_MCP_ENABLE_FILE_READ=true to enable.")
+    root = os.environ.get("RAGFLOW_MCP_FILE_ROOT", "").strip()
+    if not root:
+        raise ValueError("Local file reads require RAGFLOW_MCP_FILE_ROOT to name an allowlisted base directory.")
+    root_resolved = Path(root).expanduser().resolve()
+    if not root_resolved.is_dir():
+        raise ValueError(f"RAGFLOW_MCP_FILE_ROOT is not an existing directory: {root_resolved}")
+    candidate = Path(str(path)).expanduser().resolve()
+    if not candidate.is_relative_to(root_resolved):
+        raise ValueError(f"Refusing to read path outside allowlisted root {root_resolved}: {candidate}")
+    return candidate
+
+
+# --- Destructive tool gate (mcp-destructive-gate-uniform) ------------------
+#
+# Every destructive MCP tool must be guarded by BOTH:
+#   * the ALLOW_DESTRUCTIVE_TOOLS env flag (RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS), AND
+#   * a per-tool confirm token supplied in the `confirm` argument.
+# DESTRUCTIVE_TOOLS maps tool name -> required confirm token. The scanner
+# (scripts/security/scan_destructive_mcp_tools.py) statically asserts each of
+# these names is gated in call_tool().
+
+DESTRUCTIVE_TOOLS: dict[str, str] = {
+    "ragflow_delete_chunks": "DELETE_CHUNKS",
+    "ragflow_delete_chat_assistants": "DELETE_CHATS",
+    "ragflow_delete_sessions_with_chat_assistant": "DELETE_SESSIONS",
+    "ragflow_delete_documents": "DELETE_DOCUMENTS",
+    "ragflow_delete_datasets": "DELETE_DATASETS",
+    "ragflow_web_rm_kb": "RM_KB",
+    "ragflow_web_rm_documents": "RM_DOCUMENTS",
+    "ragflow_web_delete_chunks": "DELETE_CHUNKS",
+    "ragflow_web_rm_dialog": "RM_DIALOG",
+    "ragflow_web_delete_annotation": "DELETE_ANNOTATION",
+}
+
+
+def _require_destructive(name: str, arguments: dict) -> None:
+    """Enforce the allow-flag + confirm-token gate for a destructive tool.
+
+    Raises ValueError unless ALLOW_DESTRUCTIVE_TOOLS is set and the caller
+    supplied the exact confirm token registered for ``name``.
+    """
+    if not ALLOW_DESTRUCTIVE_TOOLS:
+        raise ValueError(f"{name} is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.")
+    expected = DESTRUCTIVE_TOOLS.get(name)
+    if expected is None:
+        return
+    confirm = str((arguments or {}).get("confirm", "")).strip()
+    if confirm != expected:
+        raise ValueError(f"{name} is destructive; requires confirm='{expected}'.")
+
+
 class RAGFlowConnector:
     _MAX_DATASET_CACHE = 32
     _MAX_DOCUMENT_CACHE = 128
@@ -85,22 +174,23 @@ class RAGFlowConnector:
             headers=self.authorization_header,
             stream=stream,
             files=files,
+            timeout=_http_timeout(),
         )
         return res
 
     def _get(self, path, params=None, json=None):
-        res = requests.get(url=self.api_url + path, params=params, headers=self.authorization_header, json=json)
+        res = requests.get(url=self.api_url + path, params=params, headers=self.authorization_header, json=json, timeout=_http_timeout())
         return res
 
     def _put(self, path, json=None):
         if not self.api_key:
             return None
-        return requests.put(url=self.api_url + path, json=json, headers=self.authorization_header)
+        return requests.put(url=self.api_url + path, json=json, headers=self.authorization_header, timeout=_http_timeout())
 
     def _delete(self, path, json=None, params=None):
         if not self.api_key:
             return None
-        return requests.delete(url=self.api_url + path, json=json, params=params, headers=self.authorization_header)
+        return requests.delete(url=self.api_url + path, json=json, params=params, headers=self.authorization_header, timeout=_http_timeout())
 
     def _raise_for_ragflow_code(self, data: dict, *, action: str) -> None:
         """
@@ -966,7 +1056,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/kb/create", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/kb/create", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="create_kb")
         return data
@@ -983,7 +1073,7 @@ class RAGFlowConnector:
           - dict
         """
         body = payload if isinstance(payload, dict) else {}
-        res = requests.post(f"{self.base_url}/v1/kb/list", headers=self._web_headers(authorization), params=(params or None), json=body)
+        res = requests.post(f"{self.base_url}/v1/kb/list", headers=self._web_headers(authorization), params=(params or None), json=body, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="list_kbs")
         return data
@@ -994,7 +1084,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/kb/update", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/kb/update", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="update_kb")
         return data
@@ -1005,7 +1095,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/kb/rm", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/kb/rm", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="rm_kb")
         return data
@@ -1014,7 +1104,7 @@ class RAGFlowConnector:
         """
         标题: Web API 获取知识库详情（GET /v1/kb/detail）
         """
-        res = requests.get(f"{self.base_url}/v1/kb/detail", headers=self._web_headers(authorization), params=params)
+        res = requests.get(f"{self.base_url}/v1/kb/detail", headers=self._web_headers(authorization), params=params, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="detail_kb")
         return data
@@ -1038,7 +1128,7 @@ class RAGFlowConnector:
         opened = []
         try:
             for fp in paths:
-                p = Path(fp)
+                p = _confine_file_path(fp)
                 f = p.open("rb")
                 opened.append(f)
                 files.append(("file", (p.name, f)))
@@ -1047,6 +1137,7 @@ class RAGFlowConnector:
                 headers={"Authorization": str(authorization or "").strip()},
                 data={k: str(v) for k, v in payload.items()},
                 files=files,
+                timeout=_http_timeout(),
             )
             data = res.json()
             self._raise_for_web_code(data, action="upload_documents")
@@ -1063,7 +1154,7 @@ class RAGFlowConnector:
         标题: Web API 列出文档（POST /v1/document/list）
         """
         body = payload if isinstance(payload, dict) else {}
-        res = requests.post(f"{self.base_url}/v1/document/list", headers=self._web_headers(authorization), params=(params or None), json=body)
+        res = requests.post(f"{self.base_url}/v1/document/list", headers=self._web_headers(authorization), params=(params or None), json=body, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="list_documents")
         return data
@@ -1074,7 +1165,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/document/rm", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/document/rm", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="rm_documents")
         return data
@@ -1085,7 +1176,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/document/run", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/document/run", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="parse_documents")
         return data
@@ -1096,7 +1187,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/chunk/create", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/chunk/create", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="add_chunk")
         return data
@@ -1107,7 +1198,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/chunk/list", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/chunk/list", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="list_chunks")
         return data
@@ -1118,7 +1209,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/chunk/set", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/chunk/set", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="update_chunk")
         return data
@@ -1129,7 +1220,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/chunk/rm", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/chunk/rm", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="delete_chunks")
         return data
@@ -1140,7 +1231,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/chunk/retrieval_test", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/chunk/retrieval_test", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="retrieval_test")
         return data
@@ -1151,7 +1242,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/dialog/set", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/dialog/set", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="set_dialog")
         return data
@@ -1160,7 +1251,7 @@ class RAGFlowConnector:
         """
         标题: Web API 列出 dialogs（GET /v1/dialog/list）
         """
-        res = requests.get(f"{self.base_url}/v1/dialog/list", headers=self._web_headers(authorization))
+        res = requests.get(f"{self.base_url}/v1/dialog/list", headers=self._web_headers(authorization), timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="list_dialogs")
         return data
@@ -1169,7 +1260,7 @@ class RAGFlowConnector:
         """
         标题: Web API 获取 dialog（GET /v1/dialog/get）
         """
-        res = requests.get(f"{self.base_url}/v1/dialog/get", headers=self._web_headers(authorization), params=params)
+        res = requests.get(f"{self.base_url}/v1/dialog/get", headers=self._web_headers(authorization), params=params, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="get_dialog")
         return data
@@ -1180,7 +1271,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/dialog/rm", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/dialog/rm", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="rm_dialog")
         return data
@@ -1213,7 +1304,7 @@ class RAGFlowConnector:
         """
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.post(f"{self.base_url}/v1/document/annotations", headers=self._web_headers(authorization), json=payload)
+        res = requests.post(f"{self.base_url}/v1/document/annotations", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="create_annotation")
         return data
@@ -1230,7 +1321,7 @@ class RAGFlowConnector:
         """
         if not isinstance(params, dict):
             raise RuntimeError("`params` must be an object")
-        res = requests.get(f"{self.base_url}/v1/document/annotations", headers=self._web_headers(authorization), params=params)
+        res = requests.get(f"{self.base_url}/v1/document/annotations", headers=self._web_headers(authorization), params=params, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="list_annotations")
         return data
@@ -1251,7 +1342,7 @@ class RAGFlowConnector:
             raise RuntimeError("`annotation_id` is required")
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.put(f"{self.base_url}/v1/document/annotations/{aid}", headers=self._web_headers(authorization), json=payload)
+        res = requests.put(f"{self.base_url}/v1/document/annotations/{aid}", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="update_annotation")
         return data
@@ -1272,7 +1363,7 @@ class RAGFlowConnector:
             raise RuntimeError("`annotation_id` is required")
         if not isinstance(payload, dict):
             raise RuntimeError("`payload` must be an object")
-        res = requests.delete(f"{self.base_url}/v1/document/annotations/{aid}", headers=self._web_headers(authorization), json=payload)
+        res = requests.delete(f"{self.base_url}/v1/document/annotations/{aid}", headers=self._web_headers(authorization), json=payload, timeout=_http_timeout())
         data = res.json()
         self._raise_for_web_code(data, action="delete_annotation")
         return data
@@ -1416,10 +1507,10 @@ class RAGFlowConnector:
 
         files: list[tuple] = []
 
-        # Local paths (trusted self-host usage)
+        # Local paths (opt-in, confined to RAGFLOW_MCP_FILE_ROOT; see _confine_file_path)
         if paths:
             for p in paths:
-                fp = Path(str(p)).expanduser()
+                fp = _confine_file_path(str(p))
                 if not fp.exists() or not fp.is_file():
                     raise Exception([types.TextContent(type="text", text=f"File not found: {fp}")])
                 content = fp.read_bytes()
@@ -1903,7 +1994,8 @@ def with_api_key(required=True):
             connector = ragflow_ctx.conn
 
             if MODE == LaunchMode.HOST:
-                headers = ctx.session._init_options.capabilities.experimental.get("headers", {})
+                experimental = getattr(ctx.session._init_options.capabilities, "experimental", None)
+                headers = experimental.get("headers", {}) if experimental else {}
                 token = None
 
                 # lower case here, because of Starlette conversion
@@ -2333,14 +2425,15 @@ async def list_tools(*, connector) -> list[types.Tool]:
         ),
         types.Tool(
             name="ragflow_web_rm_kb",
-            description="Web API: POST /v1/kb/rm (destructive). Requires raw Authorization header value.",
+            description="Web API: POST /v1/kb/rm (destructive). Requires allow flag + confirm. Requires raw Authorization header value.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "authorization": {"type": "string"},
                     "payload": {"type": "object", "description": "Body JSON (required), e.g. {kb_id: string}"},
+                    "confirm": {"type": "string", "description": "Must be 'RM_KB'."},
                 },
-                "required": ["authorization", "payload"],
+                "required": ["authorization", "payload", "confirm"],
             },
         ),
         types.Tool(
@@ -2379,11 +2472,11 @@ async def list_tools(*, connector) -> list[types.Tool]:
         ),
         types.Tool(
             name="ragflow_web_rm_documents",
-            description="Web API: POST /v1/document/rm (destructive). Requires raw Authorization header value.",
+            description="Web API: POST /v1/document/rm (destructive). Requires allow flag + confirm. Requires raw Authorization header value.",
             inputSchema={
                 "type": "object",
-                "properties": {"authorization": {"type": "string"}, "payload": {"type": "object"}},
-                "required": ["authorization", "payload"],
+                "properties": {"authorization": {"type": "string"}, "payload": {"type": "object"}, "confirm": {"type": "string", "description": "Must be 'RM_DOCUMENTS'."}},
+                "required": ["authorization", "payload", "confirm"],
             },
         ),
         types.Tool(
@@ -2412,8 +2505,8 @@ async def list_tools(*, connector) -> list[types.Tool]:
         ),
         types.Tool(
             name="ragflow_web_delete_chunks",
-            description="Web API: POST /v1/chunk/rm (destructive). Requires raw Authorization header value.",
-            inputSchema={"type": "object", "properties": {"authorization": {"type": "string"}, "payload": {"type": "object"}}, "required": ["authorization", "payload"]},
+            description="Web API: POST /v1/chunk/rm (destructive). Requires allow flag + confirm. Requires raw Authorization header value.",
+            inputSchema={"type": "object", "properties": {"authorization": {"type": "string"}, "payload": {"type": "object"}, "confirm": {"type": "string", "description": "Must be 'DELETE_CHUNKS'."}}, "required": ["authorization", "payload", "confirm"]},
         ),
         types.Tool(
             name="ragflow_web_retrieval_test",
@@ -2437,8 +2530,8 @@ async def list_tools(*, connector) -> list[types.Tool]:
         ),
         types.Tool(
             name="ragflow_web_rm_dialog",
-            description="Web API: POST /v1/dialog/rm (destructive). Requires raw Authorization header value.",
-            inputSchema={"type": "object", "properties": {"authorization": {"type": "string"}, "payload": {"type": "object"}}, "required": ["authorization", "payload"]},
+            description="Web API: POST /v1/dialog/rm (destructive). Requires allow flag + confirm. Requires raw Authorization header value.",
+            inputSchema={"type": "object", "properties": {"authorization": {"type": "string"}, "payload": {"type": "object"}, "confirm": {"type": "string", "description": "Must be 'RM_DIALOG'."}}, "required": ["authorization", "payload", "confirm"]},
         ),
         types.Tool(
             name="ragflow_web_create_annotation",
@@ -2486,15 +2579,16 @@ async def list_tools(*, connector) -> list[types.Tool]:
         ),
         types.Tool(
             name="ragflow_web_delete_annotation",
-            description="Web API: DELETE /v1/document/annotations/{annotation_id}. Delete an annotation. Requires raw Authorization header value.",
+            description="Web API: DELETE /v1/document/annotations/{annotation_id} (destructive). Requires allow flag + confirm. Delete an annotation. Requires raw Authorization header value.",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "authorization": {"type": "string", "description": "Authorization header value from /v1/user/login (required)"},
                     "annotation_id": {"type": "string", "description": "Annotation id (required)"},
                     "payload": {"type": "object", "description": "Body JSON (required). Must include doc_id."},
+                    "confirm": {"type": "string", "description": "Must be 'DELETE_ANNOTATION'."},
                 },
-                "required": ["authorization", "annotation_id", "payload"],
+                "required": ["authorization", "annotation_id", "payload", "confirm"],
             },
         ),
         # Convenience tools (stronger contract for LLM calls)
@@ -2757,13 +2851,10 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_delete_chunks":
+        _require_destructive(name, arguments)
         chunk_ids = arguments.get("chunk_ids")
         if chunk_ids is not None and not isinstance(chunk_ids, list):
             chunk_ids = None
-        if not chunk_ids:
-            confirm = str(arguments.get("confirm", "")).strip()
-            if confirm != "DELETE_CHUNKS":
-                raise ValueError("Deleting all chunks requires confirm='DELETE_CHUNKS'")
         payload = connector.delete_chunks_json(
             dataset_id=str(arguments.get("dataset_id", "")).strip(),
             document_id=str(arguments.get("document_id", "")).strip(),
@@ -2815,11 +2906,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_delete_chat_assistants":
-        if not ALLOW_DESTRUCTIVE_TOOLS:
-            raise ValueError("ragflow_delete_chat_assistants is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.")
-        confirm = str(arguments.get("confirm", "")).strip()
-        if confirm != "DELETE_CHATS":
-            raise ValueError("Deleting chats requires confirm='DELETE_CHATS'")
+        _require_destructive(name, arguments)
         chat_ids = arguments.get("chat_ids")
         if chat_ids is not None and not isinstance(chat_ids, list):
             chat_ids = None
@@ -2855,11 +2942,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_delete_sessions_with_chat_assistant":
-        if not ALLOW_DESTRUCTIVE_TOOLS:
-            raise ValueError("ragflow_delete_sessions_with_chat_assistant is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.")
-        confirm = str(arguments.get("confirm", "")).strip()
-        if confirm != "DELETE_SESSIONS":
-            raise ValueError("Deleting sessions requires confirm='DELETE_SESSIONS'")
+        _require_destructive(name, arguments)
         session_ids = arguments.get("session_ids")
         if session_ids is not None and not isinstance(session_ids, list):
             session_ids = None
@@ -2900,6 +2983,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_web_rm_kb":
+        _require_destructive(name, arguments)
         payload = connector.web_rm_kb_json(
             authorization=str(arguments.get("authorization", "")).strip(),
             payload=(arguments.get("payload") if isinstance(arguments.get("payload"), dict) else {}),
@@ -2930,6 +3014,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_web_rm_documents":
+        _require_destructive(name, arguments)
         payload = connector.web_rm_documents_json(
             authorization=str(arguments.get("authorization", "")).strip(),
             payload=(arguments.get("payload") if isinstance(arguments.get("payload"), dict) else {}),
@@ -2965,6 +3050,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_web_delete_chunks":
+        _require_destructive(name, arguments)
         payload = connector.web_delete_chunks_json(
             authorization=str(arguments.get("authorization", "")).strip(),
             payload=(arguments.get("payload") if isinstance(arguments.get("payload"), dict) else {}),
@@ -2999,6 +3085,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_web_rm_dialog":
+        _require_destructive(name, arguments)
         payload = connector.web_rm_dialog_json(
             authorization=str(arguments.get("authorization", "")).strip(),
             payload=(arguments.get("payload") if isinstance(arguments.get("payload"), dict) else {}),
@@ -3078,6 +3165,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_web_delete_annotation":
+        _require_destructive(name, arguments)
         payload = connector.web_delete_annotation_json(
             authorization=str(arguments.get("authorization", "")).strip(),
             annotation_id=str(arguments.get("annotation_id", "")).strip(),
@@ -3086,11 +3174,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_delete_documents":
-        if not ALLOW_DESTRUCTIVE_TOOLS:
-            raise ValueError("ragflow_delete_documents is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.")
-        confirm = str(arguments.get("confirm", "")).strip()
-        if confirm != "DELETE_DOCUMENTS":
-            raise ValueError("Deleting documents requires confirm='DELETE_DOCUMENTS'")
+        _require_destructive(name, arguments)
         doc_ids = arguments.get("document_ids")
         if doc_ids is not None and not isinstance(doc_ids, list):
             doc_ids = None
@@ -3101,11 +3185,7 @@ async def call_tool(name: str, arguments: dict, *, connector) -> list[types.Text
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
 
     if name == "ragflow_delete_datasets":
-        if not ALLOW_DESTRUCTIVE_TOOLS:
-            raise ValueError("ragflow_delete_datasets is disabled. Set RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true to enable.")
-        confirm = str(arguments.get("confirm", "")).strip()
-        if confirm != "DELETE_DATASETS":
-            raise ValueError("Deleting datasets requires confirm='DELETE_DATASETS'")
+        _require_destructive(name, arguments)
         ds_ids = arguments.get("dataset_ids") if isinstance(arguments.get("dataset_ids"), list) else []
         payload = connector.delete_datasets_json(dataset_ids=ds_ids)
         return [types.TextContent(type="text", text=json.dumps(payload, ensure_ascii=False))]
@@ -3255,7 +3335,7 @@ def create_starlette_app():
         routes.append(Mount("/mcp", app=handle_streamable_http))
 
     return Starlette(
-        debug=True,
+        debug=_env_bool("MCP_DEBUG", False),
         routes=routes,
         middleware=middleware,
         lifespan=streamablehttp_lifespan,

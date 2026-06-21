@@ -20,7 +20,7 @@ from extensions.testing.demo_agent.main import app
 client = TestClient(app)
 
 VALID_HEADERS = {
-    "X-Agent-API-Key": "sk_a2a_test_key",
+    "X-Agent-API-Key": "sk_a2a_demo_CHANGEME",
     "X-Request-ID": "req-test-1",
     "X-Caller-Agent": "agent_test_caller",
 }

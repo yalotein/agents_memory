@@ -292,6 +292,12 @@ _SKIP_SUBSTRINGS = (
     "/locales/",
     "/web/dist/",
     "node_modules/",
+    # The secret scanner's OWN ruleset + its test fixtures legitimately embed
+    # the sentinel literals as the single source of truth, so scanning them is a
+    # false positive by definition. Exclude them from --tracked self-scans.
+    "scripts/security/scan_secrets.py",
+    "scripts/security/fixtures/",
+    "tests/security/",
 )
 
 

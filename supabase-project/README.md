@@ -82,6 +82,26 @@ Before deploying to production, you must:
 
 See the [security section](https://supabase.com/docs/guides/self-hosting/docker#configuring-and-securing-supabase) in the documentation.
 
+### Security hardening (this repo)
+
+Run through this checklist before bringing the stack up (`docker compose up`). These are the
+local hardening measures applied to this vendored copy:
+
+- [ ] **Rotate every secret.** Run [`./utils/generate-keys.sh`](./utils/generate-keys.sh) to mint
+      fresh values for `JWT_SECRET`, `ANON_KEY`, `SERVICE_ROLE_KEY`, `DB_ENC_KEY`, the MinIO
+      root credentials, and the other secrets in `.env`. The committed `.env.example` values are
+      `CHANGEME` placeholders — never deploy with them and never commit real secrets.
+- [ ] **Keep `FUNCTIONS_VERIFY_JWT=true`** in `.env` (the secure default). Edge Functions then
+      require a valid JWT on every request. Only set it to `false` for a function you intentionally
+      expose unauthenticated.
+- [ ] **Data ports are loopback-bound.** In `docker-compose.yml` the analytics port (`4000`) and the
+      Supavisor pooler ports (`5432`, `6543`) publish to `127.0.0.1` only. MinIO in
+      `docker-compose.s3.yml` is likewise loopback-bound. Only the Kong gateway (`8000`/`8443`) is
+      intended to be reachable off-host; do not expose the data ports on `0.0.0.0`.
+- [ ] **Run the secret preflight** from the repo root before `up`:
+      `python scripts/security/preflight_secrets.py`. It fails if any `CHANGEME`/placeholder secret
+      is still present, catching an un-rotated `.env` before it reaches a running stack.
+
 ## License
 
 This repository is licensed under the Apache 2.0 License. See the main [Supabase repository](https://github.com/supabase/supabase) for details.

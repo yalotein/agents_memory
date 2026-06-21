@@ -170,7 +170,7 @@ not in this roadmap.
 | sec-rotate-a2a-keys | Remove plaintext `sk_a2a_*` from config/compose/tests; env-inject | M/med | grep for `sk_a2a_*_(test\|dev)` outside `*.example` → empty |
 | sec-supabase-default-keys | Force JWT_SECRET/ANON/SERVICE_ROLE regen; fix `reset.sh` backup target | M/med | scanner finds no `<SUPABASE_DEFAULT_JWT_SECRET>` or demo JWT keys in `.env.example`; `reset.sh` no longer writes `.env.old` |
 | sb-env-example-placeholders | Replace forgeable demo ANON/SERVICE_ROLE keys with placeholders | S/low | no `^(ANON\|SERVICE_ROLE)_KEY=eyJ` in `.env.example` |
-| sb-db-enc-key-to-env | Realtime `DB_ENC_KEY` → generated env var | S/low | no `DB_ENC_KEY: supabaserealtime` in compose |
+| sb-db-enc-key-to-env | Realtime `DB_ENC_KEY` → generated env var | S/low | no `<SUPABASE_REALTIME_DB_ENC_KEY_DEFAULT>` in compose |
 | sb-minio-loopback-and-creds | Parameterize MinIO root creds; bind 9000/9001 to loopback | S/low | scanner finds no `<MINIO_DEFAULTS>`; no `0.0.0.0` MinIO publish |
 | sb-rotate-dashboard-internal-secrets | Generate/env-source Supabase dashboard password and internal encryption/signing/token defaults | M/med | scanner rejects known Supabase dashboard/internal defaults; `.env.example` has placeholders/generation notes only |
 | sec-startup-preflight | One preflight entrypoint refuses to boot on default secrets using `sec-secret-sentinel-source` | M/low | preflight exits nonzero on fixture default env, exits 0 on fresh fixture env |
@@ -481,6 +481,33 @@ collected, **0 errors**; `pytest -m "not e2e"` → **58 passed, 10 skipped, 0 fa
 - **Note:** `compose config` needs `A2A_*_KEY` interpolation vars at parse time; the file is valid (rc=0
   with them set). Local `.env.a2a` is stale vs. the updated example — operator refreshes it from
   `.env.a2a.example` (or I generate it on request).
+
+### P3 — Minimum runtime deployment hardening — DONE
+Workflow `p3-runtime-hardening` (7 agents: Implement→Verify→**adversarial Review**) + orchestrator
+hardening tweak. Reviewer verdict **pass** (security_intent_met=true; 3 LOW dev-mode findings,
+fail-safe in the real fleet). Evidence: `pytest -m "not e2e"` → **66 passed, 10 skipped, 0 failed**;
+`scan_destructive_mcp_tools.py` → rc=0 (all 10 destructive tools gated); supabase compose YAML ok;
+secret gate rc=0.
+- **MCP (`ragflow/mcp/server/server.py`):** opt-in allowlist file-read confinement at BOTH read sites
+  (`.open('rb')` ~1131 + `read_bytes()` ~1513, symlink-safe, host-mode-disabled); uniform
+  `ALLOW_DESTRUCTIVE_TOOLS` + confirm-token on all 10 delete/rm tools incl. `web_*` + static auditor
+  `scripts/security/scan_destructive_mcp_tools.py`; `debug` from env (default off); `timeout=` on all
+  26 `requests.*` calls; None-safe host-mode auth (401 not AttributeError).
+- **Supabase:** data ports (analytics 4000, pooler 5432/6543) loopback-bound (Kong stays public);
+  `FUNCTIONS_VERIFY_JWT=true` default; README hardening checklist; provisioning RLS `FOR SELECT TO
+  authenticated USING (sub = auth.jwt()->>'sub')`.
+- **A2A (`demo_agent/main.py`):** prefix-only auth replaced with per-caller `hmac.compare_digest` +
+  ACL (401 unknown/wrong-key, 403 ACL, 400 unknown-action, 200 ok); hardened to **fail closed** when
+  any peer key/ACL is configured (prefix path only for the zero-config single-agent demo); `/a2a/skills`
+  single source in `extensions/a2a/skills.py` + drift-guard test (`test_demo_agent_auth.py`).
+- **Scanner fix (P0 follow-up):** `scan_secrets.py` now excludes its own ruleset + `tests/security/`
+  fixtures from `--tracked` (false-positive-by-definition; surfaced once those files became tracked).
+- **Docs-sync:** `multi-agent-a2a.md`, `supabase-stack.md`, `ragflow-capability-layer.md` (P4 marked DEFERRED).
+
+### P4 — Exposure-gated RAGFlow exec-surface lockdown — DEFERRED (owner-gated)
+Not executed: requires the per-surface exposure matrix (sandbox `/run`, ExeSQL, crawler, `code_exec`)
++ a vendored-RAGFlow security exception sign-off. User confirmed nothing is deployed, so it is not
+urgent; documented as deferred in `ragflow-capability-layer.md`.
 
 ## Outcome
 

@@ -4,8 +4,9 @@ Demo Agent - 用于真实多智能体测试的轻量级 Agent
 这是一个简化版的 Agent 实现，用于测试 A2A 通信和记忆层功能。
 """
 import os
+import hmac
 import logging
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List, Set
 from datetime import datetime, timezone
 
 import uvicorn
@@ -14,6 +15,37 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 import httpx
 import yaml
+
+# Canonical A2A skill list lives in extensions/a2a/skills.py — single source of
+# truth for the /a2a/skills response. We try the package import first (when the
+# repo root is on sys.path, e.g. under pytest), then fall back to a direct file
+# load so the agent still works when baked into the container at /app/main.py
+# (where the extensions package is not importable).
+try:  # pragma: no cover - import-path shim
+    from extensions.a2a.skills import get_demo_a2a_skills
+except Exception:  # pragma: no cover - container fallback
+    def get_demo_a2a_skills() -> List[Dict[str, Any]]:
+        """Fallback canonical skill list (kept in sync with extensions/a2a/skills.py)."""
+        return [
+            {
+                "name": "chat",
+                "description": "处理聊天消息",
+                "parameters": {
+                    "message": "string (required)",
+                    "session_id": "string (optional)",
+                },
+            },
+            {
+                "name": "ask_opinion",
+                "description": "询问对某个问题的看法",
+                "parameters": {"question": "string (required)"},
+            },
+            {
+                "name": "health_check",
+                "description": "健康检查",
+                "parameters": {},
+            },
+        ]
 
 # ============== 配置 ==============
 
@@ -76,39 +108,157 @@ class AgentState:
     """Agent 状态管理"""
 
     def __init__(self):
-        self.agent_id = AGENT_ID
-        self.agent_name = AGENT_NAME
+        self.agent_id = os.getenv("AGENT_ID", AGENT_ID)
+        self.agent_name = os.getenv("AGENT_NAME", AGENT_NAME)
         self.capabilities = []
         self.memory: Dict[str, list[Message]] = {}  # session_id -> messages
         self.other_agents: Dict[str, Dict[str, Any]] = {}
+        # Per-caller auth + ACL state (populated by _load_config()).
+        # caller_agent_id -> expected X-Agent-API-Key (constant-time compared).
+        self.caller_keys: Dict[str, str] = {}
+        # caller_agent_ids permitted to call THIS agent (empty set => allow any
+        # caller with a valid key, i.e. ACL not configured).
+        self.allowed_callers: Set[str] = set()
+        # Optional action-level allowlist for THIS agent. None => all actions
+        # allowed (no regression); a set => only those actions are permitted.
+        self.allowed_actions: Optional[Set[str]] = None
+        # Whether an ACL section was present in config (drives 403 enforcement).
+        self.acl_configured: bool = False
         self._load_config()
 
+    @staticmethod
+    def _env_key_for(agent_id: str) -> Optional[str]:
+        """Return the per-agent API key from the environment, if set.
+
+        Mapping: ``agent_alpha`` -> ``A2A_ALPHA_KEY`` (suffix after the leading
+        ``agent_`` is upper-cased; docker-compose.test.yml uses exactly this
+        scheme). Falls back to the bare ``<AGENT_ID-upper>`` form for ids that
+        do not use the ``agent_`` prefix.
+        """
+        suffix = agent_id[len("agent_"):] if agent_id.startswith("agent_") else agent_id
+        candidates = [f"A2A_{suffix.upper()}_KEY", f"A2A_{agent_id.upper()}_KEY"]
+        for name in candidates:
+            val = os.getenv(name)
+            if val:
+                return val
+        return None
+
     def _load_config(self):
-        """加载 A2A 配置"""
+        """加载 A2A 配置 (agents, per-caller key map, and ACL)."""
+        # This agent's own expected key (callers must present THEIR key, but we
+        # also seed the map with self so a self-call works in single-agent mode).
+        own_key = self._env_key_for(self.agent_id) or os.getenv("A2A_API_KEY", A2A_API_KEY)
+        self.caller_keys = {self.agent_id: own_key}
+
+        config: Dict[str, Any] = {}
         try:
             with open(A2A_CONFIG_PATH) as f:
-                config = yaml.safe_load(f)
-
-            agents = config.get("agents", {})
-
-            # 加载自己的配置
-            my_config = agents.get(self.agent_id, {})
-            self.capabilities = my_config.get("capabilities", [])
-
-            # 加载其他 Agent 的配置
-            for agent_id, agent_config in agents.items():
-                if agent_id != self.agent_id:
-                    host = agent_config.get("host", agent_id)
-                    port = agent_config.get("port", 8000)
-                    self.other_agents[agent_id] = {
-                        "name": agent_config.get("name", agent_id),
-                        "base_url": f"http://{host}:{port}",
-                        "capabilities": agent_config.get("capabilities", [])
-                    }
-
-            logger.info(f"Loaded config: {len(self.other_agents)} other agents")
+                config = yaml.safe_load(f) or {}
         except Exception as e:
             logger.warning(f"Failed to load config: {e}")
+            config = {}
+
+        agents = config.get("agents", {}) or {}
+
+        # 加载自己的配置
+        my_config = agents.get(self.agent_id, {}) or {}
+        self.capabilities = my_config.get("capabilities", [])
+
+        # 加载其他 Agent 的配置 + 构建 per-caller 密钥表
+        for agent_id, agent_config in agents.items():
+            agent_config = agent_config or {}
+            if agent_id != self.agent_id:
+                host = agent_config.get("host", agent_id)
+                port = agent_config.get("port", 8000)
+                self.other_agents[agent_id] = {
+                    "name": agent_config.get("name", agent_id),
+                    "base_url": f"http://{host}:{port}",
+                    "capabilities": agent_config.get("capabilities", [])
+                }
+            # Expected key for this caller: prefer the per-agent env var, then
+            # the yaml api_key placeholder. The yaml placeholders are documented
+            # as non-auth fallbacks; the env var is the real source of truth.
+            expected = self._env_key_for(agent_id) or agent_config.get("api_key")
+            if expected:
+                self.caller_keys[agent_id] = expected
+
+        # 加载 ACL：who may call THIS agent
+        acl = config.get("acl", {}) or {}
+        if acl:
+            self.acl_configured = True
+            my_acl = acl.get(self.agent_id, {}) or {}
+            self.allowed_callers = set(my_acl.get("can_be_called_by", []) or [])
+            # Optional per-agent action allowlist. Absent => all actions allowed.
+            actions = my_acl.get("allowed_actions")
+            self.allowed_actions = set(actions) if actions is not None else None
+
+        logger.info(
+            f"Loaded config: {len(self.other_agents)} other agents, "
+            f"{len(self.caller_keys)} caller keys, "
+            f"acl_configured={self.acl_configured}, "
+            f"allowed_callers={sorted(self.allowed_callers)}"
+        )
+
+    def auth_configured(self) -> bool:
+        """True once a per-caller key map for OTHER agents has been loaded.
+
+        Only the agent's own key is seeded by default; if peers are registered
+        (from env keys or the config yaml) we are in "configured" mode and
+        enforce strict per-caller verification. Otherwise we fall back to the
+        legacy prefix check so the unconfigured/dev path keeps working.
+        """
+        return any(cid != self.agent_id for cid in self.caller_keys)
+
+    def verify_caller(self, caller_agent: str, presented_key: str) -> bool:
+        """Constant-time per-caller key check.
+
+        Configured mode (peers registered): returns True only if
+        ``caller_agent`` is known AND the presented key matches its expected key
+        (compared with hmac.compare_digest). Unknown callers and key mismatches
+        both return False (-> 401).
+
+        Unconfigured/dev mode (no peer keys loaded): falls back to the legacy
+        ``sk_a2a_`` prefix check so the demo runs without a config file.
+        """
+        if not presented_key:
+            return False
+
+        expected = self.caller_keys.get(caller_agent)
+        if expected is not None:
+            return hmac.compare_digest(str(presented_key), str(expected))
+
+        # Caller has no registered key.
+        if self.auth_configured() or self.acl_configured:
+            # Strict mode: once ANY peer key or ACL is configured, an
+            # unregistered caller is rejected (no prefix bypass). This fails
+            # closed for a misconfigured multi-agent deploy.
+            return False
+        # Dev fallback (truly zero-config single-agent demo only): accept any
+        # well-formed A2A key. Unreachable whenever auth/ACL config exists.
+        return presented_key.startswith("sk_a2a_")
+
+    def caller_allowed(self, caller_agent: str) -> bool:
+        """ACL check: may ``caller_agent`` call THIS agent? (-> 403 if False).
+
+        When no ACL section is configured, any authenticated caller is allowed
+        (keeps the existing fleet working when acl is omitted). When an ACL is
+        configured, the caller must appear in this agent's ``can_be_called_by``.
+        """
+        if not self.acl_configured:
+            return True
+        return caller_agent in self.allowed_callers
+
+    def action_allowed(self, action: str) -> bool:
+        """Action-level ACL: may this action be invoked on THIS agent?
+
+        When no action allowlist is configured (the default), every action is
+        permitted. When ``allowed_actions`` is set, only listed actions pass
+        (others -> 403). This is independent of the unknown-action -> 400 path:
+        unknown actions are rejected by the dispatcher AFTER auth/ACL succeed.
+        """
+        if self.allowed_actions is None:
+            return True
+        return action in self.allowed_actions
 
     def add_message(self, session_id: str, role: str, content: str):
         """添加消息到记忆"""
@@ -311,9 +461,24 @@ async def a2a_call(
     """A2A 调用端点"""
     logger.info(f"[A2A In] {caller_agent} -> {AGENT_ID}: action={request.action}")
 
-    # 简单的 API Key 验证
-    if not agent_api_key.startswith("sk_a2a_"):
-        raise HTTPException(status_code=401, detail="Invalid API Key")
+    # Per-caller authentication: verify the presented X-Agent-API-Key against
+    # the expected key for X-Caller-Agent using a constant-time comparison.
+    # Unknown caller OR key mismatch -> 401.
+    if not agent_state.verify_caller(caller_agent, agent_api_key):
+        raise HTTPException(status_code=401, detail="Invalid or unknown caller credentials")
+
+    # Authorization (ACL): caller must be permitted to call THIS agent, and the
+    # action must be permitted for THIS agent. Either failure -> 403.
+    if not agent_state.caller_allowed(caller_agent):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Caller {caller_agent} is not permitted to call {agent_state.agent_id}",
+        )
+    if not agent_state.action_allowed(request.action):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Action {request.action} is not permitted on {agent_state.agent_id}",
+        )
 
     try:
         if request.action == "health_check":
@@ -386,31 +551,15 @@ async def list_agents():
 
 @app.get("/a2a/skills")
 async def list_skills():
-    """列出所有可用 Skills"""
+    """列出所有可用 Skills.
+
+    The skill list is derived from the single source of truth in
+    extensions/a2a/skills.py (get_demo_a2a_skills) rather than hardcoded here,
+    so there is exactly one place to edit when the A2A action set changes.
+    """
     return {
-        "agent_id": AGENT_ID,
-        "skills": [
-            {
-                "name": "chat",
-                "description": "处理聊天消息",
-                "parameters": {
-                    "message": "string (required)",
-                    "session_id": "string (optional)"
-                }
-            },
-            {
-                "name": "ask_opinion",
-                "description": "询问对某个问题的看法",
-                "parameters": {
-                    "question": "string (required)"
-                }
-            },
-            {
-                "name": "health_check",
-                "description": "健康检查",
-                "parameters": {}
-            }
-        ]
+        "agent_id": agent_state.agent_id,
+        "skills": get_demo_a2a_skills(),
     }
 
 @app.get("/")
