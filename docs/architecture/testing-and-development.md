@@ -20,6 +20,19 @@ Installing the package makes the hardening modules importable as
 stdlib-only on import). Note `extensions/testing/test_vector_benchmark.py` still imports the legacy
 bare `langchain_agent.*` names, so those imports do not yet resolve — see below.
 
+## Secrets (single file)
+
+All secrets for every path below come from one git-ignored file, **`secrets.env`** (repo root).
+Bootstrap and load it once:
+
+```bash
+./scripts/gen_secrets.sh        # mint strong randoms; leaves provider keys as placeholders
+source scripts/secrets.sh       # export everything + render ragflow/conf/local.service_conf.yaml
+```
+
+`docker-compose.test.yml` reads it via `env_file: secrets.env`; run the Supabase stack with
+`docker compose --env-file secrets.env ...` (or after sourcing). Full model: [`../../SECRETS.md`](../../SECRETS.md).
+
 There are **two distinct test paths**. They are independent; pick the one your task needs.
 
 ## Path A — single LangChain agent + vendored RAGFlow (the RAG path)

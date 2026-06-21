@@ -49,7 +49,9 @@ Supabase/Postgres stack, with an A2A agent-to-agent HTTP protocol. Full model:
 2. **Keep the docs true.** When you change architecture, update the relevant file in
    [`docs/architecture/`](docs/architecture/) in the same change — especially the status entry in
    [`component-status.md`](docs/architecture/component-status.md). Don't grow this file instead.
-3. **No secrets** in plans, docs, or commits. The committed `.env.*` values are insecure demos.
+3. **No secrets** in plans, docs, or commits. The committed `.env.*` values are insecure demos. All
+   secrets live in one git-ignored file, `secrets.env` (root) — bootstrap with
+   `./scripts/gen_secrets.sh`, load with `source scripts/secrets.sh`. See [`SECRETS.md`](SECRETS.md).
 
 ## Common commands
 

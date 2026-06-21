@@ -53,6 +53,13 @@ RAGFlow has **two** config paths:
 
 ## How to inject
 
+> **Preferred (repo single-file model):** keep these secrets in the repo-root `secrets.env`
+> (`RAGFLOW_SECRET_KEY`, `MYSQL_PASSWORD`, `MINIO_PASSWORD`, `ELASTIC_PASSWORD`,
+> `OPENSEARCH_PASSWORD`, `REDIS_PASSWORD`, `RAGFLOW_LLM_API_KEY`) and run
+> `source scripts/secrets.sh`. It renders the git-ignored `conf/local.service_conf.yaml` from those
+> vars (wrapping the LLM key into the `{"api_key": "..."}` form) — no hand-editing needed. See
+> [`../../SECRETS.md`](../../SECRETS.md). The manual options below still work.
+
 Pick one:
 
 - **Edit in place (dev):** replace each `CHANGEME-...` with the real value. Do not

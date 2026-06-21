@@ -84,6 +84,12 @@ See the [security section](https://supabase.com/docs/guides/self-hosting/docker#
 
 ### Security hardening (this repo)
 
+> **Single secret file.** This stack's secrets are part of the repo-wide single source of truth in
+> the root **`secrets.env`** (see [`../SECRETS.md`](../SECRETS.md)). Prefer `./scripts/gen_secrets.sh`
+> (which reuses [`./utils/generate-keys.sh`](./utils/generate-keys.sh) under the hood) and bring the
+> stack up with `docker compose --env-file ../secrets.env -f docker-compose.yml up` (or after
+> `source scripts/secrets.sh`). The per-subsystem `.env` flow below still works for back-compat.
+
 Run through this checklist before bringing the stack up (`docker compose up`). These are the
 local hardening measures applied to this vendored copy:
 

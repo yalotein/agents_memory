@@ -32,7 +32,9 @@ Supabase/Postgres backing store + an A2A agent-to-agent protocol. See
 2. **Keep docs true.** When you change architecture, update the relevant
    [`docs/architecture/`](docs/architecture/) file in the same change — especially the status in
    [`component-status.md`](docs/architecture/component-status.md).
-3. **No secrets** in plans, docs, or commits.
+3. **No secrets** in plans, docs, or commits. All secrets live in one git-ignored file,
+   `secrets.env` (root) — bootstrap with `./scripts/gen_secrets.sh`, load with
+   `source scripts/secrets.sh`. See [`SECRETS.md`](SECRETS.md).
 
 ## Repository reality
 
