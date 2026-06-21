@@ -11,15 +11,27 @@ import sys
 import requests
 import json
 
-# Supabase 配置
-SUPABASE_URL = "https://onmsolyfvldzgortcvup.supabase.co"
-SUPABASE_ANON_KEY = "sb_publishable_ndYGJtXrYvMRvlUIhm6RrA_X_yGSXXn"
 
-# 测试 JWT
-JWT = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJ0ZXN0LXVzZXItMDAxIiwicm9sZSI6ImF1dGhlbnRpY2F0ZWQiLCJlbWFpbCI6InRlc3RAZXhhbXBsZS5jb20iLCJleHAiOjE3ODMyMzQ4ODB9.a4F1MAZnspi0R_VnkwCrFYoJEqTo7L-ZH3BPvwKD6nY"
+def _require_env(name: str) -> str:
+    """Read a required secret from the environment, failing loudly if unset."""
+    value = os.environ.get(name)
+    if not value:
+        raise SystemExit(
+            f"错误: 必需的环境变量 {name} 未设置。"
+            f"\n请先导出该值后再运行，例如: export {name}=...（请勿提交真实密钥）"
+        )
+    return value
 
-# Agent URL
-AGENT_URL = "http://127.0.0.1:8009"
+
+# Supabase 配置（从环境变量读取，缺失即报错，无不安全默认值）
+SUPABASE_URL = _require_env("SUPABASE_URL")
+SUPABASE_ANON_KEY = _require_env("SUPABASE_ANON_KEY")
+
+# 用户 JWT（从环境变量读取，缺失即报错）
+JWT = _require_env("JWT")
+
+# Agent URL（非密钥，可用默认本地地址）
+AGENT_URL = os.environ.get("AGENT_URL", "http://127.0.0.1:8009")
 
 
 def create_provisioning_table():

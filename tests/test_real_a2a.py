@@ -11,6 +11,7 @@
     python tests/test_real_a2a.py
 """
 import asyncio
+import os
 import time
 from typing import Any, Dict
 from datetime import datetime, timezone
@@ -28,9 +29,9 @@ AGENTS = {
 
 # API Keys
 API_KEYS = {
-    "agent_alpha": "sk_a2a_agent_alpha_test",
-    "agent_beta": "sk_a2a_agent_beta_test",
-    "agent_gamma": "sk_a2a_agent_gamma_test",
+    "agent_alpha": os.environ.get("A2A_ALPHA_KEY", "sk_a2a_agent_alpha_CHANGEME"),
+    "agent_beta": os.environ.get("A2A_BETA_KEY", "sk_a2a_agent_beta_CHANGEME"),
+    "agent_gamma": os.environ.get("A2A_GAMMA_KEY", "sk_a2a_agent_gamma_CHANGEME"),
 }
 
 # 测试结果存储

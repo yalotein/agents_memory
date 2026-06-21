@@ -69,7 +69,7 @@ Agent: [搜索结果]...
 
 ### 3.1 Supabase 配置
 
-访问: https://supabase.com/dashboard/project/onmsolyfvldzgortcvup/settings/api
+访问: https://supabase.com/dashboard/project/<YOUR_SUPABASE_PROJECT>/settings/api
 
 需要复制：
 - **anon/public key** → 设置为 `SUPABASE_ANON_KEY` 环境变量
@@ -156,7 +156,7 @@ python mcp/server/server.py \
 cd /home/xiaozhou/Projects/agents_memory/extensions/custom-services/langchain_agent
 source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
 
-export SUPABASE_URL="https://onmsolyfvldzgortcvup.supabase.co"
+export SUPABASE_URL="https://<YOUR_SUPABASE_PROJECT>.supabase.co"
 export SUPABASE_ANON_KEY="你的_anon_key"
 export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
 export RAGFLOW_DATASET_IDS='["你的数据集ID"]'

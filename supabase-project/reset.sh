@@ -55,11 +55,13 @@ for dir in $BIND_MOUNTS; do
     fi
 done
 
-echo "===> Resetting .env file (will save backup to .env.old)..."
+echo "===> Resetting .env file (will save backup to .env.bak)..."
 confirm
 if [ -f ".env" ] || [ -L ".env" ]; then
-    echo "Renaming existing .env file to .env.old"
-    mv .env .env.old
+    # Back up to .env.bak (gitignored) so the reset never recreates a
+    # secret-leaking tracked file such as .env.old.
+    echo "Renaming existing .env file to .env.bak"
+    mv .env .env.bak
 else
     echo "No .env file found."
 fi

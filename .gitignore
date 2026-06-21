@@ -144,6 +144,13 @@ ENV/
 env.bak/
 venv.bak/
 
+# Secret-bearing files — P0 containment (keep *.example tracked)
+.env.a2a
+.env.old
+.env.*.local
+*.pem
+supabase-project/.env.old
+
 # Spyder project settings
 .spyderproject
 .spyproject

@@ -1,5 +1,9 @@
 volumes/db/data
 volumes/storage
 .env
+# reset.sh backs up the active .env here; keep it untracked. Also keep the
+# legacy .env.old name ignored so an old secret-leaking backup can't return.
+.env.bak
+.env.old
 test.http
 docker-compose.override.yml

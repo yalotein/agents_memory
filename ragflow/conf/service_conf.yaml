@@ -1,18 +1,35 @@
+# =============================================================================
+# SECURITY NOTICE — secrets in this file must be injected at deploy time.
+#
+# RAGFlow loads this file VERBATIM via ruamel.yaml (api/utils/file_utils.py:
+# load_yaml_conf) and does NOT expand ${ENV_VAR} placeholders. (Env expansion
+# only happens in the Docker flow, where docker/entrypoint.sh renders
+# service_conf.yaml.template -> service_conf.yaml at startup.) Because this is a
+# standalone non-Docker dev config read directly by Python, the values below are
+# obviously-fake CHANGEME placeholders, NOT working credentials. You MUST replace
+# each one with the real value before running (or generate this file from the
+# template under Docker). Required secrets and how to set them are documented in
+# conf/SERVICE_CONF_ENV.md.
+#
+# All previously committed literals are COMPROMISED — rotate them at their source
+# (DB/MinIO/ES/OpenSearch/Redis) and do not reuse them.
+# =============================================================================
 ragflow:
   host: 0.0.0.0
   http_port: 9380
-  # secret_key is used to sign user tokens. If missing, the backend auto-generates
-  # a new key on every restart, which invalidates existing tokens and makes the
-  # frontend look "not logged in" (uploads/chat will fail with auth errors).
-  # Keep it stable in dev.
-  secret_key: 'ragflow-dev-secret-key-please-change-20251218'
+  # secret_key signs user tokens. A committed/known value is forgeable: anyone
+  # with it can mint valid session tokens. Set a unique random value per
+  # deployment (e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`).
+  # If left blank the backend auto-generates one per restart, invalidating
+  # existing tokens (frontend appears "not logged in").
+  secret_key: 'CHANGEME-generate-with-secrets.token_urlsafe-48'
 admin:
   host: 0.0.0.0
   http_port: 9381
 mysql:
   name: 'rag_flow'
   user: 'root'
-  password: 'infini_rag_flow'
+  password: 'CHANGEME-mysql-password-here'
   host: 'localhost'
   port: 5455
   max_connections: 900
@@ -20,24 +37,24 @@ mysql:
   max_allowed_packet: 1073741824
 minio:
   user: 'rag_flow'
-  password: 'infini_rag_flow'
+  password: 'CHANGEME-minio-password-here'
   host: 'localhost:9002'
   secure: false 
   skip_cert_verify: true   
 es:
   hosts: 'http://localhost:1200'
   username: 'elastic'
-  password: 'infini_rag_flow'
+  password: 'CHANGEME-elasticsearch-password-here'
 os:
   hosts: 'http://localhost:1201'
   username: 'admin'
-  password: 'infini_rag_flow_OS_01'
+  password: 'CHANGEME-opensearch-password-here'
 infinity:
   uri: 'localhost:23817'
   db_name: 'default_db'
 redis:
   db: 1
-  password: 'infini_rag_flow'
+  password: 'CHANGEME-redis-password-here'
   host: 'localhost:6379'
 user_default_llm:
   factory: 'OpenRouter'

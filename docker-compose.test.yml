@@ -25,11 +25,15 @@ services:
     hostname: agent-alpha
     ports:
       - "8010:8000"
+    # Per-agent A2A keys come from .env.a2a (git-ignored).
+    # Copy .env.a2a.example -> .env.a2a and fill real values first.
+    env_file:
+      - .env.a2a
     environment:
       - AGENT_ID=agent_alpha
       - AGENT_NAME=Alpha
       - AGENT_PORT=8000
-      - A2A_API_KEY=sk_a2a_agent_alpha_test
+      - A2A_API_KEY=${A2A_ALPHA_KEY:?A2A_ALPHA_KEY is required - copy .env.a2a.example to .env.a2a and set it}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
@@ -61,11 +65,15 @@ services:
     hostname: agent-beta
     ports:
       - "8011:8000"
+    # Per-agent A2A keys come from .env.a2a (git-ignored).
+    # Copy .env.a2a.example -> .env.a2a and fill real values first.
+    env_file:
+      - .env.a2a
     environment:
       - AGENT_ID=agent_beta
       - AGENT_NAME=Beta
       - AGENT_PORT=8000
-      - A2A_API_KEY=sk_a2a_agent_beta_test
+      - A2A_API_KEY=${A2A_BETA_KEY:?A2A_BETA_KEY is required - copy .env.a2a.example to .env.a2a and set it}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
@@ -97,11 +105,15 @@ services:
     hostname: agent-gamma
     ports:
       - "8012:8000"
+    # Per-agent A2A keys come from .env.a2a (git-ignored).
+    # Copy .env.a2a.example -> .env.a2a and fill real values first.
+    env_file:
+      - .env.a2a
     environment:
       - AGENT_ID=agent_gamma
       - AGENT_NAME=Gamma
       - AGENT_PORT=8000
-      - A2A_API_KEY=sk_a2a_agent_gamma_test
+      - A2A_API_KEY=${A2A_GAMMA_KEY:?A2A_GAMMA_KEY is required - copy .env.a2a.example to .env.a2a and set it}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379

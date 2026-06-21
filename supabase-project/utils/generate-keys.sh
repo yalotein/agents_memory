@@ -84,6 +84,15 @@ echo "POSTGRES_PASSWORD=${postgres_password}"
 echo "DASHBOARD_PASSWORD=${dashboard_password}"
 echo ""
 
+db_enc_key=$(gen_hex 16)
+minio_root_user="supabase-admin"
+minio_root_password=$(gen_hex 16)
+
+echo "DB_ENC_KEY=${db_enc_key}"
+echo "MINIO_ROOT_USER=${minio_root_user}"
+echo "MINIO_ROOT_PASSWORD=${minio_root_password}"
+echo ""
+
 if ! test -t 0; then
     echo "Running non-interactively. Skipping .env update."
     exit 0
@@ -116,4 +125,7 @@ sed \
     -e "s|^S3_PROTOCOL_ACCESS_KEY_SECRET=.*$|S3_PROTOCOL_ACCESS_KEY_SECRET=${s3_protocol_access_key_secret}|" \
     -e "s|^POSTGRES_PASSWORD=.*$|POSTGRES_PASSWORD=${postgres_password}|" \
     -e "s|^DASHBOARD_PASSWORD=.*$|DASHBOARD_PASSWORD=${dashboard_password}|" \
+    -e "s|^DB_ENC_KEY=.*$|DB_ENC_KEY=${db_enc_key}|" \
+    -e "s|^MINIO_ROOT_USER=.*$|MINIO_ROOT_USER=${minio_root_user}|" \
+    -e "s|^MINIO_ROOT_PASSWORD=.*$|MINIO_ROOT_PASSWORD=${minio_root_password}|" \
     .env

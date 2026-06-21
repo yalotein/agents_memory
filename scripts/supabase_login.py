@@ -10,9 +10,21 @@ import requests
 import os
 import json
 
-# Supabase 配置
-SUPABASE_URL = "https://onmsolyfvldzgortcvup.supabase.co"
-SUPABASE_KEY = "sb_publishable_ndYGJtXrYvMRvlUIhm6RrA_X_yGSXXn"
+
+def _require_env(name: str) -> str:
+    """Read a required secret from the environment, failing loudly if unset."""
+    value = os.environ.get(name)
+    if not value:
+        raise SystemExit(
+            f"错误: 必需的环境变量 {name} 未设置。"
+            f"\n请先导出该值后再运行，例如: export {name}=...（请勿提交真实密钥）"
+        )
+    return value
+
+
+# Supabase 配置（从环境变量读取，缺失即报错，无不安全默认值）
+SUPABASE_URL = _require_env("SUPABASE_URL")
+SUPABASE_KEY = _require_env("SUPABASE_ANON_KEY")
 
 def login(email, password):
     """
