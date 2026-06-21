@@ -4,7 +4,7 @@
 |---|---|
 | **Date started** | 2026-06-17 |
 | **Owner** | Delivery DRI + Security DRI + Release DRI (assign named people before P0 starts) + Claude dynamic workflows |
-| **Status** | `In progress` — P0 repo-side containment **done** (2026-06-21, Claude dynamic workflows); P0b force-push + live-infra rotation + `crypt.py` keypair edit owner-gated; P1+ underway |
+| **Status** | `Executed` (2026-06-21, Claude dynamic workflows) — P0·P1·P2·P3·P5 + ruff **done & committed locally** (`new-update`, not pushed); P0b history scrub done locally (owner runs the force-push). **Remaining owner items:** force-push + stale-branch deletion, OpenRouter-key rotation, P4 (exposure-gated), P6 (plan-only), `crypt.py` keypair env-sourcing |
 | **Source** | [code review](../review/2026-06-17-production-readiness/README.md) (78 findings) + [structure-and-style](../review/2026-06-17-production-readiness/structure-and-style.md) (40) + [roadmap plan review](../review/2026-06-21-roadmap-plan-review/README.md) |
 | **Related** | [review plan](2026-06-17-production-readiness-code-review.md) · [architecture](../architecture/README.md) · [dev-team roadmap update](2026-06-21-update-roadmap-for-dev-team.md) |
 
@@ -445,9 +445,31 @@ Workflow `p0-secret-containment` (7 agents) + `p0-adjust` (5 agents) + 1 finaliz
   - **Live-infra rotation** (hard rule #9): config edits here do **not** revoke live MySQL/MinIO/ES/
     Redis/Postgres or hosted-Supabase creds, or the leaked OpenRouter key — operator action required.
 
-### P0b — Git-history scrub + force-push — NOT STARTED (owner sign-off required)
-Tooling + backup + topology audit ready; the rewrite/force-push/ref-disposition is **intentionally
-not executed** (hard rules #1–3; Release DRI sign-off). See ref topology above.
+### P0b — Git-history scrub — LOCAL REWRITE DONE; force-push is the owner's to run
+Owner approved the scrub (2026-06-21). Fresh backup taken, then `git filter-repo --refs new-update`
+purged the secret **files** (`.env.a2a`, `ragflow/conf/{private,public}.pem`, `supabase-project/.env.old`
+— the real RSA private key, real A2A dev key, and real Postgres password) and `--replace-text`
+removed the two real live API-key literals (the OpenRouter key + the real `<A2A_DEV_KEY>`).
+- **Verified:** 0 commits reference the secret files; scanner `--refs new-update` finds no
+  real-key/private-key sentinels; the 6 phase commits survive (rewritten SHAs, content identical);
+  tip still green (install/import, 79 pass, secret/destructive/ruff rc=0); `main` untouched.
+- **Scope note (intentional):** PUBLIC published demo-defaults (`<RAGFLOW_SHARED_PASSWORD_DEFAULT>`,
+  the Supabase self-host demo JWTs, `<SUPABASE_REALTIME_DB_ENC_KEY_DEFAULT>`, the hosted project
+  subdomain) remain in deep history
+  (`353e5e8`, the rewritten import commit). They were **not** `--replace-text`'d because those exact
+  literals also live in the secret-scanner's own ruleset, and a global replace would corrupt it.
+  Nothing is deployed, so these published defaults are low-risk. A 100%-literal-clean history would
+  need an orphan-squash (loses phase-commit granularity) or a scanner-excluding blob callback —
+  offered to the owner as an option.
+- **Backups / restore:** `/tmp/agents_memory-backup-prescrub.git` (post-P5) and
+  `/tmp/agents_memory-backup.git` (pre-work). Restore the pre-scrub local branch with:
+  `git fetch /tmp/agents_memory-backup-prescrub.git new-update:nu-restore && git reset --hard nu-restore`.
+- **Force-push runbook (OWNER runs — not executed here; nothing pushed):**
+  1. Revoke the leaked OpenRouter key at openrouter.ai first (it is in already-pushed history until this lands).
+  2. `git push --force-with-lease origin new-update` (rewrites the remote branch; `behind 1 / ahead 7`).
+  3. Delete the stale leaking remote branches (superseded by `new-update`):
+     `git push origin --delete feature/a2a-integration feature/english-translation-and-project-structure sync-ragflow-agent-content copilot/reorganize-repository-structure`
+  4. Old blobs may persist on GitHub until GC / in forks & PRs — treat all previously-pushed secrets as compromised and rotate.
 
 ### P1 — Packaging & tooling foundation — DONE
 Workflow `p1-packaging` (5 agents). Evidence (verifier `overall_pass: true`): `pip install -e '.[dev]'`
@@ -533,7 +555,17 @@ final, separate reviewable change (hard rule #5: after P2 import rewrites). See 
 
 ## Outcome
 
-In progress. P0 repo-side containment complete and gate-green; P1+ underway via dynamic workflows.
-P0b (history rewrite/force-push), live-credential rotation, the `crypt.py` keypair edit, and P4
-(exposure-gated RAGFlow lockdown) await owner decisions. As phases land, this section and the relevant
-[component-status.md](../architecture/component-status.md) entries are updated.
+**Executed via Claude dynamic workflows on `new-update` (local commits `8ec44ec`→`bc43b25`; nothing
+pushed).** P0 (secret containment), P1 (packaging), P2 (make-it-run), P3 (runtime hardening), and P5
+(reliability/CI + ruff) are done and gate-green: `pip install -e .[dev]` ok, import smoke ok,
+`ruff check .` clean, `pytest -m "not e2e"` = 79 passed / 10 skipped / 0 failed, secret-scan and
+destructive-tool scan rc=0, compose `config` + `build agent-alpha` ok. P0b history scrub ran locally
+(secret files + real keys purged from `new-update`; backups retained).
+
+**Owner action items (not done here):** (1) force-push the scrubbed `new-update` + delete the stale
+leaking remote branches (runbook in the P0b section); (2) **rotate the leaked OpenRouter key** at the
+provider; (3) P4 exposure-gated RAGFlow exec-surface lockdown (needs the per-surface exposure matrix +
+vendored-security exception); (4) P6 deferred items (plan-only); (5) optional `crypt.py` keypair
+passphrase-from-env (needs Security DRI local-mod approval); (6) runtime secrets to actually run the
+stack (`.env.a2a`, `supabase-project/.env`, RAGFlow `service_conf` values) — note a local Supabase
+stack is already running and will need a real `.env` on its next restart.
