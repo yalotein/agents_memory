@@ -449,6 +449,20 @@ Workflow `p0-secret-containment` (7 agents) + `p0-adjust` (5 agents) + 1 finaliz
 Tooling + backup + topology audit ready; the rewrite/force-push/ref-disposition is **intentionally
 not executed** (hard rules #1–3; Release DRI sign-off). See ref topology above.
 
+### P1 — Packaging & tooling foundation — DONE
+Workflow `p1-packaging` (5 agents). Evidence (verifier `overall_pass: true`): `pip install -e '.[dev]'`
+→ rc=0 (`agents-memory 0.1.0`); `import extensions.custom_services.langchain_agent.unified_cache`
+→ import-ok (stays stdlib-only); `ruff check .` runs (50 findings, broad fix deferred to P5);
+`pytest --collect-only` → 71 collected, **0 errors**; `pytest tests/test_cache_config.py tests/security`
+→ 34 passed; `rg '/home/xiaozhou|8008'` and `rg 'custom-services'` (non-doc) → clean; `bash -n` ok.
+- **Done:** `git mv custom-services→custom_services`; `__init__.py` set incl. `extensions/a2a/__init__.py`;
+  root `pyproject.toml` (PEP621 + setuptools find `extensions*` + `[tool.ruff]` excl. vendored +
+  `[tool.pytest.ini_options]` testpaths/norecursedirs/asyncio_mode/e2e marker); REPO_ROOT via
+  `git rev-parse` + env-configurable RAGFLOW_DIR/conda + port 8009 across start/stop/configure_timeout/
+  tests; `CACHE_REDIS_URL` + L1/rate-limit tunables env-overridable with unset-preserves-default
+  regression test; docs-sync of `component-status`, `repository-layout`, `agent-services`,
+  `testing-and-development`, `AGENTS.md`, `CLAUDE.md`.
+
 ## Outcome
 
 In progress. P0 repo-side containment complete and gate-green; P1+ underway via dynamic workflows.

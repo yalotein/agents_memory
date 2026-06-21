@@ -15,9 +15,22 @@ RED='\033[0;31m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
-# 项目路径
-RAGFLOW_DIR="/home/xiaozhou/Projects/agents_memory/ragflow"
-AGENT_DIR="/home/xiaozhou/Projects/agents_memory/extensions/custom-services/langchain_agent"
+# 项目路径（自动计算 repo 根目录，可用环境变量覆盖）
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RAGFLOW_DIR="${RAGFLOW_DIR:-$REPO_ROOT/ragflow}"
+AGENT_DIR="${AGENT_DIR:-$REPO_ROOT/extensions/custom_services/langchain_agent}"
+
+# conda/anaconda 激活：默认使用 PATH 上的 conda，可用 CONDA_ACTIVATE 覆盖激活脚本路径
+CONDA_ACTIVATE="${CONDA_ACTIVATE:-$(command -v activate 2>/dev/null || echo conda)}"
+CONDA_ENV="${CONDA_ENV:-ragflow}"
+activate_conda_env() {
+    if [ "$CONDA_ACTIVATE" = "conda" ]; then
+        conda activate "$CONDA_ENV"
+    else
+        # shellcheck disable=SC1090
+        source "$CONDA_ACTIVATE" "$CONDA_ENV"
+    fi
+}
 
 # Supabase 配置（本地）
 export SUPABASE_URL="http://127.0.0.1:8000"
@@ -68,7 +81,7 @@ if ! check_service "RAGFlow 后端" "http://127.0.0.1:9380/v1/system/version"; t
     echo ""
     echo "请先启动 RAGFlow 后端:"
     echo -e "${YELLOW}cd $RAGFLOW_DIR${NC}"
-    echo -e "${YELLOW}source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow${NC}"
+    echo -e "${YELLOW}source \"\$CONDA_ACTIVATE\" \"\$CONDA_ENV\"  # 或: conda activate \$CONDA_ENV${NC}"
     echo -e "${YELLOW}export PYTHONPATH=\$(pwd)${NC}"
     echo -e "${YELLOW}bash docker/launch_backend_service.sh${NC}"
     echo ""
@@ -98,9 +111,9 @@ echo -e "\n${GREEN}前置条件满足，开始启动 Agent...${NC}\n"
 cd "$AGENT_DIR"
 
 # 激活 ragflow 环境
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+activate_conda_env
 # 添加 RAGFlow 和 langchain_agent 到 PYTHONPATH
-export PYTHONPATH="$RAGFLOW_DIR:/home/xiaozhou/Projects/agents_memory/extensions/custom-services"
+export PYTHONPATH="$RAGFLOW_DIR:$REPO_ROOT/extensions/custom_services"
 
 # 检查是否已安装依赖
 if ! python -c "import fastapi" 2>/dev/null; then
@@ -136,6 +149,6 @@ echo -e "======================================${NC}"
 echo ""
 echo -e "${YELLOW}与 Agent 对话:${NC}"
 echo "   export AGENT_URL=\"http://127.0.0.1:${LANGCHAIN_AGENT_PORT:-8009}\""
-echo "   cd /home/xiaozhou/Projects/agents_memory"
+echo "   cd $REPO_ROOT"
 echo "   python scripts/chat_with_agent.py"
 echo ""

@@ -45,7 +45,7 @@ def test_config(a2a_config_path, tmp_path):
         "agents": {
             "agent_test": {
                 "name": "Test Agent",
-                "base_url": "http://localhost:8008",
+                "base_url": os.environ.get("AGENT_BASE_URL", "http://localhost:8009"),
                 "api_key": "sk_test_agent_key",
                 "capabilities": ["test_capability"],
                 "acl": {

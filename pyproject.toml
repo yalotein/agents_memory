@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agents-memory"
+version = "0.1.0"
+description = "Self-hosted RAG + multi-agent memory platform: vendored RAGFlow engine wrapped by a LangGraph/LangChain orchestrator with A2A agent-to-agent protocol and hardening modules."
+requires-python = ">=3.11"
+# Core deps = third-party imports executed at module load by the importable
+# package (extensions/custom_services/langchain_agent/*.py). error_handlers,
+# tracing, and rate_limit import fastapi at module top-level; error_handlers
+# also imports pydantic. redis is a lazy import inside a function in
+# unified_cache.py, so it is NOT a core dependency (see [dev]).
+dependencies = [
+    "fastapi",
+    "pydantic",
+]
+
+[project.optional-dependencies]
+# Everything the test suite and demo agents need so that
+# `pip install -e .[dev]` enables the full suite.
+dev = [
+    "ruff",
+    "pytest",
+    "pytest-asyncio",
+    "httpx",
+    "pyyaml",
+    "uvicorn",
+    "redis",
+]
+
+[tool.setuptools.packages.find]
+# Discover only the real extensions packages (those with an __init__.py).
+# Vendored/non-package trees (ragflow, supabase-project, tests, scripts) are
+# intentionally excluded by not matching this include pattern.
+include = ["extensions*"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+# Exclude vendored and irrelevant trees so `ruff check .` runs on our code.
+extend-exclude = [
+    "ragflow",
+    "supabase-project",
+    ".git",
+    "build",
+    "dist",
+    "__pycache__",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "extensions/testing"]
+norecursedirs = ["ragflow", "supabase-project", ".git"]
+asyncio_mode = "auto"
+markers = [
+    "e2e: end-to-end tests requiring a live fleet/network",
+]

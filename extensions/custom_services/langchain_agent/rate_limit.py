@@ -12,6 +12,7 @@ API 限流和熔断机制
 """
 
 import asyncio
+import os
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -21,6 +22,34 @@ from typing import Any, Callable, Optional
 
 from fastapi import Request, Response, HTTPException
 from fastapi.responses import JSONResponse
+
+
+# 限流默认值（可通过环境变量覆盖；未设置时保持原有默认行为）
+DEFAULT_RATE_LIMIT_PER_SECOND = 10.0
+DEFAULT_RATE_LIMIT_PER_MINUTE = 100
+DEFAULT_RATE_LIMIT_BURST = 20
+
+
+def _env_float(name: str, default: float) -> float:
+    """读取浮点型环境变量；未设置或无法解析时保留默认值。"""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def _env_int(name: str, default: int) -> int:
+    """读取整型环境变量；未设置或无法解析时保留默认值。"""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
 
 
 # ========== 限流器 ==========
@@ -37,10 +66,22 @@ class RateLimitExceeded(HTTPException):
 
 @dataclass
 class RateLimitConfig:
-    """限流配置"""
-    requests_per_second: float = 10.0
-    requests_per_minute: int = 100
-    burst_size: int = 20
+    """限流配置（默认值可由环境变量覆盖，未设置时保持原有默认）"""
+    requests_per_second: float = field(
+        default_factory=lambda: _env_float(
+            "RATE_LIMIT_PER_SECOND", DEFAULT_RATE_LIMIT_PER_SECOND
+        )
+    )
+    requests_per_minute: int = field(
+        default_factory=lambda: _env_int(
+            "RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE
+        )
+    )
+    burst_size: int = field(
+        default_factory=lambda: _env_int(
+            "RATE_LIMIT_BURST_SIZE", DEFAULT_RATE_LIMIT_BURST
+        )
+    )
     enabled: bool = True
 
 

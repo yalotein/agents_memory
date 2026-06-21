@@ -391,8 +391,12 @@ async def main():
             details = r["details"][:80] + "..." if len(r["details"]) > 80 else r["details"]
             log(f"      {details}")
 
-    # 保存报告
-    report_path = "/home/xiaozhou/Projects/agents_memory/test_report.json"
+    # 保存报告（写到 repo 根目录，可通过 REPORT_DIR 环境变量覆盖）
+    report_dir = os.environ.get(
+        "REPORT_DIR",
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    )
+    report_path = os.path.join(report_dir, "test_report.json")
     with open(report_path, "w") as f:
         json.dump({
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -406,7 +410,7 @@ async def main():
     log(f"\n报告已保存到: {report_path}")
 
     # 生成 Markdown 报告
-    md_report_path = "/home/xiaozhou/Projects/agents_memory/test_report.md"
+    md_report_path = os.path.join(report_dir, "test_report.md")
     with open(md_report_path, "w") as f:
         f.write("# A2A 真实环境测试报告\n\n")
         f.write(f"**测试时间**: {datetime.now(timezone.utc).isoformat()}\n\n")

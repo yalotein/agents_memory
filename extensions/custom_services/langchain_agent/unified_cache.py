@@ -19,11 +19,33 @@ Unified Cache Interface - 统一缓存接口
 import asyncio
 import hashlib
 import json
+import os
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Callable, Optional, Protocol
+
+# 缓存配置默认值（可通过环境变量覆盖；未设置时保持原有默认行为）
+DEFAULT_CACHE_REDIS_URL = "redis://localhost:6379/0"
+DEFAULT_L1_MAX_SIZE = 1000
+DEFAULT_L1_TTL = 300  # 5 分钟
+
+
+def _env_redis_url() -> str:
+    """Redis URL，单一来源：环境变量 CACHE_REDIS_URL，未设置时回落到默认值。"""
+    return os.environ.get("CACHE_REDIS_URL", DEFAULT_CACHE_REDIS_URL)
+
+
+def _env_int(name: str, default: int) -> int:
+    """读取整型环境变量；未设置或无法解析时保留默认值。"""
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
 
 # 缓存结果类型
 @dataclass
@@ -162,8 +184,9 @@ class MemoryCacheBackend(CacheBackend):
 class RedisCacheBackend(CacheBackend):
     """Redis 缓存后端（L2）"""
 
-    def __init__(self, url: str = "redis://localhost:6379/0", prefix: str = "cache:"):
-        self.url = url
+    def __init__(self, url: str | None = None, prefix: str = "cache:"):
+        # url 未显式传入时，从单一来源（CACHE_REDIS_URL，否则默认值）读取
+        self.url = url if url is not None else _env_redis_url()
         self.prefix = prefix
         self._client = None
         self._connected = False
@@ -290,14 +313,18 @@ class VectorCacheBackend(CacheBackend):
 @dataclass
 class UnifiedCacheConfig:
     """统一缓存配置"""
-    # L1 内存缓存
+    # L1 内存缓存（默认值可由环境变量覆盖，未设置时保持原有默认）
     l1_enabled: bool = True
-    l1_max_size: int = 1000
-    l1_ttl: int = 300  # 5 分钟
+    l1_max_size: int = field(
+        default_factory=lambda: _env_int("CACHE_L1_MAX_SIZE", DEFAULT_L1_MAX_SIZE)
+    )
+    l1_ttl: int = field(
+        default_factory=lambda: _env_int("CACHE_L1_TTL", DEFAULT_L1_TTL)
+    )  # 5 分钟
 
-    # L2 Redis 缓存
+    # L2 Redis 缓存（单一来源：CACHE_REDIS_URL）
     l2_enabled: bool = False
-    l2_url: str = "redis://localhost:6379/0"
+    l2_url: str = field(default_factory=_env_redis_url)
     l2_ttl: int = 3600  # 1 小时
 
     # L3 向量缓存

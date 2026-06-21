@@ -1,6 +1,10 @@
 #!/bin/bash
 # 设置 RAGFlow 的超时时间
 
+# 本地修改: 去硬编码。RAGFLOW_DIR 可用环境变量覆盖，默认指向 repo 内的 ragflow 目录。
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+RAGFLOW_DIR="${RAGFLOW_DIR:-$REPO_ROOT/ragflow}"
+
 echo "=================================================="
 echo "修改 RAGFlow LLM 超时配置"
 echo "=================================================="
@@ -21,7 +25,7 @@ echo ""
 echo "方法2: 创建带环境变量的启动脚本"
 echo "--------------------------------------------------"
 
-cat > /home/xiaozhou/Projects/ragflow/start_ragflow_extended_timeout.sh << 'EOF'
+cat > "$RAGFLOW_DIR/start_ragflow_extended_timeout.sh" << 'EOF'
 #!/bin/bash
 
 # 设置扩展的超时时间
@@ -82,7 +86,7 @@ echo ""
 wait
 EOF
 
-chmod +x /home/xiaozhou/Projects/ragflow/start_ragflow_extended_timeout.sh
+chmod +x "$RAGFLOW_DIR/start_ragflow_extended_timeout.sh"
 
 echo "✓ 已创建启动脚本: start_ragflow_extended_timeout.sh"
 echo ""
@@ -105,7 +109,7 @@ echo "  export LM_TIMEOUT_SECONDS=1800"
 echo "  # 然后正常启动 RAGFlow"
 echo ""
 echo "选项2 - 使用新的启动脚本:"
-echo "  cd /home/xiaozhou/Projects/ragflow"
+echo "  cd \"\$RAGFLOW_DIR\"  # 默认: $RAGFLOW_DIR"
 echo "  ./start_ragflow_extended_timeout.sh"
 echo ""
 echo "选项3 - 永久设置:"
