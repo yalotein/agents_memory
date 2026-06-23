@@ -3,9 +3,10 @@ Demo Agent - 用于真实多智能体测试的轻量级 Agent
 
 这是一个简化版的 Agent 实现，用于测试 A2A 通信和记忆层功能。
 """
+
 import os
 import logging
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List, Set
 from datetime import datetime, timezone
 
 import uvicorn
@@ -15,13 +16,61 @@ from pydantic import BaseModel, Field
 import httpx
 import yaml
 
+# Canonical A2A skill list lives in extensions/a2a/skills.py — single source of
+# truth for the /a2a/skills response. We try the package import first (when the
+# repo root is on sys.path, e.g. under pytest), then fall back to a direct file
+# load so the agent still works when baked into the container at /app/main.py
+# (where the extensions package is not importable).
+try:  # pragma: no cover - import-path shim
+    from extensions.a2a.skills import get_demo_a2a_skills
+except Exception:  # pragma: no cover - container fallback
+
+    def get_demo_a2a_skills() -> List[Dict[str, Any]]:
+        """Fallback canonical skill list (kept in sync with extensions/a2a/skills.py)."""
+        return [
+            {
+                "name": "chat",
+                "description": "处理聊天消息",
+                "parameters": {
+                    "message": "string (required)",
+                    "session_id": "string (optional)",
+                },
+            },
+            {
+                "name": "ask_opinion",
+                "description": "询问对某个问题的看法",
+                "parameters": {"question": "string (required)"},
+            },
+            {
+                "name": "health_check",
+                "description": "健康检查",
+                "parameters": {},
+            },
+        ]
+
+# Constant-time key comparison lives in the shared extensions/auth helper so the
+# A2A fleet and the memory MCP server use ONE audited comparator. Same import
+# shim as above: package import under pytest, file/stdlib fallback when baked
+# into the container at /app/main.py (where the extensions package is absent).
+try:  # pragma: no cover - import-path shim
+    from extensions.auth.apikey import compare_secret
+except Exception:  # pragma: no cover - container fallback
+
+    import hmac
+
+    def compare_secret(presented: str, expected: str) -> bool:
+        """Fallback constant-time compare (mirrors extensions/auth/apikey.py)."""
+        if not presented:
+            return False
+        return hmac.compare_digest(str(presented), str(expected))
+
 # ============== 配置 ==============
 
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 logging.basicConfig(
     level=LOG_LEVEL,
-    format='[%(asctime)s] [%(name)s] [%(levelname)s] %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
+    format="[%(asctime)s] [%(name)s] [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger(__name__)
 
@@ -32,22 +81,28 @@ A2A_CONFIG_PATH = os.getenv("A2A_CONFIG_PATH", "/app/config/test_agents.yaml")
 
 # ============== 数据模型 ==============
 
+
 class Message(BaseModel):
     """聊天消息"""
+
     role: str
     content: str
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+
 class A2ARequest(BaseModel):
     """A2A 请求"""
+
     agent_type: str
     action: str
     params: Dict[str, Any] = Field(default_factory=dict)
     context: Dict[str, Any] = Field(default_factory=dict)
     request_id: Optional[str] = None
 
+
 class A2AResponse(BaseModel):
     """A2A 响应"""
+
     request_id: str
     status: str  # "success" or "failed"
     data: Optional[Dict[str, Any]] = None
@@ -56,59 +111,188 @@ class A2AResponse(BaseModel):
     agent_id: str = AGENT_ID
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
+
 class ChatRequest(BaseModel):
     """聊天请求"""
+
     message: str
     session_id: Optional[str] = None
     user_id: Optional[str] = None
 
+
 class ChatResponse(BaseModel):
     """聊天响应"""
+
     reply: str
     agent_id: str = AGENT_ID
     agent_name: str = AGENT_NAME
     session_id: Optional[str] = None
     trace_id: Optional[str] = None
 
+
 # ============== Agent 状态管理 ==============
+
 
 class AgentState:
     """Agent 状态管理"""
 
     def __init__(self):
-        self.agent_id = AGENT_ID
-        self.agent_name = AGENT_NAME
+        self.agent_id = os.getenv("AGENT_ID", AGENT_ID)
+        self.agent_name = os.getenv("AGENT_NAME", AGENT_NAME)
         self.capabilities = []
+        # EPHEMERAL conversation memory: in-process only (session_id -> messages).
+        # This is NOT persisted — it lives in this process's heap and is lost on
+        # restart/redeploy, and is not shared across replicas. It exists only to
+        # give the demo agent short-term context within a single run; durable
+        # memory is the orchestrator's Supabase-backed store, not this dict.
         self.memory: Dict[str, list[Message]] = {}  # session_id -> messages
         self.other_agents: Dict[str, Dict[str, Any]] = {}
+        # Per-caller auth + ACL state (populated by _load_config()).
+        # caller_agent_id -> expected X-Agent-API-Key (constant-time compared).
+        self.caller_keys: Dict[str, str] = {}
+        # caller_agent_ids permitted to call THIS agent (empty set => allow any
+        # caller with a valid key, i.e. ACL not configured).
+        self.allowed_callers: Set[str] = set()
+        # Optional action-level allowlist for THIS agent. None => all actions
+        # allowed (no regression); a set => only those actions are permitted.
+        self.allowed_actions: Optional[Set[str]] = None
+        # Whether an ACL section was present in config (drives 403 enforcement).
+        self.acl_configured: bool = False
         self._load_config()
 
+    @staticmethod
+    def _env_key_for(agent_id: str) -> Optional[str]:
+        """Return the per-agent API key from the environment, if set.
+
+        Mapping: ``agent_alpha`` -> ``A2A_ALPHA_KEY`` (suffix after the leading
+        ``agent_`` is upper-cased; docker-compose.test.yml uses exactly this
+        scheme). Falls back to the bare ``<AGENT_ID-upper>`` form for ids that
+        do not use the ``agent_`` prefix.
+        """
+        suffix = agent_id[len("agent_") :] if agent_id.startswith("agent_") else agent_id
+        candidates = [f"A2A_{suffix.upper()}_KEY", f"A2A_{agent_id.upper()}_KEY"]
+        for name in candidates:
+            val = os.getenv(name)
+            if val:
+                return val
+        return None
+
     def _load_config(self):
-        """加载 A2A 配置"""
+        """加载 A2A 配置 (agents, per-caller key map, and ACL)."""
+        # This agent's own expected key (callers must present THEIR key, but we
+        # also seed the map with self so a self-call works in single-agent mode).
+        own_key = self._env_key_for(self.agent_id) or os.getenv("A2A_API_KEY", A2A_API_KEY)
+        self.caller_keys = {self.agent_id: own_key}
+
+        config: Dict[str, Any] = {}
         try:
             with open(A2A_CONFIG_PATH) as f:
-                config = yaml.safe_load(f)
-
-            agents = config.get("agents", {})
-
-            # 加载自己的配置
-            my_config = agents.get(self.agent_id, {})
-            self.capabilities = my_config.get("capabilities", [])
-
-            # 加载其他 Agent 的配置
-            for agent_id, agent_config in agents.items():
-                if agent_id != self.agent_id:
-                    host = agent_config.get("host", agent_id)
-                    port = agent_config.get("port", 8000)
-                    self.other_agents[agent_id] = {
-                        "name": agent_config.get("name", agent_id),
-                        "base_url": f"http://{host}:{port}",
-                        "capabilities": agent_config.get("capabilities", [])
-                    }
-
-            logger.info(f"Loaded config: {len(self.other_agents)} other agents")
+                config = yaml.safe_load(f) or {}
         except Exception as e:
             logger.warning(f"Failed to load config: {e}")
+            config = {}
+
+        agents = config.get("agents", {}) or {}
+
+        # 加载自己的配置
+        my_config = agents.get(self.agent_id, {}) or {}
+        self.capabilities = my_config.get("capabilities", [])
+
+        # 加载其他 Agent 的配置 + 构建 per-caller 密钥表
+        for agent_id, agent_config in agents.items():
+            agent_config = agent_config or {}
+            if agent_id != self.agent_id:
+                host = agent_config.get("host", agent_id)
+                port = agent_config.get("port", 8000)
+                self.other_agents[agent_id] = {
+                    "name": agent_config.get("name", agent_id),
+                    "base_url": f"http://{host}:{port}",
+                    "capabilities": agent_config.get("capabilities", []),
+                }
+            # Expected key for this caller: prefer the per-agent env var, then
+            # the yaml api_key placeholder. The yaml placeholders are documented
+            # as non-auth fallbacks; the env var is the real source of truth.
+            expected = self._env_key_for(agent_id) or agent_config.get("api_key")
+            if expected:
+                self.caller_keys[agent_id] = expected
+
+        # 加载 ACL：who may call THIS agent
+        acl = config.get("acl", {}) or {}
+        if acl:
+            self.acl_configured = True
+            my_acl = acl.get(self.agent_id, {}) or {}
+            self.allowed_callers = set(my_acl.get("can_be_called_by", []) or [])
+            # Optional per-agent action allowlist. Absent => all actions allowed.
+            actions = my_acl.get("allowed_actions")
+            self.allowed_actions = set(actions) if actions is not None else None
+
+        logger.info(
+            f"Loaded config: {len(self.other_agents)} other agents, "
+            f"{len(self.caller_keys)} caller keys, "
+            f"acl_configured={self.acl_configured}, "
+            f"allowed_callers={sorted(self.allowed_callers)}"
+        )
+
+    def auth_configured(self) -> bool:
+        """True once a per-caller key map for OTHER agents has been loaded.
+
+        Only the agent's own key is seeded by default; if peers are registered
+        (from env keys or the config yaml) we are in "configured" mode and
+        enforce strict per-caller verification. Otherwise we fall back to the
+        legacy prefix check so the unconfigured/dev path keeps working.
+        """
+        return any(cid != self.agent_id for cid in self.caller_keys)
+
+    def verify_caller(self, caller_agent: str, presented_key: str) -> bool:
+        """Constant-time per-caller key check.
+
+        Configured mode (peers registered): returns True only if
+        ``caller_agent`` is known AND the presented key matches its expected key
+        (compared with hmac.compare_digest). Unknown callers and key mismatches
+        both return False (-> 401).
+
+        Unconfigured/dev mode (no peer keys loaded): falls back to the legacy
+        ``sk_a2a_`` prefix check so the demo runs without a config file.
+        """
+        if not presented_key:
+            return False
+
+        expected = self.caller_keys.get(caller_agent)
+        if expected is not None:
+            return compare_secret(presented_key, expected)
+
+        # Caller has no registered key.
+        if self.auth_configured() or self.acl_configured:
+            # Strict mode: once ANY peer key or ACL is configured, an
+            # unregistered caller is rejected (no prefix bypass). This fails
+            # closed for a misconfigured multi-agent deploy.
+            return False
+        # Dev fallback (truly zero-config single-agent demo only): accept any
+        # well-formed A2A key. Unreachable whenever auth/ACL config exists.
+        return presented_key.startswith("sk_a2a_")
+
+    def caller_allowed(self, caller_agent: str) -> bool:
+        """ACL check: may ``caller_agent`` call THIS agent? (-> 403 if False).
+
+        When no ACL section is configured, any authenticated caller is allowed
+        (keeps the existing fleet working when acl is omitted). When an ACL is
+        configured, the caller must appear in this agent's ``can_be_called_by``.
+        """
+        if not self.acl_configured:
+            return True
+        return caller_agent in self.allowed_callers
+
+    def action_allowed(self, action: str) -> bool:
+        """Action-level ACL: may this action be invoked on THIS agent?
+
+        When no action allowlist is configured (the default), every action is
+        permitted. When ``allowed_actions`` is set, only listed actions pass
+        (others -> 403). This is independent of the unknown-action -> 400 path:
+        unknown actions are rejected by the dispatcher AFTER auth/ACL succeed.
+        """
+        if self.allowed_actions is None:
+            return True
+        return action in self.allowed_actions
 
     def add_message(self, session_id: str, role: str, content: str):
         """添加消息到记忆"""
@@ -127,9 +311,11 @@ class AgentState:
             return ""
         return "\n".join([f"{m.role}: {m.content}" for m in messages[-5:]])
 
+
 agent_state = AgentState()
 
 # ============== A2A 客户端 ==============
+
 
 class A2AClient:
     """A2A 客户端"""
@@ -138,28 +324,18 @@ class A2AClient:
         self.timeout = 30.0
 
     async def call(
-        self,
-        target_agent: str,
-        action: str,
-        params: Dict[str, Any],
-        trace_id: Optional[str] = None
+        self, target_agent: str, action: str, params: Dict[str, Any], trace_id: Optional[str] = None
     ) -> A2AResponse:
         """调用另一个 Agent"""
         if target_agent not in agent_state.other_agents:
             return A2AResponse(
-                request_id="unknown",
-                status="failed",
-                error=f"Unknown agent: {target_agent}"
+                request_id="unknown", status="failed", error=f"Unknown agent: {target_agent}"
             )
 
         target_info = agent_state.other_agents[target_agent]
         url = f"{target_info['base_url']}/a2a/call"
 
-        request = A2ARequest(
-            agent_type=target_agent,
-            action=action,
-            params=params
-        )
+        request = A2ARequest(agent_type=target_agent, action=action, params=params)
 
         headers = {
             "X-Agent-API-Key": A2A_API_KEY,
@@ -173,11 +349,7 @@ class A2AClient:
 
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                response = await client.post(
-                    url,
-                    json=request.model_dump(),
-                    headers=headers
-                )
+                response = await client.post(url, json=request.model_dump(), headers=headers)
                 response.raise_for_status()
                 result = A2AResponse(**response.json())
                 logger.info(f"[A2A] {AGENT_ID} <- {target_agent}: status={result.status}")
@@ -188,20 +360,20 @@ class A2AClient:
                 request_id=request.request_id or "unknown",
                 status="failed",
                 error=str(e),
-                trace_id=trace_id
+                trace_id=trace_id,
             )
+
 
 a2a_client = A2AClient()
 
 # ============== FastAPI 应用 ==============
 
 app = FastAPI(
-    title=f"{AGENT_NAME} Agent",
-    description="Demo Agent for multi-agent testing",
-    version="1.0.0"
+    title=f"{AGENT_NAME} Agent", description="Demo Agent for multi-agent testing", version="1.0.0"
 )
 
 # ============== 处理器逻辑 ==============
+
 
 async def process_message(message: str, session_id: str, trace_id: Optional[str] = None) -> str:
     """处理消息并生成回复"""
@@ -219,6 +391,7 @@ async def process_message(message: str, session_id: str, trace_id: Optional[str]
 
     return reply
 
+
 def _generate_reply(message: str, context: str) -> str:
     """生成回复（简化版）"""
     message_lower = message.lower()
@@ -229,21 +402,23 @@ def _generate_reply(message: str, context: str) -> str:
 
     # 询问其他 Agent
     if "beta" in message_lower and "怎么" in message_lower:
-        return f"让我来询问 Beta 这个问题..."
+        return "让我来询问 Beta 这个问题..."
     if "gamma" in message_lower and "怎么" in message_lower:
-        return f"让我来询问 Gamma 这个问题..."
+        return "让我来询问 Gamma 这个问题..."
 
     # 技术讨论
     if "多智能体" in message or "a2a" in message_lower:
-        return f"关于多智能体系统，我认为需要考虑：1. A2A 通信协议 2. 服务发现 3. 记忆管理。"
+        return "关于多智能体系统，我认为需要考虑：1. A2A 通信协议 2. 服务发现 3. 记忆管理。"
 
     if "orchestrator" in message_lower:
-        return f"Orchestrator 模式适合统一路由入口，但 A2A 直连延迟更低。"
+        return "Orchestrator 模式适合统一路由入口，但 A2A 直连延迟更低。"
 
     # 默认回复
     return f"你说的是「{message}」对吧？我是 {AGENT_NAME}，我可以帮你处理这个问题。"
 
+
 # ============== 端点 ==============
+
 
 @app.get("/health")
 async def health_check():
@@ -254,13 +429,15 @@ async def health_check():
         "agent_name": agent_state.agent_name,
         "capabilities": agent_state.capabilities,
         "known_agents": list(agent_state.other_agents.keys()),
-        "sessions": len(agent_state.memory)
+        "sessions": len(agent_state.memory),
     }
+
 
 @app.post("/chat")
 async def chat(request: ChatRequest) -> ChatResponse:
     """聊天端点"""
     import uuid
+
     session_id = request.session_id or str(uuid.uuid4())
     trace_id = str(uuid.uuid4())
 
@@ -283,7 +460,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
             target_agent=target_agent,
             action="chat",
             params={"message": request.message, "session_id": session_id},
-            trace_id=trace_id
+            trace_id=trace_id,
         )
 
         if result.status == "success" and result.data:
@@ -294,11 +471,8 @@ async def chat(request: ChatRequest) -> ChatResponse:
         # 本地处理
         reply = await process_message(request.message, session_id, trace_id)
 
-    return ChatResponse(
-        reply=reply,
-        session_id=session_id,
-        trace_id=trace_id
-    )
+    return ChatResponse(reply=reply, session_id=session_id, trace_id=trace_id)
+
 
 @app.post("/a2a/call")
 async def a2a_call(
@@ -311,25 +485,36 @@ async def a2a_call(
     """A2A 调用端点"""
     logger.info(f"[A2A In] {caller_agent} -> {AGENT_ID}: action={request.action}")
 
-    # 简单的 API Key 验证
-    if not agent_api_key.startswith("sk_a2a_"):
-        raise HTTPException(status_code=401, detail="Invalid API Key")
+    # Per-caller authentication: verify the presented X-Agent-API-Key against
+    # the expected key for X-Caller-Agent using a constant-time comparison.
+    # Unknown caller OR key mismatch -> 401.
+    if not agent_state.verify_caller(caller_agent, agent_api_key):
+        raise HTTPException(status_code=401, detail="Invalid or unknown caller credentials")
+
+    # Authorization (ACL): caller must be permitted to call THIS agent, and the
+    # action must be permitted for THIS agent. Either failure -> 403.
+    if not agent_state.caller_allowed(caller_agent):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Caller {caller_agent} is not permitted to call {agent_state.agent_id}",
+        )
+    if not agent_state.action_allowed(request.action):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Action {request.action} is not permitted on {agent_state.agent_id}",
+        )
 
     try:
         if request.action == "health_check":
-            data = {
-                "status": "healthy",
-                "agent_id": AGENT_ID,
-                "agent_name": AGENT_NAME
-            }
+            data = {"status": "healthy", "agent_id": AGENT_ID, "agent_name": AGENT_NAME}
         elif request.action == "chat":
             message = request.params.get("message", "")
             session_id = request.params.get("session_id", "default")
             reply = await process_message(message, session_id, trace_id)
             data = {"reply": reply, "session_id": session_id}
         elif request.action == "ask_opinion":
-            question = request.params.get("question", "")
-            # 模拟不同 Agent 的不同观点
+            # 模拟不同 Agent 的不同观点 (the demo returns canned opinions; the
+            # question param is intentionally not used by this stub)
             if AGENT_ID == "agent_beta":
                 reply = f"（{AGENT_NAME}）我认为这个问题需要考虑性能和可维护性的平衡。"
             elif AGENT_ID == "agent_gamma":
@@ -338,31 +523,28 @@ async def a2a_call(
                 reply = f"（{AGENT_NAME}）我觉得这个想法不错，可以继续深入讨论。"
             data = {"opinion": reply}
         elif request.action == "get_capabilities":
-            data = {
-                "agent_id": AGENT_ID,
-                "capabilities": agent_state.capabilities
-            }
+            data = {"agent_id": AGENT_ID, "capabilities": agent_state.capabilities}
         elif request.action == "list_agents":
-            data = {
-                "agents": list(agent_state.other_agents.keys())
-            }
+            data = {"agents": list(agent_state.other_agents.keys())}
         else:
-            data = {"error": f"Unknown action: {request.action}"}
+            # Unknown action: reject with HTTP 400 and a failed-status body.
+            error_msg = f"Unknown action: {request.action}"
+            failed = A2AResponse(
+                request_id=request_id,
+                status="failed",
+                error=error_msg,
+                trace_id=trace_id,
+            )
+            return JSONResponse(
+                status_code=400,
+                content=failed.model_dump(mode="json"),
+            )
 
-        return A2AResponse(
-            request_id=request_id,
-            status="success",
-            data=data,
-            trace_id=trace_id
-        )
+        return A2AResponse(request_id=request_id, status="success", data=data, trace_id=trace_id)
     except Exception as e:
         logger.error(f"[A2A] Error: {e}", exc_info=True)
-        return A2AResponse(
-            request_id=request_id,
-            status="failed",
-            error=str(e),
-            trace_id=trace_id
-        )
+        return A2AResponse(request_id=request_id, status="failed", error=str(e), trace_id=trace_id)
+
 
 @app.get("/a2a/agents")
 async def list_agents():
@@ -370,37 +552,23 @@ async def list_agents():
     return {
         "my_agent_id": AGENT_ID,
         "my_agent_name": AGENT_NAME,
-        "agents": agent_state.other_agents
+        "agents": agent_state.other_agents,
     }
+
 
 @app.get("/a2a/skills")
 async def list_skills():
-    """列出所有可用 Skills"""
+    """列出所有可用 Skills.
+
+    The skill list is derived from the single source of truth in
+    extensions/a2a/skills.py (get_demo_a2a_skills) rather than hardcoded here,
+    so there is exactly one place to edit when the A2A action set changes.
+    """
     return {
-        "agent_id": AGENT_ID,
-        "skills": [
-            {
-                "name": "chat",
-                "description": "处理聊天消息",
-                "parameters": {
-                    "message": "string (required)",
-                    "session_id": "string (optional)"
-                }
-            },
-            {
-                "name": "ask_opinion",
-                "description": "询问对某个问题的看法",
-                "parameters": {
-                    "question": "string (required)"
-                }
-            },
-            {
-                "name": "health_check",
-                "description": "健康检查",
-                "parameters": {}
-            }
-        ]
+        "agent_id": agent_state.agent_id,
+        "skills": get_demo_a2a_skills(),
     }
+
 
 @app.get("/")
 async def root():
@@ -414,26 +582,30 @@ async def root():
             "chat": "POST /chat",
             "a2a_call": "POST /a2a/call",
             "a2a_agents": "GET /a2a/agents",
-            "a2a_skills": "GET /a2a/skills"
-        }
+            "a2a_skills": "GET /a2a/skills",
+        },
     }
 
+
 # ============== 启动事件 ==============
+
 
 @app.on_event("startup")
 async def startup():
     """启动时初始化"""
-    logger.info(f"=" * 60)
+    logger.info("=" * 60)
     logger.info(f"{AGENT_NAME} Agent starting...")
     logger.info(f"Agent ID: {AGENT_ID}")
     logger.info(f"Known agents: {list(agent_state.other_agents.keys())}")
     logger.info(f"Capabilities: {agent_state.capabilities}")
-    logger.info(f"=" * 60)
+    logger.info("=" * 60)
+
 
 @app.on_event("shutdown")
 async def shutdown():
     """关闭时清理"""
     logger.info(f"{AGENT_NAME} Agent shutting down...")
+
 
 # ============== 主程序入口 ==============
 

@@ -41,7 +41,7 @@ redis:
 #      base_url: 'http://${TEI_HOST}:80'
 user_default_llm:
   factory: 'OpenRouter'
-  api_key: '{"api_key": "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"}'
+  api_key: '{"api_key": "YOUR_OPENROUTER_API_KEY"}'
   base_url: 'https://openrouter.ai/api/v1'
   default_models:
     chat_model:

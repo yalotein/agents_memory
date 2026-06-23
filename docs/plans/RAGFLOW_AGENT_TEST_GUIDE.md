@@ -57,7 +57,7 @@ cd /home/xiaozhou/Projects/agents_memory/extensions/custom-services/langchain_ag
 source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
 
 # 设置环境变量
-export SUPABASE_URL="https://onmsolyfvldzgortcvup.supabase.co"
+export SUPABASE_URL="https://<YOUR_SUPABASE_PROJECT>.supabase.co"
 export SUPABASE_ANON_KEY="从 Supabase Dashboard 获取"
 export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
 export RAGFLOW_DATASET_IDS='["你的数据集ID"]'
@@ -127,10 +127,10 @@ curl -X POST http://127.0.0.1:9380/v1/kb/create \
 
 ## 五、获取 Supabase 配置
 
-访问: https://supabase.com/dashboard/project/onmsolyfvldzgortcvup/settings/api
+访问: https://supabase.com/dashboard/project/<YOUR_SUPABASE_PROJECT>/settings/api
 
 复制以下信息：
-- **project URL**: `https://onmsolyfvldzgortcvup.supabase.co`
+- **project URL**: `https://<YOUR_SUPABASE_PROJECT>.supabase.co`
 - **anon/public key**: 用于 `SUPABASE_ANON_KEY`
 - **JWT secret**: 用于生成 JWT token
 

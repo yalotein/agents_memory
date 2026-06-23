@@ -7,10 +7,11 @@ CREATE TABLE IF NOT EXISTS agent_messages (
     session_id VARCHAR(100) NOT NULL,
     role VARCHAR(50) NOT NULL,
     content TEXT NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_agent_session (agent_id, session_id),
-    INDEX idx_created_at (created_at)
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX IF NOT EXISTS idx_agent_session ON agent_messages(agent_id, session_id);
+CREATE INDEX IF NOT EXISTS idx_created_at ON agent_messages(created_at);
 
 -- 创建 A2A 调用日志表
 CREATE TABLE IF NOT EXISTS a2a_call_log (
@@ -25,11 +26,12 @@ CREATE TABLE IF NOT EXISTS a2a_call_log (
     response_data JSONB,
     error_message TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    duration_ms INTEGER,
-    INDEX idx_trace_id (trace_id),
-    INDEX idx_caller (caller_agent),
-    INDEX idx_callee (callee_agent)
+    duration_ms INTEGER
 );
+
+CREATE INDEX IF NOT EXISTS idx_trace_id ON a2a_call_log(trace_id);
+CREATE INDEX IF NOT EXISTS idx_caller ON a2a_call_log(caller_agent);
+CREATE INDEX IF NOT EXISTS idx_callee ON a2a_call_log(callee_agent);
 
 -- 创建 Agent 状态表（用于分布式锁和状态同步）
 CREATE TABLE IF NOT EXISTS agent_state (

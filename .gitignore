@@ -144,6 +144,20 @@ ENV/
 env.bak/
 venv.bak/
 
+# Secret-bearing files — P0 containment (keep *.example tracked)
+# Single source of truth for all secrets (see SECRETS.md). The filled file and
+# its backups are git-ignored; only the tracked secrets.env.example stays in git.
+secrets.env
+secrets.*.env
+secrets.env.bak
+!secrets.env.example
+.env.a2a
+.env.old
+.env.*.local
+*.pem
+ragflow/conf/local.service_conf.yaml
+ragflow/conf/local.*.yaml
+
 # Spyder project settings
 .spyderproject
 .spyproject
@@ -205,7 +219,6 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
-supabase-project/supabase-images.tar.gz
 
 # RAGFlow 缓存和构建产物（不上传）
 ragflow/.venv/

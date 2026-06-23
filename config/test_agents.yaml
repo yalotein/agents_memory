@@ -1,5 +1,11 @@
 # agents_memory 真实测试环境 Agent 配置
 # 用于 docker-compose.test.yml
+#
+# NOTE: the `api_key` values below are NOT used for authentication.
+# The effective key for each agent is injected at runtime via the
+# A2A_API_KEY env var (see docker-compose.test.yml -> .env.a2a).
+# The placeholders here are intentionally fake; do not put real keys
+# in this committed file. Copy .env.a2a.example -> .env.a2a for secrets.
 
 version: "1.0"
 
@@ -14,7 +20,7 @@ agents:
       - "chat"
       - "technical_discussion"
       - "ask_opinion"
-    api_key: "sk_a2a_agent_alpha_test"
+    api_key: "sk_a2a_agent_alpha_CHANGEME"  # placeholder; real key via A2A_ALPHA_KEY env
     health_check: "/health"
 
   agent_beta:
@@ -26,7 +32,7 @@ agents:
       - "chat"
       - "code_review"
       - "ask_opinion"
-    api_key: "sk_a2a_agent_beta_test"
+    api_key: "sk_a2a_agent_beta_CHANGEME"  # placeholder; real key via A2A_BETA_KEY env
     health_check: "/health"
 
   agent_gamma:
@@ -38,7 +44,7 @@ agents:
       - "chat"
       - "architecture_design"
       - "ask_opinion"
-    api_key: "sk_a2a_agent_gamma_test"
+    api_key: "sk_a2a_agent_gamma_CHANGEME"  # placeholder; real key via A2A_GAMMA_KEY env
     health_check: "/health"
 
 # ACL 配置（哪些 Agent 可以调用哪些 Agent）

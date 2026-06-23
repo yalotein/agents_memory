@@ -7,7 +7,14 @@
 -- 3. Agent metrics table
 -- 4. Required indexes
 --
--- Usage: This script is automatically run by Docker Compose on first startup
+-- Usage: This is a REFERENCE schema. It is NOT auto-mounted by any Docker Compose
+--   service today (docker-compose.test.yml's postgres mounts
+--   extensions/testing/demo_agent/sql into /docker-entrypoint-initdb.d instead).
+--   To have Postgres run this on first startup, mount it into the init dir, e.g.
+--   under the postgres service `volumes:` add:
+--     - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/00-init-db.sql:ro
+--   or apply it manually:
+--     psql "$DATABASE_URL" -f scripts/init-db.sql
 
 -- ============================================================================
 -- Enable required extensions

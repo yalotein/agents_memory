@@ -4,13 +4,14 @@
 #
 # 这个配置创建一个完整的多智能体测试环境，包括：
 # - 3个轻量级 Agent 容器（Alpha, Beta, Gamma）
-# - 共享基础设施（PostgreSQL, Redis, Supabase）
+# - 共享基础设施（PostgreSQL, Redis）
 # - 独立网络用于 A2A 通信
 #
-# Usage:
-#   docker compose -f docker-compose.test.yml up -d --build
-#   docker compose -f docker-compose.test.yml logs -f
-#   docker compose -f docker-compose.test.yml down -v
+# Usage (use `docker compose` (v2 plugin); fall back to `docker-compose` (v1) if absent):
+#   COMPOSE="docker compose"; $COMPOSE version >/dev/null 2>&1 || COMPOSE="docker-compose"
+#   $COMPOSE -f docker-compose.test.yml up -d --build
+#   $COMPOSE -f docker-compose.test.yml logs -f
+#   $COMPOSE -f docker-compose.test.yml down -v
 
 services:
   # ============================================
@@ -25,20 +26,28 @@ services:
     hostname: agent-alpha
     ports:
       - "8010:8000"
+    # SINGLE SOURCE OF TRUTH: all secrets live in secrets.env (git-ignored).
+    # Bootstrap it with ./scripts/gen_secrets.sh, then run compose either after
+    # `source scripts/secrets.sh` or with `--env-file secrets.env`. See SECRETS.md.
+    env_file:
+      # Optional so `config`/`build` work before secrets.env exists; when present
+      # it injects the 3 peer A2A keys each agent needs for its caller map.
+      - path: secrets.env
+        required: false
     environment:
       - AGENT_ID=agent_alpha
       - AGENT_NAME=Alpha
       - AGENT_PORT=8000
-      - A2A_API_KEY=sk_a2a_agent_alpha_test
+      - A2A_API_KEY=${A2A_ALPHA_KEY:?A2A_ALPHA_KEY is required - run ./scripts/gen_secrets.sh and set it in secrets.env}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
-      - SUPABASE_URL=http://supabase_rest:3000
-      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
+      # Agent code is baked into the image at /app (see the Dockerfile COPY).
+      # Do NOT bind-mount the source here: the image expects /app/main.py
+      # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
       - ./config:/app/config:ro
-      - ./extensions/testing/demo_agent:/app/demo_agent:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -61,20 +70,28 @@ services:
     hostname: agent-beta
     ports:
       - "8011:8000"
+    # SINGLE SOURCE OF TRUTH: all secrets live in secrets.env (git-ignored).
+    # Bootstrap it with ./scripts/gen_secrets.sh, then run compose either after
+    # `source scripts/secrets.sh` or with `--env-file secrets.env`. See SECRETS.md.
+    env_file:
+      # Optional so `config`/`build` work before secrets.env exists; when present
+      # it injects the 3 peer A2A keys each agent needs for its caller map.
+      - path: secrets.env
+        required: false
     environment:
       - AGENT_ID=agent_beta
       - AGENT_NAME=Beta
       - AGENT_PORT=8000
-      - A2A_API_KEY=sk_a2a_agent_beta_test
+      - A2A_API_KEY=${A2A_BETA_KEY:?A2A_BETA_KEY is required - run ./scripts/gen_secrets.sh and set it in secrets.env}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
-      - SUPABASE_URL=http://supabase_rest:3000
-      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
+      # Agent code is baked into the image at /app (see the Dockerfile COPY).
+      # Do NOT bind-mount the source here: the image expects /app/main.py
+      # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
       - ./config:/app/config:ro
-      - ./extensions/testing/demo_agent:/app/demo_agent:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -97,20 +114,28 @@ services:
     hostname: agent-gamma
     ports:
       - "8012:8000"
+    # SINGLE SOURCE OF TRUTH: all secrets live in secrets.env (git-ignored).
+    # Bootstrap it with ./scripts/gen_secrets.sh, then run compose either after
+    # `source scripts/secrets.sh` or with `--env-file secrets.env`. See SECRETS.md.
+    env_file:
+      # Optional so `config`/`build` work before secrets.env exists; when present
+      # it injects the 3 peer A2A keys each agent needs for its caller map.
+      - path: secrets.env
+        required: false
     environment:
       - AGENT_ID=agent_gamma
       - AGENT_NAME=Gamma
       - AGENT_PORT=8000
-      - A2A_API_KEY=sk_a2a_agent_gamma_test
+      - A2A_API_KEY=${A2A_GAMMA_KEY:?A2A_GAMMA_KEY is required - run ./scripts/gen_secrets.sh and set it in secrets.env}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
-      - SUPABASE_URL=http://supabase_rest:3000
-      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
+      # Agent code is baked into the image at /app (see the Dockerfile COPY).
+      # Do NOT bind-mount the source here: the image expects /app/main.py
+      # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
       - ./config:/app/config:ro
-      - ./extensions/testing/demo_agent:/app/demo_agent:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -130,7 +155,8 @@ services:
   # ============================================
 
   postgres:
-    image: pgvector/pgvector:pg16
+    # Pinned to a specific published patch (floating `pg16` avoided for reproducible builds).
+    image: pgvector/pgvector:0.8.0-pg16
     container_name: test_postgres
     environment:
       POSTGRES_DB: agents_test
@@ -152,7 +178,8 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:7-alpine
+    # Pinned to a specific published patch (floating `7-alpine` avoided for reproducible builds).
+    image: redis:7.4.5-alpine
     container_name: test_redis
     command: redis-server --appendonly yes
     ports:
@@ -164,24 +191,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - test_network
-    restart: unless-stopped
-
-  # 简化版 Supabase（仅 REST API）
-  supabase_rest:
-    image: postgrest/postgrest:v12.0.1
-    container_name: test_supabase_rest
-    environment:
-      PGRST_DB_URI: postgres://postgres:postgres@postgres:5432/agents_test
-      PGRST_DB_SCHEMAS: public
-      PGRST_DB_ANON_ROLE: anon
-      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET:-your-jwt-secret-for-testing}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    ports:
-      - "3000:3000"
     networks:
       - test_network
     restart: unless-stopped

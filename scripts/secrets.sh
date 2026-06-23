@@ -1,0 +1,123 @@
+# shellcheck shell=sh
+# =============================================================================
+# scripts/secrets.sh — SOURCE this (don't execute it).
+#
+#     source scripts/secrets.sh        # bash
+#     . scripts/secrets.sh             # POSIX sh
+#
+# It does three things:
+#   1. Exports every KEY=VALUE in <repo-root>/secrets.env into the environment.
+#   2. Renders <repo-root>/ragflow/conf/local.service_conf.yaml from the RAGFlow
+#      vars (only sections whose vars are set and not a CHANGEME placeholder),
+#      wrapping the LLM key into the JSON form RAGFlow expects.
+#   3. Prints a WARNING listing any var still left as a CHANGEME / placeholder
+#      (names only — never values).
+#
+# Idempotent: safe to re-source. Safe under both bash and sh. On error it
+# `return`s a nonzero status (it never `exit`s, so it won't kill your shell).
+# =============================================================================
+
+# --- resolve repo root (git first, then this script's directory) -------------
+_secrets_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "${_secrets_root}" ]; then
+    # Fallback: derive from this script's location. ${BASH_SOURCE} exists under
+    # bash; $0 is the best we can do under a plain POSIX shell when sourced.
+    _secrets_self="${BASH_SOURCE:-$0}"
+    case "${_secrets_self}" in
+        */*) _secrets_dir="$(CDPATH= cd -- "$(dirname -- "${_secrets_self}")" && pwd)" ;;
+        *)   _secrets_dir="$(pwd)" ;;
+    esac
+    # scripts/secrets.sh -> repo root is the parent of scripts/
+    _secrets_root="$(CDPATH= cd -- "${_secrets_dir}/.." && pwd 2>/dev/null || echo "${_secrets_dir}")"
+fi
+
+_secrets_file="${_secrets_root}/secrets.env"
+
+if [ ! -f "${_secrets_file}" ]; then
+    echo "ERROR: ${_secrets_file} not found." >&2
+    echo "       Create it from the tracked template, then re-source this script:" >&2
+    echo "         cp secrets.env.example secrets.env && ./scripts/gen_secrets.sh" >&2
+    echo "         source scripts/secrets.sh" >&2
+    unset _secrets_self _secrets_dir
+    return 1 2>/dev/null || exit 1
+fi
+
+# --- export everything in secrets.env ----------------------------------------
+set -a
+# shellcheck disable=SC1090
+. "${_secrets_file}"
+set +a
+
+# --- helper: is a value still a placeholder / empty? -------------------------
+# Mirrors scripts/security/scan_secrets.py markers: changeme, your-, <,
+# example, placeholder (case-insensitive). Empty also counts as unset.
+_secrets_is_placeholder() {
+    # $1 = value
+    [ -z "$1" ] && return 0
+    # lowercase via tr for portability
+    _sv="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+    case "${_sv}" in
+        *changeme*|*your-*|*'<'*|*example*|*placeholder*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# --- render ragflow/conf/local.service_conf.yaml -----------------------------
+# Delegated to scripts/render_ragflow_conf.py: RAGFlow shallow-merges the local
+# override (global_config.update), so each emitted section MUST be COMPLETE
+# (copied from the base conf/service_conf.yaml with only the secret leaf
+# overridden) — a sh here-doc that emitted just the leaf would drop name/user/
+# host/port and crash RAGFlow at startup. The Python renderer reads the exported
+# env, inherits whole base sections, and never prints secret values.
+_secrets_render_ragflow() {
+    [ -d "${_secrets_root}/ragflow/conf" ] || return 0
+    if command -v python3 >/dev/null 2>&1; then
+        python3 "${_secrets_root}/scripts/render_ragflow_conf.py"
+    elif command -v python >/dev/null 2>&1; then
+        python "${_secrets_root}/scripts/render_ragflow_conf.py"
+    else
+        echo "secrets.sh: python not found; skipping RAGFlow render" >&2
+    fi
+}
+
+_secrets_render_ragflow
+
+# --- warn about any var still left as a placeholder --------------------------
+_secrets_warn_placeholders() {
+    _missing=""
+    # The set of vars we care about (secrets + provider keys). Non-secret knobs
+    # like A2A_AGENT_ID / AGENT_URL are intentionally omitted.
+    for _v in \
+        A2A_ALPHA_KEY A2A_BETA_KEY A2A_GAMMA_KEY A2A_API_KEY \
+        RAGFLOW_SECRET_KEY MYSQL_PASSWORD RAGFLOW_PG_PASSWORD MINIO_PASSWORD ELASTIC_PASSWORD \
+        OPENSEARCH_PASSWORD REDIS_PASSWORD RAGFLOW_LLM_API_KEY \
+        SUPABASE_URL SUPABASE_ANON_KEY OPENAI_API_KEY
+    do
+        # Indirect expansion that works in both bash and POSIX sh.
+        eval "_val=\${${_v}:-}"
+        if _secrets_is_placeholder "${_val}"; then
+            _missing="${_missing} ${_v}"
+        fi
+    done
+
+    if [ -n "${_missing}" ]; then
+        echo "WARNING: the following secrets are still placeholders (fill them in secrets.env):" >&2
+        for _v in ${_missing}; do
+            echo "         - ${_v}" >&2
+        done
+    else
+        echo "secrets.sh: all tracked secrets are set." >&2
+    fi
+    unset _val
+}
+
+_secrets_warn_placeholders
+
+# --- cleanup internal vars (don't leak them into the caller's env) -----------
+unset _secrets_self _secrets_dir _secrets_file _rf_out _rf_dir _rf_tmp \
+      _missing _v _sv 2>/dev/null
+unset -f _secrets_is_placeholder _secrets_render_ragflow _secrets_warn_placeholders 2>/dev/null
+
+# Keep _secrets_root exported? No — unset to avoid polluting the caller.
+unset _secrets_root 2>/dev/null
+return 0 2>/dev/null || true

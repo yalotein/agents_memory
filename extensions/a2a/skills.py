@@ -19,6 +19,7 @@ Skill 注册系统
     # 查询所有 Skills
     skills = SkillRegistry.get_all_skills()
 """
+
 import inspect
 import logging
 from typing import Callable, Dict, List, Optional, Any
@@ -30,8 +31,10 @@ logger = logging.getLogger(__name__)
 
 # ============== Skill 模型 ==============
 
+
 class SkillParameter(BaseModel):
     """Skill 参数定义"""
+
     name: str
     type: str
     description: str
@@ -42,6 +45,7 @@ class SkillParameter(BaseModel):
 
 class Skill(BaseModel):
     """Skill 定义"""
+
     name: str
     description: str
     category: str = "general"
@@ -61,6 +65,7 @@ class Skill(BaseModel):
 
 class SkillManifest(BaseModel):
     """Skill 清单"""
+
     agent_id: str
     agent_name: str
     skills: List[Skill]
@@ -68,6 +73,7 @@ class SkillManifest(BaseModel):
 
 
 # ============== Skill 注册表 ==============
+
 
 class SkillRegistry:
     """全局 Skill 注册表"""
@@ -96,7 +102,9 @@ class SkillRegistry:
         if skill.name not in cls._by_agent[skill.agent_id]:
             cls._by_agent[skill.agent_id].append(skill.name)
 
-        logger.info(f"Registered skill: {skill.name} (agent={skill.agent_id}, category={skill.category})")
+        logger.info(
+            f"Registered skill: {skill.name} (agent={skill.agent_id}, category={skill.category})"
+        )
         return True
 
     @classmethod
@@ -115,9 +123,7 @@ class SkillRegistry:
 
         # 从 Agent 索引移除
         if skill.agent_id in cls._by_agent:
-            cls._by_agent[skill.agent_id] = [
-                n for n in cls._by_agent[skill.agent_id] if n != name
-            ]
+            cls._by_agent[skill.agent_id] = [n for n in cls._by_agent[skill.agent_id] if n != name]
 
         del cls._skills[name]
         logger.info(f"Unregistered skill: {name}")
@@ -149,11 +155,7 @@ class SkillRegistry:
     def to_manifest(cls, agent_id: str, agent_name: str) -> SkillManifest:
         """生成清单"""
         skills = cls.get_by_agent(agent_id)
-        return SkillManifest(
-            agent_id=agent_id,
-            agent_name=agent_name,
-            skills=skills
-        )
+        return SkillManifest(agent_id=agent_id, agent_name=agent_name, skills=skills)
 
     @classmethod
     def to_dict(cls) -> Dict[str, Any]:
@@ -169,20 +171,18 @@ class SkillRegistry:
                     "parameters": [p.model_dump() for p in skill.parameters],
                     "returns": skill.returns,
                     "agent_id": skill.agent_id,
-                    "enabled": skill.enabled
+                    "enabled": skill.enabled,
                 }
                 for name, skill in cls._skills.items()
-            }
+            },
         }
 
 
 # ============== 装饰器 ==============
 
+
 def register_skill(
-    name: str = None,
-    description: str = None,
-    category: str = "general",
-    agent_id: str = "default"
+    name: str = None, description: str = None, category: str = "general", agent_id: str = "default"
 ):
     """Skill 注册装饰器
 
@@ -196,13 +196,14 @@ def register_skill(
             '''实现'''
             pass
     """
+
     def decorator(func: Callable) -> Callable:
         # 从函数推断参数
         sig = inspect.signature(func)
         parameters = []
 
         for param_name, param in sig.parameters.items():
-            if param_name == 'self':
+            if param_name == "self":
                 continue
 
             param_type = "string"
@@ -212,13 +213,15 @@ def register_skill(
             required = param.default == inspect.Parameter.empty
             default = None if required else param.default
 
-            parameters.append(SkillParameter(
-                name=param_name,
-                type=param_type,
-                description=f"Parameter {param_name}",
-                required=required,
-                default=default
-            ))
+            parameters.append(
+                SkillParameter(
+                    name=param_name,
+                    type=param_type,
+                    description=f"Parameter {param_name}",
+                    required=required,
+                    default=default,
+                )
+            )
 
         # 使用函数名或指定的 name
         skill_name = name or func.__name__
@@ -230,7 +233,7 @@ def register_skill(
             category=category,
             parameters=parameters,
             agent_id=agent_id,
-            handler=func
+            handler=func,
         )
 
         SkillRegistry.register(skill)
@@ -241,13 +244,63 @@ def register_skill(
     return decorator
 
 
+# ============== 规范 A2A 技能清单 (single source of truth) ==============
+#
+# DEMO_A2A_SKILLS is the canonical, dependency-free description of the A2A
+# actions a demo agent exposes via its ``GET /a2a/skills`` endpoint. The demo
+# agent (extensions/testing/demo_agent/main.py) imports this list instead of
+# hardcoding its own copy, so there is exactly ONE place to edit when the set
+# of A2A actions changes. Each entry mirrors the legacy endpoint shape
+# (name/description/parameters) to keep the public response stable.
+#
+# Keep this list in sync with the action dispatch in the demo agent's
+# ``/a2a/call`` handler; the drift-guard test asserts the endpoint's skill set
+# is a subset of (== or fewer than) the actions actually dispatched.
+
+DEMO_A2A_SKILLS: List[Dict[str, Any]] = [
+    {
+        "name": "chat",
+        "description": "处理聊天消息",
+        "parameters": {
+            "message": "string (required)",
+            "session_id": "string (optional)",
+        },
+    },
+    {
+        "name": "ask_opinion",
+        "description": "询问对某个问题的看法",
+        "parameters": {
+            "question": "string (required)",
+        },
+    },
+    {
+        "name": "health_check",
+        "description": "健康检查",
+        "parameters": {},
+    },
+]
+
+
+def get_demo_a2a_skills() -> List[Dict[str, Any]]:
+    """Return a deep-ish copy of the canonical demo A2A skill list.
+
+    Callers (e.g. the demo agent's ``/a2a/skills`` endpoint) get their own
+    copies of the per-skill dicts so mutating a response never corrupts the
+    canonical source.
+    """
+    return [dict(skill) for skill in DEMO_A2A_SKILLS]
+
+
+def get_demo_a2a_skill_names() -> set:
+    """Return the set of canonical demo A2A skill names (for drift guards)."""
+    return {skill["name"] for skill in DEMO_A2A_SKILLS}
+
+
 # ============== 内置 Skills ==========
 
+
 @register_skill(
-    name="health_check",
-    description="检查 Agent 健康状态",
-    category="system",
-    agent_id="default"
+    name="health_check", description="检查 Agent 健康状态", category="system", agent_id="default"
 )
 async def skill_health_check() -> dict:
     """健康检查"""
@@ -255,10 +308,7 @@ async def skill_health_check() -> dict:
 
 
 @register_skill(
-    name="list_agents",
-    description="列出所有已知 Agent",
-    category="system",
-    agent_id="default"
+    name="list_agents", description="列出所有已知 Agent", category="system", agent_id="default"
 )
 async def skill_list_agents() -> dict:
     """列出所有已知 Agent"""
@@ -269,59 +319,42 @@ async def skill_list_agents() -> dict:
     name="query_knowledge",
     description="查询知识库获取相关信息",
     category="knowledge",
-    agent_id="ragflow_agent"
+    agent_id="ragflow_agent",
 )
 async def skill_query_knowledge(query: str, dataset_ids: List[str] = None, limit: int = 5) -> dict:
     """查询知识库"""
-    return {
-        "query": query,
-        "results": [],
-        "count": 0
-    }
+    return {"query": query, "results": [], "count": 0}
 
 
 @register_skill(
-    name="rag_chat",
-    description="使用 RAG 进行对话",
-    category="knowledge",
-    agent_id="ragflow_agent"
+    name="rag_chat", description="使用 RAG 进行对话", category="knowledge", agent_id="ragflow_agent"
 )
 async def skill_rag_chat(message: str, session_id: str = None) -> dict:
     """RAG 对话"""
-    return {
-        "reply": "回复内容",
-        "session_id": session_id
-    }
+    return {"reply": "回复内容", "session_id": session_id}
 
 
 @register_skill(
     name="ask_opinion",
     description="询问对某个问题的看法（用于多智能体讨论）",
     category="collaboration",
-    agent_id="default"
+    agent_id="default",
 )
 async def skill_ask_opinion(question: str) -> dict:
     """询问看法"""
-    return {
-        "opinion": "我的看法是..."
-    }
+    return {"opinion": "我的看法是..."}
 
 
 @register_skill(
-    name="write_plan",
-    description="将计划写入文档",
-    category="document",
-    agent_id="ragflow_agent"
+    name="write_plan", description="将计划写入文档", category="document", agent_id="ragflow_agent"
 )
 async def skill_write_plan(title: str, content: str, tags: List[str] = None) -> dict:
     """写入计划文档"""
-    return {
-        "path": f"docs/plans/{title}.md",
-        "success": True
-    }
+    return {"path": f"docs/plans/{title}.md", "success": True}
 
 
 # ============== FastAPI 集成 ==============
+
 
 def add_skills_endpoint(app, agent_id: str, agent_name: str):
     """将 Skills 端点添加到 FastAPI 应用
@@ -351,10 +384,7 @@ def add_skills_endpoint(app, agent_id: str, agent_name: str):
     async def get_skills_by_category(category: str):
         """按类别获取 Skills"""
         skills = SkillRegistry.get_by_category(category)
-        return {
-            "category": category,
-            "skills": [s.model_dump() for s in skills]
-        }
+        return {"category": category, "skills": [s.model_dump() for s in skills]}
 
 
 # 导出
@@ -365,4 +395,7 @@ __all__ = [
     "SkillRegistry",
     "register_skill",
     "add_skills_endpoint",
+    "DEMO_A2A_SKILLS",
+    "get_demo_a2a_skills",
+    "get_demo_a2a_skill_names",
 ]

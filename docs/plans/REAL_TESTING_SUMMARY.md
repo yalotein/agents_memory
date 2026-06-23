@@ -112,7 +112,7 @@ export SUPABASE_JWT_SECRET="your-jwt-secret"
 
 # Anon Key（PostgREST 使用）
 # 从环境变量或默认值获取
-export SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5MTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
+export SUPABASE_ANON_KEY="<YOUR_SUPABASE_ANON_KEY>"
 ```
 
 ### 2.2 生成 JWT Token
@@ -170,7 +170,7 @@ source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
 
 # 设置环境变量
 export SUPABASE_URL="http://localhost:3000"
-export SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5MTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
+export SUPABASE_ANON_KEY="<YOUR_SUPABASE_ANON_KEY>"
 export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
 export RAGFLOW_DATASET_IDS='["your-dataset-id"]'
 export OPENROUTER_API_KEY="YOUR_OPENROUTER_API_KEY"

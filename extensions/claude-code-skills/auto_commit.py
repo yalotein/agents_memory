@@ -12,10 +12,9 @@
     - COMMIT_INTERVAL: 自动 commit 间隔（秒）
     - AUTO_PUSH: 是否自动 push
 """
-import os
+
 import subprocess
 import logging
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -24,6 +23,33 @@ logger = logging.getLogger(__name__)
 
 # 项目根目录
 PROJECT_ROOT = Path(__file__).parent.parent.parent
+
+
+def parse_porcelain(output: str) -> List[str]:
+    """解析 ``git status --porcelain`` (v1) 的输出。
+
+    Porcelain v1 是定宽格式: 前两个字符是 XY 状态码, 第三个字符是空格,
+    其余部分是路径。不能用 ``line.strip()`` 解析, 因为那会破坏前导空格的状态码
+    (例如 ``" M file.py"``) 并误伤包含空格的路径。
+
+    对于重命名/复制 (X 为 ``R`` 或 ``C``), 路径形如 ``old -> new``,
+    取目标路径 (new)。
+
+    返回规范化后的条目列表, 每个条目为 ``"XY <path>"`` ——
+    保留了 2 字符状态码 + 空格 + 正确路径, 以便下游按状态码切片/判断。
+    """
+    entries: List[str] = []
+    for line in output.split("\n"):
+        # 仅丢弃整行换行残留; 不要 strip 掉前导的状态码空格。
+        if not line or len(line) < 4:
+            continue
+        xy = line[:2]
+        path = line[3:]
+        if xy and xy[0] in ("R", "C") and " -> " in path:
+            # 重命名/复制: 取目标路径
+            path = path.split(" -> ", 1)[1]
+        entries.append(f"{xy} {path}")
+    return entries
 
 
 class GitManager:
@@ -38,11 +64,7 @@ class GitManager:
         full_cmd = ["git"] + cmd
         logger.debug(f"Running: {' '.join(full_cmd)}")
         result = subprocess.run(
-            full_cmd,
-            cwd=self.repo_path,
-            capture_output=True,
-            text=True,
-            check=check
+            full_cmd, cwd=self.repo_path, capture_output=True, text=True, check=check
         )
         return result
 
@@ -51,24 +73,26 @@ class GitManager:
         try:
             result = self._run(["rev-parse", "--abbrev-ref", "HEAD"])
             return result.stdout.strip()
-        except:
+        except Exception:
             return "unknown"
 
     def status(self) -> dict:
         """获取仓库状态"""
         result = self._run(["status", "--porcelain"], check=False)
-        changed_files = [line.strip() for line in result.stdout.strip().split('\n') if line.strip()]
+        # 用定宽 porcelain 解析, 避免 line.strip() 破坏状态码与路径。
+        changed_files = parse_porcelain(result.stdout)
 
-        # 解析状态
-        staged = [f for f in changed_files if f.startswith('??') or f[0] in ['M', 'A', 'D']]
-        modified = [f for f in changed_files if f and f[0] in ['M', 'D', 'R']]
+        # 按状态码 (XY) 分桶, 而不是 .strip() 后猜测。
+        # X (index/staged) 列非空且非 '?'/' ' 表示已暂存。
+        untracked = [f for f in changed_files if f.startswith("?? ")]
+        staged = [f for f in changed_files if f[:2] not in ("??",) and f[0] not in (" ", "?")]
 
         return {
             "branch": self.branch,
             "changed_files": len(changed_files),
-            "staged": len(modified),
-            "untracked": len([f for f in changed_files if f.startswith('??')]),
-            "files": changed_files
+            "staged": len(staged),
+            "untracked": len(untracked),
+            "files": changed_files,
         }
 
     def add(self, files: Optional[List[str]] = None) -> bool:
@@ -102,16 +126,18 @@ class GitManager:
         """获取最近的 commits"""
         result = self._run(["log", "-n", str(n), "--pretty=format:%H|%s|%an|%ad", "--date=iso"])
         commits = []
-        for line in result.stdout.strip().split('\n'):
+        for line in result.stdout.strip().split("\n"):
             if line:
-                parts = line.split('|')
+                parts = line.split("|")
                 if len(parts) >= 4:
-                    commits.append({
-                        "hash": parts[0],
-                        "message": parts[1],
-                        "author": parts[2],
-                        "date": parts[3]
-                    })
+                    commits.append(
+                        {
+                            "hash": parts[0],
+                            "message": parts[1],
+                            "author": parts[2],
+                            "date": parts[3],
+                        }
+                    )
         return commits
 
     def has_remote(self) -> bool:
@@ -138,7 +164,9 @@ def generate_commit_message(additions: List[str], modifications: List[str]) -> s
     # 检测主要变更类型
     has_tests = any("test" in f.lower() for f in additions + modifications)
     has_docs = any("docs/" in f or "README" in f or ".md" in f for f in additions + modifications)
-    has_docker = any("docker" in f.lower() or "compose" in f.lower() for f in additions + modifications)
+    has_docker = any(
+        "docker" in f.lower() or "compose" in f.lower() for f in additions + modifications
+    )
 
     if has_tests:
         prefix = "test"
@@ -156,9 +184,9 @@ def generate_commit_message(additions: List[str], modifications: List[str]) -> s
     # 添加具体文件列表
     details = []
     if additions:
-        details.append(f"\nAdded:\n  - " + "\n  - ".join(additions[:5]))
+        details.append("\nAdded:\n  - " + "\n  - ".join(additions[:5]))
     if modifications:
-        details.append(f"\nModified:\n  - " + "\n  - ".join(modifications[:5]))
+        details.append("\nModified:\n  - " + "\n  - ".join(modifications[:5]))
 
     return f"{prefix}: {summary}" + "".join(details)
 
@@ -181,10 +209,7 @@ def auto_commit(message: str = None, push: bool = False) -> dict:
     logger.info(f"Changed files: {status['changed_files']}")
 
     if not status["files"]:
-        return {
-            "success": False,
-            "message": "No changes to commit"
-        }
+        return {"success": False, "message": "No changes to commit"}
 
     # 解析文件
     additions = [f[3:] for f in status["files"] if f.startswith("?? ")]
@@ -204,17 +229,14 @@ def auto_commit(message: str = None, push: bool = False) -> dict:
 
     # Commit
     if not git.commit(message):
-        return {
-            "success": False,
-            "message": "Commit failed"
-        }
+        return {"success": False, "message": "Commit failed"}
 
     result = {
         "success": True,
         "message": "Changes committed",
         "commit_message": message,
         "branch": git.branch,
-        "files": status["files"]
+        "files": status["files"],
     }
 
     # Push

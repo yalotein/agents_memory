@@ -10,12 +10,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-COPY requirements.demo.txt .
+# NOTE: the docker-compose build context is the repo root (.), so COPY sources
+# must be paths relative to the repo root, not relative to this Dockerfile.
+COPY extensions/testing/demo_agent/requirements.demo.txt .
 
 RUN pip install --no-cache-dir -r requirements.demo.txt
 
-# 复制 Agent 代码
-COPY demo_agent/ .
+# 复制 Agent 代码 (main.py lands at /app/main.py for `uvicorn main:app`)
+COPY extensions/testing/demo_agent/ .
 
 # 创建日志目录
 RUN mkdir -p /app/logs

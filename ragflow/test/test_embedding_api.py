@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 """Test if OpenRouter embedding API is working"""
 
+import os
 import requests
 import time
 
-API_KEY = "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"
+API_KEY = os.environ.get("OPENROUTER_API_KEY", "")
 BASE_URL = "https://openrouter.ai/api/v1"
 MODEL = "openai/text-embedding-3-small"
 
