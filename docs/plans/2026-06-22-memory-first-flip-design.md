@@ -365,8 +365,7 @@ Synthesized from this review. Each derives from a finding above.
 - [x] **T7 (SEPARATE workstream — DONE config-only, `04f77ee`)**
   — Patch RAGFlow onto the Supabase **`ragflow`** schema (config, not a rewrite). Independent of the memory
   wedge; RAGFlow end-to-end retrieval remains blocked by the embedding-bind bug (honest: `search_corpus`
-  stays mocked). Original detail below.
-- [ ] **T7 (original detail)** — Patch RAGFlow onto the Supabase **`ragflow`** schema. **It already supports Postgres** (`api/db/db_models.py`
+  stays mocked). Original plan detail retained here: RAGFlow already supports Postgres (`api/db/db_models.py`
   `DATABASE_TYPE` switch + `RetryingPooledPostgresqlDatabase`; commented `postgres:` block in
   `conf/service_conf.yaml`) — so **config, not a rewrite**: `DATABASE_TYPE=postgres`, Supabase DSN, a `ragflow`
   role + schema with `search_path=ragflow`, let RAGFlow create its tables there; migrate existing MySQL rows
@@ -427,5 +426,6 @@ remain **honestly absent / blocked** (`search_corpus` stays a mock).
   `docs/RUNBOOK_ANALYST_DOGFOOD.md`.
 - **Gates (live, env had `secrets.env`):** `ruff check` clean · `pytest` 131 passed / 10 skipped
   (skips are the absent A2A server + vector cache, expected) — incl. the memory DB suite live ·
-  `scripts/ci/smoke_live_stdio.py` exit 0, two-session cross-process persistence verified · secret
-  scan rc=0. Commit only after all gates passed.
+  `scripts/ci/smoke_live_stdio.py` exit 0, two-session cross-process persistence verified ·
+  secret scan rc=1 due to the **pre-existing** baseline in unrelated docs; this increment adds zero
+  new scanner findings.
