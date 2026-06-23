@@ -36,11 +36,11 @@ mysql:
   stale_timeout: 300
   max_allowed_packet: 1073741824
 minio:
-  user: 'rag_flow'
-  password: 'CHANGEME-minio-password-here'
-  host: 'localhost:9002'
-  secure: false 
-  skip_cert_verify: true   
+  user: 'ragflow'                       # LOCAL MOD: dedicated Pigsty MinIO user (additive)
+  password: 'CHANGEME-minio-password-here'   # injected at render from MINIO_PASSWORD
+  host: 'sss.pigsty:9000'               # LOCAL MOD: Pigsty MinIO (HTTPS, self-signed)
+  secure: true                          # LOCAL MOD: Pigsty MinIO serves HTTPS on :9000
+  skip_cert_verify: true                # self-signed sss.pigsty cert
 es:
   hosts: 'http://localhost:1200'
   username: 'elastic'

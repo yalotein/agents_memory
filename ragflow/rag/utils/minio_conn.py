@@ -38,10 +38,24 @@ class RAGFlowMinio:
             pass
 
         try:
+            # LOCAL MOD (agents_memory): honor the `secure` / `skip_cert_verify`
+            # keys from service_conf.yaml so RAGFlow can speak HTTPS to the Pigsty
+            # MinIO (self-signed `sss.pigsty` cert). Upstream hardcodes secure=False.
+            secure = bool(settings.MINIO.get("secure", False))
+            http_client = None
+            if secure and settings.MINIO.get("skip_cert_verify", False):
+                import urllib3
+                urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+                http_client = urllib3.PoolManager(
+                    cert_reqs="CERT_NONE",
+                    timeout=urllib3.Timeout(connect=10, read=60),
+                    retries=urllib3.Retry(total=3, backoff_factor=0.2),
+                )
             self.conn = Minio(settings.MINIO["host"],
                               access_key=settings.MINIO["user"],
                               secret_key=settings.MINIO["password"],
-                              secure=False
+                              secure=secure,
+                              http_client=http_client,
                               )
         except Exception:
             logging.exception(
