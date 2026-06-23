@@ -90,8 +90,9 @@ def test_registered_tool_list_leads_with_memory_verbs():
     # All memory verbs appear, in order, before anything else.
     assert names[: len(memory_verbs)] == memory_verbs
 
-    # search_corpus exists, is the ONLY retrieval verb, and is strictly last.
-    assert names[-1] == "search_corpus"
+    # search_corpus and search_memory exist and are strictly last (retrieval verbs).
+    assert names[-2:] == ["search_memory", "search_corpus"]
+    assert names.count("search_memory") == 1
     assert names.count("search_corpus") == 1
     # No search/retrieve/query verb sits above the memory verbs.
     first_search_idx = min(
@@ -427,13 +428,32 @@ def test_remember_cross_tenant_is_isolated(tools, api_key):
 
 
 @requires_db
-def test_search_corpus_is_mock_but_authenticated(tools, api_key):
+def test_search_corpus_mock_fallback_when_unconfigured(tools, api_key):
     res = tools["search_corpus"](query="flange radial extension", top_k=2, api_key=api_key)
     assert not _is_error(res)
-    assert res["mock"] is True
+    assert res["source"] == "mock"
     assert res["query"] == "flange radial extension"
     assert len(res["results"]) == 2
     assert res["results"][0]["source_ref"].startswith("MOCK-DOC-")
+
+
+@requires_db
+def test_search_corpus_still_mock_when_dataset_given_but_no_ragflow_key(tools, api_key):
+    # dataset_id present but RAGFLOW_API_KEY absent in test env -> must degrade to mock.
+    res = tools["search_corpus"](
+        query="flange radial extension", top_k=2, dataset_id="some-dataset", api_key=api_key
+    )
+    assert not _is_error(res)
+    assert res["source"] == "mock"
+    assert len(res["results"]) == 2
+
+
+@requires_db
+def test_search_memory_degraded_when_index_not_configured(tools, api_key):
+    res = tools["search_memory"](query="pytest", top_k=3, api_key=api_key)
+    assert not _is_error(res)
+    assert res["degraded"] is True
+    assert res["results"] == []
 
 
 # --------------------------------------------------------------------------

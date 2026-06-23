@@ -30,7 +30,10 @@ all SQL is schema-qualified to ``agents_memory`` regardless.
 from __future__ import annotations
 
 import uuid as _uuid
+import atexit
+import logging
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -51,7 +54,23 @@ from .errors import (
     ValidationError,
 )
 
+logger = logging.getLogger(__name__)
+
 SCHEMA = "agents_memory"
+
+# Best-effort background projection into the RAGFlow semantic index.  A small
+# fixed pool keeps the number of concurrent OpenRouter embedding calls bounded.
+_INDEX_WORKERS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ragflow-index-")
+
+
+def _shutdown_index_workers() -> None:
+    try:
+        _INDEX_WORKERS.shutdown(wait=False)
+    except Exception:
+        pass
+
+
+atexit.register(_shutdown_index_workers)
 
 # Verbs written to the event log. Kept small + explicit (positioning: memory
 # verbs first). event_version pins the payload schema for future upcasting.
@@ -208,34 +227,75 @@ class MemoryRepo:
     # -- construction -------------------------------------------------------
 
     @classmethod
-    def from_env(cls, *, connect_timeout: int = 5) -> MemoryRepo:
+    def from_env(
+        cls,
+        *,
+        connect_timeout: int = 5,
+        index: "RagflowIndex | None" = None,
+    ) -> MemoryRepo:
         url = resolve_dsn(APP_DSN_ENV)
-        return cls.from_url(url, connect_timeout=connect_timeout)
+        return cls.from_url(url, connect_timeout=connect_timeout, index=index)
 
     @classmethod
-    def from_url(cls, url: str, *, connect_timeout: int = 5) -> MemoryRepo:
+    def from_url(
+        cls,
+        url: str,
+        *,
+        connect_timeout: int = 5,
+        index: "RagflowIndex | None" = None,
+    ) -> MemoryRepo:
         engine = sa.create_engine(
             url,
             future=True,
             pool_pre_ping=True,
-            # Defence in depth: pin search_path on every connection even though
-            # the am_app role already defaults to it; and bound the connect so a
-            # dead DSN surfaces a structured error fast instead of hanging.
             connect_args={
                 "options": f"-csearch_path={SCHEMA}",
                 "connect_timeout": connect_timeout,
             },
         )
-        return cls(engine)
+        return cls(engine, index=index)
 
     @classmethod
-    def bound(cls, connection: sa.Connection) -> MemoryRepo:
+    def bound(
+        cls,
+        connection: sa.Connection,
+        *,
+        index: "RagflowIndex | None" = None,
+    ) -> MemoryRepo:
         """Build a repo that runs inside an existing (test) transaction."""
-        return cls(bind=connection)
+        return cls(bind=connection, index=index)
 
     def dispose(self) -> None:
         if self._engine is not None:
             self._engine.dispose()
+
+    def _project_to_index(
+        self,
+        fn_name: str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
+        """Fire a best-effort RAGFlow index projection off the critical path.
+
+        The authoritative Postgres write has already committed; this is purely
+        derived-state maintenance.  Failures are logged and swallowed so a down
+        or slow RAGFlow can never fail a memory write.
+        """
+        if self._index is None or getattr(self._index, "is_noop", False):
+            return
+
+        def _run() -> None:
+            try:
+                getattr(self._index, fn_name)(*args, **kwargs)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(
+                    "RAGFlow index projection %s failed (best-effort): %s",
+                    fn_name,
+                    exc,
+                    exc_info=False,
+                )
+
+        _INDEX_WORKERS.submit(_run)
 
     # -- low-level txn / error mapping --------------------------------------
 
@@ -404,6 +464,19 @@ class MemoryRepo:
                         "status": status,
                     },
                 )
+        if created:
+            self._project_to_index(
+                "upsert_memory",
+                scope.tenant,
+                event_id,
+                summary,
+                {
+                    "namespace": scope.namespace,
+                    "thread_id": scope.thread_id,
+                    "kind": "finding",
+                    "status": status,
+                },
+            )
         return {"event_id": event_id, "summary": summary, "status": status}
 
     def record_ruled_out(
@@ -442,6 +515,19 @@ class MemoryRepo:
                         "reason": reason,
                     },
                 )
+        if created:
+            self._project_to_index(
+                "upsert_memory",
+                scope.tenant,
+                event_id,
+                direction,
+                {
+                    "namespace": scope.namespace,
+                    "thread_id": scope.thread_id,
+                    "kind": "ruled_out",
+                    "reason": reason,
+                },
+            )
         return {"event_id": event_id, "direction": direction, "reason": reason}
 
     def record_claim_provenance(
@@ -509,35 +595,59 @@ class MemoryRepo:
                     result["content_id"] = (
                         str(existing[1]) if existing[1] is not None else None
                     )
-                return result
+            else:
+                # raw quote -> claim_content (the only PII home)
+                content_id: str | None = None
+                if quote is not None:
+                    content_id = conn.execute(
+                        text(
+                            f"""
+                            INSERT INTO {SCHEMA}.claim_content (content)
+                            VALUES (:content)
+                            RETURNING id
+                            """
+                        ),
+                        {"content": quote},
+                    ).scalar_one()
+                    content_id = str(content_id)
 
-            # raw quote -> claim_content (the only PII home)
-            content_id: str | None = None
-            if quote is not None:
-                content_id = conn.execute(
+                # optional sources projection row (FK target for provenance)
+                source_id: str | None = None
+                if source_ref:
+                    source_id = conn.execute(
+                        text(
+                            f"""
+                            INSERT INTO {SCHEMA}.sources
+                                (investigation_id, tenant, user_id, event_id,
+                                 source_ref, source_version)
+                            VALUES
+                                (:investigation_id, :tenant, :user_id, :event_id,
+                                 :source_ref, :source_version)
+                            ON CONFLICT (event_id) DO NOTHING
+                            RETURNING id
+                            """
+                        ),
+                        {
+                            **scope.as_params(),
+                            "event_id": event_id,
+                            "source_ref": source_ref,
+                            "source_version": source_version,
+                        },
+                    ).scalar_one_or_none()
+                    source_id = str(source_id) if source_id is not None else None
+
+                provenance_id = conn.execute(
                     text(
                         f"""
-                        INSERT INTO {SCHEMA}.claim_content (content)
-                        VALUES (:content)
-                        RETURNING id
-                        """
-                    ),
-                    {"content": quote},
-                ).scalar_one()
-                content_id = str(content_id)
-
-            # optional sources projection row (FK target for provenance)
-            source_id: str | None = None
-            if source_ref:
-                source_id = conn.execute(
-                    text(
-                        f"""
-                        INSERT INTO {SCHEMA}.sources
-                            (investigation_id, tenant, user_id, event_id,
-                             source_ref, source_version)
+                        INSERT INTO {SCHEMA}.claim_provenance
+                            (investigation_id, tenant, user_id, event_id, claim,
+                             source_id, source_version, locator, patent_claim_no,
+                             stance, confidence, jurisdiction, content_id)
                         VALUES
-                            (:investigation_id, :tenant, :user_id, :event_id,
-                             :source_ref, :source_version)
+                            (:investigation_id, :tenant, :user_id, :event_id, :claim,
+                             :source_id, :source_version, CAST(:locator_json AS jsonb),
+                             :patent_claim_no, :stance, :confidence, :jurisdiction,
+                             :content_id)
                         ON CONFLICT (event_id) DO NOTHING
                         RETURNING id
                         """
@@ -545,47 +655,36 @@ class MemoryRepo:
                     {
                         **scope.as_params(),
                         "event_id": event_id,
-                        "source_ref": source_ref,
+                        "claim": claim,
+                        "source_id": source_id,
                         "source_version": source_version,
+                        "locator_json": _json(locator),
+                        "patent_claim_no": patent_claim_no,
+                        "stance": stance,
+                        "confidence": confidence,
+                        "jurisdiction": jurisdiction,
+                        "content_id": content_id,
                     },
-                ).scalar_one_or_none()
-                source_id = str(source_id) if source_id is not None else None
+                ).scalar_one()
 
-            provenance_id = conn.execute(
-                text(
-                    f"""
-                    INSERT INTO {SCHEMA}.claim_provenance
-                        (investigation_id, tenant, user_id, event_id, claim,
-                         source_id, source_version, locator, patent_claim_no,
-                         stance, confidence, jurisdiction, content_id)
-                    VALUES
-                        (:investigation_id, :tenant, :user_id, :event_id, :claim,
-                         :source_id, :source_version, CAST(:locator_json AS jsonb),
-                         :patent_claim_no, :stance, :confidence, :jurisdiction,
-                         :content_id)
-                    ON CONFLICT (event_id) DO NOTHING
-                    RETURNING id
-                    """
-                ),
+                result["provenance_id"] = str(provenance_id)
+                result["content_id"] = content_id
+                result["source_id"] = source_id
+
+        if created:
+            self._project_to_index(
+                "upsert_memory",
+                scope.tenant,
+                event_id,
+                claim,
                 {
-                    **scope.as_params(),
-                    "event_id": event_id,
-                    "claim": claim,
-                    "source_id": source_id,
-                    "source_version": source_version,
-                    "locator_json": _json(locator),
-                    "patent_claim_no": patent_claim_no,
+                    "namespace": scope.namespace,
+                    "thread_id": scope.thread_id,
+                    "kind": "claim_provenance",
                     "stance": stance,
-                    "confidence": confidence,
-                    "jurisdiction": jurisdiction,
-                    "content_id": content_id,
                 },
-            ).scalar_one()
-
-            result["provenance_id"] = str(provenance_id)
-            result["content_id"] = content_id
-            result["source_id"] = source_id
-            return result
+            )
+        return result
 
     # -- public API: reads --------------------------------------------------
 
@@ -869,6 +968,29 @@ class MemoryRepo:
             )
         return out
 
+    def search_index(
+        self,
+        tenant: str,
+        question: str,
+        *,
+        top_k: int = 3,
+        threshold: float = 0.0,
+    ) -> dict[str, Any]:
+        """Search the derived RAGFlow memory index for *tenant*.
+
+        Returns a dict with ``results`` (list) and an honest ``degraded`` flag
+        when no index is configured or RAGFlow is unreachable.  The tenant filter
+        is structurally enforced by the index client.
+        """
+        if self._index is None or getattr(self._index, "is_noop", False):
+            return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
+        try:
+            results = self._index.search(tenant, question, top_k=top_k, threshold=threshold)
+            return {"degraded": False, "results": results}
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("search_index failed for tenant %r: %s", tenant, exc)
+            return {"degraded": True, "reason": "ragflow_search_failed", "results": []}
+
     # -----------------------------------------------------------------------
     # General memory verbs (agent-agnostic remember / recall / forget).
     # -----------------------------------------------------------------------
@@ -911,7 +1033,7 @@ class MemoryRepo:
         }
 
         with self._begin() as conn:
-            event_id, _ = self._append_event(
+            event_id, created = self._append_event(
                 conn,
                 scope,
                 self.VERB_MEMORY,
@@ -978,15 +1100,29 @@ class MemoryRepo:
                     },
                 ).first()
 
-            return {
-                "memory_id": str(memory_row[0]),
-                "event_id": str(event_id),
-                "namespace": scope.namespace,
-                "thread_id": scope.thread_id,
-                "kind": kind,
-                "status": status,
-                "created_at": memory_row[1].isoformat() if memory_row[1] else None,
-            }
+        if created:
+            self._project_to_index(
+                "upsert_memory",
+                scope.tenant,
+                event_id,
+                content.strip(),
+                {
+                    "namespace": scope.namespace,
+                    "thread_id": scope.thread_id,
+                    "kind": kind,
+                    "status": status,
+                },
+            )
+
+        return {
+            "memory_id": str(memory_row[0]),
+            "event_id": str(event_id),
+            "namespace": scope.namespace,
+            "thread_id": scope.thread_id,
+            "kind": kind,
+            "status": status,
+            "created_at": memory_row[1].isoformat() if memory_row[1] else None,
+        }
 
     def recall_memories(
         self,

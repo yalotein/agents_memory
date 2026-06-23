@@ -59,6 +59,7 @@ from .errors import (
     MemoryErrorDetail,
     MemoryStoreUnavailable,
 )
+from .ragflow_index import RagflowIndex
 from .repo import MemoryRepo, Scope
 
 SCHEMA = "agents_memory"
@@ -227,6 +228,7 @@ TOOL_ORDER: tuple[str, ...] = (
     "forget",
     "recall_latest",
     "list_my_memory",
+    "search_memory",
     "search_corpus",
 )
 
@@ -245,7 +247,8 @@ def build_server(
     from mcp.server.fastmcp import FastMCP
 
     if repo is None:
-        repo = MemoryRepo.from_env()
+        index = RagflowIndex.from_env()
+        repo = MemoryRepo.from_env(index=index)
     resolver = KeyResolver(repo)
 
     mcp = FastMCP(name)
@@ -630,44 +633,115 @@ def build_server(
             },
         )
 
-    # -- 13. search_corpus (MOCK — registered LAST, below the memory verbs) -
+    # -- 13. search_memory --------------------------------------------------
+    @mcp.tool(
+        name="search_memory",
+        description=(
+            "Semantic search across the AGENT'S OWN memory index (not the document "
+            "corpus). Use this to find prior reasoning, preferences, facts, or "
+            "decisions that relate to the current question. Returns an honest "
+            "degraded flag if the RAGFlow index is not configured or unreachable."
+        ),
+    )
+    def search_memory(
+        query: str,
+        top_k: int = 3,
+        threshold: float = 0.0,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        key = api_key or os.environ.get(API_KEY_ENV)
+        return _guard(
+            resolver,
+            key,
+            lambda ident: repo.search_index(
+                ident.tenant,
+                query,
+                top_k=top_k,
+                threshold=threshold,
+            ),
+        )
+
+    # -- 14. search_corpus (thin proxy to RAGFlow artifact retrieval) -------
     @mcp.tool(
         name="search_corpus",
         description=(
-            "Search the document corpus for passages relevant to a query. "
-            "NOTE (P1): this is a MOCK returning canned results — the real "
-            "RAGFlow-backed retrieval proxy is deferred to a later phase. "
-            "Retrieval is a secondary capability here; the headline of this "
-            "server is memory + provenance. When a search result is worth "
-            "keeping, follow up with `record_claim_provenance` to pin it to a "
-            "claim so it persists across sessions."
+            "Search the document/artifact corpus for passages relevant to a query. "
+            "This is a thin proxy to RAGFlow's own retrieval (port 9380); pass a "
+            "RAGFlow dataset_id to scope the search. If RAGFlow is not configured, "
+            "it falls back to a small mock response so the tool contract stays "
+            "stable. Results are tagged with source='ragflow_corpus'."
         ),
     )
     def search_corpus(
         query: str,
         top_k: int = 3,
+        dataset_id: str | None = None,
         api_key: str | None = None,
     ) -> dict[str, Any]:
-        # Auth is still enforced (same identity gate) so the mock behaves like the
-        # real tool will; the body is canned and never touches the store.
-        def _mock(_ident: Identity) -> dict[str, Any]:
-            n = max(0, min(int(top_k), 5))
-            hits = [
-                {
-                    "rank": i + 1,
-                    "source_ref": f"MOCK-DOC-{i + 1}",
-                    "snippet": (
-                        f"[mock result {i + 1}] passage relevant to {query!r} "
-                        "(real RAGFlow retrieval is deferred to P2)"
-                    ),
-                    "score": round(0.9 - i * 0.1, 3),
-                }
-                for i in range(n)
-            ]
-            return {"query": query, "mock": True, "results": hits}
-
         key = api_key or os.environ.get(API_KEY_ENV)
-        return _guard(resolver, key, _mock)
+        ragflow_key = os.environ.get("RAGFLOW_API_KEY")
+        ragflow_base = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380")
+
+        def _work(ident: Identity) -> dict[str, Any]:
+            if not ragflow_key or not dataset_id:
+                # Degraded / unconfigured: return the stable mock contract.
+                n = max(0, min(int(top_k), 5))
+                return {
+                    "query": query,
+                    "source": "mock",
+                    "results": [
+                        {
+                            "rank": i + 1,
+                            "source_ref": f"MOCK-DOC-{i + 1}",
+                            "snippet": (
+                                f"[mock result {i + 1}] passage relevant to {query!r} "
+                                "(real RAGFlow retrieval is deferred to P2)"
+                            ),
+                            "score": round(0.9 - i * 0.1, 3),
+                        }
+                        for i in range(n)
+                    ],
+                }
+
+            try:
+                import httpx
+                resp = httpx.post(
+                    f"{ragflow_base}/api/v1/retrieval",
+                    headers={"Authorization": f"Bearer {ragflow_key}"},
+                    json={
+                        "dataset_ids": [dataset_id],
+                        "question": query,
+                        "page_size": top_k,
+                        "similarity_threshold": 0.0,
+                    },
+                    timeout=60,
+                )
+                resp.raise_for_status()
+                data = resp.json().get("data") or {}
+                chunks = data.get("chunks") or []
+                return {
+                    "query": query,
+                    "source": "ragflow_corpus",
+                    "results": [
+                        {
+                            "rank": i + 1,
+                            "source_ref": c.get("document_keyword") or c.get("docnm_kwd", ""),
+                            "snippet": (c.get("content") or "")[:400],
+                            "score": c.get("similarity", 0.0),
+                        }
+                        for i, c in enumerate(chunks[:top_k])
+                    ],
+                }
+            except Exception as exc:  # noqa: BLE001
+                return {
+                    "query": query,
+                    "source": "ragflow_corpus",
+                    "degraded": True,
+                    "reason": f"ragflow_retrieval_failed: {type(exc).__name__}: {exc}",
+                    "results": [],
+                }
+
+        return _guard(resolver, key, _work)
 
     return mcp
 
