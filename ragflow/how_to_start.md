@@ -2,11 +2,11 @@
 
 ### 1) 后端（源码方式启动，HTTP 9380）
 
-在 `ragflow/` 目录下（也就是 `/home/xiaozhou/Projects/ragflow`）：
+在 `ragflow/` 目录下（也就是 `$RAGFLOW_DIR`）：
 
 ```bash
 docker compose -f docker/docker-compose-base.yml up -d
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 export PYTHONPATH=$(pwd)
 bash docker/launch_backend_service.sh
 
@@ -31,7 +31,7 @@ python api/ragflow_server.py
 #### 2.1 安装依赖并启动
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow/knowledge/frontend-vue
+cd $RAGFLOW_DIR/knowledge/frontend-vue
 
 pnpm install
 
@@ -49,7 +49,7 @@ pnpm dev
 1) 构建 Vue dist：
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow/knowledge/frontend-vue
+cd $RAGFLOW_DIR/knowledge/frontend-vue
 pnpm build
 ```
 
@@ -58,7 +58,7 @@ pnpm build
 ```bash
 export RAGFLOW_SERVE_FRONTEND=1
 # 可选：自定义 dist 目录（默认 ragflow/knowledge/frontend-vue/dist）
-# export RAGFLOW_FRONTEND_DIST="/home/xiaozhou/Projects/ragflow/knowledge/frontend-vue/dist"
+# export RAGFLOW_FRONTEND_DIST="$RAGFLOW_DIR/knowledge/frontend-vue/dist"
 
 # 启动后端（按你的方式）
 ```
@@ -96,8 +96,8 @@ pnpm dev
 在 `ragflow/` 目录下启动 MCP server（**必须使用 `ragflow` conda 环境**，不要在 `base` 环境里启动）：
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+cd $RAGFLOW_DIR
+source $CONDA_PREFIX/bin/activate ragflow
 export PYTHONPATH=$(pwd)
 
 # streamable-http: http://127.0.0.1:9382/mcp/
@@ -155,16 +155,16 @@ sudo sysctl -p
 
 LangChain Agent 提供了增强的 RAG 对话能力，支持查询优化、缓存和状态管理。
 
-**位置**: `/home/xiaozhou/Projects/ragflow/langchain_agent/`
+**位置**: `$RAGFLOW_DIR/langchain_agent/`
 
 #### 5.1 快速开始
 
 ```bash
 # 1. 进入 LangChain Agent 目录
-cd /home/xiaozhou/Projects/ragflow/langchain_agent
+cd $RAGFLOW_DIR/langchain_agent
 
 # 2. 激活 ragflow 环境
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 
 # 3. 设置 Python 路径
 export PYTHONPATH=$(pwd)
@@ -202,10 +202,10 @@ export ALLOW_DESTRUCTIVE_TOOLS=false
 
 ```bash
 # 进入 LangChain Agent 目录
-cd /home/xiaozhou/Projects/ragflow/langchain_agent
+cd $RAGFLOW_DIR/langchain_agent
 
 # 激活环境
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 export PYTHONPATH=$(pwd)
 
 # 启动服务

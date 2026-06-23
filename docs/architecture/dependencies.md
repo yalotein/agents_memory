@@ -20,7 +20,7 @@ This page adds the concrete `pip-audit` evidence and refreshes the `anthropic` r
 
 ### IMPORTANT caveat — wrong interpreter
 
-The audit ran against the **base Anaconda interpreter** (`/home/frankji/Softwares/anaconda3/bin/python`,
+The audit ran against the **base Anaconda interpreter** (`$CONDA_PREFIX/bin/python`,
 Python 3.13.9), **not** the project's `ragflow` conda env (Python 3.11). That env is **not present on
 this machine** (`conda env list` shows no `ragflow`), and the project's own dependencies are not
 installed in the base env — notably `anthropic` is **not importable** here

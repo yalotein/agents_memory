@@ -14,7 +14,7 @@ agents_memory/
 │   ├── memory.md             ★ authoritative memory design
 │   ├── todo.md               ★ MCP × skills × orchestrator roadmap (Phases 0–4)
 │   ├── RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md  ★ agent optimization design (Phases 1–3)
-│   ├── how_to_start.md       run guide (⚠ machine-specific /home/xiaozhou paths)
+│   ├── how_to_start.md       run guide (⚠ machine-specific <previous-dev-machine-paths> paths)
 │   └── {LEGACY_NEXT,MIGRATION_VUE,TIMEOUT_CONFIG_CHANGES}.md  local-mod notes (some stale)
 │
 ├── extensions/               ✅ the custom code that makes this "agents_memory", not plain RAGFlow

@@ -477,7 +477,7 @@ python3 monitor_server.py --output server_metrics.jsonl --verbose
 
 ## Appendix: Log File Reference
 
-All detailed logs available in `/home/xiaozhou/Projects/ragflow/test/`:
+All detailed logs available in `$RAGFLOW_DIR/test/`:
 
 ### Upload Logs
 - `20251210140703_909126_csv.csv_upload.log`

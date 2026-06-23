@@ -29,7 +29,7 @@ pkill -f "ragflow_server"
 pkill -f "task_executor"
 
 # 2. 重新启动
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 source .venv/bin/activate
 export PYTHONPATH=$(pwd)
 
@@ -43,7 +43,7 @@ python api/ragflow_server.py &
 ### 方式2: 使用启动脚本
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 ./start_ragflow_extended_timeout.sh
 ```
 

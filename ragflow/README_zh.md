@@ -344,7 +344,7 @@ docker build --platform linux/amd64 -f Dockerfile -t infiniflow/ragflow:nightly 
 6. 启动后端服务：
 
    ```bash
-   # source .venv/bin/activate  source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+   # source .venv/bin/activate  source $CONDA_PREFIX/bin/activate ragflow
    export PYTHONPATH=$(pwd)
    bash docker/launch_backend_service.sh
    ```

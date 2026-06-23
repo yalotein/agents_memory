@@ -62,7 +62,7 @@ file is the **holistic structural verdict + a concrete fix plan**.
 
 ### Within-file style & idioms — 2 High, 6 Med, 3 Low
 - **STY-01 (H)** no lint/format baseline anywhere. **STY-04 (H)** hardcoded secrets/creds in source (`setup_provisioning.py:15-19`, `supabase_login.py:14-15`).
-- **STY-02 (M)** two type-hint eras coexist. **STY-03 (M)** bare `except:` (`auto_commit.py:54`, `interactive_test.py:224/245/271`). **STY-05 (M)** hardcoded `/home/xiaozhou` report paths. **STY-06 (M)** no bilingual-language convention (Chinese docstrings, hardcoded Chinese replies). **STY-07 (M)** library code logs via `print()`/emoji. **STY-08 (M)** deprecated `datetime.utcnow()` / `@app.on_event`.
+- **STY-02 (M)** two type-hint eras coexist. **STY-03 (M)** bare `except:` (`auto_commit.py:54`, `interactive_test.py:224/245/271`). **STY-05 (M)** hardcoded a previous developer's machine-specific paths report paths. **STY-06 (M)** no bilingual-language convention (Chinese docstrings, hardcoded Chinese replies). **STY-07 (M)** library code logs via `print()`/emoji. **STY-08 (M)** deprecated `datetime.utcnow()` / `@app.on_event`.
 - **STY-09 (L)** `str = None` instead of `str | None = None`. **STY-10 (L)** naming/dead-code nits (`class span` lowercase, unused `e`, `skipif(True)`, stale co-author). **STY-11 (L)** pervasive function-local imports.
 
 ### Tooling & config hygiene — 4 High, 2 Med, 1 Low

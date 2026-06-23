@@ -8,15 +8,15 @@
     "cleanup": false,
     "skip_annotations": false,
     "test_files": [
-      "/home/xiaozhou/Projects/test_files/csv.csv",
-      "/home/xiaozhou/Projects/test_files/figure.png",
-      "/home/xiaozhou/Projects/test_files/pdf.pdf",
-      "/home/xiaozhou/Projects/test_files/word.docx"
+      "$TEST_FILES_DIR/csv.csv",
+      "$TEST_FILES_DIR/figure.png",
+      "$TEST_FILES_DIR/pdf.pdf",
+      "$TEST_FILES_DIR/word.docx"
     ],
     "web_auth_obtained": true,
     "tools_count": 49,
     "dataset_id": "2215024200f011f1bfe8ac1f6b488f57",
-    "test_file": "/home/xiaozhou/Projects/test_files/pdf.pdf",
+    "test_file": "$TEST_FILES_DIR/pdf.pdf",
     "document_id": "41d119fe00f011f1becbac1f6b488f57",
     "document_ids": [
       "221f702400f011f18c1eac1f6b488f57",
@@ -103,7 +103,7 @@
       "ok": true,
       "latency_ms": 69,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/csv.csv",
+        "test_file": "$TEST_FILES_DIR/csv.csv",
         "json": {
           "code": 0,
           "data": [
@@ -446,7 +446,7 @@
       "ok": true,
       "latency_ms": 33,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/csv.csv",
+        "test_file": "$TEST_FILES_DIR/csv.csv",
         "json": {
           "code": 0,
           "data": {
@@ -1297,7 +1297,7 @@
       "ok": true,
       "latency_ms": 26,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/csv.csv",
+        "test_file": "$TEST_FILES_DIR/csv.csv",
         "json": {
           "code": 0,
           "data": {
@@ -1469,7 +1469,7 @@
       "ok": true,
       "latency_ms": 89,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/csv.csv",
+        "test_file": "$TEST_FILES_DIR/csv.csv",
         "json": {
           "code": 0,
           "data": [
@@ -1624,7 +1624,7 @@
       "ok": true,
       "latency_ms": 103,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/figure.png",
+        "test_file": "$TEST_FILES_DIR/figure.png",
         "json": {
           "code": 0,
           "data": [
@@ -1957,7 +1957,7 @@
       "ok": true,
       "latency_ms": 44,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/figure.png",
+        "test_file": "$TEST_FILES_DIR/figure.png",
         "json": {
           "code": 0,
           "data": {
@@ -2895,7 +2895,7 @@
       "ok": true,
       "latency_ms": 23,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/figure.png",
+        "test_file": "$TEST_FILES_DIR/figure.png",
         "json": {
           "code": 0,
           "data": {
@@ -3067,7 +3067,7 @@
       "ok": true,
       "latency_ms": 128,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/figure.png",
+        "test_file": "$TEST_FILES_DIR/figure.png",
         "json": {
           "code": 0,
           "data": [
@@ -3222,7 +3222,7 @@
       "ok": true,
       "latency_ms": 263,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/pdf.pdf",
+        "test_file": "$TEST_FILES_DIR/pdf.pdf",
         "json": {
           "code": 0,
           "data": [
@@ -3325,7 +3325,7 @@
       "ok": false,
       "latency_ms": null,
       "detail": {
-        "test_file": "/home/xiaozhou/Projects/test_files/pdf.pdf",
+        "test_file": "$TEST_FILES_DIR/pdf.pdf",
         "dataset_id": "2215024200f011f1bfe8ac1f6b488f57",
         "document_id": "41d119fe00f011f1becbac1f6b488f57",
         "last_state": "FAIL",

@@ -4,14 +4,14 @@
 set -e
 
 # Activate conda environment
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 
-TEST_DIR="/home/xiaozhou/Projects/ragflow/test"
+TEST_DIR="$RAGFLOW_DIR/test"
 MONITOR_SCRIPT="$TEST_DIR/monitor_server.py"
 METRICS_FILE="$TEST_DIR/server_metrics.jsonl"
 MONITOR_PID_FILE="$TEST_DIR/.monitor.pid"
 
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 
 # Clean up old files
 echo "🧹 Cleaning up old test files..."

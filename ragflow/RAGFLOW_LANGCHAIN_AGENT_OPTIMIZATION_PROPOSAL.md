@@ -68,7 +68,7 @@
 
 ### 架构概览
 
-您的实现位于 `/home/xiaozhou/Projects/ragflow/langchain_agent/`，主要文件：
+您的实现位于 `$RAGFLOW_DIR/langchain_agent/`，主要文件：
 
 ```
 langchain_agent/
@@ -2367,7 +2367,7 @@ https://github.com/infiniflow/ragflow (最新版)
 ### 🚀 最终执行总结
 
 **执行日期**: 2025-03-12
-**执行环境**: `/home/xiaozhou/Projects/ragflow/langchain_agent`
+**执行环境**: `$RAGFLOW_DIR/langchain_agent`
 **Python 环境**: Python 3.10.19 (虚拟环境: `.venv`)
 **执行状态**: ✅ **100% 完成 - 所有测试通过**
 
@@ -2541,9 +2541,9 @@ agent = create_enhanced_agent(
 
 ```bash
 # 所有测试 100% 通过！
-cd /home/xiaozhou/Projects/ragflow
-/home/xiaozhou/Projects/ragflow/.venv/bin/python langchain_agent/tests/run_mvp_tests.py
-/home/xiaozhou/Projects/ragflow/.venv/bin/python langchain_agent/tests/test_langchain_agent.py
+cd $RAGFLOW_DIR
+$RAGFLOW_DIR/.venv/bin/python langchain_agent/tests/run_mvp_tests.py
+$RAGFLOW_DIR/.venv/bin/python langchain_agent/tests/test_langchain_agent.py
 ```
 
 ### 🎉 结论
@@ -2724,10 +2724,10 @@ agent = create_enhanced_agent(
 
 ```bash
 # 运行所有测试
-/home/xiaozhou/Projects/ragflow/.venv/bin/python langchain_agent/tests/test_langchain_agent.py
+$RAGFLOW_DIR/.venv/bin/python langchain_agent/tests/test_langchain_agent.py
 
 # 运行 MVP 测试
-/home/xiaozhou/Projects/ragflow/.venv/bin/python langchain_agent/tests/run_mvp_tests.py
+$RAGFLOW_DIR/.venv/bin/python langchain_agent/tests/run_mvp_tests.py
 ```
 
 ### ⚠️ 已知限制

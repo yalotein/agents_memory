@@ -212,7 +212,7 @@ Use `--force-with-lease`, never plain force. Record restore commands in this fil
 
 > The load-bearing fix. DoD: `pip install -e .[dev]` works, `python -c "import
 > extensions.custom_services.langchain_agent.unified_cache"` works, `ruff check .` runs, no
-> `/home/xiaozhou` in executable scripts/tests, and pytest collection is scoped away from vendored
+> a previous developer's machine-specific paths in executable scripts/tests, and pytest collection is scoped away from vendored
 > live-network tests.
 
 Minimum P1 evidence:
@@ -229,7 +229,7 @@ pytest --collect-only tests extensions/testing
 | pkg-rename-custom-services | `git mv extensions/custom-services → custom_services` | S/med | no `extensions/custom-services` ref outside docs |
 | pkg-init-files | Add the `__init__.py` set (incl. **`extensions/a2a/__init__.py`** — needed for P2 importorskip [critic]) | S/low | all target `__init__.py` exist |
 | pkg-pyproject | Root `pyproject.toml` (PEP621 + setuptools find + `[tool.ruff]` + `[tool.pytest.ini_options]`); deps limited to grep-confirmed imports; pytest `testpaths=["tests","extensions/testing"]`, `norecursedirs=["ragflow","supabase-project"]`, `asyncio_mode=auto`, and e2e marker | M/low | editable install + import smoke + `ruff check .` + scoped collect-only all run |
-| tool-dehardcode-runtime-paths | `REPO_ROOT` via `git rev-parse`; env-configurable conda/ragflow dir; remove executable `/home/xiaozhou` and 8008 assumptions from start/stop scripts, `tests/test_real_a2a.py`, `ragflow/configure_timeout.sh`, and active tests | M/med | `rg '/home/xiaozhou|8008' scripts tests extensions/testing ragflow/configure_timeout.sh` has only historical docs/expected fixtures; `bash -n` ok |
+| tool-dehardcode-runtime-paths | `REPO_ROOT` via `git rev-parse`; env-configurable conda/ragflow dir; remove executable a previous developer's machine-specific paths and 8008 assumptions from start/stop scripts, `tests/test_real_a2a.py`, `ragflow/configure_timeout.sh`, and active tests | M/med | `rg 'a previous developer's machine-specific paths|8008' scripts tests extensions/testing ragflow/configure_timeout.sh` has only historical docs/expected fixtures; `bash -n` ok |
 | tool-env-config-cache-ratelimit | Single env-overridable Redis URL + tunables; **+ unset-env regression check** [critic] | M/med | `CACHE_REDIS_URL` override works **and** unset → original default preserved |
 | docs-sync-packaging | Update architecture/docs for package rename, runtime paths, and pytest scope | S/low | `component-status.md`, `repository-layout.md`, `agent-services.md`, and `testing-and-development.md` reflect the new paths/scope |
 
@@ -476,7 +476,7 @@ Workflow `p1-packaging` (5 agents). Evidence (verifier `overall_pass: true`): `p
 → rc=0 (`agents-memory 0.1.0`); `import extensions.custom_services.langchain_agent.unified_cache`
 → import-ok (stays stdlib-only); `ruff check .` runs (50 findings, broad fix deferred to P5);
 `pytest --collect-only` → 71 collected, **0 errors**; `pytest tests/test_cache_config.py tests/security`
-→ 34 passed; `rg '/home/xiaozhou|8008'` and `rg 'custom-services'` (non-doc) → clean; `bash -n` ok.
+→ 34 passed; `rg 'a previous developer's machine-specific paths|8008'` and `rg 'custom-services'` (non-doc) → clean; `bash -n` ok.
 - **Done:** `git mv custom-services→custom_services`; `__init__.py` set incl. `extensions/a2a/__init__.py`;
   root `pyproject.toml` (PEP621 + setuptools find `extensions*` + `[tool.ruff]` excl. vendored +
   `[tool.pytest.ini_options]` testpaths/norecursedirs/asyncio_mode/e2e marker); REPO_ROOT via

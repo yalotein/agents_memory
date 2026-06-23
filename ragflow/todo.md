@@ -247,7 +247,7 @@
 
 #### 1.5.1 Skill 目录结构（建议）
 
-在 `/home/xiaozhou/Projects/PiperRules/claude/.claude/skills/` 新增：
+在 `$PROJECTS_DIR/PiperRules/claude/.claude/skills/` 新增：
 
 - [ ] `ragflow-kb-qa/`
   - [ ] `SKILL.md`
@@ -281,24 +281,24 @@
 初始化 skill 目录（示例）：
 
 ```bash
-cd /home/xiaozhou/Projects/PiperRules/claude/.claude/skills/skill-creator
-python scripts/init_skill.py ragflow-kb-qa --path /home/xiaozhou/Projects/PiperRules/claude/.claude/skills
-python scripts/init_skill.py ragflow-doc-ingest --path /home/xiaozhou/Projects/PiperRules/claude/.claude/skills
-python scripts/init_skill.py ragflow-doc-download --path /home/xiaozhou/Projects/PiperRules/claude/.claude/skills
+cd $PROJECTS_DIR/PiperRules/claude/.claude/skills/skill-creator
+python scripts/init_skill.py ragflow-kb-qa --path $PROJECTS_DIR/PiperRules/claude/.claude/skills
+python scripts/init_skill.py ragflow-doc-ingest --path $PROJECTS_DIR/PiperRules/claude/.claude/skills
+python scripts/init_skill.py ragflow-doc-download --path $PROJECTS_DIR/PiperRules/claude/.claude/skills
 ```
 
 快速校验（可选但推荐）：
 
 ```bash
-python scripts/quick_validate.py /home/xiaozhou/Projects/PiperRules/claude/.claude/skills/ragflow-kb-qa
+python scripts/quick_validate.py $PROJECTS_DIR/PiperRules/claude/.claude/skills/ragflow-kb-qa
 ```
 
 打包成 `.skill`：
 
 ```bash
-python scripts/package_skill.py /home/xiaozhou/Projects/PiperRules/claude/.claude/skills/ragflow-kb-qa
-python scripts/package_skill.py /home/xiaozhou/Projects/PiperRules/claude/.claude/skills/ragflow-doc-ingest
-python scripts/package_skill.py /home/xiaozhou/Projects/PiperRules/claude/.claude/skills/ragflow-doc-download
+python scripts/package_skill.py $PROJECTS_DIR/PiperRules/claude/.claude/skills/ragflow-kb-qa
+python scripts/package_skill.py $PROJECTS_DIR/PiperRules/claude/.claude/skills/ragflow-doc-ingest
+python scripts/package_skill.py $PROJECTS_DIR/PiperRules/claude/.claude/skills/ragflow-doc-download
 ```
 
 #### 1.5.4 Claude Code 使用前置（必须满足）
@@ -319,7 +319,7 @@ python scripts/package_skill.py /home/xiaozhou/Projects/PiperRules/claude/.claud
 - **启动 ragflow backend（HTTP 9380）**（源码方式，来自 `how_to_start.md`）：
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 docker compose -f docker/docker-compose-base.yml up -d
 export PYTHONPATH="$(pwd)"
 bash docker/launch_backend_service.sh
@@ -333,7 +333,7 @@ python api/ragflow_server.py
 - **启动 ragflow MCP server（HTTP 9382）**：
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 export RAGFLOW_MCP_BASE_URL="http://127.0.0.1:9380"
 export RAGFLOW_MCP_HOST_API_KEY="<your_ragflow_api_key>"
 python mcp/server/server.py --mode=self-host --api-key "$RAGFLOW_MCP_HOST_API_KEY" --host 127.0.0.1 --port 9382
@@ -342,7 +342,7 @@ python mcp/server/server.py --mode=self-host --api-key "$RAGFLOW_MCP_HOST_API_KE
 - **运行 MCP integration test**：
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
 python mcp/client/integration_test.py
 ```

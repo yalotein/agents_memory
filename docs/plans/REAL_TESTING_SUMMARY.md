@@ -11,13 +11,13 @@
 
 ```bash
 # 进入 RAGFlow 目录
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 
 # 启动基础服务（MySQL, Redis, MinIO）
 docker compose -f docker/docker-compose-base.yml up -d
 
 # 激活 ragflow 环境
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 
 # 设置 PYTHONPATH
 export PYTHONPATH=$(pwd)
@@ -47,7 +47,7 @@ curl http://127.0.0.1:9382/mcp/
 
 ```bash
 # 进入 agents_memory 目录
-cd /home/xiaozhou/Projects/agents_memory
+cd $REPO_ROOT
 
 # 启动 Supabase 服务
 docker compose -f docker/docker-compose.yml up -d supabase_db supabase_auth supabase_rest supabase_realtime
@@ -163,10 +163,10 @@ export RAGFLOW_DATASET_IDS='["your-dataset-id"]'
 
 ```bash
 # 进入 agents_memory 目录
-cd /home/xiaozhou/Projects/agents_memory/extensions/custom-services/langchain_agent
+cd $REPO_ROOT/extensions/custom_services/langchain_agent
 
 # 激活 ragflow 环境
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 
 # 设置环境变量
 export SUPABASE_URL="http://localhost:3000"

@@ -24,7 +24,7 @@ flowchart LR
 | Start | `start_all.sh` exports placeholder secrets and only precondition-checks RAGFlow/MCP. | Source `scripts/secrets.sh`, run a loud preflight, and say exactly which services it starts. |
 | Health | Script expects `"ok": true`, app returns `status:"ok"`. | Stabilize `/health` and `/v1/ready` JSON and update scripts. |
 | Chat | `chat_with_agent.py` handles current `200 accepted` placeholder. | Teach it the new closed error envelope and `agent_core_unwired`. |
-| Docs | `docs/plans/QUICK_START.md` still says port `8008`, hardcoded `/home/xiaozhou`, and real RAG answers. | Retire or rewrite it during P0; do not keep a misleading quickstart. |
+| Docs | `docs/plans/QUICK_START.md` still says port `8008`, hardcoded a previous developer's machine-specific paths, and real RAG answers. | Retire or rewrite it during P0; do not keep a misleading quickstart. |
 | Capabilities | No machine-readable "what works" endpoint yet. | Ship `/v1/capabilities` early and make blocked/unwired states explicit. |
 
 ## Recommended Copy Standard

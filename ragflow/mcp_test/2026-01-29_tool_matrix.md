@@ -44,4 +44,4 @@
 
 ### Raw JSON output
 
-- `/home/xiaozhou/Projects/ragflow/mcp_test/2026-01-29_tool_matrix.json`
+- `$RAGFLOW_DIR/mcp_test/2026-01-29_tool_matrix.json`

@@ -5,7 +5,7 @@
 This repo (`new-update` branch) is a **partial snapshot**: the design docs under `ragflow/*.md`
 describe the *full* system, but parts of that system's code are **not vendored in this
 checkout**. The design docs were also authored on a different machine (paths under
-`/home/xiaozhou/…`), so they reference files and absolute paths that don't exist here.
+a previous developer's machine-specific paths), so they reference files and absolute paths that don't exist here.
 
 Treat the design docs as **intent**, and this page as the **ground truth** about what is present.
 
@@ -48,10 +48,10 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
 1. **Machine-specific paths (mostly fixed in P1).** `scripts/start_all.sh` now computes
    `REPO_ROOT` via `git rev-parse --show-toplevel` (with a `dirname` fallback) and honors
    `RAGFLOW_DIR` / `AGENT_DIR` / `CONDA_ENV` / `CONDA_ACTIVATE` env overrides instead of hardcoded
-   `/home/xiaozhou/...`. Still hardcoded: `scripts/stop_all.sh` (`cd /home/xiaozhou/Projects/ragflow`),
+   a previous developer's machine-specific paths. Still hardcoded: `scripts/stop_all.sh` (`cd $RAGFLOW_DIR`),
    plus `how_to_start.md`, `tests/test_real_a2a.py`, `configure_timeout.sh` and all five
-   `docs/plans/*.md` (which also reference `/home/xiaozhou/Softwares/anaconda3`). Adapt those before
-   they run. This checkout is at `/home/frankji/Projects/Yalotein/agents_memory`.
+   `docs/plans/*.md` (which also reference `$CONDA_PREFIX`). Adapt those before
+   they run. This checkout is at `$REPO_ROOT`.
 2. **Agent port 8008 vs 8009.** All five plan docs (and `how_to_start.md`) say port 8008; the **real**
    port is **8009** (`start_all.sh` sets `LANGCHAIN_AGENT_PORT=8009`, `chat_with_agent.py` uses it) —
    8008 is stale. Comment in `start_all.sh`: 8009 avoids a Patroni conflict.
@@ -86,7 +86,7 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
 
 - The run scripts are now portable: `start_all.sh` derives `REPO_ROOT` and takes `RAGFLOW_DIR` /
   `CONDA_ENV` overrides, and the agent listens on **8009**. If a *plan or design doc* still tells you
-  to run something under `/home/xiaozhou/...` or on port 8008 (or `stop_all.sh`, still hardcoded),
+  to run something under a previous developer's machine-specific paths or on port 8008 (or `stop_all.sh`, still hardcoded),
   **adapt it** and note the correction.
 - If you go looking for `ragflow/langchain_agent/`, `extensions/a2a/server.py`, or a Vue frontend —
   they aren't here. Decide whether your task needs them vendored/written first.

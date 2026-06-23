@@ -14,7 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 BASE_URL = "http://127.0.0.1:9380/v1"
-TEST_FILE = Path("/home/xiaozhou/Projects/test_files/abstract.png")
+TEST_FILE = Path("$TEST_FILES_DIR/abstract.png")
 
 # Step 1: Register/Login
 print("=" * 60)

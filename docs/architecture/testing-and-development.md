@@ -2,7 +2,7 @@
 
 > How to actually bring the system up and exercise it. ⚠ The run scripts were made portable in P1
 > (`start_all.sh` derives `REPO_ROOT` and takes `RAGFLOW_DIR`/`CONDA_ENV` overrides; agent on **8009**),
-> but plan/design docs — and `stop_all.sh` — still use machine-specific paths (`/home/xiaozhou/...`)
+> but plan/design docs — and `stop_all.sh` — still use machine-specific paths (a previous developer's machine-specific paths)
 > and port 8008; adapt them. See [`component-status.md`](component-status.md) for the full drift list.
 
 ## Dev setup (P1)
@@ -109,7 +109,7 @@ updating to the package path / the missing module supplied before it can be coll
 
 ## Existing plan docs (`docs/plans/`)
 
-Five pre-existing guides (all dated 2024-12-20, all reference `/home/xiaozhou/...`). They overlap and
+Five pre-existing guides (all dated 2024-12-20, all reference a previous developer's machine-specific paths). They overlap and
 are partly aspirational — treat as historical context, prefer this architecture set for current
 truth. (For the *plan-writing convention* going forward, see [`../plans/README.md`](../plans/README.md).)
 
@@ -123,7 +123,7 @@ truth. (For the *plan-writing convention* going forward, see [`../plans/README.m
 
 ## Top gotchas
 
-- Adapt `/home/xiaozhou/...` paths; the repo is at `/home/frankji/Projects/Yalotein/agents_memory`.
+- Adapt a previous developer's machine-specific paths paths; the repo is at `$REPO_ROOT`.
 - Agent port is **8009**, not the docs' 8008. Kong (Supabase) also uses 8000 — watch the collision.
 - `demo_agent/sql/init.sql` uses MySQL-style inline `INDEX` → invalid Postgres DDL (init will fail).
 - A2A example in `REAL_TESTING_SUMMARY.md` uses key `ragflow-mcp-test-token`, which lacks the

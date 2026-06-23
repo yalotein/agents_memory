@@ -71,7 +71,7 @@ treatment. This is an explicit, logged scope choice — not silent truncation.
 | A2A skill registry (`extensions/a2a/skills.py`) | 1 | correctness, maintainability | global mutable registry; stub built-ins; not wired to demo agent; missing server/registry/client/models |
 | Agent hardening (`custom-services/langchain_agent/*`) | 1 | reliability, correctness, maintainability | `error_handlers` imports absent siblings (ImportError); `VectorCacheBackend` stub; `invalidate_pattern` clears all; Redis swallows errors; unbounded `_locks`/trace contexts; "distributed" claim vs in-process; no `__init__.py` |
 | Test suites (`test_a2a_integration.py`, `test_vector_benchmark.py`) | 1 | correctness | integration suite imports absent `extensions.a2a.*` → can't collect; benchmark imports absent `langchain_agent.vector_cache_v2` |
-| Ops scripts (`scripts/*.py/.sh/.sql`) | 1 | correctness, security, ops | hardcoded `/home/xiaozhou` paths; port 8008↔8009; `start_all.sh` precondition vs claims; provisioning scripts target a **hosted** project + embedded test JWT |
+| Ops scripts (`scripts/*.py/.sh/.sql`) | 1 | correctness, security, ops | hardcoded a previous developer's machine-specific paths paths; port 8008↔8009; `start_all.sh` precondition vs claims; provisioning scripts target a **hosted** project + embedded test JWT |
 | App DB schema (`scripts/init-db.sql`, `demo_agent/sql/init.sql`) | 1 | correctness | `demo_agent/sql/init.sql` MySQL-style inline `INDEX` (invalid Postgres); `init-db.sql` not auto-mounted |
 | Config & compose (`config/test_agents.yaml`, `docker-compose.test.yml`, `.env.a2a`) | 1 | security, ops | plaintext shared keys; healthchecks; network exposure; unused redis/psycopg |
 | RAGFlow local mods (`mcp/server/server.py`, `api/frontend.py`, `conf/service_conf.yaml`) | 1 | security, correctness | `paths` local-file upload trust; destructive-tool gating; pinned dev `secret_key`; the 49-tool surface |
@@ -117,7 +117,7 @@ These are *candidates* the review must verify/triage — not yet confirmed defec
 - `test_a2a_integration.py` imports absent `extensions.a2a.{server,registry,client,models}` → uncollectable. *(High)*
 - `error_handlers.py` imports absent `langchain_agent.{supabase_memory,ragflow_mcp}` → ImportError at request time. *(High)*
 - Unknown A2A action returns HTTP 200 `status="success"`. *(Medium)*
-- Port 8008 (docs) vs 8009 (scripts); hardcoded `/home/xiaozhou` paths break on this checkout. *(High portability)*
+- Port 8008 (docs) vs 8009 (scripts); hardcoded a previous developer's machine-specific paths paths break on this checkout. *(High portability)*
 
 **Reliability / maintainability**
 - `VectorCacheBackend` no-op stub (L3 cache inert); `invalidate_pattern` clears entire cache. *(Medium)*

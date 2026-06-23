@@ -115,7 +115,7 @@ task until the orchestrator core lands.
 
 P1 only gates `start_all.sh`/`stop_all.sh`
 (`docs/plans/2026-06-17-fix-and-improve-roadmap.md:118`), but architecture notes additional
-`/home/xiaozhou` and 8008 drift (`docs/architecture/component-status.md:40-45`). The runnable A2A
+a previous developer's machine-specific paths and 8008 drift (`docs/architecture/component-status.md:40-45`). The runnable A2A
 script writes report files to a foreign absolute path (`tests/test_real_a2a.py:394`, `:408`).
 
 **Team impact:** a manual/e2e test run can complete the HTTP checks and then crash while saving

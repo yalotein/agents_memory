@@ -121,7 +121,7 @@ docker compose -f docker-compose.test.yml down -v
 - **`tests/test_real_a2a.py`** ✅ — a plain asyncio script (not pytest) that talks to the live
   agents over `localhost:8010/8011/8012`: parallel health, `list_agents`, point-to-point + cascade
   `ask_opinion` (shared `trace_id`), `/chat` conversation, 10× concurrency, error handling; writes
-  JSON+MD reports. ⚠ report paths are hardcoded to `/home/xiaozhou/...`.
+  JSON+MD reports. ⚠ report paths are hardcoded to a previous developer's machine-specific paths.
 - **`extensions/testing/test_a2a_integration.py`** 📐 — in-process pytest that imports
   `extensions.a2a.{server,registry,client,models}` (absent) and asserts endpoints (`/a2a/health`,
   `AgentRegistry`, `A2AClient.build_request`) that the demo server doesn't expose. **Cannot be

@@ -88,7 +88,7 @@ export LLM_MAX_RETRIES=10       # 从5次增加到10次
 
 **立即执行**：
 ```bash
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 pytest test/test_interface_endpoints.py -v -s
 ```
 

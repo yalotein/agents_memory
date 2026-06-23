@@ -39,7 +39,7 @@ API_VERSION = os.getenv("RAGFLOW_API_VERSION", "v1")
 TEST_DIR = Path(__file__).resolve().parent
 RESULT_MD = TEST_DIR / "test.md"
 LOG_DIR = TEST_DIR
-TEST_FILES_DIR = (Path("/home/xiaozhou/Projects") / "test_files").resolve()
+TEST_FILES_DIR = (Path("$PROJECTS_DIR") / "test_files").resolve()
 
 
 @dataclass

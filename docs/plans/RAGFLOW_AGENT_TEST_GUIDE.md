@@ -9,13 +9,13 @@
 ### 1.1 启动 RAGFlow 后端
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 
 # 1. 启动 Docker 基础服务
 docker compose -f docker/docker-compose-base.yml up -d
 
 # 2. 激活 ragflow 环境
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 
 # 3. 设置 PYTHONPATH
 export PYTHONPATH=$(pwd)
@@ -29,10 +29,10 @@ python api/ragflow_server.py
 ### 1.2 启动 RAGFlow MCP 服务
 
 ```bash
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 
 # 确保在 ragflow 环境中
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 export PYTHONPATH=$(pwd)
 
 # 启动 MCP 服务（终端2）
@@ -51,10 +51,10 @@ MCP 服务运行在: **http://127.0.0.1:9382/mcp/**
 ## 二、启动 LangChain Agent
 
 ```bash
-cd /home/xiaozhou/Projects/agents_memory/extensions/custom-services/langchain_agent
+cd $REPO_ROOT/extensions/custom_services/langchain_agent
 
 # 确保在 ragflow 环境中
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 
 # 设置环境变量
 export SUPABASE_URL="https://<YOUR_SUPABASE_PROJECT>.supabase.co"
@@ -95,7 +95,7 @@ curl http://127.0.0.1:8008/ragflow/tools
 
 ```bash
 # 启动前端（可选，终端4）
-cd /home/xiaozhou/Projects/ragflow/knowledge/frontend-vue
+cd $RAGFLOW_DIR/knowledge/frontend-vue
 pnpm dev
 ```
 

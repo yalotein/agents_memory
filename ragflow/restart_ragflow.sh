@@ -32,7 +32,7 @@ echo "服务已停止"
 echo ""
 
 # 进入项目目录
-cd /home/xiaozhou/Projects/ragflow || exit 1
+cd $RAGFLOW_DIR || exit 1
 
 # 激活虚拟环境
 if [ -d ".venv" ]; then

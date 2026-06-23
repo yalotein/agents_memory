@@ -11,7 +11,7 @@
 
 ```bash
 # 进入 RAGFlow 目录
-cd /home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
 
 # 启动基础服务
 docker compose -f docker/docker-compose-base.yml up -d
@@ -24,10 +24,10 @@ docker compose -f docker/docker-compose-base.yml ps
 
 ```bash
 # 激活 ragflow 环境
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 
 # 设置 PYTHONPATH
-export PYTHONPATH=/home/xiaozhou/Projects/ragflow
+export PYTHONPATH=$RAGFLOW_DIR
 
 # 启动后端（终端1）
 python api/ragflow_server.py
@@ -39,9 +39,9 @@ python api/ragflow_server.py
 
 ```bash
 # 在 RAGFlow 目录
-cd /home/xiaozhou/Projects/ragflow
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
-export PYTHONPATH=/home/xiaozhou/Projects/ragflow
+cd $RAGFLOW_DIR
+source $CONDA_PREFIX/bin/activate ragflow
+export PYTHONPATH=$RAGFLOW_DIR
 
 # 启动 MCP 服务（终端2）
 python mcp/server/server.py \
@@ -62,10 +62,10 @@ MCP 服务将运行在 http://127.0.0.1:9382/mcp/
 
 ```bash
 # 进入 LangChain Agent 目录
-cd /home/xiaozhou/Projects/agents_memory/extensions/custom-services/langchain_agent
+cd $REPO_ROOT/extensions/custom_services/langchain_agent
 
 # 激活 ragflow 环境
-source /home/xiaozhou/Softwares/anaconda3/bin/activate ragflow
+source $CONDA_PREFIX/bin/activate ragflow
 
 # 设置环境变量
 export SUPABASE_URL="http://127.0.0.1:8000"

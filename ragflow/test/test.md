@@ -312,7 +312,7 @@ __CURL_HTTP_STATUS__%{http_code}'` | 200 | 12.002 | 0.000 | 0.000 | before:[0, 0
 
 | File | Command | Status | Duration (s) | CPU (s) | Memory (MB) | GPU Snapshot | Output | Log |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| csv.csv | `curl -sS -X POST http://127.0.0.1:9380/v1/document/upload -H 'Authorization: ImE4YmFjYWYwZDVkNzExZjBhZDQ0YWMxZjZiNDg4ZjU3Ig.aTmI2w.JUDspEW9siCPa7d283j0x62LpHY' -F kb_id=a8d491d8d5d711f083b5ac1f6b488f57 -F file=@/home/xiaozhou/Projects/test_files/csv.csv -w '
+| csv.csv | `curl -sS -X POST http://127.0.0.1:9380/v1/document/upload -H 'Authorization: ImE4YmFjYWYwZDVkNzExZjBhZDQ0YWMxZjZiNDg4ZjU3Ig.aTmI2w.JUDspEW9siCPa7d283j0x62LpHY' -F kb_id=a8d491d8d5d711f083b5ac1f6b488f57 -F file=@$TEST_FILES_DIR/csv.csv -w '
 __CURL_HTTP_STATUS__%{http_code}'` | 200 | 0.057 | 0.000 | 0.000 | before:[0, 0, 887
 1, 0, 677
 2, 1, 679
@@ -326,7 +326,7 @@ __CURL_HTTP_STATUS__%{http_code}'` | 200 | 0.057 | 0.000 | 0.000 | before:[0, 0,
 4, 0, 677
 5, 0, 677
 6, 0, 679] | {"code":0,"data":[{"created_by":"a8c1da3ed5d711f0ad44ac1f6b488f57","id":"a8ee7b16d5d711f0bc53ac1f6b488f57","kb_id":"a8d491d8d5d711f083b5ac1f6b488f57","location"… | `20251210145107_886822_csv.csv_upload.log` |
-| figure.png | `curl -sS -X POST http://127.0.0.1:9380/v1/document/upload -H 'Authorization: ImE4YmFjYWYwZDVkNzExZjBhZDQ0YWMxZjZiNDg4ZjU3Ig.aTmI2w.JUDspEW9siCPa7d283j0x62LpHY' -F kb_id=a8d491d8d5d711f083b5ac1f6b488f57 -F file=@/home/xiaozhou/Projects/test_files/figure.png -w '
+| figure.png | `curl -sS -X POST http://127.0.0.1:9380/v1/document/upload -H 'Authorization: ImE4YmFjYWYwZDVkNzExZjBhZDQ0YWMxZjZiNDg4ZjU3Ig.aTmI2w.JUDspEW9siCPa7d283j0x62LpHY' -F kb_id=a8d491d8d5d711f083b5ac1f6b488f57 -F file=@$TEST_FILES_DIR/figure.png -w '
 __CURL_HTTP_STATUS__%{http_code}'` | 200 | 0.128 | 0.000 | 0.000 | before:[0, 0, 887
 1, 0, 677
 2, 0, 679
@@ -340,7 +340,7 @@ __CURL_HTTP_STATUS__%{http_code}'` | 200 | 0.128 | 0.000 | 0.000 | before:[0, 0,
 4, 0, 677
 5, 0, 677
 6, 0, 679] | {"code":0,"data":[{"created_by":"a8c1da3ed5d711f0ad44ac1f6b488f57","id":"dacf4cdcd5d711f0a2aeac1f6b488f57","kb_id":"a8d491d8d5d711f083b5ac1f6b488f57","location"… | `20251210145231_640647_figure.png_upload.log` |
-| pdf.pdf | `curl -sS -X POST http://127.0.0.1:9380/v1/document/upload -H 'Authorization: ImE4YmFjYWYwZDVkNzExZjBhZDQ0YWMxZjZiNDg4ZjU3Ig.aTmI2w.JUDspEW9siCPa7d283j0x62LpHY' -F kb_id=a8d491d8d5d711f083b5ac1f6b488f57 -F file=@/home/xiaozhou/Projects/test_files/pdf.pdf -w '
+| pdf.pdf | `curl -sS -X POST http://127.0.0.1:9380/v1/document/upload -H 'Authorization: ImE4YmFjYWYwZDVkNzExZjBhZDQ0YWMxZjZiNDg4ZjU3Ig.aTmI2w.JUDspEW9siCPa7d283j0x62LpHY' -F kb_id=a8d491d8d5d711f083b5ac1f6b488f57 -F file=@$TEST_FILES_DIR/pdf.pdf -w '
 __CURL_HTTP_STATUS__%{http_code}'` | 200 | 0.310 | 0.000 | 0.000 | before:[0, 0, 887
 1, 0, 677
 2, 0, 679
@@ -354,7 +354,7 @@ __CURL_HTTP_STATUS__%{http_code}'` | 200 | 0.310 | 0.000 | 0.000 | before:[0, 0,
 4, 0, 677
 5, 0, 677
 6, 0, 679] | {"code":0,"data":[{"created_by":"a8c1da3ed5d711f0ad44ac1f6b488f57","id":"f6211704d5d711f0bf07ac1f6b488f57","kb_id":"a8d491d8d5d711f083b5ac1f6b488f57","location"… | `20251210145317_546759_pdf.pdf_upload.log` |
-| word.docx | `curl -sS -X POST http://127.0.0.1:9380/v1/document/upload -H 'Authorization: ImE4YmFjYWYwZDVkNzExZjBhZDQ0YWMxZjZiNDg4ZjU3Ig.aTmI2w.JUDspEW9siCPa7d283j0x62LpHY' -F kb_id=a8d491d8d5d711f083b5ac1f6b488f57 -F file=@/home/xiaozhou/Projects/test_files/word.docx -w '
+| word.docx | `curl -sS -X POST http://127.0.0.1:9380/v1/document/upload -H 'Authorization: ImE4YmFjYWYwZDVkNzExZjBhZDQ0YWMxZjZiNDg4ZjU3Ig.aTmI2w.JUDspEW9siCPa7d283j0x62LpHY' -F kb_id=a8d491d8d5d711f083b5ac1f6b488f57 -F file=@$TEST_FILES_DIR/word.docx -w '
 __CURL_HTTP_STATUS__%{http_code}'` | 200 | 0.085 | 0.000 | 0.000 | before:[0, 0, 887
 1, 0, 677
 2, 0, 679

@@ -1,4 +1,4 @@
-<!-- /autoplan restore point: /home/frankji/.gstack/projects/yalotein-agents_memory/new-update-autoplan-restore-20260621-150159.md -->
+<!-- /autoplan restore point: <gstack-restore-dir>/new-update-autoplan-restore-20260621-150159.md -->
 # Backend API Plan — what `agents_memory` provides + the route surface
 
 | | |
