@@ -561,7 +561,92 @@ class MemoryRepo:
                 details={"investigation_id": scope.investigation_id},
             )
 
-    def recall(self, scope: Scope) -> Recall:
+    def list_investigations(self, *, tenant: str, user_id: str) -> list[dict[str, Any]]:
+        """List investigations owned by ``(tenant, user_id)``.
+
+        ``Scope`` is intentionally not used here because listing happens before
+        the caller has selected an ``investigation_id``. The same isolation rule
+        still applies: every CTE is strictly filtered by both owner dimensions,
+        so a different tenant or user gets no rows.
+        """
+        for name, value in (("tenant", tenant), ("user_id", user_id)):
+            if not value or not str(value).strip():
+                raise ValidationError(
+                    f"{name} must be a non-empty string",
+                    details={"field": name},
+                )
+
+        with self._connect() as conn:
+            rows = conn.execute(
+                text(
+                    f"""
+                    WITH scoped_events AS (
+                        SELECT id, investigation_id, verb, payload, created_at
+                        FROM {SCHEMA}.investigation_events
+                        WHERE tenant = :tenant AND user_id = :user_id
+                    ),
+                    investigations AS (
+                        SELECT investigation_id, max(created_at) AS last_activity
+                        FROM scoped_events
+                        GROUP BY investigation_id
+                    ),
+                    titles AS (
+                        SELECT DISTINCT ON (investigation_id)
+                               investigation_id,
+                               NULLIF(payload ->> 'title', '') AS title
+                        FROM scoped_events
+                        WHERE verb = :start_verb
+                          AND NULLIF(payload ->> 'title', '') IS NOT NULL
+                        ORDER BY investigation_id, created_at DESC, id DESC
+                    ),
+                    finding_counts AS (
+                        SELECT investigation_id, count(*) AS finding_count
+                        FROM {SCHEMA}.findings
+                        WHERE tenant = :tenant AND user_id = :user_id
+                        GROUP BY investigation_id
+                    ),
+                    ruled_out_counts AS (
+                        SELECT investigation_id, count(*) AS ruled_out_count
+                        FROM {SCHEMA}.ruled_out
+                        WHERE tenant = :tenant AND user_id = :user_id
+                        GROUP BY investigation_id
+                    ),
+                    provenance_counts AS (
+                        SELECT investigation_id, count(*) AS provenance_count
+                        FROM {SCHEMA}.claim_provenance
+                        WHERE tenant = :tenant AND user_id = :user_id
+                        GROUP BY investigation_id
+                    )
+                    SELECT i.investigation_id,
+                           t.title,
+                           COALESCE(f.finding_count, 0) AS finding_count,
+                           COALESCE(r.ruled_out_count, 0) AS ruled_out_count,
+                           COALESCE(p.provenance_count, 0) AS provenance_count,
+                           i.last_activity
+                    FROM investigations i
+                    LEFT JOIN titles t USING (investigation_id)
+                    LEFT JOIN finding_counts f USING (investigation_id)
+                    LEFT JOIN ruled_out_counts r USING (investigation_id)
+                    LEFT JOIN provenance_counts p USING (investigation_id)
+                    ORDER BY i.last_activity DESC
+                    """
+                ),
+                {"tenant": tenant, "user_id": user_id, "start_verb": VERB_START},
+            ).all()
+
+        return [
+            {
+                "id": str(r.investigation_id),
+                "title": r.title,
+                "finding_count": int(r.finding_count),
+                "ruled_out_count": int(r.ruled_out_count),
+                "provenance_count": int(r.provenance_count),
+                "last_activity": r.last_activity.isoformat(),
+            }
+            for r in rows
+        ]
+
+    def recall(self, scope: Scope, *, use_llm: bool = True) -> Recall:
         """Return a COMPRESSION of the investigation — not a raw timeline.
 
         Hybrid pipeline (see :mod:`extensions.memory.recall`):
@@ -580,6 +665,7 @@ class MemoryRepo:
             FindingRow,
             ProvenanceRow,
             RuledOutRow,
+            heuristic_narrative,
             narrate,
             select_salient,
         )
@@ -654,7 +740,7 @@ class MemoryRepo:
             ruled_out=ruled_rows,
             provenance=prov_rows,
         )
-        envelope = narrate(slice_)
+        envelope = narrate(slice_) if use_llm else heuristic_narrative(slice_)
 
         return Recall(
             investigation_id=scope.investigation_id,

@@ -5,10 +5,10 @@
 > the **T7 runbook** is [`2026-06-22-ragflow-ragflow-schema-config.md`](2026-06-22-ragflow-ragflow-schema-config.md).
 > This file tracks **what was actually done, the current state, and what's next**. Keep it updated as work continues.
 
-**Status as of 2026-06-23:** ✅ Pilot-ready. Built, live-smoke-verified, recall is real compression, and the
-near-duplicate citation over-attach residual is fixed. Branch `feat/agents-memory-wedge`
-(`04f77ee` → `aff395b` → `4814e91`), **local only (not pushed)**. The remaining work is the
-**demand bet (T0)** — a real analyst — not engineering.
+**Status as of 2026-06-23:** ✅ Pilot-ready. Built, live-smoke-verified, recall is real compression,
+the near-duplicate citation over-attach residual is fixed, and **T5 (`am` CLI) is shipped**. Branch
+`feat/agents-memory-wedge` (`04f77ee` → `aff395b` → `4814e91` → this increment), **local only (not
+pushed)**. The remaining work is the **demand bet (T0)** — a real analyst — not engineering.
 
 ---
 
@@ -86,15 +86,31 @@ near-duplicate citation over-attach residual is fixed. Branch `feat/agents-memor
   recall/provenance verified). Secret scan remains a **pre-existing baseline red** in unrelated docs (5 findings
   already present at `aff395b`); this increment added zero scanner findings.
 
+### 8. T5 — `am` CLI over the same memory core
+- Added `MemoryRepo.list_investigations(tenant, user_id)` using the real event/projection tables,
+  strictly filtered by both owner dimensions, with counts and `last_activity` ordered newest-first.
+- Added `extensions/memory/cli.py` with stdlib `argparse` subcommands:
+  `am investigations` and `am recall <investigation_id>`, `--json`, `--api-key`, and demo-key fallback
+  (`AGENTS_MEMORY_API_KEY` → `AGENTS_MEMORY_DEMO_KEY`).
+- CLI uses the same `KeyResolver(repo).resolve(...)` auth seam as MCP and emits the same closed JSON
+  error envelopes to stderr with typed exit codes: auth 2, not-found/validation 3, store-unavailable 4.
+- Added console entry point in `pyproject.toml`: `am = "extensions.memory.cli:main"`.
+- Added focused tests in `extensions/memory/test_cli.py` for list isolation, recall parity, JSON output,
+  auth failure envelopes, unknown-id `NOT_FOUND`, and DSN-down `MEMORY_STORE_UNAVAILABLE`.
+
 ---
 
 ## Current state
-- **Code:** branch `feat/agents-memory-wedge` (`04f77ee`, `aff395b`, `4814e91`), **local, not pushed**.
-  131 tests pass, 10 expected skips (absent A2A server + vector cache), ruff clean.
+- **Code:** branch `feat/agents-memory-wedge` (`04f77ee`, `aff395b`, `4814e91`, plus this T5 increment),
+  **local, not pushed**. T5 CLI is available as `python -m extensions.memory.cli ...` or installed
+  console script `am`. Latest gates: `ruff check .` clean; memory/auth suite **72 passed**; default
+  non-e2e suite **124 passed / 10 skipped / 7 deselected**.
 - **Live infra (not in the repo):** DB roles `am_migrate`/`am_app`/`ragflow`; loopback HBA rules; seeded demo
   investigation + `AGENTS_MEMORY_DEMO_KEY` (in git-ignored `secrets.env`). Reconstructed inventory in `~/pigsty/pigsty-dev/`.
 - **Connectable now:** register `python -m extensions.memory` (mcpServers block in the smoke report / README), pass the
-  `sk_am_` key as the `api_key` tool arg, `recall_investigation` the demo id above.
+  `sk_am_` key as the `api_key` tool arg, `recall_investigation` the demo id above. For CLI dogfood:
+  `source scripts/secrets.sh && python -m extensions.memory.cli investigations`, then
+  `python -m extensions.memory.cli recall 3fcd7e1d-50f4-4100-89d1-eb0f92cf88e1`.
 
 ## Known residuals (non-blocking)
 - **Secret scanner baseline:** `scripts/security/scan_secrets.py --tracked --fail-on-defaults` returns rc=1 because of
@@ -117,3 +133,23 @@ near-duplicate citation over-attach residual is fixed. Branch `feat/agents-memor
 - `wf_19da1159` — wedge build (T1–T4, T6, T7 doc)
 - `wf_01114f36` — live smoke/dogfood
 - `wf_62ff6100` — hybrid recall
+
+---
+
+## Execution Log
+
+### 2026-06-23 — T5 CLI shipped
+- Implemented the `am` CLI as a thin wrapper over the existing repo/auth core, not a parallel path.
+  `investigations` lists only the authenticated caller's investigations; `recall` returns the same
+  compressed slice as MCP/server recall.
+- Added `list_investigations` to the repo for owner-scoped listing without weakening `Scope`'s
+  `investigation_id` validation.
+- Gates run:
+  `ruff check .` clean;
+  `python -m pytest -q extensions/memory extensions/auth` → **72 passed**;
+  `python -m pytest -q tests extensions/testing -m "not e2e"` → **124 passed / 10 skipped /
+  7 deselected**;
+  `source scripts/secrets.sh && python scripts/ci/smoke_live_stdio.py` → exit 0.
+- Optional CLI dogfood run succeeded with `AGENTS_MEMORY_DEMO_KEY`: `investigations --json` listed the
+  seeded demo investigation `3fcd7e1d-50f4-4100-89d1-eb0f92cf88e1`, and `recall --json` returned its
+  compressed state.

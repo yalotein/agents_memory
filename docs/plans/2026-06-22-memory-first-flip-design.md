@@ -357,8 +357,10 @@ Synthesized from this review. Each derives from a finding above.
   the real subprocess over two separate sessions and proves cross-session Postgres persistence + recall.
   Recall compression (`recall.py`) re-judged 8/10; this increment fixed the citation over-attach weakness
   (a claim now attaches to its single best-matching finding — no over-tag `contested`, no duplicate quotes).
-- [ ] **T5 (P2, human: ~2h / CC: ~15min)** — `cli.py` thin wrapper (`am investigations`/`recall`).
-  *Still deferred — MCP + the seed/smoke script suffice for the pilot (per Codex).*
+- [x] **T5 (P2, DONE — this increment)** — `cli.py` thin wrapper (`am investigations` /
+  `am recall <investigation_id>`) shipped over the same core as MCP. Added
+  `MemoryRepo.list_investigations`, strict `(tenant,user)` isolation for listing,
+  closed stderr error envelopes, `--json`, console entry point `am`, and focused CLI tests.
 - [x] **T6 (P1, DONE — `04f77ee`)** — CI `memory-gates` job (`.github/workflows/ci.yml` +
   `scripts/ci/run_memory_gates.sh`) stands up a throwaway Postgres, provisions the two roles, runs the
   isolation + idempotency + DSN-down gates. Reproduce locally per the README "Running the hard-gate tests".
@@ -399,7 +401,7 @@ Synthesized from this review. Each derives from a finding above.
 **UNRESOLVED DECISIONS:**
 - Retention window for redacted tombstones (`claim_content`) — policy knob, set before GA (not a pilot blocker).
 - Stronger demand bar (Codex): "asks when it ships" may be novelty — prefer repeated unsupervised reuse as the real signal. Confirm the P0 gate uses the stronger bar.
-- Whether the CLI (T5) ships in the pilot or defers to a seed script.
+- **RESOLVED:** CLI (T5) ships in the pilot — `am investigations` and `am recall` are shipped.
 
 ---
 
