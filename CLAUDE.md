@@ -28,8 +28,9 @@ Supabase wiring: [`docs/SUPABASE_PIGSTY_INTEGRATION.md`](docs/SUPABASE_PIGSTY_IN
 - **`main` is empty.** Real code lives on feature branches; this work targets **`new-update`**.
 - **Partial snapshot.** Much of the documented system is **not vendored here** — the LangGraph
   orchestrator core (intended at `ragflow/langchain_agent/`; only the hardening modules under
-  `extensions/custom_services/langchain_agent/` are present), `ragflow/rag/`, the Vue frontend, and
-  most of `extensions/a2a/` (only `skills.py` exists) are absent. The status matrix lists every gap.
+  `extensions/custom_services/langchain_agent/` are present), the Vue frontend, and most of
+  `extensions/a2a/` (only `skills.py` exists) are absent. The real upstream RAGFlow v0.21.1
+  `ragflow/rag/` tree is now vendored. The status matrix lists every gap.
 - **Machine-specific paths.** Plan/design docs reference `/home/xiaozhou/...` and port `8008`; this
   repo is at `/home/frankji/Projects/Yalotein/agents_memory` and the agent really runs on `8009`. The
   P1 run scripts (`start_all.sh`) now derive `REPO_ROOT` and honor `RAGFLOW_DIR`/`CONDA_ENV`, but

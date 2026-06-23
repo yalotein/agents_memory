@@ -3,7 +3,7 @@
 **Read this before trusting any other doc — including the project's own design docs.**
 
 This repo (`new-update` branch) is a **partial snapshot**: the design docs under `ragflow/*.md`
-describe the *full* system, but a large part of that system's code is **not vendored in this
+describe the *full* system, but parts of that system's code are **not vendored in this
 checkout**. The design docs were also authored on a different machine (paths under
 `/home/xiaozhou/…`), so they reference files and absolute paths that don't exist here.
 
@@ -21,7 +21,8 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
 |-----------|:------:|-------|---------|
 | RAGFlow engine (`/v1` API, deepdoc, agent engine) | 🔌✅ | `ragflow/` | Vendored and present. |
 | RAGFlow **MCP server** (49 tools) | ✅ | `ragflow/mcp/server/server.py` | Present; 25 `ragflow_*` (SDK) + 24 locally-added `ragflow_web_*` (incl. PDF annotations). |
-| RAGFlow `rag/` module (embeddings, `task_executor`) | 📐 | — | **Absent.** Referenced by run scripts + `TIMEOUT_CONFIG_CHANGES.md`, but the dir isn't in this checkout. |
+| RAGFlow `rag/` module (embeddings, `task_executor`) | 🔌✅ | `ragflow/rag/` | **Vendored from upstream RAGFlow v0.21.1** (real tree, not stubs). This unblocks the lightweight `api.db.db_models` import path and RAGFlow relational table creation. End-to-end retrieval still needs separate embedding/vector-store verification. |
+| RAGFlow relational metadata tables in Supabase `ragflow` schema | ✅ | external Pigsty Supabase Postgres | **Created 2026-06-23** via standalone `init_database_tables()` as the `ragflow` role with `DB_TYPE=postgres` and `search_path=ragflow`: 23 tables in `ragflow`, 0 leaked to `public` or `agents_memory`. This covers relational metadata only; vector store, object store, and Redis remain RAGFlow infra. |
 | RAGFlow Vue frontend (`knowledge/frontend-vue`) | 📐 | — | **Absent.** `LEGACY_NEXT.md`/`MIGRATION_VUE.md` claim a React→Vue migration; the tree still ships React `web/` and has no `knowledge/`. |
 | **LangGraph/LangChain orchestrator — agent body** (`langchain_agent/`: `enhanced_agent_runner`, `supabase_memory`, `ragflow_mcp`, `agent_graph`, `checkpointer`, `cache_sync`) | 📐 | — | **Absent.** The execution brain of Layer 2 is still design-stage in this checkout (verified `ls`/`find`). It slots in behind the now-real `POST /agent` route (next row), which authenticates + resolves tenant and returns a structured placeholder `{status, note, echo}` until the runner is vendored. |
 | **User-auth seam** (login + Supabase-JWT verification + tenant resolution + app front door) | ✅ | `extensions/custom_services/langchain_agent/{auth/jwt_verify.py,auth/gotrue.py,auth/provisioning.py,app.py,__main__.py}` | **New — REAL & tested.** `create_app()` factory mounts `POST /login`, `POST /refresh`, `GET /tenant` (Bearer), `POST /agent` (Bearer), `GET /health`, and wires the hardening middleware (tracing/error/rate-limit). JWT verification is **remote** — `GET {SUPABASE_URL}/auth/v1/user` against the external Pigsty Supabase (no local `JWT_SECRET`; fails closed); `sub` → tenant. `python -m extensions.custom_services.langchain_agent` serves `:8009`. Config from env (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `AGENT_PORT`). The agent **body** behind `/agent` is still 📐 (row above). See [`orchestrator.md`](orchestrator.md#auth-seam-real-the-orchestrator-front-door). |
@@ -72,9 +73,11 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
    (secret-scan rc=0). It keeps a direct-GoTrue fallback for when the backend is unreachable. The app
    talks to the external **Pigsty** Supabase via `SUPABASE_URL` + `SUPABASE_ANON_KEY` only — see
    [`SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md).
-8. **The Phase-1 blocker.** `todo.md` records RAGFlow parsing/embedding failing with
-   `Fail to bind embedding model: 'NoneType' object is not iterable`, which blocks end-to-end
-   retrieval, `ragflow_add_chunk`, and `ragflow_retrieval`. Resolve this before expecting real RAG.
+8. **The Phase-1 retrieval blocker is separate from the table-init fix.** `ragflow/rag/` is now
+   vendored and RAGFlow's 23 relational tables exist in the Supabase `ragflow` schema, but `todo.md`
+   still records parsing/embedding failing with `Fail to bind embedding model: 'NoneType' object is
+   not iterable`, which blocks end-to-end retrieval, `ragflow_add_chunk`, and `ragflow_retrieval`.
+   Resolve that before expecting real RAG.
 9. **Conflicting "done" claims.** The optimization proposal's appendix says agent Phases 1–3 are
    100% test-passing (author's env); `todo.md` shows the integration still blocked at Phase 1 and the
    orchestrator (Phase 2) not started.
@@ -85,6 +88,6 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
   `CONDA_ENV` overrides, and the agent listens on **8009**. If a *plan or design doc* still tells you
   to run something under `/home/xiaozhou/...` or on port 8008 (or `stop_all.sh`, still hardcoded),
   **adapt it** and note the correction.
-- If you go looking for `ragflow/langchain_agent/`, `ragflow/rag/`, `extensions/a2a/server.py`, or a
-  Vue frontend — they aren't here. Decide whether your task needs them vendored/written first.
+- If you go looking for `ragflow/langchain_agent/`, `extensions/a2a/server.py`, or a Vue frontend —
+  they aren't here. Decide whether your task needs them vendored/written first.
 - When you implement one of the 📐 items, **flip its status in this table** in the same change.

@@ -4,8 +4,8 @@
 > `mcp/server/server.py` (allowlist file-read confinement on both read sites, uniform
 > destructive-tool gating, env-driven debug off by default, request timeouts, None-safe host-mode
 > auth). **P4 RAGFlow exec-surface lockdown (sandbox `/run`, ExeSQL, crawler, `code_exec`) remains
-> DEFERRED.** `rag/` module and the Vue frontend it references are 📐 absent — see
-> [`component-status.md`](component-status.md).
+> DEFERRED.** The real upstream v0.21.1 `rag/` tree is now vendored; the Vue frontend it references
+> remains 📐 absent — see [`component-status.md`](component-status.md).
 
 `ragflow/` is a vendored copy of upstream [RAGFlow](https://github.com/infiniflow/ragflow) (~78 MB).
 In the three-layer model it is **Layer 3: the capability / Artifact side**. It owns knowledge bases,
@@ -33,7 +33,7 @@ retrieval**, never agent reasoning state.
 |---------|-------|------|-------|
 | Backend API | `api/ragflow_server.py` (Flask) | **9380** | routes under `/v1/*`; port from `conf/service_conf.yaml` |
 | Admin | — | 9381 | `admin:` block in service_conf |
-| Task executor | `rag/svr/task_executor.py 0 &` | — | async parse/embed/index worker · ⚠ `rag/` **absent** in this checkout |
+| Task executor | `rag/svr/task_executor.py 0 &` | — | async parse/embed/index worker · present via vendored `rag/`; full worker runtime still unverified |
 | **MCP server** | `mcp/server/server.py` | **9382** | streamable-http at `/mcp/` |
 | Frontend (dev) | `web/` (React/UmiJS) | 3001 | docs describe a Vue/Vite app that isn't here |
 | Infra (compose) | `docker/docker-compose-base.yml` | — | MySQL `rag_flow`, Redis, Elasticsearch/Infinity, MinIO |
@@ -78,11 +78,17 @@ python -u mcp/server/server.py \
    history fallback for non-`/v1`,`/apidocs`,`/flasgger_static` paths.
 3. **Extended LLM timeout** — `TIMEOUT_CONFIG_CHANGES.md` + `configure_timeout.sh` raise default
    `LM_TIMEOUT_SECONDS` 600 → 1800 in `rag/llm/chat_model.py` (env-overridable) to survive slow
-   remote LLM/embedding APIs. ⚠ targets `rag/`, which is absent in this checkout.
+   remote LLM/embedding APIs. The target path now exists through the upstream `rag/` vendor copy;
+   verify the timeout patch before relying on it because this table-init vendor pass did not
+   overwrite existing RAGFlow files.
 4. **Vue migration (documented, not applied)** — `MIGRATION_VUE.md` / `LEGACY_NEXT.md` describe a
    Next/React → Vue 3 move. The tree still ships React `web/` and has no `knowledge/`.
 5. **Stable dev `secret_key`** in `service_conf.yaml` so dev tokens survive restarts.
-6. **P3 runtime hardening of `mcp/server/server.py`** (documented local-mod — the only vendored file
+6. **Upstream `rag/` vendor addition for the Postgres table-init seam** — copied upstream RAGFlow
+   v0.21.1 `rag/` into `ragflow/rag/` additively with no overwrites, and removed the stale
+   `ragflow/rag/` ignore rule so the real package is tracked. No top-level upstream `common/`
+   directory exists in v0.21.1, so no `ragflow/common/` files were added by this pass.
+7. **P3 runtime hardening of `mcp/server/server.py`** (documented local-mod — the only vendored file
    touched here):
    - **Opt-in allowlist file-read confinement** at **both** local-path read sites
      (`web_upload_documents_json`'s `p.open('rb')` and the SDK `upload`'s `read_bytes()`): local
@@ -108,8 +114,9 @@ re-wrap RAGFlow REST. Artifacts produced by agents are pushed **back** into RAGF
 
 ## Gotchas
 
-- `rag/` is **absent** — `task_executor` startup and the documented timeout edit can't apply as
-  written.
+- `rag/` is now present, but full `task_executor` startup and live retrieval/parsing remain
+  unverified in this checkout; the 2026-06-23 run only proved the lightweight relational
+  `init_database_tables()` path.
 - Destructive MCP tools (every `*delete*`/`*rm*`, incl. `web_*` and chunk variants) are uniformly
   gated (P3): each requires `RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true` **and** the matching `confirm`
   token — neither the flag nor the token alone is enough.

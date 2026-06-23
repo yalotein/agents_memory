@@ -41,8 +41,8 @@ agent-to-agent protocol. See [`docs/architecture/overview.md`](docs/architecture
 - `main` is empty; real code is on feature branches (this work targets **`new-update`**).
 - **Partial snapshot:** the LangGraph orchestrator core (intended at `ragflow/langchain_agent/`;
   only the hardening modules under `extensions/custom_services/langchain_agent/` are present),
-  `ragflow/rag/`, the Vue frontend, and most of `extensions/a2a/` (only `skills.py` exists) are
-  **not in this checkout**.
+  the Vue frontend, and most of `extensions/a2a/` (only `skills.py` exists) are **not in this
+  checkout**. The real upstream RAGFlow v0.21.1 `ragflow/rag/` tree is now vendored.
 - **Packaging (P1):** a root `pyproject.toml` makes the repo pip-installable (`pip install -e .[dev]`);
   the hardening modules import as `extensions.custom_services.langchain_agent.*`. ruff + pytest config
   live in `pyproject.toml` (pytest `testpaths = ["tests", "extensions/testing"]`; `ragflow/` excluded).

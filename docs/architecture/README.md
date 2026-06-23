@@ -6,9 +6,9 @@ point here; keep the depth in these files, not in the agent-instruction files.
 
 > **Read [`component-status.md`](component-status.md) first.** This repo is a *partial snapshot*
 > of a larger design: a lot of the system is described in the design docs but the code is **not
-> vendored in this checkout** (the LangGraph orchestrator, `ragflow/rag/`, the Vue frontend, the
-> `extensions/a2a/` server package). The status matrix tells you what is real vs. aspirational so
-> you don't go looking for files that aren't here.
+> vendored in this checkout** (the LangGraph orchestrator, the Vue frontend, the `extensions/a2a/`
+> server package). The status matrix tells you what is real vs. aspirational so you don't go looking
+> for files that aren't here.
 
 ## What this project is (one paragraph)
 
