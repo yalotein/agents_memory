@@ -29,9 +29,13 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import Depends, FastAPI
+import sqlalchemy as sa
+from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+
+from extensions.memory import keymint
+from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 from .auth import gotrue, provisioning
 from .auth.jwt_verify import AuthError, require_user
@@ -39,6 +43,31 @@ from .auth.jwt_verify import AuthError, require_user
 logger = logging.getLogger("langchain_agent.app")
 
 SERVICE_NAME = "langchain-agent"
+
+
+def _db_engine() -> sa.Engine:
+    """Lazy singleton SQLAlchemy engine for the memory store (``AGENTS_MEMORY_DSN``).
+
+    Created on first call and cached on the function object. Routes are
+    import-safe because the DSN is only read when a DB-backed endpoint runs.
+    """
+    engine = getattr(_db_engine, "_engine", None)
+    if engine is None:
+        url = resolve_dsn(APP_DSN_ENV)
+        engine = sa.create_engine(
+            url,
+            future=True,
+            pool_pre_ping=True,
+            # Bound connections: recycle after 30 min to dodge silent TCP drops
+            # behind load balancers / NAT / reverse proxies.
+            pool_recycle=1800,
+            connect_args={
+                "options": "-csearch_path=agents_memory",
+                "connect_timeout": 5,
+            },
+        )
+        _db_engine._engine = engine  # type: ignore[attr-defined]
+    return engine  # type: ignore[return-value]
 
 
 # --------------------------------------------------------------------------- #
@@ -65,6 +94,27 @@ class AgentRequest(BaseModel):
     message: str = Field(..., description="The user's message to the agent.")
     session_id: Optional[str] = Field(
         default=None, description="Opaque conversation/session id, if the client tracks one."
+    )
+
+
+class MagicLinkRequest(BaseModel):
+    """Email address to send a Supabase magic-link/OTP to."""
+
+    email: str = Field(..., description="User email address.")
+
+
+class ProvisionKeyRequest(BaseModel):
+    """Optional metadata when provisioning a new ``sk_am_`` API key."""
+
+    label: Optional[str] = Field(
+        default=None,
+        max_length=256,
+        description="Human-readable label for the key (e.g. 'claude-code').",
+    )
+    host: Optional[str] = Field(
+        default=None,
+        max_length=256,
+        description="Host name/identifier where the key will be used.",
     )
 
 
@@ -225,6 +275,103 @@ def create_app() -> FastAPI:
         """
         tenant_record = provisioning.tenant_for(claims)
         return _run_agent(claims, tenant_record, body.message, body.session_id)
+
+    @app.post("/magic-link")
+    def magic_link(body: MagicLinkRequest):
+        """Broker a magic-link/OTP request to Supabase GoTrue.
+
+        The orchestrator owns the anon key, so the client never sends email
+        credentials directly to Supabase. Returns a lightweight acknowledgement.
+        """
+        try:
+            gotrue.magic_link(body.email)
+        except AuthError as exc:
+            return _auth_error_response(exc)
+        return {"sent": True}
+
+    @app.post("/provision-key")
+    def provision_key(body: ProvisionKeyRequest, claims: dict = Depends(require_user)) -> dict:
+        """Mint a fresh ``sk_am_`` API key scoped to the authenticated user.
+
+        Gated by a valid Supabase user token; the plaintext key is returned
+        exactly once. The key resolves to ``Identity(tenant=sub, user=sub)`` so
+        the same Supabase account sees one shared memory namespace everywhere.
+        """
+        sub = claims["sub"]
+        try:
+            with _db_engine().connect() as conn:
+                plaintext, key_id = keymint.mint_key(
+                    conn,
+                    sub=sub,
+                    tenant=sub,
+                    user=sub,
+                    label=body.label,
+                    host=body.host,
+                )
+                conn.commit()
+        except keymint.KeyLimitExceeded as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            # DSN misconfiguration surfaced as a clean 500 envelope.
+            logger.error("provision-key: DSN not configured: %s", exc)
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        except Exception as exc:  # noqa: BLE001 - close the envelope around unexpected DB errors
+            logger.exception("provision-key: failed to mint key")
+            raise HTTPException(status_code=500, detail="failed to provision key") from exc
+
+        return {
+            "api_key": plaintext,
+            "key_id": key_id,
+            "tenant_id": sub,
+            "user_id": sub,
+        }
+
+    @app.get("/keys")
+    def list_keys(
+        claims: dict = Depends(require_user),
+        include_revoked: bool = Query(
+            False, description="If true, include revoked keys in the listing."
+        ),
+    ) -> dict:
+        """List API keys provisioned for the authenticated user.
+
+        Returns metadata only; plaintext keys are never stored or returned after
+        the initial ``/provision-key`` call.
+        """
+        sub = claims["sub"]
+        try:
+            with _db_engine().connect() as conn:
+                keys = keymint.list_keys(conn, sub, include_revoked=include_revoked)
+        except RuntimeError as exc:
+            logger.error("list-keys: DSN not configured: %s", exc)
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("list-keys: failed to list keys")
+            raise HTTPException(status_code=500, detail="failed to list keys") from exc
+
+        return {"keys": keys}
+
+    @app.delete("/keys/{key_id}")
+    def revoke_key(
+        key_id: str = Path(..., description="The provisioned key id to revoke."),
+        claims: dict = Depends(require_user),
+    ) -> dict:
+        """Revoke a provisioned key owned by the authenticated user."""
+        sub = claims["sub"]
+        try:
+            with _db_engine().connect() as conn:
+                revoked = keymint.revoke_key(conn, key_id, sub)
+                conn.commit()
+        except RuntimeError as exc:
+            logger.error("revoke-key: DSN not configured: %s", exc)
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("revoke-key: failed to revoke key")
+            raise HTTPException(status_code=500, detail="failed to revoke key") from exc
+
+        if not revoked:
+            raise HTTPException(status_code=404, detail="key not found")
+        return {"revoked": True}
 
     return app
 
