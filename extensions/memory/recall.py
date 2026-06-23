@@ -627,7 +627,9 @@ def _build_httpx_client(cfg: LLMConfig, *, timeout: float = 20.0) -> LLMClient:
     def _call(payload: dict[str, Any]) -> dict[str, str]:
         body = {
             "model": cfg.model,
-            "temperature": 0,
+            # No explicit temperature: the GPT-5 family rejects non-default
+            # temperature (400). `response_format: json_object` keeps output
+            # structured without it; other models use their default temp.
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},

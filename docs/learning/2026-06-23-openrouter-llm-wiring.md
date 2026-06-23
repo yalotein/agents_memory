@@ -29,9 +29,16 @@ Then `source scripts/secrets.sh`.
 - **OpenRouter 404 "No endpoints found" ≠ typo.** It means the account has no routable provider for
   that model — usually the dashboard's **privacy/data-policy** setting (disabling prompt-logging
   providers removes some models), missing credits, or region. On this account *all* `anthropic/*`
-  and `google/*` slugs 404'd while `openai/gpt-4o-mini` and `meta-llama/llama-3.3-70b-instruct`
-  worked. Fix in the OpenRouter dashboard (enable providers / adjust data policy / add credits),
-  not in code.
+  and `google/*` slugs 404'd while `openai/gpt-5.4-mini`, `openai/gpt-4o-mini`, and
+  `meta-llama/llama-3.3-70b-instruct` worked. Fix in the OpenRouter dashboard (enable providers /
+  adjust data policy / add credits), not in code.
+- **GPT-5 family rejects `max_tokens` + non-default `temperature`.** `openai/gpt-5.4-mini` returns a
+  **400 "Provider returned error"** if you send `temperature: 0` or `max_tokens` — it requires the
+  *default* temperature and `max_completion_tokens`. This is easy to misread as "model not found."
+  litellm's `drop_params=True` does **NOT** auto-fix it over a custom/OpenRouter `api_base` (the
+  route hides the model identity from litellm's validator). Fixes: **omit `temperature`** (done in
+  `extensions/memory/recall.py`'s narrate body) or set `temperature: 1`; use `max_completion_tokens`
+  not `max_tokens`. The chosen model is **`openai/gpt-5.4-mini`** (not `gpt-4o-mini`).
 
 ## Fast diagnosis recipe
 A raw call disambiguates instantly:
@@ -49,15 +56,16 @@ httpx.post(f"{base}/chat/completions",
   not the OpenAI-SDK path. It expects the **key as JSON** (`{"api_key": "sk-or-…"}` — the
   renderer wraps `RAGFLOW_LLM_API_KEY` this way) and prepends the provider prefix **`openai/`**
   to the configured model, then calls `litellm.completion(model="openai/<model>", api_base=<openrouter>, api_key=…)`.
-- **So in RAGFlow's UI/config set the model to `gpt-4o-mini`** (RAGFlow makes it `openai/gpt-4o-mini`,
-  a valid OpenRouter slug). Verified: that exact litellm call returns a completion.
+- **So in RAGFlow's UI/config set the model to `gpt-5.4-mini`** (RAGFlow makes it `openai/gpt-5.4-mini`,
+  a valid OpenRouter slug) and leave temperature at its **default** (the GPT-5 gotcha above).
+  Verified: that exact litellm call returns a completion.
 - **Importing `rag.llm.chat_model` requires the FULL provider SDK set** (`zhipuai`, etc. are
   imported at module top) — a full RAGFlow deploy installs them. To *test just the routing*, call
   `litellm.completion(...)` directly with the same args (needs only `litellm` installed) — it
   faithfully exercises the same path without the dep grind.
 
 ## Verified outcome
-With `OPENAI_BASE_URL=openrouter`, `AGENTS_MEMORY_RECALL_MODEL=openai/gpt-4o-mini`,
+With `OPENAI_BASE_URL=openrouter`, `AGENTS_MEMORY_RECALL_MODEL=openai/gpt-5.4-mini`,
 `am recall <id> --narrate` returns real LLM prose in `why` (vs the templated heuristic),
 while the deterministic `what_matters_now`/`decided`/`still_open` slice is unchanged.
 The narrate path falls back to the heuristic silently on LLM failure, so a 200 from the raw
