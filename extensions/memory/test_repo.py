@@ -73,8 +73,13 @@ def repo(conn: sa.Connection) -> MemoryRepo:
     return MemoryRepo.bound(conn)
 
 
-def _scope(tenant: str = "t_test", user: str = "u_a") -> Scope:
-    return Scope(tenant=tenant, user_id=user, investigation_id=str(uuid.uuid4()))
+def _scope(tenant: str = "t_test", user: str = "u_a", namespace: str = "investigation", thread_id: str | None = None) -> Scope:
+    return Scope(
+        tenant=tenant,
+        user_id=user,
+        namespace=namespace,
+        thread_id=thread_id or str(uuid.uuid4()),
+    )
 
 
 # --------------------------------------------------------------------------
@@ -84,9 +89,9 @@ def _scope(tenant: str = "t_test", user: str = "u_a") -> Scope:
 
 def test_scope_rejects_empty_dimensions():
     for kwargs in (
-        {"tenant": "", "user_id": "u", "investigation_id": "i"},
-        {"tenant": "t", "user_id": "  ", "investigation_id": "i"},
-        {"tenant": "t", "user_id": "u", "investigation_id": ""},
+        {"tenant": "", "user_id": "u", "namespace": "investigation", "thread_id": str(uuid.uuid4())},
+        {"tenant": "t", "user_id": "  ", "namespace": "investigation", "thread_id": str(uuid.uuid4())},
+        {"tenant": "t", "user_id": "u", "namespace": "investigation", "thread_id": ""},
     ):
         with pytest.raises(ValidationError):
             Scope(**kwargs)
@@ -188,9 +193,9 @@ def test_provenance_for_returns_quote_and_locator(repo: MemoryRepo):
 def test_cross_user_isolation_recall_is_not_found(repo: MemoryRepo):
     """User B must NOT be able to recall user A's investigation."""
     inv = str(uuid.uuid4())
-    a = Scope(tenant="t_test", user_id="u_a", investigation_id=inv)
+    a = Scope(tenant="t_test", user_id="u_a", namespace="investigation", thread_id=inv)
     # Same tenant + same investigation_id, different user.
-    b = Scope(tenant="t_test", user_id="u_b", investigation_id=inv)
+    b = Scope(tenant="t_test", user_id="u_b", namespace="investigation", thread_id=inv)
 
     repo.start_investigation(a, title="A's secret FTO")
     repo.record_finding(a, summary="A's confidential conclusion", status="decided")
@@ -214,8 +219,8 @@ def test_cross_user_isolation_recall_is_not_found(repo: MemoryRepo):
 def test_cross_tenant_isolation_recall_is_not_found(repo: MemoryRepo):
     """Tenant Y must NOT be able to recall tenant X's investigation."""
     inv = str(uuid.uuid4())
-    x = Scope(tenant="tenant_x", user_id="u", investigation_id=inv)
-    y = Scope(tenant="tenant_y", user_id="u", investigation_id=inv)
+    x = Scope(tenant="tenant_x", user_id="u", namespace="investigation", thread_id=inv)
+    y = Scope(tenant="tenant_y", user_id="u", namespace="investigation", thread_id=inv)
 
     repo.start_investigation(x)
     repo.record_finding(x, summary="X tenant finding", status="open")
@@ -230,8 +235,8 @@ def test_cross_tenant_isolation_recall_is_not_found(repo: MemoryRepo):
 def test_provenance_for_does_not_leak_other_scopes_claim(repo: MemoryRepo):
     """Same claim text under two users stays partitioned by scope."""
     inv = str(uuid.uuid4())
-    a = Scope(tenant="t_test", user_id="u_a", investigation_id=inv)
-    b = Scope(tenant="t_test", user_id="u_b", investigation_id=inv)
+    a = Scope(tenant="t_test", user_id="u_a", namespace="investigation", thread_id=inv)
+    b = Scope(tenant="t_test", user_id="u_b", namespace="investigation", thread_id=inv)
     repo.start_investigation(a)
     repo.start_investigation(b)
     repo.record_claim_provenance(
@@ -750,12 +755,12 @@ def test_load_llm_config_rejects_placeholder_key():
 
 def test_scope_rejects_non_uuid_investigation_id():
     with pytest.raises(ValidationError):
-        Scope(tenant="t", user_id="u", investigation_id="not-a-uuid")
+        Scope(tenant="t", user_id="u", namespace="investigation", thread_id="not-a-uuid")
 
 
 def test_scope_accepts_valid_uuid():
     inv = str(uuid.uuid4())
-    s = Scope(tenant="t", user_id="u", investigation_id=inv)
+    s = Scope(tenant="t", user_id="u", namespace="investigation", thread_id=inv)
     assert s.investigation_id == inv
 
 
@@ -767,3 +772,124 @@ def test_citation_to_dict_shape():
         "quote": "q",
         "confidence": 0.5,
     }
+
+
+# --------------------------------------------------------------------------
+# General memory verbs (remember / recall / forget)
+# --------------------------------------------------------------------------
+
+
+def test_scope_generalization_non_investigation_rejects_investigation_id():
+    s = Scope(tenant="t", user_id="u", namespace="default", thread_id="my-thread")
+    assert s.namespace == "default"
+    assert s.thread_id == "my-thread"
+    with pytest.raises(ValidationError):
+        _ = s.investigation_id
+
+
+def test_scope_event_group_id_is_stable_and_valid_uuid_for_non_investigation():
+    s1 = Scope(tenant="t", user_id="u", namespace="default", thread_id="thread-1")
+    s2 = Scope(tenant="t", user_id="u", namespace="default", thread_id="thread-1")
+    assert s1.event_group_id() == s2.event_group_id()
+    # The event-log grouping id is a UUID even though thread_id is arbitrary.
+    uuid.UUID(s1.event_group_id())
+    assert s1.event_group_id() != s1.thread_id
+
+
+@requires_db
+def test_record_memory_creates_event_and_projection(repo: MemoryRepo):
+    scope = _scope(namespace="default", thread_id="thread-1")
+    result = repo.record_memory(scope, content="always use pytest", kind="preference")
+
+    assert result["kind"] == "preference"
+    assert result["namespace"] == "default"
+    assert result["thread_id"] == "thread-1"
+    assert "memory_id" in result
+    assert "event_id" in result
+
+
+@requires_db
+def test_recall_memories_scoped_to_thread(repo: MemoryRepo):
+    scope_a = _scope(namespace="default", thread_id="thread-a")
+    scope_b = _scope(namespace="default", thread_id="thread-b")
+
+    repo.record_memory(scope_a, content="pytest", kind="preference")
+    repo.record_memory(scope_b, content="unittest", kind="preference")
+
+    hits = repo.recall_memories(scope_a)
+    assert len(hits) == 1
+    assert hits[0]["content"] == "pytest"
+
+
+@requires_db
+def test_recall_memories_kind_filter(repo: MemoryRepo):
+    scope = _scope(namespace="default", thread_id="thread-1")
+    repo.record_memory(scope, content="pytest", kind="preference")
+    repo.record_memory(scope, content="service runs on :8009", kind="fact")
+
+    prefs = repo.recall_memories(scope, kind="preference")
+    assert len(prefs) == 1
+    assert prefs[0]["kind"] == "preference"
+
+
+@requires_db
+def test_forget_memory_redacts_content(repo: MemoryRepo):
+    scope = _scope(namespace="default", thread_id="thread-1")
+    result = repo.record_memory(scope, content="sensitive note", kind="note")
+    memory_id = result["memory_id"]
+
+    repo.forget_memory(scope, memory_id)
+
+    hits = repo.recall_memories(scope)
+    assert len(hits) == 0
+
+    # The row still exists but is forgotten and content is gone.
+    summaries = repo.list_memories(tenant=scope.tenant, user_id=scope.user_id)
+    assert any(s["namespace"] == "default" and s["thread_id"] == "thread-1" for s in summaries)
+
+
+@requires_db
+def test_forget_memory_cross_tenant_not_found(repo: MemoryRepo):
+    scope_a = _scope(tenant="tenant-a", namespace="default", thread_id="thread-1")
+    scope_b = _scope(tenant="tenant-b", namespace="default", thread_id="thread-1")
+    result = repo.record_memory(scope_a, content="secret", kind="note")
+
+    with pytest.raises(InvestigationNotFound):
+        repo.forget_memory(scope_b, result["memory_id"])
+
+
+@requires_db
+def test_forget_memory_wrong_namespace_thread_not_found(repo: MemoryRepo):
+    scope_a = _scope(namespace="default", thread_id="thread-1")
+    scope_b = _scope(namespace="other", thread_id="thread-1")
+    result = repo.record_memory(scope_a, content="secret", kind="note")
+
+    # Knowing the memory_id is not enough; namespace/thread_id must match too.
+    with pytest.raises(InvestigationNotFound):
+        repo.forget_memory(scope_b, result["memory_id"])
+
+
+@requires_db
+def test_record_memory_idempotent(repo: MemoryRepo):
+    scope = _scope(namespace="default", thread_id="thread-1")
+    r1 = repo.record_memory(
+        scope, content="pytest", kind="preference", idempotency_key="key-1"
+    )
+    r2 = repo.record_memory(
+        scope, content="pytest", kind="preference", idempotency_key="key-1"
+    )
+    assert r1["memory_id"] == r2["memory_id"]
+    assert r1["event_id"] == r2["event_id"]
+
+
+@requires_db
+def test_list_memories_returns_namespace_thread_summaries(repo: MemoryRepo):
+    scope1 = _scope(namespace="default", thread_id="thread-1")
+    scope2 = _scope(namespace="project-x", thread_id="thread-2")
+    repo.record_memory(scope1, content="a", kind="note")
+    repo.record_memory(scope2, content="b", kind="note")
+
+    summaries = repo.list_memories(tenant=scope1.tenant, user_id=scope1.user_id)
+    keys = {(s["namespace"], s["thread_id"]) for s in summaries}
+    assert ("default", "thread-1") in keys
+    assert ("project-x", "thread-2") in keys

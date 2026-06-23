@@ -189,16 +189,22 @@ def _guard(
 
 
 def _scope(identity: Identity, investigation_id: str) -> Scope:
-    """Build the scope from the *authenticated* identity + the investigation arg.
-
-    Tenant and user come from the verified key, never from a client argument —
-    this is the structural guarantee that a caller cannot address another
-    tenant's or user's memory. ``Scope`` validates non-empty dimensions.
-    """
+    """Build the investigation scope from the *authenticated* identity."""
     return Scope(
         tenant=identity.tenant,
         user_id=identity.user,
-        investigation_id=investigation_id,
+        namespace="investigation",
+        thread_id=investigation_id,
+    )
+
+
+def _ns_scope(identity: Identity, namespace: str, thread_id: str) -> Scope:
+    """Build a general-memory scope from the authenticated identity."""
+    return Scope(
+        tenant=identity.tenant,
+        user_id=identity.user,
+        namespace=namespace,
+        thread_id=thread_id,
     )
 
 
@@ -216,6 +222,11 @@ TOOL_ORDER: tuple[str, ...] = (
     "recall_investigation",
     "what_have_we_ruled_out",
     "provenance_for",
+    "remember",
+    "recall",
+    "forget",
+    "recall_latest",
+    "list_my_memory",
     "search_corpus",
 )
 
@@ -474,7 +485,152 @@ def build_server(
             },
         )
 
-    # -- 8. search_corpus (MOCK — registered LAST, below the memory verbs) -
+    # -- 8. remember --------------------------------------------------------
+    @mcp.tool(
+        name="remember",
+        description=(
+            "Store a durable memory — a preference, fact, episode, decision, or "
+            "quick note. PROPOSE this whenever the analyst settles something "
+            "('we always use pytest', 'service runs on :8009', 'ruled out material "
+            "swap'). Pass only `text` for the fastest capture; `kind` defaults to "
+            "'note' and `namespace` to 'default'. Use `namespace` to group related "
+            "memories (e.g. 'project-x') and `thread_id` to keep sessions separate."
+        ),
+    )
+    def remember(
+        text: str,
+        kind: str = "note",
+        namespace: str = "default",
+        thread_id: str = "default",
+        tags: dict[str, Any] | None = None,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        key = api_key or os.environ.get(API_KEY_ENV)
+        return _guard(
+            resolver,
+            key,
+            lambda ident: repo.record_memory(
+                _ns_scope(ident, namespace, thread_id),
+                content=text,
+                kind=kind,
+                tags=tags,
+            ),
+        )
+
+    # -- 9. recall ----------------------------------------------------------
+    @mcp.tool(
+        name="recall",
+        description=(
+            "Retrieve active memories scoped to this namespace/thread. Call at "
+            "the start of a session to reload context, or mid-session to recall "
+            "what is known about a topic. Returns the newest memories first."
+        ),
+    )
+    def recall(
+        query: str | None = None,
+        namespace: str = "default",
+        thread_id: str = "default",
+        kind: str | None = None,
+        top_k: int = 10,
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        key = api_key or os.environ.get(API_KEY_ENV)
+        return _guard(
+            resolver,
+            key,
+            lambda ident: {
+                "namespace": namespace,
+                "thread_id": thread_id,
+                "memories": repo.recall_memories(
+                    _ns_scope(ident, namespace, thread_id),
+                    query=query,
+                    kind=kind,
+                    limit=top_k,
+                ),
+            },
+        )
+
+    # -- 10. forget ---------------------------------------------------------
+    @mcp.tool(
+        name="forget",
+        description=(
+            "Soft-delete a memory by id: mark it forgotten and redact its content. "
+            "The structural record stays (audit trail) but it will no longer be "
+            "returned by `recall`."
+        ),
+    )
+    def forget(
+        memory_id: str,
+        namespace: str = "default",
+        thread_id: str = "default",
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        key = api_key or os.environ.get(API_KEY_ENV)
+        return _guard(
+            resolver,
+            key,
+            lambda ident: repo.forget_memory(
+                _ns_scope(ident, namespace, thread_id),
+                memory_id=memory_id,
+            ),
+        )
+
+    # -- 11. recall_latest --------------------------------------------------
+    @mcp.tool(
+        name="recall_latest",
+        description=(
+            "Recall the most recently active memory namespace/thread. Use this "
+            "when you don't know the thread_id — it surfaces the freshest context."
+        ),
+    )
+    def recall_latest(
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        key = api_key or os.environ.get(API_KEY_ENV)
+
+        def _work(ident: Identity) -> dict[str, Any]:
+            summaries = repo.list_memories(
+                tenant=ident.tenant,
+                user_id=ident.user,
+            )
+            if not summaries:
+                return {"namespace": None, "thread_id": None, "memories": []}
+            latest = summaries[0]
+            return {
+                "namespace": latest["namespace"],
+                "thread_id": latest["thread_id"],
+                "memories": repo.recall_memories(
+                    _ns_scope(ident, latest["namespace"], latest["thread_id"]),
+                    limit=10,
+                ),
+            }
+
+        return _guard(resolver, key, _work)
+
+    # -- 12. list_my_memory -------------------------------------------------
+    @mcp.tool(
+        name="list_my_memory",
+        description=(
+            "List the memory namespaces and threads you have access to, with "
+            "counts and last activity. Use this to discover where to `recall`."
+        ),
+    )
+    def list_my_memory(
+        api_key: str | None = None,
+    ) -> dict[str, Any]:
+        key = api_key or os.environ.get(API_KEY_ENV)
+        return _guard(
+            resolver,
+            key,
+            lambda ident: {
+                "summaries": repo.list_memories(
+                    tenant=ident.tenant,
+                    user_id=ident.user,
+                ),
+            },
+        )
+
+    # -- 13. search_corpus (MOCK — registered LAST, below the memory verbs) -
     @mcp.tool(
         name="search_corpus",
         description=(
