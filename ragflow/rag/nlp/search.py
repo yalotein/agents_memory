@@ -379,18 +379,24 @@ class Dealer:
                                                    vector_similarity_weight,
                                                    rank_feature=rank_feature)
         else:
-            lower_case_doc_engine = os.getenv('DOC_ENGINE', 'elasticsearch')
-            if lower_case_doc_engine == "elasticsearch":
-                # ElasticSearch doesn't normalize each way score before fusion.
-                sim, tsim, vsim = self.rerank(
-                    sres, question, 1 - vector_similarity_weight, vector_similarity_weight,
-                    rank_feature=rank_feature)
-            else:
-                # Don't need rerank here since Infinity normalizes each way score before fusion.
-                sim = [sres.field[id].get("_score", 0.0) for id in sres.ids]
-                sim = [s if s is not None else 0. for s in sim]
-                tsim = sim
-                vsim = sim
+            # LOCAL MOD (agents_memory): always recompute absolute similarities via rerank().
+            #
+            # Upstream special-cased Infinity to reuse its fused `_score` for all three
+            # similarity axes ("Infinity normalizes each way score before fusion"). That
+            # `_score` is Infinity's weighted_sum fusion score, which is min-max normalized
+            # ACROSS the candidate set: the best chunk -> 1.0, the worst -> 0.0, and a lone
+            # result is simultaneously max and min -> 0/0 -> 0.0. So a perfect, unique match
+            # (only one chunk returned) reports similarity == vector == term == 0.0 and gets
+            # silently dropped by any similarity_threshold > 0. It also makes vector/term
+            # similarity meaningless (all three are the same normalized number).
+            #
+            # Infinity DOES return the q_<dim>_vec field in the search result, so rerank()
+            # can compute true cosine + token similarities (absolute, per-axis) the same way
+            # the Elasticsearch path does. rerank() runs over RERANK_LIMIT (~64) chunks, so
+            # the cost is negligible. See docs/learning/2026-06-23-ragflow-pigsty.md.
+            sim, tsim, vsim = self.rerank(
+                sres, question, 1 - vector_similarity_weight, vector_similarity_weight,
+                rank_feature=rank_feature)
         # Already paginated in search function
         begin = ((page % (RERANK_LIMIT//page_size)) - 1) * page_size
         sim = sim[begin : begin + page_size]

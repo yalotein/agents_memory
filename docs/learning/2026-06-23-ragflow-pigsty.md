@@ -81,3 +81,35 @@ Each cost real time to find; recording so it doesn't again.
   name mismatches: `Cryptodome`→`pycryptodomex`, `google.generativeai`→`google-generativeai`.
 - **Two mandatory processes:** `api/ragflow_server.py` AND `rag/svr/task_executor.py <id>` —
   uploads enqueue to Valkey but never parse without the executor running.
+
+## Addendum — the "weird scoring" was Infinity fusion normalization, not the data (2026-06-23)
+Symptom: a perfect, *unique* match (e.g. "Where is the Colosseum?" → colosseum.txt) was returned
+as the #1 hit but with `similarity == vector_similarity == term_similarity == 0.0`, while a query
+that matched two docs (Eiffel — "located" also appears in greatwall.txt) scored 0.95. Deterministic,
+not order/rate dependent.
+- **The data was perfect the whole time.** Pulled the stored vectors straight out of Infinity
+  (`infinity.connect`, `table.output(["q_1536_vec"]).to_pl()` — note `to_pl()` returns a
+  `(df, extra)` **tuple** in 0.6.x, unpack it) and computed cosines by hand against the query
+  embeddings: eiffel 0.689, fuji 0.648, colosseum 0.769 — correct doc on top every time. Embeddings,
+  HNSW index, dense ranking: all fine.
+- **Root cause is `rag/nlp/search.py::retrieval()`.** For `DOC_ENGINE != elasticsearch` it skipped
+  `rerank()` and reused Infinity's fused `_score` for *all three* similarity axes
+  (`sim = tsim = vsim = _score`). That `_score` is Infinity's `weighted_sum` fusion score, which is
+  **min-max normalized across the candidate set**: best chunk → 1.0, worst → 0.0, and a **lone result
+  is both max and min → 0/0 → 0.0**. So the three axes are always identical, and a unique perfect
+  match scores 0.0 — silently dropped by any `similarity_threshold > 0`. (The equal-across-axes tell:
+  `vec == term == sim` *exactly* can never happen with a real cosine.)
+- **Why "eiffel-specific":** nothing to do with eiffel. The eiffel query happened to return 2 chunks
+  (min-max gives a spread); fuji/colosseum returned 1 chunk each (min-max collapses to 0). Confirmed
+  by querying Infinity's `score()` directly: with ≥2 candidates the top scores ~1.0; with the
+  parsed query the lone match collapses.
+- **Fix (LOCAL MOD, documented in-file):** always call `self.rerank()` (drop the Infinity special
+  case). Infinity *does* return the `q_<dim>_vec` field, so `rerank()` recomputes true cosine +
+  token similarity per axis. After the patch, `vector_similarity` equals the hand-computed cosine
+  exactly (0.689 / 0.648 / 0.769) and unique matches score 0.49–0.93. Cost is negligible — rerank
+  runs over RERANK_LIMIT (~64) chunks, not the full top-k.
+- **Method note:** the decisive step was reproducing RAGFlow's *real* `Dealer.retrieval()` offline
+  (monkeypatch `settings.INFINITY={"uri":"127.0.0.1:23817",...}` + a stub `emb_mdl.encode_queries`),
+  which runs the identical search→getFields→score path as the HTTP API without booting the stack.
+  Piece-by-piece SDK replication kept diverging (raw vs. `qryr.question()`-parsed match_text changes
+  the candidate set and thus the normalization); only the real code path settled it.

@@ -103,3 +103,29 @@ isn't served on the embeddings route. `task_executor.py:798-802` re-labels it as
   `rag/nlp/search.py:get_vector`, no rerank model). Functionally retrieval works; the score reporting is
   inconsistent. Worth deeper tracing (query Infinity directly + trace `Dealer.retrieval` scoring) before
   relying on score thresholds in production.
+
+## Scoring anomaly — ROOT-CAUSED + FIXED — 2026-06-23
+- **Not the data.** Pulled the 5 stored vectors directly from Infinity and computed cosines by hand
+  vs. the query embeddings: eiffel 0.689, fuji 0.648, colosseum 0.769 — correct doc tops every query.
+  At the store layer every query returns all rows with a populated `q_1536_vec` (norm ~0.95) and
+  `content_ltks`; Infinity's own fusion `score()` is high (0.95–1.0) for the right doc. Embeddings,
+  index, ranking: all correct.
+- **Root cause = `rag/nlp/search.py::retrieval()` lines 388–393.** For `DOC_ENGINE != elasticsearch`
+  it skipped `rerank()` and set `similarity = vector_similarity = term_similarity = Infinity._score`.
+  That `_score` is the `weighted_sum` fusion score, **min-max normalized across the candidate set**:
+  best → 1.0, worst → 0.0, and a **single-result set is max==min → 0/0 → 0.0**. Eiffel returned 2
+  chunks ("located" also matches greatwall) → spread → 0.95; Fuji/Colosseum returned 1 chunk each →
+  collapse → 0.0. The tell was `vec == term == sim` *exactly* (impossible for a real cosine).
+- **Confirmed** by reproducing RAGFlow's real `Dealer.retrieval()` offline (stub `encode_queries`,
+  `settings.INFINITY` monkeypatched to `127.0.0.1:23817`): pre-fix fuji/colosseum = 0.0, eiffel-only
+  non-zero — exact match to the API.
+- **Fix:** drop the Infinity special case so `retrieval()` always calls `self.rerank()` (LOCAL MOD,
+  documented in `search.py`). Infinity returns the vector field, so `rerank()` recomputes true cosine +
+  token similarity per axis. **Verified end-to-end through the HTTP API** (fresh 5-doc corpus, server
+  restarted to reload the patch):
+  - Fuji → fuji `sim=0.494 vec=0.648 term=0.429` ✅
+  - Colosseum → colosseum `sim=0.931 vec=0.769 term=1.000` ✅
+  - Eiffel → eiffel `sim=0.557 vec=0.689 term=0.500` ✅ (greatwall `sim=0.165`)
+  `vector_similarity` now equals the hand-computed cosine exactly; unique perfect matches score
+  0.49–0.93 instead of 0.0, so `similarity_threshold` filtering is reliable. Rerank cost is negligible
+  (~64 chunks). Detail in `docs/learning/2026-06-23-ragflow-pigsty.md`.

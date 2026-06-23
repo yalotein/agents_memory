@@ -54,6 +54,10 @@ Verify the ragflow user can create a bucket but is **denied on `data`**; then co
   (infinity/redis defaults `localhost:23817`/`localhost:6379` already match the loopback containers.)
 - **Local mod** `ragflow/rag/utils/minio_conn.py`: honor `secure`/`skip_cert_verify` (HTTPS to the
   self-signed cert) instead of hardcoded `secure=False`.
+- **Local mod** `ragflow/rag/nlp/search.py` (`retrieval()`): always call `self.rerank()` — drop the
+  Infinity special case that reused the min-max-normalized fusion `_score` for all similarity axes
+  (made unique perfect matches score 0.0). Recomputes true per-axis cosine/token similarity. See
+  `docs/learning/2026-06-23-ragflow-pigsty.md` for the full root-cause.
 - `secrets.env` (git-ignored): `MINIO_PASSWORD=<ragflow key>`, `DOC_ENGINE=infinity`, `STORAGE_IMPL=MINIO`.
 - Install RAGFlow's **pinned** clients into the env: `infinity-sdk==0.6.1` (MUST match the server),
   `minio==7.2.4`, `valkey==6.0.2`.
@@ -67,5 +71,6 @@ Confirm Supabase containers still healthy and node RAM has headroom.
 ## Rollback
 - App: `cd ~/pigsty/app/ragflow && docker compose down [-v]`.
 - MinIO: `mcli admin user remove sss ragflow ; mcli admin policy remove sss ragflow`.
-- RAGFlow: revert the two vendored local mods + `DB_TYPE=mysql` to leave Postgres.
+- RAGFlow: revert the three vendored local mods (`minio_conn.py`, `search.py`, `service_conf.yaml`)
+  + `DB_TYPE=mysql` to leave Postgres.
 - `agents_memory` schema + Supabase buckets are never touched by any of the above.
