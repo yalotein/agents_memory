@@ -265,6 +265,14 @@ def test_recall_investigation_returns_compression(tools, api_key):
     tools["record_ruled_out"](
         investigation_id=inv, direction="dead end", reason="no basis", api_key=api_key
     )
+    tools["record_claim_provenance"](
+        investigation_id=inv,
+        claim="open thing",
+        source="SRC-1",
+        quote="the receipt",
+        stance="contradict",
+        api_key=api_key,
+    )
     res = tools["recall_investigation"](investigation_id=inv, api_key=api_key)
     assert not _is_error(res)
     # COMPRESSION shape exactly — not a timeline dump.
@@ -276,9 +284,15 @@ def test_recall_investigation_returns_compression(tools, api_key):
         "why",
     }
     assert "events" not in res and "timeline" not in res
-    assert "decided thing" in res["decided"]
-    assert "open thing" in res["still_open"]
-    assert "ruled out" in res["why"]
+    assert any("decided thing" in s for s in res["decided"])
+    assert any("open thing" in s for s in res["what_matters_now"])
+    # Ruled-out door is settled, and lives in `decided` (not `why` counts).
+    assert any("dead end" in s for s in res["decided"])
+    # CRITICAL de-alias gate: priorities != gaps.
+    assert res["what_matters_now"] != res["still_open"]
+    # `why` is grounded in a real citation (source + quote), not a count tally.
+    assert "SRC-1" in res["why"] and "the receipt" in res["why"]
+    assert "provenance link" not in res["why"]
 
 
 @requires_db
@@ -409,10 +423,42 @@ def test_empty_summary_is_validation_error(tools, api_key):
 
 
 @requires_db
-def test_empty_investigation_id_is_validation_error(tools, api_key):
-    # Scope() rejects an empty investigation_id -> VALIDATION_ERROR envelope.
-    res = tools["start_investigation"](investigation_id="", api_key=api_key)
-    assert _is_error(res, "VALIDATION_ERROR")
+def test_empty_investigation_id_starts_with_server_generated_uuid(tools, api_key):
+    """Empty investigation_id -> server mints a fresh UUID and returns it.
+
+    This is the uuid-handling fix: opening a NEW investigation with no id must
+    succeed (server-generated), never collapse to INTERNAL_ERROR.
+    """
+    res = tools["start_investigation"](investigation_id="", title="new study", api_key=api_key)
+    assert not _is_error(res), res
+    inv = res["investigation_id"]
+    assert inv and uuid.UUID(inv)  # a real, parseable UUID was returned
+    assert res["tenant"] == TENANT and res["user_id"] == USER
+
+
+@requires_db
+def test_omitted_investigation_id_starts_with_server_generated_uuid(tools, api_key):
+    res = tools["start_investigation"](title="another study", api_key=api_key)
+    assert not _is_error(res), res
+    assert uuid.UUID(res["investigation_id"])
+
+
+@requires_db
+def test_non_uuid_investigation_id_is_validation_error_not_internal(tools, api_key):
+    """A malformed (non-UUID) id is a structured VALIDATION_ERROR, NOT a crash.
+
+    This is the precise bug: a non-uuid id used to reach the uuid column and
+    surface as an opaque INTERNAL_ERROR. It must now fail closed and typed.
+    """
+    res = tools["start_investigation"](investigation_id="not-a-uuid", api_key=api_key)
+    assert _is_error(res, "VALIDATION_ERROR"), res
+    assert res["error"]["code"] != "INTERNAL_ERROR"
+
+
+@requires_db
+def test_non_uuid_recall_is_validation_error_not_internal(tools, api_key):
+    res = tools["recall_investigation"](investigation_id="still-not-a-uuid", api_key=api_key)
+    assert _is_error(res, "VALIDATION_ERROR"), res
 
 
 @requires_db

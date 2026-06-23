@@ -129,15 +129,27 @@ def test_recall_returns_compression_shape_not_timeline(repo: MemoryRepo):
     assert "events" not in d
     assert "timeline" not in d
 
-    # Decided vs open are separated (compression, not a dump).
-    assert "Prior art A anticipates claim 1" in d["decided"]
-    assert "Need to check claim 4 against ref B" in d["still_open"]
-    assert "Need to check claim 4 against ref B" in d["what_matters_now"]
-    assert "Prior art A anticipates claim 1" not in d["still_open"]
+    # Decided vs open are separated (compression, not a dump). Decided also
+    # carries the ruled-out door (settled = closed conclusions + closed doors).
+    assert any("Prior art A anticipates claim 1" in s for s in d["decided"])
+    assert any("Need to check claim 4 against ref B" in s for s in d["what_matters_now"])
+    assert any("Ruled out" in s for s in d["decided"])
+    assert all("Prior art A anticipates claim 1" not in s for s in d["still_open"])
 
-    # `why` is a synthesized rationale, not a verbatim log.
-    assert "ruled out" in d["why"]
-    assert "provenance link" in d["why"]
+    # CRITICAL de-alias gate: what_matters_now (ranked priorities) and still_open
+    # (evidence gaps) must NOT be the same list — that was the relabel bug.
+    assert d["what_matters_now"] != d["still_open"]
+
+    # The open finding has no supporting provenance -> it surfaces as a GAP.
+    assert any("Need to check claim 4 against ref B" in s for s in d["still_open"])
+    assert any("no provenance" in s.lower() for s in d["still_open"])
+
+    # `why` is a real rationale grounded in citations (source + quote + stance),
+    # NOT a count tally like "N provenance link(s)".
+    assert "provenance link" not in d["why"]
+    # The contended/cited conclusion carries its actual source ref and stance.
+    assert "US1234567B2" in d["why"]
+    assert "contradict" in d["why"]
 
 
 @requires_db
@@ -208,7 +220,8 @@ def test_cross_tenant_isolation_recall_is_not_found(repo: MemoryRepo):
     repo.start_investigation(x)
     repo.record_finding(x, summary="X tenant finding", status="open")
 
-    assert repo.recall(x).still_open == ["X tenant finding"]
+    # X sees its own open finding (it surfaces as a gap — no provenance yet).
+    assert any("X tenant finding" in s for s in repo.recall(x).still_open)
     with pytest.raises(InvestigationNotFound):
         repo.recall(y)
 
@@ -356,3 +369,278 @@ def test_dsn_unreachable_on_read_path_too():
             repo.recall(_scope())
     finally:
         repo.dispose()
+
+
+# --------------------------------------------------------------------------
+# SELECTION LAYER — pure, deterministic, NO DB. The live quality win.
+# --------------------------------------------------------------------------
+
+from extensions.memory.recall import (  # noqa: E402
+    Citation,
+    FindingRow,
+    ProvenanceRow,
+    RuledOutRow,
+    SalientSlice,
+    heuristic_narrative,
+    load_llm_config,
+    narrate,
+    select_salient,
+)
+
+INV = "inv-1"
+
+
+def _select(findings=(), ruled_out=(), provenance=(), top_n=7) -> SalientSlice:
+    return select_salient(
+        investigation_id=INV,
+        findings=list(findings),
+        ruled_out=list(ruled_out),
+        provenance=list(provenance),
+        top_n=top_n,
+    )
+
+
+def test_select_what_matters_now_is_not_still_open():
+    """The de-alias bug fix: the two axes are computed differently."""
+    s = _select(
+        findings=[
+            FindingRow("open A with support", "open", seq=0),
+            FindingRow("open B no evidence", "open", seq=1),
+        ],
+        provenance=[ProvenanceRow(claim="open A with support", stance="support", seq=0)],
+    )
+    # what_matters_now ranks BOTH open findings; still_open only the gap (B).
+    assert any("open A" in x for x in s.what_matters_now)
+    assert any("open B" in x for x in s.what_matters_now)
+    assert s.what_matters_now != s.still_open
+    assert any("open B" in x for x in s.still_open)
+    assert all("open A" not in x for x in s.still_open)
+
+
+def test_select_ranks_contended_findings_first():
+    """A contradicted finding outranks an uncontended, lower-risk one."""
+    s = _select(
+        findings=[
+            FindingRow("calm uncontested finding", "open", seq=10),  # newer
+            FindingRow("hotly contested finding", "open", seq=0),  # older
+        ],
+        provenance=[
+            ProvenanceRow(claim="hotly contested finding", stance="support", seq=0),
+            ProvenanceRow(claim="hotly contested finding", stance="contradict", seq=1),
+        ],
+    )
+    # Despite being older, the contended finding ranks first.
+    assert "contested" in s.what_matters_now[0]
+    assert "[contested]" in s.what_matters_now[0]
+
+
+def test_select_high_risk_outranks_low_risk_when_both_uncontended():
+    s = _select(
+        findings=[
+            FindingRow("low risk thing", "open", detail={"risk": "low"}, seq=5),
+            FindingRow("high risk thing", "open", detail={"risk": "high"}, seq=0),
+        ],
+    )
+    assert "high risk thing" in s.what_matters_now[0]
+    assert "high risk" in s.what_matters_now[0]
+
+
+def test_select_decided_includes_settled_and_ruled_out_with_reason():
+    s = _select(
+        findings=[FindingRow("a settled conclusion", "decided", seq=0)],
+        ruled_out=[RuledOutRow(direction="magnetic coupling", reason="fails torque spec")],
+    )
+    assert "a settled conclusion" in s.decided
+    door = [x for x in s.decided if "magnetic coupling" in x]
+    assert door, "ruled-out direction must appear in decided"
+    assert "fails torque spec" in door[0], "ruled-out reason must be carried"
+
+
+def test_select_still_open_distinguishes_no_evidence_from_uncertain():
+    s = _select(
+        findings=[
+            FindingRow("finding with zero provenance", "open", seq=0),
+            FindingRow("finding with uncertain only", "open", seq=1),
+        ],
+        provenance=[
+            ProvenanceRow(claim="finding with uncertain only", stance="uncertain", seq=0)
+        ],
+    )
+    gaps = "\n".join(s.still_open)
+    assert "finding with zero provenance" in gaps and "no provenance recorded" in gaps
+    assert "finding with uncertain only" in gaps and "uncertain" in gaps
+
+
+def test_select_truncates_with_plus_k_rollup():
+    findings = [FindingRow(f"open finding number {i}", "open", seq=i) for i in range(10)]
+    s = _select(findings=findings, top_n=7)
+    # 7 findings + 1 rollup line.
+    assert s.overflow == 3
+    assert any(x.startswith("(+3 more") for x in s.what_matters_now)
+    # The ranked list itself (excluding rollup) is capped at top_n.
+    real = [x for x in s.what_matters_now if not x.startswith("(+")]
+    assert len(real) == 7
+
+
+def test_select_why_carries_real_citations_not_counts():
+    s = _select(
+        findings=[FindingRow("claim X holds", "open", seq=0)],
+        provenance=[
+            ProvenanceRow(
+                claim="claim X holds",
+                stance="contradict",
+                source_ref="US999",
+                quote="the device lacks the flange",
+                confidence=0.8,
+                seq=0,
+            )
+        ],
+    )
+    assert s.why_items, "why must carry citation items for contended findings"
+    conclusion, cites = s.why_items[0]
+    assert conclusion == "claim X holds"
+    assert cites[0].source_ref == "US999"
+    assert cites[0].stance == "contradict"
+    assert cites[0].quote == "the device lacks the flange"
+    # And the rendered heuristic 'why' is rationale, not a tally.
+    why = heuristic_narrative(s)["why"]
+    assert "US999" in why and "the device lacks the flange" in why
+    assert "provenance link" not in why
+
+
+def test_select_empty_axes_reported_explicitly():
+    s = _select(findings=[FindingRow("only open finding", "open", seq=0)])
+    # No decided findings, no ruled-out -> decided is empty and flagged.
+    assert "decided" in s.empty_axes
+    narrated = heuristic_narrative(s)
+    assert narrated["decided"] == ["Nothing settled yet."]
+
+
+def test_select_is_deterministic():
+    args = dict(
+        findings=[
+            FindingRow("f1", "open", detail={"risk": "high"}, seq=0),
+            FindingRow("f2", "decided", seq=1),
+        ],
+        provenance=[ProvenanceRow(claim="f1", stance="contradict", source_ref="S", seq=0)],
+        ruled_out=[RuledOutRow("dir", "why")],
+    )
+    a = _select(**args).to_debug_dict()
+    b = _select(**args).to_debug_dict()
+    assert a == b
+
+
+# --------------------------------------------------------------------------
+# NARRATIVE LAYER — LLM path (mocked) + deterministic fallback.
+# --------------------------------------------------------------------------
+
+
+def test_narrate_llm_path_receives_selected_slice_and_holds_envelope():
+    """An injected client gets the SELECTED slice; the four-axis shape holds."""
+    s = _select(
+        findings=[FindingRow("priority finding", "open", detail={"risk": "high"}, seq=0)],
+        provenance=[
+            ProvenanceRow(claim="priority finding", stance="contradict", source_ref="S1", seq=0)
+        ],
+    )
+    captured: dict = {}
+
+    def fake_client(payload: dict) -> dict:
+        captured.update(payload)
+        return {
+            "what_matters_now": ["LLM: act on the priority finding"],
+            "decided": ["LLM: nothing settled"],
+            "still_open": ["LLM: gaps remain"],
+            "why": "LLM rationale grounded in S1",
+        }
+
+    out = narrate(s, client=fake_client)
+
+    # The mock was handed the SELECTED slice (not raw rows): same axes/contents.
+    assert captured["investigation_id"] == INV
+    assert captured["what_matters_now"] == s.what_matters_now
+    assert captured["still_open"] == s.still_open
+    assert any(item["conclusion"] == "priority finding" for item in captured["why_items"])
+
+    # Envelope shape is exactly the four axes + investigation_id.
+    assert set(out.keys()) == {
+        "investigation_id",
+        "what_matters_now",
+        "decided",
+        "still_open",
+        "why",
+    }
+    assert out["what_matters_now"] == ["LLM: act on the priority finding"]
+    assert out["why"] == "LLM rationale grounded in S1"
+
+
+def test_narrate_falls_back_when_client_raises():
+    """If the LLM call errors, recall still returns the deterministic narrative."""
+    s = _select(
+        findings=[FindingRow("finding", "open", seq=0)],
+        provenance=[ProvenanceRow(claim="finding", stance="support", source_ref="SRC", seq=0)],
+    )
+
+    def boom(_payload: dict) -> dict:
+        raise RuntimeError("model timeout")
+
+    out = narrate(s, client=boom)
+    fallback = heuristic_narrative(s)
+    assert out == fallback  # stable deterministic fallback
+    assert set(out.keys()) == {
+        "investigation_id",
+        "what_matters_now",
+        "decided",
+        "still_open",
+        "why",
+    }
+
+
+def test_narrate_no_key_uses_heuristic_fallback():
+    """With no usable key (the live posture here), the heuristic narrative runs."""
+    s = _select(
+        findings=[FindingRow("open thing", "open", seq=0)],
+        ruled_out=[RuledOutRow("dead end", "no basis")],
+    )
+    # Force an env with placeholder/empty creds -> not usable.
+    cfg = load_llm_config({"OPENAI_API_KEY": "your-openai-key", "OPENAI_BASE_URL": ""})
+    assert cfg.usable is False
+    out = narrate(s, config=cfg)
+    assert out == heuristic_narrative(s)
+    assert any("dead end" in x for x in out["decided"])
+
+
+def test_load_llm_config_rejects_placeholder_key():
+    assert load_llm_config({"OPENAI_API_KEY": "your-openai-key-here"}).usable is False
+    assert load_llm_config({}).usable is False
+    real = load_llm_config(
+        {"OPENAI_API_KEY": "sk-real-abc123", "OPENAI_BASE_URL": "https://gw.example/v1"}
+    )
+    assert real.usable is True
+    assert real.model  # default model is set
+
+
+# --------------------------------------------------------------------------
+# UUID handling — bad investigation_id is VALIDATION_ERROR, never INTERNAL.
+# --------------------------------------------------------------------------
+
+
+def test_scope_rejects_non_uuid_investigation_id():
+    with pytest.raises(ValidationError):
+        Scope(tenant="t", user_id="u", investigation_id="not-a-uuid")
+
+
+def test_scope_accepts_valid_uuid():
+    inv = str(uuid.uuid4())
+    s = Scope(tenant="t", user_id="u", investigation_id=inv)
+    assert s.investigation_id == inv
+
+
+def test_citation_to_dict_shape():
+    c = Citation(source_ref="S", stance="support", quote="q", confidence=0.5)
+    assert c.to_dict() == {
+        "source_ref": "S",
+        "stance": "support",
+        "quote": "q",
+        "confidence": 0.5,
+    }

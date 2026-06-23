@@ -15,32 +15,37 @@ is one secondary, mocked `search_corpus` tool. See
    `AGENTS_MEMORY_DSN` (runtime `am_app`) from `secrets.env`; migrations run as
    `am_migrate`: `python -m extensions.memory.migrate`.
 
-2. **Mint an `sk_am_` key** (shown once; only its hash is stored):
+2. **Get an `sk_am_` key.** A demo key is already seeded as `AGENTS_MEMORY_DEMO_KEY`
+   in `secrets.env` (tenant `pilot`, user `owner`) — use it as-is. To mint another
+   (shown once; only its sha256 hash is stored):
    ```bash
    python -c "from extensions.auth.apikey import generate_key; k,h=generate_key(); print('KEY',k); print('HASH',h)"
    /usr/pgsql/bin/psql "$(grep '^AGENTS_MEMORY_MIGRATE_DSN=' secrets.env | cut -d= -f2-)" \
      -c "INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id) VALUES ('<HASH>','acme','analyst1');"
    ```
 
-3. **Register the MCP server** in your Claude Code / Cursor `mcpServers` config:
+3. **Register the MCP server** in your Claude Code / Cursor `mcpServers` config.
+   The launcher sources `secrets.env` so `AGENTS_MEMORY_DSN` reaches the server —
+   no secret is inlined in this JSON:
    ```json
    {
      "mcpServers": {
        "agents_memory": {
-         "command": "python",
-         "args": ["-m", "extensions.memory"],
-         "cwd": "/absolute/path/to/agents_memory",
-         "env": { "AGENTS_MEMORY_API_KEY": "sk_am_<your-key>" }
+         "command": "bash",
+         "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory"],
+         "cwd": "/absolute/path/to/agents_memory"
        }
      }
    }
    ```
 
-4. **Run an investigation** from your AI client: call `start_investigation`, record
-   findings / ruled-out directions / claim provenance as you work, then in a *later
-   session* call `recall_investigation` — it returns a **compression** (what matters
-   now / decided / still open / why), not a raw timeline — and `provenance_for(claim)`
-   to defend any conclusion with its citation.
+4. **Run an investigation** from your AI client. Pass your `sk_am_` key as the
+   `api_key` argument on **every** tool call (it is `AGENTS_MEMORY_DEMO_KEY` in
+   `secrets.env`). Call `start_investigation` (let it generate the UUID; don't pass
+   a human slug), record findings / ruled-out directions / claim provenance as you
+   work, then in a *later session* call `recall_investigation` — it returns a
+   **compression** (what matters now / decided / still open / why), not a raw
+   timeline — and `provenance_for(claim)` to defend any conclusion with its citation.
 
 > Supersedes the stale `docs/plans/QUICK_START.md` (the old RAGFlow-agent start script).
 

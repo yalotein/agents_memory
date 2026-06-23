@@ -37,6 +37,7 @@ traceback to the client.
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Callable
 from typing import Any, Optional
 
@@ -246,23 +247,30 @@ def build_server(
             "that spans many sessions. Call this the moment the analyst frames a "
             "new question (e.g. an FTO/invalidity study on a patent or product) "
             "so every later finding, ruled-out direction, and citation attaches "
-            "to it. Returns the investigation_id to reuse in all later calls. "
-            "Idempotent: re-opening the same investigation_id is a safe no-op, so "
-            "you can call it freely at the start of a session to re-attach."
+            "to it. LEAVE investigation_id EMPTY to open a NEW investigation — the "
+            "server mints a fresh UUID and returns it; reuse that exact id in all "
+            "later calls. To RESUME, pass an existing UUID (a malformed id is "
+            "rejected with VALIDATION_ERROR, not a crash). Idempotent: re-opening "
+            "the same id is a safe no-op, so you can call it freely to re-attach."
         ),
     )
     def start_investigation(
-        investigation_id: str,
+        investigation_id: str | None = None,
         title: str | None = None,
         api_key: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
+        # Server-generated id when the client opens a NEW investigation: a fresh
+        # UUID is minted here and echoed back. A *provided* id is validated by
+        # Scope (bad UUID -> VALIDATION_ERROR), never reaching the DB as an
+        # opaque INTERNAL_ERROR.
+        inv = investigation_id if (investigation_id and investigation_id.strip()) else str(uuid.uuid4())
         key = api_key or os.environ.get(API_KEY_ENV)
         return _guard(
             resolver,
             key,
             lambda ident: repo.start_investigation(
-                _scope(ident, investigation_id),
+                _scope(ident, inv),
                 title=title,
                 idempotency_key=idempotency_key,
             ),

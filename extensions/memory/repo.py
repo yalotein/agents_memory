@@ -29,6 +29,7 @@ all SQL is schema-qualified to ``agents_memory`` regardless.
 
 from __future__ import annotations
 
+import uuid as _uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -79,6 +80,16 @@ class Scope:
                     f"Scope.{name} must be a non-empty string",
                     details={"field": name},
                 )
+        # investigation_id maps to a Postgres ``uuid`` column. A malformed value
+        # must surface as a structured VALIDATION_ERROR here — never reach the DB
+        # and blow up as an opaque INTERNAL_ERROR (the old uuid-handling bug).
+        try:
+            _uuid.UUID(str(self.investigation_id))
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise ValidationError(
+                "investigation_id must be a valid UUID",
+                details={"field": "investigation_id"},
+            ) from exc
 
     def as_params(self) -> dict[str, str]:
         return {
@@ -552,19 +563,33 @@ class MemoryRepo:
     def recall(self, scope: Scope) -> Recall:
         """Return a COMPRESSION of the investigation — not a raw timeline.
 
-        Reads the projection tables (scoped) and synthesizes:
-          * what_matters_now : open findings (the live threads)
-          * decided          : findings marked decided/closed
-          * still_open       : open findings + a count of unresolved claims
-          * why              : ruled-out reasons + provenance counts (the rationale)
+        Hybrid pipeline (see :mod:`extensions.memory.recall`):
+          1. read the scoped projection rows (this method keeps the
+             ``(tenant, user, investigation_id)`` scope — selection NEVER
+             re-scopes);
+          2. :func:`select_salient` — deterministic SELECTION into four genuinely
+             distinct axes (priorities / settled / gaps / real citations);
+          3. :func:`narrate` — LLM prose if a key is configured, else a stable
+             deterministic heuristic narrative built from the slice.
+
+        The four-axis envelope (``what_matters_now / decided / still_open /
+        why``) is preserved verbatim regardless of which narrative path runs.
         """
+        from .recall import (
+            FindingRow,
+            ProvenanceRow,
+            RuledOutRow,
+            narrate,
+            select_salient,
+        )
+
         with self._connect() as conn:
             self._assert_exists(conn, scope)
 
             findings = conn.execute(
                 text(
                     f"""
-                    SELECT summary, status FROM {SCHEMA}.findings
+                    SELECT summary, status, detail FROM {SCHEMA}.findings
                     WHERE tenant = :tenant AND user_id = :user_id
                       AND investigation_id = :investigation_id
                     ORDER BY created_at
@@ -585,49 +610,57 @@ class MemoryRepo:
                 scope.as_params(),
             ).all()
 
-            prov_counts = conn.execute(
+            # Full provenance rows (NOT just counts) so `why` carries real
+            # citations. Quote is suppressed when the content row is redacted
+            # (forget = redact => the quote disappears, the link stays).
+            prov = conn.execute(
                 text(
                     f"""
-                    SELECT stance, count(*) FROM {SCHEMA}.claim_provenance
-                    WHERE tenant = :tenant AND user_id = :user_id
-                      AND investigation_id = :investigation_id
-                    GROUP BY stance
+                    SELECT p.claim, p.stance, p.confidence, p.locator,
+                           s.source_ref, c.content AS quote, c.redacted
+                    FROM {SCHEMA}.claim_provenance p
+                    LEFT JOIN {SCHEMA}.sources s ON s.id = p.source_id
+                    LEFT JOIN {SCHEMA}.claim_content c ON c.id = p.content_id
+                    WHERE p.tenant = :tenant AND p.user_id = :user_id
+                      AND p.investigation_id = :investigation_id
+                    ORDER BY p.created_at
                     """
                 ),
                 scope.as_params(),
             ).all()
 
-        decided = [s for (s, status) in findings if status in ("decided", "closed")]
-        open_findings = [s for (s, status) in findings if status not in ("decided", "closed")]
-
-        counts = {stance: int(n) for (stance, n) in prov_counts}
-        prov_total = sum(counts.values())
-
-        why_parts: list[str] = []
-        if ruled:
-            why_parts.append(
-                f"{len(ruled)} direction(s) ruled out: "
-                + "; ".join(
-                    f"{d} ({r})" if r else d for (d, r) in ruled[:5]
-                )
+        finding_rows = [
+            FindingRow(summary=r.summary, status=r.status, detail=dict(r.detail or {}), seq=i)
+            for i, r in enumerate(findings)
+        ]
+        ruled_rows = [RuledOutRow(direction=d, reason=rsn) for (d, rsn) in ruled]
+        prov_rows = [
+            ProvenanceRow(
+                claim=r.claim,
+                stance=r.stance,
+                source_ref=r.source_ref,
+                quote=(None if bool(r.redacted) else r.quote),
+                confidence=float(r.confidence) if r.confidence is not None else None,
+                locator=dict(r.locator or {}),
+                seq=i,
             )
-        if prov_total:
-            why_parts.append(
-                f"{prov_total} provenance link(s) "
-                f"(support={counts.get('support', 0)}, "
-                f"contradict={counts.get('contradict', 0)}, "
-                f"uncertain={counts.get('uncertain', 0)})"
-            )
-        if decided:
-            why_parts.append(f"{len(decided)} conclusion(s) reached")
-        why = ". ".join(why_parts) if why_parts else "investigation started; nothing recorded yet."
+            for i, r in enumerate(prov)
+        ]
+
+        slice_ = select_salient(
+            investigation_id=scope.investigation_id,
+            findings=finding_rows,
+            ruled_out=ruled_rows,
+            provenance=prov_rows,
+        )
+        envelope = narrate(slice_)
 
         return Recall(
             investigation_id=scope.investigation_id,
-            what_matters_now=open_findings,
-            decided=decided,
-            still_open=open_findings,
-            why=why,
+            what_matters_now=envelope["what_matters_now"],
+            decided=envelope["decided"],
+            still_open=envelope["still_open"],
+            why=envelope["why"],
         )
 
     def what_have_we_ruled_out(self, scope: Scope) -> list[dict[str, Any]]:
