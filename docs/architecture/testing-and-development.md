@@ -11,8 +11,8 @@ A root `pyproject.toml` makes the repo pip-installable. The dev workflow:
 
 ```bash
 pip install -e .[dev]        # core (fastapi, pydantic) + dev (ruff, pytest, pytest-asyncio, httpx, pyyaml, uvicorn, redis)
-ruff check .                 # lint (ragflow/ and supabase-project/ excluded via [tool.ruff])
-pytest                       # testpaths = ["tests", "extensions/testing"]; ragflow/ + supabase-project/ excluded
+ruff check .                 # lint (ragflow/ excluded via [tool.ruff])
+pytest                       # testpaths = ["tests", "extensions/testing"]; ragflow/ excluded
 ```
 
 Installing the package makes the hardening modules importable as
@@ -104,7 +104,7 @@ updating to the package path / the missing module supplied before it can be coll
 | `scripts/chat_with_agent.py` | CLI to the real agent's `POST /agent` (JWT bearer) |
 | `scripts/interactive_test.py` | REPL driving the 3 demo agents |
 | `scripts/supabase_login.py` | obtain a Supabase JWT → `~/.supabase_jwt` |
-| `scripts/setup_provisioning.py` | verify the `user_provisioning` table + `/tenant` flow |
+| `scripts/verify_supabase.sh` | smoke-test the URL+anon Supabase integration (auth + remote verify) |
 | `scripts/init-db.sql` / `create_provisioning_table.sql` | app schema + provisioning table |
 
 ## Existing plan docs (`docs/plans/`)

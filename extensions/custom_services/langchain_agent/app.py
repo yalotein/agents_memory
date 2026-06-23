@@ -12,9 +12,10 @@ This module assembles the *real* authenticated front door for the orchestrator:
 
 Configuration is entirely environment-driven and read **at request time**, not
 at import/construction time: ``create_app`` builds a fully functional app with
-no environment set, and each route reads ``JWT_SECRET`` / ``SUPABASE_URL`` /
-``SUPABASE_ANON_KEY`` / ``SUPABASE_SERVICE_ROLE_KEY`` when it actually runs. No
-secrets are ever embedded here.
+no environment set, and each route reads only ``SUPABASE_URL`` /
+``SUPABASE_ANON_KEY`` when it actually runs — login/refresh broker to GoTrue and
+token verification is remote (``/auth/v1/user``), so no ``JWT_SECRET`` or
+service-role key is needed. No secrets are ever embedded here.
 
 The LangGraph/RAG agent body is **not** present in this snapshot. ``/agent``
 authenticates and tenant-scopes the request and then returns a structured,

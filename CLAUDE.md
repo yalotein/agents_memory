@@ -9,9 +9,11 @@ read it instead of duplicating it here.
 
 `agents_memory` is a **self-hosted RAG + multi-agent memory platform**: a vendored RAGFlow engine
 (retrieval/parsing, exposed via an MCP server) wrapped by a designed LangGraph/LangChain orchestrator
-that **owns memory** (checkpoints, long-term store, audit log), backed by a self-hosted
-Supabase/Postgres stack, with an A2A agent-to-agent HTTP protocol. Full model:
-[`docs/architecture/overview.md`](docs/architecture/overview.md).
+that **owns memory** (checkpoints, long-term store, audit log), backed by an external **Pigsty**
+Supabase/Postgres stack (reached via its Kong gateway using only `SUPABASE_URL` + `SUPABASE_ANON_KEY`),
+with an A2A agent-to-agent HTTP protocol. Full model:
+[`docs/architecture/overview.md`](docs/architecture/overview.md);
+Supabase wiring: [`docs/SUPABASE_PIGSTY_INTEGRATION.md`](docs/SUPABASE_PIGSTY_INTEGRATION.md).
 
 ## Start here
 
@@ -32,8 +34,7 @@ Supabase/Postgres stack, with an A2A agent-to-agent HTTP protocol. Full model:
   repo is at `/home/frankji/Projects/Yalotein/agents_memory` and the agent really runs on `8009`. The
   P1 run scripts (`start_all.sh`) now derive `REPO_ROOT` and honor `RAGFLOW_DIR`/`CONDA_ENV`, but
   `stop_all.sh` and the plan docs are still hardcoded — adapt, and note corrections.
-- **Vendored trees** (`ragflow/`, `supabase-project/`) are upstream — change them minimally and
-  document local mods.
+- **Vendored trees** (`ragflow/`) are upstream — change them minimally and document local mods.
 
 ## Golden rules
 
@@ -57,14 +58,14 @@ Supabase/Postgres stack, with an A2A agent-to-agent HTTP protocol. Full model:
 
 A root `pyproject.toml` is committed (no lockfile yet): `pip install -e .[dev]` is the dev setup, and
 it carries the ruff + pytest config (pytest `testpaths = ["tests", "extensions/testing"]`; `ragflow/`
-and `supabase-project/` excluded). Python is still expected via a conda env named `ragflow` per the
+excluded). Python is still expected via a conda env named `ragflow` per the
 docs; demo agent targets Python 3.11. See
 [`testing-and-development.md`](docs/architecture/testing-and-development.md) for the full picture.
 
 ```bash
 # Dev setup (P1): pip-install the repo + dev tools, then lint/test
 pip install -e .[dev]                         # core fastapi/pydantic + ruff/pytest/httpx/…
-ruff check . ; pytest                          # config in pyproject.toml; ragflow/ + supabase-project/ excluded
+ruff check . ; pytest                          # config in pyproject.toml; ragflow/ excluded
 
 # A2A multi-agent test fleet (works today) — alpha:8010 beta:8011 gamma:8012
 docker compose -f docker-compose.test.yml up -d --build
@@ -77,16 +78,17 @@ bash scripts/start_all.sh                     # launches the LangChain agent on 
 export SUPABASE_USER_JWT=...; python scripts/chat_with_agent.py
 bash scripts/stop_all.sh
 
-# Self-hosted Supabase backing store
-docker compose -f supabase-project/docker-compose.yml up -d   # Kong gateway on :8000
+# Supabase is the external Pigsty stack (Kong gateway via SUPABASE_URL + SUPABASE_ANON_KEY);
+# see docs/SUPABASE_PIGSTY_INTEGRATION.md. Log in to mint a user token:
+python scripts/supabase_login.py              # → SUPABASE_USER_JWT (end-user access token)
 
 # Vector-cache benchmark for the hardening modules
 python extensions/testing/test_vector_benchmark.py            # → benchmark_results.json
 ```
 
-Key ports: RAGFlow API `9380`, RAGFlow MCP `9382`, agent `8009` (docs say 8008), Supabase Kong
-`8000`, Postgres pooler `6543`. Full table in
-[`repository-layout.md`](docs/architecture/repository-layout.md).
+Key ports: RAGFlow API `9380`, RAGFlow MCP `9382`, agent `8009` (docs say 8008). Supabase is the
+external Pigsty stack, reached through its Kong gateway via `SUPABASE_URL` (no locally-bound port).
+Full table in [`repository-layout.md`](docs/architecture/repository-layout.md).
 
 ## See also
 

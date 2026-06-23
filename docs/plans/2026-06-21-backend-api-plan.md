@@ -1,3 +1,4 @@
+<!-- /autoplan restore point: /home/frankji/.gstack/projects/yalotein-agents_memory/new-update-autoplan-restore-20260621-150159.md -->
 # Backend API Plan — what `agents_memory` provides + the route surface
 
 | | |
@@ -272,3 +273,53 @@ different bodies; `/`, `/chat`, `/a2a/*` are demo-process-only. Never assume one
   draft → 4 gstack persona reviews (each applying its `~/.claude/skills/gstack/plan-*-review` skill) →
   synthesis. Status: **Plan** — awaiting owner decisions on the open questions (esp. the embedding blocker)
   before P1 build. P0 (honesty/DX on the existing seam) is buildable immediately with no orchestrator core.
+
+## Decision Audit Trail
+
+- **Premise gate:** Owner chose **A** on 2026-06-21: continue the review assuming the plan's core premises are
+  true (`auth seam real`, `agent body absent`, `RAG ingest/retrieval blocked`, memory-first wedge plausible).
+- **Review scope:** Ran gstack `/autoplan` adapted to Codex. CEO, engineering, and DevEx phases apply. Design
+  phase skipped because this plan has no UI surface.
+- **Outside voices:** Prior logged gstack reviews were absent. Codex CLI outside voice was discarded because it
+  violated the review boundary. The configured subagent tool is restricted to explicit user-delegation requests,
+  so no hidden subagent verdict was used.
+- **Verification:** `pytest tests/test_auth_app.py` passed (14 passed, 2 warnings), confirming the current auth
+  seam before reviewing the planned contract changes.
+
+## GSTACK REVIEW REPORT
+
+| Phase | Status | Verdict |
+|---|---:|---|
+| CEO | reviewed | Conditional go: the memory wedge is the right product bet, but route breadth must stay roadmap until a real memory heartbeat exists. |
+| Design | skipped | No UI/screen/component scope in this backend API plan. |
+| Engineering | reviewed | P0 is buildable; P1 needs explicit contracts for idempotency, table scoping, and audit/forget before DDL or model calls. |
+| DevEx | reviewed | First-run path must become honest and reproducible: capabilities, readiness, secrets preflight, quickstart, and chat client all need the same state vocabulary. |
+
+### Highest-Priority Findings
+
+1. **`/agent` contract migration is atomic.** Current code and tests assert `200` + `status:"accepted"` for
+   the placeholder (`app.py`, `tests/test_auth_app.py`, `scripts/chat_with_agent.py`). P0's
+   `501 agent_core_unwired` contract is the right honesty move, but app/tests/scripts/docs must change together.
+2. **Read-only `/tenant` is a resolver/provisioner split, not a route tweak.** `GET /tenant` and `POST /agent`
+   both call `tenant_for()`, and `tenant_for()` currently performs the best-effort `user_provisioning` upsert.
+   Split `resolve_tenant()` from `provision_tenant()` before claiming GET is side-effect-free.
+3. **Readiness and scripts disagree today.** `start_all.sh` checks for `"ok": true`, while `/health` returns
+   `{"status":"ok","service":"langchain-agent"}`. `/v1/ready` should be added with a stable schema, and the
+   existing `/health` poll must be corrected at the same time.
+4. **P1 idempotency needs a real persistence contract.** Define uniqueness scope, replay payload, TTL, and
+   duplicate in-flight behavior before the `/v1/agent` path can call an LLM or write memory.
+5. **Non-RLS memory-table scoping is the top security decision.** If tables live in exposed schemas, use RLS.
+   If they are private server-only tables, enforce tenant/user scoping through a repository layer with
+   cross-tenant isolation tests and a named DRI.
+6. **Quickstart honesty is part of the product.** Until P1 proves memory, docs should say
+   "zero-to-honest-unwired-call" or equivalent, not imply real RAG answers. `docs/plans/QUICK_START.md` is stale
+   on port, paths, startup behavior, and example output.
+
+### Review Artifacts
+
+- `docs/review/2026-06-21-backend-api-plan-review/README.md`
+- `docs/review/2026-06-21-backend-api-plan-review/ceo.md`
+- `docs/review/2026-06-21-backend-api-plan-review/engineering.md`
+- `docs/review/2026-06-21-backend-api-plan-review/devex.md`
+
+**UNRESOLVED DECISIONS:** embedding-blocker DRI/path; audit-vs-forget retention/redaction model; non-RLS table-scoping DRI/enforcement pattern; idempotency duplicate-in-flight semantics; whether `/agent` preserves any backwards-compatible 200 placeholder during the P0 migration.

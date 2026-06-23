@@ -31,6 +31,7 @@ import sys
 _MAPPINGS = [
     ("ragflow", "secret_key", "RAGFLOW_SECRET_KEY", False),
     ("mysql", "password", "MYSQL_PASSWORD", False),
+    ("postgres", "password", "RAGFLOW_PG_PASSWORD", False),
     ("minio", "password", "MINIO_PASSWORD", False),
     ("es", "password", "ELASTIC_PASSWORD", False),
     ("os", "password", "OPENSEARCH_PASSWORD", False),

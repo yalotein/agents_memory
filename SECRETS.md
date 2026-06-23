@@ -8,10 +8,10 @@ secrets.env.example   (tracked)   →  copy/generate  →  secrets.env   (git-ig
                                                             │
                                           source scripts/secrets.sh
                                                             │
-        ┌───────────────────────┬───────────────────────┬──┴─────────────────────────┐
-        ▼                       ▼                       ▼                            ▼
-  A2A test fleet        Self-hosted Supabase      Python scripts            RAGFlow standalone
- (docker compose)        (docker compose)         (os.environ)        (rendered YAML override)
+        ┌───────────────────────────────┬─────────────────────────────────┐
+        ▼                               ▼                                 ▼
+  A2A test fleet                  Python scripts                  RAGFlow standalone
+ (docker compose)                  (os.environ)               (rendered YAML override)
 ```
 
 ## Quickstart
@@ -44,7 +44,6 @@ Consumers read secrets three different ways:
 | Consumer | How it reads secrets | Wiring |
 |---|---|---|
 | **A2A test fleet** (`docker-compose.test.yml`) | Compose `env_file:` + `${VAR}` interpolation | `env_file: secrets.env` (already wired). Run after `source scripts/secrets.sh`, or `docker compose --env-file secrets.env -f docker-compose.test.yml up`. |
-| **Self-hosted Supabase** (`supabase-project/docker-compose.yml`, `docker-compose.s3.yml`) | Compose `env_file`/`${VAR}` | `docker compose --env-file ../secrets.env -f supabase-project/docker-compose.yml up` (or run after `source scripts/secrets.sh`). |
 | **Python scripts** (`scripts/*.py`, orchestrator) | `os.environ` | `source scripts/secrets.sh` first, then run the script. |
 | **RAGFlow standalone** | Reads `conf/service_conf.yaml` **verbatim — no `${ENV}` expansion** | `source scripts/secrets.sh` renders `ragflow/conf/local.service_conf.yaml` (a git-ignored override RAGFlow merges over the committed config). RAGFlow cannot read a `.env`. |
 
@@ -58,11 +57,6 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 - A2A: `A2A_ALPHA_KEY`, `A2A_BETA_KEY`, `A2A_GAMMA_KEY`, `A2A_API_KEY` (all `sk_a2a_<hex>`).
 - RAGFlow stores: `RAGFLOW_SECRET_KEY`, `MYSQL_PASSWORD`, `MINIO_PASSWORD`, `ELASTIC_PASSWORD`,
   `OPENSEARCH_PASSWORD`, `REDIS_PASSWORD`.
-- Supabase (via `supabase-project/utils/generate-keys.sh`, so the JWT triad stays derived):
-  `JWT_SECRET` → `ANON_KEY` / `SERVICE_ROLE_KEY`, plus `POSTGRES_PASSWORD`, `DASHBOARD_PASSWORD`,
-  `SECRET_KEY_BASE`, `VAULT_ENC_KEY`, `PG_META_CRYPTO_KEY`, `DB_ENC_KEY`,
-  `LOGFLARE_PUBLIC_ACCESS_TOKEN`, `LOGFLARE_PRIVATE_ACCESS_TOKEN`, `MINIO_ROOT_USER`,
-  `MINIO_ROOT_PASSWORD`, `S3_PROTOCOL_ACCESS_KEY_ID`, `S3_PROTOCOL_ACCESS_KEY_SECRET`.
 
 **You must supply** (provider/hosted — `gen_secrets.sh` leaves these as placeholders):
 
@@ -74,7 +68,7 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 
 **Not in `secrets.env` — the per-user token `SUPABASE_USER_JWT`:** it is an *ephemeral* end-user
 access token (issued at login, ~1h expiry), not set-once infra, so it is resolved at **runtime**, not
-stored in the file. **Login now goes through the orchestrator backend, not straight to GoTrue.** Start
+stored in the file. **Login goes through the orchestrator backend, which brokers GoTrue.** Start
 the backend (it owns login + JWT verification + tenant resolution):
 
 ```bash
@@ -86,8 +80,9 @@ Then mint the token: `python scripts/supabase_login.py` brokers `POST {AGENT_URL
 and the `refresh_token` to `~/.supabase_refresh`. If the backend is unreachable it falls back to
 direct GoTrue using `SUPABASE_URL` + `SUPABASE_ANON_KEY`. The scripts read the access token
 automatically in this order: `$SUPABASE_USER_JWT` → legacy `$JWT` → `~/.supabase_jwt`. The backend
-verifies it with **HS256 against `JWT_SECRET`** (the same secret behind the self-hosted Supabase
-triad), so `JWT_SECRET` must be set in the backend's environment.
+verifies the token **remotely** against the hosted Pigsty Supabase (`GET {SUPABASE_URL}/auth/v1/user`),
+so there is no local JWT secret to manage — only `SUPABASE_URL` + `SUPABASE_ANON_KEY` are needed.
+See `docs/SUPABASE_PIGSTY_INTEGRATION.md` for the full integration write-up.
 
 `gen_secrets.sh` re-runs safely: it only overwrites a var that is still a placeholder, so values you
 filled by hand are preserved. It backs up an existing `secrets.env` to `secrets.env.bak` first.
@@ -102,8 +97,8 @@ filled by hand are preserved. It backs up an existing `secrets.env` to `secrets.
 
 ## Back-compat & the running stack
 
-- The old per-subsystem examples (`.env.a2a.example`, `supabase-project/.env.example`) still exist
-  and still work; the single file just supersedes them. New work should use `secrets.env`.
-- A separately-managed Supabase stack running at `/opt/supabase` (if present on this host) is **not**
-  governed by this file — it has its own `.env`. This single-file model covers the in-repo
-  `supabase-project/` stack only.
+- The old per-subsystem example (`.env.a2a.example`) still exists and still works; the single file
+  just supersedes it. New work should use `secrets.env`.
+- Supabase itself is **hosted externally** (the Pigsty stack, reached via its Kong gateway) and is
+  **not** governed by this file — the app talks to it with only `SUPABASE_URL` + `SUPABASE_ANON_KEY`.
+  See `docs/SUPABASE_PIGSTY_INTEGRATION.md`.

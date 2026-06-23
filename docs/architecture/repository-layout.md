@@ -25,13 +25,8 @@ agents_memory/
 │       ├── demo_agent/       ★ reference A2A agent (FastAPI) used by the test env
 │       └── test_{a2a_integration,vector_benchmark}.py
 │
-├── supabase-project/         🔌 vendored self-hosted Supabase stack (13 services) — the backing store
-│   ├── docker-compose.yml    all services, images, ports
-│   ├── volumes/{api/kong.yml, db/*.sql, functions/…}   gateway routes + DB init
-│   └── {dev,docker-compose.s3.yml,reset.sh,utils/}     dev overlay, S3 overlay, key/passwd tools
-│
-├── scripts/                  ✅ ops & provisioning: start_all/stop_all, init-db.sql,
-│                                setup_provisioning.py, supabase_login.py, chat/interactive clients
+├── scripts/                  ✅ ops: start_all/stop_all, init-db.sql,
+│                                supabase_login.py, chat/interactive clients, verify_supabase.sh
 ├── tests/test_real_a2a.py    ✅ network-level A2A test driver (hits the live compose env)
 ├── config/test_agents.yaml   ✅ A2A agent registry + ACL for the test env
 ├── docker-compose.test.yml   ✅ the 3-agent A2A test environment
@@ -41,7 +36,7 @@ agents_memory/
 ├── .gitignore  LICENSE (MPL-2.0)
 ```
 
-**Rule of thumb:** `ragflow/` and `supabase-project/` are **vendored** — treat them as upstream and
+**Rule of thumb:** `ragflow/` is **vendored** — treat it as upstream and
 keep local changes minimal and documented. The project's own identity lives in `extensions/`,
 `scripts/`, `tests/`, `config/`, and the design docs under `ragflow/*.md`.
 
@@ -76,8 +71,9 @@ and scripts:
   **Python 3.11** (`Dockerfile`). Qdrant cache needs **3.11+** (qdrant-client 1.17 breaks on 3.10).
 - **Node**: RAGFlow frontend uses **pnpm** (React/UmiJS in `web/`; docs describe a Vue/Vite app that
   is not in this checkout).
-- **Containers**: **Docker Compose** drives Supabase (`supabase-project/`), the RAGFlow base infra
-  (`ragflow/docker/docker-compose-base.yml`), and the A2A test env (`docker-compose.test.yml`).
+- **Containers**: **Docker Compose** drives the RAGFlow base infra
+  (`ragflow/docker/docker-compose-base.yml`) and the A2A test env (`docker-compose.test.yml`).
+  Supabase is external (the Pigsty deployment) — reached over its Kong gateway via `SUPABASE_URL`.
 - **LLM gateway**: **OpenRouter** (`OPENROUTER_*`), default model `anthropic/claude-sonnet-4-5`.
 
 The build system is **setuptools** (`build-backend = "setuptools.build_meta"`). Keep `CLAUDE.md`
@@ -96,8 +92,7 @@ documented LangChain agent both want 8000 — in practice `start_all.sh` runs th
 | RAGFlow frontend (dev) | 3001 | `how_to_start.md` | Vue/Vite per docs; `web/` is actually React |
 | LangChain agent FastAPI (`/chat`,`/health`) | **8000** (docs) / **8009** (actual) | `how_to_start.md` vs `scripts/start_all.sh` | 📐 code absent; real `/health` returns `{"ok": true}` |
 | Qdrant (Phase-3 vector cache) | 6333 | proposal | optional; in-memory fallback otherwise |
-| **Supabase** Kong gateway | **8000** / 8443 | `supabase-project/docker-compose.yml` | single ingress for all Supabase APIs |
-| Supabase pooler (Supavisor) | 5432 (session) / **6543** (transaction) | docker-compose | app DB entrypoint; **db itself is internal, not published** |
+| **Supabase** (external, Pigsty) | via `SUPABASE_URL` (e.g. `127.0.0.1:8000`) | env / Kong gateway | single ingress for all Supabase APIs; **not started by this repo** |
 | Supabase analytics (Logflare) | 4000 | docker-compose | |
 | Supabase internal (via Kong) | auth 9999 · rest 3000 · storage 5000 · meta 8080 · functions 9000 · realtime 4000 | docker-compose | not published directly |
 | **A2A test** agent-alpha/beta/gamma | 8010 / 8011 / 8012 → 8000 | `docker-compose.test.yml` | FastAPI demo agents |

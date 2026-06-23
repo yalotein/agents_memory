@@ -7,9 +7,9 @@ Guidance for any AI coding agent working in this repository (tool-agnostic). It 
 ## What this is
 
 `agents_memory` — a self-hosted RAG + multi-agent **memory platform**: vendored RAGFlow (capability
-layer, via MCP) + a designed LangGraph/LangChain orchestrator that **owns memory** + a self-hosted
-Supabase/Postgres backing store + an A2A agent-to-agent protocol. See
-[`docs/architecture/overview.md`](docs/architecture/overview.md).
+layer, via MCP) + a designed LangGraph/LangChain orchestrator that **owns memory** + a Postgres
+backing store fronted by external (Pigsty) Supabase via its Kong gateway (URL + anon key) + an A2A
+agent-to-agent protocol. See [`docs/architecture/overview.md`](docs/architecture/overview.md).
 
 ## Start here
 
@@ -45,12 +45,11 @@ Supabase/Postgres backing store + an A2A agent-to-agent protocol. See
   **not in this checkout**.
 - **Packaging (P1):** a root `pyproject.toml` makes the repo pip-installable (`pip install -e .[dev]`);
   the hardening modules import as `extensions.custom_services.langchain_agent.*`. ruff + pytest config
-  live in `pyproject.toml` (pytest `testpaths = ["tests", "extensions/testing"]`; `ragflow/` and
-  `supabase-project/` excluded).
+  live in `pyproject.toml` (pytest `testpaths = ["tests", "extensions/testing"]`; `ragflow/` excluded).
 - Plan/design docs use machine-specific paths (`/home/xiaozhou/...`) and port `8008`; the real repo is
   at `/home/frankji/Projects/Yalotein/agents_memory` and the agent runs on `8009`. The P1 run scripts
   (`start_all.sh`) are portable now, but `stop_all.sh` and the plan docs are not — adapt and note.
-- `ragflow/` and `supabase-project/` are **vendored** — change minimally, document local mods.
+- `ragflow/` is **vendored** — change minimally, document local mods.
 
 ## gstack team workflow
 

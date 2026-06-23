@@ -20,6 +20,13 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || cd "$(dirname "${BASH_
 RAGFLOW_DIR="${RAGFLOW_DIR:-$REPO_ROOT/ragflow}"
 AGENT_DIR="${AGENT_DIR:-$REPO_ROOT/extensions/custom_services/langchain_agent}"
 
+# Load local secrets/config if present. Individual defaults below still make the
+# script runnable in a minimal checkout, but sourced values take precedence.
+if [ -f "$REPO_ROOT/secrets.env" ] && [ -f "$REPO_ROOT/scripts/secrets.sh" ]; then
+    # shellcheck disable=SC1091
+    source "$REPO_ROOT/scripts/secrets.sh"
+fi
+
 # conda/anaconda 激活：默认使用 PATH 上的 conda，可用 CONDA_ACTIVATE 覆盖激活脚本路径
 CONDA_ACTIVATE="${CONDA_ACTIVATE:-$(command -v activate 2>/dev/null || echo conda)}"
 CONDA_ENV="${CONDA_ENV:-ragflow}"
@@ -33,8 +40,8 @@ activate_conda_env() {
 }
 
 # Supabase 配置（本地）
-export SUPABASE_URL="http://127.0.0.1:8000"
-export SUPABASE_ANON_KEY="YOUR_SUPABASE_ANON_KEY"
+export SUPABASE_URL="${SUPABASE_URL:-http://127.0.0.1:8000}"
+export SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-YOUR_SUPABASE_ANON_KEY}"
 
 # RAGFlow MCP 配置
 export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
@@ -44,9 +51,6 @@ export RAGFLOW_API_URL="http://127.0.0.1:9380"
 
 # OpenRouter 配置
 export OPENROUTER_API_KEY="YOUR_OPENROUTER_API_KEY"
-
-# Supabase 用户访问令牌（本地 Supabase 的 per-user bearer token）
-export SUPABASE_USER_JWT="YOUR_SUPABASE_JWT_TOKEN"
 
 # RAGFLOW 数据集 ID（需要手动创建后更新）
 export RAGFLOW_DATASET_IDS='["test_dataset"]'

@@ -1,0 +1,705 @@
+"""SQLAlchemy (2.x) repository over the agents_memory store (am_app / runtime).
+
+This is the durable memory core for the wedge. It is **event-sourced**: every
+mutation appends one row to the append-only ``investigation_events`` log (the
+source of truth) and, in the *same transaction*, writes the corresponding
+projection row(s) (``findings`` / ``ruled_out`` / ``sources`` /
+``claim_provenance``). The event ``payload`` carries STRUCTURE / POINTERS only —
+never raw quote text / PII. Raw quote text lives solely in the redactable
+``claim_content`` table, referenced by ``claim_provenance.content_id``.
+
+Hard invariants enforced here:
+
+* **Tenant isolation (CRITICAL).** Every method is scoped by a
+  :class:`Scope` = ``(tenant, user_id, investigation_id)``; the scope columns
+  are in the ``WHERE`` of *every* read and the ``VALUES`` of *every* write. A
+  cross-tenant read collapses to :class:`InvestigationNotFound` — user B can
+  never see user A's data.
+* **Idempotency.** Writes carry an ``idempotency_key``; a replay is a no-op
+  (``ON CONFLICT DO NOTHING``) and returns the already-stored row, never a
+  duplicate and never an error.
+* **DSN unreachable → structured error.** Any failure to reach Postgres raises
+  :class:`MemoryStoreUnavailable` — never a silent empty result.
+* **recall returns COMPRESSION**, not a timeline dump:
+  ``{what_matters_now, decided, still_open, why}``.
+
+The runtime role (``am_app``) has DML only and ``search_path=agents_memory``;
+all SQL is schema-qualified to ``agents_memory`` regardless.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy import text
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as SATimeoutError
+
+from ._dsn import APP_DSN_ENV, resolve_dsn
+from .errors import (
+    InvestigationNotFound,
+    MemoryStoreUnavailable,
+    ValidationError,
+)
+
+SCHEMA = "agents_memory"
+
+# Verbs written to the event log. Kept small + explicit (positioning: memory
+# verbs first). event_version pins the payload schema for future upcasting.
+VERB_START = "investigation_started"
+VERB_FINDING = "finding_recorded"
+VERB_RULED_OUT = "ruled_out_recorded"
+VERB_PROVENANCE = "claim_provenance_recorded"
+
+_EVENT_VERSION = 1
+
+
+@dataclass(frozen=True)
+class Scope:
+    """The namespacing tuple every memory operation is scoped by.
+
+    A method that takes a ``Scope`` cannot silently forget one of the three
+    dimensions — that is the structural guard against the cross-tenant leak.
+    """
+
+    tenant: str
+    user_id: str
+    investigation_id: str
+
+    def __post_init__(self) -> None:
+        for name in ("tenant", "user_id", "investigation_id"):
+            value = getattr(self, name)
+            if not value or not str(value).strip():
+                raise ValidationError(
+                    f"Scope.{name} must be a non-empty string",
+                    details={"field": name},
+                )
+
+    def as_params(self) -> dict[str, str]:
+        return {
+            "tenant": self.tenant,
+            "user_id": self.user_id,
+            "investigation_id": self.investigation_id,
+        }
+
+
+@dataclass
+class Recall:
+    """The COMPRESSION returned by :meth:`MemoryRepo.recall` — not a timeline.
+
+    * ``what_matters_now`` — the live, still-open threads the agent should act on.
+    * ``decided``         — conclusions already reached (findings marked decided).
+    * ``still_open``      — open questions / unresolved findings.
+    * ``why``             — a short rationale tying it together (ruled-out reasons
+                            + provenance counts) so the agent knows *why* this is
+                            the state, without replaying every event.
+    """
+
+    investigation_id: str
+    what_matters_now: list[str] = field(default_factory=list)
+    decided: list[str] = field(default_factory=list)
+    still_open: list[str] = field(default_factory=list)
+    why: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "investigation_id": self.investigation_id,
+            "what_matters_now": self.what_matters_now,
+            "decided": self.decided,
+            "still_open": self.still_open,
+            "why": self.why,
+        }
+
+
+class MemoryRepo:
+    """Repository over the agents_memory schema.
+
+    Construct with an explicit SQLAlchemy URL, or use :meth:`from_env` to read
+    ``AGENTS_MEMORY_DSN`` (am_app). The engine pins ``search_path`` and a short
+    connect timeout so an unreachable DSN fails fast and structured.
+    """
+
+    def __init__(
+        self,
+        engine: Engine | None = None,
+        *,
+        bind: sa.Connection | None = None,
+    ) -> None:
+        """Construct over an ``engine`` (production) or a bound ``Connection``.
+
+        ``bind`` is the test-isolation seam: pass a live ``Connection`` whose
+        outer transaction the test will ``rollback()``, and every repo operation
+        runs inside a SAVEPOINT on that connection — nothing is committed, the
+        live schema stays clean.
+        """
+        if engine is None and bind is None:
+            raise ValueError("MemoryRepo requires either an engine or a bound connection")
+        self._engine = engine
+        self._bind = bind
+
+    # -- construction -------------------------------------------------------
+
+    @classmethod
+    def from_env(cls, *, connect_timeout: int = 5) -> MemoryRepo:
+        url = resolve_dsn(APP_DSN_ENV)
+        return cls.from_url(url, connect_timeout=connect_timeout)
+
+    @classmethod
+    def from_url(cls, url: str, *, connect_timeout: int = 5) -> MemoryRepo:
+        engine = sa.create_engine(
+            url,
+            future=True,
+            pool_pre_ping=True,
+            # Defence in depth: pin search_path on every connection even though
+            # the am_app role already defaults to it; and bound the connect so a
+            # dead DSN surfaces a structured error fast instead of hanging.
+            connect_args={
+                "options": f"-csearch_path={SCHEMA}",
+                "connect_timeout": connect_timeout,
+            },
+        )
+        return cls(engine)
+
+    @classmethod
+    def bound(cls, connection: sa.Connection) -> MemoryRepo:
+        """Build a repo that runs inside an existing (test) transaction."""
+        return cls(bind=connection)
+
+    def dispose(self) -> None:
+        if self._engine is not None:
+            self._engine.dispose()
+
+    # -- low-level txn / error mapping --------------------------------------
+
+    @contextmanager
+    def _begin(self) -> Iterator[sa.Connection]:
+        """Open a write scope, translating store-unreachable into a structured error.
+
+        A DSN that is down, times out, or drops mid-statement raises
+        :class:`MemoryStoreUnavailable` rather than yielding an empty result.
+        When bound to a test connection, runs inside a SAVEPOINT so the outer
+        transaction can roll the whole test back.
+        """
+        if self._bind is not None:
+            with self._bind.begin_nested():
+                yield self._bind
+            return
+        try:
+            with self._engine.begin() as conn:  # type: ignore[union-attr]
+                yield conn
+        except (OperationalError, SATimeoutError) as exc:
+            raise MemoryStoreUnavailable(
+                "memory store is unreachable",
+                details={"cause": type(exc).__name__},
+            ) from exc
+
+    @contextmanager
+    def _connect(self) -> Iterator[sa.Connection]:
+        if self._bind is not None:
+            yield self._bind
+            return
+        try:
+            with self._engine.connect() as conn:  # type: ignore[union-attr]
+                yield conn
+        except (OperationalError, SATimeoutError) as exc:
+            raise MemoryStoreUnavailable(
+                "memory store is unreachable",
+                details={"cause": type(exc).__name__},
+            ) from exc
+
+    # -- internal: append one event (idempotent) ---------------------------
+
+    def _append_event(
+        self,
+        conn: sa.Connection,
+        scope: Scope,
+        verb: str,
+        payload: dict[str, Any],
+        idempotency_key: str | None,
+    ) -> tuple[str, bool]:
+        """Insert one event row; idempotent on idempotency_key.
+
+        Returns ``(event_id, created)``. On replay (same key) ``created`` is
+        False and the *existing* event id is returned — no duplicate, no error.
+        """
+        # ON CONFLICT on the partial unique index (scope + idempotency_key).
+        row = conn.execute(
+            text(
+                f"""
+                INSERT INTO {SCHEMA}.investigation_events
+                    (investigation_id, tenant, user_id, verb, event_version,
+                     payload, idempotency_key)
+                VALUES
+                    (:investigation_id, :tenant, :user_id, :verb, :event_version,
+                     CAST(:payload_json AS jsonb), :idempotency_key)
+                ON CONFLICT (tenant, user_id, investigation_id, idempotency_key)
+                    WHERE idempotency_key IS NOT NULL
+                    DO NOTHING
+                RETURNING id
+                """
+            ),
+            {
+                "investigation_id": scope.investigation_id,
+                "tenant": scope.tenant,
+                "user_id": scope.user_id,
+                "verb": verb,
+                "event_version": _EVENT_VERSION,
+                "payload_json": _json(payload),
+                "idempotency_key": idempotency_key,
+            },
+        ).first()
+
+        if row is not None:
+            return str(row[0]), True
+
+        # Conflict -> a prior event with this key exists in-scope; fetch its id
+        # so the caller can project idempotently (replay = no-op).
+        existing = conn.execute(
+            text(
+                f"""
+                SELECT id FROM {SCHEMA}.investigation_events
+                WHERE tenant = :tenant AND user_id = :user_id
+                  AND investigation_id = :investigation_id
+                  AND idempotency_key = :idempotency_key
+                """
+            ),
+            {**scope.as_params(), "idempotency_key": idempotency_key},
+        ).first()
+        if existing is None:  # pragma: no cover - conflict implies a row exists
+            raise MemoryStoreUnavailable("idempotent insert lost its conflicting row")
+        return str(existing[0]), False
+
+    # -- public API: writes -------------------------------------------------
+
+    def start_investigation(
+        self,
+        scope: Scope,
+        *,
+        title: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Begin (or no-op re-begin) an investigation. Returns the scope echo.
+
+        Idempotent: calling twice with the same key does not append a second
+        ``investigation_started`` event.
+        """
+        payload = {"title": title} if title else {}
+        with self._begin() as conn:
+            event_id, _created = self._append_event(
+                conn, scope, VERB_START, payload, idempotency_key
+            )
+        return {
+            "investigation_id": scope.investigation_id,
+            "tenant": scope.tenant,
+            "user_id": scope.user_id,
+            "event_id": event_id,
+            "title": title,
+        }
+
+    def record_finding(
+        self,
+        scope: Scope,
+        *,
+        summary: str,
+        detail: dict[str, Any] | None = None,
+        status: str = "open",
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Append a finding event and project it into ``findings`` (same txn)."""
+        if not summary or not summary.strip():
+            raise ValidationError("finding summary must be non-empty")
+        detail = detail or {}
+        # Event payload is STRUCTURE only (summary is a short label, not PII body).
+        payload = {"summary": summary, "status": status, "has_detail": bool(detail)}
+        with self._begin() as conn:
+            event_id, created = self._append_event(
+                conn, scope, VERB_FINDING, payload, idempotency_key
+            )
+            if created:
+                conn.execute(
+                    text(
+                        f"""
+                        INSERT INTO {SCHEMA}.findings
+                            (investigation_id, tenant, user_id, event_id,
+                             summary, detail, status)
+                        VALUES
+                            (:investigation_id, :tenant, :user_id, :event_id,
+                             :summary, CAST(:detail_json AS jsonb), :status)
+                        ON CONFLICT (event_id) DO NOTHING
+                        """
+                    ),
+                    {
+                        **scope.as_params(),
+                        "event_id": event_id,
+                        "summary": summary,
+                        "detail_json": _json(detail),
+                        "status": status,
+                    },
+                )
+        return {"event_id": event_id, "summary": summary, "status": status}
+
+    def record_ruled_out(
+        self,
+        scope: Scope,
+        *,
+        direction: str,
+        reason: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Append a ruled-out event and project it into ``ruled_out`` (same txn)."""
+        if not direction or not direction.strip():
+            raise ValidationError("ruled_out direction must be non-empty")
+        payload = {"direction": direction, "has_reason": bool(reason)}
+        with self._begin() as conn:
+            event_id, created = self._append_event(
+                conn, scope, VERB_RULED_OUT, payload, idempotency_key
+            )
+            if created:
+                conn.execute(
+                    text(
+                        f"""
+                        INSERT INTO {SCHEMA}.ruled_out
+                            (investigation_id, tenant, user_id, event_id,
+                             direction, reason)
+                        VALUES
+                            (:investigation_id, :tenant, :user_id, :event_id,
+                             :direction, :reason)
+                        ON CONFLICT (event_id) DO NOTHING
+                        """
+                    ),
+                    {
+                        **scope.as_params(),
+                        "event_id": event_id,
+                        "direction": direction,
+                        "reason": reason,
+                    },
+                )
+        return {"event_id": event_id, "direction": direction, "reason": reason}
+
+    def record_claim_provenance(
+        self,
+        scope: Scope,
+        *,
+        claim: str,
+        source_ref: str | None = None,
+        source_version: str | None = None,
+        locator: dict[str, Any] | None = None,
+        patent_claim_no: str | None = None,
+        stance: str = "uncertain",
+        confidence: float | None = None,
+        jurisdiction: str | None = None,
+        quote: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Record claim->source provenance.
+
+        The raw ``quote`` (PII) is written ONLY to ``claim_content`` and
+        referenced by ``content_id``; it never enters the event payload. If a
+        ``source_ref`` is given, a ``sources`` projection row is upserted so the
+        provenance can FK to it. All in one transaction.
+        """
+        if not claim or not claim.strip():
+            raise ValidationError("claim must be non-empty")
+        if stance not in ("support", "contradict", "uncertain"):
+            raise ValidationError(
+                "stance must be support|contradict|uncertain",
+                details={"stance": stance},
+            )
+        locator = locator or {}
+        # Payload carries pointers/structure, never the quote text.
+        payload = {
+            "claim": claim,
+            "stance": stance,
+            "source_ref": source_ref,
+            "has_quote": bool(quote),
+            "locator_keys": sorted(locator.keys()),
+        }
+        with self._begin() as conn:
+            event_id, created = self._append_event(
+                conn, scope, VERB_PROVENANCE, payload, idempotency_key
+            )
+            result: dict[str, Any] = {
+                "event_id": event_id,
+                "claim": claim,
+                "stance": stance,
+            }
+            if not created:
+                # Replay: return the existing provenance row id if present.
+                existing = conn.execute(
+                    text(
+                        f"""
+                        SELECT id, content_id FROM {SCHEMA}.claim_provenance
+                        WHERE event_id = :event_id
+                          AND tenant = :tenant AND user_id = :user_id
+                          AND investigation_id = :investigation_id
+                        """
+                    ),
+                    {**scope.as_params(), "event_id": event_id},
+                ).first()
+                if existing is not None:
+                    result["provenance_id"] = str(existing[0])
+                    result["content_id"] = (
+                        str(existing[1]) if existing[1] is not None else None
+                    )
+                return result
+
+            # raw quote -> claim_content (the only PII home)
+            content_id: str | None = None
+            if quote is not None:
+                content_id = conn.execute(
+                    text(
+                        f"""
+                        INSERT INTO {SCHEMA}.claim_content (content)
+                        VALUES (:content)
+                        RETURNING id
+                        """
+                    ),
+                    {"content": quote},
+                ).scalar_one()
+                content_id = str(content_id)
+
+            # optional sources projection row (FK target for provenance)
+            source_id: str | None = None
+            if source_ref:
+                source_id = conn.execute(
+                    text(
+                        f"""
+                        INSERT INTO {SCHEMA}.sources
+                            (investigation_id, tenant, user_id, event_id,
+                             source_ref, source_version)
+                        VALUES
+                            (:investigation_id, :tenant, :user_id, :event_id,
+                             :source_ref, :source_version)
+                        ON CONFLICT (event_id) DO NOTHING
+                        RETURNING id
+                        """
+                    ),
+                    {
+                        **scope.as_params(),
+                        "event_id": event_id,
+                        "source_ref": source_ref,
+                        "source_version": source_version,
+                    },
+                ).scalar_one_or_none()
+                source_id = str(source_id) if source_id is not None else None
+
+            provenance_id = conn.execute(
+                text(
+                    f"""
+                    INSERT INTO {SCHEMA}.claim_provenance
+                        (investigation_id, tenant, user_id, event_id, claim,
+                         source_id, source_version, locator, patent_claim_no,
+                         stance, confidence, jurisdiction, content_id)
+                    VALUES
+                        (:investigation_id, :tenant, :user_id, :event_id, :claim,
+                         :source_id, :source_version, CAST(:locator_json AS jsonb),
+                         :patent_claim_no, :stance, :confidence, :jurisdiction,
+                         :content_id)
+                    ON CONFLICT (event_id) DO NOTHING
+                    RETURNING id
+                    """
+                ),
+                {
+                    **scope.as_params(),
+                    "event_id": event_id,
+                    "claim": claim,
+                    "source_id": source_id,
+                    "source_version": source_version,
+                    "locator_json": _json(locator),
+                    "patent_claim_no": patent_claim_no,
+                    "stance": stance,
+                    "confidence": confidence,
+                    "jurisdiction": jurisdiction,
+                    "content_id": content_id,
+                },
+            ).scalar_one()
+
+            result["provenance_id"] = str(provenance_id)
+            result["content_id"] = content_id
+            result["source_id"] = source_id
+            return result
+
+    # -- public API: reads --------------------------------------------------
+
+    def _assert_exists(self, conn: sa.Connection, scope: Scope) -> None:
+        """Ownership-404 guard: raise NOT_FOUND if the scope has no events.
+
+        A cross-tenant read lands here and collapses to NOT_FOUND — user B never
+        learns whether user A's investigation exists.
+        """
+        found = conn.execute(
+            text(
+                f"""
+                SELECT 1 FROM {SCHEMA}.investigation_events
+                WHERE tenant = :tenant AND user_id = :user_id
+                  AND investigation_id = :investigation_id
+                LIMIT 1
+                """
+            ),
+            scope.as_params(),
+        ).first()
+        if found is None:
+            raise InvestigationNotFound(
+                "no investigation in scope",
+                details={"investigation_id": scope.investigation_id},
+            )
+
+    def recall(self, scope: Scope) -> Recall:
+        """Return a COMPRESSION of the investigation — not a raw timeline.
+
+        Reads the projection tables (scoped) and synthesizes:
+          * what_matters_now : open findings (the live threads)
+          * decided          : findings marked decided/closed
+          * still_open       : open findings + a count of unresolved claims
+          * why              : ruled-out reasons + provenance counts (the rationale)
+        """
+        with self._connect() as conn:
+            self._assert_exists(conn, scope)
+
+            findings = conn.execute(
+                text(
+                    f"""
+                    SELECT summary, status FROM {SCHEMA}.findings
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                    ORDER BY created_at
+                    """
+                ),
+                scope.as_params(),
+            ).all()
+
+            ruled = conn.execute(
+                text(
+                    f"""
+                    SELECT direction, reason FROM {SCHEMA}.ruled_out
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                    ORDER BY created_at
+                    """
+                ),
+                scope.as_params(),
+            ).all()
+
+            prov_counts = conn.execute(
+                text(
+                    f"""
+                    SELECT stance, count(*) FROM {SCHEMA}.claim_provenance
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                    GROUP BY stance
+                    """
+                ),
+                scope.as_params(),
+            ).all()
+
+        decided = [s for (s, status) in findings if status in ("decided", "closed")]
+        open_findings = [s for (s, status) in findings if status not in ("decided", "closed")]
+
+        counts = {stance: int(n) for (stance, n) in prov_counts}
+        prov_total = sum(counts.values())
+
+        why_parts: list[str] = []
+        if ruled:
+            why_parts.append(
+                f"{len(ruled)} direction(s) ruled out: "
+                + "; ".join(
+                    f"{d} ({r})" if r else d for (d, r) in ruled[:5]
+                )
+            )
+        if prov_total:
+            why_parts.append(
+                f"{prov_total} provenance link(s) "
+                f"(support={counts.get('support', 0)}, "
+                f"contradict={counts.get('contradict', 0)}, "
+                f"uncertain={counts.get('uncertain', 0)})"
+            )
+        if decided:
+            why_parts.append(f"{len(decided)} conclusion(s) reached")
+        why = ". ".join(why_parts) if why_parts else "investigation started; nothing recorded yet."
+
+        return Recall(
+            investigation_id=scope.investigation_id,
+            what_matters_now=open_findings,
+            decided=decided,
+            still_open=open_findings,
+            why=why,
+        )
+
+    def what_have_we_ruled_out(self, scope: Scope) -> list[dict[str, Any]]:
+        """Scoped list of ruled-out directions with reasons."""
+        with self._connect() as conn:
+            self._assert_exists(conn, scope)
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT direction, reason, created_at FROM {SCHEMA}.ruled_out
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                    ORDER BY created_at
+                    """
+                ),
+                scope.as_params(),
+            ).all()
+        return [
+            {"direction": d, "reason": r, "created_at": ts.isoformat()}
+            for (d, r, ts) in rows
+        ]
+
+    def provenance_for(self, scope: Scope, claim: str) -> list[dict[str, Any]]:
+        """Return provenance rows for ``claim`` (scoped), with non-redacted quote text.
+
+        Joins ``claim_content`` for the quote, but only returns it when the
+        content row is not redacted (forget = redact => quote disappears, the
+        structural provenance row stays).
+        """
+        if not claim or not claim.strip():
+            raise ValidationError("claim must be non-empty")
+        with self._connect() as conn:
+            self._assert_exists(conn, scope)
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT p.id, p.claim, p.stance, p.source_version, p.locator,
+                           p.patent_claim_no, p.confidence, p.jurisdiction,
+                           s.source_ref, c.content, c.redacted
+                    FROM {SCHEMA}.claim_provenance p
+                    LEFT JOIN {SCHEMA}.sources s ON s.id = p.source_id
+                    LEFT JOIN {SCHEMA}.claim_content c ON c.id = p.content_id
+                    WHERE p.tenant = :tenant AND p.user_id = :user_id
+                      AND p.investigation_id = :investigation_id
+                      AND p.claim = :claim
+                    ORDER BY p.created_at
+                    """
+                ),
+                {**scope.as_params(), "claim": claim},
+            ).all()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            redacted = bool(r.redacted)
+            out.append(
+                {
+                    "provenance_id": str(r.id),
+                    "claim": r.claim,
+                    "stance": r.stance,
+                    "source_ref": r.source_ref,
+                    "source_version": r.source_version,
+                    "locator": r.locator,
+                    "patent_claim_no": r.patent_claim_no,
+                    "confidence": float(r.confidence) if r.confidence is not None else None,
+                    "jurisdiction": r.jurisdiction,
+                    "quote": None if redacted else r.content,
+                    "redacted": redacted,
+                }
+            )
+        return out
+
+
+def _json(value: dict[str, Any]) -> str:
+    import json
+
+    return json.dumps(value, ensure_ascii=False, default=str)

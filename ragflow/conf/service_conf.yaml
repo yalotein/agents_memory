@@ -69,14 +69,17 @@ user_default_llm:
       name: 'qwen/qwen3-vl-8b-instruct'
     
     
-# postgres:
-#   name: 'rag_flow'
-#   user: 'rag_flow'
-#   password: 'infini_rag_flow'
-#   host: 'postgres'
-#   port: 5432
-#   max_connections: 100
-#   stale_timeout: 30
+postgres:
+  name: 'postgres'                 # the single shared Supabase database (NOT the schema)
+  user: 'ragflow'                  # dedicated login role provisioned in the Supabase Postgres
+  password: 'CHANGEME-ragflow-pg-password-here'   # overridden at render time from RAGFLOW_PG_PASSWORD
+  host: '127.0.0.1'                # Pigsty Supabase Postgres, loopback
+  port: 5432
+  max_connections: 100
+  stale_timeout: 30
+  # Connection-level schema pin (belt-and-suspenders; role-level ALTER ROLE ... SET search_path is primary).
+  # psycopg2 forwards `options` to the server. Keep BOTH so a stray connection can never touch public.
+  options: '-c search_path=ragflow'
 # s3:
 #   access_key: 'access_key'
 #   secret_key: 'secret_key'

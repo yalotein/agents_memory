@@ -2,23 +2,23 @@
 
 Covers:
 
-* ``jwt_verify.verify_token`` — accepts a valid HS256 token (returns ``sub``);
-  rejects bad signature / expired / wrong audience / malformed / missing-secret.
+* ``jwt_verify.verify_token`` — REMOTE verification via GoTrue's
+  ``/auth/v1/user`` (the ``jwt_verify._get`` seam is monkeypatched). Accepts a
+  200 user (returns ``sub``); rejects non-200 (bad/expired/revoked), missing
+  token, wrong audience, missing-config (500), and upstream-unreachable (502).
 * ``jwt_verify.require_user`` — extracts the Bearer credential and raises
   ``HTTPException(401)`` on missing/garbage, both directly and through a real
   FastAPI ``TestClient``.
 * ``gotrue.password_login`` / ``refresh`` — parse a mocked 200 session; raise
   ``AuthError`` on non-200 (HTTP seam monkeypatched).
 * ``provisioning.tenant_for`` — ``tenant_id == sub`` and ``provisioned=False``
-  when service-role config is absent; upsert seam exercised when configured.
+  (server-side provisioning is disabled on the URL+anon path).
 """
 
 from __future__ import annotations
 
-import datetime as dt
 import importlib
 
-import jwt
 import pytest
 
 jwt_verify = importlib.import_module(
@@ -33,47 +33,56 @@ provisioning = importlib.import_module(
 
 AuthError = jwt_verify.AuthError
 
-TEST_SECRET = "test-jwt-secret-do-not-use-in-prod"  # noqa: S105 - test fixture only
+
+class _FakeResponse:
+    def __init__(self, status_code: int, payload):
+        self.status_code = status_code
+        self._payload = payload
+
+    def json(self):
+        if isinstance(self._payload, Exception):
+            raise self._payload
+        return self._payload
 
 
-def _now() -> dt.datetime:
-    return dt.datetime.now(tz=dt.timezone.utc)
+def _user(sub: str = "user-123", *, aud: str = "authenticated", email: str = "user@example.com") -> dict:
+    """A GoTrue ``/auth/v1/user`` response body."""
+    return {"id": sub, "aud": aud, "email": email, "role": "authenticated"}
 
 
-def _mint(
-    *,
-    secret: str = TEST_SECRET,
-    sub: str = "user-123",
-    aud: str = "authenticated",
-    exp_delta_seconds: int = 3600,
-    algorithm: str = "HS256",
-    extra: dict | None = None,
-) -> str:
-    """Mint a Supabase-shaped user JWT for tests."""
-    now = _now()
-    payload = {
-        "sub": sub,
-        "aud": aud,
-        "role": "authenticated",
-        "email": "user@example.com",
-        "iat": now,
-        "exp": now + dt.timedelta(seconds=exp_delta_seconds),
-    }
-    if extra:
-        payload.update(extra)
-    return jwt.encode(payload, secret, algorithm=algorithm)
+def _install_get(monkeypatch, *, token_map: dict, default_status: int = 401):
+    """Monkeypatch ``jwt_verify._get`` to resolve known tokens to 200 users.
+
+    ``token_map`` maps a bearer-token string → user dict (returned as 200). Any
+    other token returns ``default_status`` with a generic error body.
+    """
+
+    def fake_get(url, *, headers):
+        assert url.endswith("/auth/v1/user")
+        token = headers.get("Authorization", "").partition(" ")[2]
+        if token in token_map:
+            return _FakeResponse(200, token_map[token])
+        return _FakeResponse(default_status, {"msg": "invalid token"})
+
+    monkeypatch.setattr(jwt_verify, "_get", fake_get)
+
+
+def _set_creds(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
+    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
 
 
 # --------------------------------------------------------------------------- #
-# verify_token                                                                #
+# verify_token (remote /auth/v1/user)                                         #
 # --------------------------------------------------------------------------- #
 
 
 def test_verify_token_accepts_valid(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
+    _set_creds(monkeypatch)
+    _install_get(monkeypatch, token_map={"good": _user(sub="alice")})
 
-    claims = jwt_verify.verify_token(_mint(sub="alice"))
+    claims = jwt_verify.verify_token("good")
 
     assert claims["sub"] == "alice"
     assert claims["aud"] == "authenticated"
@@ -81,87 +90,72 @@ def test_verify_token_accepts_valid(monkeypatch):
 
 
 def test_verify_token_respects_aud_override(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
+    _set_creds(monkeypatch)
     monkeypatch.setenv("SUPABASE_JWT_AUD", "custom-aud")
+    _install_get(
+        monkeypatch,
+        token_map={
+            "custom": _user(aud="custom-aud"),
+            "default": _user(aud="authenticated"),
+        },
+    )
 
-    claims = jwt_verify.verify_token(_mint(aud="custom-aud"))
+    claims = jwt_verify.verify_token("custom")
     assert claims["sub"] == "user-123"
 
-    # A token for the default audience must now be rejected.
+    # A user for the default audience must now be rejected.
     with pytest.raises(AuthError) as exc:
-        jwt_verify.verify_token(_mint(aud="authenticated"))
+        jwt_verify.verify_token("default")
     assert exc.value.status_code == 401
 
 
-def test_verify_token_rejects_bad_signature(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    token = _mint(secret="a-totally-different-secret")
+def test_verify_token_rejects_non_200(monkeypatch):
+    # GoTrue rejects bad/expired/revoked/forged tokens with a non-200; the
+    # exact failure mode (signature, exp, aud) is GoTrue's job now.
+    _set_creds(monkeypatch)
+    _install_get(monkeypatch, token_map={})  # every token → 401
     with pytest.raises(AuthError) as exc:
-        jwt_verify.verify_token(token)
+        jwt_verify.verify_token("anything")
     assert exc.value.status_code == 401
 
 
-def test_verify_token_rejects_expired(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    token = _mint(exp_delta_seconds=-60)  # expired a minute ago
-    with pytest.raises(AuthError):
-        jwt_verify.verify_token(token)
-
-
-def test_verify_token_rejects_wrong_aud(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
-    token = _mint(aud="some-other-service")
-    with pytest.raises(AuthError):
-        jwt_verify.verify_token(token)
-
-
-def test_verify_token_rejects_malformed(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    with pytest.raises(AuthError):
-        jwt_verify.verify_token("not-a-jwt")
+def test_verify_token_rejects_missing_token(monkeypatch):
+    _set_creds(monkeypatch)
+    # Empty / non-string never hits the network.
     with pytest.raises(AuthError):
         jwt_verify.verify_token("")
-
-
-def test_verify_token_fails_closed_without_secret(monkeypatch):
-    monkeypatch.delenv("JWT_SECRET", raising=False)
-    # Even a "valid" token (signed with the test secret) must be rejected when
-    # the server has no secret configured — fail closed, never skip.
-    token = _mint()
-    with pytest.raises(AuthError) as exc:
-        jwt_verify.verify_token(token)
-    assert exc.value.status_code == 401
-
-
-def test_verify_token_rejects_alg_none(monkeypatch):
-    """alg=none / unsigned tokens must never be accepted."""
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    now = _now()
-    unsigned = jwt.encode(
-        {
-            "sub": "attacker",
-            "aud": "authenticated",
-            "exp": now + dt.timedelta(hours=1),
-        },
-        key=None,
-        algorithm="none",
-    )
     with pytest.raises(AuthError):
-        jwt_verify.verify_token(unsigned)
+        jwt_verify.verify_token(None)  # type: ignore[arg-type]
+
+
+def test_verify_token_requires_config(monkeypatch):
+    monkeypatch.delenv("SUPABASE_URL", raising=False)
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
+    with pytest.raises(AuthError) as exc:
+        jwt_verify.verify_token("some-token")
+    assert exc.value.status_code == 500
+
+
+def test_verify_token_upstream_unreachable_is_502(monkeypatch):
+    import httpx
+
+    _set_creds(monkeypatch)
+
+    def boom(url, *, headers):
+        raise httpx.ConnectError("no route to host")
+
+    monkeypatch.setattr(jwt_verify, "_get", boom)
+    with pytest.raises(AuthError) as exc:
+        jwt_verify.verify_token("token")
+    assert exc.value.status_code == 502
 
 
 def test_verify_token_requires_sub(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    now = _now()
-    # Token with everything but sub.
-    token = jwt.encode(
-        {"aud": "authenticated", "exp": now + dt.timedelta(hours=1)},
-        TEST_SECRET,
-        algorithm="HS256",
-    )
+    _set_creds(monkeypatch)
+    # 200 but the user has no id → no tenant identity.
+    _install_get(monkeypatch, token_map={"noid": {"aud": "authenticated"}})
     with pytest.raises(AuthError):
-        jwt_verify.verify_token(token)
+        jwt_verify.verify_token("noid")
 
 
 # --------------------------------------------------------------------------- #
@@ -170,18 +164,16 @@ def test_verify_token_requires_sub(monkeypatch):
 
 
 def test_require_user_accepts_bearer(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
-    token = _mint(sub="bob")
-    claims = jwt_verify.require_user(f"Bearer {token}")
+    _set_creds(monkeypatch)
+    _install_get(monkeypatch, token_map={"bob-token": _user(sub="bob")})
+    claims = jwt_verify.require_user("Bearer bob-token")
     assert claims["sub"] == "bob"
 
 
 def test_require_user_bearer_case_insensitive(monkeypatch):
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
-    token = _mint(sub="carol")
-    claims = jwt_verify.require_user(f"bEaReR {token}")
+    _set_creds(monkeypatch)
+    _install_get(monkeypatch, token_map={"carol-token": _user(sub="carol")})
+    claims = jwt_verify.require_user("bEaReR carol-token")
     assert claims["sub"] == "carol"
 
 
@@ -196,13 +188,15 @@ def test_require_user_missing_header_raises_401():
 def test_require_user_garbage_raises_401(monkeypatch):
     from fastapi import HTTPException
 
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    # Wrong scheme.
+    _set_creds(monkeypatch)
+    _install_get(monkeypatch, token_map={})  # any token → 401
+
+    # Wrong scheme (never hits the network).
     with pytest.raises(HTTPException) as exc1:
         jwt_verify.require_user("Basic abc123")
     assert exc1.value.status_code == 401
 
-    # Bearer scheme but garbage credential.
+    # Bearer scheme but a token GoTrue rejects.
     with pytest.raises(HTTPException) as exc2:
         jwt_verify.require_user("Bearer not-a-jwt")
     assert exc2.value.status_code == 401
@@ -218,8 +212,8 @@ def test_require_user_via_fastapi_testclient(monkeypatch):
     from fastapi import Depends, FastAPI
     from fastapi.testclient import TestClient
 
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
+    _set_creds(monkeypatch)
+    _install_get(monkeypatch, token_map={"dave-token": _user(sub="dave")})
 
     app = FastAPI()
 
@@ -232,12 +226,11 @@ def test_require_user_via_fastapi_testclient(monkeypatch):
     # No header → 401.
     assert client.get("/me").status_code == 401
 
-    # Garbage → 401.
+    # Garbage (GoTrue rejects) → 401.
     assert client.get("/me", headers={"Authorization": "Bearer junk"}).status_code == 401
 
     # Valid token → 200 and correct sub.
-    token = _mint(sub="dave")
-    ok = client.get("/me", headers={"Authorization": f"Bearer {token}"})
+    ok = client.get("/me", headers={"Authorization": "Bearer dave-token"})
     assert ok.status_code == 200
     assert ok.json() == {"sub": "dave"}
 
@@ -245,17 +238,6 @@ def test_require_user_via_fastapi_testclient(monkeypatch):
 # --------------------------------------------------------------------------- #
 # gotrue (HTTP seam monkeypatched)                                           #
 # --------------------------------------------------------------------------- #
-
-
-class _FakeResponse:
-    def __init__(self, status_code: int, payload):
-        self.status_code = status_code
-        self._payload = payload
-
-    def json(self):
-        if isinstance(self._payload, Exception):
-            raise self._payload
-        return self._payload
 
 
 def test_password_login_returns_session(monkeypatch):
@@ -350,9 +332,9 @@ def test_gotrue_requires_url_config(monkeypatch):
 # --------------------------------------------------------------------------- #
 
 
-def test_tenant_for_no_service_role(monkeypatch):
+def test_tenant_for_resolves_and_is_unprovisioned(monkeypatch):
+    # No service-role anywhere; provisioning is disabled on the URL+anon path.
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
 
     rec = provisioning.tenant_for(
         {"sub": "user-xyz", "email": "x@y.z", "aud": "authenticated"}
@@ -366,56 +348,3 @@ def test_tenant_for_no_service_role(monkeypatch):
 def test_tenant_for_missing_sub_raises():
     with pytest.raises(ValueError):
         provisioning.tenant_for({"email": "x@y.z"})
-
-
-def test_tenant_for_upsert_success(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
-    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-key")
-
-    captured = {}
-
-    def fake_post(url, *, headers, json):
-        captured["url"] = url
-        captured["headers"] = headers
-        captured["json"] = json
-        return _FakeResponse(201, {})
-
-    monkeypatch.setattr(provisioning, "_post", fake_post)
-
-    rec = provisioning.tenant_for({"sub": "u1", "email": "u1@e.x"})
-    assert rec["provisioned"] is True
-    assert captured["url"] == "https://supa.example/rest/v1/user_provisioning"
-    assert "merge-duplicates" in captured["headers"]["Prefer"]
-    assert captured["headers"]["Authorization"] == "Bearer service-role-key"
-    assert captured["json"]["sub"] == "u1"
-    assert captured["json"]["tenant_id"] == "u1"
-
-
-def test_tenant_for_upsert_failure_degrades(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
-    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-key")
-
-    def fake_post(url, *, headers, json):
-        return _FakeResponse(500, {"message": "boom"})
-
-    monkeypatch.setattr(provisioning, "_post", fake_post)
-
-    # Must not raise; degrades to provisioned=False.
-    rec = provisioning.tenant_for({"sub": "u2"})
-    assert rec["provisioned"] is False
-    assert rec["tenant_id"] == "u2"
-
-
-def test_tenant_for_upsert_transport_error_degrades(monkeypatch):
-    import httpx
-
-    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
-    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "service-role-key")
-
-    def fake_post(url, *, headers, json):
-        raise httpx.ConnectError("no route to host")
-
-    monkeypatch.setattr(provisioning, "_post", fake_post)
-
-    rec = provisioning.tenant_for({"sub": "u3"})
-    assert rec["provisioned"] is False

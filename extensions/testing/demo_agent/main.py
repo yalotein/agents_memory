@@ -5,7 +5,6 @@ Demo Agent - 用于真实多智能体测试的轻量级 Agent
 """
 
 import os
-import hmac
 import logging
 from typing import Optional, Dict, Any, List, Set
 from datetime import datetime, timezone
@@ -48,6 +47,22 @@ except Exception:  # pragma: no cover - container fallback
                 "parameters": {},
             },
         ]
+
+# Constant-time key comparison lives in the shared extensions/auth helper so the
+# A2A fleet and the memory MCP server use ONE audited comparator. Same import
+# shim as above: package import under pytest, file/stdlib fallback when baked
+# into the container at /app/main.py (where the extensions package is absent).
+try:  # pragma: no cover - import-path shim
+    from extensions.auth.apikey import compare_secret
+except Exception:  # pragma: no cover - container fallback
+
+    import hmac
+
+    def compare_secret(presented: str, expected: str) -> bool:
+        """Fallback constant-time compare (mirrors extensions/auth/apikey.py)."""
+        if not presented:
+            return False
+        return hmac.compare_digest(str(presented), str(expected))
 
 # ============== 配置 ==============
 
@@ -244,7 +259,7 @@ class AgentState:
 
         expected = self.caller_keys.get(caller_agent)
         if expected is not None:
-            return hmac.compare_digest(str(presented_key), str(expected))
+            return compare_secret(presented_key, expected)
 
         # Caller has no registered key.
         if self.auth_configured() or self.acl_configured:

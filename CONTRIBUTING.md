@@ -62,6 +62,6 @@ smoke check on `docker-compose.test.yml`.
   in the same change that alters architecture.
 - **No secrets** in code, docs, or commits. Committed `.env.*` values are
   insecure demos.
-- **Vendored trees** (`ragflow/`, `supabase-project/`) are upstream — change them
+- **Vendored trees** (`ragflow/`) are upstream — change them
   minimally, document local mods, and respect their attribution in
   [`NOTICE`](NOTICE).

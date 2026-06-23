@@ -27,20 +27,13 @@ of local changes. The original RAGFlow copyright and Apache-2.0 license
 (`ragflow/LICENSE`) continue to apply to the upstream-derived portions.
 
 ================================================================================
-Supabase (self-hosted stack)
+Supabase (external — Pigsty-hosted)
 ================================================================================
 
-This repository includes a self-hosted Supabase stack under `supabase-project/`
-used as the backing store (Postgres, gateway, and related services).
-
-    Supabase
-    Copyright (c) Supabase, Inc. and the Supabase contributors.
-    Apache License, Version 2.0 (Supabase platform components).
-    https://github.com/supabase/supabase
-
-The `supabase-project/` tree is derived from upstream Supabase self-hosting
-configuration and may contain local configuration changes. The respective
-upstream copyrights and licenses apply to those components.
+This repository no longer vendors a Supabase stack. The application uses an
+externally-hosted Supabase (the Pigsty deployment) over its Kong gateway,
+authenticating with a publishable/anon key only (no vendored source is shipped).
+Supabase is a trademark of Supabase, Inc. (https://github.com/supabase/supabase).
 
 ================================================================================
 

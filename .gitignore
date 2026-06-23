@@ -155,7 +155,6 @@ secrets.env.bak
 .env.old
 .env.*.local
 *.pem
-supabase-project/.env.old
 ragflow/conf/local.service_conf.yaml
 ragflow/conf/local.*.yaml
 
@@ -220,7 +219,6 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
-supabase-project/supabase-images.tar.gz
 
 # RAGFlow 缓存和构建产物（不上传）
 ragflow/.venv/

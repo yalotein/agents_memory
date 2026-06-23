@@ -9,12 +9,10 @@
 # - Fills every AUTO-GENERATABLE secret IN PLACE with a fresh strong random,
 #   ONLY where the current value is still a CHANGEME/placeholder (so re-running
 #   never clobbers values you've already set or filled by hand).
-# - The Supabase key set is generated via supabase-project/utils/generate-keys.sh
-#   so the JWT triad (JWT_SECRET -> ANON_KEY / SERVICE_ROLE_KEY) stays derived.
 # - Provider/hosted secrets (RAGFLOW_LLM_API_KEY, OPENAI_API_KEY, SUPABASE_URL,
-#   SUPABASE_ANON_KEY) are LEFT as placeholders — only you have them.
-#   (The per-user SUPABASE_USER_JWT is NOT in secrets.env — mint it at runtime
-#   via scripts/supabase_login.py; the scripts read it from env / ~/.supabase_jwt.)
+#   SUPABASE_ANON_KEY) are LEFT as placeholders — only you have them. The app
+#   uses the Pigsty Supabase with URL + anon key only (no JWT secret / service
+#   role), so no Supabase key triad is generated here.
 # - NEVER echoes a secret value; prints only WHICH vars were set vs left.
 #
 # Safe to run repeatedly. Requires openssl (and python3 for the strong tokens).
@@ -28,7 +26,6 @@ fi
 
 EXAMPLE="${ROOT}/secrets.env.example"
 TARGET="${ROOT}/secrets.env"
-GENKEYS="${ROOT}/supabase-project/utils/generate-keys.sh"
 
 if ! command -v openssl >/dev/null 2>&1; then
     echo "ERROR: openssl is required but not found." >&2
@@ -118,39 +115,6 @@ _maybe_set ELASTIC_PASSWORD "$(_gen_hex 24)"
 _maybe_set OPENSEARCH_PASSWORD "$(_gen_hex 24)"
 _maybe_set REDIS_PASSWORD "$(_gen_hex 24)"
 
-# --- Supabase set: reuse generate-keys.sh so the JWT triad stays derived -----
-if [ -f "${GENKEYS}" ]; then
-    # generate-keys.sh, when stdin is NOT a tty, prints KEY=value lines and
-    # exits 0 BEFORE prompting to edit any .env. Capture without echoing.
-    GENOUT="$(sh "${GENKEYS}" < /dev/null 2>/dev/null || true)"
-
-    # Pull a single value for a given key out of the captured output.
-    _from_genout() {
-        printf '%s\n' "${GENOUT}" | grep -E "^$1=" | head -n1 | cut -d= -f2-
-    }
-
-    for _sk in \
-        JWT_SECRET ANON_KEY SERVICE_ROLE_KEY \
-        POSTGRES_PASSWORD DASHBOARD_PASSWORD \
-        SECRET_KEY_BASE VAULT_ENC_KEY PG_META_CRYPTO_KEY DB_ENC_KEY \
-        LOGFLARE_PUBLIC_ACCESS_TOKEN LOGFLARE_PRIVATE_ACCESS_TOKEN \
-        MINIO_ROOT_USER MINIO_ROOT_PASSWORD \
-        S3_PROTOCOL_ACCESS_KEY_ID S3_PROTOCOL_ACCESS_KEY_SECRET
-    do
-        _gv="$(_from_genout "${_sk}")"
-        if [ -n "${_gv}" ]; then
-            _maybe_set "${_sk}" "${_gv}"
-        else
-            SKIP_LIST="${SKIP_LIST} ${_sk}(no-output)"
-        fi
-        _gv=""
-    done
-    GENOUT=""
-else
-    echo "WARNING: ${GENKEYS} not found; Supabase keys NOT generated." >&2
-    echo "         Generate them yourself and fill the SELF-HOSTED SUPABASE section." >&2
-fi
-
 # --- summary (names only) ----------------------------------------------------
 echo ""
 echo "Secrets written into secrets.env (values not shown):"
@@ -160,7 +124,6 @@ for _v in ${SET_LIST}; do echo "  + ${_v}"; done
 echo ""
 echo "Left untouched (already set, or you must supply):"
 echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENAI_API_KEY SUPABASE_URL SUPABASE_ANON_KEY"
-echo "  Per-user token: SUPABASE_USER_JWT — not stored here; mint via 'python scripts/supabase_login.py'"
 for _v in ${SKIP_LIST}; do echo "  . ${_v} (already set)"; done
 
 echo ""

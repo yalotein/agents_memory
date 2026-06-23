@@ -4,7 +4,7 @@
 #
 # 这个配置创建一个完整的多智能体测试环境，包括：
 # - 3个轻量级 Agent 容器（Alpha, Beta, Gamma）
-# - 共享基础设施（PostgreSQL, Redis, Supabase）
+# - 共享基础设施（PostgreSQL, Redis）
 # - 独立网络用于 A2A 通信
 #
 # Usage (use `docker compose` (v2 plugin); fall back to `docker-compose` (v1) if absent):
@@ -42,8 +42,6 @@ services:
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
-      - SUPABASE_URL=http://supabase_rest:3000
-      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
       # Agent code is baked into the image at /app (see the Dockerfile COPY).
@@ -88,8 +86,6 @@ services:
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
-      - SUPABASE_URL=http://supabase_rest:3000
-      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
       # Agent code is baked into the image at /app (see the Dockerfile COPY).
@@ -134,8 +130,6 @@ services:
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
-      - SUPABASE_URL=http://supabase_rest:3000
-      - SUPABASE_KEY=${SUPABASE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test}
       - LOG_LEVEL=INFO
     volumes:
       # Agent code is baked into the image at /app (see the Dockerfile COPY).
@@ -197,26 +191,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    networks:
-      - test_network
-    restart: unless-stopped
-
-  # 简化版 Supabase（仅 REST API）
-  supabase_rest:
-    # Aligned with the prod supabase-project major (supabase-project/docker-compose.yml
-    # uses postgrest/postgrest:v14.3) to avoid PostgREST major-version divergence.
-    image: postgrest/postgrest:v14.3
-    container_name: test_supabase_rest
-    environment:
-      PGRST_DB_URI: postgres://postgres:postgres@postgres:5432/agents_test
-      PGRST_DB_SCHEMAS: public
-      PGRST_DB_ANON_ROLE: anon
-      PGRST_JWT_SECRET: ${SUPABASE_JWT_SECRET:-your-jwt-secret-for-testing}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    ports:
-      - "3000:3000"
     networks:
       - test_network
     restart: unless-stopped

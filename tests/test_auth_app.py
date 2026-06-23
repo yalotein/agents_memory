@@ -12,50 +12,69 @@ server). Covers:
   seam monkeypatched; an upstream auth failure renders a clean JSON error.
 * the hardening middleware actually wired by ``create_app``.
 
-The JWT is minted with PyJWT against a throwaway test secret; the audience and
-algorithm match what ``jwt_verify`` enforces (``authenticated`` / HS256).
+Auth is verified REMOTELY against GoTrue's ``/auth/v1/user`` — the app holds only
+``SUPABASE_URL`` + ``SUPABASE_ANON_KEY``. Tests monkeypatch the ``jwt_verify._get``
+seam: a bearer token of the form ``tok-<sub>`` resolves to user ``<sub>``; any
+other token is rejected (401), standing in for a token GoTrue refuses.
 """
 
 from __future__ import annotations
 
-import datetime as dt
 import importlib
 
-import jwt
 import pytest
 from fastapi.testclient import TestClient
 
 app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
 gotrue = importlib.import_module("extensions.custom_services.langchain_agent.auth.gotrue")
+jwt_verify = importlib.import_module(
+    "extensions.custom_services.langchain_agent.auth.jwt_verify"
+)
 
-TEST_SECRET = "test-jwt-secret-do-not-use-in-prod"  # noqa: S105 - test fixture only
+
+class _FakeResponse:
+    def __init__(self, status_code: int, payload):
+        self.status_code = status_code
+        self._payload = payload
+
+    def json(self):
+        return self._payload
 
 
-def _mint(*, sub: str = "user-123", aud: str = "authenticated", exp_delta_seconds: int = 3600) -> str:
-    """Mint a Supabase-shaped HS256 user JWT signed with the test secret."""
-    now = dt.datetime.now(tz=dt.timezone.utc)
-    payload = {
-        "sub": sub,
-        "aud": aud,
-        "role": "authenticated",
-        "email": "user@example.com",
-        "iat": now,
-        "exp": now + dt.timedelta(seconds=exp_delta_seconds),
-    }
-    return jwt.encode(payload, TEST_SECRET, algorithm="HS256")
+def _mint(*, sub: str = "user-123") -> str:
+    """An opaque bearer token the mocked GoTrue resolves to ``sub``."""
+    return f"tok-{sub}"
 
 
 @pytest.fixture()
 def client(monkeypatch) -> TestClient:
-    """A TestClient over a freshly built app with the JWT secret set.
+    """A TestClient over a freshly built app wired for URL+anon remote verify.
 
-    ``SUPABASE_*`` service-role config is cleared so ``provisioning`` degrades
-    to ``provisioned=False`` (no network) — the tenant mapping still resolves.
+    ``jwt_verify._get`` is stubbed so a ``Bearer tok-<sub>`` resolves to user
+    ``<sub>`` (audience ``authenticated``) and any other token is a 401. No
+    service-role config → ``provisioning`` resolves ``provisioned=False``.
     """
-    monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
+    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
     monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
     monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
+
+    def fake_get(url, *, headers):
+        token = headers.get("Authorization", "").partition(" ")[2]
+        if token.startswith("tok-"):
+            sub = token[len("tok-"):]
+            return _FakeResponse(
+                200,
+                {
+                    "id": sub,
+                    "aud": "authenticated",
+                    "role": "authenticated",
+                    "email": "user@example.com",
+                },
+            )
+        return _FakeResponse(401, {"msg": "invalid token"})
+
+    monkeypatch.setattr(jwt_verify, "_get", fake_get)
     return TestClient(app_module.create_app())
 
 
@@ -85,7 +104,7 @@ def test_tenant_with_valid_bearer(client):
     assert body["sub"] == "alice"
     assert body["tenant_id"] == "alice"
     assert body["email"] == "user@example.com"
-    # No service-role config in this fixture → best-effort upsert is a no-op.
+    # URL+anon path: no service-role write → provisioned is always False.
     assert body["provisioned"] is False
 
 
@@ -99,15 +118,9 @@ def test_tenant_with_invalid_bearer_is_401(client):
     assert resp.status_code == 401
 
 
-def test_tenant_with_bad_signature_is_401(client):
-    # Token signed with a different secret must be rejected.
-    now = dt.datetime.now(tz=dt.timezone.utc)
-    forged = jwt.encode(
-        {"sub": "mallory", "aud": "authenticated", "exp": now + dt.timedelta(hours=1)},
-        "a-totally-different-secret",
-        algorithm="HS256",
-    )
-    resp = client.get("/tenant", headers={"Authorization": f"Bearer {forged}"})
+def test_tenant_with_token_gotrue_rejects_is_401(client):
+    # A token GoTrue refuses (e.g. forged/expired/revoked) → upstream non-200 → 401.
+    resp = client.get("/tenant", headers={"Authorization": "Bearer forged-xyz"})
     assert resp.status_code == 401
 
 
@@ -155,19 +168,7 @@ def test_agent_session_id_optional(client):
 # --------------------------------------------------------------------------- #
 
 
-class _FakeResponse:
-    def __init__(self, status_code: int, payload):
-        self.status_code = status_code
-        self._payload = payload
-
-    def json(self):
-        return self._payload
-
-
 def test_login_returns_session(client, monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
-    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
-
     captured = {}
 
     def fake_post(url, *, headers, json):
@@ -200,9 +201,6 @@ def test_login_returns_session(client, monkeypatch):
 
 
 def test_login_bad_credentials_clean_401(client, monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
-    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
-
     def fake_post(url, *, headers, json):
         return _FakeResponse(400, {"error_description": "Invalid login credentials"})
 
@@ -227,9 +225,6 @@ def test_login_missing_field_is_422(client):
 
 
 def test_refresh_returns_session(client, monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
-    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
-
     def fake_post(url, *, headers, json):
         assert url.endswith("/auth/v1/token?grant_type=refresh_token")
         assert json == {"refresh_token": "rt-456"}
