@@ -146,9 +146,19 @@ Register after the existing 7 investigation verbs:
 - `recall_latest()` — most-recent active thread
 - `list_my_memory()` — discover existing namespaces/threads
 - `search_memory(query, top_k?)` — RAGFlow-backed memory search
-- `search_corpus(query, top_k?)` — **thin proxy to RAGFlow's own MCP** for document corpus search (preserves Memory≠Artifact boundary)
+- `search_memory(query, top_k?)` — RAGFlow-backed **memory index** search (tenant-filtered, honest `{degraded:true}` when unconfigured)
+- `search_corpus(query, top_k?, dataset_id?)` — **thin proxy to RAGFlow's own MCP** for **document/artifact corpus search**; preserves the Memory≠Artifact boundary
 
 Plain names read cleanly for any agent; the provenance moat remains available but is not the only door.
+
+#### `search_corpus` is a RAGFlow artifact proxy, not memory search
+
+`search_corpus` stays deliberately narrow: it forwards the query to RAGFlow's own MCP server (`ragflow/mcp/server/server.py` on :9382, or directly to `/api/v1/retrieval`) and returns document/artifact hits. It does **not** query the derived memory index. This keeps the architecture boundary clean:
+
+- **Memory** (`remember`, `recall`, `search_memory`) = agent reasoning state, lives in Postgres, indexed in `agent-memory::{sub}` for semantic recall.
+- **Artifacts** (`search_corpus`) = business documents, patents, PDFs, code, reports — RAGFlow's native corpus, with its own dataset-level ACLs.
+
+Implementation: `search_corpus` calls `ragflow_retrieval` on the RAGFlow MCP (or `POST /api/v1/retrieval`) with the caller's query and optional `dataset_id`, and re-tags each hit with `"source": "ragflow_corpus"`. If RAGFlow is unreachable it returns an honest closed envelope (not memory results), so an agent never mistakes a prior note for a source document.
 
 ### Onboarding
 
@@ -227,11 +237,11 @@ Existing hand-seeded keys keep working under `tenant_origin='legacy'` but log a 
 
 ## Key risks & decisions
 
-### Decisions for you
+Decisions are now locked:
 
-1. **Magic-link backend form.** Do we build our own email/magic-link backend from scratch here, or start by wrapping Supabase GoTrue behind our own API and sending the email ourselves? Recommended: wrap Supabase GoTrue first — fastest path, no SMTP infra to own — and keep the option to swap the identity provider later.
-2. **Hosted memory service placement.** Where does the globally-reachable MCP endpoint run? Recommended: start as a container/service on the existing Pigsty host (co-located with the Supabase Postgres for low-latency authoritative writes), exposed via a single HTTPS endpoint with TLS at the edge. Later split to its own host if load demands. Knowledge/RAGFlow stays private to this service.
-3. **Corpus search scope.** Keep `search_corpus` as a thin proxy to RAGFlow's own MCP for document artifacts; `search_memory` is for the memory index. This preserves Memory≠Artifact.
+1. **Magic-link backend form.** Our own backend owns the user-facing login (magic-link), wrapping **Supabase GoTrue** internally. The user/agent never sees Supabase URL, anon key, or JWT. We can swap the identity provider later without touching the MCP auth contract.
+2. **Hosted memory service placement.** The memory MCP service is **co-located on the Pigsty host** with Supabase/Postgres, exposed via one HTTPS endpoint to the world. Knowledge/RAGFlow stays private to the service; it is **not** globally shared.
+3. **Corpus search scope.** `search_corpus` remains a **thin proxy to RAGFlow's own MCP** for document/artifact retrieval. `search_memory` handles the memory index. The Memory≠Artifact boundary is preserved.
 
 ### Top risks
 
