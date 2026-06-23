@@ -63,3 +63,21 @@ Each cost real time to find; recording so it doesn't again.
   Collapse the work into **one shell script** and approve that single `bash script.sh` — its internal
   commands then run without further prompts. (Codex also flips to "Full Access" after enough approvals,
   which removes the prompts entirely.)
+
+## Addendum — RAGFlow operationalization (2026-06-23)
+- **Infinity v0.6.1 SIGILLs on AMD-Genoa-under-hypervisor (AVX-512-FP16).** `dmesg` shows
+  `trap invalid opcode` on the ANN-search path; the CPU has `avx512_bf16` but not `avx512_fp16`.
+  Write/index path is unaffected, only search crashes (auto-restarts via `restart: on-failure`,
+  masking it as a `TTransportException`). **Fix: bump to v0.6.15** (a later 0.6.x patch fixed
+  the SIMD path). Test a candidate build in isolation: HNSW index + `match_dense` knn search;
+  client version must match the server (0.6.x clients only talk to 0.6.x servers).
+- **The "embedding-bind bug" was just a bad model ID** — `qwen/qwen3-embedding-4b` wasn't served,
+  so `res.data` was None at `embedding_model.py:151`. The OpenRouter→OpenAI rewrite is fine;
+  `openai/text-embedding-3-small` (1536-dim) works. (OpenRouter DOES have `/v1/embeddings` now.)
+- **Booting full RAGFlow = ~50 deps** beyond the import-chain set: provider SDKs (every LLM
+  provider is imported at module top — zhipuai, google-generativeai, cohere, anthropic, …),
+  the deepdoc parse stack (torch CPU, xgboost, opencv-headless, onnxruntime, …), agent-tool
+  SDKs (duckduckgo, yfinance, wikipedia, …), and NLTK data (`punkt_tab`). Watch module→pip
+  name mismatches: `Cryptodome`→`pycryptodomex`, `google.generativeai`→`google-generativeai`.
+- **Two mandatory processes:** `api/ragflow_server.py` AND `rag/svr/task_executor.py <id>` —
+  uploads enqueue to Valkey but never parse without the executor running.

@@ -62,11 +62,11 @@ user_default_llm:
   base_url: 'https://openrouter.ai/api/v1'
   default_models:
     chat_model:
-      name: 'qwen/qwen3-30b-a3b-thinking-2507'
+      name: 'openai/gpt-5.4-mini'            # LOCAL MOD: account-available chat model (qwen/* 404 here)
     embedding_model:
-      name: 'qwen/qwen3-embedding-4b'
+      name: 'openai/text-embedding-3-small'  # LOCAL MOD: OpenRouter-served embeddings (qwen/* returned data:null)
     image2text_model:
-      name: 'qwen/qwen3-vl-8b-instruct'
+      name: 'qwen/qwen3-vl-8b-instruct'      # unchanged; only used for image docs (not the text-ingest path)
     
     
 postgres:
