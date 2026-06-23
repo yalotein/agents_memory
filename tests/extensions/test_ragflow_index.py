@@ -51,8 +51,8 @@ class TestNoOpPath:
         result = idx.search(tenant="tenant-a", question="hello", top_k=3)
         assert result == []
 
-    def test_noop_upsert_returns_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """No-op upsert degrades to None without raising."""
+    def test_noop_upsert_returns_false(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """No-op upsert degrades to False (matching the real bool contract)."""
         monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
         idx = ragflow_index.RagflowIndex.from_env()
         assert idx.is_noop is True
@@ -62,15 +62,15 @@ class TestNoOpPath:
             text="some memory",
             meta_fields={"key": "val"},
         )
-        assert result is None
+        assert result is False
 
-    def test_noop_delete_returns_none(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """No-op delete degrades to None without raising."""
+    def test_noop_delete_returns_false(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """No-op delete degrades to False (matching the real bool contract)."""
         monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
         idx = ragflow_index.RagflowIndex.from_env()
         assert idx.is_noop is True
         result = idx.delete_memory(tenant="tenant-a", event_id="evt-1")
-        assert result is None
+        assert result is False
 
 
 class TestEnvResolution:

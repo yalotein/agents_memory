@@ -33,11 +33,14 @@ import uuid as _uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
+
+if TYPE_CHECKING:
+    from extensions.memory.ragflow_index import RagflowIndex
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 
@@ -141,6 +144,7 @@ class MemoryRepo:
         engine: Engine | None = None,
         *,
         bind: sa.Connection | None = None,
+        index: "RagflowIndex | None" = None,
     ) -> None:
         """Construct over an ``engine`` (production) or a bound ``Connection``.
 
@@ -148,11 +152,15 @@ class MemoryRepo:
         outer transaction the test will ``rollback()``, and every repo operation
         runs inside a SAVEPOINT on that connection — nothing is committed, the
         live schema stays clean.
+
+        ``index`` is the optional derived RAGFlow semantic-index client; writes
+        may project into it best-effort after the authoritative Postgres commit.
         """
         if engine is None and bind is None:
             raise ValueError("MemoryRepo requires either an engine or a bound connection")
         self._engine = engine
         self._bind = bind
+        self._index = index
 
     # -- construction -------------------------------------------------------
 
