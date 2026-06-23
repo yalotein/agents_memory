@@ -48,7 +48,6 @@ class _NoOpRagflowIndex:
 
     def ensure_dataset(self, tenant: str) -> None:
         logger.debug("NoOpRagflowIndex.ensure_dataset(%r) — skipped", tenant)
-        return None
 
     def search(
         self,
@@ -75,13 +74,13 @@ class _NoOpRagflowIndex:
         event_id: str,
         text: str,
         meta_fields: dict[str, Any] | None = None,
-    ) -> None:
+    ) -> bool:
         logger.debug("NoOpRagflowIndex.upsert_memory(%r, %r) — skipped", tenant, event_id)
-        return None
+        return False
 
-    def delete_memory(self, tenant: str, event_id: str) -> None:
+    def delete_memory(self, tenant: str, event_id: str) -> bool:
         logger.debug("NoOpRagflowIndex.delete_memory(%r, %r) — skipped", tenant, event_id)
-        return None
+        return False
 
     def rebuild_from_events(self, repo: Any, tenant: str) -> None:
         raise NotImplementedError("rebuild_from_events is not supported in no-op mode")
