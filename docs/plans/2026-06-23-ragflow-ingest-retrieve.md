@@ -87,3 +87,19 @@ isn't served on the embeddings route. `task_executor.py:798-802` re-labels it as
   the correct chunk is returned. Both processes (`api/ragflow_server.py` :9380 + `rag/svr/task_executor.py 0`) run from the conda `ragflow` env.
 - **Open tuning item:** retrieval `similarity` shows ~0 on the 1-chunk toy corpus (no rerank
   model set; hybrid weighting). Validate scoring/threshold on a real multi-document corpus.
+
+## Retrieval validation — 2026-06-23 (multi-doc)
+- Built a 5-doc corpus (Eiffel/Paris, Great Wall/China, Mount Fuji/Japan, Colosseum/Rome,
+  Statue of Liberty/NY), each a focused fact. All parsed + embedded (text-embedding-3-small;
+  task_executor log: "Embedding chunks").
+- **Retrieval returns the correct document for EVERY query** (eiffel↔Eiffel, fuji↔Japan-mountain,
+  colosseum↔Colosseum) — ranking is correct.
+- **Real semantic similarity demonstrated:** the Eiffel query returns eiffel.txt at
+  `similarity=0.95` (vector match working).
+- **Open anomaly (not root-caused):** only the Eiffel query reports a non-zero score; Fuji/Colosseum
+  queries return the right doc but with `similarity=0.0` (matched via the sparse/keyword path; dense
+  score 0). Deterministic per-query (not order- or rate-limit-dependent); doc + query embeddings both
+  succeed per logs. Likely a RAGFlow hybrid-fusion/score-normalization detail (dense match floor 0.1 in
+  `rag/nlp/search.py:get_vector`, no rerank model). Functionally retrieval works; the score reporting is
+  inconsistent. Worth deeper tracing (query Infinity directly + trace `Dealer.retrieval` scoring) before
+  relying on score thresholds in production.
