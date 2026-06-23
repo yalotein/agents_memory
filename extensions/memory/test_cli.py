@@ -114,7 +114,7 @@ def test_investigations_lists_only_the_callers_investigations(
     api_key: str,
 ) -> None:
     inv = str(uuid.uuid4())
-    scope = Scope(TENANT, USER, inv)
+    scope = Scope(TENANT, USER, namespace="investigation", thread_id=inv)
     repo.start_investigation(scope, title="Caller FTO")
     repo.record_finding(scope, summary="decided caller finding", status="decided")
     repo.record_finding(scope, summary="open caller finding", status="open")
@@ -150,7 +150,7 @@ def test_recall_json_matches_repo_recall(
     api_key: str,
 ) -> None:
     inv = str(uuid.uuid4())
-    scope = Scope(TENANT, USER, inv)
+    scope = Scope(TENANT, USER, namespace="investigation", thread_id=inv)
     repo.start_investigation(scope, title="Recall parity")
     repo.record_finding(scope, summary="claim 1 is anticipated", status="decided")
     repo.record_finding(scope, summary="claim 4 still needs evidence", status="open")
@@ -242,7 +242,7 @@ def test_demo_key_env_is_used_when_api_key_env_is_absent(
     api_key: str,
 ) -> None:
     inv = str(uuid.uuid4())
-    repo.start_investigation(Scope(TENANT, USER, inv), title="Demo env")
+    repo.start_investigation(Scope(TENANT, USER, namespace="investigation", thread_id=inv), title="Demo env")
     monkeypatch.setenv("AGENTS_MEMORY_DEMO_KEY", api_key)
 
     code, stdout, stderr = _run(capsys, ["investigations", "--json"])
@@ -259,7 +259,7 @@ def test_api_key_flag_can_precede_subcommand(
     api_key: str,
 ) -> None:
     inv = str(uuid.uuid4())
-    repo.start_investigation(Scope(TENANT, USER, inv), title="Root flag")
+    repo.start_investigation(Scope(TENANT, USER, namespace="investigation", thread_id=inv), title="Root flag")
 
     code, stdout, stderr = _run(capsys, ["--api-key", api_key, "investigations", "--json"])
 

@@ -81,8 +81,13 @@ def test_registered_tool_list_leads_with_memory_verbs():
         "recall_investigation",
         "what_have_we_ruled_out",
         "provenance_for",
+        "remember",
+        "recall",
+        "forget",
+        "recall_latest",
+        "list_my_memory",
     ]
-    # All seven memory verbs appear, in order, before anything else.
+    # All memory verbs appear, in order, before anything else.
     assert names[: len(memory_verbs)] == memory_verbs
 
     # search_corpus exists, is the ONLY retrieval verb, and is strictly last.
@@ -329,6 +334,96 @@ def test_provenance_for_happy_path(tools, api_key):
     assert row["source_ref"] == "US7654321B1"
     assert row["quote"] == "the exact quote"
     assert row["stance"] == "support"
+
+
+@requires_db
+def test_remember_recall_forget_happy_path(tools, api_key):
+    res = tools["remember"](
+        text="always use pytest",
+        kind="preference",
+        namespace="defaults",
+        thread_id="session-1",
+        api_key=api_key,
+    )
+    assert not _is_error(res)
+    assert res["kind"] == "preference"
+    memory_id = res["memory_id"]
+
+    res = tools["recall"](
+        namespace="defaults",
+        thread_id="session-1",
+        api_key=api_key,
+    )
+    assert not _is_error(res)
+    assert len(res["memories"]) == 1
+    assert res["memories"][0]["content"] == "always use pytest"
+
+    res = tools["forget"](
+        memory_id=memory_id,
+        namespace="defaults",
+        thread_id="session-1",
+        api_key=api_key,
+    )
+    assert not _is_error(res)
+    assert res["status"] == "forgotten"
+
+    res = tools["recall"](
+        namespace="defaults",
+        thread_id="session-1",
+        api_key=api_key,
+    )
+    assert not _is_error(res)
+    assert len(res["memories"]) == 0
+
+
+@requires_db
+def test_recall_latest_and_list_my_memory(tools, api_key):
+    tools["remember"](
+        text="service runs on :8009",
+        kind="fact",
+        namespace="project-x",
+        thread_id="thread-a",
+        api_key=api_key,
+    )
+    tools["remember"](
+        text="use pytest",
+        kind="preference",
+        namespace="defaults",
+        thread_id="session-1",
+        api_key=api_key,
+    )
+
+    res = tools["list_my_memory"](api_key=api_key)
+    assert not _is_error(res)
+    summaries = res["summaries"]
+    assert len(summaries) == 2
+    # Most recently active first.
+    assert summaries[0]["namespace"] == "defaults"
+
+    res = tools["recall_latest"](api_key=api_key)
+    assert not _is_error(res)
+    assert res["namespace"] == "defaults"
+    assert len(res["memories"]) == 1
+    assert res["memories"][0]["content"] == "use pytest"
+
+
+@requires_db
+def test_remember_cross_tenant_is_isolated(tools, api_key):
+    tools["remember"](
+        text="tenant secret",
+        namespace="default",
+        thread_id="t1",
+        api_key=api_key,
+    )
+    # A different tenant's key would see nothing, but with the same key we can
+    # at least verify the namespace/thread gate works.
+    res = tools["recall"](
+        namespace="other",
+        thread_id="t1",
+        api_key=api_key,
+    )
+    assert not _is_error(res)
+    assert len(res["memories"]) == 0
 
 
 @requires_db

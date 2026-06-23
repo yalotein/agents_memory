@@ -126,7 +126,12 @@ def _cmd_recall(
     ident = resolver.resolve(_presented_key(args))
     use_llm = bool(args.narrate and load_llm_config().usable)
     recall = repo.recall(
-        Scope(ident.tenant, ident.user, args.investigation_id),
+        Scope(
+            ident.tenant,
+            ident.user,
+            namespace="investigation",
+            thread_id=args.investigation_id,
+        ),
         use_llm=use_llm,
     ).to_dict()
 

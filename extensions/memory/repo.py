@@ -67,38 +67,81 @@ _EVENT_VERSION = 1
 class Scope:
     """The namespacing tuple every memory operation is scoped by.
 
-    A method that takes a ``Scope`` cannot silently forget one of the three
+    Generalized from the original ``(tenant, user_id, investigation_id)``
+    triple to ``(tenant, user_id, namespace, thread_id)``.  Investigations are
+    simply ``namespace == "investigation"`` with a UUID ``thread_id``; general
+    agent memory uses arbitrary namespaces and thread identifiers.
+
+    A method that takes a ``Scope`` cannot silently forget one of the
     dimensions — that is the structural guard against the cross-tenant leak.
     """
 
     tenant: str
     user_id: str
-    investigation_id: str
+    namespace: str = "investigation"
+    thread_id: str = ""
 
     def __post_init__(self) -> None:
-        for name in ("tenant", "user_id", "investigation_id"):
+        for name in ("tenant", "user_id", "namespace", "thread_id"):
             value = getattr(self, name)
             if not value or not str(value).strip():
                 raise ValidationError(
                     f"Scope.{name} must be a non-empty string",
                     details={"field": name},
                 )
-        # investigation_id maps to a Postgres ``uuid`` column. A malformed value
-        # must surface as a structured VALIDATION_ERROR here — never reach the DB
-        # and blow up as an opaque INTERNAL_ERROR (the old uuid-handling bug).
-        try:
-            _uuid.UUID(str(self.investigation_id))
-        except (ValueError, AttributeError, TypeError) as exc:
+        # Only the investigation namespace requires a UUID thread id.  Other
+        # namespaces (default, preferences, projects, etc.) may use arbitrary
+        # stable identifiers.
+        if self.namespace == "investigation":
+            try:
+                _uuid.UUID(str(self.thread_id))
+            except (ValueError, AttributeError, TypeError) as exc:
+                raise ValidationError(
+                    "thread_id must be a valid UUID when namespace is 'investigation'",
+                    details={"field": "thread_id"},
+                ) from exc
+
+    @property
+    def investigation_id(self) -> str:
+        """Backward-compatibility alias: the investigation UUID, when applicable."""
+        if self.namespace != "investigation":
             raise ValidationError(
-                "investigation_id must be a valid UUID",
-                details={"field": "investigation_id"},
-            ) from exc
+                "Scope.investigation_id is only defined for namespace='investigation'",
+                details={"namespace": self.namespace},
+            )
+        return self.thread_id
+
+    def event_group_id(self) -> str:
+        """Stable UUID used for the event-log ``investigation_id`` column.
+
+        For investigations this is the literal investigation UUID.  For other
+        namespaces it is a deterministic UUIDv5 so the same (tenant, user,
+        namespace, thread_id) always maps to the same event-log group without
+        requiring a DB lookup.
+        """
+        if self.namespace == "investigation":
+            return self.thread_id
+        # Namespace DNS is arbitrary here; we only need stability per tuple.
+        return str(
+            _uuid.uuid5(
+                _uuid.NAMESPACE_DNS,
+                f"{self.tenant}:{self.user_id}:{self.namespace}:{self.thread_id}",
+            )
+        )
 
     def as_params(self) -> dict[str, str]:
+        """Parameters for SQL queries.
+
+        Includes ``investigation_id`` (the event-group UUID) for backward
+        compatibility with existing investigation-verb queries, plus the new
+        ``namespace`` and ``thread_id`` dimensions for general memory.
+        """
         return {
             "tenant": self.tenant,
             "user_id": self.user_id,
-            "investigation_id": self.investigation_id,
+            "investigation_id": self.event_group_id(),
+            "namespace": self.namespace,
+            "thread_id": self.thread_id,
         }
 
 
@@ -264,7 +307,7 @@ class MemoryRepo:
                 """
             ),
             {
-                "investigation_id": scope.investigation_id,
+                "investigation_id": scope.event_group_id(),
                 "tenant": scope.tenant,
                 "user_id": scope.user_id,
                 "verb": verb,
@@ -825,6 +868,313 @@ class MemoryRepo:
                 }
             )
         return out
+
+    # -----------------------------------------------------------------------
+    # General memory verbs (agent-agnostic remember / recall / forget).
+    # -----------------------------------------------------------------------
+
+    VERB_MEMORY = "memory_recorded"
+    VERB_FORGET = "memory_forgotten"
+    _MEMORY_KINDS = {"preference", "fact", "episode", "decision", "note", "summary"}
+
+    def record_memory(
+        self,
+        scope: Scope,
+        content: str,
+        *,
+        kind: str = "note",
+        tags: dict[str, Any] | None = None,
+        status: str = "active",
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Store a general memory row scoped to (tenant, user, namespace, thread_id)."""
+        if not content or not content.strip():
+            raise ValidationError("content must be non-empty")
+        if kind not in self._MEMORY_KINDS:
+            raise ValidationError(
+                f"kind must be one of {sorted(self._MEMORY_KINDS)}",
+                details={"field": "kind"},
+            )
+        if status not in {"active", "forgotten"}:
+            raise ValidationError(
+                "status must be 'active' or 'forgotten'",
+                details={"field": "status"},
+            )
+
+        tags = tags or {}
+        payload = {
+            "namespace": scope.namespace,
+            "thread_id": scope.thread_id,
+            "kind": kind,
+            "tags": tags,
+            "status": status,
+        }
+
+        with self._begin() as conn:
+            event_id, _ = self._append_event(
+                conn,
+                scope,
+                self.VERB_MEMORY,
+                payload,
+                idempotency_key,
+            )
+
+            # Store content in redactable claim_content table for forget support.
+            content_row = conn.execute(
+                text(
+                    f"""
+                    INSERT INTO {SCHEMA}.claim_content (content)
+                    VALUES (:content)
+                    RETURNING id
+                    """
+                ),
+                {"content": content.strip()},
+            ).first()
+            content_id = content_row[0] if content_row is not None else None
+
+            memory_row = conn.execute(
+                text(
+                    f"""
+                    INSERT INTO {SCHEMA}.memories
+                        (tenant, user_id, investigation_id, namespace, thread_id,
+                         kind, content, tags, event_id, status, content_id)
+                    VALUES
+                        (:tenant, :user_id, :investigation_id, :namespace, :thread_id,
+                         :kind, :content, CAST(:tags AS jsonb), :event_id, :status, :content_id)
+                    ON CONFLICT (event_id) DO NOTHING
+                    RETURNING id, created_at
+                    """
+                ),
+                {
+                    **scope.as_params(),
+                    "kind": kind,
+                    "content": content.strip(),
+                    "tags": _json(tags),
+                    "event_id": event_id,
+                    "status": status,
+                    "content_id": content_id,
+                },
+            ).first()
+
+            if memory_row is None:
+                # Idempotent replay: fetch the existing row.
+                memory_row = conn.execute(
+                    text(
+                        f"""
+                        SELECT id, created_at FROM {SCHEMA}.memories
+                        WHERE event_id = :event_id
+                          AND tenant = :tenant
+                          AND user_id = :user_id
+                          AND namespace = :namespace
+                          AND thread_id = :thread_id
+                        """
+                    ),
+                    {
+                        "event_id": event_id,
+                        "tenant": scope.tenant,
+                        "user_id": scope.user_id,
+                        "namespace": scope.namespace,
+                        "thread_id": scope.thread_id,
+                    },
+                ).first()
+
+            return {
+                "memory_id": str(memory_row[0]),
+                "event_id": str(event_id),
+                "namespace": scope.namespace,
+                "thread_id": scope.thread_id,
+                "kind": kind,
+                "status": status,
+                "created_at": memory_row[1].isoformat() if memory_row[1] else None,
+            }
+
+    def recall_memories(
+        self,
+        scope: Scope,
+        *,
+        query: str | None = None,
+        kind: str | None = None,
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Return active memories scoped to the namespace/thread, newest first."""
+        if limit < 1:
+            raise ValidationError("limit must be >= 1", details={"field": "limit"})
+
+        conditions = [
+            "m.tenant = :tenant",
+            "m.user_id = :user_id",
+            "m.namespace = :namespace",
+            "m.thread_id = :thread_id",
+            "m.status = 'active'",
+        ]
+        params: dict[str, Any] = {
+            "tenant": scope.tenant,
+            "user_id": scope.user_id,
+            "namespace": scope.namespace,
+            "thread_id": scope.thread_id,
+        }
+        if kind:
+            conditions.append("m.kind = :kind")
+            params["kind"] = kind
+        if query:
+            conditions.append("(m.content ILIKE :query OR m.tags::text ILIKE :query)")
+            params["query"] = f"%{query}%"
+
+        where_clause = " AND ".join(conditions)
+        with self._connect() as conn:
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT m.id, m.namespace, m.thread_id, m.kind, m.content,
+                           m.tags, m.status, m.event_id, m.created_at
+                    FROM {SCHEMA}.memories m
+                    WHERE {where_clause}
+                    ORDER BY m.created_at DESC, m.id DESC
+                    LIMIT :limit
+                    """
+                ),
+                {**params, "limit": limit},
+            ).all()
+
+        return [
+            {
+                "memory_id": str(r.id),
+                "namespace": r.namespace,
+                "thread_id": r.thread_id,
+                "kind": r.kind,
+                "content": r.content,
+                "tags": r.tags,
+                "status": r.status,
+                "event_id": str(r.event_id),
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+
+    def forget_memory(self, scope: Scope, memory_id: str) -> dict[str, Any]:
+        """Soft-delete a memory: mark forgotten and redact its content."""
+        if not memory_id or not memory_id.strip():
+            raise ValidationError("memory_id must be non-empty")
+        try:
+            mid = _uuid.UUID(str(memory_id))
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise ValidationError(
+                "memory_id must be a valid UUID",
+                details={"field": "memory_id"},
+            ) from exc
+
+        with self._begin() as conn:
+            row = conn.execute(
+                text(
+                    f"""
+                    SELECT m.id, m.event_id, m.content_id, m.status
+                    FROM {SCHEMA}.memories m
+                    WHERE m.id = :memory_id
+                      AND m.tenant = :tenant
+                      AND m.user_id = :user_id
+                      AND m.namespace = :namespace
+                      AND m.thread_id = :thread_id
+                    """
+                ),
+                {
+                    "memory_id": str(mid),
+                    "tenant": scope.tenant,
+                    "user_id": scope.user_id,
+                    "namespace": scope.namespace,
+                    "thread_id": scope.thread_id,
+                },
+            ).first()
+            if row is None:
+                raise InvestigationNotFound(
+                    "memory not found",
+                    details={"memory_id": memory_id},
+                )
+            if row.status == "forgotten":
+                return {"memory_id": str(row.id), "status": "forgotten"}
+
+            self._append_event(
+                conn,
+                scope,
+                self.VERB_FORGET,
+                {
+                    "namespace": scope.namespace,
+                    "thread_id": scope.thread_id,
+                    "memory_id": str(row.id),
+                },
+                None,
+            )
+
+            conn.execute(
+                text(
+                    f"""
+                    UPDATE {SCHEMA}.memories
+                    SET status = 'forgotten', content = NULL, updated_at = now()
+                    WHERE id = :memory_id
+                      AND tenant = :tenant
+                      AND user_id = :user_id
+                      AND namespace = :namespace
+                      AND thread_id = :thread_id
+                    """
+                ),
+                {
+                    "memory_id": str(row.id),
+                    "tenant": scope.tenant,
+                    "user_id": scope.user_id,
+                    "namespace": scope.namespace,
+                    "thread_id": scope.thread_id,
+                },
+            )
+
+            if row.content_id:
+                conn.execute(
+                    text(
+                        f"""
+                        UPDATE {SCHEMA}.claim_content
+                        SET redacted = true
+                        WHERE id = :content_id
+                        """
+                    ),
+                    {"content_id": str(row.content_id)},
+                )
+
+            return {"memory_id": str(row.id), "status": "forgotten"}
+
+    def list_memories(
+        self,
+        *,
+        tenant: str,
+        user_id: str,
+    ) -> list[dict[str, Any]]:
+        """Return a summary of (namespace, thread_id) pairs that have memories.
+
+        ``memory_count`` counts only active (non-forgotten) memories, but the
+        summary itself includes namespaces whose memories have all been forgotten
+        so the audit trail remains discoverable.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                text(
+                    f"""
+                    SELECT namespace, thread_id,
+                           count(*) FILTER (WHERE status = 'active') AS memory_count,
+                           max(created_at) AS last_activity
+                    FROM {SCHEMA}.memories
+                    WHERE tenant = :tenant AND user_id = :user_id
+                    GROUP BY namespace, thread_id
+                    ORDER BY last_activity DESC
+                    """
+                ),
+                {"tenant": tenant, "user_id": user_id},
+            ).all()
+        return [
+            {
+                "namespace": r.namespace,
+                "thread_id": r.thread_id,
+                "memory_count": r.memory_count,
+                "last_activity": r.last_activity.isoformat() if r.last_activity else None,
+            }
+            for r in rows
+        ]
 
 
 def _json(value: dict[str, Any]) -> str:
