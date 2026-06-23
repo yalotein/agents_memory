@@ -531,6 +531,129 @@ def test_select_is_deterministic():
 
 
 # --------------------------------------------------------------------------
+# CITATION ATTACHMENT — a claim must land on ONE finding, not every near-dup.
+# (regression guard for the over-attach / over-contested-tag weakness)
+# --------------------------------------------------------------------------
+
+
+def _contested_count(slice_) -> int:
+    return sum(1 for x in slice_.what_matters_now if "[contested]" in x)
+
+
+def _quote_occurrences(slice_, quote: str) -> int:
+    return sum(
+        1
+        for (_concl, cites) in slice_.why_items
+        for c in cites
+        if c.quote == quote
+    )
+
+
+def test_near_duplicate_findings_do_not_over_attach_quote():
+    """A single contradicting claim attaches to the closest finding only.
+
+    F1 is an exact match for the claim; F2 is a near-duplicate (claim is a
+    substring of F2). The old boolean relate-test attached the quote to BOTH and
+    flagged BOTH contested. Now: exactly one citation, exactly one contested tag.
+    """
+    s = _select(
+        findings=[
+            FindingRow("compound inhibits kinase activity", "open", seq=0),
+            FindingRow("compound inhibits kinase activity strongly in vitro", "open", seq=1),
+        ],
+        provenance=[
+            ProvenanceRow(
+                claim="compound inhibits kinase activity",
+                stance="contradict",
+                source_ref="US123",
+                quote="no measurable inhibition observed",
+                seq=0,
+            )
+        ],
+    )
+    # Quote surfaces exactly once across all why_items — not duplicated.
+    assert _quote_occurrences(s, "no measurable inhibition observed") == 1
+    # Exactly one finding is flagged contested, not both near-duplicates.
+    assert _contested_count(s) == 1
+    # The exact-match finding (F1) is the one that owns the contested tag.
+    contested = [x for x in s.what_matters_now if "[contested]" in x][0]
+    assert "compound inhibits kinase activity" in contested
+    assert "strongly in vitro" not in contested
+
+
+def test_near_duplicate_tie_breaks_to_lowest_seq_deterministically():
+    """Two identical-summary findings tie on score → the earliest (seq) wins."""
+    s = _select(
+        findings=[
+            FindingRow("the alpha pathway is blocked", "open", seq=0),
+            FindingRow("the alpha pathway is blocked", "open", seq=1),
+        ],
+        provenance=[
+            ProvenanceRow(
+                claim="the alpha pathway is blocked",
+                stance="contradict",
+                source_ref="EP9",
+                quote="pathway remained active",
+                seq=0,
+            )
+        ],
+    )
+    assert _quote_occurrences(s, "pathway remained active") == 1
+    assert _contested_count(s) == 1
+    # Determinism: re-running yields an identical slice.
+    again = _select(
+        findings=[
+            FindingRow("the alpha pathway is blocked", "open", seq=0),
+            FindingRow("the alpha pathway is blocked", "open", seq=1),
+        ],
+        provenance=[
+            ProvenanceRow(
+                claim="the alpha pathway is blocked",
+                stance="contradict",
+                source_ref="EP9",
+                quote="pathway remained active",
+                seq=0,
+            )
+        ],
+    )
+    assert s.to_debug_dict() == again.to_debug_dict()
+
+
+def test_distinct_findings_each_keep_their_own_citation():
+    """The fix must not starve genuinely distinct findings of their evidence."""
+    s = _select(
+        findings=[
+            FindingRow("formulation increases bioavailability", "open", seq=0),
+            FindingRow("polymorph affects dissolution rate", "open", seq=1),
+        ],
+        provenance=[
+            ProvenanceRow(
+                claim="formulation increases bioavailability",
+                stance="contradict",
+                source_ref="S-A",
+                quote="bioavailability unchanged",
+                seq=0,
+            ),
+            ProvenanceRow(
+                claim="polymorph affects dissolution rate",
+                stance="contradict",
+                source_ref="S-B",
+                quote="dissolution rate identical",
+                seq=1,
+            ),
+        ],
+    )
+    # Both distinct findings are contested and each carries its OWN quote once.
+    assert _contested_count(s) == 2
+    assert _quote_occurrences(s, "bioavailability unchanged") == 1
+    assert _quote_occurrences(s, "dissolution rate identical") == 1
+    # No cross-attachment: each why_item cites only its matching source.
+    by_concl = {concl: cites for (concl, cites) in s.why_items}
+    assert {c.source_ref for c in by_concl["formulation increases bioavailability"]} == {"S-A"}
+    assert {c.source_ref for c in by_concl["polymorph affects dissolution rate"]} == {"S-B"}
+
+
+# --------------------------------------------------------------------------
 # NARRATIVE LAYER — LLM path (mocked) + deterministic fallback.
 # --------------------------------------------------------------------------
 

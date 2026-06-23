@@ -49,6 +49,9 @@ is one secondary, mocked `search_corpus` tool. See
 
 > Supersedes the stale `docs/plans/QUICK_START.md` (the old RAGFlow-agent start script).
 
+For the analyst-facing walkthrough — one-investigation flow + the expected recall/provenance checks —
+see [`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md).
+
 ## Running the hard-gate tests
 
 The cross-tenant isolation, idempotency, and DSN-down gates run in CI against a

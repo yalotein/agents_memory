@@ -335,27 +335,38 @@ Synthesized from this review. Each derives from a finding above.
   no MCP, no API-key infra**) on the analyst's real sources. Surfaced by: cross-model tension 2 + owner's
   "Supabase schema for everything." Verify: analyst reuses it unprompted on a 2nd session. **No build past
   here until this shows pull.**
-- [ ] **T1 (P1, human: ~3h / CC: ~20min)** — `extensions/auth/apikey.py` — shared constant-time key auth,
-  `sk_am_` prefix, **hashed** key storage, rotation + revocation, key→`(tenant,user)`. Surfaced by:
-  Code-Quality issue 2 + Codex (key map underspecified). Files: `extensions/auth/`, `extensions/testing/demo_agent/main.py`.
-  Verify: valid/invalid/revoked key tests + constant-time compare.
-- [ ] **T2 (P1, human: ~4h / CC: ~30min)** — DDL — `investigation_events` (structure-only payload, `event_version`),
-  projections, `claim_provenance` (rich fields), redactable `claim_content`, hashed `api_keys`. **Separate
-  migration role vs runtime role; runtime role cannot touch `public`/other schemas (+ test).** Surfaced by:
-  Codex (search_path not a boundary; migration/versioning). Files: `extensions/memory/`, migrations.
-- [ ] **T3 (P1, human: ~1 day / CC: ~1h)** — `repo.py` — scoped query helpers (every method scoped by
-  `(tenant,user,investigation_id)`), append_event+project, `recall` (**compression**), `provenance_for`,
-  idempotency, DSN-down structured error. Surfaced by: Architecture + Perf (N+1) + Codex (non-RLS risk).
-  Verify: **cross-tenant isolation + mutation tests (CRITICAL)**, idempotency replay, DSN-down.
-- [ ] **T4 (P1, human: ~1 day / CC: ~1h)** — MCP server (FastMCP) — memory verbs first, `search_corpus` mock,
-  **proactive-capture UX**, reuse error envelope. Surfaced by: Architecture + Codex (capture friction;
-  recall-as-compression). Verify: per-tool happy + auth-fail + bad-args.
+- [x] **T1 (P1, DONE — `04f77ee`)** — `extensions/auth/apikey.py` — shared constant-time key auth,
+  `sk_am_` prefix, **hashed** (sha256) key storage, revocation via `KeyStatus`, key→`(tenant,user)`
+  `Identity`. Files: `extensions/auth/apikey.py`, consumed by `extensions/memory/server.py:KeyResolver`.
+  Verify: valid/invalid/bad-prefix/unknown/revoked key tests + constant-time `hmac.compare_digest` — green.
+- [x] **T2 (P1, DONE — `04f77ee`)** — DDL — `investigation_events` (structure-only payload, `event_version`),
+  projections (`findings`/`ruled_out`/`sources`), `claim_provenance` (rich fields: locator, stance,
+  confidence, jurisdiction, patent_claim_no, source_version), redactable `claim_content`, hashed `api_keys`.
+  Separate **`am_migrate`** (DDL) vs **`am_app`** (DML-only, `search_path=agents_memory`) roles.
+  Files: `extensions/memory/migrations/0001_initial.sql`, `extensions/memory/migrate.py`. Applied live (DSN
+  resolves; the repo DB suite runs against it).
+- [x] **T3 (P1, DONE — `04f77ee`)** — `repo.py` — `Scope`-typed helpers (every read/write scoped by
+  `(tenant,user,investigation_id)`), append_event+project in one txn, `recall` (**compression** via
+  `recall.select_salient`), `provenance_for`, idempotency (`ON CONFLICT DO NOTHING` + replay returns the
+  stored row), DSN-down → `MemoryStoreUnavailable`. Verify: **cross-tenant + cross-user isolation collapses
+  to NOT_FOUND**, idempotency replay no-op, DSN-down structured — all green live.
+- [x] **T4 (P1, DONE — `04f77ee`; recall hardened `aff395b` + this increment)** — MCP server (FastMCP) —
+  `TOOL_ORDER` memory-verbs-first with `search_corpus` mock registered LAST, proactive-capture tool
+  descriptions, closed error envelope on every path (incl. `UNAUTHORIZED`). Verify: per-tool happy +
+  auth-fail + bad-args (`test_server.py`); **live stdio smoke** (`scripts/ci/smoke_live_stdio.py`) drives
+  the real subprocess over two separate sessions and proves cross-session Postgres persistence + recall.
+  Recall compression (`recall.py`) re-judged 8/10; this increment fixed the citation over-attach weakness
+  (a claim now attaches to its single best-matching finding — no over-tag `contested`, no duplicate quotes).
 - [ ] **T5 (P2, human: ~2h / CC: ~15min)** — `cli.py` thin wrapper (`am investigations`/`recall`).
-  *Optional per Codex — defer if MCP + a seed script suffices.*
-- [ ] **T6 (P1, human: ~2h / CC: ~20min)** — Minimal CI that runs the isolation + idempotency gates.
-  Surfaced by: Codex (no-CI vs hard security gate contradiction). Verify: CI red on a seeded cross-tenant leak.
-- [ ] **T7 (SEPARATE workstream — parallel, does NOT gate the memory wedge / T0, human: ~1 day / CC: ~1-2h)**
-  — Patch RAGFlow onto the Supabase **`ragflow`** schema. **It already supports Postgres** (`api/db/db_models.py`
+  *Still deferred — MCP + the seed/smoke script suffice for the pilot (per Codex).*
+- [x] **T6 (P1, DONE — `04f77ee`)** — CI `memory-gates` job (`.github/workflows/ci.yml` +
+  `scripts/ci/run_memory_gates.sh`) stands up a throwaway Postgres, provisions the two roles, runs the
+  isolation + idempotency + DSN-down gates. Reproduce locally per the README "Running the hard-gate tests".
+- [x] **T7 (SEPARATE workstream — DONE config-only, `04f77ee`)**
+  — Patch RAGFlow onto the Supabase **`ragflow`** schema (config, not a rewrite). Independent of the memory
+  wedge; RAGFlow end-to-end retrieval remains blocked by the embedding-bind bug (honest: `search_corpus`
+  stays mocked). Original detail below.
+- [ ] **T7 (original detail)** — Patch RAGFlow onto the Supabase **`ragflow`** schema. **It already supports Postgres** (`api/db/db_models.py`
   `DATABASE_TYPE` switch + `RetryingPooledPostgresqlDatabase`; commented `postgres:` block in
   `conf/service_conf.yaml`) — so **config, not a rewrite**: `DATABASE_TYPE=postgres`, Supabase DSN, a `ragflow`
   role + schema with `search_path=ragflow`, let RAGFlow create its tables there; migrate existing MySQL rows
@@ -390,3 +401,31 @@ Synthesized from this review. Each derives from a finding above.
 - Retention window for redacted tombstones (`claim_content`) — policy knob, set before GA (not a pilot blocker).
 - Stronger demand bar (Codex): "asks when it ships" may be novelty — prefer repeated unsupervised reuse as the real signal. Confirm the P0 gate uses the stronger bar.
 - Whether the CLI (T5) ships in the pilot or defers to a seed script.
+
+---
+
+## Execution Log
+
+### 2026-06-22/23 — P1 build landed (`04f77ee`) + recall hardened (`aff395b`)
+T1–T4, T6, T7 implemented (see flipped checkboxes above). The memory wedge is **real and
+pilot-ready**: event-sourced repo, hashed-key auth, FastMCP server (memory verbs first), CI gates,
+and a live stdio smoke. Orchestrator core, A2A server package, and RAGFlow end-to-end retrieval
+remain **honestly absent / blocked** (`search_corpus` stays a mock).
+
+### This increment — citation attachment fix + docs/runbook + live gates
+- **Bug fixed (recall over-attach).** `recall._relates` was a *boolean*, so in `select_salient` one
+  provenance claim attached to **every** near-duplicate finding it overlapped — the same quote
+  surfaced under multiple conclusions (over-attach) and each near-dup was flagged `[contested]`
+  (over-tag). Replaced with `_relatedness()` (scored: exact > containment > token-overlap) +
+  `_assign_citations()`, which attaches each claim to its **single best-matching finding** (ties →
+  lowest `seq`, deterministic). Genuinely distinct findings keep their own citations untouched.
+- **Tests added** (`extensions/memory/test_repo.py`): `test_near_duplicate_findings_do_not_over_attach_quote`,
+  `test_near_duplicate_tie_breaks_to_lowest_seq_deterministically`,
+  `test_distinct_findings_each_keep_their_own_citation`.
+- **Docs synced:** this plan (checkboxes + log), `docs/architecture/component-status.md` (memory rows
+  added, marked ✅), `docs/architecture/memory-and-persistence.md` (real-wedge section), and a new
+  `docs/RUNBOOK_ANALYST_DOGFOOD.md`.
+- **Gates (live, env had `secrets.env`):** `ruff check` clean · `pytest` 131 passed / 10 skipped
+  (skips are the absent A2A server + vector cache, expected) — incl. the memory DB suite live ·
+  `scripts/ci/smoke_live_stdio.py` exit 0, two-session cross-process persistence verified · secret
+  scan rc=0. Commit only after all gates passed.

@@ -211,20 +211,87 @@ def _tokens(text: str) -> set[str]:
     }
 
 
-def _relates(finding_summary: str, claim: str) -> bool:
-    """Heuristic: does a provenance claim relate to a finding?
+def _jaccard(a: set[str], b: set[str]) -> float:
+    union = a | b
+    return (len(a & b) / len(union)) if union else 0.0
 
-    Pure token-overlap (Jaccard-ish) so the link is deterministic and testable.
-    A finding and a claim relate when they share at least two content tokens
-    (or one is a substring of the other) — enough to attach citations to the
-    right conclusion without a model in the loop.
+
+# Relatedness tiers (higher == tighter match). Exact normalized equality beats a
+# containment (superset) match, which beats a loose token-overlap match.
+_TIER_EXACT = 2
+_TIER_CONTAINMENT = 1
+_TIER_OVERLAP = 0
+
+
+def _relatedness(finding_summary: str, claim: str) -> tuple[int, float] | None:
+    """Score how tightly a provenance claim relates to a finding, or ``None``.
+
+    Returns a comparable ``(tier, jaccard)`` score (bigger == tighter) so a claim
+    can be assigned to its SINGLE best-matching finding, or ``None`` when the two
+    are unrelated. The tiers:
+
+    * exact normalized equality (``fs == cl``);
+    * containment (one summary is a substring of the other) — this is what makes
+      *near-duplicate* findings ("X inhibits Y" vs "X inhibits Y strongly") both
+      look related to the same claim;
+    * loose overlap of >=2 content tokens.
+
+    Pure / deterministic: no DB, no model. The score exists precisely so the
+    assignment step can pick one winner instead of attaching a quote to every
+    near-duplicate (the over-attach / over-contested-tag weakness).
     """
     fs, cl = _norm(finding_summary), _norm(claim)
     if not fs or not cl:
-        return False
+        return None
+    ft, ct = _tokens(fs), _tokens(cl)
+    if fs == cl:
+        return (_TIER_EXACT, 1.0)
     if fs in cl or cl in fs:
-        return True
-    return len(_tokens(fs) & _tokens(cl)) >= 2
+        return (_TIER_CONTAINMENT, _jaccard(ft, ct))
+    if len(ft & ct) >= 2:
+        return (_TIER_OVERLAP, _jaccard(ft, ct))
+    return None
+
+
+def _relates(finding_summary: str, claim: str) -> bool:
+    """Boolean view of :func:`_relatedness` (does a claim relate at all?)."""
+    return _relatedness(finding_summary, claim) is not None
+
+
+def _assign_citations(
+    findings: Sequence[FindingRow],
+    provenance: Sequence[ProvenanceRow],
+) -> dict[int, list[ProvenanceRow]]:
+    """Attach each provenance row to its SINGLE best-matching finding.
+
+    This is the fix for the citation over-attach weakness: the old code used a
+    boolean relate-test, so one claim attached to *every* near-duplicate finding
+    it overlapped — the same quote surfaced under several conclusions and each
+    near-dup got flagged ``contested``. Here a claim goes to exactly one finding:
+    the highest-scoring match, ties broken by lowest ``seq`` then summary text
+    (so the result is deterministic and a genuinely distinct finding keeps its
+    own citations untouched).
+
+    Findings are iterated in a stable ``(seq, summary)`` order and a strict ``>``
+    comparison is used, so on a perfect score tie the earliest finding wins. The
+    returned dict keys every finding (by ``id``) — losers map to an empty list.
+    Per-finding citation order follows ``provenance`` input order.
+    """
+    cites: dict[int, list[ProvenanceRow]] = {id(f): [] for f in findings}
+    ordered = sorted(findings, key=lambda f: (f.seq, f.summary))
+    for p in provenance:
+        best: FindingRow | None = None
+        best_score: tuple[int, float] | None = None
+        for f in ordered:
+            score = _relatedness(f.summary, p.claim)
+            if score is None:
+                continue
+            if best_score is None or score > best_score:
+                best_score = score
+                best = f
+        if best is not None:
+            cites[id(best)].append(p)
+    return cites
 
 
 def _is_decided(status: str) -> bool:
@@ -258,15 +325,13 @@ def select_salient(
     decided_findings = [f for f in findings if _is_decided(f.status)]
 
     # Index provenance per related finding so each axis can reason about evidence.
-    def cites_for(f: FindingRow) -> list[ProvenanceRow]:
-        return [p for p in provenance if _relates(f.summary, p.claim)]
-
-    # Citations for ALL findings (open + decided): `why` must explain the top
-    # conclusions, and a decided conclusion can be exactly the one with the
-    # contradicting/supporting receipts worth surfacing.
-    finding_cites: dict[int, list[ProvenanceRow]] = {
-        id(f): cites_for(f) for f in findings
-    }
+    # Each claim is attached to its SINGLE best-matching finding (not every
+    # near-duplicate) — see :func:`_assign_citations`. Covers ALL findings (open
+    # + decided): `why` must explain the top conclusions, and a decided
+    # conclusion can be exactly the one with the receipts worth surfacing.
+    finding_cites: dict[int, list[ProvenanceRow]] = _assign_citations(
+        findings, provenance
+    )
 
     def has_support(f: FindingRow) -> bool:
         return any(p.stance == "support" for p in finding_cites[id(f)])

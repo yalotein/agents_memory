@@ -106,8 +106,9 @@ class Recall:
     * ``what_matters_now`` — the live, still-open threads the agent should act on.
     * ``decided``         — conclusions already reached (findings marked decided).
     * ``still_open``      — open questions / unresolved findings.
-    * ``why``             — a short rationale tying it together (ruled-out reasons
-                            + provenance counts) so the agent knows *why* this is
+    * ``why``             — a short rationale tying it together, carrying the real
+                            citations (source + quote + stance) behind the
+                            contended conclusions so the agent knows *why* this is
                             the state, without replaying every event.
     """
 
