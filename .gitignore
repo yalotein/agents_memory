@@ -225,7 +225,6 @@ ragflow/.venv/
 ragflow/web/node_modules/
 ragflow/nltk_data/
 ragflow/huggingface.co/
-ragflow/rag/
 ragflow/chrome-*/
 ragflow/chromedriver-*/
 ragflow/tika-server*.jar
