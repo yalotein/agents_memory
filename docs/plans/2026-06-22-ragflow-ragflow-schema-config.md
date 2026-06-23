@@ -85,7 +85,7 @@ Supabase database; the **`ragflow` schema** is selected via search_path, see §4
 -# postgres:
 -#   name: 'rag_flow'
 -#   user: 'rag_flow'
--#   password: 'infini_rag_flow'
+-#   password: '<redacted-known-ragflow-default>'
 -#   host: 'postgres'
 -#   port: 5432
 -#   max_connections: 100

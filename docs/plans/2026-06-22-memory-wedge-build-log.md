@@ -113,9 +113,6 @@ pushed)**. The remaining work is the **demand bet (T0)** — a real analyst — 
   `python -m extensions.memory.cli recall 3fcd7e1d-50f4-4100-89d1-eb0f92cf88e1`.
 
 ## Known residuals (non-blocking)
-- **Secret scanner baseline:** `scripts/security/scan_secrets.py --tracked --fail-on-defaults` returns rc=1 because of
-  five pre-existing documentation references to known insecure defaults in unrelated plan/review files. This is not from
-  the memory wedge increment, but it is still a repo hygiene blocker before treating the scanner as a green release gate.
 - **LLM narrative dormant** — needs a real key in `secrets.env` (`OPENAI_API_KEY` or `RAGFLOW_LLM_API_KEY`; model via
   `AGENTS_MEMORY_RECALL_MODEL`) to turn the 8/10 structured slice into prose briefs.
 - One agent briefly printed a partial DSN in its *own* workflow log (ephemeral, not committed; `secrets.env` intact).
@@ -125,9 +122,7 @@ pushed)**. The remaining work is the **demand bet (T0)** — a real analyst — 
    This is the thing that decides the strategy; everything else is optional polish.
 2. **Push branch + open a PR** (nothing is pushed yet).
 3. **Activate the LLM narrative** — add a key, set `AGENTS_MEMORY_RECALL_MODEL`.
-4. **Resolve the pre-existing secret-scanner baseline** — either allowlist documentation-of-defaults or rewrite the
-   offending doc snippets so `--fail-on-defaults` can be a hard green gate.
-5. **Boot RAGFlow** with `DB_TYPE=postgres` to confirm it creates its tables in `ragflow` (T7's final step).
+4. **Boot RAGFlow** with `DB_TYPE=postgres` to confirm it creates its tables in `ragflow` (T7's final step).
 
 ## Workflow run IDs (for resume/audit)
 - `wf_19da1159` — wedge build (T1–T4, T6, T7 doc)
@@ -153,3 +148,8 @@ pushed)**. The remaining work is the **demand bet (T0)** — a real analyst — 
 - Optional CLI dogfood run succeeded with `AGENTS_MEMORY_DEMO_KEY`: `investigations --json` listed the
   seeded demo investigation `3fcd7e1d-50f4-4100-89d1-eb0f92cf88e1`, and `recall --json` returned its
   compressed state.
+
+### 2026-06-23 — Secret scanner baseline resolved
+- Redacted the five documented insecure-default literals in plan/review docs while preserving the
+  security findings and rotation guidance. No scanner allowlist or sentinel weakening was needed.
+- `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` now exits 0.

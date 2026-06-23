@@ -54,13 +54,13 @@ adversarial verifiers. Severity is the finder's rating with `→ verified: X` wh
 - **Fix:** Authenticate `/run` (token/mTLS), bind 9385 to the internal network only, and proxy `docker.sock` through a restricted socket-proxy.
 
 ### 7. `private.pem`'s sibling — pinned token-signing `secret_key` committed
-`ragflow/conf/service_conf.yaml:8` — `secret_key: 'ragflow-dev-secret-key-please-change-20251218'`
+`ragflow/conf/service_conf.yaml:8` — `secret_key: '<redacted-known-ragflow-default>'`
 - Signs RAGFlow user auth tokens; committed in git. Anyone with the repo can **forge session tokens** for any deployment shipping this config. Same file pins MySQL/MinIO/ES/Redis default passwords.
 - **Fix:** Move `secret_key` + all service passwords to env/secret store; commit only placeholders; rotate.
 
 ### 8. `supabase-project/.env.old` commits a real Postgres password + demo JWT secrets
 `supabase-project/.env.old:6-16` (introduced in `de79aad`)
-- `reset.sh` does `mv .env .env.old`, so `.env.old` is a **snapshot of a formerly-live `.env`**, not a template — and `.gitignore` only ignores `.env`, not `.env.old`. It carries `POSTGRES_PASSWORD=asdfghjkl0987654321` (the superuser password used by *every* privileged role) plus the well-known Supabase demo `JWT_SECRET`/`ANON_KEY`/`SERVICE_ROLE_KEY`.
+- `reset.sh` does `mv .env .env.old`, so `.env.old` is a **snapshot of a formerly-live `.env`**, not a template — and `.gitignore` only ignores `.env`, not `.env.old`. It carries `POSTGRES_PASSWORD=<redacted-former-env-old-password>` (the superuser password used by *every* privileged role) plus the well-known Supabase demo `JWT_SECRET`/`ANON_KEY`/`SERVICE_ROLE_KEY`.
 - **Impact:** Repo/history readers obtain the DB superuser password; if the pooler port is reachable (finding 11), that's full DB compromise. The demo keys allow minting a `service_role` JWT that bypasses all RLS.
 - **Fix:** `git rm --cached` it, gitignore `*.env.old`, history-scrub, rotate everything; make `reset.sh` back up to a gitignored path.
 
@@ -86,7 +86,7 @@ adversarial verifiers. Severity is the finder's rating with `→ verified: X` wh
 
 ### 13. Hosted-Supabase project URL + publishable key committed (and used instead of the local stack)
 `scripts/setup_provisioning.py:15-16`, `scripts/supabase_login.py:14-15`
-- Both scripts hardcode `https://onmsolyfvldzgortcvup.supabase.co` + a real `sb_publishable_…` key (also referenced in `docs/plans/QUICK_START.md`). This is **both** a security exposure (live cloud project identified, anon access granted, account-linked) **and** a correctness bug (they target the cloud, not the self-hosted stack on `:8000`, so local provisioning verification is meaningless).
+- Both scripts hardcode `https://<redacted-hosted-supabase-project>.supabase.co` + a real `sb_publishable_…` key (also referenced in `docs/plans/QUICK_START.md`). This is **both** a security exposure (live cloud project identified, anon access granted, account-linked) **and** a correctness bug (they target the cloud, not the self-hosted stack on `:8000`, so local provisioning verification is meaningless).
 - **Fix:** Read URL/key from env (default to local), delete the literals, rotate the publishable key.
 
 ### 14. ACL in `test_agents.yaml` is never enforced
@@ -111,7 +111,7 @@ adversarial verifiers. Severity is the finder's rating with `→ verified: X` wh
 - **`code_exec` eval()s sandbox stdout in the trusted process** (`ragflow/agent/tools/code_exec.py:170`) — `rt = eval(stdout)` runs in the privileged RAGFlow API process — a sandbox-escape primitive. → use `json.loads`/`ast.literal_eval`, emit JSON from the runner.
 - **Sandbox containers lack `--network none`** (`ragflow/sandbox/executor_manager/core/container.py:82-121`) — inner containers join the bridge network ⇒ SSRF/exfil to internal services/metadata. → add `--network none` (or egress allowlist).
 - **Default dashboard creds + default encryption keys** (`.env.example:10-14,122-123`) — `DASHBOARD_PASSWORD`, `VAULT_ENC_KEY`, `PG_META_CRYPTO_KEY`, `SECRET_KEY_BASE`, Logflare tokens shipped as deploy defaults; Studio (full DB admin UI) reachable with public default basic-auth. → force-generate at provisioning, fail on defaults, restrict dashboard to VPN/loopback.
-- **Realtime `DB_ENC_KEY` hardcoded** to `supabaserealtime` (`docker-compose.yml:231`) — globally-known key encrypts realtime secrets; not rotatable via `.env`. → move to a generated env var.
+- **Realtime `DB_ENC_KEY` hardcoded** to `<redacted-known-supabase-realtime-default>` (`docker-compose.yml:231`) — globally-known key encrypts realtime secrets; not rotatable via `.env`. → move to a generated env var.
 - **MinIO root creds hardcoded** in the S3 overlay (`docker-compose.s3.yml:9-11,71-72`) — `supa-storage`/`secret1234`, console/API published on all interfaces. → parameterize via `.env`, bind to loopback.
 - **`user_provisioning` RLS has no `authenticated` policy** (`scripts/create_provisioning_table.sql:15-23`) — comment promises user read access; with RLS on and no SELECT policy, authenticated reads return empty (silent feature breakage), not an exposure. → add a scoped `FOR SELECT TO authenticated USING (sub = auth.jwt()->>'sub')` policy or fix the comment.
 - **`interactive_test.py` / `setup_provisioning.py` committed keys** (`scripts/interactive_test.py:50-54`, `setup_provisioning.py:15-19`) — more committed A2A/Supabase keys & the test JWT (same roots as 12/13/15). → env-source, rotate.
