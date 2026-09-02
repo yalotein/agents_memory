@@ -12,6 +12,12 @@
 
 [快速开始](#-quick-start) · [功能总览](#-what-you-get) · [工作原理](#-how-it-works) · [文档](docs/architecture/README.md) · [报告问题](https://github.com/yalotein/agents_memory/issues)
 
+**📺 60 秒看懂 agents_memory**（登录 → 知识库 → 解析管理 → 聊天提问 → AI 流式回答）：
+
+<video src="https://github.com/yalotein/agents_memory/raw/main/docs/assets/demo-video/demo.mp4" controls muted width="100%"></video>
+
+*(点开上面的播放按钮观看；或[直接下载视频](https://github.com/yalotein/agents_memory/raw/main/docs/assets/demo-video/demo.mp4))*
+
 ![agents_memory demo](docs/assets/demo.gif)
 
 </div>
@@ -127,6 +133,24 @@ bash scripts/start_all.sh                  # 拉起 RAGFlow(9380) + MCP(9382) + 
 ```
 
 打开 **http://localhost:9222** —— 注册账号，创建你的第一个知识库。
+
+#### 从其他电脑访问？
+
+服务默认只监听本机。三种常见做法：
+
+```bash
+# 方式 A：SSH 端口转发（无需开放任何防火墙端口，最安全）
+#   在你的笔记本上执行：
+ssh -L 9222:localhost:9222 user@server
+#   然后本地浏览器打开 http://localhost:9222
+
+# 方式 B：局域网直接访问 —— 前端与后端绑定 0.0.0.0 并放行防火墙
+#   umi dev 监听 0.0.0.0:9222；RAGFlow API (9380) 已监听 0.0.0.0
+ufw allow 9222/tcp   # 仅建议在内网/VPN 内使用
+
+# 方式 C：反向代理 + TLS（对外正式部署）
+#   Nginx / Caddy 把 https://your-domain 反代到 127.0.0.1:9222 与 127.0.0.1:9380
+```
 
 > 💡 前端开发模式（umi dev）有非典型的启动要求（Node 20、stdin 保活），详见
 > [`docs/plans/2026-08-26-bring-up-backend-for-web.md`](docs/plans/2026-08-26-bring-up-backend-for-web.md)。
