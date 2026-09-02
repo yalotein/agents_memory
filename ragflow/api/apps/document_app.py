@@ -888,8 +888,8 @@ def run():
                 # 2. If that fails AND a pipeline is defined, fall back to internal pipeline;
                 # 3. If that fails and NO pipeline, queue task locally as a last resort.
                 bucket, name = File2DocumentService.get_storage_address(doc_id=doc["id"])
-                if not _scheduler_submit_document_job(
-                    doc, bucket, name, command=command, priority=5, task_type=req["run"]
+                if not DocumentService._scheduler_submit_document_job(
+                    doc, bucket, name, command=command, priority=5, task_type=str(req["run"])
                 ):
                     # Scheduler is not available or submission failed
                     if doc.get("pipeline_id", ""):
