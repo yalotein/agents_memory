@@ -12,13 +12,11 @@
 
 [快速开始](#-quick-start) · [功能总览](#-what-you-get) · [工作原理](#-how-it-works) · [文档](docs/architecture/README.md) · [报告问题](https://github.com/yalotein/agents_memory/issues)
 
-**📺 60 秒看懂 agents_memory**（登录 → 知识库 → 解析管理 → 聊天提问 → AI 流式回答）：
+**📺 42 秒看懂 agents_memory**（登录 → 知识库 → 聊天提问 → AI 流式回答 → Agent 模板）：
 
 <video src="https://github.com/yalotein/agents_memory/raw/main/docs/assets/demo-video/demo.mp4" controls muted width="100%"></video>
 
-*(点开上面的播放按钮观看；或[直接下载视频](https://github.com/yalotein/agents_memory/raw/main/docs/assets/demo-video/demo.mp4))*
-
-![agents_memory demo](docs/assets/demo.gif)
+*(点开播放按钮观看；或[直接下载视频](https://github.com/yalotein/agents_memory/raw/main/docs/assets/demo-video/demo.mp4))*
 
 </div>
 
@@ -52,16 +50,30 @@
 
 ## ✨ Why agents_memory?
 
-与直接用 RAGFlow（或其他 RAG 产品）相比，agents_memory 的差异点：
+市面上的"智能体记忆"产品各有所长，但它们大多只解决**对话记忆**（记住用户偏好、
+事实、聊天历史）。agents_memory 解决的是另一件事：**调查级的工作记忆** ——
+把"查了什么、排除了什么、结论的证据链在哪"作为一等公民持久化，并且与一个完整的
+RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地装在一起。
 
-| | 普通 RAG | agents_memory |
+| 项目 | 记忆方式 | 与 agents_memory 的差异 |
 |---|---|---|
-| 文档解析与检索 | ✅ | ✅ RAGFlow v0.21.1 引擎（DeepDoc 深度文档理解） |
-| 回答带引用 | 部分支持 | ✅ 每个结论可附**证据链**（`provenance_for`） |
-| 跨会话记忆 | ❌ 每次从零开始 | ✅ 调查级记忆：发现 / 排除项 / 压缩召回 |
-| 可审计 | ❌ | ✅ 事件溯源（event-sourced），全过程可回放 |
-| 多租户隔离 | 视产品而定 | ✅ `(tenant, user, investigation)` 三级作用域 + API Key |
-| 部署 | 云服务或自托管 | ✅ **纯自托管**，数据不出你的服务器 |
+| [Mem0](https://github.com/mem0ai/mem0) | 从对话中抽取事实/偏好，向量+图存储 | 面向**个性化对话**；没有"调查/发现/排除项"结构，也不带知识库引擎 |
+| [Zep](https://github.com/getzep/graphiti) | Graphiti 时序知识图谱，擅长事实随时间演化 | 时序推理强；定位是记忆层组件，不含文档解析/检索/聊天 UI |
+| [Letta (MemGPT)](https://github.com/letta-ai/letta) | 智能体自编辑记忆（core/archival/recall） | 是完整的**有状态智能体平台**；记忆服务于智能体自身，而非分析师的跨会话调查审计 |
+| [LangMem](https://github.com/langchain-ai/langmem) | LangGraph 生态的长期记忆库 | 是 SDK 级组件，需要自己搭智能体与存储；无开箱 UI、无租户/审计体系 |
+| **agents_memory** | **调查级事件溯源 + 压缩召回 + 证据链**，内建 RAGFlow 引擎 | —— |
+
+**agents_memory 的独特点：**
+
+- 🕵️ **记忆动词为调查而生**：`start_investigation` / `record_finding` /
+  `record_ruled_out` / `record_claim_provenance` —— 记的不是"用户喜欢什么"，
+  而是"我们查证了什么、为什么排除、结论依据在哪"
+- 🔍 **压缩召回**：`recall_investigation` 返回"当前要点 / 已决定 / 仍开放 / 为什么"，
+  而非一大段聊天流水
+- ⚖️ **结论可辩护**：`provenance_for(claim)` 拉出任意结论的完整证据链，可审计可回放
+- 📦 **一体化**：解析、切块、检索、聊天、Agent 工作流（RAGFlow v0.21.1）+ 记忆层，
+  一个仓库全部自托管，数据不出你的服务器
+- 🏢 **租户隔离内建**：`(tenant, user, investigation)` 三级作用域 + API Key（仅存哈希）
 
 ## 🎁 What you get
 

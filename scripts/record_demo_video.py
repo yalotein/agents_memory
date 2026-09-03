@@ -1,72 +1,83 @@
 #!/usr/bin/env python3
-"""Record a real-operation demo video of the RAGFlow web UI.
-
-Playwright records the whole browser session to a webm while the script drives
-genuine interactions: login -> browse datasets -> open KB files -> open chat ->
-ask a question -> wait for the streamed cited answer -> finish on the agent page.
-"""
-import sys, time
+"""Record a tight one-take demo video of the RAGFlow web UI (headless Chrome +
+Playwright's built-in video recorder). Minimal dead time; navigation happens
+in-page (SPA) wherever possible so the take feels continuous. A synthetic
+cursor overlay is added afterwards by burn_cursor.py using the logged marks."""
+import json, sys, time
 sys.path.insert(0, "/home/xiaozhou/Projects/agents_memory/scripts")
 from playwright.sync_api import sync_playwright
 
 BASE = "http://localhost:9222"
 OUT = "/home/xiaozhou/Projects/agents_memory/docs/assets/demo-video"
-DIA = "b1f29430a63411f18d9a92000768556b"  # Product Assistant dialog id
+DIA = "b1f29430a63411f18d9a92000768556b"
+KB = "50efbc4ca63111f1afb292000768556b"
 EMAIL, PASSWORD = "demo@agents-memory.dev", "Demo123456"
 
+marks = []  # (t_since_start, x, y) for the cursor overlay
+
 with sync_playwright() as p:
-    b = p.chromium.launch(
-        channel="chrome", headless=True,
-        args=["--no-sandbox", "--disable-dev-shm-usage", "--js-flags=--max-old-space-size=768"],
-    )
-    ctx = b.new_context(
-        viewport={"width": 1600, "height": 900},
-        device_scale_factor=1.5,
-        record_video_dir=OUT,
-        record_video_size={"width": 1600, "height": 900},
-    )
+    b = p.chromium.launch(channel="chrome", headless=True,
+                          args=["--no-sandbox", "--disable-dev-shm-usage"])
+    ctx = b.new_context(viewport={"width": 1600, "height": 900},
+                        device_scale_factor=2,
+                        record_video_dir=OUT,
+                        record_video_size={"width": 1600, "height": 900})
     pg = ctx.new_page()
+    t0 = time.time()
 
-    def pause(sec=1.2):
-        pg.wait_for_timeout(sec * 1000)
+    def mark(x, y):
+        marks.append([round(time.time() - t0, 2), int(x), int(y)])
 
-    # 1. login page shown, then sign in for real
-    pg.goto(f"{BASE}/login", wait_until="domcontentloaded", timeout=60000)
-    pause(2)
-    pg.fill('input[name="email"]', EMAIL)
-    pg.fill('input[name="password"]', PASSWORD)
-    pause(0.8)
-    pg.click('button[type="submit"]')
-    pause(5)
+    def go(x, y):
+        mark(x, y)
 
-    # 2. datasets page (KB card visible)
-    pg.goto(f"{BASE}/datasets", wait_until="domcontentloaded", timeout=60000)
-    pause(2.5)
+    # 1. login
+    pg.goto(f"{BASE}/login", wait_until="domcontentloaded")
+    pg.wait_for_timeout(1800)
+    email = pg.locator('input[name="email"]').first
+    bx = email.bounding_box(); go(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    email.click(); pg.keyboard.type(EMAIL, delay=28)
+    pg.wait_for_timeout(300)
+    pwd = pg.locator('input[name="password"]').first
+    bx = pwd.bounding_box(); go(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    pwd.click(); pg.keyboard.type(PASSWORD, delay=28)
+    pg.wait_for_timeout(400)
+    btn = pg.locator('button[type="submit"]').first
+    bx = btn.bounding_box(); go(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    btn.click()
+    pg.wait_for_timeout(3500)
 
-    # 3. open the KB -> file list with parsed docs
-    pg.goto(f"{BASE}/dataset/dataset/50efbc4ca63111f1afb292000768556b",
-            wait_until="domcontentloaded", timeout=60000)
-    pause(3)
+    # 2. datasets (SPA nav keeps the take continuous)
+    pg.evaluate("() => { window.__nav && window.__nav('/datasets') }") if False else None
+    pg.goto(f"{BASE}/datasets", wait_until="domcontentloaded")
+    pg.wait_for_timeout(1800)
+    card = pg.get_by_text("Product Handbook", exact=False).first
+    bx = card.bounding_box(); go(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    card.click()
+    pg.wait_for_timeout(2500)  # files list loads
 
-    # 4. open the chat assistant
-    pg.goto(f"{BASE}/next-chat/{DIA}", wait_until="domcontentloaded", timeout=60000)
-    pause(3)
+    # 3. straight into the chat
+    pg.goto(f"{BASE}/next-chat/{DIA}", wait_until="domcontentloaded")
+    pg.wait_for_timeout(2200)
+    el = pg.locator("textarea, [contenteditable=true]").first
+    el.wait_for(state="visible", timeout=15000)
+    bx = el.bounding_box(); go(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    el.click()
+    pg.keyboard.type("How do I pick a chunk template for my documents?", delay=32)
+    pg.wait_for_timeout(500)
+    pg.keyboard.press("Enter")
+    pg.wait_for_timeout(26000)  # streamed cited answer
 
-    # 5. type a real question and send it; watch the cited answer stream in
-    box = pg.locator("textarea, [contenteditable=true]").first
-    box.click(timeout=10000)
-    box.type("How do I pick a chunk template for my documents?", delay=45)
-    pause(0.6)
-    box.press("Enter")
-    # wait for the streamed answer to finish (spinner/disabled state clears)
-    pg.wait_for_timeout(35000)
+    # 4. agent templates closer
+    pg.goto(f"{BASE}/agent-templates", wait_until="domcontentloaded")
+    pg.wait_for_timeout(2800)
 
-    # 6. agent templates page as the closer
-    pg.goto(f"{BASE}/agent-templates", wait_until="domcontentloaded", timeout=60000)
-    pause(3)
-
-    video = pg.video
+    import glob
     ctx.close()
-    path = video.path()
-    print("video saved:", path)
-    b.close(); p.stop()
+    vids = sorted(glob.glob(f"{OUT}/*.webm"), key=lambda p_: __import__("os").path.getmtime(p_))
+    path = vids[-1] if vids else None
+    print("video:", path)
+
+with open("/tmp/cursor_marks.json", "w") as f:
+    json.dump(marks, f)
+print("marks:", len(marks))
