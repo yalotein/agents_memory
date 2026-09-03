@@ -30,10 +30,14 @@ pulse = Image.new("RGBA", (44, 44), (0, 0, 0, 0))
 pd = ImageDraw.Draw(pulse)
 pd.ellipse([4, 4, 40, 40], outline=(80, 200, 255, 220), width=4)
 
-probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                        "-of", "csv=p=0", WEBM], capture_output=True, text=True)
-dur = float(probe.stdout.strip())
-nframes = int(dur * FPS) + 1
+probe = subprocess.run(
+    ["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v",
+     "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", WEBM],
+    capture_output=True, text=True)
+try:
+    nframes = int(probe.stdout.strip())
+except ValueError:
+    nframes = None  # read until EOF
 
 def pos_at(t):
     if t <= marks[0][0]:
@@ -89,7 +93,7 @@ while True:
             frame.alpha_composite(pulse, (int(mx) - 22, int(my) - 22))
     frame.save(encode.stdin, "PNG")
     i += 1
-    if i >= nframes:
+    if nframes is not None and i >= nframes:
         break
 encode.stdin.close()
 encode.wait()

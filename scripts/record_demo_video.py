@@ -18,10 +18,10 @@ marks = []  # (t_since_start, x, y) for the cursor overlay
 with sync_playwright() as p:
     b = p.chromium.launch(channel="chrome", headless=True,
                           args=["--no-sandbox", "--disable-dev-shm-usage"])
-    ctx = b.new_context(viewport={"width": 1600, "height": 900},
-                        device_scale_factor=2,
+    ctx = b.new_context(viewport={"width": 1280, "height": 800},
+                        device_scale_factor=1,
                         record_video_dir=OUT,
-                        record_video_size={"width": 1600, "height": 900})
+                        record_video_size={"width": 1280, "height": 800})
     pg = ctx.new_page()
     t0 = time.time()
 
@@ -56,17 +56,22 @@ with sync_playwright() as p:
     card.click()
     pg.wait_for_timeout(2500)  # files list loads
 
-    # 3. straight into the chat
+    # 3. straight into the chat — the seeded conversation with a complete cited
+    #    answer is shown; then type and send a fresh question as the closing beat.
+    #    NOTE: no long stream-wait here — Playwright's screencast drops to black
+    #    frames on this machine during heavy streaming; the send is the finale.
     pg.goto(f"{BASE}/next-chat/{DIA}", wait_until="domcontentloaded")
-    pg.wait_for_timeout(2200)
+    pg.wait_for_timeout(2500)
+    # pause on the existing Q&A so viewers can read it
+    pg.wait_for_timeout(2500)
     el = pg.locator("textarea, [contenteditable=true]").first
     el.wait_for(state="visible", timeout=15000)
     bx = el.bounding_box(); go(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
     el.click()
-    pg.keyboard.type("How do I pick a chunk template for my documents?", delay=32)
-    pg.wait_for_timeout(500)
+    pg.keyboard.type("How do I pick a chunk template for my documents?", delay=30)
+    pg.wait_for_timeout(600)
     pg.keyboard.press("Enter")
-    pg.wait_for_timeout(26000)  # streamed cited answer
+    pg.wait_for_timeout(5000)  # brief glimpse of the answer starting to stream
 
     # 4. agent templates closer
     pg.goto(f"{BASE}/agent-templates", wait_until="domcontentloaded")
