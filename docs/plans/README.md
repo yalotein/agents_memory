@@ -35,12 +35,27 @@ Start from [`TEMPLATE.md`](TEMPLATE.md).
 
 ## Conventions
 
-- One plan per file. Don't reuse an old plan file for new work — create a new dated one.
+- One plan per file (or per folder once tracked). Don't reuse an old plan for new work —
+  create a new dated one.
+- **Shape:** a simple/untracked plan is a flat file `YYYY-MM-DD-<slug>.md`. Once a
+  `*.track.yaml` tracker exists (via the progressive-development `track.py`), the plan owns
+  a folder: `docs/plans/<slug>/<slug>.md` + `<slug>.track.yaml` + `<slug>.track.history.jsonl`
+  — every file repeats the slug so a filename search finds it. The tracker owns per-step
+  execution state; this README owns cross-task status; the plan file owns scope and decisions.
 - Cross-link related architecture docs (e.g. `[orchestrator](../architecture/orchestrator.md)`) and
   related plans (`[[2026-06-17-other-plan]]`).
 - When a plan changes a 📐/🟡 component, update its status in
   [`../architecture/component-status.md`](../architecture/component-status.md) as part of the work.
 - Keep secrets out of plan files.
+
+## Task board
+
+Concurrent work is allowed; each in_progress row needs an owner, dependencies, and a current
+next action. The detailed plan owns the rest.
+
+| Plan | Status | Owner | Depends on | Next action |
+|---|---|---|---|---|
+| [`2026-09-04-review-and-fix/`](2026-09-04-review-and-fix/2026-09-04-review-and-fix.md) — harden & perfect the repo from the 2026-09-04 review | in_progress | kimi-code (lead + dev worker) | — | Author M1–M3 engineering detail, then implement (M1–M3 parallelizable; M4 blocks M6; M5 owner-gated) |
 
 ## Existing documents
 

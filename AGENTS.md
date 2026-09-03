@@ -1,67 +1,98 @@
 # AGENTS.md
 
 Guidance for any AI coding agent working in this repository (tool-agnostic). It mirrors
-[`CLAUDE.md`](CLAUDE.md); keep the two in sync. Architecture detail lives in
-[`docs/architecture/`](docs/architecture/) — read it rather than duplicating it here.
+[`CLAUDE.md`](CLAUDE.md); keep the two in sync. This is a **router** file — the substance
+lives in the modular docs under [`docs/`](docs/index.md).
+
+## Working baseline
+
+- **Coding behavior** (Karpathy-inspired): state uncertain assumptions, prefer the simplest
+  useful change, edit surgically, and verify against explicit goals before claiming completion.
+- **Plan first:** before editing or implementation, open the dated plan in
+  [`docs/plans/`](docs/plans/README.md) — it is the live checklist, not an after-the-fact summary.
+- **Modular implementation:** keep command entry points thin; a chunky or mixed-responsibility
+  file gets split — and when the split is out of scope, record a modularity issue in
+  [`docs/issues/`](docs/issues/README.md) with the target structure and a fix prompt instead
+  of silently expanding it.
+- **Docs prose is English-only** across [`docs/`](docs/index.md); summarize non-English
+  sources in English (exact quotes excepted).
+- **Links and indexes:** citations are clickable links to real targets; update the nearest
+  index for every changed docs aspect.
+- **Roles:** the technical lead defines milestone outcomes and acceptance evidence; the
+  dev worker authors the engineering plan and owns implementation and TDD. See
+  [`docs/practices/technical-lead-dev-worker-ops.md`](docs/practices/technical-lead-dev-worker-ops.md).
 
 ## What this is
 
-`agents_memory` — a self-hosted RAG + multi-agent **memory platform**: vendored RAGFlow (capability
-layer, via MCP) + a designed LangGraph/LangChain orchestrator that **owns memory** + a Postgres
-backing store fronted by external (Pigsty) Supabase via its Kong gateway (URL + anon key) + an A2A
-agent-to-agent protocol. See [`docs/architecture/overview.md`](docs/architecture/overview.md).
+`agents_memory` — a self-hosted RAG + multi-agent **memory platform**: vendored RAGFlow
+(capability layer, via MCP) + a designed LangGraph/LangChain orchestrator that **owns
+memory** + a Postgres backing store fronted by external (Pigsty) Supabase via its Kong
+gateway (URL + anon key) + an A2A agent-to-agent protocol.
+Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · wiring:
+[`docs/SUPABASE_PIGSTY_INTEGRATION.md`](docs/SUPABASE_PIGSTY_INTEGRATION.md).
 
 ## Start here
 
-1. [`docs/architecture/README.md`](docs/architecture/README.md) — index + diagram.
-2. [`docs/architecture/component-status.md`](docs/architecture/component-status.md) — **what is real
-   vs. design-only.** Read before trusting any doc.
-3. [`docs/architecture/repository-layout.md`](docs/architecture/repository-layout.md) — layout,
-   branches, ports.
-
-## Non-negotiable rules
-
-1. **Plans → `docs/plans/`.** Before any multi-step task, write or copy the plan to
-   `docs/plans/YYYY-MM-DD-<short-kebab-name>.md`, and **track execution in that same file** as you
-   work (check off steps, log changes, record blockers). Template:
-   [`docs/plans/TEMPLATE.md`](docs/plans/TEMPLATE.md); conventions:
-   [`docs/plans/README.md`](docs/plans/README.md).
-   - **Code reviews → `docs/review/`.** Write review reports to
-     `docs/review/YYYY-MM-DD-<review-name>/<aspect>.md` — one file per aspect plus a `README.md`
-     index. Pattern: [`docs/review/2026-06-17-production-readiness/`](docs/review/2026-06-17-production-readiness/README.md).
-2. **Keep docs true.** When you change architecture, update the relevant
-   [`docs/architecture/`](docs/architecture/) file in the same change — especially the status in
-   [`component-status.md`](docs/architecture/component-status.md).
-3. **No secrets** in plans, docs, or commits. All secrets live in one git-ignored file,
-   `secrets.env` (root) — bootstrap with `./scripts/gen_secrets.sh`, load with
-   `source scripts/secrets.sh`. See [`SECRETS.md`](SECRETS.md).
+1. [`docs/index.md`](docs/index.md) — documentation map.
+2. [`docs/architecture/README.md`](docs/architecture/README.md) — index + diagram.
+3. [`docs/architecture/component-status.md`](docs/architecture/component-status.md) —
+   **what is real vs. design-only.** Read before trusting any doc.
+4. [`docs/HANDOFF.md`](docs/HANDOFF.md) — what the team is finishing right now.
 
 ## Repository reality
 
-- `main` is empty; real code is on feature branches (this work targets **`new-update`**).
-- **Partial snapshot:** the LangGraph orchestrator core (intended at `ragflow/langchain_agent/`;
-  only the hardening modules under `extensions/custom_services/langchain_agent/` are present),
-  the Vue frontend, and most of `extensions/a2a/` (only `skills.py` exists) are **not in this
-  checkout**. The real upstream RAGFlow v0.21.1 `ragflow/rag/` tree is now vendored.
-- **Packaging (P1):** a root `pyproject.toml` makes the repo pip-installable (`pip install -e .[dev]`);
-  the hardening modules import as `extensions.custom_services.langchain_agent.*`. ruff + pytest config
-  live in `pyproject.toml` (pytest `testpaths = ["tests", "extensions/testing"]`; `ragflow/` excluded).
-- Plan/design docs use machine-specific paths (a previous developer's machine-specific paths) and port `8008`; the real repo is
-  at `$REPO_ROOT` and the agent runs on `8009`. The P1 run scripts
-  (`start_all.sh`) are portable now, but `stop_all.sh` and the plan docs are not — adapt and note.
-- `ragflow/` is **vendored** — change minimally, document local mods.
+- **`main` is the canonical branch.** Work in progress happens on short-lived branches off
+  it (currently `review-and-fix`). Older docs claiming "main is empty, target `new-update`"
+  are stale — `new-update` is already merged into `main`.
+- **Partial snapshot.** The LangGraph orchestrator core (intended at
+  `ragflow/langchain_agent/`; only the hardening modules under
+  `extensions/custom_services/langchain_agent/` are present), the Vue frontend, and most of
+  `extensions/a2a/` (only `skills.py` exists) are **not in this checkout**. The upstream
+  RAGFlow v0.21.1 `ragflow/rag/` tree is vendored. The status matrix lists every gap.
+- **Ports:** the agent runs on `8009` (some old docs say `8008`). RAGFlow API `9380`,
+  RAGFlow MCP `9382`; full table in
+  [`docs/architecture/repository-layout.md`](docs/architecture/repository-layout.md).
+- **Machine-specific paths.** Older plan docs reference another developer's machine paths;
+  ignore absolute paths in docs and derive locations from the repo root. The P1 run scripts
+  (`start_all.sh`) derive `REPO_ROOT`; treat `stop_all.sh` and plan-doc paths as suspect.
+- **`ragflow/` is vendored** — change minimally, document local mods.
+
+## Golden rules
+
+1. **Plans → [`docs/plans/`](docs/plans/README.md).** Before any multi-step task, open a
+   dated plan there and track execution in it. Flat `YYYY-MM-DD-<slug>.md` for simple work;
+   once a `*.track.yaml` tracker exists the plan owns a folder
+   `docs/plans/<slug>/<slug>.md` + tracker + history. `docs/plans/README.md` is the task
+   board. Reviews → `docs/review/YYYY-MM-DD-<name>/` with a `README.md` index.
+2. **Keep docs true.** Architecture changes update
+   [`docs/architecture/`](docs/architecture/README.md) in the same change — especially
+   [`component-status.md`](docs/architecture/component-status.md). Command/install/workflow
+   changes update [`docs/usage/`](docs/usage/README.md).
+3. **No secrets** in plans, docs, or commits. All secrets live in one git-ignored file,
+   `secrets.env` (root) — bootstrap with `./scripts/gen_secrets.sh`, load with
+   `source scripts/secrets.sh`. See [`SECRETS.md`](SECRETS.md). Never commit or quote
+   `secrets.env`, `*.pem`, or any captured token; if a transcript/doc must reference one,
+   redact to a placeholder.
+4. **Records at milestones.** Meaningful changes get a dated entry in
+   [`docs/changelogs/`](docs/changelogs/README.md) (folder form for large changes); deferred
+   problems get a file in [`docs/issues/`](docs/issues/README.md); durable lessons go to
+   [`docs/learning/`](docs/learning/README.md). Update the nearest index in the same change.
+5. **Roles.** Technical lead defines milestone outcomes + acceptance evidence and reviews
+   the dev-worker's plan for alignment; the dev worker (any capable coding client) authors
+   the concrete plan and owns implementation, TDD, and routine verification. Both files
+   link the same guide: [`docs/practices/technical-lead-dev-worker-ops.md`](docs/practices/technical-lead-dev-worker-ops.md).
 
 ## gstack team workflow
 
-This project uses [gstack](https://github.com/garrytan/gstack) for AI-assisted workflows. Treat it
-as a repo team convention for Claude, Codex, and any subagents.
+This project uses [gstack](https://github.com/garrytan/gstack) for AI-assisted workflows.
+Treat it as a repo team convention for Claude, Codex, and any subagents.
 
 - **Installed source:** `~/.claude/skills/gstack`
 - **Codex skill links:** `~/.codex/skills/gstack-*`
 - **Team mode:** enabled via gstack config (`team_mode=true`, `auto_upgrade=true`)
 
-When a user or plan names a Claude-style gstack command, translate it to the host's available skill
-name:
+When a user or plan names a Claude-style gstack command, translate it to the host's
+available skill name:
 
 | Claude-style command | Codex skill name |
 |---|---|
