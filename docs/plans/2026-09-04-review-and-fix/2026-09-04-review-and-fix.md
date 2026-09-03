@@ -112,6 +112,49 @@ once approved. M7 last — it validates the whole.
 
 ## Dev-worker engineering detail
 
-(To be authored before each milestone's implementation, per the ops guide. M1–M3 detail is
-next; this plan is the tracking record and will be updated in the same change sets as the
-work.)
+### M1 — truthful front door (owner: dev worker A; files: README*, scripts/start_all.sh, scripts/stop_all.sh, docs/architecture/component-status.md, docs/usage/)
+
+- **README.md / README_zh.md:** restructure Quick Start into three honest tiers — (a) **A2A
+  demo fleet** (fully runnable: `docker compose -f docker-compose.test.yml up -d --build`,
+  `python tests/test_real_a2a.py`); (b) **memory wedge** (`pip install -e .[dev]`, MCP server /
+  `am` CLI, analyst runbook link); (c) **single-agent RAG path — NOT runnable in this
+  snapshot** (orchestrator core design-only), stated plainly with a link to
+  component-status.md. Caption or remove demo-video claims that show unreachable flows.
+- **start_all.sh:** run pip install from `REPO_ROOT` (has pyproject.toml); stop clobbering a
+  user-supplied `OPENROUTER_API_KEY`; launch via canonical module
+  `python -m extensions.custom_services.langchain_agent`; health-check must match the actual
+  `/health` payload (`{"status":"ok"}`); verify the process survived before printing a green
+  banner; precondition failures print exactly what is missing.
+- **stop_all.sh:** only stop what start_all started (pidfile or exact match); drop the
+  ragflow compose `down` (or gate it behind an explicit flag).
+- **component-status.md:** re-verify every drift-ledger item line by line; delete stale
+  entries (e.g. demo-agent init.sql, A2A ACL — already fixed in code), keep real ones, date
+  the ledger.
+- **Verify:** scripted fresh-clone walkthrough: clean `git worktree`/`git archive` checkout →
+  follow the new README tier (a) and (b) to running services; capture outputs.
+
+### M2 — gates green (owner: dev worker B; files: pyproject.toml, .github/workflows/, scripts/*.py, tests/, extensions/memory/)
+
+- **pyproject.toml:** pin `mcp>=1.2,<2` (2.x removed `FastMCP`); declare `requests` (imported
+  by `scripts/chat_with_agent.py` and `scripts/supabase_login.py`); add the credential-test
+  location to `testpaths` (locate `test_provision_key.py`) and make DSN-dependent tests
+  **skip** (not fail) without `AGENTS_MEMORY_DSN`.
+- **Ruff:** fix the 18 errors on the committed tree (E702/E401/F401 in demo/recording
+  scripts); `ruff check .` must exit 0.
+- **CI:** wire the credential-endpoint tests into a workflow job so they run in CI.
+- **Verify (fresh venv, py3.11):** `pip install -e .[dev]` → `ruff check .` (0 errors) →
+  `pytest` (green; provision-key tests collected). Report install + counts as evidence.
+
+### M3 — error-path integrity (owner: dev worker C; files: extensions/custom_services/langchain_agent/error_handlers.py, tests/)
+
+- `error_handlers.py`: make the optional orchestrator integrations import-safe
+  (`try/except ImportError` around `langchain_agent.*` imports, falling back to a closed
+  generic envelope with a logged reason); correct absolute import paths to the canonical
+  package where siblings exist; fix the stale NOTE block (~line 310) that contradicts
+  `app.py` wiring.
+- New regression test (e.g. `tests/test_error_envelope.py`): an endpoint that raises an
+  unexpected error returns the documented JSON envelope (not an empty-body 500) and never
+  raises `ModuleNotFoundError`. Must fail before the fix, pass after.
+- **Verify:** run the new test plus the existing app/hardening suite; report counts.
+
+(M4–M7 detail is authored when those milestones start; M4 blocks M6.)
