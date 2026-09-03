@@ -12,11 +12,9 @@
 
 [快速开始](#-quick-start) · [功能总览](#-what-you-get) · [工作原理](#-how-it-works) · [文档](docs/architecture/README.md) · [报告问题](https://github.com/yalotein/agents_memory/issues)
 
-**📺 42 秒看懂 agents_memory**（登录 → 知识库 → 聊天提问 → AI 流式回答 → Agent 模板）：
+**📺 36 秒看懂 agents_memory**（登录 → 首页 → 聊天提问 → AI 流式回答）：
 
-<video src="https://github.com/yalotein/agents_memory/raw/main/docs/assets/demo-video/demo.mp4" controls muted width="100%"></video>
-
-*(点开播放按钮观看；或[直接下载视频](https://github.com/yalotein/agents_memory/raw/main/docs/assets/demo-video/demo.mp4))*
+![agents_memory demo video](docs/assets/demo-video/demo.mp4)
 
 </div>
 
