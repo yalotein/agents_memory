@@ -4,7 +4,6 @@
 Auth is Flask-Login session-cookie based, so we log in through the browser with
 Playwright and drive the fetch() API from inside the page — cookies ride along.
 """
-import json
 from playwright.sync_api import sync_playwright
 
 BASE = "http://localhost:9222"

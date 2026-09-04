@@ -2,7 +2,7 @@
 
 **Read this before trusting any other doc — including the project's own design docs.**
 
-This repo (`new-update` branch) is a **partial snapshot**: the design docs under `ragflow/*.md`
+This repo (`main` branch; `review-and-fix` for hardening work in progress) is a **partial snapshot**: the design docs under `ragflow/*.md`
 describe the *full* system, but parts of that system's code are **not vendored in this
 checkout**. The design docs were also authored on a different machine (paths under
 a previous developer's machine-specific paths), so they reference files and absolute paths that don't exist here.
@@ -45,48 +45,65 @@ Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) �
 
 ## Known doc ↔ code drift (don't get tripped up)
 
-1. **Machine-specific paths (mostly fixed in P1).** `scripts/start_all.sh` now computes
-   `REPO_ROOT` via `git rev-parse --show-toplevel` (with a `dirname` fallback) and honors
-   `RAGFLOW_DIR` / `AGENT_DIR` / `CONDA_ENV` / `CONDA_ACTIVATE` env overrides instead of hardcoded
-   a previous developer's machine-specific paths. Still hardcoded: `scripts/stop_all.sh` (`cd $RAGFLOW_DIR`),
-   plus `how_to_start.md`, `tests/test_real_a2a.py`, `configure_timeout.sh` and all five
-   `docs/plans/*.md` (which also reference `$CONDA_PREFIX`). Adapt those before
-   they run. This checkout is at `$REPO_ROOT`.
-2. **Agent port 8008 vs 8009.** All five plan docs (and `how_to_start.md`) say port 8008; the **real**
-   port is **8009** (`start_all.sh` sets `LANGCHAIN_AGENT_PORT=8009`, `chat_with_agent.py` uses it) —
-   8008 is stale. Comment in `start_all.sh`: 8009 avoids a Patroni conflict.
-3. **`start_all.sh` doesn't start much.** Despite `QUICK_START.md` claiming it auto-starts
-   Docker + RAGFlow + MCP + agent, the script only **precondition-checks** RAGFlow (:9380) and MCP
-   (:9382) and `exit 1`s if they're down, then launches just the LangChain agent.
-4. **Invalid Postgres DDL.** `extensions/testing/demo_agent/sql/init.sql` uses MySQL-style inline
-   `INDEX` clauses inside `CREATE TABLE` — invalid in Postgres; it will fail when `pgvector/pg16`
-   runs it as an init script.
-5. **A2A auth is a prefix check only.** The demo server accepts any `X-Agent-API-Key` starting with
-   `sk_a2a_`; the `acl` block in `config/test_agents.yaml` is **not enforced**.
-6. **Two `/a2a/skills`, two "skill" concepts.** `extensions/a2a/skills.py` (`SkillRegistry`) and the
-   demo agent's hardcoded `/a2a/skills` are separate; and "skill" also means a Claude Code skill.
-   Don't conflate them.
+*Drift ledger re-verified line by line on 2026-09-04 (review-and-fix M1). Items removed
+below were re-checked against the code and deleted because they are fixed; kept items
+were re-confirmed still true.*
+
+1. **Machine-specific paths (mostly fixed).** `scripts/start_all.sh` and
+   `scripts/stop_all.sh` both compute `REPO_ROOT` via `git rev-parse --show-toplevel`
+   (with a `dirname` fallback) and honor `RAGFLOW_DIR` / `AGENT_DIR` / `CONDA_ENV` /
+   `CONDA_ACTIVATE` / `AGENT_PID_FILE` env overrides — no hardcoded
+   machine-specific paths remain in the run scripts (stop_all fixed 2026-09-04).
+   `tests/test_real_a2a.py`, `ragflow/how_to_start.md`, and
+   `ragflow/configure_timeout.sh` were re-checked 2026-09-04 and are clean too.
+   Still stale: historical plan docs under `docs/plans/` (pre-2026-08), which also
+   reference `$CONDA_PREFIX`. Adapt those before they run. This checkout is at
+   `$REPO_ROOT`.
+2. **Agent port 8008 vs 8009.** The **real** port is **8009** (`start_all.sh` exports
+   `AGENT_PORT=8009`, matching `__main__.py`; 8009 avoids a Patroni conflict). Stale
+   8008 references remain in historical plan docs (`REAL_TESTING_SUMMARY.md`,
+   `RAGFLOW_AGENT_TEST_GUIDE.md`, the 2026-06-17 plan) and in
+   `docs/architecture/testing-and-development.md:118`, which also cites a
+   `QUICK_START.md` that **does not exist** — meta-drift. Re-confirmed 2026-09-04.
+3. **`start_all.sh` doesn't start much.** It **precondition-checks** RAGFlow (:9380)
+   and MCP (:9382) and `exit 1`s with exact remediation steps if either is down, then
+   launches only the :8009 auth-seam app (verified alive + `/health` ==
+   `{"status":"ok"}` before reporting success, pidfile written for `stop_all.sh`).
+   The README Quick Start has stated this plainly since 2026-09-04 (tier c marked
+   NOT runnable).
+4. ~~**Invalid Postgres DDL.**~~ **Fixed — removed 2026-09-04.** Re-checked
+   `extensions/testing/demo_agent/sql/init.sql`: it now uses valid Postgres DDL
+   (`SERIAL`, standalone `CREATE INDEX IF NOT EXISTS`, `ON CONFLICT DO NOTHING`).
+5. ~~**A2A auth is a prefix check only.**~~ **Fixed — removed 2026-09-04.** The demo
+   server now loads the `acl` block from `config/test_agents.yaml`
+   (`allowed_callers` → 403) and enforces per-caller keys with constant-time compare
+   once any auth/ACL config exists; the `sk_a2a_` prefix check is only a documented
+   fallback when nothing is configured.
+6. ~~**Two `/a2a/skills`, two "skill" concepts.**~~ **Fixed — removed 2026-09-04.**
+   The demo agent's `GET /a2a/skills` now sources the canonical list from
+   `extensions/a2a/skills.py` (`get_demo_a2a_skills`), with an in-file fallback kept
+   explicitly in sync — a single source of truth.
 7. **Provisioning client now brokers through the backend (fixed).** `supabase_login.py` previously
    hardcoded a public hosted project URL + publishable key + a long-lived test JWT. It was
    **rewired** to call the orchestrator auth seam (`POST {AGENT_URL}/login`; `AGENT_URL` defaults to
    the local `:8009`), read all config from env, and contains no hardcoded hosted-project secrets
    (secret-scan rc=0). It keeps a direct-GoTrue fallback for when the backend is unreachable. The app
    talks to the external **Pigsty** Supabase via `SUPABASE_URL` + `SUPABASE_ANON_KEY` only — see
-   [`SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md).
+   [`SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md). Re-confirmed 2026-09-04.
 8. **The Phase-1 retrieval blocker is separate from the table-init fix.** `ragflow/rag/` is now
-   vendored and RAGFlow's 23 relational tables exist in the Supabase `ragflow` schema, but `todo.md`
+   vendored and RAGFlow's 23 relational tables exist in the Supabase `ragflow` schema, but `ragflow/todo.md`
    still records parsing/embedding failing with `Fail to bind embedding model: 'NoneType' object is
    not iterable`, which blocks end-to-end retrieval, `ragflow_add_chunk`, and `ragflow_retrieval`.
-   Resolve that before expecting real RAG.
+   Resolve that before expecting real RAG. Re-confirmed 2026-09-04 (`ragflow/todo.md:230-233`).
 9. **Conflicting "done" claims.** The optimization proposal's appendix says agent Phases 1–3 are
    100% test-passing (author's env); `todo.md` shows the integration still blocked at Phase 1 and the
-   orchestrator (Phase 2) not started.
+   orchestrator (Phase 2) not started. Re-confirmed 2026-09-04.
 
 ## What this means for an agent working here
 
-- The run scripts are now portable: `start_all.sh` derives `REPO_ROOT` and takes `RAGFLOW_DIR` /
+- The run scripts are now portable: `start_all.sh` and `stop_all.sh` derive `REPO_ROOT` and take `RAGFLOW_DIR` /
   `CONDA_ENV` overrides, and the agent listens on **8009**. If a *plan or design doc* still tells you
-  to run something under a previous developer's machine-specific paths or on port 8008 (or `stop_all.sh`, still hardcoded),
+  to run something under a previous developer's machine-specific paths or on port 8008,
   **adapt it** and note the correction.
 - If you go looking for `ragflow/langchain_agent/`, `extensions/a2a/server.py`, or a Vue frontend —
   they aren't here. Decide whether your task needs them vendored/written first.

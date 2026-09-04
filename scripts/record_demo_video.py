@@ -6,7 +6,9 @@ in-app clicks (the app is an SPA), so there are no white reload frames.
 Pace is deliberately slow. A synthetic cursor is burned in afterwards by
 burn_cursor.py, which also strips any residual white frames.
 """
-import json, sys, time
+import json
+import sys
+import time
 sys.path.insert(0, "/home/xiaozhou/Projects/agents_memory/scripts")
 from playwright.sync_api import sync_playwright
 
@@ -43,15 +45,20 @@ with sync_playwright() as p:
 
     # ---- 1. sign in (slow, visible typing) ----
     email = pg.locator('input[name="email"]').first
-    bx = email.bounding_box(); glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
-    email.click(); pg.keyboard.type(EMAIL, delay=70)
+    bx = email.bounding_box()
+    glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    email.click()
+    pg.keyboard.type(EMAIL, delay=70)
     pause(0.8)
     pwd = pg.locator('input[name="password"]').first
-    bx = pwd.bounding_box(); glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
-    pwd.click(); pg.keyboard.type(PASSWORD, delay=70)
+    bx = pwd.bounding_box()
+    glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    pwd.click()
+    pg.keyboard.type(PASSWORD, delay=70)
     pause(1.2)
     btn = pg.locator('button[type="submit"]').first
-    bx = btn.bounding_box(); glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    bx = btn.bounding_box()
+    glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
     btn.click()
     pause(5)
 
@@ -61,18 +68,21 @@ with sync_playwright() as p:
 
     # ---- 3. header nav: Chat (in-app nav; the nav bar exists on this page) ----
     chat = pg.get_by_text("Chat", exact=True).first
-    bx = chat.bounding_box(); glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    bx = chat.bounding_box()
+    glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
     chat.click()
     pause(3)
     assistant = pg.get_by_text("Product Assistant", exact=False).first
-    bx = assistant.bounding_box(); glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    bx = assistant.bounding_box()
+    glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
     assistant.click()
     pause(4)  # existing cited answer on show
 
     # ---- 4. ask a fresh question; the UI pins to the streaming answer ----
     el = pg.locator("textarea, [contenteditable=true]").first
     el.wait_for(state="visible", timeout=15000)
-    bx = el.bounding_box(); glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
+    bx = el.bounding_box()
+    glide_mark(bx["x"]+bx["width"]/2, bx["y"]+bx["height"]/2)
     el.click()
     pg.keyboard.type("How do I pick a chunk template for my documents?", delay=55)
     pause(1.0)

@@ -49,14 +49,19 @@ export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
 # RAGFlow API 配置
 export RAGFLOW_API_URL="http://127.0.0.1:9380"
 
-# OpenRouter 配置
-export OPENROUTER_API_KEY="YOUR_OPENROUTER_API_KEY"
+# OpenRouter 配置（不覆盖用户已通过环境变量/secrets.env 提供的 key）
+export OPENROUTER_API_KEY="${OPENROUTER_API_KEY:-YOUR_OPENROUTER_API_KEY}"
 
 # RAGFLOW 数据集 ID（需要手动创建后更新）
 export RAGFLOW_DATASET_IDS='["test_dataset"]'
 
 # Agent 配置（使用 8009 端口避免与 Patroni 冲突）
-export LANGCHAIN_AGENT_PORT=8009
+# LANGCHAIN_AGENT_PORT 为本脚本历史变量；应用本身读取 AGENT_PORT（见 __main__.py）
+export LANGCHAIN_AGENT_PORT="${LANGCHAIN_AGENT_PORT:-8009}"
+export AGENT_PORT="${AGENT_PORT:-$LANGCHAIN_AGENT_PORT}"
+
+# PID 文件位置（stop_all.sh 依赖它只停止本脚本启动的进程）
+AGENT_PID_FILE="${AGENT_PID_FILE:-/tmp/agents_memory_agent.pid}"
 
 echo -e "${GREEN}======================================"
 echo "   启动 LangChain Agent"
@@ -111,30 +116,47 @@ fi
 
 echo -e "\n${GREEN}前置条件满足，开始启动 Agent...${NC}\n"
 
-# 3. 激活环境并启动 Agent
-cd "$AGENT_DIR"
+# 3. 激活环境并启动 Agent（在 repo 根目录运行；pyproject.toml 在这里）
+cd "$REPO_ROOT"
 
 # 激活 ragflow 环境
 activate_conda_env
-# 添加 RAGFlow 和 langchain_agent 到 PYTHONPATH
-export PYTHONPATH="$RAGFLOW_DIR:$REPO_ROOT/extensions/custom_services"
+# 添加 RAGFlow 和 repo 根目录到 PYTHONPATH（后者支持 python -m extensions.* 启动）
+export PYTHONPATH="$RAGFLOW_DIR:$REPO_ROOT"
 
-# 检查是否已安装依赖
+# 检查是否已安装依赖（editable install 覆盖 extensions.* 包）
 if ! python -c "import fastapi" 2>/dev/null; then
     echo -e "${YELLOW}安装 Agent 依赖...${NC}"
-    pip install -e . -q
+    pip install -e "$REPO_ROOT" -q
 fi
 
-# 启动 Agent（检查真正的 Agent 响应 {"ok": true}）
-if curl -s http://127.0.0.1:${LANGCHAIN_AGENT_PORT:-8009}/health 2>/dev/null | grep -q '"ok": true'; then
+AGENT_HEALTH_URL="http://127.0.0.1:${LANGCHAIN_AGENT_PORT:-8009}/health"
+
+# 启动 Agent（/health 返回 {"status": "ok", ...}；见 app.py）
+if curl -s "$AGENT_HEALTH_URL" 2>/dev/null | grep -q '"status": *"ok"'; then
     echo -e "${YELLOW}Agent 已在运行${NC}"
 else
     echo -e "${GREEN}启动 LangChain Agent...${NC}"
-    # 后台启动 Agent
-    nohup python -m langchain_agent > /tmp/agent.log 2>&1 &
+    # 后台启动 Agent（canonical 模块路径）
+    nohup python -m extensions.custom_services.langchain_agent > /tmp/agent.log 2>&1 &
     AGENT_PID=$!
     echo "Agent PID: $AGENT_PID"
+    echo "$AGENT_PID" > "$AGENT_PID_FILE"
     sleep 3
+
+    # 验证进程存活且 /health 可用，之后才打印绿色状态
+    if ! kill -0 "$AGENT_PID" 2>/dev/null; then
+        echo -e "${RED}错误: Agent 进程启动后立刻退出（PID $AGENT_PID）${NC}"
+        echo -e "${RED}最近日志（/tmp/agent.log）:${NC}"
+        tail -n 20 /tmp/agent.log 2>/dev/null || true
+        exit 1
+    fi
+    if ! curl -s "$AGENT_HEALTH_URL" 2>/dev/null | grep -q '"status": *"ok"'; then
+        echo -e "${RED}错误: Agent 进程存活但 /health 未返回 {\"status\": \"ok\"}${NC}"
+        echo -e "${RED}最近日志（/tmp/agent.log）:${NC}"
+        tail -n 20 /tmp/agent.log 2>/dev/null || true
+        exit 1
+    fi
 fi
 
 echo ""

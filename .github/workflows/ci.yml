@@ -38,10 +38,12 @@ jobs:
         run: python scripts/security/scan_secrets.py --tracked --fail-on-defaults
 
       - name: Pytest collection (catch import/collection errors)
-        run: pytest --collect-only -q tests extensions/testing
+        # Bare pytest honors testpaths in pyproject.toml, which includes the
+        # credential-endpoint tests (extensions/custom_services/langchain_agent).
+        run: pytest --collect-only -q
 
       - name: Pytest (unit, excluding e2e)
-        run: pytest -q tests extensions/testing -m "not e2e"
+        run: pytest -q -m "not e2e"
 
   memory-gates:
     name: memory hard-gates (isolation + idempotency, on Postgres)
@@ -99,6 +101,12 @@ jobs:
         # provisions am_migrate/am_app + the agents_memory schema, applies
         # migrations, then runs the isolation + idempotency + dsn-down gates.
         run: bash scripts/ci/run_memory_gates.sh
+
+      - name: Credential-endpoint tests (provision-key / keys / magic-link)
+        # Reuses the throwaway Postgres provisioned above: with
+        # AGENTS_MEMORY_DSN set, these tests — including the full-DB
+        # integration test — run for real here instead of self-skipping.
+        run: pytest -q extensions/custom_services/langchain_agent/test_provision_key.py
 
   compose:
     name: compose config smoke

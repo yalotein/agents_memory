@@ -3,7 +3,9 @@
 (all input via CDP - reliable) while xdotool animates the real system cursor to
 each target element for visual effect. ffmpeg captures the display continuously.
 """
-import subprocess, sys, time
+import subprocess
+import sys
+import time
 sys.path.insert(0, "/home/xiaozhou/Projects/agents_memory/scripts")
 from playwright.sync_api import sync_playwright
 
@@ -43,26 +45,30 @@ with sync_playwright() as p:
     pg.wait_for_timeout(2500)
 
     email = pg.locator('input[name="email"]').first
-    x, y = center(email.bounding_box()); glide_click(x, y)
+    x, y = center(email.bounding_box())
+    glide_click(x, y)
     email.click()
     pg.keyboard.type(EMAIL, delay=35)
     pg.wait_for_timeout(400)
 
     pwd = pg.locator('input[name="password"]').first
-    x, y = center(pwd.bounding_box()); glide_click(x, y)
+    x, y = center(pwd.bounding_box())
+    glide_click(x, y)
     pwd.click()
     pg.keyboard.type(PASSWORD, delay=35)
     pg.wait_for_timeout(600)
 
     signin = pg.locator('button[type="submit"]').first
-    x, y = center(signin.bounding_box()); glide_click(x, y)
+    x, y = center(signin.bounding_box())
+    glide_click(x, y)
     pg.wait_for_timeout(6000)
 
     # ---- datasets, open KB ----
     pg.goto(f"{BASE}/datasets", wait_until="domcontentloaded")
     pg.wait_for_timeout(2500)
     card = pg.get_by_text("Product Handbook", exact=False).first
-    x, y = center(card.bounding_box()); glide_click(x, y)
+    x, y = center(card.bounding_box())
+    glide_click(x, y)
     card.click()
     pg.wait_for_timeout(4500)
 
@@ -73,7 +79,8 @@ with sync_playwright() as p:
     # ---- ask a question (real, streamed) ----
     el = pg.locator("textarea, [contenteditable=true]").first
     el.wait_for(state="visible", timeout=15000)
-    x, y = center(el.bounding_box()); glide_click(x, y)
+    x, y = center(el.bounding_box())
+    glide_click(x, y)
     el.click()
     pg.keyboard.type("How do I pick a chunk template for my documents?", delay=38)
     pg.wait_for_timeout(700)

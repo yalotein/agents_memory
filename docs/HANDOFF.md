@@ -19,25 +19,25 @@ center is missing and the README quickstart cannot be followed from a fresh clon
 
 - Work happens on branch **`review-and-fix`** (created 2026-09-04 off `main`, which is the
   canonical branch — older docs saying "main is empty, work targets `new-update`" are wrong).
-- This branch first establishes clean repo organization: thin `CLAUDE.md`/`AGENTS.md` routers,
-  `docs/usage|issues|changelogs/` surfaces, `docs/index.md`, and the tracked plan above.
-- Nothing has been fixed in product code yet; the review findings are all still open.
+- Repo organization is in place (thin routers, docs surfaces, tracked plan). **M1–M3 are
+  done and verified** (honest README quickstart; fixed start/stop scripts; mcp pinned `<2`;
+  ruff gate green; credential-endpoint tests in CI; catch-all error handler fixed with a
+  regression test). Evidence: [`docs/changelogs/2026-09-04-review-and-fix-m1-m3.md`](../changelogs/2026-09-04-review-and-fix-m1-m3.md).
+- M4 (identity unification decision) is in progress; M5 is owner-gated (destructive);
+  M6 (minimal orchestrator slice) is blocked on M4; M7 (deployment validation) is last.
 
 ## Immediate next actions
 
-1. **M1 truthful front door** — make the README quickstart executable end-to-end or downgrade
-   the promise; fix `start_all.sh`/`stop_all.sh` truthfulness. Done when a fresh clone can
-   follow the README to a running path, or the README says exactly what cannot run.
-2. **M2 gates green** — pin `mcp<2`, declare `requests`, make `ruff check .` pass on the
-   committed tree, bring the credential-endpoint tests into CI. Done when a clean
-   `pip install -e .[dev]` yields green lint + green pytest incl. those tests.
-3. **M3 error-path integrity** — fix `error_handlers.py` imports of absent orchestrator
-   modules; add a catch-all test. Done when an unhandled exception returns the closed
-   error envelope instead of an empty-body 500.
-
-Later milestones (M4 identity unification, M5 secrets-in-history, M6 minimal orchestrator
-slice, M7 deploy validation with the Pigsty stack) are specified in the plan with acceptance
-evidence.
+1. **M4 identity unification** — write the decision record (JWT `sub` vs `sk_am_`,
+   `thread_id` vs `investigation_id`) in the plan folder, implement the chosen seam, test
+   it. Done when the record exists and the seam's tests pass.
+2. **M6 minimal orchestrator slice** — smallest real agent behind `POST /agent` wired to
+   the memory store. Done when an authenticated chat request persists and recalls a memory
+   through the orchestrator path (e2e test green).
+3. **M7 deployment validation** — bring the stack up against the Pigsty Supabase and
+   exercise the M1 walkthrough + memory wedge + A2A fleet with recorded evidence.
+4. **M5 (owner-gated)** — secrets rotation + history scrub + CI history-scan gate. Needs
+   the owner's explicit go-ahead; do not start unilaterally.
 
 ## Constraints and pickup rules
 

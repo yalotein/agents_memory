@@ -22,14 +22,17 @@ requires-python = ">=3.11"
 # direct AGENTS_MEMORY_DSN), psycopg (psycopg 3, the SQLAlchemy driver —
 # `postgresql+psycopg://`; binary build to avoid a libpq toolchain), and mcp
 # (the MCP SDK providing `mcp.server.fastmcp.FastMCP`, the MCP front door).
+# mcp is pinned <2 because mcp 2.x removed FastMCP. requests is imported by the
+# user-facing CLIs scripts/chat_with_agent.py and scripts/supabase_login.py.
 dependencies = [
     "fastapi",
     "pydantic",
     "pyjwt",
     "httpx",
+    "requests",
     "sqlalchemy>=2",
     "psycopg[binary]>=3",
-    "mcp>=1.2",
+    "mcp>=1.2,<2",
 ]
 
 [project.scripts]
@@ -41,7 +44,9 @@ am = "extensions.memory.cli:main"
 # here because it is now a core runtime dep (auth seam) — it is still installed
 # transitively for the suite; fastapi's TestClient also requires it.
 dev = [
-    "ruff",
+    # Pinned: the committed tree is clean under ruff 0.9.x; later ruff
+    # versions enable new default rules that re-dirty the tree.
+    "ruff==0.9.3",
     "pytest",
     "pytest-asyncio",
     "pyyaml",
@@ -68,7 +73,13 @@ extend-exclude = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "extensions/testing"]
+testpaths = [
+    "tests",
+    "extensions/testing",
+    # Credential-endpoint tests (provision-key / keys / magic-link) live next to
+    # the app they test, inside the langchain_agent package.
+    "extensions/custom_services/langchain_agent",
+]
 norecursedirs = ["ragflow", ".git"]
 asyncio_mode = "auto"
 markers = [

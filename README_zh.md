@@ -14,9 +14,14 @@
 
 [English](README.md)
 
-**📺 36 秒看懂 agents_memory**（登录 → 首页 → 聊天提问 → AI 流式回答）：
+**📺 36 秒看懂 agents_memory** —— 录制于完整全栈
+（登录 → 首页 → 聊天提问 → AI 流式回答）：
 
 ![agents_memory demo video](docs/assets/demo-video/demo.mp4)
+
+> ℹ️ 该视频展示的是 **Web UI 路径**（下述层级 c），在当前快照中**尚不可运行** ——
+> LangGraph 编排器核心仍是设计稿。当前可运行的是：**A2A 演示舰队**（层级 a）与
+> **记忆 MCP 楔**（层级 b）。
 
 </div>
 
@@ -118,53 +123,44 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 
 ## 🚀 快速开始
 
+当前仓库是一个**部分快照**：部分组件仍是设计稿。因此快速开始分为三个"诚实"层级 ——
+两个今天即可完整运行，一个明确标注暂不可运行。完整的"真实 vs 设计"对照见
+[`docs/architecture/component-status.md`](docs/architecture/component-status.md)。
+
 ### 前置要求
 
-- CPU ≥ 4 核，RAM ≥ 16 GB，磁盘 ≥ 50 GB
-- Docker ≥ 24（含 compose）、Docker Compose ≥ v2.26
-- 已初始化的 **Supabase 兼容 Postgres**（官方 Supabase、自建 Supabase、或 [Pigsty](https://pigsty.cc) 均可）
+- **层级 a：** Docker ≥ 24（含 compose）、Docker Compose ≥ v2.26、Python ≥ 3.11
+- **层级 b：** Python ≥ 3.11、已初始化的 **Supabase 兼容 Postgres**
+  （官方 Supabase、自建 Supabase、或 [Pigsty](https://pigsty.cc) 均可）
+- **层级 c：** 以上全部，外加 LangGraph 编排器核心 —— **当前快照中缺失**（仅设计稿，
+  见 component-status.md）
 
-### 三步启动
+### （a）A2A 演示舰队 —— 可完整运行
+
+三个演示 Agent + 基础设施跑在 Docker 里，通过 HTTP 端到端驱动：
 
 ```bash
-# 1. 克隆
 git clone https://github.com/yalotein/agents_memory.git
 cd agents_memory
-
-# 2. 生成密钥文件（secrets.env，已 git-ignore）
-./scripts/gen_secrets.sh
-#    编辑 secrets.env，填入 SUPABASE_URL / SUPABASE_ANON_KEY / 模型 API Key 等
-#    字段说明见 SECRETS.md
-
-# 3. 初始化数据库并启动
-python -m extensions.memory.migrate        # 建表（agents_memory schema）
-bash scripts/start_all.sh                  # 拉起 RAGFlow(9380) + MCP(9382) + 编排器(8009)
+pip install -e .[dev]                                 # 测试依赖
+docker compose -f docker-compose.test.yml up -d --build
+python tests/test_real_a2a.py                         # 端到端 A2A 套件
+docker compose -f docker-compose.test.yml down        # 清理
 ```
 
-打开 **http://localhost:9222** —— 注册账号，创建你的第一个知识库。
+### （b）记忆 + 证据链楔 —— 可完整运行 ⭐
 
-#### 从其他电脑访问？
-
-服务默认只监听本机。三种常见做法：
+旗舰可用路径：基于 Postgres 的调查级记忆动词，以 MCP 服务器（Claude Code / Cursor）
+或 `am` CLI 两种方式提供。
 
 ```bash
-# 方式 A：SSH 端口转发（无需开放任何防火墙端口，最安全）
-#   在你的笔记本上执行：
-ssh -L 9222:localhost:9222 user@server
-#   然后本地浏览器打开 http://localhost:9222
-
-# 方式 B：局域网直接访问 —— 前端与后端绑定 0.0.0.0 并放行防火墙
-#   umi dev 监听 0.0.0.0:9222；RAGFlow API (9380) 已监听 0.0.0.0
-ufw allow 9222/tcp   # 仅建议在内网/VPN 内使用
-
-# 方式 C：反向代理 + TLS（对外正式部署）
-#   Nginx / Caddy 把 https://your-domain 反代到 127.0.0.1:9222 与 127.0.0.1:9380
+pip install -e .[dev]
+./scripts/gen_secrets.sh        # 生成 git-ignore 的 secrets.env —— 编辑它
+                                # （SUPABASE_URL / SUPABASE_ANON_KEY / DSN；字段见 SECRETS.md）
+python -m extensions.memory.migrate   # 建表（agents_memory schema）
 ```
 
-> 💡 前端开发模式（umi dev）有非典型的启动要求（Node 20、stdin 保活），详见
-> [`docs/plans/2026-08-26-bring-up-backend-for-web.md`](docs/plans/2026-08-26-bring-up-backend-for-web.md)。
-
-### 在 Claude Code / Cursor 里使用记忆 MCP
+然后把 MCP 服务器接入你的 AI 客户端：
 
 ```jsonc
 // mcpServers 配置 — 密钥经 secrets.env 注入，不落盘到 JSON
@@ -179,7 +175,24 @@ ufw allow 9222/tcp   # 仅建议在内网/VPN 内使用
 }
 ```
 
-然后直接对你的 AI 客户端说："开一个调查，边查边记录发现，最后给我结论和依据。"
+或者使用 CLI（先 `am login` 一次，之后 `am investigations` / `am recall`）。
+分析师完整上手手册：[`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md)。
+
+### （c）单 Agent RAG 路径 —— 当前快照中不可运行
+
+端到端的 "RAGFlow + 编排器 Agent" 路径（`scripts/start_all.sh` →
+RAGFlow :9380 + RAGFlow MCP :9382 + Agent :8009 → 带引用的对话、Web UI :9222）
+依赖 **LangGraph 编排器核心，而它并未包含在此快照中** —— 在核心落地之前，
+:8009 的 `POST /agent` 只是一个带认证的占位响应。
+
+`scripts/start_all.sh` 仍然可用：它会先检查 RAGFlow (:9380) 与 MCP (:9382)
+是否在运行，然后启动 :8009 的认证接缝应用（`bash scripts/stop_all.sh` 只停这一个
+进程）。但 `/agent` 背后的 Agent **本体**仍是设计稿。状态与缺口：
+[`docs/architecture/component-status.md`](docs/architecture/component-status.md)。
+
+> 💡 待 Web UI 路径落地后：前端开发模式（umi dev）有非典型的启动要求
+> （Node 20、stdin 保活），详见
+> [`docs/plans/2026-08-26-bring-up-backend-for-web.md`](docs/plans/2026-08-26-bring-up-backend-for-web.md)。
 
 <!-- 🎬 TODO(you): 可再录一段 30s demo 视频（推荐：终端里 Claude Code 调用 MCP + 浏览器 UI 联动）上传后贴到这里
 https://github.com/user-attachments/assets/<your-video-id>
@@ -195,8 +208,8 @@ flowchart TB
     end
     subgraph platform["agents_memory"]
         ORCH["LangChain 编排器 (8009)<br/>owns memory · auth · audit"]
-        MEM["Memory MCP (9382)<br/>start_investigation / record_finding / recall"]
-        RF["RAGFlow 引擎 (9380)<br/>解析 · 检索 · 对话 · Agent"]
+        MEM["记忆楔 MCP (stdio)<br/>start_investigation / record_finding / recall"]
+        RF["RAGFlow 引擎 (9380) + RAGFlow MCP (9382)<br/>解析 · 检索 · 对话 · Agent"]
         A2A["A2A 协议<br/>agent ↔ agent"]
     end
     DB[("Supabase / Pigsty Postgres<br/>记忆 · 租户 · 审计")]

@@ -199,66 +199,83 @@ class ExceptionHandler:
         """处理已知异常类型"""
 
         # Supabase 异常
-        from langchain_agent.supabase_memory import (
-            SupabaseAuthError,
-            SupabaseRequestError,
-            SupabaseRlsError,
-        )
-
-        if isinstance(exc, SupabaseAuthError):
-            return create_error_response(
-                code=ErrorCode.SUPABASE_AUTH_ERROR,
-                message=str(exc),
-                request_id=request_id,
-                include_stack=self.debug,
+        # 可选的编排器集成：``supabase_memory`` 在部分快照中不存在，
+        # 导入失败时记录原因并跳过专用映射，让异常落入通用信封。
+        try:
+            from .supabase_memory import (
+                SupabaseAuthError,
+                SupabaseRequestError,
+                SupabaseRlsError,
             )
-
-        if isinstance(exc, SupabaseRlsError):
-            return create_error_response(
-                code=ErrorCode.SUPABASE_RLS_ERROR,
-                message=str(exc),
-                request_id=request_id,
-                include_stack=self.debug,
+        except ImportError as import_exc:
+            logger.warning(
+                "supabase_memory sibling not importable (%s); "
+                "skipping Supabase-specific error mapping",
+                import_exc,
             )
+        else:
+            if isinstance(exc, SupabaseAuthError):
+                return create_error_response(
+                    code=ErrorCode.SUPABASE_AUTH_ERROR,
+                    message=str(exc),
+                    request_id=request_id,
+                    include_stack=self.debug,
+                )
 
-        if isinstance(exc, SupabaseRequestError):
-            return create_error_response(
-                code=ErrorCode.SUPABASE_REQUEST_ERROR,
-                message=str(exc),
-                request_id=request_id,
-                include_stack=self.debug,
-            )
+            if isinstance(exc, SupabaseRlsError):
+                return create_error_response(
+                    code=ErrorCode.SUPABASE_RLS_ERROR,
+                    message=str(exc),
+                    request_id=request_id,
+                    include_stack=self.debug,
+                )
+
+            if isinstance(exc, SupabaseRequestError):
+                return create_error_response(
+                    code=ErrorCode.SUPABASE_REQUEST_ERROR,
+                    message=str(exc),
+                    request_id=request_id,
+                    include_stack=self.debug,
+                )
 
         # RAGFlow MCP 异常
-        from langchain_agent.ragflow_mcp import (
-            RagflowMcpError,
-            RagflowMcpTransportError,
-            RagflowMcpToolError,
-        )
-
-        if isinstance(exc, RagflowMcpTransportError):
-            return create_error_response(
-                code=ErrorCode.RAGFLOW_TRANSPORT_ERROR,
-                message=str(exc),
-                request_id=request_id,
-                include_stack=self.debug,
+        # 同样是可选集成：``ragflow_mcp`` 缺失时记录原因并跳过专用映射。
+        try:
+            from .ragflow_mcp import (
+                RagflowMcpError,
+                RagflowMcpToolError,
+                RagflowMcpTransportError,
             )
-
-        if isinstance(exc, RagflowMcpToolError):
-            return create_error_response(
-                code=ErrorCode.RAGFLOW_TOOL_ERROR,
-                message=str(exc),
-                request_id=request_id,
-                include_stack=self.debug,
+        except ImportError as import_exc:
+            logger.warning(
+                "ragflow_mcp sibling not importable (%s); "
+                "skipping RAGFlow-MCP-specific error mapping",
+                import_exc,
             )
+        else:
+            if isinstance(exc, RagflowMcpTransportError):
+                return create_error_response(
+                    code=ErrorCode.RAGFLOW_TRANSPORT_ERROR,
+                    message=str(exc),
+                    request_id=request_id,
+                    include_stack=self.debug,
+                )
 
-        if isinstance(exc, RagflowMcpError):
-            return create_error_response(
-                code=ErrorCode.RAGFLOW_ERROR,
-                message=str(exc),
-                request_id=request_id,
-                include_stack=self.debug,
-            )
+            if isinstance(exc, RagflowMcpToolError):
+                return create_error_response(
+                    code=ErrorCode.RAGFLOW_TOOL_ERROR,
+                    message=str(exc),
+                    request_id=request_id,
+                    include_stack=self.debug,
+                )
+
+            if isinstance(exc, RagflowMcpError):
+                return create_error_response(
+                    code=ErrorCode.RAGFLOW_ERROR,
+                    message=str(exc),
+                    request_id=request_id,
+                    include_stack=self.debug,
+                )
 
         # FastAPI HTTPException
         from fastapi import HTTPException
@@ -307,13 +324,16 @@ def add_error_handlers(app, debug: bool = False) -> None:
     """
     为 FastAPI 应用添加错误处理器
 
-    NOTE (status): INTENTIONAL-BUT-UNWIRED integration point. This is the
-    documented hook the orchestrator app-factory is meant to call once the
-    LangGraph core lands (see docs/architecture/agent-services.md and
-    docs/architecture/component-status.md). It is not invoked by any app in
-    this partial snapshot — and ``_handle_known_exceptions`` lazily imports
-    ``langchain_agent.{supabase_memory,ragflow_mcp}`` which are absent here, so
-    the handler is not exercisable until those siblings are vendored. Kept
+    NOTE (status): WIRED integration point. ``app.create_app`` →
+    ``_wire_hardening`` calls this for every app it builds (see
+    ``app.py``), registering the catch-all ``Exception`` handler and the
+    request-id middleware. The catch-all lazily imports the optional
+    orchestrator siblings ``supabase_memory`` / ``ragflow_mcp`` via
+    canonical relative package paths; both are ABSENT in this snapshot,
+    so those imports are guarded — a missing sibling is logged and the
+    exception falls through to the closed generic ``INTERNAL_ERROR``
+    envelope instead of crashing the handler with ``ModuleNotFoundError``
+    (regression-covered by ``tests/test_error_envelope.py``). Kept
     deliberately; do not delete (it is a public contract, not dead code).
 
     Args:
@@ -323,7 +343,9 @@ def add_error_handlers(app, debug: bool = False) -> None:
     Example:
         ```python
         from fastapi import FastAPI
-        from error_handlers import add_error_handlers
+        from extensions.custom_services.langchain_agent.error_handlers import (
+            add_error_handlers,
+        )
 
         app = FastAPI()
         add_error_handlers(app, debug=True)
@@ -350,11 +372,11 @@ def add_error_handlers(app, debug: bool = False) -> None:
 
 
 # 测试
-# NOTE (status): INTENTIONAL-BUT-UNWIRED self-test harness, runnable via
-# `python -m ... error_handlers`. Not part of the public contract and not
-# imported anywhere; kept as a manual smoke test for the absent orchestrator
-# core. It imports `langchain_agent.supabase_memory`, which is absent in this
-# snapshot, so it only runs once that sibling is vendored.
+# NOTE (status): manual self-test harness, runnable via
+# `python -m extensions.custom_services.langchain_agent.error_handlers`.
+# Not part of the public contract and not imported anywhere; kept as a smoke
+# test. The optional `supabase_memory` sibling is absent in this snapshot,
+# so step 2 is skipped with a notice instead of crashing.
 async def main():
     """测试异常处理器"""
     print("=" * 70)
@@ -372,24 +394,27 @@ async def main():
     print(f"  状态码: {response.status_code}")
     print(f"  内容: {response.body.decode()}")
 
-    # 测试异常处理器
+    # 测试异常处理器（可选集成：supabase_memory 缺失时跳过）
     print("\n2. 测试异常处理")
-    from langchain_agent.supabase_memory import SupabaseAuthError
+    try:
+        from .supabase_memory import SupabaseAuthError
+    except ImportError as exc:
+        print(f"  跳过: supabase_memory 不可用 ({exc})")
+    else:
+        handler = ExceptionHandler(debug=True)
+        mock_request = type(
+            "MockRequest",
+            (),
+            {
+                "url": type("MockURL", (), {"path": "/test", "method": "POST"})(),
+                "method": "POST",
+                "state": type("MockState", (), {})(),
+            },
+        )()
 
-    handler = ExceptionHandler(debug=True)
-    mock_request = type(
-        "MockRequest",
-        (),
-        {
-            "url": type("MockURL", (), {"path": "/test", "method": "POST"})(),
-            "method": "POST",
-            "state": type("MockState", (), {})(),
-        },
-    )()
-
-    exc = SupabaseAuthError("测试认证错误")
-    response = await handler.handle_exception(mock_request, exc)
-    print(f"  状态码: {response.status_code}")
+        exc = SupabaseAuthError("测试认证错误")
+        response = await handler.handle_exception(mock_request, exc)
+        print(f"  状态码: {response.status_code}")
 
     print("\n" + "=" * 70)
     print("✅ 异常处理器测试完成")

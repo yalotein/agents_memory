@@ -7,7 +7,9 @@ versions because it does its own frame compositing via drawtext-free PNG
 overlays sampled at 30 fps with static per-frame positions (single overlay
 filter with eval=frame + expr driven by sendcmd is fragile).
 """
-import json, math, subprocess, sys
+import json
+import subprocess
+import sys
 from PIL import Image, ImageDraw
 
 WEBM = sys.argv[1]

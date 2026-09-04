@@ -102,10 +102,48 @@ once approved. M7 last — it validates the whole.
   `docs/practices/technical-lead-dev-worker-ops.md`; `CLAUDE.md`/`AGENTS.md` rewritten as
   thin routers (branch truth, ports, hold-out rules fixed); router check passes.
 - [x] 2026-09-04 — Tracker initialized (`*.track.yaml` + history).
-- [ ] M1 front door — dev-worker engineering detail pending.
-- [ ] M2 gates green — dev-worker engineering detail pending.
-- [ ] M3 error paths — dev-worker engineering detail pending.
-- [ ] M4 identity decision.
+- [x] 2026-09-04 — M1 done (worker A, evidence below): README/ README_zh quickstarts restructured
+  into three honest tiers (A2A fleet runnable; memory wedge runnable; single-agent RAG path
+  marked NOT runnable with pointer to component-status.md); demo-video claim captioned;
+  mermaid port labels fixed. `start_all.sh`: no longer clobbers `OPENROUTER_API_KEY`, exports
+  `AGENT_PORT`, pip-installs from `REPO_ROOT`, launches canonical module
+  `python -m extensions.custom_services.langchain_agent`, health-grep matches the real
+  `/health` payload, pidfile + liveness check before any green banner, explicit precondition
+  errors. `stop_all.sh` rewritten: pidfile/cmdline-exact stop only; ragflow teardown gated
+  behind `--with-ragflow`. Drift ledger re-verified line-by-line, dated 2026-09-04: items 4–6
+  deleted (already fixed in code), items 1–3, 7–9 kept with re-confirmation. Verified:
+  `bash -n` both scripts; live boot in throwaway venv → `/health` returns
+  `{"status":"ok","service":"langchain-agent"}`; precondition path exits 1 with exact
+  message; stop paths exercised (pidfile, fallback pgrep, nothing-running); all 14 README
+  references `ls`-verified. Files: README.md, README_zh.md, scripts/start_all.sh,
+  scripts/stop_all.sh, docs/architecture/component-status.md, docs/usage/README.md.
+  Remaining known gap (deferred): `testing-and-development.md` still cites 8008 and a
+  nonexistent QUICK_START.md — recorded in drift ledger item 2.
+- [x] 2026-09-04 — M2 done (worker B, evidence below): `pyproject.toml` pinned `mcp>=1.2,<2`
+  (fresh installs were resolving mcp 2.x and breaking the memory server at import), declared
+  `requests`, added `extensions/custom_services/langchain_agent` to `testpaths` (that's where
+  `test_provision_key.py` lives — 15 tests), pinned `ruff==0.9.3` in dev extras (unpinned
+  resolved 0.16.6 whose new defaults reported 315 errors on the previously clean tree —
+  deterministic gate). All 18 ruff errors fixed (behavior-preserving E401/E702/F401 splits in
+  `scripts/burn_cursor.py`, `record_demo_video.py`, `record_hybrid.py`, `seed_demo_data.py`).
+  New root `conftest.py` skips the 6 genuinely DSN-dependent provision-key tests when no DSN
+  is configured (they failed rather than skipped before). CI (`ci.yml`): bare pytest
+  invocations honor testpaths; new memory-gates step runs the provision-key suite against the
+  job's provisioned Postgres. Verified in fresh py3.11 venv (`/tmp/m2-venv`): install exit 0
+  (mcp 1.29.1), `ruff check .` exit 0, 169 tests collected, gate-open proof (DSN set → tests
+  run, not skip).
+- [x] 2026-09-04 — M3 done (worker C, evidence below): `error_handlers.py` — optional
+  orchestrator imports wrapped in `try/except ImportError` with logged reason; missing
+  sibling now falls through to the closed generic `INTERNAL_ERROR` envelope instead of
+  raising `ModuleNotFoundError`; imports use canonical relative package paths; stale
+  "not wired" NOTE corrected (app.py wires it); `main()` self-test guarded. New
+  `tests/test_error_envelope.py`: real app via `create_app()` + TestClient route that raises;
+  asserts wire envelope (500, exact `{error:{code,message,details,timestamp,request_id}}`)
+  and that only the original exception may re-raise. Fails-before/passes-after demonstrated
+  via stash. Verified: `tests/` suite 117 passed/3 skipped; integrated re-run with M2's env:
+  **143 passed, 20 skipped, 0 failed; ruff 0 errors** (the 2 concurrent-run failures M2 saw
+  were these tests pre-fix).
+- [ ] M4 identity decision — next.
 - [ ] M5 secrets hygiene (owner-gated).
 - [ ] M6 orchestrator slice.
 - [ ] M7 deployment validation.

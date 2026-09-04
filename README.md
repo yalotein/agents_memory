@@ -14,9 +14,14 @@
 
 [中文文档](README_zh.md)
 
-**📺 agents_memory in 36 seconds** (sign in → home → ask in chat → streamed cited answer):
+**📺 agents_memory in 36 seconds** — recorded on the full stack
+(sign in → home → ask in chat → streamed cited answer):
 
 ![agents_memory demo video](docs/assets/demo-video/demo.mp4)
+
+> ℹ️ That video shows the **web-UI path** (tier c below), which is **not runnable in this
+> snapshot** — the LangGraph orchestrator core is design-only here. What runs today:
+> the **A2A demo fleet** (tier a) and the **memory MCP wedge** (tier b).
 
 </div>
 
@@ -122,54 +127,45 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 
 ## 🚀 Quick start
 
+This snapshot is a **partial checkout**: some components are design-only. The quick
+start is therefore three honest tiers — two fully runnable today, one clearly marked
+as not. Read [`docs/architecture/component-status.md`](docs/architecture/component-status.md)
+for the full real-vs-design matrix.
+
 ### Prerequisites
 
-- CPU ≥ 4 cores, RAM ≥ 16 GB, disk ≥ 50 GB
-- Docker ≥ 24 (with compose), Docker Compose ≥ v2.26
-- An initialized **Supabase-compatible Postgres** (Supabase cloud, self-hosted Supabase, or [Pigsty](https://pigsty.cc) all work)
+- **Tier a:** Docker ≥ 24 (with compose), Docker Compose ≥ v2.26, Python ≥ 3.11
+- **Tier b:** Python ≥ 3.11, an initialized **Supabase-compatible Postgres**
+  (Supabase cloud, self-hosted Supabase, or [Pigsty](https://pigsty.cc) all work)
+- **Tier c:** everything above, plus the LangGraph orchestrator core — **absent in this
+  snapshot** (design-only; see component-status.md)
 
-### Three steps
+### (a) A2A demo fleet — fully runnable
+
+Three demo agents + infra in Docker, driven end-to-end over HTTP:
 
 ```bash
-# 1. Clone
 git clone https://github.com/yalotein/agents_memory.git
 cd agents_memory
-
-# 2. Generate the secrets file (secrets.env, git-ignored)
-./scripts/gen_secrets.sh
-#    Edit secrets.env: SUPABASE_URL / SUPABASE_ANON_KEY / model API keys, etc.
-#    Field reference: SECRETS.md
-
-# 3. Migrate the database and start
-python -m extensions.memory.migrate        # create the agents_memory schema
-bash scripts/start_all.sh                  # RAGFlow(9380) + MCP(9382) + orchestrator(8009)
+pip install -e .[dev]                                 # test dependencies
+docker compose -f docker-compose.test.yml up -d --build
+python tests/test_real_a2a.py                         # end-to-end A2A suite
+docker compose -f docker-compose.test.yml down        # teardown
 ```
 
-Open **http://localhost:9222** — register an account and create your first knowledge base.
+### (b) Memory + provenance wedge — fully runnable ⭐
 
-#### Accessing from another machine?
-
-Services bind to localhost by default. Three common approaches:
+The flagship working path: investigation-grade memory verbs over Postgres, served as
+an MCP server (Claude Code / Cursor) or the `am` CLI.
 
 ```bash
-# A. SSH port forwarding (no firewall changes, safest)
-#    run this on your laptop:
-ssh -L 9222:localhost:9222 user@server
-#    then open http://localhost:9222 locally
-
-# B. LAN access — bind the frontend/backend to 0.0.0.0 and open the firewall
-#    umi dev listens on 0.0.0.0:9222; the RAGFlow API (9380) already does
-ufw allow 9222/tcp   # recommended only inside a LAN/VPN
-
-# C. Reverse proxy + TLS (production)
-#    Nginx / Caddy proxying https://your-domain to 127.0.0.1:9222 and 127.0.0.1:9380
+pip install -e .[dev]
+./scripts/gen_secrets.sh        # creates git-ignored secrets.env — edit it
+                                # (SUPABASE_URL / SUPABASE_ANON_KEY / DSN; see SECRETS.md)
+python -m extensions.memory.migrate   # create the agents_memory schema
 ```
 
-> 💡 The frontend dev server (umi dev) has non-obvious startup requirements (Node 20,
-> stdin kept open) — see
-> [`docs/plans/2026-08-26-bring-up-backend-for-web.md`](docs/plans/2026-08-26-bring-up-backend-for-web.md).
-
-### Using the memory MCP from Claude Code / Cursor
+Then either wire the MCP server into your AI client:
 
 ```jsonc
 // mcpServers config — secrets injected via secrets.env, never inlined in JSON
@@ -184,8 +180,25 @@ ufw allow 9222/tcp   # recommended only inside a LAN/VPN
 }
 ```
 
-Then just tell your AI client: "Open an investigation, record findings as you go,
-and give me conclusions with their evidence."
+or use the CLI (`am login` once, then `am investigations` / `am recall`).
+Full analyst walkthrough:
+[`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md).
+
+### (c) Single-agent RAG path — NOT runnable in this snapshot
+
+The end-to-end "RAGFlow + orchestrator agent" path (`scripts/start_all.sh` →
+RAGFlow :9380 + RAGFlow MCP :9382 + agent :8009 → chat with citations, web UI :9222)
+needs the **LangGraph orchestrator core, which is not vendored in this checkout** —
+`POST /agent` on :8009 is an authenticated placeholder until it lands.
+
+`scripts/start_all.sh` still exists: it verifies RAGFlow (:9380) and MCP (:9382) are
+up, then serves the :8009 auth-seam app (`bash scripts/stop_all.sh` stops exactly
+that). But the agent *body* behind `/agent` is design-only. Status and gaps:
+[`docs/architecture/component-status.md`](docs/architecture/component-status.md).
+
+> 💡 When the web UI path lands: the frontend dev server (umi dev) has non-obvious
+> startup requirements (Node 20, stdin kept open) — see
+> [`docs/plans/2026-08-26-bring-up-backend-for-web.md`](docs/plans/2026-08-26-bring-up-backend-for-web.md).
 
 ## 🧠 How it works
 
@@ -197,8 +210,8 @@ flowchart TB
     end
     subgraph platform["agents_memory"]
         ORCH["LangChain orchestrator (8009)<br/>owns memory · auth · audit"]
-        MEM["Memory MCP (9382)<br/>start_investigation / record_finding / recall"]
-        RF["RAGFlow engine (9380)<br/>parse · retrieve · chat · agent"]
+        MEM["Memory wedge MCP (stdio)<br/>start_investigation / record_finding / recall"]
+        RF["RAGFlow engine (9380) + RAGFlow MCP (9382)<br/>parse · retrieve · chat · agent"]
         A2A["A2A protocol<br/>agent ↔ agent"]
     end
     DB[("Supabase / Pigsty Postgres<br/>memory · tenancy · audit")]
