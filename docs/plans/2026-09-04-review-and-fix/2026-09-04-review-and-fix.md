@@ -160,6 +160,31 @@ once approved. M7 last — it validates the whole.
   suite 143 → **164 passed / 20 skipped, 0 failed**; ruff 0 errors.
 - [ ] M5 secrets hygiene (owner-gated).
 - [ ] M6 orchestrator slice — unblocked by M4.
+
+### M6 — minimal orchestrator slice (owner: dev worker E; files: extensions/custom_services/langchain_agent/, tests/, .github/workflows/ci.yml, docs/architecture/)
+
+- **Outcome:** `POST /agent` runs a real memory-owning agent step: recall → respond → persist,
+  through the M4 principal seam and the existing `extensions/memory/` store. No LLM required
+  for the slice (deterministic response composed from recalled memory); an LLM stage can be
+  layered later behind the same seam.
+- **Implement:** a minimal orchestrator module in the `langchain_agent` package
+  (e.g. `orchestrator.py`) with a `run_agent_step(principal, thread_id, message, repo) ->
+  response` function: recall memories scoped `(principal_id, thread_id)` via the same
+  `MemoryRepo` seam the MCP server uses, compose the response (echo + recalled evidence),
+  and `record_memory` for the interaction — all through the orchestrator path, canonical
+  package imports, no new schema (current migrations only). `_run_agent` in `app.py` calls
+  it; unauthenticated/missing-scope behavior stays fail-closed per M4.
+- **Tests:** (a) unit tests with a fake/in-memory repo seam for the step logic; (b) e2e
+  test `tests/test_orchestrator_slice_e2e.py`: real app via `create_app()` + TestClient,
+  authenticated request persists a memory and a second request recalls it — marked to run
+  when `AGENTS_MEMORY_DSN` is set, skipped otherwise; (c) wire the e2e into the CI
+  `memory-gates` job (provisioned Postgres) so it runs for real in CI.
+- **Verify locally with real Postgres:** spin a throwaway `postgres:16` container, run the
+  repo's own migrations, run the e2e against it (do NOT read or print secrets.env; the
+  container gets its own throwaway credentials). Evidence: e2e green against the container,
+  full suite green, ruff clean.
+- **Docs:** update `component-status.md` — the `/agent` slice moves from design-only echo to
+  🟡 minimal real slice (memory recall/persist), with the LLM stage marked design-only.
 - [ ] M7 deployment validation.
 
 ## Dev-worker engineering detail
