@@ -9,10 +9,10 @@ main:
     stack
   owner: kimi-code dev worker
   status: active
-  next_evidence: 'M6: e2e test green - authenticated /agent request persists and recalls
-    a memory'
+  next_evidence: 'M7: stack up against Pigsty Supabase; M1 walkthrough + memory wedge
+    + A2A fleet exercised with recorded evidence'
 side_tracks: []
-updated_at: '2026-09-04T00:17:18Z'
+updated_at: '2026-09-04T00:34:44Z'
 plan:
 - step: 'M1 truthful front door: README quickstart + start/stop scripts + drift ledger'
   owner: kimi-code dev worker
@@ -32,7 +32,7 @@ plan:
   status: pending
 - step: M6 minimal orchestrator slice behind POST /agent
   owner: kimi-code dev worker
-  status: in_progress
+  status: completed
 - step: M7 deployment validation against Pigsty stack
   owner: kimi-code dev worker
-  status: pending
+  status: in_progress

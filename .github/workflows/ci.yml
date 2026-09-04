@@ -108,6 +108,12 @@ jobs:
         # integration test — run for real here instead of self-skipping.
         run: pytest -q extensions/custom_services/langchain_agent/test_provision_key.py
 
+      - name: Orchestrator slice e2e (/agent persist → recall)
+        # M6: the real POST /agent path — authenticated request persists a
+        # memory, second request on the same thread recalls it — against the
+        # provisioned Postgres (AGENTS_MEMORY_DSN is set in this job).
+        run: pytest -q tests/test_orchestrator_slice_e2e.py
+
   compose:
     name: compose config smoke
     runs-on: ubuntu-latest

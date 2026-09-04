@@ -159,32 +159,28 @@ once approved. M7 last — it validates the whole.
   clients and error envelopes unchanged. Verified: new `tests/test_principal.py` (21 tests);
   suite 143 → **164 passed / 20 skipped, 0 failed**; ruff 0 errors.
 - [ ] M5 secrets hygiene (owner-gated).
-- [ ] M6 orchestrator slice — unblocked by M4.
-
-### M6 — minimal orchestrator slice (owner: dev worker E; files: extensions/custom_services/langchain_agent/, tests/, .github/workflows/ci.yml, docs/architecture/)
-
-- **Outcome:** `POST /agent` runs a real memory-owning agent step: recall → respond → persist,
-  through the M4 principal seam and the existing `extensions/memory/` store. No LLM required
-  for the slice (deterministic response composed from recalled memory); an LLM stage can be
-  layered later behind the same seam.
-- **Implement:** a minimal orchestrator module in the `langchain_agent` package
-  (e.g. `orchestrator.py`) with a `run_agent_step(principal, thread_id, message, repo) ->
-  response` function: recall memories scoped `(principal_id, thread_id)` via the same
-  `MemoryRepo` seam the MCP server uses, compose the response (echo + recalled evidence),
-  and `record_memory` for the interaction — all through the orchestrator path, canonical
-  package imports, no new schema (current migrations only). `_run_agent` in `app.py` calls
-  it; unauthenticated/missing-scope behavior stays fail-closed per M4.
-- **Tests:** (a) unit tests with a fake/in-memory repo seam for the step logic; (b) e2e
-  test `tests/test_orchestrator_slice_e2e.py`: real app via `create_app()` + TestClient,
-  authenticated request persists a memory and a second request recalls it — marked to run
-  when `AGENTS_MEMORY_DSN` is set, skipped otherwise; (c) wire the e2e into the CI
-  `memory-gates` job (provisioned Postgres) so it runs for real in CI.
-- **Verify locally with real Postgres:** spin a throwaway `postgres:16` container, run the
-  repo's own migrations, run the e2e against it (do NOT read or print secrets.env; the
-  container gets its own throwaway credentials). Evidence: e2e green against the container,
-  full suite green, ruff clean.
-- **Docs:** update `component-status.md` — the `/agent` slice moves from design-only echo to
-  🟡 minimal real slice (memory recall/persist), with the LLM stage marked design-only.
+- [x] 2026-09-04 — M6 done (worker E, evidence below): `POST /agent` now runs a real
+  memory-owning step. New `extensions/custom_services/langchain_agent/orchestrator.py`:
+  `run_agent_step(principal, thread_id, message, repo)` — recall scoped
+  `(principal_id, thread_id)` via the same `MemoryRepo`/`Scope` seam the MCP server uses,
+  deterministic response echo + recalled evidence, `record_memory` (kind `episode`,
+  `via=orchestrator`). No new schema; no LLM (stage left design-only behind the seam).
+  `_run_agent` resolves canonical `thread_id` via M4 `resolve_thread_id` (missing scope →
+  400; DSN unset → closed 500 "memory store not configured"; unauthenticated → 401);
+  lazy `_memory_repo()` singleton with the `am_app` DSN contract. Response now carries
+  `response`, `recalled[]`, `recorded_memory_id`, `thread_id` (old `{status,note,echo}`
+  placeholder gone); `scripts/chat_with_agent.py` updated to render the new shape.
+  Tests: 6 unit (fake repo) + `tests/test_orchestrator_slice_e2e.py` (4 tests, marked e2e,
+  skips without `AGENTS_MEMORY_DSN`) + 2 new auth_app tests; e2e wired into CI
+  `memory-gates`. **E2E proof against a newly created database** (owner rule): throwaway
+  roles `agents_memory_m6_{migrate,app}` + `CREATE DATABASE agents_memory_m6_e2e` on local
+  PG 18.4 (admin statements via `template1` only; default `postgres` db never a test
+  target), migrations 0001–0003 applied, e2e **4 passed** — request 1 recorded
+  "My favorite editor is Vim-m6-proof", request 2 recalled it in the response; rows verified
+  in the new DB. Cleanup executed: DB + both roles dropped, creds file removed.
+  Suite: **171 passed / 20 skipped / 0 failed** (`-m "not e2e"`), full run 178 passed /
+  24 skipped; ruff 0 errors. `component-status.md` + `orchestrator.md` updated: /agent =
+  🟡 minimal real slice, LLM/LangGraph body 📐 design-only.
 - [ ] M7 deployment validation.
 
 ## Dev-worker engineering detail
@@ -234,8 +230,6 @@ once approved. M7 last — it validates the whole.
   raises `ModuleNotFoundError`. Must fail before the fix, pass after.
 - **Verify:** run the new test plus the existing app/hardening suite; report counts.
 
-(M4–M7 detail is authored when those milestones start; M4 blocks M6.)
-
 ### M4 — identity unification (owner: dev worker D; files: docs/plans/2026-09-04-review-and-fix/, extensions/auth/, extensions/memory/, extensions/custom_services/langchain_agent/, tests/)
 
 - **Analyze first:** read `extensions/auth/` (GoTrue JWT verify, key minting), the app auth
@@ -253,3 +247,28 @@ once approved. M7 last — it validates the whole.
   breaks for existing `sk_am_` clients.
 - **Tests:** resolution unit tests (JWT principal, API-key principal → same namespace;
   alias handling); full suite green.
+
+### M6 — minimal orchestrator slice (owner: dev worker E; files: extensions/custom_services/langchain_agent/, tests/, .github/workflows/ci.yml, docs/architecture/)
+
+- **Outcome:** `POST /agent` runs a real memory-owning agent step: recall → respond → persist,
+  through the M4 principal seam and the existing `extensions/memory/` store. No LLM required
+  for the slice (deterministic response composed from recalled memory); an LLM stage can be
+  layered later behind the same seam.
+- **Implement:** a minimal orchestrator module in the `langchain_agent` package
+  (e.g. `orchestrator.py`) with a `run_agent_step(principal, thread_id, message, repo) ->
+  response` function: recall memories scoped `(principal_id, thread_id)` via the same
+  `MemoryRepo` seam the MCP server uses, compose the response (echo + recalled evidence),
+  and `record_memory` for the interaction — all through the orchestrator path, canonical
+  package imports, no new schema (current migrations only). `_run_agent` in `app.py` calls
+  it; unauthenticated/missing-scope behavior stays fail-closed per M4.
+- **Tests:** (a) unit tests with a fake/in-memory repo seam for the step logic; (b) e2e
+  test `tests/test_orchestrator_slice_e2e.py`: real app via `create_app()` + TestClient,
+  authenticated request persists a memory and a second request recalls it — marked to run
+  when `AGENTS_MEMORY_DSN` is set, skipped otherwise; (c) wire the e2e into the CI
+  `memory-gates` job (provisioned Postgres) so it runs for real in CI.
+- **Verify locally with real Postgres:** spin a throwaway `postgres:16` container, run the
+  repo's own migrations, run the e2e against it (do NOT read or print secrets.env; the
+  container gets its own throwaway credentials). Evidence: e2e green against the container,
+  full suite green, ruff clean.
+- **Docs:** update `component-status.md` — the `/agent` slice moves from design-only echo to
+  🟡 minimal real slice (memory recall/persist), with the LLM stage marked design-only.

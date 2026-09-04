@@ -6,8 +6,10 @@ server). Covers:
 * ``GET /health`` → 200 liveness.
 * ``GET /tenant`` — 200 with ``tenant_id == sub`` for a valid Bearer token;
   401 for a missing or invalid Bearer.
-* ``POST /agent`` — 200 ``status="accepted"`` with the honest "core not wired"
-  note for a valid Bearer; 401 for a missing Bearer.
+* ``POST /agent`` — 200 ``status="accepted"`` running the real M6 orchestrator
+  step (recall → deterministic response → persist) over a fake repo seam for a
+  valid Bearer; 401 for a missing Bearer; 400 for a missing session scope
+  (fail-closed per M4).
 * ``POST /login`` — returns the projected session payload with the GoTrue HTTP
   seam monkeypatched; an upstream auth failure renders a clean JSON error.
 * the hardening middleware actually wired by ``create_app``.
@@ -75,7 +77,36 @@ def client(monkeypatch) -> TestClient:
         return _FakeResponse(401, {"msg": "invalid token"})
 
     monkeypatch.setattr(jwt_verify, "_get", fake_get)
+    monkeypatch.setattr(app_module, "_memory_repo", _fake_repo_factory())
     return TestClient(app_module.create_app())
+
+
+class _FakeRepo:
+    """Minimal in-memory stand-in for the MemoryRepo seam behind /agent."""
+
+    def __init__(self) -> None:
+        self.memories: list[dict] = []
+
+    def recall_memories(self, scope, *, query=None, kind=None, limit=10):
+        return [
+            {"memory_id": m["memory_id"], "kind": m["kind"], "content": m["content"]}
+            for m in self.memories
+        ][:limit]
+
+    def record_memory(self, scope, content, *, kind="note", tags=None, **kw):
+        memory = {
+            "memory_id": f"mem-{len(self.memories) + 1}",
+            "kind": kind,
+            "content": content,
+        }
+        self.memories.append(memory)
+        return memory
+
+
+def _fake_repo_factory():
+    """Return a factory returning ONE shared fake repo per test (stateful)."""
+    shared = _FakeRepo()
+    return lambda: shared
 
 
 # --------------------------------------------------------------------------- #
@@ -125,7 +156,7 @@ def test_tenant_with_token_gotrue_rejects_is_401(client):
 
 
 # --------------------------------------------------------------------------- #
-# /agent — auth gating + honest "not wired" contract                          #
+# /agent — auth gating + the real M6 orchestrator step (over a fake repo seam) #
 # --------------------------------------------------------------------------- #
 
 
@@ -141,10 +172,29 @@ def test_agent_with_valid_bearer(client):
     assert body["status"] == "accepted"
     assert body["tenant_id"] == "bob"
     assert body["sub"] == "bob"
+    assert body["principal_id"] == "bob"
     assert body["session_id"] == "s-1"
-    assert body["echo"] == "hello"
-    # Honest: this checkout does not run an agent.
-    assert "not wired" in body["note"]
+    assert body["thread_id"] == "s-1"
+    # The deterministic step echoes the message and persists the interaction.
+    assert "hello" in body["response"]
+    assert body["recalled"] == []
+    assert body["recorded_memory_id"]
+
+
+def test_agent_second_request_recalls_first(client):
+    token = _mint(sub="bob")
+    headers = {"Authorization": f"Bearer {token}"}
+    first = client.post(
+        "/agent", headers=headers, json={"message": "I prefer Vim", "session_id": "s-1"}
+    )
+    assert first.status_code == 200
+    second = client.post(
+        "/agent", headers=headers, json={"message": "what editor?", "session_id": "s-1"}
+    )
+    assert second.status_code == 200
+    # The first interaction was persisted and is recalled into the second response.
+    assert "I prefer Vim" in second.json()["response"]
+    assert any("Vim" in m["content"] for m in second.json()["recalled"])
 
 
 def test_agent_without_bearer_is_401(client):
@@ -152,15 +202,16 @@ def test_agent_without_bearer_is_401(client):
     assert resp.status_code == 401
 
 
-def test_agent_session_id_optional(client):
+def test_agent_missing_session_id_is_fail_closed(client):
+    """No scope, no agent run: M4 resolve_thread_id fails closed → 400."""
     token = _mint(sub="carol")
     resp = client.post(
         "/agent",
         headers={"Authorization": f"Bearer {token}"},
         json={"message": "no session"},
     )
-    assert resp.status_code == 200
-    assert resp.json()["session_id"] is None
+    assert resp.status_code == 400
+    assert "thread_id" in resp.json()["detail"]
 
 
 # --------------------------------------------------------------------------- #

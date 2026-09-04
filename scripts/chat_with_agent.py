@@ -77,14 +77,19 @@ while True:
                 result = response.json()
 
                 # 当前后端：agent body 仍缺席，/agent 在鉴权 + 解析 tenant 后
-                # 返回结构化占位响应 {status, note, echo}。这里优雅处理该形态，
-                # 同时向后兼容未来真实 agent 的 {answer, trace}。
+                # Orchestrator slice returns {response, recalled[], thread_id, ...};
+                # the old placeholder returned {status, note, echo}. Handle all shapes.
                 if "answer" in result:
                     answer = result.get("answer") or "No answer"
                     print(f"{GREEN}Agent:{RESET} {answer}")
                     trace = result.get("trace", "")
                     if trace:
                         print(f"{YELLOW}[Trace]{RESET} {trace[:100]}...")
+                elif "response" in result:
+                    print(f"{GREEN}Agent:{RESET} {result.get('response')}")
+                    recalled = result.get("recalled") or []
+                    if recalled:
+                        print(f"{YELLOW}[Recalled {len(recalled)}]{RESET}")
                 else:
                     status = result.get("status", "ok")
                     note = result.get("note", "")

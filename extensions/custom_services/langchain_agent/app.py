@@ -8,7 +8,8 @@ This module assembles the *real* authenticated front door for the orchestrator:
   one never breaks startup;
 * it mounts the auth routes built on the :mod:`auth` package: ``/login`` and
   ``/refresh`` broker Supabase GoTrue, ``/tenant`` resolves the caller's tenant,
-  and ``/agent`` is the Bearer-verified entry point for the (absent) agent core.
+  and ``/agent`` is the Bearer-verified entry point running the M6 minimal
+  orchestrator slice (the full LangGraph agent core remains absent).
 
 Configuration is entirely environment-driven and read **at request time**, not
 at import/construction time: ``create_app`` builds a fully functional app with
@@ -17,11 +18,11 @@ no environment set, and each route reads only ``SUPABASE_URL`` /
 token verification is remote (``/auth/v1/user``), so no ``JWT_SECRET`` or
 service-role key is needed. No secrets are ever embedded here.
 
-The LangGraph/RAG agent body is **not** present in this snapshot. ``/agent``
-authenticates and tenant-scopes the request and then returns a structured,
-honest "not wired" response via the :func:`_run_agent` hook — it never
-fabricates agent intelligence. :func:`_run_agent` is the single, obvious
-extension point where the orchestrator core plugs in.
+The full LangGraph/RAG agent body is **not** present in this snapshot, but the
+orchestrator front door is no longer a dead end: ``/agent`` authenticates,
+tenant-scopes, and then runs one real (deterministic, LLM-free) agent step —
+memory recall and persist via the shared ``extensions/memory`` repo seam —
+through the :func:`_run_agent` hook and :mod:`orchestrator`.
 """
 
 from __future__ import annotations
@@ -37,7 +38,9 @@ from pydantic import BaseModel, Field
 from extensions.auth import principal as auth_principal
 from extensions.memory import keymint
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory.repo import MemoryRepo
 
+from . import orchestrator
 from .auth import gotrue, provisioning
 from .auth.jwt_verify import AuthError, require_user
 
@@ -71,6 +74,20 @@ def _db_engine() -> sa.Engine:
     return engine  # type: ignore[return-value]
 
 
+def _memory_repo() -> MemoryRepo:
+    """Lazy singleton :class:`MemoryRepo` for the agent step (``AGENTS_MEMORY_DSN``).
+
+    Same DSN contract as ``_db_engine`` (runtime ``am_app`` role); the repo
+    itself pins ``search_path`` per connection. Raises :class:`RuntimeError`
+    when the DSN is unconfigured — callers map that to the closed 500 envelope.
+    """
+    repo = getattr(_memory_repo, "_repo", None)
+    if repo is None:
+        repo = MemoryRepo.from_env()
+        _memory_repo._repo = repo  # type: ignore[attr-defined]
+    return repo  # type: ignore[return-value]
+
+
 # --------------------------------------------------------------------------- #
 # Request bodies                                                              #
 # --------------------------------------------------------------------------- #
@@ -90,11 +107,16 @@ class RefreshRequest(BaseModel):
 
 
 class AgentRequest(BaseModel):
-    """A message for the (absent) agent core, with an optional session id."""
+    """A message for the agent, with the conversation scope (``session_id`` alias)."""
 
     message: str = Field(..., description="The user's message to the agent.")
     session_id: Optional[str] = Field(
-        default=None, description="Opaque conversation/session id, if the client tracks one."
+        default=None,
+        description=(
+            "Conversation scope (canonical thread_id alias, M4). Required in "
+            "practice: the agent step is fail-closed and a missing scope is "
+            "rejected with 400 rather than run unscoped."
+        ),
     )
 
 
@@ -131,31 +153,39 @@ def _run_agent(
     session_id: Optional[str],
     principal: "auth_principal.Principal",
 ) -> dict:
-    """Extension point where the LangGraph/RAG orchestrator core plugs in.
+    """Run one real agent step behind ``POST /agent`` (M6 minimal slice).
 
-    In this partial snapshot the agent body (``ragflow/langchain_agent/``) is
-    **absent**, so this function does the honest thing: it returns a structured
-    response that proves the request was authenticated and tenant-scoped, and
-    explicitly flags that no agent intelligence ran. It never fabricates a
-    model answer.
-
-    ``principal`` is the M4 canonical identity (``principal_id == sub``): the
-    orchestrator core consumes it — and the ``session_id`` (canonical
-    ``thread_id`` alias) — to key memory recall/write via the repo ``Scope``
-    seam. When the orchestrator lands, replace the body below with a call into
-    the graph — e.g. ``graph.invoke({"messages": [...], "configurable":
-    {...}})`` keyed on ``principal.tenant_id`` and ``session_id`` — and return
-    its result. The auth/tenant contract (verified ``claims`` in, ``tenant``
-    resolved, canonical ``principal``) stays exactly as it is here.
+    The full LangGraph/RAG agent body (``ragflow/langchain_agent/``) is still
+    absent from this snapshot, but the orchestrator now *owns memory*: this
+    hook resolves the canonical ``thread_id`` from the M4 ``session_id`` alias
+    (fail-closed per M4 — no scope, no agent run), then delegates to
+    :func:`orchestrator.run_agent_step` for recall → deterministic response →
+    persist through the shared :class:`~extensions.memory.repo.MemoryRepo`
+    seam. An LLM stage can later replace the response composition behind the
+    same seam; the auth/tenant/principal contract stays exactly as M4 left it.
     """
+    try:
+        thread_id = auth_principal.resolve_thread_id(session_id=session_id)
+    except auth_principal.AuthError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        repo = _memory_repo()
+    except RuntimeError as exc:
+        logger.error("agent: memory store not configured: %s", exc)
+        raise HTTPException(status_code=500, detail="memory store not configured") from exc
+
+    step = orchestrator.run_agent_step(principal, thread_id, message, repo)
     return {
         "tenant_id": tenant["tenant_id"],
         "sub": claims["sub"],
         "principal_id": principal.principal_id,
         "session_id": session_id,
+        "thread_id": step["thread_id"],
         "status": "accepted",
-        "note": "agent core not wired in this checkout",
-        "echo": message,
+        "response": step["response"],
+        "recalled": step["recalled"],
+        "recorded_memory_id": step["recorded_memory_id"],
     }
 
 
@@ -277,12 +307,13 @@ def create_app() -> FastAPI:
 
     @app.post("/agent")
     def agent(body: AgentRequest, claims: dict = Depends(require_user)) -> dict:
-        """Authenticated, tenant-scoped entry point for the agent core.
+        """Authenticated, tenant-scoped, memory-owning entry point for the agent.
 
-        Verifies the bearer token, resolves the tenant, then defers to
-        :func:`_run_agent`. In this snapshot the agent body is absent, so the
-        response is a structured "accepted / not wired" record — authenticated
-        and tenant-scoped, but with no fabricated agent output.
+        Verifies the bearer token, resolves the tenant and the M4 canonical
+        principal, then runs one deterministic agent step: recall memories
+        scoped ``(principal_id, thread_id)``, compose the response from the
+        recalled evidence, and persist the interaction — all through the
+        shared memory repo seam (see :mod:`orchestrator`).
         """
         tenant_record = provisioning.tenant_for(claims)
         principal = auth_principal.principal_from_claims(claims)

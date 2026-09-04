@@ -6,9 +6,12 @@
 > [the auth seam section](#auth-seam-real-the-orchestrator-front-door) below). The LangGraph
 > **agent body** described in the rest of this doc (`enhanced_agent_runner`, `supabase_memory`,
 > `ragflow_mcp`, `agent_graph`, `checkpointer`, `cache_sync`) is still **not vendored here** —
-> verified by `ls`/`find`. So `POST /agent` authenticates + resolves tenant, then returns a
-> structured placeholder (the agent execution behind it is the extension point). What *is* present:
-> the design docs, the production-hardening modules in [`agent-services.md`](agent-services.md), and
+> verified by `ls`/`find`. So `POST /agent` authenticates + resolves tenant, then runs the M6
+> minimal slice — a deterministic, LLM-free step that recalls and persists memory through the
+> shared repo seam (`orchestrator.py`) — while the full LangGraph execution behind it remains the
+> extension point. What *is* present:
+> the design docs, the production-hardening modules in [`agent-services.md`](agent-services.md), the
+> M6 orchestrator slice, and
 > the auth seam. See [`component-status.md`](component-status.md).
 
 The orchestrator is the **stateful brain** of the platform: it sits between Claude Code skills
@@ -128,18 +131,20 @@ middleware** ([`agent-services.md`](agent-services.md)): `tracing.add_tracing`,
 | `POST /login` | none | `{email, password}` | GoTrue token grant `{access_token, refresh_token, …}` |
 | `POST /refresh` | none | `{refresh_token}` | refreshed token grant |
 | `GET /tenant` | **Bearer** | — | `{sub, tenant_id, email, provisioned}` |
-| `POST /agent` | **Bearer** | `{message, session_id?}` | **structured placeholder** `{status, note, echo}` |
+| `POST /agent` | **Bearer** | `{message, session_id}` | M6 slice `{status, response, recalled, recorded_memory_id, …}` |
 | `GET /health` | none | — | `{"ok": true}` |
 
 `GET /tenant` and `POST /agent` go through `require_user`, so a **missing or invalid Bearer → 401**
 (valid signed JWT passes; bad-sig / expired / wrong-aud / missing all reject).
 
-**`POST /agent` is the extension point, not the brain.** It authenticates and resolves the tenant,
-then returns `{status, note, echo}` — the agent **execution body is still absent** (see the rest of
-this doc). When the LangGraph runner is vendored, it slots in behind this verified, tenant-scoped
-route; the seam already gives it `claims`/`tenant_id`. Clients
-(`scripts/chat_with_agent.py`) handle this shape and stay back-compatible with a future
-`{answer, trace}`.
+**`POST /agent` runs the M6 minimal orchestrator slice, not the full brain.** It authenticates,
+resolves the tenant and the M4 canonical principal, then runs one deterministic, LLM-free agent
+step (`orchestrator.run_agent_step`): recall memories scoped `(principal_id, thread_id)` through the
+shared memory repo seam, compose the response from the recalled evidence, and persist the
+interaction. Fail-closed per M4: missing `session_id` scope → 400; unauthenticated → 401. The
+LangGraph runner (still design-stage, see the rest of this doc) later replaces the response
+composition behind the same recall/persist contract; the seam already gives it
+`claims`/`tenant_id`/`principal`. Verified end-to-end by `tests/test_orchestrator_slice_e2e.py`.
 
 **Run it:** `python -m extensions.custom_services.langchain_agent` serves on `:8009` (uvicorn;
 `AGENT_PORT` overrides). Config from env: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `JWT_SECRET`,
