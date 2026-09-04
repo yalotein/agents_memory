@@ -42,10 +42,12 @@ center is missing and the README quickstart cannot be followed from a fresh clon
 - **Wrap-up pass done**: live-run script fixes (start_all warns instead of failing without
   RAGFlow; REPO_ROOT and set -e bugs), `testing-and-development.md` brought current, and
   remaining work carved into `docs/issues/` (git-history secrets brief, ruff upgrade).
-- **Next pickup**: M5 needs the owner — rotate the exposed OpenRouter key, decide
-  scrub-vs-ruling, gate CI on the refs scan
+- **Next pickup**: M5 is down to one owner-only action — **rotate the exposed
+  OpenRouter key at the provider** and update `secrets.env`. The ruling (history retained)
+  is recorded in SECRETS.md and the CI `history-secret-scan` job runs the refs scan in
+  advisory mode on every push
   ([`docs/issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)).
-  Then review `git log main..review-and-fix` (10 commits) and merge when ready.
+  Then review `git log main..review-and-fix` (11 commits) and merge when ready.
 
 ## Constraints and pickup rules
 

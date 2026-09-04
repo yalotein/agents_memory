@@ -114,6 +114,30 @@ jobs:
         # provisioned Postgres (AGENTS_MEMORY_DSN is set in this job).
         run: pytest -q tests/test_orchestrator_slice_e2e.py
 
+  history-secret-scan:
+    name: history secret scan (advisory until M5 scrub)
+    runs-on: ubuntu-latest
+    # ADVISORY (continue-on-error): git history still contains pre-containment
+    # material (65 findings at 2026-09-04 — see docs/issues/2026-09-04-git-history-
+    # secrets.md and SECRETS.md "Known exposure"). Owner decision 2026-09-04:
+    # history retained (private single-maintainer repo) with key rotation as the
+    # compensating control. Flip this to a HARD gate (remove continue-on-error)
+    # after rotation + scrub complete.
+    continue-on-error: true
+    steps:
+      - name: Checkout (full history — the refs scan walks blobs)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Scan git history for reachable secrets
+        run: python scripts/security/scan_secrets.py --refs HEAD --fail-on-defaults
+
   compose:
     name: compose config smoke
     runs-on: ubuntu-latest

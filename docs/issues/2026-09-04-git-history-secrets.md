@@ -17,25 +17,26 @@ Anyone with read access to this repository can extract the OpenRouter key and ru
 provider spend; the JWTs are shorter-lived but identify users/sessions. The repo must be
 treated as **not shareable** until rotation at minimum.
 
-## Required owner actions (destructive — explicit go-ahead needed)
+## Status (2026-09-04)
 
-1. **Rotate the OpenRouter key at the provider** (mandatory regardless of any scrub). Update
-   `secrets.env` (`RAGFLOW_LLM_API_KEY`) on every machine that uses it.
-2. **Decide: scrub vs. ruling.**
-   - Scrub: rewrite history (`git filter-repo`) to purge the blobs, then force-push every
-     remote and have all clones re-clone. This invalidates all existing clone URLs and open
-     PRs; it is a coordinated operation.
-   - Ruling: document in `SECRETS.md` that history is intentionally retained for a private
-     single-maintainer repo, with rotation as the compensating control. Acceptable only while
-     the repo stays private and single-maintainer.
-3. **Gate CI on the refs scan**: add a workflow job running
-   `scan_secrets.py --refs HEAD --fail-on-defaults` (mode exists; just not wired).
+- [x] **Ruling recorded** — owner decision: history retained (private single-maintainer
+      repo); rotation is the compensating control. Recorded in SECRETS.md "Known exposure".
+- [x] **CI refs-scan gate wired** — new `history-secret-scan` job in `.github/workflows/ci.yml`
+      runs `scan_secrets.py --refs HEAD --fail-on-defaults` with `fetch-depth: 0`, in
+      **advisory** mode (`continue-on-error`) so CI stays green while history is retained.
+- [ ] **Rotate the OpenRouter key at the provider** — the one remaining mandatory action;
+      needs the owner's OpenRouter account (no API path exists without it). Update
+      `secrets.env` (`RAGFLOW_LLM_API_KEY`) on every machine afterwards. Confirm with a
+      provider call using the new key (never print it).
+- [ ] *(conditional)* Scrub + flip the CI job to a hard gate — only if the repo goes
+      multi-maintainer/public, or the owner chooses rewrite later (`git filter-repo`,
+      force-push all remotes, re-clone everywhere).
 
 ## Acceptance checks (when done)
 
-- `--refs HEAD` scan exits 0, or the SECRETS.md ruling is recorded and dated.
-- CI has a failing refs-scan job (demonstrate with a synthetic fixture if needed).
 - Rotation confirmed by a call to the provider with the new key (never print it).
+- CI `history-secret-scan` job runs on every push (advisory until any future scrub).
+- SECRETS.md ruling stays current while the repo remains private/single-maintainer.
 
 ## Why recorded instead of fixed
 

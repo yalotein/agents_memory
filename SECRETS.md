@@ -43,13 +43,18 @@ The **working tree is clean** (`scripts/security/scan_secrets.py --tracked --fai
 passes in CI), but `git history` still contains pre-removal material: run
 `python scripts/security/scan_secrets.py --refs HEAD --fail-on-defaults` and you will see
 findings (65 at review time: a live-shaped OpenRouter key in three blobs, valid JWTs in a
-historical plan doc). Remediation is **owner-gated and destructive** — tracked as M5 in
-[`docs/plans/2026-09-04-review-and-fix/`](docs/plans/2026-09-04-review-and-fix/) and detailed in
-[`docs/issues/2026-09-04-git-history-secrets.md`](docs/issues/2026-09-04-git-history-secrets.md):
-(1) rotate the exposed OpenRouter key at the provider (mandatory regardless of any scrub),
-(2) decide scrub-vs-ruling for history, (3) gate CI on the `--refs` scan. Until then, treat
-every historical value as compromised and **do not share this repository outside the trusted
-circle**.
+historical plan doc). **Owner decision 2026-09-04 (ruling, recorded):** history is **retained** — this is a
+private, single-maintainer repository, so the compensating control is **key rotation**, not
+history rewriting. Required remaining actions (tracked as M5 in
+[`docs/plans/2026-09-04-review-and-fix/`](docs/plans/2026-09-04-review-and-fix/), detailed in
+[`docs/issues/2026-09-04-git-history-secrets.md`](docs/issues/2026-09-04-git-history-secrets.md)):
+(1) **rotate the exposed OpenRouter key at the provider** — mandatory regardless of the
+ruling; update `secrets.env` (`RAGFLOW_LLM_API_KEY`) on every machine; (2) the CI
+`history-secret-scan` job scans `--refs HEAD` on every push in **advisory** mode
+(`continue-on-error`) — flip it to a hard gate only if a future scrub makes history clean;
+(3) if the repo ever goes multi-maintainer or public, re-open the scrub question before
+sharing. Until rotation is confirmed, treat every historical value as compromised and **do
+not share this repository outside the trusted circle**.
 
 ## Why a render step (and not just one .env)
 
