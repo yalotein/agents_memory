@@ -196,3 +196,21 @@ once approved. M7 last — it validates the whole.
 - **Verify:** run the new test plus the existing app/hardening suite; report counts.
 
 (M4–M7 detail is authored when those milestones start; M4 blocks M6.)
+
+### M4 — identity unification (owner: dev worker D; files: docs/plans/2026-09-04-review-and-fix/, extensions/auth/, extensions/memory/, extensions/custom_services/langchain_agent/, tests/)
+
+- **Analyze first:** read `extensions/auth/` (GoTrue JWT verify, key minting), the app auth
+  seam in `extensions/custom_services/langchain_agent/app.py`, the memory wedge identity
+  (`extensions/memory/` keymint, `Scope`, server/cli), and the design docs
+  (`docs/architecture/orchestrator.md`, the 2026-06-22 memory-first-flip design).
+- **Decision record** → `identity-unification-decision.md` in this plan folder: options
+  (A: platform principal canonical, `sk_am_` keys map into it; B: separate trust boundaries
+  with a bridge table; C: keep both, document the boundary), the decision, rationale, the
+  canonical scoping term (`thread_id` vs `investigation_id` — one canonical, one alias),
+  and the migration path. Review findings F2 remain advisory input.
+- **Implement the smallest seam:** one identity-resolution helper in `extensions/auth/`
+  consumed by both the app seam and the memory wedge, so any authenticated principal
+  resolves to a single canonical `principal_id` and one scoping vocabulary. No behavior
+  breaks for existing `sk_am_` clients.
+- **Tests:** resolution unit tests (JWT principal, API-key principal → same namespace;
+  alias handling); full suite green.
