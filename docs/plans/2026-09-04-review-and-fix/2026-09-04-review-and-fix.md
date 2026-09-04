@@ -1,6 +1,6 @@
 # Review & Fix — harden and perfect the repo (2026-09-04)
 
-**Status:** in_progress · **Branch:** `review-and-fix` · **Tracker:** [`2026-09-04-review-and-fix.track.yaml`](2026-09-04-review-and-fix.track.yaml)
+**Status:** completed · **Branch:** `review-and-fix` · **Tracker:** [`2026-09-04-review-and-fix.track.yaml`](2026-09-04-review-and-fix.track.yaml)
 
 ## Trigger and authority
 
@@ -181,7 +181,22 @@ once approved. M7 last — it validates the whole.
   Suite: **171 passed / 20 skipped / 0 failed** (`-m "not e2e"`), full run 178 passed /
   24 skipped; ruff 0 errors. `component-status.md` + `orchestrator.md` updated: /agent =
   🟡 minimal real slice, LLM/LangGraph body 📐 design-only.
-- [ ] M7 deployment validation — next.
+- [x] 2026-09-04 — M7 done (worker F, evidence below): **PASS 3/3 surfaces** against the
+  live Pigsty-derived Supabase (Apple container: Kong :8000 + PG :5436; secrets sourced from
+  the stack's env files, used never printed). Surface 1 agent app: booted canonical module on
+  :8009 with real DSN → authenticated `POST /agent` persisted ("favorite color is teal-<ts>")
+  and a second request recalled it (`session_id == thread_id` proving the M4 alias);
+  stopped cleanly. Surface 2 memory wedge: authenticated `/provision-key` minted an `sk_am_`
+  key with tenant==user==JWT sub (same canonical namespace); record → recall → forget via
+  the `investigation_id` alias path; redaction verified at store level (flag-based contract).
+  Surface 3 A2A fleet: docker started via `open -a Docker`; compose file rendered to /tmp
+  (committed long-form `env_file` needs compose ≥2.24.1, host has 2.15.1 — no repo change);
+  `test_real_a2a.py` **7 passed**, `down -v` clean. Created and kept on the deployment:
+  `agents_memory` database + `am_migrate`/`am_app` roles + migrations 0001–0003 (nothing
+  pre-existed) and one pg_hba line for the new DB (backup `pg_hba.conf.m7bak`). Cleanup
+  verified: throwaway GoTrue user deleted (404 after), `sk_am_` key revoked, episode
+  memories forgotten (0 active m7-* rows), temp cred files removed. Evidence:
+  [`../../usage/2026-09-04-m7-deployment-validation.md`](../../usage/2026-09-04-m7-deployment-validation.md).
 
 ### M7 — deployment validation (owner: dev worker F; files: docs/usage/, docs/changelogs/, evidence artifacts; live services only, no repo code changes expected)
 

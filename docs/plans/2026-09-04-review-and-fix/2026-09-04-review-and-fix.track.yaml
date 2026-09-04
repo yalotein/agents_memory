@@ -8,11 +8,11 @@ main:
     executable; lint+test green on fresh install; deploy validated against the Pigsty
     stack
   owner: kimi-code dev worker
-  status: active
-  next_evidence: 'M7: stack up against Pigsty Supabase; M1 walkthrough + memory wedge
-    + A2A fleet exercised with recorded evidence'
+  status: complete
+  next_evidence: All goal milestones M1-M4+M6+M7 complete with recorded evidence;
+    M5 owner-gated outside goal scope
 side_tracks: []
-updated_at: '2026-09-04T00:34:44Z'
+updated_at: '2026-09-04T00:58:23Z'
 plan:
 - step: 'M1 truthful front door: README quickstart + start/stop scripts + drift ledger'
   owner: kimi-code dev worker
@@ -27,7 +27,8 @@ plan:
 - step: M4 identity unification decision (JWT sub vs sk_am_)
   owner: kimi-code dev worker
   status: completed
-- step: 'M5 secrets hygiene: rotate/scrub history + CI gate (owner-gated)'
+- step: 'M5 secrets hygiene: rotate/scrub history + CI gate (owner-gated, outside
+    goal scope)'
   owner: kimi-code dev worker
   status: pending
 - step: M6 minimal orchestrator slice behind POST /agent
@@ -35,4 +36,4 @@ plan:
   status: completed
 - step: M7 deployment validation against Pigsty stack
   owner: kimi-code dev worker
-  status: in_progress
+  status: completed

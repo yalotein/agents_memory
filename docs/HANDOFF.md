@@ -32,6 +32,16 @@ center is missing and the README quickstart cannot be followed from a fresh clon
 - Remaining: **M7 deployment validation** (next) and **M5 secrets hygiene** (owner-gated —
   needs explicit go-ahead; do not start unilaterally).
 
+## Current situation (updated after M7)
+
+- **M7 is done: PASS 3/3** against the live local Pigsty Supabase (Apple container). All
+  goal milestones (M1–M4, M6, M7) are complete with evidence in the plan log + tracker.
+- The local deployment now hosts the platform's `agents_memory` database (roles +
+  migrations applied during M7); one pg_hba line backs it (re-apply if Pigsty rewrites
+  pg_hba — see the M7 changelog).
+- Only **M5 (secrets hygiene: rotation + git-history scrub + CI history gate)** remains,
+  and it is **owner-gated** — destructive, needs explicit go-ahead, outside this goal's scope.
+
 ## Constraints and pickup rules
 
 - Read [`AGENTS.md`](../AGENTS.md) / [`CLAUDE.md`](../CLAUDE.md) first; check
