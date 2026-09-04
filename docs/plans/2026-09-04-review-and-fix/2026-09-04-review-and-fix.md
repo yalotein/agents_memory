@@ -181,7 +181,23 @@ once approved. M7 last — it validates the whole.
   Suite: **171 passed / 20 skipped / 0 failed** (`-m "not e2e"`), full run 178 passed /
   24 skipped; ruff 0 errors. `component-status.md` + `orchestrator.md` updated: /agent =
   🟡 minimal real slice, LLM/LangGraph body 📐 design-only.
-- [ ] M7 deployment validation.
+- [ ] M7 deployment validation — next.
+
+### M7 — deployment validation (owner: dev worker F; files: docs/usage/, docs/changelogs/, evidence artifacts; live services only, no repo code changes expected)
+
+- **Outcome:** the three working surfaces are exercised against the real Pigsty Supabase
+  deployment with recorded evidence: (1) memory wedge — authenticate, record + recall a
+  memory, then redact it (`forget_memory`) so the shared store is left clean; (2) agent
+  app — `start_all.sh` boots `:8009` with real DSN and an authenticated `POST /agent`
+  persists + recalls; (3) A2A fleet — `docker compose -f docker-compose.test.yml up`,
+  `tests/test_real_a2a.py` green, `down -v`.
+- **Rules:** secrets come from `source scripts/secrets.sh` and are used, never printed or
+  copied into files/evidence (redact URLs to host-only); the shared Pigsty store gets only
+  throwaway-principal data, always redacted afterwards; docker may be started via
+  `open -a Docker` if the daemon is down; if the Pigsty stack is unreachable, record the
+  exact failure and stop — do not fake evidence.
+- **Acceptance evidence:** a dated evidence file under `docs/usage/` (or the changelog)
+  with each surface's commands, redacted outputs, and pass/fail.
 
 ## Dev-worker engineering detail
 
