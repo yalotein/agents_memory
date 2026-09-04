@@ -34,6 +34,7 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from extensions.auth import principal as auth_principal
 from extensions.memory import keymint
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
@@ -123,7 +124,13 @@ class ProvisionKeyRequest(BaseModel):
 # --------------------------------------------------------------------------- #
 
 
-def _run_agent(claims: dict, tenant: dict, message: str, session_id: Optional[str]) -> dict:
+def _run_agent(
+    claims: dict,
+    tenant: dict,
+    message: str,
+    session_id: Optional[str],
+    principal: "auth_principal.Principal",
+) -> dict:
     """Extension point where the LangGraph/RAG orchestrator core plugs in.
 
     In this partial snapshot the agent body (``ragflow/langchain_agent/``) is
@@ -132,15 +139,19 @@ def _run_agent(claims: dict, tenant: dict, message: str, session_id: Optional[st
     explicitly flags that no agent intelligence ran. It never fabricates a
     model answer.
 
-    When the orchestrator lands, replace the body below with a call into the
-    graph — e.g. ``graph.invoke({"messages": [...], "configurable": {...}})``
-    keyed on ``tenant["tenant_id"]`` and ``session_id`` — and return its result.
-    The auth/tenant contract (verified ``claims`` in, ``tenant`` resolved) stays
-    exactly as it is here.
+    ``principal`` is the M4 canonical identity (``principal_id == sub``): the
+    orchestrator core consumes it — and the ``session_id`` (canonical
+    ``thread_id`` alias) — to key memory recall/write via the repo ``Scope``
+    seam. When the orchestrator lands, replace the body below with a call into
+    the graph — e.g. ``graph.invoke({"messages": [...], "configurable":
+    {...}})`` keyed on ``principal.tenant_id`` and ``session_id`` — and return
+    its result. The auth/tenant contract (verified ``claims`` in, ``tenant``
+    resolved, canonical ``principal``) stays exactly as it is here.
     """
     return {
         "tenant_id": tenant["tenant_id"],
         "sub": claims["sub"],
+        "principal_id": principal.principal_id,
         "session_id": session_id,
         "status": "accepted",
         "note": "agent core not wired in this checkout",
@@ -274,7 +285,8 @@ def create_app() -> FastAPI:
         and tenant-scoped, but with no fabricated agent output.
         """
         tenant_record = provisioning.tenant_for(claims)
-        return _run_agent(claims, tenant_record, body.message, body.session_id)
+        principal = auth_principal.principal_from_claims(claims)
+        return _run_agent(claims, tenant_record, body.message, body.session_id, principal)
 
     @app.post("/magic-link")
     def magic_link(body: MagicLinkRequest):

@@ -23,20 +23,20 @@ center is missing and the README quickstart cannot be followed from a fresh clon
   done and verified** (honest README quickstart; fixed start/stop scripts; mcp pinned `<2`;
   ruff gate green; credential-endpoint tests in CI; catch-all error handler fixed with a
   regression test). Evidence: [`docs/changelogs/2026-09-04-review-and-fix-m1-m3.md`](../changelogs/2026-09-04-review-and-fix-m1-m3.md).
-- M4 (identity unification decision) is in progress; M5 is owner-gated (destructive);
-  M6 (minimal orchestrator slice) is blocked on M4; M7 (deployment validation) is last.
+- M4 (identity unification) is **done**: platform principal (JWT `sub`) is canonical,
+  `sk_am_` keys resolve into it, `thread_id` is the canonical scope term — decision record in
+  the plan folder, seam in `extensions/auth/principal.py`, 21 new tests, suite green
+  (164 passed/20 skipped). M5 is owner-gated (destructive); M6 (minimal orchestrator slice)
+  is unblocked and next; M7 (deployment validation) is last.
 
 ## Immediate next actions
 
-1. **M4 identity unification** — write the decision record (JWT `sub` vs `sk_am_`,
-   `thread_id` vs `investigation_id`) in the plan folder, implement the chosen seam, test
-   it. Done when the record exists and the seam's tests pass.
-2. **M6 minimal orchestrator slice** — smallest real agent behind `POST /agent` wired to
-   the memory store. Done when an authenticated chat request persists and recalls a memory
-   through the orchestrator path (e2e test green).
-3. **M7 deployment validation** — bring the stack up against the Pigsty Supabase and
+1. **M6 minimal orchestrator slice** — smallest real agent behind `POST /agent` consuming
+   the M4 principal seam and persisting/recalling memory. Done when an authenticated chat
+   request persists and recalls a memory through the orchestrator path (e2e test green).
+2. **M7 deployment validation** — bring the stack up against the Pigsty Supabase and
    exercise the M1 walkthrough + memory wedge + A2A fleet with recorded evidence.
-4. **M5 (owner-gated)** — secrets rotation + history scrub + CI history-scan gate. Needs
+3. **M5 (owner-gated)** — secrets rotation + history scrub + CI history-scan gate. Needs
    the owner's explicit go-ahead; do not start unilaterally.
 
 ## Constraints and pickup rules

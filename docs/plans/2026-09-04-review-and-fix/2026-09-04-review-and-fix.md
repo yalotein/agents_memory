@@ -143,9 +143,23 @@ once approved. M7 last — it validates the whole.
   via stash. Verified: `tests/` suite 117 passed/3 skipped; integrated re-run with M2's env:
   **143 passed, 20 skipped, 0 failed; ruff 0 errors** (the 2 concurrent-run failures M2 saw
   were these tests pre-fix).
-- [ ] M4 identity decision — next.
+- [x] 2026-09-04 — M4 done (worker D, evidence below): decision record at
+  [`identity-unification-decision.md`](identity-unification-decision.md) — **Option A:
+  platform principal canonical**. GoTrue JWT `sub` is the canonical identity; `sk_am_` API
+  keys resolve *into* it (the data already converges: `keymint.mint_key` is invoked with
+  `tenant=user=sub` and `api_keys` carries a `sub` column). Canonical scoping term
+  `thread_id` (`Scope.investigation_id` already a compat alias); `investigation_id` (MCP
+  surface) and `session_id` (app body) documented edge aliases. Seam implemented:
+  `extensions/auth/principal.py` (`Principal`, `principal_from_claims`,
+  `principal_from_identity`, `resolve_thread_id`, fail-closed), re-exported from
+  `extensions/auth/__init__.py`; app `/agent` resolves the principal from verified claims
+  and passes it into `_run_agent` (documented contract for M6, `principal_id` added to the
+  response); memory MCP server resolves API-key identities to principals and routes
+  `investigation_id` through `resolve_thread_id`. No schema migration; existing `sk_am_`
+  clients and error envelopes unchanged. Verified: new `tests/test_principal.py` (21 tests);
+  suite 143 → **164 passed / 20 skipped, 0 failed**; ruff 0 errors.
 - [ ] M5 secrets hygiene (owner-gated).
-- [ ] M6 orchestrator slice.
+- [ ] M6 orchestrator slice — unblocked by M4.
 - [ ] M7 deployment validation.
 
 ## Dev-worker engineering detail

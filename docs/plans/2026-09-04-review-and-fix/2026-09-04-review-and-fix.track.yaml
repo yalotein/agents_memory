@@ -9,10 +9,10 @@ main:
     stack
   owner: kimi-code dev worker
   status: active
-  next_evidence: 'M4: identity decision record in plan folder + implemented seam with
-    tests'
+  next_evidence: 'M6: e2e test green - authenticated /agent request persists and recalls
+    a memory'
 side_tracks: []
-updated_at: '2026-09-04T00:09:13Z'
+updated_at: '2026-09-04T00:17:18Z'
 plan:
 - step: 'M1 truthful front door: README quickstart + start/stop scripts + drift ledger'
   owner: kimi-code dev worker
@@ -26,13 +26,13 @@ plan:
   status: completed
 - step: M4 identity unification decision (JWT sub vs sk_am_)
   owner: kimi-code dev worker
-  status: in_progress
+  status: completed
 - step: 'M5 secrets hygiene: rotate/scrub history + CI gate (owner-gated)'
   owner: kimi-code dev worker
   status: pending
 - step: M6 minimal orchestrator slice behind POST /agent
   owner: kimi-code dev worker
-  status: pending
+  status: in_progress
 - step: M7 deployment validation against Pigsty stack
   owner: kimi-code dev worker
   status: pending

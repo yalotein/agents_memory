@@ -8,6 +8,11 @@ This wires the two halves built in T1 and T2/T3 together:
   client-supplied value — is what scopes the memory. Keys are hashed at rest in
   ``agents_memory.api_keys``; the lookup is keyed by hash. No Supabase user-JWT
   is ever in this path (``gotrue.py``/``jwt_verify.py`` are not imported).
+  Per the M4 identity-unification decision, ``KeyResolver.resolve_principal``
+  further maps the verified identity onto the canonical
+  :class:`~extensions.auth.principal.Principal` (``principal_id = tenant``;
+  provisioned keys carry ``tenant == user == sub``, the GoTrue ``sub`` namespace
+  the app seam resolves to) — one principal namespace across both planes.
 * **Store (T2/T3).** Each tool delegates to :class:`~extensions.memory.repo.MemoryRepo`,
   scoped by ``Scope(identity.tenant, identity.user, investigation_id)`` — so a
   missed scope dimension is structurally impossible and a cross-tenant call
@@ -51,6 +56,7 @@ from extensions.auth.apikey import (
     KeyStatus,
     verify_key,
 )
+from extensions.auth.principal import Principal, principal_from_identity, resolve_thread_id
 
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .errors import (
@@ -129,6 +135,17 @@ class KeyResolver:
         """
         return verify_key(presented_key or "", self._lookup, prefix=self._prefix)
 
+    def resolve_principal(self, presented_key: str | None) -> Principal:
+        """Resolve ``presented_key`` to the M4 canonical :class:`Principal`.
+
+        Thin composition of :meth:`resolve` (unchanged key verification) with
+        :func:`extensions.auth.principal.principal_from_identity`. For keys
+        provisioned via the app seam, ``principal_id == tenant == user ==
+        sub`` — the same canonical namespace a GoTrue-JWT principal resolves
+        to, so both identity planes address one memory namespace.
+        """
+        return principal_from_identity(self.resolve(presented_key))
+
 
 # ---------------------------------------------------------------------------
 # Error envelope helpers — every tool returns the closed shape on failure.
@@ -190,12 +207,24 @@ def _guard(
 
 
 def _scope(identity: Identity, investigation_id: str) -> Scope:
-    """Build the investigation scope from the *authenticated* identity."""
+    """Build the investigation scope from the *authenticated* identity.
+
+    ``investigation_id`` is the edge alias for the canonical ``thread_id``
+    (M4 identity-unification decision); :func:`resolve_thread_id` performs the
+    alias resolution and ``Scope`` still owns UUID/format validation. An empty
+    id is passed through untouched so the ``VALIDATION_ERROR`` contract for a
+    bad scope is unchanged.
+    """
+    thread_id = (
+        resolve_thread_id(investigation_id=investigation_id)
+        if investigation_id and str(investigation_id).strip()
+        else investigation_id
+    )
     return Scope(
         tenant=identity.tenant,
         user_id=identity.user,
         namespace="investigation",
-        thread_id=investigation_id,
+        thread_id=thread_id,
     )
 
 
