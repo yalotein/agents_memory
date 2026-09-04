@@ -39,8 +39,13 @@ center is missing and the README quickstart cannot be followed from a fresh clon
 - The local deployment now hosts the platform's `agents_memory` database (roles +
   migrations applied during M7); one pg_hba line backs it (re-apply if Pigsty rewrites
   pg_hba — see the M7 changelog).
-- Only **M5 (secrets hygiene: rotation + git-history scrub + CI history gate)** remains,
-  and it is **owner-gated** — destructive, needs explicit go-ahead, outside this goal's scope.
+- **Wrap-up pass done**: live-run script fixes (start_all warns instead of failing without
+  RAGFlow; REPO_ROOT and set -e bugs), `testing-and-development.md` brought current, and
+  remaining work carved into `docs/issues/` (git-history secrets brief, ruff upgrade).
+- **Next pickup**: M5 needs the owner — rotate the exposed OpenRouter key, decide
+  scrub-vs-ruling, gate CI on the refs scan
+  ([`docs/issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)).
+  Then review `git log main..review-and-fix` (10 commits) and merge when ready.
 
 ## Constraints and pickup rules
 

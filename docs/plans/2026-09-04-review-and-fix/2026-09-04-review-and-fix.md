@@ -158,7 +158,7 @@ once approved. M7 last — it validates the whole.
   `investigation_id` through `resolve_thread_id`. No schema migration; existing `sk_am_`
   clients and error envelopes unchanged. Verified: new `tests/test_principal.py` (21 tests);
   suite 143 → **164 passed / 20 skipped, 0 failed**; ruff 0 errors.
-- [ ] M5 secrets hygiene (owner-gated).
+- [ ] M5 secrets hygiene (owner-gated) — detailed owner brief: [`../../issues/2026-09-04-git-history-secrets.md`](../../issues/2026-09-04-git-history-secrets.md); exposure now also documented in SECRETS.md.
 - [x] 2026-09-04 — M6 done (worker E, evidence below): `POST /agent` now runs a real
   memory-owning step. New `extensions/custom_services/langchain_agent/orchestrator.py`:
   `run_agent_step(principal, thread_id, message, repo)` — recall scoped

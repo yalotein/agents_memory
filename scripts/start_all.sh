@@ -1,7 +1,8 @@
 #!/bin/bash
-# 启动 LangChain Agent
+# 启动 LangChain Agent（memory slice）
 #
-# 前置条件: 需要先手动启动 RAGFlow 后端和 MCP 服务
+# RAGFlow 后端/MCP 服务为可选项：仅在需要检索/RAG 能力时启动；
+# Agent 的 memory slice 无需它们即可运行。
 #
 # 使用方式:
 #   bash scripts/start_all.sh
@@ -16,7 +17,10 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # 项目路径（自动计算 repo 根目录，可用环境变量覆盖）
-REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+if [ -z "$REPO_ROOT" ]; then
+    REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fi
 RAGFLOW_DIR="${RAGFLOW_DIR:-$REPO_ROOT/ragflow}"
 AGENT_DIR="${AGENT_DIR:-$REPO_ROOT/extensions/custom_services/langchain_agent}"
 
@@ -83,38 +87,21 @@ check_service() {
 # 显示前置条件
 echo -e "\n${BLUE}前置条件检查:${NC}"
 
-# 1. 检查 RAGFlow 后端
+# 1. 检查 RAGFlow 后端（可选：仅检索路径需要；memory slice 无需）
 echo -n "检查 RAGFlow 后端 (9380)... "
 if ! check_service "RAGFlow 后端" "http://127.0.0.1:9380/v1/system/version"; then
-    echo -e "\n${RED}错误: RAGFlow 后端未运行${NC}"
-    echo ""
-    echo "请先启动 RAGFlow 后端:"
-    echo -e "${YELLOW}cd $RAGFLOW_DIR${NC}"
-    echo -e "${YELLOW}source \"\$CONDA_ACTIVATE\" \"\$CONDA_ENV\"  # 或: conda activate \$CONDA_ENV${NC}"
-    echo -e "${YELLOW}export PYTHONPATH=\$(pwd)${NC}"
-    echo -e "${YELLOW}bash docker/launch_backend_service.sh${NC}"
-    echo ""
-    exit 1
+    echo -e "${YELLOW}警告: RAGFlow 后端未运行 — 检索/RAG 能力不可用，但 Agent 的 memory slice 仍可启动。${NC}"
+    echo -e "${YELLOW}如需 RAGFlow: cd $RAGFLOW_DIR && bash docker/launch_backend_service.sh${NC}"
 fi
 
-# 2. 检查 MCP 服务
+# 2. 检查 MCP 服务（可选：同上）
 echo -n "检查 MCP 服务 (9382)... "
 if ! check_service "MCP 服务" "http://127.0.0.1:9382/mcp/"; then
-    echo -e "\n${RED}错误: MCP 服务未运行${NC}"
-    echo ""
-    echo "请先启动 MCP 服务:"
-    echo -e "${YELLOW}cd $RAGFLOW_DIR${NC}"
-    echo -e "${YELLOW}python -u mcp/server/server.py \\${NC}"
-    echo -e "${YELLOW}  --base-url http://127.0.0.1:9380 \\${NC}"
-    echo -e "${YELLOW}  --host 127.0.0.1 \\${NC}"
-    echo -e "${YELLOW}  --port 9382 \\${NC}"
-    echo -e "${YELLOW}  --mode self-host \\${NC}"
-    echo -e "${YELLOW}  --api-key ragflow-mcp-test-token${NC}"
-    echo ""
-    exit 1
+    echo -e "${YELLOW}警告: RAGFlow MCP 服务未运行 — RAGFlow 工具调用不可用，但 Agent 的 memory slice 仍可启动。${NC}"
+    echo -e "${YELLOW}如需 MCP: cd $RAGFLOW_DIR && python -u mcp/server/server.py --base-url http://127.0.0.1:9380 --host 127.0.0.1 --port 9382 --mode self-host --api-key ragflow-mcp-test-token${NC}"
 fi
 
-echo -e "\n${GREEN}前置条件满足，开始启动 Agent...${NC}\n"
+echo -e "\n${GREEN}启动 Agent（memory slice；RAGFlow 组件缺失时仅降级检索能力）...${NC}\n"
 
 # 3. 激活环境并启动 Agent（在 repo 根目录运行；pyproject.toml 在这里）
 cd "$REPO_ROOT"
@@ -164,9 +151,9 @@ echo -e "${BLUE}======================================"
 echo -e "   服务状态"
 echo -e "======================================${NC}"
 
-check_service "RAGFlow 后端 (9380)" "http://127.0.0.1:9380/v1/system/version"
-check_service "MCP 服务 (9382)" "http://127.0.0.1:9382/mcp/"
-check_service "Agent (${LANGCHAIN_AGENT_PORT:-8009})" "http://127.0.0.1:${LANGCHAIN_AGENT_PORT:-8009}/health"
+check_service "RAGFlow 后端 (9380)" "http://127.0.0.1:9380/v1/system/version" || true
+check_service "MCP 服务 (9382)" "http://127.0.0.1:9382/mcp/" || true
+check_service "Agent (${LANGCHAIN_AGENT_PORT:-8009})" "http://127.0.0.1:${LANGCHAIN_AGENT_PORT:-8009}/health" || true
 
 echo ""
 echo -e "${GREEN}======================================"

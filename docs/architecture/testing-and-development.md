@@ -1,18 +1,20 @@
 # Testing & Development
 
-> How to actually bring the system up and exercise it. ⚠ The run scripts were made portable in P1
-> (`start_all.sh` derives `REPO_ROOT` and takes `RAGFLOW_DIR`/`CONDA_ENV` overrides; agent on **8009**),
-> but plan/design docs — and `stop_all.sh` — still use machine-specific paths (a previous developer's machine-specific paths)
-> and port 8008; adapt them. See [`component-status.md`](component-status.md) for the full drift list.
+> How to actually bring the system up and exercise it. Current as of the 2026-09-04
+> review-and-fix branch: the run scripts are truthful (`start_all.sh` derives `REPO_ROOT`,
+> launches `python -m extensions.custom_services.langchain_agent` on **8009**, and treats
+> RAGFlow/MCP as optional warnings), and `POST /agent` runs the real memory slice (M6).
+> Older plan docs (2024-12-20) still carry a previous developer's machine-specific paths
+> and port 8008 — treat them as historical context.
 
 ## Dev setup (P1)
 
 A root `pyproject.toml` makes the repo pip-installable. The dev workflow:
 
 ```bash
-pip install -e .[dev]        # core (fastapi, pydantic) + dev (ruff, pytest, pytest-asyncio, httpx, pyyaml, uvicorn, redis)
+pip install -e .[dev]        # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn, redis)
 ruff check .                 # lint (ragflow/ excluded via [tool.ruff])
-pytest                       # testpaths = ["tests", "extensions/testing"]; ragflow/ excluded
+pytest                       # testpaths = ["tests", "extensions/testing", "extensions/custom_services/langchain_agent"]; ragflow/ excluded
 ```
 
 Installing the package makes the hardening modules importable as
@@ -35,28 +37,26 @@ source scripts/secrets.sh       # export everything + render ragflow/conf/local.
 
 There are **two distinct test paths**. They are independent; pick the one your task needs.
 
-## Path A — single LangChain agent + vendored RAGFlow (the RAG path)
+## Path A — the agent + memory slice (was: single LangChain agent + vendored RAGFlow)
 
-Exercises Layer 2 → Layer 3: the (📐 absent) orchestrator calling RAGFlow via MCP.
+Exercises the M6 orchestrator slice: `POST /agent` recalls and records memories scoped to
+the authenticated principal. Retrieval via RAGFlow is optional and layered on top.
 
 ```bash
-# Preconditions: RAGFlow backend (:9380) and MCP server (:9382) must already be running.
-bash scripts/start_all.sh          # checks :9380 + :9382, then launches the LangChain agent on :8009
+bash scripts/start_all.sh          # launches the agent on :8009 (RAGFlow absent → warning, not failure)
 export JWT=...                      # a Supabase JWT (see scripts/supabase_login.py)
 python scripts/chat_with_agent.py   # CLI → POST {AGENT_URL}/agent with Authorization: Bearer $JWT
-bash scripts/stop_all.sh           # pkill agents + docker compose down
+bash scripts/stop_all.sh           # stops the agent it started (pidfile); --with-ragflow also tears down RAGFlow
 ```
 
-Reality check:
-- `start_all.sh` does **not** start Docker/RAGFlow/MCP (despite `QUICK_START.md` saying so). It
-  precondition-checks them (`/v1/system/version`, `/mcp/`), `exit 1`s if down, then `nohup`-launches
-  `python -m langchain_agent` on **8009** — but no top-level `langchain_agent` package with a runnable
-  `__main__` exists in this checkout (only the hardening submodules under
-  `extensions.custom_services.langchain_agent`), so this only works once the orchestrator is
-  vendored/written.
-- The real agent `/health` returns `{"ok": true}` (distinct from the demo agent's
-  `{"status":"healthy"}`).
-- `chat_with_agent.py` can pre-create a `chat_sessions` row via Supabase PostgREST.
+Behavior notes:
+- `start_all.sh` precondition-checks RAGFlow (`:9380`) and MCP (`:9382`) and prints
+  how-to-start hints when they are down, but **still launches the agent** — the memory
+  slice does not need them.
+- The agent `/health` returns `{"status": "ok", "service": "langchain-agent"}`; a real
+  memory store needs `AGENTS_MEMORY_DSN` (without it, `/agent` returns a closed 500
+  envelope saying the memory store is not configured).
+- With RAGFlow up, retrieval/RAG capabilities light up on the same endpoint.
 
 ## Path B — 3-node A2A demo fleet (the multi-agent path)
 
@@ -123,9 +123,12 @@ truth. (For the *plan-writing convention* going forward, see [`../plans/README.m
 
 ## Top gotchas
 
-- Adapt a previous developer's machine-specific paths paths; the repo is at `$REPO_ROOT`.
-- Agent port is **8009**, not the docs' 8008. Kong (Supabase) also uses 8000 — watch the collision.
-- `demo_agent/sql/init.sql` uses MySQL-style inline `INDEX` → invalid Postgres DDL (init will fail).
-- A2A example in `REAL_TESTING_SUMMARY.md` uses key `ragflow-mcp-test-token`, which lacks the
-  `sk_a2a_` prefix and would be `401`-rejected by the demo server.
+- Older plan docs (2024-12-20) use a previous developer's machine-specific paths and port
+  8008 — the live agent port is **8009**; Kong (Supabase) uses 8000. Derive paths from the
+  repo root, not from doc examples.
+- `pytest` needs `AGENTS_MEMORY_DSN` for the DB-backed suites; without it those tests skip
+  by design (root `conftest.py`). The CI `memory-gates` job runs them for real.
+- `docker-compose.test.yml` uses long-form `env_file`, which requires Docker Compose
+  **≥ 2.24.1** (recorded during M7 validation; see
+  [`../changelogs/2026-09-04-deployment-validation-m7.md`](../changelogs/2026-09-04-deployment-validation-m7.md)).
 - Resolve the RAGFlow embedding-bind blocker before expecting real retrieval (`todo.md`).

@@ -37,6 +37,20 @@ source scripts/secrets.sh
 It `return`s nonzero if `secrets.env` is missing (it never `exit`s your shell), and is safe to source
 under both bash and POSIX sh.
 
+## Known exposure — secrets in git history (2026-09-04)
+
+The **working tree is clean** (`scripts/security/scan_secrets.py --tracked --fail-on-defaults`
+passes in CI), but `git history` still contains pre-removal material: run
+`python scripts/security/scan_secrets.py --refs HEAD --fail-on-defaults` and you will see
+findings (65 at review time: a live-shaped OpenRouter key in three blobs, valid JWTs in a
+historical plan doc). Remediation is **owner-gated and destructive** — tracked as M5 in
+[`docs/plans/2026-09-04-review-and-fix/`](docs/plans/2026-09-04-review-and-fix/) and detailed in
+[`docs/issues/2026-09-04-git-history-secrets.md`](docs/issues/2026-09-04-git-history-secrets.md):
+(1) rotate the exposed OpenRouter key at the provider (mandatory regardless of any scrub),
+(2) decide scrub-vs-ruling for history, (3) gate CI on the `--refs` scan. Until then, treat
+every historical value as compromised and **do not share this repository outside the trusted
+circle**.
+
 ## Why a render step (and not just one .env)
 
 Consumers read secrets three different ways:
@@ -65,6 +79,15 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 - `OPENAI_API_KEY` — OpenAI key (Supabase Studio SQL assistant + any OpenAI-backed features).
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY` — your **hosted** Supabase project URL + anon key. Used by the
   provisioning/chat `scripts/*.py`.
+
+**Memory store (you must supply — added 2026-09-04):**
+
+- `AGENTS_MEMORY_DSN` — Postgres DSN for the memory wedge / orchestrator slice, `am_app` role
+  (DML only, pinned `search_path`). Used by `extensions/memory/` and the `/agent` path; without
+  it the DB-backed tests skip and `/agent` returns a closed 500.
+- `AGENTS_MEMORY_MIGRATE_DSN` — same database, `am_migrate` role (DDL); used only by
+  `python -m extensions.memory.migrate`. Provision roles/schema with
+  `scripts/ci/provision_test_db.sql` as the reference.
 
 **Not in `secrets.env` — the per-user token `SUPABASE_USER_JWT`:** it is an *ephemeral* end-user
 access token (issued at login, ~1h expiry), not set-once infra, so it is resolved at **runtime**, not
