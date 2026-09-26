@@ -1,11 +1,13 @@
 # RAGFlow v0.27.2 requires Python >=3.13,<3.14.
-# Create this env from the ragflow directory:
-#   conda env create -f environment.yml
+# This file only creates the interpreter. pip cannot apply the attrs override
+# in pyproject.toml, so moodlepy and trio do not resolve. Install the package
+# with uv from this directory after the env exists:
+#   conda activate ragflow
+#   UV_PROJECT_ENVIRONMENT="$CONDA_PREFIX" uv sync --frozen --inexact --python "$CONDA_PREFIX/bin/python"
+#   uv pip install --python "$CONDA_PREFIX/bin/python" -e . --no-deps
 name: ragflow
 channels:
   - conda-forge
 dependencies:
   - python=3.13
   - pip
-  - pip:
-      - -e .

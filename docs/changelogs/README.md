@@ -19,6 +19,7 @@ and why **without reading the full diff**.
 
 ## Also in this folder
 
+- [2026-09-26-ragflow-uv-sync.md](2026-09-26-ragflow-uv-sync.md)
 - [2026-09-26-demo-psycopg2-python-313.md](2026-09-26-demo-psycopg2-python-313.md)
 - [2026-09-26-docs-folder-indexes.md](2026-09-26-docs-folder-indexes.md)
 - [2026-09-26-ragflow-v0.27.2.md](2026-09-26-ragflow-v0.27.2.md)
