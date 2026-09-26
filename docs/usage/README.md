@@ -22,3 +22,7 @@ the relevant file here in the same change.
 > a flow to a user. Known front-door breakage is tracked in
 > [`../issues/`](../issues/README.md) and the review at
 > [`../review/2026-09-04-codespace-review/`](../review/2026-09-04-codespace-review/README.md).
+
+## Also in this folder
+
+- [2026-09-04-m7-deployment-validation.md](2026-09-04-m7-deployment-validation.md)

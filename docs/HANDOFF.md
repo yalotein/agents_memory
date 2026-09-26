@@ -22,7 +22,7 @@ center is missing and the README quickstart cannot be followed from a fresh clon
 - Repo organization is in place (thin routers, docs surfaces, tracked plan). **M1–M3 are
   done and verified** (honest README quickstart; fixed start/stop scripts; mcp pinned `<2`;
   ruff gate green; credential-endpoint tests in CI; catch-all error handler fixed with a
-  regression test). Evidence: [`docs/changelogs/2026-09-04-review-and-fix-m1-m3.md`](../changelogs/2026-09-04-review-and-fix-m1-m3.md).
+  regression test). Evidence: [`docs/changelogs/2026-09-04-review-and-fix-m1-m3.md`](changelogs/2026-09-04-review-and-fix-m1-m3.md).
 - M4 (identity unification) is **done**: platform principal (JWT `sub`) is canonical,
   `sk_am_` keys resolve into it, `thread_id` is the canonical scope term.
 - M6 is **done**: `POST /agent` now persists and recalls memory through the orchestrator

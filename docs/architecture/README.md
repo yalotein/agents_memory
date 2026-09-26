@@ -84,3 +84,7 @@ stack (the Pigsty-hosted Supabase, reached over its Kong gateway using `SUPABASE
 These docs were generated from a structured investigation of the `new-update` branch and are
 accurate as of that snapshot. When you change architecture, **update the relevant file here** in
 the same change.
+
+## Also in this folder
+
+- [dependencies.md](dependencies.md)
