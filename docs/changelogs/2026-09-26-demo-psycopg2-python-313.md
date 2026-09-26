@@ -1,17 +1,18 @@
-# 2026-09-26 demo agent psycopg2 on Python 3.13
+# 2026-09-26 demo agent wheels on Python 3.13
 
 ## What changed
 
 `extensions/testing/demo_agent/requirements.demo.txt` pins
-`psycopg2-binary==2.9.11`.
+`psycopg2-binary==2.9.11` and `pydantic==2.11.1`.
 
 ## Why
 
-`2.9.9` has no Python 3.13 wheel, so `conda env create` for `agents-demo`
-cannot finish on 3.13. `2.9.11` ships 3.13 wheels.
+`psycopg2-binary` 2.9.9 has no Python 3.13 wheel. `pydantic` 2.5.3 requires
+`pydantic-core` 2.14.6, which also has no 3.13 wheel and fails to compile.
+FastAPI 0.109 accepts `pydantic` 2.11.1. Both replacements publish 3.13 wheels.
 
 ## Verification
 
-PyPI publishes `psycopg2-binary==2.9.11` wheels for CPython 3.13 on macOS
-arm64 and Linux x86_64. The debate app reinstall on Python 3.13.15 imported
-`psycopg2` 2.9.11 with this same pin.
+`conda env create -f environment.yml` for `agents-demo` on macOS finished on
+Python 3.13.15. The env imported FastAPI, `pydantic` 2.11.1, and `psycopg2`
+2.9.11.

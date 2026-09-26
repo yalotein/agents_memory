@@ -4,7 +4,8 @@
 fastapi==0.109.0
 uvicorn[standard]==0.27.0
 httpx==0.26.0
-pydantic==2.5.3
+# 2.5.3 pulls pydantic-core 2.14.6, which has no Python 3.13 wheel.
+pydantic==2.11.1
 pyyaml==6.0.1
 python-dotenv==1.0.0
 psycopg2-binary==2.9.11
