@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   lint-test:
-    name: lint + test (py3.11)
+    name: lint + test (py3.13)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -24,7 +24,7 @@ jobs:
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install package (editable, with dev extras)
         run: |
@@ -84,7 +84,7 @@ jobs:
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install package (editable, with dev extras)
         run: |
@@ -133,7 +133,7 @@ jobs:
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Scan git history for reachable secrets
         run: python scripts/security/scan_secrets.py --refs HEAD --fail-on-defaults

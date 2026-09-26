@@ -134,8 +134,8 @@ for the full real-vs-design matrix.
 
 ### Prerequisites
 
-- **Tier a:** Docker ≥ 24 (with compose), Docker Compose ≥ v2.26, Python ≥ 3.11
-- **Tier b:** Python ≥ 3.11, an initialized **Supabase-compatible Postgres**
+- **Tier a:** Docker ≥ 24 (with compose), Docker Compose ≥ v2.26, Python 3.13
+- **Tier b:** Python 3.13, an initialized **Supabase-compatible Postgres**
   (Supabase cloud, self-hosted Supabase, or [Pigsty](https://pigsty.cc) all work)
 - **Tier c:** everything above, plus the LangGraph orchestrator core — **absent in this
   snapshot** (design-only; see component-status.md)
