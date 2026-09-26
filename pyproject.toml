@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "agents-memory"
 version = "0.1.0"
 description = "Self-hosted RAG + multi-agent memory platform: vendored RAGFlow engine wrapped by a LangGraph/LangChain orchestrator with A2A agent-to-agent protocol and hardening modules."
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 # Core deps = third-party imports executed at module load by the importable
 # package (extensions/custom_services/langchain_agent/*.py). error_handlers,
 # tracing, and rate_limit import fastapi at module top-level; error_handlers
