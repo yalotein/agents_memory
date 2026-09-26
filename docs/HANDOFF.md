@@ -47,7 +47,15 @@ center is missing and the README quickstart cannot be followed from a fresh clon
   is recorded in SECRETS.md and the CI `history-secret-scan` job runs the refs scan in
   advisory mode on every push
   ([`docs/issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)).
-  Then review `git log main..review-and-fix` (11 commits) and merge when ready.
+  `review-and-fix` is already fast-forwarded into `main`. Do not merge it again.
+
+## Current situation (2026-09-26)
+
+- Work on **`main`**.
+- Vendored RAGFlow is upstream v0.27.2 ([`ragflow/UPSTREAM.md`](../ragflow/UPSTREAM.md)).
+  The conda env is Python 3.13. `ragflow/environment.yml` creates that interpreter;
+  `uv sync --frozen` installs the lock, then `uv pip install -e . --no-deps` installs
+  the tree. pip cannot solve the lock.
 
 ## Constraints and pickup rules
 

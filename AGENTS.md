@@ -41,14 +41,14 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · wirin
 
 ## Repository reality
 
-- **`main` is the canonical branch.** Work in progress happens on short-lived branches off
-  it (currently `review-and-fix`). Older docs claiming "main is empty, target `new-update`"
-  are stale — `new-update` is already merged into `main`.
+- **`main` is the canonical branch.** `review-and-fix` is already fast-forwarded into
+  `main`. Older docs claiming "main is empty, target `new-update`" are stale.
 - **Partial snapshot.** The LangGraph orchestrator core (intended at
   `ragflow/langchain_agent/`; only the hardening modules under
   `extensions/custom_services/langchain_agent/` are present), the Vue frontend, and most of
-  `extensions/a2a/` (only `skills.py` exists) are **not in this checkout**. The upstream
-  RAGFlow v0.21.1 `ragflow/rag/` tree is vendored. The status matrix lists every gap.
+  `extensions/a2a/` (only `skills.py` exists) are **not in this checkout**. Vendored
+  RAGFlow is upstream v0.27.2; see [`ragflow/UPSTREAM.md`](ragflow/UPSTREAM.md). The status
+  matrix lists every gap.
 - **Ports:** the agent runs on `8009` (some old docs say `8008`). RAGFlow API `9380`,
   RAGFlow MCP `9382`; full table in
   [`docs/architecture/repository-layout.md`](docs/architecture/repository-layout.md).
