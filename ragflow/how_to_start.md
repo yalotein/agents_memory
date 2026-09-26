@@ -365,7 +365,7 @@ print(stats)
 
 **📌 相关文档**:
 - [RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md](RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md) - 完整的优化提案文档
-- [langchain_agent/README.md](langchain_agent/README.md) - LangChain Agent 详细文档
-- [langchain_agent/tests/](langchain_agent/tests/) - 测试套件和示例
+- [langchain_agent/README.md](../extensions/custom_services/langchain_agent/README.md) - LangChain Agent 详细文档
+- [langchain_agent/tests/](../extensions/custom_services/langchain_agent/README.md) - 测试套件和示例
 
 **🎉 所有测试 100% 通过！Phase 1-3 完全就绪！**

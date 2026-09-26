@@ -1,10 +1,11 @@
-# RAGFlow requires Python >=3.10,<3.13. Create this env from the ragflow directory
-# so the editable install resolves: conda env create -f environment.yml
+# RAGFlow v0.27.2 requires Python >=3.13,<3.14.
+# Create this env from the ragflow directory:
+#   conda env create -f environment.yml
 name: ragflow
 channels:
   - conda-forge
 dependencies:
-  - python=3.12
+  - python=3.13
   - pip
   - pip:
       - -e .

@@ -13,35 +13,22 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-import json
-
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 
 async def main():
     try:
+        # To access RAGFlow server in `host` mode, you need to attach `api_key` for each request to indicate identification.
+        # async with streamablehttp_client("http://localhost:9382/mcp/", headers={"api_key": "ragflow-fixS-TicrohljzFkeLLWIaVhW7XlXPXIUW5solFor6o"}) as (read_stream, write_stream, _):
+        # Or follow the requirements of OAuth 2.1 Section 5 with Authorization header
+        # async with streamablehttp_client("http://localhost:9382/mcp/", headers={"Authorization": "Bearer ragflow-fixS-TicrohljzFkeLLWIaVhW7XlXPXIUW5solFor6o"}) as (read_stream, write_stream, _):
         async with streamablehttp_client("http://localhost:9382/mcp/") as (read_stream, write_stream, _):
             async with ClientSession(read_stream, write_stream) as session:
                 await session.initialize()
                 tools = await session.list_tools()
                 print(f"{tools.tools=}")
-                datasets = await session.call_tool(name="ragflow_list_datasets", arguments={"page": 1, "page_size": 30})
-                datasets_text = (datasets.content[0].text if datasets.content else "").strip()
-                datasets_json = json.loads(datasets_text) if datasets_text else {}
-                dataset_ids = [d.get("id") for d in (datasets_json.get("data") or []) if isinstance(d, dict) and d.get("id")]
-
-                if not dataset_ids:
-                    raise RuntimeError("No datasets found. Create a dataset in RAGFlow first, then retry.")
-
-                response = await session.call_tool(
-                    name="ragflow_retrieval",
-                    arguments={
-                        "dataset_ids": [dataset_ids[0]],
-                        "document_ids": [],
-                        "question": "Summarize what this dataset is about.",
-                    },
-                )
+                response = await session.call_tool(name="ragflow_retrieval", arguments={"dataset_ids": ["bc4177924a7a11f09eff238aa5c10c94"], "document_ids": [], "question": "How to install neovim?"})
                 print(f"Tool response: {response.model_dump()}")
     except Exception as e:
         print(e)

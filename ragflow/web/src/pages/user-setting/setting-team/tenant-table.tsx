@@ -1,4 +1,21 @@
+/*
+ *  Copyright 2026 The InfiniFlow Authors. All Rights Reserved.
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ */
+
 import { RAGFlowAvatar } from '@/components/ragflow-avatar';
+import { SearchHighlight } from '@/components/search-highlight';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -8,7 +25,10 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { useFetchUserInfo, useListTenant } from '@/hooks/user-setting-hooks';
+import {
+  useFetchUserInfo,
+  useListTenant,
+} from '@/hooks/use-user-setting-request';
 import { formatDate } from '@/utils/date';
 import { ArrowDown, ArrowUp, ArrowUpDown, LogOut } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -60,34 +80,37 @@ const TenantTable = ({ searchTerm }: { searchTerm: string }) => {
 
   const renderSortIcon = () => {
     if (sortOrder === 'asc') {
-      return <ArrowUp className="ml-1 h-4 w-4" />;
+      return <ArrowUp className="size-[1em]" />;
     } else if (sortOrder === 'desc') {
-      return <ArrowDown className="ml-1 h-4 w-4" />;
+      return <ArrowDown className="size-[1em]" />;
     } else {
-      return <ArrowUpDown className="ml-1 h-4 w-4" />;
+      return <ArrowUpDown className="size-[1em]" />;
     }
   };
 
   return (
     <div className="rounded-lg bg-bg-input scrollbar-auto overflow-hidden border border-border-default">
       <Table rootClassName="rounded-lg">
-        <TableHeader>
-          <TableRow>
+        <TableHeader className="bg-bg-title">
+          <TableRow className="hover:bg-bg-title">
             <TableHead className="h-12 px-4">{t('common.name')}</TableHead>
-            <TableHead
-              className="h-12 px-4 cursor-pointer"
-              onClick={toggleSortOrder}
-            >
-              <div className="flex items-center">
+            <TableHead className="h-12 px-4">
+              <div className="flex items-center gap-1">
                 {t('setting.updateDate')}
-                {renderSortIcon()}
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={toggleSortOrder}
+                >
+                  {renderSortIcon()}
+                </Button>
               </div>
             </TableHead>
             <TableHead className="h-12 px-4">{t('setting.email')}</TableHead>
             <TableHead className="h-12 px-4">{t('common.action')}</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody className="bg-bg-base">
           {loading ? (
             <TableRow>
               <TableCell colSpan={4} className="h-24 text-center">
@@ -106,12 +129,14 @@ const TenantTable = ({ searchTerm }: { searchTerm: string }) => {
                     avatar={tenant.avatar}
                     name={tenant.nickname}
                   />
-                  {tenant.nickname}
+                  <SearchHighlight text={tenant.nickname} query={searchTerm} />
                 </TableCell>
                 <TableCell className="p-4">
                   {formatDate(tenant.update_date)}
                 </TableCell>
-                <TableCell className="p-4">{tenant.email}</TableCell>
+                <TableCell className="p-4">
+                  <SearchHighlight text={tenant.email} query={searchTerm} />
+                </TableCell>
                 <TableCell className="p-4">
                   {tenant.role === TenantRole.Invite ? (
                     <div className="flex gap-2">

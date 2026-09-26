@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
 import { FileUploader } from '@/components/file-uploader';
@@ -14,8 +15,8 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { FileMimeType } from '@/constants/common';
+import { TagRenameId } from '@/constants/knowledge';
 import { IModalProps } from '@/interfaces/common';
-import { TagRenameId } from '@/pages/add-knowledge/constant';
 import { NameFormField, NameFormSchema } from '../name-form-field';
 
 export const FormSchema = z.object({
@@ -24,7 +25,15 @@ export const FormSchema = z.object({
 });
 
 export type FormSchemaType = z.infer<typeof FormSchema>;
+
+// Both backends report a duplicate title with the generic data-error code
+// (Python RetCode.DATA_ERROR, Go 102), so the message is matched as well.
+function isDuplicateNameError(ret?: { code?: number; message?: string }) {
+  return ret?.code === 102 && ret.message?.includes('already exists');
+}
+
 export function UploadAgentForm({ hideModal, onOk }: IModalProps<any>) {
+  const { t } = useTranslation();
   const form = useForm<z.infer<typeof FormSchema>>({
     resolver: zodResolver(FormSchema),
     defaultValues: { name: '' },
@@ -32,8 +41,10 @@ export function UploadAgentForm({ hideModal, onOk }: IModalProps<any>) {
 
   async function onSubmit(data: FormSchemaType) {
     const ret = await onOk?.(data);
-    if (ret) {
+    if (ret?.code === 0) {
       hideModal?.();
+    } else if (isDuplicateNameError(ret)) {
+      form.setError('name', { type: 'server', message: t('flow.nameExists') });
     }
   }
 
@@ -41,7 +52,7 @@ export function UploadAgentForm({ hideModal, onOk }: IModalProps<any>) {
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className="space-y-6 w-full text-ellipsis overflow-hidden"
+        className="space-y-6"
         id={TagRenameId}
       >
         <NameFormField></NameFormField>
@@ -53,10 +64,12 @@ export function UploadAgentForm({ hideModal, onOk }: IModalProps<any>) {
               <FormLabel required>DSL</FormLabel>
               <FormControl>
                 <FileUploader
-                  className="w-[calc(100%-40px)] text-ellipsis overflow-hidden"
+                  data-testid="agent-import-file"
+                  className="text-ellipsis overflow-hidden"
                   value={field.value}
                   onValueChange={field.onChange}
                   maxFileCount={1}
+                  showFolderTab={false}
                   accept={{ '*.json': [FileMimeType.Json] }}
                 />
               </FormControl>

@@ -1,95 +1,110 @@
-# =============================================================================
-# SECURITY NOTICE — secrets in this file must be injected at deploy time.
-#
-# RAGFlow loads this file VERBATIM via ruamel.yaml (api/utils/file_utils.py:
-# load_yaml_conf) and does NOT expand ${ENV_VAR} placeholders. (Env expansion
-# only happens in the Docker flow, where docker/entrypoint.sh renders
-# service_conf.yaml.template -> service_conf.yaml at startup.) Because this is a
-# standalone non-Docker dev config read directly by Python, the values below are
-# obviously-fake CHANGEME placeholders, NOT working credentials. You MUST replace
-# each one with the real value before running (or generate this file from the
-# template under Docker). Required secrets and how to set them are documented in
-# conf/SERVICE_CONF_ENV.md.
-#
-# All previously committed literals are COMPROMISED — rotate them at their source
-# (DB/MinIO/ES/OpenSearch/Redis) and do not reuse them.
-# =============================================================================
+general:
+  heartbeat_interval: 3s
 ragflow:
   host: 0.0.0.0
   http_port: 9380
-  # secret_key signs user tokens. A committed/known value is forgeable: anyone
-  # with it can mint valid session tokens. Set a unique random value per
-  # deployment (e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"`).
-  # If left blank the backend auto-generates one per restart, invalidating
-  # existing tokens (frontend appears "not logged in").
-  secret_key: 'CHANGEME-generate-with-secrets.token_urlsafe-48'
 admin:
   host: 0.0.0.0
   http_port: 9381
 mysql:
   name: 'rag_flow'
   user: 'root'
-  password: 'CHANGEME-mysql-password-here'
+  password: 'infini_rag_flow'
   host: 'localhost'
-  port: 5455
+  port: 3306
   max_connections: 900
   stale_timeout: 300
   max_allowed_packet: 1073741824
 minio:
-  user: 'ragflow'                       # LOCAL MOD: dedicated Pigsty MinIO user (additive)
-  password: 'CHANGEME-minio-password-here'   # injected at render from MINIO_PASSWORD
-  host: 'sss.pigsty:9000'               # LOCAL MOD: Pigsty MinIO (HTTPS, self-signed)
-  secure: true                          # LOCAL MOD: Pigsty MinIO serves HTTPS on :9000
-  skip_cert_verify: true                # self-signed sss.pigsty cert
+  user: 'rag_flow'
+  password: 'infini_rag_flow'
+  host: 'localhost:9000'
+  bucket: ''
+  prefix_path: ''
 es:
   hosts: 'http://localhost:1200'
   username: 'elastic'
-  password: 'CHANGEME-elasticsearch-password-here'
+  password: 'infini_rag_flow'
 os:
   hosts: 'http://localhost:1201'
   username: 'admin'
-  password: 'CHANGEME-opensearch-password-here'
+  password: 'infini_rag_flow_OS_01'
+  # Optional hybrid (BM25 + KNN) search tuning. The connector self-provisions the
+  # normalization search pipeline on start-up (requires OpenSearch >= 2.10).
+  # hybrid_search_pipeline: 'ragflow_hybrid_pipeline'
+  # hybrid_search_weights: [0.5, 0.5]   # [text/BM25 leg, vector/KNN leg]
 infinity:
   uri: 'localhost:23817'
+  postgres_port: 5432
   db_name: 'default_db'
+oceanbase:
+  scheme: 'oceanbase' # set 'mysql' to create connection using mysql config
+  config:
+    db_name: 'test'
+    user: 'root@ragflow'
+    password: 'infini_rag_flow'
+    host: 'localhost'
+    port: 2881
 redis:
   db: 1
-  password: 'CHANGEME-redis-password-here'
+  username: ''
+  password: 'infini_rag_flow'
   host: 'localhost:6379'
+nats:
+  host: "localhost"
+  port: 4222
+clickhouse:
+  host: 'localhost'
+  port: 9900
+  user: ragflow
+  password: infini_rag_flow
+  database: ragflow
+otel:
+  host: "localhost"
+  port: 4318
+  secure: false
+  sample_ratio: 1.0
+  stdout: false
+  enable: false
+ingestor:
+  mq_type: 'nats'
+  max_concurrent_workers: 2
+  compiler_pool_size: 0
+file_syncer:
+  max_concurrent_syncs: 5
 user_default_llm:
-  factory: 'OpenRouter'
-  api_key: '{"api_key": "YOUR_OPENROUTER_API_KEY"}'
-  base_url: 'https://openrouter.ai/api/v1'
   default_models:
-    chat_model:
-      name: 'openai/gpt-5.4-mini'            # LOCAL MOD: account-available chat model (qwen/* 404 here)
     embedding_model:
-      name: 'openai/text-embedding-3-small'  # LOCAL MOD: OpenRouter-served embeddings (qwen/* returned data:null)
-    image2text_model:
-      name: 'qwen/qwen3-vl-8b-instruct'      # unchanged; only used for image docs (not the text-ingest path)
-    
-    
-postgres:
-  name: 'postgres'                 # the single shared Supabase database (NOT the schema)
-  user: 'ragflow'                  # dedicated login role provisioned in the Supabase Postgres
-  password: 'CHANGEME-ragflow-pg-password-here'   # overridden at render time from RAGFLOW_PG_PASSWORD
-  host: '127.0.0.1'                # Pigsty Supabase Postgres, loopback
-  port: 5432
-  max_connections: 100
-  stale_timeout: 30
-  # Connection-level schema pin (belt-and-suspenders; role-level ALTER ROLE ... SET search_path is primary).
-  # psycopg2 forwards `options` to the server. Keep BOTH so a stray connection can never touch public.
-  options: '-c search_path=ragflow'
+      name: 'bge-m3'
+      factory: 'xxxx'
+      api_key: 'xxx'
+      base_url: 'http://localhost:6380'
+gcs:
+  bucket: '${GCS_BUCKET:-ragflow}'
+  prefix_path: '${GCS_PREFIX_PATH:-}'
+  endpoint_url: '${GCS_ENDPOINT:-}'
+# postgres:
+#   name: 'rag_flow'
+#   user: 'rag_flow'
+#   password: 'infini_rag_flow'
+#   host: 'postgres'
+#   port: 5432
+#   max_connections: 100
+#   stale_timeout: 30
 # s3:
 #   access_key: 'access_key'
 #   secret_key: 'secret_key'
 #   region: 'region'
+#gcs:
+#  bucket: 'bridgtl-edm-d-bucket-ragflow'
 # oss:
 #   access_key: 'access_key'
 #   secret_key: 'secret_key'
-#   endpoint_url: 'http://oss-cn-hangzhou.aliyuncs.com'
+#   endpoint_url: 'https://s3.oss-cn-hangzhou.aliyuncs.com'
 #   region: 'cn-hangzhou'
 #   bucket: 'bucket_name'
+#   signature_version: 's3'
+#   addressing_style: 'virtual'
 # azure:
 #   auth_type: 'sas'
 #   container_url: 'container_url'
@@ -131,21 +146,21 @@ postgres:
 #     authorization_url: "https://your-oauth-provider.com/oauth/authorize"
 #     token_url: "https://your-oauth-provider.com/oauth/token"
 #     userinfo_url: "https://your-oauth-provider.com/oauth/userinfo"
-#     redirect_uri: "https://your-app.com/v1/user/oauth/callback/oauth2"
+#     redirect_uri: "https://your-app.com/api/v1/auth/oauth/oauth2/callback"
 #   oidc:
 #     display_name: "OIDC"
 #     client_id: "your_client_id"
 #     client_secret: "your_client_secret"
 #     issuer: "https://your-oauth-provider.com/oidc"
 #     scope: "openid email profile"
-#     redirect_uri: "https://your-app.com/v1/user/oauth/callback/oidc"
+#     redirect_uri: "https://your-app.com/api/v1/auth/oauth/oidc/callback"
 #   github:
 #     type: "github"
 #     icon: "github"
 #     display_name: "Github"
 #     client_id: "your_client_id"
 #     client_secret: "your_client_secret"
-#     redirect_uri: "https://your-app.com/v1/user/oauth/callback/github"
+#     redirect_uri: "https://your-app.com/api/v1/auth/oauth/github/callback"
 # authentication:
 #   client:
 #     switch: false
@@ -172,5 +187,3 @@ postgres:
 #  secret_id: 'tencent_secret_id'
 #  secret_key: 'tencent_secret_key'
 #  region: 'tencent_region'
-#  table_result_type: '1'
-#  markdown_image_response_type: '1'

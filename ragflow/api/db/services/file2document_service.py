@@ -15,7 +15,7 @@
 #
 from datetime import datetime
 
-from api.db import FileSource
+from common.constants import FileSource
 from api.db.db_models import DB
 from api.db.db_models import File, File2Document
 from api.db.services.common_service import CommonService
@@ -30,13 +30,13 @@ class File2DocumentService(CommonService):
     @DB.connection_context()
     def get_by_file_id(cls, file_id):
         objs = cls.model.select().where(cls.model.file_id == file_id)
-        return objs
+        return list(objs)
 
     @classmethod
     @DB.connection_context()
     def get_by_document_id(cls, document_id):
         objs = cls.model.select().where(cls.model.document_id == document_id)
-        return objs
+        return list(objs)
 
     @classmethod
     @DB.connection_context()

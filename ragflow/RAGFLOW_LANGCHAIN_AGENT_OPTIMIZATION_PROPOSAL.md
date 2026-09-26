@@ -2520,12 +2520,12 @@ agent = create_enhanced_agent(
 - ✅ **内存模式**: 自动降级后备方案（精确匹配）- 兼容所有环境
 - ✅ **无缝切换**: 自动检测并选择最佳模式
 
-**新增文件**: [vector_cache_v2.py](langchain_agent/vector_cache_v2.py)
+**新增文件**: `langchain_agent/vector_cache_v2.py`
 - 智能降级：Qdrant 可用时优先使用，不可用时自动切换到内存缓存
 - 统一接口：上层代码无需关心底层实现
 - 完全兼容：向后兼容，无需修改现有代码
 
-**更新文件**: [cache_sync.py](langchain_agent/cache_sync.py)
+**更新文件**: `langchain_agent/cache_sync.py`
 - 自动检测并使用最佳缓存模式
 - 优雅处理降级
 
@@ -2583,7 +2583,7 @@ $RAGFLOW_DIR/.venv/bin/python langchain_agent/tests/test_langchain_agent.py
 - `asyncio.Task | None` → `Optional[asyncio.Task]`
 
 #### 5. **增强 Agent Runner** ✅
-- 创建 [enhanced_agent_runner.py](langchain_agent/enhanced_agent_runner.py)
+- 创建 `langchain_agent/enhanced_agent_runner.py`
 - 使用 LangGraph 替代 AgentExecutor
 - 支持所有 Phase 1-3 功能
 
@@ -2605,10 +2605,10 @@ $RAGFLOW_DIR/.venv/bin/python langchain_agent/tests/test_langchain_agent.py
 - 添加 `enable_cache` 参数支持
 
 #### 10. **创建测试套件** ✅
-- [tests/run_mvp_tests.py](langchain_agent/tests/run_mvp_tests.py) - MVP 测试
-- [tests/test_langchain_agent.py](langchain_agent/tests/test_langchain_agent.py) - 功能测试
-- [tests/test_claude_code_integration.py](langchain_agent/tests/test_claude_code_integration.py) - Claude Code 集成
-- [tests/test_real_mcp_integration.py](langchain_agent/tests/test_real_mcp_integration.py) - MCP 集成
+- `langchain_agent/tests/run_mvp_tests.py` - MVP 测试
+- `langchain_agent/tests/test_langchain_agent.py` - 功能测试
+- `langchain_agent/tests/test_claude_code_integration.py` - Claude Code 集成
+- `langchain_agent/tests/test_real_mcp_integration.py` - MCP 集成
 
 #### 11. **所有测试通过** ✅
 - LangChain Agent 功能测试: 6/6

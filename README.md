@@ -8,7 +8,7 @@
 
 [![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-4c1)](docs/architecture/overview.md)
-[![Powered by RAGFlow](https://img.shields.io/badge/Engine-RAGFlow%20v0.21.1-1a73e8)](https://github.com/infiniflow/ragflow)
+[![Powered by RAGFlow](https://img.shields.io/badge/Engine-RAGFlow%20v0.27.2-1a73e8)](https://github.com/infiniflow/ragflow)
 
 [Quick Start](#-quick-start) · [Features](#-features) · [How It Works](#-how-it-works) · [Docs](docs/architecture/README.md) · [Issues](https://github.com/yalotein/agents_memory/issues)
 
@@ -69,7 +69,7 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 | Investigation-grade memory (findings / ruled-out / conclusions) | ❌ | 🟡 temporal graph approximates | ❌ | ❌ | ✅ native memory verbs |
 | Claim provenance (replayable audit chain) | ❌ | 🟡 partial | ❌ | ❌ | ✅ `provenance_for` |
 | Compressed recall (what matters / decided / still open) | ❌ | 🟡 | ❌ | ❌ | ✅ `recall_investigation` |
-| Built-in knowledge base (parsing / chunking / retrieval / chat UI) | ❌ bring your own | ❌ bring your own | 🟡 basic | ❌ bring your own | ✅ RAGFlow v0.21.1 |
+| Built-in knowledge base (parsing / chunking / retrieval / chat UI) | ❌ bring your own | ❌ bring your own | 🟡 basic | ❌ bring your own | ✅ RAGFlow v0.27.2 |
 | Agent workflow canvas (48 operators / templates) | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ |
 | Ready-to-use web UI | ❌ | 🟡 paid cloud | ✅ | ❌ | ✅ |
 | Multi-tenancy + API-key isolation | ✅ cloud | ✅ | 🟡 | ❌ | ✅ built-in, self-hosted |

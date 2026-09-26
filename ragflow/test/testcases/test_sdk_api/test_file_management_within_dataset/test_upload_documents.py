@@ -63,7 +63,7 @@ class TestDocumentsUpload:
             assert document.dataset_id == dataset.id, str(document)
             assert document.name == fp.name, str(document)
 
-    @pytest.mark.p2
+    @pytest.mark.p3
     @pytest.mark.parametrize(
         "file_type",
         ["exe", "unknown"],
@@ -76,16 +76,16 @@ class TestDocumentsUpload:
         with fp.open("rb") as f:
             blob = f.read()
 
-        with pytest.raises(Exception) as excinfo:
+        with pytest.raises(Exception) as exception_info:
             dataset.upload_documents([{"display_name": fp.name, "blob": blob}])
-        assert str(excinfo.value) == f"ragflow_test.{file_type}: This type of file has not been supported yet!", str(excinfo.value)
+        assert str(exception_info.value) == f"ragflow_test.{file_type}: This type of file has not been supported yet!", str(exception_info.value)
 
     @pytest.mark.p2
     def test_missing_file(self, add_dataset_func):
         dataset = add_dataset_func
-        with pytest.raises(Exception) as excinfo:
+        with pytest.raises(Exception) as exception_info:
             dataset.upload_documents([])
-        assert str(excinfo.value) == "No file part!", str(excinfo.value)
+        assert str(exception_info.value) == "No file part!", str(exception_info.value)
 
     @pytest.mark.p3
     def test_empty_file(self, add_dataset_func, tmp_path):
@@ -108,9 +108,9 @@ class TestDocumentsUpload:
         with fp.open("rb") as f:
             blob = f.read()
 
-        with pytest.raises(Exception) as excinfo:
+        with pytest.raises(Exception) as exception_info:
             dataset.upload_documents([{"display_name": "", "blob": blob}])
-        assert str(excinfo.value) == "No file selected!", str(excinfo.value)
+        assert str(exception_info.value) == "No file selected!", str(exception_info.value)
 
     @pytest.mark.p2
     def test_filename_max_length(self, add_dataset_func, tmp_path):
@@ -141,7 +141,7 @@ class TestDocumentsUpload:
             expected_name = fp.name if i == 0 else f"{fp.stem}({i}){fp.suffix}"
             assert document.name == expected_name, str(document)
 
-    @pytest.mark.p2
+    @pytest.mark.p3
     def test_same_file_repeat(self, add_dataset_func, tmp_path):
         dataset = add_dataset_func
         fp = create_txt_file(tmp_path / "ragflow_test.txt")
@@ -175,7 +175,7 @@ class TestDocumentsUpload:
         assert document.dataset_id == dataset.id, str(document)
         assert document.name == fp.name, str(document)
 
-    @pytest.mark.p1
+    @pytest.mark.p3
     def test_multiple_files(self, client, add_dataset_func, tmp_path):
         dataset = add_dataset_func
         expected_document_count = 20

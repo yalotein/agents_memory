@@ -22,9 +22,7 @@ def python_version_validation():
     # Check python version
     required_python_version = (3, 10)
     if sys.version_info < required_python_version:
-        logging.info(
-            f"Required Python: >= {required_python_version[0]}.{required_python_version[1]}. Current Python version: {sys.version_info[0]}.{sys.version_info[1]}."
-        )
+        logging.info(f"Required Python: >= {required_python_version[0]}.{required_python_version[1]}. Current Python version: {sys.version_info[0]}.{sys.version_info[1]}.")
         sys.exit(1)
     else:
         logging.info(f"Python version: {sys.version_info[0]}.{sys.version_info[1]}")
@@ -35,39 +33,25 @@ python_version_validation()
 
 # Download nltk data
 def download_nltk_data():
-    import nltk
     import os
-    
-    # Check if NLTK data already exists
-    nltk_data_dir = os.environ.get('NLTK_DATA', './nltk_data')
-    if not os.path.isabs(nltk_data_dir):
-        # If relative path, make it absolute relative to project base
-        from api.utils.file_utils import get_project_base_directory
-        nltk_data_dir = os.path.join(get_project_base_directory(), nltk_data_dir)
-    
-    # Check if data already exists
-    wordnet_path = os.path.join(nltk_data_dir, 'corpora', 'wordnet')
-    punkt_tab_path = os.path.join(nltk_data_dir, 'tokenizers', 'punkt_tab')
-    
-    wordnet_exists = os.path.exists(wordnet_path)
-    punkt_tab_exists = os.path.exists(punkt_tab_path)
-    
-    if wordnet_exists and punkt_tab_exists:
-        logging.info("NLTK data already exists, skipping download.")
-        return
-    
-    # Only download missing data
-    if not wordnet_exists:
-        nltk.download('wordnet', halt_on_error=False, quiet=True)
-    if not punkt_tab_exists:
-        nltk.download('punkt_tab', halt_on_error=False, quiet=True)
+
+    # NLTK >=3.10 refuses proxied downloads (SSRF guard) unless opted in.
+    os.environ.setdefault("NLTK_ALLOW_PROXIED_URLOPEN", "1")
+
+    import nltk
+
+    # NLTK >=3.8.2 gates the `wordnet` corpus behind the `omw-1.4` package, so
+    # both must be present or tokenization-backed paths raise LookupError.
+    nltk.download("omw-1.4", halt_on_error=False, quiet=True)
+    nltk.download("wordnet", halt_on_error=False, quiet=True)
+    nltk.download("punkt_tab", halt_on_error=False, quiet=True)
 
 
 try:
     from multiprocessing import Pool
+
     pool = Pool(processes=1)
     thread = pool.apply_async(download_nltk_data)
     binary = thread.get(timeout=60)
-except Exception as e:
-    logging.warning(f"Downloading NLTK data failure: {e}")
-    print('\x1b[6;37;41m WARNING \x1b[0m' + "Downloading NLTK data failure.", flush=True)
+except Exception:
+    print("\x1b[6;37;41m WARNING \x1b[0m" + "Downloading NLTK data failure.", flush=True)

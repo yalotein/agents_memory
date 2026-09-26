@@ -15,8 +15,6 @@
 #
 
 
-import json
-
 from mcp.client.session import ClientSession
 from mcp.client.sse import sse_client
 
@@ -36,22 +34,7 @@ async def main():
                 await session.initialize()
                 tools = await session.list_tools()
                 print(f"{tools.tools=}")
-                datasets = await session.call_tool(name="ragflow_list_datasets", arguments={"page": 1, "page_size": 30})
-                datasets_text = (datasets.content[0].text if datasets.content else "").strip()
-                datasets_json = json.loads(datasets_text) if datasets_text else {}
-                dataset_ids = [d.get("id") for d in (datasets_json.get("data") or []) if isinstance(d, dict) and d.get("id")]
-
-                if not dataset_ids:
-                    raise RuntimeError("No datasets found. Create a dataset in RAGFlow first, then retry.")
-
-                response = await session.call_tool(
-                    name="ragflow_retrieval",
-                    arguments={
-                        "dataset_ids": [dataset_ids[0]],
-                        "document_ids": [],
-                        "question": "Summarize what this dataset is about.",
-                    },
-                )
+                response = await session.call_tool(name="ragflow_retrieval", arguments={"dataset_ids": ["ce3bb17cf27a11efa69751e139332ced"], "document_ids": [], "question": "How to install neovim?"})
                 print(f"Tool response: {response.model_dump()}")
 
     except Exception as e:

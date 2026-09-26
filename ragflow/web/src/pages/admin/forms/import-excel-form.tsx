@@ -1,4 +1,3 @@
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   Form,
   FormControl,
@@ -9,13 +8,13 @@ import {
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useCallback, useId, useMemo } from 'react';
+import { useCallback, useId, useMemo, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans, useTranslation } from 'react-i18next';
 import { z } from 'zod';
 
-interface ImportExcelFormData {
-  file: FileList;
+export interface ImportExcelFormData {
+  file: File;
   overwriteExisting: boolean;
 }
 
@@ -31,6 +30,7 @@ export const ImportExcelForm = ({
   onSubmit = () => {},
 }: ImportExcelFormProps) => {
   const { t } = useTranslation();
+  const filePickerRef = useRef<HTMLInputElement | null>(null);
 
   return (
     <Form {...form}>
@@ -43,6 +43,7 @@ export const ImportExcelForm = ({
         <FormField
           control={form.control}
           name="file"
+          // oxlint-disable-next-line typescript/no-unused-vars
           render={({ field: { onChange, value, ...field } }) => (
             <FormItem>
               <FormLabel className="text-sm font-medium">
@@ -50,43 +51,53 @@ export const ImportExcelForm = ({
               </FormLabel>
 
               <FormControl>
-                <Input
-                  type="file"
-                  accept=".xlsx"
-                  className="mt-2 px-3 h-10 bg-bg-input border-border-button file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-bg-accent file:text-text-primary hover:file:bg-bg-accent/80"
-                  onChange={(e) => {
-                    const files = e.target.files;
-                    onChange(files);
+                <button
+                  type="button"
+                  className="
+                    group
+                    w-full h-10 px-2 py-1 flex items-center gap-4 bg-bg-input
+                    rounded-md border-0.5 border-border-button"
+                  onClick={() => {
+                    filePickerRef.current?.click();
                   }}
-                  {...field}
-                />
+                >
+                  <div
+                    className="
+                    h-6 px-2 py-1 flex items-center justify-center text-sm text-text-primary rounded
+                    bg-bg-input border-0.5 border-border-default transition-colors
+                    group-hover:bg-border-button group-focus-visible:bg-border-button"
+                  >
+                    {t('admin.selectFile')}
+                  </div>
+
+                  <span className="text-sm text-text-secondary">
+                    {value ? value.name : t('admin.noFileSelected')}
+                  </span>
+                </button>
               </FormControl>
+
+              <Input
+                type="file"
+                accept=".xlsx"
+                className="hidden"
+                tabIndex={-1}
+                onChange={(e) => {
+                  const files = e.target.files;
+                  onChange(files?.[0]);
+                }}
+                {...field}
+                ref={(ref) => {
+                  filePickerRef.current = ref;
+                  field.ref(ref);
+                }}
+              />
+
               <FormMessage />
             </FormItem>
           )}
         />
 
-        {/* Overwrite checkbox */}
-        <FormField
-          control={form.control}
-          name="overwriteExisting"
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel className="flex items-center gap-2 text-sm font-medium">
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-
-                {t('admin.importOverwriteExistingEmails')}
-              </FormLabel>
-            </FormItem>
-          )}
-        />
-
-        <p className="text-xs text-text-secondary">
+        <p className="text-sm text-text-secondary">
           <Trans
             i18nKey="admin.importFileTips"
             components={{ code: <code /> }}
@@ -105,21 +116,14 @@ function useImportExcelForm() {
   const schema = useMemo(() => {
     return z.object({
       file: z
-        .any()
-        .refine((files) => files && files.length > 0, {
-          message: t('admin.importFileRequired'),
-        })
+        .instanceof(File, { message: t('admin.importFileRequired') })
         .refine(
-          (files) => {
-            if (!files || files.length === 0) return false;
-            const [file] = files;
+          (file) => {
             return (
               file.type ===
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
-              // || file.type === 'application/vnd.ms-excel'
               file.name.endsWith('.xlsx')
             );
-            // || file.name.endsWith('.xls');
           },
           {
             message: t('admin.invalidExcelFile'),
