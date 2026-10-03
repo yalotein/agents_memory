@@ -527,6 +527,62 @@ def by_mistral_ocr(
     return None, None, None
 
 
+def by_docmind(
+    filename,
+    binary=None,
+    from_page=0,
+    to_page=MAXIMUM_PAGE_NUMBER,
+    lang="Chinese",
+    callback=None,
+    pdf_cls=None,
+    parse_method: str = "raw",
+    docmind_llm_name: str | None = None,
+    tenant_id: str | None = None,
+    **kwargs,
+):
+    pdf_parser = None
+    if tenant_id:
+        if not docmind_llm_name:
+            try:
+                from api.db.joint_services.tenant_model_service import ensure_docmind_from_env
+
+                docmind_llm_name = ensure_docmind_from_env(tenant_id)
+            except Exception as e:
+                logging.warning(f"fallback to env docmind: {e}")
+
+        if docmind_llm_name:
+            try:
+                ocr_model_config = resolve_model_config(tenant_id, LLMType.OCR, docmind_llm_name)
+                ocr_model = LLMBundle(tenant_id=tenant_id, model_config=ocr_model_config, lang=lang)
+                pdf_parser = ocr_model.mdl
+                if "vision_model" not in kwargs:
+                    try:
+                        vision_model_config = get_tenant_default_model_by_type(tenant_id, LLMType.VISION)
+                        kwargs["vision_model"] = LLMBundle(tenant_id=tenant_id, model_config=vision_model_config, lang=lang)
+                    except Exception as vlm_err:
+                        logging.info(f"[Docmind] no vision model for tenant; skipping figure description: {vlm_err}")
+                sections, tables = pdf_parser.parse_pdf(
+                    filepath=filename,
+                    binary=binary,
+                    callback=callback,
+                    parse_method=parse_method,
+                    from_page=from_page,
+                    to_page=to_page,
+                    lang=lang,
+                    **kwargs,
+                )
+                return sections, tables, pdf_parser
+            except Exception as e:
+                logging.error(f"Failed to parse pdf via LLMBundle Docmind ({docmind_llm_name}): {e}")
+                if callback:
+                    callback(-1, f"Failed to parse pdf via Docmind ({docmind_llm_name}): {e}")
+                return None, None, None
+
+    if callback:
+        callback(-1, "Docmind not found.")
+    return None, None, None
+
+
 def by_plaintext(filename, binary=None, from_page=0, to_page=MAXIMUM_PAGE_NUMBER, callback=None, **kwargs):
     layout_recognizer = (kwargs.get("layout_recognizer") or "").strip()
     if (not layout_recognizer) or layout_recognizer.replace(" ", "").lower() == "plaintext":
@@ -557,6 +613,7 @@ PARSERS = {
     "paddleocr": by_paddleocr,
     "somark": by_somark,
     "mistral ocr": by_mistral_ocr,
+    "docmind": by_docmind,
     "plaintext": by_plaintext,  # default
 }
 
@@ -1205,6 +1262,7 @@ def chunk(filename, binary=None, from_page=0, to_page=MAXIMUM_PAGE_NUMBER, lang=
             opendataloader_llm_name=opendataloader_llm_name,
             somark_llm_name=parser_model_name,
             mistral_ocr_llm_name=parser_model_name,
+            docmind_llm_name=parser_model_name,
             **kwargs,
         )
         sections = _normalize_section_text_for_rtl_presentation_forms(sections)
@@ -1220,7 +1278,7 @@ def chunk(filename, binary=None, from_page=0, to_page=MAXIMUM_PAGE_NUMBER, lang=
                 section_page_offset=from_page if name in {"mineru", "monkeyocrv2"} else 0,
             )
 
-        if name in ["tcadp", "docling", "mineru", "paddleocr", "opendataloader", "somark", "mistral ocr"]:
+        if name in ["tcadp", "docling", "mineru", "paddleocr", "opendataloader", "somark", "mistral ocr", "docmind"]:
             if int(parser_config.get("chunk_token_num", 0)) <= 0:
                 parser_config["chunk_token_num"] = 0
 

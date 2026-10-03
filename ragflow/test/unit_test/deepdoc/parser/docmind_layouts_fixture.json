@@ -1,0 +1,409 @@
+{
+ "layouts": [
+  {
+   "firstLinesChars": 0,
+   "pos": [
+    {
+     "x": 510,
+     "y": 359
+    },
+    {
+     "x": 968,
+     "y": 359
+    },
+    {
+     "x": 968,
+     "y": 399
+    },
+    {
+     "x": 510,
+     "y": 399
+    }
+   ],
+   "markdownContent": "# Attention Is All You Need  \n\n",
+   "index": 3,
+   "subType": "none",
+   "lineHeight": 0,
+   "text": "Attention Is All You Need\n",
+   "alignment": "center",
+   "type": "title",
+   "pageNum": 0,
+   "uniqueId": "5a49934099b1484d99bcdfe621dc9a14"
+  },
+  {
+   "firstLinesChars": 317,
+   "pos": [
+    {
+     "x": 284,
+     "y": 567
+    },
+    {
+     "x": 1190,
+     "y": 567
+    },
+    {
+     "x": 1190,
+     "y": 805
+    },
+    {
+     "x": 284,
+     "y": 805
+    }
+   ],
+   "markdownContent": "Ashish Vaswani*Noam Shazeer*Niki Parmar*JakobUszkoreit*Google BrainGoogle BrainGoogle ResearchGoogle Researchavaswani@google.comnoam@google.comnikip@google.com   usz@google.comLlion Jones*Aidan N. Gomez* TLukasz Kaiser*Google ResearchUniversity of TorontoGoogle Brain1lion@google.comaidan@cs.toronto.edulukaszkaiser@google.com  \n\n",
+   "index": 5,
+   "subType": "none",
+   "lineHeight": -6,
+   "text": "Ashish Vaswani*Noam Shazeer*Niki Parmar*JakobUszkoreit*Google BrainGoogle BrainGoogle ResearchGoogle Researchavaswani@google.comnoam@google.comnikip@google.com   usz@google.comLlion Jones*Aidan N. Gomez* TLukasz Kaiser*Google ResearchUniversity of TorontoGoogle Brain1lion@google.comaidan@cs.toronto.edulukaszkaiser@google.com\n",
+   "alignment": "left",
+   "type": "multicolumn",
+   "pageNum": 0,
+   "uniqueId": "0bd3b054faea522c4763b7a390e2329e"
+  },
+  {
+   "firstLinesChars": 0,
+   "pos": [
+    {
+     "x": 648,
+     "y": 811
+    },
+    {
+     "x": 842,
+     "y": 811
+    },
+    {
+     "x": 842,
+     "y": 833
+    },
+    {
+     "x": 648,
+     "y": 833
+    }
+   ],
+   "markdownContent": "Illia Polosukhin*\u738b  \n\n",
+   "index": 6,
+   "subType": "none",
+   "lineHeight": 0,
+   "text": "Illia Polosukhin*\u738b\n",
+   "alignment": "center",
+   "type": "text",
+   "pageNum": 0,
+   "uniqueId": "3202c784124a6b4470ecee3ea36d86f7"
+  },
+  {
+   "firstLinesChars": 0,
+   "pos": [
+    {
+     "x": 578,
+     "y": 839
+    },
+    {
+     "x": 909,
+     "y": 839
+    },
+    {
+     "x": 909,
+     "y": 862
+    },
+    {
+     "x": 578,
+     "y": 862
+    }
+   ],
+   "markdownContent": "illia.polosukhin@gmail.com  \n\n",
+   "index": 7,
+   "subType": "none",
+   "lineHeight": 0,
+   "text": "illia.polosukhin@gmail.com\n",
+   "alignment": "center",
+   "type": "text",
+   "pageNum": 0,
+   "uniqueId": "828a1bead481fa6621ec0e1387d9b6fb"
+  },
+  {
+   "firstLinesChars": 30,
+   "pos": [
+    {
+     "x": 260,
+     "y": 1448
+    },
+    {
+     "x": 1223,
+     "y": 1448
+    },
+    {
+     "x": 1223,
+     "y": 1668
+    },
+    {
+     "x": 260,
+     "y": 1668
+    }
+   ],
+   "markdownContent": ">*Equal contribution. Listing order is random. Jakob proposed replacing RNNs with self-attention and started the effort to evaluate this idea. Ashish, with Illia, designed and implemented the first Transformer models and has been crucially involved in every aspect of this work. Noam proposed scaled dot-product attention, multi-head attention and the parameter-free position representation and became the other person involved in nearly every detail. Niki designed, implemented, tuned and evaluated countless model variants in our original codebase and tensor2tensor. Llion also experimented with novel model variants, was responsible for our initial codebase, and efficient inference and visualizations. Lukasz and Aidan spent countless long days designing various parts of and implementing tensor2tensor, replacing our earlier codebase, greatly improving results and massively accelerating our research.  \n\n",
+   "index": 11,
+   "subType": "none",
+   "lineHeight": 4,
+   "text": "*Equal contribution. Listing order is random. Jakob proposed replacing RNNs with self-attention and started the effort to evaluate this idea. Ashish, with Illia, designed and implemented the first Transformer models and has been crucially involved in every aspect of this work. Noam proposed scaled dot-product attention, multi-head attention and the parameter-free position representation and became the other person involved in nearly every detail. Niki designed, implemented, tuned and evaluated countless model variants in our original codebase and tensor2tensor. Llion also experimented with novel model variants, was responsible for our initial codebase, and efficient inference and visualizations. Lukasz and Aidan spent countless long days designing various parts of and implementing tensor2tensor, replacing our earlier codebase, greatly improving results and massively accelerating our research.\n",
+   "alignment": "left",
+   "type": "corner_note",
+   "pageNum": 0,
+   "uniqueId": "b6c2b4871187a8fd05502163914b95c5"
+  },
+  {
+   "pos": [
+    {
+     "x": 472,
+     "y": 167
+    },
+    {
+     "x": 999,
+     "y": 167
+    },
+    {
+     "x": 999,
+     "y": 944
+    },
+    {
+     "x": 472,
+     "y": 944
+    }
+   ],
+   "markdownContent": "![](<signed-url-redacted>)",
+   "index": 1,
+   "subType": "none",
+   "text": "Output Probabilities\u4e2aSoftmax Linear Add & Norm Feed Forward Add & Norm Add & Norm Multi-Head Feed Attention Forward\u5c11Nx Add & Norm Nx Add & Norm Masked Multi-Head           Multi-Head Attention            Attention Positional                             Positional Encoding                            Encoding Input Output Embedding         Embedding Inputs          Outputs(shifted right)",
+   "alignment": "center",
+   "type": "figure",
+   "pageNum": 2,
+   "uniqueId": "11fc249cb88d9651aa5dfc2a22d58570"
+  },
+  {
+   "firstLinesChars": 0,
+   "pos": [
+    {
+     "x": 508,
+     "y": 979
+    },
+    {
+     "x": 970,
+     "y": 979
+    },
+    {
+     "x": 970,
+     "y": 1006
+    },
+    {
+     "x": 508,
+     "y": 1006
+    }
+   ],
+   "markdownContent": ">Figure 1: The Transformer - model architecture.  \n\n",
+   "index": 2,
+   "subType": "none",
+   "lineHeight": 0,
+   "text": "Figure 1: The Transformer - model architecture.\n",
+   "alignment": "center",
+   "type": "figure_name",
+   "pageNum": 2,
+   "uniqueId": "deaf5db8648382ee8b1dcbfbb4c494bb"
+  },
+  {
+   "firstLinesChars": 336,
+   "pos": [
+    {
+     "x": 533,
+     "y": 1126
+    },
+    {
+     "x": 1223,
+     "y": 1126
+    },
+    {
+     "x": 1223,
+     "y": 1189
+    },
+    {
+     "x": 533,
+     "y": 1189
+    }
+   ],
+   "markdownContent": "$$ QKT Attention(Q,K,V)=softmax(\u4e00)(1)\u221adk $$  \n\n",
+   "index": 7,
+   "subType": "none",
+   "lineHeight": -21,
+   "text": "QKT Attention(Q,K,V)=softmax(\u4e00)(1)\u221adk\n",
+   "alignment": "center",
+   "type": "formula",
+   "pageNum": 3,
+   "uniqueId": "d6bbef2601fb5ef119adf60d8fd61d91"
+  },
+  {
+   "firstLinesChars": 0,
+   "pos": [
+    {
+     "x": 260,
+     "y": 170
+    },
+    {
+     "x": 1222,
+     "y": 170
+    },
+    {
+     "x": 1222,
+     "y": 253
+    },
+    {
+     "x": 260,
+     "y": 253
+    }
+   ],
+   "markdownContent": ">Table 1: Maximum path lengths, per-layer complexity and minimum number of sequential operations for different layer types. n is the sequence length, d is the representation dimension, k is the kernel size of convolutions and r the size of the neighborhood in restricted self-attention.  \n\n",
+   "index": 1,
+   "subType": "none",
+   "lineHeight": 3,
+   "text": "Table 1: Maximum path lengths, per-layer complexity and minimum number of sequential operations for different layer types. n is the sequence length, d is the representation dimension, k is the kernel size of convolutions and r the size of the neighborhood in restricted self-attention.\n",
+   "alignment": "left",
+   "type": "table_name",
+   "pageNum": 5,
+   "uniqueId": "5f0602ff087ce01fd51652945381f890"
+  },
+  {
+   "numCol": 4,
+   "pos": [
+    {
+     "x": 281,
+     "y": 265
+    },
+    {
+     "x": 1203,
+     "y": 265
+    },
+    {
+     "x": 1203,
+     "y": 452
+    },
+    {
+     "x": 281,
+     "y": 452
+    }
+   ],
+   "markdownContent": "| Layer Type|Complexity per Layer|Sequential|Maximum Path Length|\n| ---|---|---|---|\n|  | |Operations| |\n| Self-Attention|O(n2.d)|0(1)|0(1)|\n| Recurrent|O(n\u00b7d)|O(n)|O(n)|\n| Convolutional|O(k\u00b7n\u00b7d2)|0(1)|O(logk(n))|\n| Self-Attention (restricted)|O(r\u00b7n\u00b7d)|0(1)|O(n/r)|  \n\n",
+   "index": 2,
+   "subType": "none",
+   "text": "| Layer Type|Complexity per Layer|Sequential|Maximum Path Length|\n| ---|---|---|---|\n|  | |Operations| |\n| Self-Attention|O(n2.d)|0(1)|0(1)|\n| Recurrent|O(n\u00b7d)|O(n)|O(n)|\n| Convolutional|O(k\u00b7n\u00b7d2)|0(1)|O(logk(n))|\n| Self-Attention (restricted)|O(r\u00b7n\u00b7d)|0(1)|O(n/r)|\n",
+   "alignment": "center",
+   "type": "table",
+   "numRow": 6,
+   "pageNum": 5,
+   "uniqueId": "623f0a6e5855e157094b031acfc3fd60"
+  },
+  {
+   "firstLinesChars": 0,
+   "pos": [
+    {
+     "x": 110,
+     "y": 761
+    },
+    {
+     "x": 131,
+     "y": 761
+    },
+    {
+     "x": 131,
+     "y": 785
+    },
+    {
+     "x": 110,
+     "y": 785
+    }
+   ],
+   "markdownContent": "\u54c1  \n\n",
+   "index": 0,
+   "subType": "none",
+   "lineHeight": 0,
+   "text": "\u54c1\n",
+   "alignment": "center",
+   "type": "side",
+   "pageNum": 14,
+   "uniqueId": "10d3bd0a094a0c095cba302a1520ec14"
+  }
+ ],
+ "pages": [
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 0
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 1
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 2
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 3
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 4
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 5
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 6
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 7
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 8
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 9
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 10
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 11
+  },
+  {
+   "ImageHeight": 1920,
+   "ImageWidth": 1483,
+   "PageIdCurDoc": 12
+  },
+  {
+   "ImageHeight": 1483,
+   "ImageWidth": 1920,
+   "PageIdCurDoc": 13
+  },
+  {
+   "ImageHeight": 1483,
+   "ImageWidth": 1920,
+   "PageIdCurDoc": 14
+  }
+ ]
+}

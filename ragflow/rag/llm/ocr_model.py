@@ -19,6 +19,7 @@ import os
 from typing import Any, Optional
 
 from deepdoc.parser.mineru_parser import MinerUParser
+from deepdoc.parser.docmind_parser import DocmindParser
 from deepdoc.parser.mistral_parser import MistralParser
 from deepdoc.parser.opendataloader_parser import OpenDataLoaderParser
 from deepdoc.parser.paddleocr_parser import PaddleOCRParser
@@ -405,3 +406,43 @@ class MistralOcrModel(Base, MistralParser):
             to_page=to_page,
             **kwargs,
         )
+
+
+class DocmindOcrModel(Base, DocmindParser):
+    _FACTORY_NAME = "Docmind"
+
+    def __init__(self, key: str | dict, model_name: str, **kwargs):
+        Base.__init__(self, key, model_name, **kwargs)
+        config: dict = {}
+        if isinstance(key, dict):
+            config = key
+        elif key:
+            try:
+                config = json.loads(key)
+            except Exception:
+                config = {}
+        if isinstance(config.get("api_key"), dict):
+            config = config["api_key"]
+        if not isinstance(config, dict):
+            config = {}
+
+        def _resolve(env_key: str, default=""):
+            return config.get(env_key, kwargs.get(env_key, os.environ.get(env_key, default)))
+
+        enhance = _resolve("DOCMIND_LLM_ENHANCEMENT", 0)
+        DocmindParser.__init__(
+            self,
+            access_key_id=_resolve("DOCMIND_ACCESS_KEY_ID"),
+            access_key_secret=_resolve("DOCMIND_ACCESS_KEY_SECRET"),
+            endpoint=_resolve("DOCMIND_ENDPOINT"),
+            llm_enhancement=str(enhance).strip().lower() in {"1", "true", "yes", "on"},
+        )
+
+    def check_available(self) -> tuple[bool, str]:
+        return self.check_installation()
+
+    def parse_pdf(self, filepath, binary=None, callback=None, parse_method: str = "raw", from_page: int = 0, to_page: int = MAXIMUM_PAGE_NUMBER, **kwargs):
+        ok, reason = self.check_available()
+        if not ok:
+            raise RuntimeError(f"Docmind not accessible: {reason}")
+        return DocmindParser.parse_pdf(self, filepath=filepath, binary=binary, callback=callback, parse_method=parse_method, from_page=from_page, to_page=to_page, **kwargs)

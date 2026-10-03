@@ -70,6 +70,7 @@ dependencies = [
     "mini-racer>=0.12.4,<0.13.0",
     "minio==7.2.4",
     "mistralai>=2.7.2,<3.0.0",
+    "alibabacloud-docmind-api20220711>=1.4.15,<2.0.0",
     "mysql-connector-python>=9.0.0,<10.0.0",
     "moodlepy>=0.23.0",
     "mypy-boto3-s3==1.40.26",

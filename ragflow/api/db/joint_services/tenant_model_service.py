@@ -24,6 +24,8 @@ from common.constants import (
     ModelTypeBinary,
     MINERU_DEFAULT_CONFIG,
     MINERU_ENV_KEYS,
+    DOCMIND_DEFAULT_CONFIG,
+    DOCMIND_ENV_KEYS,
     MISTRAL_OCR_DEFAULT_CONFIG,
     MISTRAL_OCR_ENV_KEYS,
     OPENDATALOADER_DEFAULT_CONFIG,
@@ -589,4 +591,13 @@ def ensure_mistral_ocr_from_env(tenant_id: str) -> str | None:
         "Mistral OCR",
         "mistral-ocr-latest",
         _collect_env_config(MISTRAL_OCR_ENV_KEYS, MISTRAL_OCR_DEFAULT_CONFIG),
+    )
+
+
+def ensure_docmind_from_env(tenant_id: str) -> str | None:
+    return _ensure_ocr_provider_from_env(
+        tenant_id,
+        "Docmind",
+        "docmind-layout",
+        _collect_env_config(DOCMIND_ENV_KEYS, DOCMIND_DEFAULT_CONFIG),
     )
