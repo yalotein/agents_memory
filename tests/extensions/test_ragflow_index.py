@@ -122,3 +122,171 @@ class TestTenantValidation:
 
         with pytest.raises(ValueError, match="tenant"):
             idx.search(tenant="", question="hello")
+
+
+# ---------------------------------------------------------------------------
+# httpx upsert path — parse must be triggered explicitly
+# ---------------------------------------------------------------------------
+
+
+class _Resp:
+    """Minimal httpx.Response stand-in."""
+
+    def __init__(self, payload: dict, status_code: int = 200) -> None:
+        self._payload = payload
+        self.status_code = status_code
+
+    def json(self) -> dict:
+        return self._payload
+
+    def raise_for_status(self) -> None:
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+class _FakeClient:
+    """Scripts responses per exact (method, path); records every call."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, dict]] = []
+        self._scripts: dict[tuple[str, str], list[_Resp]] = {}
+
+    def script(self, method: str, path: str, responses: list[_Resp]) -> _FakeClient:
+        self._scripts[(method, path)] = list(responses)
+        return self
+
+    def _dispatch(self, method: str, path: str, **kwargs: object) -> _Resp:
+        self.calls.append((method, path, kwargs))
+        queue = self._scripts.get((method, path))
+        if not queue:
+            raise AssertionError(f"unscripted/exhausted call: {method} {path}")
+        return queue.pop(0)
+
+    def post(self, path: str, **kwargs: object) -> _Resp:
+        return self._dispatch("POST", path, **kwargs)
+
+    def get(self, path: str, **kwargs: object) -> _Resp:
+        return self._dispatch("GET", path, **kwargs)
+
+    def put(self, path: str, **kwargs: object) -> _Resp:
+        return self._dispatch("PUT", path, **kwargs)
+
+    def request(self, method: str, path: str, **kwargs: object) -> _Resp:
+        return self._dispatch(method, path, **kwargs)
+
+
+def _make_httpx_index(fake: _FakeClient) -> ragflow_index.RagflowIndex:
+    idx = ragflow_index.RagflowIndex(api_key="sk-test", base_url="http://ragflow.test")
+    assert idx.is_noop is False
+    idx._client = fake
+    return idx
+
+
+class TestUpsertMemoryHttpx:
+    """upsert_memory over the httpx seam triggers parse before polling."""
+
+    def test_upsert_triggers_parse_then_polls_to_done(self) -> None:
+        fake = (
+            _FakeClient()
+            # ensure_dataset: miss then create
+            .script("GET", "/datasets", [_Resp({"code": 0, "data": []})])
+            .script("POST", "/datasets", [_Resp({"code": 0, "data": {"id": "ds-1"}})])
+            # pre-upsert delete probe (docs: []) then status poll (DONE) — same
+            # endpoint, so both responses live in one script queue
+            .script(
+                "GET",
+                "/datasets/ds-1/documents",
+                [
+                    _Resp({"code": 0, "data": {"docs": []}}),
+                    _Resp({"code": 0, "data": {"docs": [{"id": "doc-1", "run": "DONE"}]}}),
+                ],
+            )
+            # upload
+            .script("POST", "/datasets/ds-1/documents", [_Resp({"code": 0, "data": [{"id": "doc-1"}]})])
+            # meta_fields
+            .script("PUT", "/datasets/ds-1/documents/doc-1", [_Resp({"code": 0, "data": True})])
+            # parse trigger
+            .script("POST", "/datasets/ds-1/documents/parse", [_Resp({"code": 0, "data": {"success_count": 1}})])
+        )
+        idx = _make_httpx_index(fake)
+
+        assert idx.upsert_memory(tenant="t-1", event_id="evt-1", text="hello memory") is True
+
+        parse_calls = [c for c in fake.calls if c[0] == "POST" and c[1].endswith("/parse")]
+        assert len(parse_calls) == 1, f"expected exactly one parse trigger, calls={fake.calls}"
+        assert parse_calls[0][2]["json"] == {"document_ids": ["doc-1"]}
+
+    def test_upsert_returns_false_when_parse_trigger_rejected(self) -> None:
+        fake = (
+            _FakeClient()
+            # ensure_dataset: miss then create
+            .script("GET", "/datasets", [_Resp({"code": 0, "data": []})])
+            .script("POST", "/datasets", [_Resp({"code": 0, "data": {"id": "ds-1"}})])
+            .script("GET", "/datasets/ds-1/documents", [_Resp({"code": 0, "data": {"docs": []}})])
+            .script("POST", "/datasets/ds-1/documents", [_Resp({"code": 0, "data": [{"id": "doc-1"}]})])
+            .script("PUT", "/datasets/ds-1/documents/doc-1", [_Resp({"code": 0, "data": True})])
+            .script(
+                "POST",
+                "/datasets/ds-1/documents/parse",
+                [_Resp({"code": 100, "message": "dataset not found"})],
+            )
+        )
+        idx = _make_httpx_index(fake)
+
+        assert idx.upsert_memory(tenant="t-1", event_id="evt-1", text="hello memory") is False
+
+
+# ---------------------------------------------------------------------------
+# ensure_dataset single-flight — concurrent first-touch must create once
+# ---------------------------------------------------------------------------
+
+
+class TestEnsureDatasetConcurrency:
+    """Concurrent ``ensure_dataset`` for the same tenant creates one dataset.
+
+    Regression test: two ``_INDEX_WORKERS`` projection threads raced the
+    lookup-or-create and both created — RAGFlow deduplicated the name to
+    "<name>(1)", writes split across the two datasets, and exact-name lookups
+    (search / parse polling) missed half of them (surfaced live in the team
+    shared-memory gate).
+    """
+
+    def test_concurrent_ensure_dataset_creates_once(self) -> None:
+        import threading
+        import time
+
+        class _SlowResp(_Resp):
+            # Widen the race window so all workers finish the lookup before
+            # any create lands — without single-flight this forces duplicates.
+            def json(self) -> dict:
+                time.sleep(0.02)
+                return super().json()
+
+        fake = (
+            _FakeClient()
+            .script("GET", "/datasets", [_SlowResp({"code": 0, "data": []})])
+            .script("POST", "/datasets", [_Resp({"code": 0, "data": {"id": "ds-1"}})])
+        )
+        idx = _make_httpx_index(fake)
+
+        barrier = threading.Barrier(8)
+        results: list[str | None] = []
+        errors: list[BaseException] = []
+
+        def _worker() -> None:
+            try:
+                barrier.wait(timeout=5)
+                results.append(idx.ensure_dataset("t-1"))
+            except BaseException as exc:
+                errors.append(exc)
+
+        threads = [threading.Thread(target=_worker) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+
+        assert not errors, f"worker errors: {[type(e).__name__ for e in errors]}"
+        assert results == ["ds-1"] * 8, f"results: {results}"
+        creates = [c for c in fake.calls if c[0] == "POST" and c[1] == "/datasets"]
+        assert len(creates) == 1, f"dataset created {len(creates)} times: {fake.calls}"

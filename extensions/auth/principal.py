@@ -19,12 +19,15 @@ point fails closed on missing/empty input.
 
 Canonical contracts (decision record, "Canonical contracts"):
 
-* ``principal_id`` := the GoTrue ``sub``. JWT path: ``principal_id ==
-  tenant_id == user_id == claims["sub"]``. Key path: ``principal_id ==
-  tenant_id == Identity.tenant``, ``user_id == Identity.user``. Provisioned
-  keys are minted with ``tenant == user == sub`` (the app's ``/provision-key``
-  route), so a user's JWT session and their provisioned keys address the SAME
-  memory namespace.
+* ``principal_id`` := the GoTrue ``sub`` — the accountable human. JWT path:
+  ``principal_id == tenant_id == user_id == claims["sub"]``. Key path,
+  personal identity (``Identity.tenant == Identity.user``): the same,
+  ``principal_id == tenant_id == user_id == sub``, so a user's JWT session
+  and their provisioned keys address the SAME memory namespace. Key path,
+  shared-scope identity (``Identity.tenant != Identity.user``, a team key):
+  ``principal_id == user_id == Identity.user`` and
+  ``tenant_id == Identity.tenant`` — the member is the principal, the team is
+  only the memory namespace (team-shared memory, design §4.3).
 * ``thread_id`` is the ONE canonical scoping term; ``investigation_id`` and
   ``session_id`` are edge aliases resolved by :func:`resolve_thread_id` before
   a value ever reaches the repo's :class:`~extensions.memory.repo.Scope`.
@@ -33,7 +36,7 @@ Canonical contracts (decision record, "Canonical contracts"):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Optional
+from typing import Literal
 
 from .apikey import AuthError, Identity
 
@@ -60,10 +63,12 @@ AuthMethod = Literal["jwt", "api_key"]
 class Principal:
     """The one canonical identity every authenticated request resolves to.
 
-    ``principal_id`` is the platform-wide identifier (the GoTrue ``sub``).
-    ``tenant_id``/``user_id`` carry the memory-store namespace dimensions so a
-    caller can build a ``Scope`` without re-deriving them. For provisioned
-    identities all three are the same ``sub``.
+    ``principal_id`` is the platform-wide identifier (the GoTrue ``sub``) —
+    the accountable human. ``tenant_id``/``user_id`` carry the memory-store
+    namespace dimensions so a caller can build a ``Scope`` without re-deriving
+    them. For personal identities (provisioned keys, JWT sessions) all three
+    are the same ``sub``. For a shared-scope (team) key, ``tenant_id`` is the
+    team while ``principal_id``/``user_id`` stay the member's ``sub``.
     """
 
     principal_id: str
@@ -96,28 +101,43 @@ def principal_from_identity(identity: Identity) -> Principal:
     """Resolve a verified ``sk_am_`` key identity to the canonical principal.
 
     ``identity`` is the :class:`Identity` returned by :func:`verify_key` for an
-    ACTIVE key. The key's ``tenant`` is the canonical principal id: provisioned
-    keys carry ``tenant == user == sub``, so they land in exactly the GoTrue
-    ``sub`` namespace a JWT principal for the same account resolves to.
+    ACTIVE key. Two shapes:
+
+    * **Personal** (``Identity.tenant == Identity.user``): provisioned keys
+      land in exactly the GoTrue ``sub`` namespace a JWT principal for the same
+      account resolves to — ``principal_id == tenant_id == user_id``.
+    * **Shared scope** (``Identity.tenant != Identity.user``, a team key): the
+      *member* is the accountable principal, so ``principal_id == user_id ==
+      Identity.user`` and the team is carried only by ``tenant_id``. This is
+      defense-in-depth for any future HTTP route that opts into team scopes —
+      the HTTP front door rejects shared identities in v1 (design §4.3, T11).
     """
     if identity is None:
         raise AuthError("no identity to resolve", reason="missing_identity")
     tenant = str(identity.tenant)
     if not tenant.strip():
         raise AuthError("identity has empty tenant", reason="missing_sub")
+    user = str(identity.user)
+    if tenant != user:
+        return Principal(
+            principal_id=user,
+            tenant_id=tenant,
+            user_id=user,
+            auth_method="api_key",
+        )
     return Principal(
         principal_id=tenant,
         tenant_id=tenant,
-        user_id=str(identity.user),
+        user_id=user,
         auth_method="api_key",
     )
 
 
 def resolve_thread_id(
     *,
-    thread_id: Optional[str] = None,
-    investigation_id: Optional[str] = None,
-    session_id: Optional[str] = None,
+    thread_id: str | None = None,
+    investigation_id: str | None = None,
+    session_id: str | None = None,
 ) -> str:
     """Resolve any scoping alias to the one canonical ``thread_id`` value.
 

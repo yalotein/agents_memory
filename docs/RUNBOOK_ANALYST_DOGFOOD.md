@@ -6,7 +6,7 @@ the memory and provenance actually persist and recall correctly.
 
 This is the wedge acceptance flow from the
 [memory-first design](plans/2026-06-22-memory-first-flip-design.md#success-criteria). Builder-level
-setup detail lives in the [README quickstart](../README.md#mcp-quickstart-run-one-investigation); this
+setup detail lives in the [README quickstart](../README.md#b-memory--provenance-wedge--fully-runnable-); this
 doc is the **analyst's** path and the **expected checks**.
 
 > **No secrets here.** Real values live only in the git-ignored `secrets.env`
@@ -16,10 +16,19 @@ doc is the **analyst's** path and the **expected checks**.
 
 - The Supabase `agents_memory` schema is provisioned (roles `am_migrate` for DDL, `am_app` for
   runtime). Apply/refresh DDL with: `python -m extensions.memory.migrate`.
+- You have a personal `sk_am_…` key. Nothing seeds one — mint it yourself, directly over the
+  runtime DSN (no orchestrator, no Supabase):
+
+  ```bash
+  set -a; . secrets.env; set +a
+  am keys mint --local --identity <analyst-name>
+  ```
+
+  The plaintext prints exactly once, so paste it into `secrets.env` immediately (only the
+  sha256 hash is stored in Postgres).
 - `secrets.env` contains:
   - `AGENTS_MEMORY_DSN` — the runtime `am_app` DSN (`search_path=agents_memory`), held by the server.
-  - `AGENTS_MEMORY_DEMO_KEY` — a seeded `sk_am_…` API key (pilot tenant/user). To mint another, see
-    the README (only the sha256 hash is stored; the plaintext is shown once).
+  - `AGENTS_MEMORY_API_KEY` — the `sk_am_…` key you minted above (there is no seeded/demo key).
 - The MCP `mcp` SDK is installed (`pip install -e .[dev]`).
 
 ## 1. MCP config shape
@@ -50,9 +59,9 @@ recall_investigation, what_have_we_ruled_out, provenance_for, search_corpus
 ## 2. `api_key` usage
 
 `am` is the authenticator. Pass your `sk_am_…` key as the **`api_key` argument on every tool call**
-(it is `AGENTS_MEMORY_DEMO_KEY` in `secrets.env`). The key — never a client-supplied tenant/user —
-determines the `(tenant, user)` your memory is scoped to. For a local single-key run you may instead
-export `AGENTS_MEMORY_API_KEY` and omit the per-call arg.
+(the key you minted in §0, also exported as `AGENTS_MEMORY_API_KEY` in `secrets.env`). The key —
+never a client-supplied tenant/user — determines the `(tenant, user)` your memory is scoped to. For
+a local single-key run you may instead rely on that export and omit the per-call arg.
 
 - A missing/malformed/unknown/revoked key returns the closed `UNAUTHORIZED` envelope
   (`{"error": {...}}`), never a silent empty result.

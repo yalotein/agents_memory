@@ -1,42 +1,44 @@
-# 真实环境测试计划
+# Real Environment Testing Plan
 
-> 创建日期: 2024-12-20
-> 基于反馈: 鸡丁老师的测试建议
+*Translated to English 2026-09-27 per the English-only docs rule; content otherwise unchanged.*
+
+> Created: 2024-12-20
+> Based on feedback: Teacher Jiding's testing suggestions
 >
-> **核心问题**: 当前测试主要为 mock test/unit test，缺乏真实多智能体环境的端到端测试
+> **Core problem**: Current tests are mostly mock tests / unit tests; there is no end-to-end testing in a real multi-agent environment
 
 ---
 
-## 问题分析
+## Problem Analysis
 
-### 当前测试状态
+### Current Test Status
 
-| 测试类型 | 文件 | 状态 | 问题 |
+| Test Type | File | Status | Issues |
 |---------|------|------|------|
-| Unit Tests | `extensions/testing/test_a2a_integration.py` | ✅ 存在 | 使用 TestClient，非真实 HTTP |
-| Integration Tests | `test_a2a_integration.py` | ✅ 存在 | 单进程模拟，非真实多智能体 |
-| E2E Tests | - | ❌ 缺失 | 无真实多智能体环境测试 |
-| 压力测试 | - | ❌ 缺失 | 无并发、限流、熔断测试 |
-| 交互式测试 | - | ❌ 缺失 | 无真实用户交互模拟 |
+| Unit Tests | `extensions/testing/test_a2a_integration.py` | ✅ Present | Uses TestClient, not real HTTP |
+| Integration Tests | `test_a2a_integration.py` | ✅ Present | Single-process simulation, not real multi-agent |
+| E2E Tests | - | ❌ Missing | No real multi-agent environment tests |
+| Stress Testing | - | ❌ Missing | No concurrency, rate-limiting, or circuit-breaker tests |
+| Interactive Testing | - | ❌ Missing | No real user interaction simulation |
 
-### 反馈总结
+### Feedback Summary
 
-1. **真实测试缺失**: pytest 是第一步，但不是终点
-2. **多智能体环境**: 需要真实的多 Agent 环境，不是 mock
-3. **测试场景**: 需要模拟真实的"方案讨论"场景（有来有回的对话）
-4. **可读报告**: 测试报告需要包含 readable 的输出，不仅仅是 results
-5. **版本控制**: 需要定期 commit/push，最好让 AI 自动执行
-6. **Skill 注册**: 新智能体需要快速 onboarding 的文档/skill
+1. **Real tests are missing**: pytest is the first step, but not the end goal
+2. **Multi-agent environment**: Need a real multi-Agent environment, not mocks
+3. **Test scenarios**: Need to simulate a real "proposal discussion" scenario (back-and-forth dialogue)
+4. **Readable reports**: Test reports need readable output, not just results
+5. **Version control**: Need regular commit/push, ideally automated by AI
+6. **Skill registration**: New agents need documentation/skills for fast onboarding
 
 ---
 
-## 测试架构设计
+## Test Architecture Design
 
-### 真实测试环境架构
+### Real Test Environment Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                        Docker 多智能体测试环境                              │
+│                        Docker Multi-Agent Test Environment                  │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                             │
 │  ┌───────────────┐      ┌───────────────┐      ┌───────────────┐           │
@@ -51,7 +53,7 @@
 │         └───────────────────────┼───────────────────────┘                   │
 │                                 ▼                                           │
 │  ┌────────────────────────────────────────────────────────────────────────┐ │
-│  │                       共享基础设施层                                    │ │
+│  │                       Shared Infrastructure Layer                       │ │
 │  │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐  │ │
 │  │  │ PostgreSQL  │  │  Supabase   │  │    Redis    │  │    MinIO    │  │ │
 │  │  │ + pgvector  │  │  (Auth/RLS) │  │ (Cache/Lock)│  │ (Storage)   │  │ │
@@ -59,7 +61,7 @@
 │  └────────────────────────────────────────────────────────────────────────┘ │
 │                                 ▲                                           │
 │  ┌───────────────────────────────┴──────────────────────────────────────┐ │
-│  │                        测试脚本层                                     │ │
+│  │                        Test Script Layer                              │ │
 │  │  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐      │ │
 │  │  │ test_a2a_real.py│  │ test_memory.py   │  │ test_e2e.py     │      │ │
 │  │  └─────────────────┘  └─────────────────┘  └─────────────────┘      │ │
@@ -70,268 +72,268 @@
 
 ---
 
-## 行动计划
+## Action Plan
 
-### Phase 1: 真实多智能体测试环境搭建
+### Phase 1: Build the Real Multi-Agent Test Environment
 
-| 任务 | 负责人 | 描述 | 验收标准 |
+| Task | Owner | Description | Acceptance Criteria |
 |------|--------|------|----------|
-| **1.1 Docker 测试环境** | Claude + 用户 | 创建完整的多智能体 Docker Compose 配置 | - 3+ 个 Agent 容器可同时启动<br>- 每个有独立端口<br>- 共享基础设施连接正常 |
-| **1.2 简化 Agent 实现** | Claude + 用户 | 创建轻量级测试 Agent（不用完整 RAGFlow） | - 可响应 A2A 请求<br>- 有基本记忆层<br>- 有注册的 Skills |
-| **1.3 环境配置** | 用户 | 设置 agents.yaml 配置 | - 所有 Agent 可互相发现<br>- ACL 配置正确 |
-| **1.4 健康检查验证** | Claude + 用户 | 验证所有 Agent 健康状态 | - `/health` 端点响应<br>- `/a2a/agents` 返回正确列表 |
+| **1.1 Docker test environment** | Claude + User | Create a complete multi-agent Docker Compose configuration | - 3+ Agent containers can start simultaneously<br>- Each has its own port<br>- Shared infrastructure connectivity works |
+| **1.2 Simplified Agent implementation** | Claude + User | Create lightweight test Agents (without full RAGFlow) | - Can respond to A2A requests<br>- Has a basic memory layer<br>- Has registered Skills |
+| **1.3 Environment configuration** | User | Set up the agents.yaml configuration | - All Agents can discover each other<br>- ACL configuration is correct |
+| **1.4 Health check verification** | Claude + User | Verify the health status of all Agents | - `/health` endpoint responds<br>- `/a2a/agents` returns the correct list |
 
-### Phase 2: 真实 A2A 通信测试
+### Phase 2: Real A2A Communication Tests
 
-| 任务 | 负责人 | 描述 | 验收标准 |
+| Task | Owner | Description | Acceptance Criteria |
 |------|--------|------|----------|
-| **2.1 点对点通信测试** | Claude | Agent Alpha -> Agent Beta 通信 | - 真实 HTTP 请求成功<br>- ACL 验证正确<br>- 日志完整 |
-| **2.2 链式调用测试** | Claude | Alpha -> Beta -> Gamma 级联调用 | - Trace ID 传递正确<br>- 每步都有日志 |
-| **2.3 并发测试** | Claude + 用户 | 多 Agent 同时调用 | - 无死锁<br>- 响应时间在阈值内 |
-| **2.4 故障测试** | 用户 | Agent 故障场景 | - 超时处理正确<br>- 错误信息清晰 |
+| **2.1 Point-to-point communication test** | Claude | Agent Alpha -> Agent Beta communication | - Real HTTP requests succeed<br>- ACL verification works<br>- Complete logs |
+| **2.2 Chained call test** | Claude | Alpha -> Beta -> Gamma cascade calls | - Trace ID propagated correctly<br>- Every step is logged |
+| **2.3 Concurrency test** | Claude + User | Multiple Agents called simultaneously | - No deadlocks<br>- Response time within threshold |
+| **2.4 Failure test** | User | Agent failure scenarios | - Timeout handling works correctly<br>- Error messages are clear |
 
-### Phase 3: 记忆层测试
+### Phase 3: Memory Layer Tests
 
-| 任务 | 负责人 | 描述 | 验收标准 |
+| Task | Owner | Description | Acceptance Criteria |
 |------|--------|------|----------|
-| **3.1 单 Agent 记忆** | Claude | 单智能体对话历史存储/检索 | - Session 创建正确<br>- 历史可检索 |
-| **3.2 跨 Agent 记忆** | Claude + 用户 | 多智能体共享记忆场景 | - 会议信息存储<br>- 跨 Agent 可访问 |
-| **3.3 RLS 验证** | 用户 | Supabase Row Level Security | - Agent 只能访问自己数据<br>- 跨越权限被拒绝 |
+| **3.1 Single-Agent memory** | Claude | Single-agent dialogue history storage/retrieval | - Sessions created correctly<br>- History is retrievable |
+| **3.2 Cross-Agent memory** | Claude + User | Multi-agent shared memory scenarios | - Meeting information stored<br>- Accessible across Agents |
+| **3.3 RLS verification** | User | Supabase Row Level Security | - Agents can only access their own data<br>- Unauthorized access is denied |
 
-### Phase 4: 场景化测试（方案讨论场景）
+### Phase 4: Scenario-Based Testing (Proposal Discussion Scenario)
 
-| 任务 | 负责人 | 描述 | 验收标准 |
+| Task | Owner | Description | Acceptance Criteria |
 |------|--------|------|----------|
-| **4.1 方案讨论场景** | Claude + 用户 | 模拟真实方案讨论（有来有回） | - Agent A 提出想法<br>- Agent B 质疑/改进<br>- 讨论历史可追溯 |
-| **4.2 交互式测试界面** | Claude | 创建可交互的测试脚本 | - 用户可输入消息<br>- 可看到 Agent 响应<br>- 实时日志输出 |
-| **4.3 测试报告生成** | Claude | 生成可读的测试报告 | - 包含输入输出<br>- 包含每步日志<br>- 性能指标 |
+| **4.1 Proposal discussion scenario** | Claude + User | Simulate a real proposal discussion (back-and-forth) | - Agent A proposes an idea<br>- Agent B challenges/improves it<br>- Discussion history is traceable |
+| **4.2 Interactive test interface** | Claude | Create an interactive test script | - User can enter messages<br>- Agent responses visible<br>- Real-time log output |
+| **4.3 Test report generation** | Claude | Generate readable test reports | - Includes inputs and outputs<br>- Includes per-step logs<br>- Performance metrics |
 
-### Phase 5: Skill 文档注册
+### Phase 5: Skill Documentation Registration
 
-| 任务 | 负责人 | 描述 | 验收标准 |
+| Task | Owner | Description | Acceptance Criteria |
 |------|--------|------|----------|
-| **5.1 Skill 定义格式** | Claude | 定义 Skill 标准格式 | - Name/Description<br>- Parameters<br>- Examples |
-| **5.2 Skill 注册接口** | Claude | 实现 `/a2a/skills` 端点 | - 返回所有可用 Skills<br>- 包含使用示例 |
-| **5.3 现有功能文档化** | 用户 | 将现有功能转为 Skill 文档 | - A2A 通信<br>- 记忆操作<br>- 知识查询 |
-| **5.4 新 Agent Onboarding** | Claude + 用户 | 创建快速上手指南 | - 新 Agent 5分钟内可用<br>- 能发现和调用其他 Agent |
+| **5.1 Skill definition format** | Claude | Define the standard Skill format | - Name/Description<br>- Parameters<br>- Examples |
+| **5.2 Skill registration endpoint** | Claude | Implement the `/a2a/skills` endpoint | - Returns all available Skills<br>- Includes usage examples |
+| **5.3 Document existing features** | User | Turn existing features into Skill documentation | - A2A communication<br>- Memory operations<br>- Knowledge queries |
+| **5.4 New Agent onboarding** | Claude + User | Create a quick-start guide | - New Agent usable within 5 minutes<br>- Can discover and call other Agents |
 
-### Phase 6: 版本控制自动化
+### Phase 6: Version Control Automation
 
-| 任务 | 负责人 | 描述 | 验收标准 |
+| Task | Owner | Description | Acceptance Criteria |
 |------|--------|------|----------|
-| **6.1 Git 配置检查** | 用户 | 确认可正常 commit/push | - 远程仓库连接<br>- SSH Key 配置 |
-| **6.2 Commit 规范** | Claude | 定义 commit message 格式 | - 遵循 Conventional Commits<br>- 包含 Co-Authored-By |
-| **6.3 自动 Commit Script** | Claude | 创建自动 commit skill | - 每完成一个功能自动 commit<br>- 生成合适的 message |
-| **6.4 PR 流程** | 用户 | 确认 merge 策略 | - 创建 feature branch<br>- 发起 PR<br>- Code review |
+| **6.1 Git configuration check** | User | Confirm commit/push works | - Remote repository connection<br>- SSH key configuration |
+| **6.2 Commit conventions** | Claude | Define the commit message format | - Follows Conventional Commits<br>- Includes Co-Authored-By |
+| **6.3 Auto-commit script** | Claude | Create an auto-commit skill | - Auto-commits after each completed feature<br>- Generates an appropriate message |
+| **6.4 PR process** | User | Confirm the merge strategy | - Create a feature branch<br>- Open a PR<br>- Code review |
 
 ---
 
-## 任务分工
+## Task Assignments
 
-### 我可以做的（Claude）
+### What I Can Do (Claude)
 
-| 任务 | 输出 | 预计时间 |
+| Task | Output | Estimated Time |
 |------|------|----------|
-| 编写 Docker 测试环境配置 | `docker-compose.test.yml` | 完成 |
-| 编写简化 Agent 模板 | `extensions/testing/demo_agent/` | 完成 |
-| 编写真实测试脚本 | `tests/test_real_a2a.py` | 完成 |
-| 编写交互式测试脚本 | `scripts/interactive_test.py` | 完成 |
-| 编写测试报告生成器 | `scripts/generate_test_report.py` | 完成 |
-| 实现 Skill 注册接口 | `extensions/a2a/skills.py` | 完成 |
-| 创建自动 commit skill | `extensions/claude-code-skills/auto_commit.py` | 完成 |
-| 编写 Skill 文档模板 | `docs/skills_template.md` | 完成 |
+| Write Docker test environment configuration | `docker-compose.test.yml` | Done |
+| Write simplified Agent template | `extensions/testing/demo_agent/` | Done |
+| Write real test scripts | `tests/test_real_a2a.py` | Done |
+| Write interactive test script | `scripts/interactive_test.py` | Done |
+| Write test report generator | `scripts/generate_test_report.py` | Done |
+| Implement Skill registration endpoint | `extensions/a2a/skills.py` | Done |
+| Create auto-commit skill | `extensions/claude-code-skills/auto_commit.py` | Done |
+| Write Skill documentation template | `docs/skills_template.md` | Done |
 
-### 你需要做的（用户）
+### What You Need to Do (User)
 
-| 任务 | 具体操作 | 依赖 |
+| Task | Concrete Steps | Depends On |
 |------|----------|------|
-| **验证 Docker 环境** | `docker compose -f docker-compose.test.yml up -d` | 我提供配置后 |
-| **测试 Agent 启动** | 检查每个 Agent 容器日志 | 环境启动后 |
-| **运行测试脚本** | `python tests/test_real_a2a.py` | 我提供脚本后 |
-| **交互式测试** | `python scripts/interactive_test.py` 然后输入消息 | 我提供脚本后 |
-| **验证 Skill 注册** | 调用 `GET /a2a/skills` 查看 | 我实现接口后 |
-| **配置 Git 远程** | `git remote -v` 确认，`git push` 测试 | - |
-| **测试自动 Commit** | 使用 auto_commit skill | 我提供 skill 后 |
-| **编写具体场景测试** | 描述真实业务场景并测试 | 基础测试通过后 |
-| **Review 测试报告** | 检查报告是否 readable | 我生成报告后 |
+| **Verify the Docker environment** | `docker compose -f docker-compose.test.yml up -d` | After I provide the configuration |
+| **Test Agent startup** | Check each Agent container's logs | After the environment starts |
+| **Run test scripts** | `python tests/test_real_a2a.py` | After I provide the script |
+| **Interactive testing** | `python scripts/interactive_test.py`, then enter messages | After I provide the script |
+| **Verify Skill registration** | Call `GET /a2a/skills` and inspect the result | After I implement the endpoint |
+| **Configure Git remote** | Confirm with `git remote -v`, test `git push` | - |
+| **Test auto-commit** | Use the auto_commit skill | After I provide the skill |
+| **Write concrete scenario tests** | Describe real business scenarios and test them | After basic tests pass |
+| **Review test reports** | Check whether the report is readable | After I generate the report |
 
 ---
 
-## 测试场景示例
+## Test Scenario Examples
 
-### 场景：方案讨论（有来有回）
+### Scenario: Proposal Discussion (Back-and-Forth)
 
 ```
-用户: "我想设计一个多智能体协作系统"
+User: "I want to design a multi-agent collaboration system"
 
-Agent Alpha (技术分析):
-  "多智能体系统需要考虑：1. 通信协议 2. 服务发现 3. 记忆管理"
+Agent Alpha (technical analysis):
+  "A multi-agent system needs to consider: 1. Communication protocol 2. Service discovery 3. Memory management"
 
-Agent Beta (质疑):
-  "为什么选择 A2A 而不是 Orchestrator？延迟会更好吗？"
+Agent Beta (challenge):
+  "Why choose A2A instead of an Orchestrator? Would latency be better?"
 
-Agent Alpha (回应):
-  "A2A 延迟更低（直连 vs 中心化），但 Orchestrator 更适合统一路由"
+Agent Alpha (response):
+  "A2A has lower latency (direct connection vs. centralized), but an Orchestrator is better for unified routing"
 
-Agent Gamma (总结):
-  "建议：内部用 A2A，对外入口用 Orchestrator"
+Agent Gamma (summary):
+  "Recommendation: use A2A internally and an Orchestrator for the external entry point"
 ```
 
-### 测试验证点
+### Test Verification Points
 
-| 验证点 | 如何验证 |
+| Verification Point | How to Verify |
 |--------|----------|
-| 通信链路 | 日志中有 Alpha->Beta, Beta->Alpha 的记录 |
-| Trace ID | 同一讨论的 Trace ID 相同 |
-| 记忆存储 | 讨论内容存入共享记忆 |
-| ACL 检查 | 无权限调用时返回 403 |
-| 响应时间 | 每次 A2A 调用 < 100ms |
-| 错误处理 | Agent 宕机时优雅降级 |
+| Communication links | Logs contain Alpha->Beta, Beta->Alpha records |
+| Trace ID | Same discussion shares the same Trace ID |
+| Memory storage | Discussion content is stored in shared memory |
+| ACL checks | Unauthorized calls return 403 |
+| Response time | Each A2A call < 100ms |
+| Error handling | Graceful degradation when an Agent goes down |
 
 ---
 
-## 测试报告格式
+## Test Report Format
 
 ```markdown
-# A2A 真实环境测试报告
+# A2A Real Environment Test Report
 
-## 测试环境
-- 时间: 2024-12-20 14:30:00
-- Agent 数量: 3 (Alpha, Beta, Gamma)
-- Docker 版本: 24.0.7
+## Test Environment
+- Time: 2024-12-20 14:30:00
+- Number of Agents: 3 (Alpha, Beta, Gamma)
+- Docker version: 24.0.7
 
-## 测试场景：方案讨论
+## Test Scenario: Proposal Discussion
 
-### 步骤 1: 用户发起请求
-**输入**: "我想设计一个多智能体协作系统"
-**目标 Agent**: Alpha
-**响应时间**: 45ms
-**结果**: ✅ 成功
+### Step 1: User initiates a request
+**Input**: "I want to design a multi-agent collaboration system"
+**Target Agent**: Alpha
+**Response time**: 45ms
+**Result**: ✅ Success
 
-**Alpha 回复**:
+**Alpha's reply**:
 ```
-多智能体系统需要考虑：1. 通信协议 2. 服务发现 3. 记忆管理
+A multi-agent system needs to consider: 1. Communication protocol 2. Service discovery 3. Memory management
 ```
 
-### 步骤 2: Alpha 调用 Beta
-**调用链**: Alpha -> Beta
+### Step 2: Alpha calls Beta
+**Call chain**: Alpha -> Beta
 **Action**: `ask_question`
-**参数**: {"question": "为什么选择 A2A？"}
-**响应时间**: 38ms
-**结果**: ✅ 成功
+**Parameters**: {"question": "Why choose A2A?"}
+**Response time**: 38ms
+**Result**: ✅ Success
 
-**Trace ID**: `trace-abc123` (贯穿整个讨论)
+**Trace ID**: `trace-abc123` (spans the entire discussion)
 
-### 步骤 3: Beta 回应 Alpha
+### Step 3: Beta responds to Alpha
 ...
 
-## 性能指标
-- 平均响应时间: 42ms
-- P95 响应时间: 85ms
-- 成功率: 100% (15/15)
-- 并发处理: 10 req/s
+## Performance Metrics
+- Average response time: 42ms
+- P95 response time: 85ms
+- Success rate: 100% (15/15)
+- Concurrent handling: 10 req/s
 
-## 错误日志
-无
+## Error Log
+None
 
-## 建议
-- 考虑增加超时重试机制
-- 建议添加更多 ACL 粒度
+## Recommendations
+- Consider adding a timeout retry mechanism
+- Recommend adding more ACL granularity
 ```
 
 ---
 
-## 交互式测试脚本接口
+## Interactive Test Script Interface
 
 ```python
 # scripts/interactive_test.py
 
 """
-交互式多智能体测试工具
+Interactive multi-agent test tool
 
-使用方式:
+Usage:
     python scripts/interactive_test.py
 
-命令:
-    /help           - 显示帮助
-    /agents         - 列出所有 Agent
-    /skills         - 列出所有可用 Skills
-    /log            - 显示/隐藏日志
-    /trace          - 显示/隐藏 Trace ID
-    /save           - 保存当前会话
-    /exit           - 退出
+Commands:
+    /help           - Show help
+    /agents         - List all Agents
+    /skills         - List all available Skills
+    /log            - Show/hide logs
+    /trace          - Show/hide Trace ID
+    /save           - Save the current session
+    /exit           - Exit
 """
 
-示例交互:
-> 你好，我想测试多智能体系统
-[Agent Alpha] 您好！我是 Alpha，我可以帮助您...
+Example interaction:
+> Hello, I want to test the multi-agent system
+[Agent Alpha] Hello! I'm Alpha, I can help you with that...
 [Trace: trace-001]
 
-> 请问 Beta 怎么看？
-[Agent Alpha] 我来询问 Beta...
+> What does Beta think?
+[Agent Alpha] Let me ask Beta...
 [Trace: trace-001] [A2A Call] Alpha -> Beta: ask_opinion
-[Agent Beta] 我觉得这个问题需要考虑...
+[Agent Beta] I think this question needs more consideration...
 ```
 
 ---
 
-## 下一步行动
+## Next Actions
 
-### 立即执行（今天）
+### Do Immediately (Today)
 
-1. [ ] **创建 Docker 测试环境**
-   - 我: 编写 `docker-compose.test.yml`
-   - 你: 运行 `docker compose up -d` 验证
+1. [ ] **Create the Docker test environment**
+   - Me: Write `docker-compose.test.yml`
+   - You: Run `docker compose up -d` to verify
 
-2. [ ] **创建简化 Agent**
-   - 我: 编写 `demo_agent` 模板
-   - 你: 验证 Agent 可启动
+2. [ ] **Create a simplified Agent**
+   - Me: Write the `demo_agent` template
+   - You: Verify the Agent starts
 
-3. [ ] **第一次真实通信测试**
-   - 我: 编写 `test_real_a2a.py`
-   - 你: 运行测试并查看结果
+3. [ ] **First real communication test**
+   - Me: Write `test_real_a2a.py`
+   - You: Run the tests and review the results
 
-### 本周完成
+### Complete This Week
 
-4. [ ] **交互式测试工具**
-   - 我: 编写 `interactive_test.py`
-   - 你: 手动测试方案讨论场景
+4. [ ] **Interactive test tool**
+   - Me: Write `interactive_test.py`
+   - You: Manually test the proposal discussion scenario
 
-5. [ ] **测试报告生成**
-   - 我: 编写报告生成器
-   - 你: Review 报告可读性
+5. [ ] **Test report generation**
+   - Me: Write the report generator
+   - You: Review report readability
 
-6. [ ] **Skill 注册**
-   - 我: 实现 `/a2a/skills` 端点
-   - 你: 验证并编写 Skill 文档
+6. [ ] **Skill registration**
+   - Me: Implement the `/a2a/skills` endpoint
+   - You: Verify and write Skill documentation
 
-### 下周完成
+### Complete Next Week
 
-7. [ ] **版本控制自动化**
-   - 你: 配置 Git 远程仓库
-   - 我: 创建 auto_commit skill
+7. [ ] **Version control automation**
+   - You: Configure the Git remote repository
+   - Me: Create the auto_commit skill
 
-8. [ ] **压测和限流测试**
-   - 我: 编写压测脚本
-   - 你: 运行并分析结果
+8. [ ] **Stress and rate-limit testing**
+   - Me: Write the stress test script
+   - You: Run it and analyze the results
 
 ---
 
-## 关键文件清单
+## Key File Checklist
 
-| 文件 | 负责人 | 状态 |
+| File | Owner | Status |
 |------|--------|------|
-| `docker-compose.test.yml` | Claude | 待创建 |
-| `extensions/testing/demo_agent/` | Claude | 待创建 |
-| `tests/test_real_a2a.py` | Claude | 待创建 |
-| `scripts/interactive_test.py` | Claude | 待创建 |
-| `scripts/generate_test_report.py` | Claude | 待创建 |
-| `config/test_agents.yaml` | Claude + 用户 | 待创建 |
-| `extensions/a2a/skills.py` | Claude | 待创建 |
-| `docs/skills/` | 用户 | 待编写 |
+| `docker-compose.test.yml` | Claude | To be created |
+| `extensions/testing/demo_agent/` | Claude | To be created |
+| `tests/test_real_a2a.py` | Claude | To be created |
+| `scripts/interactive_test.py` | Claude | To be created |
+| `scripts/generate_test_report.py` | Claude | To be created |
+| `config/test_agents.yaml` | Claude + User | To be created |
+| `extensions/a2a/skills.py` | Claude | To be created |
+| `docs/skills/` | User | To be written |
 
 ---
 
-> **下次会议前目标**: 完成立即执行任务（1-3），实现第一次真实多智能体通信测试
+> **Goal before the next meeting**: Complete the immediate tasks (1-3) and achieve the first real multi-agent communication test
 >
-> **验收标准**: 可以通过交互式脚本让两个真实 Agent 进行有来有回的对话
+> **Acceptance criteria**: Two real Agents can hold a back-and-forth conversation via the interactive script

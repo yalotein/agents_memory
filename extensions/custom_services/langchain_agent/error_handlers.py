@@ -14,14 +14,13 @@ import logging
 import traceback
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-
 
 # 日志配置
 logger = logging.getLogger(__name__)
@@ -68,7 +67,7 @@ class ErrorDetail:
     code: ErrorCode
     message: str
     details: dict[str, Any] = field(default_factory=dict)
-    timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     request_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     stack_trace: str | None = None
 
@@ -186,7 +185,7 @@ class ExceptionHandler:
                 f"Request error: request_id={request_id}, "
                 f"path={request.url.path}, "
                 f"method={request.method}, "
-                f"error={type(exc).__name__}: {str(exc)}",
+                f"error={type(exc).__name__}: {exc!s}",
                 exc_info=exc if self.debug else None,
             )
 

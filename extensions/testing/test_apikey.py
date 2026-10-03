@@ -10,7 +10,7 @@ the same :func:`compare_secret` primitive.
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -127,7 +127,7 @@ def test_rotation_old_key_revoked_new_key_active():
     ident = Identity(tenant="acme", user="alice")
     old_plain, old_hash = generate_key()
     new_plain, new_hash = generate_key()
-    rotated_at = datetime.now(timezone.utc)
+    rotated_at = datetime.now(UTC)
 
     by_hash, lookup = _store(
         KeyRecord(key_hash=old_hash, identity=ident),
@@ -200,7 +200,7 @@ def test_compare_secret_timing_independent_of_match_position():
 
 def test_verify_key_compares_in_constant_time(monkeypatch):
     """verify_key routes its final secret comparison through compare_secret."""
-    import extensions.auth.apikey as apikey
+    from extensions.auth import apikey
 
     calls = []
     real = apikey.compare_secret

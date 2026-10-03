@@ -1,68 +1,98 @@
 # Handoff
 
 Pickup brief for a reader with **no conversation context**. Status history lives in
-[`plans/`](plans/README.md) (task board + detailed plans); this file answers: what are we
-trying to finish, where are we now, what is next, and what does done look like.
+[`plans/`](plans/README.md) (task board + dated plans) and
+[`changelogs/`](changelogs/README.md); this file answers: what are we finishing,
+where are we now, what is next, and what does done look like.
 
 ## What the team is trying to finish
 
-Harden and perfect the `agents_memory` repository ("CodeSpace") so that its documented
-front door is truthful, its gates are green, and its headline capability — an orchestrator
-that owns memory — is real, not design-only. The trigger is a 15-dimension multi-role review
-(mean score 5.6/10): the memory/auth wedge is excellent and verified, but the orchestrator
-center is missing and the README quickstart cannot be followed from a fresh clone.
+**Nothing — every planned arc is COMPLETE and, as of 2026-10-03, committed and pushed.**
+The team shared-memory arc (M1–M4 base 2026-09-28, follow-ups M1–M8 2026-09-29) plus the
+2026-10-03 multirole review remediation (Waves 1–3, 29 findings dispositioned, all 7
+confirmed Highs fixed) are landed and live-verified. Single sources of truth:
+[`docs/plans/2026-09-28-team-shared-memory-followups.md`](plans/2026-09-28-team-shared-memory-followups.md)
+and [`docs/review/2026-10-03-multirole-review/README.md`](review/2026-10-03-multirole-review/README.md).
 
-- Governing review: [`docs/review/2026-09-04-codespace-review/README.md`](review/2026-09-04-codespace-review/README.md)
-- Governing plan: [`docs/plans/2026-09-04-review-and-fix/2026-09-04-review-and-fix.md`](plans/2026-09-04-review-and-fix/2026-09-04-review-and-fix.md) (tracker: same folder, `*.track.yaml`)
+## Where things stand (2026-10-03)
 
-## Current situation
-
-- Work happens on branch **`review-and-fix`** (created 2026-09-04 off `main`, which is the
-  canonical branch — older docs saying "main is empty, work targets `new-update`" are wrong).
-- Repo organization is in place (thin routers, docs surfaces, tracked plan). **M1–M3 are
-  done and verified** (honest README quickstart; fixed start/stop scripts; mcp pinned `<2`;
-  ruff gate green; credential-endpoint tests in CI; catch-all error handler fixed with a
-  regression test). Evidence: [`docs/changelogs/2026-09-04-review-and-fix-m1-m3.md`](changelogs/2026-09-04-review-and-fix-m1-m3.md).
-- M4 (identity unification) is **done**: platform principal (JWT `sub`) is canonical,
-  `sk_am_` keys resolve into it, `thread_id` is the canonical scope term.
-- M6 is **done**: `POST /agent` now persists and recalls memory through the orchestrator
-  path (deterministic slice; LLM stage still design-only), e2e-proven against a newly
-  created throwaway database (4 passed; cleanup executed). Suite: 171 passed/20 skipped;
-  ruff clean.
-- Remaining: **M7 deployment validation** (next) and **M5 secrets hygiene** (owner-gated —
-  needs explicit go-ahead; do not start unilaterally).
-
-## Current situation (updated after M7)
-
-- **M7 is done: PASS 3/3** against the live local Pigsty Supabase (Apple container). All
-  goal milestones (M1–M4, M6, M7) are complete with evidence in the plan log + tracker.
-- The local deployment now hosts the platform's `agents_memory` database (roles +
-  migrations applied during M7); one pg_hba line backs it (re-apply if Pigsty rewrites
-  pg_hba — see the M7 changelog).
-- **Wrap-up pass done**: live-run script fixes (start_all warns instead of failing without
-  RAGFlow; REPO_ROOT and set -e bugs), `testing-and-development.md` brought current, and
-  remaining work carved into `docs/issues/` (git-history secrets brief, ruff upgrade).
-- **Next pickup**: M5 is down to one owner-only action — **rotate the exposed
-  OpenRouter key at the provider** and update `secrets.env`. The ruling (history retained)
-  is recorded in SECRETS.md and the CI `history-secret-scan` job runs the refs scan in
-  advisory mode on every push
+- **Committed and pushed.** The zero-commit invariant ended 2026-10-03 with owner sign-off
+  (PM-01 RESOLVED): the whole arc since 2026-09-26 went to `origin/main` as the first commit
+  after `a859ed4`. Normal commit discipline applies from here — see Constraints below.
+- **Review remediation Waves 1–3 DONE.** 7/7 confirmed Highs fixed (front-door bind, XFF
+  throttle bypass, CI compose gate, packaged migrations, e2e tests that couldn't fail,
+  upstream ledger, repository layout), 22 Medium/Low fixed or recorded. Suites **860 passed,
+  4 skipped**; `ruff check extensions tests scripts` clean (0.16.9); coverage floor 46 on a
+  product-code denominator (measured 48.35%). Changelogs:
+  [Wave 1](changelogs/2026-10-03-review-wave1-fixes.md) /
+  [Wave 2](changelogs/2026-10-03-review-wave2-fixes.md) /
+  [Wave 3](changelogs/2026-10-03-review-wave3-fixes.md).
+- **Team shared-memory arc (history, 2026-09-28/29):** ALL MILESTONES DONE (M1–M8) + M9
+  docs closeout — membership audit (0006), self-serve team HTTP API + invites (0007),
+  `/agent` team semantics, A2A boundary proof, keyring multi-key MCP, per-team retention
+  (0008), persisted CI gates. Real-user acceptance gate **86/86 ×2, residue 0** — four
+  personas, documented-flow identities, real artifacts, all four surfaces. Evidence:
+  [`docs/changelogs/2026-09-29-real-user-acceptance.md`](changelogs/2026-09-29-real-user-acceptance.md).
+  Final four-surface matrix 17/17 — **sub-teamkey-e2e**.
+- **Secrets posture:** refs scan refreshed (73 findings, scanner regression fixed);
+  **provider rotation remains the one owner-gated action**
   ([`docs/issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)).
-  `review-and-fix` is already fast-forwarded into `main`. Do not merge it again.
 
-## Current situation (2026-09-26)
+## What is next
 
-- Work on **`main`**.
-- Vendored RAGFlow is upstream v0.27.2 ([`ragflow/UPSTREAM.md`](../ragflow/UPSTREAM.md)).
-  The conda env is Python 3.13. `ragflow/environment.yml` creates that interpreter;
-  `uv sync --frozen` installs the lock, then `uv pip install -e . --no-deps` installs
-  the tree. pip cannot solve the lock.
+**Down to owner decisions and one recorded future plan.** Remaining per
+[`docs/review/2026-10-03-multirole-review/40-remediation-plan.md`](review/2026-10-03-multirole-review/40-remediation-plan.md):
+
+- **CQ-03 splits (future plan, fully specified):** target module layouts + bounded fix
+  prompts for the six files >870 lines are recorded in
+  [`docs/issues/2026-10-03-modularity-target-structures.md`](issues/2026-10-03-modularity-target-structures.md)
+  — execute as its own plan when scheduling allows.
+- **Wave 4 (owner decisions, not code):** SEC-04/REL-12 retention scheduling +
+  `gen_secrets.sh` rotation story; AI-05/AI-06 untrusted-content contract for retrieved text
+  crossing into tool-enabled agents; CRITIC-07 performance budget (p95 recall + seeded
+  benchmark, or declare it out of scope for the pilot). ~~PM-01~~ RESOLVED 2026-10-03
+  (commit + push approved and executed; a `v0.1.0` tag was not requested — add anytime with
+  `git tag v0.1.0 && git push origin v0.1.0`).
+- **Small non-blocking residuals** (recorded in the umbrella): `repo.py` adopting
+  `db.create_engine`, `gate_four_surface_matrix.py` DEMO_KEY rekey, fleet config world-read
+  note, benchmark RuntimeWarning.
+
+Nine review issues were filed 2026-10-03; the 7 Highs and the Critical PM-01 are ALL RESOLVED
+— current state in [`docs/issues/README.md`](issues/README.md). Older
+owner-gated records still stand: provider key rotation
+([`docs/issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)),
+OTel span export, Pigsty `public`-table drop. (The XFF trusted-proxy carve-out was lifted by
+the Wave 1 lane D fix — production proxy trust is now purely an ops config decision via
+`AGENT_TRUSTED_PROXIES`, documented in `secrets.env.example` and
+[`docs/usage/ragflow-live-tests.md`](usage/ragflow-live-tests.md).)
+
+Previous arcs for history: the 17 review-low issues filed 2026-09-29 are all RESOLVED
+([plan](plans/2026-10-03-review-lows-closure.md),
+[changelog](changelogs/2026-10-03-review-lows-closure.md)); the two test flakes observed
+mid-wave were root-caused to parallel-lane contention (11 consecutive green runs post-settle;
+[`docs/plans/2026-10-03-test-flake-elimination.md`](plans/2026-10-03-test-flake-elimination.md)).
+
+## Pointers
+
+- Plan + execution log: [`docs/plans/2026-09-28-team-shared-memory-followups.md`](plans/2026-09-28-team-shared-memory-followups.md).
+- Changelogs: [`docs/changelogs/2026-09-29-team-followups.md`](changelogs/2026-09-29-team-followups.md)
+  (umbrella M1–M8) and [`docs/changelogs/2026-09-29-m8-ci-lead-gates.md`](changelogs/2026-09-29-m8-ci-lead-gates.md)
+  (M8 gate detail); base build at
+  [`docs/changelogs/2026-09-28-team-shared-memory.md`](changelogs/2026-09-28-team-shared-memory.md).
+- Lead gate evidence: the /tmp live gates **m1 / m2 / m5 / m6** plus the
+  persisted `scripts/ci/gate_*.py` trio.
+- Design contract + resolved §10: [`docs/architecture/team-shared-memory.md`](architecture/team-shared-memory.md).
+- Reality check before trusting any doc: [`docs/architecture/component-status.md`](architecture/component-status.md).
 
 ## Constraints and pickup rules
 
-- Read [`AGENTS.md`](../AGENTS.md) / [`CLAUDE.md`](../CLAUDE.md) first; check
-  [`docs/architecture/component-status.md`](architecture/component-status.md) before trusting
-  any doc's claims about what is real.
-- Keep `ragflow/` changes minimal and documented; secrets live only in the git-ignored root
-  `secrets.env` (never commit or quote it).
-- Every behavior change updates the matching docs surface in the same commit and records a
-  [`changelogs/`](changelogs/README.md) entry when user-visible.
+- Read [`AGENTS.md`](../AGENTS.md) / [`CLAUDE.md`](../CLAUDE.md) first; docs
+  prose is English-only; update the nearest index with every docs change.
+- Keep `ragflow/` changes minimal (local mods are ledgered in
+  [`ragflow/UPSTREAM.md`](../ragflow/UPSTREAM.md)); secrets live only in the git-ignored
+  root `secrets.env` (never commit or quote it).
+- **Commit discipline (post-2026-10-03):** work is committed and pushed to `origin/main`.
+  Commit per plan with a matching changelog entry; keep the tree deployable — CI runs the
+  suites, lint, coverage floor, compose build, and the history-secret advisory scan on
+  every push.
+- Any citation of the final four-surface matrix must mention **sub-teamkey-e2e**.

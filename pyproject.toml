@@ -44,11 +44,17 @@ am = "extensions.memory.cli:main"
 # here because it is now a core runtime dep (auth seam) — it is still installed
 # transitively for the suite; fastapi's TestClient also requires it.
 dev = [
-    # Pinned: the committed tree is clean under ruff 0.9.x; later ruff
-    # versions enable new default rules that re-dirty the tree.
-    "ruff==0.9.3",
+    # Pinned exact: the lint gate below ([tool.ruff.lint] select) is the
+    # ruff 0.16.9 default rule set, enumerated explicitly so later ruff
+    # releases cannot silently move the gate. On upgrade, re-run
+    # `ruff check . --statistics`, re-sync the select list with the new
+    # release's default-rules doc, and re-verify the gates.
+    "ruff==0.16.9",
     "pytest",
     "pytest-asyncio",
+    # Coverage measurement for the CI floor on extensions/ (see the
+    # --cov-fail-under step in .github/workflows/ci.yml).
+    "pytest-cov",
     "pyyaml",
     "uvicorn",
     "redis",
@@ -59,6 +65,15 @@ dev = [
 # Vendored/non-package trees (ragflow, tests, scripts) are
 # intentionally excluded by not matching this include pattern.
 include = ["extensions*"]
+
+[tool.setuptools.package-data]
+# ARCH-01: migrate.py loads migrations/*.sql via importlib.resources, so the
+# built wheel must actually carry them. Declared as package data of
+# extensions.memory (paths are relative to that package's directory);
+# declared package data lands in BOTH the sdist and the wheel, so no
+# MANIFEST.in is needed. setup.py's test-excluding build_py only filters
+# test_*.py/conftest *modules* — it does not touch these data files.
+"extensions.memory" = ["migrations/*.sql"]
 
 [tool.ruff]
 target-version = "py311"
@@ -72,6 +87,101 @@ extend-exclude = [
     "__pycache__",
 ]
 
+[tool.ruff.lint]
+# Deterministic gate: this is the ruff 0.16.9 DEFAULT rule set, copied
+# verbatim from https://docs.astral.sh/ruff/default-rules/ . Enumerating it
+# explicitly (instead of relying on ruff's built-in default) means a future
+# ruff release cannot silently enable new rules and move this gate — upgrades
+# become a deliberate, reviewed diff. Sync this list with the new release's
+# default-rules page on every ruff upgrade.
+select = [
+    "YTT101", "YTT102", "YTT103", "YTT201", "YTT202", "YTT203", "YTT204",
+    "YTT301", "YTT302", "YTT303",
+    "ASYNC100", "ASYNC105", "ASYNC115", "ASYNC116", "ASYNC210", "ASYNC220",
+    "ASYNC221", "ASYNC222", "ASYNC230", "ASYNC251",
+    "S102", "S110", "S112",
+    "BLE001",
+    "B002", "B003", "B004", "B005", "B006", "B008", "B009", "B010", "B012",
+    "B013", "B014", "B015", "B016", "B017", "B018", "B019", "B020", "B021",
+    "B022", "B023", "B025", "B026", "B029", "B030", "B031", "B032", "B033",
+    "B035", "B039",
+    "C400", "C401", "C402", "C403", "C404", "C405", "C406", "C408", "C409",
+    "C410", "C411", "C413", "C414", "C415", "C417", "C418", "C419",
+    "DTZ001", "DTZ002", "DTZ003", "DTZ004", "DTZ005", "DTZ006", "DTZ007",
+    "DTZ011", "DTZ012", "DTZ901",
+    "T100",
+    "EXE001", "EXE002", "EXE004", "EXE005",
+    "FA100", "FA102",
+    "INT001", "INT002", "INT003",
+    "ISC004",
+    "LOG001", "LOG002", "LOG009", "LOG014", "LOG015",
+    "G010", "G101", "G201", "G202",
+    "PIE790", "PIE794", "PIE796", "PIE800", "PIE804", "PIE807", "PIE808", "PIE810",
+    "PYI001", "PYI002", "PYI003", "PYI004", "PYI005", "PYI006", "PYI007", "PYI008",
+    "PYI009", "PYI010", "PYI012", "PYI013", "PYI015", "PYI016", "PYI017", "PYI018",
+    "PYI019", "PYI020", "PYI025", "PYI026", "PYI029", "PYI030", "PYI032", "PYI033",
+    "PYI034", "PYI035", "PYI036", "PYI041", "PYI042", "PYI043", "PYI044", "PYI045",
+    "PYI046", "PYI047", "PYI048", "PYI049", "PYI050", "PYI052", "PYI055", "PYI057",
+    "PYI058", "PYI059", "PYI061", "PYI062", "PYI063", "PYI064", "PYI066",
+    "PT010", "PT014", "PT020", "PT025", "PT026", "PT031",
+    "RET501",
+    "SIM101", "SIM102", "SIM103", "SIM107", "SIM113", "SIM114", "SIM115", "SIM117",
+    "SIM118", "SIM201", "SIM202", "SIM208", "SIM210", "SIM211", "SIM220", "SIM221",
+    "SIM222", "SIM223", "SIM401", "SIM905", "SIM911",
+    "TC004", "TC005", "TC007", "TC010",
+    "PTH124", "PTH210",
+    "FLY002",
+    "I001",
+    "N999",
+    "PERF101", "PERF102", "PERF402",
+    "E722", "E902", "W605",
+    "D419",
+    "F401", "F402", "F404", "F407", "F501", "F502", "F503", "F504", "F505",
+    "F506", "F507", "F508", "F509", "F521", "F522", "F523", "F524", "F525",
+    "F541", "F601", "F602", "F621", "F622", "F631", "F632", "F633", "F634",
+    "F701", "F702", "F704", "F706", "F707", "F811", "F821", "F822", "F823",
+    "F841", "F842", "F901",
+    "PGH005",
+    "PLC0105", "PLC0131", "PLC0132", "PLC0205", "PLC0206", "PLC0208", "PLC0414",
+    "PLC3002",
+    "PLE0100", "PLE0101", "PLE0115", "PLE0116", "PLE0117", "PLE0118", "PLE0303",
+    "PLE0304", "PLE0305", "PLE0307", "PLE0308", "PLE0309", "PLE0604", "PLE0605",
+    "PLE0643", "PLE0704", "PLE1132", "PLE1142", "PLE1205", "PLE1206", "PLE1300",
+    "PLE1307", "PLE1310", "PLE1507", "PLE1519", "PLE1520", "PLE1700", "PLE2502",
+    "PLE2510", "PLE2512", "PLE2513", "PLE2514", "PLE2515",
+    "PLR0124", "PLR0133", "PLR0206", "PLR0402", "PLR1704", "PLR1708", "PLR1711",
+    "PLR1716", "PLR1722", "PLR1730", "PLR1733", "PLR1736", "PLR2044",
+    "PLW0120", "PLW0127", "PLW0128", "PLW0129", "PLW0131", "PLW0133", "PLW0177",
+    "PLW0211", "PLW0245", "PLW0406", "PLW0602", "PLW0604", "PLW0642", "PLW0711",
+    "PLW1501", "PLW1507", "PLW1508", "PLW1509", "PLW1510", "PLW2101",
+    "UP001", "UP003", "UP004", "UP005", "UP006", "UP007", "UP008", "UP009", "UP010",
+    "UP011", "UP012", "UP014", "UP017", "UP018", "UP019", "UP020", "UP021", "UP022",
+    "UP023", "UP024", "UP025", "UP026", "UP028", "UP029", "UP030", "UP031", "UP032",
+    "UP033", "UP034", "UP035", "UP036", "UP037", "UP039", "UP040", "UP041", "UP043",
+    "UP044", "UP045", "UP046", "UP047", "UP049", "UP050",
+    "FURB105", "FURB122", "FURB129", "FURB132", "FURB136", "FURB157", "FURB161",
+    "FURB162", "FURB163", "FURB166", "FURB167", "FURB168", "FURB169", "FURB177",
+    "FURB181", "FURB188", "FURB192",
+    "RUF007", "RUF008", "RUF009", "RUF010", "RUF012", "RUF013", "RUF015", "RUF016",
+    "RUF017", "RUF018", "RUF019", "RUF020", "RUF022", "RUF023", "RUF024", "RUF026",
+    "RUF028", "RUF030", "RUF032", "RUF033", "RUF034", "RUF040", "RUF041", "RUF046",
+    "RUF048", "RUF049", "RUF051", "RUF053", "RUF057", "RUF058", "RUF059", "RUF063",
+    "RUF068", "RUF100", "RUF101", "RUF200",
+    "TRY002", "TRY004", "TRY201", "TRY203", "TRY401",
+]
+ignore = [
+    # BLE001 (blind-except): the 75 `except Exception:` catch-alls are
+    # deliberate — optional-import fallbacks, cache/index degradation paths,
+    # CI-gate probes, and test cleanup where narrowing the exception type is
+    # a per-site design decision, not lint-sweep work.
+    "BLE001",
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's declarative parameter defaults are not mutable-call bugs; listing
+# them as immutable calls keeps B008 enabled for everything else.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path"]
+
 [tool.pytest.ini_options]
 testpaths = [
     "tests",
@@ -84,4 +194,31 @@ norecursedirs = ["ragflow", ".git"]
 asyncio_mode = "auto"
 markers = [
     "e2e: end-to-end tests requiring a live fleet/network",
+    # Live integration tests against a reachable RAGFlow instance
+    # (RAGFLOW_API_KEY + RAGFLOW_BASE_URL); used by
+    # tests/extensions/test_ragflow_index_live.py.
+    "ragflow: live integration tests requiring a reachable RAGFlow instance",
+]
+
+[tool.coverage.run]
+# Coverage denominator = product code only. Test modules (test_*.py) and
+# conftest.py files under extensions/ are support code, not the shipped
+# surface the CI floor measures; counting their never-executed lines
+# dilutes the floor (TESTING-02). The CI invocation keeps `--cov=extensions`
+# (source), which this omit list narrows.
+omit = [
+    "*/test_*.py",
+    "*/conftest.py",
+]
+# Allowlist of known third-party deprecations (triaged in
+# docs/issues/2026-09-29-test-suite-hygiene.md). Each entry is message-anchored
+# so that genuinely NEW warnings still surface in the summary. Sources: the
+# demo agents register FastAPI on_event handlers; error_handlers.py uses
+# pydantic v1-style class Config; starlette's TestClient emits its httpx alias
+# deprecation; anyio's moved-alias shim can fire on newer anyio.
+filterwarnings = [
+    "ignore:\\s*on_event is deprecated, use lifespan event handlers instead.*:DeprecationWarning",
+    "ignore:Support for class-based `config` is deprecated.*:pydantic.warnings.PydanticDeprecatedSince20",
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated.*:starlette.exceptions.StarletteDeprecationWarning",
+    "ignore:The anyio\\..* alias is deprecated.*:DeprecationWarning",
 ]

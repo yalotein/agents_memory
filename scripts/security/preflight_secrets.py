@@ -37,7 +37,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from typing import Sequence
+from collections.abc import Sequence
 
 # Allow running both as a module (-m scripts.security.preflight_secrets) and as
 # a bare script (python scripts/security/preflight_secrets.py).

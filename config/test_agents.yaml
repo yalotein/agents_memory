@@ -48,15 +48,17 @@ agents:
     health_check: "/health"
 
 # ACL 配置（哪些 Agent 可以调用哪些 Agent）
+# INBOUND-ONLY: the demo agent enforces `can_be_called_by` (who may call this
+# agent) and the optional `allowed_actions` (which actions this agent accepts).
+# The outbound direction is intentionally NOT configured: nothing reads or
+# enforces a caller-side `can_call` list, so do not add one here — it would be
+# dead config that reads as a security boundary but is never checked.
 acl:
   agent_alpha:
-    can_call: ["agent_beta", "agent_gamma"]
     can_be_called_by: ["agent_beta", "agent_gamma"]
 
   agent_beta:
-    can_call: ["agent_alpha", "agent_gamma"]
     can_be_called_by: ["agent_alpha", "agent_gamma"]
 
   agent_gamma:
-    can_call: ["agent_alpha", "agent_beta"]
     can_be_called_by: ["agent_alpha", "agent_beta"]

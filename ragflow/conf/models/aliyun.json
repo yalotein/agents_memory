@@ -26,12 +26,30 @@
       }
     },
     {
+      "name": "qwen3.7-text-embedding",
+      "max_tokens": 128000,
+      "model_types": [
+        "embedding"
+      ],
+      "max_batch_size": 20
+    },
+    {
       "name": "text-embedding-v4",
       "max_tokens": 8192,
       "model_types": [
         "embedding"
       ],
       "max_batch_size": 10
+    },
+    {
+      "name": "qwen3.8-flash",
+      "model_types": [
+        "vision",
+        "chat"
+      ],
+      "tools": {
+        "support": true
+      }
     },
     {
       "name": "qwen3-vl-plus",
@@ -64,6 +82,13 @@
         "embedding"
       ],
       "max_batch_size": 10
+    },
+    {
+      "name": "qwen3.7-text-rerank",
+      "max_tokens": 128000,
+      "model_types": [
+        "rerank"
+      ]
     },
     {
       "name": "qwen3-rerank",

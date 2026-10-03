@@ -14,14 +14,11 @@
 
 [中文文档](README_zh.md)
 
-**📺 agents_memory in 36 seconds** — recorded on the full stack
-(sign in → home → ask in chat → streamed cited answer):
-
-![agents_memory demo video](docs/assets/demo-video/demo.mp4)
-
-> ℹ️ That video shows the **web-UI path** (tier c below), which is **not runnable in this
-> snapshot** — the LangGraph orchestrator core is design-only here. What runs today:
-> the **A2A demo fleet** (tier a) and the **memory MCP wedge** (tier b).
+> ℹ️ Demo media (screenshots, demo video) are produced **manually** — see
+> [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md). They show the
+> **web-UI path** (tier c below), which is **not runnable in this snapshot** — the
+> LangGraph orchestrator core is design-only here. What runs today: the **A2A demo
+> fleet** (tier a) and the **memory MCP wedge** (tier b).
 
 </div>
 
@@ -48,12 +45,8 @@ Think of it as:
 - 🔌 **An MCP server** — call memory and retrieval tools straight from Claude Code / Cursor
 - 🕸️ **A multi-agent foundation** — the A2A protocol lets agents collaborate, with tenancy and permission isolation built in
 
-<!-- 📸 TODO(you): screenshots below are real machine captures — replace with your own polished shots anytime -->
-| Knowledge base | Chat assistant (build trace + stats with every answer) |
-|---|---|
-| ![datasets](docs/assets/screenshots/datasets.png) | ![chat](docs/assets/screenshots/chat-conversation.png) |
-| **Files & parsing management** | **Agent list** |
-| ![dataset files](docs/assets/screenshots/dataset-files.png) | ![agents](docs/assets/screenshots/agents.png) |
+Demo screenshots and the demo video are captured manually — the runbook:
+[`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md).
 
 ## ✨ Why agents_memory?
 
@@ -162,8 +155,32 @@ an MCP server (Claude Code / Cursor) or the `am` CLI.
 pip install -e .[dev]
 ./scripts/gen_secrets.sh        # creates git-ignored secrets.env — edit it
                                 # (SUPABASE_URL / SUPABASE_ANON_KEY / DSN; see SECRETS.md)
-python -m extensions.memory.migrate   # create the agents_memory schema
+
+# Schema + role provisioning, ONCE per environment (idempotent; prerequisites and
+# password generation in the script header). Creates the agents_memory schema with
+# the am_migrate (DDL) / am_app (runtime DML) roles. Skip only if your database
+# was already provisioned with this posture (e.g. the live Pigsty foundation).
+psql "$SUPERUSER_DSN" -v ON_ERROR_STOP=1 \
+     -v am_migrate_pw="$(openssl rand -hex 24)" \
+     -v am_app_pw="$(openssl rand -hex 24)" \
+     -f scripts/provision_schema.sql
+
+python -m extensions.memory.migrate   # apply the migrations (tables) as am_migrate
+set -a; . secrets.env; set +a   # export AGENTS_MEMORY_DSN
+am keys mint --local --identity you   # mints your sk_am_ key (plaintext shown once)
 ```
+
+Provisioning is `scripts/provision_schema.sql` (operator path; the CI twin is
+`scripts/ci/provision_test_db.sql`). `migrate` only creates **tables** — the roles,
+schema, and default privileges come from the provisioning step.
+
+Nothing seeds a key for you — `am keys mint --local --identity <name>` is the
+bootstrap: it mints a key directly over `AGENTS_MEMORY_DSN` (Postgres-native; no
+orchestrator, no Supabase; only the key's hash is stored). Export the plaintext as
+`AGENTS_MEMORY_API_KEY` (or pass `--api-key`) and it authenticates the CLI and the
+MCP server alike. `am login` is a different, optional path: it signs in to the
+orchestrator at :8009 (tier c) with an email/password account and provisions a key
+over HTTP — not part of this Postgres-only bootstrap.
 
 Then either wire the MCP server into your AI client:
 
@@ -180,7 +197,8 @@ Then either wire the MCP server into your AI client:
 }
 ```
 
-or use the CLI (`am login` once, then `am investigations` / `am recall`).
+or use the CLI (`am investigations` / `am recall`, authenticated by the key you
+minted above).
 Full analyst walkthrough:
 [`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md).
 
@@ -232,10 +250,18 @@ independently. Full architecture in
 
 ## 🧪 Tests
 
+The default `pytest` selection comes from `testpaths` in `pyproject.toml` —
+`tests/`, `extensions/testing/`, `extensions/custom_services/langchain_agent/`
+(`ragflow/` excluded). The memory wedge is **not** in `testpaths`; run it
+explicitly (572 passed, measured 2026-10-03).
+
 ```bash
 pip install -e .[dev]
 ruff check .
-pytest                                                  # unit + gate tests
+pytest                       # default testpaths selection (unit + gate tests)
+pytest extensions/memory     # memory-wedge suite — NOT in the default selection
+bash scripts/ci/run_memory_gates.sh  # hard gates (isolation/idempotency/DSN-down)
+                                     # against a throwaway Postgres, CI-identical
 docker compose -f docker-compose.test.yml up -d --build # A2A multi-agent test fleet
 python tests/test_real_a2a.py                           # end-to-end A2A suite
 ```

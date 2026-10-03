@@ -1,69 +1,79 @@
-# 计划：拉起完整后端 + 盘点 Web 功能 + App 风格 README（2026-09-01）
+# Plan: Bring Up the Full Backend + Inventory Web Features + App-Style README (2026-09-01)
 
-> 目标（用户口述）：
-> 1. 打开 `agents_memory` 的后端，让用户能在前端测试 RAGFlow 所有功能，并给出**功能清单**。
-> 2. 把工程化的 `README.md` 重写成 **App 类型** 的 README（参考 RAGFlow 等 repo：详细、多图、有视频）。
->    我先完成所有能完成的；需要用户自己做的（截图/录屏/logo）明确列出。
+*Translated to English 2026-09-27 per the English-only docs rule; content otherwise unchanged.*
 
-## 现状（2026-09-01 实测）
+> **Historical context (added 2026-10-03):** executed on the Pigsty admin node as user
+> `xiaozhou` (repo at `/home/xiaozhou/Projects/agents_memory`, branch `master`). Those
+> absolute paths and ports are not portable — per the repo rule, ignore absolute paths in
+> docs and derive locations from the repo root. Current bring-up truth:
+> [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md).
+> The log below is an honest execution record; do not follow its paths/ports literally.
 
-- 栈大部分已在跑：RAGFlow API 9380、MCP 9382、编排器 8009、umi dev 9222、task_executor。
-- **问题**：`ragflow-infinity` 容器 Exited(132)，`/v1/system/healthz` 报 `doc_engine: nok`。
-- 崩溃点：启动恢复 HNSW 索引时 `I8IPAVX` SIMD 指令 SIGILL（Illegal instruction）——
-  Infinity v0.6.1 二进制与 CPU/数据状态在 AVX 路径上不兼容（或持久化数据损坏）。
-  奇怪点：CPU 实际支持 avx512 全家，理论上不该 SIGILL；更可能是持久化数据/索引损坏。
-- 本地另有 `infiniflow/infinity:v0.6.15` 和 `elasticsearch:8.11.3` 镜像可用。
+> Goals (as stated by the user):
+> 1. Bring up the `agents_memory` backend so the user can test all RAGFlow features from the frontend, and deliver a **feature list**.
+> 2. Rewrite the engineering-style `README.md` into an **app-type** README (modeled on RAGFlow and similar repos: detailed, many images, with video).
+>    I will complete everything I can; items that require the user (screenshots/screen recording/logo) are listed explicitly.
 
-## 步骤
+## Current State (Measured 2026-09-01)
 
-- [x] 1. 修复 Infinity：数据卷基本为空（persistence 仅 1 个文件、WAL 88KB，316MB 全是
-      崩溃循环留下的 catalog 元数据），无真实数据损失风险。方案：旧数据挪入卷内
-      `_broken_20260901/` 备份子目录 → 容器以空数据重建（配置与原容器完全一致：
-      v0.6.1、23817 仅绑 127.0.0.1、mem 4g）。启动恢复无 WAL 可回放 → 不再触发 SIGILL。
-- [x] 2. `/v1/system/healthz` 全绿（db/doc_engine/redis/storage 全 ok）。
-      收尾：44 篇文档在 PG 里的 parse 进度重置为 0（旧向量已随卷清理，UI 可重新 parse）。
-- [x] 3. 盘点 `ragflow/web` 路由/页面 → 功能清单已交给用户（见会话）。
-- [x] 4. 新 README 已写入 `README.md`（app 风格，参考 RAGFlow 官方 README 结构）。
-      图片/视频以 `TODO(you)` 注释占位，资源目录 `docs/assets/` 已建。
-- [x] 5. "需要用户做的事"清单已交给用户（见会话）。
-- [x] 6. **实机截图 + demo GIF（2026-09-02 追加）**：headless Chrome（Playwright，
-      系统 chrome channel）注册 demo 账号（demo@agents-memory.dev）→ 造数据
-      （KB "Product Handbook" + 3 篇 md 文档 + 解析 + "Product Assistant" 助手 +
-      一轮带引用的真实对话）→ 截 13 张功能页图（docs/assets/screenshots/）→
-      ffmpeg 拼 5 页轮播 demo.gif（783KB）→ 已嵌入 README（hero GIF + 截图表格）。
-      脚本：`scripts/capture_screenshots.py`、`scripts/seed_demo_data.py`、
-      `scripts/ragflow_page_api.py`。
+- Most of the stack was already running: RAGFlow API 9380, MCP 9382, orchestrator 8009, umi dev 9222, task_executor.
+- **Problem:** the `ragflow-infinity` container was Exited(132), and `/v1/system/healthz` reported `doc_engine: nok`.
+- Crash point: SIGILL (Illegal instruction) on the `I8IPAVX` SIMD instruction while recovering the HNSW index at startup —
+  the Infinity v0.6.1 binary is incompatible with the CPU/data state on the AVX path (or the persisted data is corrupted).
+  Oddity: the CPU actually supports the full avx512 family, so SIGILL should not occur in theory; more likely the persisted data/index is corrupted.
+- The `infiniflow/infinity:v0.6.15` and `elasticsearch:8.11.3` images were also available locally.
 
-## 追加发现与修复（2026-09-02）
+## Steps
 
-- **Infinity v0.6.1 二进制在本机不可用**：修好启动崩溃后，真实向量插入时再次 SIGILL
-  （HNSW InsertVecs/LVQCosDist AVX 路径）。v0.6.15 服务端与 PyPI 上最高 0.6.10 的
-  SDK 协议不兼容（服务端 expected 0.6.15, connecting 0.6.10）。**最终方案：切换
-  doc engine 到 Elasticsearch 8.11.3**（容器 ragflow-elasticsearch，127.0.0.1:1200，
-  ES_JAVA_OPTS=1g heap，卷 ragflow_es_data），`DOC_ENGINE=elasticsearch`（secrets.env
-  已改），解析/检索/对话全部验证可用。ragflow-infinity 容器已停（保留）。
-- **vendored 代码 bug 修复 2 处**（ragflow/api/apps/document_app.py run() 路由）：
-  1) `_scheduler_submit_document_job` 未定义（NameError）→ 改为
-     `DocumentService._scheduler_submit_document_job`（staticmethod 实际定义于
-     api/db/services/document_service.py:744）；
-  2) `task_type=req["run"]` 传 int 触发 beartype 校验失败 → `str(req["run"])`。
-  这两处需要 task_executor + ragflow_server 重启生效（均已重启）。
-- **Web API 认证方式**：前端 localStorage 的 `Authorization` 是 itsdangerous 签名
-  token（`Serializer(SECRET_KEY)`），请求头需带 `Authorization: <该签名值>`；
-  Flask session cookie 只用于登录跳转。api() helper 已封装（ragflow_page_api.py）。
-- **坑**：conversation/set 创建会话必须带 `is_new: true`，且所属 dialog 的
-  prompt_config 必须含 `prologue`；kb/create 必须传 `embd_id`（取 tenant_info）；
-  document/list 与 kb/list 是 POST。
-- **内存**：16GB 机器全栈 + headless Chrome 截图会打满内存（load 116）。
-  已释放：supabase-analytics 容器停掉（622MB，可选日志服务）、ES heap 2g→1g。
-  截图时 chrome 用 `--js-flags=--max-old-space-size=512 --disable-dev-shm-usage`。
+- [x] 1. Fix Infinity: the data volume was essentially empty (persistence had only 1 file, WAL 88KB; the 316MB was all
+      catalog metadata left by the crash loop), so there was no real risk of data loss. Plan: move the old data into an
+      in-volume `_broken_20260901/` backup subdirectory → rebuild the container with empty data (configuration exactly
+      the same as the original container: v0.6.1, 23817 bound only to 127.0.0.1, mem 4g). Startup recovery has no WAL to
+      replay → SIGILL no longer triggered.
+- [x] 2. `/v1/system/healthz` all green (db/doc_engine/redis/storage all ok).
+      Wrap-up: parse progress for the 44 documents in PG reset to 0 (old vectors were cleaned with the volume; the UI can re-parse).
+- [x] 3. Inventoried `ragflow/web` routes/pages → feature list delivered to the user (see session).
+- [x] 4. New README written to `README.md` (app style, following the structure of the official RAGFlow README).
+      Images/videos are placeholders via `TODO(you)` comments; the asset directory `docs/assets/` has been created.
+- [x] 5. The "things the user needs to do" list was delivered to the user (see session).
+- [x] 6. **Real screenshots + demo GIF (added 2026-09-02)**: headless Chrome (Playwright,
+      system chrome channel) to register a demo account (demo@agents-memory.dev) → create data
+      (KB "Product Handbook" + 3 md documents + parsing + a "Product Assistant" assistant +
+      one real conversation with citations) → captured 13 feature-page screenshots (docs/assets/screenshots/) →
+      used ffmpeg to assemble a 5-page carousel demo.gif (783KB) → embedded in the README (hero GIF + screenshot table).
+      Scripts: `scripts/capture_screenshots.py`, `scripts/seed_demo_data.py`,
+      `scripts/ragflow_page_api.py`.
 
-## 执行日志
+## Additional Findings and Fixes (2026-09-02)
 
-- 2026-09-01: 建plan；确认栈状态；infinity 崩溃复现（docker start → Exited 132，
-  SIGILL at I8IPAVX during HNSW build/recovery）。
-- 2026-09-01: infinity 修复完成（见步骤 1），healthz 全绿；文档进度重置。
-- 2026-09-01: 功能清单盘点（routes.ts、Operator 枚举、DocumentParserType、
-  api/apps 模块、memory server 工具名）；README 重写完成。
-- 2026-09-02: Infinity 再次崩溃（真实向量插入 SIGILL）→ 切 ES 8.11.3，全绿。
-  修 2 个 vendored bug；造 demo 数据；截图 13 张 + demo.gif；README 嵌图完成。
+- **The Infinity v0.6.1 binary is unusable on this machine**: after fixing the startup crash, real vector insertion
+  SIGILLed again (HNSW InsertVecs/LVQCosDist AVX path). The v0.6.15 server is protocol-incompatible with the highest
+  SDK on PyPI, 0.6.10 (server said expected 0.6.15, connecting 0.6.10). **Final solution: switch the doc engine to
+  Elasticsearch 8.11.3** (container ragflow-elasticsearch, 127.0.0.1:1200, ES_JAVA_OPTS=1g heap, volume ragflow_es_data),
+  `DOC_ENGINE=elasticsearch` (secrets.env updated); parsing/retrieval/conversation all verified working. The ragflow-infinity
+  container was stopped (kept).
+- **2 vendored-code bug fixes** (ragflow/api/apps/document_app.py run() route):
+  1) `_scheduler_submit_document_job` undefined (NameError) → changed to
+     `DocumentService._scheduler_submit_document_job` (the staticmethod is actually defined at
+     api/db/services/document_service.py:744);
+  2) `task_type=req["run"]` passed an int, failing beartype validation → `str(req["run"])`.
+  Both fixes required restarting task_executor + ragflow_server to take effect (both restarted).
+- **Web API authentication**: the frontend localStorage `Authorization` is an itsdangerous-signed
+  token (`Serializer(SECRET_KEY)`); requests must carry the header `Authorization: <that signed value>`;
+  the Flask session cookie is only used for the login redirect. An api() helper encapsulates this (ragflow_page_api.py).
+- **Gotchas**: conversation/set must carry `is_new: true` to create a session, and the owning dialog's
+  prompt_config must contain `prologue`; kb/create must pass `embd_id` (taken from tenant_info);
+  document/list and kb/list are POSTs.
+- **Memory**: on a 16GB machine, the full stack + headless Chrome screenshots maxed out memory (load 116).
+  Freed: stopped the supabase-analytics container (622MB, an optional logging service), ES heap 2g→1g.
+  For screenshots, chrome ran with `--js-flags=--max-old-space-size=512 --disable-dev-shm-usage`.
+
+## Execution Log
+
+- 2026-09-01: Created the plan; confirmed stack state; reproduced the infinity crash (docker start → Exited 132,
+  SIGILL at I8IPAVX during HNSW build/recovery).
+- 2026-09-01: Infinity fix complete (see Step 1), healthz all green; document progress reset.
+- 2026-09-01: Feature-list inventory (routes.ts, Operator enum, DocumentParserType,
+  api/apps modules, memory server tool names); README rewrite complete.
+- 2026-09-02: Infinity crashed again (SIGILL on real vector insertion) → switched to ES 8.11.3, all green.
+  Fixed 2 vendored bugs; created demo data; 13 screenshots + demo.gif; README images embedded.

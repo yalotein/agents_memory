@@ -14,6 +14,7 @@ possible.
 from __future__ import annotations
 
 import os
+import sys
 import time
 import uuid
 
@@ -82,8 +83,8 @@ def created_datasets(live_index: ragflow_index.RagflowIndex) -> list[str]:
         for ds_id in datasets:
             try:
                 client.delete(f"/datasets/{ds_id}")
-            except Exception:
-                pass
+            except Exception as e:
+                print(f"cleanup: failed to delete dataset {ds_id}: {e}", file=sys.stderr)
         client.close()
 
 

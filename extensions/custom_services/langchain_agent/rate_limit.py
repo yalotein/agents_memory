@@ -7,6 +7,10 @@ API 限流和熔断机制
 - 基于令牌桶的限流算法
 - 滑动窗口限流
 - 熔断器模式
+- 可信代理名单：仅当直连对端位于名单（IP/CIDR）内时才采信 X-Forwarded-For / X-Real-IP
+- IP 限流表为 LRU：表满时逐出最久未访问的条目，而不是拒绝新 IP
+- 熔断器按路由模板归一化（/teams/111 与 /teams/222 共用 /teams/{team_id} 的熔断器），
+  熔断表同为 LRU：表满时逐出最久未访问的条目，而不是无限增长
 
 作用域 / 重要限制（per-process / 进程内）:
     本模块的所有限流器、熔断器与中间件状态（令牌桶余量、滑动窗口计数、
@@ -19,21 +23,39 @@ API 限流和熔断机制
 """
 
 import asyncio
+import ipaddress
+import logging
 import os
 import time
-from collections import deque
+from collections import OrderedDict, deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable
+from typing import Any
 
-from fastapi import Request, Response, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from starlette.routing import Match
 
+logger = logging.getLogger(__name__)
 
 # 限流默认值（可通过环境变量覆盖；未设置时保持原有默认行为）
 DEFAULT_RATE_LIMIT_PER_SECOND = 10.0
 DEFAULT_RATE_LIMIT_PER_MINUTE = 100
 DEFAULT_RATE_LIMIT_BURST = 20
+
+# 有界增长上限：熔断器状态历史与 IP 限流表都只保留最近/最多少量条目，
+# 防止长跑进程内存无界增长。
+_STATE_HISTORY_MAX = 1000
+_MAX_IP_LIMITERS = 10_000
+# 路由熔断表上限。正常只会有「路由模板数 + 少量 404 原始路径」个熔断器，
+# 远小于 IP 表；404 原始路径键由 LRU 逐出兜底，攻击者轮换无限 distinct
+# 路径（如 /teams/<random>）也无法撑爆进程内存。
+_MAX_ROUTE_BREAKERS = 1_000
+
+# 不经过熔断器的路由：健康检查与内部端点不应被业务路由的失败拖垮。
+_BREAKER_EXEMPT_PATHS = frozenset({"/health"})
+_BREAKER_EXEMPT_PREFIXES = ("/_internal/",)
 
 
 def _env_float(name: str, default: float) -> float:
@@ -56,6 +78,14 @@ def _env_int(name: str, default: int) -> int:
         return int(raw)
     except (TypeError, ValueError):
         return default
+
+
+def _env_str_list(name: str) -> tuple[str, ...]:
+    """读取逗号分隔的字符串环境变量；未设置或为空时返回空元组。"""
+    raw = os.environ.get(name)
+    if not raw:
+        return ()
+    return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
 # ========== 限流器 ==========
@@ -149,7 +179,11 @@ class TokenBucket:
         return False
 
     def get_available_tokens(self) -> float:
-        """获取可用令牌数"""
+        """获取可用令牌数（统计近似值）
+
+        有意不持有锁：仅供统计/观测使用，与 ``acquire`` 并发执行时读到的
+        数值可能略有滞后；需要精确判断时请使用 ``acquire``。
+        """
         return self.tokens
 
 
@@ -211,7 +245,11 @@ class SlidingWindowLimiter:
         return False
 
     def get_request_count(self) -> int:
-        """获取当前窗口内的请求数"""
+        """获取当前窗口内的请求数（统计近似值）
+
+        有意不持有锁：仅供统计/观测使用，与 ``is_allowed`` 并发执行时
+        读到的数值可能略有滞后；窗口清理以 ``is_allowed`` 为准。
+        """
         now = time.time()
 
         # 移除窗口外的请求
@@ -298,7 +336,7 @@ class CircuitBreaker:
         self.last_failure_time = 0.0
         self.half_open_calls = 0
         self._lock = asyncio.Lock()
-        self._state_history: list[tuple[CircuitState, float]] = []
+        self._state_history: deque[tuple[CircuitState, float]] = deque(maxlen=_STATE_HISTORY_MAX)
 
     async def call(self, func: Callable, *args, **kwargs) -> Any:
         """
@@ -380,10 +418,12 @@ class CircuitBreaker:
                 # 半开状态下失败，重新打开熔断器
                 self._transition_to(CircuitState.OPEN)
 
-            elif self.state == CircuitState.CLOSED:
+            elif (
+                self.state == CircuitState.CLOSED
+                and self.failure_count >= self.config.failure_threshold
+            ):
                 # 达到失败阈值，打开熔断器
-                if self.failure_count >= self.config.failure_threshold:
-                    self._transition_to(CircuitState.OPEN)
+                self._transition_to(CircuitState.OPEN)
 
     def _transition_to(self, new_state: CircuitState) -> None:
         """转换状态"""
@@ -391,7 +431,9 @@ class CircuitBreaker:
         self.state = new_state
         self._state_history.append((new_state, time.time()))
 
-        print(f"[CircuitBreaker:{self.name}] {old_state.value} -> {new_state.value}")
+        logger.info(
+            "[CircuitBreaker:%s] %s -> %s", self.name, old_state.value, new_state.value
+        )
 
     def get_state(self) -> CircuitState:
         """获取当前状态"""
@@ -425,7 +467,6 @@ class CircuitBreaker:
 class CircuitBreakerOpenError(Exception):
     """熔断器打开异常"""
 
-    pass
 
 
 # ========== FastAPI 中间件 ==========
@@ -449,15 +490,26 @@ class MiddlewareConfig:
     ip_limit_enabled: bool = True
     ip_limit_per_minute: int = 50
 
+    # 可信代理名单（IP 或 CIDR，逗号分隔，经 AGENT_TRUSTED_PROXIES 配置）：
+    # 仅当直连对端（request.client.host）位于名单内时才采信 X-Forwarded-For /
+    # X-Real-IP。默认为空 = 不信任任何代理头，直接使用传输层对端 IP。
+    trusted_proxies: tuple[str, ...] = field(
+        default_factory=lambda: _env_str_list("AGENT_TRUSTED_PROXIES")
+    )
+
 
 class RateLimitMiddleware:
     """
     限流中间件
 
     为 FastAPI 应用添加限流功能。
+
+    客户端 IP 仅在直连对端位于可信代理名单（``MiddlewareConfig.trusted_proxies``）
+    内时才取自 ``X-Forwarded-For`` / ``X-Real-IP``，否则一律使用传输层对端 IP，
+    防止客户端伪造代理头绕过限流。
     """
 
-    def __init__(self, config: MiddlewareConfig | None = None):
+    def __init__(self, config: MiddlewareConfig | None = None, app: FastAPI | None = None):
         self.config = config or MiddlewareConfig()
 
         # 全局限流器
@@ -469,18 +521,27 @@ class RateLimitMiddleware:
             )
         )
 
-        # IP 限流器
-        self.ip_limiters: dict[str, SlidingWindowLimiter] = {}
+        # IP 限流器：OrderedDict 实现 LRU——命中时 move_to_end，
+        # 表满时 popitem(last=False) 逐出最久未访问的条目
+        self.ip_limiters: OrderedDict[str, SlidingWindowLimiter] = OrderedDict()
 
-        # 熔断器
-        self.circuit_breaker = CircuitBreaker(
-            CircuitBreakerConfig(
-                failure_threshold=self.config.circuit_breaker_failure_threshold,
-                timeout=self.config.circuit_breaker_timeout,
-                enabled=self.config.circuit_breaker_enabled,
-            ),
-            name="api",
-        )
+        # 可信代理名单：预先解析为 ipaddress 网络对象（纯 IP 视为 /32、/128）；
+        # 无法解析的条目记警告后跳过
+        self._trusted_proxy_nets: list = []
+        for entry in self.config.trusted_proxies:
+            try:
+                self._trusted_proxy_nets.append(ipaddress.ip_network(entry, strict=False))
+            except ValueError:
+                logger.warning("Ignoring unparsable trusted proxy entry: %r", entry)
+
+        # 熔断器：按路由模板隔离（LRU，上限见 _MAX_ROUTE_BREAKERS），
+        # 一个路由的失败不会拖垮其他路由；表满逐出最久未访问的熔断器
+        self.circuit_breakers: OrderedDict[str, CircuitBreaker] = OrderedDict()
+
+        # 可选的 FastAPI 应用引用：用于把请求路径归一化为路由模板。
+        # 中间件运行在路由分发之前（scope['route'] 此刻尚未设置），
+        # 只能拿应用路由表自行预匹配；为 None 时一律退回原始路径。
+        self._app = app
 
     async def __call__(self, request: Request, call_next) -> Response:
         """
@@ -497,52 +558,58 @@ class RateLimitMiddleware:
         client_ip = self._get_client_ip(request)
 
         # 检查 IP 限流
-        if self.config.ip_limit_enabled:
-            if not await self._check_ip_limit(client_ip):
-                return JSONResponse(
-                    status_code=429,
-                    content={
-                        "error": {
-                            "code": "RATE_LIMIT_EXCEEDED",
-                            "message": "IP rate limit exceeded",
-                            "details": {"limit_type": "ip"},
-                        }
-                    },
-                    headers={
-                        "X-RateLimit-Limit": str(self.config.ip_limit_per_minute),
-                        "X-RateLimit-Remaining": "0",
-                        "Retry-After": "60",
-                    },
-                )
+        if self.config.ip_limit_enabled and not await self._check_ip_limit(client_ip):
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": {
+                        "code": "RATE_LIMIT_EXCEEDED",
+                        "message": "IP rate limit exceeded",
+                        "details": {"limit_type": "ip"},
+                    }
+                },
+                headers={
+                    "X-RateLimit-Limit": str(self.config.ip_limit_per_minute),
+                    "X-RateLimit-Remaining": "0",
+                    "Retry-After": "60",
+                },
+            )
 
         # 检查全局限流
-        if self.config.rate_limit_enabled:
-            if not await self.global_limiter.is_allowed():
-                stats = self.global_limiter.get_stats()
-                return JSONResponse(
-                    status_code=429,
-                    content={
-                        "error": {
-                            "code": "RATE_LIMIT_EXCEEDED",
-                            "message": "Global rate limit exceeded",
-                            "details": stats,
-                        }
-                    },
-                    headers={
-                        "X-RateLimit-Limit": str(self.config.rate_limit_per_minute),
-                        "X-RateLimit-Remaining": str(
-                            max(0, self.config.rate_limit_per_minute - stats["window_requests"])
-                        ),
-                        "Retry-After": "60",
-                    },
-                )
+        if self.config.rate_limit_enabled and not await self.global_limiter.is_allowed():
+            stats = self.global_limiter.get_stats()
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": {
+                        "code": "RATE_LIMIT_EXCEEDED",
+                        "message": "Global rate limit exceeded",
+                        "details": stats,
+                    }
+                },
+                headers={
+                    "X-RateLimit-Limit": str(self.config.rate_limit_per_minute),
+                    "X-RateLimit-Remaining": str(
+                        max(0, self.config.rate_limit_per_minute - stats["window_requests"])
+                    ),
+                    "Retry-After": "60",
+                },
+            )
 
-        # 通过熔断器处理请求
+        # 通过熔断器处理请求（健康检查与内部端点直接放行，不经熔断器；
+        # 豁免判断一律基于原始路径）
+        raw_path = request.url.path
+        if self._is_breaker_exempt(raw_path):
+            return await call_next(request)
+
+        # 参数化路由按模板归一化（/teams/111 → /teams/{tenant}）共用熔断器；
+        # 未命中路由（404）退回原始路径。两种键都受 _MAX_ROUTE_BREAKERS 约束。
+        breaker = self._get_breaker(self._resolve_breaker_scope(request))
         try:
-            response = await self.circuit_breaker.call(call_next, request)
+            response = await breaker.call(call_next, request)
             return response
         except CircuitBreakerOpenError as e:
-            stats = self.circuit_breaker.get_stats()
+            stats = breaker.get_stats()
             return JSONResponse(
                 status_code=503,
                 content={
@@ -551,37 +618,122 @@ class RateLimitMiddleware:
                 headers={"Retry-After": str(int(stats["time_until_retry"]))},
             )
 
+    @staticmethod
+    def _is_breaker_exempt(path: str) -> bool:
+        """健康检查与内部端点不经过熔断器"""
+        return path in _BREAKER_EXEMPT_PATHS or path.startswith(_BREAKER_EXEMPT_PREFIXES)
+
+    def _resolve_breaker_scope(self, request: Request) -> str:
+        """把请求归一化为熔断器作用域键：优先路由模板，未命中退回原始路径。"""
+        template = self._match_route_template(request)
+        return template if template is not None else request.url.path
+
+    def _match_route_template(self, request: Request) -> str | None:
+        """在应用路由表中预匹配当前请求的路由模板（如 ``/teams/{team_id}``）。
+
+        本中间件运行在 Starlette 路由分发之前，``request.scope['route']``
+        此刻尚未设置，因此用与路由器相同的 ``matches`` 语义自行预匹配：
+        优先返回 FULL 匹配的路由模板；无 FULL 时返回首个 PARTIAL（405 方法
+        不允许也归属于该路由）；全部未命中（即 404）返回 ``None``，由调用方
+        退回原始路径。
+        """
+        if self._app is None:
+            return None
+        partial: str | None = None
+        for route in self._app.routes:
+            matches = getattr(route, "matches", None)
+            path = getattr(route, "path", None)
+            if matches is None or not isinstance(path, str):
+                continue
+            match, _child_scope = matches(request.scope)
+            if match == Match.FULL:
+                return path
+            if match == Match.PARTIAL and partial is None:
+                partial = path
+        return partial
+
+    def _get_breaker(self, path: str) -> CircuitBreaker:
+        """按路由路径获取（或惰性创建）熔断器，实现失败隔离。
+
+        circuit_breakers 为 LRU 表：命中即 ``move_to_end`` 标记最近使用，
+        表满时 ``popitem(last=False)`` 逐出最久未访问的熔断器（上限见
+        ``_MAX_ROUTE_BREAKERS``）——否则攻击者轮换无限 distinct 路径即可
+        撑爆进程内存。
+        """
+        breaker = self.circuit_breakers.get(path)
+        if breaker is None:
+            if len(self.circuit_breakers) >= _MAX_ROUTE_BREAKERS:
+                self.circuit_breakers.popitem(last=False)
+            breaker = CircuitBreaker(
+                CircuitBreakerConfig(
+                    failure_threshold=self.config.circuit_breaker_failure_threshold,
+                    timeout=self.config.circuit_breaker_timeout,
+                    enabled=self.config.circuit_breaker_enabled,
+                ),
+                name=f"route:{path}",
+            )
+            self.circuit_breakers[path] = breaker
+        else:
+            # 命中即标记为最近使用
+            self.circuit_breakers.move_to_end(path)
+        return breaker
+
     def _get_client_ip(self, request: Request) -> str:
-        """获取客户端 IP"""
-        # 检查代理头
-        forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            return forwarded_for.split(",")[0].strip()
+        """获取客户端 IP
 
-        real_ip = request.headers.get("X-Real-IP")
-        if real_ip:
-            return real_ip
+        仅当直连对端（transport peer）位于可信代理名单内时才采信
+        ``X-Forwarded-For`` / ``X-Real-IP``；名单为空（默认）时一律使用
+        传输层对端 IP，防止客户端伪造代理头绕过限流。
+        """
+        peer = request.client.host if request.client else None
 
-        # 使用客户端地址
-        if request.client:
-            return request.client.host
+        if peer is not None and self._is_trusted_proxy(peer):
+            forwarded_for = request.headers.get("X-Forwarded-For")
+            if forwarded_for:
+                return forwarded_for.split(",")[0].strip()
+
+            real_ip = request.headers.get("X-Real-IP")
+            if real_ip:
+                return real_ip
+
+        if peer is not None:
+            return peer
 
         return "unknown"
 
+    def _is_trusted_proxy(self, host: str) -> bool:
+        """直连对端是否位于可信代理名单（IP 或 CIDR）内"""
+        try:
+            addr = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+        return any(addr in net for net in self._trusted_proxy_nets)
+
     async def _check_ip_limit(self, ip: str) -> bool:
-        """检查 IP 限流"""
-        if ip not in self.ip_limiters:
-            self.ip_limiters[ip] = SlidingWindowLimiter(
+        """检查 IP 限流（ip_limiters 为 LRU 表，容量上限见 _MAX_IP_LIMITERS）"""
+        limiter = self.ip_limiters.get(ip)
+        if limiter is None:
+            if len(self.ip_limiters) >= _MAX_IP_LIMITERS:
+                # 表已满：逐出最久未访问的条目，而不是拒绝新 IP——
+                # 否则攻击者轮换伪造 IP 即可把后续所有新客户端永久 429（自锁）。
+                self.ip_limiters.popitem(last=False)
+            limiter = SlidingWindowLimiter(
                 window_size=60, max_requests=self.config.ip_limit_per_minute
             )
+            self.ip_limiters[ip] = limiter
+        else:
+            # 命中即标记为最近使用
+            self.ip_limiters.move_to_end(ip)
 
-        return await self.ip_limiters[ip].is_allowed()
+        return await limiter.is_allowed()
 
     def get_stats(self) -> dict[str, Any]:
         """获取中间件统计"""
         return {
             "rate_limiter": self.global_limiter.get_stats(),
-            "circuit_breaker": self.circuit_breaker.get_stats(),
+            "circuit_breakers": {
+                path: breaker.get_stats() for path, breaker in self.circuit_breakers.items()
+            },
             "ip_limiters": {
                 ip: limiter.get_request_count()
                 for ip, limiter in list(self.ip_limiters.items())[:10]  # 只显示前 10 个
@@ -609,7 +761,7 @@ def add_rate_limiting(app, config: MiddlewareConfig | None = None) -> RateLimitM
         middleware = add_rate_limiting(app)
         ```
     """
-    middleware = RateLimitMiddleware(config)
+    middleware = RateLimitMiddleware(config, app=app)
 
     app.middleware("http")(middleware)
 

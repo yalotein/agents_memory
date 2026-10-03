@@ -688,21 +688,27 @@ class VoyageRerank(Base):
 class QWenRerank(Base):
     _FACTORY_NAME = "Tongyi-Qianwen"
 
-    def __init__(self, key, model_name="gte-rerank-v2", max_token=MAX_RERANK_TOKEN, **kwargs):
+    def __init__(self, key, model_name="gte-rerank-v2", max_token=MAX_RERANK_TOKEN, base_url=None, **kwargs):
         super().__init__(key, model_name, max_token)
         self.api_key = key
         self.model_name = model_name if model_name else "gte-rerank-v2"
         # Remove invalid global timeout, use official SDK per-request timeout parameter
         self.request_timeout = 30.0
+        from rag.llm.embedding_model import _dashscope_native_http_api_url
+
+        self._dashscope_http_api_url = _dashscope_native_http_api_url(base_url)
 
     def _compute_rank(self, query: str, texts: List) -> Tuple[np.ndarray, int]:
         import dashscope
+        from rag.llm.embedding_model import _dashscope_native_api_url_scope
 
-        # Pass official request_timeout parameter to both API call branches
-        if self.model_name.startswith("qwen3-rerank"):
-            resp = dashscope.TextReRank.call(api_key=self.api_key, model=self.model_name, query=query, documents=texts, top_n=len(texts), request_timeout=self.request_timeout)
-        else:
-            resp = dashscope.TextReRank.call(api_key=self.api_key, model=self.model_name, query=query, documents=texts, top_n=len(texts), return_documents=False, request_timeout=self.request_timeout)
+        # Pass official request_timeout parameter to both API call branches.
+        # The workspace host is set only for this call, then restored.
+        with _dashscope_native_api_url_scope(self._dashscope_http_api_url):
+            if self.model_name.startswith("qwen3-rerank"):
+                resp = dashscope.TextReRank.call(api_key=self.api_key, model=self.model_name, query=query, documents=texts, top_n=len(texts), request_timeout=self.request_timeout)
+            else:
+                resp = dashscope.TextReRank.call(api_key=self.api_key, model=self.model_name, query=query, documents=texts, top_n=len(texts), return_documents=False, request_timeout=self.request_timeout)
 
         rank = np.zeros(len(texts), dtype=float)
         if resp.status_code == HTTPStatus.OK:

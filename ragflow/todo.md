@@ -229,14 +229,29 @@
 
 #### Phase 1 当前 blocker（必须先解决才能“测试全绿”）
 
-- [ ] **Parsing FAIL（embedding）**：上传后的解析任务失败，task_executor 报：
-  - `Fail to bind embedding model: 'NoneType' object is not iterable`
-  - 影响：`ragflow_list_chunks` / `ragflow_retrieval` 无法端到端验证
+- [x] **Parsing FAIL（embedding）— RESOLVED 2026-09-27**：上传后的解析任务失败，task_executor 报：
+  - `Fail to bind embedding model: 'NoneType' object is not iterable`（2026-01 记录；
+    当前 vendored v0.27.2 树上同站点报 `No default embedding model is set.`）
+  - 根因：tenant model registry 为空（`user_default_llm.default_models` 在本版本不再
+    注入 tenant 默认值，见 `ragflow/UPSTREAM.md` 本地修改一节）。修复：通过 RAGFlow
+    REST 注册 DashScope provider/instance/embedding 并设置 tenant 默认
+    `qwen3.7-text-embedding@dashscope@Tongyi-Qianwen`，未改 vendored 代码、未重启进程。
+  - 证据（2026-09-27 实测，green run）：upload → parse（task done ~4.8s）→ chunk(1) →
+    retrieval similarity 0.417；`tests/extensions/test_ragflow_index_live.py` 3/3 通过
+    （live、unskipped）；`search_corpus` 返回真实 `ragflow_corpus` 结果。
+    详见 `docs/issues/2026-09-27-embedding-blocker-verification.md`（已关闭）与
+    `docs/changelogs/2026-09-27-embedding-blocker-fix.md`。
+  - 影响：`ragflow_list_chunks` / `ragflow_retrieval` 无法端到端验证 → 现已可验证
   - 详情与复现命令：见 `ragflow/mcp_test/2026-01-28_integration_test.md`
 
-- [ ] **Retrieval/Chunk write FAIL（embedding）**：在 tool matrix 中：
+- [x] **Retrieval/Chunk write FAIL（embedding）— RESOLVED 2026-09-27**：在 tool matrix 中：
   - `ragflow_add_chunk` FAIL（embedding encode 报 `'NoneType' object is not iterable`）
+    → 根因同上，随 tenant registry 修复一并恢复（embedding encode 依赖同一
+    `resolve_model_config` 解析链）。
   - `ragflow_retrieval` 已在 MCP 层做 fail-fast：当 `chunk_count=0` 时返回可操作提示（不再透出 TypeError）
+  - 另修复两个 platform seam bug（`extensions/memory/ragflow_index.py`）：httpx upsert
+    未触发 parse（文档永远 UNSTART）；retrieval metadata condition 误用 legacy `eq`
+    操作符（本树不归一化，静默过滤全部结果）。
   - 详情：见 `ragflow/mcp_test/2026-01-29_tool_matrix.md`
 
 ### Phase 1.5：Claude Code Skills（基于 PiperRules 的 SKILL.md 规范）（0.5–1.5 天）

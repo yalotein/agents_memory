@@ -1,24 +1,28 @@
 """
-向量操作性能基准测试
+统一缓存性能基准测试
 
-用于测量和监控向量缓存、embedding 等操作的性能。
+用于测量和监控本 checkout 中真实存在的缓存组件的性能。
 
 测试范围:
-- Embedding 生成性能
-- 向量缓存读写性能
-- Qdrant 向量搜索性能
-- 缓存命中率统计
+- 统一缓存（UnifiedCache L1）读写性能
+- @cached 装饰器缓存命中加速比
+- 并发缓存操作吞吐量与命中率
+
+历史范围说明：Embedding / VectorCache / Qdrant 基准此前依赖
+`langchain_agent.vector_cache_v2`（编排核心，未 vendored 到本仓库，见根
+AGENTS.md "Repository reality"），对应的 9 个永久跳过的死测试已于
+2026-10-03 删除（TESTING-03）。设计记录以
+docs/architecture/component-status.md 与
+docs/issues/2026-10-03-multirole-review-followups.md 为准，不以死测试形式留存。
 """
 
 import asyncio
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-
 
 # ========== 基准测试结果 ==========
 
@@ -144,7 +148,7 @@ class BenchmarkRunner:
         import json
 
         data = {
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now(UTC).isoformat(),
             "results": [r.to_dict() for r in self.results],
         }
 
@@ -167,245 +171,6 @@ def benchmark_runner():
     ``throughput`` / ``operation_count`` 等计时字段。
     """
     return BenchmarkRunner()
-
-
-# ========== Embedding 性能测试 ==========
-
-
-class TestEmbeddingPerformance:
-    """Embedding 性能测试"""
-
-    @pytest.fixture
-    def embedding_provider(self):
-        """创建 Embedding Provider"""
-        # 编排核心尚未 vendored 到本仓库（absent orchestrator core）：跳过依赖它的测试
-        vc2 = pytest.importorskip(
-            "langchain_agent.vector_cache_v2",
-            reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
-        )
-
-        return vc2.EmbeddingProvider(vector_size=1024)
-
-    def test_embedding_generation_performance(self, embedding_provider, benchmark_runner):
-        """测试 Embedding 生成性能"""
-
-        async def generate_embedding():
-            return await embedding_provider.get_embedding("测试查询文本")
-
-        result = benchmark_runner.run_benchmark(
-            name="Embedding Generation (hash-based)",
-            func=generate_embedding,
-            iterations=50,
-            warmup=5,
-        )
-
-        # hash-based embedding 应该非常快
-        assert result.avg_time < 0.001  # < 1ms
-
-    @pytest.mark.skipif(True, reason="需要真实的 embedding API")
-    def test_real_embedding_performance(self):
-        """测试真实 Embedding 性能（需要 API key）"""
-        import os
-
-        if not os.environ.get("OPENAI_API_KEY"):
-            pytest.skip("需要 OPENAI_API_KEY")
-
-        from langchain_agent.vector_cache_v2 import EmbeddingProvider
-
-        provider = EmbeddingProvider(
-            openai_api_key=os.environ["OPENAI_API_KEY"],
-            vector_size=1536,  # OpenAI embedding dimension
-        )
-
-        runner = BenchmarkRunner()
-
-        async def generate_embedding():
-            return await provider.get_embedding("测试查询文本")
-
-        result = runner.run_benchmark(
-            name="Real Embedding Generation (OpenAI)",
-            func=generate_embedding,
-            iterations=10,
-            warmup=2,
-        )
-
-        # 真实 API 调用应该 < 500ms
-        assert result.avg_time < 0.5
-
-    def test_batch_embedding_performance(self, embedding_provider, benchmark_runner):
-        """测试批量 Embedding 性能"""
-        texts = ["查询文本 " + str(i) for i in range(10)]
-
-        async def generate_batch():
-            tasks = [embedding_provider.get_embedding(text) for text in texts]
-            return await asyncio.gather(*tasks)
-
-        result = benchmark_runner.run_benchmark(
-            name="Batch Embedding (10 texts)", func=generate_batch, iterations=20, warmup=3
-        )
-
-        # 批量应该更快
-        assert result.avg_time < 0.01  # < 10ms for 10 texts
-
-
-# ========== 向量缓存性能测试 ==========
-
-
-class TestVectorCachePerformance:
-    """向量缓存性能测试"""
-
-    @pytest.fixture
-    def vector_cache(self):
-        """创建向量缓存"""
-        # 编排核心尚未 vendored 到本仓库（absent orchestrator core）：跳过依赖它的测试
-        vc2 = pytest.importorskip(
-            "langchain_agent.vector_cache_v2",
-            reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
-        )
-
-        return vc2.VectorCache(force_memory_mode=True)
-
-    def test_cache_write_performance(self, vector_cache, benchmark_runner):
-        """测试缓存写入性能"""
-
-        async def cache_write():
-            await vector_cache.update(
-                query="测试查询",
-                result={"data": "test result"},
-                dataset_ids=["dataset-1"],
-                version=1,
-            )
-
-        result = benchmark_runner.run_benchmark(
-            name="Cache Write", func=cache_write, iterations=100, warmup=10
-        )
-
-        # 缓存写入应该 < 1ms
-        assert result.avg_time < 0.001
-
-    def test_cache_read_performance(self, vector_cache, benchmark_runner):
-        """测试缓存读取性能"""
-
-        # 先写入一些数据
-        async def setup():
-            for i in range(10):
-                await vector_cache.update(
-                    query=f"查询 {i}",
-                    result={"data": f"result {i}"},
-                    dataset_ids=["dataset-1"],
-                    version=1,
-                )
-
-        asyncio.run(setup())
-
-        async def cache_read():
-            return await vector_cache.query(query="查询 5", dataset_ids=["dataset-1"], top_k=5)
-
-        result = benchmark_runner.run_benchmark(
-            name="Cache Read", func=cache_read, iterations=100, warmup=10
-        )
-
-        # 缓存读取应该 < 1ms
-        assert result.avg_time < 0.001
-
-    def test_cache_hit_rate(self, vector_cache):
-        """测试缓存命中率"""
-
-        # 写入 100 个查询
-        async def setup():
-            for i in range(100):
-                await vector_cache.update(
-                    query=f"查询 {i}",
-                    result={"data": f"result {i}"},
-                    dataset_ids=["dataset-1"],
-                    version=1,
-                )
-
-        asyncio.run(setup())
-
-        # 测试命中
-        hits = 0
-        misses = 0
-
-        for i in range(100):
-            result = asyncio.run(
-                vector_cache.query(query=f"查询 {i}", dataset_ids=["dataset-1"], top_k=5)
-            )
-
-            if result:
-                hits += 1
-            else:
-                misses += 1
-
-        hit_rate = hits / (hits + misses)
-        print(f"\n缓存命中率: {hit_rate * 100:.1f}%")
-
-        # 命中率应该 > 95%
-        assert hit_rate > 0.95
-
-
-# ========== Qdrant 性能测试 ==========
-
-
-class TestQdrantPerformance:
-    """Qdrant 向量搜索性能测试"""
-
-    @pytest.fixture
-    def qdrant_cache(self):
-        """创建 Qdrant 缓存"""
-        # 编排核心尚未 vendored 到本仓库（absent orchestrator core）：跳过依赖它的测试
-        vc2 = pytest.importorskip(
-            "langchain_agent.vector_cache_v2",
-            reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
-        )
-
-        # 尝试连接 Qdrant
-        try:
-            cache = vc2.VectorCache(qdrant_url="http://localhost:6333", force_memory_mode=False)
-            return cache
-        except Exception:
-            pytest.skip("Qdrart 不可用")
-
-    def test_qdrant_write_performance(self, qdrant_cache, benchmark_runner):
-        """测试 Qdrant 写入性能"""
-
-        async def qdrant_write():
-            await qdrant_cache.update(
-                query=f"测试查询 {time.time()}",
-                result={"data": "test"},
-                dataset_ids=["dataset-1"],
-                version=1,
-            )
-
-        result = benchmark_runner.run_benchmark(
-            name="Qdrant Write", func=qdrant_write, iterations=20, warmup=3
-        )
-
-        print(f"Qdrant 写入平均时间: {result.avg_time * 1000:.2f}ms")
-
-    def test_qdrant_search_performance(self, qdrant_cache, benchmark_runner):
-        """测试 Qdrant 搜索性能"""
-
-        # 先写入一些数据
-        async def setup():
-            for i in range(50):
-                await qdrant_cache.update(
-                    query=f"查询文本 {i} 这是测试内容",
-                    result={"id": i, "text": f"result {i}"},
-                    dataset_ids=["dataset-1"],
-                    version=1,
-                )
-
-        asyncio.run(setup())
-
-        async def qdrant_search():
-            return await qdrant_cache.query(query="查询文本 25", dataset_ids=["dataset-1"], top_k=5)
-
-        result = benchmark_runner.run_benchmark(
-            name="Qdrant Search", func=qdrant_search, iterations=50, warmup=5
-        )
-
-        print(f"Qdrant 搜索平均时间: {result.avg_time * 1000:.2f}ms")
 
 
 # ========== 统一缓存性能测试 ==========
@@ -498,43 +263,6 @@ class TestUnifiedCachePerformance:
 class TestComprehensivePerformance:
     """综合性能测试"""
 
-    def test_end_to_end_rag_pipeline(self):
-        """端到端 RAG 流程性能测试"""
-        # 编排核心尚未 vendored 到本仓库（absent orchestrator core）：跳过依赖它的测试
-        vc2 = pytest.importorskip(
-            "langchain_agent.vector_cache_v2",
-            reason="absent orchestrator core: langchain_agent.vector_cache_v2 not vendored",
-        )
-
-        cache = vc2.VectorCache(force_memory_mode=True)
-        runner = BenchmarkRunner()
-
-        # 模拟 RAG 流程
-        async def rag_pipeline():
-            # 1. 生成 embedding
-            embedding_provider = cache.embedding_provider
-            await embedding_provider.get_embedding("用户查询")
-
-            # 2. 缓存查询
-            await cache.query(query="用户查询", dataset_ids=["dataset-1"], top_k=5)
-
-            # 3. 缓存更新
-            await cache.update(
-                query="用户查询",
-                result={"documents": ["doc1", "doc2"]},
-                dataset_ids=["dataset-1"],
-                version=1,
-            )
-
-            return True
-
-        result = runner.run_benchmark(
-            name="RAG Pipeline (hash-based)", func=rag_pipeline, iterations=20, warmup=3
-        )
-
-        print(f"\nRAG 流程平均时间: {result.avg_time * 1000:.2f}ms")
-        print(f"RAG 流程吞吐量: {result.throughput:.2f} ops/s")
-
     @pytest.mark.asyncio
     async def test_concurrent_cache_operations(self):
         """并发缓存操作测试"""
@@ -578,75 +306,3 @@ class TestComprehensivePerformance:
 
         # 命中率应该很高
         assert hit_count >= 95
-
-
-# ========== 运行所有基准测试 ==========
-
-
-def run_all_benchmarks():
-    """运行所有基准测试"""
-    print("\n" + "=" * 70)
-    print("🚀 开始向量操作性能基准测试")
-    print("=" * 70)
-
-    runner = BenchmarkRunner()
-
-    # 1. Embedding 生成
-    print("\n1️⃣ Embedding 生成性能")
-    from langchain_agent.vector_cache_v2 import EmbeddingProvider
-
-    provider = EmbeddingProvider()
-
-    async def embedding_test():
-        return await provider.get_embedding("测试查询")
-
-    runner.run_benchmark("Hash-based Embedding", embedding_test, iterations=100)
-
-    # 2. 缓存操作
-    print("\n2️⃣ 缓存操作性能")
-    from langchain_agent.vector_cache_v2 import VectorCache
-
-    cache = VectorCache(force_memory_mode=True)
-
-    async def cache_write_test():
-        await cache.update(
-            query="测试查询", result={"data": "test"}, dataset_ids=["dataset-1"], version=1
-        )
-
-    runner.run_benchmark("Cache Write", cache_write_test, iterations=100)
-
-    async def cache_read_test():
-        await cache.update(
-            query="test", result={"data": "value"}, dataset_ids=["dataset-1"], version=1
-        )
-        return await cache.query("test", ["dataset-1"])
-
-    runner.run_benchmark("Cache Read", cache_read_test, iterations=100)
-
-    # 3. 统一缓存
-    print("\n3️⃣ 统一缓存性能")
-    from extensions.custom_services.langchain_agent.unified_cache import (
-        UnifiedCache,
-        UnifiedCacheConfig,
-    )
-
-    unified = UnifiedCache(UnifiedCacheConfig(l1_enabled=True))
-
-    async def unified_get_set():
-        await unified.set("key", {"value": "data"}, namespace="bench")
-        return await unified.get("key", namespace="bench")
-
-    runner.run_benchmark("Unified Cache Get/Set", unified_get_set, iterations=100)
-
-    # 打印结果
-    runner.print_results()
-
-    # 保存结果
-    output_path = Path(__file__).parent / "benchmark_results.json"
-    runner.save_results(str(output_path))
-
-    return runner.results
-
-
-if __name__ == "__main__":
-    run_all_benchmarks()

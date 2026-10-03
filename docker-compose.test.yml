@@ -7,6 +7,16 @@
 # - 共享基础设施（PostgreSQL, Redis）
 # - 独立网络用于 A2A 通信
 #
+# LOOPBACK CONSTRAINT (network posture): only the three agent ports are
+# published to the host, and only on loopback (127.0.0.1:8010-8012) for the
+# host e2e tests (tests/test_real_a2a.py). Postgres and Redis are NOT
+# published to the host at all — they are reachable only inside the compose
+# network, and no host-side consumer needs them. This fleet still uses
+# plaintext shared-secret keys and one generated Postgres password
+# (A2A_FLEET_PG_PASSWORD in secrets.env): it is a single-user, ONE-FLEET-PER-
+# MACHINE test rig — do not reuse this file on a shared host or as a
+# deployment template.
+#
 # Usage (use `docker compose` (v2 plugin); fall back to `docker-compose` (v1) if absent):
 #   COMPOSE="docker compose"; $COMPOSE version >/dev/null 2>&1 || COMPOSE="docker-compose"
 #   $COMPOSE -f docker-compose.test.yml up -d --build
@@ -25,7 +35,7 @@ services:
     container_name: test_agent_alpha
     hostname: agent-alpha
     ports:
-      - "8010:8000"
+      - "127.0.0.1:8010:8000"
     # SINGLE SOURCE OF TRUTH: all secrets live in secrets.env (git-ignored).
     # Bootstrap it with ./scripts/gen_secrets.sh, then run compose either after
     # `source scripts/secrets.sh` or with `--env-file secrets.env`. See SECRETS.md.
@@ -40,7 +50,7 @@ services:
       - AGENT_PORT=8000
       - A2A_API_KEY=${A2A_ALPHA_KEY:?A2A_ALPHA_KEY is required - run ./scripts/gen_secrets.sh and set it in secrets.env}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
+      - DATABASE_URL=postgresql://postgres:${A2A_FLEET_PG_PASSWORD}@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
@@ -69,7 +79,7 @@ services:
     container_name: test_agent_beta
     hostname: agent-beta
     ports:
-      - "8011:8000"
+      - "127.0.0.1:8011:8000"
     # SINGLE SOURCE OF TRUTH: all secrets live in secrets.env (git-ignored).
     # Bootstrap it with ./scripts/gen_secrets.sh, then run compose either after
     # `source scripts/secrets.sh` or with `--env-file secrets.env`. See SECRETS.md.
@@ -84,7 +94,7 @@ services:
       - AGENT_PORT=8000
       - A2A_API_KEY=${A2A_BETA_KEY:?A2A_BETA_KEY is required - run ./scripts/gen_secrets.sh and set it in secrets.env}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
+      - DATABASE_URL=postgresql://postgres:${A2A_FLEET_PG_PASSWORD}@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
@@ -113,7 +123,7 @@ services:
     container_name: test_agent_gamma
     hostname: agent-gamma
     ports:
-      - "8012:8000"
+      - "127.0.0.1:8012:8000"
     # SINGLE SOURCE OF TRUTH: all secrets live in secrets.env (git-ignored).
     # Bootstrap it with ./scripts/gen_secrets.sh, then run compose either after
     # `source scripts/secrets.sh` or with `--env-file secrets.env`. See SECRETS.md.
@@ -128,7 +138,7 @@ services:
       - AGENT_PORT=8000
       - A2A_API_KEY=${A2A_GAMMA_KEY:?A2A_GAMMA_KEY is required - run ./scripts/gen_secrets.sh and set it in secrets.env}
       - A2A_CONFIG_PATH=/app/config/test_agents.yaml
-      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/agents_test
+      - DATABASE_URL=postgresql://postgres:${A2A_FLEET_PG_PASSWORD}@postgres:5432/agents_test
       - REDIS_URL=redis://redis:6379
       - LOG_LEVEL=INFO
     volumes:
@@ -161,10 +171,10 @@ services:
     environment:
       POSTGRES_DB: agents_test
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${A2A_FLEET_PG_PASSWORD:?A2A_FLEET_PG_PASSWORD is required - run ./scripts/gen_secrets.sh and set it in secrets.env}
       TZ: Asia/Shanghai
-    ports:
-      - "5433:5432"
+    # No host `ports:` publish: the database is reachable only inside the
+    # compose network (agents via DATABASE_URL); nothing on the host needs it.
     volumes:
       - test_postgres_data:/var/lib/postgresql/data
       - ./extensions/testing/demo_agent/sql:/docker-entrypoint-initdb.d:ro
@@ -182,8 +192,7 @@ services:
     image: redis:7.4.5-alpine
     container_name: test_redis
     command: redis-server --appendonly yes
-    ports:
-      - "6380:6379"
+    # No host `ports:` publish: reachable only inside the compose network.
     volumes:
       - test_redis_data:/data
     healthcheck:

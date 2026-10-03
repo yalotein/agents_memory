@@ -17,7 +17,7 @@ the analyst drives through their AI client, *alongside* RAGFlow — not the orch
 
 | Piece | Status | Where |
 |-------|:------:|-------|
-| MCP server (memory verbs first; `search_corpus` mock last) | ✅ | `extensions/memory/server.py` |
+| MCP server (memory verbs first; `search_corpus` degraded-honest last) | ✅ | `extensions/memory/server.py` |
 | Event-sourced store (append-only log + projections) | ✅ | `extensions/memory/repo.py`, `migrations/0001_initial.sql` |
 | Recall **compression** (`select_salient` + optional LLM narrative) | ✅ | `extensions/memory/recall.py` |
 | Shared API-key auth (`sk_am_`, hashed, constant-time) | ✅ | `extensions/auth/apikey.py` |
@@ -27,7 +27,9 @@ source of truth: who/when/verb + a **structure-only** payload, never raw quote t
 *same transaction*, writes the projection row(s): `findings`, `ruled_out`, `sources`,
 `claim_provenance`. Raw quote text lives **only** in the redactable `claim_content` table referenced
 by `claim_provenance.content_id` — so **forget = redact/delete the content row + tombstone**, and the
-immutable log truthfully retains structure without the PII.
+immutable log truthfully retains structure without the PII. Since 2026-09-27 this promise holds for
+citations too: the `redact_quote` MCP tool redacts a `claim_content` row via its `provenance_id`
+(NULLs the content, keeps the structural link); general `remember` notes are redacted via `forget`.
 
 **Identity & scoping.** `am` is the authenticator (not Supabase GoTrue). An `sk_am_` API key maps to
 a `(tenant, user)` `Identity`; the third dimension is **`investigation_id`** (a multi-session
@@ -35,6 +37,20 @@ investigation, a new top-level dimension orthogonal to `thread_id`). Every repo 
 by `Scope(tenant, user, investigation_id)` — a cross-tenant or cross-user read collapses to
 `NOT_FOUND`. This is enforced by a repository layer (not RLS) for the pilot, with the isolation as a
 **hard, CI-gated** invariant.
+
+**Team identity (2026-09-28, M1–M3 of [`team-shared-memory.md`](team-shared-memory.md)).** Keys
+carry `tenant_origin ∈ {'provisioned' (personal), 'team'}`. A *team key* has
+`tenant = team_<uuid4 hex>` (a `teams` row) and `user_id = member sub`; a SQL trigger (migration
+`0005_team_shared_memory.sql`) makes shared-scope keys unmintable without a `memberships` row, and
+`KeyResolver.resolve` re-checks membership **per request** — a removed member collapses to
+NOT_FOUND on the next call. `Scope.shared` marks team scopes; the event-group id is uuid5-derived
+per team scope (`tenant:namespace:thread_id`, dropping `user_id`, so one team thread is one group),
+and repo reads relax the `user_id` conjunct through one `_read_filter` helper, so team reads return
+the union of members' rows while write/privacy gates stay author-only (team owners get an audited
+override). The team corpus is the same per-tenant dataset machinery with the team as tenant:
+`agent-memory::<team_id>`, created on first use, bound server-side, foreign `dataset_id` →
+NOT_FOUND. Team keys are wedge/CLI-only credentials — the HTTP front door rejects shared-scope
+identities (403) in v1.
 
 **Schema layout.** Everything lives in the Supabase Postgres **`agents_memory`** schema, never
 `public`. Two roles: **`am_migrate`** (DDL only) provisions the schema; **`am_app`** (DML only,
@@ -118,11 +134,14 @@ CREATE INDEX IF NOT EXISTS idx_events_user_thread_time
   ON interaction_events (tenant_id, user_id, thread_id, created_at DESC);
 ```
 
-**App-level analogues that *are* in this repo** (`scripts/init-db.sql`, applied separately):
-`agent_requests`, `session_history` (role/content turns), `agent_metrics`, `agent_heartbeats`, and
-`document_vectors` (pgvector `vector(1536)`, ivfflat cosine) for RAG embeddings. The
-checkpointer/store/`interaction_events` DDL is **not** in this checkout — it belongs to the
-orchestrator subsystem.
+**App-level analogues — none live.** The former `scripts/init-db.sql` reference schema
+(`agent_requests`, `session_history` (role/content turns), `agent_metrics`,
+`agent_heartbeats`, `document_vectors` with pgvector `vector(1536)`, ivfflat cosine) was
+deleted 2026-10-03 as an orphan artifact: no code reads or writes those tables. See
+[`../issues/2026-09-29-orphan-sql-artifacts.md`](../issues/2026-09-29-orphan-sql-artifacts.md)
+— its closeout note also tracks data-layer review finding **F3** (divergent DDL
+strategies), which has no dedicated issue. The checkpointer/store/`interaction_events` DDL
+is **not** in this checkout — it belongs to the orchestrator subsystem.
 
 ## End-to-end data flow ("summarize PDF and save output")
 
@@ -148,6 +167,12 @@ orchestrator subsystem.
   durable, event-sourced, scoped, CI-gated, with a passing live stdio smoke. See the
   [wedge section](#the-memory--provenance-wedge-real) above. This is what "agents_memory owns memory"
   means *today*.
+- **Team shared memory is real (2026-09-28, M1–M3)** — the wedge's identity model now spans teams:
+  `teams`/`memberships` (migration 0005), team keys with a per-request membership exchange,
+  shared reads with author-only write gates plus audited owner override, and a per-team corpus
+  dataset. M1–M3 are implemented and live-gated; the M4 CI two-key smoke is the remaining closure
+  item. See the **Team identity** paragraph above and
+  [`team-shared-memory.md`](team-shared-memory.md).
 - The **orchestrator-owned** four layers (checkpointer/store/`interaction_events`) are still
   **design-only** — no such tables exist in this checkout, only their design and the Postgres host.
   Those belong to the (absent) LangGraph orchestrator.

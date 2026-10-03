@@ -7,9 +7,79 @@ serialization, persistent API-key auth, and cross-session persistence.
 
 SESSION 1 and SESSION 2 are two SEPARATE stdio_client/ClientSession contexts
 (separate subprocess launches, separate connections) so SESSION 2 proves the
-data persisted to Postgres, not to in-process state.
+data persisted to Postgres, not to in-process state. SESSION 1 also asserts the
+live tool list is EXACTLY the 20-tool surface (memory verbs first,
+`search_corpus` last among the retrieval verbs, `list_my_teams` at the very
+end) and fails loudly on drift. A third CORPUS session drives
+the four corpus tools (`corpus_upload` / `corpus_parse` / `corpus_documents` /
+`search_corpus`) in one of two modes:
 
-Run with AGENTS_MEMORY_DSN + AGENTS_MEMORY_DEMO_KEY exported (source secrets.env).
+- Degraded mode (default, the CI path — RAGFLOW_API_KEY UNSET): every corpus
+  tool must answer with the honest degraded envelope (`degraded: true` + a
+  human reason, no fabricated payload). Asserts the fabrication invariant.
+- Live mode (opt-in): SMOKE_LIVE_CORPUS=1 plus RAGFLOW_API_KEY. Runs a real
+  upload -> parse -> search -> documents round-trip against RAGFlow, then
+  deletes the uploaded document via the RAGFlow REST API and verifies absence,
+  so a green run leaves zero corpus residue. The corpus dataset is resolved
+  server-side from the authenticated tenant (tenant<->dataset binding, landed
+  2026-09-27 as stream 2 of the umbrella plan): the demo tenant's corpus
+  dataset is auto-created on first use — the same convention as upsert_memory —
+  and the smoke deletes only the uploaded document, never the dataset.
+
+A fourth TWO-KEY section (M4, team shared memory — design
+docs/architecture/team-shared-memory.md §9) seeds a team + owner membership +
+team key over AGENTS_MEMORY_DSN — the same local-admin seam `am teams create`
+and `am keys mint --team` use (extensions/memory/teams.py + keymint.py, one
+transaction) — then drives the real server under TWO different keys over
+separate stdio connections:
+
+- TEAM session (the seeded team key): tools/list matches EXPECTED_TOOL_ORDER,
+  then remember -> recall returns the team memory, and
+  start_investigation/record_finding -> recall_investigation returns the team
+  finding — the shared team scope live end to end over real stdio.
+- PERSONAL session (the demo personal key): recall (cross_scope) must NOT see
+  the team-scope memory — tenant isolation across the two sessions.
+- REMOVED session: after the membership row is deleted through the same
+  seeding seam, the team key's next call must return the closed
+  NOT_FOUND-shaped envelope — never a traceback (T4 request-time revocation).
+
+Cleanup is airtight: the seeded rows are deleted in FK-safe order (every
+projection before the event log; claim_content orphans only when unreferenced
+by both claim_provenance and memories), and the run's team corpus dataset
+(agent-memory::<team tenant>, auto-created by the team writes) is deleted via
+the RAGFlow REST API with an EXACT-name match — RAGFlow deduplicates colliding
+dataset names with a "(1)" suffix, so a substring match could delete another
+tenant's dataset. A residue summary line prints either way.
+
+The whole section SKIPS cleanly (printed reason, exit 0 for the rest of the
+run) when the local admin DSN or RAGFlow is unavailable, so CI without the
+live stack stays green.
+
+RAGFLOW_API_KEY set WITHOUT SMOKE_LIVE_CORPUS is a hard fail: the degraded
+assertions would be lies, and silently writing into a live corpus must never
+happen by accident.
+
+NOTE on the binding contract: tenant<->dataset binding has LANDED, so every
+live corpus call passes NO dataset_id and the server resolves the authenticated
+tenant's own dataset; the live round-trip additionally guards the contract by
+passing a bogus explicit dataset_id once and asserting the closed
+NOT_FOUND-shaped envelope. Across both modes the corpus assertions check
+envelope SHAPES (degraded / NOT_FOUND-shaped / success) and fabrication
+absence — never one exact reason string.
+
+Run requirements (source scripts/secrets.sh first):
+- Always: AGENTS_MEMORY_DSN + a personal `sk_am_` key exported as
+  AGENTS_MEMORY_API_KEY (nothing seeds one — mint it with
+  `am keys mint --local --identity <name>`, README tier b). The legacy
+  AGENTS_MEMORY_DEMO_KEY is still honored as a fallback because the M4 gate
+  seeds the smoke that way (scripts/ci/gate_four_surface_matrix.py).
+- Degraded mode: ensure RAGFLOW_API_KEY is NOT exported.
+- Live mode: SMOKE_LIVE_CORPUS=1 and RAGFLOW_API_KEY exported. No dataset env
+  — the binding resolves (and, on first use, auto-creates) the demo tenant's
+  corpus dataset.
+- Two-key section: needs AGENTS_MEMORY_DSN (seed/cleanup seam) AND a reachable
+  RAGFlow under RAGFLOW_API_KEY; when either is missing it prints a skip
+  reason and the run continues (exit 0).
 """
 
 from __future__ import annotations
@@ -18,6 +88,7 @@ import asyncio
 import json
 import os
 import sys
+import uuid
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -27,8 +98,77 @@ from mcp.client.stdio import stdio_client
 # VALIDATION/INTERNAL envelope). Reuse one across both sessions via env so
 # SESSION 2 recalls exactly what SESSION 1 wrote. Generate a fresh one per run
 # unless SMOKE_INVESTIGATION_ID is provided.
-INVESTIGATION_ID = os.environ.get("SMOKE_INVESTIGATION_ID") or str(__import__("uuid").uuid4())
+INVESTIGATION_ID = os.environ.get("SMOKE_INVESTIGATION_ID") or str(uuid.uuid4())
 DEMO_CLAIM = "US-1234567 claim 1 reads on our coupling"
+
+# The canonical live tool surface. Keep in sync with TOOL_ORDER in
+# extensions/memory/server.py — this assertion exists to fail LOUDLY when the
+# surface drifts, so it deliberately does NOT import the server module.
+EXPECTED_TOOL_ORDER = (
+    "start_investigation",
+    "record_finding",
+    "record_ruled_out",
+    "record_claim_provenance",
+    "recall_investigation",
+    "what_have_we_ruled_out",
+    "provenance_for",
+    "redact_quote",
+    "list_investigations",
+    "remember",
+    "recall",
+    "forget",
+    "recall_latest",
+    "list_my_memory",
+    "search_memory",
+    "corpus_upload",
+    "corpus_parse",
+    "corpus_documents",
+    "search_corpus",
+    "list_my_teams",
+)
+
+# Corpus-section env contract (mirrors extensions/memory/server.py).
+RAGFLOW_KEY_ENV = "RAGFLOW_API_KEY"
+RAGFLOW_BASE_ENV = "RAGFLOW_BASE_URL"
+RAGFLOW_DEFAULT_BASE = "http://127.0.0.1:9380"
+SMOKE_LIVE_CORPUS_ENV = "SMOKE_LIVE_CORPUS"
+
+# Unique-per-run mini fixture: the random nonce makes the filename, the body,
+# and the search phrase unique across runs, so a leftover document from an
+# earlier (aborted) run can never satisfy the search assertion.
+CORPUS_NONCE = uuid.uuid4().hex[:8]
+CORPUS_FIXTURE_FILENAME = f"am_smoke_corpus_{CORPUS_NONCE}.md"
+CORPUS_FIXTURE = (
+    f"# agents_memory smoke fixture {CORPUS_NONCE}\n\n"
+    "This markdown file is uploaded by scripts/ci/smoke_live_stdio.py to prove "
+    "the corpus upload -> parse -> search -> documents round-trip against a "
+    "live RAGFlow. The zephyr coupling on the qorvex manifold must stay within "
+    f"the kelvin torque budget {CORPUS_NONCE}.\n"
+)
+CORPUS_QUERY = f"qorvex manifold kelvin torque budget {CORPUS_NONCE}"
+
+# Unique-per-run team fixture for the M4 two-key section: the nonce makes the
+# memory text, the finding summary, and every recall query unique across runs,
+# so residue from an earlier (aborted) run can never satisfy the assertions.
+TWO_KEY_NONCE = uuid.uuid4().hex[:8]
+TWO_KEY_TEAM_NS = "smoke-team"
+TWO_KEY_TEAM_THREAD = "smoke-team"
+TWO_KEY_MEMORY_TEXT = (
+    f"two-key smoke memory {TWO_KEY_NONCE}: the qorvex manifold torque budget "
+    "is shared team knowledge"
+)
+TWO_KEY_INVESTIGATION_ID = str(uuid.uuid4())
+TWO_KEY_FINDING_SUMMARY = (
+    f"two-key smoke finding {TWO_KEY_NONCE}: the team approved the qorvex "
+    "torque budget"
+)
+# The RAGFlow projection of remember/record_finding is best-effort on a worker
+# thread INSIDE the team session's server process (repo._project_to_index):
+# when the stdio session ends, the process — and the thread — dies. Settle
+# briefly at the end of the team session so the team corpus dataset (created
+# by the projection) actually lands in RAGFlow before cleanup tries to delete
+# it. Without this the dataset creation is lost with the process on most runs.
+TWO_KEY_INDEX_SETTLE_SECONDS = 5.0
 
 
 def _server_params() -> StdioServerParameters:
@@ -67,92 +207,205 @@ def _check_no_error(label, obj):
     return obj
 
 
+async def _assert_tool_order(session) -> list[str]:
+    """tools/list must equal EXPECTED_TOOL_ORDER — fail loudly on drift."""
+    tools = await session.list_tools()
+    order = [t.name for t in tools.tools]
+    if tuple(order) != EXPECTED_TOOL_ORDER:
+        raise SystemExit(
+            "MCP tool surface drifted!\n"
+            f"  expected: {list(EXPECTED_TOOL_ORDER)}\n"
+            f"  observed: {order}\n"
+            "If this drift is intended, update EXPECTED_TOOL_ORDER in "
+            "scripts/ci/smoke_live_stdio.py (and the citing docs)."
+        )
+    return order
+
+
+def _is_not_found_shaped(obj) -> bool:
+    """The binding rejection shape: an error envelope with code NOT_FOUND."""
+    return (
+        isinstance(obj, dict)
+        and isinstance(obj.get("error"), dict)
+        and obj["error"].get("code") == "NOT_FOUND"
+    )
+
+
+def _assert_degraded(label: str, obj, *, forbid_keys: tuple[str, ...]) -> None:
+    """Assert the honest non-success envelope for a corpus call.
+
+    Accepts the degraded shape, or the NOT_FOUND-shaped rejection from the
+    tenant<->dataset binding. Shape only: `degraded: true` plus a non-empty
+    human `reason`. The exact reason string is deliberately NOT asserted.
+    `forbid_keys` guards the fabrication invariant: a degraded answer must
+    never carry success-only payload keys (truthiness check, so an honest
+    zero/empty value would still pass).
+    """
+    if _is_not_found_shaped(obj):
+        return
+    if not isinstance(obj, dict) or obj.get("degraded") is not True:
+        raise SystemExit(
+            f"{label}: expected the honest degraded envelope, got: {json.dumps(obj)[:400]}"
+        )
+    reason = obj.get("reason")
+    if not isinstance(reason, str) or not reason.strip():
+        raise SystemExit(f"{label}: degraded envelope without a usable reason: {json.dumps(obj)[:400]}")
+    for key in forbid_keys:
+        if obj.get(key):
+            raise SystemExit(
+                f"{label}: degraded envelope fabricates {key!r} (forbidden data): {json.dumps(obj)[:400]}"
+            )
+
+
+def _assert_search_honest(label: str, obj) -> None:
+    """search_corpus-specific degraded check: plus the empty-results invariant."""
+    _assert_degraded(label, obj, forbid_keys=())
+    if not _is_not_found_shaped(obj) and obj.get("results") != []:
+        raise SystemExit(
+            f"{label}: a degraded search must carry an empty results list, got: {json.dumps(obj)[:400]}"
+        )
+
+
+def _assert_corpus_success(label: str, obj):
+    """Assert a live corpus call returned a success envelope.
+
+    Translates the honest failure shapes into readable run failures — in
+    particular the NOT_FOUND-shaped tenant<->dataset binding rejection.
+    """
+    if _is_not_found_shaped(obj):
+        raise SystemExit(
+            f"{label}: NOT_FOUND-shaped — the corpus dataset is not bound to the "
+            "authenticated tenant (tenant<->dataset binding). Check the key's tenant."
+        )
+    if isinstance(obj, dict) and obj.get("degraded") is True:
+        raise SystemExit(
+            f"{label}: unexpected degraded envelope against live RAGFlow: reason={obj.get('reason')!r}"
+        )
+    return _check_no_error(label, obj)
+
+
+def _delete_document_via_rest(dataset_id: str, document_id: str) -> dict:
+    """Remove the smoke's document from the corpus dataset over the RAGFlow
+    REST API, then verify it is gone. Runs client-side in the smoke process —
+    the MCP corpus tools intentionally have no delete verb. The dataset
+    itself is never touched (the smoke did not create it — the binding did)."""
+    import httpx
+
+    base = os.environ.get(RAGFLOW_BASE_ENV, RAGFLOW_DEFAULT_BASE).rstrip("/")
+    headers = {"Authorization": f"Bearer {os.environ[RAGFLOW_KEY_ENV]}"}
+
+    resp = httpx.request(
+        "DELETE",
+        f"{base}/api/v1/datasets/{dataset_id}/documents",
+        headers={**headers, "Content-Type": "application/json"},
+        content=json.dumps({"ids": [document_id]}),
+        timeout=30,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if data.get("code") != 0:
+        raise SystemExit(f"cleanup: RAGFlow document delete failed: {json.dumps(data)[:400]}")
+
+    check = httpx.get(
+        f"{base}/api/v1/datasets/{dataset_id}/documents",
+        headers=headers,
+        params={"id": document_id},
+        timeout=30,
+    )
+    check.raise_for_status()
+    remaining = (check.json().get("data") or {}).get("docs") or []
+    if remaining:
+        raise SystemExit(f"cleanup: document {document_id} still present after delete")
+    return {"document_id": document_id, "dataset_id": dataset_id, "deleted": True, "verified_absent": True}
+
+
 async def session1(api_key: str) -> dict:
     out = {}
-    async with stdio_client(_server_params()) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
+    async with (
+        stdio_client(_server_params()) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
 
-            tools = await session.list_tools()
-            out["tool_order"] = [t.name for t in tools.tools]
+        out["tool_order"] = await _assert_tool_order(session)
 
-            r = await session.call_tool(
-                "start_investigation",
-                {
-                    "investigation_id": INVESTIGATION_ID,
-                    "title": "FTO: competitor X widget — freedom-to-operate scan",
-                    "api_key": api_key,
-                },
-            )
-            out["start"] = _check_no_error("start_investigation", _content_to_obj(r))
+        r = await session.call_tool(
+            "start_investigation",
+            {
+                "investigation_id": INVESTIGATION_ID,
+                "title": "FTO: competitor X widget — freedom-to-operate scan",
+                "api_key": api_key,
+            },
+        )
+        out["start"] = _check_no_error("start_investigation", _content_to_obj(r))
 
-            r = await session.call_tool(
-                "record_finding",
-                {
-                    "investigation_id": INVESTIGATION_ID,
-                    "summary": "Patent US-1234567 claim 1 covers the rotary coupling we use",
-                    "detail": {"risk": "high", "area": "rotary coupling"},
-                    "status": "open",
-                    "api_key": api_key,
-                },
-            )
-            out["finding1"] = _check_no_error("record_finding#1", _content_to_obj(r))
+        r = await session.call_tool(
+            "record_finding",
+            {
+                "investigation_id": INVESTIGATION_ID,
+                "summary": "Patent US-1234567 claim 1 covers the rotary coupling we use",
+                "detail": {"risk": "high", "area": "rotary coupling"},
+                "status": "open",
+                "api_key": api_key,
+            },
+        )
+        out["finding1"] = _check_no_error("record_finding#1", _content_to_obj(r))
 
-            r = await session.call_tool(
-                "record_finding",
-                {
-                    "investigation_id": INVESTIGATION_ID,
-                    "summary": "Competitor Y shipped a similar coupling in 2019 — possible prior art",
-                    "detail": {"year": 2019, "use": "prior_art_candidate"},
-                    "status": "open",
-                    "api_key": api_key,
-                },
-            )
-            out["finding2"] = _check_no_error("record_finding#2", _content_to_obj(r))
+        r = await session.call_tool(
+            "record_finding",
+            {
+                "investigation_id": INVESTIGATION_ID,
+                "summary": "Competitor Y shipped a similar coupling in 2019 — possible prior art",
+                "detail": {"year": 2019, "use": "prior_art_candidate"},
+                "status": "open",
+                "api_key": api_key,
+            },
+        )
+        out["finding2"] = _check_no_error("record_finding#2", _content_to_obj(r))
 
-            r = await session.call_tool(
-                "record_ruled_out",
-                {
-                    "investigation_id": INVESTIGATION_ID,
-                    "direction": "Design-around via magnetic coupling",
-                    "reason": "fails the torque spec",
-                    "api_key": api_key,
-                },
-            )
-            out["ruled_out"] = _check_no_error("record_ruled_out", _content_to_obj(r))
+        r = await session.call_tool(
+            "record_ruled_out",
+            {
+                "investigation_id": INVESTIGATION_ID,
+                "direction": "Design-around via magnetic coupling",
+                "reason": "fails the torque spec",
+                "api_key": api_key,
+            },
+        )
+        out["ruled_out"] = _check_no_error("record_ruled_out", _content_to_obj(r))
 
-            r = await session.call_tool(
-                "record_claim_provenance",
-                {
-                    "investigation_id": INVESTIGATION_ID,
-                    "claim": DEMO_CLAIM,
-                    "source": "US-1234567",
-                    "quote": "a rotary coupling comprising a first and second member rotatable about a common axis...",
-                    "stance": "support",
-                    "locator": {"col": 4, "lines": "10-25"},
-                    "patent_claim_no": "1",
-                    "confidence": 0.85,
-                    "jurisdiction": "US",
-                    "api_key": api_key,
-                },
-            )
-            out["prov1"] = _check_no_error("record_claim_provenance#1", _content_to_obj(r))
+        r = await session.call_tool(
+            "record_claim_provenance",
+            {
+                "investigation_id": INVESTIGATION_ID,
+                "claim": DEMO_CLAIM,
+                "source": "US-1234567",
+                "quote": "a rotary coupling comprising a first and second member rotatable about a common axis...",
+                "stance": "support",
+                "locator": {"col": 4, "lines": "10-25"},
+                "patent_claim_no": "1",
+                "confidence": 0.85,
+                "jurisdiction": "US",
+                "api_key": api_key,
+            },
+        )
+        out["prov1"] = _check_no_error("record_claim_provenance#1", _content_to_obj(r))
 
-            r = await session.call_tool(
-                "record_claim_provenance",
-                {
-                    "investigation_id": INVESTIGATION_ID,
-                    "claim": DEMO_CLAIM,
-                    "source": "Competitor-Y-2019-product-manual",
-                    "quote": "the model Y19 employs a rotary coupling between drive and output stages",
-                    "stance": "uncertain",
-                    "locator": {"page": 12},
-                    "confidence": 0.5,
-                    "jurisdiction": "US",
-                    "api_key": api_key,
-                },
-            )
-            out["prov2"] = _check_no_error("record_claim_provenance#2", _content_to_obj(r))
+        r = await session.call_tool(
+            "record_claim_provenance",
+            {
+                "investigation_id": INVESTIGATION_ID,
+                "claim": DEMO_CLAIM,
+                "source": "Competitor-Y-2019-product-manual",
+                "quote": "the model Y19 employs a rotary coupling between drive and output stages",
+                "stance": "uncertain",
+                "locator": {"page": 12},
+                "confidence": 0.5,
+                "jurisdiction": "US",
+                "api_key": api_key,
+            },
+        )
+        out["prov2"] = _check_no_error("record_claim_provenance#2", _content_to_obj(r))
     return out
 
 
@@ -160,43 +413,714 @@ async def session2(api_key: str) -> dict:
     """A SEPARATE fresh connection (new subprocess) — proves cross-session
     persistence through Postgres."""
     out = {}
-    async with stdio_client(_server_params()) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
+    async with (
+        stdio_client(_server_params()) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
 
-            r = await session.call_tool(
-                "recall_investigation",
-                {"investigation_id": INVESTIGATION_ID, "api_key": api_key},
-            )
-            out["recall"] = _check_no_error("recall_investigation", _content_to_obj(r))
+        r = await session.call_tool(
+            "recall_investigation",
+            {"investigation_id": INVESTIGATION_ID, "api_key": api_key},
+        )
+        out["recall"] = _check_no_error("recall_investigation", _content_to_obj(r))
 
-            r = await session.call_tool(
-                "what_have_we_ruled_out",
-                {"investigation_id": INVESTIGATION_ID, "api_key": api_key},
-            )
-            out["ruled_out"] = _check_no_error("what_have_we_ruled_out", _content_to_obj(r))
+        r = await session.call_tool(
+            "what_have_we_ruled_out",
+            {"investigation_id": INVESTIGATION_ID, "api_key": api_key},
+        )
+        out["ruled_out"] = _check_no_error("what_have_we_ruled_out", _content_to_obj(r))
 
-            r = await session.call_tool(
-                "provenance_for",
-                {
-                    "investigation_id": INVESTIGATION_ID,
-                    "claim": DEMO_CLAIM,
-                    "api_key": api_key,
-                },
-            )
-            out["provenance_for"] = _check_no_error("provenance_for", _content_to_obj(r))
+        r = await session.call_tool(
+            "provenance_for",
+            {
+                "investigation_id": INVESTIGATION_ID,
+                "claim": DEMO_CLAIM,
+                "api_key": api_key,
+            },
+        )
+        out["provenance_for"] = _check_no_error("provenance_for", _content_to_obj(r))
     return out
 
 
+async def corpus_session_degraded(api_key: str) -> dict:
+    """RAGFLOW_API_KEY unset (the CI path): every corpus tool must answer with
+    the honest degraded envelope — the trust contract is that no path ever
+    fabricates corpus data."""
+    out = {}
+    async with (
+        stdio_client(_server_params()) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
+
+        r = await session.call_tool(
+            "corpus_upload",
+            {
+                "filename": CORPUS_FIXTURE_FILENAME,
+                "content": CORPUS_FIXTURE,
+                "api_key": api_key,
+            },
+        )
+        out["upload"] = _content_to_obj(r)
+        _assert_degraded("corpus_upload", out["upload"], forbid_keys=("document",))
+
+        r = await session.call_tool(
+            "corpus_parse",
+            {
+                "document_id": f"smoke-{CORPUS_NONCE}",
+                "api_key": api_key,
+            },
+        )
+        out["parse"] = _content_to_obj(r)
+        _assert_degraded("corpus_parse", out["parse"], forbid_keys=("run", "chunk_count"))
+
+        r = await session.call_tool(
+            "corpus_documents",
+            {"api_key": api_key},
+        )
+        out["documents"] = _content_to_obj(r)
+        _assert_degraded("corpus_documents", out["documents"], forbid_keys=("documents", "total"))
+
+        r = await session.call_tool(
+            "search_corpus",
+            {"query": CORPUS_QUERY, "api_key": api_key},
+        )
+        out["search"] = _content_to_obj(r)
+        _assert_search_honest("search_corpus", out["search"])
+    return out
+
+
+async def corpus_session_live(api_key: str) -> dict:
+    """Opt-in live round-trip (SMOKE_LIVE_CORPUS=1): upload a unique fixture,
+    parse it, search it, list it — then delete the document via RAGFlow REST
+    so a green run leaves zero corpus residue. No call passes `dataset_id`:
+    the tenant<->dataset binding (landed) resolves the demo tenant's corpus
+    dataset server-side, auto-creating it on first use — the upsert_memory
+    convention. The smoke deletes only the uploaded document, never the
+    dataset."""
+    out = {}
+    document_id = None
+    resolved_dataset_id = None
+    try:
+        async with (
+            stdio_client(_server_params()) as (read, write),
+            ClientSession(read, write) as session,
+        ):
+            await session.initialize()
+
+            r = await session.call_tool(
+                "corpus_upload",
+                {
+                    "filename": CORPUS_FIXTURE_FILENAME,
+                    "content": CORPUS_FIXTURE,
+                    "api_key": api_key,
+                },
+            )
+            upload = _assert_corpus_success("corpus_upload", _content_to_obj(r))
+            doc = upload.get("document") or {}
+            document_id = doc.get("document_id")
+            resolved_dataset_id = upload.get("dataset_id") or doc.get("dataset_id")
+            if not document_id:
+                raise SystemExit(
+                    f"corpus_upload: success envelope without document.document_id: {json.dumps(upload)[:400]}"
+                )
+            if not resolved_dataset_id:
+                raise SystemExit(
+                    f"corpus_upload: success envelope without a resolved dataset_id: {json.dumps(upload)[:400]}"
+                )
+            if doc.get("run") != "UNSTART":
+                raise SystemExit(
+                    f"corpus_upload: expected run='UNSTART' right after upload, got {doc.get('run')!r}"
+                )
+            out["upload"] = upload
+            out["resolved_dataset_id"] = resolved_dataset_id
+
+            r = await session.call_tool(
+                "corpus_parse",
+                {"document_id": document_id, "api_key": api_key},
+            )
+            parsed = _assert_corpus_success("corpus_parse", _content_to_obj(r))
+            if parsed.get("run") != "DONE":
+                raise SystemExit(
+                    "corpus_parse: expected run='DONE' (chunks retrievable), got "
+                    f"{parsed.get('run')!r} progress_msg={parsed.get('progress_msg')!r}"
+                )
+            if not parsed.get("chunk_count"):
+                raise SystemExit("corpus_parse: run='DONE' but chunk_count is empty")
+            out["parse"] = parsed
+
+            r = await session.call_tool(
+                "search_corpus",
+                {"query": CORPUS_QUERY, "top_k": 5, "api_key": api_key},
+            )
+            search = _assert_corpus_success("search_corpus", _content_to_obj(r))
+            results = search.get("results") or []
+            if not results:
+                raise SystemExit("search_corpus: live retrieval returned 0 results for the fixture phrase")
+            if not any(
+                CORPUS_NONCE in str(hit.get("snippet") or "")
+                or CORPUS_NONCE in str(hit.get("source_ref") or "")
+                for hit in results
+            ):
+                raise SystemExit(
+                    "search_corpus: no hit mentions this run's nonce — "
+                    f"suspicious results: {json.dumps(results)[:400]}"
+                )
+            out["search"] = search
+
+            r = await session.call_tool(
+                "corpus_documents",
+                {"api_key": api_key},
+            )
+            listed = _assert_corpus_success("corpus_documents", _content_to_obj(r))
+            docs = listed.get("documents") or []
+            if not any(
+                d.get("document_id") == document_id and d.get("run") == "DONE" for d in docs
+            ):
+                raise SystemExit(
+                    f"corpus_documents: uploaded document {document_id} not listed as DONE: "
+                    f"{json.dumps(docs)[:400]}"
+                )
+            out["documents"] = listed
+
+            # Binding guard: an explicit dataset_id that is not the tenant's
+            # own must collapse to the closed NOT_FOUND-shaped envelope —
+            # and the foreign id must never be probed against RAGFlow.
+            bogus_dataset_id = uuid.uuid4().hex
+            r = await session.call_tool(
+                "corpus_documents",
+                {"dataset_id": bogus_dataset_id, "api_key": api_key},
+            )
+            guard = _content_to_obj(r)
+            if not _is_not_found_shaped(guard):
+                raise SystemExit(
+                    "corpus_documents(bogus dataset_id): expected the binding contract "
+                    "(NOT_FOUND-shaped envelope), got: "
+                    f"{json.dumps(guard)[:400]}"
+                )
+            out["binding_guard"] = guard
+    finally:
+        if document_id and resolved_dataset_id:
+            out["cleanup"] = _delete_document_via_rest(resolved_dataset_id, document_id)
+    return out
+
+
+def _resolve_corpus_mode() -> str:
+    """Pick degraded vs live for the corpus section. Fails fast (SystemExit)
+    on ambiguous setups before any session touches Postgres or RAGFlow."""
+    live_requested = os.environ.get(SMOKE_LIVE_CORPUS_ENV, "").strip().lower() in {"1", "true", "yes"}
+    key_set = bool(os.environ.get(RAGFLOW_KEY_ENV))
+    if live_requested:
+        if not key_set:
+            raise SystemExit(
+                f"{SMOKE_LIVE_CORPUS_ENV}=1 requires {RAGFLOW_KEY_ENV} to be exported "
+                "(the live corpus round-trip writes to a real RAGFlow). "
+                "No dataset env is needed — the binding resolves the tenant's dataset."
+            )
+        return "live"
+    if key_set:
+        raise SystemExit(
+            f"{RAGFLOW_KEY_ENV} is set but {SMOKE_LIVE_CORPUS_ENV} is not — refusing to guess: "
+            f"unset {RAGFLOW_KEY_ENV} for the degraded CI path, or opt into the live corpus "
+            f"round-trip with {SMOKE_LIVE_CORPUS_ENV}=1."
+        )
+    return "degraded"
+
+
+# ---------------------------------------------------------------------------
+# Two-key section (M4, team shared memory): seed a team over the local admin
+# DSN, then drive the real server under a team key AND the personal key over
+# separate stdio connections — plus a third team-key session after membership
+# revocation. Seeding mirrors `am teams create` + `am keys mint --local
+# --team` (extensions/memory/teams.py + keymint.py over AGENTS_MEMORY_DSN, the
+# CLI `_local_store` seam).
+# ---------------------------------------------------------------------------
+
+# FK-safe delete order for the cleanup: every projection references
+# investigation_events(id); claim_provenance also references sources(id) and
+# claim_content(id); memories references claim_content(id). Projections
+# first, the event log last.
+_TWO_KEY_TABLES = (
+    "claim_provenance",
+    "sources",
+    "findings",
+    "ruled_out",
+    "memories",
+    "investigation_events",
+)
+
+
+def _two_key_store():
+    """The local-admin connection the `am teams` / `am keys mint` verbs use.
+
+    Same seam as the CLI's ``_local_store``: AGENTS_MEMORY_DSN (environment or
+    secrets.env fallback via resolve_dsn), pinned search_path, short connect
+    timeout. The SQL below is still schema-qualified everywhere — the pinned
+    search_path mirrors the CLI; the qualification is defence in depth.
+    """
+    import sqlalchemy as sa
+
+    from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+
+    url = resolve_dsn(APP_DSN_ENV)
+    return sa.create_engine(
+        url,
+        future=True,
+        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
+    )
+
+
+def _ragflow_admin_request(method: str, path: str, **kwargs) -> dict:
+    """One authenticated RAGFlow REST call for the smoke's own probes/cleanup.
+
+    Client-side, same spirit as _delete_document_via_rest: the MCP corpus
+    tools intentionally have no dataset delete verb.
+    """
+    import httpx
+
+    base = os.environ.get(RAGFLOW_BASE_ENV, RAGFLOW_DEFAULT_BASE).rstrip("/")
+    headers = {"Authorization": f"Bearer {os.environ[RAGFLOW_KEY_ENV]}"}
+    resp = httpx.request(
+        method, f"{base}/api/v1{path}", headers=headers, timeout=30, **kwargs
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if data.get("code") != 0:
+        raise RuntimeError(data.get("message") or f"RAGFlow {method} {path} failed")
+    return data
+
+
+def _ragflow_lookup_dataset(name: str) -> tuple[list, str | None]:
+    """Tolerant list-by-name: returns (candidates, decline-reason).
+
+    RAGFlow's list-by-name answers a name the caller does not own — including
+    a name that does not exist — with code 102 "lacks permission" instead of
+    an empty list. The smoke's team names are unique per run, so a declined
+    lookup means "not created / not ours"; the message is returned so the
+    residue line stays honest. Transport errors raise.
+    """
+    try:
+        data = _ragflow_admin_request("GET", "/datasets", params={"name": name})
+    except RuntimeError as exc:  # RAGFlow answered the lookup with an error code
+        return [], str(exc)
+    payload = data.get("data") or []
+    if isinstance(payload, dict):  # defensive: some builds wrap the list
+        payload = payload.get("datasets") or payload.get("docs") or []
+    return payload, None
+
+
+def _delete_team_dataset(team: str) -> dict:
+    """Best-effort delete of THIS RUN's team corpus dataset over the RAGFlow
+    REST API, verified absent afterwards. Exact-name match only: RAGFlow
+    deduplicates colliding dataset names with a "(1)" suffix, so a substring
+    match could delete another tenant's dataset — only ``agent-memory::<team>``
+    exactly is ours."""
+    name = f"agent-memory::{team}"
+    candidates, decline = _ragflow_lookup_dataset(name)
+    if decline is not None:
+        return {"name": name, "deleted": False, "reason": f"lookup declined: {decline}"}
+    found = [d for d in candidates if d.get("name") == name]
+    if not found:
+        return {"name": name, "deleted": False, "reason": "absent"}
+    dataset_id = found[0]["id"]
+    _ragflow_admin_request("DELETE", "/datasets", json={"ids": [dataset_id]})
+    still, _ = _ragflow_lookup_dataset(name)
+    if any(d.get("name") == name for d in still):
+        raise RuntimeError(f"dataset {dataset_id} still listed after delete")
+    return {"name": name, "dataset_id": dataset_id, "deleted": True, "verified_absent": True}
+
+
+def _two_key_skip_reason() -> str | None:
+    """Why the two-key section must skip today, or None when it can run.
+
+    The section needs the local admin DSN (seeding + the membership delete)
+    and a reachable RAGFlow (the team writes auto-create the team corpus
+    dataset, which the cleanup then deletes). Anything less => a printed skip
+    reason, so CI without the live stack stays green.
+    """
+    from sqlalchemy import text
+
+    try:
+        engine = _two_key_store()
+    except RuntimeError as exc:  # DSN unresolvable (env and secrets.env)
+        return str(exc)
+    try:
+        with engine.connect() as conn:
+            # The 0005 team tables are the section's load-bearing schema; when
+            # they are absent the stack was never provisioned for teams.
+            conn.execute(text("SELECT 1 FROM agents_memory.teams WHERE false"))
+    except Exception as exc:  # store down, or schema not migrated
+        return f"local admin DSN unreachable or teams schema missing: {type(exc).__name__}: {exc}"
+    finally:
+        engine.dispose()
+    if not os.environ.get(RAGFLOW_KEY_ENV):
+        return f"{RAGFLOW_KEY_ENV} is not exported"
+    try:
+        _ragflow_admin_request("GET", "/datasets", params={"page": 1, "page_size": 1})
+    except Exception as exc:  # RAGFlow presence probe
+        return f"RAGFlow unreachable: {type(exc).__name__}: {exc}"
+    return None
+
+
+def _seed_two_key_team() -> dict:
+    """Create the run's team: team + owner membership + team key in ONE
+    transaction, mirroring `am teams create` + `am keys mint --local --team`.
+    mint_key's per-sub cap and the 0005 trigger both apply — the seed is the
+    honest mint path, not a raw INSERT. Returns the descriptor the sessions
+    and the cleanup share.
+    """
+    from extensions.memory import keymint, teams
+
+    member = str(uuid.uuid4())  # GoTrue-sub-shaped member identity
+    engine = _two_key_store()
+    try:
+        with engine.begin() as conn:
+            team_row = teams.create_team(
+                conn,
+                display_name=f"smoke-two-key {TWO_KEY_NONCE}",
+                created_by=member,
+            )
+            plaintext, key_id = keymint.mint_key(
+                conn,
+                sub=member,
+                tenant=team_row["tenant"],
+                user=member,
+                label=f"smoke-two-key-{TWO_KEY_NONCE}",
+                tenant_origin="team",
+            )
+    finally:
+        engine.dispose()
+    return {
+        "team": team_row["tenant"],
+        "member": member,
+        "key_id": key_id,
+        "api_key": plaintext,
+    }
+
+
+def _remove_two_key_membership(seed: dict) -> None:
+    """The T4 revocation step: delete the membership row through the same
+    admin seam. Direct DELETE on purpose — `teams.remove_member` refuses a
+    team's last owner (T12), but the smoke IS the admin here and must model
+    a member being removed."""
+    from sqlalchemy import text
+
+    engine = _two_key_store()
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "DELETE FROM agents_memory.memberships "
+                    "WHERE tenant = :t AND user_id = :u"
+                ),
+                {"t": seed["team"], "u": seed["member"]},
+            )
+            # The 0006 memberships-audit trigger writes a backstop
+            # membership_events row on the memberships DELETE itself — sweep
+            # it now (by tenant) so the run's residue stays 0.
+            conn.execute(
+                text("DELETE FROM agents_memory.membership_events WHERE tenant = :t"),
+                {"t": seed["team"]},
+            )
+    finally:
+        engine.dispose()
+
+
+def _cleanup_two_key(seed: dict) -> dict:
+    """Airtight delete of everything the two-key section seeded, plus a
+    best-effort delete of the run's team corpus dataset. Runs in finally:
+    an assertion failure above must not strand rows. Returns a residue
+    summary (per-table row counts for the team tenant + the RAGFlow outcome).
+    """
+    from sqlalchemy import text
+
+    residue: dict = {"team": seed["team"]}
+    engine = _two_key_store()
+    try:
+        with engine.begin() as conn:
+            # Capture the claim_content rows OUR tenant referenced BEFORE the
+            # projections drop, so the orphan pass below can only touch ours.
+            content_ids = [
+                row[0]
+                for row in conn.execute(
+                    text(
+                        "SELECT content_id FROM agents_memory.memories "
+                        "WHERE tenant = :t AND content_id IS NOT NULL "
+                        "UNION "
+                        "SELECT content_id FROM agents_memory.claim_provenance "
+                        "WHERE tenant = :t AND content_id IS NOT NULL"
+                    ),
+                    {"t": seed["team"]},
+                )
+            ]
+            for table in _TWO_KEY_TABLES:
+                conn.execute(
+                    text(f"DELETE FROM agents_memory.{table} WHERE tenant = :t"),
+                    {"t": seed["team"]},
+                )
+            if content_ids:
+                # Orphans only: never touch a claim_content row that any
+                # surviving claim_provenance or memories row still references.
+                conn.execute(
+                    text(
+                        "DELETE FROM agents_memory.claim_content c "
+                        "WHERE c.id = ANY(:ids) "
+                        "AND NOT EXISTS (SELECT 1 FROM agents_memory.claim_provenance p "
+                        "                WHERE p.content_id = c.id) "
+                        "AND NOT EXISTS (SELECT 1 FROM agents_memory.memories m "
+                        "                WHERE m.content_id = c.id)"
+                    ),
+                    {"ids": content_ids},
+                )
+            conn.execute(
+                text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"),
+                {"t": seed["team"]},
+            )
+            conn.execute(
+                text("DELETE FROM agents_memory.memberships WHERE tenant = :t"),
+                {"t": seed["team"]},
+            )
+            # The 0006 memberships-audit trigger writes a backstop
+            # membership_events row on the memberships DELETE itself, so the
+            # events sweep must come AFTER it (and before the team row drops).
+            conn.execute(
+                text("DELETE FROM agents_memory.membership_events WHERE tenant = :t"),
+                {"t": seed["team"]},
+            )
+            conn.execute(
+                text("DELETE FROM agents_memory.teams WHERE tenant = :t"),
+                {"t": seed["team"]},
+            )
+        with engine.connect() as conn:
+            for table in ("teams", "memberships", "membership_events", "api_keys", *_TWO_KEY_TABLES):
+                residue[table] = conn.execute(
+                    text(f"SELECT COUNT(*) FROM agents_memory.{table} WHERE tenant = :t"),
+                    {"t": seed["team"]},
+                ).scalar()
+    finally:
+        engine.dispose()
+    # RAGFlow is a separate failure domain — never let it mask the Postgres
+    # residue numbers, and never let it raise past the scenario's finally.
+    try:
+        residue["ragflow_dataset"] = _delete_team_dataset(seed["team"])
+    except Exception as exc:  # best-effort by contract
+        residue["ragflow_dataset"] = {"deleted": False, "error": f"{type(exc).__name__}: {exc}"}
+    return residue
+
+
+async def two_key_team_session(team_api_key: str) -> dict:
+    """TEAM session: the seeded team key drives real team-scope writes over
+    stdio — the shared team scope must be live end to end (tool surface,
+    general memory, investigation round-trip)."""
+    out = {}
+    async with (
+        stdio_client(_server_params()) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
+        out["tool_order"] = await _assert_tool_order(session)
+
+        r = await session.call_tool(
+            "remember",
+            {
+                "text": TWO_KEY_MEMORY_TEXT,
+                "kind": "fact",
+                "namespace": TWO_KEY_TEAM_NS,
+                "thread_id": TWO_KEY_TEAM_THREAD,
+                "tags": {"smoke": "two-key", "nonce": TWO_KEY_NONCE},
+                "api_key": team_api_key,
+            },
+        )
+        remembered = _check_no_error("two-key remember", _content_to_obj(r))
+        out["remember"] = {
+            "memory_id": remembered.get("memory_id"),
+            "namespace": remembered.get("namespace"),
+            "thread_id": remembered.get("thread_id"),
+        }
+
+        r = await session.call_tool(
+            "recall",
+            {
+                "query": TWO_KEY_NONCE,
+                "namespace": TWO_KEY_TEAM_NS,
+                "thread_id": TWO_KEY_TEAM_THREAD,
+                "api_key": team_api_key,
+            },
+        )
+        recall = _check_no_error("two-key recall", _content_to_obj(r))
+        memories = recall.get("memories") or []
+        if not any(TWO_KEY_NONCE in str(m.get("content") or "") for m in memories):
+            raise SystemExit(
+                "two-key: the team key's recall did not return the memory the "
+                f"same key just remembered: {json.dumps(recall)[:400]}"
+            )
+        out["recall"] = {"returned": len(memories), "remembered_found": True}
+
+        r = await session.call_tool(
+            "start_investigation",
+            {
+                "investigation_id": TWO_KEY_INVESTIGATION_ID,
+                "title": f"two-key smoke investigation {TWO_KEY_NONCE}",
+                "api_key": team_api_key,
+            },
+        )
+        out["start_investigation"] = _check_no_error(
+            "two-key start_investigation", _content_to_obj(r)
+        )
+
+        r = await session.call_tool(
+            "record_finding",
+            {
+                "investigation_id": TWO_KEY_INVESTIGATION_ID,
+                "summary": TWO_KEY_FINDING_SUMMARY,
+                "detail": {"smoke": "two-key", "nonce": TWO_KEY_NONCE},
+                "status": "open",
+                "api_key": team_api_key,
+            },
+        )
+        out["record_finding"] = _check_no_error("two-key record_finding", _content_to_obj(r))
+
+        r = await session.call_tool(
+            "recall_investigation",
+            {
+                "investigation_id": TWO_KEY_INVESTIGATION_ID,
+                "api_key": team_api_key,
+            },
+        )
+        recalled = _check_no_error("two-key recall_investigation", _content_to_obj(r))
+        # The finding is open with no citations, so its summary must appear
+        # verbatim in one of the compressed-envelope axes.
+        if TWO_KEY_NONCE not in json.dumps(recalled):
+            raise SystemExit(
+                "two-key: recall_investigation lost the finding the team key "
+                f"just recorded: {json.dumps(recalled)[:400]}"
+            )
+        out["recall_investigation"] = {"finding_found": True}
+
+        # Let the best-effort RAGFlow projection (see
+        # TWO_KEY_INDEX_SETTLE_SECONDS) finish creating the team corpus
+        # dataset before this process — and its worker thread — exits.
+        await asyncio.sleep(TWO_KEY_INDEX_SETTLE_SECONDS)
+        out["index_settle_s"] = TWO_KEY_INDEX_SETTLE_SECONDS
+    return out
+
+
+async def two_key_personal_session(personal_api_key: str) -> dict:
+    """PERSONAL session: the demo personal key — a SEPARATE stdio connection —
+    must NOT see the team-scope memory the team key wrote. cross_scope=true
+    spans every namespace the personal identity owns; the boundary it must
+    never cross is the team tenant."""
+    out = {}
+    async with (
+        stdio_client(_server_params()) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
+        out["tool_order"] = await _assert_tool_order(session)
+
+        r = await session.call_tool(
+            "recall",
+            {"query": TWO_KEY_NONCE, "cross_scope": True, "api_key": personal_api_key},
+        )
+        recall = _check_no_error("two-key personal recall", _content_to_obj(r))
+        memories = recall.get("memories") or []
+        leaked = [m for m in memories if TWO_KEY_NONCE in json.dumps(m)]
+        if leaked:
+            raise SystemExit(
+                "two-key ISOLATION LEAK: the personal key recalls the team-scope "
+                f"memory: {json.dumps(leaked)[:400]}"
+            )
+        out["recall"] = {"returned": len(memories), "team_memory_visible": False}
+    return out
+
+
+async def two_key_removed_member_session(team_api_key: str) -> dict:
+    """REMOVED session: after the membership row was deleted, the still-active
+    team key's next call must collapse to the closed NOT_FOUND-shaped
+    envelope (the T4 request-time exchange) — never a traceback."""
+    out = {}
+    async with (
+        stdio_client(_server_params()) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await session.initialize()
+
+        r = await session.call_tool(
+            "recall",
+            {"query": TWO_KEY_NONCE, "api_key": team_api_key},
+        )
+        obj = _content_to_obj(r)
+        if not _is_not_found_shaped(obj):
+            raise SystemExit(
+                "two-key: the removed member's team key expected the closed "
+                f"NOT_FOUND-shaped envelope, got: {json.dumps(obj)[:400]}"
+            )
+        if "Traceback" in json.dumps(obj):
+            raise SystemExit(
+                "two-key: the removed member's envelope carries a traceback: "
+                f"{json.dumps(obj)[:400]}"
+            )
+        out["not_found_envelope"] = obj["error"]
+    return out
+
+
+async def two_key_scenario(personal_api_key: str) -> dict:
+    """Run the M4 two-key pass. Returns {"status": "skipped", "reason": ...}
+    when the live stack is unavailable; cleanup + the residue summary line run
+    even when an assertion above fails."""
+    skip = _two_key_skip_reason()
+    if skip is not None:
+        print(f"TWO-KEY SKIP: {skip}")
+        return {"status": "skipped", "reason": skip}
+    seed = _seed_two_key_team()
+    print(
+        f"TWO-KEY: seeded team {seed['team']} "
+        f"(member {seed['member'][:8]}…, key {seed['key_id'][:8]}…)"
+    )
+    try:
+        team_session = await two_key_team_session(seed["api_key"])
+        personal_session = await two_key_personal_session(personal_api_key)
+        _remove_two_key_membership(seed)
+        removed_session = await two_key_removed_member_session(seed["api_key"])
+        return {
+            "status": "passed",
+            "team": seed["team"],
+            "team_session": team_session,
+            "personal_session": personal_session,
+            "removed_member_session": removed_session,
+        }
+    finally:
+        residue = _cleanup_two_key(seed)
+        print("TWO-KEY RESIDUE: " + json.dumps(residue, sort_keys=True))
+
+
 async def main() -> None:
-    api_key = os.environ.get("AGENTS_MEMORY_DEMO_KEY")
+    # API_KEY is the documented variable (README tier b); DEMO_KEY is kept as a
+    # legacy fallback solely for the M4 gate's seeding (gate_four_surface_matrix.py).
+    api_key = os.environ.get("AGENTS_MEMORY_API_KEY") or os.environ.get("AGENTS_MEMORY_DEMO_KEY")
     if not api_key:
-        raise SystemExit("AGENTS_MEMORY_DEMO_KEY not set in env (source secrets.env)")
+        # SystemExit text goes to stderr — stdout stays reserved for the JSON report.
+        raise SystemExit(
+            "AGENTS_MEMORY_API_KEY not set in env. Nothing seeds a key — mint one "
+            "directly over AGENTS_MEMORY_DSN and export the plaintext as "
+            "AGENTS_MEMORY_API_KEY:\n"
+            "    set -a; . secrets.env; set +a\n"
+            "    am keys mint --local --identity <name>   # plaintext prints once; "
+            "paste it into secrets.env"
+        )
     if not os.environ.get("AGENTS_MEMORY_DSN"):
         raise SystemExit("AGENTS_MEMORY_DSN not set in env (source secrets.env)")
 
+    corpus_mode = _resolve_corpus_mode()
+
     s1 = await session1(api_key)
     s2 = await session2(api_key)
+    if corpus_mode == "live":
+        corpus = await corpus_session_live(api_key)
+    else:
+        corpus = await corpus_session_degraded(api_key)
+    two_key = await two_key_scenario(api_key)
 
     print(
         json.dumps(
@@ -204,8 +1128,11 @@ async def main() -> None:
                 "investigation_id": INVESTIGATION_ID,
                 "tenant": "pilot",
                 "user": "owner",
+                "corpus_mode": corpus_mode,
                 "session1": s1,
                 "session2": s2,
+                "corpus": corpus,
+                "two_key": two_key,
             },
             indent=2,
             ensure_ascii=False,

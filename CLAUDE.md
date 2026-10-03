@@ -46,16 +46,21 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · wirin
   `main`. Older docs claiming "main is empty, target `new-update`" are stale.
 - **Partial snapshot.** The LangGraph orchestrator core (intended at
   `ragflow/langchain_agent/`; only the hardening modules under
-  `extensions/custom_services/langchain_agent/` are present), the Vue frontend, and most of
-  `extensions/a2a/` (only `skills.py` exists) are **not in this checkout**. Vendored
+  `extensions/custom_services/langchain_agent/` are present), the Vue frontend, and the
+  `extensions/a2a/` package (only empty `README.md`/`__init__.py` placeholders remain;
+  the demo-skill contract moved to `extensions/testing/a2a_skills_contract.py`) are
+  **not in this checkout**. Vendored
   RAGFlow is upstream v0.27.2; see [`ragflow/UPSTREAM.md`](ragflow/UPSTREAM.md). The status
   matrix lists every gap.
 - **Ports:** the agent runs on `8009` (some old docs say `8008`). RAGFlow API `9380`,
   RAGFlow MCP `9382`; full table in
   [`docs/architecture/repository-layout.md`](docs/architecture/repository-layout.md).
 - **Machine-specific paths.** Older plan docs reference another developer's machine paths;
-  ignore absolute paths in docs and derive locations from the repo root. The P1 run scripts
-  (`start_all.sh`) derive `REPO_ROOT`; treat `stop_all.sh` and plan-doc paths as suspect.
+  ignore absolute paths in docs and derive locations from the repo root. The run scripts
+  (`start_all.sh`, `stop_all.sh`) derive `REPO_ROOT`; `stop_all.sh` stops the agent via its
+  pidfile first with a cmdline-exact `pgrep` fallback, and only `--with-ragflow` tears down
+  RAGFlow/MCP (the loose `pkill` is confined to that branch). Behavior: `scripts/stop_all.sh`;
+  walkthrough: `docs/architecture/testing-and-development.md:49`.
 - **`ragflow/` is vendored** — change minimally, document local mods.
 
 ## Golden rules
@@ -86,14 +91,38 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · wirin
 ## Common commands
 
 Root `pyproject.toml` makes the repo pip-installable (`pip install -e .[dev]`); ruff +
-pytest config live there (pytest `testpaths = ["tests", "extensions/testing"]`; `ragflow/`
-excluded). Full picture: [`docs/architecture/testing-and-development.md`](docs/architecture/testing-and-development.md).
+pytest config live there — verbatim from `[tool.pytest.ini_options]`:
+
+```toml
+testpaths = [
+    "tests",
+    "extensions/testing",
+    # Credential-endpoint tests (provision-key / keys / magic-link) live next to
+    # the app they test, inside the langchain_agent package.
+    "extensions/custom_services/langchain_agent",
+]
+asyncio_mode = "auto"
+markers = [
+    "e2e: end-to-end tests requiring a live fleet/network",
+]
+```
+
+`ragflow/` is excluded (both ruff and pytest). Note the memory wedge is **not** in
+`testpaths` — its suite only runs when invoked explicitly (572 passed measured
+2026-10-03 across `pytest extensions/memory -q -m "not e2e"`):
+
+```bash
+pytest extensions/memory          # memory-wedge unit suite
+bash scripts/ci/run_memory_gates.sh  # hard gates vs a throwaway Postgres, CI-identical
+```
+
+Full picture: [`docs/architecture/testing-and-development.md`](docs/architecture/testing-and-development.md).
 
 ```bash
 pip install -e .[dev]                         # dev setup
 ruff check . ; pytest                          # lint + test (config in pyproject.toml)
 
-# A2A multi-agent test fleet — alpha:8010 beta:8011 gamma:8012
+# A2A multi-agent test fleet — alpha:8010 beta:8011 gamma:8012 (loopback-only binds)
 docker compose -f docker-compose.test.yml up -d --build
 python tests/test_real_a2a.py
 docker compose -f docker-compose.test.yml down -v
@@ -108,27 +137,7 @@ python scripts/supabase_login.py              # mint SUPABASE_USER_JWT via Pigst
 
 ## gstack team workflow
 
-This project uses [gstack](https://github.com/garrytan/gstack) for AI-assisted workflows — a
-repo team convention for Claude, Codex, and any subagents. Installed source:
-`~/.claude/skills/gstack`; Codex skill links: `~/.codex/skills/gstack-*` (team mode on).
-
-| Claude-style command | Codex skill name |
-|---|---|
-| `/review` | `gstack-review` |
-| `/qa` | `gstack-qa` |
-| `/qa-only` | `gstack-qa-only` |
-| `/browse` | `gstack-browse` |
-| `/investigate` | `gstack-investigate` |
-| `/ship` | `gstack-ship` |
-| `/autoplan` | `gstack-autoplan` |
-| `/plan-ceo-review` | `gstack-plan-ceo-review` |
-| `/plan-eng-review` | `gstack-plan-eng-review` |
-| `/plan-design-review` | `gstack-plan-design-review` |
-| `/plan-devex-review` | `gstack-plan-devex-review` |
-
-- Prefer the installed `gstack-*` skill whenever the task matches a gstack workflow;
-  `gstack-browse` for browser-driven QA and live UI inspection.
-- Do not vendor gstack into this repository. Refresh Codex links with
-  `PATH="$HOME/.bun/bin:$PATH" ~/.claude/skills/gstack/setup --host codex --no-team`.
-- When spawning Codex subagents, tell them: read `AGENTS.md` first; this repo uses gstack
-  team workflows; follow the plan/review conventions in `docs/plans/` and `docs/review/`.
+Single-sourced in [`AGENTS.md`](AGENTS.md#gstack-team-workflow) — the command table,
+Codex install notes, and the subagent prompt live there; edit that section there, not here.
+This project uses [gstack](https://github.com/garrytan/gstack) for AI-assisted workflows, as a
+repo team convention for Claude, Codex, and any subagents.

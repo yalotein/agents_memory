@@ -45,9 +45,8 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Iterable, Sequence
-
 
 # ---------------------------------------------------------------------------
 # Sentinel catalogue (the source of truth).
@@ -80,7 +79,7 @@ class Sentinel:
     # Optional: human-readable note used in reports/plans.
     note: str = ""
 
-    def compile(self) -> "re.Pattern[str]":
+    def compile(self) -> re.Pattern[str]:
         body = self.pattern if self.regex else re.escape(self.pattern)
         return re.compile(body)
 
@@ -322,9 +321,8 @@ def _should_skip(path: str) -> bool:
 #     RAGFlow dev ``secret_key`` default, the Supabase demo literals, etc.):
 #     evaluated ONLY for IN-SCOPE paths. "In scope" means a tracked path that
 #     this project owns and can fix: anything NOT under ``ragflow/``, PLUS the
-#     two whitelisted RAGFlow local-mod config files we deliberately maintain
-#     (``ragflow/conf/service_conf.yaml`` and
-#     ``ragflow/docker/service_conf.yaml.template``).
+#     whitelisted RAGFlow local-mod config file we deliberately maintain
+#     (``ragflow/docker/service_conf.yaml.template``).
 #
 # WHY exclude the rest of ``ragflow/`` from known-default checks: those are
 # *upstream's own published defaults in upstream's own docs/helm/scripts*
@@ -335,16 +333,25 @@ def _should_skip(path: str) -> bool:
 # these is out of bounds -- and they are not OUR leak to fix. They must not fail
 # our gate. Vendored files remain fully subject to the LIVE checks above, so a
 # genuine API key accidentally committed into ``ragflow/`` is still caught.
+#
+# NOTE on ``ragflow/conf/service_conf.yaml``: it used to be a maintained
+# local-mod (CHANGEME placeholders rendered from env), hence it was whitelisted
+# here. The v0.27.2 vendored sync (commit ``7afd3f2``, 2026-09-26) reverted it
+# to upstream's own content, and ``ragflow/UPSTREAM.md`` records the tree as
+# byte-identical to upstream (no local mods). It is therefore curated like any
+# other vendored upstream path: out of scope for known-default checks.
 # ---------------------------------------------------------------------------
 
 # Vendored upstream tree: known-default sentinels are NOT evaluated here ...
 _VENDORED_PREFIX = "ragflow/"
 
-# ... except for these whitelisted local-mod config files, which this project
-# owns and edits, so they stay in scope for known-default checks.
+# ... except for this whitelisted local-mod config file, which this project
+# owns and edits, so it stays in scope for known-default checks.
+# ``ragflow/conf/service_conf.yaml`` is deliberately NOT here: since the
+# v0.27.2 vendored sync it is byte-identical to upstream (see UPSTREAM.md),
+# i.e. vendored content curated by the out-of-scope rule above.
 _VENDORED_KNOWN_DEFAULT_WHITELIST = frozenset(
     {
-        "ragflow/conf/service_conf.yaml",
         "ragflow/docker/service_conf.yaml.template",
     }
 )
@@ -361,8 +368,8 @@ def _normalize_path(path: str) -> str:
 def _in_scope_for_known_defaults(path: str) -> bool:
     """True if curated KNOWN-DEFAULT sentinels apply to ``path``.
 
-    In scope: any path NOT under the vendored ``ragflow/`` tree, plus the two
-    whitelisted RAGFlow local-mod config files. Everything else under
+    In scope: any path NOT under the vendored ``ragflow/`` tree, plus the
+    whitelisted RAGFlow local-mod config file. Everything else under
     ``ragflow/`` is upstream vendored and excluded from known-default checks
     (but still subject to LIVE checks elsewhere).
     """
@@ -456,9 +463,7 @@ def _suppress(sentinel: Sentinel, matched: str, line: str, path: str) -> bool:
         return True
     # Placeholder-value suppression applies only to variable (regex) defaults,
     # never to exact-literal defaults (which are the leak themselves).
-    if sentinel.regex and _is_placeholder(matched):
-        return True
-    return False
+    return bool(sentinel.regex and _is_placeholder(matched))
 
 
 # ---------------------------------------------------------------------------
@@ -531,8 +536,7 @@ def _git(*args: str, repo: str | None = None) -> str:
     cmd += list(args)
     proc = subprocess.run(
         cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        capture_output=True,
         check=False,
     )
     if proc.returncode != 0:

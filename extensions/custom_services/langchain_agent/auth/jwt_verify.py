@@ -14,7 +14,9 @@ or expired token returns 401. We additionally assert the audience.
 Security stance — fail CLOSED:
 
 * missing token                       → :class:`AuthError` (401), no network call.
-* ``SUPABASE_URL``/``SUPABASE_ANON_KEY`` unset → :class:`AuthError` (500).
+* ``SUPABASE_URL``/``SUPABASE_ANON_KEY`` unset → :class:`AuthError` (**503** —
+  the JWT auth backend is simply not provisioned; the sk_am_ Postgres path may
+  still be fully operational, so 503 "backend unavailable" is the honest code).
 * GoTrue returns non-200 (bad/expired/revoked token) → :class:`AuthError` (401).
 * GoTrue unreachable / non-JSON       → :class:`AuthError` (502).
 * resolved user lacks an id (``sub``) → :class:`AuthError` (401).
@@ -26,10 +28,12 @@ URL + anon key and getting server-side session-revocation checks for free.
 
 from __future__ import annotations
 
+import logging
 import os
-from typing import Optional
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 _DEFAULT_AUD = "authenticated"
 
@@ -52,18 +56,24 @@ class AuthError(Exception):
 
 
 def _supabase_url() -> str:
-    """Base Supabase URL, trailing slash stripped. 500 if unset (misconfig)."""
+    """Base Supabase URL, trailing slash stripped.
+
+    503 if unset: the JWT auth backend is not provisioned. This is a
+    deployment-mode signal, not a server fault — the app may be running
+    Postgres-native (``sk_am_`` keys only), in which case this path must
+    decline cleanly rather than masquerade as a crash.
+    """
     url = os.environ.get("SUPABASE_URL")
     if not url:
-        raise AuthError("SUPABASE_URL not configured", status_code=500)
+        raise AuthError("SUPABASE_URL not configured", status_code=503)
     return url.rstrip("/")
 
 
 def _anon_key() -> str:
-    """Publishable/anon key. 500 if unset (misconfig)."""
+    """Publishable/anon key. 503 if unset (JWT backend not provisioned)."""
     key = os.environ.get("SUPABASE_ANON_KEY")
     if not key:
-        raise AuthError("SUPABASE_ANON_KEY not configured", status_code=500)
+        raise AuthError("SUPABASE_ANON_KEY not configured", status_code=503)
     return key
 
 
@@ -130,7 +140,7 @@ def verify_token(token: str) -> dict:
     }
 
 
-def require_user(authorization: Optional[str] = None) -> dict:
+def require_user(authorization: str | None = None) -> dict:
     """FastAPI dependency: verify the ``Authorization: Bearer <token>`` header.
 
     Extracts the bearer token (the ``Bearer`` keyword is matched
@@ -144,7 +154,7 @@ def require_user(authorization: Optional[str] = None) -> dict:
     # Import locally so the module stays importable even where FastAPI is not
     # the caller (e.g. pure unit tests of verify_token). The Header default is
     # bound to this function at module load (see the try-block below).
-    from fastapi import HTTPException  # noqa: PLC0415
+    from fastapi import HTTPException
 
     # When called by FastAPI as a dependency the framework injects the header
     # value; when `authorization` is still the sentinel Header object (because
@@ -175,4 +185,4 @@ try:  # pragma: no cover - exercised indirectly via TestClient
 
     require_user.__defaults__ = (_Header(default=None, alias="Authorization"),)
 except Exception:  # pragma: no cover - FastAPI is a core dep; defensive only
-    pass
+    logger.debug("FastAPI Header default binding failed", exc_info=True)

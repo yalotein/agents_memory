@@ -21,7 +21,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -42,8 +42,18 @@ jobs:
         # credential-endpoint tests (extensions/custom_services/langchain_agent).
         run: pytest --collect-only -q
 
-      - name: Pytest (unit, excluding e2e)
-        run: pytest -q -m "not e2e"
+      - name: Pytest (unit, excluding e2e) + coverage floor
+        # --cov=extensions measures the shipped source tree; vendored ragflow/
+        # sits outside extensions/ so it is excluded by construction, and the
+        # [tool.coverage.run] omit list in pyproject.toml narrows the
+        # denominator to product code (test_*/conftest excluded — TESTING-02).
+        # The floor is a ratchet set ~2 points below the measured total:
+        # 48.35% measured on 2026-10-03 (local py3.11 venv, CI-equivalent
+        # selection) — raise it as coverage grows
+        # (docs/issues/2026-09-29-test-suite-hygiene.md). Flags live
+        # here, not in pyproject addopts, so the targeted jobs below don't
+        # inherit the fail-under gate.
+        run: pytest -q -m "not e2e" --cov=extensions --cov-report=term --cov-fail-under=46
 
   memory-gates:
     name: memory hard-gates (isolation + idempotency, on Postgres)
@@ -81,7 +91,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -108,11 +118,17 @@ jobs:
         # integration test — run for real here instead of self-skipping.
         run: pytest -q extensions/custom_services/langchain_agent/test_provision_key.py
 
-      - name: Orchestrator slice e2e (/agent persist → recall)
-        # M6: the real POST /agent path — authenticated request persists a
-        # memory, second request on the same thread recalls it — against the
-        # provisioned Postgres (AGENTS_MEMORY_DSN is set in this job).
-        run: pytest -q tests/test_orchestrator_slice_e2e.py
+      - name: e2e slice (mark-selected, on provisioned Postgres)
+        # Mark-based e2e selection (TESTING-05): lint-test deselects
+        # `-m "not e2e"`, so every e2e-marked file lands in exactly this job
+        # without hard-coding filenames. tests/test_orchestrator_slice_e2e.py
+        # runs FOR REAL here (AGENTS_MEMORY_DSN is set in this job): M6, the
+        # real POST /agent path — authenticated request persists a memory,
+        # second request on the same thread recalls it. tests/test_real_a2a.py
+        # is also e2e-marked but self-skips: it needs the live docker-compose
+        # fleet + non-placeholder A2A_*_KEYs, which this job deliberately
+        # does not inject — running it here without the fleet would 401.
+        run: pytest -q -m e2e
 
   history-secret-scan:
     name: history secret scan (advisory until M5 scrub)
@@ -130,7 +146,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Python 3.11
+      - name: Set up Python 3.13
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
@@ -141,13 +157,17 @@ jobs:
   compose:
     name: compose config smoke
     runs-on: ubuntu-latest
-    # Dummy A2A keys so docker-compose env interpolation (${A2A_*_KEY:?...})
-    # succeeds. These are placeholders for `config`/`build` only — never real
-    # secrets and never used to run the fleet.
+    # Dummy A2A keys + fleet PG password so docker-compose env interpolation
+    # (${A2A_*_KEY:?...}, ${A2A_FLEET_PG_PASSWORD:?...}) succeeds. These are
+    # placeholders for `config`/`build` only — never real secrets and never
+    # used to run the fleet. The image build below is a HARD
+    # gate (since 2026-10-03): Dockerfile rot in any agent service fails CI —
+    # see docs/issues/2026-09-29-ci-compose-build-advisory.md.
     env:
       A2A_ALPHA_KEY: ci-dummy-alpha-key
       A2A_BETA_KEY: ci-dummy-beta-key
       A2A_GAMMA_KEY: ci-dummy-gamma-key
+      A2A_FLEET_PG_PASSWORD: ci-dummy-fleet-pg-pw
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -167,6 +187,5 @@ jobs:
       - name: Validate compose config
         run: ${{ steps.compose.outputs.cmd }} -f docker-compose.test.yml config
 
-      - name: Build agent-alpha (best effort)
-        continue-on-error: true
-        run: ${{ steps.compose.outputs.cmd }} -f docker-compose.test.yml build agent-alpha
+      - name: Build agent images
+        run: ${{ steps.compose.outputs.cmd }} -f docker-compose.test.yml build

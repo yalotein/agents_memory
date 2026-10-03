@@ -26,8 +26,9 @@ import time
 import weakref
 from abc import ABC, abstractmethod
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -69,29 +70,24 @@ class CacheBackend(ABC):
     """缓存后端抽象接口"""
 
     @abstractmethod
-    async def get(self, key: str) -> Optional[Any]:
+    async def get(self, key: str) -> Any | None:
         """获取缓存值"""
-        pass
 
     @abstractmethod
     async def set(self, key: str, value: Any, ttl: int = 3600) -> bool:
         """设置缓存值"""
-        pass
 
     @abstractmethod
     async def delete(self, key: str) -> bool:
         """删除缓存值"""
-        pass
 
     @abstractmethod
     async def clear(self) -> bool:
         """清空缓存"""
-        pass
 
     @abstractmethod
     async def exists(self, key: str) -> bool:
         """检查键是否存在"""
-        pass
 
     async def get_many(self, keys: list[str]) -> dict[str, Any]:
         """批量获取"""
@@ -122,13 +118,13 @@ class MemoryCacheBackend(CacheBackend):
 
     def __init__(self, max_size: int = 1000):
         # key -> (value, expiry, ttl)，OrderedDict 保留访问顺序（队尾 = 最近使用）
-        self._cache: "OrderedDict[str, tuple[Any, float, int]]" = OrderedDict()
+        self._cache: OrderedDict[str, tuple[Any, float, int]] = OrderedDict()
         self._max_size = max_size
         self._lock = asyncio.Lock()
         self._hits = 0
         self._misses = 0
 
-    async def get(self, key: str) -> Optional[Any]:
+    async def get(self, key: str) -> Any | None:
         async with self._lock:
             if key not in self._cache:
                 self._misses += 1
@@ -218,7 +214,7 @@ class RedisCacheBackend(CacheBackend):
         self.prefix = prefix
         self._client = None
         self._connected = False
-        # Redis 操作错误计数（可见性指标）。每次 get/set/delete/exists 失败 +1。
+        # Redis 操作错误计数（可见性指标）。每次 get/set/delete/exists/clear/delete_pattern 失败 +1。
         self.errors = 0
 
     async def _connect(self):
@@ -259,7 +255,7 @@ class RedisCacheBackend(CacheBackend):
         """生成带前缀的键"""
         return f"{self.prefix}{key}"
 
-    async def get(self, key: str) -> Optional[Any]:
+    async def get(self, key: str) -> Any | None:
         await self._connect()
 
         try:
@@ -315,7 +311,8 @@ class RedisCacheBackend(CacheBackend):
             if keys:
                 await self._client.delete(*keys)
             return True
-        except Exception:
+        except Exception as e:
+            self._record_failure("clear", "*", e)
             return False
 
     async def delete_pattern(self, pattern: str) -> int:
@@ -323,7 +320,8 @@ class RedisCacheBackend(CacheBackend):
 
         ``pattern`` 针对的是**未加 Redis 前缀**的逻辑键（含 ``*`` 通配符）；
         这里加上 ``self.prefix`` 后用 ``scan_iter`` 在服务端匹配，再批量 ``delete``。
-        失败时返回 0（与本后端其它方法的容错策略一致）。
+        失败时返回 0（与本后端其它方法的容错策略一致），并按 ``_record_failure``
+        记录：记警告日志、``errors`` +1、重置连接。
         """
         await self._connect()
 
@@ -337,7 +335,8 @@ class RedisCacheBackend(CacheBackend):
                 return 0
             deleted = await self._client.delete(*keys)
             return int(deleted)
-        except Exception:
+        except Exception as e:
+            self._record_failure("delete_pattern", pattern, e)
             return 0
 
     async def exists(self, key: str) -> bool:
@@ -357,7 +356,7 @@ class VectorCacheBackend(CacheBackend):
     def __init__(self, vector_cache=None):
         self.vector_cache = vector_cache
 
-    async def get(self, key: str) -> Optional[Any]:
+    async def get(self, key: str) -> Any | None:
         if self.vector_cache is None:
             return None
 
@@ -366,11 +365,8 @@ class VectorCacheBackend(CacheBackend):
         return None
 
     async def set(self, key: str, value: Any, ttl: int = 3600) -> bool:
-        if self.vector_cache is None:
-            return False
-
         # 这里简化处理，实际使用时需要解析 key
-        return True
+        return self.vector_cache is not None
 
     async def delete(self, key: str) -> bool:
         return True
@@ -445,7 +441,8 @@ class UnifiedCache:
 
         self.l3 = VectorCacheBackend(vector_cache) if self.config.l3_enabled else None
 
-        # 统计信息
+        # 统计信息。无锁设计意图：仅在单事件循环内被协程自增，同一循环里
+        # dict 的读-改-写不会被其它协程交错（无 await 切点），故不需要锁。
         self.stats = {
             "l1_hits": 0,
             "l2_hits": 0,
@@ -459,7 +456,7 @@ class UnifiedCache:
         # 仍保证防击穿语义：对**同一个 key** 的并发 get 会拿到同一把锁——
         # 只要至少有一个调用方持有该锁的强引用（_get_lock 的调用方会把返回值
         # 绑定到局部变量，在 ``async with lock`` 期间一直存活）。
-        self._locks: "weakref.WeakValueDictionary[str, asyncio.Lock]" = (
+        self._locks: weakref.WeakValueDictionary[str, asyncio.Lock] = (
             weakref.WeakValueDictionary()
         )
 
@@ -587,14 +584,12 @@ class UnifiedCache:
         success = True
 
         # 写入 L1
-        if self.l1:
-            if not await self.l1.set(full_key, value, ttl or self.config.l1_ttl):
-                success = False
+        if self.l1 and not await self.l1.set(full_key, value, ttl or self.config.l1_ttl):
+            success = False
 
         # 写入 L2
-        if self.l2:
-            if not await self.l2.set(full_key, value, ttl or self.config.l2_ttl):
-                success = False
+        if self.l2 and not await self.l2.set(full_key, value, ttl or self.config.l2_ttl):
+            success = False
 
         return success
 
@@ -604,13 +599,11 @@ class UnifiedCache:
 
         success = True
 
-        if self.l1:
-            if not await self.l1.delete(full_key):
-                success = False
+        if self.l1 and not await self.l1.delete(full_key):
+            success = False
 
-        if self.l2:
-            if not await self.l2.delete(full_key):
-                success = False
+        if self.l2 and not await self.l2.delete(full_key):
+            success = False
 
         # 清理锁（WeakValueDictionary 条目可能已被 GC 回收，用 pop 容错）
         self._locks.pop(full_key, None)
@@ -671,13 +664,11 @@ class UnifiedCache:
         """清空所有缓存"""
         success = True
 
-        if self.l1:
-            if not await self.l1.clear():
-                success = False
+        if self.l1 and not await self.l1.clear():
+            success = False
 
-        if self.l2:
-            if not await self.l2.clear():
-                success = False
+        if self.l2 and not await self.l2.clear():
+            success = False
 
         return success
 

@@ -61,6 +61,9 @@ class MinerUOcrModel(Base, MinerUParser):
         self.mineru_backend = _resolve_config("mineru_backend", "MINERU_BACKEND", "pipeline")
         self.mineru_server_url = _resolve_config("mineru_server_url", "MINERU_SERVER_URL", "")
         self.mineru_delete_output = bool(int(_resolve_config("mineru_delete_output", "MINERU_DELETE_OUTPUT", 1)))
+        self.mineru_api_token = _resolve_config("mineru_api_token", "MINERU_API_TOKEN", "")
+        self.mineru_api_base = _resolve_config("mineru_api_base", "MINERU_API_BASE", "https://mineru.net")
+        self.mineru_model_version = _resolve_config("mineru_model_version", "MINERU_MODEL_VERSION", "")
 
         # Redact sensitive config keys before logging
         redacted_config = {}
@@ -71,7 +74,14 @@ class MinerUOcrModel(Base, MinerUParser):
                 redacted_config[k] = v
         logging.info(f"Parsed MinerU config (sensitive fields redacted): {redacted_config}")
 
-        MinerUParser.__init__(self, mineru_api=self.mineru_api, mineru_server_url=self.mineru_server_url)
+        MinerUParser.__init__(
+            self,
+            mineru_api=self.mineru_api,
+            mineru_server_url=self.mineru_server_url,
+            mineru_token=self.mineru_api_token,
+            mineru_api_base=self.mineru_api_base,
+            mineru_model_version=self.mineru_model_version,
+        )
 
     def check_available(self, backend: Optional[str] = None, server_url: Optional[str] = None) -> tuple[bool, str]:
         backend = backend or self.mineru_backend

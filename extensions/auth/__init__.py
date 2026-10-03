@@ -32,13 +32,13 @@ from .principal import (
 )
 
 __all__ = [
-    "AuthError",
     "CANONICAL_SCOPE_TERM",
+    "SCOPE_ALIASES",
+    "AuthError",
     "Identity",
     "KeyRecord",
     "KeyStatus",
     "Principal",
-    "SCOPE_ALIASES",
     "compare_secret",
     "generate_key",
     "hash_key",

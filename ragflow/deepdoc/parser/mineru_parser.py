@@ -145,9 +145,12 @@ class MinerUParseOptions:
 
 
 class MinerUParser(RAGFlowPdfParser):
-    def __init__(self, mineru_path: str = "mineru", mineru_api: str = "", mineru_server_url: str = ""):
-        self.mineru_api = mineru_api.rstrip("/")
-        self.mineru_server_url = mineru_server_url.rstrip("/")
+    def __init__(self, mineru_path: str = "mineru", mineru_api: str = "", mineru_server_url: str = "", mineru_token: str = "", mineru_api_base: str = "", mineru_model_version: str = ""):
+        self.mineru_api = (mineru_api or "").rstrip("/")
+        self.mineru_server_url = (mineru_server_url or "").rstrip("/")
+        self.mineru_token = mineru_token or os.environ.get("MINERU_API_TOKEN", "")
+        self.mineru_api_base = (mineru_api_base or os.environ.get("MINERU_API_BASE") or "https://mineru.net").rstrip("/")
+        self.mineru_model_version = mineru_model_version or os.environ.get("MINERU_MODEL_VERSION", "")
         self.outlines = []
         self.page_from = 0
         self.page_to = MAXIMUM_PAGE_NUMBER
@@ -243,6 +246,9 @@ class MinerUParser(RAGFlowPdfParser):
             self.logger.warning(reason)
             return False, reason
 
+        if self.mineru_token:
+            return True, ""
+
         if not self.mineru_api:
             reason = "[MinerU] MINERU_APISERVER not configured."
             self.logger.warning(reason)
@@ -275,7 +281,32 @@ class MinerUParser(RAGFlowPdfParser):
         return True, reason
 
     def _run_mineru(self, input_path: Path, output_dir: Path, options: MinerUParseOptions, callback: Optional[Callable] = None, *, page_from: int = 0, page_to: int = MAXIMUM_PAGE_NUMBER) -> Path:
+        if self.mineru_token:
+            return self._run_mineru_online(input_path, output_dir, options, callback, page_from=page_from, page_to=page_to)
         return self._run_mineru_api(input_path, output_dir, options, callback, page_from=page_from, page_to=page_to)
+
+    def _run_mineru_online(self, input_path: Path, output_dir: Path, options: MinerUParseOptions, callback: Optional[Callable] = None, *, page_from: int = 0, page_to: int = MAXIMUM_PAGE_NUMBER) -> Path:
+        from deepdoc.parser.mineru_online import model_version_for_backend, parse_local_file
+
+        page_ranges = ""
+        if page_to != MAXIMUM_PAGE_NUMBER:
+            start = page_from + 1
+            end = max(start, page_to)
+            page_ranges = f"{start}-{end}" if start != end else str(start)
+        version = model_version_for_backend(options.backend.value if hasattr(options.backend, "value") else str(options.backend), self.mineru_model_version)
+        lang = options.lang.value if getattr(options.lang, "value", None) else "ch"
+        return parse_local_file(
+            Path(input_path),
+            Path(output_dir),
+            token=self.mineru_token,
+            api_base=self.mineru_api_base,
+            model_version=version,
+            language=lang,
+            formula_enable=options.formula_enable,
+            table_enable=options.table_enable,
+            page_ranges=page_ranges,
+            callback=callback,
+        )
 
     def _run_mineru_api(self, input_path: Path, output_dir: Path, options: MinerUParseOptions, callback: Optional[Callable] = None, *, page_from: int = 0, page_to: int = MAXIMUM_PAGE_NUMBER) -> Path:
         pdf_file_path = str(input_path)
@@ -824,6 +855,18 @@ class MinerUParser(RAGFlowPdfParser):
                     break
                 if json_file:
                     break
+
+        if not json_file:
+            # mineru.net names the result with its own file id, not the PDF stem.
+            hosted = [
+                candidate
+                for candidate in sorted(output_dir.glob("**/*_content_list.json"))
+                if not candidate.name.endswith("_v2.json")
+            ]
+            if len(hosted) == 1:
+                self.logger.info(f"[MinerU] Using hosted content list: {hosted[0].name}")
+                json_file = hosted[0]
+                subdir = hosted[0].parent
 
         if not json_file:
             raise FileNotFoundError(f"[MinerU] Missing output file, tried: {', '.join(str(p) for p in attempted)}")

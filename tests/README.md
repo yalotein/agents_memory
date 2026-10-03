@@ -13,6 +13,7 @@ Tests for the memory wedge, extensions, and security checks.
 | [test_cache_correctness.py](test_cache_correctness.py) | File |
 | [test_cache_reliability.py](test_cache_reliability.py) | File |
 | [test_error_envelope.py](test_error_envelope.py) | File |
+| [test_migrate_packaging.py](test_migrate_packaging.py) | File |
 | [test_orchestrator_slice_e2e.py](test_orchestrator_slice_e2e.py) | File |
 | [test_principal.py](test_principal.py) | File |
 | [test_real_a2a.py](test_real_a2a.py) | File |

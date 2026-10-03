@@ -17,15 +17,23 @@ code: one deterministic step that
 Identity is entirely the caller's business: ``principal`` is the M4 canonical
 :class:`~extensions.auth.principal.Principal` and ``thread_id`` must already be
 resolved (``resolve_thread_id``) — this module never invents scope and never
-verifies credentials.
+verifies credentials. The step scope is built by the one shared builder
+:func:`extensions.memory.scopes.scope_for`, so a shared-scope (team) principal
+(``tenant_id != user_id``) yields a shared team scope: recall spans the whole
+team, every written row keeps the authoring member's ``user_id``, and all
+members' writes on one (team, namespace, thread) land in ONE event-log group
+(M3; the /agent route is the one HTTP entry that admits team keys,
+``require_agent_principal`` in :mod:`app`).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from extensions.auth.apikey import Identity
 from extensions.auth.principal import Principal
-from extensions.memory.repo import MemoryRepo, Scope
+from extensions.memory.repo import MemoryRepo
+from extensions.memory.scopes import scope_for
 
 # General agent memory lives in its own namespace (arbitrary, stable
 # thread_ids — the UUID rule only applies to namespace == "investigation").
@@ -57,12 +65,16 @@ def run_agent_step(
     conversation scope (already alias-resolved by the caller). Returns a dict
     with the composed ``response``, the ``recalled`` evidence list, and the
     ``recorded_memory_id`` of the interaction write.
+
+    Under a shared-scope (team) principal the scope is shared: recall spans
+    the whole team, writes keep ``user_id`` = the authoring member, and one
+    (team, namespace, thread) maps to ONE event-log group (M3).
     """
-    scope = Scope(
-        tenant=principal.tenant_id,
-        user_id=principal.user_id,
-        namespace=AGENT_MEMORY_NAMESPACE,
-        thread_id=thread_id,
+    # scope_for is the ONE shared-aware builder: shared = tenant != user.
+    scope = scope_for(
+        Identity(tenant=principal.tenant_id, user=principal.user_id),
+        AGENT_MEMORY_NAMESPACE,
+        thread_id,
     )
 
     recalled = repo.recall_memories(scope, limit=RECALL_LIMIT)

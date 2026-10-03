@@ -143,3 +143,29 @@ def test_compose_response_formats_evidence() -> None:
     assert orchestrator._compose_response("hello", []) == (
         "hello\n\n(no prior memory on this thread)"
     )
+
+
+def test_step_admits_shared_scope_principal_with_team_scope() -> None:
+    """M3: a shared-scope (team) principal drives a SHARED agent step — every
+    recall/record scope carries the team tenant, the member sub as row author,
+    and ``shared=True`` (the same rule
+    :func:`extensions.memory.scopes.scope_for` encodes: shared = tenant != user)."""
+    team_principal = Principal(
+        principal_id="sub-1",
+        tenant_id="team_" + "c" * 32,
+        user_id="sub-1",
+        auth_method="api_key",
+    )
+    repo = _seeded()
+    result = orchestrator.run_agent_step(team_principal, "thread-team", "hello", repo)
+
+    assert result["status"] == "ok"
+    assert "hello" in result["response"]
+    scopes = repo.recall_scopes + [r["scope"] for r in repo.recorded]
+    assert scopes, "the step must touch the store"
+    for scope in scopes:
+        assert scope.tenant == team_principal.tenant_id
+        assert scope.user_id == team_principal.user_id
+        assert scope.shared is True
+        assert scope.namespace == orchestrator.AGENT_MEMORY_NAMESPACE
+        assert scope.thread_id == "thread-team"

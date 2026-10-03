@@ -86,7 +86,8 @@ def test_login_writes_credentials_with_0600_perms(
     mode = stat.S_IMODE(os.stat(creds_path).st_mode)
     assert mode == stat.S_IRUSR | stat.S_IWUSR
 
-    body = json.loads(open(creds_path).read())
+    with open(creds_path) as f:
+        body = json.load(f)
     assert body["access_token"] == "ACCESS-1"
     assert body["refresh_token"] == "REFRESH-1"
     assert body["api_key"] == "sk_am_provisioned_plaintext"
@@ -98,9 +99,11 @@ def test_login_writes_credentials_with_0600_perms(
 
     # The exit criterion: no Supabase service URL or anon key in the
     # client-side credential file.
-    assert "SUPABASE_URL" not in open(creds_path).read()
-    assert "SUPABASE_ANON_KEY" not in open(creds_path).read()
-    assert "anon" not in open(creds_path).read().lower()
+    with open(creds_path) as f:
+        creds_text = f.read()
+    assert "SUPABASE_URL" not in creds_text
+    assert "SUPABASE_ANON_KEY" not in creds_text
+    assert "anon" not in creds_text.lower()
 
     # Two POSTs: /login then /provision-key. Both hit the configured base.
     assert post.call_count == 2
@@ -144,6 +147,92 @@ def test_login_sends_bearer_from_session_to_provision(
     assert headers.get("Authorization") == "Bearer ACCESS-2"
 
 
+def test_login_with_host_provisions_once_and_never_revokes(
+    creds_path: str, no_prompt: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`am login --host h` must provision exactly once (login + one provision).
+
+    Regression for docs/issues/2026-09-29-cli-login-double-provision.md: the
+    old flow re-provisioned a second key just to attach the host label and
+    then revoked the first one (2 INSERTs + 1 DELETE against the key cap).
+    """
+    monkeypatch.setenv("AM_AGENT_LABEL", "test-agent")
+    post = Mock(
+        side_effect=[
+            _fake_response(
+                200,
+                {
+                    "access_token": "ACCESS-7",
+                    "refresh_token": "REFRESH-7",
+                    "user": {"id": "sub-7"},
+                },
+            ),
+            _fake_response(
+                200,
+                {
+                    "api_key": "sk_am_key7",
+                    "key_id": "key-id-7",
+                    "tenant_id": "sub-7",
+                    "user_id": "sub-7",
+                },
+            ),
+        ]
+    )
+    delete = Mock()
+    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", delete):
+        code = cli.main(
+            ["login", "--email", "user@example.com", "--password", "hunter2", "--host", "myhost"]
+        )
+
+    assert code == 0
+    # Exactly two POSTs: /login then ONE /provision-key. No re-provision.
+    assert post.call_count == 2
+    urls = [c.args[0] for c in post.call_args_list]
+    assert urls == [
+        "http://test-orchestrator:8009/login",
+        "http://test-orchestrator:8009/provision-key",
+    ]
+    # Zero revocations.
+    delete.assert_not_called()
+    # The single provision call carries host + label in its JSON body.
+    provision_kwargs = post.call_args_list[1].kwargs
+    assert provision_kwargs["json"] == {"host": "myhost", "label": "test-agent"}
+
+
+def test_login_without_host_provisions_with_empty_payload(
+    creds_path: str, no_prompt: None
+) -> None:
+    """Without --host the provision payload stays {} (existing behavior)."""
+    post = Mock(
+        side_effect=[
+            _fake_response(
+                200,
+                {
+                    "access_token": "ACCESS-8",
+                    "refresh_token": "REFRESH-8",
+                    "user": {"id": "sub-8"},
+                },
+            ),
+            _fake_response(
+                200,
+                {
+                    "api_key": "sk_am_key8",
+                    "key_id": "key-id-8",
+                    "tenant_id": "sub-8",
+                    "user_id": "sub-8",
+                },
+            ),
+        ]
+    )
+    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+        code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
+
+    assert code == 0
+    assert post.call_count == 2
+    provision_kwargs = post.call_args_list[1].kwargs
+    assert provision_kwargs["json"] == {}
+
+
 def test_login_without_password_uses_prompted_email(
     creds_path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,7 +264,8 @@ def test_login_without_password_uses_prompted_email(
         code = cli.main(["login"])
 
     assert code == 0
-    body = json.loads(open(creds_path).read())
+    with open(creds_path) as f:
+        body = json.load(f)
     assert body["email"] == "user@example.com"
 
 
@@ -383,7 +473,7 @@ def test_keys_revoke_specific_key_id(
         code = cli.main(["keys", "revoke", "--key-id", "other-key-id"])
 
     assert code == 0
-    args, kwargs = delete.call_args
+    args, _kwargs = delete.call_args
     assert args[0] == "http://test-orchestrator:8009/keys/other-key-id"
 
 

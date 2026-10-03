@@ -41,9 +41,12 @@ preserved verbatim regardless of which narrative path runs.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+from .errors import ValidationError
 
 # Default top-N for the ranked what_matters_now axis (with +K more rollup).
 DEFAULT_TOP_N = 7
@@ -52,6 +55,60 @@ DEFAULT_TOP_N = 7
 _MAX_CITES_PER_CLAIM = 4
 
 _DECIDED_STATUSES = ("decided", "closed", "resolved")
+
+# Valid statuses for a recorded finding: live threads are 'open'; the rest are
+# the settled set recall recognizes. The repo write path validates against this
+# tuple so a typo can never mis-file a conclusion where recall will not surface
+# it as settled (or at all).
+FINDING_STATUSES = ("open",) + _DECIDED_STATUSES
+
+# Default char budget for the compressed recall envelope (recall_investigation
+# tool default). A char-based proxy — no tokenizer dependency: see
+# :func:`pack_envelope` for the cost model.
+DEFAULT_ENVELOPE_CHAR_BUDGET = 6000
+
+# SQL fetch headroom for the three recall SELECTs (repo.recall), as a multiple
+# of the selection-layer count caps above. The DB read is bounded at HEADROOM x
+# the caps so the deterministic selection always sees every row it could
+# surface — the ranking considers all open findings, the decided axis lists
+# every settled finding, and each surfaced conclusion can draw up to
+# _MAX_CITES_PER_CLAIM receipts (each provenance row attaches to exactly one
+# finding) — while a pathological investigation never loads unbounded history
+# into the process. When a fetch SELECT returns exactly its limit, more rows
+# may exist; the envelope's budget.fetch block reports limit vs returned.
+RECALL_FETCH_HEADROOM = 10
+
+
+def recall_fetch_limits() -> dict[str, int]:
+    """Row caps for the three recall SELECTs in :meth:`MemoryRepo.recall`.
+
+    findings/ruled_out: HEADROOM x DEFAULT_TOP_N (70). provenance: HEADROOM x
+    DEFAULT_TOP_N x _MAX_CITES_PER_CLAIM (280) — the most receipts the `why`
+    axis can surface. Documented in
+    docs/issues/2026-09-27-memory-wedge-gaps.md (gap 4).
+    """
+    return {
+        "findings": RECALL_FETCH_HEADROOM * DEFAULT_TOP_N,
+        "ruled_out": RECALL_FETCH_HEADROOM * DEFAULT_TOP_N,
+        "provenance": RECALL_FETCH_HEADROOM * DEFAULT_TOP_N * _MAX_CITES_PER_CLAIM,
+    }
+
+
+def validate_budget_chars(value: int | None) -> int | None:
+    """Validate an optional envelope char budget (repo/tool boundary).
+
+    ``None`` means "no budget" (the legacy unbounded envelope). A budget must
+    be a positive int — bools, floats, and strings are rejected so MCP/CLI
+    callers get the closed validation envelope, not a silent coercion.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValidationError(
+            "budget_chars must be a positive integer",
+            details={"field": "budget_chars"},
+        )
+    return value
 
 
 # ---------------------------------------------------------------------------
@@ -343,9 +400,7 @@ def select_salient(
         # only evidence is uncertain (an unsettled claim that still needs work).
         if "contradict" in stances:
             return True
-        if cites and stances <= {"uncertain"}:
-            return True
-        return False
+        return bool(cites and stances <= {"uncertain"})
 
     # --- what_matters_now: RANKED priorities ------------------------------
     # Sort key (descending priority): contended first, then risk weight, then
@@ -496,6 +551,46 @@ def load_llm_config(env: dict[str, str] | None = None) -> LLMConfig:
 # A chat callable takes (slice_payload) and returns the four-axis dict, or raises.
 LLMClient = Callable[[dict[str, Any]], dict[str, str]]
 
+_CITATION_MARKER_RE = re.compile(r"\[(\d+)\]")
+
+
+def _citation_index(slice_: SalientSlice) -> list[dict[str, Any]]:
+    """Flat, deterministically ordered index of the slice's real citations.
+
+    This is the CLOSED vocabulary the LLM narrative may cite: a ``[n]`` marker
+    in the narrative must index into this list. Ordered by why-item salience
+    then per-item citation order, deduped on the (source_ref, stance, quote)
+    triple, so the numbering is stable for a given slice.
+    """
+    index: list[dict[str, Any]] = []
+    seen: set[tuple[str | None, str, str | None]] = set()
+    for _conclusion, cites in slice_.why_items:
+        for c in cites:
+            key = (c.source_ref, c.stance, c.quote)
+            if key in seen:
+                continue
+            seen.add(key)
+            index.append({"n": len(index) + 1, **c.to_dict()})
+    return index
+
+
+def _narrative_citations_valid(why: str, slice_: SalientSlice) -> bool:
+    """True when every ``[n]`` citation marker in the narrative references the
+    deterministic ``why`` citation index (in range).
+
+    A why with no markers is vacuously valid — free prose is allowed, but an
+    invented or out-of-range *marked citation* fails the check. This is what
+    "citation fidelity" means for the (currently dormant) LLM path: the
+    narrative can only point at receipts the deterministic selection actually
+    produced.
+    """
+    count = len(_citation_index(slice_))
+    for match in _CITATION_MARKER_RE.finditer(why or ""):
+        n = int(match.group(1))
+        if n < 1 or n > count:
+            return False
+    return True
+
 
 def narrate(
     slice_: SalientSlice,
@@ -512,6 +607,11 @@ def narrate(
          client and call it — same graceful fallback on error/timeout.
       3. Else render the deterministic heuristic narrative from the slice.
 
+    A successfully parsed LLM envelope is additionally checked for citation
+    fidelity (see :func:`_narrative_citations_valid`): if the narrative cites
+    anything outside the deterministic ``why`` citation set, it is DISCARDED
+    and the deterministic heuristic rendering is used instead.
+
     Always returns ``{investigation_id, what_matters_now, decided, still_open,
     why}`` — the contract shape — regardless of path.
     """
@@ -523,16 +623,26 @@ def narrate(
     if client is not None:
         try:
             out = client(_slice_payload(slice_))
-            return _coerce_envelope(slice_.investigation_id, out)
-        except Exception:  # noqa: BLE001 - fall back to deterministic narrative
+            envelope = _coerce_envelope(slice_.investigation_id, out)
+        except Exception:
             return heuristic_narrative(slice_)
+        if not _narrative_citations_valid(envelope["why"], slice_):
+            return heuristic_narrative(slice_)
+        return envelope
 
     return heuristic_narrative(slice_)
 
 
 def _slice_payload(slice_: SalientSlice) -> dict[str, Any]:
-    """The structured slice handed to the LLM (and asserted by the mock test)."""
-    return slice_.to_debug_dict()
+    """The structured slice handed to the LLM (and asserted by the mock test).
+
+    Beyond the slice itself, carries the closed ``citations`` index the
+    narrative's ``[n]`` markers must reference (see
+    :func:`_narrative_citations_valid`).
+    """
+    payload = slice_.to_debug_dict()
+    payload["citations"] = _citation_index(slice_)
+    return payload
 
 
 def _coerce_envelope(investigation_id: str, out: dict[str, str]) -> dict[str, Any]:
@@ -594,6 +704,110 @@ def _render_why(why_items: list[tuple[str, list[Citation]]]) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Envelope char budget (gap 4): deterministic greedy packing.
+# ---------------------------------------------------------------------------
+
+# Fixed per-item serialization allowance on top of len(text): 2 JSON quotes +
+# a comma-space list separator. It is a deliberate OVER-estimate so a kept item
+# can never push the content total past the budget (used <= limit always holds).
+_CONTENT_COST_ALLOWANCE = 4
+
+# Axis packing order = salience: ranked priorities first, then the rationale
+# (real citations), then the evidence gaps, then the settled list.
+_BUDGET_AXES = ("what_matters_now", "why", "still_open", "decided")
+
+# The heuristic renderer joins why-clauses with this exact separator; the
+# budget packs why clause-by-clause by splitting on it. A verbatim quote that
+# itself contains " | " can split mid-quote — the pack stays deterministic and
+# the dropped counts stay honest, but a kept clause may show a partial quote.
+_WHY_JOINER = " | "
+
+
+def _content_cost(text: str) -> int:
+    """Char-based budget proxy for one envelope item (no tokenizer dependency).
+
+    The item's own length plus :data:`_CONTENT_COST_ALLOWANCE`; see the
+    constant for why the guarantee ``used <= limit`` holds.
+    """
+    return len(text) + _CONTENT_COST_ALLOWANCE
+
+
+def _pack_items(items: list[str], limit: int, used: int) -> tuple[list[str], int, int]:
+    """Greedy skip-continue packing of one list axis.
+
+    Items are considered in order (for what_matters_now that IS the salience
+    ranking); an item that does not fit is dropped AND COUNTED, and packing
+    continues so a later short item can still fit. Deterministic: same items
+    and limit, same packed list, used total, and drop count.
+    """
+    kept: list[str] = []
+    dropped = 0
+    for item in items:
+        cost = _content_cost(item)
+        if used + cost <= limit:
+            kept.append(item)
+            used += cost
+        else:
+            dropped += 1
+    return kept, used, dropped
+
+
+def pack_envelope(
+    envelope: dict[str, Any], *, limit: int
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Pack a four-axis narrative envelope under a char budget.
+
+    Deterministic greedy packing, highest-salience content first
+    (what_matters_now -> why -> still_open -> decided). List axes pack
+    item-by-item; the ``why`` string packs clause-by-clause on the renderer's
+    ``" | "`` joiner. Whatever does not fit is dropped — never truncated
+    mid-item — and reported under ``dropped`` per axis, so an agent can see
+    exactly how much of the compression it is not seeing. The four axes are
+    always present in the returned envelope (possibly empty).
+
+    Returns ``(packed_envelope, report)`` where report is
+    ``{"limit", "used", "dropped"}`` with ``used <= limit`` guaranteed by
+    construction. ``used`` counts content items under :func:`_content_cost`;
+    it is a proxy, not a wire-size measurement — the JSON skeleton, axis keys,
+    and the budget block itself are outside the budget.
+    """
+    limit = validate_budget_chars(limit)  # type: ignore[assignment]
+    dropped = {axis: 0 for axis in _BUDGET_AXES}
+    used = 0
+    packed = dict(envelope)
+
+    kept, used, dropped["what_matters_now"] = _pack_items(
+        [str(x) for x in (envelope.get("what_matters_now") or [])], limit, used
+    )
+    packed["what_matters_now"] = kept
+
+    why = str(envelope.get("why") or "")
+    kept_clauses: list[str] = []
+    if why:
+        for clause in why.split(_WHY_JOINER):
+            cost = _content_cost(clause) + (len(_WHY_JOINER) if kept_clauses else 0)
+            if used + cost <= limit:
+                kept_clauses.append(clause)
+                used += cost
+            else:
+                dropped["why"] += 1
+    packed["why"] = _WHY_JOINER.join(kept_clauses)
+
+    kept, used, dropped["still_open"] = _pack_items(
+        [str(x) for x in (envelope.get("still_open") or [])], limit, used
+    )
+    packed["still_open"] = kept
+
+    kept, used, dropped["decided"] = _pack_items(
+        [str(x) for x in (envelope.get("decided") or [])], limit, used
+    )
+    packed["decided"] = kept
+
+    report = {"limit": limit, "used": used, "dropped": dropped}
+    return packed, report
+
+
+# ---------------------------------------------------------------------------
 # Default httpx OpenAI-compatible client (dormant: no usable key here).
 # ---------------------------------------------------------------------------
 
@@ -619,7 +833,9 @@ def _build_httpx_client(cfg: LLMConfig, *, timeout: float = 20.0) -> LLMClient:
         "axis as a concise analyst brief. Do NOT invent facts beyond the slice. "
         "Keep what_matters_now (priorities), decided (settled facts + ruled-out "
         "doors), and still_open (evidence gaps) as DISTINCT lists, and write "
-        "'why' as a short rationale grounded in the provided citations. Reply "
+        "'why' as a short rationale grounded in the provided citations. "
+        "Reference a citation ONLY as [n] using the numbers from the provided "
+        "citations list — never invent a reference. Reply "
         "with strict JSON: {\"what_matters_now\":[...],\"decided\":[...],"
         "\"still_open\":[...],\"why\":\"...\"}."
     )
@@ -645,8 +861,10 @@ def _build_httpx_client(cfg: LLMConfig, *, timeout: float = 20.0) -> LLMClient:
 
 
 __all__ = [
-    "Citation",
+    "DEFAULT_ENVELOPE_CHAR_BUDGET",
     "DEFAULT_TOP_N",
+    "RECALL_FETCH_HEADROOM",
+    "Citation",
     "FindingRow",
     "LLMConfig",
     "ProvenanceRow",
@@ -655,5 +873,8 @@ __all__ = [
     "heuristic_narrative",
     "load_llm_config",
     "narrate",
+    "pack_envelope",
+    "recall_fetch_limits",
     "select_salient",
+    "validate_budget_chars",
 ]

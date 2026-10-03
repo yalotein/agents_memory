@@ -22,10 +22,10 @@ from extensions.auth.apikey import generate_key
 
 SCHEMA = "agents_memory"
 
-# Hard cap on active provisioned keys per Supabase identity. Guards against a
-# misbehaving client (or a stolen session) runaway-minting keys and bloating
-# the api_keys table. 10 is enough for legitimate rotation patterns across
-# hosts/agents; tune per-tenant via a config table later if needed.
+# Hard cap on active keys (provisioned + team origins) per Supabase identity.
+# Guards against a misbehaving client (or a stolen session) runaway-minting keys
+# and bloating the api_keys table. 10 is enough for legitimate rotation patterns
+# across hosts/agents/teams; tune per-tenant via a config table later if needed.
 MAX_ACTIVE_KEYS_PER_SUB = 10
 
 
@@ -42,22 +42,26 @@ def mint_key(
     label: str | None = None,
     host: str | None = None,
     agent_id: str | None = None,
+    tenant_origin: str = "provisioned",
 ) -> tuple[str, str]:
-    """Insert a new provisioned ``sk_am_`` key and return ``(plaintext, key_hash)``.
+    """Insert a new ``sk_am_`` key and return ``(plaintext, key_id)``.
 
     The plaintext is shown to the caller exactly once; only ``key_hash`` is
     stored.  ``sub`` records the Supabase identity that provisioned the key.
     ``agent_id`` is stored in the label column for audit (e.g. "claude-code"),
-    never in the scope isolation fields.
+    never in the scope isolation fields.  ``tenant_origin`` distinguishes
+    personal provisioned keys ('provisioned', the default) from team keys
+    ('team'); the 0005 trigger enforces the matching membership for team keys.
 
     Raises ``KeyLimitExceeded`` if the caller already has
-    :data:`MAX_ACTIVE_KEYS_PER_SUB` active provisioned keys.
+    :data:`MAX_ACTIVE_KEYS_PER_SUB` active keys across both origins.
     """
     active_count = conn.execute(
         text(
             f"""
             SELECT COUNT(*) FROM {SCHEMA}.api_keys
-            WHERE sub = :sub AND tenant_origin = 'provisioned' AND status = 'active'
+            WHERE sub = :sub AND tenant_origin IN ('provisioned', 'team')
+              AND status = 'active'
             """
         ),
         {"sub": sub},
@@ -77,7 +81,7 @@ def mint_key(
             INSERT INTO {SCHEMA}.api_keys
                 (id, key_hash, tenant, user_id, sub, label, host, status, tenant_origin)
             VALUES
-                (:id, :key_hash, :tenant, :user_id, :sub, :label, :host, 'active', 'provisioned')
+                (:id, :key_hash, :tenant, :user_id, :sub, :label, :host, 'active', :tenant_origin)
             """
         ),
         {
@@ -88,13 +92,14 @@ def mint_key(
             "sub": sub,
             "label": label_value,
             "host": host,
+            "tenant_origin": tenant_origin,
         },
     )
     return plaintext, key_id
 
 
 def revoke_key(conn: sa.Connection, key_id: str, sub: str) -> bool:
-    """Revoke a provisioned key, scoping the UPDATE to the owner's ``sub``.
+    """Revoke a provisioned or team key, scoping the UPDATE to the owner's ``sub``.
 
     Returns ``True`` if a row was updated.  Legacy keys (tenant_origin='legacy')
     are ignored because they have no ``sub`` to scope against; revoke them by
@@ -107,7 +112,7 @@ def revoke_key(conn: sa.Connection, key_id: str, sub: str) -> bool:
             SET status = 'revoked', revoked_at = now()
             WHERE id = :key_id
               AND sub = :sub
-              AND tenant_origin = 'provisioned'
+              AND tenant_origin IN ('provisioned', 'team')
               AND status = 'active'
             """
         ),
@@ -123,13 +128,13 @@ def list_keys(
     include_revoked: bool = False,
     limit: int = 500,
 ) -> list[dict[str, Any]]:
-    """Return the caller's provisioned keys (no plaintext — only metadata).
+    """Return the caller's provisioned and team keys (no plaintext — metadata only).
 
     Capped at ``limit`` most-recent rows so a runaway provisioner cannot
     force unbounded memory/network cost. The default of 500 comfortably covers
     legitimate rotation patterns; callers who need more can page.
     """
-    conditions = ["sub = :sub", "tenant_origin = 'provisioned'"]
+    conditions = ["sub = :sub", "tenant_origin IN ('provisioned', 'team')"]
     if not include_revoked:
         conditions.append("status = 'active'")
     where_clause = " AND ".join(conditions)

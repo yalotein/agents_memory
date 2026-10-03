@@ -19,18 +19,19 @@
 """
 
 import asyncio
+import contextlib
 import contextvars
 import logging
 import time
 import uuid
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Optional
 from functools import wraps
+from typing import Any
 
 from fastapi import Request, Response
-
 
 logger = logging.getLogger("tracing")
 
@@ -44,7 +45,7 @@ DEFAULT_MAX_ACTIVE_TRACES = 1024
 # 上下文变量（用于在异步调用间传递追踪信息）
 trace_id_context: contextvars.ContextVar[str] = contextvars.ContextVar("trace_id", default="")
 span_id_context: contextvars.ContextVar[str] = contextvars.ContextVar("span_id", default="")
-parent_span_id_context: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+parent_span_id_context: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "parent_span_id", default=None
 )
 
@@ -69,7 +70,7 @@ class Span:
 
     trace_id: str
     span_id: str
-    parent_span_id: Optional[str] = None
+    parent_span_id: str | None = None
     name: str = ""
     kind: SpanKind = SpanKind.INTERNAL
     start_time: float = field(default_factory=time.time)
@@ -154,7 +155,7 @@ class Tracer:
         # @traced decorator / start_span) that are never explicitly finished
         # would otherwise grow this map without limit; the bound evicts the
         # oldest entries once max_active_traces is exceeded.
-        self._context: "OrderedDict[str, TraceContext]" = OrderedDict()
+        self._context: OrderedDict[str, TraceContext] = OrderedDict()
 
     def start_trace(
         self,
@@ -206,7 +207,7 @@ class Tracer:
         if self.max_active_traces <= 0:
             return
         while len(self._context) > self.max_active_traces:
-            old_trace_id, old_context = self._context.popitem(last=False)
+            _, old_context = self._context.popitem(last=False)
             # 视作隐式完成：补齐 end_time 并发出结构化记录。
             self._emit_finished_trace(old_context, reason="evicted")
 
@@ -299,9 +300,8 @@ class Tracer:
         模块 logger 以结构化记录发出已完成的 trace（不导出到外部后端）。
         """
         context = self._context.pop(trace_id, None)
-        if context and context.root_span:
-            if context.root_span.end_time is None:
-                self.end_span(context.root_span)
+        if context and context.root_span and context.root_span.end_time is None:
+            self.end_span(context.root_span)
         if context is not None:
             self._emit_finished_trace(context, reason="finished")
         return context
@@ -311,7 +311,7 @@ class Tracer:
         root = context.root_span
         if root is not None and root.end_time is None:
             self.end_span(root)
-        try:
+        with contextlib.suppress(Exception):  # pragma: no cover - logging must never break tracing
             logger.info(
                 "trace %s %s (spans=%d)",
                 context.trace_id,
@@ -323,8 +323,6 @@ class Tracer:
                     "service": self.service_name,
                 },
             )
-        except Exception:  # pragma: no cover - logging must never break tracing
-            pass
 
     def _generate_trace_id(self) -> str:
         """生成追踪 ID"""

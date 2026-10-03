@@ -5,7 +5,10 @@ maps verified claims to a tenant record (``tenant_id == sub``).
 
 Server-side provisioning (writing a ``user_provisioning`` row) is **disabled** in
 the URL+anon-only integration: it would require a service-role key, which the app
-deliberately does not hold. ``provisioned`` is therefore always ``False``. To
+deliberately does not hold. ``provisioned`` is therefore always ``False`` from
+:func:`tenant_for` (the JWT plane). ``GET /tenant`` in ``app.py`` reports
+``provisioned: True`` for ``sk_am_`` key-plane callers — the presented key is
+itself the provisioned credential. To
 re-enable provisioning without a service-role key, have the caller pass the
 user's own validated Bearer token and upsert under an RLS policy on
 ``auth.jwt()->>'sub'`` (see docs/SUPABASE_PIGSTY_INTEGRATION.md, Option B).

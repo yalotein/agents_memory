@@ -14,7 +14,9 @@ Hard invariants enforced here:
   :class:`Scope` = ``(tenant, user_id, investigation_id)``; the scope columns
   are in the ``WHERE`` of *every* read and the ``VALUES`` of *every* write. A
   cross-tenant read collapses to :class:`InvestigationNotFound` — user B can
-  never see user A's data.
+  never see user A's data. The one relaxation (design §4.4): under a *shared*
+  (team) scope the read paths drop ``user_id`` — every member reads the union
+  of the team's rows; writes and authorization gates stay author-scoped.
 * **Idempotency.** Writes carry an ``idempotency_key``; a replay is a no-op
   (``ON CONFLICT DO NOTHING``) and returns the already-stored row, never a
   duplicate and never an error.
@@ -29,14 +31,17 @@ all SQL is schema-qualified to ``agents_memory`` regardless.
 
 from __future__ import annotations
 
-import uuid as _uuid
 import atexit
 import logging
+import os
+import threading
+import uuid as _uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import sqlalchemy as sa
 from sqlalchemy import text
@@ -53,6 +58,7 @@ from .errors import (
     MemoryStoreUnavailable,
     ValidationError,
 )
+from .recall import FINDING_STATUSES
 
 logger = logging.getLogger(__name__)
 
@@ -63,11 +69,57 @@ SCHEMA = "agents_memory"
 _INDEX_WORKERS = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ragflow-index-")
 
 
+def _read_index_queue_cap() -> int:
+    """Cap on pending (queued + running) index projections (REL-04).
+
+    The pool's internal work queue is unbounded, so under a slow or down
+    RAGFlow the projections would pile up in memory without limit.  A
+    malformed env value falls back to the default rather than crashing import.
+    """
+    try:
+        return max(1, int(os.getenv("AGENTS_MEMORY_INDEX_QUEUE_CAP", "1000")))
+    except ValueError:
+        return 1000
+
+
+_INDEX_QUEUE_CAP = _read_index_queue_cap()
+_INDEX_SUBMIT_LOCK = threading.Lock()
+_index_pending = 0
+_index_dropped = 0
+
+
+def _index_projection_stats() -> dict[str, int]:
+    """Backpressure counters for the background index-projection queue."""
+    with _INDEX_SUBMIT_LOCK:
+        return {
+            "pending": _index_pending,
+            "dropped": _index_dropped,
+            "cap": _INDEX_QUEUE_CAP,
+        }
+
+
+def _index_submit_or_drop() -> bool:
+    """True when a projection may proceed; False when the cap forced a drop."""
+    global _index_pending, _index_dropped  # module-level backpressure counters
+    with _INDEX_SUBMIT_LOCK:
+        if _index_pending >= _INDEX_QUEUE_CAP:
+            _index_dropped += 1
+            return False
+        _index_pending += 1
+        return True
+
+
+def _index_release() -> None:
+    global _index_pending  # module-level backpressure counter
+    with _INDEX_SUBMIT_LOCK:
+        _index_pending -= 1
+
+
 def _shutdown_index_workers() -> None:
     try:
         _INDEX_WORKERS.shutdown(wait=False)
     except Exception:
-        pass
+        logger.debug("index worker pool shutdown failed", exc_info=True)
 
 
 atexit.register(_shutdown_index_workers)
@@ -78,8 +130,86 @@ VERB_START = "investigation_started"
 VERB_FINDING = "finding_recorded"
 VERB_RULED_OUT = "ruled_out_recorded"
 VERB_PROVENANCE = "claim_provenance_recorded"
+VERB_REDACT = "claim_content_redacted"
+VERB_REDACT_OWNER_OVERRIDE = "claim_content_redacted_owner_override"
 
 _EVENT_VERSION = 1
+
+
+def _valid_confidence(value: Any) -> bool:
+    """True for a real number in [0, 1].
+
+    Bools are rejected (a bool here is a caller bug, not a confidence), and
+    NaN/inf fail the range comparisons naturally, so only finite in-range
+    ints/floats pass.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return 0.0 <= float(value) <= 1.0
+
+
+def _parse_time_window(
+    since: str | None,
+    until: str | None,
+) -> tuple[datetime | None, datetime | None]:
+    """Parse the half-open ``[since, until)`` window shared by recall/list surfaces.
+
+    ISO-8601 date or datetime. Date-only strings mean midnight UTC; naive
+    datetimes are read as UTC. ``since`` is INCLUSIVE, ``until`` EXCLUSIVE — a
+    row created exactly at ``until`` belongs to the next window. Raises
+    :class:`ValidationError` (field-tagged) on malformed values or an empty /
+    reversed window.
+    """
+
+    def _parse(value: str | None, field: str) -> datetime | None:
+        if value is None:
+            return None
+        if not str(value).strip():
+            raise ValidationError(
+                f"{field} must be an ISO-8601 date or datetime",
+                details={"field": field},
+            )
+        try:
+            dt = datetime.fromisoformat(str(value))
+        except ValueError as exc:
+            raise ValidationError(
+                f"{field} must be an ISO-8601 date or datetime",
+                details={"field": field},
+            ) from exc
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(UTC)
+
+    since_dt = _parse(since, "since")
+    until_dt = _parse(until, "until")
+    if since_dt is not None and until_dt is not None and since_dt >= until_dt:
+        raise ValidationError(
+            "since must be earlier than until",
+            details={"field": "since"},
+        )
+    return since_dt, until_dt
+
+
+def _read_filter(scope: Scope, alias: str = "") -> tuple[str, dict[str, str]]:
+    """Read-scope predicate (design §4.4): the ONE place read isolation lives.
+
+    Emits ``{alias}tenant = :tenant`` plus ``{alias}user_id = :user_id`` —
+    the second condition ONLY for a personal scope (``not scope.shared``).
+    Under a shared (team) scope the reads return the union of all members'
+    rows in the tenant, which is sound because the resolver exchange plus
+    the 0005 trigger guarantee every row under a team tenant was written by
+    a member. ``alias`` covers the three parameter conventions in use
+    (``""``, ``"p."``, ``"m."``).
+
+    Returns ``(sql_fragment, params)`` — merge the params into the query's
+    parameter dict; unused keys are harmless.
+    """
+    fragment = f"{alias}tenant = :tenant"
+    params: dict[str, str] = {"tenant": scope.tenant}
+    if not scope.shared:
+        fragment += f" AND {alias}user_id = :user_id"
+        params["user_id"] = scope.user_id
+    return fragment, params
 
 
 @dataclass(frozen=True)
@@ -91,6 +221,10 @@ class Scope:
     simply ``namespace == "investigation"`` with a UUID ``thread_id``; general
     agent memory uses arbitrary namespaces and thread identifiers.
 
+    ``shared`` marks a team scope (``tenant != user`` — the team tenant with
+    the member's sub as author).  It is derived by the one shared builder
+    :func:`extensions.memory.scopes.scope_for`, never passed by callers.
+
     A method that takes a ``Scope`` cannot silently forget one of the
     dimensions — that is the structural guard against the cross-tenant leak.
     """
@@ -99,6 +233,7 @@ class Scope:
     user_id: str
     namespace: str = "investigation"
     thread_id: str = ""
+    shared: bool = False
 
     def __post_init__(self) -> None:
         for name in ("tenant", "user_id", "namespace", "thread_id"):
@@ -137,16 +272,20 @@ class Scope:
         namespaces it is a deterministic UUIDv5 so the same (tenant, user,
         namespace, thread_id) always maps to the same event-log group without
         requiring a DB lookup.
+
+        For a shared (team) scope the uuid5 input drops ``user_id`` — every
+        member writing one logical team thread lands in ONE event-log group
+        (design §4.5); otherwise two members would appear as two permanent
+        groups.  Personal scopes keep the legacy formula byte-identical.
         """
         if self.namespace == "investigation":
             return self.thread_id
         # Namespace DNS is arbitrary here; we only need stability per tuple.
-        return str(
-            _uuid.uuid5(
-                _uuid.NAMESPACE_DNS,
-                f"{self.tenant}:{self.user_id}:{self.namespace}:{self.thread_id}",
-            )
-        )
+        if self.shared:
+            group_key = f"{self.tenant}:{self.namespace}:{self.thread_id}"
+        else:
+            group_key = f"{self.tenant}:{self.user_id}:{self.namespace}:{self.thread_id}"
+        return str(_uuid.uuid5(_uuid.NAMESPACE_DNS, group_key))
 
     def as_params(self) -> dict[str, str]:
         """Parameters for SQL queries.
@@ -175,6 +314,10 @@ class Recall:
                             citations (source + quote + stance) behind the
                             contended conclusions so the agent knows *why* this is
                             the state, without replaying every event.
+    * ``budget``          — optional honesty block, present only when a
+                            ``budget_chars`` pack was applied:
+                            ``{limit, used, dropped: {axis: n}, fetch: {table:
+                            {limit, returned}}}`` — see :func:`recall.pack_envelope`.
     """
 
     investigation_id: str
@@ -182,15 +325,19 @@ class Recall:
     decided: list[str] = field(default_factory=list)
     still_open: list[str] = field(default_factory=list)
     why: str = ""
+    budget: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d = {
             "investigation_id": self.investigation_id,
             "what_matters_now": self.what_matters_now,
             "decided": self.decided,
             "still_open": self.still_open,
             "why": self.why,
         }
+        if self.budget is not None:
+            d["budget"] = self.budget
+        return d
 
 
 class MemoryRepo:
@@ -206,7 +353,7 @@ class MemoryRepo:
         engine: Engine | None = None,
         *,
         bind: sa.Connection | None = None,
-        index: "RagflowIndex | None" = None,
+        index: RagflowIndex | None = None,
     ) -> None:
         """Construct over an ``engine`` (production) or a bound ``Connection``.
 
@@ -231,7 +378,7 @@ class MemoryRepo:
         cls,
         *,
         connect_timeout: int = 5,
-        index: "RagflowIndex | None" = None,
+        index: RagflowIndex | None = None,
     ) -> MemoryRepo:
         url = resolve_dsn(APP_DSN_ENV)
         return cls.from_url(url, connect_timeout=connect_timeout, index=index)
@@ -242,7 +389,7 @@ class MemoryRepo:
         url: str,
         *,
         connect_timeout: int = 5,
-        index: "RagflowIndex | None" = None,
+        index: RagflowIndex | None = None,
     ) -> MemoryRepo:
         engine = sa.create_engine(
             url,
@@ -260,7 +407,7 @@ class MemoryRepo:
         cls,
         connection: sa.Connection,
         *,
-        index: "RagflowIndex | None" = None,
+        index: RagflowIndex | None = None,
     ) -> MemoryRepo:
         """Build a repo that runs inside an existing (test) transaction."""
         return cls(bind=connection, index=index)
@@ -279,23 +426,52 @@ class MemoryRepo:
 
         The authoritative Postgres write has already committed; this is purely
         derived-state maintenance.  Failures are logged and swallowed so a down
-        or slow RAGFlow can never fail a memory write.
+        or slow RAGFlow can never fail a memory write.  The shared pool's work
+        queue is capped (REL-04): when the pending count hits the cap the
+        submission is dropped and counted instead of piling up in memory, and
+        a warning is logged — under a sustained outage that is one warning per
+        dropped write, which is the honest operator signal.
         """
         if self._index is None or getattr(self._index, "is_noop", False):
+            return
+
+        if not _index_submit_or_drop():
+            logger.warning(
+                "RAGFlow index projection %s dropped: pending at cap %d (%d dropped total)",
+                fn_name,
+                _INDEX_QUEUE_CAP,
+                _index_projection_stats()["dropped"],
+            )
             return
 
         def _run() -> None:
             try:
                 getattr(self._index, fn_name)(*args, **kwargs)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 logger.warning(
                     "RAGFlow index projection %s failed (best-effort): %s",
                     fn_name,
                     exc,
                     exc_info=False,
                 )
+            finally:
+                _index_release()
 
-        _INDEX_WORKERS.submit(_run)
+        try:
+            _INDEX_WORKERS.submit(_run)
+        except Exception:
+            _index_release()  # pool shut down under us (interpreter exit)
+            raise
+
+    def index_projection_stats(self) -> dict[str, int]:
+        """Backpressure counters for the background RAGFlow index projection.
+
+        ``dropped`` counts projections refused because the pending queue hit
+        its cap (RAGFlow slow/down) — the authoritative Postgres write has
+        already committed, only the derived index copy is skipped.  Exposed
+        for the operator stats surface; nothing consumes it over HTTP yet.
+        """
+        return _index_projection_stats()
 
     # -- low-level txn / error mapping --------------------------------------
 
@@ -397,6 +573,25 @@ class MemoryRepo:
             raise MemoryStoreUnavailable("idempotent insert lost its conflicting row")
         return str(existing[0]), False
 
+    def _caller_role(self, conn: sa.Connection, scope: Scope) -> str | None:
+        """Fetch the caller's team role from ``memberships`` on the SAME
+        connection that runs the mutation (design §4.6).
+
+        Resolve-time data is never trusted for the owner override: re-reading
+        the membership row inside the mutation transaction closes the
+        demote-during-request race. Returns ``None`` when no membership row
+        exists.
+        """
+        return conn.execute(
+            text(
+                f"""
+                SELECT role FROM {SCHEMA}.memberships
+                WHERE tenant = :tenant AND user_id = :user_id
+                """
+            ),
+            {"tenant": scope.tenant, "user_id": scope.user_id},
+        ).scalar()
+
     # -- public API: writes -------------------------------------------------
 
     def start_investigation(
@@ -436,6 +631,14 @@ class MemoryRepo:
         """Append a finding event and project it into ``findings`` (same txn)."""
         if not summary or not summary.strip():
             raise ValidationError("finding summary must be non-empty")
+        # Validate BEFORE anything is written: a typo'd status (e.g. 'decieded')
+        # must raise here and never reach the event log / findings projection,
+        # where recall would silently mis-file (or drop) the conclusion.
+        if status not in FINDING_STATUSES:
+            raise ValidationError(
+                f"status must be one of {sorted(FINDING_STATUSES)}",
+                details={"field": "status"},
+            )
         detail = detail or {}
         # Event payload is STRUCTURE only (summary is a short label, not PII body).
         payload = {"summary": summary, "status": status, "has_detail": bool(detail)}
@@ -537,6 +740,8 @@ class MemoryRepo:
         claim: str,
         source_ref: str | None = None,
         source_version: str | None = None,
+        source_title: str | None = None,
+        source_metadata: dict[str, Any] | None = None,
         locator: dict[str, Any] | None = None,
         patent_claim_no: str | None = None,
         stance: str = "uncertain",
@@ -549,8 +754,11 @@ class MemoryRepo:
 
         The raw ``quote`` (PII) is written ONLY to ``claim_content`` and
         referenced by ``content_id``; it never enters the event payload. If a
-        ``source_ref`` is given, a ``sources`` projection row is upserted so the
-        provenance can FK to it. All in one transaction.
+        ``source_ref`` is given, a ``sources`` projection row is upserted (by
+        scope + ref + version) so the provenance can FK to it — repeated
+        citations of the same document share ONE row, and the newest citation's
+        ``source_title``/``source_metadata`` refresh it (last write wins). All
+        in one transaction.
         """
         if not claim or not claim.strip():
             raise ValidationError("claim must be non-empty")
@@ -559,13 +767,30 @@ class MemoryRepo:
                 "stance must be support|contradict|uncertain",
                 details={"stance": stance},
             )
+        # Validate BEFORE anything is written (same contract as `status` on
+        # record_finding): an out-of-range confidence must raise here and never
+        # reach the event log / projections, where it would silently corrupt
+        # every salience ranking that reads it.
+        if confidence is not None and not _valid_confidence(confidence):
+            raise ValidationError(
+                "confidence must be a number in [0, 1]",
+                details={"field": "confidence"},
+            )
+        if source_metadata is not None and not isinstance(source_metadata, dict):
+            raise ValidationError(
+                "source_metadata must be a mapping",
+                details={"field": "source_metadata"},
+            )
         locator = locator or {}
-        # Payload carries pointers/structure, never the quote text.
+        # Payload carries pointers/structure, never the quote text (or the
+        # source metadata values — keys only).
         payload = {
             "claim": claim,
             "stance": stance,
             "source_ref": source_ref,
             "has_quote": bool(quote),
+            "has_title": bool(source_title),
+            "source_metadata_keys": sorted((source_metadata or {}).keys()),
             "locator_keys": sorted(locator.keys()),
         }
         with self._begin() as conn:
@@ -611,7 +836,13 @@ class MemoryRepo:
                     ).scalar_one()
                     content_id = str(content_id)
 
-                # optional sources projection row (FK target for provenance)
+                # optional sources projection row (FK target for provenance).
+                # Upsert by (scope, source_ref, source_version): citation events
+                # are per-event rows, but a source is a logical document — N
+                # citations of the same ref+version must share ONE row (unique
+                # index sources_ref_version_uidx, migration 0004). The newest
+                # citation's title/metadata refresh the row (last write wins);
+                # the row keeps the FIRST event_id that introduced it.
                 source_id: str | None = None
                 if source_ref:
                     source_id = conn.execute(
@@ -619,11 +850,17 @@ class MemoryRepo:
                             f"""
                             INSERT INTO {SCHEMA}.sources
                                 (investigation_id, tenant, user_id, event_id,
-                                 source_ref, source_version)
+                                 source_ref, source_version, title, metadata)
                             VALUES
                                 (:investigation_id, :tenant, :user_id, :event_id,
-                                 :source_ref, :source_version)
-                            ON CONFLICT (event_id) DO NOTHING
+                                 :source_ref, :source_version, :title,
+                                 CAST(:metadata_json AS jsonb))
+                            ON CONFLICT
+                                (tenant, user_id, investigation_id,
+                                 source_ref, source_version)
+                                DO UPDATE SET
+                                    title = EXCLUDED.title,
+                                    metadata = EXCLUDED.metadata
                             RETURNING id
                             """
                         ),
@@ -632,9 +869,11 @@ class MemoryRepo:
                             "event_id": event_id,
                             "source_ref": source_ref,
                             "source_version": source_version,
+                            "title": source_title,
+                            "metadata_json": _json(source_metadata or {}),
                         },
-                    ).scalar_one_or_none()
-                    source_id = str(source_id) if source_id is not None else None
+                    ).scalar_one()
+                    source_id = str(source_id)
 
                 provenance_id = conn.execute(
                     text(
@@ -689,21 +928,24 @@ class MemoryRepo:
     # -- public API: reads --------------------------------------------------
 
     def _assert_exists(self, conn: sa.Connection, scope: Scope) -> None:
-        """Ownership-404 guard: raise NOT_FOUND if the scope has no events.
+        """Gate read: raise NOT_FOUND if the scope has no events.
 
-        A cross-tenant read lands here and collapses to NOT_FOUND — user B never
-        learns whether user A's investigation exists.
+        A cross-tenant read lands here and collapses to NOT_FOUND — an
+        outsider never learns whether the investigation exists. Under a
+        shared (team) scope the gate relaxes to the tenant: any member's
+        events in the event group satisfy it (design §4.4).
         """
+        filter_sql, filter_params = _read_filter(scope)
         found = conn.execute(
             text(
                 f"""
                 SELECT 1 FROM {SCHEMA}.investigation_events
-                WHERE tenant = :tenant AND user_id = :user_id
+                WHERE {filter_sql}
                   AND investigation_id = :investigation_id
                 LIMIT 1
                 """
             ),
-            scope.as_params(),
+            {**filter_params, "investigation_id": scope.event_group_id()},
         ).first()
         if found is None:
             raise InvestigationNotFound(
@@ -711,20 +953,72 @@ class MemoryRepo:
                 details={"investigation_id": scope.investigation_id},
             )
 
-    def list_investigations(self, *, tenant: str, user_id: str) -> list[dict[str, Any]]:
-        """List investigations owned by ``(tenant, user_id)``.
+    def list_investigations(
+        self,
+        scope: Scope,
+        *,
+        since: str | None = None,
+        until: str | None = None,
+        namespace: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """List investigations visible in ``scope``.
 
-        ``Scope`` is intentionally not used here because listing happens before
-        the caller has selected an ``investigation_id``. The same isolation rule
-        still applies: every CTE is strictly filtered by both owner dimensions,
-        so a different tenant or user gets no rows.
+        Listing happens before the caller has selected an ``investigation_id``,
+        so only the ``Scope``'s owner dimensions matter here. The same
+        isolation rule still applies, via :func:`_read_filter`: a personal
+        scope sees strictly its own rows; a shared (team) scope sees the union
+        of all members' rows in the tenant (the repo does NOT re-check
+        membership — the resolver owns authorization). The optional half-open
+        window ``[since, until)`` restricts the activity each CTE sees — an
+        investigation surfaces only if something happened inside the window.
+
+        The optional ``namespace`` filter restricts the listing to event
+        groups that belong to that namespace (window-independent — it decides
+        what a group IS, not when it moved).  Event rows do not carry a
+        namespace column: ``memory_recorded`` payloads declare theirs, so
+        those groups match on ``payload->>'namespace'``.  The investigation
+        namespace is identified structurally — its groups are exactly those
+        opened by an ``investigation_started`` event (``start_investigation``
+        only accepts an investigation scope), which is also what de-noises
+        the listing: general-memory event groups (uuid5 group ids, title-less)
+        never carry that verb.  One known edge: a finding recorded without
+        ever calling ``start_investigation`` lands in a start-less group and
+        is not matched by ``namespace="investigation"`` (the same edge the
+        CLI's display-side heuristic has).
         """
-        for name, value in (("tenant", tenant), ("user_id", user_id)):
-            if not value or not str(value).strip():
+        since_dt, until_dt = _parse_time_window(since, until)
+        filter_sql, filter_params = _read_filter(scope)
+        window_conditions = ""
+        params: dict[str, Any] = dict(filter_params)
+        if since_dt is not None:
+            window_conditions += " AND created_at >= :since"
+            params["since"] = since_dt
+        if until_dt is not None:
+            window_conditions += " AND created_at < :until"
+            params["until"] = until_dt
+
+        namespace_conditions = ""
+        if namespace is not None:
+            if not namespace.strip():
                 raise ValidationError(
-                    f"{name} must be a non-empty string",
-                    details={"field": name},
+                    "namespace must be a non-empty string",
+                    details={"field": "namespace"},
                 )
+            if namespace == "investigation":
+                namespace_conditions = (
+                    f"AND EXISTS (SELECT 1 FROM {SCHEMA}.investigation_events se"
+                    " WHERE se.investigation_id = i.investigation_id"
+                    f" AND {filter_sql}"
+                    " AND se.verb = :start_verb)"
+                )
+            else:
+                namespace_conditions = (
+                    f"AND EXISTS (SELECT 1 FROM {SCHEMA}.investigation_events se"
+                    " WHERE se.investigation_id = i.investigation_id"
+                    f" AND {filter_sql}"
+                    " AND se.payload ->> 'namespace' = :namespace)"
+                )
+                params["namespace"] = namespace
 
         with self._connect() as conn:
             rows = conn.execute(
@@ -733,7 +1027,8 @@ class MemoryRepo:
                     WITH scoped_events AS (
                         SELECT id, investigation_id, verb, payload, created_at
                         FROM {SCHEMA}.investigation_events
-                        WHERE tenant = :tenant AND user_id = :user_id
+                        WHERE {filter_sql}
+                          {window_conditions}
                     ),
                     investigations AS (
                         SELECT investigation_id, max(created_at) AS last_activity
@@ -752,19 +1047,22 @@ class MemoryRepo:
                     finding_counts AS (
                         SELECT investigation_id, count(*) AS finding_count
                         FROM {SCHEMA}.findings
-                        WHERE tenant = :tenant AND user_id = :user_id
+                        WHERE {filter_sql}
+                          {window_conditions}
                         GROUP BY investigation_id
                     ),
                     ruled_out_counts AS (
                         SELECT investigation_id, count(*) AS ruled_out_count
                         FROM {SCHEMA}.ruled_out
-                        WHERE tenant = :tenant AND user_id = :user_id
+                        WHERE {filter_sql}
+                          {window_conditions}
                         GROUP BY investigation_id
                     ),
                     provenance_counts AS (
                         SELECT investigation_id, count(*) AS provenance_count
                         FROM {SCHEMA}.claim_provenance
-                        WHERE tenant = :tenant AND user_id = :user_id
+                        WHERE {filter_sql}
+                          {window_conditions}
                         GROUP BY investigation_id
                     )
                     SELECT i.investigation_id,
@@ -778,10 +1076,12 @@ class MemoryRepo:
                     LEFT JOIN finding_counts f USING (investigation_id)
                     LEFT JOIN ruled_out_counts r USING (investigation_id)
                     LEFT JOIN provenance_counts p USING (investigation_id)
+                    WHERE 1 = 1
+                      {namespace_conditions}
                     ORDER BY i.last_activity DESC
                     """
                 ),
-                {"tenant": tenant, "user_id": user_id, "start_verb": VERB_START},
+                {**params, "start_verb": VERB_START},
             ).all()
 
         return [
@@ -796,13 +1096,21 @@ class MemoryRepo:
             for r in rows
         ]
 
-    def recall(self, scope: Scope, *, use_llm: bool = True) -> Recall:
+    def recall(
+        self, scope: Scope, *, use_llm: bool = True,
+        since: str | None = None, until: str | None = None,
+        budget_chars: int | None = None,
+    ) -> Recall:
         """Return a COMPRESSION of the investigation — not a raw timeline.
 
         Hybrid pipeline (see :mod:`extensions.memory.recall`):
-          1. read the scoped projection rows (this method keeps the
-             ``(tenant, user, investigation_id)`` scope — selection NEVER
-             re-scopes);
+          1. read the scoped projection rows (selection NEVER re-scopes — the
+             rows are exactly what :func:`_read_filter` admits: personal =
+             ``(tenant, user, investigation_id)``, shared = the whole team's
+             investigation), each SELECT bounded by a SQL LIMIT (generous headroom
+             over the selection-layer count caps — see
+             :func:`recall.recall_fetch_limits`) so a long investigation never
+             loads unbounded history;
           2. :func:`select_salient` — deterministic SELECTION into four genuinely
              distinct axes (priorities / settled / gaps / real citations);
           3. :func:`narrate` — LLM prose if a key is configured, else a stable
@@ -810,6 +1118,20 @@ class MemoryRepo:
 
         The four-axis envelope (``what_matters_now / decided / still_open /
         why``) is preserved verbatim regardless of which narrative path runs.
+
+        The optional half-open window ``[since, until)`` (ISO-8601; ``since``
+        inclusive, ``until`` exclusive; naive values read as UTC) filters the
+        FINDINGS / RULED-OUT / PROVENANCE rows feeding the compression — i.e.
+        "what changed in this window" — while the investigation itself must
+        still exist outside the window (existence is not window-filtered).
+
+        The optional ``budget_chars`` (positive int; ``None`` = unbounded,
+        the legacy shape) packs the envelope highest-salience-first under a
+        deterministic char budget and attaches a ``budget`` honesty block to
+        the result: ``{limit, used, dropped: {axis: n}, fetch: {table:
+        {limit, returned}}}``. Count caps (top-N, citations-per-claim) still
+        apply before packing; ``fetch.returned == fetch.limit`` signals the
+        SQL layer may have left rows behind.
         """
         from .recall import (
             FindingRow,
@@ -817,8 +1139,32 @@ class MemoryRepo:
             RuledOutRow,
             heuristic_narrative,
             narrate,
+            pack_envelope,
+            recall_fetch_limits,
             select_salient,
+            validate_budget_chars,
         )
+
+        budget_chars = validate_budget_chars(budget_chars)
+        limits = recall_fetch_limits()
+
+        since_dt, until_dt = _parse_time_window(since, until)
+        window_conditions = ""
+        prov_conditions = ""
+        filter_sql, filter_params = _read_filter(scope)
+        prov_filter_sql, _ = _read_filter(scope, alias="p.")
+        params: dict[str, Any] = {**scope.as_params(), **filter_params}
+        params["findings_limit"] = limits["findings"]
+        params["ruled_limit"] = limits["ruled_out"]
+        params["prov_limit"] = limits["provenance"]
+        if since_dt is not None:
+            window_conditions += " AND created_at >= :since"
+            prov_conditions += " AND p.created_at >= :since"
+            params["since"] = since_dt
+        if until_dt is not None:
+            window_conditions += " AND created_at < :until"
+            prov_conditions += " AND p.created_at < :until"
+            params["until"] = until_dt
 
         with self._connect() as conn:
             self._assert_exists(conn, scope)
@@ -827,24 +1173,28 @@ class MemoryRepo:
                 text(
                     f"""
                     SELECT summary, status, detail FROM {SCHEMA}.findings
-                    WHERE tenant = :tenant AND user_id = :user_id
+                    WHERE {filter_sql}
                       AND investigation_id = :investigation_id
-                    ORDER BY created_at
+                      {window_conditions}
+                    ORDER BY created_at, id
+                    LIMIT :findings_limit
                     """
                 ),
-                scope.as_params(),
+                params,
             ).all()
 
             ruled = conn.execute(
                 text(
                     f"""
                     SELECT direction, reason FROM {SCHEMA}.ruled_out
-                    WHERE tenant = :tenant AND user_id = :user_id
+                    WHERE {filter_sql}
                       AND investigation_id = :investigation_id
-                    ORDER BY created_at
+                      {window_conditions}
+                    ORDER BY created_at, id
+                    LIMIT :ruled_limit
                     """
                 ),
-                scope.as_params(),
+                params,
             ).all()
 
             # Full provenance rows (NOT just counts) so `why` carries real
@@ -858,12 +1208,14 @@ class MemoryRepo:
                     FROM {SCHEMA}.claim_provenance p
                     LEFT JOIN {SCHEMA}.sources s ON s.id = p.source_id
                     LEFT JOIN {SCHEMA}.claim_content c ON c.id = p.content_id
-                    WHERE p.tenant = :tenant AND p.user_id = :user_id
+                    WHERE {prov_filter_sql}
                       AND p.investigation_id = :investigation_id
-                    ORDER BY p.created_at
+                      {prov_conditions}
+                    ORDER BY p.created_at, p.id
+                    LIMIT :prov_limit
                     """
                 ),
-                scope.as_params(),
+                params,
             ).all()
 
         finding_rows = [
@@ -892,28 +1244,40 @@ class MemoryRepo:
         )
         envelope = narrate(slice_) if use_llm else heuristic_narrative(slice_)
 
+        budget: dict[str, Any] | None = None
+        if budget_chars is not None:
+            envelope, budget = pack_envelope(envelope, limit=budget_chars)
+            budget["fetch"] = {
+                "findings": {"limit": limits["findings"], "returned": len(findings)},
+                "ruled_out": {"limit": limits["ruled_out"], "returned": len(ruled)},
+                "provenance": {"limit": limits["provenance"], "returned": len(prov)},
+            }
+            envelope["budget"] = budget
+
         return Recall(
             investigation_id=scope.investigation_id,
             what_matters_now=envelope["what_matters_now"],
             decided=envelope["decided"],
             still_open=envelope["still_open"],
             why=envelope["why"],
+            budget=budget,
         )
 
     def what_have_we_ruled_out(self, scope: Scope) -> list[dict[str, Any]]:
         """Scoped list of ruled-out directions with reasons."""
+        filter_sql, filter_params = _read_filter(scope)
         with self._connect() as conn:
             self._assert_exists(conn, scope)
             rows = conn.execute(
                 text(
                     f"""
                     SELECT direction, reason, created_at FROM {SCHEMA}.ruled_out
-                    WHERE tenant = :tenant AND user_id = :user_id
+                    WHERE {filter_sql}
                       AND investigation_id = :investigation_id
                     ORDER BY created_at
                     """
                 ),
-                scope.as_params(),
+                {**filter_params, "investigation_id": scope.event_group_id()},
             ).all()
         return [
             {"direction": d, "reason": r, "created_at": ts.isoformat()}
@@ -929,6 +1293,7 @@ class MemoryRepo:
         """
         if not claim or not claim.strip():
             raise ValidationError("claim must be non-empty")
+        filter_sql, filter_params = _read_filter(scope, alias="p.")
         with self._connect() as conn:
             self._assert_exists(conn, scope)
             rows = conn.execute(
@@ -936,17 +1301,18 @@ class MemoryRepo:
                     f"""
                     SELECT p.id, p.claim, p.stance, p.source_version, p.locator,
                            p.patent_claim_no, p.confidence, p.jurisdiction,
+                           p.created_at,
                            s.source_ref, c.content, c.redacted
                     FROM {SCHEMA}.claim_provenance p
                     LEFT JOIN {SCHEMA}.sources s ON s.id = p.source_id
                     LEFT JOIN {SCHEMA}.claim_content c ON c.id = p.content_id
-                    WHERE p.tenant = :tenant AND p.user_id = :user_id
+                    WHERE {filter_sql}
                       AND p.investigation_id = :investigation_id
                       AND p.claim = :claim
                     ORDER BY p.created_at
                     """
                 ),
-                {**scope.as_params(), "claim": claim},
+                {**filter_params, "investigation_id": scope.event_group_id(), "claim": claim},
             ).all()
         out: list[dict[str, Any]] = []
         for r in rows:
@@ -962,11 +1328,159 @@ class MemoryRepo:
                     "patent_claim_no": r.patent_claim_no,
                     "confidence": float(r.confidence) if r.confidence is not None else None,
                     "jurisdiction": r.jurisdiction,
+                    "created_at": r.created_at.isoformat() if r.created_at else None,
                     "quote": None if redacted else r.content,
                     "redacted": redacted,
                 }
             )
         return out
+
+    def redact_claim_content(
+        self,
+        scope: Scope,
+        *,
+        provenance_id: str,
+    ) -> dict[str, Any]:
+        """Redact the stored quote behind one provenance row (PII removal).
+
+        Sets ``redacted = true, content = NULL`` on the ``claim_content`` row
+        this provenance row points at — the same contract forget documents for
+        general memory. The structural citation (claim -> source link, locator,
+        stance) stays, so the audit trail retains that a citation existed
+        without the raw text. Every read path (``provenance_for``, recall's
+        ``why``) already suppresses the quote once the flag is set.
+
+        Scoped like every investigation verb: by default the provenance row
+        must belong to the caller's ``(tenant, user_id, investigation_id)`` —
+        otherwise this collapses to :class:`InvestigationNotFound`, so a
+        cross-user attempt learns nothing about the row's existence. Under a
+        shared (team) scope a missed author lookup escalates exactly once:
+        the caller's role is re-read from ``memberships`` ON THE SAME
+        TRANSACTION (design §4.6 — resolve-time data is never trusted), and
+        ``role = 'owner'`` proceeds against the tenant-scoped row, auditing
+        under :data:`VERB_REDACT_OWNER_OVERRIDE` with ``actor_sub`` taken from
+        the scope; any other role collapses to NOT_FOUND like any miss.
+        Personal scopes never consult ``memberships``.
+
+        Idempotent: re-redacting an already-redacted quote is a no-op success
+        that appends no second event. A provenance row with no quote at all is
+        NOT_FOUND (nothing to redact).
+
+        Returns ``{provenance_id, content_id, redacted, event_id,
+        owner_override}`` — ``event_id`` is the id of the event whose
+        projection wrote the claim into the semantic index, i.e. what the
+        index purge seam ``RagflowIndex.delete_memory(tenant, event_id)``
+        needs (``None`` when the row carries no event id); purging the index
+        itself is the caller's job.
+        """
+        if not provenance_id or not str(provenance_id).strip():
+            raise ValidationError(
+                "provenance_id must be non-empty",
+                details={"field": "provenance_id"},
+            )
+        try:
+            pid = _uuid.UUID(str(provenance_id))
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise ValidationError(
+                "provenance_id must be a valid UUID",
+                details={"field": "provenance_id"},
+            ) from exc
+
+        with self._begin() as conn:
+            row = conn.execute(
+                text(
+                    f"""
+                    SELECT p.id, p.claim, p.event_id, p.content_id, c.redacted
+                    FROM {SCHEMA}.claim_provenance p
+                    LEFT JOIN {SCHEMA}.claim_content c ON c.id = p.content_id
+                    WHERE p.id = :provenance_id
+                      AND p.tenant = :tenant AND p.user_id = :user_id
+                      AND p.investigation_id = :investigation_id
+                    """
+                ),
+                {**scope.as_params(), "provenance_id": str(pid)},
+            ).first()
+            owner_override = False
+            if row is None and scope.shared and self._caller_role(conn, scope) == "owner":
+                # Owner override (design §4.6): the role is fetched on this
+                # same connection/transaction, never from resolve-time data;
+                # only 'owner' proceeds with the tenant-scoped re-lookup.
+                row = conn.execute(
+                    text(
+                        f"""
+                            SELECT p.id, p.claim, p.event_id, p.content_id,
+                                   c.redacted
+                            FROM {SCHEMA}.claim_provenance p
+                            LEFT JOIN {SCHEMA}.claim_content c
+                                ON c.id = p.content_id
+                            WHERE p.id = :provenance_id
+                              AND p.tenant = :tenant
+                              AND p.investigation_id = :investigation_id
+                            """
+                    ),
+                    {
+                        "provenance_id": str(pid),
+                        "tenant": scope.tenant,
+                        "investigation_id": scope.event_group_id(),
+                    },
+                ).first()
+                owner_override = row is not None
+            if row is None:
+                raise InvestigationNotFound(
+                    "provenance not found in scope",
+                    details={"provenance_id": str(pid)},
+                )
+            content_id = row.content_id
+            if content_id is None:
+                raise InvestigationNotFound(
+                    "provenance has no quote to redact",
+                    details={"provenance_id": str(pid), "reason": "no_quote"},
+                )
+            event_id = str(row.event_id) if row.event_id is not None else None
+            if bool(row.redacted):
+                # Replay-safe: already redacted -> no-op success, no new event.
+                return {
+                    "provenance_id": str(pid),
+                    "content_id": str(content_id),
+                    "redacted": True,
+                    "event_id": event_id,
+                    "owner_override": owner_override,
+                }
+
+            # Structure-only payload: never the quote text itself.
+            payload: dict[str, Any] = {
+                "provenance_id": str(pid),
+                "content_id": str(content_id),
+                "claim": row.claim,
+            }
+            if owner_override:
+                payload["actor_sub"] = scope.user_id
+            self._append_event(
+                conn,
+                scope,
+                VERB_REDACT_OWNER_OVERRIDE if owner_override else VERB_REDACT,
+                payload,
+                None,
+            )
+
+            conn.execute(
+                text(
+                    f"""
+                    UPDATE {SCHEMA}.claim_content
+                    SET redacted = true, content = NULL
+                    WHERE id = :content_id
+                    """
+                ),
+                {"content_id": str(content_id)},
+            )
+
+        return {
+            "provenance_id": str(pid),
+            "content_id": str(content_id),
+            "redacted": True,
+            "event_id": event_id,
+            "owner_override": owner_override,
+        }
 
     def search_index(
         self,
@@ -987,7 +1501,7 @@ class MemoryRepo:
         try:
             results = self._index.search(tenant, question, top_k=top_k, threshold=threshold)
             return {"degraded": False, "results": results}
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning("search_index failed for tenant %r: %s", tenant, exc)
             return {"degraded": True, "reason": "ragflow_search_failed", "results": []}
 
@@ -997,7 +1511,8 @@ class MemoryRepo:
 
     VERB_MEMORY = "memory_recorded"
     VERB_FORGET = "memory_forgotten"
-    _MEMORY_KINDS = {"preference", "fact", "episode", "decision", "note", "summary"}
+    VERB_FORGET_OWNER_OVERRIDE = "memory_forgotten_owner_override"
+    _MEMORY_KINDS: ClassVar[set[str]] = {"preference", "fact", "episode", "decision", "note", "summary"}
 
     def record_memory(
         self,
@@ -1042,17 +1557,22 @@ class MemoryRepo:
             )
 
             # Store content in redactable claim_content table for forget support.
-            content_row = conn.execute(
-                text(
-                    f"""
-                    INSERT INTO {SCHEMA}.claim_content (content)
-                    VALUES (:content)
-                    RETURNING id
-                    """
-                ),
-                {"content": content.strip()},
-            ).first()
-            content_id = content_row[0] if content_row is not None else None
+            # ONLY on first write: on idempotent replay the memories INSERT
+            # below ON-CONFLICTs and the fresh content_id would be discarded —
+            # an orphan duplicate row holding PII that no forget can reach.
+            content_id: Any = None
+            if created:
+                content_row = conn.execute(
+                    text(
+                        f"""
+                        INSERT INTO {SCHEMA}.claim_content (content)
+                        VALUES (:content)
+                        RETURNING id
+                        """
+                    ),
+                    {"content": content.strip()},
+                ).first()
+                content_id = content_row[0] if content_row is not None else None
 
             memory_row = conn.execute(
                 text(
@@ -1131,30 +1651,47 @@ class MemoryRepo:
         query: str | None = None,
         kind: str | None = None,
         limit: int = 10,
+        since: str | None = None,
+        until: str | None = None,
+        cross_scope: bool = False,
     ) -> list[dict[str, Any]]:
-        """Return active memories scoped to the namespace/thread, newest first."""
+        """Return active memories scoped to the namespace/thread, newest first.
+
+        Optional half-open time window ``[since, until)`` (ISO-8601; ``since``
+        inclusive, ``until`` exclusive; naive values read as UTC). Default
+        scope is the exact ``(namespace, thread_id)`` pair; ``cross_scope=True``
+        opts in to unioning EVERY namespace/thread this identity owns — the
+        :func:`_read_filter` conditions are always enforced, so cross-scope
+        recall can never cross the identity boundary: the caller's own rows
+        for a personal scope, the whole team's rows for a shared one.
+        """
         if limit < 1:
             raise ValidationError("limit must be >= 1", details={"field": "limit"})
+        since_dt, until_dt = _parse_time_window(since, until)
 
+        filter_sql, filter_params = _read_filter(scope, alias="m.")
         conditions = [
-            "m.tenant = :tenant",
-            "m.user_id = :user_id",
-            "m.namespace = :namespace",
-            "m.thread_id = :thread_id",
+            filter_sql,
             "m.status = 'active'",
         ]
-        params: dict[str, Any] = {
-            "tenant": scope.tenant,
-            "user_id": scope.user_id,
-            "namespace": scope.namespace,
-            "thread_id": scope.thread_id,
-        }
+        params: dict[str, Any] = dict(filter_params)
+        if not cross_scope:
+            conditions.append("m.namespace = :namespace")
+            conditions.append("m.thread_id = :thread_id")
+            params["namespace"] = scope.namespace
+            params["thread_id"] = scope.thread_id
         if kind:
             conditions.append("m.kind = :kind")
             params["kind"] = kind
         if query:
             conditions.append("(m.content ILIKE :query OR m.tags::text ILIKE :query)")
             params["query"] = f"%{query}%"
+        if since_dt is not None:
+            conditions.append("m.created_at >= :since")
+            params["since"] = since_dt
+        if until_dt is not None:
+            conditions.append("m.created_at < :until")
+            params["until"] = until_dt
 
         where_clause = " AND ".join(conditions)
         with self._connect() as conn:
@@ -1188,7 +1725,28 @@ class MemoryRepo:
         ]
 
     def forget_memory(self, scope: Scope, memory_id: str) -> dict[str, Any]:
-        """Soft-delete a memory: mark forgotten and redact its content."""
+        """Soft-delete a memory: mark forgotten and redact its content.
+
+        Author-only by default: the row must belong to the caller's
+        ``(tenant, user_id, namespace, thread_id)`` — a teammate's attempt
+        collapses to :class:`InvestigationNotFound`, learning nothing (design
+        §4.6). Under a shared (team) scope a missed author lookup escalates
+        exactly once: the caller's role is re-read from ``memberships`` ON THE
+        SAME TRANSACTION (resolve-time data is never trusted — a demote
+        mid-request is caught), and ``role = 'owner'`` proceeds against the
+        tenant-scoped row, auditing under :data:`VERB_FORGET_OWNER_OVERRIDE`
+        with ``actor_sub`` taken from the scope, never from caller input. Any
+        other role collapses to NOT_FOUND like any miss. Personal scopes never
+        consult ``memberships``.
+
+        Idempotent: forgetting an already-forgotten memory is a no-op success
+        that appends no second event.
+
+        Returns ``{memory_id, status, event_id, owner_override}`` — the
+        ``event_id`` (the recorded-memory event id, already selected with the
+        row) is what the index purge seam ``RagflowIndex.delete_memory(tenant,
+        event_id)`` needs.
+        """
         if not memory_id or not memory_id.strip():
             raise ValidationError("memory_id must be non-empty")
         try:
@@ -1220,46 +1778,94 @@ class MemoryRepo:
                     "thread_id": scope.thread_id,
                 },
             ).first()
+            owner_override = False
+            if row is None and scope.shared and self._caller_role(conn, scope) == "owner":
+                # Owner override (design §4.6): same-connection role fetch,
+                # then a tenant-scoped re-lookup; only 'owner' proceeds.
+                row = conn.execute(
+                    text(
+                        f"""
+                            SELECT m.id, m.event_id, m.content_id, m.status
+                            FROM {SCHEMA}.memories m
+                            WHERE m.id = :memory_id
+                              AND m.tenant = :tenant
+                              AND m.namespace = :namespace
+                              AND m.thread_id = :thread_id
+                            """
+                    ),
+                    {
+                        "memory_id": str(mid),
+                        "tenant": scope.tenant,
+                        "namespace": scope.namespace,
+                        "thread_id": scope.thread_id,
+                    },
+                ).first()
+                owner_override = row is not None
             if row is None:
                 raise InvestigationNotFound(
                     "memory not found",
                     details={"memory_id": memory_id},
                 )
             if row.status == "forgotten":
-                return {"memory_id": str(row.id), "status": "forgotten"}
+                return {
+                    "memory_id": str(row.id),
+                    "status": "forgotten",
+                    "event_id": str(row.event_id),
+                    "owner_override": owner_override,
+                }
 
+            payload: dict[str, Any] = {
+                "namespace": scope.namespace,
+                "thread_id": scope.thread_id,
+                "memory_id": str(row.id),
+            }
+            if owner_override:
+                payload["actor_sub"] = scope.user_id
             self._append_event(
                 conn,
                 scope,
-                self.VERB_FORGET,
-                {
-                    "namespace": scope.namespace,
-                    "thread_id": scope.thread_id,
-                    "memory_id": str(row.id),
-                },
+                self.VERB_FORGET_OWNER_OVERRIDE if owner_override else self.VERB_FORGET,
+                payload,
                 None,
             )
 
-            conn.execute(
-                text(
-                    f"""
-                    UPDATE {SCHEMA}.memories
-                    SET status = 'forgotten', content = NULL, updated_at = now()
-                    WHERE id = :memory_id
-                      AND tenant = :tenant
-                      AND user_id = :user_id
-                      AND namespace = :namespace
-                      AND thread_id = :thread_id
-                    """
-                ),
-                {
-                    "memory_id": str(row.id),
-                    "tenant": scope.tenant,
-                    "user_id": scope.user_id,
-                    "namespace": scope.namespace,
-                    "thread_id": scope.thread_id,
-                },
-            )
+            if owner_override:
+                # The row belongs to another member, so the author-scoped
+                # UPDATE below would miss it. ``id`` is the PRIMARY KEY and
+                # the re-lookup above already gated it, so id + tenant is
+                # exact.
+                conn.execute(
+                    text(
+                        f"""
+                        UPDATE {SCHEMA}.memories
+                        SET status = 'forgotten', content = NULL, updated_at = now()
+                        WHERE id = :memory_id
+                          AND tenant = :tenant
+                        """
+                    ),
+                    {"memory_id": str(row.id), "tenant": scope.tenant},
+                )
+            else:
+                conn.execute(
+                    text(
+                        f"""
+                        UPDATE {SCHEMA}.memories
+                        SET status = 'forgotten', content = NULL, updated_at = now()
+                        WHERE id = :memory_id
+                          AND tenant = :tenant
+                          AND user_id = :user_id
+                          AND namespace = :namespace
+                          AND thread_id = :thread_id
+                        """
+                    ),
+                    {
+                        "memory_id": str(row.id),
+                        "tenant": scope.tenant,
+                        "user_id": scope.user_id,
+                        "namespace": scope.namespace,
+                        "thread_id": scope.thread_id,
+                    },
+                )
 
             if row.content_id:
                 conn.execute(
@@ -1273,20 +1879,41 @@ class MemoryRepo:
                     {"content_id": str(row.content_id)},
                 )
 
-            return {"memory_id": str(row.id), "status": "forgotten"}
+            return {
+                "memory_id": str(row.id),
+                "status": "forgotten",
+                "event_id": str(row.event_id),
+                "owner_override": owner_override,
+            }
 
     def list_memories(
         self,
+        scope: Scope,
         *,
-        tenant: str,
-        user_id: str,
+        since: str | None = None,
+        until: str | None = None,
     ) -> list[dict[str, Any]]:
         """Return a summary of (namespace, thread_id) pairs that have memories.
 
-        ``memory_count`` counts only active (non-forgotten) memories, but the
-        summary itself includes namespaces whose memories have all been forgotten
-        so the audit trail remains discoverable.
+        Scoped by :func:`_read_filter`: a personal scope summarizes only its
+        own rows; a shared (team) scope summarizes the union of all members'
+        rows in the tenant. ``memory_count`` counts only active (non-forgotten)
+        memories, but the summary itself includes namespaces whose memories
+        have all been forgotten so the audit trail remains discoverable. The
+        optional half-open window ``[since, until)`` restricts which memories
+        count — summaries then reflect in-window activity only.
         """
+        since_dt, until_dt = _parse_time_window(since, until)
+        filter_sql, filter_params = _read_filter(scope)
+        conditions = [filter_sql]
+        params: dict[str, Any] = dict(filter_params)
+        if since_dt is not None:
+            conditions.append("created_at >= :since")
+            params["since"] = since_dt
+        if until_dt is not None:
+            conditions.append("created_at < :until")
+            params["until"] = until_dt
+        where_clause = " AND ".join(conditions)
         with self._connect() as conn:
             rows = conn.execute(
                 text(
@@ -1295,12 +1922,12 @@ class MemoryRepo:
                            count(*) FILTER (WHERE status = 'active') AS memory_count,
                            max(created_at) AS last_activity
                     FROM {SCHEMA}.memories
-                    WHERE tenant = :tenant AND user_id = :user_id
+                    WHERE {where_clause}
                     GROUP BY namespace, thread_id
                     ORDER BY last_activity DESC
                     """
                 ),
-                {"tenant": tenant, "user_id": user_id},
+                params,
             ).all()
         return [
             {

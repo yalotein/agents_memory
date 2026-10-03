@@ -13,3 +13,104 @@ Files kept from this project and not present upstream:
 - `TIMEOUT_CONFIG_CHANGES.md`
 - `RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md`
 - `conf/SERVICE_CONF_ENV.md`
+
+## Local modifications to the vendored tree
+
+The tree is **no longer byte-identical to upstream**. The embedding-bind section
+below (2026-09-27) records a fix that did not touch vendored code; the local
+modifications landed after that. Per-file ledger, verified 2026-10-03 with
+`git diff --stat -- ragflow/` (plus `git status --porcelain -- ragflow/` for the
+untracked file). Rerun those commands after any sync to re-verify.
+
+- `common/constants.py` — adds `MINERU_API_TOKEN`, `MINERU_API_BASE` (default
+  `https://mineru.net`), and `MINERU_MODEL_VERSION` (default `vlm`) to
+  `MINERU_ENV_KEYS` / `MINERU_DEFAULT_CONFIG`: env plumbing for the hosted MinerU path.
+- `conf/models/aliyun.json` — adds three Tongyi-Qianwen catalog entries:
+  `qwen3.7-text-embedding` (128k context, batch 20), `qwen3.8-flash`
+  (vision+chat, tool support), and `qwen3.7-text-rerank` (128k). Model metadata
+  only; no credentials.
+- `deepdoc/parser/mineru_parser.py` — `MinerUParser` accepts
+  `mineru_token` / `mineru_api_base` / `mineru_model_version` (env-aware); when a
+  token is set, the availability check passes without `MINERU_APISERVER` and
+  `_run_mineru` dispatches to the new hosted-API path `_run_mineru_online`;
+  result discovery falls back to mineru.net's `*_content_list.json` naming.
+- `rag/llm/embedding_model.py` — DashScope workspace wiring:
+  `_dashscope_native_http_api_url` maps `https://{WorkspaceId}.{region}.maas.aliyuncs.com`
+  hosts to the SDK-native `/api/v1` path; `QWenEmbed` batch size and truncate limit
+  are env-tunable (`DASHSCOPE_EMBED_BATCH_SIZE`, default 10; `DASHSCOPE_EMBED_MAX_TOKENS`,
+  default 8192), replacing hardcoded 4/2048 in `encode` and `encode_queries`.
+- `rag/llm/ocr_model.py` — `MinerUOcrModel` resolves the new
+  `mineru_api_token` / `mineru_api_base` / `mineru_model_version` settings and
+  forwards them to `MinerUParser.__init__`; the existing log redaction covers
+  the new keys.
+- `rag/llm/rerank_model.py` — `QWenRerank` accepts `base_url`, resolves it via
+  `_dashscope_native_http_api_url` (same workspace-host mapping), and wraps
+  `dashscope.TextReRank.call` in `_dashscope_native_api_url_scope` so the host
+  applies per call and is then restored.
+- `todo.md` — project-local working notes (not vendored code): the two embedding
+  blockers marked resolved 2026-09-27 with root cause and green-run evidence.
+- `UPSTREAM.md` (this file) — grew the two sections below after the last commit;
+  this rewrite replaces the stale "None / byte-identical" claim with this ledger.
+
+New file, untracked (`git status --porcelain` shows `??`, so it is absent from
+the diff stat):
+
+- `deepdoc/parser/mineru_online.py` — official mineru.net client speaking the
+  Precision Extract batch API (request upload URL, PUT the file, poll, download
+  the result zip), with `model_version_for_backend` mapping, bearer-token auth,
+  and zip-slip-safe extraction.
+
+Security check (2026-10-03): none of the diffs contain API keys or tokens — all
+credential handling is env-var plumbing (`MINERU_API_TOKEN`, DashScope keys) and
+the model catalog is metadata only.
+
+## Embedding-bind failure — root cause and working config (2026-09-27)
+
+**Symptom.** Every parse died at the embedding-bind step
+(`rag/svr/task_executor.py` → `task_executor_refactor/task_handler.py::_bind_embedding_model`)
+with `Fail to bind embedding model: ...`. The 2026-01 record showed
+`'NoneType' object is not iterable`; the current tree raises
+`No default embedding model is set.` (`api/db/joint_services/tenant_model_service.py:196`)
+— same site, message evolved with the version.
+
+**Root cause (verified against the live deployment on 127.0.0.1:9380).** The tenant
+model registry was empty. In this v0.27.2-generation tree:
+
+- `user_default_llm.default_models` in `conf/local.service_conf.yaml` is **not**
+  read into any tenant's defaults. `common/settings.py::init_settings` only turns it
+  into `settings.EMBEDDING_CFG`, which feeds the **Builtin TEI** embedding path
+  (`get_model_config_from_provider_instance`), and `api/db/init_data.py::init_superuser`
+  — which runs **only** when the server is started with `--init-superuser` and was
+  never run here. Upstream documents the same: "Assigning default models to newly
+  registered users through `user_default_llm` is deprecated" (`docs/administrator/configurations/configurations.md`).
+- `POST /api/v1/users` (registration) seeds the tenant with **empty** model ids
+  (`user_register` sets `"embd_id": ""`), and `resolve_model_config` /
+  `get_tenant_default_model_by_type` resolve exclusively from the
+  `tenant_model_provider` / `tenant_model_instance` / `tenant_model` tables plus the
+  tenant row's `embd_id`.
+
+So `scripts/render_ragflow_conf.py` (rendering DashScope models into
+`user_default_llm.default_models`) could never fix this path — the render is
+consumed by a code path the parse never takes. The `rag/` ↔ `api/` version-skew
+hypothesis was also ruled out: both sides are v0.27.2 and resolution fails in DB
+lookups, not imports.
+
+**Working config (pinned, live-verified 2026-09-27).**
+
+- RAGFlow: vendored v0.27.2, `api/ragflow_server.py` + `rag/svr/task_executor.py -i 0`,
+  conda env `ragflow`, live on `127.0.0.1:9380`. **Not restarted for this fix.**
+- Tenant bootstrap (RAGFlow's own REST, key redacted):
+  1. `POST /api/v1/users` (register; seeds an empty-default tenant).
+  2. `POST /api/v1/auth/login` (password payload = base64(RSA(crypt)) via `api/utils/crypt.py`) → JWT in the `Authorization` response header.
+  3. `POST /api/v1/system/tokens` → `RAGFLOW_API_KEY`.
+  4. `PUT /api/v1/providers` `{provider_name: Tongyi-Qianwen}`.
+  5. `POST /api/v1/providers/Tongyi-Qianwen/instances` `{instance_name: dashscope, api_key, base_url, model_info: [{model_name, model_type: [embedding]}]}` — RAGFlow live-verifies the key+model (`tenant_model.extra.verify = "success"`).
+  6. `PATCH /api/v1/models/default` `{model_provider: Tongyi-Qianwen, model_instance: dashscope, model_name, model_type: embedding}`.
+- Embedding model: `qwen3.7-text-embedding` (DashScope-compatible dedicated endpoint),
+  registered as `qwen3.7-text-embedding@dashscope@Tongyi-Qianwen`.
+- Green run: fixture upload → parse (task done ~4.8s, `embd_id` bound) → 1 chunk →
+  retrieval similarity 0.417; `tests/extensions/test_ragflow_index_live.py` 3/3
+  unskipped; platform `search_corpus` returns `source: "ragflow_corpus"` results.
+
+Full evidence: `docs/issues/2026-09-27-embedding-blocker-verification.md` (resolved)
+and `docs/changelogs/2026-09-27-embedding-blocker-fix.md`.

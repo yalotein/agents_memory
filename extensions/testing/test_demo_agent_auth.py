@@ -24,7 +24,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 import extensions.testing.demo_agent.main as demo_main
-from extensions.a2a.skills import get_demo_a2a_skill_names
+from extensions.testing.a2a_skills_contract import get_demo_a2a_skill_names
 
 # Target agent identity for the configured-mode tests.
 TARGET_AGENT_ID = "agent_alpha"
@@ -195,7 +195,8 @@ def test_unknown_action_still_400_when_authorized(configured_client):
 
 def test_skills_endpoint_matches_canonical_source(configured_client):
     """The /a2a/skills set must be a subset of (== or fewer than) the canonical
-    source in extensions/a2a/skills.py — proving a single source of truth."""
+    source in extensions/testing/a2a_skills_contract.py — proving a single
+    source of truth."""
     resp = configured_client.get("/a2a/skills")
     assert resp.status_code == 200
     endpoint_names = {s["name"] for s in resp.json()["skills"]}
@@ -211,7 +212,7 @@ def test_skills_endpoint_matches_canonical_source(configured_client):
 
 def test_skills_endpoint_does_not_mutate_canonical_source():
     """Mutating a response object must not corrupt the canonical skill list."""
-    from extensions.a2a.skills import get_demo_a2a_skills, DEMO_A2A_SKILLS
+    from extensions.testing.a2a_skills_contract import DEMO_A2A_SKILLS, get_demo_a2a_skills
 
     before = len(DEMO_A2A_SKILLS)
     skills = get_demo_a2a_skills()

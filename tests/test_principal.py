@@ -85,13 +85,35 @@ def test_key_principal_matches_jwt_principal_same_namespace():
 
 
 def test_key_principal_carries_tenant_user_dimensions():
-    """Legacy tenant != user keys still resolve canonically (principal_id =
-    tenant) and keep their own namespace dimensions — no migration needed."""
-    principal = principal_from_identity(Identity(tenant="tenant-x", user="user-y"))
-    assert principal.principal_id == "tenant-x"
-    assert principal.tenant_id == "tenant-x"
-    assert principal.user_id == "user-y"
+    """Personal key (tenant == user): all three slots are the same sub — the
+    pre-team contract, byte-identical."""
+    principal = principal_from_identity(Identity(tenant=SUB, user=SUB))
+    assert principal.principal_id == SUB
+    assert principal.tenant_id == SUB
+    assert principal.user_id == SUB
     assert principal.auth_method == "api_key"
+
+
+def test_shared_scope_identity_maps_accountable_human_as_principal():
+    """Team-shared identity (tenant != user, M1): the member is the
+    accountable principal; the team is only the namespace."""
+    team = "team_" + "a" * 32
+    principal = principal_from_identity(Identity(tenant=team, user=SUB))
+    assert principal.principal_id == SUB
+    assert principal.tenant_id == team
+    assert principal.user_id == SUB
+    assert principal.auth_method == "api_key"
+
+
+def test_shared_scope_principal_differs_from_personal_principal():
+    """A team key and a personal key for the same member are DIFFERENT
+    principals in different namespaces; a personal key for the same sub still
+    lands in the personal namespace."""
+    team = "team_" + "b" * 32
+    shared = principal_from_identity(Identity(tenant=team, user=SUB))
+    personal = principal_from_identity(Identity(tenant=SUB, user=SUB))
+    assert shared.tenant_id != personal.tenant_id
+    assert shared.principal_id == personal.principal_id == SUB
 
 
 def test_principal_from_identity_fails_closed():
@@ -113,7 +135,7 @@ def test_verify_key_then_principal_is_the_composed_server_path():
         identity=Identity(tenant=SUB, user=SUB),
         status=KeyStatus.ACTIVE,
     )
-    lookup = lambda h: record if h == record.key_hash else None  # noqa: E731
+    lookup = lambda h: record if h == record.key_hash else None
 
     identity = verify_key(plaintext, lookup)
     principal = principal_from_identity(identity)

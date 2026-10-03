@@ -66,6 +66,130 @@ def _is_placeholder(value: str | None, *, secret: bool = True) -> bool:
     return any(m in low for m in markers)
 
 
+def _env_flag(env: dict, name: str) -> bool:
+    return str(env.get(name, "")).strip().lower() in {"1", "true", "yes"}
+
+
+def _first_set(env: dict, *names: str, secret: bool = True) -> str | None:
+    for name in names:
+        value = env.get(name)
+        if not _is_placeholder(value, secret=secret):
+            return value
+    return None
+
+
+def build_native_overrides(env: dict) -> dict:
+    """Complete RAGFlow sections for the loopback native install.
+
+    Returned only when RAGFLOW_NATIVE is on. Each section is a full
+    replacement, because RAGFlow shallow-merges local.service_conf.yaml.
+    Secret values are copied through and never logged.
+    """
+    if not _env_flag(env, "RAGFLOW_NATIVE"):
+        return {}
+
+    out: dict = {}
+
+    pg_password = _first_set(env, "RAGFLOW_PG_PASSWORD")
+    if pg_password:
+        out["postgres"] = {
+            "name": env.get("RAGFLOW_PG_DATABASE") or "postgres",
+            "user": env.get("RAGFLOW_PG_USER") or "ragflow",
+            "password": pg_password,
+            "host": env.get("RAGFLOW_PG_HOST") or "127.0.0.1",
+            "port": int(env.get("RAGFLOW_PG_PORT") or "5432"),
+            "max_connections": 100,
+            "stale_timeout": 30,
+        }
+
+    redis_password = _first_set(env, "REDIS_PASSWORD")
+    if redis_password:
+        host = env.get("RAGFLOW_REDIS_HOST") or "127.0.0.1"
+        port = env.get("RAGFLOW_REDIS_PORT") or "6379"
+        out["redis"] = {
+            "db": int(env.get("RAGFLOW_REDIS_DB") or "1"),
+            "username": "",
+            "password": redis_password,
+            "host": f"{host}:{port}",
+        }
+
+    access_key = _first_set(env, "RUSTFS_ACCESS_KEY")
+    secret_key = _first_set(env, "RUSTFS_SECRET_KEY")
+    if access_key and secret_key:
+        out["s3"] = {
+            "access_key": access_key,
+            "secret_key": secret_key,
+            "endpoint_url": env.get("RUSTFS_ENDPOINT") or "http://127.0.0.1:9000",
+            "region": "us-east-1",
+            "bucket": env.get("RUSTFS_BUCKET") or "ragflow",
+            "addressing_style": "path",
+            "signature_version": "s3v4",
+        }
+
+    es_hosts = env.get("ES_HOSTS") or "http://127.0.0.1:9200"
+    if not _is_placeholder(es_hosts, secret=False):
+        es_password = ""
+        if _env_flag(env, "ES_SECURITY"):
+            es_password = _first_set(env, "ELASTIC_PASSWORD") or ""
+        out["es"] = {
+            "hosts": es_hosts,
+            "username": env.get("ES_USERNAME") or "",
+            "password": es_password,
+        }
+
+    models: dict = {}
+    chat_key = _first_set(env, "OPENROUTER_API_KEY", "RAGFLOW_LLM_API_KEY")
+    chat_model = _first_set(env, "OPENROUTER_CHAT_MODEL", secret=False)
+    if chat_key and chat_model:
+        chat_url = env.get("RAGFLOW_LLM_BASE_URL") or "https://openrouter.ai/api/v1"
+        models["chat_model"] = {
+            "name": chat_model,
+            "factory": "OpenRouter",
+            "api_key": json.dumps({"api_key": chat_key}),
+            "base_url": chat_url,
+        }
+
+    dash_key = _first_set(env, "DASHSCOPE_API_KEY")
+    dash_url = env.get("DASHSCOPE_BASE_URL") or ""
+    if _is_placeholder(dash_url, secret=False):
+        dash_url = ""
+    if dash_key and dash_url:
+        embed_name = _first_set(env, "DASHSCOPE_EMBED_MODEL", secret=False)
+        rerank_name = _first_set(env, "DASHSCOPE_RERANK_MODEL", secret=False)
+        vision_name = _first_set(env, "DASHSCOPE_VISION_MODEL", secret=False)
+        if embed_name:
+            models["embedding_model"] = {
+                "name": embed_name,
+                "factory": "Tongyi-Qianwen",
+                "api_key": dash_key,
+                "base_url": dash_url,
+            }
+        if rerank_name:
+            models["rerank_model"] = {
+                "name": rerank_name,
+                "factory": "Tongyi-Qianwen",
+                "api_key": dash_key,
+                "base_url": dash_url,
+            }
+        if vision_name:
+            models["vision_model"] = {
+                "name": vision_name,
+                "factory": "Tongyi-Qianwen",
+                "api_key": dash_key,
+                "base_url": dash_url,
+            }
+
+    if models:
+        llm_section: dict = {"default_models": models}
+        if "chat_model" in models:
+            llm_section["factory"] = "OpenRouter"
+            llm_section["base_url"] = models["chat_model"]["base_url"]
+            llm_section["api_key"] = models["chat_model"]["api_key"]
+        out["user_default_llm"] = llm_section
+
+    return out
+
+
 def _repo_root() -> str:
     here = os.path.dirname(os.path.abspath(__file__))
     return os.path.dirname(here)  # scripts/ -> repo root
@@ -140,6 +264,18 @@ def main() -> int:
             merged.update(llm_overrides)  # then override only the provided leaves
             out[_USER_DEFAULT_LLM_SECTION] = merged
             rendered.append(_USER_DEFAULT_LLM_SECTION)
+
+    native = build_native_overrides(os.environ)
+    if native:
+        # Native sections are complete on their own. Drop the Docker MinIO
+        # section so STORAGE_IMPL=AWS_S3 is the only object store described.
+        out.pop("minio", None)
+        if "minio" in rendered:
+            rendered.remove("minio")
+        for section, body in native.items():
+            out[section] = body
+            if section not in rendered:
+                rendered.append(section)
 
     header = (
         "# GENERATED by scripts/secrets.sh from secrets.env — DO NOT EDIT, DO NOT COMMIT.\n"

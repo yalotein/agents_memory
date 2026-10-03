@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
+import extensions.custom_services.langchain_agent.app as app_module
+from extensions.auth.apikey import Identity
 from extensions.custom_services.langchain_agent.app import create_app
 from extensions.custom_services.langchain_agent.auth import jwt_verify
 from extensions.custom_services.langchain_agent.auth.jwt_verify import AuthError
@@ -18,6 +21,7 @@ from extensions.memory.server import KeyResolver
 
 SUB = "sub-provision-test"
 ACCESS_TOKEN = "valid-test-token"
+TEAM_KEY = "team_" + "d" * 32  # well-formed team id, never seeded → unknown team
 
 
 @pytest.fixture
@@ -105,13 +109,15 @@ def test_provision_key_returns_plaintext_once(client: TestClient) -> None:
     # Mint was called with the right identity and metadata.
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     assert mint_mock.call_count == 1
-    args, kwargs = mint_mock.call_args
+    _args, kwargs = mint_mock.call_args
     # mint_key(conn, sub=..., tenant=..., user=..., label=..., host=...) — sub/tenant/user are kwargs.
     assert kwargs["sub"] == SUB
     assert kwargs["tenant"] == SUB
     assert kwargs["user"] == SUB
     assert kwargs["label"] == "claude-code"
     assert kwargs["host"] == "host-a"
+    # Personal mints keep the keymint default origin ('provisioned').
+    assert "tenant_origin" not in kwargs
 
 
 def test_provision_key_requires_auth(client: TestClient) -> None:
@@ -150,6 +156,102 @@ def test_provision_key_returns_409_when_per_user_cap_hit(
 
 
 # --------------------------------------------------------------------------- #
+# Front door: shared-scope (team) identities — the M3 two-dependency split     #
+# require_principal still rejects team keys with 403 at /tenant, /keys and    #
+# /provision-key; /agent alone is bound by require_agent_principal and admits #
+# them (a shared-scope step over the team namespace).                         #
+# --------------------------------------------------------------------------- #
+
+
+class _FakeAgentRepo:
+    """Minimal in-memory stand-in for the MemoryRepo seam behind /agent."""
+
+    def __init__(self) -> None:
+        self.memories: list[dict] = []
+
+    def recall_memories(self, scope, *, query=None, kind=None, limit=10):
+        return [
+            {"memory_id": m["memory_id"], "kind": m["kind"], "content": m["content"]}
+            for m in self.memories
+        ][:limit]
+
+    def record_memory(self, scope, content, *, kind="note", tags=None, **kw):
+        memory = {
+            "memory_id": f"mem-{len(self.memories) + 1}",
+            "kind": kind,
+            "content": content,
+        }
+        self.memories.append(memory)
+        return memory
+
+
+@pytest.fixture
+def team_key_client(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
+    """Client whose sk_am_ verification resolves ANY key to a shared-scope
+    (team) identity — simulates a member presenting a real team key. The
+    /agent memory seam is faked so the admitted step never touches a store."""
+    monkeypatch.setattr(
+        app_module,
+        "_api_key_identity",
+        lambda presented: Identity(tenant=TEAM_KEY, user=SUB),
+    )
+    monkeypatch.setattr(app_module, "_memory_repo", lambda: _FakeAgentRepo())
+    return TestClient(app)
+
+
+def test_team_key_rejected_with_403_at_provision_key(
+    team_key_client: TestClient,
+) -> None:
+    resp = team_key_client.post(
+        "/provision-key",
+        json={},
+        headers={"Authorization": "Bearer sk_am_team_key"},
+    )
+    assert resp.status_code == 403
+
+
+def test_team_key_admitted_at_agent_with_team_principal(
+    team_key_client: TestClient,
+) -> None:
+    """M3: /agent is the ONE route bound by require_agent_principal — a team
+    key is admitted and runs a shared-scope step; the response echoes the
+    diverging dimensions: tenant_id is the team, sub/principal_id the member."""
+    resp = team_key_client.post(
+        "/agent",
+        json={"message": "hi", "session_id": str(uuid.uuid4())},
+        headers={"Authorization": "Bearer sk_am_team_key"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["tenant_id"] == TEAM_KEY
+    assert body["sub"] == SUB
+    assert body["principal_id"] == SUB
+    assert body["recorded_memory_id"]
+
+
+def test_team_key_rejected_with_403_at_keys_and_tenant(
+    team_key_client: TestClient,
+) -> None:
+    headers = {"Authorization": "Bearer sk_am_team_key"}
+    assert team_key_client.get("/keys", headers=headers).status_code == 403
+    assert team_key_client.get("/tenant", headers=headers).status_code == 403
+
+
+def test_personal_key_still_authenticates_at_provision_key(
+    client: TestClient,
+) -> None:
+    """The 403 gate is scoped to shared identities: personal keys mint as before."""
+    resp = client.post(
+        "/provision-key",
+        json={"label": "personal"},
+        headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
+    )
+    assert resp.status_code == 200
+
+
+# --------------------------------------------------------------------------- #
 # /keys
 # --------------------------------------------------------------------------- #
 
@@ -178,7 +280,7 @@ def test_list_keys_can_include_revoked(client: TestClient) -> None:
 
     assert resp.status_code == 200
     list_keys_mock: Mock = client.app.state.list_keys_mock  # type: ignore[attr-defined]
-    args, kwargs = list_keys_mock.call_args
+    _args, kwargs = list_keys_mock.call_args
     assert kwargs["include_revoked"] is True
 
 
@@ -203,7 +305,7 @@ def test_revoke_key_returns_success_when_revoked(client: TestClient) -> None:
 
     revoke_mock: Mock = client.app.state.revoke_mock  # type: ignore[attr-defined]
     assert revoke_mock.call_count == 1
-    args, kwargs = revoke_mock.call_args
+    args, _kwargs = revoke_mock.call_args
     # revoke_key(conn, key_id, sub) — all positional.
     assert args[1] == "key-id-1"
     assert args[2] == SUB
@@ -408,3 +510,283 @@ def test_provision_key_integration_creates_verifiable_key(
             {"id": key_id},
         )
         cleanup_conn.commit()
+
+
+# --------------------------------------------------------------------------- #
+# Team-key minting: /provision-key?team= (design §4.3, threat T2)             #
+# Failure shapes — unknown team, non-membership, SQL trigger violation — must #
+# be ONE indistinguishable 404 envelope, never a 500-with-detail.             #
+# --------------------------------------------------------------------------- #
+
+
+def _unique_team() -> str:
+    return f"team_{uuid.uuid4().hex}"
+
+
+def _seed_team(engine: Any, team: str, members: list[str]) -> None:
+    """Commit a team row plus memberships (mirrors `am teams add-member`)."""
+    import sqlalchemy as sa
+
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.teams (tenant, display_name, created_by) "
+                "VALUES (:t, :n, :c)"
+            ),
+            {"t": team, "n": "stream-c-test", "c": members[0] if members else SUB},
+        )
+        for member in members:
+            conn.execute(
+                sa.text(
+                    "INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by) "
+                    "VALUES (:t, :u, 'member', :c)"
+                ),
+                {"t": team, "u": member, "c": member},
+            )
+
+
+def _unseed_team(engine: Any, team: str) -> None:
+    import sqlalchemy as sa
+
+    with engine.begin() as conn:
+        # FK-safe projection order (mirrors scripts/ci/smoke_live_stdio.py):
+        # every projection references investigation_events(id);
+        # claim_provenance also references sources(id) and claim_content(id);
+        # memories references claim_content(id). Projections first, the
+        # event log last.
+        content_ids = [
+            row[0]
+            for row in conn.execute(
+                sa.text(
+                    "SELECT content_id FROM agents_memory.memories "
+                    "WHERE tenant = :t AND content_id IS NOT NULL "
+                    "UNION "
+                    "SELECT content_id FROM agents_memory.claim_provenance "
+                    "WHERE tenant = :t AND content_id IS NOT NULL"
+                ),
+                {"t": team},
+            )
+        ]
+        for table in (
+            "claim_provenance",
+            "sources",
+            "findings",
+            "ruled_out",
+            "memories",
+            "investigation_events",
+        ):
+            conn.execute(
+                sa.text(f"DELETE FROM agents_memory.{table} WHERE tenant = :t"),
+                {"t": team},
+            )
+        if content_ids:
+            # Orphans only: never touch a claim_content row that any
+            # surviving claim_provenance or memories row still references.
+            conn.execute(
+                sa.text(
+                    "DELETE FROM agents_memory.claim_content c "
+                    "WHERE c.id = ANY(:ids) "
+                    "AND NOT EXISTS (SELECT 1 FROM agents_memory.claim_provenance p "
+                    "                WHERE p.content_id = c.id) "
+                    "AND NOT EXISTS (SELECT 1 FROM agents_memory.memories m "
+                    "                WHERE m.content_id = c.id)"
+                ),
+                {"ids": content_ids},
+            )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": team}
+        )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t"), {"t": team}
+        )
+        # The 0006 memberships-audit trigger writes a backstop
+        # membership_events row on the memberships DELETE itself, so the
+        # events sweep must come AFTER it (and before the team row drops).
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.membership_events WHERE tenant = :t"),
+            {"t": team},
+        )
+        # Existence-guarded: migrations 0007/0008 may not be applied on every
+        # DSN these tests run against.
+        for table in ("team_invites", "team_policies"):
+            if conn.execute(
+                sa.text("SELECT to_regclass(:rel)"),
+                {"rel": f"agents_memory.{table}"},
+            ).scalar() is not None:
+                conn.execute(
+                    sa.text(f"DELETE FROM agents_memory.{table} WHERE tenant = :t"),
+                    {"t": team},
+                )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team}
+        )
+
+
+def _trigger_dbapi_error() -> Any:
+    """A SQLAlchemy error carrying the 0005 trigger's generic message."""
+    import sqlalchemy as sa
+
+    return sa.exc.DBAPIError(
+        "INSERT INTO agents_memory.api_keys ...",
+        {},
+        Exception("shared-scope key requires membership"),
+    )
+
+
+_JWT_HEADERS = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
+
+
+@requires_db
+def test_provision_key_team_non_member_gets_same_404_as_unknown_team(
+    client: TestClient,
+    engine: Any,
+) -> None:
+    """T2: an existing team the caller does not belong to is indistinguishable
+    from a team that does not exist at all — same status, same body."""
+    team = _unique_team()
+    _seed_team(engine, team, members=[])  # team exists; SUB is NOT a member
+    try:
+        unknown_team = _unique_team()  # never seeded
+        member_resp = client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
+        unknown_resp = client.post(
+            "/provision-key", json={"team": unknown_team}, headers=_JWT_HEADERS
+        )
+
+        assert member_resp.status_code == 404
+        assert unknown_resp.status_code == 404
+        assert member_resp.json() == unknown_resp.json()
+
+        # Neither failure may reach keymint.
+        mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
+        assert mint_mock.call_count == 0
+    finally:
+        _unseed_team(engine, team)
+
+
+@requires_db
+def test_provision_key_team_member_mints_team_key(
+    client: TestClient,
+    engine: Any,
+) -> None:
+    """A member's ?team= mint calls keymint with the team namespace and the
+    member as sub/user, and reports both dimensions in the response."""
+    team = _unique_team()
+    _seed_team(engine, team, members=[SUB])
+    try:
+        resp = client.post(
+            "/provision-key",
+            json={"team": team, "label": "team-key"},
+            headers=_JWT_HEADERS,
+        )
+
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["tenant_id"] == team
+        assert body["user_id"] == SUB
+
+        mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
+        _args, kwargs = mint_mock.call_args
+        assert kwargs["sub"] == SUB
+        assert kwargs["tenant"] == team
+        assert kwargs["user"] == SUB
+        assert kwargs["tenant_origin"] == "team"
+    finally:
+        _unseed_team(engine, team)
+
+
+@requires_db
+def test_provision_key_team_trigger_violation_maps_to_same_404(
+    client: TestClient,
+    engine: Any,
+) -> None:
+    """If the INSERT still trips the SQL trigger (backstop behind the route
+    pre-check), the route maps it to the IDENTICAL 404 envelope — never a
+    500-with-detail that would distinguish or leak."""
+    team = _unique_team()
+    _seed_team(engine, team, members=[SUB])  # pre-check passes; DB backstop fires
+    mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
+    mint_mock.side_effect = _trigger_dbapi_error()
+    try:
+        member_resp = client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
+        unknown_resp = client.post(
+            "/provision-key", json={"team": _unique_team()}, headers=_JWT_HEADERS
+        )
+
+        assert member_resp.status_code == 404
+        assert member_resp.json() == unknown_resp.json()
+    finally:
+        mint_mock.side_effect = None
+        _unseed_team(engine, team)
+
+
+@requires_db
+def test_provision_key_unrelated_db_error_stays_500(
+    client: TestClient,
+    engine: Any,
+) -> None:
+    """Only trigger violations map to 404; an unrelated store error is the
+    existing closed 500 envelope."""
+    team = _unique_team()
+    _seed_team(engine, team, members=[SUB])
+    import sqlalchemy as sa
+
+    mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
+    mint_mock.side_effect = sa.exc.DBAPIError("INSERT ...", {}, Exception("connection reset"))
+    try:
+        resp = client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
+        assert resp.status_code == 500
+        assert resp.json()["detail"] == "failed to provision key"
+    finally:
+        mint_mock.side_effect = None
+        _unseed_team(engine, team)
+
+
+@requires_db
+def test_provision_key_team_integration_mints_resolvable_team_key(
+    monkeypatch: pytest.MonkeyPatch,
+    engine: Any,
+    db_conn: Any,
+) -> None:
+    """End-to-end member mint: the committed row carries tenant=team /
+    user=member / tenant_origin='team' and the wedge KeyResolver resolves the
+    plaintext to Identity(tenant=team, user=member)."""
+    # Restore real keymint for this test.
+    monkeypatch.undo()
+    monkeypatch.setattr(jwt_verify, "verify_token", lambda token: _claims(token))
+    import sqlalchemy as sa
+
+    team = _unique_team()
+    _seed_team(engine, team, members=[SUB])
+    key_id = None
+    try:
+        test_client = TestClient(create_app())
+        resp = test_client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
+        assert resp.status_code == 200
+        body = resp.json()
+        plaintext = body["api_key"]
+        key_id = body["key_id"]
+
+        row = db_conn.execute(
+            sa.text(
+                "SELECT tenant, user_id, tenant_origin FROM agents_memory.api_keys WHERE id = :id"
+            ),
+            {"id": key_id},
+        ).first()
+        assert row is not None
+        assert row.tenant == team
+        assert row.user_id == SUB
+        assert row.tenant_origin == "team"
+
+        repo = MemoryRepo.bound(db_conn)
+        resolver = KeyResolver(repo)
+        identity = resolver.resolve(plaintext)
+        assert identity.tenant == team
+        assert identity.user == SUB
+    finally:
+        with engine.connect() as cleanup_conn:
+            cleanup_conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE id = :id"),
+                {"id": key_id},
+            )
+            cleanup_conn.commit()
+        _unseed_team(engine, team)

@@ -20,7 +20,7 @@ most important thing to internalize — every subsystem doc maps back to it.
 | Layer | Role | Where in the repo | Status |
 |-------|------|-------------------|--------|
 | **1. Claude Code skills** | Request entry / "remote control". A skill builds a structured request and hands it to the orchestrator. | `extensions/claude-code-skills/` | 🟡 only `auto_commit.py` (a git helper) is real; the skill→orchestrator flow is 📐 design |
-| **2. LangGraph/LangChain orchestrator** | The **stateful** brain. Owns all memory, runs the multi-agent graph, calls RAGFlow for capabilities. | (intended `ragflow/langchain_agent/`) + `extensions/custom-services/langchain_agent/` | 📐 orchestrator code absent; ✅ hardening modules present |
+| **2. LangGraph/LangChain orchestrator** | The **stateful** brain. Owns all memory, runs the multi-agent graph, calls RAGFlow for capabilities. | (intended `ragflow/langchain_agent/`) + `extensions/custom-services/langchain_agent/` | ✅ auth seam + M6 `POST /agent` slice real & tested; ✅ hardening modules wired; 📐 only the LangGraph brain absent |
 | **3. RAGFlow capability layer** | Retrieval, document parsing, knowledge bases, chat assistants — exposed as MCP tools. | `ragflow/` (vendored) | 🔌 vendored, ✅ MCP server + local tools present |
 | **Backing store** | Durable Postgres + auth/identity plane for memory and tenancy. | external **Pigsty** Supabase via its Kong gateway (`SUPABASE_URL` + `SUPABASE_ANON_KEY`) | 🔌 external, ✅ used via URL+anon key — auth in `extensions/custom-services/langchain_agent/auth/` |
 
@@ -52,9 +52,12 @@ independently. Full treatment in [`memory-and-persistence.md`](memory-and-persis
 Every request is scoped by three identifiers (`ragflow/memory.md`):
 
 - **`tenant_id`** — organization / company scope (optional in single-tenant mode).
-- **`user_id`** — stable end-user id. Rooted in the **GoTrue JWT `sub`** issued by the Pigsty
-  Supabase auth service; the token is verified remotely (`GET {SUPABASE_URL}/auth/v1/user`) and
-  `sub` is used directly as the user id.
+- **`user_id`** — stable end-user id. **Primary root (2026-09-27 decision): the `sk_am_`
+  API-key identity**, verified against the Postgres `agents_memory.api_keys` table — plain
+  PostgreSQL only, no Supabase required; a locally minted identity string serves as `sub`
+  (`am keys mint --local --identity <name>`). The **optional** alternative is a GoTrue JWT
+  `sub` issued by a Pigsty Supabase auth service, verified remotely
+  (`GET {SUPABASE_URL}/auth/v1/user`) when that integration is configured.
 - **`thread_id`** — one conversation/task thread. Recommended deterministic format:
   `"<product>:<tenant_id>:<user_id>:<session_or_task_id>"`
   (e.g. `claudecode:acme:user_42:chat_20260128_001`).
@@ -62,7 +65,8 @@ Every request is scoped by three identifiers (`ragflow/memory.md`):
 This triple partitions the memory layers (checkpointer by `thread_id`, store by a namespace
 containing `tenant_id`+`user_id`) and flows through A2A headers (`X-Caller-Agent`,
 `X-Agent-API-Key`). See [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) for
-how the JWT `sub` becomes the identity.
+the (now optional) JWT integration; the Postgres-native path is documented in
+[`orchestrator.md`](orchestrator.md#auth-seam-real-the-orchestrator-front-door).
 
 ## Two roadmaps (and why they differ)
 
@@ -89,6 +93,6 @@ intent*. See [`orchestrator.md`](orchestrator.md).
 | **Store** | LangGraph long-term memory (cross-thread, namespaced); `InMemoryStore` → `PostgresStore`. |
 | **interaction_events** | Custom append-only Supabase audit table for user/agent/tool events. |
 | **A2A** | Agent-to-Agent HTTP protocol (`POST /a2a/call`, `X-Agent-API-Key`). |
-| **Skill** | A registered capability. Two unrelated meanings here: Claude Code skills (entry) and the A2A `SkillRegistry` (`extensions/a2a/skills.py`). |
-| **Provisioning** | In-app `tenant_for` resolution of a Supabase auth user to a tenant (`extensions/custom-services/langchain_agent/auth/provisioning.py`); `provisioned` is always `False` — no service-role upsert into RAGFlow. |
+| **Skill** | A registered capability. Two unrelated meanings here: Claude Code skills (entry) and the A2A demo-skill contract (`extensions/testing/a2a_skills_contract.py`, test-only). |
+| **Provisioning** | In-app `tenant_for` resolution of a Supabase auth user to a tenant (`extensions/custom-services/langchain_agent/auth/provisioning.py`); `provisioned` is `False` for JWT-plane callers (no service-role upsert into RAGFlow) and `True` for `sk_am_` key-plane callers — the presented key **is** the provisioned credential. |
 | **Demo agent** | The reference A2A-capable FastAPI agent (`extensions/testing/demo_agent/`). |

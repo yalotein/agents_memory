@@ -1,16 +1,47 @@
 #!/usr/bin/env python3
-"""Seed demo data (KB + docs + parse + chat assistant) via the RAGFlow web API.
+"""Seed demo data into RAGFlow via the v0.27.2 REST API (/api/v1).
 
-Auth is Flask-Login session-cookie based, so we log in through the browser with
-Playwright and drive the fetch() API from inside the page — cookies ride along.
+Creates a clearly-marked, nonce-scoped demo dataset, uploads the demo
+documents, triggers parsing, waits until every document reports run=DONE with
+real chunks, creates a chat assistant bound to the dataset, and then — unless
+``--keep`` is passed — deletes the assistant and the dataset again so the run
+leaves zero residue in RAGFlow.
+
+This replaces the pre-v0.27.2 in-page fetch() version: the Flask-Login web shim
+and the ``/v1/*`` page API it drove are gone (2026-09-26 sync), so seeding now
+goes through the plain Bearer-token REST surface, same as the live gates under
+``scripts/ci/``.
+
+Run it (from the repo root; credentials come from the environment only):
+
+    source scripts/secrets.sh
+    export RAGFLOW_API_KEY=$(PGPASSWORD="$RAGFLOW_PG_PASSWORD" psql \\
+      -h "$RAGFLOW_PG_HOST" -p "$RAGFLOW_PG_PORT" -U "$RAGFLOW_PG_USER" \\
+      -d "$RAGFLOW_PG_DATABASE" -tA \\
+      -c "SELECT token FROM api_token ORDER BY create_time DESC LIMIT 1")
+    .venv/bin/python scripts/seed_demo_data.py            # seed, verify, clean up
+    .venv/bin/python scripts/seed_demo_data.py --keep     # leave dataset + assistant
+
+Environment:
+    RAGFLOW_API_KEY   — required (see the psql recipe above, documented in
+                        docs/usage/ragflow-live-tests.md).
+    RAGFLOW_BASE_URL  — default http://127.0.0.1:9380.
+
+Exit status: 0 on success (prints a ``SEED_OK`` evidence line), 1 on any
+failure (prints ``SEED_FAIL`` with the reason; the cleanup sweep still runs).
 """
-from playwright.sync_api import sync_playwright
+from __future__ import annotations
 
-BASE = "http://localhost:9222"
-EMAIL, PASSWORD = "demo@agents-memory.dev", "Demo123456"
+import argparse
+import os
+import sys
+import time
+import uuid
+
+import httpx
 
 DOCS = {
-"what_is_agents_memory.md": """# What is agents_memory?
+    "what_is_agents_memory.md": """# What is agents_memory?
 
 agents_memory is a self-hosted RAG and agent-memory platform. It wraps a vendored
 RAGFlow engine with a stateful orchestrator that owns memory: checkpoints, long-term
@@ -27,7 +58,7 @@ analyst can close a session and pick the thread up weeks later.
 - record_claim_provenance: attach a citation chain to any conclusion
 - recall_investigation: return a compression (what matters now / decided / open / why)
 """,
-"retrieval_guide.md": """# Retrieval guide
+    "retrieval_guide.md": """# Retrieval guide
 
 ## Chunk templates
 agents_memory ships 15 parser templates: General, Q&A, Resume, Manual, Table,
@@ -42,7 +73,7 @@ weight and top-N, then compare the returned chunks side by side.
 Every chat answer carries citation blocks. Click one to jump to the source chunk
 in the original document.
 """,
-"faq.md": """# FAQ
+    "faq.md": """# FAQ
 
 **How do I invite teammates?** Open Profile > Team and send an invitation.
 
@@ -58,93 +89,201 @@ iframe and widget snippets.
 """,
 }
 
-def api(page, method, path, body=None):
-    """Call the RAGFlow API from inside the page with the Authorization header
-    the frontend itself uses (itsdangerous-signed access token from localStorage)."""
-    return page.evaluate(
-        """async ({method, path, body}) => {
-            const opt = {method, headers: {Authorization: localStorage.getItem('Authorization') || ''}};
-            if (body instanceof FormData) opt.body = body;
-            else if (body !== undefined && method !== 'GET' && method !== 'HEAD') {
-                opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body);
+PARSE_DEADLINE_S = 240.0
+PARSE_POLL_S = 3.0
+
+
+class SeedError(RuntimeError):
+    """Any step of the demo seed failed."""
+
+
+class DemoSeed:
+    """Small stateful runner: every step records what it created for cleanup."""
+
+    def __init__(self, base_url: str, api_key: str) -> None:
+        self._client = httpx.Client(
+            base_url=f"{base_url}/api/v1",
+            headers={"Authorization": f"Bearer {api_key}"},
+            timeout=30.0,
+        )
+        self.dataset_id: str | None = None
+        self.dataset_name: str = ""
+        self.chat_id: str | None = None
+
+    def _check(self, resp: httpx.Response, what: str) -> dict:
+        try:
+            body = resp.json()
+        except ValueError as exc:
+            raise SeedError(f"{what}: HTTP {resp.status_code}, not JSON") from exc
+        if resp.status_code >= 400 or body.get("code") != 0:
+            raise SeedError(f"{what}: HTTP {resp.status_code} {str(body)[:300]}")
+        return body
+
+    def create_dataset(self, name: str) -> str:
+        resp = self._client.post(
+            "/datasets",
+            json={"name": name, "permission": "me"},  # embedding model: tenant default
+        )
+        body = self._check(resp, "create dataset")
+        self.dataset_id = body["data"]["id"]
+        self.dataset_name = name
+        return self.dataset_id
+
+    def upload_documents(self) -> list[str]:
+        assert self.dataset_id is not None
+        ids: list[str] = []
+        for filename, content in DOCS.items():
+            resp = self._client.post(
+                f"/datasets/{self.dataset_id}/documents",
+                files={"file": (filename, content.encode("utf-8"), "text/markdown")},
+            )
+            body = self._check(resp, f"upload {filename}")
+            docs = body.get("data") or []
+            if not docs:
+                raise SeedError(f"upload {filename}: empty response data")
+            ids.append(docs[0]["id"])
+            print(f"uploaded {filename} -> {docs[0]['id']}")
+        return ids
+
+    def parse_and_wait(self, document_ids: list[str]) -> list[dict]:
+        assert self.dataset_id is not None
+        resp = self._client.post(
+            f"/datasets/{self.dataset_id}/documents/parse",
+            json={"document_ids": document_ids},
+        )
+        body = self._check(resp, "parse trigger")
+        if (body.get("data") or {}).get("success_count", 0) < 1:
+            raise SeedError(f"parse trigger: no document accepted ({str(body)[:200]})")
+        print(f"parse triggered for {len(document_ids)} documents")
+
+        deadline = time.monotonic() + PARSE_DEADLINE_S
+        while True:
+            states = self._document_states()
+            terminal = all(d["run"] in ("DONE", "FAIL", "CANCEL") for d in states)
+            if terminal or time.monotonic() >= deadline:
+                return states
+            time.sleep(PARSE_POLL_S)
+
+    def _document_states(self) -> list[dict]:
+        assert self.dataset_id is not None
+        resp = self._client.get(
+            f"/datasets/{self.dataset_id}/documents",
+            params={"page": 1, "page_size": 30},
+        )
+        body = self._check(resp, "list documents")
+        docs = (body.get("data") or {}).get("docs") or []
+        return [
+            {
+                "name": d.get("name", ""),
+                "run": d.get("run", "UNSTART"),
+                "chunk_count": int(d.get("chunk_count") or 0),
             }
-            const r = await fetch(path, opt);
-            let j; try { j = await r.json(); } catch { j = {status: r.status}; }
-            return j;
-        }""",
-        {"method": method, "path": path, "body": body},
+            for d in docs
+        ]
+
+    def create_assistant(self, name: str) -> str:
+        assert self.dataset_id is not None
+        resp = self._client.post(
+            "/chats",
+            json={
+                "name": name,
+                "dataset_ids": [self.dataset_id],
+                "top_n": 6,
+                "similarity_threshold": 0.2,
+                "vector_similarity_weight": 0.3,
+                "prompt_config": {
+                    "system": (
+                        "You are a helpful assistant. Answer based on the knowledge "
+                        "base and cite sources."
+                    ),
+                    "quote": True,
+                },
+            },
+        )
+        body = self._check(resp, "create chat assistant")
+        self.chat_id = body["data"]["id"]
+        return self.chat_id
+
+    def cleanup(self) -> None:
+        """Delete the assistant and dataset this run created; verify the dataset is gone."""
+        if self.chat_id:
+            try:
+                self._client.request("DELETE", "/chats", json={"ids": [self.chat_id]})
+                print(f"deleted chat assistant {self.chat_id}")
+            except Exception as exc:  # cleanup reports, never masks the seed result
+                print(f"WARN chat assistant cleanup failed: {exc}")
+            self.chat_id = None
+        if self.dataset_id:
+            ds_id = self.dataset_id
+            try:
+                resp = self._client.request("DELETE", "/datasets", json={"ids": [ds_id]})
+                if resp.status_code >= 400:
+                    raise SeedError(f"HTTP {resp.status_code}")
+                check = self._client.get("/datasets", params={"name": self.dataset_name})
+                leftover = (check.json().get("data") or []) if check.status_code == 200 else [ds_id]
+                if leftover:
+                    raise SeedError(f"dataset {ds_id} still listed after delete")
+                print(f"deleted demo dataset {ds_id}")
+            except Exception as exc:  # cleanup reports, never masks the seed result
+                print(f"WARN dataset cleanup failed: {exc}")
+            self.dataset_id = None
+
+    def close(self) -> None:
+        self._client.close()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--keep",
+        action="store_true",
+        help="leave the demo dataset and chat assistant in RAGFlow (no cleanup)",
     )
+    args = parser.parse_args()
 
-def form_data(page, pairs, files):
-    fd = page.evaluate_handle(
-        """({pairs, files}) => {
-            const fd = new FormData();
-            for (const [k, v] of Object.entries(pairs)) fd.append(k, v);
-            for (const f of files) fd.append('file', new File([f.content], f.name, {type:'text/markdown'}));
-            return fd;
-        }""",
-        {"pairs": pairs, "files": [{"name": n, "content": c} for n, c in files.items()]},
-    )
-    return fd
+    api_key = os.environ.get("RAGFLOW_API_KEY", "")
+    if not api_key:
+        print("SEED_FAIL: RAGFLOW_API_KEY is not set — source scripts/secrets.sh and "
+              "export it per the recipe in the module docstring")
+        return 1
+    base_url = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
 
-with sync_playwright() as p:
-    b = p.chromium.launch(channel="chrome", headless=True, args=["--no-sandbox"])
-    ctx = b.new_context(viewport={"width": 1600, "height": 900})
-    page = ctx.new_page()
+    nonce = uuid.uuid4().hex[:8]
+    dataset_name = f"demo-seed-{nonce}"
+    assistant_name = f"demo-assistant-{nonce}"
+    print(f"seed run nonce={nonce} base={base_url}")
 
-    page.goto(f"{BASE}/login", wait_until="networkidle")
-    page.fill('input[name="email"]', EMAIL)
-    page.fill('input[name="password"]', PASSWORD)
-    page.click('button[type="submit"]')
-    page.wait_for_timeout(5000)
-    assert "login" not in page.url, "login failed: " + page.url
-    print("logged in via UI")
+    seed = DemoSeed(base_url, api_key)
+    try:
+        ds_id = seed.create_dataset(dataset_name)
+        print(f"dataset created: {ds_id} ({dataset_name})")
 
-    # default embedding model from tenant info (required for kb create)
-    ti = api(page, "GET", "/v1/user/tenant_info")
-    EMBD = ((ti.get("data") or {}).get("tenant") or ti.get("data") or {}).get("embd_id")
-    assert EMBD, f"tenant has no embd_id: {str(ti)[:200]}"
-    print("embedding:", EMBD)
+        doc_ids = seed.upload_documents()
+        states = seed.parse_and_wait(doc_ids)
+        for state in states:
+            print(f"parse state: {state['name']} run={state['run']} "
+                  f"chunks={state['chunk_count']}")
+        failed = [s for s in states if s["run"] != "DONE" or s["chunk_count"] < 1]
+        if failed:
+            raise SeedError(f"documents not DONE with chunks: {failed}")
+        if sorted(s["name"] for s in states) != sorted(DOCS):
+            raise SeedError(f"unexpected document set: {sorted(s['name'] for s in states)}")
 
-    r = api(page, "POST", "/v1/kb/create", {"name": "Product Handbook", "description": "Demo knowledge base for agents_memory", "language": "English", "permission": "team", "embd_id": EMBD})
-    assert r.get("code") == 0, r
-    KB = r["data"]["kb_id"]
-    print("kb created:", KB)
+        chat_id = seed.create_assistant(assistant_name)
+        print(f"chat assistant created: {chat_id} ({assistant_name})")
 
-    fd = form_data(page, {"kb_id": KB}, DOCS)
-    r = page.evaluate(
-        """async (fd) => {
-            const r = await fetch('/v1/document/upload', {method:'POST', body: fd,
-                headers: {Authorization: localStorage.getItem('Authorization') || ''}});
-            return await r.json();
-        }""",
-        fd,
-    )
-    assert r.get("code") == 0, r
-    doc_ids = [d["id"] for d in r["data"]]
-    print("docs uploaded:", doc_ids)
+        print(f"SEED_OK nonce={nonce} dataset={ds_id} documents={len(states)} "
+              f"chunks={sum(s['chunk_count'] for s in states)} chat={chat_id} "
+              f"cleanup={'skipped (--keep)' if args.keep else 'pending'}")
+    except SeedError as exc:
+        print(f"SEED_FAIL: {exc}")
+        return 1
+    finally:
+        if not args.keep:
+            seed.cleanup()
+        seed.close()
+    return 0
 
-    r = api(page, "POST", "/v1/document/run", {"doc_ids": doc_ids, "run": 1})
-    print("parse trigger:", r.get("code"), r.get("message", ""))
 
-    import time
-    for _ in range(60):
-        r = api(page, "GET", f"/v1/document/list?kb_id={KB}&page_size=30")
-        docs = (r.get("data") or {}).get("docs") or []
-        if docs and all((d.get("progress") or 0) >= 1 for d in docs):
-            print("parsed:", [(d["name"], d.get("chunk_num")) for d in docs])
-            break
-        time.sleep(3)
-    else:
-        print("WARN parse unfinished:", [(d["name"], d.get("progress")) for d in docs])
-
-    r = api(page, "POST", "/v1/dialog/set_dialog", {
-        "name": "Product Assistant", "kb_ids": [KB],
-        "description": "Answers from the Product Handbook", "language": "English",
-        "top_n": 6, "similarity_threshold": 0.2, "vector_similarity_weight": 0.3,
-        "prompt_config": {"system": "You are a helpful assistant. Answer based on the knowledge base and cite sources.", "parameters": []},
-    })
-    print("dialog create:", r.get("code"), str(r)[:150])
-    DIA = r["data"]["id"] if isinstance(r.get("data"), dict) else (r["data"][0]["id"] if r.get("data") else None)
-    print("SEED_OK kb=%s dialog=%s" % (KB, DIA))
-    b.close()
+if __name__ == "__main__":
+    sys.exit(main())

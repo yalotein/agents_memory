@@ -4,29 +4,31 @@ Demo Agent - 用于真实多智能体测试的轻量级 Agent
 这是一个简化版的 Agent 实现，用于测试 A2A 通信和记忆层功能。
 """
 
-import os
 import logging
-from typing import Optional, Dict, Any, List, Set
-from datetime import datetime, timezone
+import os
+from datetime import UTC, datetime
+from typing import Any
 
+import httpx
 import uvicorn
+import yaml
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-import httpx
-import yaml
 
-# Canonical A2A skill list lives in extensions/a2a/skills.py — single source of
-# truth for the /a2a/skills response. We try the package import first (when the
-# repo root is on sys.path, e.g. under pytest), then fall back to a direct file
-# load so the agent still works when baked into the container at /app/main.py
-# (where the extensions package is not importable).
+# Canonical A2A skill list lives in extensions/testing/a2a_skills_contract.py
+# (test-only module) — single source of truth for the /a2a/skills response. We
+# try the package import first (when the repo root is on sys.path, e.g. under
+# pytest), then fall back to a direct file load so the agent still works when
+# baked into the container at /app/main.py (where the extensions package is
+# not importable).
 try:  # pragma: no cover - import-path shim
-    from extensions.a2a.skills import get_demo_a2a_skills
+    from extensions.testing.a2a_skills_contract import get_demo_a2a_skills
 except Exception:  # pragma: no cover - container fallback
 
-    def get_demo_a2a_skills() -> List[Dict[str, Any]]:
-        """Fallback canonical skill list (kept in sync with extensions/a2a/skills.py)."""
+    def get_demo_a2a_skills() -> list[dict[str, Any]]:
+        """Fallback canonical skill list (kept in sync with
+        extensions/testing/a2a_skills_contract.py)."""
         return [
             {
                 "name": "chat",
@@ -87,7 +89,7 @@ class Message(BaseModel):
 
     role: str
     content: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class A2ARequest(BaseModel):
@@ -95,9 +97,9 @@ class A2ARequest(BaseModel):
 
     agent_type: str
     action: str
-    params: Dict[str, Any] = Field(default_factory=dict)
-    context: Dict[str, Any] = Field(default_factory=dict)
-    request_id: Optional[str] = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    context: dict[str, Any] = Field(default_factory=dict)
+    request_id: str | None = None
 
 
 class A2AResponse(BaseModel):
@@ -105,19 +107,19 @@ class A2AResponse(BaseModel):
 
     request_id: str
     status: str  # "success" or "failed"
-    data: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
-    trace_id: Optional[str] = None
+    data: dict[str, Any] | None = None
+    error: str | None = None
+    trace_id: str | None = None
     agent_id: str = AGENT_ID
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
 class ChatRequest(BaseModel):
     """聊天请求"""
 
     message: str
-    session_id: Optional[str] = None
-    user_id: Optional[str] = None
+    session_id: str | None = None
+    user_id: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -126,8 +128,8 @@ class ChatResponse(BaseModel):
     reply: str
     agent_id: str = AGENT_ID
     agent_name: str = AGENT_NAME
-    session_id: Optional[str] = None
-    trace_id: Optional[str] = None
+    session_id: str | None = None
+    trace_id: str | None = None
 
 
 # ============== Agent 状态管理 ==============
@@ -145,23 +147,23 @@ class AgentState:
         # restart/redeploy, and is not shared across replicas. It exists only to
         # give the demo agent short-term context within a single run; durable
         # memory is the orchestrator's Supabase-backed store, not this dict.
-        self.memory: Dict[str, list[Message]] = {}  # session_id -> messages
-        self.other_agents: Dict[str, Dict[str, Any]] = {}
+        self.memory: dict[str, list[Message]] = {}  # session_id -> messages
+        self.other_agents: dict[str, dict[str, Any]] = {}
         # Per-caller auth + ACL state (populated by _load_config()).
         # caller_agent_id -> expected X-Agent-API-Key (constant-time compared).
-        self.caller_keys: Dict[str, str] = {}
+        self.caller_keys: dict[str, str] = {}
         # caller_agent_ids permitted to call THIS agent (empty set => allow any
         # caller with a valid key, i.e. ACL not configured).
-        self.allowed_callers: Set[str] = set()
+        self.allowed_callers: set[str] = set()
         # Optional action-level allowlist for THIS agent. None => all actions
         # allowed (no regression); a set => only those actions are permitted.
-        self.allowed_actions: Optional[Set[str]] = None
+        self.allowed_actions: set[str] | None = None
         # Whether an ACL section was present in config (drives 403 enforcement).
         self.acl_configured: bool = False
         self._load_config()
 
     @staticmethod
-    def _env_key_for(agent_id: str) -> Optional[str]:
+    def _env_key_for(agent_id: str) -> str | None:
         """Return the per-agent API key from the environment, if set.
 
         Mapping: ``agent_alpha`` -> ``A2A_ALPHA_KEY`` (suffix after the leading
@@ -169,7 +171,7 @@ class AgentState:
         scheme). Falls back to the bare ``<AGENT_ID-upper>`` form for ids that
         do not use the ``agent_`` prefix.
         """
-        suffix = agent_id[len("agent_") :] if agent_id.startswith("agent_") else agent_id
+        suffix = agent_id.removeprefix("agent_")
         candidates = [f"A2A_{suffix.upper()}_KEY", f"A2A_{agent_id.upper()}_KEY"]
         for name in candidates:
             val = os.getenv(name)
@@ -184,7 +186,7 @@ class AgentState:
         own_key = self._env_key_for(self.agent_id) or os.getenv("A2A_API_KEY", A2A_API_KEY)
         self.caller_keys = {self.agent_id: own_key}
 
-        config: Dict[str, Any] = {}
+        config: dict[str, Any] = {}
         try:
             with open(A2A_CONFIG_PATH) as f:
                 config = yaml.safe_load(f) or {}
@@ -324,7 +326,7 @@ class A2AClient:
         self.timeout = 30.0
 
     async def call(
-        self, target_agent: str, action: str, params: Dict[str, Any], trace_id: Optional[str] = None
+        self, target_agent: str, action: str, params: dict[str, Any], trace_id: str | None = None
     ) -> A2AResponse:
         """调用另一个 Agent"""
         if target_agent not in agent_state.other_agents:
@@ -375,7 +377,7 @@ app = FastAPI(
 # ============== 处理器逻辑 ==============
 
 
-async def process_message(message: str, session_id: str, trace_id: Optional[str] = None) -> str:
+async def process_message(message: str, session_id: str, trace_id: str | None = None) -> str:
     """处理消息并生成回复"""
     # 添加到记忆
     agent_state.add_message(session_id, "user", message)
@@ -480,7 +482,7 @@ async def a2a_call(
     agent_api_key: str = Header(..., alias="X-Agent-API-Key"),
     request_id: str = Header(..., alias="X-Request-ID"),
     caller_agent: str = Header(..., alias="X-Caller-Agent"),
-    trace_id: Optional[str] = Header(None, alias="X-Trace-ID"),
+    trace_id: str | None = Header(None, alias="X-Trace-ID"),
 ):
     """A2A 调用端点"""
     logger.info(f"[A2A In] {caller_agent} -> {AGENT_ID}: action={request.action}")
@@ -542,7 +544,7 @@ async def a2a_call(
 
         return A2AResponse(request_id=request_id, status="success", data=data, trace_id=trace_id)
     except Exception as e:
-        logger.error(f"[A2A] Error: {e}", exc_info=True)
+        logger.exception("[A2A] request failed")
         return A2AResponse(request_id=request_id, status="failed", error=str(e), trace_id=trace_id)
 
 
@@ -561,8 +563,9 @@ async def list_skills():
     """列出所有可用 Skills.
 
     The skill list is derived from the single source of truth in
-    extensions/a2a/skills.py (get_demo_a2a_skills) rather than hardcoded here,
-    so there is exactly one place to edit when the A2A action set changes.
+    extensions/testing/a2a_skills_contract.py (get_demo_a2a_skills) rather
+    than hardcoded here, so there is exactly one place to edit when the A2A
+    action set changes.
     """
     return {
         "agent_id": agent_state.agent_id,
@@ -610,5 +613,5 @@ async def shutdown():
 # ============== 主程序入口 ==============
 
 if __name__ == "__main__":
-    port = int(os.getenv("AGENT_PORT", 8000))
+    port = int(os.getenv("AGENT_PORT", "8000"))
     uvicorn.run(app, host="0.0.0.0", port=port, log_level=LOG_LEVEL.lower())

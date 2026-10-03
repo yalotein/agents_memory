@@ -1,4 +1,51 @@
-"""``am`` CLI — thin owner/integrator wrapper over the memory core (T5) + login (T4)."""
+"""``am`` CLI — thin owner/integrator wrapper over the memory core (T5) + login (T4).
+
+The repo-backed verbs resolve the same ``sk_am_`` API-key identity as the MCP
+server and delegate to the same :class:`~extensions.memory.repo.MemoryRepo`
+methods, so the CLI carries the MCP contract verbatim: the
+``--since``/``--until`` window flags are the repo's half-open ``[since, until)``
+UTC contract (the CLI never parses time itself — it delegates to
+:func:`extensions.memory.repo._parse_time_window`), and ``recall --cross-scope``
+mirrors the MCP ``recall(cross_scope=true)`` opt-in. Every memory verb the CLI
+exposes (``start`` / ``ruled-out`` / ``recall`` / ``investigations`` /
+``redact-quote`` / ``remember`` / ``forget``) is a thin delegation to the repo —
+no transport of its own.
+
+The auth verbs have two planes:
+
+* ``login`` / ``logout`` / ``keys list|revoke`` (without ``--local``) talk to the
+  orchestrator over HTTP (Phase 4 one-tap login), and
+* ``keys mint --local`` / ``keys list --local`` / ``keys revoke --local`` are the
+  Postgres-native bootstrap (2026-09-27): they manage ``sk_am_`` keys **directly
+  over** ``AGENTS_MEMORY_DSN`` through :mod:`extensions.memory.keymint` — no
+  orchestrator, no Supabase. The ``--identity`` string becomes ``sub`` (with
+  ``tenant = user = sub``, the same identity semantics provisioned keys carry).
+
+The team admin verbs (2026-09-28, M1) are a third, local-DSN-only plane:
+``teams create / list / members / add-member / remove-member`` manage the 0005
+``teams`` + ``memberships`` tables **directly over** ``AGENTS_MEMORY_DSN``
+through :mod:`extensions.memory.teams` — owner-authenticated management per
+design §5 T12, so removing a team's last owner is rejected. ``teams
+retention set|enforce`` (M6) extend that plane through
+:mod:`extensions.memory.retention`: the owner-gated 0008
+``team_policies`` upsert, and the bounded-batch enforce loop that purges
+expired team memories from the store AND the derived RAGFlow index with a
+surviving audit trail. ``keys mint --team <id>`` mints a team key
+(``tenant=team, user=identity, tenant_origin='team'``) for an identity with
+a live membership; a missing membership collapses to the same closed
+``NOT_FOUND`` envelope the ``KeyResolver`` membership exchange raises, never
+a team-existence signal (T2).
+
+The repo verbs also accept ``--team <id>`` (M3): client-side key selection,
+not a wire change (design §3/§6). The CLI reads the local team-key keyring
+(``~/.config/agents_memory/team_keys.json``, override
+``$AGENTS_MEMORY_TEAM_KEYRING`` — a JSON map of team id to ``sk_am_`` key)
+and presents the key stored for the given team id; the server sees an
+ordinary key presentation and the resolver exchange applies as usual.
+Without ``--team`` the default resolution (``--api-key``, then
+``$AGENTS_MEMORY_API_KEY``, then ``$AGENTS_MEMORY_DEMO_KEY``) is unchanged.
+A team id with no keyring entry collapses to a closed ``NOT_FOUND`` envelope.
+"""
 
 from __future__ import annotations
 
@@ -6,30 +53,48 @@ import argparse
 import getpass
 import json
 import os
+import re
 import stat
 import sys
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
 import httpx
+import sqlalchemy as sa
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as SATimeoutError
 
 from extensions.auth.apikey import AuthError
 
+from . import db, keymint, retention, teams
 from ._dsn import APP_DSN_ENV, resolve_dsn
+from .envelope import auth_envelope as _auth_envelope
 from .errors import MemoryError, MemoryErrorCode, MemoryErrorDetail, MemoryStoreUnavailable
+from .ragflow_index import RagflowIndex
 from .recall import load_llm_config
-from .repo import MemoryRepo, Scope
+from .repo import MemoryRepo, _parse_time_window
+from .scopes import scope_for
 from .server import API_KEY_ENV, KeyResolver
 
 DEMO_KEY_ENV = "AGENTS_MEMORY_DEMO_KEY"
 ORCHESTRATOR_URL_ENV = "AGENTS_MEMORY_ORCHESTRATOR_URL"
 ORCHESTRATOR_URL_DEFAULT = "http://127.0.0.1:8009"
 CREDENTIALS_PATH_ENV = "AGENTS_MEMORY_CREDENTIALS"
+TEAM_KEYRING_PATH_ENV = "AGENTS_MEMORY_TEAM_KEYRING"
 
 _EXIT_UNEXPECTED = 1
 _EXIT_AUTH = 2
 _EXIT_BAD_REQUEST = 3
 _EXIT_STORE_UNAVAILABLE = 4
+
+# Local-key identity contract (keys * --local): enough for emails, GoTrue-style
+# UUID subs, and agent names, while staying safe in SQL params, JSON envelopes,
+# and logs.
+_IDENTITY_MAX_LEN = 128
+_IDENTITY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]*$")
 
 
 def _repo_from_env() -> MemoryRepo:
@@ -46,6 +111,20 @@ def _parser() -> argparse.ArgumentParser:
         help=f"API key. Defaults to ${API_KEY_ENV}, then ${DEMO_KEY_ENV}.",
     )
 
+    # Repo verbs only: --team selects among locally configured keys (the
+    # team-key keyring), so it must not leak onto the login/logout/keys/teams
+    # admin verbs, which take no memory-scope key.
+    memory = argparse.ArgumentParser(add_help=False, parents=[common])
+    memory.add_argument(
+        "--team",
+        default=None,
+        help="Client-side key selection: present the locally configured key "
+        "whose tenant is this team id, read from the team-key keyring "
+        "(~/.config/agents_memory/team_keys.json; override with "
+        f"${TEAM_KEYRING_PATH_ENV}). Mutually exclusive with --api-key; "
+        "without it the default key applies.",
+    )
+
     parser = argparse.ArgumentParser(
         prog="am",
         description="agents_memory CLI",
@@ -55,18 +134,53 @@ def _parser() -> argparse.ArgumentParser:
 
     investigations = sub.add_parser(
         "investigations",
-        parents=[common],
+        parents=[memory],
         help="List investigations visible to the resolved API-key identity.",
+    )
+    investigations.add_argument(
+        "--since",
+        default=None,
+        help="Half-open window start (ISO-8601, inclusive; naive = UTC). Only "
+        "investigations with in-window activity are listed.",
+    )
+    investigations.add_argument(
+        "--until",
+        default=None,
+        help="Half-open window end (ISO-8601, exclusive; naive = UTC).",
     )
     investigations.add_argument("--json", action="store_true", help="Print raw JSON.")
     investigations.set_defaults(func=_cmd_investigations)
 
     recall = sub.add_parser(
         "recall",
-        parents=[common],
-        help="Recall a compressed investigation slice.",
+        parents=[memory],
+        help="Recall a compressed investigation slice (by id), or with "
+        "--cross-scope, memories across every namespace/thread you own.",
     )
-    recall.add_argument("investigation_id")
+    recall.add_argument(
+        "investigation_id",
+        nargs="?",
+        default=None,
+        help="Investigation id to recall. Omit it (and pass --cross-scope) to "
+        "recall memories across all your namespaces/threads instead.",
+    )
+    recall.add_argument(
+        "--since",
+        default=None,
+        help="Half-open window start (ISO-8601, inclusive; naive = UTC).",
+    )
+    recall.add_argument(
+        "--until",
+        default=None,
+        help="Half-open window end (ISO-8601, exclusive; naive = UTC).",
+    )
+    recall.add_argument(
+        "--cross-scope",
+        action="store_true",
+        help="Opt in to recalling across ALL of this identity's namespaces and "
+        "threads (the MCP recall(cross_scope=true) contract: never crosses the "
+        "tenant/user boundary). Mutually exclusive with an investigation id.",
+    )
     recall.add_argument("--json", action="store_true", help="Print raw JSON.")
     recall.add_argument(
         "--narrate",
@@ -74,6 +188,95 @@ def _parser() -> argparse.ArgumentParser:
         help="Prefer the configured LLM narrative path when available.",
     )
     recall.set_defaults(func=_cmd_recall)
+
+    redact = sub.add_parser(
+        "redact-quote",
+        parents=[memory],
+        help="Redact the stored quote behind one provenance citation (PII removal).",
+    )
+    redact.add_argument(
+        "provenance_id",
+        help="The provenance id returned by record_claim_provenance / provenance_for.",
+    )
+    redact.add_argument(
+        "--investigation",
+        default=None,
+        help="The investigation id the provenance belongs to. Required: it scopes "
+        "the redaction to your identity (another user's id is NOT_FOUND).",
+    )
+    redact.add_argument("--json", action="store_true", help="Print raw JSON.")
+    redact.set_defaults(func=_cmd_redact_quote)
+
+    start = sub.add_parser(
+        "start",
+        parents=[memory],
+        help="Open a new investigation (mints the UUID) or resume an existing one.",
+    )
+    start.add_argument(
+        "--title",
+        default=None,
+        help="Human title for a new investigation.",
+    )
+    start.add_argument(
+        "--investigation-id",
+        default=None,
+        help="Existing UUID to resume (idempotent re-open). Omit to mint a new one.",
+    )
+    start.add_argument("--json", action="store_true", help="Print raw JSON.")
+    start.set_defaults(func=_cmd_start)
+
+    ruled_out = sub.add_parser(
+        "ruled-out",
+        parents=[memory],
+        help="List the directions already eliminated in an investigation, with reasons.",
+    )
+    ruled_out.add_argument(
+        "investigation_id",
+        help="Investigation id to list ruled-out directions for.",
+    )
+    ruled_out.add_argument("--json", action="store_true", help="Print raw JSON.")
+    ruled_out.set_defaults(func=_cmd_ruled_out)
+
+    remember = sub.add_parser(
+        "remember",
+        parents=[memory],
+        help="Store a durable general memory (note, preference, decision, …).",
+    )
+    remember.add_argument("text", help="The memory content.")
+    remember.add_argument(
+        "--kind",
+        default="note",
+        help="note|preference|fact|episode|decision|summary (default: note).",
+    )
+    remember.add_argument(
+        "--namespace",
+        default="default",
+        help="Memory namespace, e.g. 'project-x' (default: 'default').",
+    )
+    remember.add_argument(
+        "--thread",
+        default="default",
+        help="Memory thread id (default: 'default').",
+    )
+    remember.add_argument(
+        "--tags",
+        type=_json_object,
+        default=None,
+        help="JSON object of tags, e.g. '{\"team\": \"wedge\"}'.",
+    )
+    remember.add_argument("--json", action="store_true", help="Print raw JSON.")
+    remember.set_defaults(func=_cmd_remember)
+
+    forget = sub.add_parser(
+        "forget",
+        parents=[memory],
+        help="Soft-delete a memory: mark forgotten and redact its content.",
+    )
+    forget.add_argument("memory_id", help="The memory id returned by remember/recall.")
+    forget.add_argument("--namespace", default="default", help="The memory's namespace.")
+    forget.add_argument("--thread", default="default", help="The memory's thread id.")
+    forget.add_argument("--json", action="store_true", help="Print raw JSON.")
+    forget.set_defaults(func=_cmd_forget)
 
     login = sub.add_parser(
         "login",
@@ -111,10 +314,53 @@ def _parser() -> argparse.ArgumentParser:
     )
     keys_sub = keys.add_subparsers(dest="keys_command")
 
+    keys_mint = keys_sub.add_parser(
+        "mint",
+        parents=[common],
+        help="Mint a new sk_am_ key directly over AGENTS_MEMORY_DSN "
+        "(Postgres-native bootstrap: no orchestrator, no Supabase).",
+    )
+    keys_mint.add_argument(
+        "--local",
+        action="store_true",
+        help="Required. Mint locally over AGENTS_MEMORY_DSN via keymint.",
+    )
+    keys_mint.add_argument(
+        "--identity",
+        default=None,
+        help="Local identity the key belongs to; becomes sub "
+        "(tenant=user=sub), matching provisioned-key identity semantics.",
+    )
+    keys_mint.add_argument(
+        "--team",
+        default=None,
+        help="With --local: mint a team key for this team id instead of a "
+        "personal key. The --identity must have a live membership in the "
+        "team (design §4.3); the failure envelope is the resolver's "
+        "NOT_FOUND, never a team-existence signal (T2).",
+    )
+    keys_mint.add_argument("--label", default=None, help="Audit label for the key.")
+    keys_mint.add_argument(
+        "--host", default=None, help="Optional host label to record against the key."
+    )
+    keys_mint.add_argument("--json", action="store_true", help="Print raw JSON.")
+    keys_mint.set_defaults(func=_cmd_keys_mint)
+
     keys_list = keys_sub.add_parser(
         "list",
         parents=[common],
-        help="List provisioned API keys for the logged-in user.",
+        help="List provisioned API keys for the logged-in user (or --local identity).",
+    )
+    keys_list.add_argument(
+        "--local",
+        action="store_true",
+        help="List keys directly over AGENTS_MEMORY_DSN for --identity "
+        "(no orchestrator needed).",
+    )
+    keys_list.add_argument(
+        "--identity",
+        default=None,
+        help="With --local: the identity (sub) whose keys are listed.",
     )
     keys_list.add_argument(
         "--include-revoked",
@@ -127,7 +373,18 @@ def _parser() -> argparse.ArgumentParser:
     keys_revoke = keys_sub.add_parser(
         "revoke",
         parents=[common],
-        help="Revoke provisioned API keys.",
+        help="Revoke provisioned API keys (or --local identity keys).",
+    )
+    keys_revoke.add_argument(
+        "--local",
+        action="store_true",
+        help="Revoke keys directly over AGENTS_MEMORY_DSN for --identity "
+        "(no orchestrator needed).",
+    )
+    keys_revoke.add_argument(
+        "--identity",
+        default=None,
+        help="With --local: the identity (sub) whose keys are revoked.",
     )
     key_target = keys_revoke.add_mutually_exclusive_group(required=True)
     key_target.add_argument(
@@ -141,6 +398,198 @@ def _parser() -> argparse.ArgumentParser:
         help="The specific key id to revoke.",
     )
     keys_revoke.set_defaults(func=_cmd_keys_revoke)
+
+    teams_parser = sub.add_parser(
+        "teams",
+        parents=[common],
+        help="Manage teams and memberships (local-DSN admin over "
+        "AGENTS_MEMORY_DSN; design §5 T12 guards the last owner).",
+    )
+    teams_sub = teams_parser.add_subparsers(dest="teams_command")
+
+    teams_create = teams_sub.add_parser(
+        "create",
+        parents=[common],
+        help="Create a team and the creator's owner membership in one "
+        "transaction, printing the new team id.",
+    )
+    teams_create.add_argument(
+        "--local",
+        action="store_true",
+        help="Required. Create the team directly over AGENTS_MEMORY_DSN "
+        "(no orchestrator/Supabase).",
+    )
+    teams_create.add_argument(
+        "--name", default=None, help="Display name for the new team."
+    )
+    teams_create.add_argument(
+        "--created-by",
+        default=None,
+        help="Creator's sub (validated like --identity); becomes the team's "
+        "first owner membership.",
+    )
+    teams_create.add_argument("--json", action="store_true", help="Print raw JSON.")
+    teams_create.set_defaults(func=_cmd_teams_create)
+
+    teams_list = teams_sub.add_parser(
+        "list",
+        parents=[common],
+        help="List all teams (tenant, display name, created_at, member count).",
+    )
+    teams_list.add_argument(
+        "--local",
+        action="store_true",
+        help="Required. List teams directly over AGENTS_MEMORY_DSN "
+        "(no orchestrator/Supabase).",
+    )
+    teams_list.add_argument("--json", action="store_true", help="Print raw JSON.")
+    teams_list.set_defaults(func=_cmd_teams_list)
+
+    teams_members = teams_sub.add_parser(
+        "members",
+        parents=[common],
+        help="List the memberships of one team (user_id, role, created_at).",
+    )
+    teams_members.add_argument(
+        "team", help="The team id ('team_' + 32 lowercase hex chars)."
+    )
+    teams_members.add_argument(
+        "--local",
+        action="store_true",
+        help="Required. Read memberships directly over AGENTS_MEMORY_DSN "
+        "(no orchestrator/Supabase).",
+    )
+    teams_members.add_argument("--json", action="store_true", help="Print raw JSON.")
+    teams_members.set_defaults(func=_cmd_teams_members)
+
+    teams_add = teams_sub.add_parser(
+        "add-member",
+        parents=[common],
+        help="Grant a membership in a team (--role owner|member).",
+    )
+    teams_add.add_argument(
+        "team", help="The team id ('team_' + 32 lowercase hex chars)."
+    )
+    teams_add.add_argument(
+        "--user", default=None, help="The member's sub (the membership user_id)."
+    )
+    teams_add.add_argument(
+        "--role",
+        choices=["owner", "member"],
+        default="member",
+        help="Membership role to grant (default: member).",
+    )
+    teams_add.add_argument(
+        "--created-by",
+        default=None,
+        help="Granting operator's sub (recorded as the membership's "
+        "created_by audit column).",
+    )
+    teams_add.add_argument(
+        "--local",
+        action="store_true",
+        help="Required. Grant the membership directly over "
+        "AGENTS_MEMORY_DSN (no orchestrator/Supabase).",
+    )
+    teams_add.add_argument("--json", action="store_true", help="Print raw JSON.")
+    teams_add.set_defaults(func=_cmd_teams_add_member)
+
+    teams_remove = teams_sub.add_parser(
+        "remove-member",
+        parents=[common],
+        help="Delete a membership. Refuses to remove the team's last owner "
+        "(design §5 T12).",
+    )
+    teams_remove.add_argument(
+        "team", help="The team id ('team_' + 32 lowercase hex chars)."
+    )
+    teams_remove.add_argument(
+        "--user", default=None, help="The member's sub to remove."
+    )
+    teams_remove.add_argument(
+        "--removed-by",
+        default=None,
+        help="Removing operator's sub (recorded as the revoke event's actor "
+        "in the membership audit trail).",
+    )
+    teams_remove.add_argument(
+        "--local",
+        action="store_true",
+        help="Required. Delete the membership directly over "
+        "AGENTS_MEMORY_DSN (no orchestrator/Supabase).",
+    )
+    teams_remove.add_argument("--json", action="store_true", help="Print raw JSON.")
+    teams_remove.set_defaults(func=_cmd_teams_remove_member)
+
+    teams_retention = teams_sub.add_parser(
+        "retention",
+        parents=[common],
+        help="Manage a team's retention policy: memories AND team corpus "
+        "documents older than the policy window are purged when enforcement "
+        "runs (memories from the store + derived RAGFlow index; corpus "
+        "documents from the team RAGFlow dataset).",
+    )
+    teams_retention_sub = teams_retention.add_subparsers(dest="retention_command")
+
+    teams_retention_set = teams_retention_sub.add_parser(
+        "set",
+        parents=[common],
+        help="Set the team's retention window (owner-gated). Upserts the "
+        "0008 team_policies row: only a team OWNER may set it (T2 closed "
+        "NOT_FOUND otherwise).",
+    )
+    teams_retention_set.add_argument(
+        "team", help="The team id ('team_' + 32 lowercase hex chars)."
+    )
+    teams_retention_set.add_argument(
+        "--days",
+        type=int,
+        default=None,
+        help="Retention window in days (positive integer). Memories older "
+        "than this are purged on enforce.",
+    )
+    teams_retention_set.add_argument(
+        "--by",
+        default=None,
+        help="Operator's sub; must be a team OWNER (recorded as the "
+        "policy's set_by).",
+    )
+    teams_retention_set.add_argument(
+        "--local",
+        action="store_true",
+        help="Required. Set the policy directly over AGENTS_MEMORY_DSN "
+        "(no orchestrator/Supabase).",
+    )
+    teams_retention_set.add_argument("--json", action="store_true", help="Print raw JSON.")
+    teams_retention_set.set_defaults(func=_cmd_teams_retention_set)
+
+    teams_retention_enforce = teams_retention_sub.add_parser(
+        "enforce",
+        parents=[common],
+        help="Purge memories older than the team's retention window — "
+        "index copy first, then the store row, then the audit events — and "
+        "team corpus documents whose RAGFlow create_time outlives the same "
+        "window (document delete first, then the audit event; the dataset "
+        "always survives). Bounded committing batches; safe to rerun "
+        "(idempotent).",
+    )
+    teams_retention_enforce.add_argument(
+        "team", help="The team id ('team_' + 32 lowercase hex chars)."
+    )
+    teams_retention_enforce.add_argument(
+        "--by",
+        default=None,
+        help="Operator's sub (recorded as the actor in the run's audit "
+        "summary).",
+    )
+    teams_retention_enforce.add_argument(
+        "--local",
+        action="store_true",
+        help="Required. Enforce directly over AGENTS_MEMORY_DSN "
+        "(no orchestrator/Supabase).",
+    )
+    teams_retention_enforce.add_argument("--json", action="store_true", help="Print raw JSON.")
+    teams_retention_enforce.set_defaults(func=_cmd_teams_retention_enforce)
 
     return parser
 
@@ -157,16 +606,18 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 0
 
-    # login/logout/keys do NOT need a repo: they talk to the orchestrator over
-    # HTTP. Branch early so a missing AGENTS_MEMORY_DSN doesn't block login.
-    if args.command in {"login", "logout", "keys"}:
+    # login/logout/keys/teams do NOT build a repo: login/logout talk to the
+    # orchestrator over HTTP, and keys --local / teams * open their own
+    # committing connection over AGENTS_MEMORY_DSN. Branch early so a missing
+    # AGENTS_MEMORY_DSN doesn't block login.
+    if args.command in {"login", "logout", "keys", "teams"}:
         try:
             return int(args.func(args))
         except MemoryError as exc:
             return _emit_error(exc.to_envelope())
         except AuthError as exc:
             return _emit_error(_auth_envelope(exc))
-        except Exception as exc:  # noqa: BLE001 - closed CLI envelope, never traceback
+        except Exception as exc:
             detail = MemoryErrorDetail(
                 code=MemoryErrorCode.INTERNAL_ERROR,
                 message=f"unexpected memory error: {type(exc).__name__}: {exc}",
@@ -184,7 +635,7 @@ def main(argv: list[str] | None = None) -> int:
         return _emit_error(_auth_envelope(exc))
     except MemoryError as exc:
         return _emit_error(exc.to_envelope())
-    except Exception as exc:  # noqa: BLE001 - closed CLI envelope, never traceback
+    except Exception as exc:
         detail = MemoryErrorDetail(
             code=MemoryErrorCode.INTERNAL_ERROR,
             message=f"unexpected memory error: {type(exc).__name__}: {exc}",
@@ -200,13 +651,63 @@ def main(argv: list[str] | None = None) -> int:
 # --------------------------------------------------------------------------- #
 
 
+def _json_object(raw: str) -> dict[str, Any]:
+    """argparse type for a JSON object flag (``--tags``)."""
+    try:
+        value = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise argparse.ArgumentTypeError(f"invalid JSON object: {exc}") from exc
+    if not isinstance(value, dict):
+        raise argparse.ArgumentTypeError("expected a JSON object, e.g. '{\"team\": \"wedge\"}'")
+    return value
+
+
+def _check_window(since: str | None, until: str | None) -> None:
+    """Validate ``--since``/``--until`` by delegating to the repo's window parser.
+
+    The CLI never parses time itself: :func:`extensions.memory.repo._parse_time_window`
+    owns the half-open ``[since, until)`` UTC contract shared with the MCP
+    surface (``since`` inclusive, ``until`` exclusive; naive values read as UTC),
+    so a malformed or empty/reversed window raises the same field-tagged
+    :class:`ValidationError` the MCP tools return. The original strings are then
+    passed through to the repo verb, which re-parses them identically for SQL.
+    """
+    _parse_time_window(since, until)
+
+
+def _is_investigation_row(row: dict[str, Any]) -> bool:
+    """True when a ``list_investigations`` row is a real investigation scope.
+
+    General-memory event groups (deterministic uuid5 group ids for non-
+    ``investigation`` namespaces) surface from the repo listing as title-less
+    rows with zero finding/ruled-out/provenance counts; they are memory, not
+    investigations, so the CLI drops them here. Edge case: an investigation
+    started WITHOUT a title and with nothing recorded yet looks identical at
+    this layer and is filtered too — the durable fix is a namespace filter in
+    ``repo.list_investigations`` (tracked for the repo owner; see the report).
+    """
+    return bool(row.get("title")) or any(
+        int(row.get(name) or 0) > 0
+        for name in ("finding_count", "ruled_out_count", "provenance_count")
+    )
+
+
 def _cmd_investigations(
     args: argparse.Namespace,
     repo: MemoryRepo,
     resolver: KeyResolver,
 ) -> int:
     ident = resolver.resolve(_presented_key(args))
-    rows = repo.list_investigations(tenant=ident.tenant, user_id=ident.user)
+    _check_window(args.since, args.until)
+    rows = repo.list_investigations(
+        # Listing precedes id selection: the scope's namespace/thread are a
+        # neutral placeholder; under a team key the shared scope lists the
+        # whole team's investigations (design §4.4).
+        scope_for(ident, namespace="default", thread_id="default"),
+        since=args.since,
+        until=args.until,
+    )
+    rows = [row for row in rows if _is_investigation_row(row)]
     if args.json:
         _print_json(rows)
     else:
@@ -220,15 +721,44 @@ def _cmd_recall(
     resolver: KeyResolver,
 ) -> int:
     ident = resolver.resolve(_presented_key(args))
+    _check_window(args.since, args.until)
+
+    if args.cross_scope:
+        if args.investigation_id:
+            raise MemoryError(
+                message="pass either an investigation_id or --cross-scope, not both",
+                code=MemoryErrorCode.VALIDATION_ERROR,
+                details={"field": "cross_scope"},
+            )
+        # MCP recall(cross_scope=true) parity: union every namespace/thread this
+        # identity owns. The (tenant, user) conditions are always enforced, so
+        # cross-scope recall can never cross a user. The namespace/thread on the
+        # scope are the MCP defaults and are ignored under cross_scope=True.
+        memories = repo.recall_memories(
+            scope_for(ident, namespace="default", thread_id="default"),
+            since=args.since,
+            until=args.until,
+            cross_scope=True,
+        )
+        if args.json:
+            _print_json(memories)
+        else:
+            _print_memories(memories)
+        return 0
+
+    if not args.investigation_id:
+        raise MemoryError(
+            message="investigation_id is required (or pass --cross-scope)",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "investigation_id"},
+        )
+
     use_llm = bool(args.narrate and load_llm_config().usable)
     recall = repo.recall(
-        Scope(
-            ident.tenant,
-            ident.user,
-            namespace="investigation",
-            thread_id=args.investigation_id,
-        ),
+        scope_for(ident, namespace="investigation", thread_id=args.investigation_id),
         use_llm=use_llm,
+        since=args.since,
+        until=args.until,
     ).to_dict()
 
     if args.json:
@@ -238,10 +768,161 @@ def _cmd_recall(
     return 0
 
 
+def _cmd_redact_quote(
+    args: argparse.Namespace,
+    repo: MemoryRepo,
+    resolver: KeyResolver,
+) -> int:
+    ident = resolver.resolve(_presented_key(args))
+    if not args.investigation or not str(args.investigation).strip():
+        raise MemoryError(
+            message="--investigation is required (it scopes the redaction to your identity)",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "investigation"},
+        )
+    # Scope construction validates the investigation UUID (Scope owns format
+    # validation); redact_claim_content collapses a cross-user provenance id to
+    # NOT_FOUND, so another user's id leaks nothing about the row's existence.
+    scope = scope_for(ident, namespace="investigation", thread_id=args.investigation)
+    result = repo.redact_claim_content(scope, provenance_id=args.provenance_id)
+    if args.json:
+        _print_json(result)
+    else:
+        print(
+            f"Redacted quote behind provenance {result['provenance_id']} "
+            f"(content {result['content_id']})."
+        )
+    return 0
+
+
+def _cmd_start(
+    args: argparse.Namespace,
+    repo: MemoryRepo,
+    resolver: KeyResolver,
+) -> int:
+    """Open (or resume) an investigation — the MCP ``start_investigation`` contract.
+
+    With no ``--investigation-id`` the CLI mints a fresh UUID, exactly what the
+    MCP server does for an empty id; re-opening an existing id is an idempotent
+    no-op at the repo.
+    """
+    ident = resolver.resolve(_presented_key(args))
+    investigation_id = args.investigation_id or str(uuid.uuid4())
+    scope = scope_for(ident, namespace="investigation", thread_id=investigation_id)
+    result = repo.start_investigation(scope, title=args.title)
+    if args.json:
+        _print_json(result)
+    else:
+        suffix = f" — {args.title}" if args.title else ""
+        print(f"Started investigation {result['investigation_id']}{suffix}.")
+        print("Reuse that exact id in later calls (--investigation-id).")
+    return 0
+
+
+def _cmd_ruled_out(
+    args: argparse.Namespace,
+    repo: MemoryRepo,
+    resolver: KeyResolver,
+) -> int:
+    ident = resolver.resolve(_presented_key(args))
+    scope = scope_for(ident, namespace="investigation", thread_id=args.investigation_id)
+    rows = repo.what_have_we_ruled_out(scope)
+    if args.json:
+        _print_json(rows)
+    else:
+        _print_ruled_out(rows)
+    return 0
+
+
+def _cmd_remember(
+    args: argparse.Namespace,
+    repo: MemoryRepo,
+    resolver: KeyResolver,
+) -> int:
+    ident = resolver.resolve(_presented_key(args))
+    scope = scope_for(ident, namespace=args.namespace, thread_id=args.thread)
+    result = repo.record_memory(
+        scope, content=args.text, kind=args.kind, tags=args.tags
+    )
+    if args.json:
+        _print_json(result)
+    else:
+        print(
+            f"Remembered {result['kind']} in "
+            f"[{result['namespace']}/{result['thread_id']}] "
+            f"(memory {result['memory_id']})."
+        )
+    return 0
+
+
+def _cmd_forget(
+    args: argparse.Namespace,
+    repo: MemoryRepo,
+    resolver: KeyResolver,
+) -> int:
+    ident = resolver.resolve(_presented_key(args))
+    scope = scope_for(ident, namespace=args.namespace, thread_id=args.thread)
+    result = repo.forget_memory(scope, memory_id=args.memory_id)
+    if args.json:
+        _print_json(result)
+    else:
+        print(
+            f"Forgot memory {result['memory_id']} "
+            f"(status {result['status']}; content redacted)."
+        )
+    return 0
+
+
 def _presented_key(args: argparse.Namespace) -> str | None:
+    team = getattr(args, "team", None)
+    if team is not None:
+        # --team is client-side key selection (design §3): the wire call is an
+        # ordinary key presentation; the selection happens in the local keyring.
+        if getattr(args, "api_key", None):
+            raise MemoryError(
+                message="--team and --api-key are mutually exclusive",
+                code=MemoryErrorCode.VALIDATION_ERROR,
+                details={"field": "team"},
+            )
+        return _team_key(team)
     return getattr(args, "api_key", None) or os.environ.get(API_KEY_ENV) or os.environ.get(
         DEMO_KEY_ENV
     )
+
+
+def _team_keyring_path() -> Path:
+    override = os.environ.get(TEAM_KEYRING_PATH_ENV)
+    if override:
+        return Path(override)
+    return Path.home() / ".config" / "agents_memory" / "team_keys.json"
+
+
+def _team_key(team: str) -> str:
+    """Resolve ``--team <id>`` to the locally configured key for that tenant.
+
+    The keyring is a JSON map of team id to ``sk_am_`` key (see the module
+    docstring). A missing file or a missing/empty entry collapses to a closed
+    ``NOT_FOUND`` envelope naming the keyring path so the operator knows where
+    to add the key. A malformed keyring raises through the generic handler,
+    exactly like malformed login credentials.
+    """
+    team = _validate_team_id(team)
+    path = _team_keyring_path()
+    key: Any = None
+    if path.is_file():
+        data = json.loads(path.read_text())
+        if isinstance(data, dict):
+            key = data.get(team)
+    if not isinstance(key, str) or not key:
+        raise MemoryError(
+            message=(
+                f"no local key configured for team {team} — store it as "
+                f'"{team}": "sk_am_…" in {path} (or set ${TEAM_KEYRING_PATH_ENV})'
+            ),
+            code=MemoryErrorCode.NOT_FOUND,
+            details={"team": team, "keyring": str(path)},
+        )
+    return key
 
 
 # --------------------------------------------------------------------------- #
@@ -384,9 +1065,15 @@ def _cmd_login(args: argparse.Namespace) -> int:
             code=MemoryErrorCode.MEMORY_STORE_UNAVAILABLE,
         )
 
+    # Attach host/label to the FIRST and only provision call — the endpoint
+    # accepts both (ProvisionKeyRequest), so no re-provision/revoke dance.
+    host = getattr(args, "host", None)
+    provision_payload = (
+        {"host": host, "label": _agent_label()} if host is not None else {}
+    )
     provision = _http_post(
         f"{base}/provision-key",
-        {},
+        provision_payload,
         bearer=access_token,
     )
     api_key = provision.get("api_key")
@@ -396,31 +1083,6 @@ def _cmd_login(args: argparse.Namespace) -> int:
             message="provision-key did not return api_key/key_id",
             code=MemoryErrorCode.MEMORY_STORE_UNAVAILABLE,
         )
-
-    host = getattr(args, "host", None)
-    if host is not None:
-        # Re-provision with the host label so the audit row carries it.
-        provision = _http_post(
-            f"{base}/provision-key",
-            {"host": host, "label": _agent_label()},
-            bearer=access_token,
-        )
-        # Revoke the unlabeled key so we don't leave a duplicate behind.
-        if provision.get("key_id") and provision["key_id"] != key_id:
-            try:
-                _http_delete(f"{base}/keys/{key_id}", bearer=access_token)
-            except Exception as exc:  # noqa: BLE001
-                # Warn, don't block: the new labeled key is already provisioned
-                # and the user's primary flow must succeed. They can clean the
-                # orphan up later with `am keys revoke --key-id ...`.
-                print(
-                    f"warning: could not revoke unlabeled key {key_id} "
-                    f"({type(exc).__name__}); run `am keys revoke --key-id {key_id}` "
-                    f"to clean it up.",
-                    file=sys.stderr,
-                )
-        api_key = provision["api_key"]
-        key_id = provision["key_id"]
 
     creds = {
         "access_token": access_token,
@@ -455,7 +1117,7 @@ def _cmd_logout(args: argparse.Namespace) -> int:
     if key_id and access_token:
         try:
             _http_delete(f"{base}/keys/{key_id}", bearer=access_token)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             # Even if the revoke call fails (key already gone, network down),
             # still clear local credentials — the user wants the host cleaned.
             # But don't swallow it silently: tell them so they can verify.
@@ -473,25 +1135,143 @@ def _cmd_logout(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_keys_list(args: argparse.Namespace) -> int:
-    creds = _load_credentials()
-    base = creds.get("orchestrator_url") or _orchestrator_url()
-    access_token = creds.get("access_token")
-    if not access_token:
+def _validate_local_identity(identity: str | None, *, field: str = "identity") -> str:
+    """Validate a local identity/sub flag value (tenant=user=sub shape).
+
+    ``field`` names the flag for the error envelope (``identity`` for
+    ``--identity``, ``user`` for ``--user``, ``created_by`` for
+    ``--created-by``). Non-empty after stripping, at most
+    :data:`_IDENTITY_MAX_LEN` chars, charset ``[A-Za-z0-9._@-]`` with a leading
+    alphanumeric — enough for emails, GoTrue UUID subs, and agent names, while
+    keeping the value safe in SQL params, JSON envelopes, and logs.
+    """
+    flag = "--" + field.replace("_", "-")
+    if identity is None or not identity.strip():
         raise MemoryError(
-            message="no access_token in credentials — run `am login`",
-            code=MemoryErrorCode.UNAUTHORIZED,
+            message=f"{field} is required ({flag} <name>)",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": field},
         )
-    params = "?include_revoked=true" if args.include_revoked else ""
-    result = _http_get(f"{base}/keys{params}", bearer=access_token)
-    keys = result.get("keys", [])
+    value = identity.strip()
+    if len(value) > _IDENTITY_MAX_LEN or not _IDENTITY_RE.match(value):
+        raise MemoryError(
+            message=(
+                f"{field} must be 1-"
+                f"{_IDENTITY_MAX_LEN} chars of [A-Za-z0-9._@-] "
+                "starting with an alphanumeric"
+            ),
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": field},
+        )
+    return value
+
+
+@contextmanager
+def _local_store() -> Iterator[sa.Connection]:
+    """Open a committing connection over ``AGENTS_MEMORY_DSN`` for local key work.
+
+    The Postgres-native bootstrap path: same DSN the repo uses, no orchestrator
+    and no Supabase. A missing DSN or an unreachable store surfaces as the
+    structured ``MEMORY_STORE_UNAVAILABLE`` envelope (never a silent failure).
+    """
+    try:
+        url = resolve_dsn(APP_DSN_ENV)
+    except RuntimeError as exc:
+        raise MemoryStoreUnavailable(str(exc)) from exc
+    engine = db.create_engine(url)
+    try:
+        with engine.connect() as conn:
+            yield conn
+            conn.commit()
+    except (OperationalError, SATimeoutError) as exc:
+        raise MemoryStoreUnavailable(
+            "memory store is unreachable",
+            details={"cause": type(exc).__name__},
+        ) from exc
+    finally:
+        engine.dispose()
+
+
+@contextmanager
+def _local_engine() -> Iterator[sa.Engine]:
+    """A dispose-wrapped Engine over ``AGENTS_MEMORY_DSN`` for multi-transaction verbs.
+
+    ``_local_store`` yields ONE committing connection; enforcement needs the
+    opposite — MANY bounded committing transactions, one per batch — so it
+    takes an engine and owns each transaction itself.
+    """
+    try:
+        url = resolve_dsn(APP_DSN_ENV)
+    except RuntimeError as exc:
+        raise MemoryStoreUnavailable(str(exc)) from exc
+    engine = db.create_engine(url)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
+
+
+def _cmd_keys_mint(args: argparse.Namespace) -> int:
+    if not args.local:
+        raise MemoryError(
+            message=(
+                "`am keys mint` supports only --local (directly over "
+                f"{APP_DSN_ENV}, no orchestrator/Supabase); orchestrator-provisioned "
+                "keys come from `am login`"
+            ),
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "local"},
+        )
+    identity = _validate_local_identity(args.identity)
+    team = _validate_team_id(args.team) if args.team else None
+    with _local_store() as conn:
+        if team is not None:
+            # Mint-time grant check (design §4.3): the membership assert runs
+            # on the admin connection before the INSERT; failure is the
+            # resolver's closed NOT_FOUND — "no such team" and "not a member"
+            # are indistinguishable (T2). The 0005 trigger is the backstop.
+            teams.assert_membership(conn, team=team, user_id=identity)
+        try:
+            plaintext, key_id = keymint.mint_key(
+                conn,
+                sub=identity,
+                tenant=team or identity,
+                user=identity,
+                label=args.label,
+                host=args.host,
+                tenant_origin="team" if team else "provisioned",
+            )
+        except keymint.KeyLimitExceeded as exc:
+            # Same cap the /provision-key endpoint enforces (409 there).
+            raise MemoryError(message=str(exc), code=MemoryErrorCode.CONFLICT) from exc
 
     if args.json:
-        _print_json(keys)
-        return 0
+        body: dict[str, Any] = {
+            "identity": identity,
+            "key_id": key_id,
+            "api_key": plaintext,
+        }
+        if team:
+            body["team"] = team
+        _print_json(body)
+    else:
+        if team:
+            print(f"Minted team key for identity '{identity}' on team '{team}'.")
+            print("Key scope: tenant=team, user=identity (tenant_origin='team').")
+        else:
+            print(f"Minted key for identity '{identity}' (sub=tenant=user).")
+        print(f"Key id: {key_id}")
+        print("API key (shown exactly once — store it now):")
+        print(plaintext)
+        print(f"Use it via --api-key or export {API_KEY_ENV}=<the key above>.")
+        print(f"Authenticates `am` and the MCP server against {APP_DSN_ENV} directly.")
+    return 0
+
+
+def _print_keys_table(keys: list[dict[str, Any]]) -> None:
     if not keys:
         print("No provisioned keys.")
-        return 0
+        return
     headers = ("key_id", "host", "label", "status", "created_at")
     rows = [
         (
@@ -511,10 +1291,113 @@ def _cmd_keys_list(args: argparse.Namespace) -> int:
     print("  ".join("-" * w for w in widths))
     for r in rows:
         print("  ".join(r[i].ljust(widths[i]) for i in range(len(headers))))
+
+
+def _print_teams_table(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        print("No teams.")
+        return
+    headers = ("tenant", "display_name", "members", "created_by", "created_at")
+    table = [
+        (
+            row["tenant"],
+            row["display_name"] or "-",
+            str(row["member_count"]),
+            row["created_by"],
+            row["created_at"] or "-",
+        )
+        for row in rows
+    ]
+    widths = [
+        max(len(headers[i]), *(len(r[i]) for r in table))
+        for i in range(len(headers))
+    ]
+    print("  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))))
+    print("  ".join("-" * w for w in widths))
+    for r in table:
+        print("  ".join(r[i].ljust(widths[i]) for i in range(len(headers))))
+
+
+def _print_members_table(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        print("No members.")
+        return
+    headers = ("user_id", "role", "created_by", "created_at")
+    table = [
+        (
+            row["user_id"],
+            row["role"],
+            row["created_by"],
+            row["created_at"] or "-",
+        )
+        for row in rows
+    ]
+    widths = [
+        max(len(headers[i]), *(len(r[i]) for r in table))
+        for i in range(len(headers))
+    ]
+    print("  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))))
+    print("  ".join("-" * w for w in widths))
+    for r in table:
+        print("  ".join(r[i].ljust(widths[i]) for i in range(len(headers))))
+
+
+def _cmd_keys_list(args: argparse.Namespace) -> int:
+    if args.local:
+        identity = _validate_local_identity(args.identity)
+        with _local_store() as conn:
+            keys = keymint.list_keys(conn, identity, include_revoked=args.include_revoked)
+        if args.json:
+            _print_json(keys)
+            return 0
+        _print_keys_table(keys)
+        return 0
+
+    creds = _load_credentials()
+    base = creds.get("orchestrator_url") or _orchestrator_url()
+    access_token = creds.get("access_token")
+    if not access_token:
+        raise MemoryError(
+            message="no access_token in credentials — run `am login`",
+            code=MemoryErrorCode.UNAUTHORIZED,
+        )
+    params = "?include_revoked=true" if args.include_revoked else ""
+    result = _http_get(f"{base}/keys{params}", bearer=access_token)
+    keys = result.get("keys", [])
+
+    if args.json:
+        _print_json(keys)
+        return 0
+    _print_keys_table(keys)
     return 0
 
 
 def _cmd_keys_revoke(args: argparse.Namespace) -> int:
+    if args.local:
+        identity = _validate_local_identity(args.identity)
+        with _local_store() as conn:
+            if args.key_id:
+                revoked = keymint.revoke_key(conn, args.key_id, identity)
+                if not revoked:
+                    raise MemoryError(
+                        message="key not found (or not owned by this identity)",
+                        code=MemoryErrorCode.NOT_FOUND,
+                        details={"key_id": args.key_id},
+                    )
+                print(f"Revoked {args.key_id}.")
+                return 0
+
+            # --all: list then revoke each active key (keymint.list_keys
+            # returns active rows only unless include_revoked=True).
+            keys = keymint.list_keys(conn, identity)
+            if not keys:
+                print("No active keys to revoke.")
+                return 0
+            for k in keys:
+                keymint.revoke_key(conn, k["key_id"], identity)
+                print(f"Revoked {k['key_id']}.")
+            return 0
+
     creds = _load_credentials()
     base = creds.get("orchestrator_url") or _orchestrator_url()
     access_token = creds.get("access_token")
@@ -543,17 +1426,225 @@ def _cmd_keys_revoke(args: argparse.Namespace) -> int:
 
 
 # --------------------------------------------------------------------------- #
-# Error / print helpers (shared)                                              #
+# Team admin commands (teams * — local DSN, design §4.2/§5 T12)               #
 # --------------------------------------------------------------------------- #
 
 
-def _auth_envelope(exc: AuthError) -> dict[str, Any]:
-    detail = MemoryErrorDetail(
-        code=MemoryErrorCode.UNAUTHORIZED,
-        message=str(exc) or "authentication failed",
-        details={"reason": exc.reason},
-    )
-    return {"error": detail.to_dict()}
+def _require_local_flag(args: argparse.Namespace, verb: str) -> None:
+    """The teams verbs are local-DSN admin only, like ``keys mint --local``."""
+    if not args.local:
+        raise MemoryError(
+            message=(
+                f"`am {verb}` supports only --local (directly over "
+                f"{APP_DSN_ENV}, no orchestrator/Supabase)"
+            ),
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "local"},
+        )
+
+
+def _validate_team_id(team: str) -> str:
+    """Validate a positional team id against the 0005 CHECK shape."""
+    if not team or not teams.TEAM_ID_RE.match(team):
+        raise MemoryError(
+            message="team must look like 'team_' + 32 lowercase hex chars",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "team"},
+        )
+    return team
+
+
+def _raise_team_error(exc: Exception) -> None:
+    """Map :mod:`extensions.memory.teams` domain exceptions onto closed
+    CLI envelopes (NOT_FOUND for missing rows, CONFLICT for state guards)."""
+    if isinstance(exc, (teams.LastOwnerError, teams.MembershipExistsError)):
+        raise MemoryError(
+            message=str(exc),
+            code=MemoryErrorCode.CONFLICT,
+            details={"team": exc.team, "user_id": exc.user_id},
+        ) from exc
+    if isinstance(exc, teams.MembershipNotFoundError):
+        raise MemoryError(
+            message=str(exc),
+            code=MemoryErrorCode.NOT_FOUND,
+            details={"team": exc.team, "user_id": exc.user_id},
+        ) from exc
+    if isinstance(exc, teams.TeamNotFoundError):
+        raise MemoryError(
+            message=str(exc),
+            code=MemoryErrorCode.NOT_FOUND,
+            details={"team": exc.team},
+        ) from exc
+    raise exc
+
+
+_TEAM_DOMAIN_ERRORS = (
+    teams.TeamNotFoundError,
+    teams.MembershipNotFoundError,
+    teams.MembershipExistsError,
+    teams.LastOwnerError,
+)
+
+
+def _cmd_teams_create(args: argparse.Namespace) -> int:
+    _require_local_flag(args, "teams create")
+    if not args.name or not args.name.strip():
+        raise MemoryError(
+            message="team name is required (--name <display>)",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "name"},
+        )
+    created_by = _validate_local_identity(args.created_by, field="created_by")
+    with _local_store() as conn:
+        result = teams.create_team(
+            conn, display_name=args.name.strip(), created_by=created_by
+        )
+    if args.json:
+        _print_json(
+            {
+                "team": result["tenant"],
+                "display_name": result["display_name"],
+                "created_by": result["created_by"],
+            }
+        )
+    else:
+        name = f" ({result['display_name']})" if result["display_name"] else ""
+        print(f"Created team {result['tenant']}{name}.")
+        print(f"First owner: {created_by} (membership created in the same transaction).")
+    return 0
+
+
+def _cmd_teams_list(args: argparse.Namespace) -> int:
+    _require_local_flag(args, "teams list")
+    with _local_store() as conn:
+        rows = teams.list_teams(conn)
+    if args.json:
+        _print_json(rows)
+    else:
+        _print_teams_table(rows)
+    return 0
+
+
+def _cmd_teams_members(args: argparse.Namespace) -> int:
+    _require_local_flag(args, "teams members")
+    team = _validate_team_id(args.team)
+    with _local_store() as conn:
+        try:
+            rows = teams.list_members(conn, team)
+        except _TEAM_DOMAIN_ERRORS as exc:
+            _raise_team_error(exc)
+    if args.json:
+        _print_json(rows)
+    else:
+        _print_members_table(rows)
+    return 0
+
+
+def _cmd_teams_add_member(args: argparse.Namespace) -> int:
+    _require_local_flag(args, "teams add-member")
+    team = _validate_team_id(args.team)
+    user = _validate_local_identity(args.user, field="user")
+    created_by = _validate_local_identity(args.created_by, field="created_by")
+    with _local_store() as conn:
+        try:
+            result = teams.add_member(
+                conn,
+                team=team,
+                user_id=user,
+                role=args.role,
+                created_by=created_by,
+            )
+        except _TEAM_DOMAIN_ERRORS as exc:
+            _raise_team_error(exc)
+    if args.json:
+        _print_json(
+            {
+                "team": result["tenant"],
+                "user_id": result["user_id"],
+                "role": result["role"],
+            }
+        )
+    else:
+        print(f"Added {user} to {team} as {result['role']}.")
+    return 0
+
+
+def _cmd_teams_remove_member(args: argparse.Namespace) -> int:
+    _require_local_flag(args, "teams remove-member")
+    team = _validate_team_id(args.team)
+    user = _validate_local_identity(args.user, field="user")
+    removed_by = _validate_local_identity(args.removed_by, field="removed_by")
+    with _local_store() as conn:
+        try:
+            teams.remove_member(conn, team=team, user_id=user, actor=removed_by)
+        except _TEAM_DOMAIN_ERRORS as exc:
+            _raise_team_error(exc)
+    if args.json:
+        _print_json({"tenant": team, "removed": user})
+    else:
+        print(f"Removed {user} from {team}.")
+    return 0
+
+
+def _cmd_teams_retention_set(args: argparse.Namespace) -> int:
+    _require_local_flag(args, "teams retention set")
+    team = _validate_team_id(args.team)
+    by = _validate_local_identity(args.by, field="by")
+    with _local_store() as conn:
+        # RetentionError subclasses MemoryError: the closed envelope (T2
+        # NOT_FOUND for non-owners/unknown teams, VALIDATION_ERROR for a
+        # non-positive window) propagates to main()'s envelope emitter, and
+        # the with-block skips the commit — no partial policy write.
+        policy = retention.set_team_retention(conn, team=team, days=args.days, actor=by)
+    if args.json:
+        _print_json(policy)
+    else:
+        print(
+            f"Set retention for team {policy['team']}: "
+            f"{policy['retention_days']} days (set_by {policy['set_by']})."
+        )
+        print(
+            f"Memories older than {policy['retention_days']} days purge on "
+            "`am teams retention enforce`."
+        )
+    return 0
+
+
+def _cmd_teams_retention_enforce(args: argparse.Namespace) -> int:
+    _require_local_flag(args, "teams retention enforce")
+    team = _validate_team_id(args.team)
+    by = _validate_local_identity(args.by, field="by")
+    index = RagflowIndex.from_env()
+    with _local_engine() as engine:
+        summary = retention.enforce_team_retention(engine, index, team=team, actor=by)
+    if args.json:
+        _print_json(summary)
+    else:
+        print(
+            f"Enforced retention for team {team} "
+            f"({summary['retention_days']} days): purged {summary['purged']}, "
+            f"index_failures {summary['index_failures']} "
+            f"in {summary['batches']} batch(es); "
+            f"corpus purged {summary['corpus_purged']}, "
+            f"corpus_failures {summary['corpus_failures']}."
+        )
+        if summary["index_noop"]:
+            # Honest degradation, mirroring the forget verb's index purge:
+            # never a silent all-good when the derived index was not purged.
+            print(
+                "warning: ragflow_not_configured: set RAGFLOW_API_KEY so "
+                "the derived RAGFlow semantic index copy is purged too "
+                "(expired store rows are kept and retried on the next run) "
+                "and expired team corpus documents are purged with it"
+            )
+    return 0
+
+
+# --------------------------------------------------------------------------- #
+# Error / print helpers (shared)                                              #
+# --------------------------------------------------------------------------- #
+# (The UNAUTHORIZED envelope mapping is single-sourced in envelope.py, CQ-01,
+# and imported above as ``_auth_envelope`` so every call site is unchanged.)
 
 
 def _emit_error(envelope: dict[str, Any]) -> int:
@@ -561,7 +1652,11 @@ def _emit_error(envelope: dict[str, Any]) -> int:
     code = envelope.get("error", {}).get("code")
     if code == MemoryErrorCode.UNAUTHORIZED.value:
         return _EXIT_AUTH
-    if code in {MemoryErrorCode.NOT_FOUND.value, MemoryErrorCode.VALIDATION_ERROR.value}:
+    if code in {
+        MemoryErrorCode.NOT_FOUND.value,
+        MemoryErrorCode.VALIDATION_ERROR.value,
+        MemoryErrorCode.CONFLICT.value,
+    }:
         return _EXIT_BAD_REQUEST
     if code == MemoryErrorCode.MEMORY_STORE_UNAVAILABLE.value:
         return _EXIT_STORE_UNAVAILABLE
@@ -606,6 +1701,23 @@ def _print_recall(recall: dict[str, Any]) -> None:
     _print_list("Still open", recall["still_open"])
     print("Why:")
     print(recall["why"] or "-")
+
+
+def _print_memories(memories: list[dict[str, Any]]) -> None:
+    if not memories:
+        print("No memories.")
+        return
+    for m in memories:
+        print(f"[{m['namespace']}/{m['thread_id']}] ({m['kind']}) {m['content']}")
+
+
+def _print_ruled_out(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        print("No ruled-out directions.")
+        return
+    for row in rows:
+        reason = row.get("reason") or "-"
+        print(f"- {row['direction']} — {reason} ({row['created_at']})")
 
 
 def _print_list(title: str, values: list[str]) -> None:

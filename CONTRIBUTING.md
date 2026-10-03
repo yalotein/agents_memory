@@ -15,7 +15,7 @@ file internally consistent and translate it on request.
 ## Development setup
 
 ```bash
-# Python 3.11. Editable install with dev extras (tests, lint, demo agents).
+# Python 3.13. Editable install with dev extras (tests, lint, demo agents).
 pip install -e ".[dev]"
 ```
 
@@ -50,7 +50,7 @@ pytest -q tests extensions/testing -m "not e2e"               # unit tests (skip
 ```
 
 CI (`.github/workflows/ci.yml`) runs the same steps on `ubuntu-latest` with
-Python 3.11, plus a `docker compose` (with `docker-compose` fallback) config
+Python 3.13, plus a `docker compose` (with `docker-compose` fallback) config
 smoke check on `docker-compose.test.yml`.
 
 ## Conventions
@@ -65,3 +65,9 @@ smoke check on `docker-compose.test.yml`.
 - **Vendored trees** (`ragflow/`) are upstream — change them
   minimally, document local mods, and respect their attribution in
   [`NOTICE`](NOTICE).
+- **Media is not tracked.** Demo videos, screenshots, and recordings are
+  **not committed** to this repo — `docs/assets/` and its capture scripts were
+  removed from the tree (2026-10-03); the old blobs remain in git history and
+  the repo stays private (no Git LFS adoption). Any future scrub for sharing
+  must handle that media in the same pass as the secrets/history work —
+  [`docs/issues/2026-09-04-git-history-secrets.md`](docs/issues/2026-09-04-git-history-secrets.md).

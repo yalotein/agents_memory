@@ -1,0 +1,228 @@
+# Modularity target structures — six product files over 870 lines (CQ-03)
+
+## Status: OPEN
+
+Filed by the [2026-10-03 multirole review](../review/2026-10-03-multirole-review/README.md);
+register ID **CQ-03**, severity **Medium** (code-quality dimension; evidence:
+[01-findings-register.md](../review/2026-10-03-multirole-review/01-findings-register.md) row CQ-03,
+[21-code-quality.md](../review/2026-10-03-multirole-review/21-code-quality.md) §CQ-03).
+
+## What is wrong
+
+Six product files each exceed 870 lines with no modularity record, contrary to the repo
+convention ([docs/issues/README.md](README.md): a chunky / mixed-responsibility file out of
+scope for current work gets a recorded target structure + fix prompt). Per the convention
+this file IS the record; nothing below is fixed now.
+
+## Verified sizes (date-stamped)
+
+`wc -l` re-verified on the 2026-10-03 mid-Wave-3 working tree (counts move as concurrent
+lanes land; the register counts predate Wave 3):
+
+| File | Register (2026-10-03 AM) | Verified now | Structure evidence |
+|---|---|---|---|
+| `extensions/memory/repo.py` | 1869 | **1946** | class/def inventory read in full |
+| `extensions/memory/cli.py` | 1747 | **1747** | class/def inventory read in full |
+| `extensions/memory/server.py` | 1398 | **1434** | class/def inventory read in full |
+| `extensions/claude-code-skills/memory/memory_client.py` | 1039 | **1039** | register path `extensions/memory/memory_client.py` is stale — actual location verified |
+| `extensions/custom_services/langchain_agent/app.py` | 1007 | **1031** | class/def inventory read in full |
+| `extensions/memory/recall.py` | 880 | **880** | class/def inventory read in full |
+
+## Carve-out: Wave-3 lane Q already owns CQ-01 + CQ-02
+
+**The auth-envelope and engine-factory duplications are NOT part of the target structures
+below.** Wave-3 lane Q extracted them (CQ-01: the verbatim `_auth_envelope` duplicate;
+CQ-02: the hand-built engine triple into one `make_engine` in
+`extensions/memory/_dsn.py`). Every fix prompt below says *import* those shared pieces,
+never re-home them. Date-stamped observation: as of this writing the working tree still
+shows both duplicates in place (`cli.py:1655` vs `server.py:216`; engine builders at
+`app.py:70`, `cli.py:1199`/`_local_store`/`_local_engine`) — lane Q lands concurrently;
+re-verify after it does and adjust import paths only, not these structures.
+
+## Target structures
+
+Each split keeps the original file as a **thin facade** re-exporting its public names, so
+every existing import (tests, CI gates under `scripts/ci/`, `orchestrator.py`, harnesses)
+keeps working untouched. New modules are siblings in the same package.
+
+### 1. `extensions/memory/repo.py` (1946) — the event-sourced SQLAlchemy repository
+
+**(a) Responsibility:** the durable memory core — event append + projections
+(investigations, findings, ruled-out, sources, provenance, redactable quote content,
+personal memories) plus the async RAGFlow-index projection worker pool.
+
+**(b) Target structure:**
+- `repo_models.py` — `Scope`, `Recall` dataclasses; pure helpers `_parse_time_window`,
+  `_read_filter`, `_valid_confidence`, `_json`.
+- `repo_index.py` — the worker-pool module funcs (`_read_index_queue_cap`,
+  `_index_projection_stats`, `_index_submit_or_drop`, `_index_release`,
+  `_shutdown_index_workers`) + an `IndexProjector` owning `_project_to_index` /
+  `index_projection_stats`, composed by the repo.
+- `repo_events.py` — `_Base` mixin: `_begin`/`_connect`/`_append_event`/`_caller_role`/
+  `_assert_exists` + write verbs `start_investigation`, `record_finding`,
+  `record_ruled_out`, `record_claim_provenance`, `redact_claim_content`.
+- `repo_reads.py` — read verbs `list_investigations`, `recall`,
+  `what_have_we_ruled_out`, `provenance_for`.
+- `repo_memories.py` — personal-memory verbs `search_index`, `record_memory`,
+  `recall_memories`, `forget_memory`, `list_memories`.
+- `repo.py` — facade: `class MemoryRepo(_Base, _Events, _Reads, _Memories, _Index)`
+  re-exporting everything + `Scope`/`Recall`; module-level `_index_projection_stats`
+  stays importable (`test_repo.py` polls it).
+
+**(c) Bounded fix prompt:**
+1. Create the five sibling modules above; move code verbatim (no behavior change) from `repo.py`.
+2. Reduce `repo.py` to the mixin-composed `MemoryRepo` + re-exports (`Scope`, `Recall`, `_index_projection_stats`, `_parse_time_window`).
+3. Composition over copy: shared plumbing (`_begin`/`_connect`/`_append_event`) lives once in `_Base`.
+4. Do NOT touch the engine construction (lane Q's `make_engine` in `_dsn.py`) — call it if it exists by then.
+5. Verify: `.venv/bin/python -m pytest extensions/memory tests -q -m "not e2e"` then `.venv/bin/ruff check extensions/memory`.
+
+### 2. `extensions/memory/cli.py` (1747) — the `am` CLI front end
+
+**(a) Responsibility:** three planes behind one argparse front end — thin repo-backed
+memory verbs, HTTP auth plane (login/logout/keys against the orchestrator), and the
+local-DSN bootstrap plane (keymint keys + team admin); the file's own banner comments
+already sketch these split lines.
+
+**(b) Target structure:**
+- `cli_parser.py` — `_parser()` (~490 lines) + window-flag helpers (`_check_window`,
+  `_add_window_flags` equivalents, `_json_object`).
+- `cli_verbs_memory.py` — `_repo_from_env` + the seven thin repo verbs
+  (`_cmd_investigations/_recall/_redact_quote/_start/_ruled_out/_remember/_forget`)
+  + row predicates (`_is_investigation_row`).
+- `cli_verbs_auth.py` — login/logout plane: `_orchestrator_url`, `_credentials_path`,
+  `_save/_load_credentials`, `_http_post/get/delete`, `_raise_or_json`, `_extract_error`,
+  `_agent_label`, `_cmd_login`, `_cmd_logout`.
+- `cli_verbs_local.py` — local-DSN plane: `_presented_key`, `_team_keyring_path`,
+  `_team_key`, `_validate_local_identity`, `_validate_team_id`, `_require_local_flag`,
+  `_raise_team_error`, `_cmd_keys_mint/list/revoke`, `_cmd_teams_*`, `_local_store`
+  callers.
+- `cli_present.py` — `_print_json`, `_print_*` renderers, `_emit_error`.
+- `cli.py` — facade: `main()` argv dispatch + re-exports; keeps `cli._parse_time_window`
+  and the verbs importable (`test_cli.py` monkeypatches them).
+
+**(c) Bounded fix prompt:**
+1. Split along the banner-comment planes into the five siblings above; move code verbatim.
+2. `cli.py` keeps only `main()` + re-exports so `from extensions.memory import cli` and `cli.main(argv)` are unchanged.
+3. Import `_auth_envelope` and the engine from lane Q's shared modules (CQ-01/CQ-02) — do not re-home them here.
+4. Keep `_parse_time_window` re-exported on the facade (`test_cli.py:379` pokes `cli._parse_time_window`).
+5. Verify: `.venv/bin/python -m pytest extensions/memory tests -q -m "not e2e"` then `.venv/bin/ruff check extensions/memory`.
+
+### 3. `extensions/memory/server.py` (1434) — the MCP front door (FastMCP)
+
+**(a) Responsibility:** key→identity resolution (`KeyResolver`), request guards and
+scope builders, and `build_server()` registering ~20 MCP tools as one ~880-line closure
+delegating to repo / RAGFlow index.
+
+**(b) Target structure:**
+- `server_auth.py` — `KeyResolver`, `_presented_key`, `_guard`, `_scope`, `_ns_scope`
+  (already thin wrappers over `scopes.py:scope_for`), `_sanitize_tags`,
+  `_internal_envelope`.
+- `server_corpus.py` — `_corpus_gate`, `_corpus_bound_dataset`,
+  `_corpus_dataset_unavailable`, `_decode_file_content`, `_index_purge_result`.
+- `server_tools_memory.py` — the 14 memory-side tool bodies
+  (`start_investigation` … `list_my_memory`).
+- `server_tools_corpus.py` — `search_memory`, `corpus_*`, `search_corpus`,
+  `list_my_teams` tool bodies.
+- `server_tools.py` — thin `build_server()` wiring repo + index + the four helpers above
+  into tool registrations (order = `TOOL_ORDER` preserved verbatim).
+- `server.py` — facade re-exporting `build_server`, `KeyResolver`, `TOOL_ORDER`,
+  `API_KEY_ENV`, `_guard`, `_ns_scope`, `main`, `_dispose_server_resources`, plus the
+  module attrs tests poke (`atexit`, `MemoryRepo`, `RagflowIndex`).
+
+**(c) Bounded fix prompt:**
+1. Move auth plumbing to `server_auth.py`, corpus helpers to `server_corpus.py`; tool bodies to the two `server_tools_*` modules.
+2. `build_server()` in `server_tools.py` keeps the exact registration order (`tools/list` contract).
+3. `server.py` = facade + `main()` + `_dispose_server_resources`; every name listed above stays importable from `extensions.memory.server`.
+4. `_auth_envelope` comes from lane Q's shared envelope module (CQ-01) — import, don't copy.
+5. Verify: `.venv/bin/python -m pytest extensions/memory tests -q -m "not e2e"` then `.venv/bin/ruff check extensions/memory`.
+
+### 4. `extensions/claude-code-skills/memory/memory_client.py` (1039) — skill CLI driver + live selftest
+
+**(a) Responsibility:** executable half of the `memory` skill — a stdio MCP subprocess
+client (`MemorySession`), the argparse verb surface, and the live selftest (mint key →
+write/read roundtrip → direct-SQL cleanup).
+
+**(b) Target structure:**
+- `memory_session.py` — `ToolError`, `_content_to_obj`, `_check_result`, `MemorySession`,
+  `call_tool`.
+- `memory_cli.py` — `resolve_api_key`, `_json_object`, `_add_window_flags`,
+  `build_parser`, `main` dispatch.
+- `memory_selftest.py` — `_resolve_app_dsn`, `_mint_selftest_key`, `_content_id_select`,
+  `_cleanup_statements`, `_run_cleanup`, `_record`, `_call_step`, `_recall_text`,
+  `_honest_retrieval`, `_selftest_roundtrip`, `cmd_selftest`.
+- `memory_client.py` — thin facade re-exporting `MemorySession`, `call_tool`,
+  `build_parser`, `main`, `cmd_selftest`, `resolve_api_key`.
+
+**(c) Bounded fix prompt:**
+1. HARD CONSTRAINT: the file is loaded BY FILE PATH (hyphenated parent dir — `test_memory_skill.py:30`, `scripts/ci/realuser/harness.py:196`), so keep that contract working.
+2. Split into the three siblings; `memory_client.py` prepends its own dir to `sys.path` (lazy, idempotent) then re-exports the public names.
+3. No behavior change to the subprocess/stdio protocol or the selftest SQL.
+4. Verify: `.venv/bin/python -m pytest extensions/claude-code-skills/memory -q -m "not e2e"` plus the memory suite, then `.venv/bin/ruff check extensions/claude-code-skills/memory`.
+
+### 5. `extensions/custom_services/langchain_agent/app.py` (1031) — orchestrator front door (FastAPI)
+
+**(a) Responsibility:** `create_app()` assembling hardening middleware, auth dependencies
+(two principal planes + shared-scope split), 8 request models, and 15 routes (auth,
+keys, teams/invites, `/agent`) — infra, auth, models, and four route groups in one file.
+
+**(b) Target structure:**
+- `app_infra.py` — `_lifespan`, `_wire_hardening`, engine/repo holders (via lane Q's
+  `make_engine`, CQ-02).
+- `app_auth.py` — `_api_key_identity`, `_resolve_principal`, `require_principal`,
+  `require_agent_principal`, `_auth_error_response`, `_session_response`.
+- `app_models.py` — the 8 Pydantic request models (`LoginRequest`…`ChangeRoleRequest`).
+- `app_teams.py` — `_TeamScopeUnavailable`, `_is_shared_scope_trigger_error`,
+  `_assert_team_membership`, `_team_owner_or_404`, `_respond_invite`.
+- `app_routes_auth.py` / `app_routes_keys.py` / `app_routes_teams.py` /
+  `app_routes_agent.py` — route registrars (`_run_agent` moves with the agent route).
+- `app.py` — `create_app()` composing lifespan + hardening + the four registrars;
+  facade re-exporting `create_app` (the only name `__main__.py` and the tests import).
+
+**(c) Bounded fix prompt:**
+1. Split into the siblings above; move code verbatim; `create_app()` becomes a ~40-line composition.
+2. `app.py` re-exports `create_app` so `from ...langchain_agent.app import create_app` (tests + `__main__`) is unchanged.
+3. Auth dependencies keep their exact signatures — route `Depends(...)` bindings must not move.
+4. Engine/repo holders call lane Q's `make_engine` (CQ-02) — import, don't re-home.
+5. Verify: `.venv/bin/python -m pytest extensions/custom_services/langchain_agent extensions/memory tests -q -m "not e2e"` then `.venv/bin/ruff check extensions/custom_services/langchain_agent`.
+
+### 6. `extensions/memory/recall.py` (880) — hybrid recall: selection + LLM narrative
+
+**(a) Responsibility:** turns scoped projection rows into the four-axis recall envelope —
+deterministic salience selection, optional LLM narration with deterministic fallback, and
+char-budget envelope packing.
+
+**(b) Target structure:**
+- `recall_models.py` — `FindingRow`, `RuledOutRow`, `ProvenanceRow`, `Citation`,
+  `SalientSlice` (+ their `to_dict`/`to_debug_dict`).
+- `recall_selection.py` — text/similarity helpers (`_norm/_stem/_tokens/_jaccard/
+  _relatedness/_relates/_assign_citations/_is_decided/_risk_rank`), `select_salient`,
+  `_decorate_priority`.
+- `recall_narrative.py` — `LLMConfig`, `load_llm_config`, `narrate`,
+  `heuristic_narrative`, `_citation_index`, `_narrative_citations_valid`,
+  `_build_httpx_client` (the LLM client the review flagged at old `:815`).
+- `recall_budget.py` — `DEFAULT_ENVELOPE_CHAR_BUDGET`, `DEFAULT_TOP_N`,
+  `RECALL_FETCH_HEADROOM`, `recall_fetch_limits`, `validate_budget_chars`,
+  `_content_cost`, `_pack_items`, `pack_envelope`.
+- `recall.py` — facade keeping the **exact current `__all__`** (16 names) as re-exports.
+
+**(c) Bounded fix prompt:**
+1. Split into the four siblings; move code verbatim — the injectable-client design of `narrate` must survive untouched.
+2. `recall.py` keeps its literal current `__all__` (16 names) as facade re-exports; cross-module private helpers become package-internal imports.
+3. No contract change to the four-axis envelope shape or char budgets.
+4. Verify: `.venv/bin/python -m pytest extensions/memory tests -q -m "not e2e"` then `.venv/bin/ruff check extensions/memory`.
+
+## Acceptance checks (for whichever agent executes a structure above)
+
+- The original file remains a thin facade: `git diff` shows it shrunk to re-exports + (where listed) composition; all current import sites work unchanged.
+- `.venv/bin/python -m pytest extensions/memory tests -q -m "not e2e"` green; for lanes 4–5 also their own suites (see prompts).
+- `.venv/bin/ruff check <changed package>` clean.
+- Behavior-neutral: no test changes needed beyond import-path adjustments the facade makes unnecessary.
+- Close this issue in the same change set that lands the last split (or mark `resolved` per [README](README.md) convention).
+
+## Why recorded now
+
+The repo convention requires the record *instead of* an unplanned split, and Wave 3's
+lanes are scoped to other remediation work — six multi-file mechanical splits cannot ride
+along without blowing every lane's diff. The structures above are verified against the
+2026-10-03 tree (class/def inventories + import sites, including the test/CI names each
+facade must keep), so a future agent can execute one file per pass with zero re-discovery.

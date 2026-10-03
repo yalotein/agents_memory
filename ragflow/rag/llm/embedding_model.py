@@ -103,6 +103,16 @@ def _dashscope_native_http_api_url(base_url: str | None) -> str | None:
     # configured base_url is bare, treat the whole string as a hostname.
     parsed = urlparse(u if "://" in u else "http://" + u)
     host = (parsed.hostname or "").lower()
+    # Workspace endpoints are https://{WorkspaceId}.{region}.maas.aliyuncs.com/...
+    # Chat uses the OpenAI-compatible path. The DashScope SDK wants /api/v1 on that same host.
+    if host.endswith(".maas.aliyuncs.com"):
+        resolved = f"https://{host}/api/v1"
+        logger.info(
+            "DashScope Tongyi-Qianwen embedding: mapped workspace base_url to native API (%s -> %s)",
+            safe,
+            resolved,
+        )
+        return resolved
     # International (Singapore) DashScope — required for overseas Tongyi-Qianwen accounts.
     if host == "dashscope-intl.aliyuncs.com" or host.endswith(".dashscope-intl.aliyuncs.com"):
         resolved = "https://dashscope-intl.aliyuncs.com/api/v1"
@@ -414,10 +424,11 @@ class QWenEmbed(Base):
 
         import dashscope
 
-        batch_size = 4
+        batch_size = int(os.environ.get("DASHSCOPE_EMBED_BATCH_SIZE") or "10")
+        max_tokens = int(os.environ.get("DASHSCOPE_EMBED_MAX_TOKENS") or "8192")
         res = []
         token_count = 0
-        texts = [truncate(t, 2048) for t in texts]
+        texts = [truncate(t, max_tokens) for t in texts]
         for i in range(0, len(texts), batch_size):
             retry_max, retry_wait_secs = 5, 10
             for retry in range(retry_max):
@@ -447,7 +458,8 @@ class QWenEmbed(Base):
 
     def encode_queries(self, text):
         with _dashscope_native_api_url_scope(self._dashscope_http_api_url):
-            resp = dashscope.TextEmbedding.call(model=self.model_name, input=text[:2048], api_key=self.key, text_type="query")
+            limit = int(os.environ.get("DASHSCOPE_EMBED_MAX_TOKENS") or "8192")
+            resp = dashscope.TextEmbedding.call(model=self.model_name, input=truncate(text, limit), api_key=self.key, text_type="query")
         status_code = resp.status_code
         if status_code != 200:
             raise ModelException(f"Error: status: {status_code}: code: {resp.get('code')}, message: {resp.get('message')}")

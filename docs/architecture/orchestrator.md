@@ -108,19 +108,27 @@ Router → Ingestion → Retrieval → Writer → Verifier
 
 **Where:** `extensions/custom_services/langchain_agent/`
 - `auth/jwt_verify.py` — `verify_token(token) -> claims` and the FastAPI `require_user` dependency.
-  Verifies a Supabase **user JWT** with **HS256** against `JWT_SECRET`, pins `algorithms=["HS256"]`
-  (defends against `alg=none` and HS/RS confusion), requires `aud` (`authenticated`, override via
-  `SUPABASE_JWT_AUD`) and `exp`, and guarantees `sub`. **Fails closed:** an unset `JWT_SECRET` → 401,
-  never a skipped check. Any decode/validation failure collapses to a single opaque 401 (no leak of
-  which check failed). `sub` is the tenant identity.
+  Verification is **remote**: `GET {SUPABASE_URL}/auth/v1/user` with the anon key (`apikey` +
+  `Authorization: Bearer …` headers), so **GoTrue** enforces the signature, `exp`, and session
+  revocation — there is **no `JWT_SECRET`** (no local HS256 decode, no `pyjwt` import anywhere under
+  `extensions/`); the app needs only URL + anon key. **Fails closed:** an unset `SUPABASE_URL` /
+  `SUPABASE_ANON_KEY` → 500 (misconfig); a missing token → 401 with no network call; any GoTrue
+  non-200 collapses to a single opaque 401 (no leak of which check failed); GoTrue unreachable →
+  502. The audience is asserted against `SUPABASE_JWT_AUD` (default `authenticated`) and `sub` is
+  guaranteed on success. `sub` is the tenant identity.
 - `auth/gotrue.py` — server-side GoTrue broker. `password_login(email, pw)` →
   `POST {SUPABASE_URL}/auth/v1/token?grant_type=password`; `refresh(token)` →
   `grant_type=refresh_token`. Keeps the anon key server-side; one place brokers grants. GoTrue 4xx
   (bad creds) → 401 to the client; 5xx preserved; transport errors → 502.
 - `auth/provisioning.py` — `tenant_for(claims) -> {sub, tenant_id, email, provisioned}`
-  (`tenant_id == sub`). When `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` are set, best-effort upserts
-  a `user_provisioning` row via Supabase REST; **never raises** — missing config or a failed write
-  degrades to `provisioned=False` with the tenant mapping still usable.
+  (`tenant_id == sub`), used by the **JWT plane**. `provisioned` is **always `False`** on
+  that plane: the server-side upsert of a `user_provisioning` row is deliberately disabled on
+  the URL+anon-key integration (it would require a service-role key, which this seam never
+  holds). There is no upsert and no service-role key anywhere in this package; re-enabling
+  provisioning without one is an RLS-policy exercise documented in
+  [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) (Option B). The
+  **key plane** bypasses `tenant_for`: `GET /tenant` in `app.py` answers `provisioned: True`
+  for `sk_am_`-key callers — the presented key is the provisioned credential.
 
 **`create_app()` factory** (`app.py`) mounts the routes **and wires the existing hardening
 middleware** ([`agent-services.md`](agent-services.md)): `tracing.add_tracing`,
@@ -130,12 +138,32 @@ middleware** ([`agent-services.md`](agent-services.md)): `tracing.add_tracing`,
 |---|---|---|---|
 | `POST /login` | none | `{email, password}` | GoTrue token grant `{access_token, refresh_token, …}` |
 | `POST /refresh` | none | `{refresh_token}` | refreshed token grant |
-| `GET /tenant` | **Bearer** | — | `{sub, tenant_id, email, provisioned}` |
-| `POST /agent` | **Bearer** | `{message, session_id}` | M6 slice `{status, response, recalled, recorded_memory_id, …}` |
-| `GET /health` | none | — | `{"ok": true}` |
+| `POST /magic-link` | none | `{email}` | `{"sent": true}` after brokering a GoTrue OTP/magic-link |
+| `POST /provision-key` | **Bearer** (either plane) | `{label?, host?}` | mints a plaintext `sk_am_` key (returned once): `{api_key, key_id, tenant_id, user_id}` with `tenant=user=sub`; 10-active-key cap → **409** |
+| `GET /keys` | **Bearer** (either plane) | `include_revoked?` | `{keys: [...]}` metadata only — plaintext is never stored or re-returned |
+| `DELETE /keys/{key_id}` | **Bearer** (either plane) | path id | `{"revoked": true}`; unknown id → 404 |
+| `GET /tenant` | **Bearer** (either plane) | — | `{sub, tenant_id, email, provisioned}` — `provisioned: True` for `sk_am_` keys, `False` for JWTs |
+| `POST /agent` | **Bearer** (either plane) | `{message, session_id}` | M6 slice `{status, response, recalled, recorded_memory_id, …}` |
+| `GET /health` | none | — | `{"status": "ok", "service": "langchain-agent"}` |
 
-`GET /tenant` and `POST /agent` go through `require_user`, so a **missing or invalid Bearer → 401**
-(valid signed JWT passes; bad-sig / expired / wrong-aud / missing all reject).
+All Bearer routes go through `require_principal` — `sk_am_…` keys hit the Postgres `api_keys`
+table; anything else is treated as a JWT (missing/invalid → 401; JWT plane unconfigured → 503).
+
+**Credential split (changed 2026-09-27: PostgreSQL-native auth is primary).** Every Bearer route
+now goes through `require_principal`, which dispatches on credential shape: **`Bearer sk_am_…`
+→ the Postgres key plane (primary)** — verified against `agents_memory.api_keys` via
+`AGENTS_MEMORY_DSN` (sha256 hash lookup, constant-time compare), yielding the principal with
+`tenant == user == key identity`, no Supabase involved; **any other Bearer → the optional JWT
+plane** (remote GoTrue verification — only when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are
+configured; absent config now yields a clean **503** "auth backend not provisioned", not a 500).
+`/provision-key` and the `/keys` family accept **both** planes (a key holder manages siblings of
+its own `(tenant, user)` namespace — no trust boundary crossed), which keeps key management
+usable in Postgres-only deployments; `am keys mint --local --identity <name>` (DSN-direct) is
+the bootstrap that needs no server at all. **Three error shapes coexist:** FastAPI's default
+`{"detail": …}`, the login-family `{"error": {"message", "status"}}`, and the closed
+`{"error": {…}}` envelope. **`unified_cache` is present but unwired** — `create_app()` wires
+tracing, error handlers, and rate limiting only. The wired middleware exposes two
+unauthenticated internals: `GET /_internal/rate_limit_stats` and `GET /_internal/trace_info`.
 
 **`POST /agent` runs the M6 minimal orchestrator slice, not the full brain.** It authenticates,
 resolves the tenant and the M4 canonical principal, then runs one deterministic, LLM-free agent
@@ -147,9 +175,12 @@ composition behind the same recall/persist contract; the seam already gives it
 `claims`/`tenant_id`/`principal`. Verified end-to-end by `tests/test_orchestrator_slice_e2e.py`.
 
 **Run it:** `python -m extensions.custom_services.langchain_agent` serves on `:8009` (uvicorn;
-`AGENT_PORT` overrides). Config from env: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `JWT_SECRET`,
-optional `SUPABASE_SERVICE_ROLE_KEY`, `AGENT_PORT`. HS256 via `JWT_SECRET` matches the self-hosted
-Supabase stack; JWKS/asymmetric verification for newer hosted projects is a follow-up.
+`AGENT_PORT` overrides). Config from env: **`AGENTS_MEMORY_DSN` is the only required variable** —
+it backs the `sk_am_` key plane, the M6 recall/persist step, and the key-management routes.
+`SUPABASE_URL` + `SUPABASE_ANON_KEY` are **optional** and enable the JWT Bearer plane plus the
+`/login` / `/refresh` / `/magic-link` brokers (remote verification; no `JWT_SECRET`, no
+service-role key in this seam; unconfigured JWT plane → clean 503). `SUPABASE_JWT_AUD` optional
+(JWT plane only). Target Postgres: **18.x** (verified on 18.4).
 
 ## FastAPI service (intended agent body — design)
 

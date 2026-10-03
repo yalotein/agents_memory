@@ -72,6 +72,31 @@ docker compose -f docker-compose.test.yml down -v
 In `interactive_test.py`, a plain message goes to the current agent's `/chat`; mentioning another
 agent's name fires a direct A2A `ask_opinion`. See [`multi-agent-a2a.md`](multi-agent-a2a.md).
 
+## Web UI — the vendored RAGFlow front end (dev server, :9222)
+
+There is no script or compose service that starts the web UI; it is a manual dev-server
+step on top of a running RAGFlow backend (Path A). The knowledge below is operational,
+so it lives here rather than only in the dated plan where it was first recorded
+(`docs/plans/2026-08-26-bring-up-backend-for-web.md`):
+
+- The front end is vendored RAGFlow's React/umi source (`ragflow/web/`), **not** a
+  repo-authored Vue app. It needs **Node 20** — Node 24 fails (`http_parser` error).
+- **Keep stdin open when starting the dev server.** umi's tailwindcss plugin spawns
+  tailwind `--watch`, which exits immediately on stdin EOF (zombie prevention); the
+  plugin then hits its 5 s timeout and umi `process.exit(1)`. Plain `nohup` or
+  `< /dev/null` startup dies within seconds. Working invocation (from the repo root,
+  RAGFlow :9380 already up):
+
+  ```bash
+  cd ragflow/web && npm install
+  sleep infinity | npx cross-env UMI_DEV_SERVER_COMPRESS=none umi dev
+  ```
+
+- umi binds **9222** by built-in default (`PORT=8080` did not take effect in the
+  2026-08-27 bring-up). If Infinity is the doc engine, keep it on loopback with a
+  container memory limit (see the same plan doc for the working compose shape).
+
+
 ## The reference demo agent
 
 `extensions/testing/demo_agent/main.py` is the canonical A2A implementation: FastAPI + httpx +
@@ -82,40 +107,41 @@ provisioned but never written to. `Dockerfile` is `python:3.11-slim`, `EXPOSE 80
 
 ## Vector cache benchmark
 
-`extensions/testing/test_vector_benchmark.py` is both a pytest module and a standalone script
-benchmarking the [agent-services](agent-services.md) cache (`vector_cache_v2` / `unified_cache`):
-embedding latency (<1ms), cache read/write + hit-rate (>95%), an **optional** live Qdrant (:6333,
-skipped if unreachable), `@cached` speedup, and a 100-op concurrency test.
+`extensions/testing/test_vector_benchmark.py` is a pytest module benchmarking the
+[agent-services](agent-services.md) cache (`unified_cache`): `@cached` speedup, and a 100-op
+concurrency test. (The standalone `__main__` runner and the 9 tests targeting the absent
+`vector_cache_v2`/orchestrator core were deleted 2026-10-03, Wave 3 TESTING-03 — they could never
+run in this checkout.)
 
 ```bash
-python extensions/testing/test_vector_benchmark.py   # runs the suite → benchmark_results.json
 pytest extensions/testing/test_vector_benchmark.py
 ```
-It imports the bare `langchain_agent.vector_cache_v2` / `langchain_agent.unified_cache`. After P1
-the hardening modules live under `extensions.custom_services.langchain_agent.*` (and `vector_cache_v2`
-is not present at all), so these imports do **not** resolve as written — the benchmark still needs
-updating to the package path / the missing module supplied before it can be collected.
+The remaining tests exercise the real `extensions.custom_services.langchain_agent.unified_cache`.
+The deleted cases' design targets (embedding latency, cache hit-rate, Qdrant) are recorded in
+[component-status.md](component-status.md) for when the orchestrator core lands.
 
 ## Dev scripts reference
 
 | Script | Purpose |
 |--------|---------|
 | `scripts/start_all.sh` / `stop_all.sh` | bring up / tear down the single-agent path |
+| `scripts/provision_schema.sql` | operator-grade schema/role provisioning (`am_migrate` DDL + `am_app` runtime roles, `agents_memory` schema) on a real Postgres — once per environment, before `python -m extensions.memory.migrate`; run it with the psql invocation in its header. CI twin: `scripts/ci/provision_test_db.sql` (keep the two in sync) |
 | `scripts/chat_with_agent.py` | CLI to the real agent's `POST /agent` (JWT bearer) |
 | `scripts/interactive_test.py` | REPL driving the 3 demo agents |
 | `scripts/supabase_login.py` | obtain a Supabase JWT → `~/.supabase_jwt` |
 | `scripts/verify_supabase.sh` | smoke-test the URL+anon Supabase integration (auth + remote verify) |
-| `scripts/init-db.sql` / `create_provisioning_table.sql` | app schema + provisioning table |
+| `scripts/ci/gate_team_shared_reads.py` / `gate_team_corpus.py` / `gate_four_surface_matrix.py` | live lead gates for team shared memory M2/M3/M4 (run via `source scripts/secrets.sh && .venv/bin/python scripts/ci/gate_*.py`; SKIP + exit 0 without the live stack, zero-residue) — see [usage/ragflow-live-tests.md](../usage/ragflow-live-tests.md#team-shared-memory-live-lead-gates-m2m3m4) |
 
 ## Existing plan docs (`docs/plans/`)
 
-Five pre-existing guides (all dated 2024-12-20, all reference a previous developer's machine-specific paths). They overlap and
+Four pre-existing guides (2024-12-20 era, translated 2026-09-27; all reference a previous
+developer's machine-specific paths) plus one superseded stub. They overlap and
 are partly aspirational — treat as historical context, prefer this architecture set for current
 truth. (For the *plan-writing convention* going forward, see [`../plans/README.md`](../plans/README.md).)
 
 | Doc | Covers |
 |-----|--------|
-| `QUICK_START.md` | happy-path cheat sheet (claims `start_all.sh` auto-starts everything; says port 8008) |
+| `QUICK_START.md` | **superseded stub** (memory-first flip, 2026-06): no operational content — points at the repo-root README's MCP quickstart; ignore its historical claims (the old version said port 8008; the live port is **8009**) |
 | `RAGFLOW_AGENT_TEST_GUIDE.md` | manual bring-up of RAGFlow backend + MCP + agent; dataset creation |
 | `REAL_ENVIRONMENT_TESTING_PLAN.md` | the origin 6-phase plan that specified `demo_agent/`, `docker-compose.test.yml`, `/a2a/skills` |
 | `REAL_TESTING_GUIDE.md` | code-grounded guide; JWT-free vs JWT-required endpoints; multiple agents |

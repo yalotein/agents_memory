@@ -14,6 +14,13 @@ the relevant file here in the same change.
 | Analyst memory MCP workflow (the flagship working path; README tier b) | [`../RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) | analysts / operators |
 | Supabase login, JWT minting, platform wiring | [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) | developers / operators |
 | Secrets bootstrap and loading | [`../../SECRETS.md`](../../SECRETS.md) | everyone |
+| Corpus file ingest via MCP (`corpus_upload`/`corpus_parse`/`corpus_documents`) | [`corpus-file-ingest.md`](corpus-file-ingest.md) | operators / agent integrators |
+| RAGFlow live tests (unskipped `test_ragflow_index_live.py`, tenant embedding bootstrap) | [`ragflow-live-tests.md`](ragflow-live-tests.md) | developers / operators |
+| Team-shared-memory live lead gates (M2/M3/M4 under `scripts/ci/`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#team-shared-memory-live-lead-gates-m2m3m4) | developers / operators |
+| Real-user scenario acceptance gate (four personas, all four surfaces, `scripts/ci/gate_real_user_scenarios.py`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#real-user-scenario-acceptance-gate) | developers / operators |
+| Team corpus retention live gate (policy now covers the team corpus, `scripts/ci/gate_team_corpus_retention.py`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#team-corpus-retention-live-gate) | developers / operators |
+| Demo data seeding + README screenshots/demo video (manual runbook replacing the retired recorder scripts) | [`demo-media-runbook.md`](demo-media-runbook.md) | developers / operators |
+| Agent app rate limiting behind a reverse proxy (the `AGENT_TRUSTED_PROXIES` XFF allowlist) | [`ragflow-live-tests.md`](ragflow-live-tests.md#agent-app-behind-a-reverse-proxy--agent_trusted_proxies) | operators |
 
 > Status caveat: the README Quick Start is three honest tiers — the A2A demo fleet and the
 > memory MCP wedge are runnable today; the single-agent RAG path is marked NOT runnable

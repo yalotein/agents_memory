@@ -36,6 +36,80 @@ code, and reported individually below.
 **Mean score: 5.6/10** — strong engineering craft inside the shipped wedge; the central vision
 is not yet built, and the front door is broken.
 
+## Low findings disposition (2026-09-29)
+
+Every LOW-severity finding from the fifteen dimension files was re-audited against the
+tree on 2026-09-29 (file reads + `grep` verification + a unit-suite run). The
+High/Critical items were not re-litigated; they were spot-verified as fixed by the
+milestone rounds — M1–M3 (front door, gates, error paths,
+[`../../changelogs/2026-09-04-review-and-fix-m1-m3.md`](../../changelogs/2026-09-04-review-and-fix-m1-m3.md)),
+M4 (identity), M5 (history ruling + advisory refs gate), M6 (orchestrator slice), M7
+(deployment validation), and the 2026-09-26/27 rounds (`main`-is-current, v0.27.2 sync,
+embedding-blocker fix).
+
+Outcome codes: **(a)** already fixed by later work (evidence cited) · **(b)** fixed now,
+in this 2026-09-29 sweep (docs-level only) · **(c)** still valid — converted to a dated
+issue in [`../../issues/`](../../issues/README.md) (already-tracked items point at their
+existing issue instead of duplicating).
+
+| # | Low finding (source) | Outcome | Evidence |
+|---|---|---|---|
+| 1 | framework-design F8 — hardening modules façade-grade (L3 no-op stub, `invalidate_pattern`, eviction, tracing without exporter) | (c) | [`../../issues/2026-09-29-hardening-module-facade-gaps.md`](../../issues/2026-09-29-hardening-module-facade-gaps.md) — all items re-verified present (`unified_cache.py:354-382`, `:305-341`; `tracing.py:309-327`) |
+| 2 | framework-design F9 — vendored-fork divergence unmanaged | (a) | [`ragflow/UPSTREAM.md`](../../../ragflow/UPSTREAM.md) now records the upstream tag/commit and a local-mods manifest ("None — byte-identical"); sync changelog [`../../changelogs/2026-09-26-ragflow-v0.27.2.md`](../../changelogs/2026-09-26-ragflow-v0.27.2.md). Residual: P4 exec-surface lockdown still deferred — acceptable while nothing production runs on the vendored stack |
+| 3 | module-architecture #6 — `extensions/a2a/skills.py` placeholder wearing a real package's clothes | (c) | [`../../issues/2026-09-29-a2a-skills-registry-placeholder.md`](../../issues/2026-09-29-a2a-skills-registry-placeholder.md) — class-level global, canned skills, JSON-unsafe `Skill.handler` all still present |
+| 4 | module-architecture #7 — `scripts/` grab-bag, undeclared deps | (a) + (c) residual | `requests` declared core ([`pyproject.toml`](../../../pyproject.toml)); media recorders retired 2026-09-29 lane A ([`../../issues/2026-09-27-stale-demo-scripts.md`](../../issues/2026-09-27-stale-demo-scripts.md) RESOLVED); `scripts/README.md` exists. Residual (Chinese-only scripts, import-time `input()`, bare taxonomy): [`../../issues/2026-09-29-scripts-language-and-hygiene.md`](../../issues/2026-09-29-scripts-language-and-hygiene.md) |
+| 5 | feature-design #7 — `search_corpus` mock silently splits the roadmap | (a) | Embedding blocker fixed 2026-09-27 ([`../../changelogs/2026-09-27-embedding-blocker-fix.md`](../../changelogs/2026-09-27-embedding-blocker-fix.md); [`../../issues/2026-09-27-embedding-blocker-verification.md`](../../issues/2026-09-27-embedding-blocker-verification.md) RESOLVED); `search_corpus` is now a thin proxy over live RAGFlow retrieval (`extensions/memory/server.py:1242`, "thin proxy to RAGFlow artifact retrieval") |
+| 6 | feature-design #8 — platform half under-governed (`provisioned` permanently False) | (c) | [`../../issues/2026-09-29-platform-half-governance.md`](../../issues/2026-09-29-platform-half-governance.md) — `auth/provisioning.py` still always-False; the finding's DDL example was already stale at review time |
+| 7 | feature-implementation Low — `acl.can_call` dead config | (c) | [`../../issues/2026-09-29-a2a-can-call-dead-config.md`](../../issues/2026-09-29-a2a-can-call-dead-config.md) — keys still in `config/test_agents.yaml:53-61`, nothing reads them |
+| 8 | feature-implementation Low — orphan SQL artifacts | (c) | [`../../issues/2026-09-29-orphan-sql-artifacts.md`](../../issues/2026-09-29-orphan-sql-artifacts.md) — both files still present, still unreferenced by code |
+| 9 | feature-implementation Low — `SkillRegistry` disconnected | (c) | Same issue as #3 ([`../../issues/2026-09-29-a2a-skills-registry-placeholder.md`](../../issues/2026-09-29-a2a-skills-registry-placeholder.md)) |
+| 10 | feature-implementation Info — compose fleet Postgres/Redis are set dressing | accepted | Verified still true and honestly documented (`demo_agent/main.py:143-148`, in-process memory); informational, no action |
+| 11 | code-quality #5 — `keymint.mint_key` docstring lied about the return tuple | (a) | Docstring now documents `(plaintext, key_id)` and matches the code (`extensions/memory/keymint.py:47,98`) |
+| 12 | code-quality #6 — deprecated `datetime.utcnow()` | (c) | [`../../issues/2026-09-29-hardening-module-facade-gaps.md`](../../issues/2026-09-29-hardening-module-facade-gaps.md) — still at `error_handlers.py:71` |
+| 13 | code-quality #7 — `RedisCacheBackend.clear`/`delete_pattern` silent failures | (c) | Same issue as #12 — still swallow exceptions (`unified_cache.py:305-341`) |
+| 14 | code-quality #8 — function-attribute engine singleton | (c) | Same issue as #12 — still `getattr(_db_engine, "_engine", …)` (`app.py:69-90`) |
+| 15 | code-quality #9 — tests in three locations, co-located ones inside the shipped package | (c) residual | `testpaths` now includes the provision-key suite (M1); `extensions/memory/test_*.py` + `conftest.py` still ship in the wheel: [`../../issues/2026-09-29-test-suite-hygiene.md`](../../issues/2026-09-29-test-suite-hygiene.md) |
+| 16 | code-quality #10 — `VectorCacheBackend` no-op placeholder | (c) | Same issue as #12 — still a documented no-op behind a default-off flag |
+| 17 | code-quality #11 — script-tree quality below package quality | (a) + (c) residual | Lint gate green with `ruff==0.9.3` ([`../../changelogs/2026-09-04-review-and-fix-m1-m3.md`](../../changelogs/2026-09-04-review-and-fix-m1-m3.md)); recorders retired 2026-09-29 (issue in #4). Residual → scripts-language-and-hygiene issue |
+| 18 | code-quality #12 — `skills.py` registry over placeholder skills | (c) | Same issue as #3 |
+| 19 | testing-reliability Low — no coverage measurement | (c) | [`../../issues/2026-09-29-test-suite-hygiene.md`](../../issues/2026-09-29-test-suite-hygiene.md) |
+| 20 | testing-reliability Low — token-only/zero coverage on `rate_limit`, `error_handlers`, `SkillRegistry` | (c) | Same issue as #19 |
+| 21 | testing-reliability Low — 66 unfiltered deprecation warnings | (c) | Same issue as #19 — re-verified: `222 passed, 66 warnings` on 2026-09-29 |
+| 22 | security #6 — A2A demo fleet: invalid Postgres DDL | (a) | Was already fixed before the review snapshot — `demo_agent/sql/init.sql` is valid Postgres (separate `CREATE INDEX` statements), as the feature-implementation and devops reviews themselves recorded |
+| 23 | security #6 — A2A demo fleet: all-interface publishes, plaintext keys, `postgres:postgres` | (c) | [`../../issues/2026-09-29-a2a-test-fleet-network-posture.md`](../../issues/2026-09-29-a2a-test-fleet-network-posture.md) — short-form `ports:` and superuser still present in `docker-compose.test.yml` |
+| 24 | security #7 — `init-db.sql` ungranted, un-RLS'd `public` tables | (c) | [`../../issues/2026-09-29-orphan-sql-artifacts.md`](../../issues/2026-09-29-orphan-sql-artifacts.md) |
+| 25 | security #8 — memory MCP server silent env-key fallback | (c) | [`../../issues/2026-09-29-mcp-env-key-fallback-visibility.md`](../../issues/2026-09-29-mcp-env-key-fallback-visibility.md) — resolution order now documented in the docstring, but no startup source line |
+| 26 | documentation L1 — `CLAUDE.md` rule 3's stale `.env.*` claim | (a) | Claim gone from the thinned router `CLAUDE.md` (repo-org round, commit `b4cdfd5`; `grep '\.env' CLAUDE.md` is empty) |
+| 27 | documentation L2 — `SUPABASE_PIGSTY_INTEGRATION.md` launch command `python -m langchain_agent` | (b) | Fixed in this sweep — the runtime table now names `python -m extensions.custom_services.langchain_agent` |
+| 28 | documentation L3 — umi :9222 bring-up knowledge trapped in a dated plan | (b) | Fixed in this sweep — promoted into `docs/architecture/testing-and-development.md` ("Web UI — the vendored RAGFlow front end": Node 20, keep-stdin-open, 9222, Infinity notes) |
+| 29 | documentation L4 — gstack block duplicated across `AGENTS.md`/`CLAUDE.md`, no sync check | (c) | [`../../issues/2026-09-29-agents-claude-drift-insurance.md`](../../issues/2026-09-29-agents-claude-drift-insurance.md) — root-level files, recorded for the owning lane |
+| 30 | devops-deployment #9 — CI compose build `continue-on-error` | (c) | [`../../issues/2026-09-29-ci-compose-build-advisory.md`](../../issues/2026-09-29-ci-compose-build-advisory.md) — still at `ci.yml:171` (the `:126` advisory refs-scan gate is intentional per the M5 ruling) |
+| 31 | devops-deployment #10 — `start_all.sh` launch hygiene | (a) | M1 rewrite verified in-tree: repo-root install check, canonical module, `AGENT_PID_FILE` pidfile, `/health`-gated green banner, no `OPENROUTER_API_KEY` clobber ([`../../changelogs/2026-09-04-review-and-fix-m1-m3.md`](../../changelogs/2026-09-04-review-and-fix-m1-m3.md)). Residue: log still at `/tmp/agent.log` — cosmetic |
+| 32 | devops-deployment #11 — `test_real_a2a.py` guaranteed-fail placeholder keys | (c) | [`../../issues/2026-09-29-e2e-fleet-placeholder-keys.md`](../../issues/2026-09-29-e2e-fleet-placeholder-keys.md) — `CHANGEME` defaults still at `tests/test_real_a2a.py:36-41` |
+| 33 | data-layer F6 — `setup_provisioning.py` ghost reference | (b) | Fixed in this sweep — the security note in `docs/SUPABASE_PIGSTY_INTEGRATION.md` §8 now states the file was deleted |
+| 34 | data-layer F6 — stale drift-item #4 (demo `init.sql` DDL) | deferred | `component-status.md` is owned by the closeout wave in this sweep; the underlying file is valid Postgres (see #22) |
+| 35 | data-layer F6 — fleet Postgres superuser | (c) | [`../../issues/2026-09-29-a2a-test-fleet-network-posture.md`](../../issues/2026-09-29-a2a-test-fleet-network-posture.md) |
+| 36 | data-layer F7 — `record_memory` replay leaks orphan PII row | (a) | Fixed in the 2026-09-27 gap-closure round ([`../../issues/2026-09-27-memory-wedge-gaps.md`](../../issues/2026-09-27-memory-wedge-gaps.md), gap 2 RESOLVED); re-verified — `claim_content` is now inserted only on the `created` path with an explanatory comment (`repo.py:1449-1462`) |
+| 37 | data-layer F8 — retrieval blocked; RAG half unproven | (a) | Embedding-bind blocker fixed 2026-09-27 (same evidence as #5); root cause recorded in [`ragflow/UPSTREAM.md`](../../../ragflow/UPSTREAM.md); live gates re-prove parse/retrieval daily |
+| 38 | ai-agent-design F9 — circuit breaker wraps `call_next`; `_transition_to` prints | (c) | [`../../issues/2026-09-29-rate-limit-circuit-breaker-scope.md`](../../issues/2026-09-29-rate-limit-circuit-breaker-scope.md) — all still present |
+| 39 | ai-agent-design F10 — tracing in-memory only, no exporter | (c) | [`../../issues/2026-09-29-hardening-module-facade-gaps.md`](../../issues/2026-09-29-hardening-module-facade-gaps.md) |
+| 40 | ai-agent-design F11 — MCP tools take the API key per-call | accepted | The finding itself rates this an accepted trade-off; since the review the docstring documents the explicit-key > alias > env resolution order (`server.py:19`). No issue; revisit if a session-level auth context lands in MCP |
+| 41 | usage-patterns #8 — doc drift both ways (CLAUDE.md machine path; stale `stop_all.sh` "hardcoded") | (a) + (c) residual | Machine path gone from `CLAUDE.md`/`AGENTS.md` ([`../../changelogs/2026-09-26-main-is-current.md`](../../changelogs/2026-09-26-main-is-current.md) + path-sanitize `52e966a`); `testing-and-development.md` header now tells the truth. Residual half-stale "treat `stop_all.sh` as suspect" caution → [`../../issues/2026-09-29-agents-claude-drift-insurance.md`](../../issues/2026-09-29-agents-claude-drift-insurance.md) |
+| 42 | usage-patterns #9 — test fleet `postgres:postgres` | (c) | Same issue as #23 |
+| 43 | usage-patterns #10 — gstack block duplicated | (c) | Same issue as #29 |
+| 44 | user-logic L1 — `chat_with_agent.py` sessions don't persist | (c) | [`../../issues/2026-09-29-chat-client-session-persistence.md`](../../issues/2026-09-29-chat-client-session-persistence.md) — fresh UUID still minted per run (`chat_with_agent.py:47`) |
+| 45 | user-logic L2 — `am login --host` provisions twice, revokes once | (c) | [`../../issues/2026-09-29-cli-login-double-provision.md`](../../issues/2026-09-29-cli-login-double-provision.md) — re-provision path still at `cli.py:1066-1102` |
+| 46 | user-logic L3 — user-facing scripts Chinese-only | (c) | [`../../issues/2026-09-29-scripts-language-and-hygiene.md`](../../issues/2026-09-29-scripts-language-and-hygiene.md) |
+| 47 | performance #8 — small leaks/hot-path nits (breaker history, `print`, unlocked stats/token reads, second engine) | (c) | [`../../issues/2026-09-29-rate-limit-circuit-breaker-scope.md`](../../issues/2026-09-29-rate-limit-circuit-breaker-scope.md) + [`../../issues/2026-09-29-hardening-module-facade-gaps.md`](../../issues/2026-09-29-hardening-module-facade-gaps.md) |
+| 48 | project-management Low — binary churn / LFS | (c) | [`../../issues/2026-09-29-git-lfs-media-policy.md`](../../issues/2026-09-29-git-lfs-media-policy.md) |
+| 49 | project-management Low — velocity bursty, single maintainer | accepted | Re-confirmed (commit histogram: June burst, silent Jul–Aug, September burst). Observational, not a repo defect; no fix prompt applies — noted for the record |
+| 50 | project-management Low — recent plans encode a third machine/branch reality | (c) | [`../../issues/2026-09-29-plan-docs-machine-reality.md`](../../issues/2026-09-29-plan-docs-machine-reality.md) — `/home/xiaozhou` + `master` still at `2026-08-26-bring-up-backend-for-web.md:13`; recorded rather than edited because a parallel lane was rewriting that plan doc during this sweep |
+
+Docs-level fixes made in this sweep: `docs/SUPABASE_PIGSTY_INTEGRATION.md` (L2 launch
+command; F6 ghost-reference) and `docs/architecture/testing-and-development.md` (L3
+bring-up knowledge). No code, tests, scripts, CI, changelogs, `HANDOFF.md`, or
+`component-status.md` were touched in this lane.
+
 ## Executive summary
 
 ### What the reviewers agree on

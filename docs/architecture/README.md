@@ -36,8 +36,8 @@ stack (the Pigsty-hosted Supabase, reached over its Kong gateway using `SUPABASE
         │ Layer 2 — LangGraph/LangChain orchestrator  (OWNS MEMORY)    │
         │   • checkpointer (short-term)  • store (long-term)           │
         │   • interaction_events (audit) • query opt + vector cache    │
-        │   ⚠ design-only in this checkout — code not vendored here    │
-        │   hardening present: extensions/custom-services/langchain_agent│
+        │   ⚠ LangGraph brain design-only — code not vendored here     │
+        │   auth seam + M6 /agent slice real: custom_services/langchain_agent│
         └───────┬───────────────────────────────────────┬────────────┘
                 │ MCP tools (:9382)                       │ HTTPS (Kong gateway)
                 ▼                                         ▼
@@ -45,7 +45,7 @@ stack (the Pigsty-hosted Supabase, reached over its Kong gateway using `SUPABASE
    │ Layer 3 — RAGFlow capability │        │ Backing — external Supabase        │
    │ ragflow/  (vendored)          │        │ Pigsty-hosted (elsewhere)         │
    │ /v1 API :9380 · MCP :9382     │        │ reached via Kong gateway using    │
-   │ 49 MCP tools · deepdoc parse  │        │ SUPABASE_URL + SUPABASE_ANON_KEY  │
+   │ 3 MCP tools · deepdoc parse   │        │ SUPABASE_URL + SUPABASE_ANON_KEY  │
    └──────────────────────────────┘        └──────────────────────────────────┘
 
    Lateral channel — A2A: agents call each other over HTTP POST /a2a/call
@@ -59,7 +59,11 @@ stack (the Pigsty-hosted Supabase, reached over its Kong gateway using `SUPABASE
 | [`overview.md`](overview.md) | The vision, the 3-layer model, "Memory ≠ Artifact", the identity model, glossary |
 | [`component-status.md`](component-status.md) | **Reality check** — what's implemented vs. designed vs. referenced-but-absent; doc/code drift |
 | [`repository-layout.md`](repository-layout.md) | Directory map (vendored vs. custom), branch landscape, tooling, runtime topology & ports |
-| [`ragflow-capability-layer.md`](ragflow-capability-layer.md) | Vendored RAGFlow, its MCP server (49 tools), local modifications |
+| [`ragflow-capability-layer.md`](ragflow-capability-layer.md) | Vendored RAGFlow v0.27.2, its MCP server (3 tools post-sync), REST surface, team model |
+| [`shared-memory-fit.md`](shared-memory-fit.md) | **Audit 2026-09-27** — does the app serve RAGFlow-backed team+personal shared memory, files-as-carriers, context compression? Fit matrix + follow-ups |
+| [`personal-memory-scenarios.md`](personal-memory-scenarios.md) | **Audit 2026-09-27** — is personal memory sufficient? 3 personas (engineer / office / pharma), workflow walkthroughs, ranked gaps |
+| [`four-surface-parity.md`](four-surface-parity.md) | **2026-09-27** — verb × surface matrix (API / MCP / CLI / Skill) for personal memory; closed / intentional / deferred gap ledger; **2026-09-29** real-user acceptance gate as live parity evidence + skill team-discovery gap ([`../issues/2026-09-29-skill-cli-team-verbs-gap.md`](../issues/2026-09-29-skill-cli-team-verbs-gap.md)) |
+| [`team-shared-memory.md`](team-shared-memory.md) | **2026-09-27 design → 2026-09-28 implemented (M1–M4, all live gates green) → 2026-09-29 follow-ups ALL DONE (M1–M8, §10 fully resolved)** — team/shared memory: option (b) decision, key-bound team scopes, membership ACL (migration 0005), threat model T1–T13, M1–M4 contract |
 | [`orchestrator.md`](orchestrator.md) | The LangGraph/LangChain agent design, the 3 optimization phases, agent modes, FastAPI |
 | [`memory-and-persistence.md`](memory-and-persistence.md) | The 4-layer memory model, identity, table schemas, where state lives |
 | [`agent-services.md`](agent-services.md) | Production-hardening modules: cache, rate-limit, tracing, error handling |

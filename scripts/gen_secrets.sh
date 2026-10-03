@@ -45,6 +45,19 @@ else
     echo "Created secrets.env from secrets.env.example"
 fi
 
+# Add keys that the example gained after this secrets.env was created.
+# Existing values are left as they are. Only the new line is appended.
+while IFS= read -r _line || [ -n "${_line}" ]; do
+    case "${_line}" in
+        ''|\#*) continue ;;
+    esac
+    _key="${_line%%=*}"
+    if ! grep -q "^${_key}=" "${TARGET}"; then
+        printf '\n%s\n' "${_line}" >> "${TARGET}"
+        echo "Added missing key from example: ${_key}"
+    fi
+done < "${EXAMPLE}"
+
 # --- helpers -----------------------------------------------------------------
 # Is the CURRENT value of $1 in secrets.env still a placeholder we may fill?
 # Matches scan_secrets.py markers (changeme / your- / < / example / placeholder)
@@ -107,6 +120,11 @@ for _ak in A2A_ALPHA_KEY A2A_BETA_KEY A2A_GAMMA_KEY A2A_API_KEY; do
     _maybe_set "${_ak}" "sk_a2a_$(_gen_hex 24)"
 done
 
+# --- A2A test-fleet Postgres password -----------------------------------------
+# Consumed by docker-compose.test.yml (POSTGRES_PASSWORD + each agent's
+# DATABASE_URL). Hex like the service passwords below.
+_maybe_set A2A_FLEET_PG_PASSWORD "$(_gen_hex 24)"
+
 # --- RAGFlow store passwords + secret key ------------------------------------
 _maybe_set RAGFLOW_SECRET_KEY "$(_gen_token)"
 _maybe_set MYSQL_PASSWORD "$(_gen_hex 24)"
@@ -123,7 +141,7 @@ for _v in ${SET_LIST}; do echo "  + ${_v}"; done
 
 echo ""
 echo "Left untouched (already set, or you must supply):"
-echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENAI_API_KEY SUPABASE_URL SUPABASE_ANON_KEY"
+echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY MINERU_APISERVER OPENAI_API_KEY SUPABASE_URL SUPABASE_ANON_KEY"
 for _v in ${SKIP_LIST}; do echo "  . ${_v} (already set)"; done
 
 echo ""

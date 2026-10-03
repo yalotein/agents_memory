@@ -10,7 +10,7 @@ RAGFlow (vendored, MODIFIED)
 This repository vendors a copy of RAGFlow under `ragflow/`.
 
     RAGFlow
-    Version: 0.21.1
+    Version: 0.27.2
     Copyright (c) InfiniFlow and the RAGFlow contributors.
     Licensed under the Apache License, Version 2.0.
     https://github.com/infiniflow/ragflow
@@ -20,7 +20,7 @@ NOTICE (Apache License 2.0, Section 4(b) — modified files):
 The vendored RAGFlow tree under `ragflow/` has been LOCALLY MODIFIED by the
 agents_memory project. It is NOT a pristine upstream checkout. Modifications
 include integration shims, configuration, and local fixes layered on top of
-RAGFlow v0.21.1. Files carrying prominent notices stating that they were
+RAGFlow v0.27.2. Files carrying prominent notices stating that they were
 changed are marked accordingly. Consult the project documentation
 (`docs/architecture/`) and version control history for the authoritative list
 of local changes. The original RAGFlow copyright and Apache-2.0 license

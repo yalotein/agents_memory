@@ -133,7 +133,9 @@ def test_verify_token_requires_config(monkeypatch):
     monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
     with pytest.raises(AuthError) as exc:
         jwt_verify.verify_token("some-token")
-    assert exc.value.status_code == 500
+    # 503 (not 500): the JWT auth BACKEND is simply not provisioned — the
+    # sk_am_ Postgres path may still be fully operational.
+    assert exc.value.status_code == 503
 
 
 def test_verify_token_upstream_unreachable_is_502(monkeypatch):

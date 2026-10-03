@@ -8,20 +8,16 @@
 
 [![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-4c1)](docs/architecture/overview.md)
-[![Powered by RAGFlow](https://img.shields.io/badge/Engine-RAGFlow%20v0.21.1-1a73e8)](https://github.com/infiniflow/ragflow)
+[![Powered by RAGFlow](https://img.shields.io/badge/Engine-RAGFlow%20v0.27.2-1a73e8)](https://github.com/infiniflow/ragflow)
 
 [快速开始](#-快速开始) · [功能总览](#-功能总览) · [工作原理](#-工作原理) · [文档](docs/architecture/README.md) · [报告问题](https://github.com/yalotein/agents_memory/issues)
 
 [English](README.md)
 
-**📺 36 秒看懂 agents_memory** —— 录制于完整全栈
-（登录 → 首页 → 聊天提问 → AI 流式回答）：
-
-![agents_memory demo video](docs/assets/demo-video/demo.mp4)
-
-> ℹ️ 该视频展示的是 **Web UI 路径**（下述层级 c），在当前快照中**尚不可运行** ——
-> LangGraph 编排器核心仍是设计稿。当前可运行的是：**A2A 演示舰队**（层级 a）与
-> **记忆 MCP 楔**（层级 b）。
+> ℹ️ 演示素材（截图、演示视频）改为**手动**制作 —— 操作手册见
+> [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md)。素材展示的是
+> **Web UI 路径**（下述层级 c），在当前快照中**尚不可运行** —— LangGraph 编排器核心仍是
+> 设计稿。当前可运行的是：**A2A 演示舰队**（层级 a）与**记忆 MCP 楔**（层级 b）。
 
 </div>
 
@@ -46,12 +42,8 @@
 - 🔌 **MCP 服务器** —— 在 Claude Code / Cursor 里直接调用记忆与检索工具
 - 🕸️ **多智能体底座** —— A2A 协议让智能体互相协作，权限与租户隔离内建
 
-<!-- 📸 TODO(you): 以下截图为当前实机截图，可随时替换为你自己的精美版本 -->
-| 知识库 | 聊天助手（回答带构建过程与统计） |
-|---|---|
-| ![datasets](docs/assets/screenshots/datasets.png) | ![chat](docs/assets/screenshots/chat-conversation.png) |
-| **知识库文件与解析管理** | **Agent 列表** |
-| ![dataset files](docs/assets/screenshots/dataset-files.png) | ![agents](docs/assets/screenshots/agents.png) |
+演示截图与演示视频为手动截取 —— 操作手册见
+[`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md)。
 
 ## ✨ 为什么选 agents_memory？
 
@@ -66,7 +58,7 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 | 调查级记忆（发现 / 排除项 / 结论） | ❌ | 🟡 时序图谱可近似 | ❌ | ❌ | ✅ 原生记忆动词 |
 | 结论证据链（provenance，可回放审计） | ❌ | 🟡 部分支持 | ❌ | ❌ | ✅ `provenance_for` |
 | 压缩召回（要点 / 已决定 / 仍开放） | ❌ | 🟡 | ❌ | ❌ | ✅ `recall_investigation` |
-| 内建知识库（解析 / 切块 / 检索 / 聊天 UI） | ❌ 需自配 | ❌ 需自配 | 🟡 基础 | ❌ 需自配 | ✅ RAGFlow v0.21.1 |
+| 内建知识库（解析 / 切块 / 检索 / 聊天 UI） | ❌ 需自配 | ❌ 需自配 | 🟡 基础 | ❌ 需自配 | ✅ RAGFlow v0.27.2 |
 | Agent 工作流画布（48 算子 / 模板） | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ |
 | 开箱即用 Web UI | ❌ | 🟡 付费云 | ✅ | ❌ | ✅ |
 | 多租户 + API Key 隔离 | ✅ 云版 | ✅ | 🟡 | ❌ | ✅ 自托管内建 |
@@ -129,8 +121,8 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 
 ### 前置要求
 
-- **层级 a：** Docker ≥ 24（含 compose）、Docker Compose ≥ v2.26、Python ≥ 3.11
-- **层级 b：** Python ≥ 3.11、已初始化的 **Supabase 兼容 Postgres**
+- **层级 a：** Docker ≥ 24（含 compose）、Docker Compose ≥ v2.26、Python ≥ 3.13
+- **层级 b：** Python ≥ 3.13、已初始化的 **Supabase 兼容 Postgres**
   （官方 Supabase、自建 Supabase、或 [Pigsty](https://pigsty.cc) 均可）
 - **层级 c：** 以上全部，外加 LangGraph 编排器核心 —— **当前快照中缺失**（仅设计稿，
   见 component-status.md）
@@ -175,7 +167,7 @@ python -m extensions.memory.migrate   # 建表（agents_memory schema）
 }
 ```
 
-或者使用 CLI（先 `am login` 一次，之后 `am investigations` / `am recall`）。
+或者使用 CLI（`am investigations` / `am recall`，用上面铸造的密钥认证；本地铸造见前文 `am keys mint --local --identity <名字>`）。
 分析师完整上手手册：[`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md)。
 
 ### （c）单 Agent RAG 路径 —— 当前快照中不可运行

@@ -147,7 +147,7 @@ def test_real_a2a_key_still_trips():
 # --- scanner: scope policy for curated known-defaults ---------------------
 #
 # Curated known-default sentinels are evaluated ONLY for in-scope paths:
-# anything NOT under the vendored ``ragflow/`` tree, plus the two whitelisted
+# anything NOT under the vendored ``ragflow/`` tree, plus the whitelisted
 # RAGFlow local-mod config files. Upstream vendored RAGFlow files carry
 # upstream's OWN published defaults and must NOT trip our gate. Live-secret
 # patterns remain global (flagged even inside ``ragflow/``).
@@ -185,6 +185,31 @@ def test_known_default_in_other_vendored_paths_not_flagged():
         assert findings == [], (p, [f.label for f in findings])
 
 
+def test_known_default_in_upstream_pure_service_conf_not_flagged():
+    """``ragflow/conf/service_conf.yaml`` is byte-identical to upstream
+    v0.27.2 again (the vendored sync 7afd3f2 reverted the old local-mod;
+    ragflow/UPSTREAM.md records "Local modifications: None"). Upstream's own
+    published defaults there are curated exactly like every other vendored
+    upstream path: out of scope for known-default checks, so the tracked CI
+    gate is not tripped by them. (Live-secret patterns still apply; see
+    test_live_key_in_vendored_path_still_flagged.)"""
+    # shape mirrors upstream v0.27.2 service_conf.yaml (values = upstream's
+    # published loopback defaults; not live secrets)
+    text = (
+        "  password: 'infini_rag_flow'\n"
+        "  os_password: 'infini_rag_flow_OS_01'\n"
+        "  password: infini_rag_flow\n"
+    )
+    findings = scan_secrets.scan_text(
+        text,
+        location_prefix="ragflow/conf/service_conf.yaml",
+        path="ragflow/conf/service_conf.yaml",
+    )
+    labels = {f.label for f in findings}
+    assert "ragflow.shared_password.infini_rag_flow" not in labels, labels
+    assert "ragflow.os_password.default" not in labels, labels
+
+
 def test_known_default_in_supabase_inscope_path_is_flagged():
     """The same curated default in an in-scope (non-vendored) path
     (e.g. supabase-project/.env) IS flagged."""
@@ -198,29 +223,29 @@ def test_known_default_in_supabase_inscope_path_is_flagged():
     assert "ragflow.shared_password.infini_rag_flow" in labels, labels
 
 
-def test_known_default_in_whitelisted_ragflow_config_is_flagged():
-    """A curated default in a whitelisted RAGFlow local-mod config file
-    (ragflow/conf/service_conf.yaml) IS in scope and flagged."""
-    text = "password: infini_rag_flow\n"
+def test_whitelist_covers_only_template_after_upstream_sync():
+    """After the v0.27.2 vendored sync, ``ragflow/conf/service_conf.yaml`` is
+    upstream-pure again (UPSTREAM.md: "Local modifications: None"), so only the
+    deliberately maintained ``.template`` scaffold remains in the
+    known-default whitelist."""
+    assert scan_secrets._in_scope_for_known_defaults("ragflow/docker/service_conf.yaml.template")
+    assert not scan_secrets._in_scope_for_known_defaults("ragflow/conf/service_conf.yaml")
+    assert not scan_secrets._in_scope_for_known_defaults("ragflow/helm/values.yaml")
+
+
+def test_tracked_service_conf_yaml_has_no_known_default_findings():
+    """Regression guard for the CI tracked gate: the real tracked
+    ``ragflow/conf/service_conf.yaml`` (upstream v0.27.2 published defaults)
+    must scan clean of known-default findings."""
+    conf = os.path.join(REPO_ROOT, "ragflow", "conf", "service_conf.yaml")
+    with open(conf, encoding="utf-8") as fh:
+        text = fh.read()
     findings = scan_secrets.scan_text(
         text,
         location_prefix="ragflow/conf/service_conf.yaml",
         path="ragflow/conf/service_conf.yaml",
     )
-    labels = {f.label for f in findings}
-    assert "ragflow.shared_password.infini_rag_flow" in labels, labels
-
-
-def test_known_default_in_whitelisted_template_is_flagged_when_not_example_context():
-    """The whitelisted .template config is in scope for known-defaults; a bare
-    (non-.example, non-comment) literal there is flagged. (Note .template path
-    suffix still suppresses via example-context -- this asserts the scope
-    whitelist itself does not exclude the file.)"""
-    # Use the .yaml conf (not .template) to isolate scope from example-suffix
-    # suppression; the template is covered by the example-context tests.
-    assert scan_secrets._in_scope_for_known_defaults("ragflow/docker/service_conf.yaml.template")
-    assert scan_secrets._in_scope_for_known_defaults("ragflow/conf/service_conf.yaml")
-    assert not scan_secrets._in_scope_for_known_defaults("ragflow/helm/values.yaml")
+    assert findings == [], [f.label for f in findings]
 
 
 def test_live_key_in_vendored_path_still_flagged():

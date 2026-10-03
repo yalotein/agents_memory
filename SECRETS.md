@@ -79,8 +79,18 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 
 **You must supply** (provider/hosted — `gen_secrets.sh` leaves these as placeholders):
 
-- `RAGFLOW_LLM_API_KEY` — your OpenRouter (or other) default-LLM key. Stored as the **bare** key;
-  `secrets.sh` wraps it into `api_key: '{"api_key": "<key>"}'` for RAGFlow.
+- `RAGFLOW_LLM_API_KEY` — your OpenRouter chat key. Stored as the **bare** key;
+  `secrets.sh` wraps the chat entry into `api_key: '{"api_key": "<key>"}'`.
+- `OPENROUTER_CHAT_MODEL` — the OpenRouter model id, such as `anthropic/claude-sonnet-4.5`.
+- `DASHSCOPE_API_KEY` — Tongyi-Qianwen key. The model ids are
+  `DASHSCOPE_EMBED_MODEL`, `DASHSCOPE_RERANK_MODEL`, and `DASHSCOPE_VISION_MODEL`.
+  Change those lines to switch models.
+  `DASHSCOPE_BASE_URL` is the workspace URL from the console, such as
+  `https://<workspace-id>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`.
+- `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` — the RustFS S3 keys. The access key must be alphanumeric.
+- `MINERU_API_TOKEN` — token from the mineru.net API Management page. With this set,
+  RAGFlow uses `https://mineru.net/api/v4/file-urls/batch` and leaves `MINERU_APISERVER` empty.
+  `MINERU_APISERVER` is the self-hosted `/file_parse` server, used only when the token is empty.
 - `OPENAI_API_KEY` — OpenAI key (Supabase Studio SQL assistant + any OpenAI-backed features).
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY` — your **hosted** Supabase project URL + anon key. Used by the
   provisioning/chat `scripts/*.py`.

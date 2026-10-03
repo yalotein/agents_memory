@@ -14,11 +14,11 @@ in `tests/test_cache_config.py`:
       still share a single lock instance.
 
   (2) rel-redis-error-visibility
-      `RedisCacheBackend.get/set/delete/exists` no longer SILENTLY swallow Redis
-      errors. On failure each one logs a warning, increments `self.errors`, and
-      resets the connection (`_connected=False`, `_client=None`) so the next call
-      reconnects — while still returning the safe fallback (miss/False) so callers
-      do not crash.
+      `RedisCacheBackend.get/set/delete/exists/clear/delete_pattern` no longer
+      SILENTLY swallow Redis errors. On failure each one logs a warning,
+      increments `self.errors`, and resets the connection (`_connected=False`,
+      `_client=None`) so the next call reconnects — while still returning the
+      safe fallback (miss/False/0) so callers do not crash.
 
 Tests are async (pyproject sets asyncio_mode = "auto").
 """
@@ -125,6 +125,9 @@ class _RaisingRedisClient:
     async def exists(self, *a, **k):
         raise self._Boom("simulated redis exists failure")
 
+    async def scan_iter(self, *a, **k):
+        raise self._Boom("simulated redis scan_iter failure")
+
 
 def _make_backend_with_raising_client():
     """A RedisCacheBackend pre-wired to a raising fake client (no real I/O)."""
@@ -208,3 +211,31 @@ async def test_redis_error_counter_accumulates_across_ops():
     backend._connected = True
     await backend.set("k2", "v")
     assert backend.errors == 2
+
+
+async def test_redis_clear_error_is_visible_and_resets_connection(caplog):
+    """clear(): logs, increments errors, resets connection, returns False."""
+    backend = _make_backend_with_raising_client()
+
+    with caplog.at_level(logging.WARNING, logger=_uc.logger.name):
+        ok = await backend.clear()
+
+    assert ok is False
+    assert backend.errors == 1
+    assert backend._connected is False
+    assert backend._client is None
+    assert any("clear" in r.getMessage() for r in caplog.records)
+
+
+async def test_redis_delete_pattern_error_is_visible_and_resets_connection(caplog):
+    """delete_pattern(): logs, increments errors, resets connection, returns 0."""
+    backend = _make_backend_with_raising_client()
+
+    with caplog.at_level(logging.WARNING, logger=_uc.logger.name):
+        deleted = await backend.delete_pattern("ns:*")
+
+    assert deleted == 0
+    assert backend.errors == 1
+    assert backend._connected is False
+    assert backend._client is None
+    assert any("delete_pattern" in r.getMessage() for r in caplog.records)

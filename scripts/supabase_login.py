@@ -22,6 +22,7 @@ Supabase 用户登录工具（经后端 /login 代理）
 """
 
 import os
+import sys
 
 import requests
 
@@ -70,7 +71,7 @@ def login_via_backend(email, password):
     # 后端自身不可用（网关层错误）才回退；其余（凭据错误等）直接报错。
     if response.status_code in (502, 503, 504):
         raise ConnectionError(f"后端网关错误 {response.status_code}: {response.text}")
-    raise Exception(f"登录失败: {response.status_code} - {response.text}")
+    raise RuntimeError(f"登录失败: {response.status_code} - {response.text}")
 
 
 def refresh_via_backend(refresh_token):
@@ -79,7 +80,7 @@ def refresh_via_backend(refresh_token):
     response = requests.post(url, json={"refresh_token": refresh_token}, timeout=30)
     if response.status_code == 200:
         return response.json()
-    raise Exception(f"刷新失败: {response.status_code} - {response.text}")
+    raise RuntimeError(f"刷新失败: {response.status_code} - {response.text}")
 
 
 # ---------------------------------------------------------------------------
@@ -104,7 +105,7 @@ def login_via_gotrue(email, password):
     response = requests.post(url, headers=headers, json=payload, timeout=30)
     if response.status_code == 200:
         return response.json()
-    raise Exception(f"登录失败: {response.status_code} - {response.text}")
+    raise RuntimeError(f"登录失败: {response.status_code} - {response.text}")
 
 
 def sign_up(email, password):
@@ -123,7 +124,7 @@ def sign_up(email, password):
     response = requests.post(url, headers=headers, json=payload, timeout=30)
     if response.status_code == 200:
         return response.json()
-    raise Exception(f"操作失败: {response.status_code} - {response.text}")
+    raise RuntimeError(f"操作失败: {response.status_code} - {response.text}")
 
 
 def magic_link_login(email):
@@ -193,7 +194,7 @@ if __name__ == "__main__":
 
     if not email:
         print("错误: Email 不能为空")
-        exit(1)
+        sys.exit(1)
 
     print("\n选择登录方式:")
     print("1. 密码登录 (优先经后端 /login；后端不可达时回退直连 GoTrue)")
@@ -212,10 +213,10 @@ if __name__ == "__main__":
             if success:
                 print(f"✓ {msg}")
                 print("\n请检查你的邮箱并点击链接，然后使用方式1登录")
-                exit(0)
+                sys.exit(0)
             else:
                 print(f"✗ {msg}")
-                exit(1)
+                sys.exit(1)
         else:
             password = input("Password: ").strip()
             data = _login_prefer_backend(email, password)
@@ -240,4 +241,4 @@ if __name__ == "__main__":
             print("1. 在 Supabase 控制台手动确认用户")
             print("2. 或者关闭 'Confirm email' 设置后重新注册")
 
-        exit(1)
+        sys.exit(1)

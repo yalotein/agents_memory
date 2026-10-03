@@ -88,9 +88,11 @@ _secrets_warn_placeholders() {
     # The set of vars we care about (secrets + provider keys). Non-secret knobs
     # like A2A_AGENT_ID / AGENT_URL are intentionally omitted.
     for _v in \
-        A2A_ALPHA_KEY A2A_BETA_KEY A2A_GAMMA_KEY A2A_API_KEY \
+        A2A_ALPHA_KEY A2A_BETA_KEY A2A_GAMMA_KEY A2A_API_KEY A2A_FLEET_PG_PASSWORD \
         RAGFLOW_SECRET_KEY MYSQL_PASSWORD RAGFLOW_PG_PASSWORD MINIO_PASSWORD ELASTIC_PASSWORD \
         OPENSEARCH_PASSWORD REDIS_PASSWORD RAGFLOW_LLM_API_KEY \
+        OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY DASHSCOPE_BASE_URL \
+        RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY MINERU_APISERVER MINERU_API_TOKEN \
         SUPABASE_URL SUPABASE_ANON_KEY OPENAI_API_KEY
     do
         # Indirect expansion that works in both bash and POSIX sh.

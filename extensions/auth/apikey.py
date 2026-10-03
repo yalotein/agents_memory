@@ -35,10 +35,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Callable, Optional
 
 __all__ = [
     "AuthError",
@@ -107,7 +107,7 @@ class KeyRecord:
     key_hash: str
     identity: Identity
     status: KeyStatus = KeyStatus.ACTIVE
-    rotated_at: Optional[datetime] = None
+    rotated_at: datetime | None = None
     # Free-form, non-secret metadata (e.g. key id, label). Never holds the key.
     metadata: dict = field(default_factory=dict)
 
@@ -151,7 +151,7 @@ def generate_key(prefix: str = DEFAULT_PREFIX) -> tuple[str, str]:
 
 def verify_key(
     presented_key: str,
-    lookup: Callable[[str], Optional[KeyRecord]],
+    lookup: Callable[[str], KeyRecord | None],
     *,
     prefix: str = DEFAULT_PREFIX,
 ) -> Identity:

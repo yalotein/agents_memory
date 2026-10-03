@@ -13,10 +13,9 @@
     - AUTO_PUSH: 是否自动 push
 """
 
-import subprocess
 import logging
+import subprocess
 from pathlib import Path
-from typing import List, Optional
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -25,7 +24,7 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 
 
-def parse_porcelain(output: str) -> List[str]:
+def parse_porcelain(output: str) -> list[str]:
     """解析 ``git status --porcelain`` (v1) 的输出。
 
     Porcelain v1 是定宽格式: 前两个字符是 XY 状态码, 第三个字符是空格,
@@ -38,7 +37,7 @@ def parse_porcelain(output: str) -> List[str]:
     返回规范化后的条目列表, 每个条目为 ``"XY <path>"`` ——
     保留了 2 字符状态码 + 空格 + 正确路径, 以便下游按状态码切片/判断。
     """
-    entries: List[str] = []
+    entries: list[str] = []
     for line in output.split("\n"):
         # 仅丢弃整行换行残留; 不要 strip 掉前导的状态码空格。
         if not line or len(line) < 4:
@@ -59,7 +58,7 @@ class GitManager:
         self.repo_path = repo_path
         self.branch = self._get_current_branch()
 
-    def _run(self, cmd: List[str], check: bool = True) -> subprocess.CompletedProcess:
+    def _run(self, cmd: list[str], check: bool = True) -> subprocess.CompletedProcess:
         """运行 Git 命令"""
         full_cmd = ["git"] + cmd
         logger.debug(f"Running: {' '.join(full_cmd)}")
@@ -95,7 +94,7 @@ class GitManager:
             "files": changed_files,
         }
 
-    def add(self, files: Optional[List[str]] = None) -> bool:
+    def add(self, files: list[str] | None = None) -> bool:
         """添加文件到暂存区"""
         if files is None:
             return self._run(["add", "."]).returncode == 0
@@ -111,7 +110,7 @@ class GitManager:
         result = self._run(["commit", "-m", full_message], check=False)
         return result.returncode == 0
 
-    def push(self, remote: str = "origin", branch: str = None) -> bool:
+    def push(self, remote: str = "origin", branch: str | None = None) -> bool:
         """推送到远程"""
         branch = branch or self.branch
         result = self._run(["push", remote, branch], check=False)
@@ -122,7 +121,7 @@ class GitManager:
         result = self._run(["checkout", "-b", branch_name], check=False)
         return result.returncode == 0
 
-    def log(self, n: int = 5) -> List[dict]:
+    def log(self, n: int = 5) -> list[dict]:
         """获取最近的 commits"""
         result = self._run(["log", "-n", str(n), "--pretty=format:%H|%s|%an|%ad", "--date=iso"])
         commits = []
@@ -151,7 +150,7 @@ class GitManager:
         return status["changed_files"] > 0
 
 
-def generate_commit_message(additions: List[str], modifications: List[str]) -> str:
+def generate_commit_message(additions: list[str], modifications: list[str]) -> str:
     """生成 commit message
 
     遵循 Conventional Commits 规范:
@@ -191,7 +190,7 @@ def generate_commit_message(additions: List[str], modifications: List[str]) -> s
     return f"{prefix}: {summary}" + "".join(details)
 
 
-def auto_commit(message: str = None, push: bool = False) -> dict:
+def auto_commit(message: str | None = None, push: bool = False) -> dict:
     """自动 commit
 
     Args:

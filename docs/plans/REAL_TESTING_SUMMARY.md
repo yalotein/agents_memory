@@ -1,31 +1,33 @@
-# 真实环境测试完整指南
+# Complete Guide to Real-Environment Testing
 
-> 更新日期: 2024-12-20
-> 基于鸡丁老师反馈 + 实际代码结构分析
+*Translated to English 2026-09-27 per the English-only docs rule; content otherwise unchanged.*
+
+> Last updated: 2024-12-20
+> Based on feedback from Teacher Jiding + analysis of the actual code structure
 
 ---
 
-## 一、完整启动步骤
+## 1. Complete Startup Steps
 
-### 1.1 启动 RAGFlow 后端和 MCP 服务
+### 1.1 Start the RAGFlow Backend and MCP Service
 
 ```bash
-# 进入 RAGFlow 目录
+# Enter the RAGFlow directory
 cd $RAGFLOW_DIR
 
-# 启动基础服务（MySQL, Redis, MinIO）
+# Start the base services (MySQL, Redis, MinIO)
 docker compose -f docker/docker-compose-base.yml up -d
 
-# 激活 ragflow 环境
+# Activate the ragflow environment
 source $CONDA_PREFIX/bin/activate ragflow
 
-# 设置 PYTHONPATH
+# Set PYTHONPATH
 export PYTHONPATH=$(pwd)
 
-# 启动后端服务（终端1）
+# Start the backend service (terminal 1)
 python api/ragflow_server.py
 
-# 启动 MCP 服务（终端2）
+# Start the MCP service (terminal 2)
 python -u mcp/server/server.py \
   --base-url http://127.0.0.1:9380 \
   --host 127.0.0.1 \
@@ -34,44 +36,44 @@ python -u mcp/server/server.py \
   --api-key ragflow-mcp-test-token
 ```
 
-**验证服务运行**：
+**Verify the services are running**:
 ```bash
-# 检查 RAGFlow 后端
+# Check the RAGFlow backend
 curl http://127.0.0.1:9380/v1/system/version
 
-# 检查 MCP 服务
+# Check the MCP service
 curl http://127.0.0.1:9382/mcp/
 ```
 
-### 1.2 启动 Supabase（用于记忆层）
+### 1.2 Start Supabase (for the Memory Layer)
 
 ```bash
-# 进入 agents_memory 目录
+# Enter the agents_memory directory
 cd $REPO_ROOT
 
-# 启动 Supabase 服务
+# Start the Supabase services
 docker compose -f docker/docker-compose.yml up -d supabase_db supabase_auth supabase_rest supabase_realtime
 
-# 等待服务就绪
+# Wait for the services to be ready
 docker compose -f docker/docker-compose.yml ps
 ```
 
-**验证 Supabase 运行**：
+**Verify Supabase is running**:
 ```bash
-# 检查 PostgREST
+# Check PostgREST
 curl http://localhost:3000/
 
-# 检查 Auth
+# Check Auth
 curl http://localhost:9999/
 ```
 
-### 1.3 创建 Supabase 表结构
+### 1.3 Create the Supabase Table Schema
 
 ```bash
-# 连接到 Supabase 数据库
+# Connect to the Supabase database
 docker exec -it agents_memory_supabase_db psql -U postgres -d supabase
 
-# 执行以下 SQL 创建表
+# Run the following SQL to create the tables
 CREATE TABLE IF NOT EXISTS chat_sessions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     title TEXT,
@@ -87,7 +89,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- 为多 Agent 记忆添加额外字段
+-- Add extra fields for multi-agent memory
 ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS agent_id TEXT;
 ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS meeting_id UUID;
 
@@ -97,28 +99,28 @@ CREATE INDEX IF NOT EXISTS idx_chat_messages_agent ON chat_messages(agent_id);
 
 ---
 
-## 二、获取配置信息
+## 2. Obtain Configuration Information
 
-### 2.1 Supabase 配置
+### 2.1 Supabase Configuration
 
-根据 Docker Compose 配置：
+Based on the Docker Compose configuration:
 
 ```bash
 # Supabase REST API URL
 export SUPABASE_URL="http://localhost:3000"
 
-# JWT Secret（用于生成 token）
+# JWT Secret (used to generate tokens)
 export SUPABASE_JWT_SECRET="your-jwt-secret"
 
-# Anon Key（PostgREST 使用）
-# 从环境变量或默认值获取
+# Anon Key (used by PostgREST)
+# Obtained from environment variables or default values
 export SUPABASE_ANON_KEY="<YOUR_SUPABASE_ANON_KEY>"
 ```
 
-### 2.2 生成 JWT Token
+### 2.2 Generate a JWT Token
 
 ```bash
-# 使用 Python 生成简单的测试 JWT
+# Use Python to generate a simple test JWT
 python3 << 'EOF'
 import jwt
 import datetime
@@ -135,15 +137,15 @@ print(token)
 EOF
 ```
 
-**保存 JWT 到环境变量**：
+**Save the JWT to an environment variable**:
 ```bash
-export JWT="生成的token"
+export JWT="generated-token"
 ```
 
-### 2.3 RAGFlow 数据集 ID
+### 2.3 RAGFlow Dataset ID
 
 ```bash
-# 通过 RAGFlow API 获取数据集列表
+# Get the dataset list via the RAGFlow API
 curl -X POST http://127.0.0.1:9380/v1/kb/list \
   -H "Content-Type: application/json" \
   -d '{
@@ -151,24 +153,24 @@ curl -X POST http://127.0.0.1:9380/v1/kb/list \
     "page_size": 100
   }'
 
-# 从响应中提取数据集 ID
+# Extract the dataset ID from the response
 export RAGFLOW_DATASET_IDS='["your-dataset-id"]'
 ```
 
 ---
 
-## 三、启动 LangChain Agent
+## 3. Start the LangChain Agent
 
-### 3.1 启动单个 Agent
+### 3.1 Start a Single Agent
 
 ```bash
-# 进入 agents_memory 目录
+# Enter the agents_memory directory
 cd $REPO_ROOT/extensions/custom_services/langchain_agent
 
-# 激活 ragflow 环境
+# Activate the ragflow environment
 source $CONDA_PREFIX/bin/activate ragflow
 
-# 设置环境变量
+# Set environment variables
 export SUPABASE_URL="http://localhost:3000"
 export SUPABASE_ANON_KEY="<YOUR_SUPABASE_ANON_KEY>"
 export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
@@ -177,86 +179,86 @@ export OPENROUTER_API_KEY="YOUR_OPENROUTER_API_KEY"
 export LANGCHAIN_AGENT_PORT=8008
 export A2A_AGENT_ID=ragflow_agent_1
 
-# 启动 Agent
+# Start the Agent
 python -m langchain_agent
 ```
 
-### 3.2 启动多个 Agent（用于 A2A 测试）
+### 3.2 Start Multiple Agents (for A2A Testing)
 
 ```bash
-# Agent 1 (终端1)
+# Agent 1 (terminal 1)
 export LANGCHAIN_AGENT_PORT=8008
 export A2A_AGENT_ID=ragflow_agent_1
-# ... 其他环境变量同上
+# ... other environment variables as above
 python -m langchain_agent
 
-# Agent 2 (终端2)
+# Agent 2 (terminal 2)
 export LANGCHAIN_AGENT_PORT=8009
 export A2A_AGENT_ID=ragflow_agent_2
-# ... 其他环境变量同上
+# ... other environment variables as above
 python -m langchain_agent
 
-# Agent 3 (终端3)
+# Agent 3 (terminal 3)
 export LANGCHAIN_AGENT_PORT=8010
 export A2A_AGENT_ID=ragflow_agent_3
-# ... 其他环境变量同上
+# ... other environment variables as above
 python -m langchain_agent
 ```
 
 ---
 
-## 四、手动测试步骤
+## 4. Manual Testing Steps
 
-### 4.1 健康检查
+### 4.1 Health Check
 
 ```bash
-# 检查 Agent 1
+# Check Agent 1
 curl http://localhost:8008/health
 
-# 检查 Agent 2
+# Check Agent 2
 curl http://localhost:8009/health
 
-# 检查 Agent 3
+# Check Agent 3
 curl http://localhost:8010/health
 ```
 
-### 4.2 查看 MCP 工具
+### 4.2 View MCP Tools
 
 ```bash
 curl http://localhost:8008/ragflow/tools
 ```
 
-### 4.3 固定链路测试（/chat）
+### 4.3 Fixed-Path Test (/chat)
 
 ```bash
-# 需要有效的 JWT token
+# A valid JWT token is required
 JWT="your-jwt-token"
 
 curl -X POST http://localhost:8008/chat \
   -H "Authorization: Bearer $JWT" \
   -H "Content-Type: application/json" \
   -d '{
-    "message": "你好，请介绍一下项目架构",
+    "message": "Hello, please introduce the project architecture",
     "session_id": "test_session_001"
   }'
 ```
 
-### 4.4 真 Agent 测试（/agent）
+### 4.4 Real Agent Test (/agent)
 
 ```bash
 curl -X POST http://localhost:8008/agent \
   -H "Authorization: Bearer $JWT" \
   -H "Content-Type: application/json" \
   -d '{
-    "message": "帮我查询一下多智能体架构相关的文档",
+    "message": "Please help me look up documents related to the multi-agent architecture",
     "session_id": "test_session_002"
   }'
 ```
 
-### 4.5 A2A 通信测试
+### 4.5 A2A Communication Test
 
 ```bash
-# Agent 1 调用 Agent 2
+# Agent 1 calls Agent 2
 curl -X POST http://localhost:8009/a2a/call \
   -H "X-Agent-API-Key: ragflow-mcp-test-token" \
   -H "X-Caller-Agent: ragflow_agent_1" \
@@ -271,19 +273,19 @@ curl -X POST http://localhost:8009/a2a/call \
 
 ---
 
-## 五、交互式测试（更人工的方式）
+## 5. Interactive Testing (a More Manual Approach)
 
-### 5.1 使用交互式 Python
+### 5.1 Use Interactive Python
 
 ```python
 import requests
 import json
 
-# 配置
+# Configuration
 BASE_URL = "http://localhost:8008"
 JWT = "your-jwt-token"
 
-# 发送消息
+# Send a message
 def chat(message, session_id="test"):
     response = requests.post(
         f"{BASE_URL}/chat",
@@ -295,10 +297,10 @@ def chat(message, session_id="test"):
     )
     return response.json()
 
-# 交互式对话
+# Interactive conversation
 session_id = "my_session"
 while True:
-    user_input = input("\n你: ")
+    user_input = input("\nYou: ")
     if user_input.lower() in ['exit', 'quit']:
         break
 
@@ -306,82 +308,82 @@ while True:
     print(f"Agent: {result.get('answer', 'Error')}")
 ```
 
-### 5.2 检查 Supabase 记录
+### 5.2 Check Supabase Records
 
 ```bash
-# 查看对话历史
+# View the chat history
 docker exec -it agents_memory_supabase_db psql -U postgres -d supabase -c \
   "SELECT * FROM chat_messages WHERE session_id = 'test_session_001' ORDER BY created_at;"
 ```
 
 ---
 
-## 六、验证记忆层
+## 6. Verify the Memory Layer
 
-### 6.1 单 Agent 记忆验证
+### 6.1 Single-Agent Memory Verification
 
-| 步骤 | 操作 | 预期结果 |
+| Step | Action | Expected Result |
 |------|------|----------|
-| 1 | 发送消息 A | 收到回复 |
-| 2 | 发送消息 B（引用 A） | Agent 能记住 A 的内容 |
-| 3 | 查询数据库 | 两条消息都存在 |
+| 1 | Send message A | Receive a reply |
+| 2 | Send message B (referencing A) | The agent can remember the content of A |
+| 3 | Query the database | Both messages are present |
 
-### 6.2 多 Agent 共享记忆验证
+### 6.2 Multi-Agent Shared Memory Verification
 
-| 步骤 | 操作 | 预期结果 |
+| Step | Action | Expected Result |
 |------|------|----------|
-| 1 | Agent 1 发送消息 | 存入数据库 |
-| 2 | Agent 2 查询同一 session | 能看到 Agent 1 的消息 |
+| 1 | Agent 1 sends a message | Stored in the database |
+| 2 | Agent 2 queries the same session | Can see Agent 1's messages |
 
 ---
 
-## 七、问题排查
+## 7. Troubleshooting
 
-### 7.1 常见错误
+### 7.1 Common Errors
 
-| 错误 | 原因 | 解决方案 |
+| Error | Cause | Solution |
 |------|------|----------|
-| 401 Unauthorized | JWT 无效 | 重新生成 JWT |
-| 502 Bad Gateway | RAGFlow MCP 未启动 | 启动 MCP 服务 |
-| 504 Gateway Timeout | MCP 超时 | 检查 RAGFlow 后端 |
-| Supabase 连接失败 | Supabase 未启动 | 检查 Docker 容器 |
+| 401 Unauthorized | Invalid JWT | Regenerate the JWT |
+| 502 Bad Gateway | RAGFlow MCP not started | Start the MCP service |
+| 504 Gateway Timeout | MCP timeout | Check the RAGFlow backend |
+| Supabase connection failure | Supabase not started | Check the Docker containers |
 
-### 7.2 检查日志
+### 7.2 Check Logs
 
 ```bash
-# Agent 日志
-# 查看终端输出
+# Agent logs
+# Check the terminal output
 
-# Supabase 日志
+# Supabase logs
 docker compose -f docker/docker-compose.yml logs supabase_rest
 
-# RAGFlow 日志
-# 查看启动后端的终端输出
+# RAGFlow logs
+# Check the terminal output of the started backend
 ```
 
 ---
 
-## 八、完整测试脚本
+## 8. Complete Test Script
 
 ```bash
 #!/bin/bash
-# test_all.sh - 完整测试脚本
+# test_all.sh - complete test script
 
-echo "=== 1. 检查服务状态 ==="
+echo "=== 1. Check service status ==="
 curl -s http://localhost:8008/health && echo "✓ Agent 1 OK"
 curl -s http://localhost:8009/health && echo "✓ Agent 2 OK"
 curl -s http://127.0.0.1:9382/mcp/ > /dev/null && echo "✓ MCP OK"
 curl -s http://localhost:3000/ > /dev/null && echo "✓ Supabase OK"
 
 echo ""
-echo "=== 2. 测试 /chat 端点 ==="
+echo "=== 2. Test the /chat endpoint ==="
 curl -X POST http://localhost:8008/chat \
   -H "Authorization: Bearer $JWT" \
   -H "Content-Type: application/json" \
-  -d '{"message": "你好", "session_id": "test"}'
+  -d '{"message": "Hello", "session_id": "test"}'
 
 echo ""
-echo "=== 3. 测试 A2A 通信 ==="
+echo "=== 3. Test A2A communication ==="
 curl -X POST http://localhost:8009/a2a/call \
   -H "X-Agent-API-Key: ragflow-mcp-test-token" \
   -H "X-Caller-Agent: ragflow_agent_1" \
@@ -389,49 +391,49 @@ curl -X POST http://localhost:8009/a2a/call \
   -d '{"agent_type": "ragflow_agent_2", "action": "health_check", "params": {}}'
 
 echo ""
-echo "=== 4. 检查数据库记录 ==="
+echo "=== 4. Check database records ==="
 docker exec -it agents_memory_supabase_db psql -U postgres -d supabase -c \
   "SELECT COUNT(*) FROM chat_messages;"
 ```
 
 ---
 
-## 九、下一步
+## 9. Next Steps
 
-### 9.1 需要实现的功能
+### 9.1 Features to Implement
 
-- [ ] A2A 调用日志记录
-- [ ] Trace ID 传递和追踪
-- [ ] 多 Agent 共享记忆机制
-- [ ] /a2a/skills 端点
+- [ ] A2A call logging
+- [ ] Trace ID propagation and tracing
+- [ ] Multi-agent shared memory mechanism
+- [ ] /a2a/skills endpoint
 
-### 9.2 测试报告模板
+### 9.2 Test Report Template
 
 ```markdown
-# 测试报告
+# Test Report
 
-## 环境信息
-- RAGFlow 后端: http://127.0.0.1:9380
+## Environment Information
+- RAGFlow backend: http://127.0.0.1:9380
 - RAGFlow MCP: http://127.0.0.1:9382
 - Supabase: http://localhost:3000
 - Agent 1: http://localhost:8008
 - Agent 2: http://localhost:8009
 - Agent 3: http://localhost:8010
 
-## 测试结果
-| 测试项 | 状态 | 详情 |
+## Test Results
+| Test Item | Status | Details |
 |--------|------|------|
-| 健康检查 | ✓ | 所有 Agent 响应正常 |
-| /chat 端点 | ✓ | 固定链路工作正常 |
-| /agent 端点 | ? | 待测试 |
-| A2A 通信 | ? | 待测试 |
-| 记忆存储 | ? | 待验证 |
+| Health check | ✓ | All agents respond normally |
+| /chat endpoint | ✓ | Fixed path works normally |
+| /agent endpoint | ? | To be tested |
+| A2A communication | ? | To be tested |
+| Memory storage | ? | To be verified |
 
-## 问题记录
+## Issue Log
 1.
 2.
 ```
 
 ---
 
-> **按照以上步骤完成后，请告诉我测试结果。**
+> **After completing the steps above, please tell me the test results.**
