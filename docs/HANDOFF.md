@@ -40,26 +40,27 @@ and [`docs/review/2026-10-03-multirole-review/README.md`](review/2026-10-03-mult
 
 ## What is next
 
-**Down to owner decisions and one recorded future plan.** Remaining per
-[`docs/review/2026-10-03-multirole-review/40-remediation-plan.md`](review/2026-10-03-multirole-review/40-remediation-plan.md):
+**All Wave-4 rulings are made (2026-10-03) — one scheduled plan and the owner's manual
+actions remain.** Per
+[`docs/changelogs/2026-10-03-wave4-owner-rulings.md`](changelogs/2026-10-03-wave4-owner-rulings.md):
 
-- **CQ-03 splits (future plan, fully specified):** target module layouts + bounded fix
-  prompts for the six files >870 lines are recorded in
-  [`docs/issues/2026-10-03-modularity-target-structures.md`](issues/2026-10-03-modularity-target-structures.md)
-  — execute as its own plan when scheduling allows.
-- **Wave 4 (owner decisions, not code):** SEC-04/REL-12 retention scheduling +
-  `gen_secrets.sh` rotation story; AI-05/AI-06 untrusted-content contract for retrieved text
-  crossing into tool-enabled agents; CRITIC-07 performance budget (p95 recall + seeded
-  benchmark, or declare it out of scope for the pilot). ~~PM-01~~ RESOLVED 2026-10-03
-  (commit + push approved and executed; a `v0.1.0` tag was not requested — add anytime with
-  `git tag v0.1.0 && git push origin v0.1.0`).
+- **CQ-03 splits (SCHEDULED — the next engineering plan, owner's go):** target module
+  layouts + bounded fix prompts for the six files >870 lines are in
+  [`docs/issues/2026-10-03-modularity-target-structures.md`](issues/2026-10-03-modularity-target-structures.md).
+- **Ruled 2026-10-03:** retention runs as an operator-scheduled daily job + secrets rotation
+  runbook ([`docs/usage/operations.md`](usage/operations.md)); the untrusted-content contract
+  is adopted ([`docs/architecture/team-shared-memory.md`](architecture/team-shared-memory.md)
+  §11 + `SKILL.md`); performance budgets are out of pilot scope (revisit before GA);
+  ~~PM-01~~ RESOLVED (commit `782eac1` + push; a `v0.1.0` tag was not requested — add anytime
+  with `git tag v0.1.0 && git push origin v0.1.0`).
 - **Small non-blocking residuals** (recorded in the umbrella): `repo.py` adopting
   `db.create_engine`, `gate_four_surface_matrix.py` DEMO_KEY rekey, fleet config world-read
   note, benchmark RuntimeWarning.
 
-Nine review issues were filed 2026-10-03; the 7 Highs and the Critical PM-01 are ALL RESOLVED
-— current state in [`docs/issues/README.md`](issues/README.md). Older
-owner-gated records still stand: provider key rotation
+Nine review issues were filed 2026-10-03; the 7 Highs and the Critical PM-01 are ALL RESOLVED,
+and every Wave-4 item is RULED — current state in
+[`docs/issues/README.md`](issues/README.md). Older owner-gated records still stand:
+provider key rotation
 ([`docs/issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)),
 OTel span export, Pigsty `public`-table drop. (The XFF trusted-proxy carve-out was lifted by
 the Wave 1 lane D fix — production proxy trust is now purely an ops config decision via

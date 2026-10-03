@@ -19,6 +19,7 @@ and why **without reading the full diff**.
 
 ## Also in this folder
 
+- [2026-10-03-wave4-owner-rulings.md](2026-10-03-wave4-owner-rulings.md)
 - [2026-10-03-review-wave3-fixes.md](2026-10-03-review-wave3-fixes.md)
 - [2026-10-03-review-wave2-fixes.md](2026-10-03-review-wave2-fixes.md)
 - [2026-10-03-review-wave1-fixes.md](2026-10-03-review-wave1-fixes.md)

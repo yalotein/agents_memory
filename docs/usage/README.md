@@ -21,6 +21,7 @@ the relevant file here in the same change.
 | Team corpus retention live gate (policy now covers the team corpus, `scripts/ci/gate_team_corpus_retention.py`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#team-corpus-retention-live-gate) | developers / operators |
 | Demo data seeding + README screenshots/demo video (manual runbook replacing the retired recorder scripts) | [`demo-media-runbook.md`](demo-media-runbook.md) | developers / operators |
 | Agent app rate limiting behind a reverse proxy (the `AGENT_TRUSTED_PROXIES` XFF allowlist) | [`ragflow-live-tests.md`](ragflow-live-tests.md#agent-app-behind-a-reverse-proxy--agent_trusted_proxies) | operators |
+| Day-2 operations: scheduled retention enforcement (cron) + secrets rotation runbook | [`operations.md`](operations.md) | operators |
 
 > Status caveat: the README Quick Start is three honest tiers — the A2A demo fleet and the
 > memory MCP wedge are runnable today; the single-agent RAG path is marked NOT runnable

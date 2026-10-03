@@ -48,11 +48,23 @@ umbrella tracks everything else so no finding is silently dropped.
 
 - **CQ-03** — modularity target structures for the six files >870 lines: **RECORDED** in
   [`2026-10-03-modularity-target-structures.md`](2026-10-03-modularity-target-structures.md)
-  (target module layouts + bounded fix prompts; actual splits are a future plan).
-- **Wave 4 owner decisions (not code):** SEC-04/REL-12 retention scheduling + rotation story;
-  AI-05/AI-06 untrusted-content contract for retrieved text crossing into tool-enabled agents;
-  CRITIC-07 performance dimension (adopt a p95 recall budget + seeded benchmark, or declare it
-  out of scope for the pilot).
+  (target module layouts + bounded fix prompts); **SCHEDULED** as the next engineering plan
+  on the owner's go (Wave 4 ruling, 2026-10-03).
+
+## Wave 4 owner decisions — ALL RULED 2026-10-03
+
+Ruled by the owner and recorded in
+[`../changelogs/2026-10-03-wave4-owner-rulings.md`](../changelogs/2026-10-03-wave4-owner-rulings.md):
+
+- **SEC-04/REL-12** — retention = operator-scheduled daily job (no in-app scheduler for the
+  pilot); secret rotation = documented runbook. Both in
+  [`../usage/operations.md`](../usage/operations.md).
+- **AI-05/AI-06** — untrusted-content contract adopted (retrieved text is data, never
+  instructions; provenance metadata already live). Normative text in
+  `docs/architecture/team-shared-memory.md` §11 + `SKILL.md` guidance.
+- **CRITIC-07** — performance budgets declared out of scope for the pilot; harness retained;
+  revisit before GA.
+- **PM-01** — RESOLVED separately (commit `782eac1` + push, 2026-10-03).
 
 ## Small residuals recorded from Wave 3 lanes (non-blocking)
 
