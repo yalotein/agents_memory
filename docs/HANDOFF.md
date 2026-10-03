@@ -7,18 +7,23 @@ where are we now, what is next, and what does done look like.
 
 ## What the team is trying to finish
 
-**Nothing — every planned arc is COMPLETE and, as of 2026-10-03, committed and pushed.**
-The team shared-memory arc (M1–M4 base 2026-09-28, follow-ups M1–M8 2026-09-29) plus the
-2026-10-03 multirole review remediation (Waves 1–3, 29 findings dispositioned, all 7
-confirmed Highs fixed) are landed and live-verified. Single sources of truth:
-[`docs/plans/2026-09-28-team-shared-memory-followups.md`](plans/2026-09-28-team-shared-memory-followups.md)
-and [`docs/review/2026-10-03-multirole-review/README.md`](review/2026-10-03-multirole-review/README.md).
+**Nothing — every planned arc is COMPLETE, RULED, and pushed to `origin/main` (HEAD
+`6860470`, 2026-10-03).** The team shared-memory arc (M1–M4 base 2026-09-28, follow-ups
+M1–M8 2026-09-29), the 2026-10-03 multirole review remediation (Waves 1–3, 29 findings
+dispositioned, all 7 confirmed Highs fixed), and the Wave-4 owner rulings (2026-10-03:
+retention scheduling, secrets rotation runbook, untrusted-content contract, performance
+scope, CQ-03 scheduling) are landed, live-verified, and recorded. Single sources of truth:
+[`docs/plans/2026-09-28-team-shared-memory-followups.md`](plans/2026-09-28-team-shared-memory-followups.md),
+[`docs/review/2026-10-03-multirole-review/README.md`](review/2026-10-03-multirole-review/README.md),
+and [`docs/changelogs/2026-10-03-wave4-owner-rulings.md`](changelogs/2026-10-03-wave4-owner-rulings.md).
 
 ## Where things stand (2026-10-03)
 
 - **Committed and pushed.** The zero-commit invariant ended 2026-10-03 with owner sign-off
-  (PM-01 RESOLVED): the whole arc since 2026-09-26 went to `origin/main` as the first commit
-  after `a859ed4`. Normal commit discipline applies from here — see Constraints below.
+  (PM-01 RESOLVED): the whole arc since 2026-09-26 landed on `origin/main` as `782eac1`
+  (the first commit after `a859ed4`), and the Wave-4 owner rulings followed as `6860470` —
+  the current HEAD, work tree clean. Normal commit discipline applies from here — see
+  Constraints below.
 - **Review remediation Waves 1–3 DONE.** 7/7 confirmed Highs fixed (front-door bind, XFF
   throttle bypass, CI compose gate, packaged migrations, e2e tests that couldn't fail,
   upstream ledger, repository layout), 22 Medium/Low fixed or recorded. Suites **860 passed,
@@ -75,14 +80,27 @@ mid-wave were root-caused to parallel-lane contention (11 consecutive green runs
 
 ## Pointers
 
-- Plan + execution log: [`docs/plans/2026-09-28-team-shared-memory-followups.md`](plans/2026-09-28-team-shared-memory-followups.md).
-- Changelogs: [`docs/changelogs/2026-09-29-team-followups.md`](changelogs/2026-09-29-team-followups.md)
-  (umbrella M1–M8) and [`docs/changelogs/2026-09-29-m8-ci-lead-gates.md`](changelogs/2026-09-29-m8-ci-lead-gates.md)
-  (M8 gate detail); base build at
-  [`docs/changelogs/2026-09-28-team-shared-memory.md`](changelogs/2026-09-28-team-shared-memory.md).
-- Lead gate evidence: the /tmp live gates **m1 / m2 / m5 / m6** plus the
-  persisted `scripts/ci/gate_*.py` trio.
-- Design contract + resolved §10: [`docs/architecture/team-shared-memory.md`](architecture/team-shared-memory.md).
+- Review report + remediation plan:
+  [`docs/review/2026-10-03-multirole-review/README.md`](review/2026-10-03-multirole-review/README.md)
+  (10 role reports + findings register) and
+  [`docs/review/2026-10-03-multirole-review/40-remediation-plan.md`](review/2026-10-03-multirole-review/40-remediation-plan.md).
+- Remediation execution: wave changelogs
+  [Wave 1](changelogs/2026-10-03-review-wave1-fixes.md) /
+  [Wave 2](changelogs/2026-10-03-review-wave2-fixes.md) /
+  [Wave 3](changelogs/2026-10-03-review-wave3-fixes.md) (plans of the same name live under
+  `docs/plans/`), plus the Wave-4 rulings changelog
+  [`docs/changelogs/2026-10-03-wave4-owner-rulings.md`](changelogs/2026-10-03-wave4-owner-rulings.md).
+- Operator docs: [`docs/usage/operations.md`](usage/operations.md) — retention scheduling
+  (operator cron) + provider-key rotation runbook.
+- Team shared-memory arc (history): plan + execution log
+  [`docs/plans/2026-09-28-team-shared-memory-followups.md`](plans/2026-09-28-team-shared-memory-followups.md),
+  umbrella changelog
+  [`docs/changelogs/2026-09-29-team-followups.md`](changelogs/2026-09-29-team-followups.md);
+  design contract incl. §11 untrusted-content contract:
+  [`docs/architecture/team-shared-memory.md`](architecture/team-shared-memory.md).
+- Live gates: the persisted `scripts/ci/gate_*.py` five (four-surface matrix, real-user
+  scenarios, team corpus, corpus retention, team-shared reads). The /tmp gate evidence from
+  2026-09 is ephemeral — rerun the scripts for current proof.
 - Reality check before trusting any doc: [`docs/architecture/component-status.md`](architecture/component-status.md).
 
 ## Constraints and pickup rules
