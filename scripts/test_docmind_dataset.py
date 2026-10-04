@@ -59,6 +59,22 @@ def jobs_in_log(since_bytes: int) -> int:
     return log_since(since_bytes).count("[Docmind] success")
 
 
+def failed_tasks(doc_id: str) -> int:
+    """Page-range tasks of this document that ended failed (progress -1).
+
+    A partial document (one range failed, another succeeded) must fail the
+    check, not pass with fewer chunks.
+    """
+    e = env()
+    c = psycopg2.connect(host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"), port=e.get("RAGFLOW_PG_PORT", "5432"), user=e.get("RAGFLOW_PG_USER", "ragflow"), dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"), password=e["RAGFLOW_PG_PASSWORD"])
+    try:
+        with c.cursor() as cur:
+            cur.execute("select count(*) from task where doc_id=%s and progress=-1", (doc_id,))
+            return int(cur.fetchone()[0])
+    finally:
+        c.close()
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pdf", default="/tmp/attn.pdf")
@@ -91,14 +107,15 @@ def main() -> int:
             if d["run"] in ("DONE", "FAIL"):
                 break
         jobs = jobs_in_log(start)
+        failed = failed_tasks(doc["id"])
         if args.expect_fallback:
             fell_back = "falling back to DeepDOC" in log_since(start)
-            ok = layout == "Docmind" and d.get("run") == "DONE" and (d.get("chunk_count") or 0) > 0 and jobs == 0 and fell_back
-            print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs} fallback_logged={fell_back}")
+            ok = layout == "Docmind" and d.get("run") == "DONE" and (d.get("chunk_count") or 0) > 0 and jobs == 0 and fell_back and failed == 0
+            print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs} failed_tasks={failed} fallback_logged={fell_back}")
             print("DOCMIND_FALLBACK_OK" if ok else "DOCMIND_FALLBACK_FAIL")
             return 0 if ok else 1
-        ok = layout == "Docmind" and d.get("run") == "DONE" and d.get("chunk_count") == args.expect_chunks and jobs == 1
-        print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs}")
+        ok = layout == "Docmind" and d.get("run") == "DONE" and d.get("chunk_count") == args.expect_chunks and jobs == 1 and failed == 0
+        print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs} failed_tasks={failed}")
         print("DOCMIND_DATASET_OK" if ok else "DOCMIND_DATASET_FAIL")
         return 0 if ok else 1
     finally:

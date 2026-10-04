@@ -75,8 +75,12 @@ def parse_docmind(
                 logging.error(f"Failed to parse pdf via LLMBundle Docmind ({docmind_llm_name}): {e}")
                 if callback:
                     callback(-1, f"Failed to parse pdf via Docmind ({docmind_llm_name}): {e}")
-                return None, None, None
+                # Swallowing this made do_handle_task report an empty-chunk
+                # completion (progress 1.0) for the failed range, and the
+                # document flipped FAIL -> DONE with partial chunks. Raise so
+                # the task keeps -1 and the document stays FAIL.
+                raise
 
     if callback:
         callback(-1, "Docmind not found.")
-    return None, None, None
+    raise RuntimeError("Docmind model not found or not configured.")

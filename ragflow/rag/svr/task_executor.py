@@ -230,6 +230,16 @@ def set_progress(task_id, from_page=0, to_page=-1, prog=None, msg="Processing...
         if prog is not None:
             d["progress"] = prog
 
+        if prog is not None and prog >= 0:
+            # A failed page-range must stay failed: TaskService.update_progress
+            # accepts prog >= 1 unconditionally, so a late "No chunk built"
+            # completion for a range that already reported -1 would resurrect
+            # the task and flip a partially-parsed document from FAIL to DONE.
+            row = TaskService.model.get_or_none(TaskService.model.id == task_id)
+            if row is not None and row.progress == -1:
+                logging.warning(f"set_progress({task_id}) keeps FAILED (-1); ignoring late progress {prog}")
+                d.pop("progress", None)
+
         TaskService.update_progress(task_id, d)
 
         close_connection()
