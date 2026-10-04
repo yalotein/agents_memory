@@ -5,7 +5,9 @@
 cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
 set -a; source secrets.env >/dev/null 2>&1; set +a
 fail=0
-fleet_py=$(lsof -p "$(lsof -tiTCP:8010 -sTCP:LISTEN 2>/dev/null | head -1)" -a -d txt -Fn 2>/dev/null | sed -n 's/^n//p' | grep -m1 python)
+fleet_pid=$(lsof -tiTCP:8010 -sTCP:LISTEN 2>/dev/null | head -1)
+fleet_py=$(readlink "/proc/$fleet_pid/exe" 2>/dev/null) # Linux
+[ -z "$fleet_py" ] && fleet_py=$(lsof -p "$fleet_pid" -a -d txt -Fn 2>/dev/null | sed -n 's/^n//p' | grep -m1 python) # macOS
 [ -n "$fleet_py" ] && PATH="$(dirname "$fleet_py"):$PATH"
 port() { case $1 in alpha) echo 8010;; beta) echo 8011;; gamma) echo 8012;; esac; }
 key() { case $1 in alpha) echo "$A2A_ALPHA_KEY";; beta) echo "$A2A_BETA_KEY";; gamma) echo "$A2A_GAMMA_KEY";; esac; }
