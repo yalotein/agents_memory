@@ -141,7 +141,7 @@ for _v in ${SET_LIST}; do echo "  + ${_v}"; done
 
 echo ""
 echo "Left untouched (already set, or you must supply):"
-echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY MINERU_APISERVER OPENAI_API_KEY SUPABASE_URL SUPABASE_ANON_KEY"
+echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY OPENAI_API_KEY SUPABASE_URL SUPABASE_ANON_KEY"
 for _v in ${SKIP_LIST}; do echo "  . ${_v} (already set)"; done
 
 echo ""

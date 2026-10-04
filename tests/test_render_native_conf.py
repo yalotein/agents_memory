@@ -27,7 +27,6 @@ def test_native_overrides_cover_services_and_both_providers():
         "DASHSCOPE_EMBED_MODEL": "qwen3.7-text-embedding",
         "DASHSCOPE_RERANK_MODEL": "qwen3.7-text-rerank",
         "DASHSCOPE_VISION_MODEL": "qwen3.8-flash",
-        "MINERU_APISERVER": "https://mineru.example/api",
     }
     out = mod.build_native_overrides(env)
     assert set(out) == {"postgres", "redis", "s3", "es", "user_default_llm"}

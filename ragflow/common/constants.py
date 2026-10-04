@@ -325,7 +325,12 @@ MAXIMUM_PAGE_NUMBER = 100000
 MAXIMUM_TASK_PAGE_NUMBER = MAXIMUM_PAGE_NUMBER * 1000
 
 
-MINERU_ENV_KEYS = ["MINERU_APISERVER", "MINERU_OUTPUT_DIR", "MINERU_BACKEND", "MINERU_SERVER_URL", "MINERU_DELETE_OUTPUT", "MINERU_API_TOKEN", "MINERU_API_BASE", "MINERU_MODEL_VERSION"]
+# MinerU is retired from this install (2026-10-04): no environment can
+# auto-provision a MinerU provider. The upstream parser code stays in the tree
+# for upstream syncs and only runs on tenants that still carry an explicit
+# MinerU provider row. Keep this list empty; MINERU_DEFAULT_CONFIG below only
+# normalizes rows that already exist.
+MINERU_ENV_KEYS: list[str] = []
 MINERU_DEFAULT_CONFIG = {
     "MINERU_APISERVER": "",
     "MINERU_OUTPUT_DIR": "",

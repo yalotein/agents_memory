@@ -28,7 +28,6 @@ Start, stop, secret, and client helpers for this app — grouped by who uses the
 | --- | --- |
 | [seed_demo_data.py](seed_demo_data.py) | Seeds a nonce-scoped demo dataset into RAGFlow over the v0.27.2 REST API (`/api/v1/datasets` + upload/parse + chat assistant), verifies parse DONE, then deletes it again (unless `--keep`). Credentials come from the environment — see the module docstring. |
 | [test_dashscope.py](test_dashscope.py) | Calls the DashScope embedding, rerank, and vision models named in `secrets.env` and prints only pass or fail. |
-| [test_mineru.py](test_mineru.py) | Parses MinerU's public demo PDF with the token in `secrets.env` and prints only pass or fail. |
 
 ## CI
 

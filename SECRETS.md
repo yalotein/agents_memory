@@ -88,9 +88,8 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
   `DASHSCOPE_BASE_URL` is the workspace URL from the console, such as
   `https://<workspace-id>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`.
 - `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` — the RustFS S3 keys. The access key must be alphanumeric.
-- `MINERU_API_TOKEN` — token from the mineru.net API Management page. With this set,
-  RAGFlow uses `https://mineru.net/api/v4/file-urls/batch` and leaves `MINERU_APISERVER` empty.
-  `MINERU_APISERVER` is the self-hosted `/file_parse` server, used only when the token is empty.
+- MinerU is retired (2026-10-04): no `MINERU_*` variables are read. Docmind is the
+  layout parser; see `DOCMIND_ACCESS_KEY_ID` / `DOCMIND_ACCESS_KEY_SECRET`.
 - `OPENAI_API_KEY` — OpenAI key (Supabase Studio SQL assistant + any OpenAI-backed features).
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY` — your **hosted** Supabase project URL + anon key. Used by the
   provisioning/chat `scripts/*.py`.
