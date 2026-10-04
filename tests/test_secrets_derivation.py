@@ -84,3 +84,50 @@ def test_no_derivation_without_llm_key(tmp_path):
     env = _scratch(tmp_path, "RAGFLOW_LLM_API_KEY=\n")
     got = _source_with(env)
     assert got["openai"] == ""
+
+
+def _source_moderator(env_file: Path) -> dict[str, str]:
+    sandbox = env_file.parent
+    (sandbox / "scripts").mkdir(exist_ok=True)
+    (sandbox / "scripts" / "secrets.sh").write_text(SCRIPT.read_text())
+    out = subprocess.run(
+        [
+            "sh",
+            "-c",
+            (
+                'cd "$0" && SECRETS_ENV="$0/secrets.env" . ./scripts/secrets.sh >/dev/null 2>&1; '
+                'printf "%s\n%s\n%s\n" "${MODERATOR_LLM_PROVIDER:-}" "${MODERATOR_LLM_MODEL:-}" "${MODERATOR_LLM_API_KEY:-}"'
+            ),
+            str(sandbox),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    lines = out.stdout.splitlines()
+    assert len(lines) == 3, out.stderr[-300:]
+    return dict(zip(("provider", "model", "key"), lines))
+
+
+def test_moderator_knobs_default_to_the_openrouter_choice(tmp_path):
+    env = _scratch(
+        tmp_path,
+        "RAGFLOW_LLM_API_KEY=sk-or-real-abc123\nOPENROUTER_CHAT_MODEL=openai/gpt-6-luna\n",
+    )
+    got = _source_moderator(env)
+    assert got == {
+        "provider": "openrouter",
+        "model": "openai/gpt-6-luna",
+        "key": "sk-or-real-abc123",
+    }
+
+
+def test_explicit_moderator_knobs_win(tmp_path):
+    env = _scratch(
+        tmp_path,
+        "RAGFLOW_LLM_API_KEY=sk-or-real-abc123\nOPENROUTER_CHAT_MODEL=openai/gpt-6-luna\n"
+        "MODERATOR_LLM_PROVIDER=anthropic\nMODERATOR_LLM_MODEL=claude-3-5-haiku\nMODERATOR_LLM_API_KEY=sk-ant-real\n",
+    )
+    got = _source_moderator(env)
+    assert got == {"provider": "anthropic", "model": "claude-3-5-haiku", "key": "sk-ant-real"}

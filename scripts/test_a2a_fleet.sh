@@ -33,6 +33,14 @@ check "beta -> alpha get_capabilities" 200 '"capabilities"' "$(call beta alpha g
 check "wrong key rejected" 401 "Invalid" "$(call alpha beta chat '{"message":"x"}' sk_a2a_wrong)"
 check "alpha's key used as beta rejected" 401 "Invalid" "$(call beta gamma chat '{"message":"x"}' "$(key alpha)")"
 check "unknown action rejected" 400 "Unknown action" "$(call alpha beta delete_everything '{}')"
+# Plain /chat needs the agent's own key too (like /a2a/ask).
+chat() { # agent key -> "HTTP_CODE BODY"
+  curl -s -m 20 -w ' %{http_code}' -X POST "http://127.0.0.1:$(port $1)/chat" \
+    -H "X-Agent-API-Key: $2" -H 'Content-Type: application/json' \
+    -d '{"message":"hello","session_id":"cli-test"}'
+}
+check "plain /chat without the agent's own key" 401 'Invalid' "$(chat alpha sk_a2a_wrong)"
+check "plain /chat with the agent's own key" 200 '"reply"' "$(chat alpha "$(key alpha)")"
 check "alpha session memory (2nd turn)" 200 '"reply"' "$(call gamma alpha chat '{"message":"what did I say?","session_id":"cli-test"}')"
 # Agent-initiated: the AGENT calls the peer through its own client (own per-agent key), trace id rides along.
 ask() { # source_port target action params_json trace -> "BODY HTTP_CODE"

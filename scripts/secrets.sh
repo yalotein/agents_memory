@@ -94,6 +94,24 @@ if _secrets_is_placeholder "${OPENAI_API_KEY:-}" && ! _secrets_is_placeholder "$
     export OPENAI_API_KEY
 fi
 
+# --- agents_debate flow-control model (moderator early-stop + judge summary) --
+# MODERATOR_LLM_* knobs: unset provider/model default to the OpenRouter chat
+# choice, and the key falls back to RAGFLOW_LLM_API_KEY, so sourcing this file
+# configures a model-backed moderator without duplicating any secret. Explicit
+# values in secrets.env always win; blank MODERATOR_LLM_PROVIDER disables it.
+if [ -z "${MODERATOR_LLM_PROVIDER:-}" ]; then
+    MODERATOR_LLM_PROVIDER="openrouter"
+    export MODERATOR_LLM_PROVIDER
+fi
+if [ -z "${MODERATOR_LLM_MODEL:-}" ] && ! _secrets_is_placeholder "${OPENROUTER_CHAT_MODEL:-}"; then
+    MODERATOR_LLM_MODEL="${OPENROUTER_CHAT_MODEL}"
+    export MODERATOR_LLM_MODEL
+fi
+if _secrets_is_placeholder "${MODERATOR_LLM_API_KEY:-}" && ! _secrets_is_placeholder "${RAGFLOW_LLM_API_KEY:-}"; then
+    MODERATOR_LLM_API_KEY="${RAGFLOW_LLM_API_KEY}"
+    export MODERATOR_LLM_API_KEY
+fi
+
 _secrets_render_ragflow
 
 # --- warn about any var still left as a placeholder --------------------------

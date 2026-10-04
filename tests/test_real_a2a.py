@@ -326,7 +326,11 @@ async def test_05_chat_conversation():
         try:
             start = time.time()
             async with httpx.AsyncClient(timeout=30.0) as client:
-                response = await client.post(url, json=body)
+                response = await client.post(
+                    url,
+                    json=body,
+                    headers={"X-Agent-API-Key": API_KEYS[agent_id]},
+                )
                 duration = (time.time() - start) * 1000
 
                 if response.status_code == 200:

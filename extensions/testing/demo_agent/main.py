@@ -240,9 +240,15 @@ async def health_check():
 
 
 @app.post("/chat")
-async def chat(request: ChatRequest) -> ChatResponse:
-    """聊天端点"""
+async def chat(
+    request: ChatRequest,
+    agent_api_key: str = Header("", alias="X-Agent-API-Key"),
+) -> ChatResponse:
+    """聊天端点 — requires THIS agent's own key, like /a2a/ask."""
     import uuid
+
+    if not agent_state.verify_caller(AGENT_ID, agent_api_key):
+        raise HTTPException(status_code=401, detail="Invalid agent credentials")
 
     session_id = request.session_id or str(uuid.uuid4())
     trace_id = str(uuid.uuid4())
@@ -418,7 +424,7 @@ async def root():
         "message": f"我是 {AGENT_NAME}，用于多智能体测试",
         "endpoints": {
             "health": "GET /health",
-            "chat": "POST /chat",
+            "chat": "POST /chat (X-Agent-API-Key: this agent's own key)",
             "a2a_call": "POST /a2a/call",
             "a2a_ask": "POST /a2a/ask",
             "a2a_agents": "GET /a2a/agents",

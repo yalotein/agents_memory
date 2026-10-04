@@ -186,7 +186,11 @@ async def chat_with_agent(agent_id: str, message: str) -> str | None:
 
     try:
         async with httpx.AsyncClient(timeout=30.0) as client:
-            response = await client.post(url, json=body)
+            response = await client.post(
+                url,
+                json=body,
+                headers={"X-Agent-API-Key": API_KEYS[agent_id]},
+            )
 
             if response.status_code == 200:
                 data = response.json()
