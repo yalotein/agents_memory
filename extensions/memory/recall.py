@@ -37,6 +37,7 @@ from .recall_select import (
     ProvenanceRow,
     RuledOutRow,
     SalientSlice,
+    _citation_index,
     select_salient,
 )
 
