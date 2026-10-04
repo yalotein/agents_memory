@@ -90,7 +90,8 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 - `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` — the RustFS S3 keys. The access key must be alphanumeric.
 - MinerU is retired (2026-10-04): no `MINERU_*` variables are read. Docmind is the
   layout parser; see `DOCMIND_ACCESS_KEY_ID` / `DOCMIND_ACCESS_KEY_SECRET`.
-- `OPENAI_API_KEY` — OpenAI key (Supabase Studio SQL assistant + any OpenAI-backed features).
+- `OPENAI_API_KEY` — OpenAI key (Supabase Studio SQL assistant + any OpenAI-backed features). Optional: when unset or a placeholder, `scripts/secrets.sh` derives it from `RAGFLOW_LLM_API_KEY` (a real key always wins; rotate together).
+- `MODERATOR_LLM_PROVIDER` / `MODERATOR_LLM_MODEL` / `MODERATOR_LLM_API_KEY` — the agents_debate flow-control model. Non-secret knobs; sourcing `scripts/secrets.sh` defaults them to openrouter / `OPENROUTER_CHAT_MODEL` / `RAGFLOW_LLM_API_KEY`. Leave the provider empty for heuristic termination.
 - `SUPABASE_URL`, `SUPABASE_ANON_KEY` — your **hosted** Supabase project URL + anon key. Used by the
   provisioning/chat `scripts/*.py`.
 
