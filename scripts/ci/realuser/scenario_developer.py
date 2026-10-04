@@ -30,7 +30,9 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from extensions.memory.recall import FindingRow, ProvenanceRow
 from scripts.ci.realuser import harness as H
+from scripts.ci.realuser import narrative as N
 
 SCENARIO = "developer"
 
@@ -178,19 +180,37 @@ async def _mcp_legs(ctx: H.Ctx, key: str, inv: str) -> None:
         H.check(
             ctx,
             "MCP recall_investigation -> finding in what_matters_now (stored content only)",
-            "connection-pool resize to 400 threads" in wm,
+            N.pick(
+                ctx.narrative,
+                "connection-pool resize to 400 threads" in wm,
+                N.mentions(wm, "400", "latency"),  # LLM prose paraphrases the finding
+            ),
             wm[:200],
         )
+        index = N.citation_index(
+            [FindingRow(FINDING_SUMMARY, "open")],
+            [ProvenanceRow(FINDING_SUMMARY, "support", "gateway.log", LOG_QUOTE)],
+        )
+        why = str(full.get("why") or "")
         H.check(
             ctx,
             "MCP recall_investigation -> verbatim log quote in why receipts",
-            LOG_QUOTE in str(full.get("why") or ""),
-            str(full.get("why") or "")[:200],
+            N.why_ok(
+                ctx.narrative,
+                why,
+                verbatim=LOG_QUOTE in why,
+                index=index,
+                wants=N.has_quote(LOG_QUOTE),
+            ),
+            why[:200],
         )
 
         # --- recall token budget: small budget drops whole items, reports honestly ---
+        # The LLM path re-narrates per call and writes shorter briefs, so it gets a
+        # tighter budget (something must still be dropped) and a cost-based proof.
+        limit = 260 if ctx.narrative_path == "heuristic" else 120
         small = await mcp.call(
-            "recall_investigation", {"investigation_id": inv, "budget_chars": 260}
+            "recall_investigation", {"investigation_id": inv, "budget_chars": limit}
         )
         sb = small.get("budget") or {}
         dropped = sb.get("dropped") or {}
@@ -204,9 +224,9 @@ async def _mcp_legs(ctx: H.Ctx, key: str, inv: str) -> None:
         H.check(
             ctx,
             "MCP recall budget: self-reporting block (limit==asked, used<=limit, dropped+fetch)",
-            sb.get("limit") == 260
+            sb.get("limit") == limit
             and isinstance(sb.get("used"), int)
-            and sb["used"] <= 260
+            and sb["used"] <= limit
             and all(axis in dropped for axis in ("what_matters_now", "why", "still_open", "decided"))
             and fetch_ok,
             f"budget={json.dumps(sb)[:240]}",
@@ -231,11 +251,15 @@ async def _mcp_legs(ctx: H.Ctx, key: str, inv: str) -> None:
             + len(full.get("decided") or [])
             + (1 if full.get("why") else 0)
         )
+        if ctx.narrative_path == "heuristic":  # deterministic: small is a subset of full
+            whole = whole_items and kept_small < kept_full
+        else:  # two LLM calls differ: prove wholeness by the cost of what was kept
+            whole = N.packed_cost(small) == sb.get("used")
         H.check(
             ctx,
             "MCP recall budget: items dropped WHOLE (kept items are exact full-envelope items)",
-            whole_items and sum(dropped.values()) > 0 and kept_small < kept_full,
-            f"dropped={dropped} kept {kept_small}/{kept_full}",
+            whole and sum(dropped.values()) > 0,
+            f"dropped={dropped} kept {kept_small}/{kept_full} used={sb.get('used')}",
         )
 
         # --- namespace isolation vs cross_scope (identity boundary never crossed) ---

@@ -1932,3 +1932,22 @@ def test_index_projection_drop_counter_is_readable(
     assert stats["dropped"] == 1
     # The module-level surface matches the repo-object surface.
     assert repo_module._index_projection_stats()["dropped"] == 1
+
+
+def test_load_llm_config_skips_a_placeholder_openai_key_in_favour_of_ragflow_llm():
+    cfg = load_llm_config(
+        {
+            "OPENAI_API_KEY": "your-openai-api-key-here",
+            "OPENAI_BASE_URL": "https://api.openai.com/v1",
+            "RAGFLOW_LLM_API_KEY": "sk-or-real-abc123",
+            "RAGFLOW_LLM_BASE_URL": "https://openrouter.ai/api/v1",
+        }
+    )
+    assert cfg.usable is True
+    assert cfg.api_key == "sk-or-real-abc123"
+    assert cfg.base_url == "https://openrouter.ai/api/v1"  # the pair travels together
+    # A real OPENAI_* pair still wins over RAGFLOW_LLM_*.
+    both = load_llm_config(
+        {"OPENAI_API_KEY": "sk-real-openai", "OPENAI_BASE_URL": "https://gw.example/v1", "RAGFLOW_LLM_API_KEY": "sk-or-real", "RAGFLOW_LLM_BASE_URL": "https://openrouter.ai/api/v1"}
+    )
+    assert both.api_key == "sk-real-openai" and both.base_url == "https://gw.example/v1"

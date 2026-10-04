@@ -179,6 +179,17 @@ def build_native_overrides(env: dict) -> dict:
                 "base_url": dash_url,
             }
 
+    # RAGFLOW_EMBED_PROVIDER=openrouter picks OpenRouter for embeddings. Rerank stays on
+    # DashScope: this RAGFlow tree has no OpenRouter rerank client.
+    embed_or = _first_set(env, "OPENROUTER_EMBED_MODEL", secret=False)
+    if str(env.get("RAGFLOW_EMBED_PROVIDER", "")).strip().lower() == "openrouter" and chat_key and embed_or:
+        models["embedding_model"] = {
+            "name": embed_or,
+            "factory": "OpenRouter",
+            "api_key": json.dumps({"api_key": chat_key}),
+            "base_url": env.get("RAGFLOW_LLM_BASE_URL") or "https://openrouter.ai/api/v1",
+        }
+
     if models:
         llm_section: dict = {"default_models": models}
         if "chat_model" in models:

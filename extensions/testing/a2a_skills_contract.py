@@ -44,6 +44,15 @@ DEMO_A2A_SKILLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "ask_peer",
+        "description": "代表调用方再调用另一个 Agent (agent-initiated chain)",
+        "parameters": {
+            "target": "string (required)",
+            "action": "string (required)",
+            "params": "object (optional)",
+        },
+    },
+    {
         "name": "health_check",
         "description": "健康检查",
         "parameters": {},

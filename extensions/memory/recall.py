@@ -542,8 +542,12 @@ def _clean(value: str | None) -> str | None:
 def load_llm_config(env: dict[str, str] | None = None) -> LLMConfig:
     """Read LLM config from env (OPENAI_* preferred, RAGFLOW_LLM_* fallback)."""
     env = env if env is not None else dict(os.environ)
-    base_url = env.get("OPENAI_BASE_URL") or env.get("RAGFLOW_LLM_BASE_URL")
-    api_key = env.get("OPENAI_API_KEY") or env.get("RAGFLOW_LLM_API_KEY")
+    # The key and base URL travel as a pair: a placeholder OPENAI_API_KEY must not
+    # shadow a real RAGFLOW_LLM_API_KEY (or drag its own base URL along).
+    if _clean(env.get("OPENAI_API_KEY")):
+        base_url, api_key = env.get("OPENAI_BASE_URL") or env.get("RAGFLOW_LLM_BASE_URL"), env.get("OPENAI_API_KEY")
+    else:
+        base_url, api_key = env.get("RAGFLOW_LLM_BASE_URL") or env.get("OPENAI_BASE_URL"), env.get("RAGFLOW_LLM_API_KEY")
     model = env.get("AGENTS_MEMORY_RECALL_MODEL") or "anthropic/claude-3.5-haiku"
     return LLMConfig(base_url=base_url, api_key=api_key, model=model)
 

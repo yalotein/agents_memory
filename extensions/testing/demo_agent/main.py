@@ -4,8 +4,10 @@ Demo Agent - 用于真实多智能体测试的轻量级 Agent
 这是一个简化版的 Agent 实现，用于测试 A2A 通信和记忆层功能。
 """
 
+import asyncio
 import logging
 import os
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -44,6 +46,15 @@ except Exception:  # pragma: no cover - container fallback
                 "parameters": {"question": "string (required)"},
             },
             {
+                "name": "ask_peer",
+                "description": "代表调用方再调用另一个 Agent (agent-initiated chain)",
+                "parameters": {
+                    "target": "string (required)",
+                    "action": "string (required)",
+                    "params": "object (optional)",
+                },
+            },
+            {
                 "name": "health_check",
                 "description": "健康检查",
                 "parameters": {},
@@ -80,6 +91,8 @@ AGENT_ID = os.getenv("AGENT_ID", "agent_demo")
 AGENT_NAME = os.getenv("AGENT_NAME", "Demo")
 A2A_API_KEY = os.getenv("A2A_API_KEY", "sk_test_key")
 A2A_CONFIG_PATH = os.getenv("A2A_CONFIG_PATH", "/app/config/test_agents.yaml")
+# Optional LLM reply path (default off): any OpenAI-compatible chat endpoint.
+A2A_AGENT_LLM = os.getenv("A2A_AGENT_LLM", "0").lower() in ("1", "true", "yes", "on")
 
 # ============== 数据模型 ==============
 
@@ -112,6 +125,14 @@ class A2AResponse(BaseModel):
     trace_id: str | None = None
     agent_id: str = AGENT_ID
     timestamp: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class AskRequest(BaseModel):
+    """Ask a peer through THIS agent's own A2A client."""
+
+    target: str
+    action: str
+    params: dict[str, Any] = Field(default_factory=dict)
 
 
 class ChatRequest(BaseModel):
@@ -184,6 +205,7 @@ class AgentState:
         # This agent's own expected key (callers must present THEIR key, but we
         # also seed the map with self so a self-call works in single-agent mode).
         own_key = self._env_key_for(self.agent_id) or os.getenv("A2A_API_KEY", A2A_API_KEY)
+        self.own_key = own_key  # sent on OUTBOUND calls; peers check it against our id
         self.caller_keys = {self.agent_id: own_key}
 
         config: dict[str, Any] = {}
@@ -337,11 +359,14 @@ class A2AClient:
         target_info = agent_state.other_agents[target_agent]
         url = f"{target_info['base_url']}/a2a/call"
 
-        request = A2ARequest(agent_type=target_agent, action=action, params=params)
+        request = A2ARequest(
+            agent_type=target_agent, action=action, params=params, request_id=str(uuid.uuid4())
+        )
 
         headers = {
-            "X-Agent-API-Key": A2A_API_KEY,
-            "X-Request-ID": request.request_id or "unknown",
+            # The receiver verifies this against the CALLER's per-agent key.
+            "X-Agent-API-Key": agent_state.own_key,
+            "X-Request-ID": request.request_id,
             "X-Caller-Agent": AGENT_ID,
         }
         if trace_id:
@@ -386,7 +411,7 @@ async def process_message(message: str, session_id: str, trace_id: str | None = 
     context = agent_state.get_context_str(session_id)
 
     # 简单的回复逻辑（实际应用中会调用 LLM）
-    reply = _generate_reply(message, context)
+    reply = await asyncio.to_thread(_generate_reply, message, context)
 
     # 添加回复到记忆
     agent_state.add_message(session_id, AGENT_NAME, reply)
@@ -394,8 +419,41 @@ async def process_message(message: str, session_id: str, trace_id: str | None = 
     return reply
 
 
+def _llm_reply(message: str, context: str) -> str | None:
+    """Reply via an OpenAI-compatible chat endpoint; None on any failure."""
+    base = os.getenv("RAGFLOW_LLM_BASE_URL", "").rstrip("/")
+    key, model = os.getenv("RAGFLOW_LLM_API_KEY", ""), os.getenv("OPENROUTER_CHAT_MODEL", "")
+    if not (base and key and model):
+        return None
+    try:
+        r = httpx.post(
+            f"{base}/chat/completions",
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "model": model,
+                "max_tokens": 120,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": f"You are {AGENT_NAME}, one agent in a small multi-agent demo. "
+                        "Answer the last message in at most two short sentences.",
+                    },
+                    {"role": "user", "content": f"Conversation so far:\n{context}\n\nLast message: {message}"},
+                ],
+            },
+            timeout=20,
+        )
+        r.raise_for_status()
+        return (r.json()["choices"][0]["message"]["content"] or "").strip() or None
+    except Exception as e:  # safe fallback to the canned reply
+        logger.warning(f"[LLM] fallback to canned reply: {type(e).__name__}")
+        return None
+
+
 def _generate_reply(message: str, context: str) -> str:
-    """生成回复（简化版）"""
+    """生成回复（简化版；A2A_AGENT_LLM=1 时先尝试 LLM）"""
+    if A2A_AGENT_LLM and (llm := _llm_reply(message, context)):
+        return llm
     message_lower = message.lower()
 
     # 问候
@@ -476,6 +534,30 @@ async def chat(request: ChatRequest) -> ChatResponse:
     return ChatResponse(reply=reply, session_id=session_id, trace_id=trace_id)
 
 
+async def ask_peer(target: str, action: str, params: dict[str, Any], trace_id: str | None) -> dict:
+    """Call a peer with this agent's own key; the trace id rides along unchanged."""
+    result = await a2a_client.call(target, action, params, trace_id=trace_id)
+    return {
+        "target": target,
+        "status": result.status,
+        "data": result.data,
+        "error": result.error,
+        "trace_id": result.trace_id or trace_id,
+    }
+
+
+@app.post("/a2a/ask")
+async def a2a_ask(request: AskRequest, trace_id: str | None = Header(None, alias="X-Trace-ID")):
+    """Agent-initiated call: {target, action, params} -> this agent calls the peer.
+
+    Unauthenticated like /chat (operator entry point, bound to loopback in the demo).
+    502 when the peer refused or failed (the error text carries the peer's HTTP status).
+    """
+    trace_id = trace_id or str(uuid.uuid4())
+    out = await ask_peer(request.target, request.action, request.params, trace_id)
+    return JSONResponse(status_code=200 if out["status"] == "success" else 502, content=out)
+
+
 @app.post("/a2a/call")
 async def a2a_call(
     request: A2ARequest,
@@ -524,6 +606,9 @@ async def a2a_call(
             else:
                 reply = f"（{AGENT_NAME}）我觉得这个想法不错，可以继续深入讨论。"
             data = {"opinion": reply}
+        elif request.action == "ask_peer":
+            p = request.params
+            data = await ask_peer(p.get("target", ""), p.get("action", ""), p.get("params") or {}, trace_id)
         elif request.action == "get_capabilities":
             data = {"agent_id": AGENT_ID, "capabilities": agent_state.capabilities}
         elif request.action == "list_agents":
@@ -584,6 +669,7 @@ async def root():
             "health": "GET /health",
             "chat": "POST /chat",
             "a2a_call": "POST /a2a/call",
+            "a2a_ask": "POST /a2a/ask",
             "a2a_agents": "GET /a2a/agents",
             "a2a_skills": "GET /a2a/skills",
         },

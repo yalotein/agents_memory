@@ -30,24 +30,26 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
-import zipfile
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from xml.sax.saxutils import escape as xml_escape
 
 import sqlalchemy as sa
 
 REPO = Path(__file__).resolve().parents[3]
-PY = REPO / ".venv" / "bin" / "python"
+_VENV_PY = REPO / ".venv" / "bin" / "python"
+PY = _VENV_PY if _VENV_PY.exists() else Path(sys.executable)  # conda/CI have no .venv
 SKILL_CLIENT = REPO / "extensions" / "claude-code-skills" / "memory" / "memory_client.py"
 
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
+
+# Real-file builders live in builders.py; re-exported for scenarios (H.build_*).
+from scripts.ci.realuser.builders import build_docx, build_pdf, build_pptx  # noqa: F401
 
 BASE = os.environ.get("AM_ORCHESTRATOR_URL", "http://127.0.0.1:8009")
 RF_BASE = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
@@ -76,6 +78,8 @@ class Ctx:
     subs: list[str] = field(default_factory=list)  # personal identity subs (tenant==user==sub)
     team_ids: list[str] = field(default_factory=list)  # registered team tenants
     personas: dict[str, str] = field(default_factory=dict)  # label -> plaintext key
+    narrative: str = "either"  # AM_GATE_NARRATIVE: heuristic | llm | either (see narrative.py)
+    narrative_path: str = "heuristic"  # the path that will actually run: heuristic | llm
 
 
 # --------------------------------------------------------------------------- #
@@ -96,26 +100,38 @@ def check(ctx: Ctx, name: str, ok: bool, detail: str = "") -> None:
 # --------------------------------------------------------------------------- #
 
 
-def skip_reason() -> str | None:
-    """Why the gate must skip today, or None when the live stack is usable."""
+MIGRATE_HINT = (
+    "apply migrations as the DDL role: `source scripts/secrets.sh && "
+    "python -m extensions.memory.migrate` (reads AGENTS_MEMORY_MIGRATE_DSN = am_migrate; "
+    "AGENTS_MEMORY_DSN is the am_app runtime role and cannot create the schema)"
+)
+# Postgres SQLSTATEs for "table/schema not there": the store is up but unmigrated.
+_UNMIGRATED_SQLSTATES = {"42P01", "3F000"}
+
+
+def preflight() -> tuple[str, str]:
+    """``("ok"|"skip"|"fail", detail)``: SKIP when the live stack is absent,
+    FAIL (with the exact fix) when the store is up but not migrated."""
     import httpx
 
     raw = os.environ.get(APP_DSN_ENV, "")
     if not raw:
-        return f"{APP_DSN_ENV} is not set (source scripts/secrets.sh first)"
+        return "skip", f"{APP_DSN_ENV} is not set (source scripts/secrets.sh first)"
     engine = None
     try:
         engine = sa.create_engine(to_sqlalchemy_url(raw), connect_args={"connect_timeout": 5})
         with engine.connect() as conn:
             conn.execute(sa.text("SELECT 1 FROM agents_memory.teams WHERE false"))
-    except Exception as exc:  # store down, or schema not migrated
-        return f"store unreachable or teams schema missing: {type(exc).__name__}: {exc}"
+    except Exception as exc:
+        if getattr(getattr(exc, "orig", None), "sqlstate", None) in _UNMIGRATED_SQLSTATES:
+            return "fail", f"agents_memory.teams is missing (migrations not applied); {MIGRATE_HINT}"
+        return "skip", f"store unreachable: {type(exc).__name__}: {exc}"
     finally:
         if engine is not None:
             engine.dispose()
     key = os.environ.get("RAGFLOW_API_KEY", "")
     if not key:
-        return "RAGFLOW_API_KEY is not exported; the corpus legs cannot run live"
+        return "skip", "RAGFLOW_API_KEY is not exported; the corpus legs cannot run live"
     try:
         httpx.get(
             f"{RF_BASE}/api/v1/datasets",
@@ -124,8 +140,14 @@ def skip_reason() -> str | None:
             timeout=10,
         )
     except Exception as exc:
-        return f"RAGFlow unreachable at {RF_BASE}: {type(exc).__name__}: {exc}"
-    return None
+        return "skip", f"RAGFlow unreachable at {RF_BASE}: {type(exc).__name__}: {exc}"
+    return "ok", ""
+
+
+def skip_reason() -> str | None:
+    """Legacy SKIP-only view of :func:`preflight` (gate_team_corpus_retention)."""
+    verdict, detail = preflight()
+    return None if verdict == "ok" else detail
 
 
 # --------------------------------------------------------------------------- #
@@ -251,211 +273,6 @@ def mint_personal(ctx: Ctx, label: str) -> tuple[str, str]:
 
 def register_team(ctx: Ctx, team_id: str) -> None:
     ctx.team_ids.append(team_id)
-
-
-# --------------------------------------------------------------------------- #
-# Real-file builders (stdlib only; real prose, no markers)                     #
-# --------------------------------------------------------------------------- #
-
-
-def build_docx(path: Path, paragraphs: list[str]) -> None:
-    """A minimal but VALID .docx (OOXML zip) carrying real prose."""
-    content_types = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-        '<Default Extension="xml" ContentType="application/xml"/>'
-        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
-        "</Types>"
-    )
-    rels = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" '
-        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
-        'Target="word/document.xml"/>'
-        "</Relationships>"
-    )
-    body = "".join(
-        f"<w:p><w:r><w:t xml:space=\"preserve\">{xml_escape(p)}</w:t></w:r></w:p>" for p in paragraphs
-    )
-    document = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-        f"<w:body>{body}</w:body>"
-        "</w:document>"
-    )
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", content_types)
-        zf.writestr("_rels/.rels", rels)
-        zf.writestr("word/document.xml", document)
-
-
-def _pptx_text_body(lines: list[str]) -> str:
-    paras = "".join(f"<a:p><a:r><a:t>{xml_escape(t)}</a:t></a:r></a:p>" for t in lines)
-    return f"<p:txBody><a:bodyPr/><a:lstStyle/>{paras}</p:txBody>"
-
-
-def build_pptx(path: Path, slides: list[list[str]]) -> None:
-    """A minimal but VALID .pptx (python-pptx openable): master + layout + slides."""
-    n = len(slides)
-    overrides = (
-        '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>'
-        '<Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/>'
-        '<Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/>'
-        + "".join(
-            f'<Override PartName="/ppt/slides/slide{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>'
-            for i in range(1, n + 1)
-        )
-    )
-    content_types = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
-        '<Default Extension="xml" ContentType="application/xml"/>'
-        f"{overrides}</Types>"
-    )
-    root_rels = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" '
-        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
-        'Target="ppt/presentation.xml"/>'
-        "</Relationships>"
-    )
-    sld_ids = "".join(f'<p:sldId id="{255 + i}" r:id="rId{2 + i}"/>' for i in range(1, n + 1))
-    presentation = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-        'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-        '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>'
-        f"<p:sldIdLst>{sld_ids}</p:sldIdLst>"
-        "</p:presentation>"
-    )
-    pres_rels = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" '
-        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" '
-        'Target="slideMasters/slideMaster1.xml"/>'
-        + "".join(
-            f'<Relationship Id="rId{2 + i}" '
-            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" '
-            f'Target="slides/slide{i}.xml"/>'
-            for i in range(1, n + 1)
-        )
-        + "</Relationships>"
-    )
-    master = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-        'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-        "<p:cSld><p:spTree>"
-        "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
-        "<p:grpSpPr/></p:spTree></p:cSld>"
-        "</p:sldMaster>"
-    )
-    master_rels = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" '
-        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" '
-        'Target="../slideLayouts/slideLayout1.xml"/>'
-        "</Relationships>"
-    )
-    layout = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-        'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-        '<p:cSld name="Blank"><p:spTree>'
-        "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
-        "<p:grpSpPr/></p:spTree></p:cSld>"
-        "</p:sldLayout>"
-    )
-    layout_rels = (
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-        '<Relationship Id="rId1" '
-        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" '
-        'Target="../slideMasters/slideMaster1.xml"/>'
-        "</Relationships>"
-    )
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", content_types)
-        zf.writestr("_rels/.rels", root_rels)
-        zf.writestr("ppt/presentation.xml", presentation)
-        zf.writestr("ppt/_rels/presentation.xml.rels", pres_rels)
-        zf.writestr("ppt/slideMasters/slideMaster1.xml", master)
-        zf.writestr("ppt/slideMasters/_rels/slideMaster1.xml.rels", master_rels)
-        zf.writestr("ppt/slideLayouts/slideLayout1.xml", layout)
-        zf.writestr("ppt/slideLayouts/_rels/slideLayout1.xml.rels", layout_rels)
-        for i, lines in enumerate(slides, start=1):
-            slide = (
-                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-                '<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-                'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
-                "<p:cSld><p:spTree>"
-                "<p:nvGrpSpPr><p:cNvPr id=\"1\" name=\"\"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>"
-                "<p:grpSpPr/>"
-                "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"Text\"/><p:cNvSpPr txBox=\"1\"/><p:nvPr/></p:nvSpPr>"
-                "<p:spPr/>"
-                f"{_pptx_text_body(lines)}"
-                "</p:sp></p:spTree></p:cSld>"
-                "</p:sld>"
-            )
-            slide_rels = (
-                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-                '<Relationship Id="rId1" '
-                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" '
-                'Target="../slideLayouts/slideLayout1.xml"/>'
-                "</Relationships>"
-            )
-            zf.writestr(f"ppt/slides/slide{i}.xml", slide)
-            zf.writestr(f"ppt/slides/_rels/slide{i}.xml.rels", slide_rels)
-
-
-def _pdf_escape(text: str) -> str:
-    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
-
-
-def build_pdf(path: Path, lines: list[str]) -> None:
-    """A minimal but VALID single-page PDF with a real text stream."""
-    stream_lines = ["BT", "/F1 11 Tf", "72 740 Td", "16 TL"]
-    for line in lines:
-        stream_lines.append(f"({_pdf_escape(line)}) Tj")
-        stream_lines.append("T*")
-    stream_lines.append("ET")
-    stream = "\n".join(stream_lines).encode()
-    objects = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        (
-            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-            b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
-        ),
-        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream",
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
-    out = bytearray(b"%PDF-1.4\n")
-    offsets = []
-    for i, obj in enumerate(objects, start=1):
-        offsets.append(len(out))
-        out += f"{i} 0 obj\n".encode() + obj + b"\nendobj\n"
-    xref_at = len(out)
-    out += f"xref\n0 {len(objects) + 1}\n".encode()
-    out += b"0000000000 65535 f \n"
-    for off in offsets:
-        out += f"{off:010d} 00000 n \n".encode()
-    out += (
-        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
-        f"startxref\n{xref_at}\n%%EOF\n"
-    ).encode()
-    path.write_bytes(bytes(out))
 
 
 # --------------------------------------------------------------------------- #

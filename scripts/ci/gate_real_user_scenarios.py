@@ -13,7 +13,12 @@ residue exits 1.
 Run:
   source scripts/secrets.sh
   export RAGFLOW_API_KEY=$(psql ... api_token ...)
-  .venv/bin/python scripts/ci/gate_real_user_scenarios.py
+  .venv/bin/python scripts/ci/gate_real_user_scenarios.py   # or any python with the deps
+
+AM_GATE_NARRATIVE=heuristic|llm|either (default either) pins which recall
+``why`` path the checks accept; see scripts/ci/realuser/narrative.py. The runner
+prints one ``narrative path:`` line. ``AM_GATE_ONLY=developer,pharma`` runs a
+subset of scenarios (debug aid; the full gate runs all four).
 """
 
 from __future__ import annotations
@@ -29,7 +34,6 @@ import uuid
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-PY = REPO / ".venv" / "bin" / "python"
 AGENT_LOG = Path("/tmp/ru_agent.log")
 
 if str(REPO) not in sys.path:
@@ -60,14 +64,27 @@ def main() -> int:
 
     from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
     from scripts.ci.realuser import harness as H
+    from scripts.ci.realuser import narrative as N
 
-    skip = H.skip_reason()
-    if skip is not None:
-        print(f"SKIP: {skip}")
-        return 0
+    try:
+        mode = N.mode_from_env()
+    except ValueError as exc:
+        print(f"FAIL: {exc}")
+        return 1
+
+    verdict, detail = H.preflight()
+    if verdict != "ok":
+        print(f"{verdict.upper()}: {detail}")
+        return 0 if verdict == "skip" else 1
+    try:
+        path, line = N.apply_mode(mode, os.environ)  # children inherit the pinned env
+        print(line)
+    except RuntimeError as exc:
+        print(f"FAIL: {exc}")
+        return 1
 
     engine = sa.create_engine(to_sqlalchemy_url(os.environ[APP_DSN_ENV]))
-    ctx = H.Ctx(nonce=uuid.uuid4().hex[:8], engine=engine)
+    ctx = H.Ctx(nonce=uuid.uuid4().hex[:8], engine=engine, narrative=mode, narrative_path=path)
     print(f"{GATE}: nonce={ctx.nonce}")
 
     server: subprocess.Popen | None = None
@@ -76,7 +93,7 @@ def main() -> int:
     try:
         with open(AGENT_LOG, "w") as log:
             server = subprocess.Popen(
-                [str(PY), "-m", "extensions.custom_services.langchain_agent"],
+                [str(H.PY), "-m", "extensions.custom_services.langchain_agent"],
                 cwd=REPO,
                 env=os.environ,
                 stdout=log,
@@ -85,7 +102,10 @@ def main() -> int:
         ready, detail = _wait_ready(server, H.http)
         H.check(ctx, "infra: :8009 service readiness (POST /teams -> 401)", ready, detail)
 
+        only = {n for n in os.environ.get("AM_GATE_ONLY", "").split(",") if n}
         for name in SCENARIO_ORDER:
+            if only and name not in only:
+                continue
             spec = importlib.util.find_spec(f"scripts.ci.realuser.scenario_{name}")
             if spec is None:
                 continue  # wave 2 scenario not present yet — discovery stays tolerant

@@ -73,9 +73,18 @@ def main() -> int:
             api_base=base,
             model_version=version,
             language="en",
-            timeout_seconds=600,
+            timeout_seconds=int(os.environ.get("MINERU_TEST_TIMEOUT", "150")),
         )
     except Exception as exc:
+        if "timed out" in str(exc):
+            # The token and upload worked; mineru.net never left "pending".
+            print("MINERU_PENDING")
+            print("mineru.net accepted the upload but the task stayed pending. Check the account's task quota at mineru.net, then retry; this is the hosted queue, not the token.")
+            return 2
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc) or "SSLCertVerificationError" in str(exc):
+            print("MINERU_CDN_CERT")
+            print("mineru.net finished the task but its result CDN fails TLS verification (provider-side certificate). Do not disable verification; retry later.")
+            return 3
         print("MINERU_FAIL")
         print(_redact(str(exc)))
         return 1

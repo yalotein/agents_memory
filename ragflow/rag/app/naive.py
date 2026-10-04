@@ -46,6 +46,7 @@ from deepdoc.parser import DocxParser, EpubParser, ExcelParser, HtmlParser, Json
 from deepdoc.parser.figure_parser import VisionFigureParser, vision_figure_parser_docx_wrapper_naive, vision_figure_parser_pdf_wrapper
 from deepdoc.parser.pdf_parser import PlainParser, VisionParser
 from deepdoc.parser.docling_parser import DoclingParser
+from deepdoc.parser.docmind_parser import DocmindLimitError
 from deepdoc.parser.monkeyocrv2_parser import MonkeyOCRv2Parser
 from deepdoc.parser.tcadp_parser import TCADPParser
 from common.float_utils import normalize_overlapped_percent
@@ -572,6 +573,11 @@ def by_docmind(
                     **kwargs,
                 )
                 return sections, tables, pdf_parser
+            except DocmindLimitError as e:
+                logging.warning(f"[Docmind] {e}; falling back to DeepDOC for {filename}")
+                if callback:
+                    callback(0.1, f"[Docmind] {e}; using DeepDOC instead")
+                return by_deepdoc(filename, binary, from_page, to_page, lang, callback, pdf_cls, tenant_id=tenant_id, **kwargs)
             except Exception as e:
                 logging.error(f"Failed to parse pdf via LLMBundle Docmind ({docmind_llm_name}): {e}")
                 if callback:

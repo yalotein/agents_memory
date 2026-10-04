@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Dataset-level Docmind check through the running RAGFlow API.
+
+Creates a dataset with NO parser config, expects layout_recognize to default to
+Docmind, parses a public 15-page PDF, and counts finished Docmind jobs in the task
+executor log (one per document, not one per page-range task). A random PDF comment
+makes each run a new document, so the layout cache cannot hide a second job. Prints
+DOCMIND_DATASET_OK or DOCMIND_DATASET_FAIL; never prints tokens or URLs.
+
+    ragflow-python scripts/test_docmind_dataset.py [--pdf PATH] [--expect-chunks 20]
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import tempfile
+import time
+import uuid
+import urllib.request
+from pathlib import Path
+
+import psycopg2
+import requests
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = "http://127.0.0.1:9380/api/v1"
+PAPER = "https://arxiv.org/pdf/1706.03762"
+
+
+def env() -> dict:
+    out = {}
+    for line in (ROOT / "secrets.env").read_text().splitlines():
+        m = re.match(r"\s*([A-Za-z_]\w*)=(.*?)\s*$", line)
+        if m:
+            out[m[1]] = m[2].strip("'\"")
+    return out
+
+
+def api_token(e: dict) -> str:
+    c = psycopg2.connect(host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"), port=e.get("RAGFLOW_PG_PORT", 5432), user=e.get("RAGFLOW_PG_USER", "ragflow"), dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"), password=e["RAGFLOW_PG_PASSWORD"])
+    cur = c.cursor()
+    cur.execute("select a.token from api_token a join tenant t on t.id=a.tenant_id where t.tenant_embd_id is not null and t.embd_id is not null limit 1")
+    row = cur.fetchone()
+    if not row:
+        raise SystemExit("no tenant with a default embedding model and an API token")
+    return row[0]
+
+
+def jobs_in_log(since_bytes: int) -> int:
+    log = ROOT / "ragflow" / "logs" / "task_executor_common_0.log"
+    with log.open("rb") as fh:
+        fh.seek(since_bytes)
+        return fh.read().decode("utf-8", "ignore").count("[Docmind] success")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--pdf", default="/tmp/attn.pdf")
+    ap.add_argument("--expect-chunks", type=int, default=20)
+    args = ap.parse_args()
+    pdf = Path(args.pdf)
+    if not pdf.is_file():
+        urllib.request.urlretrieve(PAPER, pdf)
+    unique = Path(tempfile.mkdtemp()) / pdf.name
+    unique.write_bytes(pdf.read_bytes() + b"\n%" + uuid.uuid4().hex.encode() + b"\n")  # still a valid PDF
+    pdf = unique
+    H = {"Authorization": "Bearer " + api_token(env())}
+    log = ROOT / "ragflow" / "logs" / "task_executor_common_0.log"
+    start = log.stat().st_size if log.exists() else 0
+    ds = requests.post(f"{BASE}/datasets", headers=H, json={"name": f"docmind-ds-{int(time.time())}"}).json()
+    if ds.get("code") != 0:
+        print("DOCMIND_DATASET_FAIL create:", str(ds.get("message"))[:120])
+        return 1
+    ds = ds["data"]
+    try:
+        layout = ds["parser_config"].get("layout_recognize")
+        doc = requests.post(f"{BASE}/datasets/{ds['id']}/documents", headers=H, files={"file": (pdf.name, pdf.open("rb"), "application/pdf")}).json()["data"][0]
+        requests.post(f"{BASE}/datasets/{ds['id']}/chunks", headers=H, json={"document_ids": [doc["id"]]})
+        d = {}
+        for _ in range(90):
+            time.sleep(10)
+            d = requests.get(f"{BASE}/datasets/{ds['id']}/documents", headers=H, params={"id": doc["id"]}).json()["data"]["docs"][0]
+            if d["run"] in ("DONE", "FAIL"):
+                break
+        jobs = jobs_in_log(start)
+        ok = layout == "Docmind" and d.get("run") == "DONE" and d.get("chunk_count") == args.expect_chunks and jobs == 1
+        print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs}")
+        print("DOCMIND_DATASET_OK" if ok else "DOCMIND_DATASET_FAIL")
+        return 0 if ok else 1
+    finally:
+        requests.delete(f"{BASE}/datasets", headers=H, json={"ids": [ds["id"]]})
+
+
+if __name__ == "__main__":
+    sys.exit(main())

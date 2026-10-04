@@ -67,3 +67,24 @@ def test_placeholder_provider_keys_are_left_out():
     assert "postgres" not in out
     assert "user_default_llm" not in out
     assert out["es"]["hosts"] == "http://127.0.0.1:9200"
+
+
+def test_embedding_provider_selector_defaults_to_dashscope_and_can_pick_openrouter():
+    base = {
+        "RAGFLOW_NATIVE": "1",
+        "DASHSCOPE_API_KEY": "sk-real-looking-0123456789",
+        "DASHSCOPE_BASE_URL": "https://example.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+        "DASHSCOPE_EMBED_MODEL": "qwen3.7-text-embedding",
+        "RAGFLOW_LLM_API_KEY": "sk-or-real-looking-0123456789",
+        "OPENROUTER_EMBED_MODEL": "google/gemini-embedding-2",
+    }
+    default = _renderer().build_native_overrides(dict(base))["user_default_llm"]["default_models"]["embedding_model"]
+    assert default["factory"] == "Tongyi-Qianwen" and default["name"] == "qwen3.7-text-embedding"
+
+    picked = _renderer().build_native_overrides({**base, "RAGFLOW_EMBED_PROVIDER": "openrouter"})["user_default_llm"]["default_models"]["embedding_model"]
+    assert picked["factory"] == "OpenRouter" and picked["name"] == "google/gemini-embedding-2"
+    assert picked["base_url"].startswith("https://openrouter.ai")
+
+    # Rerank has no OpenRouter client in this RAGFlow tree, so it stays on DashScope.
+    rerank = _renderer().build_native_overrides({**base, "RAGFLOW_EMBED_PROVIDER": "openrouter", "DASHSCOPE_RERANK_MODEL": "qwen3.7-text-rerank"})["user_default_llm"]["default_models"]["rerank_model"]
+    assert rerank["factory"] == "Tongyi-Qianwen"

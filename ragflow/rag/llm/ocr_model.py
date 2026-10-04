@@ -435,6 +435,8 @@ class DocmindOcrModel(Base, DocmindParser):
             access_key_id=_resolve("DOCMIND_ACCESS_KEY_ID"),
             access_key_secret=_resolve("DOCMIND_ACCESS_KEY_SECRET"),
             endpoint=_resolve("DOCMIND_ENDPOINT"),
+            max_mb=float(_resolve("DOCMIND_MAX_MB", 100)),
+            max_pages=int(_resolve("DOCMIND_MAX_PAGES", 1000)),
             llm_enhancement=str(enhance).strip().lower() in {"1", "true", "yes", "on"},
         )
 
