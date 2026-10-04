@@ -1,4 +1,4 @@
-# Gap closure G1-G4: file splits, failed ranges, Docmind config, fresh tenants
+# Gap closure G1-G5: file splits, failed ranges, Docmind config, fresh tenants, keys/agents
 
 Date: 2026-10-04. Plan: `retire-mineru-and-gaps` in the parent `agents_home`
 repository (`docs/plans/2026-10-04-retire-mineru-and-gaps/`).
@@ -43,3 +43,27 @@ embedding (DashScope) and its `embd_id`/`tenant_embd_id` are set, so
 `tests/test_fresh_tenant.py` (registers a throwaway through the real API,
 gives it an api_token row so the check script lists it, runs the script, then
 deletes every row it created) on both hosts.
+
+## G5 (added 2026-10-05): keys and agents
+
+- `scripts/secrets.sh` derives `OPENAI_API_KEY` from `RAGFLOW_LLM_API_KEY`
+  when unset/placeholder (a real key always wins), and derives the
+  `agents_debate` flow-control knobs `MODERATOR_LLM_PROVIDER` (openrouter),
+  `MODERATOR_LLM_MODEL` (from `OPENROUTER_CHAT_MODEL`) and
+  `MODERATOR_LLM_API_KEY` (from `RAGFLOW_LLM_API_KEY`) the same way; the
+  duplicate `OPENAI_API_KEY` line was dropped from `yalotein-remote`'s
+  secrets.env (fingerprints only: both sides now resolve to the same
+  fingerprint after sourcing). Tests: `tests/test_secrets_derivation.py`.
+- The demo agents' `/chat` now requires the agent's own key in
+  `X-Agent-API-Key` exactly like `/a2a/ask` (`tests/test_demo_chat_auth.py`);
+  `scripts/interactive_test.py`, `tests/test_real_a2a.py` and
+  `scripts/test_a2a_fleet.sh` send it (two new fleet checks, 30 total).
+- One `agents-debate` CLI run with the model-backed moderator completed on
+  both hosts (exit 0, model-written conclusion in the archived JSON).
+
+## Post-acceptance fix (2026-10-05)
+
+- The recall facade dropped `_citation_index` in the G1 split; the real-user
+  gate imports it from `extensions.memory.recall`, so a fresh gate run failed
+  at import. Re-exported it (f89ee0a); 10 narrative tests and the gate pass
+  again on both hosts.
