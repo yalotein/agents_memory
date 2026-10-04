@@ -55,8 +55,22 @@ def log_since(since_bytes: int) -> str:
         return fh.read().decode("utf-8", "ignore")
 
 
-def jobs_in_log(since_bytes: int) -> int:
-    return log_since(since_bytes).count("[Docmind] success")
+def docmind_jobs(doc_id: str) -> int:
+    """Docmind service jobs for THIS document, counted from its task rows.
+
+    The owning page-range task logs `[Docmind] success` while polling the
+    service; cache hits and in-flight waits do not. Counted by document id in
+    the database, so a second executor process or a log rotation cannot hide
+    or double-count what this document actually spent.
+    """
+    e = env()
+    c = psycopg2.connect(host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"), port=e.get("RAGFLOW_PG_PORT", "5432"), user=e.get("RAGFLOW_PG_USER", "ragflow"), dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"), password=e["RAGFLOW_PG_PASSWORD"])
+    try:
+        with c.cursor() as cur:
+            cur.execute("select count(*) from task where doc_id=%s and progress_msg like %s", (doc_id, "%[Docmind] success%"))
+            return int(cur.fetchone()[0])
+    finally:
+        c.close()
 
 
 def failed_tasks(doc_id: str) -> int:
@@ -106,7 +120,7 @@ def main() -> int:
             d = requests.get(f"{BASE}/datasets/{ds['id']}/documents", headers=H, params={"id": doc["id"]}).json()["data"]["docs"][0]
             if d["run"] in ("DONE", "FAIL"):
                 break
-        jobs = jobs_in_log(start)
+        jobs = docmind_jobs(doc["id"])
         failed = failed_tasks(doc["id"])
         if args.expect_fallback:
             fell_back = "falling back to DeepDOC" in log_since(start)

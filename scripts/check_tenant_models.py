@@ -10,9 +10,14 @@ For every tenant that owns an api_token it verifies:
   2. tenant.tenant_embd_id, when set, names a tenant_model row of the tenant.
   3. Tongyi-Qianwen instance api keys equal DASHSCOPE_API_KEY (compared by a
      SHA1 prefix fingerprint; key values are never printed).
+  4. Docmind provider-instance rows match the canonical env-derived config
+     (credential keys only — no DOCMIND_MAX_MB/MAX_PAGES copies). ``--fix``
+     removes stale rows (old shapes, duplicates, limit copies) with their
+     model rows; one canonical row stays per tenant.
 
 Default is report only. ``--fix`` sets embd_id/tenant_embd_id from
-DASHSCOPE_EMBED_MODEL and rewrites stale keys. Exit 1 when problems remain.
+DASHSCOPE_EMBED_MODEL, rewrites stale keys and removes stale Docmind rows.
+Exit 1 when problems remain.
 
 Usage (conda env ``ragflow``; reads RAGFLOW_PG_* from secrets.env by code):
     python scripts/check_tenant_models.py [--fix] [--secrets PATH]
@@ -155,6 +160,64 @@ def provision_tongyi(cur, tenant_id: str, env: dict) -> bool:
     return True
 
 
+DOCMIND_PROVIDER = "Docmind"
+DOCMIND_ENV_KEYS = ["DOCMIND_ACCESS_KEY_ID", "DOCMIND_ACCESS_KEY_SECRET", "DOCMIND_ENDPOINT", "DOCMIND_LLM_ENHANCEMENT"]
+DOCMIND_DEFAULTS = {"DOCMIND_ACCESS_KEY_ID": "", "DOCMIND_ACCESS_KEY_SECRET": "", "DOCMIND_ENDPOINT": "", "DOCMIND_LLM_ENHANCEMENT": 0}
+
+
+def docmind_canonical_config(env: dict) -> dict:
+    """The one Docmind instance shape we keep: credential/config keys from env.
+
+    No DOCMIND_MAX_MB/DOCMIND_MAX_PAGES copies (env-only knobs since
+    2026-10-04); rows carrying them — or any other shape/values — are stale.
+    """
+    cfg = dict(DOCMIND_DEFAULTS)
+    for key in DOCMIND_ENV_KEYS:
+        value = env.get(key)
+        if value not in (None, ""):
+            cfg[key] = value
+    return cfg
+
+
+def cleanup_docmind_instances(cur, env: dict, fix: bool = False) -> list[str]:
+    """Report (and with fix=True delete) stale Docmind provider-instance rows.
+
+    A row is stale unless its stored api_key config equals the canonical
+    env-derived shape exactly (old 3/4-key shapes with stale values, rows with
+    limit copies, and the docmind-layout(N) duplicates they minted). The model
+    rows of a removed instance go with it; one canonical row per tenant stays
+    (if none exists, the next parse re-provisions from env). Never prints key
+    values; instance names only.
+    """
+    canonical = docmind_canonical_config(env)
+    removed: list[str] = []
+    cur.execute(
+        "SELECT p.tenant_id, p.id FROM tenant_model_provider p WHERE p.provider_name=%s ORDER BY p.tenant_id",
+        (DOCMIND_PROVIDER,),
+    )
+    for tenant_id, pid in cur.fetchall():
+        cur.execute(
+            "SELECT i.id, i.instance_name, i.api_key FROM tenant_model_instance i WHERE i.provider_id=%s ORDER BY i.create_date",
+            (pid,),
+        )
+        for iid, name, raw in cur.fetchall():
+            try:
+                stored = json.loads(raw) if raw else {}
+            except ValueError:
+                stored = None
+            if isinstance(stored, dict) and stored == canonical:
+                continue
+            removed.append(f"tenant {tenant_id} instance '{name}'")
+            if fix:
+                cur.execute("DELETE FROM tenant_model WHERE instance_id=%s", (iid,))
+                cur.execute("DELETE FROM tenant_model_instance WHERE id=%s", (iid,))
+    if removed:
+        print(f"docmind instances: {len(removed)} stale row(s){' removed' if fix else ' (rerun with --fix)'}")
+        for r in removed:
+            print(f"  - {r}")
+    return removed
+
+
 def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False, provision: bool = False) -> list[str]:
     """Return the problems left for the tenant (after repair when fix=True)."""
     problems = []
@@ -206,6 +269,9 @@ def run(conn, env: dict, fix: bool, provision: bool = False) -> int:
             for p in problems:
                 print(f"  - {p}")
             bad += len(problems)
+        stale = cleanup_docmind_instances(cur, env, fix)
+        if not fix:
+            bad += len(stale)
     if fix:
         conn.commit()
     print("RESULT OK" if not bad else f"RESULT FAIL ({bad} problem(s); rerun with --fix)")

@@ -398,19 +398,19 @@ MISTRAL_OCR_DEFAULT_CONFIG = {
     "MISTRAL_OCR_KEEP_HEADER_FOOTER": 0,
 }
 
+# The stored Docmind config carries only credential/config keys. The operator
+# knobs DOCMIND_MAX_MB / DOCMIND_MAX_PAGES are deliberately NOT stored: copies
+# go stale the moment the env changes and mint duplicate provider-instance rows
+# (the runtime always reads the env first; see rag/llm/ocr_model.py _limit).
 DOCMIND_ENV_KEYS = [
     "DOCMIND_ACCESS_KEY_ID",
     "DOCMIND_ACCESS_KEY_SECRET",
     "DOCMIND_ENDPOINT",
     "DOCMIND_LLM_ENHANCEMENT",
-    "DOCMIND_MAX_MB",
-    "DOCMIND_MAX_PAGES",
 ]
 DOCMIND_DEFAULT_CONFIG = {
     "DOCMIND_ACCESS_KEY_ID": "",
     "DOCMIND_ACCESS_KEY_SECRET": "",
     "DOCMIND_ENDPOINT": "docmind-api.cn-hangzhou.aliyuncs.com",
     "DOCMIND_LLM_ENHANCEMENT": 0,
-    "DOCMIND_MAX_MB": 100,
-    "DOCMIND_MAX_PAGES": 1000,
 }

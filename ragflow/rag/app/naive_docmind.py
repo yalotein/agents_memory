@@ -7,14 +7,13 @@ from __future__ import annotations
 
 import logging
 
-from deepdoc.parser.docmind_parser import DocmindLimitError
-
-from common.constants import LLMType
-from api.db.services.llm_service import LLMBundle
 from api.db.joint_services.tenant_model_service import (
     get_tenant_default_model_by_type,
     resolve_model_config,
 )
+from api.db.services.llm_service import LLMBundle
+from common.constants import LLMType
+from deepdoc.parser.docmind_parser import DocmindLimitError
 
 
 def parse_docmind(

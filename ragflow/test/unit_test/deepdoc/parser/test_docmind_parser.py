@@ -123,11 +123,14 @@ def test_size_and_page_guards_raise_before_any_job():
     assert issubclass(DocmindLimitError, RuntimeError)
 
 
-def test_limit_env_keys_and_defaults():
+def test_limit_env_keys_are_not_stored_in_provider_config():
+    # Since 2026-10-04 the DOCMIND_MAX_MB/DOCMIND_MAX_PAGES operator knobs are
+    # env-only: the provider config never stores copies (stale copies minted
+    # duplicate instance rows). The parser defaults live in DocmindParser.
     from common.constants import DOCMIND_DEFAULT_CONFIG, DOCMIND_ENV_KEYS
 
-    assert {"DOCMIND_MAX_MB", "DOCMIND_MAX_PAGES"} <= set(DOCMIND_ENV_KEYS)
-    assert (DOCMIND_DEFAULT_CONFIG["DOCMIND_MAX_MB"], DOCMIND_DEFAULT_CONFIG["DOCMIND_MAX_PAGES"]) == (100, 1000)
+    assert not {"DOCMIND_MAX_MB", "DOCMIND_MAX_PAGES"} & set(DOCMIND_ENV_KEYS)
+    assert not {"DOCMIND_MAX_MB", "DOCMIND_MAX_PAGES"} & set(DOCMIND_DEFAULT_CONFIG)
 
 
 def test_transient_network_error_is_retried_three_times(monkeypatch, caplog):
