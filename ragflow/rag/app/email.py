@@ -15,6 +15,7 @@
 #
 
 import logging
+from common.parser_config_utils import default_layout_recognizer
 from email import policy
 from email.parser import BytesParser
 from rag.app.naive import chunk as naive_chunk
@@ -41,7 +42,7 @@ def chunk(
     eng = lang.lower() == "english"  # is_english(cks)
     parser_config = kwargs.get(
         "parser_config",
-        {"chunk_token_num": 512, "delimiter": DEFAULT_DELIMITER, "layout_recognize": "DeepDOC"},
+        {"chunk_token_num": 512, "delimiter": DEFAULT_DELIMITER, "layout_recognize": default_layout_recognizer()},
     )
     doc = {
         "docnm_kwd": filename,

@@ -27,7 +27,7 @@ from deepdoc.parser.ppt_parser import RAGFlowPptParser
 from rag.app.naive import by_plaintext, PARSERS
 from api.db.joint_services.tenant_model_service import get_composite_model_name_by_id
 from common.constants import MAXIMUM_PAGE_NUMBER
-from common.parser_config_utils import normalize_layout_recognizer
+from common.parser_config_utils import default_layout_recognizer, normalize_layout_recognizer
 from rag.nlp import rag_tokenizer
 from rag.nlp import tokenize
 from rag.utils.lazy_image import ensure_pil_image, is_image_like
@@ -196,7 +196,7 @@ def chunk(filename, binary=None, from_page=0, to_page=MAXIMUM_PAGE_NUMBER, lang=
                 logging.warning(error_msg)
                 raise NotImplementedError(error_msg)
     elif re.search(r"\.pdf$", filename, re.IGNORECASE):
-        layout_recognize_raw = parser_config.get("layout_recognize", "DeepDOC")
+        layout_recognize_raw = parser_config.get("layout_recognize", default_layout_recognizer())
         tenant_id = kwargs.get("tenant_id")
         if tenant_id and isinstance(layout_recognize_raw, str):
             try:

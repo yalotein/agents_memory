@@ -26,7 +26,7 @@ from deepdoc.parser import PdfParser
 import numpy as np
 from api.db.joint_services.tenant_model_service import get_composite_model_name_by_id
 from rag.app.naive import by_plaintext, PARSERS
-from common.parser_config_utils import normalize_layout_recognizer
+from common.parser_config_utils import default_layout_recognizer, normalize_layout_recognizer
 
 
 class Pdf(PdfParser):
@@ -158,9 +158,9 @@ def chunk(filename, binary=None, from_page=0, to_page=MAXIMUM_PAGE_NUMBER, lang=
     Only pdf is supported.
     The abstract of the paper will be sliced as an entire chunk, and will not be sliced partly.
     """
-    parser_config = kwargs.get("parser_config", {"chunk_token_num": 512, "delimiter": DEFAULT_DELIMITER, "layout_recognize": "DeepDOC"})
+    parser_config = kwargs.get("parser_config", {"chunk_token_num": 512, "delimiter": DEFAULT_DELIMITER, "layout_recognize": default_layout_recognizer()})
     if re.search(r"\.pdf$", filename, re.IGNORECASE):
-        layout_recognize_raw = parser_config.get("layout_recognize", "DeepDOC")
+        layout_recognize_raw = parser_config.get("layout_recognize", default_layout_recognizer())
         tenant_id = kwargs.get("tenant_id")
         if tenant_id and isinstance(layout_recognize_raw, str):
             try:

@@ -14,6 +14,7 @@
 #  limitations under the License.
 #
 
+import os
 from typing import Any
 
 # Parser-specific option keys. ``_has_mineru_options`` uses these to detect
@@ -24,6 +25,13 @@ MINERU_OPTION_KEYS: tuple[str, ...] = (
     "mineru_table_enable",
     "mineru_lang",
 )
+
+
+def default_layout_recognizer() -> str:
+    """Docmind when its credentials are in the environment, else DeepDOC."""
+    if os.environ.get("DOCMIND_ACCESS_KEY_ID") and os.environ.get("DOCMIND_ACCESS_KEY_SECRET"):
+        return "Docmind"
+    return "DeepDOC"
 
 
 def has_mineru_options(parser_config: Any) -> bool:

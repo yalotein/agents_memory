@@ -23,7 +23,7 @@ from rag.app import naive
 from rag.app.naive import by_plaintext, PARSERS
 from api.db.joint_services.tenant_model_service import get_composite_model_name_by_id
 from common.constants import MAXIMUM_PAGE_NUMBER
-from common.parser_config_utils import normalize_layout_recognizer
+from common.parser_config_utils import default_layout_recognizer, normalize_layout_recognizer
 from rag.nlp import bullets_category, is_english, remove_contents_table, hierarchical_merge, make_colon_as_title, naive_merge, random_choices, tokenize_table, tokenize_chunks, attach_media_context
 from rag.nlp import rag_tokenizer
 from deepdoc.parser import PdfParser, HtmlParser
@@ -70,7 +70,7 @@ def chunk(filename, binary=None, from_page=0, to_page=MAXIMUM_PAGE_NUMBER, lang=
     # Deliberate carve-out from DEFAULT_DELIMITER (#18562): "book" targets
     # Chinese prose, so this kwargs dict and the naive_merge fallback below
     # keep their own Chinese-only delimiter sets, not the unified constant.
-    parser_config = kwargs.get("parser_config", {"chunk_token_num": 512, "delimiter": "\n!?。；！？", "layout_recognize": "DeepDOC"})
+    parser_config = kwargs.get("parser_config", {"chunk_token_num": 512, "delimiter": "\n!?。；！？", "layout_recognize": default_layout_recognizer()})
     doc = {"docnm_kwd": filename, "title_tks": rag_tokenizer.tokenize(re.sub(r"\.[a-zA-Z]+$", "", filename))}
     doc["title_sm_tks"] = rag_tokenizer.fine_grained_tokenize(doc["title_tks"])
     pdf_parser = None
@@ -95,7 +95,7 @@ def chunk(filename, binary=None, from_page=0, to_page=MAXIMUM_PAGE_NUMBER, lang=
         callback(0.8, "Finish parsing.")
 
     elif re.search(r"\.pdf$", filename, re.IGNORECASE):
-        layout_recognize_raw = parser_config.get("layout_recognize", "DeepDOC")
+        layout_recognize_raw = parser_config.get("layout_recognize", default_layout_recognizer())
         tenant_id = kwargs.get("tenant_id")
         if tenant_id and isinstance(layout_recognize_raw, str):
             try:

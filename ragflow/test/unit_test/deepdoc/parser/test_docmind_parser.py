@@ -50,3 +50,15 @@ def test_env_factory_and_suffix_wiring():
     assert normalize_layout_recognizer("docmind-layout@Docmind@docmind") == ("Docmind", "docmind-layout@Docmind@docmind")
     factories = json.loads((Path(__file__).parents[4] / "conf/llm_factories.json").read_text())["factory_llm_infos"]
     assert any(f["name"] == "Docmind" and f["llm"][0]["model_type"] == "ocr" for f in factories)
+
+
+def test_default_layout_recognizer_follows_credentials(monkeypatch):
+    from common.parser_config_utils import default_layout_recognizer
+
+    monkeypatch.delenv("DOCMIND_ACCESS_KEY_ID", raising=False)
+    monkeypatch.delenv("DOCMIND_ACCESS_KEY_SECRET", raising=False)
+    assert default_layout_recognizer() == "DeepDOC"
+    monkeypatch.setenv("DOCMIND_ACCESS_KEY_ID", "id")
+    assert default_layout_recognizer() == "DeepDOC"  # secret still missing
+    monkeypatch.setenv("DOCMIND_ACCESS_KEY_SECRET", "secret")
+    assert default_layout_recognizer() == "Docmind"

@@ -21,6 +21,7 @@ import json
 import logging
 import sys
 import time
+from common.parser_config_utils import default_layout_recognizer
 from copy import deepcopy
 from functools import wraps
 from typing import Any
@@ -364,7 +365,7 @@ def get_parser_config(chunk_method, parser_config):
     }
     key_mapping = {
         "naive": {
-            "layout_recognize": "DeepDOC",
+            "layout_recognize": default_layout_recognizer(),
             "chunk_token_num": 512,
             "delimiter": "\n",
             "auto_keywords": 0,
