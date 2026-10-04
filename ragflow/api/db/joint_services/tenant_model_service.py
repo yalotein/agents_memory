@@ -415,6 +415,64 @@ _MODEL_NAME_TO_ID_FIELD_MAP: dict[str, tuple[str, str]] = {
 }
 
 
+def ensure_default_embedding_for_tenant(tenant_id: str) -> str | None:
+    """Seed a fresh tenant's embedding default from ``user_default_llm``.
+
+    Registration calls this so a brand-new user can create datasets without a
+    repair pass: the rendered ``local.service_conf.yaml`` points the process
+    default embedding at DashScope (Tongyi-Qianwen). Idempotent; returns the
+    composite embd_id or None when the conf carries no usable embedding.
+    """
+    from common.config_utils import get_base_config
+
+    llm_settings = get_base_config("user_default_llm", {}) or {}
+    emb = (llm_settings.get("default_models") or {}).get("embedding_model") or {}
+    factory = (emb.get("factory") or "").strip()
+    model_name = (emb.get("name") or "").strip()
+    api_key = (emb.get("api_key") or "").strip()
+    if not (factory and model_name and api_key):
+        return None
+
+    provider_obj = TenantModelProviderService.get_by_tenant_id_and_provider_name(tenant_id, factory)
+    if not provider_obj:
+        TenantModelProviderService.insert(tenant_id=tenant_id, provider_name=factory)
+        provider_obj = TenantModelProviderService.get_by_tenant_id_and_provider_name(tenant_id, factory)
+
+    instance_name = "dashscope" if factory == "Tongyi-Qianwen" else "default"
+    instance_obj = TenantModelInstanceService.get_by_provider_id_and_api_key(provider_obj.id, api_key)
+    if not instance_obj:
+        TenantModelInstanceService.create_instance(
+            provider_id=provider_obj.id,
+            instance_name=instance_name,
+            api_key=api_key,
+            extra="{}",
+        )
+        instance_obj = TenantModelInstanceService.get_by_provider_id_and_api_key(provider_obj.id, api_key)
+
+    model_obj = TenantModelService.get_by_provider_id_and_instance_id_and_model_type_and_model_name(
+        provider_obj.id, instance_obj.id, LLMType.EMBEDDING.value, model_name,
+    )
+    if not model_obj:
+        TenantModelService.insert(
+            model_name=model_name,
+            provider_id=provider_obj.id,
+            instance_id=instance_obj.id,
+            model_type=ModelTypeBinary.EMBEDDING.value,
+            extra=json.dumps({"max_tokens": 8192, "verify": "success"}),
+        )
+        model_obj = TenantModelService.get_by_provider_id_and_instance_id_and_model_type_and_model_name(
+            provider_obj.id, instance_obj.id, LLMType.EMBEDDING.value, model_name,
+        )
+
+    composite = f"{model_name}@{instance_obj.instance_name}@{factory}"
+    from api.db.services.user_service import TenantService
+
+    exist, tenant = TenantService.get_by_id(tenant_id)
+    if exist:
+        TenantService.update_by_id(tenant_id, {"embd_id": composite, "tenant_embd_id": model_obj.id})
+    return composite
+
+
 def ensure_tenant_model_ids_for_params(tenant_id: str, params: dict) -> dict:
     """For each model-name field present in *params*, resolve the corresponding
     tenant_model id if the id field is not already present.

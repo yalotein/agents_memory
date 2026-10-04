@@ -460,6 +460,15 @@ def user_register(user_id, user):
     if not UserService.save(**user):
         return None
     TenantService.insert(**tenant)
+    try:
+        from api.db.joint_services.tenant_model_service import ensure_default_embedding_for_tenant
+
+        # A fresh tenant must resolve an embedding on its own (user_default_llm
+        # in the rendered conf points at DashScope); best-effort, never blocks
+        # registration.
+        ensure_default_embedding_for_tenant(user_id)
+    except Exception as e:
+        logging.warning("could not seed default embedding for tenant %s: %s", user_id, e)
     UserTenantService.insert(**usr_tenant)
     # TenantLLMService.insert_many(tenant_llm)
     FileService.insert(file)
