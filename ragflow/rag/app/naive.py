@@ -46,7 +46,7 @@ from deepdoc.parser import DocxParser, EpubParser, ExcelParser, HtmlParser, Json
 from deepdoc.parser.figure_parser import VisionFigureParser, vision_figure_parser_docx_wrapper_naive, vision_figure_parser_pdf_wrapper
 from deepdoc.parser.pdf_parser import PlainParser, VisionParser
 from deepdoc.parser.docling_parser import DoclingParser
-from deepdoc.parser.docmind_parser import DocmindLimitError
+from rag.app.naive_docmind import parse_docmind
 from deepdoc.parser.monkeyocrv2_parser import MonkeyOCRv2Parser
 from deepdoc.parser.tcadp_parser import TCADPParser
 from common.float_utils import normalize_overlapped_percent
@@ -541,52 +541,22 @@ def by_docmind(
     tenant_id: str | None = None,
     **kwargs,
 ):
-    pdf_parser = None
-    if tenant_id:
-        if not docmind_llm_name:
-            try:
-                from api.db.joint_services.tenant_model_service import ensure_docmind_from_env
-
-                docmind_llm_name = ensure_docmind_from_env(tenant_id)
-            except Exception as e:
-                logging.warning(f"fallback to env docmind: {e}")
-
-        if docmind_llm_name:
-            try:
-                ocr_model_config = resolve_model_config(tenant_id, LLMType.OCR, docmind_llm_name)
-                ocr_model = LLMBundle(tenant_id=tenant_id, model_config=ocr_model_config, lang=lang)
-                pdf_parser = ocr_model.mdl
-                if "vision_model" not in kwargs:
-                    try:
-                        vision_model_config = get_tenant_default_model_by_type(tenant_id, LLMType.VISION)
-                        kwargs["vision_model"] = LLMBundle(tenant_id=tenant_id, model_config=vision_model_config, lang=lang)
-                    except Exception as vlm_err:
-                        logging.info(f"[Docmind] no vision model for tenant; skipping figure description: {vlm_err}")
-                sections, tables = pdf_parser.parse_pdf(
-                    filepath=filename,
-                    binary=binary,
-                    callback=callback,
-                    parse_method=parse_method,
-                    from_page=from_page,
-                    to_page=to_page,
-                    lang=lang,
-                    **kwargs,
-                )
-                return sections, tables, pdf_parser
-            except DocmindLimitError as e:
-                logging.warning(f"[Docmind] {e}; falling back to DeepDOC for {filename}")
-                if callback:
-                    callback(0.1, f"[Docmind] {e}; using DeepDOC instead")
-                return by_deepdoc(filename, binary, from_page, to_page, lang, callback, pdf_cls, tenant_id=tenant_id, **kwargs)
-            except Exception as e:
-                logging.error(f"Failed to parse pdf via LLMBundle Docmind ({docmind_llm_name}): {e}")
-                if callback:
-                    callback(-1, f"Failed to parse pdf via Docmind ({docmind_llm_name}): {e}")
-                return None, None, None
-
-    if callback:
-        callback(-1, "Docmind not found.")
-    return None, None, None
+    # Minimal hook: the Docmind glue lives in the naive_docmind sibling module
+    # so this vendored file stays close to upstream.
+    return parse_docmind(
+        filename,
+        binary=binary,
+        from_page=from_page,
+        to_page=to_page,
+        lang=lang,
+        callback=callback,
+        pdf_cls=pdf_cls,
+        parse_method=parse_method,
+        docmind_llm_name=docmind_llm_name,
+        tenant_id=tenant_id,
+        deepdoc_fallback=by_deepdoc,
+        **kwargs,
+    )
 
 
 def by_plaintext(filename, binary=None, from_page=0, to_page=MAXIMUM_PAGE_NUMBER, callback=None, **kwargs):
