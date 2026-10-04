@@ -217,7 +217,9 @@ class CommonService:
             **kwargs: Record field values as keyword arguments.
 
         Returns:
-            Model instance: The newly created record object.
+            int: peewee's ``Model.save`` result (rows written), NOT the model. Read the id from
+            ``kwargs["id"]`` or re-query; some subclasses (DocumentService, FileService) override
+            ``insert`` and do return an object.
         """
         if "id" not in kwargs:
             kwargs["id"] = get_uuid()

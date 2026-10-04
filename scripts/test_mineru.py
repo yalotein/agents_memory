@@ -42,6 +42,16 @@ def _redact(text: str) -> str:
     return text[:400]
 
 
+def classify(exc: Exception) -> tuple[str, int, str]:
+    """Map a failure to (tag, exit code, message); the message never carries a URL or token."""
+    text = str(exc)
+    if "timed out" in text:
+        return ("MINERU_PENDING", 2, "mineru.net accepted the upload but the task stayed pending. Check the account's task quota at mineru.net, then retry; this is the hosted queue, not the token.")
+    if "CERTIFICATE_VERIFY_FAILED" in text or "SSLCertVerificationError" in text:
+        return ("MINERU_CDN_CERT", 3, "a mineru.net CDN fails TLS verification (provider-side certificate). Do not disable verification; retry later.")
+    return ("MINERU_FAIL", 1, _redact(text))
+
+
 def main() -> int:
     root = Path(__file__).resolve().parents[1]
     secrets = root / "secrets.env"
@@ -55,7 +65,12 @@ def main() -> int:
 
     demo = Path("/tmp/mineru-example.pdf")
     if not demo.is_file() or demo.stat().st_size < 1000:
-        urllib.request.urlretrieve(_DEMO_PDF, demo)
+        try:
+            urllib.request.urlretrieve(_DEMO_PDF, demo)
+        except Exception as exc:  # the demo PDF is served from the same CDN family
+            tag, code, message = classify(exc)
+            print(f"{tag}\n{message}")
+            return code
 
     online_path = root / "ragflow" / "deepdoc" / "parser" / "mineru_online.py"
     spec = importlib.util.spec_from_file_location("mineru_online", online_path)
@@ -76,18 +91,9 @@ def main() -> int:
             timeout_seconds=int(os.environ.get("MINERU_TEST_TIMEOUT", "150")),
         )
     except Exception as exc:
-        if "timed out" in str(exc):
-            # The token and upload worked; mineru.net never left "pending".
-            print("MINERU_PENDING")
-            print("mineru.net accepted the upload but the task stayed pending. Check the account's task quota at mineru.net, then retry; this is the hosted queue, not the token.")
-            return 2
-        if "CERTIFICATE_VERIFY_FAILED" in str(exc) or "SSLCertVerificationError" in str(exc):
-            print("MINERU_CDN_CERT")
-            print("mineru.net finished the task but its result CDN fails TLS verification (provider-side certificate). Do not disable verification; retry later.")
-            return 3
-        print("MINERU_FAIL")
-        print(_redact(str(exc)))
-        return 1
+        tag, code, message = classify(exc)
+        print(f"{tag}\n{message}")
+        return code
 
     files = [path for path in result.rglob("*") if path.is_file()]
     sys.path.insert(0, str(root / "ragflow"))
