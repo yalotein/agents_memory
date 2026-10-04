@@ -23,7 +23,8 @@ retrieval**, never agent reasoning state.
 
 - **Knowledge bases (datasets):** create/list/update/delete; upload, parse, chunk, index documents.
 - **Document parsing:** `deepdoc/parser/` (pdf, docx, excel, html, markdown, json, plus mineru /
-  docling / figure parsers) and `deepdoc/vision/` (OCR/layout).
+  docling / figure parsers — upstream code kept only for upstream syncs; MinerU is retired
+  from the operated surface since 2026-10-04) and `deepdoc/vision/` (OCR/layout).
 - **Retrieval:** chunk-level semantic retrieval + retrieval-test.
 - **Conversations / chat assistants:** dialog + session CRUD with streaming `POST /chat/completions`.
 - **RAGFlow's own agent/canvas engine** (`ragflow/agent/` + 30 REST routes in
