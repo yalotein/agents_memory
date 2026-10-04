@@ -94,3 +94,21 @@ def test_empty_embd_and_json_wrapped_key(cur):
 def test_good_tenant_has_no_problems(cur):
     tid = _seed(cur, f"{MODEL}@dashscope@{ctm.PROVIDER}", key=NEW_KEY)
     assert ctm.check_tenant(cur, tid, ENV) == []
+
+
+def test_provision_adds_a_tongyi_provider_for_a_tenant_without_one(cur):
+    tid = _hex()
+    cur.execute("INSERT INTO tenant (id, llm_id, embd_id, asr_id, img2txt_id, rerank_id, parser_ids, credit)"
+                " VALUES (%s,'',%s,'','','','naive:General',0)", (tid, STALE_EMBD))
+    cur.execute("INSERT INTO api_token (tenant_id, token) VALUES (%s,%s)", (tid, _hex()))
+    env = {**ENV, "DASHSCOPE_BASE_URL": "https://example.invalid/compatible-mode/v1"}
+
+    assert ctm.check_tenant(cur, tid, env, fix=True)  # fix alone cannot help: no provider yet
+    assert ctm.check_tenant(cur, tid, env, fix=True, provision=True) == []
+    cur.execute("SELECT embd_id FROM tenant WHERE id=%s", (tid,))
+    assert cur.fetchone()[0] == f"{MODEL}@dashscope@{ctm.PROVIDER}"
+    assert ctm.check_tenant(cur, tid, env) == []  # report mode agrees
+    # provisioning twice does not duplicate rows
+    ctm.check_tenant(cur, tid, env, fix=True, provision=True)
+    cur.execute("SELECT count(*) FROM tenant_model_provider WHERE tenant_id=%s AND provider_name=%s", (tid, ctm.PROVIDER))
+    assert cur.fetchone()[0] == 1

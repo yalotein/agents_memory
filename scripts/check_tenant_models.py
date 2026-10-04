@@ -24,6 +24,8 @@ import hashlib
 import json
 import os
 import sys
+import time
+import uuid
 
 PROVIDER = "Tongyi-Qianwen"
 EMBEDDING = 2  # tenant_model.model_type bit flag
@@ -133,7 +135,24 @@ def desired_embd(cur, tenant_id: str, model: str) -> tuple[str, str] | None:
     return (f"{model}@{rows[0][0]}@{PROVIDER}", rows[0][1]) if rows else None
 
 
-def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False) -> list[str]:
+def provision_tongyi(cur, tenant_id: str, env: dict) -> bool:
+    """Give a tenant a DashScope provider, instance and embedding model from secrets.env."""
+    model, key, base = env.get("DASHSCOPE_EMBED_MODEL", ""), env.get("DASHSCOPE_API_KEY", ""), env.get("DASHSCOPE_BASE_URL", "")
+    if not (model and key and base) or _q(cur, "SELECT 1 FROM tenant_model_provider WHERE tenant_id=%s AND provider_name=%s", (tenant_id, PROVIDER)):
+        return False
+    now, stamp = int(time.time() * 1000), time.strftime("%Y-%m-%d %H:%M:%S")
+    pid, iid, mid = (uuid.uuid1().hex for _ in range(3))
+    cur.execute("INSERT INTO tenant_model_provider (id, create_time, create_date, update_time, update_date, provider_name, tenant_id)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s)", (pid, now, stamp, now, stamp, PROVIDER, tenant_id))
+    cur.execute("INSERT INTO tenant_model_instance (id, create_time, create_date, update_time, update_date, instance_name, provider_id, api_key, status, extra)"
+                " VALUES (%s,%s,%s,%s,%s,'dashscope',%s,%s,'active',%s)", (iid, now, stamp, now, stamp, pid, key, json.dumps({"base_url": base})))
+    cur.execute("INSERT INTO tenant_model (id, create_time, create_date, update_time, update_date, model_name, provider_id, instance_id, model_type, status, extra)"
+                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'active',%s)", (mid, now, stamp, now, stamp, model, pid, iid, EMBEDDING, json.dumps({"max_tokens": 8192, "verify": "success"})))
+    print(f"  provisioned {PROVIDER} provider with {model}")
+    return True
+
+
+def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False, provision: bool = False) -> list[str]:
     """Return the problems left for the tenant (after repair when fix=True)."""
     problems = []
     model = env.get("DASHSCOPE_EMBED_MODEL", "")
@@ -148,6 +167,8 @@ def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False) -> list[str]
         reason = f"tenant_embd_id {tenant_embd_id} is not a tenant_model of this tenant"
     if reason:
         want = desired_embd(cur, tenant_id, model) if fix and model else None
+        if not want and fix and provision and provision_tongyi(cur, tenant_id, env):
+            want = desired_embd(cur, tenant_id, model)
         if want:
             cur.execute("UPDATE tenant SET embd_id=%s, tenant_embd_id=%s WHERE id=%s", (*want, tenant_id))
             print(f"  fixed embd_id: {reason} -> {want[0]}")
@@ -173,11 +194,11 @@ def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False) -> list[str]
     return problems
 
 
-def run(conn, env: dict, fix: bool) -> int:
+def run(conn, env: dict, fix: bool, provision: bool = False) -> int:
     bad = 0
     with conn.cursor() as cur:
         for (tid,) in _q(cur, "SELECT DISTINCT tenant_id FROM api_token ORDER BY tenant_id"):
-            problems = check_tenant(cur, tid, env, fix)
+            problems = check_tenant(cur, tid, env, fix, provision)
             print(f"tenant {tid}: {'OK' if not problems else 'PROBLEMS'}")
             for p in problems:
                 print(f"  - {p}")
@@ -191,11 +212,12 @@ def run(conn, env: dict, fix: bool) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--fix", action="store_true", help="repair embd_id and stale keys")
+    ap.add_argument("--provision", action="store_true", help="with --fix, add a DashScope provider to tenants that have none (dev databases)")
     ap.add_argument("--secrets", default=DEFAULT_SECRETS, help="path to secrets.env")
     args = ap.parse_args()
     env = load_env(args.secrets)
     with connect(env) as conn:
-        return run(conn, env, args.fix)
+        return run(conn, env, args.fix, args.provision)
 
 
 if __name__ == "__main__":
