@@ -1,4 +1,4 @@
-# Gap closure G1-G3: file splits, failed ranges, Docmind config
+# Gap closure G1-G4: file splits, failed ranges, Docmind config, fresh tenants
 
 Date: 2026-10-04. Plan: `retire-mineru-and-gaps` in the parent `agents_home`
 repository (`docs/plans/2026-10-04-retire-mineru-and-gaps/`).
@@ -31,3 +31,15 @@ Both hosts: red/green runs; `--fix` removed 10 (Mac) / 6 (remote) stale rows;
 after restart a parse re-provisioned exactly one canonical 4-key instance;
 `check_tenant_models.py` prints RESULT OK; dataset check
 `docmind_jobs=1 failed_tasks=0`, `DOCMIND_DATASET_OK`.
+
+## G4 (added 2026-10-05): fresh tenants seed their embedding
+
+`user_register` now calls `ensure_default_embedding_for_tenant`
+(`api/db/joint_services/tenant_model_service.py`): on registration the tenant
+gets a provider/instance/model row from the rendered `user_default_llm`
+embedding (DashScope) and its `embd_id`/`tenant_embd_id` are set, so
+`check_tenant_models.py` report mode is OK for a brand-new user with no
+`--fix`. Best-effort: seeding never blocks registration. Proven by
+`tests/test_fresh_tenant.py` (registers a throwaway through the real API,
+gives it an api_token row so the check script lists it, runs the script, then
+deletes every row it created) on both hosts.

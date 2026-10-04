@@ -13,6 +13,11 @@
 #   3. Prints a WARNING listing any var still left as a CHANGEME / placeholder
 #      (names only — never values).
 #
+# Plus one derivation: OPENAI_API_KEY falls back to RAGFLOW_LLM_API_KEY when it
+# is unset or still a placeholder, so hosts without their own OpenAI key do not
+# need a duplicate line in secrets.env (rotate them together). A real
+# OPENAI_API_KEY always wins.
+#
 # Idempotent: safe to re-source. Safe under both bash and sh. On error it
 # `return`s a nonzero status (it never `exit`s, so it won't kill your shell).
 # =============================================================================
@@ -31,7 +36,8 @@ if [ -z "${_secrets_root}" ]; then
     _secrets_root="$(CDPATH= cd -- "${_secrets_dir}/.." && pwd 2>/dev/null || echo "${_secrets_dir}")"
 fi
 
-_secrets_file="${_secrets_root}/secrets.env"
+# SECRETS_ENV overrides the file path (tests point it at a scratch copy).
+_secrets_file="${SECRETS_ENV:-${_secrets_root}/secrets.env}"
 
 if [ ! -f "${_secrets_file}" ]; then
     echo "ERROR: ${_secrets_file} not found." >&2
@@ -79,6 +85,14 @@ _secrets_render_ragflow() {
         echo "secrets.sh: python not found; skipping RAGFlow render" >&2
     fi
 }
+
+# --- derive OPENAI_API_KEY from RAGFLOW_LLM_API_KEY when unset/placeholder --
+# Hosts without a dedicated OpenAI key share the OpenRouter key instead of
+# duplicating the line. A real OPENAI_API_KEY always wins.
+if _secrets_is_placeholder "${OPENAI_API_KEY:-}" && ! _secrets_is_placeholder "${RAGFLOW_LLM_API_KEY:-}"; then
+    OPENAI_API_KEY="${RAGFLOW_LLM_API_KEY}"
+    export OPENAI_API_KEY
+fi
 
 _secrets_render_ragflow
 
