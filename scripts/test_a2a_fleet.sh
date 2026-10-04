@@ -2,7 +2,8 @@
 # Real curl calls between the three A2A demo agents (ports 8010-8012). Prints PASS/FAIL, never a key.
 # Start the fleet first: scripts/start_a2a_demo.sh   Usage: scripts/test_a2a_fleet.sh
 # The ACL case starts a second, throwaway fleet on 8030-8032 with the same interpreter as the running fleet.
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+cd "$here/.." || exit 1
 set -a; source secrets.env >/dev/null 2>&1; set +a
 fail=0
 fleet_pid=$(lsof -tiTCP:8010 -sTCP:LISTEN 2>/dev/null | head -1)
@@ -48,7 +49,7 @@ r=$(ask 8012 alpha ask_peer '{"target":"agent_beta","action":"ask_opinion","para
 check "chain gamma -> alpha -> beta" 200 'Beta' "$r"
 # ACL 403: a second fleet where gamma no longer accepts alpha.
 LOG=/tmp/a2a-demo-deny; trap 'pkill -f "[u]vicorn main:app.*--port 803[0-2]"' EXIT
-A2A_BASE_PORT=8030 A2A_RUN_DIR=$LOG DENY_PAIR=alpha:gamma "$(dirname "$0")/../../../scripts/start_a2a_demo.sh" >/dev/null 2>&1
+A2A_BASE_PORT=8030 A2A_RUN_DIR=$LOG DENY_PAIR=alpha:gamma "$here/../../../scripts/start_a2a_demo.sh" >/dev/null 2>&1
 for _ in $(seq 60); do [ "$(curl -s -m 1 http://127.0.0.1:{8030,8031,8032}/health | grep -o healthy | wc -l)" -ge 3 ] && break; sleep 1; done
 check "ACL: alpha -> beta still allowed" 200 '"opinion"' "$(ask 8030 beta ask_opinion '{}' tr-acl-$$)"
 check "ACL: alpha -> gamma denied (403)" 502 '403 Forbidden' "$(ask 8030 gamma ask_opinion '{}' tr-acl-$$)"
