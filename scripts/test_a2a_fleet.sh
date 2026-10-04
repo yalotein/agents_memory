@@ -36,10 +36,12 @@ check "unknown action rejected" 400 "Unknown action" "$(call alpha beta delete_e
 check "alpha session memory (2nd turn)" 200 '"reply"' "$(call gamma alpha chat '{"message":"what did I say?","session_id":"cli-test"}')"
 # Agent-initiated: the AGENT calls the peer through its own client (own per-agent key), trace id rides along.
 ask() { # source_port target action params_json trace -> "BODY HTTP_CODE"
-  curl -s -m 30 -w ' %{http_code}' -X POST "http://127.0.0.1:$1/a2a/ask" -H "X-Trace-ID: $5" -H 'Content-Type: application/json' \
+  local who; case $(($1 % 10)) in 0) who=alpha;; 1) who=beta;; 2) who=gamma;; esac
+  curl -s -m 30 -w ' %{http_code}' -X POST "http://127.0.0.1:$1/a2a/ask" -H "X-Trace-ID: $5" -H "X-Agent-API-Key: ${ASK_KEY:-$(key $who)}" -H 'Content-Type: application/json' \
     -d "{\"target\":\"agent_$2\",\"action\":\"$3\",\"params\":$4}"
 }
 traces() { echo "$1" | grep -o "$2" | wc -l | tr -d ' '; } # how often the trace id appears in a reply
+check "/a2a/ask without the agent's own key" 401 'Invalid' "$(ASK_KEY=wrong ask 8010 beta ask_opinion '{}' tr-nokey-$$)"
 r=$(ask 8010 beta ask_opinion '{}' tr-direct-$$); check "alpha asks beta itself (own key)" 200 '"opinion"' "$r"
 check "trace id returned (alpha -> beta)" 200 "tr-direct-$$" "$r"
 r=$(ask 8010 beta ask_peer '{"target":"agent_gamma","action":"ask_opinion","params":{}}' tr-chain-$$)

@@ -429,14 +429,17 @@ class DocmindOcrModel(Base, DocmindParser):
         def _resolve(env_key: str, default=""):
             return config.get(env_key, kwargs.get(env_key, os.environ.get(env_key, default)))
 
+        def _limit(env_key: str, default):  # the operator's env knob beats the default stored at provisioning
+            return os.environ.get(env_key) or _resolve(env_key, default)
+
         enhance = _resolve("DOCMIND_LLM_ENHANCEMENT", 0)
         DocmindParser.__init__(
             self,
             access_key_id=_resolve("DOCMIND_ACCESS_KEY_ID"),
             access_key_secret=_resolve("DOCMIND_ACCESS_KEY_SECRET"),
             endpoint=_resolve("DOCMIND_ENDPOINT"),
-            max_mb=float(_resolve("DOCMIND_MAX_MB", 100)),
-            max_pages=int(_resolve("DOCMIND_MAX_PAGES", 1000)),
+            max_mb=float(_limit("DOCMIND_MAX_MB", 100)),
+            max_pages=int(_limit("DOCMIND_MAX_PAGES", 1000)),
             llm_enhancement=str(enhance).strip().lower() in {"1", "true", "yes", "on"},
         )
 

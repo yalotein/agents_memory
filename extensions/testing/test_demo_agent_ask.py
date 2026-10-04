@@ -90,8 +90,10 @@ def fleet_alpha_denied(tmp_path_factory):
         p.terminate()
 
 
-def _ask(ports, source, body, trace=None):
-    headers = {"X-Trace-ID": trace} if trace else {}
+def _ask(ports, source, body, trace=None, key=None):
+    headers = {"X-Agent-API-Key": key if key is not None else KEYS[source]}
+    if trace:
+        headers["X-Trace-ID"] = trace
     return httpx.post(f"http://127.0.0.1:{ports[source]}/a2a/ask", json=body, headers=headers, timeout=20)
 
 
@@ -120,3 +122,11 @@ def test_denied_pair_is_403(fleet_alpha_denied):
     r = _ask(fleet_alpha_denied, "alpha", {"target": "agent_gamma", "action": "ask_opinion"})
     assert r.status_code == 502
     assert "403" in r.json()["error"]
+
+
+def test_ask_requires_the_agents_own_key(fleet):
+    body = {"target": "agent_beta", "action": "ask_opinion", "params": {}}
+    no_key = httpx.post(f"http://127.0.0.1:{fleet['alpha']}/a2a/ask", json=body, timeout=20)
+    assert no_key.status_code == 401
+    assert _ask(fleet, "alpha", body, key=KEYS["beta"]).status_code == 401  # a peer's key is not alpha's
+    assert _ask(fleet, "alpha", body).status_code == 200

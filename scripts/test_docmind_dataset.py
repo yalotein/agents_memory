@@ -48,17 +48,23 @@ def api_token(e: dict) -> str:
     return row[0]
 
 
-def jobs_in_log(since_bytes: int) -> int:
+def log_since(since_bytes: int) -> str:
     log = ROOT / "ragflow" / "logs" / "task_executor_common_0.log"
     with log.open("rb") as fh:
         fh.seek(since_bytes)
-        return fh.read().decode("utf-8", "ignore").count("[Docmind] success")
+        return fh.read().decode("utf-8", "ignore")
+
+
+def jobs_in_log(since_bytes: int) -> int:
+    return log_since(since_bytes).count("[Docmind] success")
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pdf", default="/tmp/attn.pdf")
     ap.add_argument("--expect-chunks", type=int, default=20)
+    ap.add_argument("--expect-fallback", action="store_true",
+                    help="executor started with a low DOCMIND_MAX_PAGES: expect 0 jobs, a logged DeepDOC fallback, and chunks")
     args = ap.parse_args()
     pdf = Path(args.pdf)
     if not pdf.is_file():
@@ -85,6 +91,12 @@ def main() -> int:
             if d["run"] in ("DONE", "FAIL"):
                 break
         jobs = jobs_in_log(start)
+        if args.expect_fallback:
+            fell_back = "falling back to DeepDOC" in log_since(start)
+            ok = layout == "Docmind" and d.get("run") == "DONE" and (d.get("chunk_count") or 0) > 0 and jobs == 0 and fell_back
+            print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs} fallback_logged={fell_back}")
+            print("DOCMIND_FALLBACK_OK" if ok else "DOCMIND_FALLBACK_FAIL")
+            return 0 if ok else 1
         ok = layout == "Docmind" and d.get("run") == "DONE" and d.get("chunk_count") == args.expect_chunks and jobs == 1
         print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs}")
         print("DOCMIND_DATASET_OK" if ok else "DOCMIND_DATASET_FAIL")

@@ -195,3 +195,14 @@ def test_concurrent_page_range_tasks_share_one_job():
     files = list(dm._DISK.glob("*.json"))
     assert files and all(oct(f.stat().st_mode & 0o777) == "0o600" for f in files)
     assert "Signature=" not in "".join(f.read_text() for f in files)
+
+
+def test_limit_env_overrides_the_stored_instance_default(monkeypatch):
+    from rag.llm.ocr_model import DocmindOcrModel
+
+    stored = json.dumps({"DOCMIND_ACCESS_KEY_ID": "id", "DOCMIND_ACCESS_KEY_SECRET": "s", "DOCMIND_MAX_PAGES": 1000, "DOCMIND_MAX_MB": 100})
+    assert DocmindOcrModel(stored, "docmind-layout").max_pages == 1000
+    monkeypatch.setenv("DOCMIND_MAX_PAGES", "5")
+    monkeypatch.setenv("DOCMIND_MAX_MB", "7")
+    m = DocmindOcrModel(stored, "docmind-layout")
+    assert (m.max_pages, m.max_mb) == (5, 7.0)  # a stored default must not hide the operator's env knob
