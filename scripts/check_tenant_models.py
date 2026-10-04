@@ -45,9 +45,12 @@ def load_env(path: str) -> dict:
 
 
 def connect(env: dict):
-    import psycopg2
+    try:
+        import psycopg2 as pg  # the RAGFlow env
+    except ImportError:
+        import psycopg as pg  # the agents-memory env (psycopg v3)
 
-    return psycopg2.connect(
+    return pg.connect(
         host=env["RAGFLOW_PG_HOST"],
         port=env["RAGFLOW_PG_PORT"],
         user=env["RAGFLOW_PG_USER"],
