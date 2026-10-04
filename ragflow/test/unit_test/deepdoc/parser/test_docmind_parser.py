@@ -206,3 +206,14 @@ def test_limit_env_overrides_the_stored_instance_default(monkeypatch):
     monkeypatch.setenv("DOCMIND_MAX_MB", "7")
     m = DocmindOcrModel(stored, "docmind-layout")
     assert (m.max_pages, m.max_mb) == (5, 7.0)  # a stored default must not hide the operator's env knob
+
+
+def test_expired_upload_policy_is_transient_not_an_auth_failure():
+    # Seen live: a slow upload outlives the one-shot OSS policy; a retry fetches a fresh one.
+    err = DocmindParser("id", "secret")._failure(
+        "submit", "AccessDenied", 403, "Error: AccessDenied Invalid according to Policy: Policy expired."
+    )
+    assert getattr(err, "transient", False) is True
+    assert "authentication failed" not in str(err) and "Policy expired" in str(err)
+    still_auth = DocmindParser("id", "secret")._failure("submit", "InvalidAccessKeyId.NotFound", 403, "bad key")
+    assert not getattr(still_auth, "transient", False) and "authentication failed" in str(still_auth)

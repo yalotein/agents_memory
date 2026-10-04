@@ -152,6 +152,9 @@ class DocmindParser(MistralParser):
         detail = f"{code}: {message}".strip(": ")
         if any(w in probe for w in ("notactivated", "not activated", "not open", "not subscribed", "unactivated", "activate")):
             err = RuntimeError(f"Docmind service is not activated for this Aliyun account ({detail}); activate Document Mind in the Aliyun console.")
+        elif "policy expired" in probe:  # the one-shot OSS upload policy outlived a slow upload; a retry gets a fresh one
+            err = RuntimeError(f"Docmind {what} failed, the upload policy expired ({detail}).")
+            err.transient = True
         elif code.startswith(("InvalidAccessKey", "SignatureDoesNotMatch", "Forbidden", "NoPermission", "Unauthorized")) or status in (401, 403):
             err = RuntimeError(f"Docmind authentication failed ({detail}); check DOCMIND_ACCESS_KEY_ID/SECRET and that the RAM user has AliyunDocmindFullAccess.")
         elif any(w in probe for w in ("quota", "throttl", "toomany", "exceed", "limit")) or status == 429:
