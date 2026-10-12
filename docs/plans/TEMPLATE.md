@@ -10,7 +10,7 @@ Keep the Execution Log updated as you work — this file tracks BOTH the plan an
 | **Date started** | YYYY-MM-DD |
 | **Owner** | <name / agent> |
 | **Status** | `Planned` · `In progress` · `Blocked` · `Done` · `Abandoned` |
-| **Related** | architecture docs / other plans (e.g. [[2026-06-17-other-plan]]) |
+| **Related** | architecture docs / other plans (e.g. `[[2026-06-17-other-plan]]`) |
 
 ## Goal
 

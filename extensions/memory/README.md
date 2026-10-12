@@ -21,5 +21,4 @@ Postgres-backed memory wedge: schema, repository, and CLI.
 | [test_cli_login.py](test_cli_login.py) | File |
 | [test_keymint.py](test_keymint.py) | File |
 | [test_ragflow_write_through.py](test_ragflow_write_through.py) | File |
-| [test_repo.py](test_repo.py) | File |
 | [test_server.py](test_server.py) | File |

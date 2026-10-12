@@ -279,6 +279,7 @@ python tests/test_real_a2a.py                           # end-to-end A2A suite
 - 📖 Architecture & component status: [`docs/architecture/`](docs/architecture/README.md)
 - 🧭 Analyst walkthrough: [`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md)
 - 🔐 Secrets management: [`SECRETS.md`](SECRETS.md)
+- 📁 Repository map: docs index [`docs/README.md`](docs/README.md) · [`extensions/`](extensions/README.md) · [`config/`](config/README.md) · [`tests/`](tests/README.md) · CI [`.github/`](.github/README.md)
 - 🐛 Issues: open a GitHub issue
 
 PRs welcome! See [`CONTRIBUTING.md`](CONTRIBUTING.md).
