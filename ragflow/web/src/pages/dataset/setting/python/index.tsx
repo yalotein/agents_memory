@@ -1,5 +1,6 @@
 import { DataFlowSelect } from '@/components/data-pipeline-select';
 import { Button } from '@/components/ui/button';
+import sonnerMessage from '@/components/ui/message';
 import {
   Card,
   CardContent,
@@ -10,8 +11,13 @@ import {
 import Divider from '@/components/ui/divider';
 import { Form } from '@/components/ui/form';
 import { FormLayout } from '@/constants/form';
-import { DocumentParserType, ParseType } from '@/constants/knowledge';
+import {
+  DocumentParserType,
+  ParseType,
+  RunningStatus,
+} from '@/constants/knowledge';
 import { PermissionRole } from '@/constants/permission';
+import { useUpdateKnowledge } from '@/hooks/use-knowledge-request';
 import { IConnector, IDataset } from '@/interfaces/database/dataset';
 import { useDataSourceInfo } from '@/pages/user-setting/data-source/constant';
 import { IDataSourceBase } from '@/pages/user-setting/data-source/interface';
@@ -19,7 +25,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { createContext, useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { useParams } from 'react-router';
+import { z } from 'zod/v3';
 import { ChunkMethodForm } from './chunk-method-form';
 import ChunkMethodLearnMore from './chunk-method-learn-more';
 import LinkDataSource, {
@@ -43,9 +50,12 @@ export const DataSetContext = createContext<{
 
 export default function DatasetSettings() {
   const { t } = useTranslation();
+  const { id: kb_id } = useParams();
+  const { saveKnowledgeConfiguration, loading: submitLoading } =
+    useUpdateKnowledge();
 
   const form = useForm<z.infer<typeof formSchema>>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(formSchema) as never,
     defaultValues: {
       name: '',
       chunk_method: DocumentParserType.Naive,
@@ -118,13 +128,39 @@ export default function DatasetSettings() {
       );
       form.setValue('pipeline_id', knowledgeDetails.pipeline_id || '');
     }
-  }, [knowledgeDetails, form]);
+  }, [knowledgeDetails, form, dataSourceInfo]);
 
   async function onSubmit(data: z.infer<typeof formSchema>) {
     try {
-      console.log('Form validation passed, submit data', data);
+      const parserConfig: Record<string, any> = data.parser_config ?? {};
+      const values = {
+        ...data,
+        pipeline_id:
+          data.parse_type === ParseType.BuiltIn ? null : data.pipeline_id,
+        chunk_method:
+          data.parse_type === ParseType.BuiltIn ? data.chunk_method : null,
+      };
+
+      await saveKnowledgeConfiguration({
+        kb_id,
+        ...values,
+        parser_config: {
+          ...parserConfig,
+          image_table_context_window: parserConfig.image_table_context_window,
+          image_context_size: parserConfig.image_table_context_window,
+          table_context_size: parserConfig.image_table_context_window,
+          // Unset children delimiter if this option is not enabled.
+          children_delimiter: parserConfig.enable_children
+            ? parserConfig.children_delimiter
+            : '',
+        },
+      });
     } catch (error) {
-      console.error('An error occurred during submission:', error);
+      sonnerMessage.error(
+        error instanceof Error
+          ? error.message
+          : 'Failed to save knowledge base settings',
+      );
     }
   }
   // const handleLinkOrEditSubmit = (
@@ -139,12 +175,13 @@ export default function DatasetSettings() {
   //   }
   // };
 
-  const handleLinkOrEditSubmit = (data: IConnector[] | undefined) => {
+  const handleLinkOrEditSubmit = (data: IDataSourceBase[] | undefined) => {
     if (data) {
       const connectors = data.map((connector) => {
         return {
           ...connector,
-          auto_parse: connector.auto_parse === '0' ? '0' : '1',
+          status: RunningStatus.UNSTART,
+          auto_parse: '1' as const,
           icon:
             dataSourceInfo[connector.source as keyof typeof dataSourceInfo]
               ?.icon || '',
@@ -291,7 +328,7 @@ export default function DatasetSettings() {
                     {t('knowledgeConfiguration.cancel')}
                   </Button>
 
-                  <SavingButton />
+                  <SavingButton loading={submitLoading} />
                 </div>
               </form>
             </Form>

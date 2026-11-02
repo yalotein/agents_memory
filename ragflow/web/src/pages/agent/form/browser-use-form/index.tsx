@@ -7,7 +7,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { memo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { initialBrowserValues } from '../../constant';
 import { useOwnerTenantId } from '../../context';
 import { useFormValues } from '../../hooks/use-form-values';

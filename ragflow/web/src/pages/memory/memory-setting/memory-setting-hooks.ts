@@ -9,7 +9,7 @@ import {
   useWatch,
 } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { useFetchMemoryMessageList } from '../memory-message/hook';
 import { advancedSettingsFormSchema } from './advanced-settings-form';
 import { basicInfoSchema } from './basic-form';

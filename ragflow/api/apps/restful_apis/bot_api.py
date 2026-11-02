@@ -19,7 +19,7 @@ import re
 
 import logging
 
-from quart import Response, request
+from quart import Response, request, g
 
 from agent.canvas import Canvas
 from api.apps import AUTH_BETA, login_required
@@ -54,6 +54,25 @@ from api.utils.pagination_utils import DEFAULT_PAGE, DEFAULT_PAGE_SIZE, validate
 logger = logging.getLogger(__name__)
 
 
+def _beta_share_is_scoped_to_chat(chat_id: str) -> bool:
+    """Return whether the presented beta credential grants this chat only."""
+    return getattr(g, "beta_dialog_id", None) == chat_id
+
+
+def _beta_share_is_scoped_to_search(search_id: str) -> bool:
+    """Return whether the presented beta credential grants this search app only."""
+    return (
+        getattr(g, "beta_token_source", None) == "search"
+        and getattr(g, "beta_dialog_id", None) == search_id
+    )
+
+
+def _same_search_datasets(requested, configured) -> bool:
+    requested_ids = {requested} if isinstance(requested, str) else set(requested or [])
+    configured_ids = {configured} if isinstance(configured, str) else set(configured or [])
+    return bool(configured_ids) and requested_ids == configured_ids
+
+
 async def _accessible_kbs(kb_ids, tenant_id):
     """Return whether every requested KB is accessible to the caller."""
     if isinstance(kb_ids, str):
@@ -72,6 +91,9 @@ async def _accessible_kbs(kb_ids, tenant_id):
 @add_tenant_id_to_kwargs
 async def chatbot_completions(dialog_id, tenant_id=None):
     req = await get_request_json()
+
+    if not _beta_share_is_scoped_to_chat(dialog_id):
+        return get_error_data_result(message="This share credential is not authorized for this chat.")
 
     exists, dialog = DialogService.get_by_id(dialog_id)
     if not exists or getattr(dialog, "tenant_id", None) != tenant_id or str(getattr(dialog, "status", "")) != StatusEnum.VALID.value:
@@ -141,6 +163,8 @@ async def chatbot_completions(dialog_id, tenant_id=None):
 @login_required(auth_types=AUTH_BETA)
 @add_tenant_id_to_kwargs
 async def chatbots_inputs(dialog_id, tenant_id=None):
+    if not _beta_share_is_scoped_to_chat(dialog_id):
+        return get_error_data_result(message="This share credential is not authorized for this chat.")
     exists, dialog = await thread_pool_exec(DialogService.get_by_id, dialog_id)
     if not exists or getattr(dialog, "tenant_id", None) != tenant_id or str(getattr(dialog, "status", "")) != StatusEnum.VALID.value:
         request_args = getattr(request, "args", {}) or {}
@@ -318,10 +342,16 @@ async def ask_about_embedded(tenant_id=None):
     search_id = req.get("search_id", "")
     search_config = {}
     if search_id:
+        if not _beta_share_is_scoped_to_search(search_id):
+            return get_error_data_result(message="API key is not authorized for this search app.")
         if search_app := await thread_pool_exec(SearchService.get_detail, search_id):
             search_config = search_app.get("search_config", {})
+        else:
+            return get_error_data_result(message="Search app not found.")
 
     effective_kb_ids = search_config.get("kb_ids", req["kb_ids"])
+    if search_id and not _same_search_datasets(req["kb_ids"], effective_kb_ids):
+        return get_error_data_result(message="Requested datasets do not match the shared search app.")
     if not await _accessible_kbs(effective_kb_ids, uid):
         return get_error_data_result(message="You don't own the requested dataset")
 
@@ -333,7 +363,7 @@ async def ask_about_embedded(tenant_id=None):
     async def stream():
         nonlocal req, uid
         try:
-            async for ans in async_ask(req["question"], req["kb_ids"], uid, chat_llm_name=chat_llm_name, search_config=search_config):
+            async for ans in async_ask(req["question"], effective_kb_ids, uid, chat_llm_name=chat_llm_name, search_config=search_config):
                 yield "data:" + json.dumps({"code": 0, "message": "", "data": ans}, ensure_ascii=False) + "\n\n"
         except Exception as e:
             yield "data:" + json.dumps({"code": 500, "message": str(e), "data": {"answer": "**ERROR**: " + str(e), "reference": []}}, ensure_ascii=False) + "\n\n"
@@ -374,6 +404,16 @@ async def retrieval_test_embedded(tenant_id=None):
     if not tenant_id:
         return get_error_data_result(message="permission denined.")
     search_config = {}
+    search_id = req.get("search_id", "")
+    if search_id and not _beta_share_is_scoped_to_search(search_id):
+        return get_error_data_result(message="API key is not authorized for this search app.")
+    if search_id:
+        detail = await thread_pool_exec(SearchService.get_detail, search_id)
+        if not detail:
+            return get_error_data_result(message="Search app not found.")
+        configured_kb_ids = detail.get("search_config", {}).get("kb_ids", [])
+        if not _same_search_datasets(kb_ids, configured_kb_ids):
+            return get_error_data_result(message="Requested datasets do not match the shared search app.")
 
     async def _retrieval():
         nonlocal similarity_threshold, vector_similarity_weight, top, rerank_id, rerank_candidates_count
@@ -504,6 +544,8 @@ async def related_questions_embedded(tenant_id=None):
     search_id = req.get("search_id", "")
     search_config = {}
     if search_id:
+        if not _beta_share_is_scoped_to_search(search_id):
+            return get_error_data_result(message="API key is not authorized for this search app.")
         if search_app := await thread_pool_exec(SearchService.get_detail, search_id):
             search_config = search_app.get("search_config", {})
 
@@ -539,6 +581,8 @@ Related search terms:
 @add_tenant_id_to_kwargs
 async def detail_share_embedded(tenant_id=None):
     search_id = request.args["search_id"]
+    if not _beta_share_is_scoped_to_search(search_id):
+        return get_error_data_result(message="API key is not authorized for this search app.")
     if not tenant_id:
         return get_error_data_result(message="permission denined.")
     try:
@@ -568,9 +612,16 @@ async def mindmap(tenant_id=None):
         return get_error_data_result(message="You don't own the requested dataset")
 
     search_id = req.get("search_id", "")
+    if search_id and not _beta_share_is_scoped_to_search(search_id):
+        return get_error_data_result(message="API key is not authorized for this search app.")
     search_app = await thread_pool_exec(SearchService.get_detail, search_id) if search_id else {}
+    search_config = search_app.get("search_config", {}) if search_app else {}
+    if search_id and not search_app:
+        return get_error_data_result(message="Search app not found.")
+    if search_id and not _same_search_datasets(req["kb_ids"], search_config.get("kb_ids", [])):
+        return get_error_data_result(message="Requested datasets do not match the shared search app.")
 
-    mind_map = await gen_mindmap(req["question"], req["kb_ids"], tenant_id, search_app.get("search_config", {}))
+    mind_map = await gen_mindmap(req["question"], req["kb_ids"], tenant_id, search_config)
     if "error" in mind_map:
         return server_error_response(Exception(mind_map["error"]))
     return get_json_result(data=mind_map)

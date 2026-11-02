@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { Routes } from '@/routes';
 import { supportsCssAnchor } from '@/utils/css-support';
 import { HomeIcon } from '@/components/svg-icon';
+import { useFetchAppConf } from '@/hooks/logic-hooks';
 
 const PathMap = {
   [Routes.Datasets]: [Routes.Datasets, Routes.DatasetBase],
@@ -95,6 +96,7 @@ function useActivePath() {
 const DesktopNavbarWithAnchor = () => {
   const { t } = useTranslation();
   const activePath = useActivePath();
+  const appConf = useFetchAppConf();
   const navbarAnchorNamePrefix = useId().replace(/:/g, '');
 
   const activePathAnchorName = `--${navbarAnchorNamePrefix}${activePath === Routes.Root ? '-root' : activePath.replace('/', '-')}`;
@@ -135,6 +137,17 @@ const DesktopNavbarWithAnchor = () => {
             </li>
           );
         })}
+        {appConf.workbenchUrl && (
+          <li key="workbench">
+            <a
+              href={appConf.workbenchUrl}
+              data-testid="nav-workbench"
+              className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
+            >
+              {t('header.workbench')}
+            </a>
+          </li>
+        )}
 
         <li
           className={cn(
@@ -159,6 +172,7 @@ const DesktopNavbarWithAnchor = () => {
 const DesktopNavbarFallback = () => {
   const { t } = useTranslation();
   const activePath = useActivePath();
+  const appConf = useFetchAppConf();
 
   return (
     <nav>
@@ -189,6 +203,18 @@ const DesktopNavbarFallback = () => {
             </li>
           );
         })}
+        {appConf.workbenchUrl && (
+          <li key="workbench">
+            <a
+              href={appConf.workbenchUrl}
+              data-testid="nav-workbench"
+              aria-label={t('header.workbench')}
+              className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
+            >
+              {t('header.workbench')}
+            </a>
+          </li>
+        )}
       </ul>
     </nav>
   );
@@ -244,6 +270,7 @@ type MobileNavbarProps = {
 export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
   const { t } = useTranslation();
   const activePath = useActivePath();
+  const appConf = useFetchAppConf();
   const [open, setOpen] = useState(false);
 
   const close = () => setOpen(false);
@@ -285,6 +312,17 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
                 />
               </li>
             ))}
+            {appConf.workbenchUrl && (
+              <li key="workbench">
+                <a
+                  href={appConf.workbenchUrl}
+                  data-testid="nav-workbench"
+                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-base text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary focus-visible:bg-bg-card focus-visible:text-text-primary"
+                >
+                  <span className="truncate">{t('header.workbench')}</span>
+                </a>
+              </li>
+            )}
           </ul>
         </nav>
 

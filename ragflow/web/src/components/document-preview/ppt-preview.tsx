@@ -18,7 +18,7 @@ import message from '@/components/ui/message';
 import request from '@/utils/request';
 import classNames from 'classnames';
 import { init } from 'pptx-preview';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 interface PptPreviewerProps {
   className?: string;
   url: string;
@@ -31,7 +31,7 @@ export const PptPreviewer: React.FC<PptPreviewerProps> = ({
   // const url = useGetDocumentUrl();
   const wrapper = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const fetchDocument = async () => {
+  const fetchDocument = useCallback(async () => {
     const res = await request(url, {
       method: 'GET',
       responseType: 'blob',
@@ -59,13 +59,13 @@ export const PptPreviewer: React.FC<PptPreviewerProps> = ({
     } catch {
       message.error('ppt parse failed');
     }
-  };
+  }, [url]);
 
   useEffect(() => {
     if (url) {
       fetchDocument();
     }
-  }, [url]);
+  }, [fetchDocument, url]);
 
   return (
     <div

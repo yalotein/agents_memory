@@ -522,7 +522,7 @@ The output contains a financial data list that matches the natural-language scre
 
 :::tip NOTE
 
-Before using the WenCai component, confirm that the WenCai query service is available in the current environment. If the service is not enabled, the component will not return real financial data.
+The server needs an account Cookie in the `WENCAI_COOKIE` environment variable. With the Docker Compose deployment, put it in the ignored `ragflow/docker/.env` file and recreate the RAGFlow container so Compose passes the secret to the service. Keep the Cookie server-side; do not add it to a Canvas node, browser configuration, source code, or logs. Requests use HTTPS and do not follow redirects. A missing or invalid Cookie, or a provider failure, is reported as an error rather than an empty successful result. The account owner must obtain and rotate this Cookie; do not share it in chat or test reports.
 
 :::
 

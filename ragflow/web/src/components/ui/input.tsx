@@ -2,7 +2,7 @@ import * as React from 'react';
 
 import { cn } from '@/lib/utils';
 import { Eye, EyeOff, Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 export interface InputProps extends Omit<
@@ -64,44 +64,32 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
 
     const isPasswordInput = type === 'password';
 
-    const inputEl = useMemo(
-      () => (
-        <input
-          ref={ref}
-          type={isPasswordInput && showPassword ? 'text' : type}
-          className={cn(
-            'peer/input',
-            'flex h-8 w-full rounded-md border-0.5 border-border-button bg-bg-input px-3 py-2 outline-none text-sm text-text-primary',
-            'file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-disabled',
-            'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-primary',
-            'disabled:cursor-not-allowed disabled:opacity-50 transition-colors',
-            type === 'number' &&
-              '[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none',
-            className,
-          )}
-          style={{
-            paddingInlineStart:
-              !!prefix && prefixWidth ? `${prefixWidth}px` : '',
-            paddingInlineEnd: isPasswordInput
-              ? '40px'
-              : suffix
-                ? `${suffixWidth}px`
-                : '',
-          }}
-          value={inputValue ?? ''}
-          onChange={handleChange}
-          {...restProps}
-        />
-      ),
-      [
-        prefixWidth,
-        suffixWidth,
-        isPasswordInput,
-        inputValue,
-        className,
-        handleChange,
-        restProps,
-      ],
+    const inputEl = (
+      <input
+        ref={ref}
+        type={isPasswordInput && showPassword ? 'text' : type}
+        className={cn(
+          'peer/input',
+          'flex h-8 w-full rounded-md border-0.5 border-border-button bg-bg-input px-3 py-2 outline-none text-sm text-text-primary',
+          'file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-text-disabled',
+          'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-primary',
+          'disabled:cursor-not-allowed disabled:opacity-50 transition-colors',
+          type === 'number' &&
+            '[appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none',
+          className,
+        )}
+        style={{
+          paddingInlineStart: !!prefix && prefixWidth ? `${prefixWidth}px` : '',
+          paddingInlineEnd: isPasswordInput
+            ? '40px'
+            : suffix
+              ? `${suffixWidth}px`
+              : '',
+        }}
+        value={inputValue ?? ''}
+        onChange={handleChange}
+        {...restProps}
+      />
     );
 
     if (prefix || suffix || isPasswordInput) {

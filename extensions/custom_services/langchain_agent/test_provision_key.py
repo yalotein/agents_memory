@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+import os
+import re
 import uuid
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.engine import make_url
 
 import extensions.custom_services.langchain_agent.app as app_module
+from extensions.auth.apikey import AuthError as ApiKeyAuthError
 from extensions.auth.apikey import Identity
 from extensions.custom_services.langchain_agent.app import create_app
 from extensions.custom_services.langchain_agent.auth import jwt_verify
 from extensions.custom_services.langchain_agent.auth.jwt_verify import AuthError
 from extensions.memory import keymint
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import KeyResolver
 
@@ -416,14 +420,36 @@ def test_list_keys_returns_500_when_dsn_is_unset(
 # This is separate from the auth-layer mocks above and needs a real DSN.
 # --------------------------------------------------------------------------- #
 
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
+_TEST_QA_DSN = os.environ.get("AGENTS_MEMORY_TEST_QA_DSN", "").strip()
+if _TEST_QA_DSN:
+    try:
+        _test_qa_url = make_url(_TEST_QA_DSN)
+    except Exception as exc:
+        raise RuntimeError("AGENTS_MEMORY_TEST_QA_DSN is not a valid SQLAlchemy URL") from exc
+    if _test_qa_url.host not in {"localhost", "127.0.0.1", "::1"}:
+        raise RuntimeError("key endpoint DB tests require a loopback QA database")
+    if not re.search(
+        r"(?:^|[_-])(qa|test)(?:$|[_-])",
+        _test_qa_url.database or "",
+        re.IGNORECASE,
+    ):
+        raise RuntimeError("key endpoint DB tests require a database named with qa/test")
+    _APP_URL = to_sqlalchemy_url(_TEST_QA_DSN)
+else:
+    # Never inherit a writable target from AGENTS_MEMORY_DSN or secrets.env.
     _APP_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason=f"{APP_DSN_ENV} not configured (env or secrets.env)"
+    _APP_URL is None,
+    reason="requires explicit loopback AGENTS_MEMORY_TEST_QA_DSN (database name contains qa/test)",
 )
+
+
+@pytest.fixture(autouse=True)
+def use_explicit_qa_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep route-created engines on the explicitly opted-in QA database."""
+    if _TEST_QA_DSN:
+        monkeypatch.setenv(APP_DSN_ENV, _TEST_QA_DSN)
 
 
 @pytest.fixture(scope="module")
@@ -510,6 +536,65 @@ def test_provision_key_integration_creates_verifiable_key(
             {"id": key_id},
         )
         cleanup_conn.commit()
+
+
+@requires_db
+def test_key_http_lifecycle_uses_real_database(
+    monkeypatch: pytest.MonkeyPatch,
+    engine: Any,
+) -> None:
+    """Exercise the real HTTP list/revoke routes around a persisted key."""
+    import sqlalchemy as sa
+
+    monkeypatch.undo()
+    monkeypatch.setattr(jwt_verify, "verify_token", lambda token: _claims(token))
+    test_client = TestClient(create_app())
+    headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
+    key_id: str | None = None
+    try:
+        minted = test_client.post(
+            "/provision-key",
+            json={"label": "http-lifecycle"},
+            headers=headers,
+        )
+        assert minted.status_code == 200
+        body = minted.json()
+        plaintext = body["api_key"]
+        key_id = body["key_id"]
+
+        listed = test_client.get("/keys", headers=headers)
+        assert listed.status_code == 200
+        active_keys = listed.json()["keys"]
+        key_record = next(item for item in active_keys if item["key_id"] == key_id)
+        assert key_record["status"] == "active"
+        assert "api_key" not in key_record
+        assert plaintext not in listed.text
+
+        revoked = test_client.delete(f"/keys/{key_id}", headers=headers)
+        assert revoked.status_code == 200
+        assert revoked.json() == {"revoked": True}
+
+        active_after = test_client.get("/keys", headers=headers)
+        assert active_after.status_code == 200
+        assert all(item["key_id"] != key_id for item in active_after.json()["keys"])
+
+        history = test_client.get("/keys?include_revoked=true", headers=headers)
+        assert history.status_code == 200
+        revoked_record = next(
+            item for item in history.json()["keys"] if item["key_id"] == key_id
+        )
+        assert revoked_record["status"] == "revoked"
+        with engine.connect() as conn:
+            resolver = KeyResolver(MemoryRepo.bound(conn))
+            with pytest.raises(ApiKeyAuthError):
+                resolver.resolve(plaintext)
+    finally:
+        if key_id is not None:
+            with engine.begin() as conn:
+                conn.execute(
+                    sa.text("DELETE FROM agents_memory.api_keys WHERE id = :id"),
+                    {"id": key_id},
+                )
 
 
 # --------------------------------------------------------------------------- #

@@ -45,7 +45,7 @@ import {
 } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useParams } from 'react-router';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   useGetSendButtonDisabled,
   useSendButtonDisabled,

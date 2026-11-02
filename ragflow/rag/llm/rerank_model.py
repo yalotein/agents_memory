@@ -353,6 +353,12 @@ class OpenAI_APIRerank(Base):
         return rank, token_count
 
 
+class OpenRouterRerank(OpenAI_APIRerank):
+    """OpenRouter's Cohere-compatible rerank endpoint."""
+
+    _FACTORY_NAME = "OpenRouter"
+
+
 class MWSRerank(OpenAI_APIRerank):
     """MWS reranker using its Cohere-compatible v2 endpoint."""
 

@@ -8,59 +8,51 @@ chunk built") for the SAME task, and ``TaskService.update_progress`` accepts
 ``prog >= 1`` unconditionally — the -1 was overwritten, the aggregation
 flipped the document from FAIL to DONE, and it shipped 2 of 20 chunks.
 
-Two guards, both verified here against the real RAGFlow Postgres:
+Two guards, both intended to run against the explicitly isolated RAGFlow QA
+Postgres:
 
 1. ``set_progress`` must refuse a non-negative progress for a task row that
    already carries -1 (a late completion cannot resurrect a failed range).
 2. ``parse_docmind`` must RAISE on a real parse failure instead of returning
    ``(None, None, None)`` after the -1 callback.
 
-Skips without secrets.env / psycopg2 (needs the ragflow env python).
+Requires an explicitly provisioned disposable RAGFlow QA database. The Docmind
+failure-path case also calls the external parser and has a separate paid-call
+opt-in; it never inherits a writable database target from ``secrets.env``.
 """
 
 from __future__ import annotations
 
 import os
-import re
 import sys
 import uuid
 from pathlib import Path
 
 import pytest
 
+from ragflow_qa_support import disposable_ragflow_qa_target
+
+pytestmark = pytest.mark.ragflow
+
 os.environ.setdefault("DB_TYPE", "postgres")
 os.environ.setdefault("DOC_ENGINE", "elasticsearch")
 os.environ.setdefault("STORAGE_IMPL", "AWS_S3")
 
 ROOT = Path(__file__).resolve().parents[1]
-SECRETS = ROOT / "secrets.env"
 RAGFLOW = ROOT / "ragflow"
 
 
-def _secrets() -> dict[str, str]:
-    out: dict[str, str] = {}
-    for line in SECRETS.read_text().splitlines():
-        m = re.match(r"\s*([A-Za-z_]\w*)=(.*?)\s*$", line)
-        if m:
-            out[m.group(1)] = m.group(2).strip("'\"")
-    return out
+@pytest.fixture
+def ragflow_qa_target(monkeypatch):
+    return disposable_ragflow_qa_target(monkeypatch=monkeypatch)
 
 
-@pytest.fixture(scope="module")
-def conn():
-    if not SECRETS.is_file():
-        pytest.skip("secrets.env not present; needs the real RAGFlow Postgres")
-    pytest.importorskip("psycopg2", reason="needs the ragflow env python")
+@pytest.fixture
+def conn(ragflow_qa_target):
+    pytest.importorskip("psycopg2", reason="requires psycopg2")
     import psycopg2
 
-    e = _secrets()
-    c = psycopg2.connect(
-        host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"),
-        port=e.get("RAGFLOW_PG_PORT", "5432"),
-        user=e.get("RAGFLOW_PG_USER", "ragflow"),
-        dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"),
-        password=e["RAGFLOW_PG_PASSWORD"],
-    )
+    c = psycopg2.connect(ragflow_qa_target["dsn"])
     yield c
     c.close()
 
@@ -102,7 +94,14 @@ def test_late_completion_cannot_flip_a_failed_range_back_to_done(conn):
         progress_msg="",
     )
     Task.create(id=ok_id, doc_id=doc_id, from_page=0, to_page=10, progress=1.0)
-    Task.create(id=bad_id, doc_id=doc_id, from_page=10, to_page=20, progress=-1, progress_msg="[ERROR] range failed")
+    Task.create(
+        id=bad_id,
+        doc_id=doc_id,
+        from_page=10,
+        to_page=20,
+        progress=-1,
+        progress_msg="[ERROR] range failed",
+    )
     try:
         # The bug's trigger: the failed range later reports an empty-chunk
         # completion ("No chunk built ..."), progress 1.0.
@@ -123,6 +122,8 @@ def test_late_completion_cannot_flip_a_failed_range_back_to_done(conn):
 
 
 def test_docmind_parse_failure_raises_instead_of_swallowing(conn):
+    if os.environ.get("AGENTS_MEMORY_ALLOW_PAID_DOCMIND_TESTS") != "1":
+        pytest.skip("Docmind live parse requires explicit paid-call approval")
     sys.path.insert(0, str(RAGFLOW))
     try:
         from rag.app.naive_docmind import parse_docmind

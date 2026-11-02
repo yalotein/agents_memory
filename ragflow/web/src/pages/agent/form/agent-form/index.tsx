@@ -26,7 +26,7 @@ import { get } from 'lodash';
 import { memo, useEffect, useMemo } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   AgentExceptionMethod,
   AgentStructuredOutputField,

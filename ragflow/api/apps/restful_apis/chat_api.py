@@ -27,6 +27,8 @@ from quart import Response, request
 from werkzeug.exceptions import BadRequest
 
 from api.apps import current_user, login_required
+from api.db.db_models import APIToken
+from api.db.services.api_service import APITokenService
 from api.apps.restful_apis._generation_params import merge_generation_config, pop_generation_config
 from api.db.services.llm_service import resolve_llm_setting
 from api.db.joint_services.tenant_model_service import (
@@ -777,6 +779,9 @@ async def delete_chat(chat_id):
     try:
         if not DialogService.update_by_id(chat_id, {"status": StatusEnum.INVALID.value}):
             return get_data_error_result(message=f"Failed to delete chat {chat_id}")
+        APITokenService.filter_delete(
+            [APIToken.dialog_id == chat_id, APIToken.source == "dialog"]
+        )
         return get_json_result(data=True)
     except Exception as ex:
         return server_error_response(ex)
@@ -815,7 +820,12 @@ async def bulk_delete_chats():
         if not await _ensure_owned_chat(chat_id):
             errors.append(f"Chat({chat_id}) not found.")
             continue
-        success_count += DialogService.update_by_id(chat_id, {"status": StatusEnum.INVALID.value})
+        deleted = DialogService.update_by_id(chat_id, {"status": StatusEnum.INVALID.value})
+        if deleted:
+            APITokenService.filter_delete(
+                [APIToken.dialog_id == chat_id, APIToken.source == "dialog"]
+            )
+        success_count += deleted
 
     all_errors = errors + duplicate_messages
     if all_errors:

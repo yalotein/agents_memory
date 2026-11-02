@@ -2,7 +2,7 @@ import { Form } from '@/components/ui/form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { memo } from 'react';
 import { useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { BingFormSchema, BingFormWidgets } from '../../bing-form';
 import { FormWrapper } from '../../components/form-wrapper';
 import { useValues } from '../use-values';

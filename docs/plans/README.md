@@ -55,6 +55,8 @@ next action. The detailed plan owns the rest.
 
 | Plan | Status | Owner | Depends on | Next action |
 |---|---|---|---|---|
+| [`2026-10-13-deep-test-execution.md`](2026-10-13-deep-test-execution.md) — implement, verify, and privately deploy all advertised features | in_progress | Codex | reviewed readiness plan | Inventory full feature/dependency set, establish Python 3.13 baseline, preserve existing services; owner review is Web-only after technical acceptance |
+| [`2026-10-13-deep-test-readiness.md`](2026-10-13-deep-test-readiness.md) — local/remote deployment and real-machine acceptance planning | done (planning only) | Codex | source requirements | Owner reviews [the user-facing plan](../../in-depth%20test/plan.md); implementation and release acceptance remain pending |
 | [`2026-09-04-review-and-fix/`](2026-09-04-review-and-fix/2026-09-04-review-and-fix.md) — harden & perfect the repo from the 2026-09-04 review | in_progress | kimi-code (lead + dev worker) | — | Author M1–M3 engineering detail, then implement (M1–M3 parallelizable; M4 blocks M6; M5 owner-gated) |
 | [`2026-09-27-ragflow-shared-memory-audit.md`](2026-09-27-ragflow-shared-memory-audit.md) — audit RAGFlow-as-middle-platform fit, sync docs to code | done | kimi-code | — | Done 2026-09-27; follow-ups filed under [`../issues/`](../issues/README.md) (5 new) |
 | [`2026-09-27-personal-memory-scenario-audit.md`](2026-09-27-personal-memory-scenario-audit.md) — English-only docs sweep + personal-memory scenario evaluation | done | kimi-code | 2026-09-27 shared-memory audit | Done 2026-09-27; gaps filed in [`../issues/2026-09-27-personal-memory-scenario-gaps.md`](../issues/2026-09-27-personal-memory-scenario-gaps.md) |

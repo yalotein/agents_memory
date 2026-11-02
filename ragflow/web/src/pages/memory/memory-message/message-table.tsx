@@ -332,7 +332,11 @@ export function MemoryTable({
         ),
       },
     ],
-    [handleClickDeleteMessage],
+    [
+      handleClickDeleteMessage,
+      handleClickMessageContentDialog,
+      handleClickUpdateMessageState,
+    ],
   );
 
   const currentPagination = useMemo(() => {

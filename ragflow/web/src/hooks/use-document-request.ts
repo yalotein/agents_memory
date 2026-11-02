@@ -760,9 +760,17 @@ export const useGetChunkHighlights = (
 
 export const useFetchDocumentThumbnailsByIds = () => {
   const [ids, setDocumentIds] = useState<string[]>([]);
+  const isPublicChatEmbed =
+    typeof window !== 'undefined' &&
+    ['/chats/share', '/chats/widget', '/agent/share'].includes(
+      window.location.pathname,
+    );
   const { data } = useQuery<Record<string, string>>({
     queryKey: DocumentKeys.thumbnails(ids),
-    enabled: ids.length > 0,
+    // Shared chat pages use a scoped share token rather than an account
+    // session. Thumbnails are optional; requesting the private thumbnail API
+    // would return 401 and the global handler would redirect the whole embed.
+    enabled: ids.length > 0 && !isPublicChatEmbed,
     initialData: {},
     queryFn: async () => {
       const { data } = await kbService.documentThumbnails({ doc_ids: ids });

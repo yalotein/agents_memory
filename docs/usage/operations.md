@@ -15,7 +15,7 @@ per team:
 
 ```cron
 # /etc/cron.d/agents-memory-retention — purge expired memories + team corpus docs, daily 03:17
-17 3 * * * am  cd /opt/agents_memory && set -a && . secrets.env && set +a && \
+17 3 * * * root cd /opt/agents_memory && set -a && . secrets.env && set +a && \
   .venv/bin/python -m extensions.memory.cli teams retention enforce <team-id> --local \
   --by ops-retention --json >> /var/log/agents-memory-retention.log 2>&1
 ```

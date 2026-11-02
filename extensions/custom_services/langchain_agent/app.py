@@ -8,9 +8,8 @@ This module assembles the *real* authenticated front door for the orchestrator:
   one never breaks startup;
 * it mounts the auth routes built on the :mod:`auth` package: ``/login`` and
   ``/refresh`` broker Supabase GoTrue (optional backend), ``/tenant`` resolves
-  the caller's tenant, and ``/agent`` is the Bearer-verified entry point
-  running the M6 minimal orchestrator slice (the full LangGraph agent core
-  remains absent).
+  the caller's tenant, and ``/agent`` is the Bearer-verified entry point for
+  deterministic memory and optional model-backed LangGraph modes.
 
 Authentication is Postgres-native with an optional Supabase JWT plane
 (user directive, A1): :func:`require_principal` dispatches the presented
@@ -34,18 +33,20 @@ Configuration is entirely environment-driven and read **at request time**, not
 at import/construction time: ``create_app`` builds a fully functional app with
 no environment set. No secrets are ever embedded here.
 
-The full LangGraph/RAG agent body is **not** present in this snapshot, but the
-orchestrator front door is no longer a dead end: ``/agent`` authenticates,
-tenant-scopes, and then runs one real (deterministic, LLM-free) agent step —
-memory recall and persist via the shared ``extensions/memory`` repo seam —
-through the :func:`_run_agent` hook and :mod:`orchestrator`.
+The LangGraph/RAG path is partial: it recalls and persists scoped memory,
+retrieves tenant-bound corpus passages, validates citations, and can request
+read-only follow-up retrieval through RAGFlow MCP. It does not yet implement
+the complete designed Agent workflow or durable graph checkpoints. The default
+``/agent`` mode remains the deterministic memory slice.
 """
 
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Literal
 
 import sqlalchemy as sa
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
@@ -54,8 +55,10 @@ from pydantic import BaseModel, Field
 
 from extensions.auth import apikey as sk_auth
 from extensions.auth import principal as auth_principal
-from extensions.memory import db, keymint, teams
+from extensions.memory import db, keymint, prompt_templates, retention, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory.errors import MemoryError as MemoryDomainError
+from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.repo import MemoryRepo
 
 from . import orchestrator
@@ -97,7 +100,9 @@ def _memory_repo() -> MemoryRepo:
     """
     repo: MemoryRepo | None = vars(_memory_repo).get("_repo")
     if repo is None:
-        repo = MemoryRepo(engine=_db_engine())
+        from extensions.memory.ragflow_index import RagflowIndex
+
+        repo = MemoryRepo(engine=_db_engine(), index=RagflowIndex.from_env())
         vars(_memory_repo)["_repo"] = repo
     return repo
 
@@ -152,11 +157,7 @@ def _api_key_identity(presented: str) -> sk_auth.Identity:
             ).first()
         if row is None:
             return None
-        status = (
-            sk_auth.KeyStatus.ACTIVE
-            if row.status == "active"
-            else sk_auth.KeyStatus.REVOKED
-        )
+        status = sk_auth.KeyStatus.ACTIVE if row.status == "active" else sk_auth.KeyStatus.REVOKED
         return sk_auth.KeyRecord(
             key_hash=row.key_hash,
             identity=sk_auth.Identity(tenant=row.tenant, user=row.user_id),
@@ -213,18 +214,12 @@ def _resolve_principal(
             identity = _api_key_identity(credential)
         except sk_auth.AuthError as exc:
             # Stable reason codes (unknown/revoked/...) — never echo the key.
-            raise HTTPException(
-                status_code=401, detail=f"invalid API key ({exc.reason})"
-            ) from exc
+            raise HTTPException(status_code=401, detail=f"invalid API key ({exc.reason})") from exc
         except RuntimeError as exc:
-            raise HTTPException(
-                status_code=500, detail="memory store not configured"
-            ) from exc
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
         except sa.exc.SQLAlchemyError as exc:
             logger.error("api-key auth: memory store unavailable: %s", type(exc).__name__)
-            raise HTTPException(
-                status_code=500, detail="memory store unavailable"
-            ) from exc
+            raise HTTPException(status_code=500, detail="memory store unavailable") from exc
         principal = auth_principal.principal_from_identity(identity)
         if identity.tenant != identity.user and not admit_shared:
             # require_principal's routes (/tenant, /keys, /provision-key) never
@@ -317,7 +312,12 @@ class RefreshRequest(BaseModel):
 class AgentRequest(BaseModel):
     """A message for the agent, with the conversation scope (``session_id`` alias)."""
 
-    message: str = Field(..., description="The user's message to the agent.")
+    message: str = Field(
+        ...,
+        min_length=1,
+        max_length=8192,
+        description="The user's message to the agent (at most 8192 characters).",
+    )
     session_id: str | None = Field(
         default=None,
         description=(
@@ -326,6 +326,17 @@ class AgentRequest(BaseModel):
             "rejected with 400 rather than run unscoped."
         ),
     )
+    prompt_template_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=64,
+        description="Optional authenticated-scope prompt template for model-backed mode.",
+    )
+
+
+class PromptTemplateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    prompt: str = Field(..., min_length=1, max_length=16000)
 
 
 class MagicLinkRequest(BaseModel):
@@ -393,6 +404,25 @@ class ChangeRoleRequest(BaseModel):
     )
 
 
+class AddTeamMemberRequest(BaseModel):
+    """A direct team membership grant for an authenticated team owner."""
+
+    user_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=256,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._@-]*$",
+        description="GoTrue sub using the same safe identity characters as the CLI.",
+    )
+    role: Literal["owner", "member"] = "member"
+
+
+class SetTeamRetentionRequest(BaseModel):
+    """Retention policy written by an authenticated team owner."""
+
+    days: int = Field(..., ge=1, description="Positive retention window in days.")
+
+
 # --------------------------------------------------------------------------- #
 # Team-key minting helpers (design §4.3, threat T2)                           #
 # --------------------------------------------------------------------------- #
@@ -433,8 +463,7 @@ def _assert_team_membership(conn: sa.Connection, team: str, user_id: str) -> Non
     """
     row = conn.execute(
         sa.text(
-            f"SELECT 1 FROM {db.SCHEMA}.memberships "
-            "WHERE tenant = :tenant AND user_id = :user_id"
+            f"SELECT 1 FROM {db.SCHEMA}.memberships WHERE tenant = :tenant AND user_id = :user_id"
         ),
         {"tenant": team, "user_id": user_id},
     ).first()
@@ -490,9 +519,7 @@ def _respond_invite(invite_id: str, *, accept: bool, auth: tuple) -> dict:
         raise HTTPException(status_code=500, detail="memory store not configured") from exc
     except Exception as exc:
         logger.exception("respond-invite: failed to respond to invite")
-        raise HTTPException(
-            status_code=500, detail="failed to respond to invite"
-        ) from exc
+        raise HTTPException(status_code=500, detail="failed to respond to invite") from exc
 
     return {
         "invite_id": result["invite_id"],
@@ -512,17 +539,13 @@ def _run_agent(
     message: str,
     session_id: str | None,
     principal: auth_principal.Principal,
+    prompt_template_id: str | None = None,
 ) -> dict:
-    """Run one real agent step behind ``POST /agent`` (M6 minimal slice).
+    """Run the selected agent mode behind ``POST /agent``.
 
-    The full LangGraph/RAG agent body (``ragflow/langchain_agent/``) is still
-    absent from this snapshot, but the orchestrator now *owns memory*: this
-    hook resolves the canonical ``thread_id`` from the M4 ``session_id`` alias
-    (fail-closed per M4 — no scope, no agent run), then delegates to
-    :func:`orchestrator.run_agent_step` for recall → deterministic response →
-    persist through the shared :class:`~extensions.memory.repo.MemoryRepo`
-    seam. An LLM stage can later replace the response composition behind the
-    same seam; the auth/tenant/principal contract stays exactly as M4 left it.
+    The default ``memory`` mode runs the deterministic M6 slice. Optional
+    ``llm`` mode uses the LangGraph recall/respond/persist graph, tenant-bound
+    RAGFlow corpus, and restricted read-only RAGFlow MCP retrieval.
     """
     try:
         thread_id = auth_principal.resolve_thread_id(session_id=session_id)
@@ -535,7 +558,32 @@ def _run_agent(
         logger.error("agent: memory store not configured: %s", exc)
         raise HTTPException(status_code=500, detail="memory store not configured") from exc
 
-    step = orchestrator.run_agent_step(principal, thread_id, message, repo)
+    from .agent_graph import AgentUnavailable
+
+    try:
+        prompt_text = None
+        if prompt_template_id:
+            with _db_engine().connect() as conn:
+                try:
+                    template = prompt_templates.get_template(
+                        conn,
+                        sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
+                        prompt_template_id,
+                    )
+                except MemoryDomainError as exc:
+                    status = 404 if exc.code.value == "NOT_FOUND" else 400
+                    raise HTTPException(status_code=status, detail=exc.message) from exc
+            if os.environ.get("AGENTS_MEMORY_AGENT_MODE", "memory") != "llm":
+                raise HTTPException(
+                    status_code=400,
+                    detail="prompt templates require model-backed agent mode",
+                )
+            prompt_text = template["prompt"]
+        step = orchestrator.run_agent_step(
+            principal, thread_id, message, repo, prompt_template=prompt_text
+        )
+    except AgentUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return {
         "tenant_id": tenant["tenant_id"],
         "sub": claims["sub"],
@@ -546,6 +594,8 @@ def _run_agent(
         "response": step["response"],
         "recalled": step["recalled"],
         "recorded_memory_id": step["recorded_memory_id"],
+        "engine": step.get("engine", "memory-slice"),
+        "citations": step.get("citations", []),
     }
 
 
@@ -631,10 +681,33 @@ def create_app() -> FastAPI:
 
     _wire_hardening(app)
 
+    from extensions.memory.web_api import create_router
+
+    app.include_router(create_router())
+
+    from .web_admin import create_router as create_admin_router
+
+    app.include_router(create_admin_router(_db_engine, require_principal))
+
+    from .a2a_web import create_router as create_a2a_web_router
+
+    app.include_router(create_a2a_web_router(require_agent_principal))
+
     @app.get("/health")
     def health() -> dict:
         """Liveness probe. Never touches auth or config."""
         return {"status": "ok", "service": SERVICE_NAME}
+
+    @app.get("/ready")
+    def ready() -> dict:
+        """Readiness verifies the memory schema using the runtime role."""
+        try:
+            with _db_engine().connect() as conn:
+                conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.api_keys WHERE false"))
+                conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.teams WHERE false"))
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Memory schema is not ready") from exc
+        return {"status": "ready", "service": SERVICE_NAME}
 
     @app.post("/login")
     def login(body: LoginRequest):
@@ -686,18 +759,104 @@ def create_app() -> FastAPI:
 
         Verifies the bearer credential (sk_am_ key against Postgres, or a
         Supabase JWT remotely when configured), resolves the M4 canonical
-        principal, then runs one deterministic agent step: recall memories
-        scoped ``(tenant, thread_id)`` (the whole team under a team key),
-        compose the response from the recalled evidence, and persist the
-        interaction — all through the shared memory repo seam (see
-        :mod:`orchestrator`). Bound by :func:`require_agent_principal`: the
+        principal, then runs the configured agent step: by default it recalls
+        memories scoped ``(tenant, thread_id)`` (the whole team under a team
+        key), composes a deterministic response, and persists the interaction;
+        optional ``llm`` mode uses the model-backed LangGraph graph. Both use
+        the shared memory repo seam (see :mod:`orchestrator`); ``llm`` mode may
+        retrieve tenant-bound corpus passages through the read-only RAGFlow MCP
+        tool and validate citations. Bound by
+        :func:`require_agent_principal`: the
         ONE route that admits shared-scope (team) keys (M3); the response
         echoes ``tenant_id`` (team) and ``sub`` (member), which diverge under
         a team principal.
         """
         principal, claims = auth
         tenant_record = {"tenant_id": principal.tenant_id}
-        return _run_agent(claims, tenant_record, body.message, body.session_id, principal)
+        return _run_agent(
+            claims,
+            tenant_record,
+            body.message,
+            body.session_id,
+            principal,
+            body.prompt_template_id,
+        )
+
+    @app.get("/prompt-templates")
+    def list_prompt_templates(auth=Depends(require_agent_principal)) -> dict:
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                return prompt_templates.list_templates(
+                    conn, sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
+                )
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+
+    @app.post("/prompt-templates")
+    def create_prompt_template(
+        body: PromptTemplateRequest, auth=Depends(require_agent_principal)
+    ) -> dict:
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                result = prompt_templates.create_template(
+                    conn,
+                    sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
+                    body.name,
+                    body.prompt,
+                )
+                conn.commit()
+                return result
+        except MemoryDomainError as exc:
+            status = 409 if exc.code.value == "CONFLICT" else 400
+            raise HTTPException(status_code=status, detail=exc.message) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+
+    @app.put("/prompt-templates/{template_id}")
+    def update_prompt_template(
+        template_id: str, body: PromptTemplateRequest, auth=Depends(require_agent_principal)
+    ) -> dict:
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                result = prompt_templates.update_template(
+                    conn,
+                    sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
+                    template_id,
+                    name=body.name,
+                    prompt=body.prompt,
+                )
+                conn.commit()
+                return result
+        except MemoryDomainError as exc:
+            status = (
+                404
+                if exc.code.value == "NOT_FOUND"
+                else (409 if exc.code.value == "CONFLICT" else 400)
+            )
+            raise HTTPException(status_code=status, detail=exc.message) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+
+    @app.delete("/prompt-templates/{template_id}")
+    def delete_prompt_template(template_id: str, auth=Depends(require_agent_principal)) -> dict:
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                result = prompt_templates.delete_template(
+                    conn,
+                    sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
+                    template_id,
+                )
+                conn.commit()
+                return result
+        except MemoryDomainError as exc:
+            status = 404 if exc.code.value == "NOT_FOUND" else 400
+            raise HTTPException(status_code=status, detail=exc.message) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
 
     @app.post("/magic-link")
     def magic_link(body: MagicLinkRequest):
@@ -851,9 +1010,7 @@ def create_app() -> FastAPI:
         sub = principal.user_id
         try:
             with _db_engine().connect() as conn:
-                team = teams.create_team(
-                    conn, display_name=body.display_name, created_by=sub
-                )
+                team = teams.create_team(conn, display_name=body.display_name, created_by=sub)
                 conn.commit()
         except RuntimeError as exc:
             logger.error("create-team: DSN not configured: %s", exc)
@@ -867,6 +1024,76 @@ def create_app() -> FastAPI:
             "display_name": team["display_name"],
             "created_by": team["created_by"],
         }
+
+    @app.get("/teams")
+    def list_my_teams(auth=Depends(require_principal)) -> dict:
+        """List only teams where the authenticated user has a membership."""
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                rows = teams.list_teams_for_user(conn, principal.user_id)
+        except RuntimeError as exc:
+            logger.error("list-teams: DSN not configured: %s", exc)
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        except Exception as exc:
+            logger.exception("list-teams: failed to list memberships")
+            raise HTTPException(status_code=500, detail="failed to list teams") from exc
+        return {"teams": rows}
+
+    @app.get("/teams/{tenant}/members")
+    def list_team_members(tenant: str, auth=Depends(require_principal)) -> dict:
+        """List members only to a current team member; outsiders get closed 404."""
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                _assert_team_membership(conn, tenant, principal.user_id)
+                rows = teams.list_members(conn, tenant)
+        except _TeamScopeUnavailable as exc:
+            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
+        except teams.TeamNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
+        except RuntimeError as exc:
+            logger.error("list-team-members: DSN not configured: %s", exc)
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        except Exception as exc:
+            logger.exception("list-team-members: failed to list members")
+            raise HTTPException(status_code=500, detail="failed to list team members") from exc
+        return {"members": rows}
+
+    @app.post("/teams/{tenant}/members")
+    def add_team_member(
+        tenant: str,
+        body: AddTeamMemberRequest,
+        auth=Depends(require_principal),
+    ) -> dict:
+        """Grant a membership only when the authenticated caller owns the team."""
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                _team_owner_or_404(conn, team=tenant, sub=principal.user_id)
+                result = teams.add_member(
+                    conn,
+                    team=tenant,
+                    user_id=body.user_id,
+                    role=body.role,
+                    created_by=principal.user_id,
+                )
+                conn.commit()
+        except HTTPException:
+            raise
+        except teams.MembershipExistsError as exc:
+            raise HTTPException(status_code=409, detail="member already exists") from exc
+        except teams.TeamNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            logger.error("add-team-member: DSN not configured: %s", exc)
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        except Exception as exc:
+            logger.exception("add-team-member: failed to add member")
+            raise HTTPException(status_code=500, detail="failed to add team member") from exc
+        return {"team": result["tenant"], "user_id": result["user_id"], "role": result["role"]}
 
     @app.post("/teams/{tenant}/invites")
     def create_invite(
@@ -991,6 +1218,64 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=500, detail="failed to remove member") from exc
 
         return {"removed": True}
+
+    @app.post("/teams/{tenant}/retention")
+    def set_team_retention(
+        tenant: str,
+        body: SetTeamRetentionRequest,
+        auth=Depends(require_principal),
+    ) -> dict:
+        """Set the retention policy for a team the caller owns.
+
+        The actor always comes from the verified principal; client-supplied
+        audit identities are never accepted on this remote control-plane API.
+        """
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                policy = retention.set_team_retention(
+                    conn, team=tenant, days=body.days, actor=principal.user_id
+                )
+                conn.commit()
+        except retention.TeamRetentionNotFound as exc:
+            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
+        except MemoryDomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.detail.message) from exc
+        except RuntimeError as exc:
+            logger.error("set-team-retention: DSN not configured: %s", exc)
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        except Exception as exc:
+            logger.exception("set-team-retention: failed to set policy")
+            raise HTTPException(status_code=500, detail="failed to set retention policy") from exc
+        return policy
+
+    @app.post("/teams/{tenant}/retention/enforce")
+    def enforce_team_retention(
+        tenant: str,
+        auth=Depends(require_principal),
+    ) -> dict:
+        """Enforce retention for an owned team through the authenticated API."""
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                _team_owner_or_404(conn, team=tenant, sub=principal.user_id)
+            summary = retention.enforce_team_retention(
+                _db_engine(),
+                RagflowIndex.from_env(),
+                team=tenant,
+                actor=principal.user_id,
+            )
+        except HTTPException:
+            raise
+        except MemoryDomainError as exc:
+            raise HTTPException(status_code=400, detail=exc.detail.message) from exc
+        except RuntimeError as exc:
+            logger.error("enforce-team-retention: DSN not configured: %s", exc)
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        except Exception as exc:
+            logger.exception("enforce-team-retention: failed to enforce policy")
+            raise HTTPException(status_code=500, detail="failed to enforce retention") from exc
+        return summary
 
     return app
 

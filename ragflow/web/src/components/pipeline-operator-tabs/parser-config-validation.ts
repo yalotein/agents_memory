@@ -31,7 +31,7 @@ import { FormSchema as TokenChunkerFormSchema } from '@/pages/agent/form/token-c
 import { FormSchema as TokenizerFormSchema } from '@/pages/agent/form/tokenizer-form';
 import { getOperatorType } from '@/utils/pipeline-operator';
 import type { TFunction } from 'i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // The pipeline operator tabs (and therefore this validation) only render for
 // the Go backend — the Python backend edits the parser config through the

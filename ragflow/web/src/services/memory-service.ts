@@ -22,7 +22,6 @@ const {
   createMemory,
   getMemoryList,
   deleteMemory,
-  getMemoryDetail,
   updateMemorySetting,
   getMemoryConfig,
   deleteMemoryMessage,
@@ -53,6 +52,6 @@ export const updateMemoryById = (id: string, data: any) => {
   return request.put(updateMemorySetting(id), { ...data });
 };
 export const getMemoryDetailById = (id: string, data: any) => {
-  return request.get(getMemoryDetail(id), { params: data });
+  return request.get(api.getMemoryDetail(id), { params: data });
 };
 export default memoryService;

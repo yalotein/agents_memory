@@ -36,7 +36,7 @@ import { useTranslate } from '@/hooks/common-hooks';
 import { IProviderModelItem } from '@/interfaces/request/llm';
 import { Loader2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export interface AddCustomModelDialogFields {
   /** Field name (maps to IProviderModelItem key) */

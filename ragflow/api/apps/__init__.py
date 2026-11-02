@@ -141,6 +141,29 @@ def _load_user_from_session():
     return user
 
 
+def _beta_token_scope_matches_request(token, path: str) -> bool:
+    """Limit resource-scoped beta tokens to their public app endpoints."""
+    dialog_id = getattr(token, "dialog_id", None)
+    source = getattr(token, "source", None)
+    parts = [part for part in path.strip("/").split("/") if part]
+    if not dialog_id and not source:
+        # Legacy account-wide keys remain valid for ordinary API routes, but
+        # cannot authorize an embedded app whose share scope is resource-specific.
+        return not any(part in {"chatbots", "searchbots"} for part in parts)
+    if source == "dialog" and dialog_id:
+        return (
+            len(parts) >= 3
+            and parts[-3] == "chatbots"
+            and parts[-2] == dialog_id
+            and parts[-1] in {"info", "completions"}
+        )
+    if source == "search" and dialog_id:
+        if len(parts) < 2 or parts[-2] != "searchbots":
+            return False
+        return parts[-1] in {"detail", "ask", "mindmap", "retrieval_test", "related_questions"}
+    return False
+
+
 def _load_user(auth_types=None):
     explicit_auth_types = auth_types is not None
     auth_types = _normalize_auth_types(auth_types)
@@ -165,15 +188,22 @@ def _load_user(auth_types=None):
     g.user = None
     g.auth_type = None
     g.auth_error_message = None
+    g.beta_dialog_id = None
+    g.beta_token_source = None
 
     # Try Beta token
     if AUTH_BETA in auth_types:
         try:
             objs = APIToken.query(beta=auth_token)
             if objs:
+                if not _beta_token_scope_matches_request(objs[0], request.path):
+                    g.auth_error_message = "API key is not authorized for this application endpoint."
+                    return None
                 user = UserService.query(id=objs[0].tenant_id, status=StatusEnum.VALID.value)
                 if user:
                     g.auth_type = AUTH_BETA
+                    g.beta_dialog_id = getattr(objs[0], "dialog_id", None)
+                    g.beta_token_source = getattr(objs[0], "source", None)
                     g.user = user[0]
                     return user[0]
             g.auth_error_message = "Authentication error: API key is invalid! "

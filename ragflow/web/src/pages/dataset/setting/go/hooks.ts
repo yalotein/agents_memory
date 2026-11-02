@@ -22,7 +22,7 @@ import {
 } from 'react';
 import { UseFormReturn } from 'react-hook-form';
 import { useParams, useSearchParams } from 'react-router';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { formSchema } from './form-schema';
 
 export function useHasParsedDocument(isEdit?: boolean) {

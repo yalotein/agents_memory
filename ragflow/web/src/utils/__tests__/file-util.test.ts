@@ -18,12 +18,8 @@ import { decodeBlobText } from '../file-util';
 // not implement `arrayBuffer()`); the production paths in csv-preview.tsx
 // and txt-preview.tsx pass the real browser Blob returned by axios.
 
-// Minimal Blob stand-in: only `arrayBuffer()` is needed by the function
-// under test. Cast to `Blob` so the call site type-checks.
-const blobOf = (bytes: Uint8Array): Blob =>
-  ({
-    arrayBuffer: () => Promise.resolve(bytes.buffer as ArrayBuffer),
-  }) as unknown as Blob;
+// Exercise browser Blob semantics, including wrapping a Blob inside another.
+const blobOf = (bytes: Uint8Array): Blob => new Blob([new Uint8Array(bytes)]);
 
 describe('decodeBlobText', () => {
   it('decodes UTF-8 with BOM and strips the leading U+FEFF', async () => {

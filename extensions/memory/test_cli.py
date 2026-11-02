@@ -40,7 +40,7 @@ except RuntimeError:
     _APP_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason=f"{APP_DSN_ENV} not configured (env or secrets.env)"
+    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
 
 # Identities are self-consistent (tenant == user): the 0005 api_keys
@@ -1270,7 +1270,7 @@ def test_keys_mint_local_key_limit_maps_to_conflict(
 # Team admin (M1 stream E) — `am teams *` + `keys mint --team`                 #
 # --------------------------------------------------------------------------- #
 #
-# The `teams` verbs and `keys mint --team` are local-DSN admin/bootstrap verbs:
+# The `teams` local verbs and `keys mint --team` are local-DSN admin/bootstrap verbs:
 # they COMMIT to the real store over AGENTS_MEMORY_DSN (that is the point of the
 # admin surface), so every test deletes its team rows (memberships, team keys,
 # team) in a finally block, mirroring the --local key tests above.
@@ -1389,12 +1389,11 @@ def test_teams_create_human_output_prints_team_id(
 @pytest.mark.parametrize(
     ("extra", "field"),
     [
-        (["--name", "X"], "local"),  # --local missing
         (["--local"], "name"),  # --name missing
         (["--local", "--name", "X"], "created_by"),  # actor missing
         (["--local", "--name", "X", "--created-by", "bad charset!"], "created_by"),
     ],
-    ids=["no-local", "no-name", "no-created-by", "bad-created-by"],
+    ids=["no-name", "no-created-by", "bad-created-by"],
 )
 def test_teams_create_validates_flags(
     capsys: pytest.CaptureFixture[str],
@@ -1719,19 +1718,19 @@ def test_teams_verbs_leave_correct_audit_events(
             _delete_team_rows(tenant)
 
 
-@requires_db
 @pytest.mark.parametrize("verb", [["list"], ["members", f"team_{'0' * 32}"]])
-def test_teams_verbs_require_local(
+def test_teams_remote_verbs_require_saved_session(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
     capsys: pytest.CaptureFixture[str],
     verb: list[str],
 ) -> None:
+    monkeypatch.setenv(cli.CREDENTIALS_PATH_ENV, str(tmp_path / "no-credentials.json"))
     code, stdout, stderr = _run(capsys, ["teams", *verb, "--json"])
 
-    assert code == 3
+    assert code == 2
     assert stdout == ""
-    err = _stderr_error(stderr)
-    assert err["code"] == "VALIDATION_ERROR"
-    assert err["details"]["field"] == "local"
+    assert _stderr_error(stderr)["code"] == "UNAUTHORIZED"
 
 
 @requires_db
@@ -2022,11 +2021,11 @@ def test_team_flag_conflicts_with_api_key_flag(
 # Team retention (M6) — `am teams retention set|enforce`                        #
 # --------------------------------------------------------------------------- #
 #
-# The retention verbs are local-DSN admin verbs like the rest of `am teams *`:
-# they COMMIT to the real store over AGENTS_MEMORY_DSN (that is the point of
-# the admin surface), so every test deletes its rows in a finally block.
-# Enforce additionally needs COMMITTED memory rows to purge — the seeds below
-# commit directly, mirroring record_memory's ledger-event + projection pair.
+# The retention verbs support the authenticated remote API and a local-DSN
+# fallback. These tests exercise the local path, which COMMITs to the real
+# store; every test therefore deletes its rows in a finally block. Enforce
+# additionally needs COMMITTED memory rows to purge — the seeds below commit
+# directly, mirroring record_memory's ledger-event + projection pair.
 
 
 class _RecordingRetentionIndex:
@@ -2272,31 +2271,73 @@ def test_teams_retention_set_owner_gate_is_closed_not_found(
 
 @requires_db
 @pytest.mark.parametrize(
-    ("extra", "field"),
+    ("extra", "expected_code", "field"),
     [
-        ([], "local"),  # --local missing
-        (["--local", "--by", _LOCAL_IDENTITY], "days"),  # --days missing
-        (["--local", "--by", _LOCAL_IDENTITY, "--days", "0"], "days"),  # non-positive
-        (["--local", "--by", _LOCAL_IDENTITY, "--days", "-1"], "days"),
-        (["--local", "--days", "30"], "by"),  # operator missing
+        (["--local", "--by", _LOCAL_IDENTITY], "VALIDATION_ERROR", "days"),
+        (["--local", "--by", _LOCAL_IDENTITY, "--days", "0"], "VALIDATION_ERROR", "days"),
+        (["--local", "--by", _LOCAL_IDENTITY, "--days", "-1"], "VALIDATION_ERROR", "days"),
+        (["--local", "--days", "30"], "VALIDATION_ERROR", "by"),
     ],
-    ids=["no-local", "no-days", "zero-days", "negative-days", "no-by"],
+    ids=["no-days", "zero-days", "negative-days", "no-by"],
 )
 def test_teams_retention_set_validates_flags(
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
     extra: list[str],
+    expected_code: str,
     field: str,
 ) -> None:
+    monkeypatch.setenv(cli.CREDENTIALS_PATH_ENV, str(tmp_path / "no-credentials.json"))
     code, stdout, stderr = _run(
         capsys,
         ["teams", "retention", "set", f"team_{'0' * 32}", *extra, "--json"],
     )
 
-    assert code == 3
+    assert code == (2 if expected_code == "UNAUTHORIZED" else 3)
     assert stdout == ""
     err = _stderr_error(stderr)
-    assert err["code"] == "VALIDATION_ERROR"
-    assert err["details"]["field"] == field
+    assert err["code"] == expected_code
+    if field is not None:
+        assert err["details"]["field"] == field
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["set", f"team_{'0' * 32}", "--days", "30"],
+        ["enforce", f"team_{'0' * 32}"],
+    ],
+    ids=["set", "enforce"],
+)
+def test_team_retention_remote_requires_saved_session(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    capsys: pytest.CaptureFixture[str],
+    args: list[str],
+) -> None:
+    monkeypatch.setenv(cli.CREDENTIALS_PATH_ENV, str(tmp_path / "no-credentials.json"))
+    code, stdout, stderr = _run(capsys, ["teams", "retention", *args, "--json"])
+    assert code == 2
+    assert stdout == ""
+    assert _stderr_error(stderr)["code"] == "UNAUTHORIZED"
+
+
+def test_team_retention_remote_rejects_caller_supplied_audit_actor(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv(cli.CREDENTIALS_PATH_ENV, str(tmp_path / "no-credentials.json"))
+    code, stdout, stderr = _run(
+        capsys,
+        ["teams", "retention", "enforce", f"team_{'0' * 32}", "--by", "operator", "--json"],
+    )
+    assert code == 3
+    assert stdout == ""
+    error = _stderr_error(stderr)
+    assert error["code"] == "VALIDATION_ERROR"
+    assert error["details"]["field"] == "by"
 
 
 @requires_db
@@ -2483,17 +2524,17 @@ def test_teams_retention_enforce_unconfigured_index_degrades_honestly(
 
 @requires_db
 @pytest.mark.parametrize(
-    ("extra", "field"),
+    ("extra", "field", "expected_code"),
     [
-        ([], "local"),  # --local missing
-        (["--local"], "by"),  # operator missing
+        (["--local"], "by", "VALIDATION_ERROR"),  # local operator missing
     ],
-    ids=["no-local", "no-by"],
+    ids=["no-by"],
 )
 def test_teams_retention_enforce_validates_flags(
     capsys: pytest.CaptureFixture[str],
     extra: list[str],
     field: str,
+    expected_code: str,
 ) -> None:
     code, stdout, stderr = _run(
         capsys,
@@ -2503,5 +2544,90 @@ def test_teams_retention_enforce_validates_flags(
     assert code == 3
     assert stdout == ""
     err = _stderr_error(stderr)
-    assert err["code"] == "VALIDATION_ERROR"
+    assert err["code"] == expected_code
     assert err["details"]["field"] == field
+
+
+def test_teams_retention_cli_uses_authenticated_remote_api_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    team = f"team_{'a' * 32}"
+    calls: list[tuple[str, str, dict, str | None]] = []
+    monkeypatch.setattr(
+        cli,
+        "_load_credentials",
+        lambda: {"orchestrator_url": "https://memory.example", "access_token": "qa-token"},
+    )
+
+    def fake_post(url: str, body: dict, *, bearer: str | None = None) -> dict:
+        calls.append(("POST", url, body, bearer))
+        if url.endswith("/enforce"):
+            return {"team": team, "actor": "qa-owner", "retention_days": 30, "purged": 0}
+        return {"team": team, "retention_days": body["days"], "set_by": "qa-owner"}
+
+    monkeypatch.setattr(cli, "_http_post", fake_post)
+
+    assert cli.main(["teams", "retention", "set", team, "--days", "30", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "team": team,
+        "retention_days": 30,
+        "set_by": "qa-owner",
+    }
+    assert cli.main(["teams", "retention", "enforce", team, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["actor"] == "qa-owner"
+    assert calls == [
+        ("POST", f"https://memory.example/teams/{team}/retention", {"days": 30}, "qa-token"),
+        ("POST", f"https://memory.example/teams/{team}/retention/enforce", {}, "qa-token"),
+    ]
+
+
+def test_teams_admin_cli_uses_authenticated_remote_api_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    team = f"team_{'b' * 32}"
+    calls: list[tuple[str, str, dict | None, str | None]] = []
+    monkeypatch.setattr(
+        cli,
+        "_load_credentials",
+        lambda: {"orchestrator_url": "https://memory.example", "access_token": "qa-token"},
+    )
+
+    def fake_post(url: str, body: dict, *, bearer: str | None = None) -> dict:
+        calls.append(("POST", url, body, bearer))
+        if url.endswith("/members"):
+            return {"team": team, "user_id": body["user_id"], "role": body["role"]}
+        return {"team": team, "display_name": body["display_name"], "created_by": "qa-owner"}
+
+    def fake_get(url: str, *, bearer: str | None = None) -> dict:
+        calls.append(("GET", url, None, bearer))
+        if url.endswith("/members"):
+            return {"members": [{"user_id": "qa-owner", "role": "owner", "created_by": "qa-owner", "created_at": None}]}
+        return {"teams": [{"team_id": team, "display_name": "QA team", "role": "owner"}]}
+
+    def fake_delete(url: str, *, bearer: str | None = None) -> dict:
+        calls.append(("DELETE", url, None, bearer))
+        return {}
+
+    monkeypatch.setattr(cli, "_http_post", fake_post)
+    monkeypatch.setattr(cli, "_http_get", fake_get)
+    monkeypatch.setattr(cli, "_http_delete", fake_delete)
+
+    assert cli.main(["teams", "create", "--name", "QA team", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["created_by"] == "qa-owner"
+    assert cli.main(["teams", "list", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["team_id"] == team
+    assert cli.main(["teams", "members", team, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)[0]["user_id"] == "qa-owner"
+    assert cli.main(["teams", "add-member", team, "--user", "qa-member", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["team"] == team
+    assert cli.main(["teams", "remove-member", team, "--user", "qa-member", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"tenant": team, "removed": "qa-member"}
+    assert calls == [
+        ("POST", "https://memory.example/teams", {"display_name": "QA team"}, "qa-token"),
+        ("GET", "https://memory.example/teams", None, "qa-token"),
+        ("GET", f"https://memory.example/teams/{team}/members", None, "qa-token"),
+        ("POST", f"https://memory.example/teams/{team}/members", {"user_id": "qa-member", "role": "member"}, "qa-token"),
+        ("DELETE", f"https://memory.example/teams/{team}/members/qa-member", None, "qa-token"),
+    ]

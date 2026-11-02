@@ -41,6 +41,7 @@ class UserService(CommonService):
     """
 
     model = User
+    _DUMMY_PASSWORD_HASH = generate_password_hash("ragflow-invalid-user-password-check")
 
     @classmethod
     @DB.connection_context()
@@ -96,7 +97,12 @@ class UserService(CommonService):
             User object if authentication successful, None otherwise.
         """
         user = cls.model.select().where((cls.model.email == email), (cls.model.status == StatusEnum.VALID.value)).first()
-        if user and check_password_hash(str(user.password), password):
+        # Verify a dummy hash for unknown emails so login attempts perform a
+        # password KDF in both cases. This reduces timing-based account
+        # enumeration alongside the generic API error response.
+        password_hash = str(user.password) if user else cls._DUMMY_PASSWORD_HASH
+        password_matches = check_password_hash(password_hash, password)
+        if user and password_matches:
             return user
         else:
             return None

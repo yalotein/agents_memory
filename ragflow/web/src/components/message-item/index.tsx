@@ -40,6 +40,7 @@ import styles from './index.module.less';
 
 interface IProps extends Partial<IRemoveMessageById>, IRegenerateMessage {
   item: IMessage;
+  editMessage?: (message: IMessage) => void;
   reference: IReference;
   loading?: boolean;
   sendLoading?: boolean;
@@ -65,6 +66,7 @@ const MessageItem = ({
   index,
   removeMessageById,
   regenerateMessage,
+  editMessage,
   showLikeButton = true,
   showLoudspeaker = true,
   visibleAvatar = true,
@@ -151,6 +153,7 @@ const MessageItem = ({
                 messageId={item.id}
                 removeMessageById={removeMessageById}
                 regenerateMessage={regenerateMessage && handleRegenerateMessage}
+                    editMessage={editMessage ? () => editMessage(item) : undefined}
                 sendLoading={sendLoading}
               ></UserGroupButton>
             )}

@@ -16,6 +16,28 @@ Files kept from this project and not present upstream:
 
 ## Local modifications to the vendored tree
 
+### 2026-10-13 deployment verification corrections
+
+- `web/src/**/lib/` sources were omitted or stale because the parent repository
+  ignored every `lib/` directory. Restored/aligned 26 source files to this pinned
+  upstream commit (`a024bea0cd93f39e6652a42bf84dd20c55bc560b`), verifying Git blob
+  SHA-1 for downloaded files. The parent ignore rule now includes frontend source
+  libraries. This restores upstream code rather than inventing replacement editors.
+- `web/vite.config.ts`: Less preprocessing uses no worker pool; default minifier
+  is esbuild and source maps are opt-in. Production build passed with these
+  resource-conscious settings; strict TypeScript checking still has unresolved
+  diagnostics and is not claimed green. No CSS/layout hierarchy was changed.
+- Frontend QA corrections: restored metadata field discovery to the existing
+  flattened metadata endpoint, repaired skill type exports and numeric/word task
+  status typing, matched the FunASR endpoint default to the backend, preserved
+  switch/label association, and corrected equation escaping without damaging TeX
+  matrix separators. Form/schema/file-upload type repairs are in progress.
+- Jest supports the actual Markdown ESM dependency chain and executes the real
+  raw-HTML/sanitization pipeline. Corrected stale connection/retrieval/scroll
+  fixtures instead of disabling assertions. All 69 suites/388 tests passed
+  before the latest additional regression and type repairs; reruns are required.
+- Full release work is tracked in the parent [execution plan](../docs/plans/2026-10-13-deep-test-execution.md).
+
 The tree is **no longer byte-identical to upstream**. The embedding-bind section
 below (2026-09-27) records a fix that did not touch vendored code; the local
 modifications landed after that. Per-file ledger, verified 2026-10-03 with

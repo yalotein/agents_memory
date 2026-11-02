@@ -22,7 +22,7 @@ import { useTranslate } from '@/hooks/common-hooks';
 import { camelCase, isEqual } from 'lodash';
 import { useCallback } from 'react';
 import { useFormContext } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { Collapse } from '../collapse';
 import {
   FormControl,

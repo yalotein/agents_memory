@@ -17,7 +17,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { memo, useCallback, useEffect, useMemo } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   ArrayFields,
   DataOperationsOperatorOptions,
@@ -102,7 +102,7 @@ function ListOperationsForm({ node }: INextOperatorForm) {
 
   const query = useWatch({ control: form.control, name: 'query' });
 
-  const subType = getArrayElementType(getType(query));
+  const subType = getArrayElementType(getType(query) ?? '');
 
   const currentOutputs = useMemo(() => {
     return {

@@ -47,7 +47,7 @@ function AgentChatBox() {
     sendFormMessage,
   });
 
-  const { setDerivedMessages } = useContext(AgentChatContext);
+  const { setDerivedMessages, stopMessage } = useContext(AgentChatContext);
   // Sync the derived messages to the AgentChatContext — must run as an
   // effect, not in the render body. Calling setDerivedMessages(...)
   // synchronously during render (the previous shape) targets
@@ -65,6 +65,11 @@ function AgentChatBox() {
   const handlePressEnter = useCallback(() => {
     sendAgentPressEnter();
   }, [sendAgentPressEnter]);
+
+  const handleStopMessage = useCallback(() => {
+    stopMessage?.();
+    stopOutputMessage();
+  }, [stopMessage, stopOutputMessage]);
 
   const inputWrapperRef = useRef<HTMLDivElement>(null);
 
@@ -162,7 +167,7 @@ function AgentChatBox() {
               resize="vertical"
               onPressEnter={handlePressEnter}
               onInputChange={handleInputChange}
-              stopOutputMessage={stopOutputMessage}
+              stopOutputMessage={handleStopMessage}
               onUpload={handleUploadFile}
               removeFile={removeFile}
               conversationId=""

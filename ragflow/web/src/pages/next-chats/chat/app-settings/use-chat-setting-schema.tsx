@@ -12,7 +12,7 @@ import {
 import { topnSchema } from '@/components/top-n-item';
 import { WebSearchProvider } from '@/constants/chat';
 import { useTranslate } from '@/hooks/common-hooks';
-import { z, ZodIssueCode } from 'zod';
+import { z, ZodIssueCode } from 'zod/v3';
 import { chatPromptKbIssues } from './validate-chat-prompt';
 
 export function useChatSettingSchema() {

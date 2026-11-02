@@ -33,6 +33,7 @@ export function SingleChatBox({ conversation }: IProps) {
     handleInputChange,
     handlePressEnter,
     regenerateMessage,
+    editMessage,
     removeMessageById,
     handleUploadFile,
     removeFile,
@@ -104,6 +105,7 @@ export function SingleChatBox({ conversation }: IProps) {
               isLast={i === messages.length - 1}
               removeMessageById={removeMessageById}
               regenerateMessage={regenerateMessage}
+              editMessage={editMessage}
               sendLoading={sendLoading}
             />
           ))}

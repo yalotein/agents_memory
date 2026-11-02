@@ -19,7 +19,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import React, { ReactNode, useCallback, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { BeginQueryType } from '../constant';
 import { BeginQuery } from '../interface';
 import { FileUploadDirectUpload } from './uploader';
@@ -260,7 +260,7 @@ const DebugContent = ({
 
       ok(nextValues);
     },
-    [formSchemaValues, ok, parameters],
+    [ok, parameters],
   );
   return (
     <>

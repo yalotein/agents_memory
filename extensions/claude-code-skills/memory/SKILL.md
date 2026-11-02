@@ -88,6 +88,13 @@ Session shape (investigations are the unit of memory):
    driver passes that envelope through, so check the `degraded` flag before
    citing anything.
 
+7. **Reusable prompt templates.** Use `prompts-list`, `prompts-create --name ...
+   --prompt ...`, `prompts-update --template-id ... --name ... --prompt ...`,
+   and `prompts-delete --template-id ...` to manage personal/team templates over
+   the authenticated MCP interface. Select a listed template in the
+   Workbench Assistant or `/agent` request to apply it to a model-backed turn;
+   the server keeps its evidence and citation policy after the custom prompt.
+
 ## Team memory (the two-key pattern)
 
 Since 2026-09-28 the store also has **team scopes**. An agent that works

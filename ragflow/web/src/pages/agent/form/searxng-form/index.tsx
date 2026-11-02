@@ -9,11 +9,10 @@ import {
   FormMessage,
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
-import { useTranslate } from '@/hooks/common-hooks';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { memo } from 'react';
 import { useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { initialSearXNGValues } from '../../constant';
 import { useFormValues } from '../../hooks/use-form-values';
 import { useWatchFormChange } from '../../hooks/use-watch-form-change';
@@ -32,7 +31,6 @@ const FormSchema = z.object({
 const outputList = buildOutputList(initialSearXNGValues.outputs);
 
 function SearXNGForm({ node }: INextOperatorForm) {
-  const { t } = useTranslate('flow');
   const defaultValues = useFormValues(initialSearXNGValues, node);
 
   const form = useForm<z.infer<typeof FormSchema>>({

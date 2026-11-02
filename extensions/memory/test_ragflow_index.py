@@ -16,6 +16,7 @@ import threading
 import uuid
 from typing import Any
 
+import extensions.memory.ragflow_index as ragflow_index_module
 from extensions.memory.ragflow_index import RagflowIndex
 
 TENANT = "t_index_unit"
@@ -42,6 +43,19 @@ class _RecordingClient:
     def post(self, url: str, **kwargs: Any) -> _FakeResp:
         self.post_calls.append({"url": url, **kwargs})
         return _FakeResp({"code": 0, "data": {"chunks": self._chunks}})
+
+
+class _EmptyCorpusClient:
+    def __init__(self, document_payload: dict[str, Any]) -> None:
+        self.document_payload = document_payload
+        self.get_calls: list[dict[str, Any]] = []
+
+    def post(self, url: str, **kwargs: Any) -> _FakeResp:
+        return _FakeResp({"code": 102, "message": "No chunk found! Check the chunk status please!"})
+
+    def get(self, url: str, **kwargs: Any) -> _FakeResp:
+        self.get_calls.append({"url": url, **kwargs})
+        return _FakeResp(self.document_payload)
 
 
 def _make_index(client: _RecordingClient) -> RagflowIndex:
@@ -124,9 +138,47 @@ def test_search_still_injects_wedge_tenant_filter():
     index.search(TENANT, "anything", metadata_condition={"kind": "finding"})
 
     payload = client.post_calls[0]["json"]
-    conditions = {
-        c["name"]: c["value"] for c in payload["metadata_condition"]["conditions"]
-    }
+    conditions = {c["name"]: c["value"] for c in payload["metadata_condition"]["conditions"]}
     assert conditions["wedge_tenant"] == TENANT
     assert conditions["kind"] == "finding"
     assert all(c["comparison_operator"] == "=" for c in payload["metadata_condition"]["conditions"])
+
+
+def _make_corpus_index() -> RagflowIndex:
+    index = RagflowIndex.__new__(RagflowIndex)
+    index._base_url = "http://ragflow.test"
+    index._api_key = "test-bearer"
+    index._datasets = {TENANT: "ds-1"}
+    return index
+
+
+def test_empty_dataset_is_a_successful_empty_corpus(monkeypatch):
+    client = _EmptyCorpusClient({"code": 0, "data": {"total": 0, "docs": []}})
+    monkeypatch.setattr(ragflow_index_module, "_httpx", client)
+
+    result = _make_corpus_index().search_corpus(TENANT, "question")
+
+    assert result == {"degraded": False, "results": []}
+    assert len(client.get_calls) == 1
+    assert client.get_calls[0]["url"].endswith("/datasets/ds-1/documents")
+    assert client.get_calls[0]["params"] == {"page": 1, "page_size": 1}
+
+
+def test_no_chunks_with_documents_remains_degraded(monkeypatch):
+    client = _EmptyCorpusClient({"code": 0, "data": {"total": 1, "docs": [{"id": "doc-1"}]}})
+    monkeypatch.setattr(ragflow_index_module, "_httpx", client)
+
+    result = _make_corpus_index().search_corpus(TENANT, "question")
+
+    assert result["degraded"] is True
+    assert result["reason"] == "ragflow_corpus_retrieval_failed"
+
+
+def test_no_chunks_with_document_list_failure_remains_degraded(monkeypatch):
+    client = _EmptyCorpusClient({"code": 100, "message": "not authorized"})
+    monkeypatch.setattr(ragflow_index_module, "_httpx", client)
+
+    result = _make_corpus_index().search_corpus(TENANT, "question")
+
+    assert result["degraded"] is True
+    assert result["reason"] == "ragflow_corpus_retrieval_failed"

@@ -124,7 +124,7 @@ export const IndentedTree = (props: GraphProps) => {
     graph
       .render()
       .then(() => onRender?.(graph))
-      .catch((error) => console.debug(error));
+      .catch((error) => console.error(error));
   }, [options, data, onRender]);
 
   // G6 sizes its canvas at creation time, so the graph must be resized and
@@ -138,7 +138,7 @@ export const IndentedTree = (props: GraphProps) => {
     if (canvasWidth === width && canvasHeight === height) return;
 
     graph.resize(width, height);
-    graph.fitView().catch((error: unknown) => console.debug(error));
+    graph.fitView().catch((error: unknown) => console.error(error));
   }, [width, height]);
 
   return <div ref={containerRef} style={{ width: '100%', height: '100%' }} />;

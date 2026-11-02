@@ -24,29 +24,46 @@ class AuthException(Exception):
         self.message = message
 
 
-def encrypt_password(password_plain: str) -> str:
+def encrypt_password(password_plain: str, client: HttpClient, server_type: str) -> str:
     try:
         import base64
         from Cryptodome.PublicKey import RSA
         from Cryptodome.Cipher import PKCS1_v1_5 as Cipher_pkcs1_v1_5
+        if server_type not in {"admin", "user"}:
+            raise AuthException("Password encryption unavailable; unknown server type.")
 
-        def crypt(line):
-            """
-            decrypt(crypt(input_string)) == base64(input_string), which frontend and ragflow_cli use.
-            """
-            pub = "-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArq9XTUSeYr2+N1h3Afl/z8Dse/2yD0ZGrKwx+EEEcdsBLca9Ynmx3nIB5obmLlSfmskLpBo0UACBmB5rEjBp2Q2f3AG3Hjd4B+gNCG6BDaawuDlgANIhGnaTLrIqWrrcm4EMzJOnAOI1fgzJRsOOUEfaS318Eq9OVO3apEyCCt0lOQK6PuksduOjVxtltDav+guVAA068NrPYmRNabVKRNLJpL8w4D44sfth5RvZ3q9t+6RTArpEtc5sh5ChzvqPOzKGMXW83C95TxmXqpbK6olN4RevSfVjEAgCydH6HN6OhtOQEcnrU97r9H0iZOWwbw3pVrZiUkuRD1R56Wzs2wIDAQAB\n-----END PUBLIC KEY-----"
-            rsa_key = RSA.importKey(pub)
-            cipher = Cipher_pkcs1_v1_5.new(rsa_key)
-            password_base64 = base64.b64encode(line.encode("utf-8")).decode("utf-8")
-            encrypted_password = cipher.encrypt(password_base64.encode())
-            return base64.b64encode(encrypted_password).decode("utf-8")
+        # The admin API and RAGFlow API use adjacent ports by default. The
+        # deployment public key is served by the RAGFlow API in either mode.
+        public_key_port = client.port - 1 if server_type == "admin" else client.port
+        key_client = HttpClient(
+            host=client.host,
+            port=public_key_port,
+            api_version=client.api_version,
+            connect_timeout=client.connect_timeout,
+            read_timeout=client.read_timeout,
+            verify_ssl=client.verify_ssl,
+        )
+        response = key_client.request("GET", "/auth/public-key", use_api_base=True, auth_kind=None)
+        if response.status_code != 200:
+            raise AuthException("Password encryption unavailable; could not load server public key.")
+        body = response.json()
+        public_key = (body.get("data") or {}).get("public_key")
+        if body.get("code") != 0 or not public_key:
+            raise AuthException("Password encryption unavailable; server public key was not returned.")
+
+        rsa_key = RSA.importKey(public_key)
+        cipher = Cipher_pkcs1_v1_5.new(rsa_key)
+        password_base64 = base64.b64encode(password_plain.encode("utf-8"))
+        encrypted_password = cipher.encrypt(password_base64)
+        return base64.b64encode(encrypted_password).decode("utf-8")
     except Exception as exc:
-        raise AuthException("Password encryption unavailable; install pycryptodomex (uv sync --python 3.13 --group test).") from exc
-    return crypt(password_plain)
+        if isinstance(exc, AuthException):
+            raise
+        raise AuthException("Password encryption unavailable; could not load the deployment public key.") from exc
 
 
 def register_user(client: HttpClient, email: str, nickname: str, password: str) -> None:
-    password_enc = encrypt_password(password)
+    password_enc = encrypt_password(password, client, "user")
     payload = {"email": email, "nickname": nickname, "password": password_enc}
     res = client.request_json("POST", "/users", use_api_base=True, auth_kind=None, json_body=payload)
     if res.get("code") == 0:
@@ -58,7 +75,7 @@ def register_user(client: HttpClient, email: str, nickname: str, password: str) 
 
 
 def login_user(client: HttpClient, server_type: str, email: str, password: str) -> str:
-    password_enc = encrypt_password(password)
+    password_enc = encrypt_password(password, client, server_type)
     payload = {"email": email, "password": password_enc}
     if server_type == "admin":
         response = client.request("POST", "/admin/login", use_api_base=True, auth_kind=None, json_body=payload)

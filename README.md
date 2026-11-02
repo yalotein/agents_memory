@@ -16,9 +16,11 @@
 
 > ℹ️ Demo media (screenshots, demo video) are produced **manually** — see
 > [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md). They show the
-> **web-UI path** (tier c below), which is **not runnable in this snapshot** — the
-> LangGraph orchestrator core is design-only here. What runs today: the **A2A demo
-> fleet** (tier a) and the **memory MCP wedge** (tier b).
+> **web-UI path** (tier c below), which is still **not release-ready**. A partial
+> LangGraph path now retrieves tenant-bound corpus passages and validates citations,
+> but live provider acceptance and orchestrated tool execution remain incomplete.
+> The **A2A demo fleet** (tier a) and **memory MCP wedge** (tier b) have separate
+> runnable paths.
 
 </div>
 
@@ -92,7 +94,7 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 ### 3. Agent workflows (Agent Canvas)
 - Visual canvas: drag nodes, wire them up, run the workflow
 - **48+ built-in operators**: retrieval, categorization, rewrite, iteration, code execution, SQL, email, crawler…
-- Built-in search tools: DuckDuckGo, Wikipedia, ArXiv, PubMed, Bing, Google Scholar, Tavily, SearXNG…
+- Built-in search tools: Wikipedia, ArXiv, PubMed, Google Scholar, Tavily, SearXNG…
 - Agent template gallery: start from ready-made templates
 - Run logs and a debugging panel
 
@@ -114,9 +116,9 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 ### 7. Platform
 - **Multi-tenancy + team collaboration**: member management, scoped permissions
 - **Model management**: OpenAI-compatible endpoints and vendor factories, organized by chat / embedding / rerank / TTS
-- **Prompt template** management
+- **Prompt template management**: personal/team-scoped templates are available through the Workbench, authenticated `/prompt-templates` API, `am prompts`, MCP, and the Memory Skill. Select one in the Workbench Assistant or pass `prompt_template_id` to model-backed `POST /agent` to apply it to a turn.
 - **Admin console**: service status, user management (enterprise extensions: whitelist, roles, monitoring)
-- **HTTP API + Python SDK**: everything is programmable
+- **HTTP API + Python SDK**: everything is programmable; see the [RAGFlow Python SDK install and usage guide](ragflow/sdk/python/README.md)
 
 ## 🚀 Quick start
 
@@ -130,8 +132,8 @@ for the full real-vs-design matrix.
 - **Tier a:** Docker ≥ 24 (with compose), Docker Compose ≥ v2.26, Python 3.13
 - **Tier b:** Python 3.13, an initialized **Supabase-compatible Postgres**
   (Supabase cloud, self-hosted Supabase, or [Pigsty](https://pigsty.cc) all work)
-- **Tier c:** everything above, plus the LangGraph orchestrator core — **absent in this
-  snapshot** (design-only; see component-status.md)
+- **Tier c:** everything above, plus the partial LangGraph RAG agent; requires configured
+  RAGFlow and model credentials, and is not release-accepted yet (see component-status.md)
 
 ### (a) A2A demo fleet — fully runnable
 
@@ -199,24 +201,34 @@ Then either wire the MCP server into your AI client:
 
 or use the CLI (`am investigations` / `am recall`, authenticated by the key you
 minted above).
+For reusable prompts, run `am login` once, then use `am prompts list`,
+`am prompts create --name "Research" --prompt "Cite every factual claim."`,
+`am prompts update <template-id> --name ... --prompt ...`, and
+`am prompts delete <template-id>`. The Workbench Assistant can select a saved
+template; API clients can pass its `prompt_template_id` to model-backed `/agent`.
 Full analyst walkthrough:
 [`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md).
 
-### (c) Single-agent RAG path — NOT runnable in this snapshot
+### (c) Single-agent RAG path — partial implementation, not release-accepted
 
-The end-to-end "RAGFlow + orchestrator agent" path (`scripts/start_all.sh` →
-RAGFlow :9380 + RAGFlow MCP :9382 + agent :8009 → chat with citations, web UI :9222)
-needs the **LangGraph orchestrator core, which is not vendored in this checkout** —
-`POST /agent` on :8009 is an authenticated placeholder until it lands.
+The `:8009` `POST /agent` endpoint has two paths. Its default mode recalls and
+persists thread-scoped memory with a deterministic response. Optional
+`AGENTS_MEMORY_AGENT_MODE=llm` now retrieves passages from the authenticated
+tenant's RAGFlow dataset, asks the configured OpenAI-compatible model to answer
+from memory and corpus evidence, validates `[M#]`/`[C#]` citations, and returns
+source identifiers. With RAGFlow MCP configured, the model can also request
+additional read-only retrieval. The platform pins every request to the authenticated
+tenant's server-resolved dataset and caps results; it does not expose dataset listing
+or mutation tools to the model. Hermetic regressions cover the tool loop and
+cross-dataset rejection, but live MCP/RAGFlow/model acceptance and the complete
+agent workflow remain outstanding, so tier c is still not release-ready.
 
-`scripts/start_all.sh` still exists: it verifies RAGFlow (:9380) and MCP (:9382) are
-up, then serves the :8009 auth-seam app (`bash scripts/stop_all.sh` stops exactly
-that). But the agent *body* behind `/agent` is design-only. Status and gaps:
+`scripts/start_all.sh` checks that RAGFlow (:9380) and its MCP server (:9382) are
+already running before starting the :8009 authentication/orchestrator app; it
+does not start those services itself. `bash scripts/stop_all.sh` stops the app
+process. The separate RAGFlow UI and platform Workbench do not yet provide the
+missing integrated agent path. Status and implementation gaps:
 [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
-
-> 💡 When the web UI path lands: the frontend dev server (umi dev) has non-obvious
-> startup requirements (Node 20, stdin kept open) — see
-> [`docs/plans/2026-08-26-bring-up-backend-for-web.md`](docs/plans/2026-08-26-bring-up-backend-for-web.md).
 
 ## 🧠 How it works
 
@@ -268,7 +280,7 @@ python tests/test_real_a2a.py                           # end-to-end A2A suite
 
 ## 🗺️ Roadmap
 
-- [ ] Land the LangGraph orchestrator core on main
+- [ ] Full orchestrated RAGFlow workflow beyond tenant-bound read-only retrieval, live corpus/model acceptance, and durable agent checkpoints
 - [ ] Stronger hybrid recall (vector + structured) for memory
 - [ ] One-click sign-in (Supabase GoTrue SSO channels)
 - [ ] Admin monitoring dashboards (enterprise extension)

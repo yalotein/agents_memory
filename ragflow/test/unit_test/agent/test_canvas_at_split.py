@@ -110,7 +110,6 @@ def _load_canvas_module(monkeypatch):
 
         def __init__(self, *a, **kw):
             """Accept and discard all args; the stub is purely nominal."""
-            pass
 
     base_stub_mod = _stub_module("agent.component.base")
     base_stub_mod.ComponentBase = _ComponentBaseStub

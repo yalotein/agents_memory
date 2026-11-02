@@ -21,7 +21,7 @@ import pytest
 # DeepL component imports the `deepl` SDK at module load; skip where absent.
 pytest.importorskip("deepl")
 
-from agent.tools.deepl import DeepL, DeepLParam  # noqa: E402
+from agent.tools.deepl import DeepL, DeepLParam
 
 
 def _make_tool(param=None):

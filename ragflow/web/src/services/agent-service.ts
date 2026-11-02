@@ -194,19 +194,14 @@ export const fetchAgentLogsByCanvasId = (
   canvasId: string,
   params: IAgentLogsRequest,
 ) => {
-  // Serialize Date values as local wall-clock strings ("YYYY-MM-DD HH:mm:ss").
-  // Axios' default serializer turns a Date into a UTC ISO string, which the
-  // backend then shifts by the server timezone — causing the picked local day
-  // to mismatch the server-local dates shown in the table. Sending a plain
-  // local datetime makes the backend compare it as-is against stored dates.
-  // from_date snaps to the start of the day (00:00:00), to_date to the end
-  // (23:59:59), so the full picked day range is covered.
+  // Send timezone-aware boundaries for the user's selected local days. The
+  // backend stores naive server-local timestamps and converts offset-bearing
+  // ISO dates into that timezone before filtering. Plain local strings would
+  // silently assume the browser and server share a timezone.
   const normalizeDate = (value: string | Date | undefined, isEnd = false) => {
     if (!(value instanceof Date)) return value;
     const day = dayjs(value);
-    return (isEnd ? day.endOf('day') : day.startOf('day')).format(
-      'YYYY-MM-DD HH:mm:ss',
-    );
+    return (isEnd ? day.endOf('day') : day.startOf('day')).toISOString();
   };
 
   const normalizedParams: IAgentLogsRequest = {

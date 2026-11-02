@@ -13,13 +13,18 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+import asyncio
 import logging
 import os
 from abc import ABC
-import asyncio
-from crawl4ai import AsyncWebCrawler, BrowserConfig, CrawlerRunConfig, CacheMode
-from agent.tools.base import ToolMeta, ToolParamBase, ToolBase
+
+from bs4 import BeautifulSoup
 from common.connection_utils import timeout
+from crawl4ai import AsyncWebCrawler, BrowserConfig, CacheMode, CrawlerRunConfig
+
+from agent.tools.base import ToolBase, ToolMeta, ToolParamBase
+
+logger = logging.getLogger(__name__)
 
 
 class CrawlerParam(ToolParamBase):
@@ -54,7 +59,7 @@ class CrawlerParam(ToolParamBase):
 class Crawler(ToolBase, ABC):
     component_name = "Crawler"
 
-    @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", 10 * 60)))
+    @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", "600")))
     def _invoke(self, **kwargs):
         from common.ssrf_guard import assert_url_is_safe, pin_dns_global
 
@@ -89,8 +94,8 @@ class Crawler(ToolBase, ABC):
             if self.check_if_canceled("Crawler processing"):
                 return
 
-            logging.exception(f"Crawler error: {e}")
-            msg = f"An unexpected error occurred: {str(e)}"
+            logger.exception("Crawler error")
+            msg = f"An unexpected error occurred: {e!s}"
             self.set_output("_ERROR", msg)
             return msg
 
@@ -120,5 +125,10 @@ class Crawler(ToolBase, ABC):
             elif self._param.extract_type == "markdown":
                 return result.markdown
             elif self._param.extract_type == "content":
-                return result.extracted_content
+                if result.extracted_content:
+                    return result.extracted_content
+                # Crawl4AI only populates extracted_content when an extraction
+                # strategy is configured. This component does not expose one,
+                # so fall back to readable text from its already-cleaned HTML.
+                return BeautifulSoup(result.cleaned_html or "", "html.parser").get_text("\n", strip=True)
             return result.markdown

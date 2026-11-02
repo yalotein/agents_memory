@@ -17,7 +17,10 @@ import { X } from 'lucide-react';
 import { ReactNode } from 'react';
 import { useFieldArray, useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { useBuildQueryVariableOptions } from '../../hooks/use-get-begin-query';
+import {
+  flatOptions,
+  useBuildQueryVariableOptions,
+} from '../../hooks/use-get-begin-query';
 
 interface IProps {
   node?: RAGFlowNodeType;
@@ -46,7 +49,7 @@ export function DynamicVariableForm({ name = 'arguments', isOutputs }: IProps) {
     control: form.control,
   });
 
-  const nextOptions = useBuildQueryVariableOptions();
+  const nextOptions = flatOptions(useBuildQueryVariableOptions());
 
   return (
     <div className="space-y-5">

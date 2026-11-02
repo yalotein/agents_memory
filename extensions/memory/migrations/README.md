@@ -9,3 +9,7 @@ Ordered SQL migrations applied by the memory CLI.
 | [0003_apikey_identity.sql](0003_apikey_identity.sql) | File |
 | [0004_sources_ref_version_uidx.sql](0004_sources_ref_version_uidx.sql) | File |
 | [0005_team_shared_memory.sql](0005_team_shared_memory.sql) | File |
+| [0006_membership_events.sql](0006_membership_events.sql) | Membership audit events |
+| [0007_team_invites.sql](0007_team_invites.sql) | Team invitations |
+| [0008_team_policies.sql](0008_team_policies.sql) | Per-team retention policies |
+| [0009_prompt_templates.sql](0009_prompt_templates.sql) | Tenant-scoped reusable prompt templates |

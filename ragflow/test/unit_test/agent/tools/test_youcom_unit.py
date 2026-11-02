@@ -14,6 +14,8 @@
 #  limitations under the License.
 #
 
+import pytest
+
 import agent.tools.youcom as youcom_module
 from agent.tools.youcom import YouComSearch, YouComSearchParam
 
@@ -257,8 +259,5 @@ def test_param_check_rejects_a_non_positive_top_n():
     param = YouComSearchParam()
     param.top_n = 0
 
-    try:
+    with pytest.raises(ValueError):
         param.check()
-    except Exception:
-        return
-    raise AssertionError("expected check() to reject top_n=0")

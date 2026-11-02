@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import tempfile
+from numbers import Real
 
 from common.constants import LLMType
 from api.db.services.llm_service import LLMBundle
@@ -47,10 +48,25 @@ def chunk(filename, binary, tenant_id, lang, callback=None, **kwargs):
         callback(0.1, "USE Sequence2Txt LLM to transcription the audio")
         seq2txt_model_config = get_tenant_default_model_by_type(tenant_id, LLMType.ASR)
         seq2txt_mdl = LLMBundle(tenant_id, seq2txt_model_config, lang=lang)
-        ans = seq2txt_mdl.transcription(tmp_path)
+        transcribe_with_timestamps = getattr(seq2txt_mdl, "transcription_with_timestamps", None)
+        if callable(transcribe_with_timestamps):
+            ans, segments = transcribe_with_timestamps(tmp_path)
+        else:
+            ans, segments = seq2txt_mdl.transcription(tmp_path), None
         callback(0.8, "Sequence2Txt LLM respond: %s ..." % ans[:32])
 
-        tokenize(doc, ans, is_english, language=lang)
+        timed_lines = []
+        for segment in segments or []:
+            if isinstance(segment, dict):
+                start, end, text = segment.get("start"), segment.get("end"), segment.get("text")
+            else:
+                start = getattr(segment, "start", None)
+                end = getattr(segment, "end", None)
+                text = getattr(segment, "text", None)
+            if isinstance(start, Real) and isinstance(end, Real) and isinstance(text, str) and text.strip():
+                timed_lines.append(f"[{start:.2f}s–{end:.2f}s] {text.strip()}")
+        indexed_text = "\n".join(timed_lines) if timed_lines else ans
+        tokenize(doc, indexed_text, is_english, language=lang)
         return [doc]
     except Exception as e:
         callback(prog=-1, msg=str(e))

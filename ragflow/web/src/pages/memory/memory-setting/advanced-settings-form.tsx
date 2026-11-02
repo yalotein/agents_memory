@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { t } from 'i18next';
 import { ListChevronsDownUp, ListChevronsUpDown } from 'lucide-react';
 import { useState } from 'react';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const advancedSettingsFormSchema = {
   permissions: z.string().optional(),
@@ -58,7 +58,6 @@ export const AdvancedSettingsForm = () => {
                   className="flex"
                   {...field}
                   onValueChange={(value) => {
-                    console.log(value);
                     field.onChange(value);
                   }}
                 >

@@ -28,6 +28,20 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
   const editorRef = useRef<any>(null);
   const { i18n } = useTranslation();
   const currentLanguageRef = useRef<string>(i18n.language);
+  const propsRef = useRef({
+    value,
+    onChange,
+    options,
+    defaultExpanded,
+    language: i18n.language,
+  });
+  propsRef.current = {
+    value,
+    onChange,
+    options,
+    defaultExpanded,
+    language: i18n.language,
+  };
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -42,22 +56,23 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
           await import('jsoneditor/dist/jsoneditor.min.css');
 
           if (isMounted && containerRef.current) {
+            const currentProps = propsRef.current;
             // Default configuration options
             const defaultOptions: JsonEditorOptions = {
               ...defaultConfig,
-              language: i18n.language === 'zh' ? 'zh-CN' : 'en',
+              language: currentProps.language === 'zh' ? 'zh-CN' : 'en',
               onChange: () => {
-                if (editorRef.current && onChange) {
+                if (editorRef.current && propsRef.current.onChange) {
                   try {
                     const updatedJson = editorRef.current.get();
-                    onChange(updatedJson);
+                    propsRef.current.onChange?.(updatedJson);
                   } catch (err) {
                     // Do not trigger onChange when parsing error occurs
                     console.error(err);
                   }
                 }
               },
-              ...options, // Merge user provided options with defaults
+              ...currentProps.options, // Merge user provided options with defaults
             };
 
             editorRef.current = new JSONEditor(
@@ -65,10 +80,10 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
               defaultOptions,
             );
 
-            if (value) {
-              editorRef.current.set(value);
+            if (currentProps.value) {
+              editorRef.current.set(currentProps.value);
 
-              if (defaultExpanded) {
+              if (currentProps.defaultExpanded) {
                 editorRef.current.expandAll?.();
               }
             }

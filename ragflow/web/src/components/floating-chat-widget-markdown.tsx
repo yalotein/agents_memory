@@ -92,6 +92,11 @@ const FloatingChatWidgetMarkdown = ({
     )(nextText);
   }, [content, t]);
 
+  const sourceDocuments = useMemo(() => {
+    const docAggs = reference?.doc_aggs;
+    return Array.isArray(docAggs) ? docAggs : Object.values(docAggs ?? {});
+  }, [reference?.doc_aggs]);
+
   useEffect(() => {
     const docAggs = reference?.doc_aggs;
     const docList = Array.isArray(docAggs)
@@ -382,6 +387,23 @@ const FloatingChatWidgetMarkdown = ({
       >
         {contentWithCursor}
       </Markdown>
+      {sourceDocuments.length > 0 && (
+        <div
+          aria-label="Sources"
+          data-testid="widget-source-list"
+          className="mt-2 flex flex-wrap gap-1"
+        >
+          {sourceDocuments.map((document: any) => (
+            <span
+              key={document.doc_id}
+              title={document.doc_name}
+              className="max-w-full rounded border px-2 py-1 text-xs text-text-secondary break-all"
+            >
+              {document.doc_name}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

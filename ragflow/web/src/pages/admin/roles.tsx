@@ -339,8 +339,9 @@ function AdminRoles() {
               id={editRoleDescriptionFormId}
               onSubmit={(evt) => {
                 evt.preventDefault();
+                if (!roleToMakeAction) return;
                 updateRoleDescriptionMutation.mutate({
-                  name: roleToMakeAction!?.role_name,
+                  name: roleToMakeAction.role_name,
                   description: roleDescription.trim(),
                 });
               }}
@@ -417,7 +418,7 @@ function AdminRoles() {
               variant="destructive"
               onClick={() =>
                 roleToMakeAction &&
-                deleteRoleMutation.mutate(roleToMakeAction!?.role_name)
+                deleteRoleMutation.mutate(roleToMakeAction?.role_name)
               }
               disabled={deleteRoleMutation.isPending}
               loading={deleteRoleMutation.isPending}

@@ -49,7 +49,7 @@ and `search_corpus` can return fabricated mock results without a `degraded` flag
 | "What did we decide about Q3?" | 🟢 | `remember(kind='decision')` + `recall(query=...)` — keyword-only; nothing captures automatically |
 | "Which report discussed supplier pricing?" | 🔴 | `search_corpus` returns **fabricated `MOCK-DOC-n` results without a `degraded` flag** when unconfigured (`server.py:715-733`) — the worst trust hazard in the product |
 | Meeting-note follow-ups | 🟢 | Works via `remember`/`list_my_memory`/`recall_latest`; capture is manual copy-paste; `forget` never purges the RAGFlow write-through copy |
-| Draft assistance grounded in my docs | 🔴 | No LLM stage — `/agent` is a deterministic echo; LangGraph body absent |
+| Draft assistance grounded in my docs | 🟡 | Optional LangGraph mode combines scoped memory and tenant-bound corpus evidence and can request read-only RAGFlow MCP retrieval; live model/RAGFlow acceptance and full Agent workflow remain unverified. Default `/agent` mode is deterministic. |
 | Reuse prior work product | 🟡 | Keyword recall only; designed artifact-writeback path unwired |
 
 ## Pharma / evidence-heavy specialist

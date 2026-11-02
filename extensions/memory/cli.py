@@ -21,16 +21,13 @@ The auth verbs have two planes:
   orchestrator, no Supabase. The ``--identity`` string becomes ``sub`` (with
   ``tenant = user = sub``, the same identity semantics provisioned keys carry).
 
-The team admin verbs (2026-09-28, M1) are a third, local-DSN-only plane:
-``teams create / list / members / add-member / remove-member`` manage the 0005
-``teams`` + ``memberships`` tables **directly over** ``AGENTS_MEMORY_DSN``
-through :mod:`extensions.memory.teams` — owner-authenticated management per
-design §5 T12, so removing a team's last owner is rejected. ``teams
-retention set|enforce`` (M6) extend that plane through
-:mod:`extensions.memory.retention`: the owner-gated 0008
-``team_policies`` upsert, and the bounded-batch enforce loop that purges
-expired team memories from the store AND the derived RAGFlow index with a
-surviving audit trail. ``keys mint --team <id>`` mints a team key
+Team administration supports authenticated HTTP and direct local-DSN paths.
+``teams retention set|enforce`` (M6) use authenticated HTTP by default and
+``--local`` for direct ``AGENTS_MEMORY_DSN`` access through
+:mod:`extensions.memory.retention`: the owner-gated 0008 ``team_policies``
+upsert and bounded-batch purge of expired team memories and derived RAGFlow
+data with a surviving audit trail. The team admin API is owner-authenticated
+per design §5 T12, so removing a team's last owner is rejected. ``keys mint --team <id>`` mints a team key
 (``tenant=team, user=identity, tenant_origin='team'``) for an identity with
 a live membership; a missing membership collapses to the same closed
 ``NOT_FOUND`` envelope the ``KeyResolver`` membership exchange raises, never
@@ -262,7 +259,7 @@ def _parser() -> argparse.ArgumentParser:
         "--tags",
         type=_json_object,
         default=None,
-        help="JSON object of tags, e.g. '{\"team\": \"wedge\"}'.",
+        help='JSON object of tags, e.g. \'{"team": "wedge"}\'.',
     )
     remember.add_argument("--json", action="store_true", help="Print raw JSON.")
     remember.set_defaults(func=_cmd_remember)
@@ -354,8 +351,7 @@ def _parser() -> argparse.ArgumentParser:
     keys_list.add_argument(
         "--local",
         action="store_true",
-        help="List keys directly over AGENTS_MEMORY_DSN for --identity "
-        "(no orchestrator needed).",
+        help="List keys directly over AGENTS_MEMORY_DSN for --identity (no orchestrator needed).",
     )
     keys_list.add_argument(
         "--identity",
@@ -378,8 +374,7 @@ def _parser() -> argparse.ArgumentParser:
     keys_revoke.add_argument(
         "--local",
         action="store_true",
-        help="Revoke keys directly over AGENTS_MEMORY_DSN for --identity "
-        "(no orchestrator needed).",
+        help="Revoke keys directly over AGENTS_MEMORY_DSN for --identity (no orchestrator needed).",
     )
     keys_revoke.add_argument(
         "--identity",
@@ -402,10 +397,40 @@ def _parser() -> argparse.ArgumentParser:
     teams_parser = sub.add_parser(
         "teams",
         parents=[common],
-        help="Manage teams and memberships (local-DSN admin over "
-        "AGENTS_MEMORY_DSN; design §5 T12 guards the last owner).",
+        help="Manage teams and memberships through the authenticated API; --local uses the direct database.",
     )
     teams_sub = teams_parser.add_subparsers(dest="teams_command")
+
+    prompts_parser = sub.add_parser(
+        "prompts",
+        parents=[common],
+        help="Manage reusable prompt templates through the authenticated API.",
+    )
+    prompts_sub = prompts_parser.add_subparsers(dest="prompts_command")
+    prompts_list = prompts_sub.add_parser(
+        "list", parents=[common], help="List templates in your authenticated scope."
+    )
+    prompts_list.add_argument("--json", action="store_true")
+    prompts_list.set_defaults(func=_cmd_prompts_list)
+    prompts_create = prompts_sub.add_parser(
+        "create", parents=[common], help="Create a reusable prompt template."
+    )
+    prompts_create.add_argument("--name", required=True)
+    prompts_create.add_argument("--prompt", required=True)
+    prompts_create.add_argument("--json", action="store_true")
+    prompts_create.set_defaults(func=_cmd_prompts_create)
+    prompts_update = prompts_sub.add_parser(
+        "update", parents=[common], help="Replace a template's name and prompt."
+    )
+    prompts_update.add_argument("template_id")
+    prompts_update.add_argument("--name", required=True)
+    prompts_update.add_argument("--prompt", required=True)
+    prompts_update.add_argument("--json", action="store_true")
+    prompts_update.set_defaults(func=_cmd_prompts_update)
+    prompts_delete = prompts_sub.add_parser("delete", parents=[common], help="Delete a template.")
+    prompts_delete.add_argument("template_id")
+    prompts_delete.add_argument("--json", action="store_true")
+    prompts_delete.set_defaults(func=_cmd_prompts_delete)
 
     teams_create = teams_sub.add_parser(
         "create",
@@ -416,12 +441,9 @@ def _parser() -> argparse.ArgumentParser:
     teams_create.add_argument(
         "--local",
         action="store_true",
-        help="Required. Create the team directly over AGENTS_MEMORY_DSN "
-        "(no orchestrator/Supabase).",
+        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
     )
-    teams_create.add_argument(
-        "--name", default=None, help="Display name for the new team."
-    )
+    teams_create.add_argument("--name", default=None, help="Display name for the new team.")
     teams_create.add_argument(
         "--created-by",
         default=None,
@@ -434,13 +456,12 @@ def _parser() -> argparse.ArgumentParser:
     teams_list = teams_sub.add_parser(
         "list",
         parents=[common],
-        help="List all teams (tenant, display name, created_at, member count).",
+        help="List teams where the authenticated user is a member.",
     )
     teams_list.add_argument(
         "--local",
         action="store_true",
-        help="Required. List teams directly over AGENTS_MEMORY_DSN "
-        "(no orchestrator/Supabase).",
+        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
     )
     teams_list.add_argument("--json", action="store_true", help="Print raw JSON.")
     teams_list.set_defaults(func=_cmd_teams_list)
@@ -450,14 +471,11 @@ def _parser() -> argparse.ArgumentParser:
         parents=[common],
         help="List the memberships of one team (user_id, role, created_at).",
     )
-    teams_members.add_argument(
-        "team", help="The team id ('team_' + 32 lowercase hex chars)."
-    )
+    teams_members.add_argument("team", help="The team id ('team_' + 32 lowercase hex chars).")
     teams_members.add_argument(
         "--local",
         action="store_true",
-        help="Required. Read memberships directly over AGENTS_MEMORY_DSN "
-        "(no orchestrator/Supabase).",
+        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
     )
     teams_members.add_argument("--json", action="store_true", help="Print raw JSON.")
     teams_members.set_defaults(func=_cmd_teams_members)
@@ -467,9 +485,7 @@ def _parser() -> argparse.ArgumentParser:
         parents=[common],
         help="Grant a membership in a team (--role owner|member).",
     )
-    teams_add.add_argument(
-        "team", help="The team id ('team_' + 32 lowercase hex chars)."
-    )
+    teams_add.add_argument("team", help="The team id ('team_' + 32 lowercase hex chars).")
     teams_add.add_argument(
         "--user", default=None, help="The member's sub (the membership user_id)."
     )
@@ -482,14 +498,12 @@ def _parser() -> argparse.ArgumentParser:
     teams_add.add_argument(
         "--created-by",
         default=None,
-        help="Granting operator's sub (recorded as the membership's "
-        "created_by audit column).",
+        help="Granting operator's sub (recorded as the membership's created_by audit column).",
     )
     teams_add.add_argument(
         "--local",
         action="store_true",
-        help="Required. Grant the membership directly over "
-        "AGENTS_MEMORY_DSN (no orchestrator/Supabase).",
+        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
     )
     teams_add.add_argument("--json", action="store_true", help="Print raw JSON.")
     teams_add.set_defaults(func=_cmd_teams_add_member)
@@ -497,15 +511,10 @@ def _parser() -> argparse.ArgumentParser:
     teams_remove = teams_sub.add_parser(
         "remove-member",
         parents=[common],
-        help="Delete a membership. Refuses to remove the team's last owner "
-        "(design §5 T12).",
+        help="Delete a membership. Refuses to remove the team's last owner (design §5 T12).",
     )
-    teams_remove.add_argument(
-        "team", help="The team id ('team_' + 32 lowercase hex chars)."
-    )
-    teams_remove.add_argument(
-        "--user", default=None, help="The member's sub to remove."
-    )
+    teams_remove.add_argument("team", help="The team id ('team_' + 32 lowercase hex chars).")
+    teams_remove.add_argument("--user", default=None, help="The member's sub to remove.")
     teams_remove.add_argument(
         "--removed-by",
         default=None,
@@ -515,8 +524,7 @@ def _parser() -> argparse.ArgumentParser:
     teams_remove.add_argument(
         "--local",
         action="store_true",
-        help="Required. Delete the membership directly over "
-        "AGENTS_MEMORY_DSN (no orchestrator/Supabase).",
+        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
     )
     teams_remove.add_argument("--json", action="store_true", help="Print raw JSON.")
     teams_remove.set_defaults(func=_cmd_teams_remove_member)
@@ -538,9 +546,7 @@ def _parser() -> argparse.ArgumentParser:
         "0008 team_policies row: only a team OWNER may set it (T2 closed "
         "NOT_FOUND otherwise).",
     )
-    teams_retention_set.add_argument(
-        "team", help="The team id ('team_' + 32 lowercase hex chars)."
-    )
+    teams_retention_set.add_argument("team", help="The team id ('team_' + 32 lowercase hex chars).")
     teams_retention_set.add_argument(
         "--days",
         type=int,
@@ -551,14 +557,12 @@ def _parser() -> argparse.ArgumentParser:
     teams_retention_set.add_argument(
         "--by",
         default=None,
-        help="Operator's sub; must be a team OWNER (recorded as the "
-        "policy's set_by).",
+        help="Local mode only: owner sub recorded as the policy's set_by.",
     )
     teams_retention_set.add_argument(
         "--local",
         action="store_true",
-        help="Required. Set the policy directly over AGENTS_MEMORY_DSN "
-        "(no orchestrator/Supabase).",
+        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
     )
     teams_retention_set.add_argument("--json", action="store_true", help="Print raw JSON.")
     teams_retention_set.set_defaults(func=_cmd_teams_retention_set)
@@ -579,14 +583,12 @@ def _parser() -> argparse.ArgumentParser:
     teams_retention_enforce.add_argument(
         "--by",
         default=None,
-        help="Operator's sub (recorded as the actor in the run's audit "
-        "summary).",
+        help="Local mode only: operator sub recorded in the run's audit summary.",
     )
     teams_retention_enforce.add_argument(
         "--local",
         action="store_true",
-        help="Required. Enforce directly over AGENTS_MEMORY_DSN "
-        "(no orchestrator/Supabase).",
+        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
     )
     teams_retention_enforce.add_argument("--json", action="store_true", help="Print raw JSON.")
     teams_retention_enforce.set_defaults(func=_cmd_teams_retention_enforce)
@@ -610,7 +612,7 @@ def main(argv: list[str] | None = None) -> int:
     # orchestrator over HTTP, and keys --local / teams * open their own
     # committing connection over AGENTS_MEMORY_DSN. Branch early so a missing
     # AGENTS_MEMORY_DSN doesn't block login.
-    if args.command in {"login", "logout", "keys", "teams"}:
+    if args.command in {"login", "logout", "keys", "teams", "prompts"}:
         try:
             return int(args.func(args))
         except MemoryError as exc:
@@ -658,7 +660,7 @@ def _json_object(raw: str) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise argparse.ArgumentTypeError(f"invalid JSON object: {exc}") from exc
     if not isinstance(value, dict):
-        raise argparse.ArgumentTypeError("expected a JSON object, e.g. '{\"team\": \"wedge\"}'")
+        raise argparse.ArgumentTypeError('expected a JSON object, e.g. \'{"team": "wedge"}\'')
     return value
 
 
@@ -841,9 +843,7 @@ def _cmd_remember(
 ) -> int:
     ident = resolver.resolve(_presented_key(args))
     scope = scope_for(ident, namespace=args.namespace, thread_id=args.thread)
-    result = repo.record_memory(
-        scope, content=args.text, kind=args.kind, tags=args.tags
-    )
+    result = repo.record_memory(scope, content=args.text, kind=args.kind, tags=args.tags)
     if args.json:
         _print_json(result)
     else:
@@ -866,10 +866,7 @@ def _cmd_forget(
     if args.json:
         _print_json(result)
     else:
-        print(
-            f"Forgot memory {result['memory_id']} "
-            f"(status {result['status']}; content redacted)."
-        )
+        print(f"Forgot memory {result['memory_id']} (status {result['status']}; content redacted).")
     return 0
 
 
@@ -885,8 +882,10 @@ def _presented_key(args: argparse.Namespace) -> str | None:
                 details={"field": "team"},
             )
         return _team_key(team)
-    return getattr(args, "api_key", None) or os.environ.get(API_KEY_ENV) or os.environ.get(
-        DEMO_KEY_ENV
+    return (
+        getattr(args, "api_key", None)
+        or os.environ.get(API_KEY_ENV)
+        or os.environ.get(DEMO_KEY_ENV)
     )
 
 
@@ -963,6 +962,72 @@ def _http_delete(url: str, *, bearer: str | None = None) -> dict:
         headers["Authorization"] = f"Bearer {bearer}"
     resp = httpx.delete(url, headers=headers, timeout=15.0)
     return _raise_or_json(resp)
+
+
+def _http_put(url: str, body: dict, *, bearer: str | None = None) -> dict:
+    headers = {"Content-Type": "application/json"}
+    if bearer:
+        headers["Authorization"] = f"Bearer {bearer}"
+    resp = httpx.put(url, json=body, headers=headers, timeout=15.0)
+    return _raise_or_json(resp)
+
+
+def _prompt_template_id(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise MemoryError(
+            message="template_id must be a UUID",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "template_id"},
+        ) from exc
+
+
+def _print_prompt_result(result: dict, *, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    elif "templates" in result:
+        for row in result["templates"]:
+            print(f"{row['template_id']}\t{row['scope']}\t{row['name']}")
+        if not result["templates"]:
+            print("No prompt templates.")
+    else:
+        print(f"{result.get('template_id', '')} {result.get('name', '')}".strip())
+
+
+def _cmd_prompts_list(args: argparse.Namespace) -> int:
+    base, bearer = _remote_team_admin_context(args, "prompts list", actor_fields=())
+    _print_prompt_result(_http_get(f"{base}/prompt-templates", bearer=bearer), as_json=args.json)
+    return 0
+
+
+def _cmd_prompts_create(args: argparse.Namespace) -> int:
+    base, bearer = _remote_team_admin_context(args, "prompts create", actor_fields=())
+    result = _http_post(
+        f"{base}/prompt-templates", {"name": args.name, "prompt": args.prompt}, bearer=bearer
+    )
+    _print_prompt_result(result, as_json=args.json)
+    return 0
+
+
+def _cmd_prompts_update(args: argparse.Namespace) -> int:
+    base, bearer = _remote_team_admin_context(args, "prompts update", actor_fields=())
+    template_id = _prompt_template_id(args.template_id)
+    result = _http_put(
+        f"{base}/prompt-templates/{template_id}",
+        {"name": args.name, "prompt": args.prompt},
+        bearer=bearer,
+    )
+    _print_prompt_result(result, as_json=args.json)
+    return 0
+
+
+def _cmd_prompts_delete(args: argparse.Namespace) -> int:
+    base, bearer = _remote_team_admin_context(args, "prompts delete", actor_fields=())
+    template_id = _prompt_template_id(args.template_id)
+    result = _http_delete(f"{base}/prompt-templates/{template_id}", bearer=bearer)
+    _print_prompt_result(result, as_json=args.json)
+    return 0
 
 
 def _raise_or_json(resp: httpx.Response) -> dict:
@@ -1052,9 +1117,7 @@ def _cmd_login(args: argparse.Namespace) -> int:
     else:
         password = getpass.getpass("Password: ")
     if not password:
-        raise MemoryError(
-            message="password is required", code=MemoryErrorCode.VALIDATION_ERROR
-        )
+        raise MemoryError(message="password is required", code=MemoryErrorCode.VALIDATION_ERROR)
 
     base = _orchestrator_url()
     session = _http_post(f"{base}/login", {"email": email, "password": password})
@@ -1068,9 +1131,7 @@ def _cmd_login(args: argparse.Namespace) -> int:
     # Attach host/label to the FIRST and only provision call — the endpoint
     # accepts both (ProvisionKeyRequest), so no re-provision/revoke dance.
     host = getattr(args, "host", None)
-    provision_payload = (
-        {"host": host, "label": _agent_label()} if host is not None else {}
-    )
+    provision_payload = {"host": host, "label": _agent_label()} if host is not None else {}
     provision = _http_post(
         f"{base}/provision-key",
         provision_payload,
@@ -1283,10 +1344,7 @@ def _print_keys_table(keys: list[dict[str, Any]]) -> None:
         )
         for k in keys
     ]
-    widths = [
-        max(len(headers[i]), *(len(r[i]) for r in rows))
-        for i in range(len(headers))
-    ]
+    widths = [max(len(headers[i]), *(len(r[i]) for r in rows)) for i in range(len(headers))]
     print("  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))))
     print("  ".join("-" * w for w in widths))
     for r in rows:
@@ -1308,14 +1366,24 @@ def _print_teams_table(rows: list[dict[str, Any]]) -> None:
         )
         for row in rows
     ]
-    widths = [
-        max(len(headers[i]), *(len(r[i]) for r in table))
-        for i in range(len(headers))
-    ]
+    widths = [max(len(headers[i]), *(len(r[i]) for r in table)) for i in range(len(headers))]
     print("  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))))
     print("  ".join("-" * w for w in widths))
     for r in table:
         print("  ".join(r[i].ljust(widths[i]) for i in range(len(headers))))
+
+
+def _print_my_teams_table(rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        print("No teams.")
+        return
+    headers = ("team_id", "display_name", "role")
+    table = [(row["team_id"], row["display_name"] or "-", row["role"]) for row in rows]
+    widths = [max(len(headers[i]), *(len(r[i]) for r in table)) for i in range(len(headers))]
+    print("  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))))
+    print("  ".join("-" * width for width in widths))
+    for row in table:
+        print("  ".join(row[i].ljust(widths[i]) for i in range(len(headers))))
 
 
 def _print_members_table(rows: list[dict[str, Any]]) -> None:
@@ -1332,10 +1400,7 @@ def _print_members_table(rows: list[dict[str, Any]]) -> None:
         )
         for row in rows
     ]
-    widths = [
-        max(len(headers[i]), *(len(r[i]) for r in table))
-        for i in range(len(headers))
-    ]
+    widths = [max(len(headers[i]), *(len(r[i]) for r in table)) for i in range(len(headers))]
     print("  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))))
     print("  ".join("-" * w for w in widths))
     for r in table:
@@ -1443,6 +1508,31 @@ def _require_local_flag(args: argparse.Namespace, verb: str) -> None:
         )
 
 
+def _remote_team_admin_context(
+    args: argparse.Namespace,
+    verb: str,
+    *,
+    actor_fields: tuple[str, ...] = ("by",),
+) -> tuple[str, str]:
+    """Return the configured API URL and logged-in bearer for remote admin."""
+    for field in actor_fields:
+        if getattr(args, field, None) is not None:
+            flag = "--" + field.replace("_", "-")
+            raise MemoryError(
+                message=f"{flag} is only accepted with `am {verb} --local`; remote actor comes from login",
+                code=MemoryErrorCode.VALIDATION_ERROR,
+                details={"field": field},
+            )
+    credentials = _load_credentials()
+    access_token = credentials.get("access_token")
+    if not access_token:
+        raise MemoryError(
+            message="no access_token in credentials — run `am login`",
+            code=MemoryErrorCode.UNAUTHORIZED,
+        )
+    return credentials.get("orchestrator_url") or _orchestrator_url(), access_token
+
+
 def _validate_team_id(team: str) -> str:
     """Validate a positional team id against the 0005 CHECK shape."""
     if not team or not teams.TEAM_ID_RE.match(team):
@@ -1487,52 +1577,71 @@ _TEAM_DOMAIN_ERRORS = (
 
 
 def _cmd_teams_create(args: argparse.Namespace) -> int:
-    _require_local_flag(args, "teams create")
     if not args.name or not args.name.strip():
         raise MemoryError(
             message="team name is required (--name <display>)",
             code=MemoryErrorCode.VALIDATION_ERROR,
             details={"field": "name"},
         )
-    created_by = _validate_local_identity(args.created_by, field="created_by")
-    with _local_store() as conn:
-        result = teams.create_team(
-            conn, display_name=args.name.strip(), created_by=created_by
+    if args.local:
+        created_by = _validate_local_identity(args.created_by, field="created_by")
+        with _local_store() as conn:
+            result = teams.create_team(conn, display_name=args.name.strip(), created_by=created_by)
+        team_id = result["tenant"]
+        creator = result["created_by"]
+    else:
+        base, access_token = _remote_team_admin_context(
+            args, "teams create", actor_fields=("created_by",)
         )
+        result = _http_post(
+            f"{base}/teams", {"display_name": args.name.strip()}, bearer=access_token
+        )
+        team_id = result["team"]
+        creator = result["created_by"]
     if args.json:
         _print_json(
             {
-                "team": result["tenant"],
+                "team": team_id,
                 "display_name": result["display_name"],
-                "created_by": result["created_by"],
+                "created_by": creator,
             }
         )
     else:
         name = f" ({result['display_name']})" if result["display_name"] else ""
-        print(f"Created team {result['tenant']}{name}.")
-        print(f"First owner: {created_by} (membership created in the same transaction).")
+        print(f"Created team {team_id}{name}.")
+        print(f"First owner: {creator} (membership created in the same transaction).")
     return 0
 
 
 def _cmd_teams_list(args: argparse.Namespace) -> int:
-    _require_local_flag(args, "teams list")
-    with _local_store() as conn:
-        rows = teams.list_teams(conn)
+    if args.local:
+        with _local_store() as conn:
+            rows = teams.list_teams(conn)
+        if args.json:
+            _print_json(rows)
+        else:
+            _print_teams_table(rows)
+        return 0
+    base, access_token = _remote_team_admin_context(args, "teams list", actor_fields=())
+    rows = _http_get(f"{base}/teams", bearer=access_token).get("teams", [])
     if args.json:
         _print_json(rows)
     else:
-        _print_teams_table(rows)
+        _print_my_teams_table(rows)
     return 0
 
 
 def _cmd_teams_members(args: argparse.Namespace) -> int:
-    _require_local_flag(args, "teams members")
     team = _validate_team_id(args.team)
-    with _local_store() as conn:
-        try:
-            rows = teams.list_members(conn, team)
-        except _TEAM_DOMAIN_ERRORS as exc:
-            _raise_team_error(exc)
+    if args.local:
+        with _local_store() as conn:
+            try:
+                rows = teams.list_members(conn, team)
+            except _TEAM_DOMAIN_ERRORS as exc:
+                _raise_team_error(exc)
+    else:
+        base, access_token = _remote_team_admin_context(args, "teams members", actor_fields=())
+        rows = _http_get(f"{base}/teams/{team}/members", bearer=access_token).get("members", [])
     if args.json:
         _print_json(rows)
     else:
@@ -1541,44 +1650,60 @@ def _cmd_teams_members(args: argparse.Namespace) -> int:
 
 
 def _cmd_teams_add_member(args: argparse.Namespace) -> int:
-    _require_local_flag(args, "teams add-member")
     team = _validate_team_id(args.team)
     user = _validate_local_identity(args.user, field="user")
-    created_by = _validate_local_identity(args.created_by, field="created_by")
-    with _local_store() as conn:
-        try:
-            result = teams.add_member(
-                conn,
-                team=team,
-                user_id=user,
-                role=args.role,
-                created_by=created_by,
-            )
-        except _TEAM_DOMAIN_ERRORS as exc:
-            _raise_team_error(exc)
+    if args.local:
+        created_by = _validate_local_identity(args.created_by, field="created_by")
+        with _local_store() as conn:
+            try:
+                result = teams.add_member(
+                    conn,
+                    team=team,
+                    user_id=user,
+                    role=args.role,
+                    created_by=created_by,
+                )
+            except _TEAM_DOMAIN_ERRORS as exc:
+                _raise_team_error(exc)
+        role = result["role"]
+    else:
+        base, access_token = _remote_team_admin_context(
+            args, "teams add-member", actor_fields=("created_by",)
+        )
+        result = _http_post(
+            f"{base}/teams/{team}/members",
+            {"user_id": user, "role": args.role},
+            bearer=access_token,
+        )
+        role = result["role"]
     if args.json:
         _print_json(
             {
-                "team": result["tenant"],
+                "team": result.get("team", result.get("tenant")),
                 "user_id": result["user_id"],
                 "role": result["role"],
             }
         )
     else:
-        print(f"Added {user} to {team} as {result['role']}.")
+        print(f"Added {user} to {team} as {role}.")
     return 0
 
 
 def _cmd_teams_remove_member(args: argparse.Namespace) -> int:
-    _require_local_flag(args, "teams remove-member")
     team = _validate_team_id(args.team)
     user = _validate_local_identity(args.user, field="user")
-    removed_by = _validate_local_identity(args.removed_by, field="removed_by")
-    with _local_store() as conn:
-        try:
-            teams.remove_member(conn, team=team, user_id=user, actor=removed_by)
-        except _TEAM_DOMAIN_ERRORS as exc:
-            _raise_team_error(exc)
+    if args.local:
+        removed_by = _validate_local_identity(args.removed_by, field="removed_by")
+        with _local_store() as conn:
+            try:
+                teams.remove_member(conn, team=team, user_id=user, actor=removed_by)
+            except _TEAM_DOMAIN_ERRORS as exc:
+                _raise_team_error(exc)
+    else:
+        base, access_token = _remote_team_admin_context(
+            args, "teams remove-member", actor_fields=("removed_by",)
+        )
+        _http_delete(f"{base}/teams/{team}/members/{user}", bearer=access_token)
     if args.json:
         _print_json({"tenant": team, "removed": user})
     else:
@@ -1587,15 +1712,20 @@ def _cmd_teams_remove_member(args: argparse.Namespace) -> int:
 
 
 def _cmd_teams_retention_set(args: argparse.Namespace) -> int:
-    _require_local_flag(args, "teams retention set")
     team = _validate_team_id(args.team)
-    by = _validate_local_identity(args.by, field="by")
-    with _local_store() as conn:
-        # RetentionError subclasses MemoryError: the closed envelope (T2
-        # NOT_FOUND for non-owners/unknown teams, VALIDATION_ERROR for a
-        # non-positive window) propagates to main()'s envelope emitter, and
-        # the with-block skips the commit — no partial policy write.
-        policy = retention.set_team_retention(conn, team=team, days=args.days, actor=by)
+    if args.local:
+        by = _validate_local_identity(args.by, field="by")
+        with _local_store() as conn:
+            # Owner and input failures propagate as structured envelopes; the
+            # context manager commits only after a successful policy upsert.
+            policy = retention.set_team_retention(conn, team=team, days=args.days, actor=by)
+    else:
+        base, access_token = _remote_team_admin_context(args, "teams retention set")
+        policy = _http_post(
+            f"{base}/teams/{team}/retention",
+            {"days": args.days},
+            bearer=access_token,
+        )
     if args.json:
         _print_json(policy)
     else:
@@ -1611,12 +1741,15 @@ def _cmd_teams_retention_set(args: argparse.Namespace) -> int:
 
 
 def _cmd_teams_retention_enforce(args: argparse.Namespace) -> int:
-    _require_local_flag(args, "teams retention enforce")
     team = _validate_team_id(args.team)
-    by = _validate_local_identity(args.by, field="by")
-    index = RagflowIndex.from_env()
-    with _local_engine() as engine:
-        summary = retention.enforce_team_retention(engine, index, team=team, actor=by)
+    if args.local:
+        by = _validate_local_identity(args.by, field="by")
+        index = RagflowIndex.from_env()
+        with _local_engine() as engine:
+            summary = retention.enforce_team_retention(engine, index, team=team, actor=by)
+    else:
+        base, access_token = _remote_team_admin_context(args, "teams retention enforce")
+        summary = _http_post(f"{base}/teams/{team}/retention/enforce", {}, bearer=access_token)
     if args.json:
         _print_json(summary)
     else:
@@ -1684,10 +1817,7 @@ def _print_investigations(rows: list[dict[str, Any]]) -> None:
         print("No investigations.")
         return
 
-    widths = [
-        max(len(headers[i]), *(len(row[i]) for row in table))
-        for i in range(len(headers))
-    ]
+    widths = [max(len(headers[i]), *(len(row[i]) for row in table)) for i in range(len(headers))]
     print("  ".join(headers[i].ljust(widths[i]) for i in range(len(headers))))
     print("  ".join("-" * width for width in widths))
     for row in table:

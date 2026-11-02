@@ -18,7 +18,7 @@ import { FormLayout } from '@/constants/form';
 import { useTranslate } from '@/hooks/common-hooks';
 import { cn } from '@/lib/utils';
 import { useFormContext } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { SliderInputFormField } from '../slider-input-form-field';
 import { SingleFormSlider } from '../ui/dual-range-slider';
 import {

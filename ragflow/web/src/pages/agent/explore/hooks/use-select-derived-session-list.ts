@@ -28,7 +28,9 @@ export const useSelectDerivedSessionList = () => {
       source: '',
       user_id: '',
       dsl: '',
-      reference: {},
+      name: '',
+      version_title: '',
+      reference: [],
       is_new: true,
     };
 

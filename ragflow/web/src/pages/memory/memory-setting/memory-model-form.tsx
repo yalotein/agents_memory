@@ -4,7 +4,7 @@ import { EmbeddingSelect } from '@/pages/dataset/setting/python/configuration/co
 import { MemoryOptions, MemoryType } from '@/pages/memories/constants';
 import { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { useFetchMemoryMessageList } from '../memory-message/hook';
 import { useMemorySettingContext } from './memory-setting-context';
 

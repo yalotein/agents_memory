@@ -1,0 +1,15 @@
+FROM ubuntu:24.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      pandoc=3.1.3+ds-2 pandoc-data=3.1.3-1 \
+      texlive-xetex=2023.20240207-1 \
+      texlive-latex-extra=2023.20240207-1 \
+      texlive-lang-chinese=2023.20240207-1 \
+      texlive-fonts-recommended=2023.20240207-1 \
+      fonts-noto-cjk=1:20230817+repack1-3 \
+      fonts-urw-base35=20200910-8 \
+      fonts-freefont-ttf=20211204+svn4273-2 \
+      lmodern=2.005-1 \
+ && rm -rf /var/lib/apt/lists/*
+ENTRYPOINT ["pandoc"]

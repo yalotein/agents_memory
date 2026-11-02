@@ -1,5 +1,5 @@
 import CopyToClipboard from '@/components/copy-to-clipboard';
-import { Sheet, SheetContent, SheetHeader } from '@/components/ui/sheet';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { useDebugSingle, useFetchInputForm } from '@/hooks/use-agent-request';
 import { IModalProps } from '@/interfaces/common';
 import { ICodeForm } from '@/interfaces/database/agent';
@@ -155,6 +155,7 @@ const SingleDebugSheet = ({
     <Sheet open={visible} modal={false}>
       <SheetContent className="top-20 p-0" closeIcon={false}>
         <SheetHeader className="px-5 py-2">
+          <SheetTitle className="sr-only">{t('flow.testRun')}</SheetTitle>
           <div className="flex justify-between ">
             {t('flow.testRun')}
             <X onClick={hideModal} className="cursor-pointer" />

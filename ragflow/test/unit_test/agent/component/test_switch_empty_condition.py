@@ -28,7 +28,6 @@ import pytest
 
 from agent.component.switch import Switch
 
-
 pytestmark = [pytest.mark.p1]
 
 

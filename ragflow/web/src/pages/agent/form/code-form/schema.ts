@@ -1,5 +1,5 @@
 import { ProgrammingLanguage } from '@/constants/agent';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { isValidCodeOutputName } from './utils';
 
 export const FormSchema = z.object({

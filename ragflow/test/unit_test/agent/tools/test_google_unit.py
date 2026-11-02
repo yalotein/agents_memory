@@ -19,8 +19,8 @@ import pytest
 # Google imports the `serpapi` SDK at module load; skip where absent.
 pytest.importorskip("serpapi")
 
-import agent.tools.google as g_module  # noqa: E402
-from agent.tools.google import Google, GoogleParam  # noqa: E402
+import agent.tools.google as g_module
+from agent.tools.google import Google, GoogleParam
 
 
 class _FakeSearch:

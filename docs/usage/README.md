@@ -8,9 +8,11 @@ the relevant file here in the same change.
 
 | Topic | Doc | Audience |
 |---|---|---|
+| Platform foundation deployment and browser workbench (full release acceptance pending) | [platform-deployment.md](platform-deployment.md) | developers / operators |
+| RAGFlow Python SDK install, authentication, and cost boundaries | [`../../ragflow/sdk/python/README.md`](../../ragflow/sdk/python/README.md) | developers / Python integrators |
 | Dev setup, lint, test, ports | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) | developers |
 | A2A demo fleet (compose + scripted suite) — runnable today (README tier a) | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § A2A fleet | developers |
-| Single-agent RAG path (`start_all.sh`, `chat_with_agent.py`) — **NOT runnable in this snapshot** (orchestrator core design-only; README tier c) | [`../architecture/component-status.md`](../architecture/component-status.md) + [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § single-agent path | developers |
+| Single-agent `/agent` path — **partial, not release-accepted** (deterministic memory slice plus optional LangGraph and tenant-bound RAGFlow retrieval) | [`../architecture/component-status.md`](../architecture/component-status.md) + [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § single-agent path | developers |
 | Analyst memory MCP workflow (the flagship working path; README tier b) | [`../RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) | analysts / operators |
 | Supabase login, JWT minting, platform wiring | [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) | developers / operators |
 | Secrets bootstrap and loading | [`../../SECRETS.md`](../../SECRETS.md) | everyone |
@@ -23,9 +25,10 @@ the relevant file here in the same change.
 | Agent app rate limiting behind a reverse proxy (the `AGENT_TRUSTED_PROXIES` XFF allowlist) | [`ragflow-live-tests.md`](ragflow-live-tests.md#agent-app-behind-a-reverse-proxy--agent_trusted_proxies) | operators |
 | Day-2 operations: scheduled retention enforcement (cron) + secrets rotation runbook | [`operations.md`](operations.md) | operators |
 
-> Status caveat: the README Quick Start is three honest tiers — the A2A demo fleet and the
-> memory MCP wedge are runnable today; the single-agent RAG path is marked NOT runnable
-> (orchestrator core, Vue frontend). Check
+> Status caveat: the README Quick Start is three tiers. The A2A demo fleet and memory MCP
+> wedge have runnable paths. The `/agent` memory slice and optional corpus/retrieval path
+> have partial implementation and local evidence, but live provider/RAGFlow acceptance,
+> the full designed agent workflow, and the Web workbench release gates remain open. Check
 > [`../architecture/component-status.md`](../architecture/component-status.md) before promising
 > a flow to a user. Known front-door breakage is tracked in
 > [`../issues/`](../issues/README.md) and the review at

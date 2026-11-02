@@ -69,7 +69,7 @@ export const FormConfigMap = {
     component: CodeForm,
   },
   [Operator.WaitingDialogue]: {
-    component: CodeForm,
+    component: UserFillUpForm,
   },
   [Operator.Agent]: {
     component: AgentForm,

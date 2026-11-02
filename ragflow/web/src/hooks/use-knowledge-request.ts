@@ -341,7 +341,7 @@ export const useUpdateKnowledge = (shouldFetchList = false) => {
       kb_id?: string;
       name?: string;
       embedding_model?: string;
-      chunk_method?: string;
+      chunk_method?: string | null;
       pipeline_id?: string | null;
       avatar?: string | null;
       description?: string;
@@ -906,23 +906,7 @@ export function useFetchKnowledgeMetadata(kbIds: string[] = []) {
   return { data, loading };
 }
 
-export function useFetchKnowledgeMetadataKeys(kbIds: string[] = []) {
-  const sortedKbIds = useMemo(() => [...kbIds].sort(), [kbIds]);
-  const { data, isFetching: loading } = useQuery<string[]>({
-    queryKey: [KnowledgeApiAction.FetchMetadataKeys, sortedKbIds],
-    initialData: [],
-    enabled: sortedKbIds.length > 0,
-    gcTime: 0,
-    queryFn: async () => {
-      const { data } = await kbService.getMetaKeys({
-        kb_ids: sortedKbIds.join(','),
-      });
-      return data?.data ?? [];
-    },
-  });
-
-  return { data, loading };
-}
+export { useFetchKnowledgeMetadataKeys } from './use-dataset-metadata-fields';
 
 export const useRemoveKnowledgeGraph = () => {
   const knowledgeBaseId = useKnowledgeBaseId();

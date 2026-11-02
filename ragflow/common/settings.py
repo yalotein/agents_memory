@@ -80,7 +80,6 @@ ALLOWED_LLM_FACTORIES = None
 GAUSSDB_ENV_DEFAULTS = {
     "name": "rag_flow",
     "user": "rag_flow",
-    "password": "infini_rag_flow",
     "host": "gaussdb",
     "port": 8000,
     "schema": "public",
@@ -131,11 +130,14 @@ def _gaussdb_metadata_options(schema: str) -> str:
 def _gaussdb_env_config() -> dict:
     # Read only GAUSSDB_METADATA_* so the metadata database does not share
     # connection parameters with DOC_ENGINE=gaussdb.
+    password = os.environ.get("GAUSSDB_METADATA_PASSWORD")
+    if not password:
+        raise ValueError("GAUSSDB_METADATA_PASSWORD must be set when DB_TYPE=gaussdb")
     schema = _normalize_gaussdb_metadata_schema(os.environ.get("GAUSSDB_METADATA_SCHEMA"))
     return {
         "name": os.environ.get("GAUSSDB_METADATA_DBNAME", GAUSSDB_ENV_DEFAULTS["name"]),
         "user": os.environ.get("GAUSSDB_METADATA_USER", GAUSSDB_ENV_DEFAULTS["user"]),
-        "password": os.environ.get("GAUSSDB_METADATA_PASSWORD", GAUSSDB_ENV_DEFAULTS["password"]),
+        "password": password,
         "host": os.environ.get("GAUSSDB_METADATA_HOST", GAUSSDB_ENV_DEFAULTS["host"]),
         "port": _get_int_env("GAUSSDB_METADATA_PORT", GAUSSDB_ENV_DEFAULTS["port"]),
         "max_connections": _get_int_env("GAUSSDB_METADATA_MAX_CONNECTIONS", GAUSSDB_ENV_DEFAULTS["max_connections"]),

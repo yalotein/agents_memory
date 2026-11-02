@@ -38,6 +38,7 @@ from api.utils.file_utils import filename_type
 from common import settings
 from common.connection_utils import timeout
 from common.misc_utils import get_uuid
+from common.token_utils import record_run_token_usage
 from rag.llm import FACTORY_DEFAULT_BASE_URL
 
 # Mirrors MAX_IMAGE_REDIRECTS in rag/app/naive.py: cap the manually followed
@@ -471,7 +472,7 @@ class Browser(ComponentBase, ABC):
 
         chat_model_config = resolve_model_config(
             self._canvas.get_tenant_id(),
-            resolve_model_type(self._canvas.get_tenant_id(), self._param.llm_id),
+            self._resolve_chat_model_type(resolve_model_type(self._canvas.get_tenant_id(), self._param.llm_id)),
             self._param.llm_id,
         )
         cfg = self._as_model_config_dict(chat_model_config)
@@ -506,6 +507,15 @@ class Browser(ComponentBase, ABC):
         }
         llm_kwargs = {k: v for k, v in llm_kwargs.items() if v not in (None, "")}
         return ChatOpenAI(**llm_kwargs)
+
+    @staticmethod
+    def _resolve_chat_model_type(model_types: Any) -> Any:
+        """Select a chat-capable type from the list returned by model discovery."""
+        if isinstance(model_types, (list, tuple)):
+            if not model_types:
+                raise ValueError("Browser requires a chat-capable model, but no model types were resolved.")
+            return "chat" if "chat" in model_types else model_types[0]
+        return model_types
 
     async def _run_browser_use_async(
         self,
@@ -739,6 +749,46 @@ class Browser(ComponentBase, ABC):
                 return ""
         return pick_final_result(final_result_fn)
 
+    @staticmethod
+    def _record_history_usage(history: Any) -> None:
+        """Add browser-use's provider usage to the active Canvas run total."""
+        usage = getattr(history, "usage", None)
+        if usage is None and isinstance(history, dict):
+            usage = history.get("usage")
+        if usage is None:
+            return
+
+        def read(value: Any, *names: str) -> int:
+            for name in names:
+                try:
+                    item = value.get(name) if isinstance(value, dict) else getattr(value, name, None)
+                    if item is not None:
+                        return int(item or 0)
+                except (TypeError, ValueError):
+                    continue
+            return 0
+
+        prompt_tokens = read(usage, "total_prompt_tokens") or read(usage, "prompt_tokens")
+        completion_tokens = read(usage, "total_completion_tokens") or read(usage, "completion_tokens")
+        total_tokens = read(usage, "total_tokens") or prompt_tokens + completion_tokens
+        calls = read(usage, "entry_count") or read(usage, "calls") or read(usage, "invocations")
+        by_model = usage.get("by_model", {}) if isinstance(usage, dict) else getattr(usage, "by_model", {})
+        if isinstance(by_model, dict):
+            if not prompt_tokens:
+                prompt_tokens = sum(read(model_usage, "prompt_tokens") for model_usage in by_model.values())
+            if not completion_tokens:
+                completion_tokens = sum(read(model_usage, "completion_tokens") for model_usage in by_model.values())
+            if not total_tokens:
+                total_tokens = sum(read(model_usage, "total_tokens") for model_usage in by_model.values())
+
+        if calls <= 0:
+            if isinstance(by_model, dict):
+                calls = sum(read(model_usage, "invocations", "calls") for model_usage in by_model.values())
+        if calls <= 0 and (prompt_tokens or completion_tokens or total_tokens):
+            calls = 1
+        if calls > 0:
+            record_run_token_usage(prompt_tokens, completion_tokens, total_tokens, calls=calls)
+
     @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", 20 * 60)))
     def _invoke(self, **kwargs):
         profile_dir = None
@@ -764,6 +814,7 @@ class Browser(ComponentBase, ABC):
                     except OSError:
                         profile_dir = None
                 history = asyncio.run(self._run_browser_use_async(task_text, download_dir, upload_local_paths, profile_dir))
+                self._record_history_usage(history)
                 target_dir_id = FileService.get_root_folder(self._canvas.get_tenant_id())["id"]
                 downloaded_files = self._save_downloads(download_dir, target_dir_id)
 

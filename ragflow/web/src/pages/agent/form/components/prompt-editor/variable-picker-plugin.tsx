@@ -44,7 +44,6 @@ import { cn } from '@/lib/utils';
 import { JsonSchemaDataType, VariableRegex } from '@/pages/agent/constant';
 import {
   useFindAgentStructuredOutputLabel,
-  useGetStructuredOutputByValue,
   useShowSecondaryMenu,
 } from '@/pages/agent/hooks/use-build-structured-output';
 import { useFilterQueryVariableOptionsByTypes } from '@/pages/agent/hooks/use-get-begin-query';
@@ -366,7 +365,6 @@ export default function VariablePickerMenuPlugin({
   const [editor] = useLexicalComposerContext();
   // const shouldShowSecondaryMenu = useShowSecondaryMenu();
   const findAgentStructuredOutputLabel = useFindAgentStructuredOutputLabel();
-  const filterStructuredOutput = useGetStructuredOutputByValue();
 
   const testTriggerFn = React.useCallback((text: string) => {
     const triggerRegex = /(^|\s|\()([/]((?:[^/\s()])*))$/;
@@ -518,7 +516,7 @@ export default function VariablePickerMenuPlugin({
       treeified: filtered,
       flattened,
     };
-  }, [queryString, options, extraOptions, filterStructuredOutput]);
+  }, [queryString, options, extraOptions]);
 
   const findItemByValue = useCallback(
     (value: string) => {

@@ -11,7 +11,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useCallback, useId, useMemo, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { Trans, useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export interface ImportExcelFormData {
   file: File;
@@ -138,7 +138,7 @@ function useImportExcelForm() {
       file: undefined,
       overwriteExisting: false,
     },
-    resolver: zodResolver(schema),
+    resolver: zodResolver(schema) as never,
   });
 
   const FormComponent = useCallback(

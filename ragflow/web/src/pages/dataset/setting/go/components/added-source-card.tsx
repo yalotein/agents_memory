@@ -63,7 +63,6 @@ export const AddedSourceCard = (props: IAddedSourceCardProps) => {
                   'flex flex-row items-center justify-between rounded-md bg-bg-card px-2 py-1 cursor-pointer',
                 )}
                 onClick={() => {
-                  console.log('item--->', item);
                   onCheck(item);
                 }}
               >

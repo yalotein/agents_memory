@@ -18,7 +18,45 @@ import base64
 import json
 from unittest.mock import MagicMock, patch
 
-from rag.llm.sequence2txt_model import QWenSeq2txt
+import rag.llm.sequence2txt_model as sequence2txt_module
+from rag.llm.sequence2txt_model import GPTSeq2txt, QWenSeq2txt
+
+
+def test_openai_compatible_transcription_requests_verbose_timed_segments(tmp_path, monkeypatch):
+    audio_path = tmp_path / "sample.wav"
+    audio_path.write_bytes(b"RIFF-test-audio")
+    segment = type("Segment", (), {"start": 0.5, "end": 1.25, "text": " hello"})()
+    transcription = type(
+        "Transcription",
+        (),
+        {"text": "hello", "segments": [segment]},
+    )()
+    client = type(
+        "Client",
+        (),
+        {"audio": type("Audio", (), {"transcriptions": type("Transcriptions", (), {})()})()},
+    )()
+    calls = []
+    uploaded_bytes = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        uploaded_bytes.append(kwargs["file"].read())
+        return transcription
+
+    client.audio.transcriptions.create = create
+    monkeypatch.setattr(sequence2txt_module, "OpenAI", lambda **_kwargs: client)
+    model = GPTSeq2txt("test-key", "openai/whisper-1", base_url="https://openrouter.ai/api/v1")
+
+    text, token_count, segments = model.transcription_with_timestamps(str(audio_path))
+
+    assert text == "hello"
+    assert token_count > 0
+    assert segments == [segment]
+    assert calls[0]["model"] == "openai/whisper-1"
+    assert calls[0]["response_format"] == "verbose_json"
+    assert calls[0]["timestamp_granularities"] == ["segment"]
+    assert uploaded_bytes == [b"RIFF-test-audio"]
 
 
 def test_fun_asr_flash_uses_native_request_format(tmp_path):

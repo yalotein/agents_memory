@@ -44,6 +44,7 @@ export type ChatStreamState = {
   failStream(conversationId: string, pendingInput: string): void;
   consumePendingInput(conversationId: string): void;
   removeMessageById(conversationId: string, messageId: string): void;
+  truncateMessagesFrom(conversationId: string, messageId: string): void;
   endStream(conversationId: string): void;
   stopStream(conversationId: string): void;
   removeSessions(conversationIds: string[]): void;
@@ -349,6 +350,32 @@ export const useChatStreamStore = create<ChatStreamState>()(
           },
           false,
           'removeMessageById',
+        );
+      },
+
+      truncateMessagesFrom: (conversationId, messageId) => {
+        if (!conversationId) return;
+        set(
+          (state) => {
+            const previous = state.sessions[conversationId];
+            if (!previous) return state;
+            const index = previous.messages.findIndex(
+              (message) => message.id === messageId,
+            );
+            if (index < 0) return state;
+            return {
+              sessions: {
+                ...state.sessions,
+                [conversationId]: {
+                  ...previous,
+                  messages: previous.messages.slice(0, index),
+                  lastActiveAt: Date.now(),
+                },
+              },
+            };
+          },
+          false,
+          'truncateMessagesFrom',
         );
       },
 

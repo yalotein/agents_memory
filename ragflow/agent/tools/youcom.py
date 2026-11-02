@@ -38,6 +38,7 @@ YOUCOM_MAX_COUNT = 100
 # default and is never forwarded; the rest go straight into the request.
 YOUCOM_FRESHNESS_ANY = "any"
 YOUCOM_FRESHNESS_VALUES = [YOUCOM_FRESHNESS_ANY, "day", "week", "month", "year"]
+logger = logging.getLogger(__name__)
 
 
 def _search(api_key: str, params: dict, timeout_s: int = 30) -> dict:
@@ -65,7 +66,7 @@ def _freshness(value) -> str:
     if not freshness or freshness == YOUCOM_FRESHNESS_ANY:
         return ""
     if freshness not in YOUCOM_FRESHNESS_VALUES:
-        raise ValueError("Freshness {} is not supported, it should be in {}".format(freshness, YOUCOM_FRESHNESS_VALUES))
+        raise ValueError(f"Freshness {freshness} is not supported, it should be in {YOUCOM_FRESHNESS_VALUES}")
     return freshness
 
 
@@ -158,7 +159,7 @@ When searching:
 class YouComSearch(ToolBase, ABC):
     component_name = "YouComSearch"
 
-    @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", 12)))
+    @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", "12")))
     def _invoke(self, **kwargs):
         if self.check_if_canceled("YouComSearch processing"):
             return
@@ -176,18 +177,18 @@ class YouComSearch(ToolBase, ABC):
         if freshness:
             params["freshness"] = freshness
 
-        logging.info(f"YouComSearch: starting search (keyed={keyed})")
+        logger.info("YouComSearch: starting search (keyed=%s)", keyed)
         last_e = None
         attempts = self._param.max_retries + 1
         for attempt in range(attempts):
             if self.check_if_canceled("YouComSearch processing"):
-                logging.info("YouComSearch: cancelled before request")
+                logger.info("YouComSearch: cancelled before request")
                 return
 
             try:
                 data = _search(self._param.api_key, params)
                 if self.check_if_canceled("YouComSearch processing"):
-                    logging.info("YouComSearch: cancelled after request")
+                    logger.info("YouComSearch: cancelled after request")
                     return
 
                 results = _merge_sections(data.get("results") or {}, self._param.top_n)
@@ -198,16 +199,16 @@ class YouComSearch(ToolBase, ABC):
                     get_content=_result_content,
                 )
                 self.set_output("json", results)
-                logging.info(f"YouComSearch: returned {len(results)} results")
+                logger.info("YouComSearch: returned %s results", len(results))
                 return self.output("formalized_content")
-            except Exception as e:
+            except (requests.RequestException, ValueError, TypeError, AttributeError, KeyError) as e:
                 if self.check_if_canceled("YouComSearch processing"):
                     return
 
                 # Only the exception type is recorded: the query is a URL
                 # parameter here, so the requests error message contains it.
                 last_e = e
-                logging.error(f"You.com error: {type(e).__name__}")
+                logger.error("You.com error: %s", type(e).__name__)
                 if attempt < attempts - 1:
                     time.sleep(self._param.delay_after_error)
 

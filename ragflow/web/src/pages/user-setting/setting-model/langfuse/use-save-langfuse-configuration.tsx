@@ -36,7 +36,7 @@ export const useSaveLangfuseConfiguration = () => {
       }
       return ret;
     },
-    [hideSaveLangfuseConfigurationModal],
+    [hideSaveLangfuseConfigurationModal, setLangfuseConfig],
   );
 
   return {

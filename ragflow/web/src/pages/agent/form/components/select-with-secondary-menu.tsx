@@ -38,7 +38,9 @@ type Item = {
 type Option = {
   label: string;
   value: string;
-  parentLabel?: string;
+  parentLabel?: React.ReactNode;
+  type?: string;
+  icon?: React.ReactNode;
   children?: Item[];
 };
 
@@ -52,7 +54,7 @@ interface GroupedSelectWithSecondaryMenuProps {
   value?: string;
   onChange?: (value: string) => void;
   placeholder?: string;
-  types?: JsonSchemaDataType[];
+  types?: string[];
 }
 
 export function GroupedSelectWithSecondaryMenu({
@@ -67,6 +69,10 @@ export function GroupedSelectWithSecondaryMenu({
 
   const showSecondaryMenu = useShowSecondaryMenu();
   const findAgentStructuredOutputLabel = useFindAgentStructuredOutputLabel();
+  const structuredOutputTypes = types?.filter(
+    (type): type is JsonSchemaDataType =>
+      Object.values(JsonSchemaDataType).includes(type as JsonSchemaDataType),
+  );
 
   // Find the label of the selected item
   const flattenedOptions = options.flatMap((g) => g.options);
@@ -157,7 +163,7 @@ export function GroupedSelectWithSecondaryMenu({
                         key={option.value}
                         data={option}
                         click={handleSecondaryMenuClick}
-                        types={types}
+                        types={structuredOutputTypes}
                       ></StructuredOutputSecondaryMenu>
                     );
                   }

@@ -118,9 +118,8 @@ def _build_exesql(host, db_type="mysql"):
 def test_internal_host_rejected_before_connect(host):
     _fake_pymysql.dialed_host = None
     cpn = _build_exesql(host)
-    with pytest.raises(Exception) as ei:
+    with pytest.raises(ValueError, match="not allowed"):
         cpn._invoke(sql="SELECT 1")
-    assert "not allowed" in str(ei.value)
     # The SSRF guard must fire before any connection is attempted.
     assert _fake_pymysql.dialed_host is None
 
@@ -128,9 +127,8 @@ def test_internal_host_rejected_before_connect(host):
 @pytest.mark.p2
 def test_empty_host_rejected():
     cpn = _build_exesql("")
-    with pytest.raises(Exception) as ei:
+    with pytest.raises(ValueError, match="not allowed"):
         cpn._invoke(sql="SELECT 1")
-    assert "not allowed" in str(ei.value)
 
 
 @pytest.mark.p2
@@ -141,6 +139,22 @@ def test_public_host_dials_validated_ip(monkeypatch):
     _fake_pymysql.dialed_host = None
 
     cpn = _build_exesql("db.example.com")
-    with pytest.raises(Exception):
+    with pytest.raises(RuntimeError, match="connection attempted"):
         cpn._invoke(sql="SELECT 1")  # RuntimeError from the recording connect
     assert _fake_pymysql.dialed_host == "93.184.216.34"
+
+
+@pytest.mark.p2
+def test_ragflow_database_rejects_application_mysql_password(monkeypatch):
+    monkeypatch.setenv("MYSQL_PASSWORD", "configured-application-password")
+    param = _exesql_mod.ExeSQLParam()
+    param.database = "rag_flow"
+    param.username = "user"
+    param.host = "db.example.com"
+    param.password = "configured-application-password"
+    param.check_valid_value = lambda *_args: None
+    param.check_empty = lambda *_args: None
+    param.check_positive_integer = lambda *_args: None
+
+    with pytest.raises(ValueError, match="does not support database named rag_flow"):
+        param.check()

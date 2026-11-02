@@ -2,7 +2,7 @@ import { RAGFlowNodeType } from '@/interfaces/database/agent';
 import { useUpdateNodeInternals } from '@xyflow/react';
 import { get } from 'lodash';
 import { useEffect, useMemo } from 'react';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { useCreateCategorizeFormSchema } from '../../form/categorize-form/use-form-schema';
 
 export const useBuildCategorizeHandlePositions = ({

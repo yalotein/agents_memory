@@ -141,7 +141,7 @@ const TreeView = React.forwardRef<HTMLDivElement, TreeProps>(
       <div className={cn('overflow-hidden relative p-2', className)}>
         <TreeItem
           data={data}
-          ref={ref}
+          forwardedRef={ref}
           selectedItemId={selectedItemId}
           handleSelectChange={handleSelectChange}
           expandedItemIds={expandedItemIds}
@@ -164,58 +164,51 @@ type TreeItemProps = TreeProps & {
   defaultLeafIcon?: any;
 };
 
-const TreeItem = React.forwardRef<HTMLDivElement, TreeItemProps>(
-  (
-    {
-      className,
-      data,
-      selectedItemId,
-      handleSelectChange,
-      expandedItemIds,
-      expandOnRowClick = true,
-      defaultNodeIcon,
-      defaultLeafIcon,
-      ...props
-    },
-    ref,
-  ) => {
-    if (!(data instanceof Array)) {
-      data = [data];
-    }
-    return (
-      <div ref={ref} role="tree" className={className} {...props}>
-        <ul>
-          {data.map((item) => (
-            <li key={item.id}>
-              {item.hasChildren ||
-              (item.children && item.children.length > 0) ? (
-                <TreeNode
-                  item={item}
-                  selectedItemId={selectedItemId}
-                  expandedItemIds={expandedItemIds}
-                  handleSelectChange={handleSelectChange}
-                  expandOnRowClick={expandOnRowClick}
-                  defaultNodeIcon={defaultNodeIcon}
-                  defaultLeafIcon={defaultLeafIcon}
-                />
-              ) : (
-                <TreeLeaf
-                  item={item}
-                  selectedItemId={selectedItemId}
-                  handleSelectChange={handleSelectChange}
-                  defaultLeafIcon={defaultLeafIcon}
-                />
-              )}
-            </li>
-          ))}
-        </ul>
-      </div>
-    );
-  },
-);
+function TreeItem({
+  className,
+  data,
+  selectedItemId,
+  handleSelectChange,
+  expandedItemIds,
+  expandOnRowClick = true,
+  defaultNodeIcon,
+  defaultLeafIcon,
+  forwardedRef,
+  ...props
+}: TreeItemProps & { forwardedRef?: React.Ref<HTMLDivElement> }) {
+  const items = data instanceof Array ? data : [data];
+  return (
+    <div ref={forwardedRef} role="tree" className={className} {...props}>
+      <ul>
+        {items.map((item) => (
+          <li key={item.id}>
+            {item.hasChildren || (item.children && item.children.length > 0) ? (
+              <TreeNode
+                item={item}
+                selectedItemId={selectedItemId}
+                expandedItemIds={expandedItemIds}
+                handleSelectChange={handleSelectChange}
+                expandOnRowClick={expandOnRowClick}
+                defaultNodeIcon={defaultNodeIcon}
+                defaultLeafIcon={defaultLeafIcon}
+              />
+            ) : (
+              <TreeLeaf
+                item={item}
+                selectedItemId={selectedItemId}
+                handleSelectChange={handleSelectChange}
+                defaultLeafIcon={defaultLeafIcon}
+              />
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 TreeItem.displayName = 'TreeItem';
 
-const TreeNode = ({
+function TreeNode({
   item,
   handleSelectChange,
   expandedItemIds,
@@ -231,7 +224,7 @@ const TreeNode = ({
   defaultNodeIcon?: any;
   defaultLeafIcon?: any;
   expandOnRowClick?: boolean;
-}) => {
+}) {
   const [value, setValue] = React.useState(
     expandedItemIds.includes(item.id) ? [item.id] : [],
   );
@@ -329,96 +322,91 @@ const TreeNode = ({
       </AccordionPrimitive.Item>
     </AccordionPrimitive.Root>
   );
-};
+}
 
-const TreeLeaf = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement> & {
-    item: TreeDataItem;
-    selectedItemId?: string;
-    handleSelectChange: (item: TreeDataItem | undefined) => void;
-    defaultLeafIcon?: any;
-  }
->(
-  (
-    {
-      className,
-      item,
-      selectedItemId,
-      handleSelectChange,
-      defaultLeafIcon,
-      ...props
-    },
-    ref,
-  ) => {
-    return (
-      <div
-        ref={ref}
-        className={cn(
-          'ml-5 flex text-left items-center py-2 cursor-pointer before:right-1',
-          treeVariants(),
-          className,
-          selectedItemId === item.id && selectedTreeVariants(),
-        )}
-        onClick={() => {
-          handleSelectChange(item);
-          item.onClick?.();
-        }}
-        {...props}
-      >
-        <TreeIcon
-          item={item}
-          isSelected={selectedItemId === item.id}
-          default={defaultLeafIcon}
-        />
-        <TreeItemLabel item={item} />
-        <TreeActions isSelected={selectedItemId === item.id}>
-          {item.actions}
-        </TreeActions>
-      </div>
-    );
-  },
-);
+function TreeLeaf({
+  className,
+  item,
+  selectedItemId,
+  handleSelectChange,
+  defaultLeafIcon,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement> & {
+  item: TreeDataItem;
+  selectedItemId?: string;
+  handleSelectChange: (item: TreeDataItem | undefined) => void;
+  defaultLeafIcon?: any;
+}) {
+  return (
+    <div
+      className={cn(
+        'ml-5 flex text-left items-center py-2 cursor-pointer before:right-1',
+        treeVariants(),
+        className,
+        selectedItemId === item.id && selectedTreeVariants(),
+      )}
+      onClick={() => {
+        handleSelectChange(item);
+        item.onClick?.();
+      }}
+      {...props}
+    >
+      <TreeIcon
+        item={item}
+        isSelected={selectedItemId === item.id}
+        default={defaultLeafIcon}
+      />
+      <TreeItemLabel item={item} />
+      <TreeActions isSelected={selectedItemId === item.id}>
+        {item.actions}
+      </TreeActions>
+    </div>
+  );
+}
 TreeLeaf.displayName = 'TreeLeaf';
 
-const AccordionTrigger = React.forwardRef<
-  React.ElementRef<typeof AccordionPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Trigger>
->(({ className, children, ...props }, ref) => (
-  <AccordionPrimitive.Header>
-    <AccordionPrimitive.Trigger
-      ref={ref}
+function AccordionTrigger({
+  className,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Trigger>) {
+  return (
+    <AccordionPrimitive.Header>
+      <AccordionPrimitive.Trigger
+        className={cn(
+          'flex flex-1 w-full items-center py-2 transition-all first:[&[data-state=open]>svg]:rotate-90',
+          className,
+        )}
+        {...props}
+      >
+        <ChevronRight className="h-4 w-4 shrink-0 transition-transform duration-200 text-accent-foreground/50 mr-1" />
+        {children}
+      </AccordionPrimitive.Trigger>
+    </AccordionPrimitive.Header>
+  );
+}
+AccordionTrigger.displayName = AccordionPrimitive.Trigger.displayName;
+
+function AccordionContent({
+  className,
+  children,
+  ...props
+}: React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Content>) {
+  return (
+    <AccordionPrimitive.Content
       className={cn(
-        'flex flex-1 w-full items-center py-2 transition-all first:[&[data-state=open]>svg]:rotate-90',
+        'overflow-hidden text-sm transition-all data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down',
         className,
       )}
       {...props}
     >
-      <ChevronRight className="h-4 w-4 shrink-0 transition-transform duration-200 text-accent-foreground/50 mr-1" />
-      {children}
-    </AccordionPrimitive.Trigger>
-  </AccordionPrimitive.Header>
-));
-AccordionTrigger.displayName = AccordionPrimitive.Trigger.displayName;
-
-const AccordionContent = React.forwardRef<
-  React.ElementRef<typeof AccordionPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof AccordionPrimitive.Content>
->(({ className, children, ...props }, ref) => (
-  <AccordionPrimitive.Content
-    ref={ref}
-    className={cn(
-      'overflow-hidden text-sm transition-all data-[state=closed]:animate-accordion-up data-[state=open]:animate-accordion-down',
-      className,
-    )}
-    {...props}
-  >
-    <div className="pb-1 pt-0">{children}</div>
-  </AccordionPrimitive.Content>
-));
+      <div className="pb-1 pt-0">{children}</div>
+    </AccordionPrimitive.Content>
+  );
+}
 AccordionContent.displayName = AccordionPrimitive.Content.displayName;
 
-const TreeIcon = ({
+function TreeIcon({
   item,
   isOpen,
   isSelected,
@@ -428,7 +416,7 @@ const TreeIcon = ({
   isOpen?: boolean;
   isSelected?: boolean;
   default?: any;
-}) => {
+}) {
   let Icon = defaultIcon;
   if (isSelected && item.selectedIcon) {
     Icon = item.selectedIcon;
@@ -438,15 +426,15 @@ const TreeIcon = ({
     Icon = item.icon;
   }
   return Icon ? <Icon className="h-4 w-4 shrink-0 mr-2" /> : <></>;
-};
+}
 
-const TreeActions = ({
+function TreeActions({
   children,
   isSelected,
 }: {
   children: React.ReactNode;
   isSelected: boolean;
-}) => {
+}) {
   return (
     <div
       className={cn(
@@ -457,6 +445,6 @@ const TreeActions = ({
       {children}
     </div>
   );
-};
+}
 
 export { TreeView };

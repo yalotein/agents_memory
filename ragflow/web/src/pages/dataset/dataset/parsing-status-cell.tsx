@@ -42,6 +42,9 @@ const IconMap = {
   [RunningStatus.SCHEDULE]: (
     <IconFontFill name="reparse" className="text-accent-primary" />
   ),
+  [RunningStatus.QUEUED]: (
+    <IconFontFill name="play" className="text-accent-primary size-[1em]" />
+  ),
 };
 
 const ParseStatusStateMap = {
@@ -51,6 +54,7 @@ const ParseStatusStateMap = {
   [RunningStatus.DONE]: 'success',
   [RunningStatus.FAIL]: 'fail',
   [RunningStatus.SCHEDULE]: 'running',
+  [RunningStatus.QUEUED]: 'queued',
 } as const;
 
 export function ParseDropdownButton({

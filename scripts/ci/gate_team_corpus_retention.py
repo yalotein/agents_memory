@@ -58,9 +58,10 @@ Run it (from anywhere — the gate derives the repo root from its own path):
 Requirements: AGENTS_MEMORY_DSN (local admin DML seam; the gate seeds and
 cleans through the same store the CLI uses) and RAGFLOW_API_KEY (the corpus
 legs run live and the dataset cleanup needs it), plus a reachable RAGFlow at
-RAGFLOW_BASE_URL (default http://127.0.0.1:9380). When any requirement is
-missing the gate prints one `SKIP: <reason>` line and exits 0 — CI without
-the live stack stays green. A failed check exits 1.
+RAGFLOW_BASE_URL (default http://127.0.0.1:9380). A missing or unreachable
+live stack prints one `SKIP: <reason>` line and exits 0; an HTTP/API rejection
+from a configured RAGFlow target prints `FAIL` and exits 1. A failed check
+also exits 1.
 
 Cleanup contract: the harness's committed FK-safe sweep (projections first,
 memberships BEFORE membership_events, team_policies to_regclass-guarded,
@@ -96,6 +97,11 @@ DAYS = 30
 # appear inside stored chunks.
 PHRASE_A = "anachronistic gearbox torque spec"
 PHRASE_B = "brand-new sextant commissioning record"
+
+
+def _key_mint_summary(value: str) -> str:
+    """Describe a one-time minted key without putting the credential in logs."""
+    return f"present={bool(value)} expected_prefix={isinstance(value, str) and value.startswith('sk_am_')}"
 
 _parse_deadline_s = 240.0
 _parse_poll_s = 3.0
@@ -206,16 +212,53 @@ def _wait_phrase(team_key: str, phrase: str, nonce: str, *, expect: bool) -> boo
     return False
 
 
+def _workbench_verify_post_purge(team_key: str, nonce: str) -> dict[str, bool | int]:
+    """Use the real Workbench UI to verify post-purge corpus search."""
+    from playwright.sync_api import sync_playwright
+
+    base = os.environ.get("WORKBENCH_BASE_URL", "http://127.0.0.1:18080").rstrip("/")
+    chrome = os.environ.get("RAGFLOW_BROWSER_PATH", "/usr/bin/google-chrome")
+    checks: dict[str, bool | int] = {}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            executable_path=chrome, headless=True, args=["--no-sandbox"]
+        )
+        page = browser.new_page()
+        page_errors: list[str] = []
+        page.on("pageerror", lambda error: page_errors.append(type(error).__name__))
+        page.goto(f"{base}/workbench", wait_until="domcontentloaded", timeout=60_000)
+        page.locator("#access-key").fill(team_key)
+        page.get_by_role("button", name="Connect").click()
+        page.locator("#workspace").wait_for(state="visible", timeout=20_000)
+
+        page.get_by_role("button", name="Documents").click()
+        page.get_by_role("button", name="Search documents").click()
+        page.locator('[name="query"]').fill(f"{PHRASE_A} {nonce}")
+        page.get_by_role("button", name="Run").click()
+        page.get_by_text("Completed.", exact=True).wait_for(timeout=90_000)
+        result_text = page.locator("#result").inner_text()
+        result_items = page.locator("#result ul li").all_inner_texts()
+        checks["expired_marker_absent_from_workbench_search"] = all(
+            PHRASE_A not in item for item in result_items
+        )
+        checks["search_results_were_empty"] = (
+            not result_items and "No records found." in result_text
+        )
+        checks["page_errors"] = len(page_errors)
+        browser.close()
+    return checks
+
+
 GATE_CTX: H.Ctx  # set in main(); module-level so async helpers can check()
 
 
 def main() -> int:
     global GATE_CTX
 
-    skip = H.skip_reason()
-    if skip is not None:
-        print(f"SKIP: {skip}")
-        return 0
+    verdict, detail = H.preflight()
+    if verdict != "ok":
+        print(f"{verdict.upper()}: {detail}")
+        return 0 if verdict == "skip" else 1
 
     engine = sa.create_engine(to_sqlalchemy_url(os.environ[APP_DSN_ENV]))
     GATE_CTX = H.Ctx(nonce=uuid.uuid4().hex[:8], engine=engine)
@@ -255,7 +298,12 @@ def main() -> int:
             "keys", "mint", "--local", "--identity", owner_sub, "--team", team_id, "--json"
         )
         team_key = str((out or {}).get("api_key", ""))
-        H.check(ctx, "keys mint --team (owner team key)", rc == 0 and team_key.startswith("sk_am_"), err[:200])
+        H.check(
+            ctx,
+            "keys mint --team (owner team key)",
+            rc == 0 and team_key.startswith("sk_am_"),
+            _key_mint_summary(team_key),
+        )
 
         # --- corpus document A: real upload + parse + searchable -------------
         prose_a = (
@@ -339,6 +387,16 @@ def main() -> int:
             and summaries[0]["payload"].get("actor") == owner_sub
             and summaries[0]["investigation_id"] == purged_events[0]["investigation_id"],
             json.dumps(summaries)[:300],
+        )
+
+        # --- the required post-purge browser leg ----------------------------
+        ui_checks = _workbench_verify_post_purge(team_key, nonce)
+        H.check(
+            ctx, "Workbench search does not return the purged unique corpus marker",
+            ui_checks.get("expired_marker_absent_from_workbench_search") is True
+            and ui_checks.get("search_results_were_empty") is True
+            and ui_checks.get("page_errors") == 0,
+            json.dumps(ui_checks),
         )
 
         # --- corpus document B: uploaded after run 1 ------------------------

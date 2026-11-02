@@ -1,24 +1,25 @@
 """MinerU env auto-provisioning is retired in the vendored RAGFlow tree.
 
 Even when MINERU_* variables are set in the environment, no code path may
-create a MinerU provider for a tenant. This runs against the real RAGFlow
-Postgres configured in ``secrets.env`` (dev databases): it snapshots the
+create a MinerU provider for a tenant. This runs against an isolated local QA
+RAGFlow Postgres: it snapshots the
 tenant's MinerU rows, calls both env-provisioning entry points with dummy
 MINERU_* variables set, and asserts nothing came back and nothing was written.
 The upstream parser code itself stays in the tree for upstream syncs; it only
 runs when a tenant still has an explicit MinerU provider row.
 
-Skips when ``secrets.env`` is absent (fresh checkout without a DB).
+Skips unless a disposable QA DSN and explicit opt-in are supplied.
 """
 
 from __future__ import annotations
 
 import os
-import re
 import sys
 from pathlib import Path
 
 import pytest
+
+from ragflow_qa_support import disposable_ragflow_qa_target
 
 # Match how restart_ragflow.sh launches the services, so the vendored peewee
 # layer resolves the same Postgres as the running system. Must be set before
@@ -28,7 +29,6 @@ os.environ.setdefault("DOC_ENGINE", "elasticsearch")
 os.environ.setdefault("STORAGE_IMPL", "AWS_S3")
 
 ROOT = Path(__file__).resolve().parents[1]
-SECRETS = ROOT / "secrets.env"
 RAGFLOW = ROOT / "ragflow"
 
 DUMMY_ENV = {
@@ -38,31 +38,18 @@ DUMMY_ENV = {
 }
 
 
-def _secrets() -> dict[str, str]:
-    out: dict[str, str] = {}
-    for line in SECRETS.read_text().splitlines():
-        m = re.match(r"\s*([A-Za-z_]\w*)=(.*?)\s*$", line)
-        if m:
-            out[m.group(1)] = m.group(2).strip("'\"")
-    return out
+@pytest.fixture
+def ragflow_qa_target(monkeypatch):
+    return disposable_ragflow_qa_target(monkeypatch=monkeypatch)
 
 
-@pytest.fixture(scope="module")
-def tenant_id() -> str:
-    if not SECRETS.is_file():
-        pytest.skip("secrets.env not present; needs the real RAGFlow Postgres")
-    pytest.importorskip("psycopg2", reason="needs the ragflow env python")
+@pytest.fixture
+def tenant_id(ragflow_qa_target) -> str:
+    pytest.importorskip("psycopg2", reason="requires psycopg2")
     pytest.importorskip("peewee", reason="needs the vendored RAGFlow tree importable")
     import psycopg2
 
-    e = _secrets()
-    conn = psycopg2.connect(
-        host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"),
-        port=e.get("RAGFLOW_PG_PORT", "5432"),
-        user=e.get("RAGFLOW_PG_USER", "ragflow"),
-        dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"),
-        password=e["RAGFLOW_PG_PASSWORD"],
-    )
+    conn = psycopg2.connect(ragflow_qa_target["dsn"])
     try:
         with conn.cursor() as cur:
             cur.execute(
@@ -79,18 +66,11 @@ def tenant_id() -> str:
         conn.close()
 
 
-@pytest.fixture(scope="module")
-def db_conn(tenant_id):
+@pytest.fixture
+def db_conn(tenant_id, ragflow_qa_target):
     import psycopg2
 
-    e = _secrets()
-    conn = psycopg2.connect(
-        host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"),
-        port=e.get("RAGFLOW_PG_PORT", "5432"),
-        user=e.get("RAGFLOW_PG_USER", "ragflow"),
-        dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"),
-        password=e["RAGFLOW_PG_PASSWORD"],
-    )
+    conn = psycopg2.connect(ragflow_qa_target["dsn"])
     yield conn
     conn.close()
 
@@ -126,9 +106,12 @@ def _mineru_ids(conn, tenant_id: str) -> dict[str, set[str]]:
 
 
 def _drop_new_rows(conn, tenant_id: str, before: dict[str, set[str]]) -> None:
-    """Red-phase safety net: remove anything the retired path created."""
+    """Remove only new rows belonging to the tenant isolated by this test."""
     with conn.cursor() as cur:
-        cur.execute("select id from tenant_model_provider where provider_name='MinerU'")
+        cur.execute(
+            "select id from tenant_model_provider where tenant_id=%s and provider_name='MinerU'",
+            (tenant_id,),
+        )
         new_providers = {r[0] for r in cur.fetchall()} - before["tenant_model_provider"]
         for pid in new_providers:
             cur.execute("delete from tenant_model where provider_id=%s", (pid,))
@@ -147,6 +130,7 @@ def _drop_new_rows(conn, tenant_id: str, before: dict[str, set[str]]) -> None:
     conn.commit()
 
 
+@pytest.mark.ragflow
 def test_env_provisioning_creates_no_mineru_provider(tenant_id, db_conn, monkeypatch):
     for key, value in DUMMY_ENV.items():
         monkeypatch.setenv(key, value)
@@ -167,6 +151,57 @@ def test_env_provisioning_creates_no_mineru_provider(tenant_id, db_conn, monkeyp
         assert after == before, f"new MinerU rows: { {k: after[k] - before[k] for k in after} }"
     finally:
         _drop_new_rows(db_conn, tenant_id, before)
+
+
+def test_mineru_cleanup_never_deletes_another_tenants_provider():
+    class Cursor:
+        def __init__(self):
+            self.rows = []
+            self.deletes = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def execute(self, sql, params=None):
+            if sql.startswith("select id from tenant_model_provider"):
+                # Model both possible query behaviors so the assertion catches
+                # a regression that removes the tenant predicate.
+                self.rows = (
+                    [("new-current-tenant",)]
+                    if "tenant_id=%s" in sql
+                    else [("existing-other-tenant",), ("new-current-tenant",)]
+                )
+            elif sql.startswith("select llm_name from tenant_llm"):
+                self.rows = []
+            elif sql.startswith("delete from"):
+                self.deletes.append((sql, params))
+
+        def fetchall(self):
+            return self.rows
+
+    class Connection:
+        def __init__(self):
+            self.cursor_instance = Cursor()
+            self.committed = False
+
+        def cursor(self):
+            return self.cursor_instance
+
+        def commit(self):
+            self.committed = True
+
+    conn = Connection()
+    _drop_new_rows(conn, "current-tenant", {"tenant_model_provider": set(), "tenant_llm": set()})
+    provider_deletes = [
+        p
+        for sql, p in conn.cursor_instance.deletes
+        if sql == "delete from tenant_model_provider where id=%s"
+    ]
+    assert provider_deletes == [("new-current-tenant",)]
+    assert conn.committed
 
 
 def test_constants_declare_no_mineru_env_keys():

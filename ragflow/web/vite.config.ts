@@ -29,7 +29,7 @@ const inspectorBabelPlugin = (): import('vite').Plugin => ({
 type MinifyValue = boolean | 'esbuild' | 'terser';
 
 function resolveMinify(value: string | undefined): MinifyValue {
-  if (value === undefined) return 'terser';
+  if (value === undefined) return 'esbuild';
   const lower = value.toLowerCase();
   if (lower === 'false') return false;
   if (lower === 'esbuild') return 'esbuild';
@@ -142,7 +142,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
-      inspectorBabelPlugin(),
+      ...(mode === 'production' ? [] : [inspectorBabelPlugin()]),
       react(),
       viteStaticCopy({
         targets: [
@@ -153,6 +153,10 @@ export default defineConfig(({ mode }) => {
           {
             src: 'node_modules/monaco-editor/min/vs/',
             dest: './',
+          },
+          {
+            src: 'node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs',
+            dest: 'pdfjs-dist/',
           },
           {
             src: 'node_modules/pdfjs-dist/cmaps/',
@@ -171,7 +175,7 @@ export default defineConfig(({ mode }) => {
           },
         },
       }),
-      inspectorServer(),
+      ...(mode === 'production' ? [] : [inspectorServer()]),
     ],
     resolve: {
       alias: {
@@ -180,6 +184,7 @@ export default defineConfig(({ mode }) => {
       },
     },
     css: {
+      preprocessorMaxWorkers: 0,
       modules: {
         localsConvention: 'camelCase',
       },
@@ -227,6 +232,9 @@ export default defineConfig(({ mode }) => {
       assetsInlineLimit: 4096,
       experimentalMinChunkSize: 30 * 1024,
       chunkSizeWarningLimit: 1000,
+      // The gzip-size summary is only informational and can create a large
+      // transient peak after rendering chunks on memory-constrained builders.
+      reportCompressedSize: env.VITE_BUILD_REPORT_COMPRESSED_SIZE !== 'false',
       rollupOptions: {
         onwarn(warning, warn) {
           if (warning.code === 'EMPTY_BUNDLE') {
@@ -295,7 +303,7 @@ export default defineConfig(({ mode }) => {
           comments: false, // Delete comments
         },
       },
-      sourcemap: env.VITE_BUILD_SOURCEMAP !== 'false',
+      sourcemap: env.VITE_BUILD_SOURCEMAP === 'true',
       cssCodeSplit: true,
       target: 'es2015',
     },

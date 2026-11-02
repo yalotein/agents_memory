@@ -17,9 +17,14 @@ import logging
 import os
 import time
 from abc import ABC
+
 import wikipedia
-from agent.tools.base import ToolMeta, ToolParamBase, ToolBase
+
+from agent.tools.base import ToolBase, ToolMeta, ToolParamBase
 from common.connection_utils import timeout
+
+WIKIPEDIA_USER_AGENT = "RAGFlow/0.27.2 (+https://github.com/infiniflow/ragflow)"
+LOGGER = logging.getLogger(__name__)
 
 
 class WikipediaParam(ToolParamBase):
@@ -132,7 +137,7 @@ class Wikipedia(ToolBase, ABC):
 
     component_name = "Wikipedia"
 
-    @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", 60)))
+    @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", "60")))
     def _invoke(self, **kwargs):
         """Search Wikipedia for articles matching the query and return formalized content.
 
@@ -155,6 +160,7 @@ class Wikipedia(ToolBase, ABC):
                 return
 
             try:
+                wikipedia.set_user_agent(WIKIPEDIA_USER_AGENT)
                 wikipedia.set_lang(self._param.language)
                 wiki_engine = wikipedia
                 pages = []
@@ -163,13 +169,17 @@ class Wikipedia(ToolBase, ABC):
                         return
 
                     try:
-                        pages.append(wikipedia.page(p))
+                        # Search already returned a concrete title. Letting the
+                        # library auto-suggest again can silently replace valid
+                        # titles (for example, "Turing machine" -> "turning
+                        # machine") and produce an empty result set.
+                        pages.append(wikipedia.page(p, auto_suggest=False))
                     except wikipedia.exceptions.DisambiguationError as e:
-                        logging.info(f"Wikipedia disambiguation for '{p}', options: {e.options[:5]}")
+                        LOGGER.info("Wikipedia disambiguation for '%s', options: %s", p, e.options[:5])
                     except wikipedia.exceptions.PageError:
-                        logging.info(f"Wikipedia page not found: '{p}'")
-                    except Exception as e:
-                        logging.exception(f"Unexpected error fetching Wikipedia page '{p}': {e}")
+                        LOGGER.info("Wikipedia page not found: '%s'", p)
+                    except Exception:
+                        LOGGER.exception("Unexpected error fetching Wikipedia page '%s'", p)
                 self._retrieve_chunks(pages, get_title=lambda r: r.title, get_url=lambda r: r.url, get_content=lambda r: r.summary)
                 return self.output("formalized_content")
             except Exception as e:
@@ -177,7 +187,7 @@ class Wikipedia(ToolBase, ABC):
                     return
 
                 last_e = e
-                logging.exception(f"Wikipedia error: {e}")
+                LOGGER.exception("Wikipedia error")
                 time.sleep(self._param.delay_after_error)
 
         if last_e:

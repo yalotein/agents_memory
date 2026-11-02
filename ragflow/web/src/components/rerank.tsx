@@ -18,7 +18,7 @@ import { ModelTreeSelect } from '@/components/model-tree-select';
 import { useTranslate } from '@/hooks/common-hooks';
 import { prefixName } from '@/utils/form';
 import { useFormContext } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   FormControl,
   FormField,

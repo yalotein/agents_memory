@@ -20,6 +20,7 @@ import zipfile
 from io import BytesIO
 from xml.etree import ElementTree
 
+from common.safe_xml import fromstring as safe_xml_fromstring
 from .html_parser import RAGFlowHtmlParser
 
 # OPF XML namespaces
@@ -80,7 +81,7 @@ class RAGFlowEpubParser:
             return RAGFlowEpubParser._fallback_xhtml_order(zf)
 
         try:
-            container_root = ElementTree.fromstring(container_xml)
+            container_root = safe_xml_fromstring(container_xml, max_bytes=1024 * 1024)
         except ElementTree.ParseError:
             logger.warning("Failed to parse META-INF/container.xml; falling back to XHTML order.")
             return RAGFlowEpubParser._fallback_xhtml_order(zf)
@@ -103,7 +104,7 @@ class RAGFlowEpubParser:
             return RAGFlowEpubParser._fallback_xhtml_order(zf)
 
         try:
-            opf_root = ElementTree.fromstring(opf_xml)
+            opf_root = safe_xml_fromstring(opf_xml, max_bytes=1024 * 1024)
         except ElementTree.ParseError:
             logger.warning("Failed to parse OPF file '%s'; falling back to XHTML order.", opf_path)
             return RAGFlowEpubParser._fallback_xhtml_order(zf)

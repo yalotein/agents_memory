@@ -102,8 +102,13 @@ function AdminServiceStatus() {
 
   const { data: serviceDetails, error: serviceDetailsError } = useQuery({
     queryKey: ['admin/serviceDetails', itemToMakeAction?.id],
-    queryFn: async () =>
-      (await showServiceDetails(itemToMakeAction!?.id)).data.data,
+    queryFn: async () => {
+      const serviceId = itemToMakeAction?.id;
+      if (serviceId === undefined) {
+        throw new Error('A service must be selected before loading details');
+      }
+      return (await showServiceDetails(serviceId)).data.data;
+    },
     enabled: !!(itemToMakeAction && detailModalOpen),
     retry: false,
   });
@@ -244,11 +249,11 @@ function AdminServiceStatus() {
                       <RadioGroup
                         value={
                           (table
-                            .getColumn('service_type')!
+                            .getColumn('service_type')
                             ?.getFilterValue() as string) ?? ''
                         }
                         onValueChange={
-                          table.getColumn('service_type')!?.setFilterValue
+                          table.getColumn('service_type')?.setFilterValue
                         }
                       >
                         <Label className="flex items-center space-x-2">

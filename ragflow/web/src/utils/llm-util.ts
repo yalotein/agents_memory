@@ -196,9 +196,21 @@ export function isUrlInWhitelist(url: string): boolean {
 export function addTenantParams(data: any, url?: string): any {
   if (!data || typeof data !== 'object') return data;
 
-  // If URL is provided and not in whitelist, return original data
+  // Non-whitelisted APIs must not acquire resolved model IDs. An explicit
+  // clearing request still clears an already-present counterpart.
   if (url && !isUrlInWhitelist(url)) {
-    return data;
+    let cleared = data;
+    for (const [param, paired] of Object.entries(modelParamMap)) {
+      if (
+        Object.hasOwn(cleared, param) &&
+        Object.hasOwn(cleared, paired) &&
+        (cleared[param] === '' || cleared[param] == null)
+      ) {
+        if (cleared === data) cleared = { ...data };
+        cleared[paired] = null;
+      }
+    }
+    return cleared;
   }
 
   // Handle arrays

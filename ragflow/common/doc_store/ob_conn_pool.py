@@ -24,6 +24,7 @@ from pyobvector.util import ObVersion
 
 from common import settings
 from common.decorator import singleton
+from common.doc_store.config import require_explicit_password
 
 MAX_RETRIES = 6
 ATTEMPT_TIME = MAX_RETRIES
@@ -53,14 +54,14 @@ class OceanBaseConnectionPool:
             host = mysql_config.get("host", "localhost")
             port = mysql_config.get("port", 2881)
             self.username = mysql_config.get("user", "root@test")
-            self.password = mysql_config.get("password", "infini_rag_flow")
+            self.password = require_explicit_password(mysql_config, "MySQL-backed OceanBase")
             max_connections = mysql_config.get("max_connections", 300)
         else:
             logger.info("Use customized config to create OceanBase connection.")
             host = ob_config.get("host", "localhost")
             port = ob_config.get("port", 2881)
             self.username = ob_config.get("user", "root@test")
-            self.password = ob_config.get("password", "infini_rag_flow")
+            self.password = require_explicit_password(ob_config, "OceanBase")
             max_connections = ob_config.get("max_connections", 300)
 
         self.db_name = ob_config.get("db_name", "test")

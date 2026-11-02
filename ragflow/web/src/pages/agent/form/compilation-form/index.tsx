@@ -7,7 +7,7 @@ import type { TFunction } from 'i18next';
 import { memo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { initialCompilationValues } from '../../constant/pipeline';
 import { useOwnerTenantId } from '../../context';
 import { useFormChangeCallback } from '../../hooks/use-form-change-callback';

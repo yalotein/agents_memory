@@ -6,16 +6,18 @@ local RAGFlow postgres configured by scripts/secrets.sh (skipped if unreachable)
 """
 
 import json
+import os
+import re
 from pathlib import Path
 
 import pytest
 
-from common.constants import LLMType
 from api.db.joint_services import tenant_model_service as tms
 from api.db.services.tenant_model_instance_service import TenantModelInstanceService
 from api.db.services.tenant_model_provider_service import TenantModelProviderService
 from api.db.services.tenant_model_service import TenantModelService
 from common import settings
+from common.constants import LLMType
 from common.misc_utils import get_uuid
 
 FACTORIES = json.loads((Path(__file__).parents[5] / "conf/llm_factories.json").read_text())["factory_llm_infos"]
@@ -32,6 +34,14 @@ def _cleanup(tenant_id):
 
 
 def test_first_call_returns_resolvable_model(monkeypatch):
+    if os.environ.get("RAGFLOW_TEST_ALLOW_MUTATING_DB") != "1":
+        pytest.skip("requires explicit disposable RAGFlow DB opt-in")
+    database = settings.DATABASE
+    host = str(database.get("host", "")).strip().lower()
+    name = str(database.get("name", "")).strip()
+    if host not in {"localhost", "127.0.0.1", "::1"} or not re.search(r"(?:^|[_-])(qa|test)(?:$|[_-])", name, re.IGNORECASE):
+        pytest.fail("mutating Docmind DB test requires loopback and a database named with qa/test")
+
     tenant_id = get_uuid()
     monkeypatch.setattr(settings, "FACTORY_LLM_INFOS", FACTORIES, raising=False)
     monkeypatch.setenv("DOCMIND_ACCESS_KEY_ID", "test-id-not-real")

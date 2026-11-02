@@ -1,0 +1,9 @@
+RAGFlow
+Copyright (c) InfiniFlow and the RAGFlow contributors.
+
+This image contains a modified copy of RAGFlow v0.27.2. The agents_memory
+project has made local changes to the vendored source. It is not a pristine
+upstream checkout. The upstream-derived portions remain licensed under the
+Apache License, Version 2.0; see LICENSE in this directory. Third-party
+package license and copyright files are retained in the image, and the bundled
+Apache Tika distribution includes its LICENSE and NOTICE files.

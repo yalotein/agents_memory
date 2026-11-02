@@ -26,13 +26,12 @@ EXPECTED_MIGRATIONS = [
     "0006_membership_events.sql",
     "0007_team_invites.sql",
     "0008_team_policies.sql",
+    "0009_prompt_templates.sql",
 ]
 
 
 @pytest.fixture
-def installed_layout(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Path:
+def installed_layout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Simulate an installed package layout in a temp dir.
 
     Discovery must flow through the ``importlib.resources`` anchor (patched
@@ -57,14 +56,14 @@ def _write_migration(pkg: Path, name: str, body: str = "-- test\nSELECT 1;\n") -
 # ---------------------------------------------------------------------------
 
 
-def test_discover_finds_all_eight_migrations_in_order() -> None:
+def test_discover_finds_all_nine_migrations_in_order() -> None:
     found = migrate._discover()
     names = [r.name for r in found]
     assert names == EXPECTED_MIGRATIONS
     # Ordering is the apply order: lexicographic by filename, 0001 first.
     assert names == sorted(names)
     assert names[0].startswith("0001_")
-    assert names[-1].startswith("0008_")
+    assert names[-1].startswith("0009_")
     # Every discovered resource is real, readable SQL.
     for resource in found:
         assert resource.read_text().strip()

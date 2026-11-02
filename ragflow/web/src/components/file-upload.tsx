@@ -33,7 +33,7 @@ function useLazyRef<T>(fn: () => T) {
     ref.current = fn();
   }
 
-  return ref as React.RefObject<T>;
+  return ref as React.MutableRefObject<T>;
 }
 
 type Direction = 'ltr' | 'rtl';
@@ -405,6 +405,47 @@ function FileUploadRoot(props: FileUploadRootProps) {
     };
   }, [files, urlCache]);
 
+  const onFilesUpload = React.useCallback(
+    async (files: File[]) => {
+      try {
+        for (const file of files) {
+          store.dispatch({ type: 'SET_PROGRESS', file, progress: 0 });
+        }
+
+        if (onUpload) {
+          await onUpload(files, {
+            onProgress,
+            onSuccess: (file) => {
+              store.dispatch({ type: 'SET_SUCCESS', file });
+            },
+            onError: (file, error) => {
+              store.dispatch({
+                type: 'SET_ERROR',
+                file,
+                error: error.message ?? 'Upload failed',
+              });
+            },
+          });
+        } else {
+          for (const file of files) {
+            store.dispatch({ type: 'SET_SUCCESS', file });
+          }
+        }
+      } catch (error) {
+        const errorMessage =
+          error instanceof Error ? error.message : 'Upload failed';
+        for (const file of files) {
+          store.dispatch({
+            type: 'SET_ERROR',
+            file,
+            error: errorMessage,
+          });
+        }
+      }
+    },
+    [store, onUpload, onProgress],
+  );
+
   const onFilesChange = React.useCallback(
     (originalFiles: File[]) => {
       if (disabled) return;
@@ -528,6 +569,7 @@ function FileUploadRoot(props: FileUploadRootProps) {
       onAccept,
       onFileAccept,
       onUpload,
+      onFilesUpload,
       maxFiles,
       onFileValidate,
       onFileReject,
@@ -535,47 +577,6 @@ function FileUploadRoot(props: FileUploadRootProps) {
       maxSize,
       disabled,
     ],
-  );
-
-  const onFilesUpload = React.useCallback(
-    async (files: File[]) => {
-      try {
-        for (const file of files) {
-          store.dispatch({ type: 'SET_PROGRESS', file, progress: 0 });
-        }
-
-        if (onUpload) {
-          await onUpload(files, {
-            onProgress,
-            onSuccess: (file) => {
-              store.dispatch({ type: 'SET_SUCCESS', file });
-            },
-            onError: (file, error) => {
-              store.dispatch({
-                type: 'SET_ERROR',
-                file,
-                error: error.message ?? 'Upload failed',
-              });
-            },
-          });
-        } else {
-          for (const file of files) {
-            store.dispatch({ type: 'SET_SUCCESS', file });
-          }
-        }
-      } catch (error) {
-        const errorMessage =
-          error instanceof Error ? error.message : 'Upload failed';
-        for (const file of files) {
-          store.dispatch({
-            type: 'SET_ERROR',
-            file,
-            error: errorMessage,
-          });
-        }
-      }
-    },
-    [store, onUpload, onProgress],
   );
 
   const onInputChange = React.useCallback(

@@ -24,10 +24,13 @@ from datetime import date, datetime, time
 from decimal import Decimal
 
 import pandas as pd
-import pymysql
 import psycopg2
+import pymysql
 import pyodbc
-from agent.tools.base import ToolParamBase, ToolBase, ToolMeta
+import sqlglot
+from sqlglot import exp
+
+from agent.tools.base import ToolBase, ToolMeta, ToolParamBase
 from common.connection_utils import timeout
 from common.ssrf_guard import assert_host_is_safe
 
@@ -58,6 +61,38 @@ def convert_decimals(obj):
     if isinstance(obj, list):
         return [convert_decimals(item) for item in obj]
     return obj
+
+
+def validate_read_only_sql(sql: str, db_type: str) -> None:
+    """Reject SQL that is not a read-only query, including writes inside CTEs."""
+    dialects = {
+        "mysql": "mysql",
+        "mariadb": "mysql",
+        "oceanbase": "mysql",
+        "postgres": "postgres",
+        "mssql": "tsql",
+        # SQLGlot has no DB2 dialect; its generic parser still provides the
+        # AST checks below and rejects non-query statement roots.
+        "IBM DB2": None,
+        "trino": "trino",
+    }
+    if db_type not in dialects:
+        raise ValueError(f"Unsupported read-only SQL dialect: {db_type}")
+    dialect = dialects[db_type]
+
+    try:
+        statements = sqlglot.parse(sql, read=dialect)
+    except sqlglot.errors.ParseError as exc:
+        raise ValueError(f"SQL could not be validated as read-only: {exc}") from exc
+    if not statements or any(statement is None for statement in statements):
+        raise ValueError("Only read-only SQL queries are supported.")
+
+    for statement in statements:
+        if not isinstance(statement, exp.Query):
+            raise ValueError("Only read-only SQL queries are supported.")  # noqa: TRY004 - invalid SQL policy input.
+        for node in statement.walk():
+            if isinstance(node, (exp.DML, exp.DDL)) or node.args.get("into") or node.args.get("locks"):
+                raise ValueError("For security reasons, only read-only SQL queries are supported.")
 
 
 class ExeSQLParam(ToolParamBase):
@@ -92,7 +127,8 @@ class ExeSQLParam(ToolParamBase):
         if self.database == "rag_flow":
             if self.host == "ragflow-mysql":
                 raise ValueError("For the security reason, it does not support database named rag_flow.")
-            if self.password == "infini_rag_flow":
+            application_mysql_password = os.environ.get("MYSQL_PASSWORD")
+            if application_mysql_password and self.password == application_mysql_password:
                 raise ValueError("For the security reason, it does not support database named rag_flow.")
 
     def get_input_form(self) -> dict[str, dict]:
@@ -126,6 +162,13 @@ class ExeSQL(ToolBase, ABC):
             self.set_input_value(k, args[k])
         sql = self.string_format(sql, args)
 
+        try:
+            validate_read_only_sql(sql, self._param.db_type)
+        except ValueError:
+            raise
+        except Exception as e:
+            raise ValueError(f"SQL could not be validated as read-only: {e}") from e
+
         if self.check_if_canceled("ExeSQL processing"):
             return
 
@@ -139,7 +182,7 @@ class ExeSQL(ToolBase, ABC):
             safe_host = assert_host_is_safe(self._param.host)
         except ValueError as e:
             logging.warning(f"ExeSQL rejected database host {self._param.host}: {e}")
-            raise Exception(f"Database host '{self._param.host}' is not allowed: {e}")
+            raise ValueError(f"Database host '{self._param.host}' is not allowed: {e}") from e
         logging.info(f"ExeSQL validated database host {self._param.host} -> {safe_host}")
 
         sqls = sql.split(";")
@@ -268,10 +311,6 @@ class ExeSQL(ToolBase, ABC):
                 if not single_sql:
                     continue
                 single_sql = re.sub(r"\[ID:[0-9]+\]", "", single_sql)
-                if re.match(r"^(insert|update|delete)\b", single_sql, flags=re.IGNORECASE):
-                    sql_res.append({"content": "For security reasons, INSERT, UPDATE, and DELETE statements are not supported."})
-                    formalized_content.append("For security reasons, INSERT, UPDATE, and DELETE statements are not supported.")
-                    continue
                 try:
                     cursor.execute(single_sql)
                     if cursor.rowcount == 0:

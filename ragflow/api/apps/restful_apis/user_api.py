@@ -13,27 +13,26 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+import base64
+import hashlib
+import hmac
 import logging
-import string
 import os
 import re
 import secrets
+import string
 import time
 from datetime import datetime
-import base64
 
 from quart import make_response, redirect, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from api.apps import current_user, login_required, login_user, logout_user
 from api.apps.auth import get_auth_client
 from api.db import FileType, UserTenantRole
+from api.db.joint_services.tenant_model_service import ensure_tenant_model_ids_for_params
 from api.db.services.file_service import FileService
 from api.db.services.user_service import TenantService, UserService, UserTenantService
-from api.db.joint_services.tenant_model_service import ensure_tenant_model_ids_for_params
-from common.time_utils import current_timestamp, datetime_format, get_format_time
-from common.misc_utils import download_img, get_uuid
-from common.constants import RetCode
-from common.connection_utils import construct_response
 from api.utils.api_utils import (
     get_data_error_result,
     get_json_result,
@@ -41,22 +40,33 @@ from api.utils.api_utils import (
     server_error_response,
     validate_request,
 )
+from api.utils.crypt import decrypt, get_public_key
 from api.utils.nickname_validation import validate_nickname
-from api.utils.crypt import decrypt
-from rag.utils.redis_conn import REDIS_CONN
-from api.apps import login_required, current_user, login_user, logout_user
 from api.utils.web_utils import (
-    send_email_html,
-    OTP_LENGTH,
-    OTP_TTL_SECONDS,
     ATTEMPT_LIMIT,
     ATTEMPT_LOCK_SECONDS,
+    OTP_LENGTH,
+    OTP_TTL_SECONDS,
     RESEND_COOLDOWN_SECONDS,
-    otp_keys,
-    hash_code,
     captcha_key,
+    hash_code,
+    otp_keys,
+    send_email_html,
 )
 from common import settings
+from common.connection_utils import construct_response
+from common.constants import RetCode
+from common.misc_utils import download_img, get_uuid
+from common.time_utils import current_timestamp, datetime_format, get_format_time
+from rag.utils.redis_conn import REDIS_CONN
+
+
+@manager.route("/auth/public-key", methods=["GET"])  # noqa: F821
+async def get_password_public_key():
+    """Expose only this deployment's public key for browser password transport."""
+    response = await make_response(get_json_result(data={"public_key": get_public_key()}))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @manager.route("/auth/login", methods=["POST"])  # noqa: F821
@@ -96,16 +106,6 @@ async def login():
         return get_json_result(data=False, code=RetCode.AUTHENTICATION_ERROR, message="Unauthorized!")
 
     email = json_body.get("email", "")
-
-    users = UserService.query(email=email)
-    if not users:
-        logging.warning("Login failed: email not registered")
-        return get_json_result(
-            data=False,
-            code=RetCode.AUTHENTICATION_ERROR,
-            message=f"Email: {email} is not registered!",
-        )
-
     password = json_body.get("password")
     try:
         password = decrypt(password)
@@ -115,31 +115,31 @@ async def login():
 
     user = UserService.query_user(email, password)
 
-    if user and hasattr(user, "is_active") and user.is_active == "0":
+    if not user:
+        logging.warning("Login failed: invalid credentials")
+        return get_json_result(
+            data=False,
+            code=RetCode.AUTHENTICATION_ERROR,
+            message="Email or password is incorrect!",
+        )
+
+    if hasattr(user, "is_active") and user.is_active == "0":
         logging.warning("Login failed: disabled account for user_id=%s", user.id)
         return get_json_result(
             data=False,
             code=RetCode.FORBIDDEN,
             message="This account has been disabled, please contact the administrator!",
         )
-    elif user:
-        user.access_token = get_uuid()
-        login_user(user)
-        user.last_login_time = get_format_time()
-        user.update_time = current_timestamp()
-        user.update_date = datetime_format(datetime.now())
-        user.save()
-        logging.info("Login successful: user_id=%s", user.id)
-        msg = "Welcome back!"
+    user.access_token = get_uuid()
+    login_user(user)
+    user.last_login_time = get_format_time()
+    user.update_time = current_timestamp()
+    user.update_date = datetime_format(datetime.now())
+    user.save()
+    logging.info("Login successful: user_id=%s", user.id)
+    msg = "Welcome back!"
 
-        return await construct_response(data=user.to_safe_dict(for_self=True), auth=user.get_id(), message=msg)
-    else:
-        logging.warning("Login failed: wrong credentials")
-        return get_json_result(
-            data=False,
-            code=RetCode.AUTHENTICATION_ERROR,
-            message="Email and password do not match!",
-        )
+    return await construct_response(data=user.to_safe_dict(for_self=True), auth=user.get_id(), message=msg)
 
 
 @manager.route("/auth/login/channels", methods=["GET"])  # noqa: F821
@@ -475,6 +475,137 @@ def user_register(user_id, user):
     return UserService.query(email=user["email"])
 
 
+def _registration_captcha_key(email: str) -> str:
+    email_digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
+    return f"captcha:register:{email_digest}"
+
+
+def _registration_otp_keys(email: str) -> tuple[str, str, str, str]:
+    email_digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
+    prefix = f"otp:register:{email_digest}"
+    return f"{prefix}:code", f"{prefix}:attempts", f"{prefix}:last", f"{prefix}:lock"
+
+
+def _registration_verified_key(email: str) -> str:
+    email_digest = hashlib.sha256(email.encode("utf-8")).hexdigest()
+    return f"otp:register:verified:{email_digest}"
+
+
+@manager.route("/auth/register/captcha", methods=["GET"])  # noqa: F821
+async def register_get_captcha():
+    """Return a registration captcha without checking whether the email exists."""
+    if not settings.REGISTER_ENABLED:
+        return get_json_result(data=False, message="User registration is disabled!", code=RetCode.OPERATING_ERROR)
+
+    email = (request.args.get("email") or "").strip().lower()
+    if not re.match(r"^[\w\._-]+@([\w_-]+\.)+[\w-]{2,}$", email):
+        return get_json_result(data=False, code=RetCode.ARGUMENT_ERROR, message="valid email required")
+
+    allowed = string.ascii_uppercase + string.digits
+    captcha_text = "".join(secrets.choice(allowed) for _ in range(OTP_LENGTH))
+    if not REDIS_CONN.set(_registration_captcha_key(email), captcha_text, 60):
+        return get_json_result(data=False, code=RetCode.SERVER_ERROR, message="captcha unavailable")
+
+    from captcha.image import ImageCaptcha
+
+    image = ImageCaptcha(width=300, height=120, font_sizes=[50, 60, 70])
+    response = await make_response(image.generate(captcha_text).read())
+    response.headers.set("Content-Type", "image/jpeg")
+    response.headers.set("Cache-Control", "no-store")
+    return response
+
+
+@manager.route("/auth/register/otp", methods=["POST"])  # noqa: F821
+async def register_send_otp():
+    """Send a registration code for any syntactically valid address, without account lookups."""
+    if not settings.REGISTER_ENABLED:
+        return get_json_result(data=False, message="User registration is disabled!", code=RetCode.OPERATING_ERROR)
+
+    req = await get_request_json()
+    email = (req.get("email") or "").strip().lower()
+    captcha = (req.get("captcha") or "").strip()
+    if not re.match(r"^[\w\._-]+@([\w_-]+\.)+[\w-]{2,}$", email) or not captcha:
+        return get_json_result(data=False, code=RetCode.ARGUMENT_ERROR, message="valid email and captcha required")
+
+    captcha_key = _registration_captcha_key(email)
+    stored_captcha = REDIS_CONN.get(captcha_key)
+    REDIS_CONN.delete(captcha_key)
+    if not stored_captcha or not hmac.compare_digest(str(stored_captcha).strip().upper(), captcha.upper()):
+        return get_json_result(data=False, code=RetCode.AUTHENTICATION_ERROR, message="invalid or expired captcha")
+
+    k_code, k_attempts, k_last, k_lock = _registration_otp_keys(email)
+    now = int(time.time())
+    if REDIS_CONN.get(k_lock):
+        return get_json_result(data=False, code=RetCode.NOT_EFFECTIVE, message="too many attempts, try later")
+    if not REDIS_CONN.set_if_absent(k_last, now, RESEND_COOLDOWN_SECONDS):
+        return get_json_result(data=False, code=RetCode.NOT_EFFECTIVE, message="please wait before requesting another code")
+
+    otp = "".join(secrets.choice(string.ascii_uppercase + string.digits) for _ in range(6))
+    salt = os.urandom(16)
+    if not REDIS_CONN.set(k_code, f"{hash_code(otp, salt)}:{salt.hex()}", OTP_TTL_SECONDS):
+        REDIS_CONN.delete(k_last)
+        return get_json_result(data=False, code=RetCode.SERVER_ERROR, message="verification code unavailable")
+    if not REDIS_CONN.set(k_attempts, 0, OTP_TTL_SECONDS):
+        REDIS_CONN.delete(k_code)
+        REDIS_CONN.delete(k_last)
+        return get_json_result(data=False, code=RetCode.SERVER_ERROR, message="verification state unavailable")
+    REDIS_CONN.delete(k_lock)
+
+    try:
+        await send_email_html(
+            subject="Your registration verification code",
+            to_email=email,
+            template_key="registration_code",
+            code=otp,
+            ttl_min=OTP_TTL_SECONDS // 60,
+        )
+    except Exception:
+        REDIS_CONN.delete(k_code)
+        REDIS_CONN.delete(k_attempts)
+        REDIS_CONN.delete(k_last)
+        logging.exception("Registration verification email delivery failed")
+        return get_json_result(data=False, code=RetCode.SERVER_ERROR, message="failed to send verification email")
+
+    return get_json_result(data=True, code=RetCode.SUCCESS, message="If the address can be registered, a verification code has been sent.")
+
+
+@manager.route("/auth/register/otp/verify", methods=["POST"])  # noqa: F821
+async def register_verify_otp():
+    """Verify a registration email code and grant one short-lived registration permit."""
+    if not settings.REGISTER_ENABLED:
+        return get_json_result(data=False, message="User registration is disabled!", code=RetCode.OPERATING_ERROR)
+
+    req = await get_request_json()
+    email = (req.get("email") or "").strip().lower()
+    otp = (req.get("otp") or "").strip().upper()
+    if not re.match(r"^[\w\._-]+@([\w_-]+\.)+[\w-]{2,}$", email) or not re.fullmatch(r"[A-Z0-9]{6}", otp):
+        return get_json_result(data=False, code=RetCode.ARGUMENT_ERROR, message="valid email and code required")
+
+    k_code, k_attempts, k_last, k_lock = _registration_otp_keys(email)
+    if REDIS_CONN.get(k_lock):
+        return get_json_result(data=False, code=RetCode.NOT_EFFECTIVE, message="too many attempts, try later")
+    stored = REDIS_CONN.get(k_code)
+    try:
+        stored_hash, salt_hex = str(stored or "").split(":", 1)
+        salt = bytes.fromhex(salt_hex)
+    except (ValueError, TypeError):
+        return get_json_result(data=False, code=RetCode.AUTHENTICATION_ERROR, message="invalid or expired verification code")
+
+    if not hmac.compare_digest(hash_code(otp, salt), stored_hash):
+        attempts = REDIS_CONN.incrby(k_attempts, 1)
+        if attempts >= ATTEMPT_LIMIT:
+            REDIS_CONN.set(k_lock, int(time.time()), ATTEMPT_LOCK_SECONDS)
+        return get_json_result(data=False, code=RetCode.AUTHENTICATION_ERROR, message="invalid or expired verification code")
+
+    REDIS_CONN.delete(k_code)
+    REDIS_CONN.delete(k_attempts)
+    REDIS_CONN.delete(k_last)
+    REDIS_CONN.delete(k_lock)
+    if not REDIS_CONN.set(_registration_verified_key(email), "1", OTP_TTL_SECONDS):
+        return get_json_result(data=False, code=RetCode.SERVER_ERROR, message="verification state unavailable")
+    return get_json_result(data=True, code=RetCode.SUCCESS, message="email verified")
+
+
 @manager.route("/users", methods=["POST"])  # noqa: F821
 @validate_request("nickname", "email", "password")
 async def user_add():
@@ -515,7 +646,7 @@ async def user_add():
         )
 
     req = await get_request_json()
-    email_address = req["email"]
+    email_address = (req["email"] or "").strip().lower()
 
     # Validate the email address
     if not re.match(r"^[\w\._-]+@([\w_-]+\.)+[\w-]{2,}$", email_address):
@@ -525,20 +656,29 @@ async def user_add():
             code=RetCode.OPERATING_ERROR,
         )
 
-    # Check if the email address is already used
-    if UserService.query(email=email_address):
-        return get_json_result(
-            data=False,
-            message=f"Email: {email_address} has already registered!",
-            code=RetCode.OPERATING_ERROR,
-        )
-
-    # Construct user info data
     nickname = req["nickname"]
     error_message, error_code = validate_nickname(nickname)
     if error_message:
         return get_json_result(data=False, message=error_message, code=error_code)
     nickname = nickname.strip()
+
+    # A mailbox proof is required before any account lookup or creation. This
+    # prevents both address enumeration and registration of an unowned address.
+    if not REDIS_CONN.delete_if_equal(_registration_verified_key(email_address), "1"):
+        return get_json_result(
+            data=False,
+            message="Email verification is required or has expired.",
+            code=RetCode.OPERATING_ERROR,
+        )
+
+    # Only a user who proved control of the mailbox can learn whether it is
+    # already registered. Keep the response generic for clients and logs.
+    if UserService.query(email=email_address):
+        return get_json_result(
+            data=False,
+            message="Unable to create account. Sign in if you already have an account.",
+            code=RetCode.OPERATING_ERROR,
+        )
 
     user_dict = {
         "access_token": get_uuid(),
@@ -554,9 +694,9 @@ async def user_add():
     try:
         users = user_register(user_id, user_dict)
         if not users:
-            raise Exception(f"Fail to register {email_address}.")
+            raise RuntimeError("user creation returned no record")
         if len(users) > 1:
-            raise Exception(f"Same email: {email_address} exists!")
+            raise RuntimeError("user creation returned duplicate records")
         user = users[0]
         login_user(user)
         return await construct_response(
@@ -564,12 +704,12 @@ async def user_add():
             auth=user.get_id(),
             message=f"{nickname}, welcome aboard!",
         )
-    except Exception as e:
+    except Exception:
         rollback_user_registration(user_id)
-        logging.exception(e)
+        logging.exception("User registration failed")
         return get_json_result(
             data=False,
-            message=f"User registration failure, error: {str(e)}",
+            message="Registration could not be completed.",
             code=RetCode.EXCEPTION_ERROR,
         )
 

@@ -278,3 +278,11 @@ def test_db_type_and_doc_engine_gaussdb_use_separate_configs(monkeypatch):
     assert settings.GAUSSDB["host"] == "doc.example"
     assert settings.GAUSSDB["database"] == "doc_db"
     assert settings.docStoreConn.pool is settings.msgStoreConn.pool
+
+
+def test_gaussdb_metadata_requires_explicit_password(monkeypatch):
+    settings = _import_settings(monkeypatch)
+    monkeypatch.delenv("GAUSSDB_METADATA_PASSWORD", raising=False)
+
+    with pytest.raises(ValueError, match="GAUSSDB_METADATA_PASSWORD must be set"):
+        settings._gaussdb_env_config()

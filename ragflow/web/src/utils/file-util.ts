@@ -241,7 +241,7 @@ export const downloadJsonFile = async (
 // property iteration order is implementation-defined in JS, and
 // React Flow nodes carry fields in a stable order today but we
 // don't want to depend on that.
-const sortKeysDeep = (value: any): any => {
+function sortKeysDeep(value: any): any {
   if (Array.isArray(value)) {
     return value.map(sortKeysDeep);
   }
@@ -258,7 +258,7 @@ const sortKeysDeep = (value: any): any => {
       }, {});
   }
   return value;
-};
+}
 
 export function transformBase64ToFileWithPreview(
   dataUrl: string,

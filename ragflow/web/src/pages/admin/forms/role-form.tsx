@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQuery } from '@tanstack/react-query';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -188,7 +188,7 @@ function useCreateRoleForm(props?: {
       },
       props?.defaultValues,
     ),
-    resolver: zodResolver(schema),
+    resolver: zodResolver(schema) as never,
   });
 
   const FormComponent = useCallback(

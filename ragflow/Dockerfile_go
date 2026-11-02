@@ -5,10 +5,8 @@ SHELL ["/bin/bash", "-c"]
 
 ARG NEED_MIRROR=0
 
-#Optional parameter
-#If set NEED_MIRROR=1, and set GITEE_TOKEN="xxxxx" , donwload source from gitee.
-#If don't set GITEE_TOKEN , download from github
-ARG GITEE_TOKEN
+# Optional BuildKit secret `gitee_token` is used only with NEED_MIRROR=1.
+# Supply it as `--secret id=gitee_token,env=GITEE_TOKEN` when using the Gitee mirror.
 
 WORKDIR /ragflow
 
@@ -74,12 +72,16 @@ RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
 #   opencc  - Traditional/Simplified Chinese conversion
 #   wordnet - WordNet resources
 RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
+    --mount=type=secret,id=gitee_token,required=false \
     apt-get update && \
     apt-get install -y --no-install-recommends git && \
     mkdir -p /usr/share/infinity/resource && \
     if [ "$NEED_MIRROR" == "1" ]; then \
-        if [ -n "$GITEE_TOKEN" ]; then \
-            git clone --depth 1 --single-branch "https://oauth2:${GITEE_TOKEN}@gitee.com/infiniflow/resource" /tmp/resource; \
+        if [ -s /run/secrets/gitee_token ]; then \
+            printf '%s\n' '#!/bin/sh' 'case "$1" in *Username*) printf "%s\\n" oauth2 ;; *) cat /run/secrets/gitee_token ;; esac' > /tmp/gitee-askpass && \
+            chmod 700 /tmp/gitee-askpass && \
+            GIT_ASKPASS=/tmp/gitee-askpass GIT_TERMINAL_PROMPT=0 git clone --depth 1 --single-branch https://gitee.com/infiniflow/resource /tmp/resource && \
+            rm -f /tmp/gitee-askpass; \
         else \
             git clone --depth 1 --single-branch https://github.com/infiniflow/resource.git /tmp/resource; \
         fi; \
@@ -116,25 +118,29 @@ USER root
 
 WORKDIR /ragflow
 
+# Allow constrained QA/build workers to cap the frontend compiler heap without
+# editing the Dockerfile. Production builds retain the historical 8 GiB default.
+ARG WEB_BUILD_MAX_OLD_SPACE_SIZE=8192
+
 
 # Install frontend dependencies — depends only on package manifests so
 # web source / docs changes don't invalidate this layer.
 COPY web/package.json web/package-lock.json web/.npmrc ./web/
 RUN --mount=type=cache,id=ragflow_npm,target=/root/.npm,sharing=locked \
-    cd web && NODE_OPTIONS="--max-old-space-size=8192" npm install
+    cd web && NODE_OPTIONS="--max-old-space-size=${WEB_BUILD_MAX_OLD_SPACE_SIZE}" npm install
 
 # Copy full web source and docs for the frontend build.
 COPY web web
 COPY docs docs
 RUN --mount=type=cache,id=ragflow_npm,target=/root/.npm,sharing=locked \
-    cd web && NODE_OPTIONS="--max-old-space-size=8192" VITE_BUILD_SOURCEMAP=false VITE_MINIFY=esbuild npm run build
+    cd web && NODE_OPTIONS="--max-old-space-size=${WEB_BUILD_MAX_OLD_SPACE_SIZE}" VITE_BUILD_SOURCEMAP=false VITE_MINIFY=esbuild npm run build
 
-# Stamp the build version into /ragflow/VERSION. Requires git, which must be
-# preinstalled in the github_action_runner base image (the former apt-get install
-# git step was removed), and the host .git tree bound in at build time.
-RUN --mount=type=bind,source=.git,target=/ragflow/.git \
-    version_info=$(git describe --tags --match=v* --first-parent --always) && \
-    echo "$version_info" > /ragflow/VERSION
+# Stamp the build version into /ragflow/VERSION. The caller derives this from
+# its checkout and passes it explicitly so builds also work when the Docker
+# context is a source subtree or .git is excluded by .dockerignore.
+ARG RAGFLOW_BUILD_VERSION
+RUN test -n "${RAGFLOW_BUILD_VERSION}" && \
+    printf '%s\n' "${RAGFLOW_BUILD_VERSION}" > /ragflow/VERSION
 
 
 
@@ -160,6 +166,26 @@ COPY internal internal
 COPY cmd cmd
 COPY build.sh ./
 
+# The shared github_action_runner image may carry a newer office_oxide than
+# this source tree pins. Do not let build.sh copy that unverified system cache
+# into HOME: the version check below is intentional because newer releases can
+# change legacy PPT extraction behavior. Seed the exact pinned archive first;
+# build.sh then sees the verified user cache and skips the stale system copy.
+RUN set -eux; \
+    office_prefix="${HOME}/ragflow-native-libs/office_oxide"; \
+    office_lib="${office_prefix}/lib/liboffice_oxide.a"; \
+    if [ ! -f "${office_lib}" ] || ! strings "${office_lib}" 2>/dev/null | grep -Fxq "0.1.9"; then \
+        rm -rf "${office_prefix}"; \
+        mkdir -p "${office_prefix}"; \
+        curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL \
+            "https://github.com/yfedoseev/office_oxide/releases/download/v0.1.9/native-linux-x86_64.tar.gz" \
+            -o /tmp/office_oxide-linux-x86_64.tar.gz; \
+        tar -xzf /tmp/office_oxide-linux-x86_64.tar.gz -C "${office_prefix}"; \
+        rm -f /tmp/office_oxide-linux-x86_64.tar.gz; \
+    fi; \
+    test -f "${office_lib}"; \
+    strings "${office_lib}" | grep -Fx "0.1.9"
+
 # ONNX Runtime static archives: build.sh's _seed_from_system looks for the ORT
 # static libs under ONNXRUNTIME_STATIC_PREFIX (default ~/ragflow-native-libs/onnxruntime).
 # The github_action_runner base image pre-bakes them at /opt/ragflow-native-libs,
@@ -173,6 +199,11 @@ ARG ORT_VERSION=1.23.2
 RUN set -eux; \
     mkdir -p "${HOME}/ragflow-native-libs/onnxruntime"; \
     cp -rn /opt/ragflow-native-libs/onnxruntime/* "${HOME}/ragflow-native-libs/onnxruntime/"; \
+    find "${HOME}/ragflow-native-libs/onnxruntime/static_lib" \
+        -mindepth 1 -maxdepth 1 -type d \
+        -name 'onnxruntime-linux-x64-static_lib-*-glibc2_28' \
+        ! -name "onnxruntime-linux-x64-static_lib-${ORT_VERSION}-glibc2_28" \
+        -exec rm -rf {} +; \
     find "${HOME}/ragflow-native-libs/onnxruntime/static_lib" -name '*.a' | head -5
 
 RUN git config --global safe.directory "*" && \

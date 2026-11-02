@@ -4,12 +4,19 @@ import { ComponentParams, IChunk } from '../../interface';
 import { parserKeyMap } from './json-parser';
 
 export interface FormatPreserveEditorProps {
-  initialValue: {
-    key: keyof typeof parserKeyMap | 'text' | 'html';
-    type: string;
-    value: Array<{ [key: string]: string }>;
-    params: ComponentParams;
-  };
+  initialValue:
+    | {
+        key: keyof typeof parserKeyMap;
+        type: string;
+        value: Array<{ [key: string]: string }>;
+        params: ComponentParams;
+      }
+    | {
+        key: 'text' | 'html';
+        type: string;
+        value: string;
+        params: ComponentParams;
+      };
   onSave: (value: any) => void;
   className?: string;
   isSelect?: boolean;

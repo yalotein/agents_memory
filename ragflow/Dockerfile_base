@@ -4,8 +4,7 @@ USER root
 SHELL ["/bin/bash", "-c"]
 
 ARG NEED_MIRROR=1
-# if set NEED_MIRROR=1, need to set  docker build --build-arg GITEE_TOKEN="xxxxx"  when build base image, otherwise set NEED_MIRROR=0
-ARG GITEE_TOKEN=""
+# Supply optional BuildKit secret `gitee_token` with `--secret id=gitee_token,env=GITEE_TOKEN` when using the Gitee mirror.
 
 WORKDIR /ragflow
 
@@ -21,16 +20,18 @@ RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/huggingface.co
 # This is the only way to run python-tika without internet access. Without this set, the default is to check the tika version and pull latest every time from Apache.
 RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/,target=/deps \
     cp -r /deps/nltk_data /root/ && \
-    cp /deps/tika-server-standard-3.3.0.jar /deps/tika-server-standard-3.3.0.jar.md5 /ragflow/ && \
+    cp -r /deps/tika-server-standard-4.1.0 /ragflow/ && \
     cp /deps/cl100k_base.tiktoken /ragflow/9b5ad71b2ce5302211f9c61530b329a4922fc6a4
 
-ENV TIKA_SERVER_JAR="file:///ragflow/tika-server-standard-3.3.0.jar"
+ENV TIKA_PATH="/ragflow/tika-server-standard-4.1.0"
+ENV TIKA_SERVER_JAR="file:///ragflow/tika-server-standard-4.1.0/tika-server-standard.jar"
+ENV TIKA_SERVER_CLASSPATH="/ragflow/tika-server-standard-4.1.0/lib/*"
 ENV DEBIAN_FRONTEND=noninteractive
 
 # Setup apt
 # Python package and implicit dependencies:
 # opencv-python: libglib2.0-0 libglx-mesa0 libgl1
-# python-pptx:   default-jdk                              tika-server-standard-3.3.0.jar
+# python-pptx:   default-jdk                              tika-server-standard-4.1.0.zip
 # selenium:      libatk-bridge2.0-0                       chrome-linux64-121-0-6167-85
 # Building C extensions: libpython3-dev libgtk-4-1 libnss3 xdg-utils libgbm-dev
 RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
@@ -53,12 +54,14 @@ RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
     fonts-freefont-ttf fonts-noto-cjk postgresql-client
 
 # Download resource from GitHub to /usr/share/infinity
-RUN --mount=type=secret,id=gitee_token \
+RUN --mount=type=secret,id=gitee_token,required=false \
     mkdir -p /usr/share/infinity/resource && \
     if [ "$NEED_MIRROR" == "1" ]; then \
-
-        if [ -n "$GITEE_TOKEN" ]; then \
-            git clone --depth 1 --single-branch "https://oauth2:${GITEE_TOKEN}@gitee.com/infiniflow/resource" /tmp/resource; \
+        if [ -s /run/secrets/gitee_token ]; then \
+            printf '%s\n' '#!/bin/sh' 'case "$1" in *Username*) printf "%s\\n" oauth2 ;; *) cat /run/secrets/gitee_token ;; esac' > /tmp/gitee-askpass && \
+            chmod 700 /tmp/gitee-askpass && \
+            GIT_ASKPASS=/tmp/gitee-askpass GIT_TERMINAL_PROMPT=0 git clone --depth 1 --single-branch https://gitee.com/infiniflow/resource /tmp/resource && \
+            rm -f /tmp/gitee-askpass; \
         else \
             git clone --depth 1 --single-branch https://github.com/infiniflow/resource.git /tmp/resource; \
         fi; \
@@ -147,6 +150,12 @@ RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/,target=/deps 
 # Add msssql ODBC driver
 # macOS ARM64 environment, install msodbcsql18.
 # general x86_64 environment, install msodbcsql17.
+# Ubuntu's dpkg filters /usr/share/doc by default. Keep the Microsoft EULA
+# in the final image so the shipped driver carries its license notice.
+RUN printf '%s\n' \
+        'path-include=/usr/share/doc/msodbcsql17/LICENSE.txt' \
+        'path-include=/usr/share/doc/msodbcsql18/LICENSE.txt' \
+        >> /etc/dpkg/dpkg.cfg.d/excludes
 RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
     curl https://packages.microsoft.com/keys/microsoft.asc | apt-key add - && \
     curl https://packages.microsoft.com/config/ubuntu/22.04/prod.list > /etc/apt/sources.list.d/mssql-release.list && \
@@ -173,13 +182,6 @@ RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/chromedriver-l
     unzip -j /chromedriver-linux64.zip chromedriver-linux64/chromedriver && \
     mv chromedriver /usr/local/bin/ && \
     rm -f /usr/bin/google-chrome
-
-RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/,target=/deps \
-    if [ "$(uname -m)" = "x86_64" ]; then \
-        dpkg -i /deps/libssl1.1_1.1.1f-1ubuntu2_amd64.deb; \
-    elif [ "$(uname -m)" = "aarch64" ]; then \
-        dpkg -i /deps/libssl1.1_1.1.1f-1ubuntu2_arm64.deb; \
-    fi
 
 # Configure pip to use mirrors if needed
 RUN mkdir -p /root/.config/pip \

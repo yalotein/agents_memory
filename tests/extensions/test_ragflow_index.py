@@ -76,9 +76,7 @@ class TestNoOpPath:
 class TestEnvResolution:
     """Tests that from_env() correctly resolves the real vs. no-op path."""
 
-    def test_from_env_with_key_returns_real_instance(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_from_env_with_key_returns_real_instance(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """When RAGFLOW_API_KEY is present, from_env() yields a real instance."""
         monkeypatch.setenv("RAGFLOW_API_KEY", "sk-test-key")
         monkeypatch.setenv("RAGFLOW_API_URL", "http://localhost:9380")
@@ -86,9 +84,7 @@ class TestEnvResolution:
         idx = ragflow_index.RagflowIndex.from_env()
         assert idx.is_noop is False
 
-    def test_from_env_with_key_uses_default_url(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_from_env_with_key_uses_default_url(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """When only RAGFLOW_API_KEY is set, a default URL is used."""
         monkeypatch.setenv("RAGFLOW_API_KEY", "sk-test-key")
         monkeypatch.delenv("RAGFLOW_API_URL", raising=False)
@@ -202,11 +198,17 @@ class TestUpsertMemoryHttpx:
                 ],
             )
             # upload
-            .script("POST", "/datasets/ds-1/documents", [_Resp({"code": 0, "data": [{"id": "doc-1"}]})])
+            .script(
+                "POST", "/datasets/ds-1/documents", [_Resp({"code": 0, "data": [{"id": "doc-1"}]})]
+            )
             # meta_fields
             .script("PUT", "/datasets/ds-1/documents/doc-1", [_Resp({"code": 0, "data": True})])
             # parse trigger
-            .script("POST", "/datasets/ds-1/documents/parse", [_Resp({"code": 0, "data": {"success_count": 1}})])
+            .script(
+                "POST",
+                "/datasets/ds-1/documents/parse",
+                [_Resp({"code": 0, "data": {"success_count": 1}})],
+            )
         )
         idx = _make_httpx_index(fake)
 
@@ -216,6 +218,63 @@ class TestUpsertMemoryHttpx:
         assert len(parse_calls) == 1, f"expected exactly one parse trigger, calls={fake.calls}"
         assert parse_calls[0][2]["json"] == {"document_ids": ["doc-1"]}
 
+
+class TestCorpusSearchHttpx:
+    def test_corpus_retrieval_uses_server_resolved_tenant_dataset_without_memory_filter(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls = []
+
+        def post(url, **kwargs):
+            calls.append((url, kwargs))
+            return _Resp(
+                {
+                    "code": 0,
+                    "data": {
+                        "chunks": [
+                            {
+                                "document_keyword": "policy.pdf",
+                                "document_id": "doc-1",
+                                "dataset_id": "ds-team",
+                                "content": "Policy evidence",
+                                "similarity": 0.9,
+                                "document_metadata": {},
+                            },
+                            {
+                                "document_keyword": "memory.txt",
+                                "document_id": "mem-1",
+                                "dataset_id": "ds-team",
+                                "content": "Other thread memory",
+                                "similarity": 0.8,
+                                "document_metadata": {
+                                    "wedge_tenant": "team-1",
+                                    "event_id": "evt-1",
+                                },
+                            },
+                        ]
+                    },
+                }
+            )
+
+        monkeypatch.setattr(ragflow_index._httpx, "post", post)
+        idx = ragflow_index.RagflowIndex(api_key="sk-test", base_url="http://ragflow.test")
+        idx._datasets["team-1"] = "ds-team"
+
+        result = idx.search_corpus("team-1", "policy question", top_k=3)
+
+        assert result["degraded"] is False
+        assert result["results"][0]["source_ref"] == "policy.pdf"
+        assert result["results"][0]["document_id"] == "doc-1"
+        assert len(result["results"]) == 1
+        assert calls[0][0] == "http://ragflow.test/api/v1/retrieval"
+        assert calls[0][1]["json"]["dataset_ids"] == ["ds-team"]
+        assert calls[0][1]["json"]["include_metadata"] is True
+
+    def test_corpus_retrieval_rejects_empty_tenant(self) -> None:
+        idx = _make_httpx_index(_FakeClient())
+        with pytest.raises(ValueError, match="tenant"):
+            idx.search_corpus("", "question")
+
     def test_upsert_returns_false_when_parse_trigger_rejected(self) -> None:
         fake = (
             _FakeClient()
@@ -223,7 +282,9 @@ class TestUpsertMemoryHttpx:
             .script("GET", "/datasets", [_Resp({"code": 0, "data": []})])
             .script("POST", "/datasets", [_Resp({"code": 0, "data": {"id": "ds-1"}})])
             .script("GET", "/datasets/ds-1/documents", [_Resp({"code": 0, "data": {"docs": []}})])
-            .script("POST", "/datasets/ds-1/documents", [_Resp({"code": 0, "data": [{"id": "doc-1"}]})])
+            .script(
+                "POST", "/datasets/ds-1/documents", [_Resp({"code": 0, "data": [{"id": "doc-1"}]})]
+            )
             .script("PUT", "/datasets/ds-1/documents/doc-1", [_Resp({"code": 0, "data": True})])
             .script(
                 "POST",

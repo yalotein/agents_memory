@@ -27,7 +27,7 @@ const JsonSchemaEditor: FC<JsonSchemaEditorProps> = ({
 }) => {
   // Handle schema changes and propagate to parent if needed
   const handleSchemaChange = (newSchema: JSONSchema) => {
-    setSchema(newSchema);
+    setSchema?.(newSchema);
   };
 
   const t = useTranslation();
@@ -46,13 +46,6 @@ const JsonSchemaEditor: FC<JsonSchemaEditorProps> = ({
     ? 'fixed inset-0 z-50 bg-background'
     : '';
 
-  const handleMouseDown = (e: ReactMouseEvent) => {
-    e.preventDefault();
-    isDraggingRef.current = true;
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
-  };
-
   const handleMouseMove = (e: MouseEvent) => {
     if (!isDraggingRef.current || !containerRef.current) return;
 
@@ -70,6 +63,13 @@ const JsonSchemaEditor: FC<JsonSchemaEditorProps> = ({
     isDraggingRef.current = false;
     document.removeEventListener('mousemove', handleMouseMove);
     document.removeEventListener('mouseup', handleMouseUp);
+  };
+
+  const handleMouseDown = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    isDraggingRef.current = true;
+    document.addEventListener('mousemove', handleMouseMove);
+    document.addEventListener('mouseup', handleMouseUp);
   };
 
   return (

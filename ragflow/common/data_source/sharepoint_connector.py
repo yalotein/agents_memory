@@ -18,7 +18,7 @@ from typing import Any, Generator
 import msal
 from office365.graph_client import GraphClient
 
-from common.data_source.config import INDEX_BATCH_SIZE
+from common.data_source.config import INDEX_BATCH_SIZE, DocumentSource
 from common.data_source.exceptions import (
     ConnectorMissingCredentialError,
     ConnectorValidationError,
@@ -175,7 +175,7 @@ class SharePointConnector(CheckpointedConnectorWithPermSync, SlimConnectorWithPe
 
         return Document(
             id=self._composite_doc_id(drive_id, drive_item),
-            source="sharepoint",
+            source=DocumentSource.SHAREPOINT,
             semantic_identifier=name,
             extension=extension,
             blob=blob,

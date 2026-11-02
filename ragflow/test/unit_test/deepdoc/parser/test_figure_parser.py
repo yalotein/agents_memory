@@ -66,6 +66,15 @@ def _load_figure_parser(monkeypatch):
         "common.constants",
         LLMType=SimpleNamespace(VISION="vision"),
     )
+
+    class TaskCanceledException(Exception):
+        pass
+
+    _module(
+        monkeypatch,
+        "common.exceptions",
+        TaskCanceledException=TaskCanceledException,
+    )
     _module(
         monkeypatch,
         "api.db.services.llm_service",

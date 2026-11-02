@@ -1,13 +1,15 @@
-"""check_tenant_models.py against the real local RAGFlow Postgres.
+"""check_tenant_models.py against an explicitly provisioned local QA database.
 
 Every row is inserted inside one transaction that is always rolled back, so
-the database is never changed. Skipped when secrets.env or the DB is absent.
+the database is never changed. Skipped unless an isolated QA DSN and explicit
+opt-in are supplied; ``secrets.env`` is not a writable test target.
 """
 
 from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import uuid
 
 import pytest
@@ -25,13 +27,17 @@ STALE_EMBD = "qwen/qwen3-embedding-4b@OpenRouter"  # the remote's dangling id
 
 @pytest.fixture()
 def cur():
-    secrets = os.path.join(os.path.dirname(__file__), "..", "secrets.env")
-    if not os.path.exists(secrets):
-        pytest.skip("secrets.env not present")
-    try:
-        conn = ctm.connect(ctm.load_env(secrets))
-    except Exception as exc:  # no psycopg2 / DB down
-        pytest.skip(f"RAGFlow Postgres unavailable: {type(exc).__name__}")
+    dsn = os.environ.get("AGENTS_MEMORY_TEST_RAGFLOW_DSN", "").strip()
+    if os.environ.get("AGENTS_MEMORY_ALLOW_MUTATING_RAGFLOW_TESTS") != "1" or not dsn:
+        pytest.skip("requires explicit disposable RAGFlow QA DSN and opt-in")
+    import psycopg2
+
+    parsed = psycopg2.extensions.parse_dsn(dsn)
+    if parsed.get("host", "127.0.0.1") not in {"localhost", "127.0.0.1"} or not re.search(
+        r"(?:^|[_-])(qa|test)(?:$|[_-])", parsed.get("dbname", ""), re.IGNORECASE
+    ):
+        pytest.fail("mutating RAGFlow tests require loopback and a database named with qa/test")
+    conn = psycopg2.connect(dsn)
     with conn.cursor() as c:
         yield c
     conn.rollback()
@@ -66,6 +72,7 @@ def test_split_model_name_matches_ragflow():
     assert ctm.split_model_name("m") == ("m", "", "")
 
 
+@pytest.mark.ragflow
 def test_detects_dangling_embd_and_stale_key_then_fixes(cur):
     tid = _seed(cur, STALE_EMBD)
     problems = ctm.check_tenant(cur, tid, ENV)
@@ -82,8 +89,9 @@ def test_detects_dangling_embd_and_stale_key_then_fixes(cur):
     assert cur.fetchone()[0] == NEW_KEY
 
 
+@pytest.mark.ragflow
 def test_empty_embd_and_json_wrapped_key(cur):
-    tid = _seed(cur, "", key='{"api_key": "%s", "is_tools": false}' % OLD_KEY)
+    tid = _seed(cur, "", key=f'{{"api_key": "{OLD_KEY}", "is_tools": false}}')
     assert any("empty" in p for p in ctm.check_tenant(cur, tid, ENV))
     assert ctm.check_tenant(cur, tid, ENV, fix=True) == []
     cur.execute("SELECT api_key FROM tenant_model_instance WHERE provider_id IN"
@@ -91,11 +99,13 @@ def test_empty_embd_and_json_wrapped_key(cur):
     assert ctm.decode_key(cur.fetchone()[0]) == NEW_KEY
 
 
+@pytest.mark.ragflow
 def test_good_tenant_has_no_problems(cur):
     tid = _seed(cur, f"{MODEL}@dashscope@{ctm.PROVIDER}", key=NEW_KEY)
     assert ctm.check_tenant(cur, tid, ENV) == []
 
 
+@pytest.mark.ragflow
 def test_provision_adds_a_tongyi_provider_for_a_tenant_without_one(cur):
     tid = _hex()
     cur.execute("INSERT INTO tenant (id, llm_id, embd_id, asr_id, img2txt_id, rerank_id, parser_ids, credit)"

@@ -8,15 +8,13 @@ import {
 import { ReactNode } from 'react';
 import { useFormContext } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { JsonSchemaDataType, VariableType } from '../../constant';
 import {
   BuildQueryVariableOptions,
   useFilterQueryVariableOptionsByTypes,
 } from '../../hooks/use-get-begin-query';
 import { GroupedSelectWithSecondaryMenu } from './select-with-secondary-menu';
 
-// Union type to support both JsonSchemaDataType and VariableType for filtering
-type QueryVariableType = JsonSchemaDataType | VariableType;
+type QueryVariableType = string;
 
 type QueryVariableProps = {
   name?: string;

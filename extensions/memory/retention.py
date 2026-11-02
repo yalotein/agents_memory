@@ -161,6 +161,14 @@ def _validate_days(days: Any) -> int:
     return days_int
 
 
+def get_team_retention(conn: sa.Connection, *, team: str, actor: str) -> dict[str, Any]:
+    """Read the policy only after verifying current membership on the same connection."""
+    from .teams import assert_membership
+
+    assert_membership(conn, team=team, user_id=actor)
+    return {"team": team, "retention_days": _fetch_policy(conn, team)}
+
+
 def set_team_retention(
     conn: sa.Connection, *, team: str, days: Any, actor: str
 ) -> dict[str, Any]:

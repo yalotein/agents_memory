@@ -21,7 +21,7 @@ import { useForm } from 'react-hook-form';
 import { SliderInputFormField } from '@/components/slider-input-form-field';
 import { FormLayout } from '@/constants/form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // More on how to set up stories at: https://storybook.js.org/docs/writing-stories#default-export
 const meta = {

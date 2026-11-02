@@ -56,11 +56,11 @@ def connect(env: dict):
         import psycopg as pg  # the agents-memory env (psycopg v3)
 
     return pg.connect(
-        host=env["RAGFLOW_PG_HOST"],
-        port=env["RAGFLOW_PG_PORT"],
-        user=env["RAGFLOW_PG_USER"],
+        host=env.get("RAGFLOW_PG_HOST", "127.0.0.1"),
+        port=env.get("RAGFLOW_PG_PORT", "5432"),
+        user=env.get("RAGFLOW_PG_USER", "ragflow"),
         password=env["RAGFLOW_PG_PASSWORD"],
-        dbname=env["RAGFLOW_PG_DATABASE"],
+        dbname=env.get("RAGFLOW_PG_DATABASE", "postgres"),
     )
 
 
@@ -179,7 +179,7 @@ def docmind_canonical_config(env: dict) -> dict:
     return cfg
 
 
-def cleanup_docmind_instances(cur, env: dict, fix: bool = False) -> list[str]:
+def cleanup_docmind_instances(cur, env: dict, fix: bool = False, *, tenant: str | None = None) -> list[str]:
     """Report (and with fix=True delete) stale Docmind provider-instance rows.
 
     A row is stale unless its stored api_key config equals the canonical
@@ -191,10 +191,12 @@ def cleanup_docmind_instances(cur, env: dict, fix: bool = False) -> list[str]:
     """
     canonical = docmind_canonical_config(env)
     removed: list[str] = []
-    cur.execute(
-        "SELECT p.tenant_id, p.id FROM tenant_model_provider p WHERE p.provider_name=%s ORDER BY p.tenant_id",
-        (DOCMIND_PROVIDER,),
-    )
+    query = "SELECT p.tenant_id, p.id FROM tenant_model_provider p WHERE p.provider_name=%s"
+    params = (DOCMIND_PROVIDER,)
+    if tenant is not None:
+        query += " AND p.tenant_id=%s"
+        params += (tenant,)
+    cur.execute(query + " ORDER BY p.tenant_id", params)
     for tenant_id, pid in cur.fetchall():
         cur.execute(
             "SELECT i.id, i.instance_name, i.api_key FROM tenant_model_instance i WHERE i.provider_id=%s ORDER BY i.create_date",
@@ -260,16 +262,25 @@ def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False, provision: b
     return problems
 
 
-def run(conn, env: dict, fix: bool, provision: bool = False) -> int:
+def run(conn, env: dict, fix: bool, provision: bool = False, *, tenant: str | None = None) -> int:
     bad = 0
     with conn.cursor() as cur:
-        for (tid,) in _q(cur, "SELECT DISTINCT tenant_id FROM api_token ORDER BY tenant_id"):
+        query = "SELECT DISTINCT tenant_id FROM api_token"
+        params = ()
+        if tenant is not None:
+            query += " WHERE tenant_id=%s"
+            params = (tenant,)
+        tenant_rows = _q(cur, query + " ORDER BY tenant_id", params)
+        if tenant is not None and not tenant_rows:
+            print("RESULT FAIL (requested tenant has no API token)")
+            return 1
+        for (tid,) in tenant_rows:
             problems = check_tenant(cur, tid, env, fix, provision)
             print(f"tenant {tid}: {'OK' if not problems else 'PROBLEMS'}")
             for p in problems:
                 print(f"  - {p}")
             bad += len(problems)
-        stale = cleanup_docmind_instances(cur, env, fix)
+        stale = cleanup_docmind_instances(cur, env, fix, tenant=tenant)
         if not fix:
             bad += len(stale)
     if fix:
@@ -283,10 +294,11 @@ def main() -> int:
     ap.add_argument("--fix", action="store_true", help="repair embd_id and stale keys")
     ap.add_argument("--provision", action="store_true", help="with --fix, add a DashScope provider to tenants that have none (dev databases)")
     ap.add_argument("--secrets", default=DEFAULT_SECRETS, help="path to secrets.env")
+    ap.add_argument("--tenant", help="check/repair only this tenant; do not inspect unrelated tenants")
     args = ap.parse_args()
     env = load_env(args.secrets)
     with connect(env) as conn:
-        return run(conn, env, args.fix, args.provision)
+        return run(conn, env, args.fix, args.provision, tenant=args.tenant)
 
 
 if __name__ == "__main__":

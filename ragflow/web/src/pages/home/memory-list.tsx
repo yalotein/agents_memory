@@ -20,7 +20,7 @@ export function MemoryList({
   //   openCreateModal,
   //   showSearchRenameModal,
   //   hideSearchRenameModal,
-  //   searchRenameLoading,
+  //   memoryRenameLoading,
   //   onSearchRenameOk,
   //   initialSearchName,
   // } = useRenameSearch();
@@ -28,7 +28,7 @@ export function MemoryList({
     openCreateModal,
     showMemoryRenameModal,
     hideMemoryModal,
-    searchRenameLoading,
+    memoryRenameLoading,
     onMemoryRenameOk,
     initialMemory,
   } = useRenameMemory();
@@ -69,7 +69,7 @@ export function MemoryList({
           initialMemory={initialMemory}
           isCreate={false}
           open={openCreateModal}
-          loading={searchRenameLoading}
+          loading={memoryRenameLoading}
           onClose={hideMemoryModal}
           onSubmit={onMemoryConfirm}
         />

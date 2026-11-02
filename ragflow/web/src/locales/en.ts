@@ -137,6 +137,7 @@ export default {
       discord: 'Discord',
       github: 'GitHub',
       help: 'Help',
+      workbench: 'Investigations',
     },
     skills: {
       title: 'Skills',

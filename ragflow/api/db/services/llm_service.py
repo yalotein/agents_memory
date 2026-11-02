@@ -292,6 +292,27 @@ class LLMBundle(LLM4Tenant):
 
         return txt
 
+    def transcription_with_timestamps(self, audio):
+        """Transcribe audio and retain timed segments when the provider supports them."""
+        transcribe = getattr(self.mdl, "transcription_with_timestamps", None)
+        if not callable(transcribe):
+            return self.transcription(audio), None
+
+        if self.langfuse:
+            generation = self._start_langfuse_observation(
+                trace_context=self.trace_context,
+                as_type="generation",
+                name="transcription_with_timestamps",
+                metadata={"model": self.model_config["llm_name"]},
+            )
+
+        txt, used_tokens, segments = transcribe(audio)
+        logging.info("LLMBundle.transcription_with_timestamps used_tokens: %d", used_tokens)
+        if self.langfuse:
+            generation.update(output={"output": txt}, usage_details={"total_tokens": used_tokens})
+            generation.end()
+        return txt, segments
+
     def stream_transcription(self, audio):
         mdl = self.mdl
         supports_stream = hasattr(mdl, "stream_transcription") and callable(getattr(mdl, "stream_transcription"))

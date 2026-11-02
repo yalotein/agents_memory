@@ -81,7 +81,6 @@ export const useExportAgentLogToCSV = () => {
     });
 
     if (allData.length === 0) {
-      console.log('No data to export', allData);
       message.warning(t('flow.noDataToExport'));
       return;
     }

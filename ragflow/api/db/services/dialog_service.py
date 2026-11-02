@@ -327,15 +327,26 @@ async def async_chat_solo(dialog, messages, stream=True, session_id=None):
     msg = [{"role": m["role"], "content": re.sub(r"##\d+\$\$", "", m["content"])} for m in messages if m["role"] != "system"]
     if text_attachments_content and msg:
         msg[-1]["content"] += text_attachments_content
-    if model_config["model_type"] == "chat" and image_attachments:
-        convert_last_user_msg_to_multimodal(msg, image_attachments, factory)
     sys_date = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     system_prompt = prompt_config.get("system", "").replace("{date}", sys_date)
+    # Direct chats without a dataset still need to respect the selected model's
+    # context window. The retrieval-backed path uses message_fit_in below, but
+    # this solo path previously forwarded every stored turn unbounded.
+    max_length = chat_mdl.max_length
+    system_and_history = [{"role": "system", "content": system_prompt}, *msg]
+    used_token_count, system_and_history = message_fit_in(system_and_history, int(max_length * 0.95))
+    system_prompt = system_and_history[0]["content"]
+    msg = system_and_history[1:]
+    gen_conf = deepcopy(dialog.llm_setting or {})
+    if "max_tokens" in gen_conf:
+        gen_conf["max_tokens"] = min(gen_conf["max_tokens"], max_length - used_token_count)
+    if model_config["model_type"] == "chat" and image_attachments:
+        convert_last_user_msg_to_multimodal(msg, image_attachments, factory)
     if stream:
         if model_config["model_type"] == "chat":
-            stream_iter = chat_mdl.async_chat_streamly_delta(system_prompt, msg, dialog.llm_setting)
+            stream_iter = chat_mdl.async_chat_streamly_delta(system_prompt, msg, gen_conf)
         else:
-            stream_iter = chat_mdl.async_chat_streamly_delta(system_prompt, msg, dialog.llm_setting, images=image_files)
+            stream_iter = chat_mdl.async_chat_streamly_delta(system_prompt, msg, gen_conf, images=image_files)
         async for kind, value, state in _stream_with_think_delta(stream_iter):
             if kind == "marker":
                 flags = {"start_to_think": True} if value == "<think>" else {"end_to_think": True}
@@ -344,9 +355,9 @@ async def async_chat_solo(dialog, messages, stream=True, session_id=None):
             yield {"answer": value, "reference": {}, "audio_binary": tts(tts_mdl, value), "prompt": "", "created_at": time.time(), "final": False}
     else:
         if model_config["model_type"] == "chat":
-            answer = await chat_mdl.async_chat(system_prompt, msg, dialog.llm_setting)
+            answer = await chat_mdl.async_chat(system_prompt, msg, gen_conf)
         else:
-            answer = await chat_mdl.async_chat(system_prompt, msg, dialog.llm_setting, images=image_files)
+            answer = await chat_mdl.async_chat(system_prompt, msg, gen_conf, images=image_files)
         user_content = msg[-1].get("content", "[content not available]")
         logging.debug("User: {}|Assistant: {}".format(user_content, answer))
         yield {"answer": answer, "reference": {}, "audio_binary": tts(tts_mdl, answer), "prompt": "", "created_at": time.time()}

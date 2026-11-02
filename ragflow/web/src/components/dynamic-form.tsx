@@ -32,7 +32,7 @@ import {
   useForm,
   useFormContext,
 } from 'react-hook-form';
-import { ZodSchema, z } from 'zod';
+import { ZodSchema, z } from 'zod/v3';
 
 import EditTag from '@/components/edit-tag';
 import { SelectWithSearch } from '@/components/originui/select-with-search';
@@ -127,10 +127,10 @@ interface DynamicFormProps<T extends FieldValues> {
   className?: string;
   children?: React.ReactNode;
   defaultValues?: DefaultValues<T>;
-  // onFieldUpdate?: (
-  //   fieldName: string,
-  //   updatedField: Partial<FormFieldConfig>,
-  // ) => void;
+  onFieldUpdate?: (
+    fieldName: string,
+    updatedField: Partial<FormFieldConfig>,
+  ) => void;
   labelClassName?: string;
   /**
    * Options forwarded to `form.reset()` when `defaultValues` change.
@@ -172,7 +172,10 @@ export interface DynamicFormRef {
 // Generate Zod validation schema based on field configurations
 export const generateSchema = (fields: FormFieldConfig[]): ZodSchema<any> => {
   const schema: Record<string, ZodSchema> = {};
-  const nestedSchemas: Record<string, Record<string, ZodSchema>> = {};
+  interface SchemaBranch {
+    [key: string]: ZodSchema | SchemaBranch;
+  }
+  const nestedSchemas: Record<string, SchemaBranch> = {};
 
   fields.forEach((field) => {
     let fieldSchema: ZodSchema;
@@ -306,7 +309,7 @@ export const generateSchema = (fields: FormFieldConfig[]): ZodSchema<any> => {
         if (!currentSchema[key]) {
           currentSchema[key] = {};
         }
-        currentSchema = currentSchema[key];
+        currentSchema = currentSchema[key] as SchemaBranch;
       }
 
       const lastKey = keys[keys.length - 1];
@@ -399,12 +402,10 @@ export const RenderField = ({
   labelClassName?: string;
 }) => {
   if (field.render) {
-    if (field.type === FormFieldType.Custom && field.hideLabel) {
-      return <div className="w-full">{field.render({})}</div>;
-    }
     return (
       <RAGFlowFormItem
         {...field}
+        label={field.hideLabel ? undefined : field.label}
         labelClassName={labelClassName || field.labelClassName}
       >
         {(fieldProps) => {
@@ -677,7 +678,7 @@ const DynamicForm = {
         className = '',
         children,
         defaultValues: formDefaultValues = {} as DefaultValues<T>,
-        // onFieldUpdate,
+        onFieldUpdate,
         labelClassName,
         resetOptions,
       }: DynamicFormProps<T>,
@@ -712,7 +713,7 @@ const DynamicForm = {
             options,
           );
 
-          let combinedErrors = { ...zodResult.errors };
+          let combinedErrors: Record<string, unknown> = { ...zodResult.errors };
 
           const fieldErrors: Record<string, { type: string; message: string }> =
             {};
@@ -756,11 +757,12 @@ const DynamicForm = {
             ...fieldErrors,
           } as any;
 
-          for (const key in combinedErrors) {
-            if (Array.isArray(combinedErrors[key])) {
-              combinedErrors[key] = combinedErrors[key][0];
-            }
-          }
+          combinedErrors = Object.fromEntries(
+            Object.entries(combinedErrors).map(([key, error]) => [
+              key,
+              Array.isArray(error) ? error[0] : error,
+            ]),
+          );
           return {
             values: Object.keys(combinedErrors).length ? {} : data,
             errors: combinedErrors,
@@ -784,7 +786,7 @@ const DynamicForm = {
         });
 
         const subscriptions = Object.keys(dependencyMap).map((depField) => {
-          return form.watch((values: any, { name }) => {
+          return form.watch((_values, { name }) => {
             if (name === depField && dependencyMap[depField]) {
               dependencyMap[depField].forEach((dependentField) => {
                 form.trigger(dependentField as any);
@@ -897,18 +899,10 @@ const DynamicForm = {
                   : field,
               ),
             );
-            // setTimeout(() => {
-            //   if (onFieldUpdate) {
-            //     onFieldUpdate(fieldName, updatedField);
-            //   } else {
-            //     console.warn(
-            //       'onFieldUpdate prop is not provided. Cannot update field type.',
-            //     );
-            //   }
-            // }, 0);
+            onFieldUpdate?.(fieldName, updatedField);
           },
         }),
-        [form, onSubmit, filterActiveValues],
+        [form, onFieldUpdate, onSubmit, filterActiveValues],
       );
       (form as any).filterActiveValues = filterActiveValues;
       useEffect(() => {
@@ -964,9 +958,12 @@ const DynamicForm = {
         </Form>
       );
     },
-  ) as <T extends FieldValues>(
-    props: DynamicFormProps<T> & { ref?: React.Ref<DynamicFormRef> },
-  ) => React.ReactElement,
+  ) as {
+    <T extends FieldValues>(
+      props: DynamicFormProps<T> & { ref?: React.Ref<DynamicFormRef> },
+    ): React.ReactElement;
+    displayName?: string;
+  },
   SavingButton: ({
     submitLoading,
     buttonText,

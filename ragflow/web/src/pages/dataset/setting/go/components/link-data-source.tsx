@@ -32,7 +32,7 @@ export interface ILinkDataSourceProps {
 }
 
 interface DataSourceItemProps extends IDataSourceNodeProps {
-  openLinkModalFunc?: (open: boolean, data?: IDataSourceNodeProps) => void;
+  openLinkModalFunc?: (open: boolean) => void;
   unbindFunc?: (item: DataSourceItemProps) => void;
   handleAutoParse?: (option: {
     source_id: string;
@@ -161,13 +161,11 @@ const LinkDataSource = (props: ILinkDataSourceProps) => {
     return [];
   }, [data, dataSourceInfo]);
 
-  const openLinkModalFunc = (open: boolean, data?: IDataSourceNodeProps) => {
-    console.log('open', open, data);
+  const openLinkModalFunc = (open: boolean) => {
     setOpenLinkModal(open);
   };
 
   const handleLinkOrEditSubmit = (data: IDataSourceBase[] | undefined) => {
-    console.log('handleLinkOrEditSubmit', data);
     submit?.(data);
     setOpenLinkModal(false);
   };

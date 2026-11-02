@@ -45,7 +45,6 @@ from common.parser_config_utils import (
     normalize_layout_recognizer,
 )
 
-
 # --------------------------------------------------------------------------- #
 # has_mineru_options
 # --------------------------------------------------------------------------- #
@@ -199,12 +198,22 @@ def naive_module():
         )
         _stub("deepdoc.parser.figure_parser", VisionFigureParser=_Parser, vision_figure_parser_docx_wrapper_naive=lambda *a, **k: None, vision_figure_parser_pdf_wrapper=lambda *a, **k: None)
         _stub("deepdoc.parser.pdf_parser", PlainParser=_ByPlaintext, VisionParser=_Parser, RAGFlowPdfParser=_Parser)
+        _stub(
+            "deepdoc.parser.docmind_parser",
+            DocmindLimitError=type("DocmindLimitError", (Exception,), {}),
+        )
         _stub("deepdoc.parser.docling_parser", DoclingParser=_ByDocling)
         _stub("deepdoc.parser.monkeyocrv2_parser", MonkeyOCRv2Parser=_Parser)
         _stub("deepdoc.parser.tcadp_parser", TCADPParser=_Parser)
         _stub("deepdoc.parser.utils", extract_pdf_outlines=lambda *a, **k: [])
 
-        _stub("common.parser_config_utils", normalize_layout_recognizer=normalize_layout_recognizer, MINERU_OPTION_KEYS=MINERU_OPTION_KEYS, has_mineru_options=has_mineru_options)
+        _stub(
+            "common.parser_config_utils",
+            default_layout_recognizer=lambda: "DeepDOC",
+            normalize_layout_recognizer=normalize_layout_recognizer,
+            MINERU_OPTION_KEYS=MINERU_OPTION_KEYS,
+            has_mineru_options=has_mineru_options,
+        )
         _stub("common.float_utils", normalize_overlapped_percent=lambda x: x)
         _stub("common.text_utils", normalize_arabic_presentation_forms=lambda x: x)
         _stub("common.token_utils", num_tokens_from_string=lambda s: len((s or "").split()))

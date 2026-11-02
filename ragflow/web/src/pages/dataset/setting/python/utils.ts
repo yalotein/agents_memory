@@ -8,7 +8,7 @@ const getImageName = (
   new Array(length)
     .fill(0)
     .map(
-      (x, idx) =>
+      (_x, idx) =>
         `https://raw.gitcode.com/infiniflow-ai/ragflow-images/raw/main/builtin/chunk-method/${prefix}-0${idx + 1}.${extensionOverrides[idx + 1] ?? 'png'}`,
     );
 

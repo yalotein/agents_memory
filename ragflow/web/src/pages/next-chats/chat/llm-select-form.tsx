@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { isEmpty } from 'lodash';
 import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export function LLMSelectForm() {
   const FormSchema = z.object(LlmSettingSchema);

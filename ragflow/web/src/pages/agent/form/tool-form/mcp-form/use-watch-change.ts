@@ -16,7 +16,7 @@ export function useWatchFormChange(form?: UseFormReturn<any>) {
     values = form?.getValues();
 
     return pick(mcpTools, values.items);
-  }, [values, data?.variables]);
+  }, [form, values, data?.variables]);
 
   useEffect(() => {
     const agentNode = findUpstreamNodeById(clickedNodeId);

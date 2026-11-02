@@ -99,37 +99,43 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
 
     // Handle removing a property (value is undefined)
     if (property === 'minimum') {
-      const { minimum: _, ...rest } = baseProperties;
+      const rest = { ...baseProperties };
+      delete rest.minimum;
       onChange(rest as ObjectJSONSchema);
       return;
     }
 
     if (property === 'maximum') {
-      const { maximum: _, ...rest } = baseProperties;
+      const rest = { ...baseProperties };
+      delete rest.maximum;
       onChange(rest as ObjectJSONSchema);
       return;
     }
 
     if (property === 'exclusiveMinimum') {
-      const { exclusiveMinimum: _, ...rest } = baseProperties;
+      const rest = { ...baseProperties };
+      delete rest.exclusiveMinimum;
       onChange(rest as ObjectJSONSchema);
       return;
     }
 
     if (property === 'exclusiveMaximum') {
-      const { exclusiveMaximum: _, ...rest } = baseProperties;
+      const rest = { ...baseProperties };
+      delete rest.exclusiveMaximum;
       onChange(rest as ObjectJSONSchema);
       return;
     }
 
     if (property === 'multipleOf') {
-      const { multipleOf: _, ...rest } = baseProperties;
+      const rest = { ...baseProperties };
+      delete rest.multipleOf;
       onChange(rest as ObjectJSONSchema);
       return;
     }
 
     if (property === 'enum') {
-      const { enum: _, ...rest } = baseProperties;
+      const rest = { ...baseProperties };
+      delete rest.enum;
       onChange(rest as ObjectJSONSchema);
       return;
     }
@@ -232,9 +238,9 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
           <Label
             htmlFor={minimumId}
             className={
-              minimum !== undefined &&
-              (!!minMaxError || !!redundantMinError) &&
-              'text-destructive'
+              minimum !== undefined && (!!minMaxError || !!redundantMinError)
+                ? 'text-destructive'
+                : undefined
             }
           >
             {t.numberMinimumLabel}
@@ -262,9 +268,9 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
           <Label
             htmlFor={maximumId}
             className={
-              maximum !== undefined &&
-              (!!minMaxError || !!redundantMaxError) &&
-              'text-destructive'
+              maximum !== undefined && (minMaxError || redundantMaxError)
+                ? 'text-destructive'
+                : undefined
             }
           >
             {t.numberMaximumLabel}
@@ -281,7 +287,7 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
             className={cn(
               'h-8',
               maximum !== undefined &&
-                (!!minMaxError || !!redundantMaxError) &&
+                (minMaxError || redundantMaxError) &&
                 'border-destructive',
             )}
             step={integer ? 1 : 'any'}
@@ -295,8 +301,9 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
             htmlFor={exclusiveMinimumId}
             className={
               exclusiveMinimum !== undefined &&
-              (!!minMaxError || !!redundantMinError) &&
-              'text-destructive'
+              (!!minMaxError || !!redundantMinError)
+                ? 'text-destructive'
+                : undefined
             }
           >
             {t.numberExclusiveMinimumLabel}
@@ -325,8 +332,9 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
             htmlFor={exclusiveMaximumId}
             className={
               exclusiveMaximum !== undefined &&
-              (!!minMaxError || !!redundantMaxError) &&
-              'text-destructive'
+              (minMaxError || redundantMaxError)
+                ? 'text-destructive'
+                : undefined
             }
           >
             {t.numberExclusiveMaximumLabel}
@@ -343,7 +351,7 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
             className={cn(
               'h-8',
               exclusiveMaximum !== undefined &&
-                (!!minMaxError || !!redundantMaxError) &&
+                (minMaxError || redundantMaxError) &&
                 'border-destructive',
             )}
             step={integer ? 1 : 'any'}
@@ -354,7 +362,7 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
       <div className="space-y-2">
         <Label
           htmlFor={multipleOfId}
-          className={!!multipleOfError && 'text-destructive'}
+          className={multipleOfError ? 'text-destructive' : undefined}
         >
           {t.numberMultipleOfLabel}
         </Label>
@@ -367,11 +375,11 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
             handleValidationChange('multipleOf', value);
           }}
           placeholder={t.numberMultipleOfPlaceholder}
-          className={cn('h-8', !!multipleOfError && 'border-destructive')}
+          className={cn('h-8', multipleOfError && 'border-destructive')}
           min={0}
           step={integer ? 1 : 'any'}
         />
-        {!!multipleOfError && (
+        {multipleOfError && (
           <div className="text-xs text-destructive italic whitespace-pre-line">
             {multipleOfError}
           </div>
@@ -379,7 +387,7 @@ const NumberEditor: React.FC<NumberEditorProps> = ({
       </div>
 
       <div className="space-y-2 pt-2 border-t border-border/40">
-        <Label className={!!enumError && 'text-destructive'}>
+        <Label className={enumError ? 'text-destructive' : undefined}>
           {t.numberAllowedValuesEnumLabel}
         </Label>
 

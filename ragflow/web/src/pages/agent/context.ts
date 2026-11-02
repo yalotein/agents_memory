@@ -38,6 +38,7 @@ type AgentChatContextType = Pick<
 > & {
   setLastSendLoadingFunc: (loading: boolean, messageId: string) => void;
   setDerivedMessages: Dispatch<SetStateAction<IMessage[] | undefined>>;
+  stopMessage?: () => void;
 };
 
 export const AgentChatContext = createContext<AgentChatContextType>(

@@ -69,6 +69,7 @@ from common import settings
 from common.ssrf_guard import assert_host_is_safe
 from common.constants import RetCode
 from common.misc_utils import get_uuid, thread_pool_exec
+from common.exceptions import TaskCanceledException
 from peewee import MySQLDatabase, PostgresqlDatabase
 
 # Keeps strong references to fire-and-forget tasks so they are not GC'd before completion.
@@ -246,12 +247,14 @@ async def _run_workflow_session(
     stream,
     chat_template_kwargs=None,
 ):
+    from agent.canvas import sanitize_sensitive_values
+
     async def commit_runtime_replica():
         commit_ok = CanvasReplicaService.commit_after_run(
             canvas_id=agent_id,
             tenant_id=str(tenant_id),
             runtime_user_id=user_id,
-            dsl=json.loads(str(canvas)),
+            dsl=sanitize_sensitive_values(json.loads(str(canvas))),
             canvas_category=canvas_category,
             title=canvas_title,
         )
@@ -300,7 +303,7 @@ async def _run_workflow_session(
             }
         )
         workflow_conv["reference"].append(_normalize_agent_reference_entry(reference))
-        workflow_conv["dsl"] = json.loads(str(canvas))
+        workflow_conv["dsl"] = sanitize_sensitive_values(json.loads(str(canvas)))
         workflow_conv["source"] = workflow_conv.get("source") or "workflow"
         await thread_pool_exec(API4ConversationService.append_message, session_id, workflow_conv)
         await commit_runtime_replica()
@@ -594,54 +597,58 @@ async def download_agent_file(tenant_id):
 async def _iter_session_completion_events(tenant_id, agent_id, req, return_trace):
     # Stream and non-stream session completions share the same event parsing and trace injection.
     trace_items = []
-    async for answer in agent_completion(tenant_id=tenant_id, agent_id=agent_id, **req):
-        if isinstance(answer, str):
-            try:
-                ans = json.loads(answer[5:])
-            except Exception:
+    try:
+        async for answer in agent_completion(tenant_id=tenant_id, agent_id=agent_id, **req):
+            if isinstance(answer, str):
+                try:
+                    ans = json.loads(answer[5:])
+                except Exception:
+                    continue
+            else:
+                ans = answer
+
+            event = ans.get("event")
+            if event == "node_finished":
+                if return_trace:
+                    data = ans.get("data", {})
+                    trace_items.append(
+                        {
+                            "component_id": data.get("component_id"),
+                            "trace": [copy.deepcopy(data)],
+                        }
+                    )
+                    ans.setdefault("data", {})["trace"] = trace_items
+                yield ans
                 continue
-        else:
-            ans = answer
 
-        event = ans.get("event")
-        if event == "node_finished":
-            if return_trace:
-                data = ans.get("data", {})
-                trace_items.append(
-                    {
-                        "component_id": data.get("component_id"),
-                        "trace": [copy.deepcopy(data)],
-                    }
-                )
-                ans.setdefault("data", {})["trace"] = trace_items
-            yield ans
-            continue
+            if event in ["message", "message_end", "user_inputs"]:
+                if event == "user_inputs":
+                    logging.debug(
+                        "Forwarding session completion event: tenant_id=%s agent_id=%s event=%s",
+                        tenant_id,
+                        agent_id,
+                        event,
+                    )
+                yield ans
+                continue
 
-        if event in ["message", "message_end", "user_inputs"]:
-            if event == "user_inputs":
+            if event == "workflow_finished":
+                # Forward only the run-level aggregated token usage, not the whole terminal
+                # payload (inputs/outputs), so the session completion stream surface stays
+                # limited to what the usage contract needs.
                 logging.debug(
                     "Forwarding session completion event: tenant_id=%s agent_id=%s event=%s",
                     tenant_id,
                     agent_id,
                     event,
                 )
-            yield ans
-            continue
-
-        if event == "workflow_finished":
-            # Forward only the run-level aggregated token usage, not the whole terminal
-            # payload (inputs/outputs), so the session completion stream surface stays
-            # limited to what the usage contract needs.
-            logging.debug(
-                "Forwarding session completion event: tenant_id=%s agent_id=%s event=%s",
-                tenant_id,
-                agent_id,
-                event,
-            )
-            usage = ans.get("data", {}).get("usage")
-            if usage is not None:
-                yield {**ans, "data": {"usage": usage}}
-            continue
+                usage = ans.get("data", {}).get("usage")
+                if usage is not None:
+                    yield {**ans, "data": {"usage": usage}}
+                continue
+    except TaskCanceledException:
+        logging.info("Workflow run cancelled by user: tenant_id=%s agent_id=%s", tenant_id, agent_id)
+        yield {"event": "workflow_cancelled", "data": {"message": "Workflow cancelled"}}
 
 
 @manager.route("/agents/templates", methods=["GET"])  # noqa: F821
@@ -938,7 +945,10 @@ async def create_agent(tenant_id):
         )
 
     try:
+        from agent.canvas import Canvas
+
         req["dsl"] = CanvasReplicaService.normalize_dsl(req["dsl"])
+        Canvas.validate_component_parameters(req["dsl"])
     except ValueError as exc:
         return get_json_result(
             data=False,
@@ -1065,7 +1075,9 @@ async def debug_agent_component(agent_id, component_id, tenant_id):
                     for c in iter_obj:
                         txt += c
                 outputs[k] = txt
-        return get_json_result(data=outputs)
+        from agent.canvas import sanitize_sensitive_values
+
+        return get_json_result(data=sanitize_sensitive_values(outputs))
     except Exception as exc:
         return server_error_response(exc)
 

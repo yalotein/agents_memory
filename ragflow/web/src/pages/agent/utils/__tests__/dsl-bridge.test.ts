@@ -59,12 +59,12 @@ const diffDsl = (expected: any, actual: any, path = ''): Diff => {
   return out;
 };
 
-const compareInto = (
+function compareInto(
   expected: any,
   actual: any,
   path: string,
   out: Diff,
-): void => {
+): void {
   if (expected === actual) return;
   if (
     expected === null ||
@@ -113,25 +113,25 @@ const compareInto = (
       record(out, sub, 'value', expected[key], actual[key], key);
     }
   }
-};
+}
 
-const record = (
+function record(
   out: Diff,
   path: string,
   kind: string,
   exp: any,
   act: any,
   key: string,
-): void => {
+): void {
   const msg = `${path}: ${kind} (${stableStr(exp)} vs ${stableStr(act)})`;
   if (isInternalField(path, key)) {
     out.warnings.push(msg);
   } else {
     out.failures.push(msg);
   }
-};
+}
 
-const stableStr = (v: any): string => {
+function stableStr(v: any): string {
   if (v === undefined) return 'undefined';
   if (typeof v === 'string') return JSON.stringify(v);
   try {
@@ -139,7 +139,7 @@ const stableStr = (v: any): string => {
   } catch {
     return String(v);
   }
-};
+}
 
 // roundTrip imports `input`, re-derives the React-Flow state, and
 // re-exports — returning the export payload. The bridge has one

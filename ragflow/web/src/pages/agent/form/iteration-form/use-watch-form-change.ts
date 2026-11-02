@@ -18,7 +18,6 @@ export function useWatchFormChange(id?: string, form?: UseFormReturn) {
     // Manually triggered form updates are synchronized to the canvas
     if (id && form?.formState.isDirty) {
       values = form?.getValues();
-      console.log('🚀 ~ useEffect ~ values:', values);
       const nextValues: any = {
         ...values,
         outputs: transferToObject(values.outputs),
@@ -26,5 +25,5 @@ export function useWatchFormChange(id?: string, form?: UseFormReturn) {
 
       updateNodeForm(id, nextValues);
     }
-  }, [form?.formState.isDirty, id, updateNodeForm, values]);
+  }, [form, form?.formState.isDirty, id, updateNodeForm, values]);
 }

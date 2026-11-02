@@ -5,10 +5,6 @@ SHELL ["/bin/bash", "-c"]
 
 ARG NEED_MIRROR=0
 
-#Optional parameter
-#If set NEED_MIRROR=1, and set GITEE_TOKEN="xxxxx" , donwload source from gitee.
-#If don't set GITEE_TOKEN , download from github
-ARG GITEE_TOKEN=""
 
 WORKDIR /ragflow
 
@@ -24,18 +20,21 @@ RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/huggingface.co
 # This is the only way to run python-tika without internet access. Without this set, the default is to check the tika version and pull latest every time from Apache.
 RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/,target=/deps \
     cp -r /deps/nltk_data /root/ && \
-    cp /deps/tika-server-standard-3.3.0.jar /deps/tika-server-standard-3.3.0.jar.md5 /ragflow/ && \
+    cp -r /deps/tika-server-standard-4.1.0 /ragflow/ && \
     cp /deps/cl100k_base.tiktoken /ragflow/9b5ad71b2ce5302211f9c61530b329a4922fc6a4
 
-ENV TIKA_SERVER_JAR="file:///ragflow/tika-server-standard-3.3.0.jar"
+ENV TIKA_PATH="/ragflow/tika-server-standard-4.1.0"
+ENV TIKA_SERVER_JAR="file:///ragflow/tika-server-standard-4.1.0/tika-server-standard.jar"
+ENV TIKA_SERVER_CLASSPATH="/ragflow/tika-server-standard-4.1.0/lib/*"
 ENV DEBIAN_FRONTEND=noninteractive
 
 # Setup apt
 # Python package and implicit dependencies:
 # opencv-python: libglib2.0-0 libglx-mesa0 libgl1
-# python-pptx:   default-jdk                              tika-server-standard-3.3.0.jar
+# Tika server:   default-jre-headless                     tika-server-standard-4.1.0
 # selenium:      libatk-bridge2.0-0                       chrome-linux64-121-0-6167-85
-# Building C extensions: libpython3-dev libgtk-4-1 libnss3 xdg-utils libgbm-dev
+# Chrome runtime: libgtk-3-0 libnss3 libxkbcommon0 libxcomposite1 libxdamage1
+# libxfixes3 libxrandr2 libasound2t64 xdg-utils
 RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
     if [ "$NEED_MIRROR" == "1" ]; then \
         # CI runners may inject a proxy whose TLS certificate is not trusted inside
@@ -49,33 +48,40 @@ RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
     chmod 1777 /tmp && \
     apt update && \
     apt --no-install-recommends install -y ca-certificates \
-    libglib2.0-0 libglx-mesa0 libgl1 pkg-config libgdiplus default-jdk libatk-bridge2.0-0 \
-    libgtk-4-1 libnss3 xdg-utils libjemalloc-dev gnupg unzip curl wget git vim less \
+    libglib2.0-0 libglx-mesa0 libgl1 pkg-config libgdiplus default-jre-headless libatk-bridge2.0-0 \
+    libnss3 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+    libasound2t64 xdg-utils libjemalloc-dev gnupg unzip curl \
     ghostscript pandoc lmodern texlive texlive-latex-extra texlive-xetex texlive-lang-chinese \
-    fonts-freefont-ttf fonts-noto-cjk postgresql-client
+    fonts-freefont-ttf fonts-noto-cjk postgresql-client && \
+    apt-get -y upgrade
 
 # Download resource from GitHub to /usr/share/infinity
-RUN mkdir -p /usr/share/infinity/resource && \
-    if [ "$NEED_MIRROR" == "1" ]; then \
-        if [ -n "$GITEE_TOKEN" ]; then \
-            git clone --depth 1 --single-branch "https://oauth2:${GITEE_TOKEN}@gitee.com/infiniflow/resource" /tmp/resource; \
-        else \
-            git clone --depth 1 --single-branch https://github.com/infiniflow/resource.git /tmp/resource; \
-        fi; \
+RUN --mount=type=secret,id=gitee_token,required=false \
+    apt-get install -y --no-install-recommends git && \
+    mkdir -p /usr/share/infinity/resource && \
+    if [ "$NEED_MIRROR" == "1" ] && [ -s /run/secrets/gitee_token ]; then \
+        printf '%s\n' '#!/bin/sh' 'case "$1" in *Username*) printf "%s\\n" oauth2 ;; *) cat /run/secrets/gitee_token ;; esac' > /tmp/gitee-askpass && \
+        chmod 700 /tmp/gitee-askpass && \
+        GIT_ASKPASS=/tmp/gitee-askpass GIT_TERMINAL_PROMPT=0 git clone --depth 1 --single-branch https://gitee.com/infiniflow/resource /tmp/resource && \
+        python3 -c 'from pathlib import Path; Path("/tmp/gitee-askpass").unlink(missing_ok=True)'; \
     else \
         git clone --depth 1 --single-branch https://github.com/infiniflow/resource.git /tmp/resource; \
     fi && \
     cp -r /tmp/resource/* /usr/share/infinity/resource && \
-    rm -rf /tmp/resource
+    python3 -c 'import shutil; shutil.rmtree("/tmp/resource", ignore_errors=True)' && \
+    apt-get purge -y git git-man && \
+    apt-get autoremove -y
 
-ARG NGINX_VERSION=1.31.3-1~noble
+ARG NGINX_VERSION=1.31.8-1~noble
 RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
     mkdir -p /etc/apt/keyrings && \
     curl --retry 5 --retry-delay 2 --retry-all-errors -fsSL https://nginx.org/keys/nginx_signing.key | gpg --dearmor -o /etc/apt/keyrings/nginx-archive-keyring.gpg && \
     echo "deb [signed-by=/etc/apt/keyrings/nginx-archive-keyring.gpg] https://nginx.org/packages/mainline/ubuntu/ noble nginx" > /etc/apt/sources.list.d/nginx.list && \
     apt -o Acquire::Retries=5 update && \
     apt -o Acquire::Retries=5 install -y nginx=${NGINX_VERSION} && \
-    apt-mark hold nginx
+    apt-mark hold nginx && \
+    apt-get purge -y dmsetup gir1.2-glib-2.0 systemd-resolved systemd-timesyncd systemd-dev && \
+    apt-get autoremove -y
 
 # Install uv
 RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/,target=/deps \
@@ -91,7 +97,10 @@ RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/,target=/deps 
     tar xzf "/deps/uv-${uv_arch}-unknown-linux-gnu.tar.gz" \
     && cp "uv-${uv_arch}-unknown-linux-gnu/"* /usr/local/bin/ \
     && rm -rf "uv-${uv_arch}-unknown-linux-gnu" \
-    && uv python install 3.13
+    && uv python install 3.13 && \
+    uv pip install --python "$(uv python find 3.13)" --break-system-packages 'pip==26.2.2' && \
+    find /root/.local/share/uv/python -path '*/site-packages/pip/_vendor/bom.cdx.json' -delete && \
+    find /root/.cache/uv -path '*/pip/_vendor/bom.cdx.json' -delete
 
 ENV PYTHONDONTWRITEBYTECODE=1 DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 \
     UV_HTTP_TIMEOUT=200 \
@@ -152,6 +161,10 @@ RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/,target=/deps 
 # Add msssql ODBC driver
 # macOS ARM64 environment, install msodbcsql18.
 # general x86_64 environment, install msodbcsql17.
+RUN printf '%s\n' \
+        'path-include=/usr/share/doc/msodbcsql17/LICENSE.txt' \
+        'path-include=/usr/share/doc/msodbcsql18/LICENSE.txt' \
+        >> /etc/dpkg/dpkg.cfg.d/excludes
 RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
     curl https://packages.microsoft.com/keys/microsoft.asc | apt-key add - && \
     curl https://packages.microsoft.com/config/ubuntu/22.04/prod.list > /etc/apt/sources.list.d/mssql-release.list && \
@@ -178,14 +191,6 @@ RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/chromedriver-l
     mv chromedriver /usr/local/bin/ && \
     rm -f /usr/bin/google-chrome
 
-RUN --mount=type=bind,from=infiniflow/ragflow_deps:latest,source=/,target=/deps \
-    if [ "$(uname -m)" = "x86_64" ]; then \
-        dpkg -i /deps/libssl1.1_1.1.1f-1ubuntu2_amd64.deb; \
-    elif [ "$(uname -m)" = "aarch64" ]; then \
-        dpkg -i /deps/libssl1.1_1.1.1f-1ubuntu2_arm64.deb; \
-    fi
-
-
 # builder stage
 FROM base AS builder
 USER root
@@ -196,11 +201,12 @@ WORKDIR /ragflow
 # These are not inherited from base to keep the production image smaller.
 RUN --mount=type=cache,id=ragflow_apt,target=/var/cache/apt,sharing=locked \
     apt-get update --fix-missing && \
-    apt-get install -y build-essential libpython3-dev libicu-dev libgbm-dev && \
+    apt-get install -y build-essential libpython3-dev libicu-dev libgbm-dev git && \
     rm -rf /var/lib/apt/lists/*
 
 # install dependencies from uv.lock file
 COPY pyproject.toml uv.lock ./
+COPY scripts/security_configure_dependency_runtime.py /tmp/security_configure_dependency_runtime.py
 
 # https://github.com/astral-sh/uv/issues/10462
 # uv records index url into uv.lock but doesn't failover among multiple indexes
@@ -227,33 +233,52 @@ RUN --mount=type=cache,id=ragflow_uv,target=/root/.cache/uv,sharing=locked \
     # the locked version avoids serving a half-broken cached copy.
     uv sync --python 3.13 --frozen --refresh-package litellm && \
     # Ensure pip is available in the venv for runtime package installation (fixes #12651)
-    .venv/bin/python3 -m ensurepip --upgrade
+    .venv/bin/python3 -m ensurepip --upgrade && \
+    uv pip install --python .venv/bin/python 'pip==26.2.2' && \
+    rm -f .venv/lib/python3.13/site-packages/pip/_vendor/bom.cdx.json && \
+    .venv/bin/python /tmp/security_configure_dependency_runtime.py && \
+    rm -rf .venv/lib/python3.13/site-packages/Crypto/SelfTest .venv/lib/python3.13/site-packages/Cryptodome/SelfTest .venv/lib/python3.13/site-packages/future/backports/test && \
+    # RAGFlow uses Tencent's LKEAP client, not its CloudApp client. Omit the
+    # unused CloudApp package, whose upstream example docs contain a JWT.
+    rm -rf .venv/lib/python3.13/site-packages/tencentcloud/cloudapp
 
 # Install frontend dependencies — depends only on package manifests so
 # web source / docs changes don't invalidate this layer.
 COPY web/package.json web/package-lock.json web/.npmrc ./web/
 RUN --mount=type=cache,id=ragflow_npm,target=/root/.npm,sharing=locked \
-    cd web && NODE_OPTIONS="--max-old-space-size=8192" npm install
+    cd web && NODE_OPTIONS="--max-old-space-size=5120" npm install --registry=https://registry.npmjs.org
 
 # Copy full web source and docs for the frontend build.
 COPY web web
 COPY docs docs
 RUN --mount=type=cache,id=ragflow_npm,target=/root/.npm,sharing=locked \
-    cd web && NODE_OPTIONS="--max-old-space-size=8192" VITE_BUILD_SOURCEMAP=false VITE_MINIFY=esbuild npm run build
+    cd web && NODE_OPTIONS="--max-old-space-size=5120" VITE_BUILD_SOURCEMAP=false VITE_MINIFY=esbuild npm run build
 
-RUN --mount=type=bind,source=.git,target=/ragflow/.git \
-    version_info=$(git describe --tags --match=v* --first-parent --always) && \
-    echo "$version_info" > /ragflow/VERSION
+ARG RAGFLOW_BUILD_VERSION
+RUN test -n "${RAGFLOW_BUILD_VERSION}" && \
+    printf '%s\n' "${RAGFLOW_BUILD_VERSION}" > /ragflow/VERSION
 
 # production stage
 FROM base AS production
 USER root
 
 WORKDIR /ragflow
+# Patch npm's bundled dependencies that have upstream security fixes.
+RUN npm install -g npm@12.2.1 && \
+    mkdir -p /tmp/npm-security-fix && \
+    cd /tmp/npm-security-fix && \
+    npm init -y >/dev/null && \
+    npm_config_cache=/tmp/npm-security-cache npm install --ignore-scripts --no-save ip-address@10.7.4 undici@6.29.1 && \
+    rm -rf /usr/lib/node_modules/npm/node_modules/ip-address /usr/lib/node_modules/npm/node_modules/undici && \
+    cp -a node_modules/ip-address /usr/lib/node_modules/npm/node_modules/ && \
+    cp -a node_modules/undici /usr/lib/node_modules/npm/node_modules/ && \
+    rm -rf /tmp/npm-security-fix /tmp/npm-security-cache
 
 # Copy Python environment and packages
 ENV VIRTUAL_ENV=/ragflow/.venv
 COPY --from=builder ${VIRTUAL_ENV} ${VIRTUAL_ENV}
+COPY docker/security/sitecustomize.py ${VIRTUAL_ENV}/lib/python3.13/site-packages/sitecustomize.py
+COPY --from=builder /ragflow/rag/res/deepdoc/updown_concat_xgb.ubj /ragflow/rag/res/deepdoc/updown_concat_xgb.ubj
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 ENV PYTHONPATH=/ragflow/
@@ -278,6 +303,7 @@ COPY api api
 COPY conf conf
 COPY deepdoc deepdoc
 COPY rag rag
+RUN rm -f /ragflow/rag/res/deepdoc/updown_concat_xgb.model
 COPY agent agent
 COPY pyproject.toml uv.lock ./
 COPY mcp mcp
@@ -292,7 +318,11 @@ COPY --from=builder /ragflow/web/dist /ragflow/web/dist
 # Copy version info
 COPY --from=builder /ragflow/VERSION /ragflow/VERSION
 
+# Include the license for the RAGFlow application source in the image artifact.
+COPY LICENSE NOTICE ./
+
 # Set environment variables
 ENV HF_ENDPOINT=https://hf-mirror.com
+ENV WHATSAPP_GATEWAY_ENABLED=false
 
 ENTRYPOINT ["./entrypoint.sh"]

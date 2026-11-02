@@ -24,5 +24,14 @@ export function useWatchFormChange(
 
       (enableReplacement ? replaceNodeForm : updateNodeForm)(id, nextValues);
     }
-  }, [form?.formState.isDirty, id, markNodeFormEdited, updateNodeForm, values]);
+  }, [
+    enableReplacement,
+    form,
+    form?.formState.isDirty,
+    id,
+    markNodeFormEdited,
+    replaceNodeForm,
+    updateNodeForm,
+    values,
+  ]);
 }

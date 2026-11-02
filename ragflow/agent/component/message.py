@@ -64,6 +64,10 @@ class MessageParam(ComponentParamBase):
         self.auto_play = False
         self.outputs = {"content": {"type": "str"}, "downloads": {"type": "list"}}
 
+    def get_input_form(self) -> dict[str, dict]:
+        """Expose dynamic Message inputs to the single-component debug UI."""
+        return self.inputs
+
     def check(self):
         if not _valid_message_content(self.content):
             raise ValueError("[Message] Content does not support empty value.")

@@ -19,15 +19,15 @@ from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.recall import SalientSlice, select_salient
 from extensions.memory.repo import Scope
 
-# Skip the whole module cleanly if the runtime DSN is not configured, rather
-# than erroring — keeps the suite green on machines without secrets.env.
+# Skip the whole module cleanly unless the root pytest policy supplied an explicit
+# loopback QA DSN; never infer a writable test target from secrets.env.
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
 except RuntimeError:
     _APP_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason=f"{APP_DSN_ENV} not configured (env or secrets.env)"
+    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
 
 

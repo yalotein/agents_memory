@@ -13,6 +13,7 @@ jest.mock('@/hooks/auth-hooks', () => ({
 jest.mock('@/hooks/use-login-request', () => ({
   useLogin: () => ({ login: jest.fn(), loading: false }),
   useRegister: () => ({ register: jest.fn(), loading: false }),
+  useSendRegistrationOtp: () => ({ sendCode: jest.fn(), loading: false }),
   useLoginChannels: () => ({ channels: [], loading: false }),
   useLoginWithChannel: () => ({ login: jest.fn(), loading: false }),
 }));
@@ -30,9 +31,26 @@ jest.mock('@/components/svg-icon', () => () => null);
 jest.mock('@/components/spotlight', () => () => null);
 jest.mock('./bg', () => ({ BgSvg: () => null }));
 jest.mock('./card', () => ({
-  __esModule: true,
-  default: ({ children }: { children: React.ReactNode }) => children,
-  FlipFaceContext: jest.requireActual('react').createContext('front'),
+  ...(() => {
+    const React = jest.requireActual('react') as typeof import('react');
+    const mockFlipFaceContext = React.createContext('front');
+    return {
+      __esModule: true,
+      default: ({
+        children,
+        isLoginPage,
+      }: {
+        children: React.ReactNode;
+        isLoginPage: boolean;
+      }) =>
+        React.createElement(
+          mockFlipFaceContext.Provider,
+          { value: isLoginPage ? 'front' : 'back' },
+          children,
+        ),
+      FlipFaceContext: mockFlipFaceContext,
+    };
+  })(),
 }));
 
 const MockUseSystemConfig = jest.mocked(useSystemConfig);
@@ -98,6 +116,9 @@ describe('login registration entry', () => {
       await waitFor(() => {
         expect(screen.getByTestId('auth-nickname')).toBeInTheDocument();
       });
+      expect(screen.getByTestId('auth-register-captcha')).toBeInTheDocument();
+      expect(screen.getByTestId('auth-register-otp')).toBeInTheDocument();
+      expect(screen.getByTestId('auth-register-send-code')).toBeInTheDocument();
     },
   );
 

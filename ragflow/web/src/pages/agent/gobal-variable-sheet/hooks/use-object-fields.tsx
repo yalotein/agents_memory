@@ -7,8 +7,44 @@ import { isEmpty } from 'lodash';
 import { Trash2, X } from 'lucide-react';
 import { useCallback } from 'react';
 import { FieldValues } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { TypesWithArray } from '../constant';
+
+type KeyValidationError = {
+  path: (string | number)[];
+  message: string;
+};
+
+function validateKeys(
+  obj: any,
+  path: (string | number)[] = [],
+): KeyValidationError[] {
+  const errors: KeyValidationError[] = [];
+  if (typeof obj === 'object' && !Array.isArray(obj)) {
+    if (isEmpty(obj)) {
+      errors.push({
+        path: [...path],
+        message: 'No empty parameters are allowed.',
+      });
+    }
+    for (const key in obj) {
+      if (Object.prototype.hasOwnProperty.call(obj, key)) {
+        if (!/^[a-zA-Z_0-9]+$/.test(key)) {
+          errors.push({
+            path: [...path, key],
+            message: `Key "${key}" is invalid. Keys can only contain letters and underscores and numbers.`,
+          });
+        }
+        errors.push(...validateKeys(obj[key], [...path, key]));
+      }
+    }
+  } else if (Array.isArray(obj)) {
+    obj.forEach((item, index) => {
+      errors.push(...validateKeys(item, [...path, index]));
+    });
+  }
+  return errors;
+}
 
 export const useObjectFields = () => {
   const booleanRender = useCallback(
@@ -16,12 +52,6 @@ export const useObjectFields = () => {
       const fieldValue = field.value ? true : false;
       return (
         <BoolSegmented
-          options={
-            [
-              { value: true, label: 'True' },
-              { value: false, label: 'False' },
-            ] as any
-          }
           sizeType="sm"
           value={fieldValue}
           onChange={field.onChange}
@@ -32,39 +62,6 @@ export const useObjectFields = () => {
     },
     [],
   );
-  const validateKeys = (
-    obj: any,
-    path: (string | number)[] = [],
-  ): Array<{ path: (string | number)[]; message: string }> => {
-    const errors: Array<{ path: (string | number)[]; message: string }> = [];
-    if (typeof obj === 'object' && !Array.isArray(obj)) {
-      if (isEmpty(obj)) {
-        errors.push({
-          path: [...path],
-          message: 'No empty parameters are allowed.',
-        });
-      }
-      for (const key in obj) {
-        if (obj.hasOwnProperty(key)) {
-          if (!/^[a-zA-Z_0-9]+$/.test(key)) {
-            errors.push({
-              path: [...path, key],
-              message: `Key "${key}" is invalid. Keys can only contain letters and underscores and numbers.`,
-            });
-          }
-          const nestedErrors = validateKeys(obj[key], [...path, key]);
-          errors.push(...nestedErrors);
-        }
-      }
-    } else if (Array.isArray(obj)) {
-      obj.forEach((item, index) => {
-        const nestedErrors = validateKeys(item, [...path, index]);
-        errors.push(...nestedErrors);
-      });
-    }
-
-    return errors;
-  };
   const objectRender = useCallback((field: FieldValues) => {
     // const fieldValue =
     //   typeof field.value === 'object'
@@ -108,8 +105,7 @@ export const useObjectFields = () => {
         throw new Error(t('flow.formatTypeError'));
       }
       return true;
-    } catch (e) {
-      console.log('object-render-error', e, value);
+    } catch {
       throw new Error(t('flow.formatTypeError'));
     }
   }, []);
@@ -123,8 +119,7 @@ export const useObjectFields = () => {
         throw new Error(t('flow.formatTypeError'));
       }
       return true;
-    } catch (e) {
-      console.log('object-render-error', e, value);
+    } catch {
       throw new Error(t('flow.formatTypeError'));
     }
   }, []);
@@ -184,7 +179,7 @@ export const useObjectFields = () => {
               {booleanRender(
                 {
                   value: item,
-                  onChange: (value) => {
+                  onChange: (value: boolean) => {
                     values[index] = !!value;
                     field.onChange(values);
                   },
@@ -254,40 +249,58 @@ export const useObjectFields = () => {
     [arrayValidate],
   );
 
-  const handleRender = (value: TypesWithArray) => {
-    switch (value) {
-      case TypesWithArray.Boolean:
-        return booleanRender;
-      case TypesWithArray.Object:
-      case TypesWithArray.ArrayObject:
-        return objectRender;
-      case TypesWithArray.ArrayString:
-        return arrayStringRender;
-      case TypesWithArray.ArrayNumber:
-        return arrayNumberRender;
-      case TypesWithArray.ArrayBoolean:
-        return arrayBooleanRender;
-      default:
-        return undefined;
-    }
-  };
-  const handleCustomValidate = (value: TypesWithArray) => {
-    switch (value) {
-      case TypesWithArray.Object:
-        return objectValidate;
-      case TypesWithArray.ArrayObject:
-        return arrayObjectValidate;
-      case TypesWithArray.ArrayString:
-        return arrayStringValidate;
-      case TypesWithArray.ArrayNumber:
-        return arrayNumberValidate;
-      case TypesWithArray.ArrayBoolean:
-        return arrayBooleanValidate;
-      default:
-        return undefined;
-    }
-  };
-  const handleCustomSchema = (value: TypesWithArray) => {
+  const handleRender = useCallback(
+    (value: TypesWithArray) => {
+      switch (value) {
+        case TypesWithArray.Boolean:
+          return booleanRender;
+        case TypesWithArray.Object:
+        case TypesWithArray.ArrayObject:
+          return objectRender;
+        case TypesWithArray.ArrayString:
+          return arrayStringRender;
+        case TypesWithArray.ArrayNumber:
+          return arrayNumberRender;
+        case TypesWithArray.ArrayBoolean:
+          return arrayBooleanRender;
+        default:
+          return undefined;
+      }
+    },
+    [
+      arrayBooleanRender,
+      arrayNumberRender,
+      arrayStringRender,
+      booleanRender,
+      objectRender,
+    ],
+  );
+  const handleCustomValidate = useCallback(
+    (value: TypesWithArray) => {
+      switch (value) {
+        case TypesWithArray.Object:
+          return objectValidate;
+        case TypesWithArray.ArrayObject:
+          return arrayObjectValidate;
+        case TypesWithArray.ArrayString:
+          return arrayStringValidate;
+        case TypesWithArray.ArrayNumber:
+          return arrayNumberValidate;
+        case TypesWithArray.ArrayBoolean:
+          return arrayBooleanValidate;
+        default:
+          return undefined;
+      }
+    },
+    [
+      arrayBooleanValidate,
+      arrayNumberValidate,
+      arrayObjectValidate,
+      arrayStringValidate,
+      objectValidate,
+    ],
+  );
+  const handleCustomSchema = useCallback((value: TypesWithArray) => {
     switch (value) {
       case TypesWithArray.Object:
         return z.object({});
@@ -302,7 +315,7 @@ export const useObjectFields = () => {
       default:
         return undefined;
     }
-  };
+  }, []);
   return {
     objectRender,
     objectValidate,

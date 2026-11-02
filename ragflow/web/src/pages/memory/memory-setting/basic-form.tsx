@@ -3,7 +3,7 @@ import { RAGFlowFormItem } from '@/components/ragflow-form';
 import { Input } from '@/components/ui/input';
 import { DESCRIPTION_MAX_LENGTH } from '@/constants/common';
 import { t } from 'i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 export const basicInfoSchema = {
   name: z.string().min(1, { message: t('setting.nameRequired') }),
   avatar: z.string().optional(),

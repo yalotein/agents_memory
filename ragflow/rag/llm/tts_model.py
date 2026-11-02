@@ -252,6 +252,39 @@ class OpenAITTS(HTTPBasedTTS):
         super().__init__(key, model_name, base_url)
 
 
+class OpenRouterTTS(HTTPBasedTTS):
+    """OpenRouter speech generation with a model-compatible default voice."""
+
+    _FACTORY_NAME = "OpenRouter"
+
+    _DEFAULT_VOICES = {
+        "mistralai/voxtral-mini-tts-2603": "en_paul_neutral",
+    }
+
+    def __init__(self, key, model_name, base_url="https://openrouter.ai/api/v1", **kwargs):
+        if not base_url:
+            base_url = "https://openrouter.ai/api/v1"
+        super().__init__(key, model_name, base_url, **kwargs)
+
+    def _build_payload(self, text, voice=None, **kwargs):
+        voice = voice or self._DEFAULT_VOICES.get(self.model_name)
+        if not voice:
+            raise ValueError(
+                f"No default voice is configured for OpenRouter TTS model {self.model_name!r}"
+            )
+        return {
+            "model": self.model_name,
+            "voice": voice,
+            "input": text,
+            "response_format": "mp3",
+        }
+
+    def tts(self, text, voice=None):
+        text = self.normalize_text(text)
+        response = self._send_request("/audio/speech", self._build_payload(text, voice))
+        return self._process_response(response)
+
+
 class SparkTTS(Base):
     _FACTORY_NAME = "XunFei Spark"
     STATUS_FIRST_FRAME = 0

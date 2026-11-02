@@ -49,7 +49,7 @@ class _StubCanvas:
     def reset_path_components_inputs(self):
         """Mirror the production code path in Canvas._run_impl."""
         path_set = set(self.path)
-        for k, cpn in self.components.items():
+        for k in self.components:
             if k in path_set:
                 is_begin = self.components[k]["obj"].component_name.lower() == "begin"
                 self.components[k]["obj"].reset(only_output=is_begin)
@@ -93,7 +93,4 @@ def test_inputs_reset_flag_is_passed_to_non_begin_components():
     canvas.reset_path_components_inputs()
     for cpn_id in ("fillup1", "agent1", "message1"):
         reset_calls = canvas.components[cpn_id]["obj"].reset_calls
-        assert reset_calls == [False], (
-            f"component {cpn_id} should be reset with only_output=False "
-            f"so _param.inputs is cleared between canvas runs; got {reset_calls}"
-        )
+        assert reset_calls == [False], f"component {cpn_id} should be reset with only_output=False so _param.inputs is cleared between canvas runs; got {reset_calls}"

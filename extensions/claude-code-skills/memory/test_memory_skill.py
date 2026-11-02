@@ -18,6 +18,7 @@ Two layers:
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 import uuid
 from pathlib import Path
@@ -411,6 +412,83 @@ def test_parser_list_my_teams():
     assert arg_names == ()  # no args beyond the standard --api-key flag
 
 
+def test_parser_prompt_template_verbs_map_to_mcp_tools():
+    parser = memory_client.build_parser()
+    assert parser.parse_args(["prompts-list"]).verb == "prompts-list"
+    create = parser.parse_args(
+        ["prompts-create", "--name", "Assistant", "--prompt", "Cite evidence."]
+    )
+    assert (create.name, create.prompt) == ("Assistant", "Cite evidence.")
+    update = parser.parse_args(
+        [
+            "prompts-update",
+            "--template-id",
+            "8719c87d-80e2-4ced-86ca-f81f33c4ba6a",
+            "--name",
+            "Assistant v2",
+            "--prompt",
+            "Be concise.",
+        ]
+    )
+    assert update.template_id == "8719c87d-80e2-4ced-86ca-f81f33c4ba6a"
+    assert (
+        parser.parse_args(
+            ["prompts-delete", "--template-id", "8719c87d-80e2-4ced-86ca-f81f33c4ba6a"]
+        ).verb
+        == "prompts-delete"
+    )
+    assert memory_client._VERBS["prompts-list"] == ("list_prompt_templates", ())
+
+
+@pytest.mark.parametrize(
+    ("argv", "tool", "expected_args"),
+    [
+        (["prompts-list"], "list_prompt_templates", {}),
+        (
+            ["prompts-create", "--name", "Assistant", "--prompt", "Cite evidence."],
+            "create_prompt_template",
+            {"name": "Assistant", "prompt": "Cite evidence."},
+        ),
+        (
+            [
+                "prompts-update",
+                "--template-id",
+                "8719c87d-80e2-4ced-86ca-f81f33c4ba6a",
+                "--name",
+                "Assistant v2",
+                "--prompt",
+                "Be concise.",
+            ],
+            "update_prompt_template",
+            {
+                "template_id": "8719c87d-80e2-4ced-86ca-f81f33c4ba6a",
+                "name": "Assistant v2",
+                "prompt": "Be concise.",
+            },
+        ),
+        (
+            ["prompts-delete", "--template-id", "8719c87d-80e2-4ced-86ca-f81f33c4ba6a"],
+            "delete_prompt_template",
+            {"template_id": "8719c87d-80e2-4ced-86ca-f81f33c4ba6a"},
+        ),
+    ],
+)
+def test_prompt_template_skill_verbs_call_the_expected_mcp_tools(
+    monkeypatch, capsys, argv, tool, expected_args
+):
+    calls = []
+    monkeypatch.setattr(
+        memory_client,
+        "call_tool",
+        lambda actual_tool, args, *, api_key: (
+            calls.append((actual_tool, args, api_key)) or {"ok": True}
+        ),
+    )
+    assert memory_client.main([*argv, "--api-key", "sk_am_test_key"]) == 0
+    assert calls == [(tool, expected_args, "sk_am_test_key")]
+    assert json.loads(capsys.readouterr().out) == {"ok": True}
+
+
 def test_parser_api_key_env_fallback(monkeypatch):
     monkeypatch.setenv(memory_client.API_KEY_ENV, "sk_am_from_env")
     ns = memory_client.build_parser().parse_args(["list"])
@@ -442,9 +520,7 @@ def test_cleanup_statements_scope_and_order():
     assert tables.index("agents_memory.claim_provenance") < tables.index(
         "agents_memory.claim_content"
     )
-    assert tables.index("agents_memory.memories") < tables.index(
-        "agents_memory.claim_content"
-    )
+    assert tables.index("agents_memory.memories") < tables.index("agents_memory.claim_content")
     for child in (
         "agents_memory.claim_provenance",
         "agents_memory.claim_content",
@@ -473,9 +549,9 @@ def test_cleanup_statements_scope_and_order():
     memories_sql = next(sql for sql, _ in stmts if sql.split()[2] == "agents_memory.memories")
     assert "investigation_id" not in memories_sql
     memory_event_stmts = [
-        sql for sql, _ in stmts
-        if sql.split()[2] == "agents_memory.investigation_events"
-        and "verb IN" in sql
+        sql
+        for sql, _ in stmts
+        if sql.split()[2] == "agents_memory.investigation_events" and "verb IN" in sql
     ]
     assert memory_event_stmts and "investigation_id" not in memory_event_stmts[0]
     assert "'memory_recorded'" in memory_event_stmts[0]
@@ -662,7 +738,7 @@ def test_selftest_without_dsn_exits_2(monkeypatch, capsys):
         return ("sk_am_fake_selftest_key", KEY_ID, "selftest", "selftest-run")
 
     def _no_dsn():
-        raise RuntimeError("AGENTS_MEMORY_DSN is not set (checked environment and secrets.env).")
+        raise RuntimeError("AGENTS_MEMORY_DSN requires an explicit QA test target.")
 
     monkeypatch.setattr(memory_client, "_mint_selftest_key", _mint)
     monkeypatch.setattr(memory_client, "_resolve_app_dsn", _no_dsn)
@@ -685,7 +761,7 @@ except Exception:  # pragma: no cover - depends on developer environment
     _DSN_AVAILABLE = False
 
 requires_db = pytest.mark.skipif(
-    not _DSN_AVAILABLE, reason=f"{'AGENTS_MEMORY_DSN'} not configured (env or secrets.env)"
+    not _DSN_AVAILABLE, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
 
 

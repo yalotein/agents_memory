@@ -123,6 +123,10 @@ def test_team_key_rejected_with_403_at_every_team_route(
     for resp in responses:
         assert resp.status_code == 403
 
+    assert team_key_client.get(f"/teams/{TEAM_KEY}/members", headers=headers).status_code == 403
+    assert team_key_client.get(f"/teams/{TEAM_KEY}/retention", headers=headers).status_code == 403
+    assert team_key_client.put(f"/teams/{TEAM_KEY}/retention", json={"days": 30}, headers=headers).status_code == 403
+
 
 def test_team_routes_require_auth(client: TestClient) -> None:
     assert client.post("/teams", json={}).status_code == 401
@@ -131,6 +135,14 @@ def test_team_routes_require_auth(client: TestClient) -> None:
     assert client.post(f"/invites/{uuid.uuid4()}/decline").status_code == 401
     assert client.post(f"/teams/{TEAM_KEY}/members/{SUB_B}/role", json={}).status_code == 401
     assert client.delete(f"/teams/{TEAM_KEY}/members/{SUB_B}").status_code == 401
+    assert client.get(f"/teams/{TEAM_KEY}/members").status_code == 401
+    assert client.get(f"/teams/{TEAM_KEY}/retention").status_code == 401
+    assert client.put(f"/teams/{TEAM_KEY}/retention", json={"days": 30}).status_code == 401
+
+
+def test_invalid_retention_window_rejected_before_db(client: TestClient):
+    assert client.put(f"/teams/{TEAM_KEY}/retention", json={"days": 0},
+                      headers=_headers(TOKEN_A)).status_code == 422
 
 
 # --------------------------------------------------------------------------- #
@@ -143,7 +155,7 @@ except RuntimeError:
     _APP_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason=f"{APP_DSN_ENV} not configured (env or secrets.env)"
+    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
 
 
@@ -648,3 +660,28 @@ def test_unaccepted_invite_grants_no_team_key(
                 )
         if team is not None:
             _unseed_team(engine, team)
+
+
+@requires_db
+def test_web_roster_and_retention_preserve_membership_and_owner_boundaries(client, engine):
+    team = _unique_team()
+    _seed_team(engine, team, [(SUB_A, "owner"), (SUB_B, "member")])
+    try:
+        owner = _headers(TOKEN_A)
+        member = _headers(TOKEN_B)
+        outsider = _headers(TOKEN_C)
+        roster = client.get(f"/teams/{team}/members", headers=member)
+        assert roster.status_code == 200
+        assert {row["user_id"] for row in roster.json()["members"]} == {SUB_A, SUB_B}
+        assert client.get(f"/teams/{team}/members", headers=outsider).status_code == 404
+        assert client.get(f"/teams/{team}/retention", headers=outsider).status_code == 404
+        assert client.put(f"/teams/{team}/retention", headers=member, json={"days": 30}).status_code == 404
+        changed = client.put(f"/teams/{team}/retention", headers=owner,
+                             json={"days": 30, "actor": SUB_C})
+        assert changed.status_code == 200
+        assert changed.json()["set_by"] == SUB_A
+        policy = client.get(f"/teams/{team}/retention", headers=member)
+        assert policy.status_code == 200
+        assert policy.json()["retention_days"] == 30
+    finally:
+        _unseed_team(engine, team)

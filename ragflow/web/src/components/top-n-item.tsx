@@ -16,7 +16,7 @@
 
 import { FormLayout } from '@/constants/form';
 import { useTranslate } from '@/hooks/common-hooks';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { SliderInputFormField } from './slider-input-form-field';
 
 interface SimilaritySliderFormFieldProps {

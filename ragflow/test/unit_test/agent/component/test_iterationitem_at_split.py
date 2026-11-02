@@ -119,7 +119,6 @@ def _load_iterationitem_module(monkeypatch):
 
         def __init__(self, *a, **kw):
             """Accept and discard all args; the stub is purely nominal."""
-            pass
 
         def output(self, var_nm=None):
             """Return an empty string for any variable lookup."""
@@ -128,7 +127,6 @@ def _load_iterationitem_module(monkeypatch):
         def set_output(self, key, value):
             """Discard writes; iterationitem test paths verify via
             `parent._param.outputs`, not via the base class."""
-            pass
 
     class _ComponentParamBaseStub:
         """Stand-in for `ComponentParamBase` with mutable `outputs`/`inputs`."""

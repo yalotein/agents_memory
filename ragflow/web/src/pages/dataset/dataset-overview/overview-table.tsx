@@ -45,7 +45,7 @@ import {
 } from '@tanstack/react-table';
 import { TFunction } from 'i18next';
 import { ArrowUpDown, ClipboardList, Eye, MonitorUp } from 'lucide-react';
-import { FC, useMemo, useState } from 'react';
+import { FC, useCallback, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { RunningStatus } from '../dataset/constant';
 import ProcessLogModal, { ILogInfo } from '../process-log-modal';
@@ -371,7 +371,7 @@ const FileLogsTable: FC<FileLogsTableProps> = ({
   const { navigateToDataflowResult } = useNavigatePage();
   const [logInfo, setLogInfo] = useState<IFileLogItem>();
   const knowledgeId = useParams().id;
-  const showLog = (row: Row<IFileLogItem & DocumentLog>) => {
+  const showLog = useCallback((row: Row<IFileLogItem & DocumentLog>) => {
     const logDetail = {
       taskId: row.original?.dsl?.task_id,
       fileName: row.original.document_name,
@@ -384,10 +384,9 @@ const FileLogsTable: FC<FileLogsTableProps> = ({
       ),
       details: row.original.progress_msg,
     } as unknown as IFileLogItem;
-    console.log('logDetail', logDetail);
     setLogInfo(logDetail);
     setIsModalVisible(true);
-  };
+  }, []);
   const { dataSourceInfo } = useDataSourceInfo();
   const columns = useMemo(() => {
     return active === LogTabs.FILE_LOGS
@@ -399,7 +398,14 @@ const FileLogsTable: FC<FileLogsTableProps> = ({
           dataSourceInfo,
         )
       : getDatasetLogsTableColumns(t, showLog);
-  }, [active, t]);
+  }, [
+    active,
+    t,
+    knowledgeId,
+    navigateToDataflowResult,
+    dataSourceInfo,
+    showLog,
+  ]);
 
   const currentPagination = useMemo(
     () => ({

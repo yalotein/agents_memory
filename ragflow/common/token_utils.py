@@ -81,7 +81,12 @@ langfuse_run_attrs: contextvars.ContextVar = contextvars.ContextVar("ragflow_lan
 _sink_lock = threading.Lock()
 
 
-def record_run_token_usage(prompt_tokens: int = 0, completion_tokens: int = 0, total_tokens: int = 0) -> None:
+def record_run_token_usage(
+    prompt_tokens: int = 0,
+    completion_tokens: int = 0,
+    total_tokens: int = 0,
+    calls: int = 1,
+) -> None:
     """Add a single LLM call's token usage to the active run sink, if any.
 
     Safe to call from anywhere: when no run sink is installed it does nothing.
@@ -94,7 +99,7 @@ def record_run_token_usage(prompt_tokens: int = 0, completion_tokens: int = 0, t
             sink["prompt_tokens"] += int(prompt_tokens or 0)
             sink["completion_tokens"] += int(completion_tokens or 0)
             sink["total_tokens"] += int(total_tokens or 0)
-            sink["calls"] += 1
+            sink["calls"] += max(0, int(calls or 0))
     except Exception:
         # Never let usage bookkeeping break a request; log at debug so a malformed
         # sink or token value is still traceable without adding noise.

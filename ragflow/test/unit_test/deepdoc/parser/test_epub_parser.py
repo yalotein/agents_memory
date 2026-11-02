@@ -50,6 +50,14 @@ _MOCK_MODULES = [
     "infinity",
     "infinity.rag_tokenizer",
 ]
+_MODULES_TO_RESTORE = set(_MOCK_MODULES) | {
+    "deepdoc.parser.html_parser",
+    "deepdoc.parser.epub_parser",
+}
+_MISSING = object()
+_PREVIOUS_MODULES = {
+    name: sys.modules.get(name, _MISSING) for name in _MODULES_TO_RESTORE
+}
 for _m in _MOCK_MODULES:
     if _m not in sys.modules:
         sys.modules[_m] = mock.MagicMock()
@@ -84,6 +92,15 @@ sys.modules["deepdoc.parser.epub_parser"] = _epub_mod
 _epub_spec.loader.exec_module(_epub_mod)
 
 RAGFlowEpubParser = _epub_mod.RAGFlowEpubParser
+
+# The stubs are only needed to load these parser modules by file path. Restore
+# the process-wide module table immediately so later parser tests can import
+# the real packages in the same pytest process.
+for _name, _previous in _PREVIOUS_MODULES.items():
+    if _previous is _MISSING:
+        sys.modules.pop(_name, None)
+    else:
+        sys.modules[_name] = _previous
 
 
 def _make_epub(chapters, include_container=True, spine_order=None):

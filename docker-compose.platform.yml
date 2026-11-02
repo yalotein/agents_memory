@@ -1,0 +1,94 @@
+# Reproducible platform/DB foundation. RAGFlow is an external capability layer;
+# this file alone does NOT claim the full README release scope is accepted.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: am_admin
+      POSTGRES_DB: agents_memory
+      POSTGRES_PASSWORD: ${AM_POSTGRES_PASSWORD:?run python scripts/platform_deploy.py init}
+      AM_APP_PASSWORD: ${AM_APP_PASSWORD:?run python scripts/platform_deploy.py init}
+      AM_MIGRATE_PASSWORD: ${AM_MIGRATE_PASSWORD:?run python scripts/platform_deploy.py init}
+    volumes:
+      - platform_data:/var/lib/postgresql/data
+      - ./docker/postgres-init.sh:/docker-entrypoint-initdb.d/10-platform.sh:ro
+      - ./scripts/provision_schema.sql:/opt/agents-memory/provision_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U am_admin -d agents_memory"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    command: ["python", "-m", "extensions.memory.migrate"]
+    environment:
+      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
+    depends_on:
+      postgres:
+        condition: service_healthy
+  platform:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    environment:
+      AGENT_HOST: 0.0.0.0
+      AGENT_PORT: 8009
+      AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
+      AGENTS_MEMORY_AGENT_MODE: ${AM_AGENT_MODE:-memory}
+      AGENTS_MEMORY_AGENT_MODEL: ${AGENTS_MEMORY_AGENT_MODEL:-}
+      AGENTS_MEMORY_RECALL_MODEL: ${AGENTS_MEMORY_RECALL_MODEL:-}
+      SUPABASE_URL: ${AM_PLATFORM_SUPABASE_URL:-}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
+      # Paid model calls are explicit opt-in; do not activate them merely
+      # because the operator has existing provider keys in secrets.env.
+      OPENAI_API_KEY: ${AM_AGENT_API_KEY:-}
+      OPENAI_BASE_URL: ${AM_AGENT_BASE_URL:-}
+      RAGFLOW_LLM_API_KEY: ${AM_AGENT_API_KEY:-}
+      RAGFLOW_LLM_BASE_URL: ${AM_AGENT_BASE_URL:-}
+      RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+      AGENTS_MEMORY_RAGFLOW_MCP_URL: ${AM_PLATFORM_RAGFLOW_MCP_URL:-http://host.docker.internal:9382/mcp}
+      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+      # Optional A2A Workbench peers. Store the JSON in the private env file;
+      # it contains server-side peer credentials and is never returned to UI.
+      A2A_WEB_PEERS_JSON: ${AM_A2A_WEB_PEERS_JSON:-}
+      A2A_WEB_CALLER_ID: ${AM_A2A_WEB_CALLER_ID:-agent_web}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "${AM_PLATFORM_BIND:-127.0.0.1}:${AM_PLATFORM_PORT:-18080}:8009"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8009/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    command: ["python", "-m", "uvicorn", "extensions.custom_services.langchain_agent.web_gateway_app:app", "--host", "0.0.0.0", "--port", "8010"]
+    environment:
+      AM_PLATFORM_URL: http://platform:8009
+      AM_RAGFLOW_WEB_DIST: /app/ragflow/web/dist
+      RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "${AM_GATEWAY_BIND:-127.0.0.1}:${AM_GATEWAY_PORT:-18081}:8010"
+    depends_on:
+      platform:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+volumes:
+  platform_data:

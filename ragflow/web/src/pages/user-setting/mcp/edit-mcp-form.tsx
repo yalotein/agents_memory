@@ -17,7 +17,7 @@
 'use client';
 
 import { UseFormReturn } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import {
   Form,

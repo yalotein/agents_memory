@@ -14,6 +14,7 @@
 #  limitations under the License.
 #
 import asyncio
+import copy
 import json
 import logging
 import time
@@ -21,23 +22,89 @@ import uuid
 from html import escape
 from typing import Any
 
-from quart import request, make_response
+from box_sdk_gen import BoxOAuth, GetAuthorizeUrlOptions, OAuthConfig
 from google_auth_oauthlib.flow import Flow
+from quart import make_response, request
 
+from api.apps import current_user, login_required
 from api.db import InputType
 from api.db.services.connector_service import ConnectorAuthorizationError, ConnectorService, SyncLogsService
 from api.utils.api_utils import get_data_error_result, get_json_result, get_request_json, validate_request
 from api.utils.pagination_utils import DEFAULT_PAGE, DEFAULT_PAGE_SIZE, validate_rest_api_page, validate_rest_api_page_size
 from common.constants import FileSource, RetCode, TaskStatus
-from common.data_source.config import GOOGLE_DRIVE_WEB_OAUTH_REDIRECT_URI, GMAIL_WEB_OAUTH_REDIRECT_URI, BOX_WEB_OAUTH_REDIRECT_URI, DocumentSource
-from common.data_source.google_util.constant import WEB_OAUTH_POPUP_TEMPLATE, GOOGLE_SCOPES
+from common.data_source.config import BOX_WEB_OAUTH_REDIRECT_URI, GMAIL_WEB_OAUTH_REDIRECT_URI, GOOGLE_DRIVE_WEB_OAUTH_REDIRECT_URI, DocumentSource
+from common.data_source.google_util.constant import GOOGLE_SCOPES, WEB_OAUTH_POPUP_TEMPLATE
 from common.misc_utils import get_uuid
 from rag.utils.redis_conn import REDIS_CONN
-from api.apps import login_required, current_user
-from box_sdk_gen import BoxOAuth, OAuthConfig, GetAuthorizeUrlOptions
-
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _is_sensitive_connector_config_key(key: str) -> bool:
+    normalized = "".join(character.lower() for character in str(key) if character.isalnum())
+    return any(
+        marker in normalized
+        for marker in ("password", "passwd", "secret", "token", "apikey", "credential", "privatekey", "connectionstring", "authorization", "accesskey", "sastoken")
+    )
+
+
+def _redact_connector_config(value):
+    """Remove secret-bearing fields, including arbitrary custom HTTP headers."""
+    if isinstance(value, dict):
+        return {
+            key: _redact_connector_config(item)
+            for key, item in value.items()
+            if str(key).lower() not in {"credentials", "headers"} and not _is_sensitive_connector_config_key(key)
+        }
+    if isinstance(value, list):
+        return [_redact_connector_config(item) for item in value]
+    return value
+
+
+def _connector_response_dict(connector):
+    """Serialize connector metadata without returning stored secret material."""
+    payload = copy.deepcopy(connector.to_dict())
+    if "config" in payload:
+        payload["config"] = _redact_connector_config(payload["config"])
+    return payload
+
+
+def _preserve_blank_connector_secrets(existing_config, incoming_config):
+    """Preserve stored secrets when a form sends redacted or blank fields.
+
+    A non-empty incoming value still rotates a secret. ``credentials`` and
+    custom ``headers`` remain server-side because response serialization
+    intentionally omits them.
+    """
+    if not isinstance(incoming_config, dict):
+        return incoming_config
+    if not isinstance(existing_config, dict):
+        return copy.deepcopy(incoming_config)
+
+    def merge(existing, incoming, key=None):
+        if key == "credentials":
+            old_values = existing if isinstance(existing, dict) else {}
+            new_values = incoming if isinstance(incoming, dict) else {}
+            result = copy.deepcopy(old_values)
+            for name, value in new_values.items():
+                if value not in (None, ""):
+                    result[name] = copy.deepcopy(value)
+            return result
+        if key == "headers" and incoming in (None, "", {}):
+            return copy.deepcopy(existing)
+        if _is_sensitive_connector_config_key(key or "") and incoming in (None, ""):
+            return copy.deepcopy(existing)
+        if isinstance(existing, dict) and isinstance(incoming, dict):
+            result = copy.deepcopy(incoming)
+            for name, old_value in existing.items():
+                if name in result:
+                    result[name] = merge(old_value, result[name], name)
+                elif str(name).lower() in {"credentials", "headers"} or _is_sensitive_connector_config_key(name):
+                    result[name] = copy.deepcopy(old_value)
+            return result
+        return copy.deepcopy(incoming)
+
+    return merge(existing_config, incoming_config)
 
 
 def _connector_auth_error(connector_id: str, user_id: str):
@@ -65,6 +132,9 @@ async def update_connector(connector_id):
     if req:
         update_fields = {fld: req[fld] for fld in ["prune_freq", "refresh_freq", "config", "timeout_secs"] if fld in req}
         if update_fields:
+            if "config" in update_fields:
+                existing_config = conn.to_dict().get("config")
+                update_fields["config"] = _preserve_blank_connector_secrets(existing_config, update_fields["config"])
             update_fields["id"] = connector_id
             ConnectorService.update_by_id(connector_id, update_fields)
             should_sleep = True
@@ -83,7 +153,7 @@ async def update_connector(connector_id):
     if not e:
         return get_data_error_result(message="Can't find this Connector!")
 
-    return get_json_result(data=conn.to_dict())
+    return get_json_result(data=_connector_response_dict(conn))
 
 
 @manager.route("/connectors", methods=["POST"])  # noqa: F821
@@ -110,7 +180,7 @@ async def create_connector():
     await asyncio.sleep(1)
     e, conn = ConnectorService.get_by_id(req["id"])
 
-    return get_json_result(data=conn.to_dict())
+    return get_json_result(data=_connector_response_dict(conn))
 
 
 @manager.route("/connectors", methods=["GET"])  # noqa: F821
@@ -130,7 +200,7 @@ def get_connector(connector_id):
     e, conn = ConnectorService.get_by_id(connector_id)
     if not e:
         return get_data_error_result(message="Can't find this Connector!")
-    return get_json_result(data=conn.to_dict())
+    return get_json_result(data=_connector_response_dict(conn))
 
 
 @manager.route("/connectors/<connector_id>/logs", methods=["GET"])  # noqa: F821
@@ -204,6 +274,8 @@ async def test_connector(connector_id):
         ok, conn = ConnectorService.get_by_id(connector_id)
         if ok and conn.tenant_id != current_user.id:
             return get_json_result(code=RetCode.PERMISSION_ERROR, message="You don't own this connector.")
+        if ok:
+            config = _preserve_blank_connector_secrets(conn.to_dict().get("config"), config)
 
     def _validate() -> None:
         connector = build_connector_for_source(source, config)

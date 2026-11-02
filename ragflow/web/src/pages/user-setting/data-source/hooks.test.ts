@@ -55,6 +55,7 @@ const baseFields = [
   { name: 'id', label: 'Id', type: 'text', hidden: true },
   { name: 'name', label: 'Name', type: 'text', required: true },
   { name: 'source', label: 'Source', type: 'text', required: true },
+  { name: 'config.host', label: 'Host', type: 'text', required: true },
 ];
 
 describe('useTestDataSource', () => {
@@ -62,7 +63,7 @@ describe('useTestDataSource', () => {
     jest.clearAllMocks();
   });
 
-  it('does not run Test Connection when the required name field is empty', async () => {
+  it('does not run Test Connection when a required connection field is invalid', async () => {
     const formRef = {
       current: {
         getFilteredValues: () => ({ id: '1', name: '', source: 'mysql' }),
@@ -78,7 +79,7 @@ describe('useTestDataSource', () => {
     });
 
     expect(formRef.current.trigger).toHaveBeenCalledWith(
-      expect.arrayContaining(['name']),
+      expect.arrayContaining(['source', 'config.host']),
     );
     expect(mockTest).not.toHaveBeenCalled();
   });
@@ -87,7 +88,12 @@ describe('useTestDataSource', () => {
     mockTest.mockResolvedValue({ data: { code: 0 } } as never);
     const formRef = {
       current: {
-        getFilteredValues: () => ({ id: '1', name: 'conn', source: 'mysql' }),
+        getFilteredValues: () => ({
+          id: '1',
+          name: '',
+          source: 'mysql',
+          config: { host: 'localhost' },
+        }),
         trigger: jest.fn().mockResolvedValue(true),
       },
     };
@@ -100,12 +106,11 @@ describe('useTestDataSource', () => {
     });
 
     expect(formRef.current.trigger).toHaveBeenCalledWith(
-      expect.arrayContaining(['name']),
+      expect.arrayContaining(['source', 'config.host']),
     );
     expect(mockTest).toHaveBeenCalledWith('1', {
       source: 'mysql',
-      config: {},
+      config: { host: 'localhost' },
     });
   });
-
 });

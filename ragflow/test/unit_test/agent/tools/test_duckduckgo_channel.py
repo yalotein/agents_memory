@@ -14,18 +14,20 @@
 #  limitations under the License.
 #
 
+from typing import ClassVar
+
 import pytest
 
 pytest.importorskip("duckduckgo_search")
 
-import agent.tools.duckduckgo as ddg_module  # noqa: E402
-from agent.tools.duckduckgo import DuckDuckGo, DuckDuckGoParam  # noqa: E402
+import agent.tools.duckduckgo as ddg_module
+from agent.tools.duckduckgo import DuckDuckGo, DuckDuckGoParam
 
 
 class _FakeDDGS:
     """Records which search method the tool chose."""
 
-    calls: list[str] = []
+    calls: ClassVar[list[str]] = []
 
     def __enter__(self):
         return self

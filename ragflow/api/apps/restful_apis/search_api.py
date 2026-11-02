@@ -23,7 +23,8 @@ from api.db.services.dialog_service import async_ask
 from api.apps import current_user, login_required
 
 from api.constants import DATASET_NAME_LIMIT
-from api.db.db_models import DB
+from api.db.db_models import APIToken, DB
+from api.db.services.api_service import APITokenService
 from api.db.services import duplicate_name
 from api.db.services.knowledgebase_service import KnowledgebaseService
 from api.db.services.search_service import SearchService
@@ -192,6 +193,9 @@ def delete_search(search_id):
     try:
         if not SearchService.delete_by_id(search_id):
             return get_data_error_result(message=f"Failed to delete search App {search_id}")
+        APITokenService.filter_delete(
+            [APIToken.dialog_id == search_id, APIToken.source == "search"]
+        )
         return get_json_result(data=True)
     except Exception as e:
         return server_error_response(e)

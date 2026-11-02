@@ -1,6 +1,6 @@
 import { useTestDbConnect } from '@/hooks/use-agent-request';
 import { useCallback } from 'react';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // The backend only checks for a positive integer, so an unbounded value lets a
 // single query pull an entire table into memory. Cap it an order of magnitude

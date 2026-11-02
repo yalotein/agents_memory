@@ -22,11 +22,11 @@
                 "obj": {
                     "component_name": "ExeSQL",
                     "params": {
-                                    "database": "rag_flow",
-                                    "username": "root",
-                                    "host": "mysql",
+                                    "database": "example_db",
+                                    "username": "example_user",
+                                    "host": "db.example.com",
                                     "port": 3306,
-                                    "password": "infini_rag_flow",
+                                    "password": "${EXTERNAL_DB_PASSWORD}",
 				    "top_n": 3
                     }
                 },

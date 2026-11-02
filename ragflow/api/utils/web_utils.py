@@ -15,18 +15,19 @@
 #
 
 import base64
-from contextlib import contextmanager
 import json
 import logging
 import os
 import re
+import stat
 import threading
-import aiosmtplib
-from email.mime.text import MIMEText
+from contextlib import contextmanager
 from email.header import Header
-from common import settings
+from email.mime.text import MIMEText
+from pathlib import Path
+
+import aiosmtplib
 from quart import render_template_string
-from api.utils.email_templates import EMAIL_TEMPLATES
 from selenium import webdriver
 from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.chrome.options import Options
@@ -36,6 +37,8 @@ from selenium.webdriver.support.expected_conditions import staleness_of
 from selenium.webdriver.support.ui import WebDriverWait
 from webdriver_manager.chrome import ChromeDriverManager
 
+from api.utils.email_templates import EMAIL_TEMPLATES
+from common import settings
 
 OTP_LENGTH = 4
 OTP_TTL_SECONDS = 5 * 60  # valid for 5 minutes
@@ -97,6 +100,10 @@ def html2pdf(
 
 
 def __send_devtools(driver, cmd, params={}):
+    execute_cdp_cmd = getattr(driver, "execute_cdp_cmd", None)
+    if callable(execute_cdp_cmd):
+        return execute_cdp_cmd(cmd, params)
+
     resource = "/session/%s/chromium/send_command_and_get_result" % driver.session_id
     url = driver.command_executor._url + resource
     body = json.dumps({"cmd": cmd, "params": params})
@@ -106,6 +113,49 @@ def __send_devtools(driver, cmd, params={}):
         raise Exception(response.get("value"))
 
     return response.get("value")
+
+
+def _resolve_chromedriver_binary(installed_path: str) -> str:
+    """Resolve webdriver-manager's result to an executable ChromeDriver.
+
+    Recent ChromeDriver archives include a ``THIRD_PARTY_NOTICES.chromedriver``
+    text file beside the actual binary. Some webdriver-manager versions select
+    that file as the executable. Prefer the manager result when it is a real
+    executable; for a non-binary notice path, try the platform's conventional
+    sibling binary name before failing with a clear error.
+    """
+    reported = Path(installed_path)
+    candidates = [reported]
+    if "third_party_notices" in reported.name.lower():
+        candidates[0:0] = [reported.with_name("chromedriver"), reported.with_name("chromedriver.exe")]
+
+    executable_signatures = {
+        b"\x7fELF",  # Linux
+        b"MZ\x90\x00",  # Windows PE
+        b"\xcf\xfa\xed\xfe",  # Mach-O, 64-bit little-endian
+        b"\xfe\xed\xfa\xcf",  # Mach-O, 64-bit big-endian
+        b"\xca\xfe\xba\xbe",  # Mach-O universal/fat binary
+    }
+    for candidate in candidates:
+        try:
+            mode = candidate.stat().st_mode
+            with candidate.open("rb") as binary:
+                signature = binary.read(4)
+        except OSError:
+            continue
+        if not candidate.is_file() or not candidate.name.lower().startswith("chromedriver"):
+            continue
+        if signature not in executable_signatures:
+            continue
+        if not mode & (stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH):
+            try:
+                candidate.chmod(mode | stat.S_IXUSR)
+            except OSError:
+                continue
+        if os.access(candidate, os.X_OK):
+            return str(candidate)
+
+    raise RuntimeError("ChromeDriverManager did not provide an executable ChromeDriver binary")
 
 
 def __get_pdf_from_html(path: str, timeout: int, install_driver: bool, print_options: dict):
@@ -122,7 +172,7 @@ def __get_pdf_from_html(path: str, timeout: int, install_driver: bool, print_opt
     driver = None
     try:
         if install_driver:
-            service = Service(ChromeDriverManager().install())
+            service = Service(_resolve_chromedriver_binary(ChromeDriverManager().install()))
             driver = webdriver.Chrome(service=service, options=webdriver_options)
         else:
             driver = webdriver.Chrome(options=webdriver_options)

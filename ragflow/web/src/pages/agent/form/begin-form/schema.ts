@@ -1,5 +1,5 @@
 import { WebhookJWTAlgorithmList } from '@/constants/agent';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const BeginFormSchema = z.object({
   enablePrologue: z.boolean().optional(),

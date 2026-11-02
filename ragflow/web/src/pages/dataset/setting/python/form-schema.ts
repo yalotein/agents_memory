@@ -1,7 +1,7 @@
 import { DESCRIPTION_MAX_LENGTH } from '@/constants/common';
 import { ParseType } from '@/constants/knowledge';
 import { t } from 'i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const formSchema = z
   .object({

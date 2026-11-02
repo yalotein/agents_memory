@@ -743,3 +743,64 @@ def test_async_chat_continues_when_langfuse_observation_start_fails(monkeypatch)
     assert len(_FakeLangfuseClient.instances) == 1
     assert _FakeLangfuseClient.instances[0].observation_kwargs is None
     assert _FakeLangfuseClient.instances[0].observation.ended is False
+
+
+def test_async_chat_solo_trims_history_to_model_context_window(monkeypatch):
+    captured = []
+
+    class _WindowSpy:
+        max_length = 512
+
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def async_chat(self, system, history, gen_conf, **_kwargs):
+            captured.append((system, deepcopy(history), deepcopy(gen_conf)))
+            return "ok", 1
+
+    monkeypatch.setattr(dialog_service, "resolve_model_type", lambda _tid, _llm_id: ["chat"])
+    monkeypatch.setattr(dialog_service, "resolve_model_config", lambda *_args: _LLM_CONFIG)
+    monkeypatch.setattr(dialog_service, "LLMBundle", _WindowSpy)
+    monkeypatch.setattr(dialog_service, "get_files_content", lambda *_args: ("", [], []))
+    monkeypatch.setattr(dialog_service, "tts", lambda *_args: None)
+
+    dialog = SimpleNamespace(
+        tenant_id="tenant-1",
+        llm_id="model-1",
+        tenant_llm_id=None,
+        prompt_config={"system": "Keep the current request in the context.", "tts": False},
+        llm_setting={"max_tokens": 64},
+    )
+
+    async def invoke(messages):
+        return [event async for event in dialog_service.async_chat_solo(dialog, messages, stream=False)]
+
+    early_small = "R55_SMALL_EARLY"
+    last_small = "R55_SMALL_LAST"
+    small_messages = [
+        {"role": "user", "content": f"Remember {early_small}."},
+        {"role": "assistant", "content": "I will remember it."},
+        {"role": "user", "content": f"Return only {last_small}."},
+    ]
+    asyncio.run(invoke(small_messages))
+
+    early_large = "R55_LARGE_EARLY"
+    last_large = "R55_LARGE_LAST"
+    large_messages = [{"role": "user", "content": f"Remember {early_large}."}]
+    for index in range(5):
+        large_messages.extend(
+            [
+                {"role": "assistant", "content": f"old answer {index} " * 100},
+                {"role": "user", "content": f"old question {index} " * 100},
+            ]
+        )
+    large_messages.append({"role": "user", "content": f"Return only {last_large}."})
+    asyncio.run(invoke(large_messages))
+
+    small_history = captured[0][1]
+    large_history = captured[1][1]
+    assert any(early_small in item["content"] for item in small_history)
+    assert any(last_small in item["content"] for item in small_history)
+    assert not any(early_large in item["content"] for item in large_history)
+    assert any(last_large in item["content"] for item in large_history)
+    assert captured[1][2]["max_tokens"] <= 64

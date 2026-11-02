@@ -42,12 +42,15 @@ def manual_module():
         "deepdoc.parser.utils",
         "docx",
         "api.db.joint_services",
+        "api.db.joint_services.tenant_model_service",
+        "rag.app.naive",
     ]
     original_modules = {name: sys.modules.get(name) for name in stub_names}
 
     try:
         for name in stub_names:
             sys.modules[name] = MagicMock()
+        sys.modules["api.db.joint_services"].__path__ = []
         module = import_module("rag.app.manual")
         yield module
     finally:
@@ -63,7 +66,10 @@ def manual_module():
         # `from rag.app import manual` resolves through that attribute without
         # consulting sys.modules, so both halves have to go.
         sys.modules.pop("rag.app.manual", None)
-        getattr(sys.modules.get("rag.app"), "__dict__", {}).pop("manual", None)
+        app_namespace = getattr(sys.modules.get("rag.app"), "__dict__", {})
+        app_namespace.pop("manual", None)
+        if original_modules["rag.app.naive"] is None:
+            app_namespace.pop("naive", None)
 
 
 def dummy(prog=None, msg=""):

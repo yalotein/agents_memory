@@ -14,6 +14,8 @@
 #  limitations under the License.
 #
 
+import pytest
+
 import agent.tools.sofya as sofya_module
 from agent.tools.sofya import SofyaSearch, SofyaSearchParam
 
@@ -381,11 +383,8 @@ def test_network_errors_are_retried(monkeypatch):
 def test_param_check_requires_an_api_key():
     param = SofyaSearchParam()
 
-    try:
+    with pytest.raises(ValueError):
         param.check()
-    except Exception:
-        return
-    raise AssertionError("expected check() to reject a blank API key")
 
 
 def test_param_check_rejects_an_unknown_search_depth():
@@ -393,11 +392,8 @@ def test_param_check_rejects_an_unknown_search_depth():
     param.api_key = "sofya-key"
     param.search_depth = "advanced"
 
-    try:
+    with pytest.raises(ValueError):
         param.check()
-    except Exception:
-        return
-    raise AssertionError("expected check() to reject an unknown search depth")
 
 
 def test_param_check_rejects_a_non_positive_top_n():
@@ -405,8 +401,5 @@ def test_param_check_rejects_a_non_positive_top_n():
     param.api_key = "sofya-key"
     param.top_n = 0
 
-    try:
+    with pytest.raises(ValueError):
         param.check()
-    except Exception:
-        return
-    raise AssertionError("expected check() to reject top_n=0")

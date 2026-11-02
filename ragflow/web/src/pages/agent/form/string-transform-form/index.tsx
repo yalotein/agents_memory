@@ -14,7 +14,7 @@ import { t } from 'i18next';
 import { toLower } from 'lodash';
 import { memo, useCallback, useMemo } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   StringTransformDelimiter,
   StringTransformMethod,

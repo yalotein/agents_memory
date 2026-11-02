@@ -412,7 +412,12 @@ function AgentCanvas({ drawerVisible, hideDrawer }: IProps) {
 
       {chatVisible && (
         <AgentChatContext.Provider
-          value={{ showLogSheet, setLastSendLoadingFunc, setDerivedMessages }}
+          value={{
+            showLogSheet,
+            setLastSendLoadingFunc,
+            setDerivedMessages,
+            stopMessage: () => stopMessage(latestTaskId),
+          }}
         >
           <AgentChatLogContext.Provider
             value={{ addEventList, setCurrentMessageId }}

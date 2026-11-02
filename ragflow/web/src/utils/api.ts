@@ -22,8 +22,12 @@ export { restAPIv1, webAPI };
 export default {
   // user
   login: `${restAPIv1}/auth/login`,
+  passwordPublicKey: `${restAPIv1}/auth/public-key`,
   logout: `${restAPIv1}/auth/logout`,
   register: `${restAPIv1}/users`,
+  registerCaptcha: `${restAPIv1}/auth/register/captcha`,
+  registerOtp: `${restAPIv1}/auth/register/otp`,
+  verifyRegisterOtp: `${restAPIv1}/auth/register/otp/verify`,
   setting: `${restAPIv1}/users/me`,
   userInfo: `${restAPIv1}/users/me`,
   tenantInfo: `${restAPIv1}/users/me/models`,
@@ -366,7 +370,8 @@ export default {
   uploadAgentFile: (id?: string) => `${restAPIv1}/agents/${id}/upload`,
   createAgentSession: (agentId: string) =>
     `${restAPIv1}/agents/${agentId}/sessions`,
-  fetchAgentLogs: (canvasId: string) => `${webAPI}/canvas/${canvasId}/sessions`,
+  fetchAgentLogs: (canvasId: string) =>
+    `${restAPIv1}/agents/${canvasId}/sessions`,
   fetchAgentSessions: (agentId: string) =>
     `${restAPIv1}/agents/${agentId}/sessions`,
   fetchAgentSessionById: (agentId: string, sessionId: string) =>

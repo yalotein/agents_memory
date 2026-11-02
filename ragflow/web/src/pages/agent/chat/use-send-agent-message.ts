@@ -372,7 +372,7 @@ export const useSendAgentMessage = ({
         clearUploadResponseList();
 
         if (receiveMessageError(res)) {
-          sonnerMessage.error(res?.data?.message);
+          sonnerMessage.error(res?.data?.message ?? 'Failed to send message');
 
           // cancel loading
           setValue(message.content);
@@ -381,7 +381,11 @@ export const useSendAgentMessage = ({
           refetch?.(); // pull the message list after sending the message successfully
         }
       } catch (error) {
-        console.log('🚀 ~ useSendAgentMessage ~ error:', error);
+        sonnerMessage.error(
+          error instanceof Error ? error.message : 'Failed to send message',
+        );
+        setValue(message.content);
+        removeLatestMessage();
       }
     },
     [

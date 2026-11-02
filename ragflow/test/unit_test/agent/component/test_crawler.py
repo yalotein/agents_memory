@@ -17,13 +17,14 @@
 import asyncio
 import contextlib
 import gc
+from types import SimpleNamespace
 
 import pytest
 
 # Crawler imports the `crawl4ai` SDK at module load; skip where absent.
 pytest.importorskip("crawl4ai")
 
-from agent.tools.crawler import Crawler, CrawlerParam  # noqa: E402
+from agent.tools.crawler import Crawler, CrawlerParam
 
 
 @pytest.fixture(autouse=True)
@@ -133,3 +134,34 @@ def test_invoke_rejects_unsafe_url(monkeypatch):
     assert crawler._invoke(query="http://169.254.169.254/") == "URL not valid"
     assert out.get("_ERROR") == "URL not valid"
     assert called == []
+
+
+@pytest.mark.asyncio
+async def test_get_web_content_falls_back_to_plain_text_without_extraction_strategy(monkeypatch):
+    import agent.tools.crawler as crawler_module
+
+    class _FakeCrawler:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def arun(self, **_kwargs):
+            return SimpleNamespace(
+                cleaned_html="<html><body><h1>Moby-Dick</h1><p>Whale story.</p></body></html>",
+                markdown="# Moby-Dick\nWhale story.",
+                extracted_content=None,
+            )
+
+    monkeypatch.setattr(crawler_module, "AsyncWebCrawler", lambda **_kwargs: _FakeCrawler())
+    monkeypatch.setattr(crawler_module, "BrowserConfig", lambda **_kwargs: object())
+    monkeypatch.setattr(crawler_module, "CrawlerRunConfig", lambda **_kwargs: object())
+
+    crawler, _ = _make_tool()
+    crawler._param.extract_type = "content"
+
+    result = await crawler.get_web("https://example.test")
+
+    assert result == "Moby-Dick\nWhale story."
+    assert "<h1>" not in result

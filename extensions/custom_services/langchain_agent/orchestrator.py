@@ -1,4 +1,4 @@
-"""Minimal orchestrator slice (M6) — the first real agent step behind ``POST /agent``.
+"""Agent step behind ``POST /agent`` with memory and optional LangGraph modes.
 
 This is the smallest agent that makes "the orchestrator owns memory" true in
 code: one deterministic step that
@@ -7,10 +7,9 @@ code: one deterministic step that
    same :class:`~extensions.memory.repo.MemoryRepo` / :class:`~extensions.memory.repo.Scope`
    seam the memory MCP server uses (``repo.py`` / ``server.py``) — no parallel
    data path, no new schema;
-2. **responds** deterministically: the message echoed back plus the recalled
-   memory as evidence. There is deliberately **no LLM call** here — an LLM
-   stage can be layered in later behind this same function signature
-   (swap the response composition, keep the recall/persist contract); and
+2. **responds** deterministically by default. Optional ``llm`` mode uses the
+   LangGraph recall/respond/persist path with validated memory/corpus citations
+   and tenant-bound read-only retrieval through RAGFlow MCP; and
 3. **records** the interaction back to memory (kind ``episode``), so the next
    step on the same thread recalls it.
 
@@ -28,6 +27,7 @@ members' writes on one (team, namespace, thread) land in ONE event-log group
 
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from extensions.auth.apikey import Identity
@@ -58,6 +58,8 @@ def run_agent_step(
     thread_id: str,
     message: str,
     repo: MemoryRepo,
+    *,
+    prompt_template: str | None = None,
 ) -> dict[str, Any]:
     """Run one deterministic agent step: recall → respond → persist.
 
@@ -70,6 +72,19 @@ def run_agent_step(
     the whole team, writes keep ``user_id`` = the authoring member, and one
     (team, namespace, thread) maps to ONE event-log group (M3).
     """
+    mode = os.environ.get("AGENTS_MEMORY_AGENT_MODE", "memory")
+    if mode == "llm":
+        from .agent_graph import run_graph_step
+
+        return run_graph_step(principal, thread_id, message, repo, system_prompt=prompt_template)
+    if prompt_template is not None:
+        from .agent_graph import AgentUnavailable
+
+        raise AgentUnavailable("Prompt templates require model-backed agent mode")
+    if mode != "memory":
+        from .agent_graph import AgentUnavailable
+
+        raise AgentUnavailable("Unknown agent mode; choose memory or llm")
     # scope_for is the ONE shared-aware builder: shared = tenant != user.
     scope = scope_for(
         Identity(tenant=principal.tenant_id, user=principal.user_id),

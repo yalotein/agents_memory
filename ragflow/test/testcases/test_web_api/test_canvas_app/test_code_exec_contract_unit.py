@@ -22,7 +22,6 @@ from unittest.mock import patch
 
 import pytest
 
-
 CODE_EXEC_MODULE_PATH = next(parent / "agent" / "tools" / "code_exec.py" for parent in Path(__file__).resolve().parents if (parent / "agent" / "tools" / "code_exec.py").exists())
 
 
@@ -375,15 +374,19 @@ def test_process_execution_result_returns_early_for_stderr_only_without_artifact
 
 
 def test_process_execution_result_appends_artifact_content_to_canonical_content():
-    tool = _build_code_exec("Object")
+    module = _load_module()
+    tool = module.CodeExec.__new__(module.CodeExec)
+    tool._param = types.SimpleNamespace(outputs={"result": {"value": None, "type": "Object"}})
+    tool._canvas = types.SimpleNamespace(get_tenant_id=lambda: "tenant-1")
     tool._upload_artifacts = lambda _artifacts: [{"name": "chart.png", "url": "/artifact/chart.png", "mime_type": "image/png", "size": 12}]
 
-    result = tool._process_execution_result(
-        '{"foo": "bar"}',
-        None,
-        "unit-test",
-        artifacts=[{"name": "chart.png", "content_b64": "ZmFrZQ==", "mime_type": "image/png", "size": 12}],
-    )
+    with patch.object(module.FileService, "parse", return_value="parsed artifact"):
+        result = tool._process_execution_result(
+            '{"foo": "bar"}',
+            None,
+            "unit-test",
+            artifacts=[{"name": "chart.png", "content_b64": "ZmFrZQ==", "mime_type": "image/png", "size": 12}],
+        )
 
     assert result["result"] == {"foo": "bar"}
     assert result["content"] == '{\n  "foo": "bar"\n}\n\nattachment_count: 1\n\nattachment1 (image): chart.png\nparsed artifact'

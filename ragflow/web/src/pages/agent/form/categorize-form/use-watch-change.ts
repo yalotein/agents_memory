@@ -13,5 +13,5 @@ export function useWatchFormChange(id?: string, form?: UseFormReturn<any>) {
 
       updateNodeForm(id, { ...values, items: values.items || [] });
     }
-  }, [id, updateNodeForm, values]);
+  }, [form, id, updateNodeForm, values]);
 }

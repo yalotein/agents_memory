@@ -32,6 +32,17 @@ const createEdge = (
   ...options,
 });
 
+type DeletionResult = Awaited<
+  ReturnType<ReturnType<typeof useBeforeDelete>['handleBeforeDelete']>
+>;
+
+function deletionResult(value: DeletionResult) {
+  if (!value || typeof value === 'boolean') {
+    throw new Error('Expected the deletion callback to return graph changes');
+  }
+  return value;
+}
+
 describe('useBeforeDelete', () => {
   beforeEach(() => {
     useGraphStore.setState({
@@ -53,7 +64,7 @@ describe('useBeforeDelete', () => {
       }),
       createNode('message:0', Operator.Message, { parentId: 'iteration:0' }),
       createNode('message:1', Operator.Message, { parentId: 'message:0' }),
-      createNode('generate:0', Operator.Generate),
+      createNode('generate:0', Operator.Agent),
     ];
 
     const edges = [
@@ -66,20 +77,30 @@ describe('useBeforeDelete', () => {
     useGraphStore.setState({ nodes, edges });
 
     const { result } = renderHook(() => useBeforeDelete());
-    let deletion;
+    const deletion: {
+      value?: Awaited<
+        ReturnType<ReturnType<typeof useBeforeDelete>['handleBeforeDelete']>
+      >;
+    } = {};
     await act(async () => {
-      deletion = await result.current.handleBeforeDelete({
+      deletion.value = await result.current.handleBeforeDelete({
         nodes: [nodes[0] as any],
         edges: [],
       });
     });
 
-    expect(deletion?.nodes.map((node) => node.id).sort()).toEqual(
+    expect(
+      deletionResult(deletion.value!)
+        .nodes.map((node) => node.id)
+        .sort(),
+    ).toEqual(
       ['iteration:0', 'iterationStart:0', 'message:0', 'message:1'].sort(),
     );
-    expect(deletion?.edges.map((edge) => edge.id).sort()).toEqual(
-      ['e1', 'e2', 'e3', 'e4'].sort(),
-    );
+    expect(
+      deletionResult(deletion.value!)
+        .edges.map((edge) => edge.id)
+        .sort(),
+    ).toEqual(['e1', 'e2', 'e3', 'e4'].sort());
   });
 
   it('keeps begin and detached iteration-start protected', async () => {
@@ -102,8 +123,8 @@ describe('useBeforeDelete', () => {
     });
 
     const { result } = renderHook(() => useBeforeDelete());
-    let beginDeletion;
-    let startDeletion;
+    let beginDeletion: DeletionResult = false;
+    let startDeletion: DeletionResult = false;
     await act(async () => {
       beginDeletion = await result.current.handleBeforeDelete({
         nodes: [beginNode as any],
@@ -115,8 +136,8 @@ describe('useBeforeDelete', () => {
       });
     });
 
-    expect(beginDeletion?.nodes).toEqual([]);
-    expect(startDeletion?.nodes).toEqual([]);
+    expect(deletionResult(beginDeletion).nodes).toEqual([]);
+    expect(deletionResult(startDeletion).nodes).toEqual([]);
   });
 
   it('allows deleting a selected edge inside iteration without deleting nodes', async () => {
@@ -138,16 +159,22 @@ describe('useBeforeDelete', () => {
     useGraphStore.setState({ nodes, edges });
 
     const { result } = renderHook(() => useBeforeDelete());
-    let deletion;
+    const deletion: {
+      value?: Awaited<
+        ReturnType<ReturnType<typeof useBeforeDelete>['handleBeforeDelete']>
+      >;
+    } = {};
     await act(async () => {
-      deletion = await result.current.handleBeforeDelete({
+      deletion.value = await result.current.handleBeforeDelete({
         nodes: [],
         edges: [selectedEdge],
       });
     });
 
-    expect(deletion?.nodes).toEqual([]);
-    expect(deletion?.edges.map((edge) => edge.id)).toEqual(['e1']);
+    expect(deletionResult(deletion.value!).nodes).toEqual([]);
+    expect(
+      deletionResult(deletion.value!).edges.map((edge) => edge.id),
+    ).toEqual(['e1']);
   });
 
   it('does not delete edges of protected nodes when those nodes are rejected', async () => {
@@ -161,16 +188,20 @@ describe('useBeforeDelete', () => {
     });
 
     const { result } = renderHook(() => useBeforeDelete());
-    let deletion;
+    const deletion: {
+      value?: Awaited<
+        ReturnType<ReturnType<typeof useBeforeDelete>['handleBeforeDelete']>
+      >;
+    } = {};
     await act(async () => {
-      deletion = await result.current.handleBeforeDelete({
+      deletion.value = await result.current.handleBeforeDelete({
         nodes: [beginNode as any],
         edges: [edge],
       });
     });
 
-    expect(deletion?.nodes).toEqual([]);
-    expect(deletion?.edges).toEqual([]);
+    expect(deletionResult(deletion.value!).nodes).toEqual([]);
+    expect(deletionResult(deletion.value!).edges).toEqual([]);
   });
 
   it('deletes edges of a protected node when the other end is deleted', async () => {
@@ -184,16 +215,24 @@ describe('useBeforeDelete', () => {
     });
 
     const { result } = renderHook(() => useBeforeDelete());
-    let deletion;
+    const deletion: {
+      value?: Awaited<
+        ReturnType<ReturnType<typeof useBeforeDelete>['handleBeforeDelete']>
+      >;
+    } = {};
     await act(async () => {
-      deletion = await result.current.handleBeforeDelete({
+      deletion.value = await result.current.handleBeforeDelete({
         nodes: [beginNode as any, messageNode as any],
         edges: [edge],
       });
     });
 
-    expect(deletion?.nodes.map((node) => node.id)).toEqual(['message:0']);
-    expect(deletion?.edges.map((edge) => edge.id)).toEqual(['e1']);
+    expect(
+      deletionResult(deletion.value!).nodes.map((node) => node.id),
+    ).toEqual(['message:0']);
+    expect(
+      deletionResult(deletion.value!).edges.map((edge) => edge.id),
+    ).toEqual(['e1']);
   });
 
   it('preserves agent downstream cleanup', async () => {
@@ -215,20 +254,28 @@ describe('useBeforeDelete', () => {
     useGraphStore.setState({ nodes, edges });
 
     const { result } = renderHook(() => useBeforeDelete());
-    let deletion;
+    const deletion: {
+      value?: Awaited<
+        ReturnType<ReturnType<typeof useBeforeDelete>['handleBeforeDelete']>
+      >;
+    } = {};
     await act(async () => {
-      deletion = await result.current.handleBeforeDelete({
+      deletion.value = await result.current.handleBeforeDelete({
         nodes: [nodes[0] as any],
         edges,
       });
     });
 
-    expect(deletion?.nodes.map((node) => node.id).sort()).toEqual(
-      ['agent:0', 'tool:0', 'message:0'].sort(),
-    );
-    expect(deletion?.edges.map((edge) => edge.id).sort()).toEqual(
-      ['e1', 'e2'].sort(),
-    );
+    expect(
+      deletionResult(deletion.value!)
+        .nodes.map((node) => node.id)
+        .sort(),
+    ).toEqual(['agent:0', 'tool:0', 'message:0'].sort());
+    expect(
+      deletionResult(deletion.value!)
+        .edges.map((edge) => edge.id)
+        .sort(),
+    ).toEqual(['e1', 'e2'].sort());
   });
 
   it('expands iteration deletion to nested agent tool chains', async () => {
@@ -241,7 +288,7 @@ describe('useBeforeDelete', () => {
       createNode('agent:0', Operator.Agent, { parentId: 'iteration:0' }),
       createNode('tool:0', Operator.Tool),
       createNode('message:0', Operator.Message),
-      createNode('generate:0', Operator.Generate),
+      createNode('generate:0', Operator.Agent),
     ];
 
     const edges = [
@@ -258,15 +305,23 @@ describe('useBeforeDelete', () => {
     useGraphStore.setState({ nodes, edges });
 
     const { result } = renderHook(() => useBeforeDelete());
-    let deletion;
+    const deletion: {
+      value?: Awaited<
+        ReturnType<ReturnType<typeof useBeforeDelete>['handleBeforeDelete']>
+      >;
+    } = {};
     await act(async () => {
-      deletion = await result.current.handleBeforeDelete({
+      deletion.value = await result.current.handleBeforeDelete({
         nodes: [nodes[0] as any],
         edges: [],
       });
     });
 
-    expect(deletion?.nodes.map((node) => node.id).sort()).toEqual(
+    expect(
+      deletionResult(deletion.value!)
+        .nodes.map((node) => node.id)
+        .sort(),
+    ).toEqual(
       [
         'iteration:0',
         'iterationStart:0',
@@ -275,8 +330,10 @@ describe('useBeforeDelete', () => {
         'message:0',
       ].sort(),
     );
-    expect(deletion?.edges.map((edge) => edge.id).sort()).toEqual(
-      ['e1', 'e2', 'e3', 'e4'].sort(),
-    );
+    expect(
+      deletionResult(deletion.value!)
+        .edges.map((edge) => edge.id)
+        .sort(),
+    ).toEqual(['e1', 'e2', 'e3', 'e4'].sort());
   });
 });

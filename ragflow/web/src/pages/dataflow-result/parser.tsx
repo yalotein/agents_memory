@@ -41,20 +41,30 @@ const ParserContainer = (props: IProps) => {
   const initialValue = useMemo(() => {
     const outputs = data?.value?.obj?.params?.outputs;
     const key = outputs?.output_format?.value;
+    const params = data?.value?.obj?.params ?? {};
     if (!outputs || !key)
       return {
-        key: '' as 'text' | 'html' | 'json' | 'chunks',
+        key: 'text' as const,
         type: '',
-        value: [],
+        value: '',
+        params,
       };
     const value = outputs[key as keyof typeof outputs]?.value;
     const type = outputs[key as keyof typeof outputs]?.type;
-    console.log('outputs-->', outputs, data, key, value);
+    const format = key as 'text' | 'html' | 'json' | 'chunks';
+    if (format === 'json' || format === 'chunks') {
+      return {
+        key: format,
+        type: type ?? '',
+        value: Array.isArray(value) ? value : [],
+        params,
+      };
+    }
     return {
-      key: key as 'text' | 'html' | 'json' | 'chunks',
-      type,
-      value,
-      params: data?.value?.obj?.params,
+      key: (format === 'html' ? 'html' : 'text') as 'html' | 'text',
+      type: type ?? '',
+      value: typeof value === 'string' ? value : '',
+      params,
     };
   }, [data]);
 
@@ -64,7 +74,6 @@ const ParserContainer = (props: IProps) => {
     setInitialText(initialValue);
   }, [initialValue]);
   const handleSave = (newContent: any) => {
-    console.log('newContent-change-->', newContent, initialValue);
     if (JSON.stringify(newContent) !== JSON.stringify(initialValue)) {
       setIsChange(true);
       setInitialText(newContent);
@@ -73,6 +82,10 @@ const ParserContainer = (props: IProps) => {
     }
     // Here, the API is called to send newContent to the backend
   };
+
+  const initialTextKey = initialText.key;
+  const initialTextType = initialText.type;
+  const initialTextValue = initialText.value;
 
   const handleReRunFunc = useCallback(() => {
     const newData: { value: IDslComponent; key: string } = {
@@ -85,9 +98,9 @@ const ParserContainer = (props: IProps) => {
             ...(data.value?.obj?.params || {}),
             outputs: {
               ...(data.value?.obj?.params?.outputs || {}),
-              [initialText.key]: {
-                type: initialText.type,
-                value: initialText.value,
+              [initialTextKey]: {
+                type: initialTextType,
+                value: initialTextValue,
               },
             },
           },
@@ -96,16 +109,32 @@ const ParserContainer = (props: IProps) => {
     };
     reRunFunc(newData);
     setIsChange(false);
-  }, [data, initialText, reRunFunc, setIsChange]);
+  }, [
+    data,
+    initialTextKey,
+    initialTextType,
+    initialTextValue,
+    reRunFunc,
+    setIsChange,
+  ]);
 
   const handleRemoveChunk = useCallback(async () => {
-    if (selectedChunkIds.length > 0) {
-      initialText.value = initialText.value.filter(
-        (_item: any, index: number) => !selectedChunkIds.includes(index + ''),
-      );
-      setIsChange(true);
-      setSelectedChunkIds([]);
-    }
+    if (
+      selectedChunkIds.length === 0 ||
+      (initialText.key !== 'json' && initialText.key !== 'chunks')
+    )
+      return;
+    setInitialText((current) => {
+      if (current.key !== 'json' && current.key !== 'chunks') return current;
+      return {
+        ...current,
+        value: current.value.filter(
+          (_item, index) => !selectedChunkIds.includes(String(index)),
+        ),
+      };
+    });
+    setIsChange(true);
+    setSelectedChunkIds([]);
   }, [selectedChunkIds, initialText, setIsChange]);
 
   const handleCheckboxClick = useCallback(
@@ -123,11 +152,12 @@ const ParserContainer = (props: IProps) => {
 
   const selectAllChunk = useCallback(
     (checked: boolean) => {
+      if (initialText.key !== 'json' && initialText.key !== 'chunks') return;
       setSelectedChunkIds(
-        checked ? initialText.value.map((_x: any, index: number) => index) : [],
+        checked ? initialText.value.map((_x, index) => String(index)) : [],
       );
     },
-    [initialText.value],
+    [initialText.key, initialText.value],
   );
 
   const isChunck =

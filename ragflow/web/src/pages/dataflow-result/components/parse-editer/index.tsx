@@ -15,8 +15,6 @@ const FormatPreserveEditor = ({
   isReadonly,
   newChunkIndex,
 }: FormatPreserveEditorProps) => {
-  console.log('initialValue', initialValue);
-
   const escapeNewlines = (text: string) => {
     return text.replace(/\n/g, '\\n');
   };
@@ -26,10 +24,14 @@ const FormatPreserveEditor = ({
   const handleCheck = (e: CheckedState, id: string | number) => {
     handleCheckboxClick?.(id, e === 'indeterminate' ? false : e);
   };
+  const isArrayFormat =
+    initialValue.key === 'json' || initialValue.key === 'chunks';
+  const isTextFormat =
+    initialValue.key === 'text' || initialValue.key === 'html';
 
   return (
     <div className="editor-container">
-      {['json', 'chunks'].includes(initialValue.key) && (
+      {isArrayFormat && (
         <ArrayContainer
           isReadonly={isReadonly}
           className={className}
@@ -46,13 +48,12 @@ const FormatPreserveEditor = ({
         />
       )}
 
-      {['text', 'html', 'markdown'].includes(initialValue.key) && (
+      {isTextFormat && (
         <ObjectContainer
           isReadonly={isReadonly}
           className={className}
           initialValue={initialValue}
           handleCheck={handleCheck}
-          selectedChunkIds={selectedChunkIds}
           onSave={onSave}
           escapeNewlines={escapeNewlines}
           unescapeNewlines={unescapeNewlines}

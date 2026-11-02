@@ -372,6 +372,99 @@ def _load_connector_app(monkeypatch):
 
 
 @pytest.mark.p2
+def test_connector_api_serialization_does_not_return_credentials(monkeypatch):
+    module = _load_connector_app(monkeypatch)
+    record = _FakeConnectorRecord(
+        {
+            "id": "connector-1",
+            "config": {
+                "repository_owner": "octocat",
+                "credentials": {"github_access_token": "sensitive-test-token"},
+                "headers": '{"Authorization":"Bearer sensitive-header-token","X-Custom-Header":"sensitive-custom-header"}',
+                "auth_config": {"header_name": "X-API-Key", "api_key_value": "sensitive-auth-config-key"},
+                "api_key": "sensitive-top-level-key",
+                "safe_option": "visible",
+            },
+        }
+    )
+
+    response = module._connector_response_dict(record)
+
+    assert response["config"] == {"repository_owner": "octocat", "auth_config": {"header_name": "X-API-Key"}, "safe_option": "visible"}
+    serialized = str(response)
+    assert "sensitive-test-token" not in serialized
+    assert "sensitive-header-token" not in serialized
+    assert "sensitive-custom-header" not in serialized
+    assert "sensitive-auth-config-key" not in serialized
+    assert "sensitive-top-level-key" not in serialized
+    assert record.to_dict()["config"]["credentials"]["github_access_token"] == "sensitive-test-token"
+
+
+@pytest.mark.p2
+def test_connector_update_preserves_blank_credentials_and_accepts_rotation(monkeypatch):
+    module = _load_connector_app(monkeypatch)
+    existing = {
+        "url": "https://example.test",
+        "credentials": {"token": "old", "username": "owner"},
+        "headers": '{"X-Custom-Header":"old-header-value"}',
+        "auth_config": {"header_name": "X-API-Key", "api_key_value": "old-auth-config-key"},
+        "api_key": "old-top-level-key",
+    }
+    updated = {
+        "url": "https://example.test/new",
+        "credentials": {"token": "", "username": "new-owner"},
+        "headers": "",
+        "auth_config": {"header_name": "X-Rotated-Key", "api_key_value": ""},
+        "api_key": "",
+    }
+
+    merged = module._preserve_blank_connector_secrets(existing, updated)
+
+    assert merged == {
+        "url": "https://example.test/new",
+        "credentials": {"token": "old", "username": "new-owner"},
+        "headers": '{"X-Custom-Header":"old-header-value"}',
+        "auth_config": {"header_name": "X-Rotated-Key", "api_key_value": "old-auth-config-key"},
+        "api_key": "old-top-level-key",
+    }
+    assert updated["credentials"]["token"] == ""
+
+
+@pytest.mark.p2
+def test_connector_test_reuses_stored_credentials_when_form_value_is_blank(monkeypatch):
+    module = _load_connector_app(monkeypatch)
+    old_token = "sensitive-stored-token"
+
+    class _OwnedRecord(_FakeConnectorRecord):
+        tenant_id = "tenant-1"
+
+    record = _OwnedRecord({"id": "connector-1", "config": {"credentials": {"github_access_token": old_token}}})
+    monkeypatch.setattr(module.ConnectorService, "get_by_id", lambda _connector_id: (True, record))
+    captured = {}
+
+    class _ValidConnector:
+        def validate_connector_settings(self):
+            return None
+
+    def _build(source, config):
+        captured["source"] = source
+        captured["config"] = config
+        return _ValidConnector()
+
+    monkeypatch.setattr(sys.modules["common.data_source"], "build_connector_for_source", _build)
+    monkeypatch.setattr(
+        module,
+        "get_request_json",
+        lambda: _AwaitableValue({"source": "github", "config": {"credentials": {"github_access_token": ""}}}),
+    )
+
+    result = _run(module.test_connector("connector-1"))
+
+    assert result["data"] is True
+    assert captured["config"]["credentials"]["github_access_token"] == old_token
+
+
+@pytest.mark.p2
 def test_connector_basic_routes_and_task_controls(monkeypatch):
     module = _load_connector_app(monkeypatch)
 

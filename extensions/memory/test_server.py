@@ -50,7 +50,7 @@ except RuntimeError:
     _APP_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason=f"{APP_DSN_ENV} not configured (env or secrets.env)"
+    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
 
 # Identities are self-consistent (tenant == user): the 0005 api_keys
@@ -109,10 +109,9 @@ def test_registered_tool_list_leads_with_memory_verbs():
     assert names[: len(memory_verbs)] == memory_verbs
 
     # search_corpus and search_memory exist and the corpus/retrieval block is
-    # strictly last among the retrieval verbs; the team-discovery verb
-    # list_my_teams and the operator's read-only index_projection_stats sit
-    # at the very end.
-    assert names[-1] == "index_projection_stats"
+    # strictly last among the retrieval verbs; team discovery and projection
+    # stats precede the reusable prompt-template management tools.
+    assert names[-5] == "index_projection_stats"
     assert names[len(memory_verbs) :] == [
         "search_memory",
         "corpus_upload",
@@ -121,15 +120,17 @@ def test_registered_tool_list_leads_with_memory_verbs():
         "search_corpus",
         "list_my_teams",
         "index_projection_stats",
+        "list_prompt_templates",
+        "create_prompt_template",
+        "update_prompt_template",
+        "delete_prompt_template",
     ]
     assert names.count("search_memory") == 1
     assert names.count("search_corpus") == 1
     for verb in ("corpus_upload", "corpus_parse", "corpus_documents"):
         assert names.count(verb) == 1
     # No search/retrieve/query verb sits above the memory verbs.
-    first_search_idx = min(
-        i for i, n in enumerate(names) if "search" in n or "retriev" in n
-    )
+    first_search_idx = min(i for i, n in enumerate(names) if "search" in n or "retriev" in n)
     assert first_search_idx >= len(memory_verbs)
 
 
@@ -227,6 +228,37 @@ def _is_error(result: dict, code: str | None = None) -> bool:
     if code is not None:
         return result["error"]["code"] == code
     return True
+
+
+@requires_db
+def test_prompt_template_mcp_crud_round_trip_and_conflict(tools, api_key):
+    created = tools["create_prompt_template"](
+        name="MCP QA", prompt="Cite only available evidence.", api_key=api_key
+    )
+    assert not _is_error(created)
+    template_id = created["template_id"]
+    assert created["scope"] == "personal"
+
+    listed = tools["list_prompt_templates"](api_key=api_key)
+    assert [row["template_id"] for row in listed["templates"]] == [template_id]
+    assert _is_error(
+        tools["create_prompt_template"](name="MCP QA", prompt="duplicate", api_key=api_key),
+        "CONFLICT",
+    )
+
+    updated = tools["update_prompt_template"](
+        template_id=template_id,
+        name="MCP QA Updated",
+        prompt="Return a short answer with citations.",
+        api_key=api_key,
+    )
+    assert updated["name"] == "MCP QA Updated"
+    assert tools["list_prompt_templates"](api_key=api_key)["templates"][0]["prompt"] == (
+        "Return a short answer with citations."
+    )
+    deleted = tools["delete_prompt_template"](template_id=template_id, api_key=api_key)
+    assert deleted == {"template_id": template_id, "deleted": True}
+    assert tools["list_prompt_templates"](api_key=api_key)["templates"] == []
 
 
 # --------------------------------------------------------------------------
@@ -472,9 +504,7 @@ def test_redact_quote_cross_user_is_not_found(tools, conn, api_key):
 def test_redact_quote_bad_id_is_validation_error(tools, api_key):
     inv = _new_investigation_id()
     tools["start_investigation"](investigation_id=inv, api_key=api_key)
-    res = tools["redact_quote"](
-        investigation_id=inv, provenance_id="not-a-uuid", api_key=api_key
-    )
+    res = tools["redact_quote"](investigation_id=inv, provenance_id="not-a-uuid", api_key=api_key)
     assert _is_error(res, "VALIDATION_ERROR")
 
 
@@ -692,9 +722,7 @@ def test_list_investigations_tool_since_validation(tools, api_key):
 
 @requires_db
 def test_list_my_memory_tool_since_ok(tools, api_key):
-    tools["remember"](
-        text="recent memory", namespace="defaults", thread_id="s1", api_key=api_key
-    )
+    tools["remember"](text="recent memory", namespace="defaults", thread_id="s1", api_key=api_key)
     res = tools["list_my_memory"](since="2020-01-01", api_key=api_key)
     assert not _is_error(res)
     assert len(res["summaries"]) == 1
@@ -716,9 +744,7 @@ def test_search_corpus_degraded_when_unconfigured(tools, api_key, monkeypatch):
 
 
 @requires_db
-def test_search_corpus_degraded_when_dataset_given_but_no_ragflow_key(
-    tools, api_key, monkeypatch
-):
+def test_search_corpus_degraded_when_dataset_given_but_no_ragflow_key(tools, api_key, monkeypatch):
     # dataset_id present but RAGFLOW_API_KEY absent -> honest degraded, not canned hits.
     monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
     res = tools["search_corpus"](
@@ -860,14 +886,11 @@ def test_auth_fail_does_not_touch_store(tools, conn):
     """A rejected key must never write — store stays empty for that scope."""
     bogus, _ = generate_key()
     inv = _new_investigation_id()
-    res = tools["record_finding"](
-        investigation_id=inv, summary="should not persist", api_key=bogus
-    )
+    res = tools["record_finding"](investigation_id=inv, summary="should not persist", api_key=bogus)
     assert _is_error(res, "UNAUTHORIZED")
     n = conn.execute(
         sa.text(
-            "SELECT count(*) FROM agents_memory.investigation_events "
-            "WHERE investigation_id = :i"
+            "SELECT count(*) FROM agents_memory.investigation_events WHERE investigation_id = :i"
         ),
         {"i": inv},
     ).scalar_one()
@@ -953,9 +976,7 @@ def test_non_uuid_recall_is_validation_error_not_internal(tools, api_key):
 @requires_db
 def test_recall_unknown_investigation_is_not_found(tools, api_key):
     # Valid key, but no such investigation in this scope -> ownership-404.
-    res = tools["recall_investigation"](
-        investigation_id=_new_investigation_id(), api_key=api_key
-    )
+    res = tools["recall_investigation"](investigation_id=_new_investigation_id(), api_key=api_key)
     assert _is_error(res, "NOT_FOUND")
 
 
@@ -1040,9 +1061,7 @@ def _seed_team(conn: sa.Connection, tenant: str, display_name: str = "Team Test"
     )
 
 
-def _seed_membership(
-    conn: sa.Connection, tenant: str, user: str, role: str = "member"
-) -> None:
+def _seed_membership(conn: sa.Connection, tenant: str, user: str, role: str = "member") -> None:
     conn.execute(
         sa.text(
             """
@@ -1127,9 +1146,7 @@ def test_tool_with_removed_member_team_key_returns_not_found_envelope(tools, con
     _seed_membership(conn, team, USER)
     team_key = _seed_team_key(conn, team, USER)
 
-    res = tools["remember"](
-        text="team note", namespace="default", thread_id="t1", api_key=team_key
-    )
+    res = tools["remember"](text="team note", namespace="default", thread_id="t1", api_key=team_key)
     assert not _is_error(res), res
 
     _remove_membership(conn, team, USER)
@@ -1309,14 +1326,22 @@ def _removed_member_call(tools: dict, name: str, key: str) -> dict:
         "recall_latest": lambda: tools["recall_latest"](api_key=key),
         "list_my_memory": lambda: tools["list_my_memory"](api_key=key),
         "search_memory": lambda: tools["search_memory"](query="q", api_key=key),
-        "corpus_upload": lambda: tools["corpus_upload"](
-            filename="f.txt", content="x", api_key=key
-        ),
+        "corpus_upload": lambda: tools["corpus_upload"](filename="f.txt", content="x", api_key=key),
         "corpus_parse": lambda: tools["corpus_parse"](document_id="d", api_key=key),
         "corpus_documents": lambda: tools["corpus_documents"](api_key=key),
         "search_corpus": lambda: tools["search_corpus"](query="q", api_key=key),
         "list_my_teams": lambda: tools["list_my_teams"](api_key=key),
         "index_projection_stats": lambda: tools["index_projection_stats"](api_key=key),
+        "list_prompt_templates": lambda: tools["list_prompt_templates"](api_key=key),
+        "create_prompt_template": lambda: tools["create_prompt_template"](
+            name="template", prompt="prompt", api_key=key
+        ),
+        "update_prompt_template": lambda: tools["update_prompt_template"](
+            template_id=str(uuid.uuid4()), name="template", prompt="prompt", api_key=key
+        ),
+        "delete_prompt_template": lambda: tools["delete_prompt_template"](
+            template_id=str(uuid.uuid4()), api_key=key
+        ),
     }
     return calls[name]()
 
@@ -1375,9 +1400,7 @@ def test_forget_owner_override_via_mcp_surfaces_and_audits(tools, conn):
     verbs = [
         r.verb
         for r in conn.execute(
-            sa.text(
-                "SELECT verb FROM agents_memory.investigation_events WHERE tenant = :t"
-            ),
+            sa.text("SELECT verb FROM agents_memory.investigation_events WHERE tenant = :t"),
             {"t": team},
         ).all()
     ]
@@ -1557,7 +1580,9 @@ def _wellformed_key() -> str:
     [
         lambda t, k: t["start_investigation"](investigation_id="i", title="x", api_key=k),
         lambda t, k: t["record_finding"](investigation_id="i", summary="s", api_key=k),
-        lambda t, k: t["record_ruled_out"](investigation_id="i", direction="d", reason="r", api_key=k),
+        lambda t, k: t["record_ruled_out"](
+            investigation_id="i", direction="d", reason="r", api_key=k
+        ),
         lambda t, k: t["record_claim_provenance"](
             investigation_id="i", claim="c", source="S", quote="q", stance="support", api_key=k
         ),
@@ -1657,12 +1682,8 @@ def test_default_build_registers_exit_disposal(monkeypatch):
     # a bare Mock would auto-create a phantom aclose and defeat the fallback.
     client = Mock(spec=["close"])
     index = _ExitIndex(client)
-    monkeypatch.setattr(
-        server_mod.MemoryRepo, "from_env", classmethod(lambda cls, **kw: repo)
-    )
-    monkeypatch.setattr(
-        server_mod.RagflowIndex, "from_env", classmethod(lambda cls: index)
-    )
+    monkeypatch.setattr(server_mod.MemoryRepo, "from_env", classmethod(lambda cls, **kw: repo))
+    monkeypatch.setattr(server_mod.RagflowIndex, "from_env", classmethod(lambda cls: index))
     registered = _capture_exit_registration(monkeypatch)
 
     build_server()

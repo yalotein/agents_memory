@@ -1,13 +1,12 @@
 import { LlmSettingSchema } from '@/components/llm-setting-items/next';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export function useCreateCategorizeFormSchema() {
   const { t } = useTranslation();
 
   const FormSchema = z.object({
     query: z.string().optional(),
-    parameter: z.string().optional(),
     ...LlmSettingSchema,
     message_history_window_size: z.coerce.number(),
     items: z.array(

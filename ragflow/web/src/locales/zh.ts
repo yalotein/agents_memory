@@ -119,6 +119,7 @@ export default {
       discord: 'Discord',
       github: 'GitHub',
       help: '帮助',
+      workbench: '调查工作台',
     },
     skills: {
       title: 'Skills',

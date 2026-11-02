@@ -70,7 +70,7 @@ def _load_bot_api(monkeypatch, *, accessible, calls, kb_accessible=True, search_
 
         return _gen()
 
-    _stub(monkeypatch, "quart", Response=lambda *a, **k: SimpleNamespace(headers=SimpleNamespace(add_header=lambda *aa, **kk: None)), request=SimpleNamespace())
+    _stub(monkeypatch, "quart", Response=lambda *a, **k: SimpleNamespace(headers=SimpleNamespace(add_header=lambda *aa, **kk: None)), request=SimpleNamespace(), g=SimpleNamespace(beta_dialog_id="own-chat"))
     _stub(monkeypatch, "api.apps", AUTH_BETA="beta", login_required=lambda *_a, **_k: lambda func: func, __path__=[])
     _stub(monkeypatch, "api.apps.restful_apis", __path__=[])
     _stub(monkeypatch, "agent.canvas", Canvas=lambda *a, **k: SimpleNamespace(get_component_input_form=lambda _n: {}, get_prologue=lambda: "", get_mode=lambda: "agent"))
@@ -148,6 +148,20 @@ def _load_bot_api(monkeypatch, *, accessible, calls, kb_accessible=True, search_
     monkeypatch.setitem(sys.modules, "test_agentbots_bot_api", module)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.mark.p1
+def test_beta_chat_share_credential_is_bound_to_one_chat(monkeypatch):
+    module = _load_bot_api(monkeypatch, accessible=True, calls={})
+
+    assert module._beta_share_is_scoped_to_chat("own-chat") is True
+    assert module._beta_share_is_scoped_to_chat("private-sibling") is False
+    assert module._beta_share_is_scoped_to_chat("") is False
+
+    module.g.beta_token_source = "search"
+    module.g.beta_dialog_id = "own-search"
+    assert module._beta_share_is_scoped_to_search("own-search") is True
+    assert module._beta_share_is_scoped_to_search("private-search") is False
 
 
 async def _async_empty_json():

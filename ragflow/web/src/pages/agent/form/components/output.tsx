@@ -2,7 +2,7 @@ import { RAGFlowFormItem } from '@/components/ragflow-form';
 import { Input } from '@/components/ui/input';
 import { t } from 'i18next';
 import { PropsWithChildren } from 'react';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export type OutputType = {
   title: string;

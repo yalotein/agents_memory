@@ -15,12 +15,13 @@
  */
 
 import type { TFunction } from 'i18next';
-import { FormFieldType } from '@/components/dynamic-form';
+import { FormFieldType, type FormFieldConfig } from '@/components/dynamic-form';
 import {
   DataSourceFormDefaultValues,
   DataSourceKey,
   generateDataSourceInfo,
   getDataSourceFieldsWithExtras,
+  makeSavedCredentialsOptionalForEdit,
 } from './index';
 
 const translate = ((key: string) => key) as TFunction;
@@ -117,5 +118,26 @@ describe('Sitemap data source', () => {
       restrict?.shouldRender?.({ config: { follow_pdf_links: true } }),
     ).toBe(true);
     expect(batchSize?.validation?.min).toBe(1);
+  });
+});
+
+describe('saved data source credentials', () => {
+  it('allows redacted credentials to remain blank while keeping create validation intact', () => {
+    const createFields = getDataSourceFieldsWithExtras(
+      translate,
+      DataSourceKey.XQUIK,
+    ) as FormFieldConfig[];
+    const createApiKey = createFields.find(
+      (field) => field.name === 'config.credentials.xquik_api_key',
+    );
+    const editFields = makeSavedCredentialsOptionalForEdit(createFields);
+    const editApiKey = editFields.find(
+      (field) => field.name === 'config.credentials.xquik_api_key',
+    );
+
+    expect(createApiKey?.required).toBe(true);
+    expect(editApiKey?.required).toBe(false);
+    expect(editApiKey?.customValidate?.('', {})).toBe(true);
+    expect(editApiKey?.customValidate?.('replacement-key', {})).toBe(true);
   });
 });

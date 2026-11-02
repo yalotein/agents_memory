@@ -103,7 +103,7 @@ class RAGFlowClient:
         username: str = command["user_name"]
         nickname: str = command["nickname"]
         password: str = command["password"]
-        enc_password = encrypt_password(password)
+        enc_password = encrypt_password(password, self.http_client, self.server_type)
         print(f"Register user: {nickname}, email: {username}, password: ******")
         payload = {"email": username, "nickname": nickname, "password": enc_password}
         response = self.http_client.request(method="POST", path="/users", json_body=payload, use_api_base=True, auth_kind="web")
@@ -238,7 +238,7 @@ class RAGFlowClient:
         password_tree: Tree = command["password"]
         password: str = password_tree.children[0].strip("'\"")
         print(f"Alter user: {user_name}, password: ******")
-        response = self.http_client.request("PUT", f"/admin/users/{user_name}/password", json_body={"new_password": encrypt_password(password)}, use_api_base=True, auth_kind="admin")
+        response = self.http_client.request("PUT", f"/admin/users/{user_name}/password", json_body={"new_password": encrypt_password(password, self.http_client, self.server_type)}, use_api_base=True, auth_kind="admin")
         if response.status_code == 200:
             res_json = response.json()
             if res_json["code"] == 0:
@@ -259,7 +259,7 @@ class RAGFlowClient:
         role: str = command["role"]
         print(f"Create user: {user_name}, password: ******, role: {role}")
         # enpass1 = encrypt(password)
-        enc_password = encrypt_password(password)
+        enc_password = encrypt_password(password, self.http_client, self.server_type)
         response = self.http_client.request(method="POST", path="/admin/users", json_body={"username": user_name, "password": enc_password, "role": role}, use_api_base=True, auth_kind="admin")
         if response.status_code == 200:
             res_json = response.json()

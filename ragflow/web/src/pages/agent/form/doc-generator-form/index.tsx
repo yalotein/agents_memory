@@ -14,7 +14,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { memo, useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { INextOperatorForm } from '../../interface';
 import { FormWrapper } from '../components/form-wrapper';
 import { Output, transferOutputs } from '../components/output';
@@ -46,7 +46,11 @@ function DocGeneratorForm({ node }: INextOperatorForm) {
     }),
   });
 
-  const form = useForm<z.infer<typeof FormSchema>>({
+  const form = useForm<
+    z.input<typeof FormSchema>,
+    any,
+    z.output<typeof FormSchema>
+  >({
     defaultValues: values,
     resolver: zodResolver(FormSchema),
   });

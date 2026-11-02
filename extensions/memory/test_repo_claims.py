@@ -9,6 +9,8 @@ memory verbs (record/recall/forget) and the forget/redact return contracts.
 from __future__ import annotations
 
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
 import sqlalchemy as sa
@@ -170,6 +172,196 @@ def test_idempotent_finding_replay_is_noop(repo: MemoryRepo, conn: sa.Connection
         {"t": scope.tenant, "u": scope.user_id, "i": scope.investigation_id},
     ).scalar_one()
     assert n_findings == 1
+
+
+@requires_db
+def test_concurrent_idempotent_finding_replay_is_single_event(engine: sa.Engine):
+    """Concurrent retries across independent DB transactions create one fact."""
+    scope = _scope()
+    key = f"concurrent-finding-{uuid.uuid4()}"
+    workers = 8
+    barrier = Barrier(workers)
+
+    try:
+        MemoryRepo(engine).start_investigation(scope, title="concurrent idempotency")
+
+        def write_same_finding() -> str:
+            barrier.wait(timeout=10)
+            result = MemoryRepo(engine).record_finding(
+                scope,
+                summary="one finding despite concurrent retries",
+                idempotency_key=key,
+            )
+            return result["event_id"]
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            event_ids = list(pool.map(lambda _index: write_same_finding(), range(workers)))
+
+        assert len(set(event_ids)) == 1
+        with engine.connect() as conn:
+            event_count = conn.execute(
+                sa.text(
+                    """
+                    SELECT count(*) FROM agents_memory.investigation_events
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                      AND idempotency_key = :key
+                    """
+                ),
+                {
+                    **scope.as_params(),
+                    "investigation_id": scope.event_group_id(),
+                    "key": key,
+                },
+            ).scalar_one()
+            finding_count = conn.execute(
+                sa.text(
+                    """
+                    SELECT count(*) FROM agents_memory.findings
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                    """
+                ),
+                {**scope.as_params(), "investigation_id": scope.event_group_id()},
+            ).scalar_one()
+
+        assert event_count == 1
+        assert finding_count == 1
+    finally:
+        # This QA-only test commits through independent connections. Delete its
+        # unique scope even on assertion failure; never touch another test row.
+        with engine.begin() as conn:
+            params = {**scope.as_params(), "investigation_id": scope.event_group_id()}
+            conn.execute(
+                sa.text(
+                    """
+                    DELETE FROM agents_memory.findings
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                    """
+                ),
+                params,
+            )
+            conn.execute(
+                sa.text(
+                    """
+                    DELETE FROM agents_memory.investigation_events
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                    """
+                ),
+                params,
+            )
+            remaining = conn.execute(
+                sa.text(
+                    """
+                    SELECT
+                      (SELECT count(*) FROM agents_memory.findings
+                       WHERE tenant = :tenant AND user_id = :user_id
+                         AND investigation_id = :investigation_id)
+                    + (SELECT count(*) FROM agents_memory.investigation_events
+                       WHERE tenant = :tenant AND user_id = :user_id
+                         AND investigation_id = :investigation_id)
+                    """
+                ),
+                params,
+            ).scalar_one()
+            assert remaining == 0
+
+
+@requires_db
+def test_concurrent_idempotent_memory_replay_has_no_orphan_content(engine: sa.Engine):
+    """Concurrent remember retries create one projection and one PII row."""
+    scope = _scope(namespace="default")
+    key = f"concurrent-memory-{uuid.uuid4()}"
+    content = f"concurrent-memory-content-{uuid.uuid4()}"
+    workers = 8
+    barrier = Barrier(workers)
+
+    try:
+        def write_same_memory() -> dict[str, str]:
+            barrier.wait(timeout=10)
+            return MemoryRepo(engine).record_memory(
+                scope, content, idempotency_key=key
+            )
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(lambda _index: write_same_memory(), range(workers)))
+
+        assert len({row["event_id"] for row in results}) == 1
+        assert len({row["memory_id"] for row in results}) == 1
+        with engine.connect() as conn:
+            counts = conn.execute(
+                sa.text(
+                    """
+                    SELECT
+                      (SELECT count(*) FROM agents_memory.investigation_events
+                       WHERE tenant = :tenant AND user_id = :user_id
+                         AND investigation_id = :investigation_id
+                         AND idempotency_key = :key),
+                      (SELECT count(*) FROM agents_memory.memories
+                       WHERE tenant = :tenant AND user_id = :user_id
+                         AND investigation_id = :investigation_id
+                         AND namespace = :namespace AND thread_id = :thread_id
+                         AND content = :content),
+                      (SELECT count(*) FROM agents_memory.claim_content
+                       WHERE content = :content)
+                    """
+                ),
+                {**scope.as_params(), "key": key, "content": content},
+            ).one()
+        assert tuple(counts) == (1, 1, 1)
+    finally:
+        # The real concurrent transactions commit; remove only this random scope.
+        with engine.begin() as conn:
+            params = {**scope.as_params(), "key": key, "content": content}
+            conn.execute(
+                sa.text(
+                    """
+                    DELETE FROM agents_memory.memories
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                      AND namespace = :namespace AND thread_id = :thread_id
+                      AND content = :content
+                    """
+                ),
+                params,
+            )
+            conn.execute(
+                sa.text(
+                    """
+                    DELETE FROM agents_memory.investigation_events
+                    WHERE tenant = :tenant AND user_id = :user_id
+                      AND investigation_id = :investigation_id
+                      AND idempotency_key = :key
+                    """
+                ),
+                params,
+            )
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.claim_content WHERE content = :content"),
+                {"content": content},
+            )
+            remaining = conn.execute(
+                sa.text(
+                    """
+                    SELECT
+                      (SELECT count(*) FROM agents_memory.investigation_events
+                       WHERE tenant = :tenant AND user_id = :user_id
+                         AND investigation_id = :investigation_id
+                         AND idempotency_key = :key)
+                    + (SELECT count(*) FROM agents_memory.memories
+                       WHERE tenant = :tenant AND user_id = :user_id
+                         AND investigation_id = :investigation_id
+                         AND namespace = :namespace AND thread_id = :thread_id
+                         AND content = :content)
+                    + (SELECT count(*) FROM agents_memory.claim_content
+                       WHERE content = :content)
+                    """
+                ),
+                params,
+            ).scalar_one()
+            assert remaining == 0
 
 
 @requires_db

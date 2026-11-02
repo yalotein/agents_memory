@@ -19,7 +19,7 @@ import {
   useWatch,
 } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   initialTitleChunkerValues,
   TitleChunkerMethod,
@@ -235,7 +235,7 @@ const TitleChunkerForm = ({
 
   const form = useForm<TitleChunkerFormSchemaType>({
     defaultValues: transformApiResponseToForm(initialValues),
-    resolver: zodResolver(FormSchema),
+    resolver: zodResolver(FormSchema) as never,
     mode: 'onChange',
   });
 

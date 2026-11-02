@@ -271,6 +271,10 @@ _VERBS: dict[str, tuple[str, tuple[str, ...]]] = {
     # Team discovery: registered last on the server (tool #20), so it lands
     # last here too — no args beyond the standard --api-key flag.
     "list-my-teams": ("list_my_teams", ()),
+    "prompts-list": ("list_prompt_templates", ()),
+    "prompts-create": ("create_prompt_template", ("name", "prompt")),
+    "prompts-update": ("update_prompt_template", ("template_id", "name", "prompt")),
+    "prompts-delete": ("delete_prompt_template", ("template_id",)),
 }
 
 _WINDOW_ARGS = ("since", "until")
@@ -397,6 +401,19 @@ def build_parser() -> argparse.ArgumentParser:
         "list-my-teams",
         help="list your teams (id, display name, your role) — team discovery",
     )
+
+    sub.add_parser(
+        "prompts-list", help="list reusable prompt templates in your personal or team scope"
+    )
+    p = sub.add_parser("prompts-create", help="create a reusable prompt template")
+    p.add_argument("--name", required=True)
+    p.add_argument("--prompt", required=True)
+    p = sub.add_parser("prompts-update", help="replace a reusable prompt template")
+    p.add_argument("--template-id", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--prompt", required=True)
+    p = sub.add_parser("prompts-delete", help="delete a reusable prompt template")
+    p.add_argument("--template-id", required=True)
 
     for name in list(_VERBS) + ["selftest"]:
         sub.choices[name].add_argument(
@@ -882,9 +899,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             "api_key": plaintext,
         }
 
-        obj = await _call_step(
-            steps, "recall-memories", session, "recall", dict(note_scope)
-        )
+        obj = await _call_step(steps, "recall-memories", session, "recall", dict(note_scope))
         rows = (obj or {}).get("memories") or []
         _record(
             steps,
@@ -978,9 +993,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
                 f"status={obj.get('status')!r}",
             )
 
-        obj = await _call_step(
-            steps, "recall-after-forget", session, "recall", dict(note_scope)
-        )
+        obj = await _call_step(steps, "recall-after-forget", session, "recall", dict(note_scope))
         rows = (obj or {}).get("memories") or []
         _record(
             steps,

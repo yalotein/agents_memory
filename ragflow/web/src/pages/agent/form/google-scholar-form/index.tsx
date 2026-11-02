@@ -15,7 +15,7 @@ import { useTranslate } from '@/hooks/common-hooks';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { memo, useCallback } from 'react';
 import { useForm, useFormContext } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { initialGoogleScholarValues } from '../../constant';
 import { useBuildSortOptions } from '../../form-hooks';
 import { useFormValues } from '../../hooks/use-form-values';

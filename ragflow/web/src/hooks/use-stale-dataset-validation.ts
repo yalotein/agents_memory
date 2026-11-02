@@ -18,7 +18,7 @@ import { get } from 'lodash';
 import { useEffect, useMemo } from 'react';
 import { UseFormReturn, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { useStaleDatasetIds } from './use-knowledge-request';
 
 /**

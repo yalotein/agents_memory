@@ -95,6 +95,12 @@ const methods = {
 const userService = registerServer<keyof typeof methods>(methods, request);
 
 export const getLoginChannels = () => request.get(api.loginChannels);
+export const sendRegistrationOtp = (params: {
+  email: string;
+  captcha: string;
+}) => request.post(api.registerOtp, params);
+export const verifyRegistrationOtp = (params: { email: string; otp: string }) =>
+  request.post(api.verifyRegisterOtp, params);
 export const loginWithChannel = (channel: string) =>
   (window.location.href = api.loginChannel(channel));
 

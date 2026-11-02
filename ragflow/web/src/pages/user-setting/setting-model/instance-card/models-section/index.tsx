@@ -107,6 +107,7 @@ export function ModelsSection(props: ModelsSectionProps) {
     manualListLoading,
     hasFetched,
     handleListModels,
+    listError,
   } = useModelsCatalog({
     providerName,
     instanceName,
@@ -380,9 +381,13 @@ export function ModelsSection(props: ModelsSectionProps) {
 
         <div className="bg-bg-card rounded-lg max-h-80 overflow-auto scrollbar-auto border border-border-button">
           {filteredModels.length === 0 ? (
-            <div className="flex items-center justify-center text-text-secondary text-sm py-6 gap-2">
-              <Search className="size-4" />
-              {t('setting.listModelsEmpty')}
+            <div
+              className="flex items-center justify-center text-text-secondary text-sm py-6 gap-2"
+              data-testid={listError ? 'models-list-error' : undefined}
+              role={listError ? 'alert' : undefined}
+            >
+              {!listError && <Search className="size-4" />}
+              {listError || t('setting.listModelsEmpty')}
             </div>
           ) : (
             <ul>

@@ -30,7 +30,7 @@ for from in alpha beta gamma; do for to in alpha beta gamma; do [ $from = $to ] 
   check "$from -> $to chat" 200 '"reply"' "$(call $from $to chat '{"message":"hello","session_id":"cli-test"}')"
 done; done
 check "beta -> alpha get_capabilities" 200 '"capabilities"' "$(call beta alpha get_capabilities '{}')"
-check "wrong key rejected" 401 "Invalid" "$(call alpha beta chat '{"message":"x"}' sk_a2a_wrong)"
+check "wrong key rejected" 401 "Invalid" "$(call alpha beta chat '{"message":"x"}' invalid-test-key)"
 check "alpha's key used as beta rejected" 401 "Invalid" "$(call beta gamma chat '{"message":"x"}' "$(key alpha)")"
 check "unknown action rejected" 400 "Unknown action" "$(call alpha beta delete_everything '{}')"
 # Plain /chat needs the agent's own key too (like /a2a/ask).
@@ -39,7 +39,7 @@ chat() { # agent key -> "HTTP_CODE BODY"
     -H "X-Agent-API-Key: $2" -H 'Content-Type: application/json' \
     -d '{"message":"hello","session_id":"cli-test"}'
 }
-check "plain /chat without the agent's own key" 401 'Invalid' "$(chat alpha sk_a2a_wrong)"
+check "plain /chat without the agent's own key" 401 'Invalid' "$(chat alpha invalid-test-key)"
 check "plain /chat with the agent's own key" 200 '"reply"' "$(chat alpha "$(key alpha)")"
 check "alpha session memory (2nd turn)" 200 '"reply"' "$(call gamma alpha chat '{"message":"what did I say?","session_id":"cli-test"}')"
 # Agent-initiated: the AGENT calls the peer through its own client (own per-agent key), trace id rides along.
@@ -57,10 +57,60 @@ check "chain alpha -> beta -> gamma" 200 'Gamma' "$r"
 [ "$(traces "$r" tr-chain-$$)" -ge 2 ] && echo "PASS  trace id on both hops of alpha -> beta -> gamma" || { echo "FAIL  trace id lost on a hop: $(echo "$r" | cut -c1-160)"; fail=1; }
 r=$(ask 8012 alpha ask_peer '{"target":"agent_beta","action":"ask_opinion","params":{}}' tr-rev-$$)
 check "chain gamma -> alpha -> beta" 200 'Beta' "$r"
-# ACL 403: a second fleet where gamma no longer accepts alpha.
-LOG=/tmp/a2a-demo-deny; trap 'pkill -f "[u]vicorn main:app.*--port 803[0-2]"' EXIT
-A2A_BASE_PORT=8030 A2A_RUN_DIR=$LOG DENY_PAIR=alpha:gamma "$here/../../../scripts/start_a2a_demo.sh" >/dev/null 2>&1
-for _ in $(seq 60); do [ "$(curl -s -m 1 http://127.0.0.1:{8030,8031,8032}/health | grep -o healthy | wc -l)" -ge 3 ] && break; sleep 1; done
-check "ACL: alpha -> beta still allowed" 200 '"opinion"' "$(ask 8030 beta ask_opinion '{}' tr-acl-$$)"
-check "ACL: alpha -> gamma denied (403)" 502 '403 Forbidden' "$(ask 8030 gamma ask_opinion '{}' tr-acl-$$)"
+# ACL 403: start an isolated three-process fleet with a private config and
+# unique temporary keys. Track and stop only the PIDs created below; never use
+# process-name matching on a shared test host.
+acl_dir=$(mktemp -d /tmp/am-a2a-acl.XXXXXX)
+chmod 700 "$acl_dir"
+acl_pids=()
+cleanup_acl() {
+  for pid in "${acl_pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for pid in "${acl_pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+  rm -rf "$acl_dir"
+}
+trap cleanup_acl EXIT
+acl_alpha=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+acl_beta=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+acl_gamma=$(python -c 'import secrets; print(secrets.token_urlsafe(32))')
+cat >"$acl_dir/agents.yaml" <<EOF
+agents:
+  agent_alpha: {name: Alpha, host: 127.0.0.1, port: 8030}
+  agent_beta: {name: Beta, host: 127.0.0.1, port: 8031}
+  agent_gamma: {name: Gamma, host: 127.0.0.1, port: 8032}
+acl:
+  agent_alpha: {can_be_called_by: [agent_beta, agent_gamma]}
+  agent_beta: {can_be_called_by: [agent_alpha, agent_gamma]}
+  agent_gamma: {can_be_called_by: [agent_beta]}
+EOF
+python_bin="$here/../.venv/bin/python"
+[ -x "$python_bin" ] || python_bin=$(command -v python)
+start_acl_agent() {
+  local agent="$1" port="$2" own_key="$3"
+  AGENT_ID="agent_$agent" AGENT_NAME="$agent" A2A_API_KEY="$own_key" \
+    A2A_CONFIG_PATH="$acl_dir/agents.yaml" \
+    A2A_ALPHA_KEY="$acl_alpha" A2A_BETA_KEY="$acl_beta" A2A_GAMMA_KEY="$acl_gamma" \
+    "$python_bin" -m uvicorn extensions.testing.demo_agent.main:app \
+      --host 127.0.0.1 --port "$port" --log-level warning \
+      >"$acl_dir/$agent.log" 2>&1 &
+  acl_pids+=("$!")
+}
+start_acl_agent alpha 8030 "$acl_alpha"
+start_acl_agent beta 8031 "$acl_beta"
+start_acl_agent gamma 8032 "$acl_gamma"
+ready=0
+for _ in $(seq 60); do
+  ready=1
+  for port in 8030 8031 8032; do
+    curl -fsS -m 1 "http://127.0.0.1:$port/health" >/dev/null 2>&1 || ready=0
+  done
+  [ "$ready" = 1 ] && break
+  sleep 1
+done
+if [ "$ready" != 1 ]; then
+  echo "FAIL  isolated ACL fleet failed to become healthy"
+  fail=1
+else
+  check "ACL: alpha -> beta still allowed" 200 '"opinion"' "$(ASK_KEY="$acl_alpha" ask 8030 beta ask_opinion '{}' tr-acl-$$)"
+  check "ACL: alpha -> gamma denied (403)" 502 '403 Forbidden' "$(ASK_KEY="$acl_alpha" ask 8030 gamma ask_opinion '{}' tr-acl-$$)"
+fi
 [ $fail = 0 ] && echo "A2A_FLEET_OK" || echo "A2A_FLEET_FAIL"; exit $fail

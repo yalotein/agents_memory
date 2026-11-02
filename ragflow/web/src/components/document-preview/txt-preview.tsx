@@ -19,7 +19,7 @@ import { Spin } from '@/components/ui/spin';
 import request from '@/utils/request';
 import { decodeBlobText } from '@/utils/file-util';
 import classNames from 'classnames';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 type TxtPreviewerProps = { className?: string; url: string };
 export const TxtPreviewer = ({ className, url }: TxtPreviewerProps) => {
@@ -51,7 +51,7 @@ export const TxtPreviewer = ({ className, url }: TxtPreviewerProps) => {
     return null;
   };
 
-  const fetchTxt = async () => {
+  const fetchTxt = useCallback(async () => {
     setLoading(true);
     const res = await request(url, {
       method: 'GET',
@@ -72,7 +72,7 @@ export const TxtPreviewer = ({ className, url }: TxtPreviewerProps) => {
     }
     setData(text);
     setLoading(false);
-  };
+  }, [url]);
   useEffect(() => {
     if (url) {
       fetchTxt();
@@ -80,7 +80,7 @@ export const TxtPreviewer = ({ className, url }: TxtPreviewerProps) => {
       setLoading(false);
       setData('');
     }
-  }, [url]);
+  }, [fetchTxt, url]);
   return (
     <div
       className={classNames(

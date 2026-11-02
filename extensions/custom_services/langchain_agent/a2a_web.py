@@ -1,0 +1,247 @@
+"""Authenticated, server-mediated A2A calls exposed to the Workbench UI.
+
+Peer URLs and credentials are operator configuration. The browser can select
+only an allowlisted peer/action and never receives the peer API key.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+
+MAX_PARAMS_BYTES = 16 * 1024
+PEER_TIMEOUT_SECONDS = 15
+
+
+class A2ACallRequest(BaseModel):
+    peer_id: str = Field(..., min_length=1, max_length=80)
+    action: str = Field(..., min_length=1, max_length=80)
+    params: dict = Field(default_factory=dict)
+
+
+def _valid_base_url(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = urlsplit(value.strip())
+    except ValueError:
+        return None
+    if not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return None
+    if parsed.scheme == "https":
+        return value.rstrip("/")
+    if parsed.scheme != "http":
+        return None
+    host = parsed.hostname.lower()
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = host == "localhost"
+    return value.rstrip("/") if loopback else None
+
+
+def _load_peers() -> list[dict]:
+    raw = os.environ.get("A2A_WEB_PEERS_JSON", "")
+    if not raw:
+        return []
+    try:
+        peers = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=503, detail="A2A peer configuration is invalid") from exc
+    if not isinstance(peers, list) or len(peers) > 32:
+        raise HTTPException(status_code=503, detail="A2A peer configuration is invalid")
+    result = []
+    seen = set()
+    for peer in peers:
+        if not isinstance(peer, dict):
+            raise HTTPException(status_code=503, detail="A2A peer configuration is invalid")
+        peer_id = peer.get("id")
+        name = peer.get("name")
+        base_url = _valid_base_url(peer.get("base_url"))
+        agent_id = peer.get("agent_id")
+        api_key = peer.get("api_key")
+        actions = peer.get("allowed_actions")
+        tenants = peer.get("allowed_tenants", [])
+        users = peer.get("allowed_users", [])
+        if (
+            not isinstance(peer_id, str)
+            or not peer_id
+            or len(peer_id) > 80
+            or peer_id in seen
+            or not isinstance(name, str)
+            or not name
+            or not base_url
+            or not isinstance(agent_id, str)
+            or not agent_id
+            or not isinstance(api_key, str)
+            or not api_key
+            or not isinstance(actions, list)
+            or not actions
+            or any(not isinstance(action, str) or not action for action in actions)
+            or not isinstance(tenants, list)
+            or not isinstance(users, list)
+            or not tenants and not users
+            or any(not isinstance(item, str) or not item for item in [*tenants, *users])
+        ):
+            raise HTTPException(status_code=503, detail="A2A peer configuration is invalid")
+        seen.add(peer_id)
+        result.append(
+            {
+                "id": peer_id,
+                "name": name,
+                "base_url": base_url,
+                "agent_id": agent_id,
+                "api_key": api_key,
+                "allowed_actions": list(dict.fromkeys(actions)),
+                "allowed_tenants": tenants,
+                "allowed_users": users,
+            }
+        )
+    return result
+
+
+def _peer_for_principal(peer_id: str, principal) -> dict:
+    peer = next((row for row in _load_peers() if row["id"] == peer_id), None)
+    if peer is None:
+        raise HTTPException(status_code=404, detail="A2A peer not found")
+    if principal.tenant_id not in peer["allowed_tenants"] and principal.user_id not in peer["allowed_users"]:
+        raise HTTPException(status_code=404, detail="A2A peer not found")
+    return peer
+
+
+def _public_peer(peer: dict) -> dict:
+    return {"id": peer["id"], "name": peer["name"], "allowed_actions": peer["allowed_actions"]}
+
+
+def create_router(require_agent_principal) -> APIRouter:
+    router = APIRouter()
+
+    @router.get("/a2a/peers")
+    def list_peers(auth=Depends(require_agent_principal)) -> dict:
+        principal, _claims = auth
+        peers = [
+            _public_peer(peer)
+            for peer in _load_peers()
+            if principal.tenant_id in peer["allowed_tenants"] or principal.user_id in peer["allowed_users"]
+        ]
+        return {"peers": peers}
+
+    @router.get("/a2a/peers/{peer_id}/skills")
+    async def list_peer_skills(peer_id: str, auth=Depends(require_agent_principal)) -> dict:
+        principal, _claims = auth
+        peer = _peer_for_principal(peer_id, principal)
+        try:
+            async with httpx.AsyncClient(timeout=PEER_TIMEOUT_SECONDS, follow_redirects=False) as client:
+                response = await client.get(f"{peer['base_url']}/a2a/skills")
+            response.raise_for_status()
+            payload = response.json()
+            skills = payload.get("skills") if isinstance(payload, dict) else None
+            if not isinstance(skills, list):
+                raise TypeError("invalid skills response")
+            public_skills = [
+                {
+                    "name": item.get("name"),
+                    "description": item.get("description", ""),
+                    "parameters": item.get("parameters", {}),
+                }
+                for item in skills
+                if isinstance(item, dict) and isinstance(item.get("name"), str)
+            ]
+            return {"peer": _public_peer(peer), "skills": public_skills}
+        except (httpx.HTTPError, TypeError, ValueError):
+            raise HTTPException(status_code=502, detail="Could not retrieve A2A peer skills") from None
+
+    @router.post("/a2a/call")
+    async def call_peer(body: A2ACallRequest, auth=Depends(require_agent_principal)) -> dict:
+        principal, _claims = auth
+        peer = _peer_for_principal(body.peer_id, principal)
+        if body.action not in peer["allowed_actions"]:
+            raise HTTPException(status_code=403, detail="A2A action is not permitted")
+        if len(json.dumps(body.params, ensure_ascii=False).encode("utf-8")) > MAX_PARAMS_BYTES:
+            raise HTTPException(status_code=413, detail="A2A parameters exceed the 16 KiB limit")
+
+        request_id = str(uuid4())
+        trace_id = str(uuid4())
+        caller_id = os.environ.get("A2A_WEB_CALLER_ID", "agent_web")
+        headers = {
+            "X-Agent-API-Key": peer["api_key"],
+            "X-Request-ID": request_id,
+            "X-Caller-Agent": caller_id,
+            "X-Trace-ID": trace_id,
+        }
+        payload = {
+            "agent_type": peer["agent_id"],
+            "action": body.action,
+            "params": body.params,
+            "request_id": request_id,
+        }
+        try:
+            async with httpx.AsyncClient(timeout=PEER_TIMEOUT_SECONDS, follow_redirects=False) as client:
+                response = await client.post(f"{peer['base_url']}/a2a/call", json=payload, headers=headers)
+            peer_body = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
+        except (httpx.HTTPError, ValueError):
+            return {
+                "status": "failed",
+                "error_code": "peer_unavailable",
+                "error": "A2A peer could not be reached",
+                "peer_id": peer["id"],
+                "action": body.action,
+                "request_id": request_id,
+                "trace_id": trace_id,
+                "call_chain": [{"caller": caller_id, "peer": peer["agent_id"], "action": body.action}],
+            }
+
+        if response.status_code in {401, 403}:
+            return {
+                "status": "failed",
+                "error_code": "peer_auth_denied" if response.status_code == 401 else "peer_acl_denied",
+                "error": "A2A peer rejected the configured caller credentials or permission",
+                "peer_http_status": response.status_code,
+                "peer_id": peer["id"],
+                "action": body.action,
+                "request_id": request_id,
+                "trace_id": trace_id,
+                "call_chain": [{"caller": caller_id, "peer": peer["agent_id"], "action": body.action}],
+            }
+        peer_trace_id = peer_body.get("trace_id") if isinstance(peer_body, dict) else None
+        peer_request_id = peer_body.get("request_id") if isinstance(peer_body, dict) else None
+        trace_matches = peer_trace_id == trace_id and peer_request_id == request_id
+        peer_ok = (
+            response.is_success
+            and isinstance(peer_body, dict)
+            and peer_body.get("status") == "success"
+            and trace_matches
+        )
+        return {
+            "status": "success" if peer_ok else "failed",
+            "error_code": None if peer_ok else ("trace_mismatch" if response.is_success and not trace_matches else "peer_call_failed"),
+            "error": None if peer_ok else ("A2A trace correlation failed" if response.is_success and not trace_matches else "A2A peer call failed"),
+            "peer_http_status": response.status_code,
+            "peer_id": peer["id"],
+            "peer_agent_id": peer["agent_id"],
+            "action": body.action,
+            "request_id": request_id,
+            "trace_id": trace_id,
+            "peer_trace_id": peer_trace_id,
+            "peer_request_id": peer_request_id,
+            "trace_matches": trace_matches,
+            "call_chain": [
+                {
+                    "caller": caller_id,
+                    "peer": peer["agent_id"],
+                    "action": body.action,
+                    "request_id": request_id,
+                    "trace_id": trace_id,
+                }
+            ],
+            "result": peer_body.get("data") if peer_ok else None,
+        }
+
+    return router

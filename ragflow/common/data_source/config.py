@@ -80,6 +80,8 @@ class DocumentSource(str, Enum):
     SALESFORCE = "salesforce"
     AZURE_BLOB = "azure_blob"
     AZURE_DEVOPS = "azure_devops"
+    SHAREPOINT = "sharepoint"
+    TEAMS = "teams"
 
 
 class FileOrigin(str, Enum):

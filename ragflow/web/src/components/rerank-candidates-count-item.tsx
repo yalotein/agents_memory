@@ -16,7 +16,7 @@
 
 import { FormLayout } from '@/constants/form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { SliderInputFormField } from './slider-input-form-field';
 
 export const rerankCandidatesCountSchema = {

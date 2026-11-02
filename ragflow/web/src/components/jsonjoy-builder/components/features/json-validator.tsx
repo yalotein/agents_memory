@@ -35,7 +35,7 @@ export function JsonValidator({
   const [validationResult, setValidationResult] =
     useState<ValidationResult | null>(null);
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
-  const debounceTimerRef = useRef<number | null>(null);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const monacoRef = useRef<typeof Monaco | null>(null);
   const schemaMonacoRef = useRef<typeof Monaco | null>(null);
   const {
@@ -178,12 +178,12 @@ export function JsonValidator({
                 <>
                   <AlertCircle className="h-5 w-5 text-red-500 mr-2" />
                   <p className="text-red-700 font-medium">
-                    {validationResult.errors.length === 1
-                      ? validationResult.errors[0].path === '/'
+                    {(validationResult.errors?.length ?? 0) === 1
+                      ? validationResult.errors?.[0]?.path === '/'
                         ? t.validatorErrorInvalidSyntax
                         : t.validatorErrorSchemaValidation
                       : formatTranslation(t.validatorErrorCount, {
-                          count: validationResult.errors.length,
+                          count: validationResult.errors?.length ?? 0,
                         })}
                   </p>
                 </>
@@ -192,14 +192,14 @@ export function JsonValidator({
 
             {!validationResult.valid &&
               validationResult.errors &&
-              validationResult.errors.length > 0 && (
+              (validationResult.errors?.length ?? 0) > 0 && (
                 <div className="mt-3 max-h-[200px] overflow-y-auto">
                   {validationResult.errors[0] && (
                     <div className="flex items-center justify-between mb-2">
                       <span className="text-sm font-medium text-red-700">
-                        {validationResult.errors[0].path === '/'
+                        {validationResult.errors?.[0]?.path === '/'
                           ? t.validatorErrorPathRoot
-                          : validationResult.errors[0].path}
+                          : validationResult.errors?.[0]?.path}
                       </span>
                       {validationResult.errors[0].line && (
                         <span className="text-xs bg-gray-100 px-2 py-1 rounded text-gray-600">

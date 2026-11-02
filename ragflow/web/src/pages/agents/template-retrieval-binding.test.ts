@@ -52,9 +52,9 @@ const starterLikeDsl = {
 };
 
 describe('countUnboundRetrieval', () => {
-  it('counts every unbound dataset retrieval in both DSL views', () => {
+  it('counts a retrieval once when mirrored in both DSL views', () => {
     expect(countUnboundRetrieval(starterLikeDsl as any)).toEqual({
-      datasetCount: 2,
+      datasetCount: 1,
       memoryCount: 0,
     });
   });

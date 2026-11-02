@@ -28,7 +28,7 @@ import { useModelValidIds } from '@/hooks/use-llm-request';
 import { useEffect, useMemo } from 'react';
 import { Control, UseFormTrigger, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const SearchSettingFormSchema = z
   .object({

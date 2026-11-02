@@ -45,7 +45,7 @@ def _start_fleet(tmp_path: Path, can_be_called_by: dict[str, list[str]]):
             "AGENT_ID": f"agent_{a}",
             "AGENT_NAME": a.title(),
             "A2A_CONFIG_PATH": str(cfg_path),
-            "A2A_API_KEY": "sk_a2a_global_must_not_be_used",
+            "A2A_API_KEY": "invalid-global-key-must-not-be-used",
             **{f"A2A_{k.upper()}_KEY": v for k, v in KEYS.items()},
         }
         procs.append(

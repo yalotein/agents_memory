@@ -202,14 +202,15 @@ export const SchemaPropertyEditor: React.FC<SchemaPropertyEditorProps> = ({
         </div>
 
         {/* Error badge */}
-        {validationNode?.cumulativeChildrenErrors > 0 && (
-          <Badge
-            className="h-5 min-w-5 rounded-full px-1 font-mono tabular-nums justify-center"
-            variant="destructive"
-          >
-            {validationNode.cumulativeChildrenErrors}
-          </Badge>
-        )}
+        {validationNode &&
+          (validationNode.cumulativeChildrenErrors ?? 0) > 0 && (
+            <Badge
+              className="h-5 min-w-5 rounded-full px-1 font-mono tabular-nums justify-center"
+              variant="destructive"
+            >
+              {validationNode.cumulativeChildrenErrors}
+            </Badge>
+          )}
 
         {/* Delete button */}
         <div className="flex items-center gap-1 text-muted-foreground">

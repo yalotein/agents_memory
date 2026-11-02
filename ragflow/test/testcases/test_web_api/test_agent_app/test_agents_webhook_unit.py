@@ -102,6 +102,10 @@ class _CanvasRecord:
 
 
 class _StubCanvas:
+    @staticmethod
+    def validate_component_parameters(_dsl):
+        return {}
+
     def __init__(self, dsl, user_id, agent_id, canvas_id=None):
         self.dsl = dsl
         self.user_id = user_id
@@ -421,8 +425,13 @@ def _load_agents_app(monkeypatch, *, target="rest"):
     api_apps_pkg = ModuleType("api.apps")
     api_apps_pkg.__path__ = []
     api_apps_pkg.current_user = SimpleNamespace(id="tenant-1")
+    api_apps_pkg.AUTH_JWT = "jwt"
+    api_apps_pkg.AUTH_API = "api"
+    api_apps_pkg.AUTH_BETA = "beta"
 
-    def _identity_decorator(func):
+    def _identity_decorator(func=None, **_kwargs):
+        if func is None:
+            return lambda decorated: decorated
         return func
 
     api_apps_pkg.login_required = _identity_decorator
@@ -585,6 +594,7 @@ def test_agents_crud_unit_branches(monkeypatch):
     res = _run(_dummy_update(agent_id="agent-1", tenant_id="tenant-1"))
     assert res["code"] == module.RetCode.OPERATING_ERROR
 
+
     calls = {"update": 0, "save_or_replace_latest": 0, "replace_for_set": 0}
     monkeypatch.setattr(module.UserCanvasService, "accessible", lambda *_a, **_kw: True)
     monkeypatch.setattr(
@@ -619,6 +629,29 @@ def test_agents_crud_unit_branches(monkeypatch):
 
     res = _dummy_delete(agent_id="agent-1", tenant_id="tenant-1")
     assert res["code"] == module.RetCode.OPERATING_ERROR
+
+
+@pytest.mark.p2
+def test_create_agent_rejects_invalid_component_params_before_persist(monkeypatch):
+    module = _load_agents_app(monkeypatch)
+    save_calls = []
+    monkeypatch.setattr(module.UserCanvasService, "query", lambda **_kwargs: [])
+    monkeypatch.setattr(module.UserCanvasService, "save", lambda **_kwargs: save_calls.append(True))
+    monkeypatch.setattr(
+        sys.modules["agent.canvas"].Canvas,
+        "validate_component_parameters",
+        lambda _dsl: (_ for _ in ()).throw(ValueError("Switch: invalid conditions")),
+    )
+
+    async def request_body():
+        return {"dsl": {"components": {"switch": {}}}, "title": "invalid-switch"}
+
+    monkeypatch.setattr(module, "get_request_json", request_body)
+    result = _run(module.create_agent.__wrapped__("tenant-1"))
+
+    assert result["code"] == module.RetCode.ARGUMENT_ERROR
+    assert "Switch: invalid conditions" in result["message"]
+    assert save_calls == []
 
 
 @pytest.mark.p2

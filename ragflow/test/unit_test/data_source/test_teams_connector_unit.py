@@ -219,7 +219,7 @@ def test_load_from_checkpoint_flattens_posts_and_replies():
     by_id = {doc.id: doc for doc in docs}
     # Post + reply flattened into one blob.
     assert by_id["t1__c1__m1"].blob == b"How do we deploy?\n\nAll set."
-    assert by_id["t1__c1__m1"].source == "teams"
+    assert by_id["t1__c1__m1"].source == teams_connector.DocumentSource.TEAMS
     assert by_id["t1__c1__m1"].extension == ".txt"
     assert by_id["t1__c1__m1"].metadata == {
         "team": "Engineering",

@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router';
 import { useMutation } from '@tanstack/react-query';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import Spotlight from '@/components/spotlight';
 import { Button } from '@/components/ui/button';
@@ -47,7 +47,7 @@ function AdminLogin() {
   const loginMutation = useMutation({
     mutationKey: ['adminLogin'],
     mutationFn: async (params: { email: string; password: string }) => {
-      const rsaPassWord = rsaPsw(params.password) as string;
+      const rsaPassWord = await rsaPsw(params.password);
       return await login({
         email: params.email,
         password: rsaPassWord,
@@ -81,7 +81,7 @@ function AdminLogin() {
       }
     },
     onError: (error) => {
-      console.log('Failed:', error);
+      console.error('Failed:', error);
     },
     retry: false,
   });

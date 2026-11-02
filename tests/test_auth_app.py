@@ -25,21 +25,24 @@ other token is rejected (401), standing in for a token GoTrue refuses.
 from __future__ import annotations
 
 import importlib
+import json
+import threading
 import uuid as _uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import Mock
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import generate_key
+from extensions.memory import teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
 gotrue = importlib.import_module("extensions.custom_services.langchain_agent.auth.gotrue")
-jwt_verify = importlib.import_module(
-    "extensions.custom_services.langchain_agent.auth.jwt_verify"
-)
+jwt_verify = importlib.import_module("extensions.custom_services.langchain_agent.auth.jwt_verify")
 
 # The sk_am_ auth tests exercise the REAL Postgres api_keys store (minted rows
 # are deleted in fixture teardown). Skip cleanly when no DSN is configured.
@@ -49,8 +52,31 @@ except RuntimeError:
     _APP_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason=f"{APP_DSN_ENV} not configured (env or secrets.env)"
+    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
+
+
+class _EmptyRetentionIndex:
+    is_noop = False
+
+    def list_corpus_documents(self, _team: str) -> dict:
+        return {"dataset_id": "qa-empty-dataset", "documents": []}
+
+    def delete_memory(self, _team: str, _event_id: str) -> bool:
+        return True
+
+    def delete_corpus_document(self, _dataset: str, _document: str) -> bool:
+        return True
+
+
+def _cleanup_retention_api_fixture(engine: sa.Engine, team: str, users: list[str]) -> None:
+    with engine.begin() as conn:
+        conn.execute(sa.text("DELETE FROM agents_memory.investigation_events WHERE tenant=:t"), {"t": team})
+        conn.execute(sa.text("DELETE FROM agents_memory.team_policies WHERE tenant=:t"), {"t": team})
+        conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = ANY(:users)"), {"users": users})
+        conn.execute(sa.text("DELETE FROM agents_memory.memberships WHERE tenant=:t"), {"t": team})
+        conn.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant=:t"), {"t": team})
+        conn.execute(sa.text("DELETE FROM agents_memory.membership_events WHERE tenant=:t"), {"t": team})
 
 
 class _FakeResponse:
@@ -83,7 +109,7 @@ def client(monkeypatch) -> TestClient:
     def fake_get(url, *, headers):
         token = headers.get("Authorization", "").partition(" ")[2]
         if token.startswith("tok-"):
-            sub = token[len("tok-"):]
+            sub = token[len("tok-") :]
             return _FakeResponse(
                 200,
                 {
@@ -311,6 +337,87 @@ def test_refresh_returns_session(client, monkeypatch):
     assert body["token_type"] == "bearer"
 
 
+def test_auth_routes_broker_to_real_loopback_gotrue_http(client, monkeypatch):
+    """Exercise app routes and the production GoTrue HTTP client without Supabase."""
+    observed = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args):
+            return
+
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length) or b"{}")
+            url = urlparse(self.path)
+            observed.append(
+                (
+                    url.path,
+                    parse_qs(url.query),
+                    self.headers.get("apikey"),
+                    body,
+                )
+            )
+            if url.path == "/auth/v1/otp":
+                payload = {}
+            elif url.path == "/auth/v1/token":
+                payload = {
+                    "access_token": "loopback-access-token",
+                    "refresh_token": "loopback-refresh-token",
+                    "token_type": "bearer",
+                    "expires_in": 3600,
+                    "user": {"id": "loopback-user", "email": "loopback@example.test"},
+                }
+            else:
+                payload = {"message": "unknown path"}
+            data = json.dumps(payload).encode()
+            self.send_response(200 if url.path in {"/auth/v1/token", "/auth/v1/otp"} else 404)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "loopback-anon-fixture")
+    try:
+        login = client.post(
+            "/login", json={"email": "loopback@example.test", "password": "test-password"}
+        )
+        refresh = client.post("/refresh", json={"refresh_token": "old-loopback-refresh"})
+        magic = client.post("/magic-link", json={"email": "loopback@example.test"})
+
+        assert login.status_code == refresh.status_code == magic.status_code == 200
+        assert login.json()["access_token"] == "loopback-access-token"
+        assert refresh.json()["refresh_token"] == "loopback-refresh-token"
+        assert magic.json() == {"sent": True}
+        assert observed == [
+            (
+                "/auth/v1/token",
+                {"grant_type": ["password"]},
+                "loopback-anon-fixture",
+                {"email": "loopback@example.test", "password": "test-password"},
+            ),
+            (
+                "/auth/v1/token",
+                {"grant_type": ["refresh_token"]},
+                "loopback-anon-fixture",
+                {"refresh_token": "old-loopback-refresh"},
+            ),
+            (
+                "/auth/v1/otp",
+                {},
+                "loopback-anon-fixture",
+                {"email": "loopback@example.test"},
+            ),
+        ]
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+
+
 # --------------------------------------------------------------------------- #
 # factory / wiring                                                            #
 # --------------------------------------------------------------------------- #
@@ -373,7 +480,12 @@ def pg_client(monkeypatch) -> TestClient:
     the user directive targets. The /agent memory seam stays faked (auth focus;
     the real-repo key path is covered in test_orchestrator_slice_e2e).
     """
-    for var in ("SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_JWT_AUD", "SUPABASE_SERVICE_ROLE_KEY"):
+    for var in (
+        "SUPABASE_URL",
+        "SUPABASE_ANON_KEY",
+        "SUPABASE_JWT_AUD",
+        "SUPABASE_SERVICE_ROLE_KEY",
+    ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(app_module, "_memory_repo", _fake_repo_factory())
     return TestClient(app_module.create_app())
@@ -401,7 +513,9 @@ def test_agent_with_sk_am_key_works(pg_client):
         assert body["recorded_memory_id"]
     finally:
         with engine.begin() as conn:
-            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant})
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant}
+            )
 
 
 @requires_db
@@ -423,7 +537,9 @@ def test_agent_with_revoked_sk_am_key_is_401(pg_client):
         assert resp.status_code == 401
     finally:
         with engine.begin() as conn:
-            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant})
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant}
+            )
 
 
 @requires_db
@@ -458,7 +574,9 @@ def test_jwt_bearer_without_supabase_config_is_clean_503(pg_client):
         assert ok.status_code == 200
     finally:
         with engine.begin() as conn:
-            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant})
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant}
+            )
 
 
 @requires_db
@@ -476,7 +594,9 @@ def test_tenant_with_sk_am_key(pg_client):
         assert body["provisioned"] is True
     finally:
         with engine.begin() as conn:
-            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant})
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant}
+            )
 
 
 @requires_db
@@ -498,12 +618,15 @@ def test_keys_family_accepts_sk_am_key(pg_client):
         assert "sibling" in labels
     finally:
         with engine.begin() as conn:
-            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant})
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": tenant}
+            )
 
 
 @requires_db
 def test_sk_am_path_dsn_unset_is_clean_500(pg_client, monkeypatch):
     """DSN down under an sk_am_ bearer → clean 500, never a crash/traceback."""
+
     def _boom():
         raise RuntimeError("AGENTS_MEMORY_DSN not configured")
 
@@ -516,6 +639,149 @@ def test_sk_am_path_dsn_unset_is_clean_500(pg_client, monkeypatch):
     )
     assert resp.status_code == 500
     assert "memory store not configured" in resp.text
+
+
+@requires_db
+def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
+    pg_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Remote retention management must authenticate, owner-gate, and attribute actions."""
+    engine = _engine()
+    suffix = _uuid.uuid4().hex[:16]
+    owner = f"ret-owner-{suffix}"
+    member = f"ret-member-{suffix}"
+    with engine.begin() as conn:
+        created = teams.create_team(conn, display_name="remote retention QA", created_by=owner)
+        team = created["tenant"]
+        teams.add_member(conn, team=team, user_id=member, role="member", created_by=owner)
+    owner_key = _mint_db_key(engine, owner)
+    member_key = _mint_db_key(engine, member)
+    owner_headers = {"Authorization": f"Bearer {owner_key}"}
+    member_headers = {"Authorization": f"Bearer {member_key}"}
+
+    class _FakeRagflowIndexFactory:
+        @staticmethod
+        def from_env() -> _EmptyRetentionIndex:
+            return _EmptyRetentionIndex()
+
+    monkeypatch.setattr(app_module, "RagflowIndex", _FakeRagflowIndexFactory)
+    try:
+        set_response = pg_client.post(
+            f"/teams/{team}/retention", json={"days": 30}, headers=owner_headers
+        )
+        assert set_response.status_code == 200, set_response.text
+        assert set_response.json() == {
+            "team": team,
+            "retention_days": 30,
+            "set_by": owner,
+        }
+
+        denied_set = pg_client.post(
+            f"/teams/{team}/retention", json={"days": 1}, headers=member_headers
+        )
+        unknown_set = pg_client.post(
+            f"/teams/team_{'0' * 32}/retention", json={"days": 1}, headers=owner_headers
+        )
+        assert denied_set.status_code == unknown_set.status_code == 404
+        assert denied_set.json() == unknown_set.json()
+        assert pg_client.post(f"/teams/{team}/retention", json={"days": 1}).status_code == 401
+
+        enforce_response = pg_client.post(
+            f"/teams/{team}/retention/enforce", headers=owner_headers
+        )
+        assert enforce_response.status_code == 200, enforce_response.text
+        assert enforce_response.json()["actor"] == owner
+        assert enforce_response.json()["retention_days"] == 30
+        assert enforce_response.json()["corpus_purged"] == 0
+
+        denied = pg_client.post(
+            f"/teams/{team}/retention/enforce", headers=member_headers
+        )
+        unknown = pg_client.post(
+            f"/teams/team_{'0' * 32}/retention/enforce", headers=owner_headers
+        )
+        assert denied.status_code == unknown.status_code == 404
+        assert denied.json() == unknown.json()
+    finally:
+        _cleanup_retention_api_fixture(engine, team, [owner, member])
+
+
+@requires_db
+def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
+    pg_client: TestClient,
+) -> None:
+    """Remote team administration is owner-gated and lists never leak other teams."""
+    engine = _engine()
+    suffix = _uuid.uuid4().hex[:16]
+    owner, member, outsider = (f"team-admin-{label}-{suffix}" for label in ("owner", "member", "outsider"))
+    owner_key = _mint_db_key(engine, owner)
+    member_key = _mint_db_key(engine, member)
+    outsider_key = _mint_db_key(engine, outsider)
+    owner_headers = {"Authorization": f"Bearer {owner_key}"}
+    member_headers = {"Authorization": f"Bearer {member_key}"}
+    outsider_headers = {"Authorization": f"Bearer {outsider_key}"}
+    team = None
+    try:
+        unauthenticated = pg_client.get("/teams")
+        assert unauthenticated.status_code == 401
+
+        created = pg_client.post("/teams", json={"display_name": "remote team admin QA"}, headers=owner_headers)
+        assert created.status_code == 200, created.text
+        team = created.json()["team"]
+        assert created.json()["created_by"] == owner
+
+        owner_teams = pg_client.get("/teams", headers=owner_headers)
+        member_teams = pg_client.get("/teams", headers=member_headers)
+        assert owner_teams.status_code == member_teams.status_code == 200
+        assert [row["team_id"] for row in owner_teams.json()["teams"]] == [team]
+        assert member_teams.json()["teams"] == []
+
+        added = pg_client.post(
+            f"/teams/{team}/members",
+            json={"user_id": member, "role": "member"},
+            headers=owner_headers,
+        )
+        assert added.status_code == 200, added.text
+        assert added.json() == {"team": team, "user_id": member, "role": "member"}
+        duplicate = pg_client.post(
+            f"/teams/{team}/members",
+            json={"user_id": member, "role": "member"},
+            headers=owner_headers,
+        )
+        assert duplicate.status_code == 409
+        assert pg_client.post(
+            f"/teams/{team}/members", json={"user_id": "   ", "role": "member"}, headers=owner_headers
+        ).status_code == 422
+        assert pg_client.post(
+            f"/teams/{team}/members", json={"user_id": "invalid/sub", "role": "member"}, headers=owner_headers
+        ).status_code == 422
+        assert pg_client.post(
+            f"/teams/{team}/members", json={"user_id": outsider, "role": "admin"}, headers=owner_headers
+        ).status_code == 422
+        assert pg_client.get("/teams", headers=member_headers).json()["teams"][0]["team_id"] == team
+
+        members = pg_client.get(f"/teams/{team}/members", headers=member_headers)
+        assert members.status_code == 200, members.text
+        assert {row["user_id"] for row in members.json()["members"]} == {owner, member}
+        denied_add = pg_client.post(
+            f"/teams/{team}/members", json={"user_id": outsider, "role": "member"}, headers=member_headers
+        )
+        hidden_list = pg_client.get(f"/teams/{team}/members", headers=outsider_headers)
+        unknown_list = pg_client.get(f"/teams/team_{'0' * 32}/members", headers=owner_headers)
+        assert denied_add.status_code == 404
+        assert hidden_list.status_code == unknown_list.status_code == 404
+        assert hidden_list.json() == unknown_list.json()
+        assert pg_client.get(f"/teams/{team}/members").status_code == 401
+
+        removed = pg_client.delete(f"/teams/{team}/members/{member}", headers=owner_headers)
+        assert removed.status_code == 200, removed.text
+        assert pg_client.get(f"/teams/{team}/members", headers=member_headers).status_code == 404
+    finally:
+        if team is not None:
+            _cleanup_retention_api_fixture(engine, team, [owner, member, outsider])
+        else:
+            with engine.begin() as conn:
+                conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = ANY(:users)"), {"users": [owner, member, outsider]})
 
 
 # --------------------------------------------------------------------------- #
@@ -561,8 +827,12 @@ def test_lifespan_shutdown_disposes_lazy_singletons(seeded_singletons) -> None:
 
 def test_lifespan_shutdown_is_noop_when_nothing_cached(monkeypatch) -> None:
     """Shutdown with no DB touch since boot: nothing to dispose, no error."""
-    monkeypatch.delattr("extensions.custom_services.langchain_agent.app._db_engine._engine", raising=False)
-    monkeypatch.delattr("extensions.custom_services.langchain_agent.app._memory_repo._repo", raising=False)
+    monkeypatch.delattr(
+        "extensions.custom_services.langchain_agent.app._db_engine._engine", raising=False
+    )
+    monkeypatch.delattr(
+        "extensions.custom_services.langchain_agent.app._memory_repo._repo", raising=False
+    )
 
     with TestClient(app_module.create_app()) as client:
         assert client.get("/health").status_code == 200

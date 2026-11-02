@@ -53,7 +53,7 @@ import {
   oneDark,
   oneLight,
 } from 'react-syntax-highlighter/dist/esm/styles/prism';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { RAGFlowFormItem } from '../ragflow-form';
 import { SwitchFormField } from '../switch-fom-field';
 import { useIsDarkTheme } from '../theme-provider';
@@ -267,7 +267,7 @@ function EmbedDialog({
 ></iframe>
 <script>
 window.addEventListener('message',e=>{
-  if(e.origin!=='${location.origin.replace(/:\d+/, ':9222')}')return;
+  if(e.origin!=='${location.origin}')return;
   if(e.data.type==='CREATE_CHAT_WINDOW'){
     if(document.getElementById('chat-win'))return;
     const i=document.createElement('iframe');
@@ -303,17 +303,29 @@ window.addEventListener('message',e=>{
     }
 
     await onSaveWidgetSettings({
-      enableStreaming: values.enableStreaming,
-      muteWidget: values.muteWidget,
-      widgetTitle: values.widgetTitle,
-      widgetSubtitle: values.widgetSubtitle,
-      widgetFooterText: values.widgetFooterText,
-      widgetFooterLink: values.widgetFooterLink,
-      widgetAccentColor: values.widgetAccentColor,
-      widgetBackgroundColor: values.widgetBackgroundColor,
-      widgetTextColor: values.widgetTextColor,
-      widgetHeaderTextColor: values.widgetHeaderTextColor,
-      widgetFooterTextColor: values.widgetFooterTextColor,
+      enableStreaming:
+        values.enableStreaming ?? defaultWidgetSettings.enableStreaming,
+      muteWidget: values.muteWidget ?? defaultWidgetSettings.muteWidget,
+      widgetTitle: values.widgetTitle ?? defaultWidgetSettings.widgetTitle,
+      widgetSubtitle:
+        values.widgetSubtitle ?? defaultWidgetSettings.widgetSubtitle,
+      widgetFooterText:
+        values.widgetFooterText ?? defaultWidgetSettings.widgetFooterText,
+      widgetFooterLink:
+        values.widgetFooterLink ?? defaultWidgetSettings.widgetFooterLink,
+      widgetAccentColor:
+        values.widgetAccentColor ?? defaultWidgetSettings.widgetAccentColor,
+      widgetBackgroundColor:
+        values.widgetBackgroundColor ??
+        defaultWidgetSettings.widgetBackgroundColor,
+      widgetTextColor:
+        values.widgetTextColor ?? defaultWidgetSettings.widgetTextColor,
+      widgetHeaderTextColor:
+        values.widgetHeaderTextColor ??
+        defaultWidgetSettings.widgetHeaderTextColor,
+      widgetFooterTextColor:
+        values.widgetFooterTextColor ??
+        defaultWidgetSettings.widgetFooterTextColor,
     });
   }, [onSaveWidgetSettings, values]);
 

@@ -51,7 +51,7 @@ import {
 } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { BedrockRegionList } from '../constants';
 import { VerifyResult } from '../hooks';
 import { splitProviderPayload } from '../payload-utils';
@@ -247,7 +247,7 @@ export const BedrockInstanceCard = forwardRef<
   }, [instance, instanceDetails]);
 
   const form = useForm<BedrockFormValues>({
-    resolver: zodResolver(FormSchema),
+    resolver: zodResolver(FormSchema) as never,
     defaultValues: initialValues,
   });
 

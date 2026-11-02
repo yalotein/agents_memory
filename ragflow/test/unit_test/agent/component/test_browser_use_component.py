@@ -21,29 +21,31 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlparse
 
+import pytest
+
 from api.db import FileType
+from common.token_utils import token_usage_sink
 
 
 def _install_cv2_stub_if_unavailable():
     try:
         import cv2  # noqa: F401
+    except (ImportError, OSError):
+        stub = types.ModuleType("cv2")
+        stub.INTER_LINEAR = 1
+        stub.INTER_CUBIC = 2
+        stub.BORDER_CONSTANT = 0
+        stub.BORDER_REPLICATE = 1
 
+        def _module_getattr(name):
+            if name.isupper():
+                return 0
+            raise RuntimeError("cv2 runtime call is unavailable in this test environment")
+
+        stub.__getattr__ = _module_getattr
+        sys.modules["cv2"] = stub
+    else:
         return
-    except Exception:
-        pass
-    stub = types.ModuleType("cv2")
-    stub.INTER_LINEAR = 1
-    stub.INTER_CUBIC = 2
-    stub.BORDER_CONSTANT = 0
-    stub.BORDER_REPLICATE = 1
-
-    def _module_getattr(name):
-        if name.isupper():
-            return 0
-        raise RuntimeError("cv2 runtime call is unavailable in this test environment")
-
-    stub.__getattr__ = _module_getattr
-    sys.modules["cv2"] = stub
 
 
 _install_cv2_stub_if_unavailable()
@@ -55,17 +57,16 @@ def _install_xgboost_stub_if_unavailable():
     # these tests touch the layout model, so a stub keeps them collectable.
     try:
         import xgboost  # noqa: F401
+    except (ImportError, OSError):
+        stub = types.ModuleType("xgboost")
 
+        def _module_getattr(name):
+            raise RuntimeError(f"xgboost runtime call ({name}) is unavailable in this test environment")
+
+        stub.__getattr__ = _module_getattr
+        sys.modules["xgboost"] = stub
+    else:
         return
-    except Exception:
-        pass
-    stub = types.ModuleType("xgboost")
-
-    def _module_getattr(name):
-        raise RuntimeError(f"xgboost runtime call ({name}) is unavailable in this test environment")
-
-    stub.__getattr__ = _module_getattr
-    sys.modules["xgboost"] = stub
 
 
 _install_xgboost_stub_if_unavailable()
@@ -110,6 +111,39 @@ def test_prepare_input_values_records_variable_inputs():
 
     assert component.get_input_value("sys.query") == "open example.com"
     assert component.get_input_values()["sys.query"] == "open example.com"
+
+
+def test_build_browser_llm_selects_chat_type_from_resolved_model_types(monkeypatch):
+    import browser_use.llm
+
+    component = browser_use_module.Browser.__new__(browser_use_module.Browser)
+    component._canvas = _FakeCanvas()
+    component._param = browser_use_module.BrowserParam()
+    component._param.llm_id = "demo-model@instance@provider"
+    resolved = []
+
+    def _resolve_config(tenant_id, model_type, model_ref):
+        resolved.append((tenant_id, model_type, model_ref))
+        return {"model_name": "demo-model", "api_key": "test-key", "base_url": "https://models.example/v1"}
+
+    class _FakeChatOpenAI:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    monkeypatch.setattr(browser_use_module, "resolve_model_type", lambda *_args: ["image", "chat"])
+    monkeypatch.setattr(browser_use_module, "resolve_model_config", _resolve_config)
+    monkeypatch.setattr(browser_use.llm, "ChatOpenAI", _FakeChatOpenAI)
+
+    result = component._build_browser_llm()
+
+    assert resolved == [("tenant-1", "chat", "demo-model@instance@provider")]
+    assert result.kwargs["model"] == "demo-model"
+    assert result.kwargs["api_key"] == "test-key"
+
+
+def test_resolve_chat_model_type_rejects_empty_model_types():
+    with pytest.raises(ValueError, match="no model types were resolved"):
+        browser_use_module.Browser._resolve_chat_model_type([])
 
 
 def test_extract_ids_supports_mixed_literals_and_variables():
@@ -548,3 +582,54 @@ def test_save_downloads_persists_file_records(monkeypatch, tmp_path):
     assert stored["location"] == "report.txt"
     assert stored["blob"] == b"ok"
     assert Path(download_file).exists()
+
+
+def test_browser_history_usage_is_added_to_canvas_run_sink():
+    sink = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls": 0}
+    token = token_usage_sink.set(sink)
+    try:
+        browser_use_module.Browser._record_history_usage(
+            SimpleNamespace(
+                usage=SimpleNamespace(
+                    total_prompt_tokens=321,
+                    total_completion_tokens=45,
+                    total_tokens=366,
+                    entry_count=3,
+                )
+            )
+        )
+    finally:
+        token_usage_sink.reset(token)
+
+    assert sink == {"prompt_tokens": 321, "completion_tokens": 45, "total_tokens": 366, "calls": 3}
+
+
+def test_browser_history_usage_accepts_dict_and_model_breakdown():
+    sink = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls": 0}
+    token = token_usage_sink.set(sink)
+    try:
+        browser_use_module.Browser._record_history_usage(
+            {
+                "usage": {
+                    "by_model": {
+                        "model-a": {"prompt_tokens": 10, "completion_tokens": 2, "total_tokens": 12, "invocations": 2},
+                        "model-b": {"prompt_tokens": 5, "completion_tokens": 1, "total_tokens": 6, "invocations": 1},
+                    }
+                }
+            }
+        )
+    finally:
+        token_usage_sink.reset(token)
+
+    assert sink == {"prompt_tokens": 15, "completion_tokens": 3, "total_tokens": 18, "calls": 3}
+
+
+def test_browser_history_without_usage_does_not_change_canvas_run_sink():
+    sink = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls": 0}
+    token = token_usage_sink.set(sink)
+    try:
+        browser_use_module.Browser._record_history_usage(SimpleNamespace())
+    finally:
+        token_usage_sink.reset(token)
+
+    assert sink == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "calls": 0}

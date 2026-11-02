@@ -40,7 +40,7 @@ export const ArrayContainer = (props: IJsonContainerProps) => {
   }, [content]);
 
   const handleEdit = useCallback(
-    (e?: any, index?: number) => {
+    (_e?: any, index?: number) => {
       setActiveEditIndex(index);
     },
     [setActiveEditIndex],
@@ -166,7 +166,6 @@ export const ArrayContainer = (props: IJsonContainerProps) => {
                   key={index}
                   onClick={(e) => {
                     clickChunk(item as unknown as IChunk);
-                    console.log('clickChunk', item, index);
                     if (!isReadonly) {
                       handleEdit(e, index);
                     }

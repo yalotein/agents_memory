@@ -43,10 +43,8 @@ const HighLightMarkdown = ({
   children: string | null | undefined;
 }) => {
   const isDarkTheme = useIsDarkTheme();
-  // IMPORTANT: preprocessLaTeX() decodes &lt;/&gt;/&amp; back to raw HTML before
-  // rehypeRaw parses the markdown. Sanitizing children *before* preprocessLaTeX
-  // would let entity-encoded payloads bypass DOMPurify and inject HTML.
-  // Sanitize the *post*-processed string instead. (Coderabbit CRITICAL #3486038798)
+  // Decode equations first, then sanitize the parsed HTML tree in the
+  // rehype pipeline so entity-encoded markup receives the same checks.
   const processed = children ? preprocessLaTeX(children) : children;
   const dir = children
     ? getDirAttribute(children.replace(citationMarkerReg, ''))

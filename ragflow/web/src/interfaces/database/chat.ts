@@ -193,6 +193,8 @@ export interface IToken {
   update_date?: any;
   update_time?: any;
   beta: string;
+  dialog_id?: string | null;
+  source?: 'dialog' | 'agent' | 'search' | null;
 }
 
 export interface IStats {

@@ -92,7 +92,7 @@ export const useProfile = () => {
       setEditForm({});
     }
   }, [saveSettingData]);
-  const onSubmit = (newProfile: ProfileData) => {
+  const onSubmit = async (newProfile: ProfileData) => {
     const payload: Partial<{
       nickname: string;
       password: string;
@@ -111,8 +111,8 @@ export const useProfile = () => {
       newProfile.currPasswd &&
       newProfile.newPasswd
     ) {
-      payload.password = rsaPsw(newProfile.currPasswd!) as string;
-      payload.new_password = rsaPsw(newProfile.newPasswd!) as string;
+      payload.password = await rsaPsw(newProfile.currPasswd!);
+      payload.new_password = await rsaPsw(newProfile.newPasswd!);
     }
     if (editType === EditType.editName && payload.nickname) {
       saveSetting({ nickname: payload.nickname });
@@ -145,10 +145,10 @@ export const useProfile = () => {
     setEditForm({});
   }, []);
 
-  const handleSave = (data: ProfileData) => {
+  const handleSave = async (data: ProfileData) => {
     const newProfile = { ...profile, ...data };
 
-    onSubmit(newProfile);
+    await onSubmit(newProfile);
   };
 
   const handleAvatarUpload = (avatar: string) => {

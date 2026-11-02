@@ -87,7 +87,8 @@ dependencies = [
     "pluginlib>=0.10.0",
     "psycopg2-binary>=2.9.11,<3.0.0",
     "pyclipper>=1.4.0,<2.0.0",
-    # "pywencai>=0.13.1,<1.0.0",  # Temporarily disabled: conflicts with agentrun-sdk (pydash>=8), needed for agent/tools/wencai.py
+    # Pinned HTTPS-capable fork; upstream pywencai pins pydash<8, conflicting with agentrun-sdk.
+    "pywencai-enhanced @ git+https://github.com/HeRiki/pywencai-enhanced.git@883f968ea6e34fd0f68f2a32ad4c21cc2dd15945",
     "pycryptodomex==3.20.0",
     "pyobvector==0.2.22",
     "pyodbc>=5.2.0,<6.0.0",
@@ -97,7 +98,6 @@ dependencies = [
     "python-docx>=1.1.2,<2.0.0",
     "paramiko>=3.5.1",
     "python-pptx>=1.0.2,<2.0.0",
-    # "pywencai>=0.13.1,<1.0.0",  # Temporarily disabled: conflicts with agentrun-sdk (pydash>=8), needed for agent/tools/wencai.py
     "qianfan==0.4.6",
     "quart-auth==0.11.0",
     "quart-cors==0.8.0",
@@ -115,7 +115,7 @@ dependencies = [
     "ruamel-base==1.0.0",
     "ruamel-yaml>=0.18.6,<0.19.0",
     "scholarly==1.7.11",
-    "selenium-wire==5.1.0",
+    "selenium==4.32.0",
     "spacy==3.8.14",
     "langdetect==1.0.9",
     "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
@@ -127,12 +127,14 @@ dependencies = [
     "ja-core-news-sm @ https://github.com/explosion/spacy-models/releases/download/ja_core_news_sm-3.8.0/ja_core_news_sm-3.8.0-py3-none-any.whl",
     "slack-sdk==3.37.0",
     "socksio==1.0.0",
+    "sqlglot==28.4.0",
     "agentrun-sdk>=0.0.51,<1.0.0",
     "nest-asyncio>=1.6.0,<2.0.0",  # Needed for agent/component/message.py
     "sqlglotrs==0.9.0",
     "tavily-python==0.5.1",
     "tencentcloud-sdk-python==3.0.1478",
     "tika==2.6.0",
+    "trino>=0.340.0,<1.0.0",
     "ucloud-sandbox>=1.4.2,<2.0.0",
     "valkey==6.0.2",
     "volcengine==1.0.194",
@@ -141,13 +143,18 @@ dependencies = [
     "webdriver-manager==4.0.1",
     "wikipedia==1.4.0",
     "word2number==1.1",
-    "xgboost==1.6.0",
-    "setuptools>=78.1.1,<81.0.0",
+    # 3.0 can still read the bundled legacy model; the Docker build converts it
+    # to UBJ so current releases can run without pkg_resources.
+    "xgboost==3.0.5",
+    "setuptools>=84.1.0,<85",
+    # qianfan imports diskcache. Exclude the vulnerable upstream package and
+    # install the compatible maintained fork, patched to use SafeDisk below.
+    "diskcache-community==5.8.1",
     "xpinyin==0.7.6",
     "yfinance==0.2.65",
     "zai-sdk>=0.2.3,<1.0.0",
     "peewee>=3.17.1,<4.0.0",
-    "langgraph==1.2.0",
+    "langgraph==1.2.18",
     #    following modules aren't necessary
     #    "nltk==3.9.1",
     #    "numpy>=1.26.0,<2.0.0",
@@ -172,11 +179,8 @@ dependencies = [
     #    "xxhash>=3.5.0,<4.0.0",
     #    "trio>=0.17.0,<0.29.0",
     #    "click>=8.1.8",
-    # litellm < 1.84.0 vulnerable to multiple CVE's. Previously pinned to 1.82.5 due to broken
-    # imports in 1.82.6–1.82.8 (caching) and 1.88.0 (custom_logger); both
-    # issues are resolved in 1.84.0. Exact pin retained due to litellm's
-    # history of introducing regressions on minor bumps.
-    "litellm==1.84.0",
+    # Keep an exact release pin while moving to the security-fixed line.
+    "litellm==1.100.4",
     #    "pip>=25.2",
     #    "imageio-ffmpeg>=0.6.0",
     #    "cryptography==46.0.3",
@@ -192,14 +196,14 @@ dependencies = [
     "python-telegram-bot>=21.0",
     "line-bot-sdk>=3.0.0",
     "wechatpy>=1.8.18",
-    "aiohttp>=3.14.3",
+    "aiohttp>=3.14.4",
 ]
 
 [dependency-groups]
 test = [
     "hypothesis>=6.132.0",
     "openpyxl>=3.1.5",
-    "pillow>=12.3.0,<13.0.0",
+    "pillow>=13.0.0,<14.0.0",
     "pytest>=8.3.5",
     "pytest-asyncio>=1.3.0",
     "pytest-xdist>=3.8.0",
@@ -215,7 +219,39 @@ test = [
 ]
 
 [tool.uv]
+override-dependencies = [
+    # Security-fixed releases are newer than transitive upper bounds in these packages.
+    # Runtime/API compatibility is covered by the dependency and application test suites.
+    "pillow>=13.0.0,<14.0.0",
+    "pyarrow==23.0.1",
+    # Override infinity-sdk's setuptools upper bound; xgboost no longer needs pkg_resources.
+    "setuptools>=84.1.0,<85",
+    # Trino 0.340 pins requests below the security-fixed 2.33.0 release.
+    "requests>=2.33.0",
+    # Keep the OpenTelemetry API/SDK/exporter on the security-fixed release line.
+    "opentelemetry-api>=1.45.1",
+    "opentelemetry-sdk>=1.45.1",
+    "opentelemetry-exporter-otlp-proto-http>=1.45.1",
+    # moodlepy<=0.24.1 pins attrs<23.0.0, but trio>=0.26.0 requires attrs>=23.2.0.
+    # attrs 23.x is backward-compatible; moodlepy works fine at runtime with it.
+    "attrs>=23.2.0",
+]
 constraint-dependencies = [
+    # Security fixes for the 2026 image candidate audit.
+    "authlib>=1.9.0",
+    "anyio>=4.14.2",
+    "brotli>=1.2.1",
+    "certifi>=2026.10.18",
+    "cryptography>=50.0.0",
+    "fsspec>=2026.6.0",
+    "langgraph-sdk>=0.4.4",
+    "nltk>=3.10.4",
+    "oauthlib>=4.0.0",
+    "pillow>=13.0.0",
+    "PyJWT>=2.14.0",
+    "pypdf>=6.21.2",
+    "thrift>=0.24.0",
+    "urllib3>=2.8.0",
     # CVE-2026-30922: Denial of Service via unbounded recursion in ASN.1 decoding (CVSS 7.5 HIGH)
     # CVE-2026-59884, CVE-2026-59885, CVE-2026-59886: additional HIGH vulnerabilities fixed in 0.6.4
     # pyasn1 < 0.6.4 is vulnerable; pulled in transitively via google-auth / rsa / pyasn1-modules
@@ -223,8 +259,8 @@ constraint-dependencies = [
     # Python 3.13 added pathlib.PurePath.parser as a public class attribute holding
     # the posixpath/ntpath module. trio<0.26 introspects all Path class attributes to
     # generate async forwards and raises TypeError on any non-callable attribute it
-    # encounters (fixed in trio 0.26 by skipping non-callables). Pulled in transitively
-    # via selenium-wire -> trio-websocket -> trio.
+    # encounters (fixed in trio 0.26 by skipping non-callables). Keep this constraint
+    # if a dependency reintroduces trio-websocket.
     "trio>=0.26.0",
     # CVE-2026-44431: Cross-origin redirects in urllib3's low-level API may forward sensitive credential
     # headers to unintended hosts. (CVSS 5.3)
@@ -270,11 +306,8 @@ exclude-dependencies = [
     "unclecode-litellm",
     # Transitive dep of agentrun-sdk; not imported anywhere in RAGFlow code.
     "agentrun-mem0ai",
-]
-override-dependencies = [
-    # moodlepy<=0.24.1 pins attrs<23.0.0, but trio>=0.26.0 requires attrs>=23.2.0.
-    # attrs 23.x is backward-compatible; moodlepy works fine at runtime with it.
-    "attrs>=23.2.0",
+    # Replaced by diskcache-community; qianfan is patched to use its SafeDisk.
+    "diskcache",
 ]
 # trio 0.26+ (Python 3.13 compatible) is not yet on the Aliyun mirror.
 # Mark PyPI as explicit so it is used only for packages listed in [tool.uv.sources].

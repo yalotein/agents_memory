@@ -77,6 +77,23 @@ class _DummyRedis:
 
     def set(self, key, value, _ttl=None):
         self.store[key] = value
+        return True
+
+    def set_if_absent(self, key, value, _ttl=None):
+        if key in self.store:
+            return False
+        self.store[key] = value
+        return True
+
+    def incrby(self, key, increment):
+        self.store[key] = int(self.store.get(key, 0)) + increment
+        return self.store[key]
+
+    def delete_if_equal(self, key, expected_value):
+        if str(self.store.get(key)) != str(expected_value):
+            return False
+        self.store.pop(key, None)
+        return True
 
     def delete(self, key):
         self.store.pop(key, None)
@@ -103,6 +120,9 @@ class _DummyUser:
 
     def to_dict(self):
         return {"id": self.id, "email": self.email}
+
+    def to_safe_dict(self, for_self=False):
+        return {"id": self.id, "email": self.email, "for_self": for_self}
 
 
 class _Field:
@@ -340,6 +360,7 @@ def _load_user_app(monkeypatch):
 
     crypt_mod = ModuleType("api.utils.crypt")
     crypt_mod.decrypt = lambda value: value
+    crypt_mod.get_public_key = lambda: "unit-public-key"
     monkeypatch.setitem(sys.modules, "api.utils.crypt", crypt_mod)
 
     web_utils_mod = ModuleType("api.utils.web_utils")
@@ -459,10 +480,11 @@ def test_login_route_branch_matrix_unit(monkeypatch):
     assert "Unauthorized" in res["message"]
 
     _set_request_json(monkeypatch, module, {"email": "unknown@example.com", "password": "enc"})
-    monkeypatch.setattr(module.UserService, "query", lambda **_kwargs: [])
+    monkeypatch.setattr(module.UserService, "query_user", lambda _email, _password: None)
     res = _run(module.login())
     assert res["code"] == module.RetCode.AUTHENTICATION_ERROR
-    assert "not registered" in res["message"]
+    unknown_email_message = res["message"]
+    assert unknown_email_message == "Email or password is incorrect!"
 
     _set_request_json(monkeypatch, module, {"email": "known@example.com", "password": "enc"})
     monkeypatch.setattr(module.UserService, "query", lambda **_kwargs: [SimpleNamespace(email="known@example.com")])
@@ -485,7 +507,18 @@ def test_login_route_branch_matrix_unit(monkeypatch):
     monkeypatch.setattr(module.UserService, "query_user", lambda _email, _password: None)
     res = _run(module.login())
     assert res["code"] == module.RetCode.AUTHENTICATION_ERROR
-    assert "do not match" in res["message"]
+    assert res["message"] == unknown_email_message
+
+
+@pytest.mark.p1
+def test_password_public_key_endpoint_is_uncached(monkeypatch):
+    module = _load_user_app(monkeypatch)
+    monkeypatch.setattr(module, "get_public_key", lambda: "deployment-public-key")
+
+    response = _run(module.get_password_public_key())
+
+    assert response.data["data"]["public_key"] == "deployment-public-key"
+    assert response.headers["Cache-Control"] == "no-store"
 
 
 @pytest.mark.p2
@@ -759,33 +792,19 @@ def test_logout_setting_profile_matrix_unit(monkeypatch):
 def test_registration_helpers_and_register_route_matrix_unit(monkeypatch):
     module = _load_user_app(monkeypatch)
 
-    deleted = {"user": 0, "tenant": 0, "user_tenant": 0, "tenant_llm": 0}
+    deleted = {"user": 0, "tenant": 0, "user_tenant": 0}
     monkeypatch.setattr(module.UserService, "delete_by_id", lambda _user_id: deleted.__setitem__("user", deleted["user"] + 1))
     monkeypatch.setattr(module.TenantService, "delete_by_id", lambda _tenant_id: deleted.__setitem__("tenant", deleted["tenant"] + 1))
     monkeypatch.setattr(module.UserTenantService, "query", lambda **_kwargs: [SimpleNamespace(id="ut-1")])
     monkeypatch.setattr(module.UserTenantService, "delete_by_id", lambda _ut_id: deleted.__setitem__("user_tenant", deleted["user_tenant"] + 1))
 
-    class _DeleteQuery:
-        def where(self, *_args, **_kwargs):
-            return self
-
-        def execute(self):
-            deleted["tenant_llm"] += 1
-            return 1
-
-    monkeypatch.setattr(module.TenantLLM, "delete", lambda: _DeleteQuery())
     module.rollback_user_registration("user-1")
-    assert deleted == {"user": 1, "tenant": 1, "user_tenant": 1, "tenant_llm": 1}, deleted
+    assert deleted == {"user": 1, "tenant": 1, "user_tenant": 1}, deleted
 
     monkeypatch.setattr(module.UserService, "delete_by_id", lambda _user_id: (_ for _ in ()).throw(RuntimeError("u boom")))
     monkeypatch.setattr(module.TenantService, "delete_by_id", lambda _tenant_id: (_ for _ in ()).throw(RuntimeError("t boom")))
     monkeypatch.setattr(module.UserTenantService, "query", lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("ut boom")))
 
-    class _RaisingDeleteQuery:
-        def where(self, *_args, **_kwargs):
-            raise RuntimeError("llm boom")
-
-    monkeypatch.setattr(module.TenantLLM, "delete", lambda: _RaisingDeleteQuery())
     module.rollback_user_registration("user-2")
 
     monkeypatch.setattr(module.UserService, "save", lambda **_kwargs: False)
@@ -816,6 +835,7 @@ def test_registration_helpers_and_register_route_matrix_unit(monkeypatch):
     assert "Invalid email address" in res["message"], res
 
     monkeypatch.setattr(module.UserService, "query", lambda **_kwargs: [])
+    monkeypatch.setattr(module.REDIS_CONN, "delete_if_equal", lambda *_args: True)
     monkeypatch.setattr(module, "decrypt", lambda value: value)
     monkeypatch.setattr(module, "get_uuid", lambda: "new-user-id")
     rollback_calls = []
@@ -825,7 +845,7 @@ def test_registration_helpers_and_register_route_matrix_unit(monkeypatch):
     monkeypatch.setattr(module, "user_register", lambda _user_id, _payload: None)
     res = _run(module.user_add())
     assert res["code"] == module.RetCode.EXCEPTION_ERROR, res
-    assert "Fail to register neo@example.com." in res["message"], res
+    assert res["message"] == "Registration could not be completed.", res
     assert rollback_calls == ["new-user-id"], rollback_calls
 
     rollback_calls.clear()
@@ -837,8 +857,98 @@ def test_registration_helpers_and_register_route_matrix_unit(monkeypatch):
     _set_request_json(monkeypatch, module, {"nickname": "neo", "email": "neo@example.com", "password": "enc"})
     res = _run(module.user_add())
     assert res["code"] == module.RetCode.EXCEPTION_ERROR, res
-    assert "Same email: neo@example.com exists!" in res["message"], res
+    assert res["message"] == "Registration could not be completed.", res
     assert rollback_calls == ["new-user-id"], rollback_calls
+
+
+@pytest.mark.p2
+def test_registration_requires_one_time_mailbox_proof_before_user_lookup(monkeypatch):
+    module = _load_user_app(monkeypatch)
+    module.settings.REGISTER_ENABLED = True
+    email = "person@example.invalid"
+    redis = module.REDIS_CONN
+    monkeypatch.setattr(module, "hash_code", lambda code, _salt: f"hash-{code}")
+    captcha_key = module._registration_captcha_key(email)
+    assert email not in captcha_key
+    assert email not in module._registration_otp_keys(email)[0]
+    assert email not in module._registration_verified_key(email)
+    redis.store[captcha_key] = "A1B2"
+    sent = {}
+
+    def _capture_email(**kwargs):
+        sent.update(kwargs)
+        return _AwaitableValue(True)
+
+    monkeypatch.setattr(module, "send_email_html", _capture_email)
+    # The sender must not check whether the address already has an account.
+    monkeypatch.setattr(module.UserService, "query", lambda **_kwargs: (_ for _ in ()).throw(AssertionError("email lookup during code send")))
+    _set_request_json(monkeypatch, module, {"email": email, "captcha": "a1b2"})
+    sent_response = _run(module.register_send_otp())
+    assert sent_response["code"] == module.RetCode.SUCCESS, sent_response
+    assert sent["to_email"] == email
+    assert sent["template_key"] == "registration_code"
+    code = sent["code"]
+    stored_code = redis.get(module._registration_otp_keys(email)[0])
+    assert stored_code.split(":", 1)[0] == f"hash-{code}", stored_code
+
+    # A second concurrent-style request is rejected by the atomic cooldown.
+    redis.store[captcha_key] = "C3D4"
+    _set_request_json(monkeypatch, module, {"email": email, "captcha": "C3D4"})
+    resend_response = _run(module.register_send_otp())
+    assert resend_response["code"] == module.RetCode.NOT_EFFECTIVE, resend_response
+    assert sent["code"] == code
+
+    _set_request_json(monkeypatch, module, {"email": email.upper(), "otp": code})
+    verify_response = _run(module.register_verify_otp())
+    assert verify_response["code"] == module.RetCode.SUCCESS, verify_response
+    assert redis.get(module._registration_verified_key(email)) == "1"
+
+    # A verified token is consumed atomically before the account lookup.
+    lookup_calls = []
+    monkeypatch.setattr(module.UserService, "query", lambda **kwargs: lookup_calls.append(kwargs) or [])
+    monkeypatch.setattr(module, "user_register", lambda _user_id, _payload: [_DummyUser("new-user", email)])
+    monkeypatch.setattr(module, "get_uuid", lambda: "new-user")
+    monkeypatch.setattr(module, "decrypt", lambda value: value)
+    _set_request_json(monkeypatch, module, {"nickname": "Verified", "email": email.upper(), "password": "encrypted"})
+    result = _run(module.user_add())
+    assert result["code"] == module.RetCode.SUCCESS, result
+    assert lookup_calls == [{"email": email}]
+    assert redis.get(module._registration_verified_key(email)) is None
+
+    # Replaying the registration request cannot create a second account.
+    lookup_calls.clear()
+    replay = _run(module.user_add())
+    assert replay["code"] == module.RetCode.OPERATING_ERROR, replay
+    assert "Email verification is required" in replay["message"]
+    assert lookup_calls == []
+
+
+@pytest.mark.p2
+def test_registration_otp_attempt_limit(monkeypatch):
+    module = _load_user_app(monkeypatch)
+    module.settings.REGISTER_ENABLED = True
+    email = "limited@example.invalid"
+    redis = module.REDIS_CONN
+    k_code, k_attempts, _k_last, k_lock = module._registration_otp_keys(email)
+    redis.store[k_code] = "known-hash:00112233445566778899aabbccddeeff"
+    redis.store[k_attempts] = 0
+    monkeypatch.setattr(module, "hash_code", lambda _code, _salt: "wrong-hash")
+
+    _set_request_json(monkeypatch, module, {"email": email, "otp": "short"})
+    invalid_response = _run(module.register_verify_otp())
+    assert invalid_response["code"] == module.RetCode.ARGUMENT_ERROR, invalid_response
+    assert redis.get(k_attempts) == 0
+
+    for attempt in range(module.ATTEMPT_LIMIT):
+        _set_request_json(monkeypatch, module, {"email": email, "otp": "WRONG1"})
+        response = _run(module.register_verify_otp())
+        assert response["code"] == module.RetCode.AUTHENTICATION_ERROR, response
+        assert redis.get(k_attempts) == attempt + 1
+
+    assert redis.get(k_lock) is not None
+    _set_request_json(monkeypatch, module, {"email": email, "otp": "WRONG1"})
+    locked_response = _run(module.register_verify_otp())
+    assert locked_response["code"] == module.RetCode.NOT_EFFECTIVE, locked_response
 
 
 @pytest.mark.p2

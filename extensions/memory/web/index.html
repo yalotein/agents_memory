@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>agents_memory · Investigations</title>
+  <link rel="icon" type="image/svg+xml" href="/workbench/favicon.svg">
+  <link rel="stylesheet" href="/workbench/style.css">
+  <script defer src="/workbench/app.js"></script>
+</head>
+<body>
+  <header><strong>agents_memory</strong><span>Investigation workspace</span><button id="disconnect" hidden>Disconnect</button></header>
+  <main>
+    <section id="connect-panel" class="card">
+      <h1>Continue your investigation</h1>
+      <p>Connect with your personal or team access key. Your key stays in this tab and is never saved in browser storage.</p>
+      <form id="connect-form"><label for="access-key">Access key</label><input id="access-key" type="password" autocomplete="off" required><button>Connect</button></form>
+    </section>
+    <section id="workspace" hidden>
+      <nav aria-label="Workspace"><button data-group="investigation">Investigations</button><button data-group="memory">Memory</button><button data-group="assistant">Assistant</button><button data-group="agents">Agents</button><button data-group="prompts">Prompt templates</button><button data-group="corpus">Documents</button><button data-group="team">Teams</button></nav>
+      <div class="columns">
+        <aside class="card"><h2 id="group-title">Investigations</h2><div id="operations"></div></aside>
+        <section class="card"><h1 id="operation-title">Start an investigation</h1><form id="operation-form"></form></section>
+      </div>
+      <section id="result-panel" class="card" hidden><h2>Result</h2><div id="result"></div></section>
+    </section>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

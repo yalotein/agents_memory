@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 import { ButtonLoading } from '@/components/ui/button';
 import {
@@ -49,7 +49,7 @@ export function SetMetaDialog({
           try {
             JSON.parse(value);
             return true;
-          } catch (error) {
+          } catch {
             return false;
           }
         },

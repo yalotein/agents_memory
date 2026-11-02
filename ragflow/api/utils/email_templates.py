@@ -34,8 +34,16 @@ Your password reset code is: {{ code }}
 This code will expire in {{ ttl_min }} minutes.
 """
 
+REGISTRATION_CODE_EMAIL_TMPL = """
+Hello,
+Your registration verification code is: {{ code }}
+This code will expire in {{ ttl_min }} minutes.
+If you did not request this, you can ignore this email.
+"""
+
 # Template registry
 EMAIL_TEMPLATES = {
     "invite": INVITE_EMAIL_TMPL,
     "reset_code": RESET_CODE_EMAIL_TMPL,
+    "registration_code": REGISTRATION_CODE_EMAIL_TMPL,
 }

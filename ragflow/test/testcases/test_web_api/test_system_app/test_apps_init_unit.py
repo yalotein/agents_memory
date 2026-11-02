@@ -179,7 +179,11 @@ def test_load_user_api_token_fallback_and_fallback_exception(monkeypatch, caplog
 
         def _query_api_token(**kwargs):
             if kwargs.get("beta") == "embed-beta":
-                return [SimpleNamespace(tenant_id="tenant-1")]
+                return [SimpleNamespace(tenant_id="tenant-1", dialog_id="chat-1", source="dialog")]
+            if kwargs.get("beta") == "search-beta":
+                return [SimpleNamespace(tenant_id="tenant-1", dialog_id="search-1", source="search")]
+            if kwargs.get("beta") == "legacy-beta":
+                return [SimpleNamespace(tenant_id="tenant-1", dialog_id=None, source=None)]
             return []
 
         def _query_user(**kwargs):
@@ -189,10 +193,33 @@ def test_load_user_api_token_fallback_and_fallback_exception(monkeypatch, caplog
 
         monkeypatch.setattr(apps_module.APIToken, "query", _query_api_token)
         monkeypatch.setattr(apps_module.UserService, "query", _query_user)
-        async with quart_app.test_request_context("/", headers={"Authorization": "Bearer embed-beta"}):
+        async with quart_app.test_request_context("/api/v1/chatbots/chat-1/info", headers={"Authorization": "Bearer embed-beta"}):
             user = apps_module._load_user(auth_types=[apps_module.AUTH_BETA])
             assert user is beta_user
             assert apps_module.g.auth_type == apps_module.AUTH_BETA
+            assert apps_module.g.beta_dialog_id == "chat-1"
+            assert apps_module.g.beta_token_source == "dialog"
+
+        async with quart_app.test_request_context("/api/v1/chatbots/private-sibling/info", headers={"Authorization": "Bearer embed-beta"}):
+            assert apps_module._load_user(auth_types=[apps_module.AUTH_BETA]) is None
+
+        async with quart_app.test_request_context("/api/v1/searchbots/detail", headers={"Authorization": "Bearer embed-beta"}):
+            assert apps_module._load_user(auth_types=[apps_module.AUTH_BETA]) is None
+
+        async with quart_app.test_request_context("/api/v1/searchbots/detail", headers={"Authorization": "Bearer legacy-beta"}):
+            assert apps_module._load_user(auth_types=[apps_module.AUTH_BETA]) is None
+
+        async with quart_app.test_request_context("/api/v1/searchbots/detail", headers={"Authorization": "Bearer search-beta"}):
+            assert apps_module._load_user(auth_types=[apps_module.AUTH_BETA]) is beta_user
+            assert apps_module.g.beta_dialog_id == "search-1"
+            assert apps_module.g.beta_token_source == "search"
+
+        for endpoint in ("ask", "mindmap", "retrieval_test", "related_questions"):
+            async with quart_app.test_request_context(f"/api/v1/searchbots/{endpoint}", headers={"Authorization": "Bearer search-beta"}):
+                assert apps_module._load_user(auth_types=[apps_module.AUTH_BETA]) is beta_user
+
+        async with quart_app.test_request_context("/api/v1/searchbots/detail", headers={"Authorization": "Bearer embed-beta"}):
+            assert apps_module._load_user(auth_types=[apps_module.AUTH_BETA]) is None
 
         async with quart_app.test_request_context("/", headers={"Authorization": "Bearer invalid-beta"}):
             assert apps_module._load_user(auth_types=[apps_module.AUTH_BETA]) is None

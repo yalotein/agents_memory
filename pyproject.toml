@@ -6,6 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "agents-memory"
 version = "0.1.0"
 description = "Self-hosted RAG + multi-agent memory platform: vendored RAGFlow engine wrapped by a LangGraph/LangChain orchestrator with A2A agent-to-agent protocol and hardening modules."
+license = "MPL-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
 # Core deps = third-party imports executed at module load by the importable
 # package (extensions/custom_services/langchain_agent/*.py). error_handlers,
@@ -29,6 +31,7 @@ dependencies = [
     "pydantic",
     "pyjwt",
     "httpx",
+    "uvicorn",
     "requests",
     "sqlalchemy>=2",
     "psycopg[binary]>=3",
@@ -39,6 +42,7 @@ dependencies = [
 am = "extensions.memory.cli:main"
 
 [project.optional-dependencies]
+agent = ["langgraph>=1.2,<2"]
 # Everything the test suite and demo agents need so that
 # `pip install -e .[dev]` enables the full suite. httpx is no longer listed
 # here because it is now a core runtime dep (auth seam) — it is still installed
@@ -56,7 +60,6 @@ dev = [
     # --cov-fail-under step in .github/workflows/ci.yml).
     "pytest-cov",
     "pyyaml",
-    "uvicorn",
     "redis",
 ]
 
@@ -73,7 +76,7 @@ include = ["extensions*"]
 # declared package data lands in BOTH the sdist and the wheel, so no
 # MANIFEST.in is needed. setup.py's test-excluding build_py only filters
 # test_*.py/conftest *modules* — it does not touch these data files.
-"extensions.memory" = ["migrations/*.sql"]
+"extensions.memory" = ["migrations/*.sql", "web/*.html", "web/*.js", "web/*.css", "web/*.svg"]
 
 [tool.ruff]
 target-version = "py311"
@@ -189,6 +192,8 @@ testpaths = [
     # Credential-endpoint tests (provision-key / keys / magic-link) live next to
     # the app they test, inside the langchain_agent package.
     "extensions/custom_services/langchain_agent",
+    "extensions/memory",
+    "extensions/auth",
 ]
 norecursedirs = ["ragflow", ".git"]
 asyncio_mode = "auto"
@@ -200,6 +205,14 @@ markers = [
     "ragflow: live integration tests requiring a reachable RAGFlow instance",
 ]
 
+# Keep known, message-anchored third-party deprecations under pytest.
+filterwarnings = [
+    "ignore:\\s*on_event is deprecated, use lifespan event handlers instead.*:DeprecationWarning",
+    "ignore:Support for class-based `config` is deprecated.*:pydantic.warnings.PydanticDeprecatedSince20",
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated.*:starlette.exceptions.StarletteDeprecationWarning",
+    "ignore:The anyio\\..* alias is deprecated.*:DeprecationWarning",
+]
+
 [tool.coverage.run]
 # Coverage denominator = product code only. Test modules (test_*.py) and
 # conftest.py files under extensions/ are support code, not the shipped
@@ -209,16 +222,4 @@ markers = [
 omit = [
     "*/test_*.py",
     "*/conftest.py",
-]
-# Allowlist of known third-party deprecations (triaged in
-# docs/issues/2026-09-29-test-suite-hygiene.md). Each entry is message-anchored
-# so that genuinely NEW warnings still surface in the summary. Sources: the
-# demo agents register FastAPI on_event handlers; error_handlers.py uses
-# pydantic v1-style class Config; starlette's TestClient emits its httpx alias
-# deprecation; anyio's moved-alias shim can fire on newer anyio.
-filterwarnings = [
-    "ignore:\\s*on_event is deprecated, use lifespan event handlers instead.*:DeprecationWarning",
-    "ignore:Support for class-based `config` is deprecated.*:pydantic.warnings.PydanticDeprecatedSince20",
-    "ignore:Using `httpx` with `starlette.testclient` is deprecated.*:starlette.exceptions.StarletteDeprecationWarning",
-    "ignore:The anyio\\..* alias is deprecated.*:DeprecationWarning",
 ]

@@ -34,6 +34,7 @@ import { useCatchDocumentError } from './hooks';
 type PdfLoaderProps = React.ComponentProps<typeof PdfLoader> & {
   httpHeaders?: Record<string, string>;
   standardFontDataUrl?: string;
+  isEvalSupported?: boolean;
 };
 
 const Loader = PdfLoader as React.ComponentType<PdfLoaderProps>;
@@ -100,10 +101,11 @@ const PdfPreview = ({
             <Spin />
           </div>
         }
-        workerSrc="/pdfjs-dist/pdf.worker.min.js"
+        workerSrc="/pdfjs-dist/pdf.worker.min.mjs"
         cMapUrl="/pdfjs-dist/cmaps/"
         cMapPacked={true}
         standardFontDataUrl="/pdfjs-dist/standard_fonts/"
+        isEvalSupported={false}
         errorMessage={<FileError>{error}</FileError>}
       >
         {(pdfDocument) => {
@@ -128,8 +130,8 @@ const PdfPreview = ({
                 index,
                 setTip,
                 hideTip,
-                viewportToScaled,
-                screenshot,
+                _viewportToScaled,
+                _screenshot,
                 isScrolledTo,
               ) => {
                 const isTextHighlight = !(

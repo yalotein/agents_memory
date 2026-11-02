@@ -19,6 +19,8 @@ import { Authorization } from '@/constants/authorization';
 import userService, {
   getLoginChannels,
   loginWithChannel,
+  sendRegistrationOtp,
+  verifyRegistrationOtp,
 } from '@/services/user-service';
 import {
   default as authorizationUtil,
@@ -36,6 +38,7 @@ export interface ILoginRequestBody {
 
 export interface IRegisterRequestBody extends ILoginRequestBody {
   nickname: string;
+  otp: string;
 }
 
 export interface ILoginChannel {
@@ -117,7 +120,16 @@ export const useRegister = () => {
       email: string;
       password: string;
       nickname: string;
+      otp: string;
     }) => {
+      const { data: verifyData = {} } = await verifyRegistrationOtp({
+        email: params.email,
+        otp: params.otp,
+      });
+      if (verifyData.code !== 0) {
+        if (verifyData.message) message.error(verifyData.message);
+        return verifyData.code;
+      }
       const { data = {} } = await userService.register(params);
       if (data.code === 0) {
         message.success(t('message.registered'));
@@ -134,6 +146,19 @@ export const useRegister = () => {
   });
 
   return { data, loading, register: mutateAsync };
+};
+
+export const useSendRegistrationOtp = () => {
+  const { isPending: loading, mutateAsync } = useMutation({
+    mutationKey: ['sendRegistrationOtp'],
+    mutationFn: async (params: { email: string; captcha: string }) => {
+      const { data = {} } = await sendRegistrationOtp(params);
+      if (data.code === 0) message.success(data.message);
+      else if (data.message) message.error(data.message);
+      return data.code;
+    },
+  });
+  return { loading, sendCode: mutateAsync };
 };
 
 export const useLogout = () => {

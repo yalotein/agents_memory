@@ -45,6 +45,34 @@ from rag.utils.tts_cache import synthesize_with_cache
 
 _logger = logging.getLogger(__name__)
 
+_SENSITIVE_TRACE_KEY_RE = re.compile(
+    r"(?:^|[_-])(?:api[_-]?key|access[_-]?key|private[_-]?key|signing[_-]?key|key|credential|access[_-]?token|refresh[_-]?token|token|secret|password|authorization|client[_-]?secret)(?:$|[_-])",
+    re.IGNORECASE,
+)
+
+
+def sanitize_sensitive_values(value: Any) -> Any:
+    """Return a recursive copy with common credential fields redacted."""
+    if isinstance(value, dict):
+        safe = {}
+        for key, child in value.items():
+            key_text = str(key)
+            is_sensitive = bool(_SENSITIVE_TRACE_KEY_RE.search(key_text))
+            is_schema = isinstance(child, dict) and "value" in child and ("type" in child or "optional" in child)
+            if is_sensitive and is_schema:
+                safe[key] = {
+                    nested_key: "<redacted>" if nested_key == "value" else sanitize_sensitive_values(nested_value)
+                    for nested_key, nested_value in child.items()
+                }
+            else:
+                safe[key] = "<redacted>" if is_sensitive else sanitize_sensitive_values(child)
+        return safe
+    if isinstance(value, list):
+        return [sanitize_sensitive_values(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(sanitize_sensitive_values(item) for item in value)
+    return value
+
 
 class Graph:
     """
@@ -480,7 +508,7 @@ class Canvas(Graph):
         left waits on another candidate, is failed rather than run. Returns the new
         end of the window.
         """
-        if self.path[0].lower().find("userfillup") >= 0:
+        if self.path and self._is_await_response_path_component(self.path[0]):
             return t
 
         finished = set(self.path[:f])
@@ -488,7 +516,7 @@ class Canvas(Graph):
         waiting_on = {}
         for cpn_id in self.path[f:t]:
             cpn = self.get_component_obj(cpn_id)
-            if cpn.component_name.lower() in ["begin", "userfillup"]:
+            if cpn.component_name.lower() == "begin" or self._is_await_response_component(cpn):
                 waiting_on[cpn_id] = []
             else:
                 waiting_on[cpn_id] = [c for c in cpn.get_dependency_ids() if c != cpn_id]
@@ -574,7 +602,7 @@ class Canvas(Graph):
         if not self.globals["sys.conversation_turns"]:
             self.globals["sys.conversation_turns"] = 0
         self.globals["sys.conversation_turns"] += 1
-        is_resume = bool(self.path) and self.path[0].lower().find("userfillup") >= 0
+        is_resume = bool(self.path) and self._is_await_response_path_component(self.path[0])
 
         def decorate(event, dt):
             nonlocal created_at
@@ -600,7 +628,7 @@ class Canvas(Graph):
             _logger.debug(
                 "[Canvas] Workflow started. Path: %s, Inputs: %s",
                 [self.get_component_name(c) for c in self.path],
-                json.dumps(kwargs.get("inputs", {}), ensure_ascii=False, default=str)[:500],
+                json.dumps(sanitize_sensitive_values(kwargs.get("inputs", {})), ensure_ascii=False, default=str)[:500],
             )
         self.retrieval.append({"chunks": {}, "doc_aggs": {}})
 
@@ -631,7 +659,7 @@ class Canvas(Graph):
             for i in range(f, t):
                 cpn = self.get_component_obj(self.path[i])
 
-                if cpn.component_name.lower() in ["begin", "userfillup"]:
+                if cpn.component_name.lower() == "begin" or self._is_await_response_component(cpn):
                     call_kwargs = {"inputs": kwargs.get("inputs", {})}
                 else:
                     call_kwargs = cpn.get_input()
@@ -641,7 +669,7 @@ class Canvas(Graph):
                     "[Canvas] Invoking component '%s' (%s) with inputs: %s",
                     self.get_component_name(self.path[i]),
                     cpn.component_name,
-                    json.dumps(call_kwargs, ensure_ascii=False, default=str)[:500],
+                    json.dumps(sanitize_sensitive_values(call_kwargs), ensure_ascii=False, default=str)[:500],
                 )
 
                 fn_invoke_async = getattr(cpn, "_invoke_async", None)
@@ -653,7 +681,7 @@ class Canvas(Graph):
 
         def _node_finished(cpn_obj):
             outputs = cpn_obj.output()
-            logged_outputs = dict(outputs)
+            logged_outputs = sanitize_sensitive_values(dict(outputs))
             if logged_outputs.get("_ERROR"):
                 logged_outputs["_ERROR"] = "<redacted>"
             _logger.debug(
@@ -666,8 +694,8 @@ class Canvas(Graph):
             return decorate(
                 "node_finished",
                 {
-                    "inputs": cpn_obj.get_input_values(),
-                    "outputs": outputs,
+                    "inputs": sanitize_sensitive_values(cpn_obj.get_input_values()),
+                    "outputs": sanitize_sensitive_values(outputs),
                     "component_id": cpn_obj._id,
                     "component_name": self.get_component_name(cpn_obj._id),
                     "component_type": self.get_component_type(cpn_obj._id),
@@ -901,14 +929,14 @@ class Canvas(Graph):
                 break
             idx = to
 
-            if any([self.components.get(c) is not None and self.get_component_obj(c).component_name.lower() == "userfillup" for c in self.path[idx:]]):
-                path = [c for c in self.path[idx:] if self.components.get(c) is not None and self.get_component(c)["obj"].component_name.lower() == "userfillup"]
-                path.extend([c for c in self.path[idx:] if self.components.get(c) is not None and self.get_component(c)["obj"].component_name.lower() != "userfillup"])
+            if any(self._is_await_response_component(self.get_component_obj(c)) for c in self.path[idx:] if self.components.get(c) is not None):
+                path = [c for c in self.path[idx:] if self.components.get(c) is not None and self._is_await_response_component(self.get_component_obj(c))]
+                path.extend([c for c in self.path[idx:] if self.components.get(c) is not None and not self._is_await_response_component(self.get_component_obj(c))])
                 another_inputs = {}
                 tips = ""
                 for c in path:
                     o = self.get_component_obj(c)
-                    if o.component_name.lower() == "userfillup":
+                    if self._is_await_response_component(o):
                         o.invoke()
                         another_inputs.update({k: v for k, v in o.get_input_elements().items() if not self._is_input_field_satisfied(v)})
                         if o.get_param("enable_tips"):
@@ -1004,6 +1032,18 @@ class Canvas(Graph):
         rendered = json.dumps(question, ensure_ascii=False) if isinstance(question, dict) else question
         self.globals["sys.history"].append(f"{self.history[-1][0]}: {rendered}")
 
+    def _is_await_response_path_component(self, component_id: str) -> bool:
+        component = self.components.get(component_id)
+        if component is not None:
+            return self._is_await_response_component(component["obj"])
+        # Keep support for graph-only scheduler fixtures and older prefixed DSL ids.
+        component_id = component_id.lower()
+        return "userfillup" in component_id or "waitingdialogue" in component_id
+
+    @staticmethod
+    def _is_await_response_component(component: Any) -> bool:
+        return component.component_name.lower() in {"userfillup", "waitingdialogue"}
+
     @staticmethod
     def _is_input_field_satisfied(field: Any) -> bool:
         if not isinstance(field, dict):
@@ -1073,17 +1113,21 @@ class Canvas(Graph):
         agent_ids = agent_id.split("-->")
         agent_name = self.get_component_name(agent_ids[0])
         path = agent_name if len(agent_ids) < 2 else agent_name + "-->" + "-->".join(agent_ids[1:])
+        # The trace API is addressed by canvas_id, while task_id is a session
+        # ID for chat runs. Key traces by the canvas so the UI can retrieve them
+        # through /agents/<canvas_id>/logs/<message_id> in either run mode.
+        trace_key = f"{self._id or self.task_id}-{self.message_id}-logs"
         try:
-            bin = REDIS_CONN.get(f"{self.task_id}-{self.message_id}-logs")
+            bin = REDIS_CONN.get(trace_key)
             if bin:
                 obj = json.loads(bin.encode("utf-8"))
                 if obj[-1]["component_id"] == agent_ids[0]:
-                    obj[-1]["trace"].append({"path": path, "tool_name": func_name, "arguments": params, "result": result, "elapsed_time": elapsed_time})
+                    obj[-1]["trace"].append({"path": path, "tool_name": func_name, "arguments": sanitize_sensitive_values(params), "result": sanitize_sensitive_values(result), "elapsed_time": elapsed_time})
                 else:
-                    obj.append({"component_id": agent_ids[0], "trace": [{"path": path, "tool_name": func_name, "arguments": params, "result": result, "elapsed_time": elapsed_time}]})
+                    obj.append({"component_id": agent_ids[0], "trace": [{"path": path, "tool_name": func_name, "arguments": sanitize_sensitive_values(params), "result": sanitize_sensitive_values(result), "elapsed_time": elapsed_time}]})
             else:
-                obj = [{"component_id": agent_ids[0], "trace": [{"path": path, "tool_name": func_name, "arguments": params, "result": result, "elapsed_time": elapsed_time}]}]
-            REDIS_CONN.set_obj(f"{self.task_id}-{self.message_id}-logs", obj, 60 * 10)
+                obj = [{"component_id": agent_ids[0], "trace": [{"path": path, "tool_name": func_name, "arguments": sanitize_sensitive_values(params), "result": sanitize_sensitive_values(result), "elapsed_time": elapsed_time}]}]
+            REDIS_CONN.set_obj(trace_key, obj, 60 * 10)
         except Exception as e:
             logging.exception(e)
 

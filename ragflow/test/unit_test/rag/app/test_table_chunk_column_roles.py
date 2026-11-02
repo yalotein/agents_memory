@@ -22,14 +22,13 @@ from __future__ import annotations
 import sys
 from io import BytesIO
 from importlib import import_module, reload
+from types import ModuleType
 from unittest.mock import MagicMock, patch
 
 import warnings
 
 # Importing rag.app.table pulls api -> rag.llm -> deepdoc -> xgboost; xgboost may warn on
-# pkg_resources in a way that breaks its compat shim unless pkg_resources loads first.
 warnings.filterwarnings("ignore", message=".*pkg_resources is deprecated.*", category=UserWarning)
-import pkg_resources  # noqa: F401 — stabilize xgboost import during collection
 
 import pytest
 
@@ -87,7 +86,13 @@ def table_module():
 
     try:
         for name in stub_names:
-            sys.modules[name] = MagicMock()
+            # Import machinery inspects ``__spec__`` on preloaded modules.
+            # A bare MagicMock raises AttributeError for that special lookup
+            # on Python 3.13; use a real module object and mock only optional
+            # attributes consumed by the import path.
+            stub = ModuleType(name)
+            stub.__getattr__ = lambda attribute, *, _name=name: MagicMock(name=f"{_name}.{attribute}")
+            sys.modules[name] = stub
         module = import_module("rag.app.table")
         module = reload(module)
         yield module

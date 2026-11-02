@@ -42,6 +42,7 @@ except Exception:
 # No-op implementation (returned when RAGFLOW_API_KEY is absent)
 # ---------------------------------------------------------------------------
 
+
 class _NoOpRagflowIndex:
     """Degraded index that logs at debug and returns safe empty values."""
 
@@ -68,6 +69,11 @@ class _NoOpRagflowIndex:
             raise ValueError("tenant is required")
         logger.debug("NoOpRagflowIndex.search(%r, %r) — skipped", tenant, question)
         return []
+
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict[str, Any]:
+        if not tenant:
+            raise ValueError("tenant is required")
+        return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
 
     def upsert_memory(
         self,
@@ -116,6 +122,7 @@ class _NoOpRagflowIndex:
 # ---------------------------------------------------------------------------
 # Real implementation
 # ---------------------------------------------------------------------------
+
 
 class RagflowIndex:
     """Tenant-scoped RAGFlow index client.
@@ -180,7 +187,9 @@ class RagflowIndex:
         if not api_key:
             return _NoOpRagflowIndex()
 
-        base_url = os.getenv("RAGFLOW_BASE_URL", os.getenv("RAGFLOW_API_URL", "http://localhost:9380"))
+        base_url = os.getenv(
+            "RAGFLOW_BASE_URL", os.getenv("RAGFLOW_API_URL", "http://localhost:9380")
+        )
         dataset_prefix = os.getenv("RAGFLOW_DATASET_PREFIX", "agent-memory")
         return cls(
             api_key=api_key,
@@ -194,7 +203,9 @@ class RagflowIndex:
         return f"{self._dataset_prefix}::{tenant}"
 
     def _using_sdk(self) -> bool:
-        return _SDK_AVAILABLE and self._client is not None and hasattr(self._client, "create_dataset")
+        return (
+            _SDK_AVAILABLE and self._client is not None and hasattr(self._client, "create_dataset")
+        )
 
     def _using_httpx(self) -> bool:
         return _httpx is not None and self._client is not None and hasattr(self._client, "post")
@@ -316,9 +327,7 @@ class RagflowIndex:
                     for c in chunks
                 ]
             elif self._using_httpx():
-                return self._search_httpx(
-                    ds_id, question, top_k, threshold, merged_meta
-                )
+                return self._search_httpx(ds_id, question, top_k, threshold, merged_meta)
             else:
                 return []
         except Exception as exc:
@@ -370,6 +379,87 @@ class RagflowIndex:
             }
             for c in chunks
         ]
+
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict[str, Any]:
+        """Retrieve tenant corpus passages without the memory-only metadata filter.
+
+        Corpus files and memory projections share the tenant-bound dataset, but
+        only memory documents carry ``wedge_tenant`` chunk metadata. This method
+        is deliberately scoped by the server-resolved tenant dataset ID and
+        never accepts a caller-provided dataset ID.
+        """
+        if not tenant:
+            raise ValueError("tenant is required")
+        ds_id = self._datasets.get(tenant) or self.ensure_dataset(tenant)
+        if ds_id is None:
+            return {"degraded": True, "reason": "ragflow_dataset_unavailable", "results": []}
+        if _httpx is None:
+            # The vendored SDK retrieval path does not expose the full chunk
+            # metadata needed for dependable source citations.
+            return {
+                "degraded": True,
+                "reason": "ragflow_corpus_http_client_unavailable",
+                "results": [],
+            }
+        try:
+            response = _httpx.post(
+                f"{self._base_url}/api/v1/retrieval",
+                headers={"Authorization": f"Bearer {self._api_key}"},
+                json={
+                    "dataset_ids": [ds_id],
+                    "question": question,
+                    "page_size": max(1, min(int(top_k), 20)),
+                    "similarity_threshold": 0.0,
+                    "include_metadata": True,
+                },
+                timeout=30.0,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("code") != 0:
+                # RAGFlow reports an otherwise healthy empty dataset as a
+                # retrieval error (code 102: "No chunk found"). Treat that
+                # as an empty corpus only after the authenticated documents
+                # endpoint confirms the dataset itself has no documents.
+                if (
+                    payload.get("code") == 102
+                    and "no chunk found" in str(payload.get("message", "")).lower()
+                ):
+                    documents = _httpx.get(
+                        f"{self._base_url}/api/v1/datasets/{ds_id}/documents",
+                        headers={"Authorization": f"Bearer {self._api_key}"},
+                        params={"page": 1, "page_size": 1},
+                        timeout=30.0,
+                    )
+                    documents.raise_for_status()
+                    document_payload = documents.json()
+                    document_data = document_payload.get("data") or {}
+                    if (
+                        document_payload.get("code") == 0
+                        and document_data.get("total") == 0
+                        and not document_data.get("docs")
+                    ):
+                        return {"degraded": False, "results": []}
+                raise RuntimeError(payload.get("message", "RAGFlow retrieval failed"))
+            chunks = (payload.get("data") or {}).get("chunks") or []
+            return {
+                "degraded": False,
+                "results": [
+                    {
+                        "source_ref": chunk.get("document_keyword") or chunk.get("docnm_kwd") or "",
+                        "document_id": chunk.get("document_id") or chunk.get("doc_id") or "",
+                        "dataset_id": chunk.get("dataset_id") or chunk.get("kb_id") or ds_id,
+                        "content": (chunk.get("content") or "")[:4000],
+                        "score": chunk.get("similarity", 0.0),
+                    }
+                    for chunk in chunks
+                    if not (chunk.get("document_metadata") or {}).get("wedge_tenant")
+                    and not (chunk.get("document_metadata") or {}).get("event_id")
+                ][: max(1, min(int(top_k), 20))],
+            }
+        except Exception as exc:
+            logger.warning("search_corpus(%r) failed: %s", tenant, type(exc).__name__)
+            return {"degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": []}
 
     # -- upsert ----------------------------------------------------------------
 
@@ -483,9 +573,9 @@ class RagflowIndex:
                         return True
             time.sleep(0.5)
 
-        # Parsing didn't finish in time — still return True because it will
-        # eventually complete asynchronously.
-        return True
+        # Parsing did not reach a verified terminal success state before the
+        # bounded wait expired; do not report this projection as successful.
+        return False
 
     # -- delete ----------------------------------------------------------------
 
@@ -523,9 +613,7 @@ class RagflowIndex:
         assert self._client is not None
         # Find doc by name — the endpoint returns an error when the name
         # doesn't exist, so we treat that as "already gone".
-        resp = self._client.get(
-            f"/datasets/{ds_id}/documents", params={"name": f"{event_id}.txt"}
-        )
+        resp = self._client.get(f"/datasets/{ds_id}/documents", params={"name": f"{event_id}.txt"})
         if resp.status_code == 200:
             data = resp.json()
             if data.get("code") != 0:
@@ -666,9 +754,7 @@ class RagflowIndex:
     def _get_document_status(self, dataset_id: str, document_id: str) -> dict[str, Any] | None:
         """Fetch one document's parse status; ``None`` when unavailable."""
         assert self._client is not None
-        resp = self._client.get(
-            f"/datasets/{dataset_id}/documents", params={"id": document_id}
-        )
+        resp = self._client.get(f"/datasets/{dataset_id}/documents", params={"id": document_id})
         if resp.status_code != 200:
             return None
         data = resp.json()
@@ -733,9 +819,7 @@ class RagflowIndex:
             return data["data"][0]["id"]
         return None
 
-    def list_corpus_documents(
-        self, tenant: str, *, page_size: int = 100
-    ) -> dict[str, Any] | None:
+    def list_corpus_documents(self, tenant: str, *, page_size: int = 100) -> dict[str, Any] | None:
         """List ALL documents of the tenant's corpus dataset, including age.
 
         Read-only: returns ``None`` (never creates anything) when the tenant
@@ -792,9 +876,7 @@ class RagflowIndex:
                     break
                 page += 1
                 if page > 1000:
-                    logger.warning(
-                        "list_corpus_documents(%r): pagination guard tripped", tenant
-                    )
+                    logger.warning("list_corpus_documents(%r): pagination guard tripped", tenant)
                     break
             return {"dataset_id": ds_id, "documents": documents}
         except Exception as exc:

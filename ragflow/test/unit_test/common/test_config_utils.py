@@ -88,3 +88,32 @@ class TestDecryptDatabaseConfig:
         # Present custom key -> decrypted.
         result = decrypt_database_config(database={"secret_key": "abc"}, passwd_key="secret_key")
         assert result["secret_key"] == "decrypted::abc"
+
+
+def test_show_configs_redacts_nested_secrets_without_mutating_config(monkeypatch, caplog):
+    original = {
+        "mysql": {"password": "synthetic-database-password"},
+        "user_default_llm": {
+            "factory": "OpenRouter",
+            "api_key": "synthetic-provider-api-key",
+            "default_models": [{"apiKey": "synthetic-nested-api-key", "name": "model-a"}],
+        },
+        "oauth": {"github": {"client_secret": "synthetic-oauth-secret", "client_id": "public-id"}},
+    }
+    monkeypatch.setattr(config_utils, "CONFIGS", original)
+    monkeypatch.setattr(config_utils, "conf_realpath", lambda _name: "service_conf.yaml")
+
+    with caplog.at_level("INFO"):
+        config_utils.show_configs()
+
+    for secret in (
+        "synthetic-database-password",
+        "synthetic-provider-api-key",
+        "synthetic-nested-api-key",
+        "synthetic-oauth-secret",
+    ):
+        assert secret not in caplog.text
+    assert "********" in caplog.text
+    assert "OpenRouter" in caplog.text
+    assert "public-id" in caplog.text
+    assert original["user_default_llm"]["api_key"] == "synthetic-provider-api-key"

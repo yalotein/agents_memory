@@ -30,7 +30,7 @@ export default function MemoryMessage() {
     data?.tenant_id,
   );
   const form = useForm<IMemory>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(formSchema) as never,
     defaultValues: {
       id: '',
       ...defaultBasicInfo,

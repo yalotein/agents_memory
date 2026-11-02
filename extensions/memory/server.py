@@ -76,6 +76,7 @@ from extensions.auth.apikey import (
 )
 from extensions.auth.principal import Principal, principal_from_identity, resolve_thread_id
 
+from . import prompt_templates
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .envelope import auth_envelope as _auth_envelope
 from .errors import (
@@ -149,9 +150,7 @@ class KeyResolver:
             ).first()
         if row is None:
             return None
-        status = (
-            KeyStatus.ACTIVE if row.status == "active" else KeyStatus.REVOKED
-        )
+        status = KeyStatus.ACTIVE if row.status == "active" else KeyStatus.REVOKED
         return KeyRecord(
             key_hash=row.key_hash,
             identity=Identity(tenant=row.tenant, user=row.user_id),
@@ -337,9 +336,7 @@ def _sanitize_tags(tags: dict[str, Any] | None) -> dict[str, Any] | None:
     }
 
 
-def _index_purge_result(
-    index: Any, tenant: str, event_id: str | None
-) -> dict[str, Any]:
+def _index_purge_result(index: Any, tenant: str, event_id: str | None) -> dict[str, Any]:
     """Purge one derived-index copy and report the outcome honestly.
 
     Shared by ``forget`` and ``redact_quote`` (design §4.6, T6): Postgres is
@@ -399,9 +396,7 @@ def _corpus_gate(index: Any) -> str | None:
     return None
 
 
-def _corpus_bound_dataset(
-    index: Any, identity: Identity, explicit: str | None
-) -> str | None:
+def _corpus_bound_dataset(index: Any, identity: Identity, explicit: str | None) -> str | None:
     """Resolve the corpus dataset server-side from the authenticated identity.
 
     Follows the wedge write-through convention (``RagflowIndex.ensure_dataset``):
@@ -486,6 +481,7 @@ def _dispose_server_resources(repo: MemoryRepo, index: Any) -> None:
         except Exception:
             logger.debug("server exit: index client close failed", exc_info=True)
 
+
 # The canonical registration order. Tests assert the live tool list matches this
 # and that no search/retrieve verb sits above the memory verbs.
 TOOL_ORDER: tuple[str, ...] = (
@@ -510,6 +506,10 @@ TOOL_ORDER: tuple[str, ...] = (
     "search_corpus",
     "list_my_teams",
     "index_projection_stats",
+    "list_prompt_templates",
+    "create_prompt_template",
+    "update_prompt_template",
+    "delete_prompt_template",
 )
 
 
@@ -582,7 +582,11 @@ def build_server(
         # UUID is minted here and echoed back. A *provided* id is validated by
         # Scope (bad UUID -> VALIDATION_ERROR), never reaching the DB as an
         # opaque INTERNAL_ERROR.
-        inv = investigation_id if (investigation_id and investigation_id.strip()) else str(uuid.uuid4())
+        inv = (
+            investigation_id
+            if (investigation_id and investigation_id.strip())
+            else str(uuid.uuid4())
+        )
         return _guard(
             resolver,
             lambda ident: repo.start_investigation(
@@ -788,9 +792,7 @@ def build_server(
             resolver,
             lambda ident: {
                 "investigation_id": investigation_id,
-                "ruled_out": repo.what_have_we_ruled_out(
-                    _scope(ident, investigation_id)
-                ),
+                "ruled_out": repo.what_have_we_ruled_out(_scope(ident, investigation_id)),
             },
             keyring=keyring,
             api_key=api_key,
@@ -819,9 +821,7 @@ def build_server(
             lambda ident: {
                 "investigation_id": investigation_id,
                 "claim": claim,
-                "provenance": repo.provenance_for(
-                    _scope(ident, investigation_id), claim
-                ),
+                "provenance": repo.provenance_for(_scope(ident, investigation_id), claim),
             },
             keyring=keyring,
             api_key=api_key,
@@ -869,9 +869,7 @@ def build_server(
                 result.pop("owner_override", None)
             # T6: the quote's index copy is keyed by the provenance record
             # event — purge it exactly like forget reports its purge.
-            result.update(
-                _index_purge_result(index, ident.tenant, result.get("event_id"))
-            )
+            result.update(_index_purge_result(index, ident.tenant, result.get("event_id")))
             return result
 
         return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
@@ -1042,9 +1040,7 @@ def build_server(
             # event (see RagflowIndex.upsert_memory); the repo's row lookup
             # returns it (no recall pre-scan), and under a team scope the
             # tenant is the team — so the purge targets the team dataset.
-            result.update(
-                _index_purge_result(index, ident.tenant, result.get("event_id"))
-            )
+            result.update(_index_purge_result(index, ident.tenant, result.get("event_id")))
             return result
 
         return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
@@ -1320,6 +1316,7 @@ def build_server(
 
             try:
                 import httpx
+
                 resp = httpx.post(
                     f"{ragflow_base}/api/v1/retrieval",
                     headers={"Authorization": f"Bearer {ragflow_key}"},
@@ -1397,12 +1394,11 @@ def build_server(
         name="index_projection_stats",
         description=(
             "Operator stats for the background RAGFlow semantic-index "
-            "projection: {pending, dropped, cap} — how many derived-index "
-            "writes are queued or running, how many were DROPPED because the "
-            "queue hit its cap (RAGFlow slow/down; the authoritative "
-            "Postgres write already committed, only the index copy was "
-            "skipped), and the cap itself. Read-only: it never mutates "
-            "memory and never touches the corpus."
+            "projection: status (disabled, unknown, busy, idle, degraded), enabled, "
+            "pending, succeeded, failed, dropped, and cap. Idle means only "
+            "that this process has no queued work; it does not certify that "
+            "the external index is globally healthy. Read-only: it never "
+            "mutates memory and never touches the corpus."
         ),
     )
     def index_projection_stats(
@@ -1421,6 +1417,83 @@ def build_server(
             api_key=api_key,
             key_alias=key_alias,
         )
+
+    # -- 22-25. prompt template library ------------------------------------
+    @mcp.tool(
+        name="list_prompt_templates",
+        description=(
+            "List prompt templates in the authenticated personal or team scope. "
+            "A team key sees shared team templates; a personal key sees only "
+            "the caller's personal templates."
+        ),
+    )
+    def list_prompt_templates(
+        api_key: str | None = None,
+        key_alias: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            with repo._connect() as conn:
+                return prompt_templates.list_templates(conn, ident)
+
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+
+    @mcp.tool(
+        name="create_prompt_template",
+        description=(
+            "Create a reusable prompt template in the authenticated personal or "
+            "team scope. Select it for a model-backed conversation with "
+            "POST /agent and prompt_template_id."
+        ),
+    )
+    def create_prompt_template(
+        name: str,
+        prompt: str,
+        api_key: str | None = None,
+        key_alias: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            with repo._begin() as conn:
+                return prompt_templates.create_template(conn, ident, name, prompt)
+
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+
+    @mcp.tool(
+        name="update_prompt_template",
+        description=(
+            "Update a template you created. Team owners may also update any template in their team."
+        ),
+    )
+    def update_prompt_template(
+        template_id: str,
+        name: str,
+        prompt: str,
+        api_key: str | None = None,
+        key_alias: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            with repo._begin() as conn:
+                return prompt_templates.update_template(
+                    conn, ident, template_id, name=name, prompt=prompt
+                )
+
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+
+    @mcp.tool(
+        name="delete_prompt_template",
+        description=(
+            "Delete a template you created. Team owners may also delete any template in their team."
+        ),
+    )
+    def delete_prompt_template(
+        template_id: str,
+        api_key: str | None = None,
+        key_alias: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            with repo._begin() as conn:
+                return prompt_templates.delete_template(conn, ident, template_id)
+
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
 
     return mcp
 

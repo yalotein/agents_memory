@@ -16,8 +16,7 @@
 
 > ℹ️ 演示素材（截图、演示视频）改为**手动**制作 —— 操作手册见
 > [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md)。素材展示的是
-> **Web UI 路径**（下述层级 c），在当前快照中**尚不可运行** —— LangGraph 编排器核心仍是
-> 设计稿。当前可运行的是：**A2A 演示舰队**（层级 a）与**记忆 MCP 楔**（层级 b）。
+> **Web UI 路径**（下述层级 c）仍**未达到发布验收**。目前已有部分 LangGraph 路径，可检索租户语料并校验引用；真实服务验收和编排工具执行仍未完成。**A2A 演示舰队**（层级 a）与**记忆 MCP 楔**（层级 b）各有独立可运行路径。
 
 </div>
 
@@ -87,7 +86,7 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 ### 3. Agent 工作流（Agent Canvas）
 - 可视化画布编排：拖拽节点连线即成工作流
 - **48+ 内置算子**：检索、分类、改写、迭代、代码执行、SQL 查询、邮件、爬虫……
-- 内置搜索工具：DuckDuckGo、Wikipedia、ArXiv、PubMed、Bing、Google Scholar、Tavily、SearXNG……
+- 内置搜索工具：Wikipedia、ArXiv、PubMed、Google Scholar、Tavily、SearXNG……
 - Agent 模板库：从现成模板一键创建
 - 运行日志与调试面板
 
@@ -109,9 +108,9 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 ### 7. 平台能力
 - **多租户 + 团队协作**：成员管理、权限作用域
 - **模型管理**：接入 OpenAI 兼容 API / 各家模型厂商，chat / embedding / rerank / TTS 分类管理
-- **提示词模板**管理
+- **提示词模板管理**：个人/团队模板可通过 Workbench、认证后的 `/prompt-templates` API、`am prompts`、MCP 和 Memory Skill 管理；在 Workbench 助手中选择模板，或向模型模式的 `POST /agent` 传入 `prompt_template_id`，即可将其用于本轮对话。
 - **Admin 后台**：服务状态、用户管理（企业版扩展：白名单、角色、监控）
-- **HTTP API + Python SDK**：全部功能可编程
+- **HTTP API + Python SDK**：全部功能可编程；参见 [RAGFlow Python SDK 安装与使用说明](ragflow/sdk/python/README.md)
 
 ## 🚀 快速开始
 
@@ -124,8 +123,7 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 - **层级 a：** Docker ≥ 24（含 compose）、Docker Compose ≥ v2.26、Python ≥ 3.13
 - **层级 b：** Python ≥ 3.13、已初始化的 **Supabase 兼容 Postgres**
   （官方 Supabase、自建 Supabase、或 [Pigsty](https://pigsty.cc) 均可）
-- **层级 c：** 以上全部，外加 LangGraph 编排器核心 —— **当前快照中缺失**（仅设计稿，
-  见 component-status.md）
+- **层级 c：** 以上全部，外加部分 LangGraph RAG Agent；需要配置 RAGFlow 和模型凭据，尚未通过发布验收（见 component-status.md）
 
 ### （a）A2A 演示舰队 —— 可完整运行
 
@@ -168,23 +166,20 @@ python -m extensions.memory.migrate   # 建表（agents_memory schema）
 ```
 
 或者使用 CLI（`am investigations` / `am recall`，用上面铸造的密钥认证；本地铸造见前文 `am keys mint --local --identity <名字>`）。
+管理可复用提示词时，先执行一次 `am login`，然后使用 `am prompts list`、
+`am prompts create --name "研究" --prompt "为每个事实提供引用。"`、
+`am prompts update <template-id> --name ... --prompt ...` 和
+`am prompts delete <template-id>`。Workbench 助手可以选择已保存的模板；API 客户端可在模型模式的 `/agent` 请求中传入 `prompt_template_id`。
 分析师完整上手手册：[`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md)。
 
-### （c）单 Agent RAG 路径 —— 当前快照中不可运行
+### （c）单 Agent RAG 路径 —— 已有部分实现，尚未通过发布验收
 
-端到端的 "RAGFlow + 编排器 Agent" 路径（`scripts/start_all.sh` →
-RAGFlow :9380 + RAGFlow MCP :9382 + Agent :8009 → 带引用的对话、Web UI :9222）
-依赖 **LangGraph 编排器核心，而它并未包含在此快照中** —— 在核心落地之前，
-:8009 的 `POST /agent` 只是一个带认证的占位响应。
+`:8009` 的 `POST /agent` 有两条路径：默认模式召回并持久化当前会话范围内的记忆，返回确定性回答；可选的 `AGENTS_MEMORY_AGENT_MODE=llm` 会从已认证租户绑定的 RAGFlow 数据集检索片段，结合记忆和语料调用已配置的 OpenAI 兼容模型，并验证 `[M#]`/`[C#]` 引用和来源标识。配置 RAGFlow MCP 后，模型还可以调用一个只读检索工具继续搜索；平台从服务端解析租户绑定的数据集并固定结果上限，不向模型开放数据集枚举或写操作。隔离代码回归已覆盖此工具循环和跨数据集拒绝，但真实 MCP/RAGFlow/模型验收仍未通过，完整 Agent 工作流也未完成，因此层级 c 尚未达到发布条件。
 
-`scripts/start_all.sh` 仍然可用：它会先检查 RAGFlow (:9380) 与 MCP (:9382)
-是否在运行，然后启动 :8009 的认证接缝应用（`bash scripts/stop_all.sh` 只停这一个
-进程）。但 `/agent` 背后的 Agent **本体**仍是设计稿。状态与缺口：
-[`docs/architecture/component-status.md`](docs/architecture/component-status.md)。
-
-> 💡 待 Web UI 路径落地后：前端开发模式（umi dev）有非典型的启动要求
-> （Node 20、stdin 保活），详见
-> [`docs/plans/2026-08-26-bring-up-backend-for-web.md`](docs/plans/2026-08-26-bring-up-backend-for-web.md)。
+`scripts/start_all.sh` 会先检查 RAGFlow (:9380) 与其 MCP (:9382) 已在运行，再启动
+:8009 认证/编排器应用；它不会自行启动这两个服务。`bash scripts/stop_all.sh` 停止该
+应用进程。独立的 RAGFlow UI 和平台 Workbench 目前也没有补齐这一集成 Agent 路径。
+实现状态与缺口见：[`docs/architecture/component-status.md`](docs/architecture/component-status.md)。
 
 <!-- 🎬 TODO(you): 可再录一段 30s demo 视频（推荐：终端里 Claude Code 调用 MCP + 浏览器 UI 联动）上传后贴到这里
 https://github.com/user-attachments/assets/<your-video-id>
@@ -232,6 +227,7 @@ python tests/test_real_a2a.py                           # 端到端 A2A 套件
 ## 🗺️ 路线图
 
 - [ ] LangGraph 编排器核心合入主分支
+- [ ] 补齐 RAGFlow 工具编排、真实语料/模型验收与 Agent 检查点持久化
 - [ ] 记忆召回的混合检索（向量 + 结构化）加强
 - [ ] 一键登录（Supabase GoTrue SSO 渠道）
 - [ ] Admin 监控面板（企业扩展）

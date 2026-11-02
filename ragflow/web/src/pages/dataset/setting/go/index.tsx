@@ -24,7 +24,7 @@ import { isEqual } from 'lodash';
 import { useCallback, useEffect, useState } from 'react';
 import { FieldErrors, useForm, useFormState, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import ChunkMethodLearnMore from '../python/chunk-method-learn-more';
 import LinkDataSource, {
   IDataSourceNodeProps,

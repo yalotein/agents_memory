@@ -177,7 +177,7 @@ export function SavedModeCard({
                 )}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
-                  // startRename();
+                  startRename();
                 }}
                 title={tSetting('editInstanceName')}
                 data-testid="instance-name-static"

@@ -22,10 +22,11 @@ Tests cover:
 - layout_recognizer.__is_garbage: CID pattern filtering
 """
 
+import importlib.util
+import os
 import re
 import sys
-import os
-import importlib.util
+from types import ModuleType
 from unittest import mock
 
 # Import RAGFlowPdfParser directly by file path to avoid triggering
@@ -48,6 +49,7 @@ _MOCK_MODULES = [
     "sklearn.cluster",
     "sklearn.metrics",
     "common",
+    "common.constants",
     "common.file_utils",
     "common.misc_utils",
     "common.settings",
@@ -55,15 +57,44 @@ _MOCK_MODULES = [
     "deepdoc",
     "deepdoc.vision",
     "deepdoc.parser",
+    "deepdoc.parser.utils",
     "rag",
     "rag.nlp",
     "rag.prompts",
     "rag.prompts.generator",
 ]
+# These imports are only needed while loading pdf_parser.py. Snapshot first so
+# the temporary MagicMock package tree can be removed afterward.
+_MODULES_TO_RESTORE = set(_MOCK_MODULES) | {
+    "common.constants",
+    "deepdoc.parser.utils",
+}
+_MISSING = object()
+_PREVIOUS_MODULES = {
+    name: sys.modules.get(name, _MISSING) for name in _MODULES_TO_RESTORE
+}
+_PREVIOUS_PATHS = {
+    name: module.__path__
+    for name, module in _PREVIOUS_MODULES.items()
+    if module is not _MISSING and hasattr(module, "__path__")
+}
+
 for _m in _MOCK_MODULES:
     if _m not in sys.modules:
         sys.modules[_m] = mock.MagicMock()
 
+# This test loads pdf_parser.py outside the package loader, so make its stub
+# parents importable and provide the constants/helpers imported by the module.
+for _package in ("common", "deepdoc", "deepdoc.parser", "rag", "rag.prompts"):
+    sys.modules[_package].__path__ = []
+
+_constants = ModuleType("common.constants")
+_constants.MAXIMUM_PAGE_NUMBER = 1024
+sys.modules["common.constants"] = _constants
+
+_parser_utils = ModuleType("deepdoc.parser.utils")
+_parser_utils.extract_pdf_outlines = lambda *_args, **_kwargs: []
+sys.modules["deepdoc.parser.utils"] = _parser_utils
 
 def _find_project_root(marker="pyproject.toml"):
     """Walk up from this file until a directory containing *marker* is found."""
@@ -80,7 +111,16 @@ def _find_project_root(marker="pyproject.toml"):
 _MODULE_PATH = os.path.join(_find_project_root(), "deepdoc", "parser", "pdf_parser.py")
 _spec = importlib.util.spec_from_file_location("pdf_parser", _MODULE_PATH)
 _mod = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_mod)
+try:
+    _spec.loader.exec_module(_mod)
+finally:
+    for _name, _previous in _PREVIOUS_MODULES.items():
+        if _previous is _MISSING:
+            sys.modules.pop(_name, None)
+        else:
+            sys.modules[_name] = _previous
+    for _name, _path in _PREVIOUS_PATHS.items():
+        sys.modules[_name].__path__ = _path
 
 _Parser = _mod.RAGFlowPdfParser
 is_garbled_char = _Parser._is_garbled_char
@@ -406,7 +446,7 @@ def _is_garbage(b):
     it cannot be directly imported.
     """
     patt = [r"\(cid\s*:\s*\d+\s*\)"]
-    return any([re.search(p, b.get("text", "")) for p in patt])
+    return any(re.search(p, b.get("text", "")) for p in patt)
 
 
 class TestLayoutRecognizerIsGarbage:

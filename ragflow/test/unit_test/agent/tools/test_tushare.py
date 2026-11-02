@@ -53,9 +53,11 @@ def _response():
 def test_tushare_filters_with_upstream_keyword_when_param_empty():
     cpn = _tushare()
 
-    with patch.object(TuShare, "get_input", return_value={"content": ["Apple"]}):
-        with patch("agent.tools.tushare.requests.post", return_value=_response()):
-            result = cpn._run([])
+    with (
+        patch.object(TuShare, "get_input", return_value={"content": ["Apple"]}),
+        patch("agent.tools.tushare.requests.post", return_value=_response()),
+    ):
+        result = cpn._run([])
 
     text = result.iloc[0]["content"]
     assert "Apple" in text
@@ -68,9 +70,11 @@ def test_tushare_prefers_explicit_param_keyword_over_upstream_input():
     param.keyword = "Google"
     cpn = _tushare(param)
 
-    with patch.object(TuShare, "get_input", return_value={"content": ["Apple"]}):
-        with patch("agent.tools.tushare.requests.post", return_value=_response()):
-            result = cpn._run([])
+    with (
+        patch.object(TuShare, "get_input", return_value={"content": ["Apple"]}),
+        patch("agent.tools.tushare.requests.post", return_value=_response()),
+    ):
+        result = cpn._run([])
 
     text = result.iloc[0]["content"]
     assert "Google" in text
@@ -83,9 +87,11 @@ def test_tushare_treats_keyword_as_literal_text():
     param.keyword = "C++"
     cpn = _tushare(param)
 
-    with patch.object(TuShare, "get_input", return_value={"content": ["ignored"]}):
-        with patch("agent.tools.tushare.requests.post", return_value=_response()):
-            result = cpn._run([])
+    with (
+        patch.object(TuShare, "get_input", return_value={"content": ["ignored"]}),
+        patch("agent.tools.tushare.requests.post", return_value=_response()),
+    ):
+        result = cpn._run([])
 
     text = result.iloc[0]["content"]
     assert "C++ regex special chars should not break filtering" in text

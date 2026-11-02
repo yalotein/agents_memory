@@ -125,8 +125,13 @@ class _RaisingRedisClient:
     async def exists(self, *a, **k):
         raise self._Boom("simulated redis exists failure")
 
-    async def scan_iter(self, *a, **k):
-        raise self._Boom("simulated redis scan_iter failure")
+    def scan_iter(self, *a, **k):
+        """Return the async iterator shape used by redis.asyncio.scan_iter."""
+        async def _iterate():
+            raise self._Boom("simulated redis scan_iter failure")
+            yield None  # Make this an async generator; the failure is deliberate.
+
+        return _iterate()
 
 
 def _make_backend_with_raising_client():

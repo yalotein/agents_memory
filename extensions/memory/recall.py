@@ -37,7 +37,7 @@ from .recall_select import (
     ProvenanceRow,
     RuledOutRow,
     SalientSlice,
-    _citation_index,
+    _citation_index,  # noqa: F401 -- consumed by the live narrative gate
     select_salient,
 )
 

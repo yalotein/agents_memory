@@ -164,6 +164,49 @@ def test_xinference_sends_valid_bearer_when_json_dict_has_api_key():
     assert session.get.call_args.kwargs["headers"]["Authorization"] == "Bearer sk-xinference"
 
 
+def test_xinference_model_discovery_rejects_unauthorized_empty_catalog():
+    """An upstream 401 must not collapse into a healthy empty model list."""
+
+    async def _run():
+        provider = Xinference(api_key="invalid-test-key", base_url="http://127.0.0.1:9997")
+        response = MagicMock()
+        response.status = 401
+        wrapper = MagicMock()
+        wrapper.__aenter__ = AsyncMock(return_value=response)
+        wrapper.__aexit__ = AsyncMock(return_value=None)
+        session = MagicMock()
+        session.get.return_value = wrapper
+        session_cls = MagicMock()
+        session_cls.__aenter__ = AsyncMock(return_value=session)
+        session_cls.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("aiohttp.ClientSession", return_value=session_cls):
+            return await provider.get_model_list()
+
+    with pytest.raises(ValueError, match="HTTP 401"):
+        asyncio.run(_run())
+
+
+def test_xinference_model_discovery_connection_error_is_sanitized():
+    """Transport failures surface a reason without echoing endpoint/key data."""
+
+    async def _run():
+        provider = Xinference(
+            api_key="sentinel-secret", base_url="http://example.invalid/private-endpoint"
+        )
+        session_cls = MagicMock()
+        session_cls.__aenter__ = AsyncMock(side_effect=TimeoutError)
+        session_cls.__aexit__ = AsyncMock(return_value=None)
+
+        with patch("aiohttp.ClientSession", return_value=session_cls):
+            return await provider.get_model_list()
+
+    with pytest.raises(ValueError, match="Could not reach provider model endpoint") as exc:
+        asyncio.run(_run())
+    assert "sentinel-secret" not in str(exc.value)
+    assert "private-endpoint" not in str(exc.value)
+
+
 def test_nvidia_sends_valid_bearer_when_json_dict_has_api_key():
     """Wire-level: NVIDIA's per-site ``f"Bearer {self._get_api_key()}"``
     call also benefits from the base-class fix."""

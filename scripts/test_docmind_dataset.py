@@ -17,8 +17,8 @@ import re
 import sys
 import tempfile
 import time
-import uuid
 import urllib.request
+import uuid
 from pathlib import Path
 
 import psycopg2

@@ -86,6 +86,8 @@ _INDEX_QUEUE_CAP = _read_index_queue_cap()
 _INDEX_SUBMIT_LOCK = threading.Lock()
 _index_pending = 0
 _index_dropped = 0
+_index_succeeded = 0
+_index_failed = 0
 
 
 def _index_projection_stats() -> dict[str, int]:
@@ -94,6 +96,8 @@ def _index_projection_stats() -> dict[str, int]:
         return {
             "pending": _index_pending,
             "dropped": _index_dropped,
+            "succeeded": _index_succeeded,
+            "failed": _index_failed,
             "cap": _INDEX_QUEUE_CAP,
         }
 
@@ -113,6 +117,15 @@ def _index_release() -> None:
     global _index_pending  # module-level backpressure counter
     with _INDEX_SUBMIT_LOCK:
         _index_pending -= 1
+
+
+def _index_record_result(success: bool) -> None:
+    global _index_succeeded, _index_failed
+    with _INDEX_SUBMIT_LOCK:
+        if success:
+            _index_succeeded += 1
+        else:
+            _index_failed += 1
 
 
 def _shutdown_index_workers() -> None:
@@ -446,8 +459,12 @@ class MemoryRepo:
 
         def _run() -> None:
             try:
-                getattr(self._index, fn_name)(*args, **kwargs)
+                succeeded = getattr(self._index, fn_name)(*args, **kwargs) is True
+                _index_record_result(succeeded)
+                if not succeeded:
+                    logger.warning("RAGFlow index projection %s returned no success", fn_name)
             except Exception as exc:
+                _index_record_result(False)
                 logger.warning(
                     "RAGFlow index projection %s failed (best-effort): %s",
                     fn_name,
@@ -463,15 +480,29 @@ class MemoryRepo:
             _index_release()  # pool shut down under us (interpreter exit)
             raise
 
-    def index_projection_stats(self) -> dict[str, int]:
-        """Backpressure counters for the background RAGFlow index projection.
+    def index_projection_stats(self) -> dict[str, int | str | bool]:
+        """Return honest process-local projection state for the operator UI.
 
-        ``dropped`` counts projections refused because the pending queue hit
-        its cap (RAGFlow slow/down) — the authoritative Postgres write has
-        already committed, only the derived index copy is skipped.  Exposed
-        for the operator stats surface; nothing consumes it over HTTP yet.
+        ``idle`` means no queue work is active; it does not verify all remote
+        RAGFlow documents. ``degraded`` is sticky for this process after a
+        failed or dropped projection. ``disabled`` means this repo has no
+        configured RAGFlow index.
         """
-        return _index_projection_stats()
+        stats: dict[str, int | str | bool] = _index_projection_stats()
+        stats["enabled"] = self._index is not None and not getattr(self._index, "is_noop", False)
+        if not stats["enabled"]:
+            stats["status"] = "disabled"
+        elif stats["failed"] or stats["dropped"]:
+            stats["status"] = "degraded"
+        elif stats["pending"]:
+            stats["status"] = "busy"
+        elif not stats["succeeded"]:
+            stats["status"] = "unknown"
+        else:
+            # Idle means no work is queued; it does not assert that an external
+            # index is globally healthy or that every document is searchable.
+            stats["status"] = "idle"
+        return stats
 
     # -- low-level txn / error mapping --------------------------------------
 
@@ -817,9 +848,7 @@ class MemoryRepo:
                 ).first()
                 if existing is not None:
                     result["provenance_id"] = str(existing[0])
-                    result["content_id"] = (
-                        str(existing[1]) if existing[1] is not None else None
-                    )
+                    result["content_id"] = str(existing[1]) if existing[1] is not None else None
             else:
                 # raw quote -> claim_content (the only PII home)
                 content_id: str | None = None
@@ -1097,8 +1126,12 @@ class MemoryRepo:
         ]
 
     def recall(
-        self, scope: Scope, *, use_llm: bool = True,
-        since: str | None = None, until: str | None = None,
+        self,
+        scope: Scope,
+        *,
+        use_llm: bool = True,
+        since: str | None = None,
+        until: str | None = None,
         budget_chars: int | None = None,
     ) -> Recall:
         """Return a COMPRESSION of the investigation — not a raw timeline.
@@ -1279,10 +1312,7 @@ class MemoryRepo:
                 ),
                 {**filter_params, "investigation_id": scope.event_group_id()},
             ).all()
-        return [
-            {"direction": d, "reason": r, "created_at": ts.isoformat()}
-            for (d, r, ts) in rows
-        ]
+        return [{"direction": d, "reason": r, "created_at": ts.isoformat()} for (d, r, ts) in rows]
 
     def provenance_for(self, scope: Scope, claim: str) -> list[dict[str, Any]]:
         """Return provenance rows for ``claim`` (scoped), with non-redacted quote text.
@@ -1505,6 +1535,37 @@ class MemoryRepo:
             logger.warning("search_index failed for tenant %r: %s", tenant, exc)
             return {"degraded": True, "reason": "ragflow_search_failed", "results": []}
 
+    def search_corpus(self, tenant: str, question: str, *, top_k: int = 5) -> dict[str, Any]:
+        """Retrieve document passages from the tenant-bound RAGFlow dataset.
+
+        Unlike :meth:`search_index`, this does not apply the memory projection
+        metadata filter, because uploaded corpus documents do not carry it.
+        Tenant isolation comes from resolving the dataset server-side.
+        """
+        if self._index is None or getattr(self._index, "is_noop", False):
+            return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
+        try:
+            return self._index.search_corpus(tenant, question, top_k=top_k)
+        except Exception as exc:
+            logger.warning("search_corpus failed for tenant %r: %s", tenant, type(exc).__name__)
+            return {"degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": []}
+
+    def corpus_dataset_id(self, tenant: str) -> str | None:
+        """Resolve the dataset id bound to ``tenant`` for restricted integrations.
+
+        This deliberately exposes no caller-supplied dataset override. The
+        index remains the only authority for tenant-to-dataset binding.
+        """
+        if not tenant:
+            raise ValueError("tenant is required")
+        if self._index is None or getattr(self._index, "is_noop", False):
+            return None
+        try:
+            return self._index.ensure_dataset(tenant)
+        except Exception as exc:
+            logger.warning("corpus dataset resolution failed: %s", type(exc).__name__)
+            return None
+
     # -----------------------------------------------------------------------
     # General memory verbs (agent-agnostic remember / recall / forget).
     # -----------------------------------------------------------------------
@@ -1512,7 +1573,14 @@ class MemoryRepo:
     VERB_MEMORY = "memory_recorded"
     VERB_FORGET = "memory_forgotten"
     VERB_FORGET_OWNER_OVERRIDE = "memory_forgotten_owner_override"
-    _MEMORY_KINDS: ClassVar[set[str]] = {"preference", "fact", "episode", "decision", "note", "summary"}
+    _MEMORY_KINDS: ClassVar[set[str]] = {
+        "preference",
+        "fact",
+        "episode",
+        "decision",
+        "note",
+        "summary",
+    }
 
     def record_memory(
         self,

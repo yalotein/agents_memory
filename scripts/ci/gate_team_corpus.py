@@ -54,11 +54,15 @@ from pathlib import Path
 import httpx
 import sqlalchemy as sa
 
-from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
-
 GATE = "gate_team_corpus"
 # scripts/ci/<this file> -> repo root is three parents up. No hardcoded paths.
 REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
+from scripts.ci.ragflow_live_preflight import dataset_list_error
+
 PY = sys.executable
 RF_BASE = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
 RF_KEY = os.environ.get("RAGFLOW_API_KEY", "")
@@ -100,18 +104,23 @@ def _skip_reason() -> str | None:
             # The 0005 team tables are the load-bearing schema.
             conn.execute(sa.text("SELECT 1 FROM agents_memory.teams WHERE false"))
     except Exception as exc:  # store down, or schema not migrated
-        return f"store unreachable or teams schema missing: {type(exc).__name__}: {exc}"
+        return f"store unreachable or teams schema missing ({type(exc).__name__})"
     finally:
         if engine is not None:
             engine.dispose()
     if not RF_KEY:
         return "RAGFLOW_API_KEY is not exported; the corpus legs cannot run live"
     try:
-        httpx.get(f"{RF_BASE}/api/v1/datasets",
-                  headers={"Authorization": f"Bearer {RF_KEY}"},
-                  params={"page": 1, "page_size": 1}, timeout=10)
+        response = httpx.get(
+            f"{RF_BASE}/api/v1/datasets",
+            headers={"Authorization": f"Bearer {RF_KEY}"},
+            params={"page": 1, "page_size": 1},
+            timeout=10,
+        )
     except Exception as exc:
-        return f"RAGFlow unreachable at {RF_BASE}: {type(exc).__name__}: {exc}"
+        return f"RAGFlow unreachable ({type(exc).__name__})"
+    if error := dataset_list_error(response):
+        return f"RAGFlow dataset-list preflight failed: {error}"
     return None
 
 

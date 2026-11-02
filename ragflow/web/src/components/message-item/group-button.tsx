@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { removeThinkSection } from '@/utils/chat';
 import {
   LucidePauseCircle,
+  LucidePencil,
   LucideRefreshCw,
   LucideThumbsDown,
   LucideThumbsUp,
@@ -162,6 +163,7 @@ interface UserGroupButtonProps extends Partial<IRemoveMessageById> {
   messageId: string;
   content: string;
   regenerateMessage?: () => void;
+  editMessage?: () => void;
   sendLoading: boolean;
 }
 
@@ -171,6 +173,7 @@ export const UserGroupButton = ({
   sendLoading,
   removeMessageById,
   regenerateMessage,
+  editMessage,
 }: UserGroupButtonProps) => {
   const { onRemoveMessage, loading } = useRemoveMessage(
     messageId,
@@ -186,6 +189,24 @@ export const UserGroupButton = ({
         size="icon-xs"
         avoidButtonWrapper
       />
+
+      {editMessage && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="transparent"
+              size="icon-xs"
+              className="border-0"
+              onClick={editMessage}
+              disabled={sendLoading}
+              data-testid="chat-question-edit"
+            >
+              <LucidePencil />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>{t('common.edit')}</TooltipContent>
+        </Tooltip>
+      )}
 
       {regenerateMessage && (
         <Tooltip>

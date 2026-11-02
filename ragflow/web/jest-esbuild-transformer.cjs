@@ -20,7 +20,22 @@ module.exports = {
     return {
       process(content, filename, config, opts) {
         if (content.indexOf('ock(') >= 0) {
-          return esbuildJestTransformer.process(content, filename, config, opts);
+          // Babel's mock hoister cannot rewrite imported bindings that are
+          // still referenced in TypeScript annotations. Erase types before
+          // hoisting, while retaining ESM imports and the original source map.
+          const stripped = esbuild.transformSync(content, {
+            loader: path.extname(filename) === '.ts' ? 'ts' : 'tsx',
+            format: 'esm',
+            jsx: 'preserve',
+            target: 'es2018',
+            sourcemap: 'inline',
+            sourcefile: filename,
+            define: {
+              'import.meta.env': '{}',
+              'import.meta.glob': 'jestImportMetaGlob',
+            },
+          });
+          return esbuildJestTransformer.process(stripped.code, filename, config, opts);
         }
         const ext = path.extname(filename).slice(1);
         const loader = ext === 'ts' ? 'tsx' : supportedLoaders.includes(ext) ? ext : 'text';

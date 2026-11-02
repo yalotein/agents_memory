@@ -5,7 +5,7 @@ import {
 } from '@/components/dynamic-form';
 import { Modal } from '@/components/ui/modal/modal';
 import { t } from 'i18next';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { FieldValues } from 'react-hook-form';
 import { TypeMaps, TypesWithArray } from '../constant';
 import { useHandleForm } from '../hooks/use-form';
@@ -35,16 +35,16 @@ export const AddVariableModal = (props: {
 
   const formRef = useRef<DynamicFormRef>(null);
 
-  const handleFieldUpdate = (
-    fieldName: string,
-    updatedField: Partial<FormFieldConfig>,
-  ) => {
-    setFields((prevFields: any) =>
-      prevFields.map((field: any) =>
-        field.name === fieldName ? { ...field, ...updatedField } : field,
-      ),
-    );
-  };
+  const handleFieldUpdate = useCallback(
+    (fieldName: string, updatedField: Partial<FormFieldConfig>) => {
+      setFields((prevFields: any) =>
+        prevFields.map((field: any) =>
+          field.name === fieldName ? { ...field, ...updatedField } : field,
+        ),
+      );
+    },
+    [setFields],
+  );
 
   useEffect(() => {
     const typeField = fields?.find((item) => item.name === 'type');
@@ -88,7 +88,14 @@ export const AddVariableModal = (props: {
         // }, 0);
       };
     }
-  }, [fields]);
+  }, [
+    fields,
+    handleCustomSchema,
+    handleCustomValidate,
+    handleFieldUpdate,
+    handleRender,
+    setDefaultValues,
+  ]);
 
   const handleSubmit = async (fieldValue: FieldValues) => {
     await submitForm(fieldValue);
@@ -105,9 +112,7 @@ export const AddVariableModal = (props: {
       <DynamicForm.Root
         ref={formRef}
         fields={fields || []}
-        onSubmit={(data) => {
-          console.log(data);
-        }}
+        onSubmit={handleSubmit}
         defaultValues={defaultValues}
         onFieldUpdate={handleFieldUpdate}
       >

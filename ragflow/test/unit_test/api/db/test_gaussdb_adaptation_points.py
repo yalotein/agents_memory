@@ -4,7 +4,9 @@ Direct tests for each GaussDB metadata database adaptation point.
 
 import logging
 from pathlib import Path
+from typing import ClassVar
 
+import pytest
 from peewee import ProgrammingError
 from ruamel.yaml import YAML
 
@@ -60,7 +62,7 @@ def test_gaussdb_migration_logs_unrelated_programming_errors(monkeypatch, caplog
 
 def test_gaussdb_empty_string_compatible_migration_drops_not_null_only_for_gaussdb(monkeypatch):
     class FakeDB:
-        queries = []
+        queries: ClassVar[list] = []
 
         @classmethod
         def execute_sql(cls, sql, params=None):
@@ -133,8 +135,8 @@ def test_gaussdb_unique_email_migration_checks_unique_email_index_not_fixed_name
             return (1,)
 
     class FakeDB:
-        queries = []
-        params = []
+        queries: ClassVar[list] = []
+        params: ClassVar[list] = []
 
         @classmethod
         def execute_sql(cls, sql, params=None):
@@ -156,6 +158,7 @@ def test_gaussdb_unique_email_migration_checks_unique_email_index_not_fixed_name
 
 def test_gaussdb_deadlock_retry_recognizes_psycopg_sqlstates(monkeypatch):
     from peewee import OperationalError
+
     from api.db.services.common_service import _is_deadlock_error
 
     class PgError:
@@ -190,7 +193,7 @@ def test_health_check_uses_generic_probe_for_gaussdb(monkeypatch):
             pass
 
     class FakeDB:
-        queries = []
+        queries: ClassVar[list] = []
 
         @classmethod
         def execute_sql(cls, sql):
@@ -337,6 +340,7 @@ def test_admin_config_warns_when_gaussdb_metadata_port_is_invalid(monkeypatch, c
 
     monkeypatch.setenv("DB_TYPE", "gaussdb")
     monkeypatch.setenv("GAUSSDB_METADATA_PORT", "1999O")
+    monkeypatch.setenv("GAUSSDB_METADATA_PASSWORD", "test-password")
     monkeypatch.setattr(admin_config, "read_config", lambda _path: {})
     caplog.set_level(logging.WARNING)
 
@@ -347,6 +351,17 @@ def test_admin_config_warns_when_gaussdb_metadata_port_is_invalid(monkeypatch, c
     assert "Ignoring invalid GAUSSDB_METADATA_PORT='1999O'; using default 8000" in caplog.text
 
 
+def test_admin_gaussdb_metadata_requires_explicit_password(monkeypatch):
+    from admin.server import config as admin_config
+
+    monkeypatch.setenv("DB_TYPE", "gaussdb")
+    monkeypatch.delenv("GAUSSDB_METADATA_PASSWORD", raising=False)
+    monkeypatch.setattr(admin_config, "read_config", lambda _path: {})
+
+    with pytest.raises(ValueError, match="GAUSSDB_METADATA_PASSWORD must be set"):
+        admin_config.load_configurations("ignored.yaml")
+
+
 def test_docker_config_files_expose_gaussdb_metadata_settings():
     env_text = read_repo_file("docker/.env")
     template = read_repo_file("docker/service_conf.yaml.template")
@@ -355,7 +370,7 @@ def test_docker_config_files_expose_gaussdb_metadata_settings():
     assert "DB_TYPE=${DB_TYPE:-mysql}" in env_text
     assert "GAUSSDB_METADATA_HOST=" in env_text
     assert "GAUSSDB_METADATA_PASSWORD=" in env_text
-    assert "GAUSSDB_METADATA_SCHEMA=public" in env_text
+    assert "GAUSSDB_METADATA_SCHEMA=${GAUSSDB_METADATA_SCHEMA:-public}" in env_text
     assert "gaussdb:" in template
     assert template.count("\ngaussdb:") == 1
     assert "GAUSSDB_METADATA_DBNAME" not in template

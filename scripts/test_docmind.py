@@ -63,7 +63,7 @@ def main() -> int:
             sections, _ = parser.parse_pdf(str(pdf))
         text = " ".join(s[0] for s in sections)
         assert "Revenue" in text, "expected text not found in parsed sections"
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(f"DOCMIND_FAIL {type(exc).__name__}: {str(exc)[:160]}")
         return 1
     print(f"DOCMIND_OK sections={len(sections)}")

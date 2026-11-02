@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 import os
 import stat
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
 
@@ -51,9 +54,7 @@ def no_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_login_writes_credentials_with_0600_perms(
-    creds_path: str, no_prompt: None
-) -> None:
+def test_login_writes_credentials_with_0600_perms(creds_path: str, no_prompt: None) -> None:
     post = Mock(
         side_effect=[
             _fake_response(
@@ -114,9 +115,7 @@ def test_login_writes_credentials_with_0600_perms(
     ]
 
 
-def test_login_sends_bearer_from_session_to_provision(
-    creds_path: str, no_prompt: None
-) -> None:
+def test_login_sends_bearer_from_session_to_provision(creds_path: str, no_prompt: None) -> None:
     post = Mock(
         side_effect=[
             _fake_response(
@@ -199,9 +198,117 @@ def test_login_with_host_provisions_once_and_never_revokes(
     assert provision_kwargs["json"] == {"host": "myhost", "label": "test-agent"}
 
 
-def test_login_without_host_provisions_with_empty_payload(
-    creds_path: str, no_prompt: None
+def test_login_logout_round_trip_over_real_loopback_http(
+    creds_path: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
+    """Exercise the production CLI HTTP client and credential file against a local broker."""
+    requests: list[tuple[str, str, dict[str, str], dict[str, Any]]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_args) -> None:
+            return
+
+        def _body(self) -> dict[str, Any]:
+            length = int(self.headers.get("Content-Length", "0"))
+            return json.loads(self.rfile.read(length) or b"{}")
+
+        def _respond(self, status: int, body: dict[str, Any]) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self) -> None:
+            body = self._body()
+            headers = {"authorization": self.headers.get("Authorization", "")}
+            requests.append(("POST", self.path, headers, body))
+            if self.path == "/login":
+                if body != {"email": "cli@example.test", "password": "local-test-password"}:
+                    self._respond(401, {"detail": "invalid test credentials"})
+                    return
+                self._respond(
+                    200,
+                    {"access_token": "local-access-token", "refresh_token": "local-refresh-token"},
+                )
+            elif self.path == "/provision-key":
+                if headers["authorization"] != "Bearer local-access-token":
+                    self._respond(401, {"detail": "missing bearer"})
+                    return
+                self._respond(
+                    200,
+                    {
+                        "api_key": "sk_am_loopback_fixture",
+                        "key_id": "loopback-key-id",
+                        "tenant_id": "loopback-tenant",
+                        "user_id": "loopback-user",
+                    },
+                )
+            else:
+                self._respond(404, {"detail": "not found"})
+
+        def do_DELETE(self) -> None:
+            requests.append(
+                (
+                    "DELETE",
+                    self.path,
+                    {"authorization": self.headers.get("Authorization", "")},
+                    {},
+                )
+            )
+            if (
+                self.path == "/keys/loopback-key-id"
+                and self.headers.get("Authorization") == "Bearer local-access-token"
+            ):
+                self._respond(200, {"revoked": True})
+            else:
+                self._respond(401, {"detail": "invalid revoke request"})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    monkeypatch.setenv(cli.ORCHESTRATOR_URL_ENV, f"http://127.0.0.1:{server.server_port}")
+    try:
+        assert (
+            cli.main(
+                [
+                    "login",
+                    "--email",
+                    "cli@example.test",
+                    "--password",
+                    "local-test-password",
+                    "--host",
+                    "loopback-host",
+                ]
+            )
+            == 0
+        )
+        saved = json.loads(Path(creds_path).read_text(encoding="utf-8"))
+        assert stat.S_IMODE(os.stat(creds_path).st_mode) == 0o600
+        assert saved["key_id"] == "loopback-key-id"
+        assert saved["orchestrator_url"] == f"http://127.0.0.1:{server.server_port}"
+
+        assert cli.main(["logout"]) == 0
+        assert not os.path.exists(creds_path)
+        assert [(method, path) for method, path, _, _ in requests] == [
+            ("POST", "/login"),
+            ("POST", "/provision-key"),
+            ("DELETE", "/keys/loopback-key-id"),
+        ]
+        assert requests[1][2]["authorization"] == "Bearer local-access-token"
+        assert requests[1][3] == {"host": "loopback-host", "label": "am-cli"}
+        assert requests[2][2]["authorization"] == "Bearer local-access-token"
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
+        capsys.readouterr()
+
+
+def test_login_without_host_provisions_with_empty_payload(creds_path: str, no_prompt: None) -> None:
     """Without --host the provision payload stays {} (existing behavior)."""
     post = Mock(
         side_effect=[
@@ -346,9 +453,7 @@ def test_logout_when_no_credentials_prints_unauthorized(
     assert err["code"] == "UNAUTHORIZED"
 
 
-def test_logout_clears_local_state_even_if_revoke_fails(
-    creds_path: str, no_prompt: None
-) -> None:
+def test_logout_clears_local_state_even_if_revoke_fails(creds_path: str, no_prompt: None) -> None:
     # Populate creds.
     post = Mock(
         side_effect=[
@@ -448,9 +553,7 @@ def test_keys_list_calls_orchestrator_with_bearer(
     assert keys[0]["key_id"] == "key-id-6"
 
 
-def test_keys_list_include_revoked_passes_query_param(
-    creds_path: str, no_prompt: None
-) -> None:
+def test_keys_list_include_revoked_passes_query_param(creds_path: str, no_prompt: None) -> None:
     _seed_login(creds_path)
     get = Mock(return_value=_fake_response(200, {"keys": []}))
     with patch.object(cli.httpx, "get", get):
@@ -464,9 +567,7 @@ def test_keys_list_include_revoked_passes_query_param(
 # --------------------------------------------------------------------------- #
 
 
-def test_keys_revoke_specific_key_id(
-    creds_path: str, no_prompt: None
-) -> None:
+def test_keys_revoke_specific_key_id(creds_path: str, no_prompt: None) -> None:
     _seed_login(creds_path)
     delete = Mock(return_value=_fake_response(200, {"revoked": True}))
     with patch.object(cli.httpx, "delete", delete):
@@ -477,9 +578,7 @@ def test_keys_revoke_specific_key_id(
     assert args[0] == "http://test-orchestrator:8009/keys/other-key-id"
 
 
-def test_keys_revoke_all_lists_then_deletes(
-    creds_path: str, no_prompt: None
-) -> None:
+def test_keys_revoke_all_lists_then_deletes(creds_path: str, no_prompt: None) -> None:
     _seed_login(creds_path)
     get = Mock(
         return_value=_fake_response(

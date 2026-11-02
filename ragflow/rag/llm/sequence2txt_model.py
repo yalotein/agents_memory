@@ -109,6 +109,36 @@ class GPTSeq2txt(Base):
         self.client = OpenAI(api_key=key, base_url=self.base_url)
         self.model_name = model_name
 
+    def transcription_with_timestamps(self, audio_path):
+        """Return an OpenAI-compatible verbose transcript with timed segments."""
+        with open(audio_path, "rb") as audio_file:
+            transcription = self.client.audio.transcriptions.create(
+                model=self.model_name,
+                file=audio_file,
+                response_format="verbose_json",
+                timestamp_granularities=["segment"],
+            )
+        text = transcription.text.strip()
+        segments = getattr(transcription, "segments", None) or []
+        return text, num_tokens_from_string(text), segments
+
+
+class OpenRouterSeq2txt(GPTSeq2txt):
+    """OpenRouter-hosted audio transcription using its OpenAI-compatible API."""
+
+    _FACTORY_NAME = "OpenRouter"
+
+    def __init__(self, key, model_name="openai/whisper-1", base_url="https://openrouter.ai/api/v1", **kwargs):
+        if not base_url:
+            base_url = "https://openrouter.ai/api/v1"
+        try:
+            key_payload = json.loads(key)
+            if isinstance(key_payload, dict):
+                key = key_payload.get("api_key") or key
+        except (json.JSONDecodeError, TypeError):
+            pass
+        super().__init__(key, model_name=model_name, base_url=base_url, **kwargs)
+
 
 class StepFunSeq2txt(GPTSeq2txt):
     _FACTORY_NAME = "StepFun"

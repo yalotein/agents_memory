@@ -12,7 +12,7 @@ import useGraphStore from '@/pages/agent/store';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { memo } from 'react';
 import { useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { MCPCard } from './mcp-card';
 import { useValues } from './use-values';
 import { useWatchFormChange } from './use-watch-change';

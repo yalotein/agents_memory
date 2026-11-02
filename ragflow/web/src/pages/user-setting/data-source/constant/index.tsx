@@ -14,7 +14,7 @@
  *  limitations under the License.
  */
 
-import { FormFieldType } from '@/components/dynamic-form';
+import { FormFieldType, type FormFieldConfig } from '@/components/dynamic-form';
 import { IconFontFill } from '@/components/icon-font';
 import SvgIcon from '@/components/svg-icon';
 import { TFunction } from 'i18next';
@@ -2656,3 +2656,24 @@ export const getDataSourceFieldsWithExtras = (
     ...modeFields,
   ];
 };
+
+export const makeSavedCredentialsOptionalForEdit = (
+  fields: FormFieldConfig[],
+): FormFieldConfig[] =>
+  fields.map((field) => {
+    if (!field.name.startsWith('config.credentials.')) {
+      return field;
+    }
+
+    const validateCredential = field.customValidate;
+    return {
+      ...field,
+      required: false,
+      customValidate: (value, formValues) => {
+        if (value == null || value === '') {
+          return true;
+        }
+        return validateCredential?.(value, formValues) ?? true;
+      },
+    };
+  });

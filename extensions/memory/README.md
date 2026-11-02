@@ -4,6 +4,7 @@ Postgres-backed memory wedge: schema, repository, and CLI.
 
 | Path | What it is |
 | --- | --- |
+| [web_api.py](web_api.py) / [web/](web/) | Browser workbench and bearer-key HTTP transport over the existing guarded/scoped MCP operations; no operator-alias access |
 | [migrations/](migrations/) | Folder |
 | [__init__.py](__init__.py) | File |
 | [__main__.py](__main__.py) | File |

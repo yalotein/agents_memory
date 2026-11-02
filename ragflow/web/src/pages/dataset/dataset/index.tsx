@@ -79,7 +79,7 @@ export default function Dataset() {
 
   useEffect(() => {
     checkValue(filters);
-  }, [filters]);
+  }, [checkValue, filters]);
 
   const {
     rowSelection,

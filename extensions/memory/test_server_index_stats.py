@@ -1,6 +1,6 @@
 """The ``index_projection_stats`` MCP tool (operator stats surface).
 
-Exposes the repo's backpressure counters (``{pending, dropped, cap}``) through
+Exposes the repo's projection state and counters through
 the same auth choke point (``_guard``) as every other tool: a bad key yields
 the closed ``UNAUTHORIZED`` envelope and the repo method is never reached;
 a structured repo failure maps to its own closed envelope. No DB needed —
@@ -18,7 +18,15 @@ from extensions.memory import server as server_mod
 from extensions.memory.keyring import Keyring
 from extensions.memory.server import TOOL_ORDER, build_server
 
-_COUNTERS = {"pending": 3, "dropped": 1, "cap": 1000}
+_COUNTERS = {
+    "status": "degraded",
+    "enabled": 1,
+    "pending": 3,
+    "succeeded": 2,
+    "failed": 1,
+    "dropped": 1,
+    "cap": 1000,
+}
 
 
 class _AcceptAllResolver:
@@ -51,12 +59,12 @@ def _server_with_counters_repo(monkeypatch, resolver_cls, **build_kwargs):
     return repo, tools["index_projection_stats"]
 
 
-def test_tool_registered_last_in_canonical_order():
+def test_tools_registered_in_canonical_order():
     mcp = build_server(repo=Mock())
     names = [t.name for t in mcp._tool_manager.list_tools()]
     assert names == list(TOOL_ORDER)
-    assert names[-1] == "index_projection_stats"
     assert names.count("index_projection_stats") == 1
+    assert names[-1] == "delete_prompt_template"
 
 
 def test_tool_returns_repo_counters(monkeypatch):

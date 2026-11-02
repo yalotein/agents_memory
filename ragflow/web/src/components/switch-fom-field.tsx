@@ -60,7 +60,6 @@ export function SwitchFormField({
             <Switch
               checked={field.value}
               onCheckedChange={field.onChange}
-              aria-readonly
               className="!m-0"
             />
           </FormControl>

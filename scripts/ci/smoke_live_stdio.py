@@ -8,7 +8,7 @@ serialization, persistent API-key auth, and cross-session persistence.
 SESSION 1 and SESSION 2 are two SEPARATE stdio_client/ClientSession contexts
 (separate subprocess launches, separate connections) so SESSION 2 proves the
 data persisted to Postgres, not to in-process state. SESSION 1 also asserts the
-live tool list is EXACTLY the 20-tool surface (memory verbs first,
+live tool list is EXACTLY the 25-tool surface (memory verbs first,
 `search_corpus` last among the retrieval verbs, `list_my_teams` at the very
 end) and fails loudly on drift. A third CORPUS session drives
 the four corpus tools (`corpus_upload` / `corpus_parse` / `corpus_documents` /
@@ -89,9 +89,16 @@ import json
 import os
 import sys
 import uuid
+from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from scripts.ci.ragflow_live_preflight import dataset_list_error
 
 # investigation_id is a UUID column in agents_memory.investigation_events, so the
 # client-supplied id MUST be a valid UUID (a human slug is rejected with a
@@ -125,6 +132,11 @@ EXPECTED_TOOL_ORDER = (
     "corpus_documents",
     "search_corpus",
     "list_my_teams",
+    "index_projection_stats",
+    "list_prompt_templates",
+    "create_prompt_template",
+    "update_prompt_template",
+    "delete_prompt_template",
 )
 
 # Corpus-section env contract (mirrors extensions/memory/server.py).
@@ -159,8 +171,7 @@ TWO_KEY_MEMORY_TEXT = (
 )
 TWO_KEY_INVESTIGATION_ID = str(uuid.uuid4())
 TWO_KEY_FINDING_SUMMARY = (
-    f"two-key smoke finding {TWO_KEY_NONCE}: the team approved the qorvex "
-    "torque budget"
+    f"two-key smoke finding {TWO_KEY_NONCE}: the team approved the qorvex torque budget"
 )
 # The RAGFlow projection of remember/record_finding is best-effort on a worker
 # thread INSIDE the team session's server process (repo._project_to_index):
@@ -222,6 +233,61 @@ async def _assert_tool_order(session) -> list[str]:
     return order
 
 
+async def _prompt_template_crud(session, api_key: str) -> dict:
+    name = f"STDIO QA {uuid.uuid4().hex[:10]}"
+    template_id = None
+    try:
+        result = _check_no_error(
+            "create_prompt_template",
+            _content_to_obj(
+                await session.call_tool(
+                    "create_prompt_template",
+                    {"name": name, "prompt": "Use only supplied evidence.", "api_key": api_key},
+                )
+            ),
+        )
+        template_id = result["template_id"]
+        listed = _check_no_error(
+            "list_prompt_templates",
+            _content_to_obj(await session.call_tool("list_prompt_templates", {"api_key": api_key})),
+        )
+        if not any(row.get("template_id") == template_id for row in listed.get("templates", [])):
+            raise SystemExit("MCP prompt template was not visible after create")
+        updated = _check_no_error(
+            "update_prompt_template",
+            _content_to_obj(
+                await session.call_tool(
+                    "update_prompt_template",
+                    {
+                        "template_id": template_id,
+                        "name": name + " updated",
+                        "prompt": "Cite claims.",
+                        "api_key": api_key,
+                    },
+                )
+            ),
+        )
+        if updated.get("name") != name + " updated":
+            raise SystemExit("MCP prompt template update did not persist")
+        deleted = _check_no_error(
+            "delete_prompt_template",
+            _content_to_obj(
+                await session.call_tool(
+                    "delete_prompt_template", {"template_id": template_id, "api_key": api_key}
+                )
+            ),
+        )
+        template_id = None
+        if not deleted.get("deleted"):
+            raise SystemExit("MCP prompt template delete did not succeed")
+        return {"created_listed_updated_deleted": True, "template_id": result["template_id"]}
+    finally:
+        if template_id:
+            await session.call_tool(
+                "delete_prompt_template", {"template_id": template_id, "api_key": api_key}
+            )
+
+
 def _is_not_found_shaped(obj) -> bool:
     """The binding rejection shape: an error envelope with code NOT_FOUND."""
     return (
@@ -249,7 +315,9 @@ def _assert_degraded(label: str, obj, *, forbid_keys: tuple[str, ...]) -> None:
         )
     reason = obj.get("reason")
     if not isinstance(reason, str) or not reason.strip():
-        raise SystemExit(f"{label}: degraded envelope without a usable reason: {json.dumps(obj)[:400]}")
+        raise SystemExit(
+            f"{label}: degraded envelope without a usable reason: {json.dumps(obj)[:400]}"
+        )
     for key in forbid_keys:
         if obj.get(key):
             raise SystemExit(
@@ -316,7 +384,12 @@ def _delete_document_via_rest(dataset_id: str, document_id: str) -> dict:
     remaining = (check.json().get("data") or {}).get("docs") or []
     if remaining:
         raise SystemExit(f"cleanup: document {document_id} still present after delete")
-    return {"document_id": document_id, "dataset_id": dataset_id, "deleted": True, "verified_absent": True}
+    return {
+        "document_id": document_id,
+        "dataset_id": dataset_id,
+        "deleted": True,
+        "verified_absent": True,
+    }
 
 
 async def session1(api_key: str) -> dict:
@@ -328,6 +401,7 @@ async def session1(api_key: str) -> dict:
         await session.initialize()
 
         out["tool_order"] = await _assert_tool_order(session)
+        out["prompt_templates"] = await _prompt_template_crud(session, api_key)
 
         r = await session.call_tool(
             "start_investigation",
@@ -557,7 +631,9 @@ async def corpus_session_live(api_key: str) -> dict:
             search = _assert_corpus_success("search_corpus", _content_to_obj(r))
             results = search.get("results") or []
             if not results:
-                raise SystemExit("search_corpus: live retrieval returned 0 results for the fixture phrase")
+                raise SystemExit(
+                    "search_corpus: live retrieval returned 0 results for the fixture phrase"
+                )
             if not any(
                 CORPUS_NONCE in str(hit.get("snippet") or "")
                 or CORPUS_NONCE in str(hit.get("source_ref") or "")
@@ -609,7 +685,11 @@ async def corpus_session_live(api_key: str) -> dict:
 def _resolve_corpus_mode() -> str:
     """Pick degraded vs live for the corpus section. Fails fast (SystemExit)
     on ambiguous setups before any session touches Postgres or RAGFlow."""
-    live_requested = os.environ.get(SMOKE_LIVE_CORPUS_ENV, "").strip().lower() in {"1", "true", "yes"}
+    live_requested = os.environ.get(SMOKE_LIVE_CORPUS_ENV, "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
     key_set = bool(os.environ.get(RAGFLOW_KEY_ENV))
     if live_requested:
         if not key_set:
@@ -671,7 +751,9 @@ def _two_key_store():
     )
 
 
-def _ragflow_admin_request(method: str, path: str, **kwargs) -> dict:
+def _ragflow_admin_request(
+    method: str, path: str, *, require_dataset_list: bool = False, **kwargs
+) -> dict:
     """One authenticated RAGFlow REST call for the smoke's own probes/cleanup.
 
     Client-side, same spirit as _delete_document_via_rest: the MCP corpus
@@ -681,10 +763,10 @@ def _ragflow_admin_request(method: str, path: str, **kwargs) -> dict:
 
     base = os.environ.get(RAGFLOW_BASE_ENV, RAGFLOW_DEFAULT_BASE).rstrip("/")
     headers = {"Authorization": f"Bearer {os.environ[RAGFLOW_KEY_ENV]}"}
-    resp = httpx.request(
-        method, f"{base}/api/v1{path}", headers=headers, timeout=30, **kwargs
-    )
+    resp = httpx.request(method, f"{base}/api/v1{path}", headers=headers, timeout=30, **kwargs)
     resp.raise_for_status()
+    if require_dataset_list and (error := dataset_list_error(resp)):
+        raise RuntimeError(error)
     data = resp.json()
     if data.get("code") != 0:
         raise RuntimeError(data.get("message") or f"RAGFlow {method} {path} failed")
@@ -744,22 +826,24 @@ def _two_key_skip_reason() -> str | None:
     try:
         engine = _two_key_store()
     except RuntimeError as exc:  # DSN unresolvable (env and secrets.env)
-        return str(exc)
+        return f"local admin DSN unavailable ({type(exc).__name__})"
     try:
         with engine.connect() as conn:
             # The 0005 team tables are the section's load-bearing schema; when
             # they are absent the stack was never provisioned for teams.
             conn.execute(text("SELECT 1 FROM agents_memory.teams WHERE false"))
     except Exception as exc:  # store down, or schema not migrated
-        return f"local admin DSN unreachable or teams schema missing: {type(exc).__name__}: {exc}"
+        return f"local admin DSN unreachable or teams schema missing ({type(exc).__name__})"
     finally:
         engine.dispose()
     if not os.environ.get(RAGFLOW_KEY_ENV):
         return f"{RAGFLOW_KEY_ENV} is not exported"
     try:
-        _ragflow_admin_request("GET", "/datasets", params={"page": 1, "page_size": 1})
+        _ragflow_admin_request(
+            "GET", "/datasets", params={"page": 1, "page_size": 1}, require_dataset_list=True
+        )
     except Exception as exc:  # RAGFlow presence probe
-        return f"RAGFlow unreachable: {type(exc).__name__}: {exc}"
+        return f"RAGFlow unreachable ({type(exc).__name__})"
     return None
 
 
@@ -810,10 +894,7 @@ def _remove_two_key_membership(seed: dict) -> None:
     try:
         with engine.begin() as conn:
             conn.execute(
-                text(
-                    "DELETE FROM agents_memory.memberships "
-                    "WHERE tenant = :t AND user_id = :u"
-                ),
+                text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),
                 {"t": seed["team"], "u": seed["member"]},
             )
             # The 0006 memberships-audit trigger writes a backstop
@@ -893,7 +974,13 @@ def _cleanup_two_key(seed: dict) -> dict:
                 {"t": seed["team"]},
             )
         with engine.connect() as conn:
-            for table in ("teams", "memberships", "membership_events", "api_keys", *_TWO_KEY_TABLES):
+            for table in (
+                "teams",
+                "memberships",
+                "membership_events",
+                "api_keys",
+                *_TWO_KEY_TABLES,
+            ):
                 residue[table] = conn.execute(
                     text(f"SELECT COUNT(*) FROM agents_memory.{table} WHERE tenant = :t"),
                     {"t": seed["team"]},

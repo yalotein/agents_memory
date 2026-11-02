@@ -45,7 +45,7 @@ import omit from 'lodash/omit';
 import { useEffect, useMemo } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import {
   AutoKeywordsFormField,
   AutoQuestionsFormField,

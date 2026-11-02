@@ -22,11 +22,8 @@ const Switch = React.forwardRef<
         className,
       )}
       {...props}
-      // Own the switch id, like `SelectWithSearch` does. Radix's Slot lets
-      // child props win, so this keeps shadcn's `FormControl` from putting the
-      // form item id here — otherwise a `FormLabel` (`<label htmlFor>`) would
-      // forward its clicks to this switch, making the whole label row toggle it.
-      id={switchId}
+      // Preserve the form control id so its visible label remains associated.
+      id={props.id ?? switchId}
       ref={ref}
     >
       <SwitchPrimitives.Thumb

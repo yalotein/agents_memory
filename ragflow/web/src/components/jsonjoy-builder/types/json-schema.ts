@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 // Core definitions
 const simpleTypes = [
@@ -155,11 +155,15 @@ export function isBooleanSchema(schema: JSONSchema): schema is boolean {
   return typeof schema === 'boolean';
 }
 
-export function isObjectSchema(schema: JSONSchema): schema is ObjectJSONSchema {
-  return !isBooleanSchema(schema);
+export function isObjectSchema(
+  schema: JSONSchema | undefined,
+): schema is ObjectJSONSchema {
+  return schema !== null && typeof schema === 'object';
 }
 
-export function asObjectSchema(schema: JSONSchema): ObjectJSONSchema {
+export function asObjectSchema(
+  schema: JSONSchema | undefined,
+): ObjectJSONSchema {
   return isObjectSchema(schema) ? schema : { type: 'null' };
 }
 export function getSchemaDescription(schema: JSONSchema): string {

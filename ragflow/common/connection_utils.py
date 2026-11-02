@@ -17,6 +17,7 @@
 import os
 import queue
 import threading
+import contextvars
 from typing import Any, Callable, Coroutine, Optional, Type, Union
 import asyncio
 from functools import wraps
@@ -35,10 +36,11 @@ def timeout(seconds: float | int | str = None, attempts: int = 2, *, exception: 
         @wraps(func)
         def wrapper(*args, **kwargs):
             result_queue = queue.Queue(maxsize=1)
+            call_context = contextvars.copy_context()
 
             def target():
                 try:
-                    result = func(*args, **kwargs)
+                    result = call_context.run(func, *args, **kwargs)
                     result_queue.put(result)
                 except Exception as e:
                     result_queue.put(e)

@@ -156,13 +156,16 @@ permissions. Team-shared memory *through RAGFlow* would require building that br
 
 ## How it connects
 
-Designed seam: Layer 2 (the orchestrator) loads RAGFlow's 3 MCP tools against
-`http://127.0.0.1:9382` and feeds them to the agent — it does **not** re-wrap RAGFlow REST.
-**Reality in this checkout:** the LangGraph orchestrator body is 📐 absent (only the minimal
-`POST /agent` slice + hardening modules under `extensions/custom_services/langchain_agent/`
-exist), so nothing calls RAGFlow MCP yet — the slice recalls/persists agent memory directly via
-Postgres. Artifacts produced by agents are designed to be pushed **back** into RAGFlow datasets
-(`artifacts/<tenant_id>/<user_id>`), referenced from `interaction_events.artifact_ref`. See
+Designed seam: Layer 2 (the orchestrator) calls RAGFlow through MCP and feeds bounded results
+to the agent — it does **not** re-wrap RAGFlow REST.
+**Reality in this checkout:** the optional LangGraph mode now performs server-bound corpus
+retrieval and can call only the read-only `ragflow_retrieval` MCP tool for follow-up searches.
+Dataset ids are resolved from the authenticated tenant binding; the model cannot list datasets
+or chats, or invoke mutations. Hermetic contract tests pass, but no live MCP/RAGFlow/model
+acceptance has run, and the full Agent workflow remains partial. The default `POST /agent` path
+still recalls/persists agent memory directly via Postgres. Artifacts produced by agents are
+designed to be pushed **back** into RAGFlow datasets (`artifacts/<tenant_id>/<user_id>`),
+referenced from `interaction_events.artifact_ref`. See
 [`component-status.md`](component-status.md), [`orchestrator.md`](orchestrator.md), and
 [`memory-and-persistence.md`](memory-and-persistence.md).
 

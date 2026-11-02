@@ -21,7 +21,7 @@ import { useImportMcpServer } from '@/hooks/use-mcp-request';
 import { isEmpty } from 'lodash';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 const ServerEntrySchema = z.object({
   authorization_token: z.string().optional(),

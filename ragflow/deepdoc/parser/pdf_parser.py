@@ -15,6 +15,7 @@
 #
 
 import asyncio
+import html
 import logging
 import math
 import os
@@ -95,10 +96,15 @@ class RAGFlowPdfParser:
         logging.info("updown_cnt_mdl initialized on CPU")
         try:
             model_dir = os.path.join(get_project_base_directory(), "rag/res/deepdoc")
-            self.updown_cnt_mdl.load_model(os.path.join(model_dir, "updown_concat_xgb.model"))
+            self.updown_cnt_mdl.load_model(os.path.join(model_dir, "updown_concat_xgb.ubj"))
         except Exception:
             model_dir = snapshot_download(repo_id="InfiniFlow/text_concat_xgb_v1.0", local_dir=os.path.join(get_project_base_directory(), "rag/res/deepdoc"))
-            self.updown_cnt_mdl.load_model(os.path.join(model_dir, "updown_concat_xgb.model"))
+            model_path = os.path.join(model_dir, "updown_concat_xgb.ubj")
+            if not os.path.isfile(model_path):
+                legacy_model_path = os.path.join(model_dir, "updown_concat_xgb.model")
+                self.updown_cnt_mdl.load_model(legacy_model_path)
+                self.updown_cnt_mdl.save_model(model_path)
+            self.updown_cnt_mdl.load_model(model_path)
 
         self.page_from = 0
         self.column_num = 1
@@ -918,7 +924,10 @@ class RAGFlowPdfParser:
                     x0s.append([x])
             x0s = np.array(x0s, dtype=float)
 
-            max_try = min(4, len(bxs))
+            # KMeans cannot produce more non-empty clusters than distinct x
+            # positions. Bounding k here avoids noisy convergence warnings on
+            # common column layouts with many boxes sharing the same margin.
+            max_try = min(4, len(bxs), len(np.unique(x0s)))
             if max_try < 2:
                 max_try = 1
             best_k = 1
@@ -1288,6 +1297,148 @@ class RAGFlowPdfParser:
             b_["top"] = b["top"]
             self.boxes.pop(i)
 
+    @staticmethod
+    def _pdf_table_html_rows(table):
+        """Render pdfplumber's source cell geometry, including native spans."""
+        rows = table.rows
+        values = table.extract() or []
+        cell_boxes = [cell for row in rows for cell in row.cells if cell is not None]
+        if not rows or not cell_boxes:
+            return []
+
+        def boundaries(coords):
+            result = []
+            for value in sorted(coords):
+                if not result or abs(value - result[-1]) > 1.5:
+                    result.append(float(value))
+            return result
+
+        x_edges = boundaries([coord for cell in cell_boxes for coord in (cell[0], cell[2])])
+        y_edges = boundaries([coord for cell in cell_boxes for coord in (cell[1], cell[3])])
+
+        def nearest_edge(value, edges):
+            return min(range(len(edges)), key=lambda index: abs(edges[index] - value))
+
+        rendered_rows = []
+        for row_index, row in enumerate(rows):
+            row_values = values[row_index] if row_index < len(values) else []
+            cells = []
+            for column_index, bbox in enumerate(row.cells):
+                if bbox is None:
+                    continue
+                x0, top, x1, bottom = bbox
+                first_column = nearest_edge(x0, x_edges)
+                last_column = nearest_edge(x1, x_edges)
+                first_row = nearest_edge(top, y_edges)
+                last_row = nearest_edge(bottom, y_edges)
+                colspan = max(1, last_column - first_column)
+                rowspan = max(1, last_row - first_row)
+                value = row_values[column_index] if column_index < len(row_values) else None
+                attributes = []
+                if colspan > 1:
+                    attributes.append(f'colspan="{colspan}"')
+                if rowspan > 1:
+                    attributes.append(f'rowspan="{rowspan}"')
+                attr_text = f" {' '.join(attributes)}" if attributes else ""
+                cells.append(f"<td{attr_text}>{html.escape(value or '')}</td>")
+            if cells:
+                rendered_rows.append("<tr>" + "".join(cells) + "</tr>")
+        return rendered_rows
+
+    def _native_pdf_table_output(self, positions, boxes, return_html):
+        """Use vector cell geometry for text PDFs; keep DeepDoc as scan fallback."""
+        if not getattr(self, "pdf", None) or not positions:
+            return None
+
+        rendered_rows = []
+        rendered_text_rows = []
+        caption_text = [
+            box["text"]
+            for box in boxes
+            if TableStructureRecognizer.is_caption(box)
+        ]
+        for page_index, left, right, top, bottom in sorted(positions, key=lambda position: position[0]):
+            if not 0 <= page_index < len(self.pdf.pages):
+                return None
+            page = self.pdf.pages[page_index]
+            candidates = []
+            for table in page.find_tables():
+                x0, y0, x1, y1 = table.bbox
+                overlap_width = max(0, min(right, x1) - max(left, x0))
+                overlap_height = max(0, min(bottom, y1) - max(top, y0))
+                table_area = max(1, (x1 - x0) * (y1 - y0))
+                candidates.append((overlap_width * overlap_height / table_area, table))
+            if not candidates:
+                return None
+            overlap, table = max(candidates, key=lambda item: item[0])
+            if overlap < 0.5:
+                return None
+
+            table_values = table.extract() or []
+            x_edges = self._pdf_table_x_edges(table)
+            y_edges = self._pdf_table_y_edges(table)
+            text_cells = [value for row in table_values for value in row if value and value.strip()]
+            if len(text_cells) < 3:
+                return None
+            content = " ".join(text_cells)
+            if self._is_garbled_text(content, threshold=0.3):
+                return None
+            page_rows = self._pdf_table_html_rows(table)
+            if not page_rows:
+                return None
+            rendered_rows.extend(page_rows)
+            for row_index, row in enumerate(table.rows):
+                row_values = table_values[row_index] if row_index < len(table_values) else []
+                text_cells = []
+                for column_index, bbox in enumerate(row.cells):
+                    if bbox is None:
+                        continue
+                    value = row_values[column_index] if column_index < len(row_values) else None
+                    x0, top, x1, bottom = bbox
+                    colspan = max(1, self._nearest_pdf_table_edge(x1, x_edges) - self._nearest_pdf_table_edge(x0, x_edges))
+                    rowspan = max(1, self._nearest_pdf_table_edge(bottom, y_edges) - self._nearest_pdf_table_edge(top, y_edges))
+                    text = (value or "").strip()
+                    if colspan > 1:
+                        text += f" [merged across {colspan} columns]"
+                    if rowspan > 1:
+                        text += f" [merged across {rowspan} rows]"
+                    text_cells.append(text)
+                if text_cells:
+                    rendered_text_rows.append(" | ".join(text_cells))
+
+        if return_html and caption_text:
+            caption = f"<caption>{html.escape(' '.join(caption_text))}</caption>"
+        else:
+            caption = ""
+        if return_html:
+            return "<table>\n" + caption + "\n".join(rendered_rows) + "\n</table>"
+        return "\n".join(rendered_text_rows)
+
+    @staticmethod
+    def _pdf_table_boundaries(table, axis):
+        start_index, end_index = (0, 2) if axis == "x" else (1, 3)
+        result = []
+        for row in table.rows:
+            for cell in row.cells:
+                if cell is None:
+                    continue
+                for value in (cell[start_index], cell[end_index]):
+                    if not result or all(abs(value - existing) > 1.5 for existing in result):
+                        result.append(float(value))
+        return sorted(result)
+
+    @staticmethod
+    def _nearest_pdf_table_edge(value, edges):
+        return min(range(len(edges)), key=lambda index: abs(edges[index] - value))
+
+    @classmethod
+    def _pdf_table_x_edges(cls, table):
+        return cls._pdf_table_boundaries(table, "x")
+
+    @classmethod
+    def _pdf_table_y_edges(cls, table):
+        return cls._pdf_table_boundaries(table, "y")
+
     def _extract_table_figure(self, need_image, ZM, return_html, need_position, separate_tables_figures=False):
         tables = {}
         figures = {}
@@ -1340,7 +1491,32 @@ class RAGFlowPdfParser:
             if bxs[0]["page_number"] - bxs0[0]["page_number"] > 1:
                 continue
             mh = self.mean_height[bxs[0]["page_number"] - 1]
-            if self._y_dis(bxs0[-1], bxs[0]) > mh * 23:
+
+            previous_left = min(box["x0"] for box in bxs0)
+            previous_right = max(box["x1"] for box in bxs0)
+            next_left = min(box["x0"] for box in bxs)
+            next_right = max(box["x1"] for box in bxs)
+            horizontal_overlap = max(0, min(previous_right, next_right) - max(previous_left, next_left))
+            narrower_width = min(previous_right - previous_left, next_right - next_left)
+            if narrower_width <= 0 or horizontal_overlap / narrower_width < 0.7:
+                continue
+
+            previous_page_index = bxs0[0]["page_number"] - 1
+            next_page_index = bxs[0]["page_number"] - 1
+            if previous_page_index >= len(self.page_images) and self.page_from:
+                previous_page_index -= self.page_from
+            if next_page_index >= len(self.page_images) and self.page_from:
+                next_page_index -= self.page_from
+            if not (0 <= previous_page_index < len(self.page_images) and 0 <= next_page_index < len(self.page_images)):
+                continue
+
+            previous_page_offset = self.page_cum_height[previous_page_index]
+            next_page_offset = self.page_cum_height[next_page_index]
+            previous_bottom = max(box["bottom"] for box in bxs0) - previous_page_offset
+            next_top = min(box["top"] for box in bxs) - next_page_offset
+            page_height = self.page_images[previous_page_index].size[1] / ZM
+            page_break_gap = page_height - previous_bottom + next_top
+            if page_break_gap > mh * 23:
                 continue
             tables[k0].extend(tables[k])
             del tables[k]
@@ -1483,7 +1659,11 @@ class RAGFlowPdfParser:
             img = cropout(bxs, "table", poss)
             if img is None:
                 continue
-            res.append((img, self.tbl_det.construct_table(bxs, html=return_html, is_english=self.is_english)))
+            table_output = None
+            table_output = self._native_pdf_table_output(poss, bxs, return_html)
+            if table_output is None:
+                table_output = self.tbl_det.construct_table(bxs, html=return_html, is_english=self.is_english)
+            res.append((img, table_output))
             positions.append(poss)
 
         if separate_tables_figures:
@@ -1767,6 +1947,10 @@ class RAGFlowPdfParser:
         self._concat_downward()
         self._filter_forpages()
         tbls = self._extract_table_figure(need_image, zoomin, return_html, False)
+        # Layout analysis and OCR initially enumerate boxes by vertical
+        # position, which interleaves columns that share the same baselines.
+        # Restore page/column/reading order before serializing the final text.
+        self._final_reading_order_merge(zoomin=zoomin)
         return self.__filterout_scraps(deepcopy(self.boxes), zoomin), tbls
 
     def parse_into_bboxes(self, fnm, callback=None, zoomin=3, from_page=0, to_page=MAXIMUM_PAGE_NUMBER):

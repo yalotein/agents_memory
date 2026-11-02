@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+import re
 import sys
 import types
 
@@ -67,9 +68,12 @@ def _make_pdf_parser_stub():
     class _StubPdfParser:
         @staticmethod
         def remove_tag(text):
-            return text
+            return re.sub(r"@@[\t0-9.-]+?##", "", text)
 
     pdf_parser.RAGFlowPdfParser = _StubPdfParser
+    pdf_parser.PlainParser = _StubPdfParser
+    pdf_parser.VisionParser = _StubPdfParser
+    pdf_parser.MAXIMUM_PAGE_NUMBER = 1024
     return pdf_parser
 
 

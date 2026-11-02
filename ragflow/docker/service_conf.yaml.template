@@ -52,7 +52,7 @@ oceanbase:
   config:
     db_name: '${OCEANBASE_DOC_DBNAME:-test}'
     user: '${OCEANBASE_USER:-root@ragflow}'
-    password: '${OCEANBASE_PASSWORD:-infini_rag_flow}'
+    password: '${OCEANBASE_PASSWORD:-}'
     host: '${OCEANBASE_HOST:-oceanbase}'
     port: ${OCEANBASE_PORT:-2881}
 gaussdb:

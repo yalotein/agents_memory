@@ -56,7 +56,6 @@ SERVICE_CONFIGS = ServiceConfigs
 GAUSSDB_ENV_DEFAULTS = {
     "name": "rag_flow",
     "user": "rag_flow",
-    "password": "infini_rag_flow",
     "host": "gaussdb",
     "port": 8000,
     "schema": "public",
@@ -101,10 +100,13 @@ def _gaussdb_env_config() -> dict[str, Any]:
     # not create the application ORM connection. Keep the flat metadata fields
     # aligned with common.settings._gaussdb_env_config() so both surfaces report
     # the same connection information.
+    password = os.environ.get("GAUSSDB_METADATA_PASSWORD")
+    if not password:
+        raise ValueError("GAUSSDB_METADATA_PASSWORD must be set when DB_TYPE=gaussdb")
     return {
         "name": os.environ.get("GAUSSDB_METADATA_DBNAME", GAUSSDB_ENV_DEFAULTS["name"]),
         "user": os.environ.get("GAUSSDB_METADATA_USER", GAUSSDB_ENV_DEFAULTS["user"]),
-        "password": os.environ.get("GAUSSDB_METADATA_PASSWORD", GAUSSDB_ENV_DEFAULTS["password"]),
+        "password": password,
         "host": os.environ.get("GAUSSDB_METADATA_HOST", GAUSSDB_ENV_DEFAULTS["host"]),
         "port": _get_int_env("GAUSSDB_METADATA_PORT", GAUSSDB_ENV_DEFAULTS["port"]),
         "schema": _normalize_gaussdb_metadata_schema(os.environ.get("GAUSSDB_METADATA_SCHEMA")),

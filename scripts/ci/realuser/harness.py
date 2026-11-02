@@ -47,6 +47,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
+from scripts.ci.ragflow_live_preflight import dataset_list_error
 
 # Real-file builders live in builders.py; re-exported for scenarios (H.build_*).
 from scripts.ci.realuser.builders import build_docx, build_pdf, build_pptx  # noqa: F401
@@ -111,7 +112,8 @@ _UNMIGRATED_SQLSTATES = {"42P01", "3F000"}
 
 def preflight() -> tuple[str, str]:
     """``("ok"|"skip"|"fail", detail)``: SKIP when the live stack is absent,
-    FAIL (with the exact fix) when the store is up but not migrated."""
+    FAIL when the store is up but not migrated or a configured RAGFlow target
+    rejects dataset-list access."""
     import httpx
 
     raw = os.environ.get(APP_DSN_ENV, "")
@@ -125,7 +127,7 @@ def preflight() -> tuple[str, str]:
     except Exception as exc:
         if getattr(getattr(exc, "orig", None), "sqlstate", None) in _UNMIGRATED_SQLSTATES:
             return "fail", f"agents_memory.teams is missing (migrations not applied); {MIGRATE_HINT}"
-        return "skip", f"store unreachable: {type(exc).__name__}: {exc}"
+        return "skip", f"store unreachable ({type(exc).__name__})"
     finally:
         if engine is not None:
             engine.dispose()
@@ -133,19 +135,21 @@ def preflight() -> tuple[str, str]:
     if not key:
         return "skip", "RAGFLOW_API_KEY is not exported; the corpus legs cannot run live"
     try:
-        httpx.get(
+        response = httpx.get(
             f"{RF_BASE}/api/v1/datasets",
             headers={"Authorization": f"Bearer {key}"},
             params={"page": 1, "page_size": 1},
             timeout=10,
         )
     except Exception as exc:
-        return "skip", f"RAGFlow unreachable at {RF_BASE}: {type(exc).__name__}: {exc}"
+        return "skip", f"RAGFlow unreachable ({type(exc).__name__})"
+    if error := dataset_list_error(response):
+        return "fail", f"RAGFlow dataset-list preflight failed: {error}"
     return "ok", ""
 
 
 def skip_reason() -> str | None:
-    """Legacy SKIP-only view of :func:`preflight` (gate_team_corpus_retention)."""
+    """Legacy string-only view of :func:`preflight` for older gate callers."""
     verdict, detail = preflight()
     return None if verdict == "ok" else detail
 

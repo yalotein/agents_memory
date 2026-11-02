@@ -155,7 +155,7 @@ async def _index_search(
         return list(field_map.values())
     except Exception:
         logging.exception("structure_merge: search failed for kb=%s", kb_id)
-        return []
+        raise
 
 
 async def _index_delete(tenant_id: str, kb_id: str, condition: dict) -> None:
@@ -164,6 +164,7 @@ async def _index_delete(tenant_id: str, kb_id: str, condition: dict) -> None:
         await thread_pool_exec(settings.docStoreConn.delete, condition, index, kb_id)
     except Exception:
         logging.exception("structure_merge: delete failed for kb=%s cond=%s", kb_id, condition)
+        raise
 
 
 async def _index_insert(tenant_id: str, kb_id: str, rows: list[dict]) -> None:
@@ -178,6 +179,7 @@ async def _index_insert(tenant_id: str, kb_id: str, rows: list[dict]) -> None:
             await thread_pool_exec(insert, rows, index, kb_id)
     except Exception:
         logging.exception("structure_merge: insert failed for kb=%s", kb_id)
+        raise
 
 
 async def _refresh_index(tenant_id: str, kb_id: str) -> None:
@@ -189,6 +191,7 @@ async def _refresh_index(tenant_id: str, kb_id: str) -> None:
         await thread_pool_exec(refresh_idx, _index_name(tenant_id))
     except Exception:
         logging.exception("structure_merge: final index refresh failed for kb=%s", kb_id)
+        raise
 
 
 async def _embed_rows(embd_mdl, rows: list[dict], texts: list[str]) -> None:
@@ -288,6 +291,7 @@ async def _load_last_build_time(tenant_id: str, kb_id: str, compile_kwd: str, te
                 return float(ts)
     except Exception:
         logging.exception("structure_merge: failed to load build time for kb=%s compile=%s", kb_id, compile_kwd)
+        raise
     return None
 
 
@@ -554,7 +558,8 @@ async def _cleanup_deleted_docs(
             )
             fm = settings.docStoreConn.get_fields(res, ["id", "deleted_doc_id"]) or {}
         except Exception:
-            break
+            logging.exception("structure_merge: failed to scan deletion markers for kb=%s", kb_id)
+            return False
         if not fm:
             break
         for row in fm.values():
@@ -655,13 +660,17 @@ async def _cleanup_deleted_docs(
                     "structure_merge: failed to update doc_ids_kwd on row %s",
                     rid,
                 )
+                pass2_ok = False
+
+    if not pass2_ok:
+        return False
 
     # Markers are NOT deleted here — caller (run_structure_merge) deletes
     # them once after all (compile_kwd, template_id) pairs succeed.
     return True
 
 
-async def _consume_deletion_markers(tenant_id: str, kb_id: str) -> None:
+async def _consume_deletion_markers(tenant_id: str, kb_id: str) -> bool:
     """Remove all pending ``doc_deleted`` meta rows for *kb_id*.
 
     Called from :func:`run_structure_merge` *after* every eligible
@@ -671,7 +680,7 @@ async def _consume_deletion_markers(tenant_id: str, kb_id: str) -> None:
 
     index = _index_name(tenant_id)
     if not settings.docStoreConn.index_exist(index, kb_id):
-        return
+        return True
     offset = 0
     all_marker_ids: list[str] = []
     while True:
@@ -690,7 +699,8 @@ async def _consume_deletion_markers(tenant_id: str, kb_id: str) -> None:
             )
             fm = settings.docStoreConn.get_fields(res, ["id"]) or {}
         except Exception:
-            break
+            logging.exception("structure_merge: failed to list deletion markers for kb=%s", kb_id)
+            return False
         if not fm:
             break
         all_marker_ids.extend(row["id"] for row in fm.values() if row.get("id"))
@@ -699,6 +709,7 @@ async def _consume_deletion_markers(tenant_id: str, kb_id: str) -> None:
         offset += _PAGE_SIZE
     if all_marker_ids:
         await _index_delete(tenant_id, kb_id, {"id": all_marker_ids})
+    return True
 
 
 async def _do_build(
@@ -892,7 +903,7 @@ async def run_structure_merge(ctx: TaskContext) -> None:
             raise RuntimeError(f"Knowledge base {ctx.kb_id} not found")
     except Exception:
         logging.exception("structure_merge: failed to bind embedding model for kb=%s", ctx.kb_id)
-        progress(1.0, "Failed to bind embedding model — aborting.")
+        progress(-1.0, "Failed to bind embedding model — aborting.")
         return
 
     progress(0.0, "Scanning doc_graph rows...")
@@ -939,10 +950,11 @@ async def run_structure_merge(ctx: TaskContext) -> None:
     rebuild_all = bool(disabled_doc_ids)
     total = len(eligible)
     rebuilt = 0
+    failed = 0
     all_cleanup_ok = True
     for i, (compile_kwd, template_id, structure_kind) in enumerate(eligible):
         if ctx.has_canceled_func(ctx.id):
-            progress(1.0, f"Cancelled after {rebuilt}/{total} dataset graph(s).")
+            progress(-1.0, f"Cancelled after {rebuilt}/{total} dataset graph(s).")
             return
         progress(0.05 + 0.9 * (i / total), f"Building dataset graph {i + 1}/{total} ...")
         try:
@@ -958,21 +970,36 @@ async def run_structure_merge(ctx: TaskContext) -> None:
             )
             if not cleanup_ok:
                 all_cleanup_ok = False
+                failed += 1
             rebuilt += 1
         except Exception:
             all_cleanup_ok = False
+            failed += 1
             logging.exception("structure_merge: build failed for kb=%s compile_kwd=%s", ctx.kb_id, compile_kwd)
 
     # Bulk inserts use refresh=False; make the complete merge visible once all
     # templates have been written instead of waiting on every bulk request.
-    await _refresh_index(ctx.tenant_id, ctx.kb_id)
+    try:
+        await _refresh_index(ctx.tenant_id, ctx.kb_id)
+    except Exception:
+        failed += 1
+        all_cleanup_ok = False
+        logging.exception("structure_merge: final refresh failed for kb=%s", ctx.kb_id)
 
     # Delete pending deletion markers only after every pair has been
     # processed successfully.  If any pair had a store error the markers
     # survive so the next run retries the cleanup.
     if all_cleanup_ok:
-        await _consume_deletion_markers(ctx.tenant_id, ctx.kb_id)
+        try:
+            if not await _consume_deletion_markers(ctx.tenant_id, ctx.kb_id):
+                failed += 1
+        except Exception:
+            failed += 1
+            logging.exception("structure_merge: failed to consume deletion markers for kb=%s", ctx.kb_id)
 
+    if failed:
+        progress(-1.0, f"Build incomplete: {failed} error(s); {rebuilt}/{total} dataset graph(s) processed.")
+        return
     progress(1.0, f"Built {rebuilt}/{total} dataset graph(s).")
 
 
@@ -1006,7 +1033,8 @@ async def _collect_structure_pairs(tenant_id: str, kb_id: str) -> set[tuple[str,
             )
             field_map = settings.docStoreConn.get_fields(res, ["id", "compile_kwd", "compilation_template_ids"]) or {}
         except Exception:
-            break
+            logging.exception("structure_merge: failed to collect structure pairs for kb=%s", kb_id)
+            raise
         if not field_map:
             break
         for row in field_map.values():

@@ -16,6 +16,7 @@ live store). Without a DSN it self-skips with a clear reason.
 from __future__ import annotations
 
 import importlib
+import json as _json
 import uuid
 from typing import Any
 
@@ -35,15 +36,13 @@ except RuntimeError:
 requires_db = pytest.mark.skipif(
     _APP_URL is None,
     reason=(
-        f"{APP_DSN_ENV} not configured (env or secrets.env); set it to run the "
+        "requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN); set it to run the "
         "orchestrator slice e2e against a real Postgres"
     ),
 )
 
 app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
-jwt_verify = importlib.import_module(
-    "extensions.custom_services.langchain_agent.auth.jwt_verify"
-)
+jwt_verify = importlib.import_module("extensions.custom_services.langchain_agent.auth.jwt_verify")
 
 SUB = "sub-m6-orchestrator-e2e"
 ACCESS_TOKEN = "m6-e2e-valid-token"
@@ -99,6 +98,264 @@ def test_agent_persists_then_recalls_memory(client: TestClient) -> None:
 
 
 @requires_db
+def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise real auth/HTTP/PG path with only the provider network seams replaced."""
+    from extensions.custom_services.langchain_agent import agent_graph, ragflow_mcp
+    from extensions.memory.ragflow_index import RagflowIndex
+    from extensions.memory.recall_llm import LLMConfig
+
+    tenant = f"sub-agent-rag-{uuid.uuid4().hex[:10]}"
+    thread_id = str(uuid.uuid4())
+    index_calls: list[tuple[str, str, int]] = []
+    dataset_calls: list[str] = []
+    retrieval_calls: list[tuple[str, str]] = []
+    model_requests: list[dict[str, Any]] = []
+
+    class FakeIndex:
+        is_noop = False
+
+        def ensure_dataset(self, resolved_tenant):
+            dataset_calls.append(resolved_tenant)
+            return f"tenant-dataset-{resolved_tenant}"
+
+        def search_corpus(self, resolved_tenant, question, *, top_k):
+            index_calls.append((resolved_tenant, question, top_k))
+            return {
+                "degraded": False,
+                "results": [
+                    {
+                        "source_ref": "qa-handbook.md",
+                        "document_id": "doc-qa-1",
+                        "dataset_id": f"tenant-dataset-{resolved_tenant}",
+                        "content": "The maintenance window begins at 02:00 UTC.",
+                        "score": 0.94,
+                    }
+                ],
+            }
+
+        def upsert_memory(self, *args, **kwargs):
+            return True
+
+    fake_index = FakeIndex()
+    monkeypatch.setattr(RagflowIndex, "from_env", classmethod(lambda cls: fake_index))
+
+    class ModelResponse:
+        def __init__(self, message):
+            self.message = message
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": self.message}]}
+
+    class FakeModelClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def post(self, _url, *, headers, json):
+            assert headers["Authorization"] == "Bearer model-test-key"
+            model_requests.append(json)
+            messages = json["messages"]
+            if messages[-1].get("role") == "tool":
+                return ModelResponse(
+                    {"role": "assistant", "content": "The handbook confirms 02:00 UTC [C2]"}
+                )
+            request = _json.loads(messages[-1]["content"])
+            if request["prior_memory"]:
+                return ModelResponse(
+                    {
+                        "role": "assistant",
+                        "content": "Earlier request [M1]; handbook schedule [C1]",
+                    }
+                )
+            schema = json["tools"][0]["function"]["parameters"]
+            assert list(schema["properties"]) == ["question"]
+            return ModelResponse(
+                {
+                    "role": "assistant",
+                    "tool_calls": [
+                        {
+                            "id": "call-tenant-retrieval",
+                            "type": "function",
+                            "function": {
+                                "name": "ragflow_retrieval",
+                                "arguments": '{"question":"find maintenance details"}',
+                            },
+                        }
+                    ],
+                }
+            )
+
+    monkeypatch.setattr(
+        agent_graph,
+        "load_llm_config",
+        lambda: LLMConfig(
+            base_url="https://model.invalid/v1", api_key="model-test-key", model="test-model"
+        ),
+    )
+    monkeypatch.setattr(agent_graph.httpx, "Client", lambda **_kwargs: FakeModelClient())
+
+    def retrieve_for_dataset(dataset_id, question):
+        retrieval_calls.append((dataset_id, question))
+        return {
+            "chunks": [
+                {
+                    "dataset_id": dataset_id,
+                    "document_id": "doc-qa-2",
+                    "document_name": "maintenance-details.md",
+                    "content": "Detailed maintenance notes confirm the 02:00 UTC window.",
+                }
+            ]
+        }
+
+    monkeypatch.setattr(ragflow_mcp, "retrieve_for_dataset", retrieve_for_dataset)
+    monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "llm")
+    monkeypatch.setattr(
+        jwt_verify,
+        "verify_token",
+        lambda token: {
+            "sub": tenant,
+            "email": "qa@example.com",
+            "aud": "authenticated",
+            "role": "authenticated",
+        },
+    )
+    headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
+
+    first = client.post(
+        "/agent",
+        headers=headers,
+        json={"message": "When does the maintenance window begin?", "session_id": thread_id},
+    )
+    assert first.status_code == 200, first.text
+    first_body = first.json()
+    assert first_body["engine"] == "langgraph"
+    assert first_body["response"].endswith("[C2]")
+    assert first_body["citations"] == [
+        {
+            "reference": "C2",
+            "source_ref": "maintenance-details.md",
+            "document_id": "doc-qa-2",
+            "dataset_id": f"tenant-dataset-{tenant}",
+            "content": "Detailed maintenance notes confirm the 02:00 UTC window.",
+            "score": 0.0,
+        }
+    ]
+    assert first_body["recorded_memory_id"]
+
+    second = client.post(
+        "/agent",
+        headers=headers,
+        json={
+            "message": "Repeat the schedule and remember my earlier question.",
+            "session_id": thread_id,
+        },
+    )
+    assert second.status_code == 200, second.text
+    second_body = second.json()
+    assert [citation["reference"] for citation in second_body["citations"]] == ["M1", "C1"]
+    assert "When does the maintenance window begin?" in second_body["citations"][0]["content"]
+    assert dataset_calls == [tenant, tenant]
+    assert all(call[0] == tenant for call in index_calls)
+    assert all(call[2] == 5 for call in index_calls)
+    assert retrieval_calls == [(f"tenant-dataset-{tenant}", "find maintenance details")]
+    assert len(model_requests) == 3
+
+
+@requires_db
+@pytest.mark.parametrize(
+    ("failure", "expected_detail"),
+    [
+        ("provider", "provider is down"),
+        ("empty", "Agent returned an empty answer"),
+        ("citation", "Agent cited a corpus passage outside the retrieved evidence"),
+    ],
+)
+def test_llm_agent_failures_return_503_without_persisting_false_success(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+    expected_detail: str,
+) -> None:
+    """W29: provider/empty/citation failures stay errors and write no episode."""
+    from extensions.custom_services.langchain_agent import agent_graph
+    from extensions.memory.ragflow_index import RagflowIndex
+
+    tenant = f"sub-agent-failure-{uuid.uuid4().hex[:10]}"
+    thread_id = str(uuid.uuid4())
+    marker = f"must-not-persist-{uuid.uuid4().hex}"
+
+    class FakeIndex:
+        is_noop = False
+
+        def search_corpus(self, resolved_tenant, question, *, top_k):
+            assert resolved_tenant == tenant
+            assert question == marker
+            assert top_k == 5
+            return {
+                "degraded": False,
+                "results": [],
+            }
+
+        def upsert_memory(self, *args, **kwargs):
+            raise AssertionError("a failed response must not reach index persistence")
+
+    def controlled_reply(*_args, **_kwargs):
+        if failure == "provider":
+            raise agent_graph.AgentUnavailable("provider is down")
+        if failure == "empty":
+            return " "
+        return "unsupported answer [C2]"
+
+    monkeypatch.setattr(RagflowIndex, "from_env", classmethod(lambda cls: FakeIndex()))
+    monkeypatch.setattr(agent_graph, "_reply", controlled_reply)
+    monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "llm")
+    monkeypatch.setattr(
+        jwt_verify,
+        "verify_token",
+        lambda token: {
+            "sub": tenant,
+            "email": "failure-qa@example.com",
+            "aud": "authenticated",
+            "role": "authenticated",
+        },
+    )
+
+    response = client.post(
+        "/agent",
+        headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
+        json={"message": marker, "session_id": thread_id},
+    )
+    assert response.status_code == 503
+    assert response.json() == {"detail": expected_detail}
+    assert "recorded_memory_id" not in response.json()
+
+    engine = _sa.create_engine(
+        _APP_URL,
+        future=True,
+        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
+    )
+    try:
+        with engine.connect() as conn:
+            persisted = conn.execute(
+                _sa.text(
+                    "SELECT count(*) FROM agents_memory.memories "
+                    "WHERE tenant = :tenant AND thread_id = :thread AND content LIKE :marker"
+                ),
+                {"tenant": tenant, "thread": thread_id, "marker": f"%{marker}%"},
+            ).scalar_one()
+        assert persisted == 0
+    finally:
+        engine.dispose()
+
+
+@requires_db
 def test_agent_recall_is_scoped_to_thread(client: TestClient) -> None:
     """A different thread must NOT see this thread's memory (scope isolation)."""
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
@@ -149,7 +406,8 @@ from extensions.auth.apikey import generate_key as _generate_key
 def test_agent_persists_then_recalls_memory_via_sk_am_key(client: TestClient) -> None:
     """Same e2e contract as the JWT test, but authenticating with a Postgres sk_am_ key."""
     engine = _sa.create_engine(
-        _APP_URL, future=True,
+        _APP_URL,
+        future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )
     tenant = f"sub-skam-e2e-{uuid.uuid4().hex[:8]}"
@@ -213,7 +471,8 @@ def test_team_key_drives_agent_step_and_recalls_teammate_row(
     scope), both rows keep their authoring sub and share ONE event group —
     while /tenant and /provision-key still answer 403 for the same key."""
     engine = _sa.create_engine(
-        _APP_URL, future=True,
+        _APP_URL,
+        future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )
     team = f"team_{uuid.uuid4().hex}"
@@ -292,12 +551,18 @@ def test_team_key_drives_agent_step_and_recalls_teammate_row(
         assert {r.user_id for r in rows} == {member_a, member_b}
 
         # 4. The management routes still reject the same team key with 403.
-        assert client.get("/tenant", headers={"Authorization": f"Bearer {keys[member_a]}"}).status_code == 403
-        assert client.post(
-            "/provision-key",
-            json={},
-            headers={"Authorization": f"Bearer {keys[member_a]}"},
-        ).status_code == 403
+        assert (
+            client.get("/tenant", headers={"Authorization": f"Bearer {keys[member_a]}"}).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/provision-key",
+                json={},
+                headers={"Authorization": f"Bearer {keys[member_a]}"},
+            ).status_code
+            == 403
+        )
     finally:
         with engine.begin() as conn:
             # FK-safe projection order (mirrors scripts/ci/smoke_live_stdio.py):
@@ -360,14 +625,15 @@ def test_team_key_drives_agent_step_and_recalls_teammate_row(
             # Existence-guarded: migrations 0007/0008 may not be applied on
             # every DSN these e2e tests run against.
             for table in ("team_invites", "team_policies"):
-                if conn.execute(
-                    _sa.text("SELECT to_regclass(:rel)"),
-                    {"rel": f"agents_memory.{table}"},
-                ).scalar() is not None:
+                if (
+                    conn.execute(
+                        _sa.text("SELECT to_regclass(:rel)"),
+                        {"rel": f"agents_memory.{table}"},
+                    ).scalar()
+                    is not None
+                ):
                     conn.execute(
                         _sa.text(f"DELETE FROM agents_memory.{table} WHERE tenant = :t"),
                         {"t": team},
                     )
-            conn.execute(
-                _sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team}
-            )
+            conn.execute(_sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team})

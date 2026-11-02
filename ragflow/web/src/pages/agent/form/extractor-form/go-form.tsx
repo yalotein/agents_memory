@@ -48,7 +48,7 @@ import { Settings } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo } from 'react';
 import { useForm, useFormContext, useWatch } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { initialGoExtractorValues } from '../../constant/pipeline';
 import { useOwnerTenantId } from '../../context';
 import { useFormChangeCallback } from '../../hooks/use-form-change-callback';

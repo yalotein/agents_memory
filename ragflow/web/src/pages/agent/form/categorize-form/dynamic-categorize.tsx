@@ -31,7 +31,7 @@ import {
 } from 'react';
 import { UseFormReturn, useFieldArray, useFormContext } from 'react-hook-form';
 import { v4 as uuid } from 'uuid';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import useGraphStore from '../../store';
 import DynamicExample from './dynamic-example';
 import { CreateCategorizeFormSchema } from './use-form-schema';

@@ -127,7 +127,6 @@ export const useShowDeleteConfirm = () => {
             try {
               const ret = await onOk?.();
               resolve(ret);
-              console.info(ret);
             } catch (error) {
               reject(error);
             }

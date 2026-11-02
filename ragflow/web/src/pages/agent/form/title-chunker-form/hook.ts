@@ -138,6 +138,12 @@ function transformApiResponseToForm(
 
   return {
     method,
+    rules:
+      method === TitleChunkerMethod.Hierarchy ? hierarchyRules : groupRules,
+    hierarchy:
+      method === TitleChunkerMethod.Hierarchy
+        ? hierarchyHierarchy
+        : hierarchyGroup,
     hierarchyHierarchy,
     hierarchyGroup,
     include_heading_content: Boolean(apiData.include_heading_content),

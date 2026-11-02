@@ -22,5 +22,5 @@ export function useWatchFormChange(id?: string, form?: UseFormReturn<any>) {
 
       updateNodeForm(id, nextValues);
     }
-  }, [form?.formState.isDirty, id, updateNodeForm, values]);
+  }, [form, form?.formState.isDirty, id, updateNodeForm, values]);
 }

@@ -377,7 +377,6 @@ export const useManageMetaDataModal = (
 
   const handleSaveManage = useCallback(
     async (callback: () => void) => {
-      console.log('handleSaveManage', tableData);
       const { data: res } = await updateDocumentsMetadata({
         dataset_id: id as string,
         selector: { document_ids: documentIds },
@@ -393,7 +392,7 @@ export const useManageMetaDataModal = (
         callback();
       }
     },
-    [operations, id, t, queryClient, resetOperations, documentIds, tableData],
+    [operations, id, t, queryClient, resetOperations, documentIds],
   );
 
   // const handleSaveUpdateSingle = useCallback(

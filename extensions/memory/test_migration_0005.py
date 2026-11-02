@@ -39,8 +39,8 @@ from extensions.memory._dsn import (
     resolve_dsn,
 )
 
-# Skip the whole module cleanly if the runtime DSN is not configured, rather
-# than erroring — keeps the suite green on machines without secrets.env.
+# Skip the whole module cleanly unless the root pytest policy supplied an explicit
+# loopback QA DSN; never infer a writable test target from secrets.env.
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
 except RuntimeError:
@@ -52,11 +52,11 @@ except RuntimeError:
     _MIGRATE_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason=f"{APP_DSN_ENV} not configured (env or secrets.env)"
+    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
 requires_migrate_db = pytest.mark.skipif(
     _MIGRATE_URL is None,
-    reason=f"{MIGRATE_DSN_ENV} not configured (env or secrets.env)",
+    reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)",
 )
 
 TRIGGER_MESSAGE = "shared-scope key rejected"

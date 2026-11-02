@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urljoin, urlparse
-from xml.etree import ElementTree as ET
+from xml.etree.ElementTree import ParseError
 
 import regex
 import requests
@@ -27,6 +27,7 @@ from common.data_source.models import (
     SecondsSinceUnixEpoch,
     SlimDocument,
 )
+from common.safe_xml import fromstring as safe_xml_fromstring
 from common.ssrf_guard import assert_url_is_safe
 from common.ssrf_guard import pin_dns as _pin_dns
 
@@ -391,8 +392,8 @@ class SitemapConnector(LoadConnector, PollConnector, SlimConnectorWithPermSync):
             return
 
         try:
-            root = ET.fromstring(content)
-        except ET.ParseError as exc:
+            root = safe_xml_fromstring(content, max_bytes=_MAX_RESPONSE_BYTES)
+        except ParseError as exc:
             raise ValueError(f"Failed to parse sitemap XML from {sitemap_url!r}: {exc}") from exc
 
         tag = root.tag.lower()

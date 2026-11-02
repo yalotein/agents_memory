@@ -1,4 +1,5 @@
 import { FileUploadProps } from '@/components/file-upload';
+import { UploadResponseDataType } from '@/interfaces/database/chat';
 import {
   useGetChatSearchParams,
   useUploadAndParseFile,
@@ -9,8 +10,10 @@ import { useSetConversation } from './use-set-conversation';
 
 export function useUploadFile() {
   const { uploadAndParseFile, loading, cancel } = useUploadAndParseFile();
-  const [currentFiles, setCurrentFiles] = useState<Record<string, any>[]>([]);
-  const [fileMap, setFileMap] = useState<Map<File, Record<string, any>>>(
+  const [currentFiles, setCurrentFiles] = useState<UploadResponseDataType[]>(
+    [],
+  );
+  const [fileMap, setFileMap] = useState<Map<File, UploadResponseDataType>>(
     new Map(),
   );
   const { setConversation } = useSetConversation();
@@ -35,7 +38,7 @@ export function useUploadFile() {
             conversationId,
           });
           if (ret?.code === 0) {
-            const data = ret.data;
+            const data = ret.data as UploadResponseDataType;
             setCurrentFiles((list) => [...list, data]);
             setFileMap((map) => {
               map.set(file, data);
@@ -87,9 +90,9 @@ export function useUploadFile() {
         cancel();
         return;
       }
-      const id = fileMap.get(file);
+      const id = fileMap.get(file)?.id;
       if (id) {
-        setCurrentFiles((list) => list.filter((item) => item !== id));
+        setCurrentFiles((list) => list.filter((item) => item.id !== id));
       }
     },
     [cancel, fileMap, loading],

@@ -8,7 +8,7 @@ import { pick } from 'lodash';
 import { useCallback, useEffect, useState } from 'react';
 import { UseFormReturn } from 'react-hook-form';
 import { useParams, useSearchParams } from 'react-router';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { formSchema } from './form-schema';
 
 // The value that does not need to be displayed in the analysis method Select
@@ -42,6 +42,7 @@ export const useFetchKnowledgeConfigurationOnMount = (
       ...pick({ ...knowledgeDetails, parser_config: parser_config }, [
         'description',
         'name',
+        'parse_type',
         'permission',
         'language',
         'parser_config',

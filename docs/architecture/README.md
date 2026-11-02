@@ -6,8 +6,9 @@ point here; keep the depth in these files, not in the agent-instruction files.
 
 > **Read [`component-status.md`](component-status.md) first.** This repo is a *partial snapshot*
 > of a larger design: a lot of the system is described in the design docs but the code is **not
-> vendored in this checkout** (the LangGraph orchestrator, the Vue frontend, the `extensions/a2a/`
-> server package). The status matrix tells you what is real vs. aspirational so you don't go looking
+> vendored in this checkout** (the full multi-agent LangGraph brain, the Vue frontend, the
+> `extensions/a2a/` server package). A partial `/agent` memory/corpus path exists under
+> `extensions/custom_services/langchain_agent/`. The status matrix tells you what is real vs. aspirational so you don't go looking
 > for files that aren't here.
 
 ## What this project is (one paragraph)
@@ -36,8 +37,8 @@ stack (the Pigsty-hosted Supabase, reached over its Kong gateway using `SUPABASE
         │ Layer 2 — LangGraph/LangChain orchestrator  (OWNS MEMORY)    │
         │   • checkpointer (short-term)  • store (long-term)           │
         │   • interaction_events (audit) • query opt + vector cache    │
-        │   ⚠ LangGraph brain design-only — code not vendored here     │
-        │   auth seam + M6 /agent slice real: custom_services/langchain_agent│
+        │   ⚠ Full multi-agent brain remains incomplete                │
+        │   partial /agent memory/corpus path: custom_services/langchain_agent│
         └───────┬───────────────────────────────────────┬────────────┘
                 │ MCP tools (:9382)                       │ HTTPS (Kong gateway)
                 ▼                                         ▼

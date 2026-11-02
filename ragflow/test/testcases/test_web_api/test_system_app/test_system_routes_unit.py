@@ -14,6 +14,7 @@
 #  limitations under the License.
 #
 
+import asyncio
 import importlib.util
 import sys
 from pathlib import Path
@@ -41,6 +42,8 @@ class _ExprField:
 class _DummyAPITokenModel:
     tenant_id = _ExprField("tenant_id")
     token = _ExprField("token")
+    dialog_id = _ExprField("dialog_id")
+    source = _ExprField("source")
 
 
 @pytest.fixture(scope="session")
@@ -153,7 +156,22 @@ def _load_system_module(monkeypatch):
 
     quart_mod = ModuleType("quart")
     quart_mod.jsonify = lambda payload: payload
+    quart_mod.request = SimpleNamespace(get_json=lambda **_kwargs: _async_json({"dialog_id": "chat-1"}))
     monkeypatch.setitem(sys.modules, "quart", quart_mod)
+
+    constants_mod = ModuleType("common.constants")
+    constants_mod.StatusEnum = SimpleNamespace(VALID=SimpleNamespace(value="1"))
+    monkeypatch.setitem(sys.modules, "common.constants", constants_mod)
+
+    dialog_service_mod = ModuleType("api.db.services.dialog_service")
+    dialog_service_mod.DialogService = SimpleNamespace(get_by_id=lambda _id: (True, SimpleNamespace(tenant_id="tenant-1", status="1")))
+    monkeypatch.setitem(sys.modules, "api.db.services.dialog_service", dialog_service_mod)
+
+    search_service_mod = ModuleType("api.db.services.search_service")
+    search_service_mod.SearchService = SimpleNamespace(
+        query=lambda **_kwargs: [SimpleNamespace(status="1")]
+    )
+    monkeypatch.setitem(sys.modules, "api.db.services.search_service", search_service_mod)
 
     module_path = repo_root / "api" / "apps" / "restful_apis" / "system_api.py"
     spec = importlib.util.spec_from_file_location("test_system_routes_unit_module", module_path)
@@ -162,6 +180,10 @@ def _load_system_module(monkeypatch):
     monkeypatch.setitem(sys.modules, "test_system_routes_unit_module", module)
     spec.loader.exec_module(module)
     return module
+
+
+async def _async_json(value):
+    return value
 
 
 @pytest.mark.p2
@@ -232,3 +254,49 @@ def test_gaussdb_status_route_unit(monkeypatch):
 
     assert res["code"] == 0
     assert res["data"]["status"] == "alive"
+
+
+@pytest.mark.p1
+def test_create_chat_scoped_beta_token_unit(monkeypatch):
+    module = _load_system_module(monkeypatch)
+    saved = {}
+    monkeypatch.setattr(module.APITokenService, "save", lambda **kwargs: saved.update(kwargs) or True)
+
+    result = asyncio.run(module.new_token())
+
+    assert result["code"] == 0
+    assert saved["dialog_id"] == "chat-1"
+    assert saved["source"] == "dialog"
+    assert result["data"]["dialog_id"] == "chat-1"
+
+
+@pytest.mark.p1
+def test_reject_chat_scoped_beta_token_for_foreign_chat_unit(monkeypatch):
+    module = _load_system_module(monkeypatch)
+    monkeypatch.setattr(
+        module.DialogService,
+        "get_by_id",
+        lambda _id: (True, SimpleNamespace(tenant_id="another-tenant", status="1")),
+    )
+    saved = []
+    monkeypatch.setattr(module.APITokenService, "save", lambda **kwargs: saved.append(kwargs) or True)
+
+    result = asyncio.run(module.new_token())
+
+    assert result["code"] != 0
+    assert saved == []
+
+
+@pytest.mark.p1
+def test_create_search_scoped_beta_token_unit(monkeypatch):
+    module = _load_system_module(monkeypatch)
+    monkeypatch.setattr(module.request, "get_json", lambda **_kwargs: _async_json({"search_id": "search-1"}))
+    saved = {}
+    monkeypatch.setattr(module.APITokenService, "save", lambda **kwargs: saved.update(kwargs) or True)
+
+    result = asyncio.run(module.new_token())
+
+    assert result["code"] == 0
+    assert saved["dialog_id"] == "search-1"
+    assert saved["source"] == "search"
+    assert result["data"]["source"] == "search"

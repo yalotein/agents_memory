@@ -5,6 +5,10 @@ set -e
 echo "Start RAGFlow cluster, version: "
 cat /ragflow/VERSION
 
+# Keep the RSA transport key deployment-local. The matching public key is
+# served by the API, so no ignored developer PEM needs to enter the image.
+python -c 'from api.utils.crypt import ensure_private_key; ensure_private_key()'
+
 # -----------------------------------------------------------------------------
 # Usage and command-line argument parsing
 # -----------------------------------------------------------------------------

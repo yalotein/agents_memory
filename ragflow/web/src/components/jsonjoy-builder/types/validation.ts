@@ -1,4 +1,4 @@
-import z from 'zod';
+import z from 'zod/v3';
 import type { Translation } from '../i18n/translation-keys';
 import { baseSchema, type JSONSchema } from './json-schema';
 
@@ -11,10 +11,21 @@ function refineRangeConsistency(
   if (min !== undefined && max !== undefined && min > max) {
     return false;
   }
-  if (isMinExclusive && isMaxExclusive && max - min < 2) {
+  if (
+    min !== undefined &&
+    max !== undefined &&
+    isMinExclusive &&
+    isMaxExclusive &&
+    max - min < 2
+  ) {
     return false;
   }
-  if ((isMinExclusive || isMaxExclusive) && max - min < 1) {
+  if (
+    min !== undefined &&
+    max !== undefined &&
+    (isMinExclusive || isMaxExclusive) &&
+    max - min < 1
+  ) {
     return false;
   }
   return true;
@@ -200,7 +211,7 @@ export function getTypeValidation(type: string, t: Translation) {
 
 export interface TypeValidationResult {
   success: boolean;
-  errors?: z.core.$ZodIssue[];
+  errors?: z.ZodIssue[];
 }
 
 export function validateSchemaByType(
@@ -255,7 +266,7 @@ export function buildValidationTree(
                 code: 'custom',
                 message: t.validatorErrorSchemaValidation,
                 path: [],
-              } as unknown as z.core.$ZodIssue,
+              },
             ],
           };
 
@@ -273,7 +284,7 @@ export function buildValidationTree(
 
   // schema is an object-shaped JSONSchema
   const sch = schema as Record<string, unknown>;
-  const currentType = deriveType(sch);
+  const currentType = deriveType(sch) ?? '';
 
   const validation = validateSchemaByType(schema, currentType, t);
 

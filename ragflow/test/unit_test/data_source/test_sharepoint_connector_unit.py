@@ -219,7 +219,7 @@ def test_load_from_checkpoint_walks_libraries_and_downloads():
     assert by_id["drv-A:f1"].blob == b"hello sharepoint"
     assert by_id["drv-A:f1"].extension == ".txt"
     assert by_id["drv-A:f1"].size_bytes == 16
-    assert by_id["drv-A:f1"].source == "sharepoint"
+    assert by_id["drv-A:f1"].source == sharepoint_connector.DocumentSource.SHAREPOINT
     assert by_id["drv-A:f1"].metadata["drive"] == "Documents"
     assert by_id["drv-A:f1"].metadata["drive_id"] == "drv-A"
     assert by_id["drv-A:f1"].metadata["drive_item_id"] == "f1"

@@ -1,0 +1,340 @@
+# Platform foundation deployment
+
+Execution plan: [deep-test execution](../plans/2026-10-13-deep-test-execution.md).
+This deploys the platform API, investigation workbench and private Postgres.
+It does not deploy or certify the entire RAGFlow feature set. Current release
+acceptance remains incomplete; do not call this a full-stack release.
+
+## Initialize and run
+
+From the repository root, with Python 3.13, Node.js 18.20.4 or newer, and
+Docker Compose 2.17.0 or newer (the `up --wait --wait-timeout` options are
+required):
+
+```bash
+cd ragflow/web
+npm ci
+npm run build
+cd ../..
+python scripts/platform_deploy.py init
+python scripts/platform_deploy.py check
+python scripts/platform_deploy.py up
+python scripts/platform_deploy.py status
+```
+
+The build places the production UI at `ragflow/web/dist`; the platform image
+packages that artifact for the gateway. The Compose project starts the API,
+private Postgres, and same-origin Web gateway. The UI defaults to
+`http://127.0.0.1:18081`; the API remains on loopback port 18080. The gateway
+proxies platform and RAGFlow requests while forwarding only the caller's
+credentials. It does not inject operator keys. These defaults are for local
+acceptance; remote access requires an explicitly configured private ingress
+(for example, a Tailscale Serve endpoint) and separate remote-client checks.
+
+The optional Supabase JWT/login plane is disabled unless the platform container
+receives both `AM_PLATFORM_SUPABASE_URL` and `SUPABASE_ANON_KEY`. Set the URL to
+an address reachable from inside the Compose network; when reusing a host
+Supabase gateway published on port 8000, use
+`AM_PLATFORM_SUPABASE_URL=http://host.docker.internal:8000`. Keep the anon key
+in the ignored `secrets.env`. PostgreSQL-native `sk_am_` authentication remains
+available without Supabase configuration.
+
+`init` preserves existing `secrets.env` contents and appends only missing
+`AM_POSTGRES_PASSWORD`, `AM_APP_PASSWORD` and `AM_MIGRATE_PASSWORD`. Values
+are generated, URL-safe, never printed, and the file is mode 0600. Repeating
+initialization leaves existing credentials unchanged. Weak pre-existing values
+and symlinked secret files are rejected before writing.
+
+The [Compose file](../../docker-compose.platform.yml) initializes roles/schema,
+runs the packaged SQL migrations as `am_migrate`, then starts the non-root
+platform process as `am_app`. Postgres has no host port. The platform defaults
+to loopback host port 18080, with configurable `AM_PLATFORM_BIND` and
+`AM_PLATFORM_PORT`; the gateway defaults to loopback port 18081 and can be
+configured with `AM_GATEWAY_BIND` and `AM_GATEWAY_PORT`. Keep both bound to
+loopback unless a private authenticated ingress is configured. The platform
+image uses [hashed runtime pins](../../requirements.platform.lock).
+
+### Private remote browser access with Tailscale Serve
+
+Use this only after the exact candidate has passed its technical acceptance.
+The server and the browser device must be signed in to the same authorized
+tailnet, and the tailnet ACL must allow the intended user to reach this node.
+This publishes the gateway to that tailnet over HTTPS; it does not make the
+site public. Do not use `tailscale funnel` for this deployment.
+
+The commands below assume the default gateway port, 18081. If
+`AM_GATEWAY_PORT` is set, use that configured port consistently:
+
+```bash
+gateway_port=${AM_GATEWAY_PORT:-18081}
+curl -fsS "http://127.0.0.1:$gateway_port/ready" >/dev/null
+```
+
+Then, on the server, create the private ingress and inspect its assigned URL:
+
+```bash
+gateway_port=${AM_GATEWAY_PORT:-18081}
+sudo tailscale serve --bg "http://127.0.0.1:$gateway_port"
+tailscale serve status
+tailscale status
+```
+
+Open the HTTPS hostname shown for this server from a browser device connected
+to the same tailnet. Verify login and an authenticated read before handing the
+URL to the owner. Keep Postgres and the platform API on loopback; Serve should
+target the Web gateway only. Do not configure Serve until the candidate is
+accepted, since that would make the application reachable to tailnet users.
+
+To remove this node's Serve configuration after stopping an isolated
+acceptance deployment, use `sudo tailscale serve reset` only when the node has
+no other Serve services. On a shared node, remove only the entry created for
+this application and preserve unrelated Serve configuration. Inspect
+`tailscale serve status` before and after cleanup. Never remove or stop other
+tailnet services as part of platform cleanup.
+
+Remote acceptance still requires testing the HTTPS hostname from a separate
+tailnet client, including authentication, persistence, and the supported Web
+flows. A successful local health check or Serve status alone is not acceptance.
+
+The deployment helper uses Compose project `agents-memory-platform` by default.
+For a parallel or isolated deployment on the same Docker host, choose a unique
+lowercase project name and unused loopback ports before `init`/`up`, for example:
+
+```bash
+export AM_COMPOSE_PROJECT_NAME=agents-memory-qa
+export AM_PLATFORM_PORT=18480
+export AM_GATEWAY_PORT=18481
+```
+
+Keep the same `AM_COMPOSE_PROJECT_NAME` and port settings for `status` and
+`down`; a different project name addresses a different stack and volume. The
+`up` action waits up to three minutes for Compose health checks before it
+returns successfully.
+
+`/health` is process liveness. `/ready` verifies the necessary database tables
+using the runtime role. Neither claims RAGFlow/model/parser readiness.
+
+## Workbench
+
+The platform serves `/workbench`, with personal/team API-key authentication.
+The browser transport exposes `/memory/tools` and `/memory/tools/{name}` over
+the same guarded tools as stdio MCP. A request must use its own bearer key;
+operator aliases and body-supplied credentials are rejected. Keys remain in tab
+memory, not localStorage. JSON request size is bounded to 16 MiB, and the
+browser file chooser accepts at most 10 MiB.
+
+The current workbench provides investigation, findings, ruled-out directions,
+provenance, general memory, corpus tools and team discovery, plus team creation,
+membership/invitation management, key management, retention-policy forms, and an
+optional Agents section for configured A2A peers. A2A peer URLs, per-caller
+credentials, allowed actions, and allowed user/team scopes are supplied to the
+platform through the private `AM_A2A_WEB_PEERS_JSON` environment variable. Use
+HTTPS for remote peers; plain HTTP is accepted only for loopback test agents.
+Peer credentials stay server-side. The authenticated Workbench shows the peer's
+skill list, executes allowlisted calls, and displays the request/trace IDs and
+peer result. For example, the private env file can contain:
+
+```json
+[
+  {
+    "id": "research",
+    "name": "Research agent",
+    "base_url": "https://agent.example.com",
+    "agent_id": "agent_research",
+    "api_key": "<caller key issued to agent_web>",
+    "allowed_actions": ["health_check", "ask_peer"],
+    "allowed_tenants": ["<tenant UUID>"],
+    "allowed_users": []
+  }
+]
+```
+
+The A2A peer must recognize the configured `A2A_WEB_CALLER_ID` (default
+`agent_web`) and permit its key and actions in its own inbound ACL. Calls that
+the peer rejects as unauthorized or forbidden are shown as failed results with
+their peer HTTP status and trace ID; peer response bodies and credentials are
+not copied into the UI.
+
+A private same-origin gateway serves the built RAGFlow frontend and the workbench;
+complete account UX, cross-plane identity/ACL integration and release tests remain
+pending. Do not present it as complete owner acceptance yet.
+
+Corpus operations require a configured external RAGFlow and actual provider
+access. `AM_PLATFORM_RAGFLOW_URL` selects its URL; `RAGFLOW_API_KEY` is optional
+only for memory-only operation. Unconfigured corpus operations report degradation
+rather than fabricated retrieval. The private foundation database is distinct
+from pre-existing operator databases.
+
+The optional LangGraph agent also uses RAGFlow MCP for model-directed follow-up
+retrieval. `AM_PLATFORM_RAGFLOW_MCP_URL` overrides its default
+`http://host.docker.internal:9382/mcp` endpoint. The model only receives a
+read-only retrieval tool; the server resolves the authenticated tenant's bound
+dataset and fixes page/result limits, so the model cannot choose dataset IDs or
+invoke dataset/chat mutations. The platform uses the existing server-side
+`RAGFLOW_API_KEY`. Keep the MCP endpoint private and reachable only from the
+platform service. Live MCP/model acceptance remains pending.
+
+## Database backup and clean-target restore (partial coverage)
+
+This procedure covers only the platform PostgreSQL database. A dump contains
+investigation and memory content and must be stored with restrictive permissions
+and encrypted off-host by the operator. It does not back up RAGFlow documents,
+object storage, search indexes, service credentials, or configuration, and it
+does not provide scheduled backup or point-in-time recovery. The complete D05
+acceptance therefore remains open.
+
+On the source deployment, write a PostgreSQL custom-format dump outside the
+repository, using a private backup directory:
+
+```bash
+set -euo pipefail
+umask 077
+backup_dir=/secure/backup/location
+mkdir -p -- "$backup_dir"
+backup_file="$backup_dir/agents-memory-$(date -u +%Y%m%dT%H%M%SZ).dump"
+if [[ -e "$backup_file" || -L "$backup_file" ]]; then
+  echo "Backup path already exists; choose another timestamp or location" >&2
+  exit 1
+fi
+backup_tmp=$(mktemp "$backup_dir/.agents-memory-backup.XXXXXXXXXX")
+trap 'rm -f -- "$backup_tmp"' EXIT
+# Match this to the source deployment's AM_COMPOSE_PROJECT_NAME. The default
+# applies only when the source deployment uses the helper's default project.
+source_project=${AM_COMPOSE_PROJECT_NAME:-agents-memory-platform}
+if ! docker compose --project-name "$source_project" \
+  --env-file secrets.env -f docker-compose.platform.yml \
+  exec -T postgres pg_dump -U am_admin -Fc agents_memory > "$backup_tmp"; then
+  echo "pg_dump failed; temporary dump will be removed" >&2
+  exit 1
+fi
+if [[ ! -s "$backup_tmp" ]]; then
+  echo "pg_dump produced an empty dump; refusing to publish it" >&2
+  exit 1
+fi
+# Refuse replacement even if another process created the final path after the
+# earlier check. GNU mv -T -n is a same-directory, no-clobber rename here.
+if ! mv -T -n -- "$backup_tmp" "$backup_file"; then
+  echo "Could not publish the backup; temporary dump will be removed" >&2
+  exit 1
+fi
+if [[ -e "$backup_tmp" || -L "$backup_tmp" ]]; then
+  echo "Backup path appeared concurrently; existing file was preserved" >&2
+  exit 1
+fi
+trap - EXIT
+sha256sum "$backup_file"
+```
+
+To restore into a **separate fresh deployment**, first clone the repo on the
+target host and run `python scripts/platform_deploy.py init` there to create
+independent database credentials. Copy the dump securely to that host. Work from
+the target repo root and set `backup_file` in the commands below to the exact
+verified path of that copied dump. Choose a unique Compose project name. On the
+same host as another deployment, select unused loopback ports and export
+`AM_PLATFORM_PORT`/`AM_GATEWAY_PORT` before running Compose; the example below
+uses the defaults. Start only the target Postgres first, then replace its empty
+database from the dump. Record the source `sha256sum` output separately and
+convey it to the target through a trusted channel; the target checks this digest
+before starting Postgres or running any destructive restore command.
+
+```bash
+set -euo pipefail
+backup_file=/secure/restore/location/agents-memory-YYYYMMDDTHHMMSSZ.dump
+backup_sha256=PASTE_SOURCE_SHA256_HERE
+project=REPLACE_WITH_UNIQUE_PROJECT_NAME
+if [[ ! "$backup_sha256" =~ ^[[:xdigit:]]{64}$ ]]; then
+  echo "Set backup_sha256 to the 64-digit source checksum" >&2
+  exit 1
+fi
+if [[ "$project" == *REPLACE* || ! "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+  echo "Set project to a unique lowercase Compose project name" >&2
+  exit 1
+fi
+if ! printf '%s  %s\n' "$backup_sha256" "$backup_file" | \
+  sha256sum --check --status; then
+  echo "Backup checksum verification failed; refusing restore" >&2
+  exit 1
+fi
+# Inspect Docker's read-only inventory before starting or changing anything.
+# Compose labels catch stopped and running project resources; the exact volume
+# check also catches an unlabeled volume that would collide with this DB volume.
+target_volume="${project}_platform_data"
+existing_containers=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+if [[ -n "$existing_containers" ]]; then
+  echo "Compose project already has containers; choose another project name" >&2
+  exit 1
+fi
+existing_project_volumes=$(docker volume ls -q \
+  --filter "label=com.docker.compose.project=$project")
+if [[ -n "$existing_project_volumes" ]]; then
+  echo "Compose project already has volumes; choose another project name" >&2
+  exit 1
+fi
+all_volume_names=$(docker volume ls --format '{{.Name}}')
+while IFS= read -r existing_volume; do
+  if [[ "$existing_volume" == "$target_volume" ]]; then
+    echo "Target database volume already exists; choose another project name" >&2
+    exit 1
+  fi
+done <<< "$all_volume_names"
+docker compose --project-name "$project" --env-file secrets.env \
+  -f docker-compose.platform.yml up -d --wait --wait-timeout 180 postgres
+docker compose --project-name "$project" --env-file secrets.env \
+  -f docker-compose.platform.yml exec -T postgres \
+  dropdb --maintenance-db=postgres --if-exists -U am_admin agents_memory
+docker compose --project-name "$project" --env-file secrets.env \
+  -f docker-compose.platform.yml exec -T postgres \
+  createdb --maintenance-db=postgres -U am_admin --owner=am_admin agents_memory
+cat "$backup_file" | docker compose --project-name "$project" \
+  --env-file secrets.env -f docker-compose.platform.yml exec -T postgres \
+  pg_restore --exit-on-error -U am_admin -d agents_memory
+docker compose --project-name "$project" --env-file secrets.env \
+  -f docker-compose.platform.yml up -d --build --wait --wait-timeout 180
+platform_port=${AM_PLATFORM_PORT:-18080}
+gateway_port=${AM_GATEWAY_PORT:-18081}
+curl -fsS "http://127.0.0.1:$platform_port/ready" >/dev/null
+curl -fsS "http://127.0.0.1:$gateway_port/ready" >/dev/null
+docker compose --project-name "$project" --env-file secrets.env \
+  -f docker-compose.platform.yml ps
+```
+
+Before switching users to the target, check `/ready`, authenticate with a key
+that was valid in the source, and verify a known investigation and finding.
+Keep the source untouched until the target is validated. The tested flow in the
+[database restore report](../../in-depth%20test/results/2026-10-14-platform-db-restore.md)
+used two independent projects/volumes and different random database passwords.
+Restoring files/indexes and testing an operator-managed encrypted off-host
+backup remain outstanding.
+
+## Stop and retain data
+
+```bash
+python scripts/platform_deploy.py down
+```
+
+This removes the deployment containers/network and preserves the named data
+volume. Do not use volume-removal flags for ordinary shutdown. Password changes
+after first initialization require a separate coordinated role-rotation procedure;
+editing env values alone does not reset an existing database volume.
+
+## Tenant model diagnostics
+
+`scripts/check_tenant_models.py --tenant <id>` checks only the requested tenant,
+including scoped Docmind diagnostics. An unknown tenant is a failure. Omitting
+the flag retains all-tenant reporting; repair remains explicit `--fix`. Missing
+Postgres host/port/user/database fields use the documented local defaults.
+
+## Optional model-backed agent
+
+Install the `agent` extra for the LangGraph mode (`pip install ".[agent]"`).
+The platform image includes this extra. Default `AM_AGENT_MODE=memory` runs the
+existing deterministic memory slice. Explicit `AM_AGENT_MODE=llm` selects the
+recall/respond/persist graph. Configure `AM_AGENT_API_KEY`, `AM_AGENT_BASE_URL`
+and `AGENTS_MEMORY_AGENT_MODEL` in git-ignored `secrets.env` to opt into provider
+calls. Existing root provider keys are not forwarded by default. These calls
+can incur provider charges. Real-provider acceptance is still pending.
+
+The graph validates citation indices against recalled memory and returns 503
+when provider configuration or execution fails. It does not substitute a
+successful echo for a failed model call. Corpus/tool integration and durable
+graph checkpoints are not certified by this minimal graph.

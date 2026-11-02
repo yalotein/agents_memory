@@ -33,6 +33,7 @@ export enum MessageEventType {
   Message = 'message',
   MessageEnd = 'message_end',
   WorkflowFinished = 'workflow_finished',
+  WorkflowCancelled = 'workflow_cancelled',
   UserInputs = 'user_inputs',
   WaitingForUser = 'waiting_for_user',
   NodeLogs = 'node_logs',
@@ -157,6 +158,11 @@ export const useSendMessageBySSE = (url: string) => {
     ): Promise<{ response: Response; data: ResponseType } | undefined> => {
       initializeSseRef();
       try {
+        // A new chat turn owns a fresh event list. Keeping the previous
+        // turn's UserInputs frame until the delayed reset can make a fast
+        // UserFillUp submission reuse stale input/message state while the
+        // resumed answer is streaming.
+        setAnswerList([]);
         setDone(false);
         const response = await fetch(url, {
           method: 'POST',
@@ -217,7 +223,6 @@ export const useSendMessageBySSE = (url: string) => {
             }
             const { done, value } = x;
             if (done) {
-              console.log('agent chat sse reader done');
               break;
             }
 
@@ -237,11 +242,9 @@ export const useSendMessageBySSE = (url: string) => {
               // `data: [DONE]` payload is caught and the stream
               // loop is terminated.
               if (payload === '[DONE]') {
-                console.log('agent chat sse done sentinel');
                 break;
               }
               const val = normalizeAgentEvent(JSON.parse(payload));
-              console.log('agent chat sse event', val);
 
               if (typeof val?.code === 'number' && val.code !== 0) {
                 message.error(val.message);
@@ -259,7 +262,7 @@ export const useSendMessageBySSE = (url: string) => {
           }
         } catch (e) {
           if (e instanceof DOMException && e.name === 'AbortError') {
-            console.log('Request was aborted by user or logic.');
+            // Abort is expected when the user or component cancels the request.
           } else {
             throw e;
           }

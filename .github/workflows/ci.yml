@@ -31,6 +31,21 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev]"
 
+      - name: Build and smoke-install the vendored RAGFlow Python SDK
+        run: |
+          python -m pip install --upgrade build
+          python -m build --wheel --sdist --outdir "$RUNNER_TEMP/ragflow-sdk-dist" ./ragflow/sdk/python
+          python -m pip install --target "$RUNNER_TEMP/ragflow-sdk-install" "$RUNNER_TEMP/ragflow-sdk-dist/"*.whl
+          PYTHONPATH="$RUNNER_TEMP/ragflow-sdk-install" python - <<'PY'
+          import importlib.metadata
+          from ragflow_sdk import RAGFlow
+
+          assert importlib.metadata.version("ragflow-sdk") == "0.27.2"
+          assert callable(RAGFlow.list_datasets)
+          assert callable(RAGFlow.create_dataset)
+          assert callable(RAGFlow.delete_datasets)
+          PY
+
       - name: Ruff (lint only, no auto-fix)
         run: ruff check .
 
@@ -42,7 +57,7 @@ jobs:
         # credential-endpoint tests (extensions/custom_services/langchain_agent).
         run: pytest --collect-only -q
 
-      - name: Pytest (unit, excluding e2e) + coverage floor
+      - name: Pytest (unit, excluding live e2e/RAGFlow integrations) + coverage floor
         # --cov=extensions measures the shipped source tree; vendored ragflow/
         # sits outside extensions/ so it is excluded by construction, and the
         # [tool.coverage.run] omit list in pyproject.toml narrows the
@@ -52,8 +67,9 @@ jobs:
         # selection) — raise it as coverage grows
         # (docs/issues/2026-09-29-test-suite-hygiene.md). Flags live
         # here, not in pyproject addopts, so the targeted jobs below don't
-        # inherit the fail-under gate.
-        run: pytest -q -m "not e2e" --cov=extensions --cov-report=term --cov-fail-under=46
+        # inherit the fail-under gate. Live integrations require dedicated QA
+        # services and explicit opt-in; ambient secrets.env must not activate them.
+        run: pytest -q -m "not e2e and not ragflow" --cov=extensions --cov-report=term --cov-fail-under=46
 
   memory-gates:
     name: memory hard-gates (isolation + idempotency, on Postgres)
@@ -68,12 +84,12 @@ jobs:
         env:
           POSTGRES_USER: ci_superuser
           POSTGRES_PASSWORD: ci_superuser_pw
-          POSTGRES_DB: postgres
+          POSTGRES_DB: agents_memory_qa
         ports:
           - 5432:5432
         # Wait until Postgres accepts connections before the steps run.
         options: >-
-          --health-cmd "pg_isready -U ci_superuser -d postgres"
+          --health-cmd "pg_isready -U ci_superuser -d agents_memory_qa"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -81,12 +97,13 @@ jobs:
       # All CI-local throwaway values — never real secrets, never the live DSN.
       PGHOST: localhost
       PGPORT: "5432"
-      SUPERUSER_DSN: postgresql://ci_superuser:ci_superuser_pw@localhost:5432/postgres
+      SUPERUSER_DSN: postgresql://ci_superuser:ci_superuser_pw@localhost:5432/agents_memory_qa
       AM_MIGRATE_PW: ci_am_migrate_pw
       AM_APP_PW: ci_am_app_pw
       # The two DSNs the code reads (env beats secrets.env in resolve_dsn).
-      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:ci_am_migrate_pw@localhost:5432/postgres
-      AGENTS_MEMORY_DSN: postgresql://am_app:ci_am_app_pw@localhost:5432/postgres
+      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:ci_am_migrate_pw@localhost:5432/agents_memory_qa
+      AGENTS_MEMORY_DSN: postgresql://am_app:ci_am_app_pw@localhost:5432/agents_memory_qa
+      AGENTS_MEMORY_TEST_QA_DSN: postgresql://am_app:ci_am_app_pw@localhost:5432/agents_memory_qa
     steps:
       - name: Checkout
         uses: actions/checkout@v4

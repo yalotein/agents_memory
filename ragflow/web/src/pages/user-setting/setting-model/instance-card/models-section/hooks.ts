@@ -154,6 +154,7 @@ export function useModelsCatalog({
   const catalogOverridesRef = useRef(catalogOverrides);
   const [manualListLoading, setManualListLoading] = useState(false);
   const [hasFetched, setHasFetched] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
 
   const applyCatalogOverrides = useCallback((items: IProviderModelItem[]) => {
     const overrides = catalogOverridesRef.current;
@@ -211,19 +212,27 @@ export function useModelsCatalog({
       return;
     }
     setManualListLoading(true);
+    setListError(null);
     try {
       const ret = await listProviderModels({
         provider_name: providerName,
         api_key: apiKey as any,
         base_url: baseUrl,
       });
-      if (ret?.code === 0) {
+      if (ret?.code === 0 && Array.isArray(ret.data)) {
         setCatalog(
           applyCatalogOverrides((ret.data as IProviderModelItem[]) ?? []),
         );
+      } else {
+        setListError(ret?.message || 'Failed to list provider models.');
       }
       setHasFetched(true);
-    } catch {
+    } catch (error) {
+      setListError(
+        error instanceof Error
+          ? error.message
+          : 'Failed to list provider models.',
+      );
       setHasFetched(true);
     } finally {
       setManualListLoading(false);
@@ -304,6 +313,7 @@ export function useModelsCatalog({
     clearCatalogOverride,
     manualListLoading,
     hasFetched,
+    listError,
     handleListModels,
   };
 }

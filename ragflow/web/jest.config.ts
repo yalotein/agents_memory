@@ -34,6 +34,9 @@ const config: Config = {
     },
   },
   testPathIgnorePatterns: ['/node_modules/', '/dist/'],
+  transformIgnorePatterns: [
+    '/node_modules/(?!(react-markdown|unified|bail|trough|zwitch|is-plain-obj|devlop|comma-separated-tokens|space-separated-tokens|decode-named-character-reference|character-entities|property-information|html-url-attributes|html-void-elements|hastscript|web-namespaces|vfile|vfile-message|vfile-location|trim-lines|ccount|escape-string-regexp|estree-util-[^/]+|hast-util-[^/]+|rehype-[^/]+|remark-[^/]+|unist-util-[^/]+|mdast-util-[^/]+|micromark[^/]*|@ungap/structured-clone)/)',
+  ],
 };
 
 export default config;

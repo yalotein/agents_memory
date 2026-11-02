@@ -56,6 +56,8 @@ def gated_repo(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(repo_module, "_INDEX_QUEUE_CAP", 3)
     monkeypatch.setattr(repo_module, "_index_pending", 0)
     monkeypatch.setattr(repo_module, "_index_dropped", 0)
+    monkeypatch.setattr(repo_module, "_index_succeeded", 0)
+    monkeypatch.setattr(repo_module, "_index_failed", 0)
     yield repo, index
     index.gate.set()
     _drain_index_queue()
@@ -75,6 +77,10 @@ def test_index_projection_drops_beyond_cap(
     assert stats["pending"] == 3
     assert stats["dropped"] == 2
     assert stats["cap"] == 3
+    assert stats["enabled"] == 1
+    assert stats["status"] == "degraded"
+    assert stats["succeeded"] == 0
+    assert stats["failed"] == 0
     assert index.calls == []
     assert any("dropped" in rec.message for rec in caplog.records)
 
@@ -85,22 +91,31 @@ def test_index_projection_drops_beyond_cap(
     assert repo.index_projection_stats()["pending"] == 0
     # Draining runs the dropped projections' survivors; the drop count sticks.
     assert repo.index_projection_stats()["dropped"] == 2
+    assert repo.index_projection_stats()["succeeded"] == 3
 
 
 def test_index_projection_flows_below_cap(
     gated_repo: tuple[MemoryRepo, _GateIndex],
 ):
     repo, index = gated_repo
+    assert repo.index_projection_stats()["status"] == "unknown"
+
+    repo._project_to_index("upsert_memory", "t", "pending", "pending", {})
+    assert repo.index_projection_stats()["status"] == "busy"
+
     index.gate.set()  # workers run immediately; nothing piles up
 
     for i in range(2):
         repo._project_to_index("upsert_memory", "t", f"e{i}", f"text-{i}", {})
 
     _drain_index_queue()
-    assert sorted(index.calls) == ["text-0", "text-1"]
+    assert sorted(index.calls) == ["pending", "text-0", "text-1"]
     stats = repo.index_projection_stats()
     assert stats["dropped"] == 0
     assert stats["pending"] == 0
+    assert stats["succeeded"] == 3
+    assert stats["failed"] == 0
+    assert stats["status"] == "idle"
 
 
 def test_index_projection_drop_counter_is_readable(
@@ -118,3 +133,37 @@ def test_index_projection_drop_counter_is_readable(
     assert stats["dropped"] == 1
     # The module-level surface matches the repo-object surface.
     assert repo_module._index_projection_stats()["dropped"] == 1
+
+
+class _FailingIndex:
+    is_noop = False
+
+    def upsert_memory(self, *_args, **_kwargs) -> bool:
+        return False
+
+
+def test_false_projection_result_is_reported_as_degraded(monkeypatch):
+    monkeypatch.setattr(repo_module, "_INDEX_QUEUE_CAP", 3)
+    monkeypatch.setattr(repo_module, "_index_pending", 0)
+    monkeypatch.setattr(repo_module, "_index_dropped", 0)
+    monkeypatch.setattr(repo_module, "_index_succeeded", 0)
+    monkeypatch.setattr(repo_module, "_index_failed", 0)
+    repo = MemoryRepo(engine=sa.create_engine("sqlite://"), index=_FailingIndex())  # type: ignore[arg-type]
+    repo._project_to_index("upsert_memory", "t", "e0", "text", {})
+    _drain_index_queue()
+
+    stats = repo.index_projection_stats()
+    assert stats["enabled"] == 1
+    assert stats["pending"] == 0
+    assert stats["succeeded"] == 0
+    assert stats["failed"] == 1
+    assert stats["status"] == "degraded"
+
+
+def test_unconfigured_index_is_disabled_not_reported_idle():
+    repo = MemoryRepo(engine=sa.create_engine("sqlite://"), index=None)
+
+    stats = repo.index_projection_stats()
+
+    assert stats["enabled"] == 0
+    assert stats["status"] == "disabled"

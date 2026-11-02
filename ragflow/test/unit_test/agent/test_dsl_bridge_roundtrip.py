@@ -42,7 +42,6 @@ from typing import Any
 
 import pytest
 
-
 # ─── Python port of web/src/pages/agent/utils/dsl-bridge.ts ─────────────
 #
 # Only the round-trip-relevant subset is ported. The TS bridge also
@@ -303,12 +302,10 @@ def graph_to_dsl(mode: str, nodes: list[dict], edges: list[dict], old_dsl: dict[
     out = dict(old_dsl)
     if mode == "v1":
         out["_layout"] = {"nodes": list(nodes), "edges": list(edges)}
-        if "graph" in out:
-            del out["graph"]
+        out.pop("graph", None)
     else:
         out["graph"] = {"nodes": list(nodes), "edges": list(edges)}
-        if "_layout" in out:
-            del out["_layout"]
+        out.pop("_layout", None)
     return out
 
 
@@ -381,9 +378,7 @@ def _is_internal(path: str, key: str) -> bool:
     # (e.g. `measured.width` lives under the `measured` parent),
     # the whole subtree is React-Flow-managed and any leaf mismatch
     # is a transient-state flip, not a real bug.
-    if any(seg in _NODE_INTERNALS or seg in _EDGE_INTERNALS for seg in path.split(".")):
-        return True
-    return False
+    return any(seg in _NODE_INTERNALS or seg in _EDGE_INTERNALS for seg in path.split("."))
 
 
 class Diff:

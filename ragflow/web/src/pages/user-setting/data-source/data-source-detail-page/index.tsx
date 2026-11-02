@@ -35,6 +35,7 @@ import {
   getCommonExtraDefaultValues,
   getDataSourceFormBaseFields,
   getDataSourceFieldsWithExtras,
+  makeSavedCredentialsOptionalForEdit,
   mergeDataSourceFormValues,
   useDataSourceInfo,
 } from '../constant';
@@ -139,7 +140,7 @@ const SourceDetailPage = () => {
       ...getDataSourceFieldsWithExtras(t, detail.source as any),
       ...customFields,
     ] as FormFieldConfig[];
-    return allFields.map((field) => ({
+    return makeSavedCredentialsOptionalForEdit(allFields).map((field) => ({
       ...field,
       horizontal: true,
       onChange: undefined,

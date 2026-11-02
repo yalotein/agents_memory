@@ -17,10 +17,16 @@
 package tool
 
 import (
+	"bytes"
 	"context"
+	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
@@ -30,7 +36,12 @@ const (
 	wencaiToolName         = "iwencai"
 	defaultWencaiTopN      = 10
 	defaultWencaiQueryType = "stock"
+	maxWencaiCookieLength  = 16_384
+	wencaiRequestTimeout   = 12 * time.Second
 )
+
+//go:embed wencai_bridge.py
+var wencaiBridge embed.FS
 
 const wencaiToolDescription = `
 iwencai search: search platform is committed to providing hundreds of millions of investors with the most timely, accurate and comprehensive information, covering news, announcements, research reports, blogs, forums, Weibo, characters, etc.
@@ -65,12 +76,12 @@ type wencaiEnvelope struct {
 	Error  string `json:"_ERROR,omitempty"`
 }
 
-// WencaiTool implements the behavior currently exposed by Python WenCai.
-// The Python integration has its upstream request disabled and returns an
-// empty report for both empty and non-empty queries, so the Go tool does the
-// same without reporting a false unsupported error.
+// WencaiTool exposes the WenCai tool contract. The provider implementation is
+// the same pinned HTTPS Python package used by the Canvas tool.
 type WencaiTool struct {
-	defaults wencaiParams
+	defaults     wencaiParams
+	search       func(context.Context, wencaiParams, string) (string, error)
+	cookieSource func() string
 }
 
 var _ ToolComponent = (*WencaiTool)(nil)
@@ -86,7 +97,13 @@ func newWencaiTool(defaults wencaiParams) *WencaiTool {
 	if strings.TrimSpace(defaults.QueryType) == "" {
 		defaults.QueryType = defaultWencaiQueryType
 	}
-	return &WencaiTool{defaults: defaults}
+	return &WencaiTool{
+		defaults: defaults,
+		search:   runWencaiSearch,
+		cookieSource: func() string {
+			return os.Getenv("WENCAI_COOKIE")
+		},
+	}
 }
 
 // Info exposes only Python meta.parameters. Node configuration does not
@@ -105,8 +122,7 @@ func (w *WencaiTool) Info(_ context.Context) (*schema.ToolInfo, error) {
 	}, nil
 }
 
-// InvokableRun matches the current Python invocation result: valid arguments
-// produce an empty report and no error because the upstream call is disabled.
+// InvokableRun returns live WenCai results or an explicit, sanitized error.
 func (w *WencaiTool) InvokableRun(ctx context.Context, argsJSON string, _ ...tool.Option) (string, error) {
 	select {
 	case <-ctx.Done():
@@ -124,8 +140,125 @@ func (w *WencaiTool) InvokableRun(ctx context.Context, argsJSON string, _ ...too
 		}
 		params = mergeWencaiParams(params, runtimeParams)
 	}
-	_ = params
-	return wencaiJSON(wencaiEnvelope{Report: ""}), nil
+	params.Query = strings.TrimSpace(params.Query)
+	if params.Query == "" {
+		return wencaiJSON(wencaiEnvelope{Report: ""}), nil
+	}
+	if params.TopN <= 0 {
+		err := errors.New("wencai: top_n must be a positive integer")
+		return wencaiErrJSON(err), err
+	}
+	if !isWencaiQueryTypeSupported(params.QueryType) {
+		err := fmt.Errorf("wencai: unsupported query_type %q", params.QueryType)
+		return wencaiErrJSON(err), err
+	}
+	cookie := ""
+	if w.cookieSource != nil {
+		cookie = strings.TrimSpace(w.cookieSource())
+	}
+	if !validWencaiCookie(cookie) {
+		err := errors.New("wencai: a valid WENCAI_COOKIE must be configured in the server secret environment")
+		return wencaiErrJSON(err), err
+	}
+	search := w.search
+	if search == nil {
+		search = runWencaiSearch
+	}
+	report, err := search(ctx, params, cookie)
+	if err != nil {
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		} else if kind := safeWencaiErrorType(err.Error()); kind != "" {
+			err = fmt.Errorf("wencai: request failed (%s); check the server credential and provider availability", kind)
+		} else {
+			err = errors.New("wencai: provider request failed; check the server credential and provider availability")
+		}
+		return wencaiErrJSON(err), err
+	}
+	return wencaiJSON(wencaiEnvelope{Report: report}), nil
+}
+
+func runWencaiSearch(ctx context.Context, params wencaiParams, cookie string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	requestContext, cancel := context.WithTimeout(ctx, wencaiRequestTimeout)
+	defer cancel()
+	bridge, err := wencaiBridge.ReadFile("wencai_bridge.py")
+	if err != nil {
+		return "", errors.New("embedded WenCai bridge is unavailable")
+	}
+	payload, err := json.Marshal(map[string]any{
+		"query":      params.Query,
+		"query_type": params.QueryType,
+		"top_n":      params.TopN,
+	})
+	if err != nil {
+		return "", errors.New("unable to encode WenCai request")
+	}
+	cmd := exec.CommandContext(requestContext, "python3", "-c", string(bridge))
+	cmd.Stdin = bytes.NewReader(payload)
+	cmd.Env = wencaiChildEnvironment(cookie)
+	output, err := cmd.Output()
+	if requestContext.Err() != nil {
+		return "", requestContext.Err()
+	}
+	if err != nil {
+		return "", errors.New("WenCai Python bridge failed")
+	}
+	var response struct {
+		Report    string `json:"report"`
+		ErrorType string `json:"error_type"`
+	}
+	if err := json.Unmarshal(output, &response); err != nil {
+		return "", errors.New("WenCai Python bridge returned an invalid response")
+	}
+	if response.ErrorType != "" {
+		return "", errors.New(response.ErrorType)
+	}
+	return response.Report, nil
+}
+
+func wencaiChildEnvironment(cookie string) []string {
+	allowed := []string{"PATH", "HOME", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR", "TMPDIR"}
+	env := make([]string, 0, len(allowed)+1)
+	for _, name := range allowed {
+		if value, ok := os.LookupEnv(name); ok {
+			env = append(env, name+"="+value)
+		}
+	}
+	return append(env, "WENCAI_COOKIE="+cookie)
+}
+
+func validWencaiCookie(cookie string) bool {
+	if cookie == "" || len(cookie) > maxWencaiCookieLength || strings.ContainsAny(cookie, "\r\n") {
+		return false
+	}
+	fields := make(map[string]struct{})
+	for _, part := range strings.Split(cookie, ";") {
+		key, value, found := strings.Cut(part, "=")
+		if found && strings.TrimSpace(value) != "" {
+			fields[strings.ToLower(strings.TrimSpace(key))] = struct{}{}
+		}
+	}
+	for _, required := range []string{"user", "userid", "ticket"} {
+		if _, ok := fields[required]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func safeWencaiErrorType(value string) string {
+	if len(value) == 0 || len(value) > 80 {
+		return ""
+	}
+	for _, char := range value {
+		if (char < 'A' || char > 'Z') && (char < 'a' || char > 'z') && char != '_' {
+			return ""
+		}
+	}
+	return value
 }
 
 func mergeWencaiParams(defaults, params wencaiParams) wencaiParams {

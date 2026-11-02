@@ -26,6 +26,11 @@ export function UpdateRunProgress({
   const { pauseGenerate } = useDatasetGenerate();
   const { status, percent } = useGenerateStatus(data);
   const isGo = useIsGoBackend();
+  const failureMessage = data?.progress_msg
+    ?.split('\n')
+    .find((line) => line.includes('[ERROR]') && !line.includes('[Exception]'))
+    ?.replace(/^.*?\[ERROR\]\s*/, '')
+    .trim();
 
   const handlePause = useCallback(
     (e: MouseEvent) => {
@@ -94,7 +99,14 @@ export function UpdateRunProgress({
         </>
       )}
       {status === 'failed' && (
-        <IconFontFill name="reparse" className="text-accent-primary" />
+        <>
+          <IconFontFill name="reparse" className="text-accent-primary" />
+          {failureMessage && (
+            <span role="status" className="max-w-96 text-left text-sm text-state-error">
+              {failureMessage}
+            </span>
+          )}
+        </>
       )}
     </span>
   );

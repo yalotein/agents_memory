@@ -23,6 +23,7 @@ API 限流和熔断机制
 """
 
 import asyncio
+import inspect
 import ipaddress
 import logging
 import os
@@ -356,7 +357,7 @@ class CircuitBreaker:
         if not self.config.enabled:
             return (
                 await func(*args, **kwargs)
-                if asyncio.iscoroutinefunction(func)
+                if inspect.iscoroutinefunction(func)
                 else func(*args, **kwargs)
             )
 
@@ -375,7 +376,7 @@ class CircuitBreaker:
 
         # 执行调用
         try:
-            if asyncio.iscoroutinefunction(func):
+            if inspect.iscoroutinefunction(func):
                 result = await func(*args, **kwargs)
             else:
                 result = func(*args, **kwargs)

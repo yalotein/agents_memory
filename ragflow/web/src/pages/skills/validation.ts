@@ -22,6 +22,29 @@ import type {
   SkillValidationResult,
 } from './types';
 
+export const DEFAULT_IGNORE_PATTERNS = [
+  '.git/',
+  '.svn/',
+  '.hg/',
+  'node_modules/',
+  '__MACOSX/',
+  '.DS_Store',
+  '._*',
+  '*.log',
+  '*.tmp',
+  '*.temp',
+  '*.swp',
+  '*.swo',
+  '*~',
+  '.env',
+  '.env.*',
+  '.vscode/',
+  '.idea/',
+  'Thumbs.db',
+  'desktop.ini',
+  '.skill-meta.json',
+];
+
 // ============================================================================
 // Text File Validation
 // ============================================================================
@@ -499,33 +522,6 @@ function globToRegex(pattern: string): RegExp {
 
   return new RegExp(`^${regex}$`);
 }
-
-// ============================================================================
-// Default Ignore Patterns
-// ============================================================================
-
-export const DEFAULT_IGNORE_PATTERNS = [
-  '.git/',
-  '.svn/',
-  '.hg/',
-  'node_modules/',
-  '__MACOSX/',
-  '.DS_Store',
-  '._*',
-  '*.log',
-  '*.tmp',
-  '*.temp',
-  '*.swp',
-  '*.swo',
-  '*~',
-  '.env',
-  '.env.*',
-  '.vscode/',
-  '.idea/',
-  'Thumbs.db',
-  'desktop.ini',
-  '.skill-meta.json',
-];
 
 // ============================================================================
 // File List Filtering

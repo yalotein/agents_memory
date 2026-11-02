@@ -14,11 +14,12 @@ possible.
 from __future__ import annotations
 
 import os
-import sys
 import time
 import uuid
 
 import pytest
+
+from ragflow_qa_support import disposable_ragflow_qa_target
 
 ragflow_index = pytest.importorskip(
     "extensions.memory.ragflow_index",
@@ -29,6 +30,7 @@ ragflow_index = pytest.importorskip(
 # ---------------------------------------------------------------------------
 # Skip helpers
 # ---------------------------------------------------------------------------
+
 
 def _ragflow_reachable() -> bool:
     """Return True if RAGFlow appears to be answering on the configured URL."""
@@ -46,6 +48,7 @@ def _ragflow_reachable() -> bool:
 # Pytest marker registration
 # ---------------------------------------------------------------------------
 
+
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers", "ragflow: live integration tests requiring a reachable RAGFlow instance"
@@ -56,36 +59,49 @@ def pytest_configure(config: pytest.Config) -> None:
 # Fixtures
 # ---------------------------------------------------------------------------
 
-@pytest.fixture(scope="session")
-def live_index() -> ragflow_index.RagflowIndex:
-    """Return a real RagflowIndex when RAGFLOW_API_KEY is set and RAGFlow is up."""
+
+@pytest.fixture(scope="function")
+def live_index(monkeypatch: pytest.MonkeyPatch) -> ragflow_index.RagflowIndex:
+    """Return an index bound to the explicit isolated RAGFlow QA service."""
+    target = disposable_ragflow_qa_target(monkeypatch=monkeypatch, require_api=True)
     api_key = os.getenv("RAGFLOW_API_KEY")
     if not api_key:
         pytest.skip("RAGFLOW_API_KEY is not set")
+    monkeypatch.setenv("RAGFLOW_BASE_URL", target["base_url"])
     if not _ragflow_reachable():
-        pytest.skip("RAGFlow instance is not reachable")
+        pytest.skip("explicit isolated RAGFlow QA service is not reachable")
 
     return ragflow_index.RagflowIndex.from_env()
 
 
-@pytest.fixture(scope="session")
-def created_datasets(live_index: ragflow_index.RagflowIndex) -> list[str]:
-    """Track dataset ids created during the session for cleanup."""
-    datasets: list[str] = []
-    yield datasets
-    # Cleanup: attempt to delete tracked datasets via httpx
+@pytest.fixture(scope="function", autouse=True)
+def created_datasets(live_index: ragflow_index.RagflowIndex) -> None:
+    """Track dataset ids created during one isolated QA test for cleanup."""
+    datasets_before = set(live_index._datasets.values())
+    yield
+    datasets = set(live_index._datasets.values()) - datasets_before
+    # Deleting the whole disposable test dataset also removes its uploaded docs.
     if ragflow_index._httpx is not None and not live_index.is_noop:
         client = ragflow_index._httpx.Client(
             base_url=f"{live_index._base_url}/api/v1",
             headers={"Authorization": f"Bearer {live_index._api_key}"},
             timeout=30.0,
         )
+        cleanup_errors = []
         for ds_id in datasets:
             try:
-                client.delete(f"/datasets/{ds_id}")
+                response = client.request("DELETE", "/datasets", json={"ids": [ds_id]})
+                response.raise_for_status()
+                payload = response.json()
+                if isinstance(payload, dict) and payload.get("code", 0) != 0:
+                    raise RuntimeError(
+                        f"RAGFlow rejected dataset cleanup: {payload.get('message', 'unknown error')}"
+                    )
             except Exception as e:
-                print(f"cleanup: failed to delete dataset {ds_id}: {e}", file=sys.stderr)
+                cleanup_errors.append(f"{ds_id}: {type(e).__name__}: {e}")
         client.close()
+        if cleanup_errors:
+            pytest.fail("RAGFlow QA cleanup failed: " + "; ".join(cleanup_errors))
 
 
 @pytest.fixture
@@ -97,6 +113,7 @@ def unique_event_id() -> str:
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
+
 
 @pytest.mark.ragflow
 class TestEnsureDataset:
@@ -199,9 +216,7 @@ class TestDeleteMemory:
         time.sleep(2.0)
 
         # Verify it is searchable
-        results_before = live_index.search(
-            tenant=tenant, question="xyzzy-plugh-abc123", top_k=3
-        )
+        results_before = live_index.search(tenant=tenant, question="xyzzy-plugh-abc123", top_k=3)
         contents_before = [r.get("content", "") for r in results_before]
         assert any(text in c for c in contents_before), (
             f"Memory should be searchable before deletion. Got: {contents_before}"
@@ -215,9 +230,7 @@ class TestDeleteMemory:
         time.sleep(2.0)
 
         # Verify it is gone
-        results_after = live_index.search(
-            tenant=tenant, question="xyzzy-plugh-abc123", top_k=3
-        )
+        results_after = live_index.search(tenant=tenant, question="xyzzy-plugh-abc123", top_k=3)
         contents_after = [r.get("content", "") for r in results_after]
         assert not any(text in c for c in contents_after), (
             f"Memory should NOT be searchable after deletion. Got: {contents_after}"

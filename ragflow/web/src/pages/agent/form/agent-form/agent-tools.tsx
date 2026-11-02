@@ -55,7 +55,7 @@ export function ToolCard({
           </LabelCard>
         </TooltipTrigger>
         <TooltipContent>
-          <p>It doesn't have any config.</p>
+          <p>It doesn&apos;t have any config.</p>
         </TooltipContent>
       </Tooltip>
     );

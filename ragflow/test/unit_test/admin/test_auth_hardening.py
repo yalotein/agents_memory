@@ -52,6 +52,32 @@ from unittest import mock
 import auth
 import pytest
 
+
+@pytest.mark.p1
+def test_deployment_key_generation_is_private_and_round_trips(monkeypatch, tmp_path):
+    from api.utils import crypt as crypt_module
+
+    key_path = tmp_path / "conf" / "private.pem"
+    monkeypatch.setattr(crypt_module, "_private_key_path", lambda: key_path)
+
+    first_public_key = crypt_module.get_public_key()
+    crypt_module.ensure_private_key()
+
+    assert key_path.exists()
+    assert key_path.stat().st_mode & 0o777 == 0o600
+    assert first_public_key == crypt_module.get_public_key()
+    encrypted = crypt_module.crypt("deployment-key-roundtrip")
+    assert base64.b64decode(crypt_module.decrypt(encrypted)) == b"deployment-key-roundtrip"
+
+    mounted_dir = tmp_path / "mounted-conf"
+    mounted_dir.mkdir()
+    mounted_key = mounted_dir / "private.pem"
+    mounted_key.write_bytes(key_path.read_bytes())
+    monkeypatch.setattr(crypt_module, "_private_key_path", lambda: mounted_key)
+    crypt_module.ensure_private_key()
+    assert not mounted_key.with_suffix(".pem.lock").exists()
+
+
 assert auth.__file__.endswith("admin/server/auth.py"), f"unexpected auth module resolved: {auth.__file__}"
 
 

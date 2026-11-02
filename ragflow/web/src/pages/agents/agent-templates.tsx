@@ -64,7 +64,7 @@ export default function AgentTemplates() {
         if (canvasCategory === AgentCategory.DataflowCanvas) {
           navigateToAgent(ret.data.id, AgentCategory.DataflowCanvas)();
         } else {
-          navigateToAgent(ret.data.id)();
+          navigateToAgent(ret.data.id, canvasCategory as AgentCategory)();
         }
       }
     },

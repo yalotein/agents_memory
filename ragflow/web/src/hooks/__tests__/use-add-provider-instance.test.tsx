@@ -21,12 +21,14 @@ import {
   LlmKeys,
   useAddProviderInstance,
   useFetchInstanceModels,
+  useListProviderModels,
 } from '../use-llm-request';
 
 const mockListProviders = jest.fn();
 const mockListProviderInstances = jest.fn();
 const mockAddProviderInstance = jest.fn();
 const mockListInstanceModels = jest.fn();
+const mockListProviderModels = jest.fn();
 
 jest.mock('@/services/llm-service', () => ({
   __esModule: true,
@@ -37,6 +39,7 @@ jest.mock('@/services/llm-service', () => ({
     addProviderInstance: (...args: unknown[]) =>
       mockAddProviderInstance(...args),
     listInstanceModels: (...args: unknown[]) => mockListInstanceModels(...args),
+    listProviderModels: (...args: unknown[]) => mockListProviderModels(...args),
   },
 }));
 
@@ -59,6 +62,43 @@ describe('useFetchInstanceModels', () => {
 
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.isSuccess).toBe(false);
+  });
+});
+
+describe('useListProviderModels', () => {
+  it('sends provider credentials in the POST body without URL params', async () => {
+    mockListProviderModels.mockResolvedValue({
+      data: { code: 0, data: [{ name: 'model-a' }] },
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { mutations: { retry: false } },
+    });
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useListProviderModels(), { wrapper });
+
+    await act(async () => {
+      await result.current.listProviderModels({
+        provider_name: 'OpenRouter',
+        api_key: 'sk-test-secret',
+        base_url: 'https://openrouter.example.invalid/api/v1',
+      });
+    });
+
+    expect(mockListProviderModels).toHaveBeenCalledWith(
+      {
+        provider_name: 'OpenRouter',
+        data: {
+          api_key: 'sk-test-secret',
+          base_url: 'https://openrouter.example.invalid/api/v1',
+        },
+      },
+      true,
+    );
+    expect(mockListProviderModels.mock.calls[0][0]).not.toHaveProperty(
+      'params',
+    );
   });
 });
 

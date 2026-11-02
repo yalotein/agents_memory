@@ -5,8 +5,10 @@ import {
   useLoginChannels,
   useLoginWithChannel,
   useRegister,
+  useSendRegistrationOtp,
 } from '@/hooks/use-login-request';
 import { useSystemConfig } from '@/hooks/use-system-request';
+import api from '@/utils/api';
 import { rsaPsw } from '@/utils';
 import { useContext, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +16,7 @@ import { useNavigate } from 'react-router';
 
 import Spotlight from '@/components/spotlight';
 import { Button, ButtonLoading } from '@/components/ui/button';
+import message from '@/components/ui/message';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Form,
@@ -27,7 +30,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, UseFormReturn } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { NICKNAME_PATTERN } from '../user-setting/profile/constants';
 import { BgSvg } from './bg';
 import FlipCard3D, { FlipFaceContext } from './card';
@@ -41,6 +44,10 @@ type LoginFormContentProps = {
   onCheck: (params: any) => Promise<void>;
   changeTitle: () => void;
   registerEnabled: boolean;
+  captchaNonce: number;
+  sendingRegistrationCode: boolean;
+  sendRegistrationCode: () => Promise<void>;
+  refreshRegistrationCaptcha: () => void;
   channels: { channel: string; icon?: string; display_name: string }[];
   handleLoginWithChannel: (channel: string) => void;
   t: ReturnType<typeof useTranslation>['t'];
@@ -55,6 +62,10 @@ function LoginFormContent({
   onCheck,
   changeTitle,
   registerEnabled,
+  captchaNonce,
+  sendingRegistrationCode,
+  sendRegistrationCode,
+  refreshRegistrationCaptcha,
   channels,
   handleLoginWithChannel,
   t,
@@ -62,6 +73,10 @@ function LoginFormContent({
 }: LoginFormContentProps) {
   const face = useContext(FlipFaceContext);
   const isActiveFace = isLoginPage ? face === 'front' : face === 'back';
+  const registrationEmail = `${form.watch('email') || ''}`.trim();
+  const canLoadRegistrationCaptcha = /^[\w._-]+@([\w_-]+\.)+[\w-]{2,}$/.test(
+    registrationEmail,
+  );
 
   return (
     <div className="flex flex-col items-center justify-center w-full">
@@ -116,6 +131,78 @@ function LoginFormContent({
                     </FormItem>
                   )}
                 />
+              )}
+
+              {title === 'register' && isActiveFace && (
+                <>
+                  <FormField
+                    control={form.control}
+                    name="captcha"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel required>Image verification</FormLabel>
+                        <div className="flex items-center gap-3">
+                          <FormControl>
+                            <Input
+                              data-testid="auth-register-captcha"
+                              placeholder="Enter the image code"
+                              autoComplete="off"
+                              {...field}
+                            />
+                          </FormControl>
+                          {canLoadRegistrationCaptcha ? (
+                            <button
+                              type="button"
+                              data-testid="auth-register-refresh-captcha"
+                              className="rounded border border-border-button"
+                              onClick={refreshRegistrationCaptcha}
+                            >
+                              <img
+                                data-testid="auth-register-captcha-image"
+                                className="h-10 w-24 rounded object-cover"
+                                src={`${api.registerCaptcha}?email=${encodeURIComponent(registrationEmail)}&v=${captchaNonce}`}
+                                alt="Registration captcha"
+                              />
+                            </button>
+                          ) : (
+                            <span className="text-sm text-text-disabled">
+                              Enter a valid email to load the image code.
+                            </span>
+                          )}
+                        </div>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <Button
+                    type="button"
+                    data-testid="auth-register-send-code"
+                    disabled={loading || sendingRegistrationCode}
+                    onClick={sendRegistrationCode}
+                  >
+                    {sendingRegistrationCode
+                      ? 'Sending…'
+                      : 'Send verification code'}
+                  </Button>
+                  <FormField
+                    control={form.control}
+                    name="otp"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel required>Email verification code</FormLabel>
+                        <FormControl>
+                          <Input
+                            data-testid="auth-register-otp"
+                            placeholder="Enter the code sent to your email"
+                            autoComplete="one-time-code"
+                            {...field}
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </>
               )}
 
               <FormField
@@ -250,6 +337,8 @@ const Login = () => {
   const navigate = useNavigate();
   const { login, loading: signLoading } = useLogin();
   const { register, loading: registerLoading } = useRegister();
+  const { sendCode, loading: sendingRegistrationCode } =
+    useSendRegistrationOtp();
   const { channels, loading: channelsLoading } = useLoginChannels();
   const { login: loginWithChannel, loading: loginWithChannelLoading } =
     useLoginWithChannel();
@@ -258,10 +347,12 @@ const Login = () => {
     keyPrefix: 'setting',
   });
   const [isLoginPage, setIsLoginPage] = useState(true);
+  const [captchaNonce, setCaptchaNonce] = useState(0);
 
   const loading =
     signLoading ||
     registerLoading ||
+    sendingRegistrationCode ||
     channelsLoading ||
     loginWithChannelLoading;
   const { config } = useSystemConfig();
@@ -293,6 +384,8 @@ const Login = () => {
   const FormSchema = z
     .object({
       nickname: z.string().optional(),
+      captcha: z.string().optional(),
+      otp: z.string().optional(),
       email: z
         .string()
         .email()
@@ -302,6 +395,13 @@ const Login = () => {
     })
     .superRefine((data, ctx) => {
       if (title !== 'register') return;
+      if (!data.otp?.trim()) {
+        ctx.addIssue({
+          path: ['otp'],
+          message: 'Enter the email verification code',
+          code: z.ZodIssueCode.custom,
+        });
+      }
       if (!data.nickname) {
         ctx.addIssue({
           path: ['nickname'],
@@ -322,6 +422,8 @@ const Login = () => {
   const form = useForm<FormValues>({
     defaultValues: {
       nickname: '',
+      captcha: '',
+      otp: '',
       email: '',
       password: '',
       remember: false,
@@ -329,9 +431,28 @@ const Login = () => {
     resolver: zodResolver(FormSchema),
   });
 
+  const sendRegistrationCode = async () => {
+    const email = `${form.getValues('email') || ''}`.trim();
+    const captcha = `${form.getValues('captcha') || ''}`.trim();
+    if (!email || !captcha) {
+      message.error('Enter your email and the image code first.');
+      return;
+    }
+    const code = await sendCode({ email, captcha });
+    if (code === 0) {
+      form.setValue('captcha', '');
+      setCaptchaNonce((value) => value + 1);
+    }
+  };
+
+  const refreshRegistrationCaptcha = () => {
+    form.setValue('captcha', '');
+    setCaptchaNonce((value) => value + 1);
+  };
+
   const onCheck = async (params: FormValues) => {
     try {
-      const rsaPassWord = rsaPsw(params.password) as string;
+      const rsaPassWord = await rsaPsw(params.password);
 
       if (title === 'login') {
         const code = await login({
@@ -343,16 +464,21 @@ const Login = () => {
         }
       } else {
         const code = await register({
-          nickname: params.nickname,
+          nickname: params.nickname ?? '',
           email: params.email,
           password: rsaPassWord,
+          otp: params.otp ?? '',
         });
         if (code === 0) {
           setTitle('login');
         }
       }
     } catch (errorInfo) {
-      console.log('Failed:', errorInfo);
+      message.error(
+        errorInfo instanceof Error
+          ? errorInfo.message
+          : 'Authentication failed',
+      );
     }
   };
 
@@ -402,6 +528,10 @@ const Login = () => {
               onCheck={onCheck}
               changeTitle={changeTitle}
               registerEnabled={registerEnabled}
+              captchaNonce={captchaNonce}
+              sendingRegistrationCode={sendingRegistrationCode}
+              sendRegistrationCode={sendRegistrationCode}
+              refreshRegistrationCaptcha={refreshRegistrationCaptcha}
               channels={channels || []}
               handleLoginWithChannel={handleLoginWithChannel}
               t={t}

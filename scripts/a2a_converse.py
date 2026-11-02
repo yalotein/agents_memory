@@ -5,10 +5,16 @@ Every line travels agent-to-agent: alpha asks beta (alpha's own client and key),
 Start the fleet first, with A2A_AGENT_LLM=1 for model replies:  A2A_AGENT_LLM=1 scripts/start_a2a_demo.sh
 Usage: python scripts/a2a_converse.py [--turns 3] ["topic"]     (stdlib only, no secrets needed)
 """
-import argparse, json, os, re, urllib.request
+import argparse
+import json
+import os
+import re
+import urllib.request
 
 ENV = os.path.join(os.path.dirname(__file__), "..", "secrets.env")  # /a2a/ask needs the asking agent's own key
-KEYS = {m[1]: m[2].strip("'\"") for l in open(ENV) if (m := re.match(r"\s*(A2A_[A-Z]+_KEY)=(.*?)\s*$", l))}
+with open(ENV) as env_file:
+    KEYS = {m[1]: m[2].strip("'\"") for line in env_file
+            if (m := re.match(r"\s*(A2A_[A-Z]+_KEY)=(.*?)\s*$", line))}
 
 PORT = {"alpha": 8010, "beta": 8011}
 

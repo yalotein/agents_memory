@@ -1,12 +1,15 @@
 import { act, renderHook } from '@testing-library/react';
 import { MessageEventType } from '@/hooks/use-send-message';
 import { MessageType } from '@/constants/chat';
+import sonnerMessage from '@/components/ui/message';
 import { useSendAgentMessage } from './use-send-agent-message';
 
 let mockAnswerList: any[] = [];
 let mockDone = true;
 const mockSend = jest.fn();
 const mockAddNewestOneAnswer = jest.fn();
+const mockSetValue = jest.fn();
+const mockRemoveLatestMessage = jest.fn();
 
 jest.mock('@/hooks/use-send-message', () => ({
   // Mirrors the real MessageEventType enum; the real module cannot be
@@ -39,14 +42,14 @@ jest.mock('@/hooks/logic-hooks', () => ({
   useHandleMessageInputChange: () => ({
     handleInputChange: jest.fn(),
     value: '',
-    setValue: jest.fn(),
+    setValue: mockSetValue,
   }),
   useSelectDerivedMessages: () => ({
     derivedMessages: [],
     setDerivedMessages: jest.fn(),
     scrollRef: { current: null },
     messageContainerRef: { current: null },
-    removeLatestMessage: jest.fn(),
+    removeLatestMessage: mockRemoveLatestMessage,
     removeMessageById: jest.fn(),
     addNewestOneQuestion: jest.fn(),
     addNewestOneAnswer: mockAddNewestOneAnswer,
@@ -55,6 +58,11 @@ jest.mock('@/hooks/logic-hooks', () => ({
     scrollToBottom: jest.fn(),
     addPrologue: jest.fn(),
   }),
+}));
+
+jest.mock('@/components/ui/message', () => ({
+  __esModule: true,
+  default: { error: jest.fn() },
 }));
 
 jest.mock('react-router', () => ({
@@ -165,5 +173,21 @@ describe('useSendAgentMessage session-scoped stream gating', () => {
       });
     });
     expect(result.current.requestedSessionId).toBe('session-new');
+  });
+
+  it('surfaces a failed request and restores the unsent question', async () => {
+    mockSend.mockRejectedValue(new Error('network unavailable'));
+    const { result } = renderSendAgentMessage('session-a');
+
+    await act(async () => {
+      await result.current.sendMessage({
+        message: { id: 'q2', content: 'retry this', role: MessageType.User },
+        exploreSessionId: 'session-a',
+      });
+    });
+
+    expect(sonnerMessage.error).toHaveBeenCalledWith('network unavailable');
+    expect(mockSetValue).toHaveBeenCalledWith('retry this');
+    expect(mockRemoveLatestMessage).toHaveBeenCalledTimes(1);
   });
 });

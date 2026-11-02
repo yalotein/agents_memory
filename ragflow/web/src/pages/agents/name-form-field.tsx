@@ -2,7 +2,7 @@ import { RAGFlowFormItem } from '@/components/ragflow-form';
 import { Input } from '@/components/ui/input';
 import i18n from '@/locales/config';
 import { useTranslation } from 'react-i18next';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 
 export const NameFormSchema = {
   name: z

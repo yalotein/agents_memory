@@ -78,6 +78,7 @@ export default {
       flow: '智能體',
       search: '搜尋',
       welcome: '歡迎來到',
+      workbench: '調查工作台',
     },
     knowledgeList: {
       welcome: '歡迎回來',

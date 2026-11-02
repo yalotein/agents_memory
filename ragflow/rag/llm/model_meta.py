@@ -88,11 +88,22 @@ class Base(ABC):
         url = self._get_model_list_url()
         if not url:
             return None
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url, headers={"Authorization": f"Bearer {self._get_api_key()}"}) as resp:
+        try:
+            async with aiohttp.ClientSession() as session, session.get(
+                url, headers={"Authorization": f"Bearer {self._get_api_key()}"}
+            ) as resp:
                 if resp.status != 200:
-                    return None
+                    raise ValueError(
+                        f"Provider model discovery failed with HTTP {resp.status}"
+                    )
                 return await resp.json()
+        except (aiohttp.ClientError, TimeoutError) as error:
+            # Do not include the request URL or headers: either can contain
+            # user-supplied endpoints or credentials. The class name gives a
+            # useful failure category without exposing request secrets.
+            raise ValueError(
+                f"Could not reach provider model endpoint ({type(error).__name__})"
+            ) from error
 
     def _format_model_list(self, raw_model_list):
         return raw_model_list
@@ -567,15 +578,18 @@ class OpenRouter(Base):
             supported_parameters = set(model.get("supported_parameters") or [])
 
             model_types = []
-            if "text" in output_modalities:
+            is_rerank_model = "rerank" in str(model_name).lower() or "reranker" in str(model_name).lower()
+            if "text" in output_modalities and not is_rerank_model:
                 model_types.append(LLMType.CHAT.value)
+            if is_rerank_model:
+                model_types.append(LLMType.RERANK.value)
             if "embeddings" in output_modalities:
                 model_types.append(LLMType.EMBEDDING.value)
             if "image" in input_modalities and "text" in output_modalities:
                 model_types.append(LLMType.VISION.value)
-            if "audio" in input_modalities and "text" in output_modalities:
+            if "audio" in input_modalities and output_modalities & {"text", "transcription"}:
                 model_types.append(LLMType.ASR.value)
-            if "audio" in output_modalities:
+            if output_modalities & {"audio", "speech"}:
                 model_types.append(LLMType.TTS.value)
 
             features = []

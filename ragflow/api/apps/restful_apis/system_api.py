@@ -18,8 +18,9 @@ import json
 import logging
 from datetime import datetime
 from timeit import default_timer as timer
+from common.constants import StatusEnum
 
-from quart import jsonify
+from quart import jsonify, request
 
 from api.apps import login_required, current_user
 from api.utils.api_utils import get_json_result, get_data_error_result, server_error_response, generate_confirmation_token
@@ -28,6 +29,8 @@ from common.versions import get_ragflow_version
 from common.time_utils import current_timestamp, datetime_format
 from api.db.db_models import APIToken
 from api.db.services.api_service import APITokenService
+from api.db.services.dialog_service import DialogService
+from api.db.services.search_service import SearchService
 from api.db.services.knowledgebase_service import KnowledgebaseService
 from api.db.services.user_service import UserTenantService
 from common.doc_store.gaussdb_conn_base import mask_gaussdb_text
@@ -322,7 +325,7 @@ def token_list():
 
 @manager.route("/system/tokens", methods=["POST"])  # noqa: F821
 @login_required
-def new_token():
+async def new_token():
     """
     Generate a new API token.
     ---
@@ -347,14 +350,34 @@ def new_token():
               description: The generated API token.
     """
     try:
+        req = await request.get_json(silent=True) or {}
         tenants = UserTenantService.query(user_id=current_user.id)
         if not tenants:
             return get_data_error_result(message="Tenant not found!")
 
         tenant_id = [tenant for tenant in tenants if tenant.role == "owner"][0].tenant_id
+        dialog_id = req.get("dialog_id")
+        search_id = req.get("search_id")
+        source = None
+        if dialog_id and search_id:
+            return get_data_error_result(message="Only one share target may be specified.")
+        if dialog_id:
+            exists, dialog = DialogService.get_by_id(dialog_id)
+            if not exists or dialog.tenant_id != tenant_id or str(dialog.status) != StatusEnum.VALID.value:
+                return get_data_error_result(message="Chat not found or not owned by the current tenant.")
+            source = "dialog"
+        elif search_id:
+            search = SearchService.query(id=search_id, tenant_id=tenant_id)
+            if not search or str(search[0].status) != StatusEnum.VALID.value:
+                return get_data_error_result(message="Search app not found or not owned by the current tenant.")
+            dialog_id = search_id
+            source = "search"
+
         obj = {
             "tenant_id": tenant_id,
             "token": generate_confirmation_token(),
+            "dialog_id": dialog_id,
+            "source": source,
             "beta": generate_confirmation_token().replace("ragflow-", "")[:32],
             "create_time": current_timestamp(),
             "create_date": datetime_format(datetime.now()),

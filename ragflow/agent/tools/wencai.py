@@ -13,15 +13,47 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
-import logging
 import os
-import time
 from abc import ABC
-import pandas as pd
-# import pywencai
 
-from agent.tools.base import ToolParamBase, ToolMeta, ToolBase
+from agent.tools.base import ToolBase, ToolMeta, ToolParamBase
 from common.connection_utils import timeout
+
+_COOKIE_FIELDS = {"user", "userid", "ticket"}
+_MAX_COOKIE_LENGTH = 16_384
+
+
+def _validate_wencai_cookie(cookie: str) -> bool:
+    if not cookie or len(cookie) > _MAX_COOKIE_LENGTH or "\r" in cookie or "\n" in cookie:
+        return False
+    fields = set()
+    for part in cookie.split(";"):
+        name, separator, value = part.partition("=")
+        if separator and value.strip():
+            fields.add(name.strip().lower())
+    return _COOKIE_FIELDS.issubset(fields)
+
+
+def _format_wencai_result(result, top_n: int) -> str:
+    if result is None:
+        return "No matching records."
+    if hasattr(result, "head") and hasattr(result, "to_string"):
+        if getattr(result, "empty", False):
+            return "No matching records."
+        return result.head(top_n).to_string(
+            index=False,
+            max_rows=top_n,
+            max_cols=50,
+            max_colwidth=160,
+        )
+    if isinstance(result, dict):
+        sections = []
+        for name, value in result.items():
+            rendered = _format_wencai_result(value, top_n)
+            if rendered != "No matching records.":
+                sections.append(f"{name}:\n{rendered}")
+        return "\n\n".join(sections) if sections else "No matching records."
+    return str(result)[:12_000]
 
 
 class WenCaiParam(ToolParamBase):
@@ -54,63 +86,47 @@ fund selection platform: through AI technology, is committed to providing excell
 class WenCai(ToolBase, ABC):
     component_name = "WenCai"
 
-    @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", 12)))
+    @timeout(int(os.environ.get("COMPONENT_EXEC_TIMEOUT", "12")))
     def _invoke(self, **kwargs):
         if self.check_if_canceled("WenCai processing"):
             return
 
-        if not kwargs.get("query"):
+        query = str(kwargs.get("query") or "").strip()
+        if not query:
             self.set_output("report", "")
             return ""
 
-        last_e = ""
-        for _ in range(self._param.max_retries + 1):
-            if self.check_if_canceled("WenCai processing"):
-                return
+        cookie = os.environ.get("WENCAI_COOKIE", "").strip()
+        if not _validate_wencai_cookie(cookie):
+            error = "WenCai requires a valid WENCAI_COOKIE configured in the server secret environment."
+            self.set_output("_ERROR", error)
+            return error
 
-            try:
-                wencai_res = []
-                # res = pywencai.get(query=kwargs["query"], query_type=self._param.query_type, perpage=self._param.top_n)
-                res = []
-                if self.check_if_canceled("WenCai processing"):
-                    return
+        try:
+            import pywencai
 
-                if isinstance(res, pd.DataFrame):
-                    wencai_res.append(res.to_markdown())
-                elif isinstance(res, dict):
-                    for item in res.items():
-                        if self.check_if_canceled("WenCai processing"):
-                            return
-
-                        if isinstance(item[1], list):
-                            wencai_res.append(item[0] + "\n" + pd.DataFrame(item[1]).to_markdown())
-                        elif isinstance(item[1], str):
-                            wencai_res.append(item[0] + "\n" + item[1])
-                        elif isinstance(item[1], dict):
-                            if "meta" in item[1].keys():
-                                continue
-                            wencai_res.append(pd.DataFrame.from_dict(item[1], orient="index").to_markdown())
-                        elif isinstance(item[1], pd.DataFrame):
-                            if "image_url" in item[1].columns:
-                                continue
-                            wencai_res.append(item[1].to_markdown())
-                        else:
-                            wencai_res.append(item[0] + "\n" + str(item[1]))
-                self.set_output("report", "\n\n".join(wencai_res))
-                return self.output("report")
-            except Exception as e:
-                if self.check_if_canceled("WenCai processing"):
-                    return
-
-                last_e = e
-                logging.exception(f"WenCai error: {e}")
-                time.sleep(self._param.delay_after_error)
-
-        if last_e:
-            self.set_output("_ERROR", str(last_e))
-            return f"WenCai error: {last_e}"
-
-        assert False, self.output()
+            top_n = int(self._param.top_n)
+            result = pywencai.get(
+                query=query,
+                query_type=self._param.query_type,
+                perpage=str(top_n),
+                cookie=cookie,
+                loop=False,
+                retry=1,
+                sleep=0,
+                log=False,
+                strict=True,
+                request_params={"allow_redirects": False},
+            )
+            report = _format_wencai_result(result, top_n)
+            self.set_output("report", report)
+            return report
+        except Exception as exc:  # noqa: BLE001 - sanitize provider exceptions before exposing them
+            # Provider exceptions can contain signed URLs or response fragments.
+            # Keep those details, and the account cookie, out of Canvas output/logs.
+            error = f"WenCai request failed ({type(exc).__name__}); check the server-side credential and provider availability."
+            self.set_output("_ERROR", error)
+            return error
 
     def thoughts(self) -> str:
         return "Pulling live financial data for `{}`.".format(self.get_input().get("query", "-_-!"))

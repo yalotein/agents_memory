@@ -18,7 +18,7 @@
 # `ragflow_deps/` as its build context, so the files written here MUST
 # sit at the top of `ragflow_deps/`. The Dockerfile's COPY lines assume
 # top-level paths (`huggingface.co`, `nltk_data`, `cl100k_base.tiktoken`,
-# `*.deb`, `*.jar`, `*.tar.gz`, `stagehand-server-v3-linux-<arch>`).
+# the unpacked Tika server directory, `*.deb`, `*.tar.gz`, and binaries).
 #
 # Typical workflow:
 #
@@ -31,10 +31,13 @@
 # is unaffected by where these files live locally.
 
 import argparse
+import hashlib
 import os
 import shutil
 import sys
+import tempfile
 import urllib.request
+import zipfile
 
 # NLTK >=3.10 refuses proxied downloads (SSRF guard) unless opted in; the
 # runners sit behind a proxy, so allow proxied fetches before importing nltk.
@@ -49,15 +52,12 @@ from huggingface_hub import snapshot_download
 # onnxruntime== pin (pyproject.toml) and the onnxruntime_go binding minor
 # (go.mod) must stay on the same minor line.
 ORT_VERSION = "1.23.2"
+TIKA_VERSION = "4.1.0"
 
 
 def get_urls(use_china_mirrors=False) -> list[str | list[str]]:
     if use_china_mirrors:
         return [
-            "http://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb",
-            "http://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_arm64.deb",
-            "https://repo.huaweicloud.com/repository/maven/org/apache/tika/tika-server-standard/3.3.0/tika-server-standard-3.3.0.jar",
-            "https://repo.huaweicloud.com/repository/maven/org/apache/tika/tika-server-standard/3.3.0/tika-server-standard-3.3.0.jar.md5",
             "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken",
             ["https://registry.npmmirror.com/-/binary/chrome-for-testing/121.0.6167.85/linux64/chrome-linux64.zip", "chrome-linux64-121-0-6167-85"],
             ["https://registry.npmmirror.com/-/binary/chrome-for-testing/121.0.6167.85/linux64/chromedriver-linux64.zip", "chromedriver-linux64-121-0-6167-85"],
@@ -103,10 +103,6 @@ def get_urls(use_china_mirrors=False) -> list[str | list[str]]:
         ]
     else:
         return [
-            "http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_amd64.deb",
-            "http://ports.ubuntu.com/pool/main/o/openssl/libssl1.1_1.1.1f-1ubuntu2_arm64.deb",
-            "https://repo1.maven.org/maven2/org/apache/tika/tika-server-standard/3.3.0/tika-server-standard-3.3.0.jar",
-            "https://repo1.maven.org/maven2/org/apache/tika/tika-server-standard/3.3.0/tika-server-standard-3.3.0.jar.md5",
             "https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken",
             ["https://storage.googleapis.com/chrome-for-testing-public/121.0.6167.85/linux64/chrome-linux64.zip", "chrome-linux64-121-0-6167-85"],
             ["https://storage.googleapis.com/chrome-for-testing-public/121.0.6167.85/linux64/chromedriver-linux64.zip", "chromedriver-linux64-121-0-6167-85"],
@@ -164,6 +160,76 @@ def download_model(repository_id):
     snapshot_download(repo_id=repository_id, local_dir=local_directory)
 
 
+def download_tika_release():
+    """Fetch Apache's Tika server distribution and verify its official SHA-512."""
+    filename = f"tika-server-standard-{TIKA_VERSION}.zip"
+    base_url = f"https://downloads.apache.org/tika/{TIKA_VERSION}/{filename}"
+    expected = urllib.request.urlopen(f"{base_url}.sha512", timeout=30).read().decode().split()[0].lower()
+    archive_path = os.path.abspath(filename)
+    target_dir = os.path.abspath(f"tika-server-standard-{TIKA_VERSION}")
+    marker_path = os.path.join(target_dir, "APACHE-SHA512")
+
+    if os.path.isfile(marker_path) and os.path.isfile(os.path.join(target_dir, "tika-server-standard.jar")):
+        if open(marker_path).read().strip() == expected:
+            print(f"✓ Tika {TIKA_VERSION} matches Apache SHA-512 {expected}")
+            return
+
+    if not os.path.isfile(archive_path) or _sha512_file(archive_path) != expected:
+        part_path = archive_path + ".part"
+        digest = hashlib.sha512()
+        print(f"Downloading {filename} from Apache Tika {TIKA_VERSION} release...")
+        with urllib.request.urlopen(base_url, timeout=60) as response, open(part_path, "wb") as output:
+            for chunk in iter(lambda: response.read(1024 * 1024), b""):
+                output.write(chunk)
+                digest.update(chunk)
+        if digest.hexdigest() != expected:
+            os.remove(part_path)
+            raise RuntimeError(f"Apache SHA-512 verification failed for {filename}")
+        os.replace(part_path, archive_path)
+
+    temp_dir = tempfile.mkdtemp(prefix=f".tika-{TIKA_VERSION}-", dir=os.path.dirname(target_dir))
+    try:
+        with zipfile.ZipFile(archive_path) as bundle:
+            root = os.path.realpath(temp_dir)
+            for member in bundle.infolist():
+                destination = os.path.realpath(os.path.join(temp_dir, member.filename))
+                if destination != root and not destination.startswith(root + os.sep):
+                    raise RuntimeError(f"Unsafe path in Apache Tika archive: {member.filename}")
+            bundle.extractall(temp_dir)
+
+        source_jar = os.path.join(temp_dir, f"tika-server-standard-{TIKA_VERSION}.jar")
+        if not os.path.isfile(source_jar) or not os.path.isdir(os.path.join(temp_dir, "lib")):
+            raise RuntimeError("Apache Tika server distribution is missing its launcher jar or lib directory")
+        shutil.copyfile(source_jar, os.path.join(temp_dir, "tika-server-standard.jar"))
+        with open(source_jar, "rb") as jar:
+            md5 = hashlib.md5(jar.read()).hexdigest()
+        with open(os.path.join(temp_dir, "tika-server-standard.jar.md5"), "w") as sidecar:
+            sidecar.write(md5)
+        with open(os.path.join(temp_dir, "APACHE-SHA512"), "w") as marker:
+            marker.write(expected + "\n")
+
+        old_dir = target_dir + ".old"
+        if os.path.isdir(old_dir):
+            shutil.rmtree(old_dir)
+        if os.path.isdir(target_dir):
+            os.replace(target_dir, old_dir)
+        os.replace(temp_dir, target_dir)
+        if os.path.isdir(old_dir):
+            shutil.rmtree(old_dir)
+    finally:
+        if os.path.isdir(temp_dir):
+            shutil.rmtree(temp_dir)
+    print(f"✓ Downloaded and verified {filename} (SHA-512: {expected})")
+
+
+def _sha512_file(path):
+    digest = hashlib.sha512()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 if __name__ == "__main__":
     # Anchor CWD to this file's directory so all relative outputs
     # (huggingface.co/, nltk_data/, *.deb, *.jar, *.tar.gz, etc.) land
@@ -189,6 +255,8 @@ if __name__ == "__main__":
         print(f"Downloading {filename} from {download_url}...")
         if not os.path.exists(filename):
             urllib.request.urlretrieve(download_url, filename)
+
+    download_tika_release()
 
     # Extract native static libraries to ~/ragflow-native-libs for Go build.
     # Ensures build.sh can find them without network access.

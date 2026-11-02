@@ -1,20 +1,14 @@
 # Layer 2 — LangGraph/LangChain Orchestrator
 
-> **Status:** 🟡 **front door real, brain still design-only.** The **auth/login seam** — the HTTP
-> front door that authenticates users and resolves their tenant — is now **implemented and tested**
-> (`extensions/custom_services/langchain_agent/auth/` + `app.py` + `__main__.py`; see
-> [the auth seam section](#auth-seam-real-the-orchestrator-front-door) below). The LangGraph
-> **agent body** described in the rest of this doc (`enhanced_agent_runner`, `supabase_memory`,
-> `ragflow_mcp`, `agent_graph`, `checkpointer`, `cache_sync`) is still **not vendored here** —
-> verified by `ls`/`find`. So `POST /agent` authenticates + resolves tenant, then runs the M6
-> minimal slice — a deterministic, LLM-free step that recalls and persists memory through the
-> shared repo seam (`orchestrator.py`) — while the full LangGraph execution behind it remains the
-> extension point. What *is* present:
-> the design docs, the production-hardening modules in [`agent-services.md`](agent-services.md), the
-> M6 orchestrator slice, and
-> the auth seam. See [`component-status.md`](component-status.md).
+> **Status:** 🟡 **front door real, agent implementation partial and not release-accepted.** The
+> auth/login seam, deterministic memory mode, and optional LangGraph recall/respond/persist mode
+> are implemented. The LangGraph mode retrieves tenant-bound corpus passages and can request
+> additional read-only `ragflow_retrieval` calls through RAGFlow MCP. Hermetic contracts cover
+> tool-call bounds, tenant dataset pinning, citation validation, and fail-closed behavior. Live
+> provider/MCP acceptance, durable checkpoints, and the full designed brain remain outstanding;
+> see [component status](component-status.md) and the [test plan](../../in-depth%20test/plan.md).
 
-The orchestrator is the **stateful brain** of the platform: it sits between Claude Code skills
+The intended orchestrator is the **stateful brain** of the platform: it sits between Claude Code skills
 (entry) and the RAGFlow MCP server (capability), runs the multi-agent graph, and **owns all
 memory**. This doc captures its intended design so that whoever vendors/writes it has the contract.
 

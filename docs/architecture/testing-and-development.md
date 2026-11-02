@@ -117,8 +117,9 @@ run in this checkout.)
 pytest extensions/testing/test_vector_benchmark.py
 ```
 The remaining tests exercise the real `extensions.custom_services.langchain_agent.unified_cache`.
-The deleted cases' design targets (embedding latency, cache hit-rate, Qdrant) are recorded in
-[component-status.md](component-status.md) for when the orchestrator core lands.
+The deleted cases' design targets (embedding latency, cache hit-rate, Qdrant) remain outside
+this benchmark. The current `/agent` path is partial; see [component-status.md](component-status.md)
+and the in-depth test plan for its implemented and unaccepted behavior.
 
 ## Dev scripts reference
 

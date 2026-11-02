@@ -77,10 +77,15 @@ export const useUploadFile = () => {
     mutateAsync,
   } = useMutation({
     mutationKey: [FileApiAction.UploadFile],
-    mutationFn: async (params: { fileList: File[]; parentId: string }) => {
-      const fileList = params.fileList;
-      const pathList = params.fileList.map(
-        (file) => (file as any).webkitRelativePath,
+    mutationFn: async (params: {
+      fileList: Array<File | { file: File; path: string }>;
+      parentId: string;
+    }) => {
+      const fileList = params.fileList.map((entry) =>
+        entry instanceof File ? entry : entry.file,
+      );
+      const pathList = params.fileList.map((entry) =>
+        entry instanceof File ? entry.webkitRelativePath : entry.path,
       );
       const formData = new FormData();
       formData.append('parent_id', params.parentId);

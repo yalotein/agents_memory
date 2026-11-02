@@ -254,11 +254,11 @@ const TimePicker = forwardRef<HTMLDivElement, TimePickerProps>(
     };
 
     // Parse time input string
-    const parseTimeInput = (
+    function parseTimeInput(
       input: string,
       fmt: string,
       use12H: boolean,
-    ): Date | undefined => {
+    ): Date | undefined {
       // Remove spaces and normalize input
       const normalizedInput = input.trim();
 
@@ -310,7 +310,7 @@ const TimePicker = forwardRef<HTMLDivElement, TimePickerProps>(
       newDate.setHours(hour, minute, second, 0);
 
       return newDate;
-    };
+    }
 
     // Determine whether to show seconds based on format
     const showSeconds = format.toLowerCase().includes('ss');

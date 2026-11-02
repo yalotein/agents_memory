@@ -155,6 +155,58 @@ describe('Bedrock model credentials', () => {
     });
   });
 
+  it('shows a provider error instead of an empty-model success state', async () => {
+    mockListProviderModels.mockResolvedValueOnce({
+      code: 100,
+      message: 'Invalid API key',
+    });
+    const { result } = renderHook(() =>
+      useModelsCatalog({
+        providerName: 'OpenAI-API-Compatible',
+        instanceName: DRAFT_INSTANCE_SENTINEL,
+        hideActions: false,
+        resolveCreds: () => ({
+          apiKey: 'invalid-key',
+          baseUrl: 'http://127.0.0.1:9/v1',
+        }),
+        instanceModels: undefined,
+        apiKeyValue: 'invalid-key',
+        baseUrlValue: 'http://127.0.0.1:9/v1',
+      }),
+    );
+
+    await act(async () => result.current.handleListModels());
+
+    expect(result.current.listError).toBe('Invalid API key');
+    expect(result.current.catalog).toEqual([]);
+    expect(result.current.hasFetched).toBe(true);
+  });
+
+  it('shows transport failures from the model-list request', async () => {
+    mockListProviderModels.mockRejectedValueOnce(
+      new Error('Connection refused'),
+    );
+    const { result } = renderHook(() =>
+      useModelsCatalog({
+        providerName: 'OpenAI-API-Compatible',
+        instanceName: DRAFT_INSTANCE_SENTINEL,
+        hideActions: false,
+        resolveCreds: () => ({
+          apiKey: 'test-key',
+          baseUrl: 'http://127.0.0.1:9/v1',
+        }),
+        instanceModels: undefined,
+        apiKeyValue: 'test-key',
+        baseUrlValue: 'http://127.0.0.1:9/v1',
+      }),
+    );
+
+    await act(async () => result.current.handleListModels());
+
+    expect(result.current.listError).toBe('Connection refused');
+    expect(result.current.catalog).toEqual([]);
+  });
+
   it('preserves structured credentials for verify and batch update', async () => {
     const apiKey = {
       auth_mode: 'bedrock_api_key',

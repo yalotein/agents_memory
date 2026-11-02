@@ -56,3 +56,18 @@ htmlcov/
 
 # ── Docker env (contains secrets) ───────────────────────────────────────────
 docker/.env
+
+# WhatsApp gateway is outside the confirmed release scope.
+api/channels/whatsapp/gateway-node/
+
+# Local runtime configuration may contain machine-specific service addresses
+# and credentials. Production images must render service_conf.yaml from the
+# Docker template and environment instead of copying this developer override.
+conf/local.service_conf.yaml
+
+# RSA credentials are deployment-specific runtime state. The frontend fetches
+# the matching public key from the API; never bake local keys into an image.
+conf/*.pem*
+
+# Rendered at container startup from the tracked template and environment.
+conf/service_conf.yaml

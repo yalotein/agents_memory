@@ -197,7 +197,7 @@ def delete_provider(tenant_id: str = None, provider_id_or_name: str = None):
         return get_error_data_result(message="Internal server error")
 
 
-@manager.route("/providers/<provider_id_or_name>/models", methods=["GET"])  # noqa: F821
+@manager.route("/providers/<provider_id_or_name>/models", methods=["GET", "POST"])  # noqa: F821
 @login_required
 async def list_provider_models(provider_id_or_name: str):
     """
@@ -218,6 +218,17 @@ async def list_provider_models(provider_id_or_name: str):
         type: string
         required: true
         description: Bearer token for authentication.
+      - in: body
+        name: body
+        required: false
+        description: Optional provider credentials used for model discovery. Credentials must be sent in the POST body, never in the URL.
+        schema:
+          type: object
+          properties:
+            api_key:
+              type: string
+            base_url:
+              type: string
     responses:
       200:
         description: List of models for the provider.
@@ -230,13 +241,22 @@ async def list_provider_models(provider_id_or_name: str):
                 type: object
     """
     try:
-        api_key = request.args.get("api_key")
-        base_url = request.args.get("base_url")
+        if request.method == "POST":
+            body = await request.get_json(silent=True) or {}
+            api_key = body.get("api_key")
+            base_url = body.get("base_url")
+        else:
+            if "api_key" in request.args or "base_url" in request.args:
+                return get_error_data_result(message="Provider credentials must be sent in the POST request body.")
+            api_key = None
+            base_url = None
         success, result = await provider_api_service.list_provider_models(provider_id_or_name, api_key, base_url)
         if success:
             return get_result(data=result)
         else:
             return get_error_data_result(message=result)
+    except ValueError as e:
+        return get_error_data_result(message=str(e))
     except Exception as e:
         logging.exception(e)
         return get_error_data_result(message="Internal server error")

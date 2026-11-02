@@ -15,13 +15,16 @@
 #
 """Unit tests for ``record_doc_deletion`` in ``dataset_structure_merger.py``."""
 
-from unittest.mock import MagicMock, patch
+import sys
+import types
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-pytestmark = pytest.mark.p2
+from rag.svr.task_executor_refactor.dataset_structure_merger import _UPGRADED_TABLES, _index_insert, record_doc_deletion, run_structure_merge
 
-from rag.svr.task_executor_refactor.dataset_structure_merger import _UPGRADED_TABLES, record_doc_deletion
+pytestmark = pytest.mark.p2
 
 
 class TestRecordDocDeletion:
@@ -130,3 +133,83 @@ class TestRecordDocDeletion:
             record_doc_deletion("tenant_123", "kb_456", "doc_789")
 
             mock_conn.insert.assert_called_once()
+
+
+class TestStructureMergeTerminalState:
+    @staticmethod
+    def _context(progress):
+        return SimpleNamespace(
+            task_type="structure_graph",
+            progress_cb=progress,
+            tenant_id="tenant-123",
+            kb_id="kb-456",
+            language="English",
+            id="task-789",
+            has_canceled_func=lambda _task_id: False,
+        )
+
+    @staticmethod
+    def _fake_service_modules(monkeypatch, kb_exists=True):
+        dataset_api = types.ModuleType("api.apps.services.dataset_api_service")
+        dataset_api.resolve_model_config = lambda *_args: object()
+        kb_service = types.ModuleType("api.db.services.knowledgebase_service")
+        kb_service.KnowledgebaseService = type(
+            "KnowledgebaseService",
+            (),
+            {"get_by_id": staticmethod(lambda *_args: (kb_exists, SimpleNamespace(embd_id="embedding-model")))},
+        )
+        llm_service = types.ModuleType("api.db.services.llm_service")
+        llm_service.LLMBundle = lambda *_args, **_kwargs: object()
+        template_service = types.ModuleType("api.db.services.compilation_template_service")
+        template_service.CompilationTemplateService = type(
+            "CompilationTemplateService",
+            (),
+            {"get_saved": staticmethod(lambda *_args: {"kind": "knowledge_graph"})},
+        )
+        for module in (dataset_api, kb_service, llm_service, template_service):
+            monkeypatch.setitem(sys.modules, module.__name__, module)
+
+    @pytest.mark.asyncio
+    async def test_embedding_model_binding_failure_is_terminal_failure(self, monkeypatch):
+        self._fake_service_modules(monkeypatch, kb_exists=False)
+        progress = MagicMock()
+        await run_structure_merge(self._context(progress))
+
+        assert progress.call_args.args == (-1.0, "Failed to bind embedding model — aborting.")
+
+    @pytest.mark.asyncio
+    async def test_build_exception_is_not_reported_as_success(self, monkeypatch):
+        self._fake_service_modules(monkeypatch)
+        progress = MagicMock()
+        with patch(
+            "rag.svr.task_executor_refactor.dataset_structure_merger._collect_structure_pairs",
+            new=AsyncMock(return_value={("compile-1", "template-1")}),
+        ), patch(
+            "rag.svr.task_executor_refactor.dataset_structure_merger._disabled_doc_ids",
+            new=AsyncMock(return_value=set()),
+        ), patch(
+            "rag.svr.task_executor_refactor.dataset_structure_merger._do_build",
+            new=AsyncMock(side_effect=RuntimeError("build failed")),
+        ), patch(
+            "rag.svr.task_executor_refactor.dataset_structure_merger._refresh_index", new=AsyncMock()
+        ), patch(
+            "rag.svr.task_executor_refactor.dataset_structure_merger._consume_deletion_markers", new=AsyncMock()
+        ):
+            await run_structure_merge(self._context(progress))
+
+        assert progress.call_args.args == (
+            -1.0,
+            "Build incomplete: 1 error(s); 0/1 dataset graph(s) processed.",
+        )
+
+    @pytest.mark.asyncio
+    async def test_dataset_row_insert_failure_propagates_to_task(self):
+        from rag.svr.task_executor_refactor import dataset_structure_merger as merger
+
+        doc_store = SimpleNamespace(insert=MagicMock())
+        with patch.object(merger, "settings") as settings, patch.object(
+            merger, "_supports_bulk_refresh", return_value=False
+        ), patch.object(merger, "thread_pool_exec", new=AsyncMock(side_effect=RuntimeError("store unavailable"))):
+            settings.docStoreConn = doc_store
+            with pytest.raises(RuntimeError, match="store unavailable"):
+                await _index_insert("tenant-123", "kb-456", [{"id": "row-1"}])

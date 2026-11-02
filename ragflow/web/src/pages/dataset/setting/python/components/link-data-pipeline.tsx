@@ -3,7 +3,8 @@ import { IconFont } from '@/components/icon-font';
 import { RAGFlowAvatar } from '@/components/ragflow-avatar';
 import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal/modal';
-import { Link } from 'lucide-react';
+import { Link, Settings2, Unlink } from 'lucide-react';
+import { omit } from 'lodash';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import LinkDataPipelineModal from './link-data-pipline-modal';
@@ -19,11 +20,13 @@ export interface ILinkDataPipelineProps {
 
 interface DataPipelineItemProps extends IDataPipelineNodeProps {
   openLinkModalFunc?: (open: boolean, data?: IDataPipelineNodeProps) => void;
+  onUnlink?: () => void;
 }
 
 const DataPipelineItem = (props: DataPipelineItemProps) => {
   const { t } = useTranslation();
-  const { name, avatar, isDefault, linked, openLinkModalFunc } = props;
+  const { name, avatar, isDefault, linked, openLinkModalFunc, onUnlink } =
+    props;
   const openUnlinkModal = () => {
     Modal.show({
       visible: true,
@@ -50,6 +53,7 @@ const DataPipelineItem = (props: DataPipelineItemProps) => {
             className="!bg-state-error text-bg-base"
             onClick={() => {
               Modal.hide();
+              onUnlink?.();
             }}
           >
             {t('dataflowParser.unlinkPipelineModalConfirmText')}
@@ -64,40 +68,39 @@ const DataPipelineItem = (props: DataPipelineItemProps) => {
       <div className="flex items-center gap-1">
         <RAGFlowAvatar avatar={avatar} name={name} className="size-4" />
         <div>{name}</div>
-        {/* {isDefault && (
+        {isDefault && (
           <div className="text-xs bg-text-secondary text-bg-base px-2 py-1 rounded-md">
             {t('knowledgeConfiguration.default')}
           </div>
-        )} */}
+        )}
       </div>
-      {/* <div className="flex gap-1 items-center">
+      <div className="flex gap-1 items-center">
         <Button
           variant={'transparent'}
           className="border-none"
           type="button"
           onClick={() =>
-            openLinkModalFunc?.(true, { ...omit(props, ['openLinkModalFunc']) })
+            openLinkModalFunc?.(true, {
+              ...omit(props, ['openLinkModalFunc', 'onUnlink']),
+            })
           }
         >
           <Settings2 />
         </Button>
-        {!isDefault && (
+        {!isDefault && linked && (
           <>
-            {linked && (
-              <Button
-                type="button"
-                variant={'transparent'}
-                className="border-none"
-                onClick={() => {
-                  openUnlinkModal();
-                }}
-              >
-                <Unlink />
-              </Button>
-            )}
+            <Button
+              type="button"
+              variant={'transparent'}
+              className="border-none"
+              onClick={openUnlinkModal}
+              aria-label={t('dataflowParser.unlinkPipelineModalTitle')}
+            >
+              <Unlink />
+            </Button>
           </>
         )}
-      </div> */}
+      </div>
     </div>
   );
 };
@@ -121,7 +124,6 @@ const LinkDataPipeline = (props: ILinkDataPipelineProps) => {
     [data],
   );
   const openLinkModalFunc = (open: boolean, data?: IDataPipelineNodeProps) => {
-    console.log('open', open, data);
     setOpenLinkModal(open);
     if (data) {
       setCurrentDataPipeline(data);
@@ -132,7 +134,6 @@ const LinkDataPipeline = (props: ILinkDataPipelineProps) => {
   const handleLinkOrEditSubmit = (
     data: IDataPipelineSelectNode | undefined,
   ) => {
-    console.log('handleLinkOrEditSubmit', data);
     submit?.(data);
     setOpenLinkModal(false);
   };
@@ -173,6 +174,7 @@ const LinkDataPipeline = (props: ILinkDataPipelineProps) => {
                 avatar={item.avatar}
                 isDefault={item.isDefault}
                 linked={item.linked}
+                onUnlink={() => handleLinkOrEditSubmit(undefined)}
               />
             ),
         )}

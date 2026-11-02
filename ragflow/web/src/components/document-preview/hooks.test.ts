@@ -111,7 +111,7 @@ describe('applyExcelSourceLocate', () => {
 
   it('falls back to resetData when clickSwap2 is missing', () => {
     const previewer = mockPreviewer();
-    delete previewer.xs.bottombar.clickSwap2;
+    Reflect.deleteProperty(previewer.xs.bottombar, 'clickSwap2');
     applyExcelSourceLocate(previewer as never, [1, 2, 2, 1, 1]);
     expect(previewer.xs.sheet.resetData).toHaveBeenCalledWith(
       previewer.xs.datas[0],
@@ -119,9 +119,11 @@ describe('applyExcelSourceLocate', () => {
   });
 
   it('uses hex fallbacks when theme tokens are empty', () => {
-    jest.spyOn(window, 'getComputedStyle').mockReturnValue({
-      getPropertyValue: () => '  ',
-    } as CSSStyleDeclaration);
+    jest.spyOn(window, 'getComputedStyle').mockReturnValue(
+      Object.assign(document.createElement('div').style, {
+        getPropertyValue: () => '  ',
+      }),
+    );
     const previewer = mockPreviewer();
     applyExcelSourceLocate(previewer as never, [1, 2, 2, 1, 1]);
     expect(previewer.xs.datas[0].addStyle).toHaveBeenCalledWith({

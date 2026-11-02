@@ -77,6 +77,7 @@ def _load_exesql_module():
 
 _exesql_mod = _load_exesql_module()
 convert_decimals = _exesql_mod.convert_decimals
+validate_read_only_sql = _exesql_mod.validate_read_only_sql
 
 
 @pytest.mark.p2
@@ -84,7 +85,7 @@ def test_convert_decimals_date_datetime_time():
     # datetime must truncate to YYYY-MM-DD; plain date/time keep isoformat.
     payload = {
         "start_date": date(2026, 7, 27),
-        "ts": datetime(2026, 7, 27, 14, 30, 0),
+        "ts": datetime(2026, 7, 27, 14, 30, 0),  # noqa: DTZ001 — exercise naive SQL datetime serialization.
         "t": time(9, 15, 30),
     }
     out = convert_decimals(payload)
@@ -114,7 +115,31 @@ def test_convert_decimals_decimal_and_nan_still_work():
 
 @pytest.mark.p2
 def test_convert_decimals_recurses_lists():
-    rows = [{"d": date(2026, 7, 28), "n": Decimal("1")}, [date(2026, 1, 1), math.nan]]
+    rows = [{"d": date(2026, 7, 28), "n": Decimal(1)}, [date(2026, 1, 1), math.nan]]
     out = convert_decimals(rows)
     assert out == [{"d": "2026-07-28", "n": 1.0}, ["2026-01-01", None]]
     json.dumps(out)
+
+
+@pytest.mark.p2
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "INSERT INTO items VALUES (1)",
+        "UPDATE items SET value = 1",
+        "DELETE FROM items",
+        "WITH removed AS (DELETE FROM items RETURNING id) SELECT id FROM removed",
+        "CREATE TABLE items (id integer)",
+        "SELECT id INTO items_copy FROM items",
+    ],
+)
+@pytest.mark.parametrize("db_type", ["mysql", "mariadb", "postgres", "mssql", "IBM DB2", "trino", "oceanbase"])
+def test_validate_read_only_sql_rejects_write_statements(sql, db_type):
+    with pytest.raises(ValueError, match="read-only"):
+        validate_read_only_sql(sql, db_type)
+
+
+@pytest.mark.p2
+@pytest.mark.parametrize("db_type", ["mysql", "mariadb", "postgres", "mssql", "IBM DB2", "trino", "oceanbase"])
+def test_validate_read_only_sql_accepts_select_for_supported_dialects(db_type):
+    validate_read_only_sql("SELECT 1", db_type)

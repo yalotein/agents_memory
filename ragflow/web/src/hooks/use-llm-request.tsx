@@ -368,20 +368,13 @@ export const useListProviderModels = () => {
     mutationKey: [LLMApiAction.ListProviderModels],
     mutationFn: async (params: IListProviderModelsRequestBody) => {
       const { provider_name, api_key, base_url } = params;
-      // GET /api/v1/providers/<provider_name>/models
-      // The API accepts api_key and base_url as optional query parameters.
-      // api_key is expected as a string; values in {} object form must be
-      // JSON-stringified before being sent.
-      const queryParams: Record<string, string> = {};
-      if (api_key) {
-        queryParams.api_key =
-          typeof api_key === 'string' ? api_key : JSON.stringify(api_key);
-      }
-      if (base_url) {
-        queryParams.base_url = base_url;
-      }
+      // Credentials belong in the request body so they cannot leak through
+      // browser history, reverse-proxy access logs, or URL telemetry.
+      const body: Record<string, unknown> = {};
+      if (api_key) body.api_key = api_key;
+      if (base_url) body.base_url = base_url;
       const { data } = await llmService.listProviderModels(
-        { provider_name, params: queryParams },
+        { provider_name, data: body },
         true,
       );
       return data;

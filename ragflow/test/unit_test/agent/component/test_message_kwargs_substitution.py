@@ -1,6 +1,14 @@
 import pytest
 
-from agent.component.message import Message
+from agent.component.message import Message, MessageParam
+
+
+@pytest.mark.p1
+def test_message_debug_input_form_exposes_dynamic_inputs():
+    param = MessageParam()
+    param.inputs = {"query": {"value": "R26_DEBUG_QUERY"}}
+
+    assert param.get_input_form() == {"query": {"value": "R26_DEBUG_QUERY"}}
 
 
 @pytest.mark.p1

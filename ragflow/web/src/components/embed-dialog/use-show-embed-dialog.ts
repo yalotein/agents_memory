@@ -16,8 +16,9 @@
 
 import { useSetModalState, useTranslate } from '@/hooks/common-hooks';
 import { useFetchManualSystemTokenList } from '@/hooks/use-user-setting-request';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import message from '../ui/message';
+import { useCreateSystemToken } from '@/hooks/use-user-setting-request';
 
 export const useShowTokenEmptyError = () => {
   const { t } = useTranslate('chat');
@@ -37,12 +38,17 @@ export const useShowBetaEmptyError = () => {
   return { showBetaEmptyError };
 };
 
-export const useFetchTokenListBeforeOtherStep = () => {
+export const useFetchTokenListBeforeOtherStep = (
+  dialogId?: string,
+  scope: 'dialog' | 'search' = 'dialog',
+) => {
   const { showTokenEmptyError } = useShowTokenEmptyError();
   const { showBetaEmptyError } = useShowBetaEmptyError();
 
   const { data: tokenList, fetchSystemTokenList } =
     useFetchManualSystemTokenList();
+  const { createToken } = useCreateSystemToken();
+  const [scopedBeta, setScopedBeta] = useState('');
 
   let token = '',
     beta = '';
@@ -58,6 +64,32 @@ export const useFetchTokenListBeforeOtherStep = () => {
   const handleOperate = useCallback(async () => {
     const ret = await fetchSystemTokenList();
     const list = ret;
+    if (dialogId) {
+      const source = scope;
+      const scopedToken = Array.isArray(list)
+        ? list.find(
+            (item) =>
+              item.dialog_id === dialogId &&
+              item.source === source &&
+              !!item.beta,
+          )
+        : undefined;
+      if (scopedToken?.beta) {
+        setScopedBeta(scopedToken.beta);
+        return true;
+      }
+      const created = await createToken(
+        source === 'search'
+          ? { search_id: dialogId }
+          : { dialog_id: dialogId },
+      );
+      if (created?.beta) {
+        setScopedBeta(created.beta);
+        return true;
+      }
+      showBetaEmptyError();
+      return false;
+    }
     if (Array.isArray(list) && list.length > 0) {
       if (!list[0].beta) {
         showBetaEmptyError();
@@ -68,23 +100,23 @@ export const useFetchTokenListBeforeOtherStep = () => {
       showTokenEmptyError();
       return false;
     }
-  }, [fetchSystemTokenList, showBetaEmptyError, showTokenEmptyError]);
+  }, [createToken, dialogId, scope, fetchSystemTokenList, showBetaEmptyError, showTokenEmptyError]);
 
   return {
     token,
-    beta,
+    beta: scopedBeta || beta,
     handleOperate,
   };
 };
 
-export const useShowEmbedModal = () => {
+export const useShowEmbedModal = (dialogId?: string) => {
   const {
     visible: embedVisible,
     hideModal: hideEmbedModal,
     showModal: showEmbedModal,
   } = useSetModalState();
 
-  const { handleOperate, token, beta } = useFetchTokenListBeforeOtherStep();
+  const { handleOperate, token, beta } = useFetchTokenListBeforeOtherStep(dialogId);
 
   const handleShowEmbedModal = useCallback(async () => {
     const succeed = await handleOperate();

@@ -16,6 +16,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from rag.app import audio
@@ -48,3 +50,70 @@ def test_unsupported_extension_reports_error():
     assert res == []
     assert messages and messages[-1][0] == -1
     assert "not supported yet" in messages[-1][1]
+
+
+def test_supported_audio_is_transcribed_and_temporary_file_is_removed(monkeypatch):
+    """A supported audio file reaches ASR and is cleaned up after success."""
+    audio_bytes = b"isolated audio fixture"
+    seen: dict[str, object] = {}
+
+    class FakeBundle:
+        def __init__(self, tenant_id, model_config, lang):
+            seen["bundle"] = (tenant_id, model_config, lang)
+
+        def transcription(self, path):
+            audio_path = Path(path)
+            seen["path"] = audio_path
+            assert audio_path.read_bytes() == audio_bytes
+            return "The test recording says hello."
+
+    monkeypatch.setattr(audio, "get_tenant_default_model_by_type", lambda *_: "fake-asr")
+    monkeypatch.setattr(audio, "LLMBundle", FakeBundle)
+    tokenized: list[tuple[dict, str, bool, str]] = []
+    monkeypatch.setattr(
+        audio,
+        "tokenize",
+        lambda doc, text, english, language: tokenized.append((doc, text, english, language)),
+    )
+    callbacks = []
+
+    chunks = audio.chunk(
+        "fixture.wav",
+        audio_bytes,
+        tenant_id="tenant-test",
+        lang="english",
+        callback=lambda *args, **kwargs: callbacks.append((args, kwargs)),
+    )
+
+    assert len(chunks) == 1
+    assert chunks[0]["docnm_kwd"] == "fixture.wav"
+    assert seen["bundle"] == ("tenant-test", "fake-asr", "english")
+    assert tokenized == [(chunks[0], "The test recording says hello.", True, "english")]
+    assert not Path(seen["path"]).exists()
+    assert not any(kwargs.get("prog") == -1 for _, kwargs in callbacks)
+
+
+def test_audio_parser_indexes_provider_segment_timestamps(monkeypatch):
+    class FakeBundle:
+        def __init__(self, tenant_id, model_config, lang):
+            pass
+
+        def transcription_with_timestamps(self, path):
+            assert Path(path).read_bytes() == b"timestamped audio fixture"
+            return "hello world", [{"start": 0.25, "end": 1.75, "text": " Hello world."}]
+
+    monkeypatch.setattr(audio, "get_tenant_default_model_by_type", lambda *_: "fake-asr")
+    monkeypatch.setattr(audio, "LLMBundle", FakeBundle)
+    tokenized: list[str] = []
+    monkeypatch.setattr(audio, "tokenize", lambda doc, text, *_args, **_kwargs: tokenized.append(text))
+
+    chunks = audio.chunk(
+        "fixture.wav",
+        b"timestamped audio fixture",
+        tenant_id="tenant-test",
+        lang="english",
+        callback=lambda *_args, **_kwargs: None,
+    )
+
+    assert len(chunks) == 1
+    assert tokenized == ["[0.25s–1.75s] Hello world."]

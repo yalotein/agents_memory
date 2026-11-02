@@ -18,6 +18,7 @@ from typing import Any, Generator
 import msal
 from office365.graph_client import GraphClient
 
+from common.data_source.config import DocumentSource
 from common.data_source.exceptions import (
     ConnectorMissingCredentialError,
     ConnectorValidationError,
@@ -195,7 +196,7 @@ class TeamsConnector(CheckpointedConnectorWithPermSync, SlimConnectorWithPermSyn
 
         return Document(
             id=f"{team_id}__{channel_id}__{message.id}",
-            source="teams",
+            source=DocumentSource.TEAMS,
             semantic_identifier=semantic_identifier,
             extension=".html" if content_type == "html" else ".txt",
             blob=blob,

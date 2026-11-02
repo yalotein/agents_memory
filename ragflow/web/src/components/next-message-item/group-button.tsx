@@ -16,6 +16,7 @@
 
 import { PromptIcon } from '@/assets/icon/next-icon';
 import CopyToClipboard from '@/components/copy-to-clipboard';
+import message from '@/components/ui/message';
 import {
   Tooltip,
   TooltipContent,
@@ -68,7 +69,6 @@ export const AssistantGroupButton = ({
   showLoudspeaker = true,
   showLog = true,
   attachment,
-  isShare,
 }: IProps) => {
   const { visible, hideModal, showModal, onFeedbackOk, loading } =
     useSendFeedback(messageId);
@@ -160,8 +160,8 @@ export const AssistantGroupButton = ({
                   type: response.data.type,
                 });
                 downloadFileFromBlob(blob, attachment.file_name);
-              } catch (error) {
-                console.error('Download failed:', error);
+              } catch {
+                message.error('Download failed. Please try again.');
               }
             }}
           >

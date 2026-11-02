@@ -1,0 +1,15 @@
+# Optional private network attachment for a self-hosted RAGFlow Compose stack.
+# Enable by setting AM_RAGFLOW_DOCKER_NETWORK in secrets.env.
+services:
+  platform:
+    networks:
+      - default
+      - ragflow
+  gateway:
+    networks:
+      - default
+      - ragflow
+networks:
+  ragflow:
+    external: true
+    name: ${AM_RAGFLOW_DOCKER_NETWORK:?set AM_RAGFLOW_DOCKER_NETWORK to the self-hosted RAGFlow network}

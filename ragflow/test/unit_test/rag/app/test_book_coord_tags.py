@@ -126,6 +126,8 @@ def _env(monkeypatch):
     )
     dp.docling_parser = mk("deepdoc.parser.docling_parser", DoclingParser=object)
     dp.tcadp_parser = mk("deepdoc.parser.tcadp_parser", TCADPParser=object)
+    dp.docmind_parser = mk("deepdoc.parser.docmind_parser", DocmindLimitError=type("DocmindLimitError", (Exception,), {}))
+    dp.monkeyocrv2_parser = mk("deepdoc.parser.monkeyocrv2_parser", MonkeyOCRv2Parser=object)
 
     nlp = importlib.import_module("rag.nlp")
     book = importlib.import_module("rag.app.book")

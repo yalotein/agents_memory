@@ -19,6 +19,8 @@ and why **without reading the full diff**.
 
 ## Also in this folder
 
+- [2026-10-13-deep-test-baseline.md](2026-10-13-deep-test-baseline.md)
+- [2026-10-13-deep-test-readiness-plan.md](2026-10-13-deep-test-readiness-plan.md)
 - [2026-10-12-docs-index-cleanup.md](2026-10-12-docs-index-cleanup.md)
 - [2026-10-04-mineru-retired.md](2026-10-04-mineru-retired.md)
 - [2026-10-04-gap-closure-g1-g3.md](2026-10-04-gap-closure-g1-g3.md)

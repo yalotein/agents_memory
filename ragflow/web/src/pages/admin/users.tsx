@@ -165,8 +165,8 @@ function AdminUserManagement() {
 
   // Change password mutation
   const changePasswordMutation = useMutation({
-    mutationFn: ({ email, password }: { email: string; password: string }) =>
-      updateUserPassword(email, rsaPsw(password) as string),
+    mutationFn: async ({ email, password }: { email: string; password: string }) =>
+      updateUserPassword(email, await rsaPsw(password)),
     onSuccess: () => {
       // message.success(t('admin.passwordChangedSuccessfully'));
       setPasswordModalOpen(false);
@@ -196,7 +196,7 @@ function AdminUserManagement() {
       password: string;
       role?: string;
     }) => {
-      await createUser(email, rsaPsw(password) as string);
+      await createUser(email, await rsaPsw(password));
 
       if (IS_ENTERPRISE && role) {
         await updateUserRoleMutation.mutateAsync({ email, role });

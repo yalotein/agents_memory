@@ -20,7 +20,7 @@ most important thing to internalize — every subsystem doc maps back to it.
 | Layer | Role | Where in the repo | Status |
 |-------|------|-------------------|--------|
 | **1. Claude Code skills** | Request entry / "remote control". A skill builds a structured request and hands it to the orchestrator. | `extensions/claude-code-skills/` | 🟡 only `auto_commit.py` (a git helper) is real; the skill→orchestrator flow is 📐 design |
-| **2. LangGraph/LangChain orchestrator** | The **stateful** brain. Owns all memory, runs the multi-agent graph, calls RAGFlow for capabilities. | (intended `ragflow/langchain_agent/`) + `extensions/custom-services/langchain_agent/` | ✅ auth seam + M6 `POST /agent` slice real & tested; ✅ hardening modules wired; 📐 only the LangGraph brain absent |
+| **2. LangGraph/LangChain orchestrator** | The **stateful** brain. Owns memory, runs the optional single-agent graph, and calls RAGFlow for capabilities. | `extensions/custom_services/langchain_agent/` | ✅ auth seam + deterministic `POST /agent` slice; 🟡 optional LangGraph memory/corpus path and tenant-bound read-only RAGFlow MCP retrieval are implemented with hermetic tests; live provider/MCP acceptance, durable checkpoints, and the full designed brain remain open |
 | **3. RAGFlow capability layer** | Retrieval, document parsing, knowledge bases, chat assistants — exposed as MCP tools. | `ragflow/` (vendored) | 🔌 vendored, ✅ MCP server + local tools present |
 | **Backing store** | Durable Postgres + auth/identity plane for memory and tenancy. | external **Pigsty** Supabase via its Kong gateway (`SUPABASE_URL` + `SUPABASE_ANON_KEY`) | 🔌 external, ✅ used via URL+anon key — auth in `extensions/custom-services/langchain_agent/auth/` |
 
@@ -88,7 +88,7 @@ intent*. See [`orchestrator.md`](orchestrator.md).
 |------|---------|
 | **RAGFlow** | The vendored open-source RAG engine; the capability/Artifact layer. |
 | **MCP server** | RAGFlow's Model Context Protocol server (`ragflow/mcp/server/server.py`, port 9382) exposing 49 tools. |
-| **Orchestrator** | The LangGraph/LangChain service that owns memory and routes the multi-agent graph (design-only here). |
+| **Orchestrator** | The LangChain service has a deterministic `/agent` memory slice and optional LangGraph/corpus retrieval path; durable graph state and the full multi-agent workflow remain incomplete. |
 | **Checkpointer** | LangGraph short-term state store (thread-scoped); `InMemorySaver` → `PostgresSaver`. |
 | **Store** | LangGraph long-term memory (cross-thread, namespaced); `InMemoryStore` → `PostgresStore`. |
 | **interaction_events** | Custom append-only Supabase audit table for user/agent/tool events. |

@@ -18,6 +18,7 @@ import os
 import copy
 import logging
 import importlib
+import re
 from filelock import FileLock
 
 from common.file_utils import get_project_base_directory
@@ -75,38 +76,65 @@ def read_config(conf_name=SERVICE_CONF):
 CONFIGS = read_config()
 
 
+_SECRET_CONFIG_KEYS = {
+    "api_key",
+    "apikey",
+    "access_key",
+    "secret_key",
+    "private_key",
+    "client_secret",
+    "password",
+    "passwd",
+    "pwd",
+    "secret",
+    "token",
+    "credential",
+    "credentials",
+    "authorization",
+    "sas_token",
+    "http_secret_key",
+}
+_SECRET_CONFIG_SUFFIXES = (
+    "_api_key",
+    "_apikey",
+    "_access_key",
+    "_secret_key",
+    "_private_key",
+    "_client_secret",
+    "_password",
+    "_passwd",
+    "_token",
+    "_credential",
+    "_credentials",
+    "_authorization",
+    "_sas_token",
+    "_http_secret_key",
+)
+
+
+def _is_secret_config_key(key):
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(key)).lower()
+    normalized = re.sub(r"[^a-z0-9]+", "_", normalized).strip("_")
+    return normalized in _SECRET_CONFIG_KEYS or normalized.endswith(_SECRET_CONFIG_SUFFIXES)
+
+
+def _redact_config_secrets(value):
+    if isinstance(value, dict):
+        return {
+            key: "********" if _is_secret_config_key(key) else _redact_config_secrets(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_config_secrets(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_config_secrets(item) for item in value)
+    return copy.deepcopy(value)
+
+
 def show_configs():
     msg = f"Current configs, from {conf_realpath(SERVICE_CONF)}:"
-    for k, v in CONFIGS.items():
-        if isinstance(v, dict):
-            if k == "gaussdb" and isinstance(v.get("config"), dict) and "password" in v["config"]:
-                v = copy.deepcopy(v)
-                v["config"]["password"] = "*" * 8
-            if "password" in v:
-                v = copy.deepcopy(v)
-                v["password"] = "*" * 8
-            if "access_key" in v:
-                v = copy.deepcopy(v)
-                v["access_key"] = "*" * 8
-            if "secret_key" in v:
-                v = copy.deepcopy(v)
-                v["secret_key"] = "*" * 8
-            if "secret" in v:
-                v = copy.deepcopy(v)
-                v["secret"] = "*" * 8
-            if "sas_token" in v:
-                v = copy.deepcopy(v)
-                v["sas_token"] = "*" * 8
-            if "oauth" in k:
-                v = copy.deepcopy(v)
-                for key, val in v.items():
-                    if "client_secret" in val:
-                        val["client_secret"] = "*" * 8
-            if "authentication" in k:
-                v = copy.deepcopy(v)
-                for key, val in v.items():
-                    if isinstance(val, dict) and "http_secret_key" in val:
-                        val["http_secret_key"] = "*" * 8
+    safe_configs = _redact_config_secrets(CONFIGS)
+    for k, v in safe_configs.items():
         msg += f"\n\t{k}: {v}"
     logging.info(msg)
 

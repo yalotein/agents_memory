@@ -515,7 +515,43 @@ def scan_env_file(path: str, sentinels: Sequence[Sentinel] = SENTINELS) -> list[
         raise FileNotFoundError(path)
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         text = fh.read()
-    return scan_text(text, location_prefix=path, sentinels=sentinels)
+    findings = scan_text(text, location_prefix=path, sentinels=sentinels)
+
+    # gen_secrets.sh deliberately creates runtime A2A keys as
+    # ``sk_a2a_<48 lowercase hex chars>`` (24 random bytes). Those values are
+    # expected in an ignored operator env file, but must still be forbidden
+    # in source/history scans where any A2A key is a credential leak. Keep the
+    # exception narrow to the four documented A2A variables and exact format;
+    # weak/predictable values remain findings.
+    a2a_env_names = {
+        "A2A_ALPHA_KEY",
+        "A2A_BETA_KEY",
+        "A2A_GAMMA_KEY",
+        "A2A_API_KEY",
+    }
+    generated_a2a_lines: set[int] = set()
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        if _line_is_comment(line) or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name = name.strip().removeprefix("export ").strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if name in a2a_env_names and re.fullmatch(r"sk_a2a_[0-9a-f]{48}", value):
+            generated_a2a_lines.add(lineno)
+
+    if not generated_a2a_lines:
+        return findings
+    return [
+        finding
+        for finding in findings
+        if not (
+            finding.label == "a2a.api_key.sk_a2a_pattern"
+            and finding.location.rsplit(":", 1)[-1].isdigit()
+            and int(finding.location.rsplit(":", 1)[-1]) in generated_a2a_lines
+        )
+    ]
 
 
 # ---------------------------------------------------------------------------

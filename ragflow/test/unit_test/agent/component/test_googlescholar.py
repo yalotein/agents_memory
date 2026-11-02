@@ -19,8 +19,8 @@ import pytest
 # GoogleScholar imports the `scholarly` SDK at module load; skip where absent.
 pytest.importorskip("scholarly")
 
-import agent.tools.googlescholar as gs_module  # noqa: E402
-from agent.tools.googlescholar import GoogleScholar, GoogleScholarParam  # noqa: E402
+import agent.tools.googlescholar as gs_module
+from agent.tools.googlescholar import GoogleScholar, GoogleScholarParam
 
 
 def _fake_pubs(n, consumed=None):

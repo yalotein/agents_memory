@@ -1,0 +1,26 @@
+:root { color-scheme: dark; --bg: #11141a; --card: #1b2029; --text: #edf0f7; --muted: #a5afbe; --line: #343c49; --accent: #8cbaff; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+header { padding: 20px 5vw; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 24px; }
+header span { color: var(--muted); flex: 1; }
+main { max-width: 1200px; margin: 36px auto; padding: 0 24px; }
+h1 { font-size: 26px; margin-top: 0; } h2 { font-size: 18px; }
+p { color: var(--muted); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; margin-bottom: 20px; }
+#connect-panel { max-width: 660px; margin: 60px auto; }
+.columns { display: grid; grid-template-columns: 260px 1fr; gap: 20px; }
+label { display: block; margin-top: 16px; margin-bottom: 6px; }
+input, textarea, select { width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); padding: 12px; font: inherit; }
+textarea { min-height: 100px; resize: vertical; }
+button { border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--text); padding: 10px 16px; cursor: pointer; font: inherit; }
+button:hover, button[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
+button:disabled { cursor: wait; opacity: .6; }
+form > button { background: var(--accent); color: var(--bg); margin-top: 24px; }
+nav { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+#operations button { width: 100%; text-align: left; margin-bottom: 8px; }
+.field-help { font-size: 13px; color: var(--muted); margin-top: 4px; }
+#result ul { padding-left: 22px; }
+#result pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#status { min-height: 24px; }
+[hidden] { display: none !important; }
+@media (max-width: 720px) { .columns { grid-template-columns: 1fr; } header { flex-wrap: wrap; } main { padding: 0 14px; } }

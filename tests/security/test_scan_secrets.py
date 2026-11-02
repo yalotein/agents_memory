@@ -144,6 +144,29 @@ def test_real_a2a_key_still_trips():
     assert "a2a.api_key.sk_a2a_pattern" in labels
 
 
+def test_generated_a2a_env_key_passes_only_env_file_scan(tmp_path):
+    """The documented strong runtime format passes env checks but not source scans."""
+    generated = "sk_a2a_" + "a1" * 24
+    env_file = tmp_path / "secrets.env"
+    env_file.write_text(f"A2A_ALPHA_KEY={generated}\n", encoding="utf-8")
+
+    assert scan_secrets.scan_env_file(str(env_file)) == []
+
+    source_findings = scan_secrets.scan_text(
+        f"A2A_ALPHA_KEY={generated}\n",
+        location_prefix="config/example.py",
+        path="config/example.py",
+    )
+    assert "a2a.api_key.sk_a2a_pattern" in {f.label for f in source_findings}
+
+
+def test_weak_a2a_env_key_still_fails(tmp_path):
+    env_file = tmp_path / "secrets.env"
+    env_file.write_text("A2A_API_KEY=sk_a2a_agent_alpha_test\n", encoding="utf-8")
+    findings = scan_secrets.scan_env_file(str(env_file))
+    assert "a2a.api_key.sk_a2a_pattern" in {f.label for f in findings}
+
+
 # --- scanner: scope policy for curated known-defaults ---------------------
 #
 # Curated known-default sentinels are evaluated ONLY for in-scope paths:

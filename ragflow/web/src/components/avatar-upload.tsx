@@ -230,7 +230,7 @@ export const AvatarUpload = forwardRef<HTMLInputElement, AvatarUploadProps>(
         document.addEventListener('mousemove', handleMouseMove);
         document.addEventListener('mouseup', handleMouseUp);
       },
-      [cropArea, imageScale, imageOffset],
+      [cropArea, handleMouseMove, handleMouseUp, imageScale, imageOffset],
     );
 
     const handleWheel = useCallback((e: React.WheelEvent) => {

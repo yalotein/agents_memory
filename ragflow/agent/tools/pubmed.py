@@ -16,12 +16,13 @@
 import logging
 import os
 import time
+import json
 from abc import ABC
 from Bio import Entrez
 import re
-import xml.etree.ElementTree as ET
 from agent.tools.base import ToolParamBase, ToolMeta, ToolBase
 from common.connection_utils import timeout
+from common.safe_xml import fromstring as safe_xml_fromstring
 
 
 class PubMedParam(ToolParamBase):
@@ -81,12 +82,16 @@ class PubMed(ToolBase, ABC):
 
             try:
                 Entrez.email = self._param.email
-                pubmedids = Entrez.read(Entrez.esearch(db="pubmed", retmax=self._param.top_n, term=kwargs["query"]))["IdList"]
+                with Entrez.esearch(
+                    db="pubmed", retmax=self._param.top_n, term=kwargs["query"], retmode="json"
+                ) as search_result:
+                    pubmedids = json.load(search_result)["esearchresult"]["idlist"]
 
                 if self.check_if_canceled("PubMed processing"):
                     return
 
-                pubmedcnt = ET.fromstring(re.sub(r"<(/?)b>|<(/?)i>", "", Entrez.efetch(db="pubmed", id=",".join(pubmedids), retmode="xml").read().decode("utf-8")))
+                pubmed_xml = re.sub(rb"<(/?)b>|<(/?)i>", b"", Entrez.efetch(db="pubmed", id=",".join(pubmedids), retmode="xml").read())
+                pubmedcnt = safe_xml_fromstring(pubmed_xml, max_bytes=8 * 1024 * 1024)
 
                 if self.check_if_canceled("PubMed processing"):
                     return

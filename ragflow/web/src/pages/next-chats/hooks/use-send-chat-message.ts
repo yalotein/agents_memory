@@ -85,6 +85,9 @@ export const useSendMessage = () => {
   const removeMessageFromStore = useChatStreamStore(
     (state) => state.removeMessageById,
   );
+  const truncateMessagesFrom = useChatStreamStore(
+    (state) => state.truncateMessagesFrom,
+  );
   const hydrateFromServer = useChatStreamStore(
     (state) => state.hydrateFromServer,
   );
@@ -94,6 +97,18 @@ export const useSendMessage = () => {
   // input box's thinking / internet toggles. Remember what the last send used
   // so a retry keeps the same options instead of silently dropping them.
   const lastSendOptionsRef = useRef<NextMessageInputOnPressEnterParameter>({});
+  const editingMessageRef = useRef<{
+    conversationId: string;
+    messageId: string;
+    history: IMessage[];
+    files?: IMessage['files'];
+  }>();
+
+  useEffect(() => {
+    if (editingMessageRef.current?.conversationId !== conversationId) {
+      editingMessageRef.current = undefined;
+    }
+  }, [conversationId]);
 
   const sendMessage = useCallback(
     async ({
@@ -159,27 +174,42 @@ export const useSendMessage = () => {
     [conversationId, removeMessageFromStore],
   );
 
-  // Regenerating re-asks the same question as a new turn instead of rewriting
-  // the original exchange, so every earlier answer stays in the transcript.
+  // A retry replaces the selected exchange and later turns rather than
+  // inserting the same question as a duplicate conversation turn.
   const regenerateMessage = useCallback(
     (message: Message) => {
-      if (isStreaming) return;
-
-      const questionMessage: IMessage = {
-        content: message.content,
-        files: message.files,
-        id: uuid(),
-        role: MessageType.User,
-        conversationId,
-      };
-
+      const messageId = message.id;
+      if (isStreaming || !messageId) return;
+      const index = messages.findIndex((item) => item.id === messageId);
+      if (index < 0) return;
+      const history = messages.slice(0, index);
+      const questionMessage = message as IMessage;
+      truncateMessagesFrom(conversationId, messageId);
       appendQuestion(conversationId, questionMessage);
       sendMessage({
+        messages: history,
         message: questionMessage,
         ...resolveResendOptions(lastSendOptionsRef.current),
       });
     },
-    [conversationId, isStreaming, appendQuestion, sendMessage],
+    [conversationId, isStreaming, messages, truncateMessagesFrom, appendQuestion, sendMessage],
+  );
+
+  const editMessage = useCallback(
+    (message: Message) => {
+      const messageId = message.id;
+      if (isStreaming || !messageId) return;
+      const index = messages.findIndex((item) => item.id === messageId);
+      if (index < 0) return;
+      editingMessageRef.current = {
+        conversationId,
+        messageId,
+        history: messages.slice(0, index),
+        files: message.files,
+      };
+      setValue(message.content);
+    },
+    [conversationId, isStreaming, messages, setValue],
   );
 
   const { createConversationBeforeSendMessage } =
@@ -199,6 +229,10 @@ export const useSendMessage = () => {
       }
 
       const { targetConversationId, currentMessages } = data;
+      const edit =
+        editingMessageRef.current?.conversationId === targetConversationId
+          ? editingMessageRef.current
+          : undefined;
 
       // The await above can span a conversation switch, and the target session
       // may already have a stream running.
@@ -212,7 +246,7 @@ export const useSendMessage = () => {
       const id = uuid();
 
       // useUploadFile tracks files as loosely typed records; narrow once here.
-      const attachedFiles = files as IMessage['files'];
+      const attachedFiles = (edit?.files ?? files) as IMessage['files'];
 
       const questionMessage: IMessage = {
         content: value,
@@ -228,7 +262,7 @@ export const useSendMessage = () => {
       // BEFORE appending the question — hydrating afterwards would pass the
       // authority check (not streaming yet) and wipe the question and
       // placeholder that were just appended.
-      if (currentMessages.length > 0) {
+      if (!edit && currentMessages.length > 0) {
         hydrateFromServer(
           targetConversationId,
           buildMessageListWithUuid(currentMessages),
@@ -240,9 +274,14 @@ export const useSendMessage = () => {
       //
       // Snapshot the history before appendQuestion writes the question and its
       // assistant placeholder into the store.
-      const history =
-        useChatStreamStore.getState().sessions[targetConversationId]
-          ?.messages ?? [];
+      const history = edit
+        ? edit.history
+        : useChatStreamStore.getState().sessions[targetConversationId]
+            ?.messages ?? [];
+
+      if (edit) {
+        truncateMessagesFrom(targetConversationId, edit.messageId);
+      }
 
       appendQuestion(targetConversationId, questionMessage);
 
@@ -251,7 +290,11 @@ export const useSendMessage = () => {
         currentConversationId: targetConversationId,
         // For an existing conversation currentMessages is empty; fall back to
         // the store's message list instead of sending an empty history.
-        messages: currentMessages.length > 0 ? currentMessages : history,
+        messages: edit
+          ? history
+          : currentMessages.length > 0
+            ? currentMessages
+            : history,
         message: {
           id,
           content: value.trim(),
@@ -264,6 +307,7 @@ export const useSendMessage = () => {
       });
 
       clearFiles();
+      editingMessageRef.current = undefined;
 
       // Auto scroll to bottom when sending new message
       if (messageContainerRef.current) {
@@ -281,6 +325,7 @@ export const useSendMessage = () => {
       isStreaming,
       createConversationBeforeSendMessage,
       appendQuestion,
+      truncateMessagesFrom,
       hydrateFromServer,
       files,
       clearFiles,
@@ -300,6 +345,7 @@ export const useSendMessage = () => {
     value,
     setValue,
     regenerateMessage,
+    editMessage,
     sendLoading: isStreaming,
     scrollRef,
     messageContainerRef,

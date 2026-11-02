@@ -28,7 +28,7 @@ import {
   useState,
 } from 'react';
 import { useForm } from 'react-hook-form';
-import { z, ZodArray, ZodString } from 'zod';
+import { z, ZodArray, ZodString } from 'zod/v3';
 
 import { Button } from '@/components/ui/button';
 import { Input, SearchInput } from '@/components/ui/input';
@@ -303,13 +303,7 @@ function CheckboxFormMultiple({
           >
             {t('common.clear')}
           </Button>
-          <Button
-            type="submit"
-            onClick={() => {
-              console.log(form.formState.errors, form.getValues());
-            }}
-            size={'sm'}
-          >
+          <Button type="submit" size={'sm'}>
             {t('common.submit')}
           </Button>
         </div>

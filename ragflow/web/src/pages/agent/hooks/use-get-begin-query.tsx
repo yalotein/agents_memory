@@ -9,17 +9,23 @@ import {
   isAgentStructured,
 } from '@/utils/canvas-util';
 import { t } from 'i18next';
-import { flatten, isEmpty, toLower } from 'lodash';
+import { isEmpty, toLower } from 'lodash';
 import get from 'lodash/get';
 import { MessageSquareCode } from 'lucide-react';
-import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   AgentDialogueMode,
   AgentVariableType,
   BeginId,
   BeginQueryType,
   BeginQueryTypeMap,
-  JsonSchemaDataType,
   Operator,
   VariableType,
 } from '../constant';
@@ -183,12 +189,10 @@ function splitOperatorOutputValue(value?: string) {
 }
 
 function filterDocGeneratorDownloadOutputOptions(
-  groups: Array<{
-    options: Array<{ value?: string } & Record<string, any>>;
-  }>,
+  groups: QueryVariableOptionGroup[],
   allowDocGeneratorDownloadOutput: boolean,
   getOperatorTypeFromId: (nodeId?: string) => string | undefined,
-) {
+): QueryVariableOptionGroup[] {
   return groups.map((group) => ({
     ...group,
     options: group.options.filter((option) => {
@@ -232,6 +236,7 @@ export function useBuildGlobalWithBeginVariableOptions() {
   return [
     {
       ...dynamicBeginOptions[0],
+      label: dynamicBeginOptions[0]?.label ?? '',
       options: [...(dynamicBeginOptions[0]?.options ?? []), ...globalOptions],
     },
   ];
@@ -293,13 +298,29 @@ export type BuildQueryVariableOptions = {
   variablesExceptOperatorOutputs?: AgentVariableType[];
 };
 
+export type QueryVariableOption = {
+  label: string;
+  value: string;
+  type?: string;
+  parentLabel?: ReactNode;
+  icon?: ReactNode;
+  children?: Array<{ label: string; value: string }>;
+};
+
+export type QueryVariableOptionGroup = {
+  label: ReactNode;
+  title?: string;
+  value?: string;
+  options: QueryVariableOption[];
+};
+
 export function useBuildQueryVariableOptions({
   n,
   nodeIds = [],
   variablesExceptOperatorOutputs, // Variables other than operator output variables
 }: {
   n?: RAGFlowNodeType;
-} & BuildQueryVariableOptions = {}) {
+} & BuildQueryVariableOptions = {}): QueryVariableOptionGroup[] {
   const node = useContext(AgentFormContext) || n;
   const nodes = useGraphStore((state) => state.nodes);
   const getOperatorTypeFromId = useGraphStore(
@@ -313,7 +334,9 @@ export function useBuildQueryVariableOptions({
   const globalWithBeginVariableOptions =
     useBuildGlobalWithBeginVariableOptions();
 
-  const AgentVariableOptionsMap = {
+  const AgentVariableOptionsMap: Partial<
+    Record<AgentVariableType, QueryVariableOptionGroup[]>
+  > = {
     [AgentVariableType.Begin]: globalWithBeginVariableOptions,
     [AgentVariableType.Conversation]: conversationOptions,
   };
@@ -339,11 +362,12 @@ export function useBuildQueryVariableOptions({
     const nodeOutputOptions = buildNodeOutputOptions({ nodes, nodeIds });
 
     const variablesExceptOperatorOutputsOptions =
-      variablesExceptOperatorOutputs?.map((x) => AgentVariableOptionsMap[x]) ??
-      [];
+      variablesExceptOperatorOutputs?.map(
+        (x) => AgentVariableOptionsMap[x] ?? [],
+      ) ?? [];
 
     return filterDocGeneratorDownloadOutputOptions(
-      [...flatten(variablesExceptOperatorOutputsOptions), ...nodeOutputOptions],
+      [...variablesExceptOperatorOutputsOptions.flat(), ...nodeOutputOptions],
       allowDocGeneratorDownloadOutput,
       getOperatorTypeFromId,
     );
@@ -356,7 +380,7 @@ export function useFilterQueryVariableOptionsByTypes({
   nodeIds = [],
   variablesExceptOperatorOutputs,
 }: {
-  types?: (JsonSchemaDataType | VariableType)[];
+  types?: string[];
 } & BuildQueryVariableOptions) {
   const nextOptions = useBuildQueryVariableOptions({
     nodeIds,
@@ -460,8 +484,8 @@ export const useGetComponentLabelByValue = (nodeId: string) => {
   return getLabel;
 };
 
-export function flatOptions(options: DefaultOptionType[]) {
-  return options.reduce<DefaultOptionType[]>((pre, cur) => {
+export function flatOptions(options: QueryVariableOptionGroup[]) {
+  return options.reduce<QueryVariableOption[]>((pre, cur) => {
     return [...pre, ...cur.options];
   }, []);
 }

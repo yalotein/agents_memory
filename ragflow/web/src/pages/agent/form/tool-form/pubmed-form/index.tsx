@@ -3,7 +3,7 @@ import { Form } from '@/components/ui/form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { memo } from 'react';
 import { useForm } from 'react-hook-form';
-import { z } from 'zod';
+import { z } from 'zod/v3';
 import { FormWrapper } from '../../components/form-wrapper';
 import { PubMedFormPartialSchema, PubMedFormWidgets } from '../../pubmed-form';
 import { useValues } from '../use-values';
