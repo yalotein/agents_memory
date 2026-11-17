@@ -1,5 +1,14 @@
 # Plans
 
+## Active
+
+- [2026-11-17-github-refresh.md](2026-11-17-github-refresh.md) — audit, reconcile, and prepare a complete current release branch for review
+- [2026-11-13-team-dataset-workbench-annotations.md](2026-11-13-team-dataset-workbench-annotations.md) — workspace entry and new annotation parity work (implementation ongoing; route acceptance remains open)
+- [2026-11-16-ragflow-workspace-page-audit-guide.md](2026-11-16-ragflow-workspace-page-audit-guide.md) — native RAGFlow route audit and lightweight Workspace guide
+- [2026-11-16-workspace-authz-rate-limit.md](2026-11-16-workspace-authz-rate-limit.md) — bounded workspace authorization lookup cache
+- [2026-11-17-complete-workspace-demo.md](2026-11-17-complete-workspace-demo.md) — complete, reviewed workspace and RAGFlow tutorial recording
+- [2026-11-17-preserve-ragflow-capabilities.md](2026-11-17-preserve-ragflow-capabilities.md) — preserve native RAGFlow operations behind agents-memory workspace authorization
+
 Every non-trivial piece of work gets a **plan file** here, and that same file is where its
 **execution is tracked**. This is a hard convention for both humans and agents (it is also stated in
 [`/CLAUDE.md`](../../CLAUDE.md) and [`/AGENTS.md`](../../AGENTS.md)).
@@ -55,9 +64,13 @@ next action. The detailed plan owns the rest.
 
 | Plan | Status | Owner | Depends on | Next action |
 |---|---|---|---|---|
-| [`2026-10-13-deep-test-execution.md`](2026-10-13-deep-test-execution.md) — implement, verify, and privately deploy all advertised features | in_progress | Codex | reviewed readiness plan | Inventory full feature/dependency set, establish Python 3.13 baseline, preserve existing services; owner review is Web-only after technical acceptance |
-| [`2026-10-13-deep-test-readiness.md`](2026-10-13-deep-test-readiness.md) — local/remote deployment and real-machine acceptance planning | done (planning only) | Codex | source requirements | Owner reviews [the user-facing plan](../../in-depth%20test/plan.md); implementation and release acceptance remain pending |
-| [`2026-09-04-review-and-fix/`](2026-09-04-review-and-fix/2026-09-04-review-and-fix.md) — harden & perfect the repo from the 2026-09-04 review | in_progress | kimi-code (lead + dev worker) | — | Author M1–M3 engineering detail, then implement (M1–M3 parallelizable; M4 blocks M6; M5 owner-gated) |
+| [`2026-11-17-github-refresh.md`](2026-11-17-github-refresh.md) — whole-repository content and release-candidate audit | in_progress | Codex | user review of local candidate; inherited-secret rotation gate before push | Inspect candidate branch and parity report; push only after user approval and security gate |
+| [`2026-11-13-team-dataset-workbench-annotations.md`](2026-11-13-team-dataset-workbench-annotations.md) — dataset entry, integrated tool-layer parity, and shared annotations | done | Codex | user-approved product direction | Workspace gateway, native RAGFlow entry, and new annotation parity implemented; walkthrough reviewed |
+| [`2026-11-16-ragflow-workspace-page-audit-guide.md`](2026-11-16-ragflow-workspace-page-audit-guide.md) — audit native RAGFlow pages and add a small Workspace guide without redesign | done | Codex | workspace security boundary | Route audit and guide deployed; walkthrough demonstrates workspace Search and chat |
+| [`2026-11-16-workspace-authz-rate-limit.md`](2026-11-16-workspace-authz-rate-limit.md) — coalesce repeated gateway membership checks that hit platform rate limits | done | Codex | RAGFlow workspace gateway | Three-second bounded cache deployed; workspace flow is included in the bilingual walkthrough |
+| [`2026-10-13-deep-test-execution.md`](2026-10-13-deep-test-execution.md) — historical deep-test execution log; release acceptance remains open | owner action required | Codex | dated local QA archive excluded from release candidate | Reopen only when the owner schedules a new full acceptance pass |
+| [`2026-10-13-deep-test-readiness.md`](2026-10-13-deep-test-readiness.md) — historical local/remote deployment and acceptance planning | done (planning only) | Codex | archived source requirements are excluded from the release candidate | Planning record retained; no current release acceptance is claimed |
+| [`2026-09-04-review-and-fix/`](2026-09-04-review-and-fix/2026-09-04-review-and-fix.md) — historical remediation plan; review residuals before reopening | historical / residual review needed | kimi-code (lead + dev worker) | dated review record | Reconcile unresolved items against current code before assigning new work |
 | [`2026-09-27-ragflow-shared-memory-audit.md`](2026-09-27-ragflow-shared-memory-audit.md) — audit RAGFlow-as-middle-platform fit, sync docs to code | done | kimi-code | — | Done 2026-09-27; follow-ups filed under [`../issues/`](../issues/README.md) (5 new) |
 | [`2026-09-27-personal-memory-scenario-audit.md`](2026-09-27-personal-memory-scenario-audit.md) — English-only docs sweep + personal-memory scenario evaluation | done | kimi-code | 2026-09-27 shared-memory audit | Done 2026-09-27; gaps filed in [`../issues/2026-09-27-personal-memory-scenario-gaps.md`](../issues/2026-09-27-personal-memory-scenario-gaps.md) |
 | [`2026-09-27-personal-memory-wedge-fixes.md`](2026-09-27-personal-memory-wedge-fixes.md) — fix A/B-class personal-memory gaps 1–6 (Goal) | done | kimi-code (dev worker agent) | scenario audit | Done 2026-09-27; 148/184 green, ruff clean; changelog [`../changelogs/2026-09-27-personal-memory-wedge-fixes.md`](../changelogs/2026-09-27-personal-memory-wedge-fixes.md) |

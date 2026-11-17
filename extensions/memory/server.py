@@ -19,9 +19,10 @@ This wires the two halves built in T1 and T2/T3 together:
   ``api_key`` > alias > env fallback, all inside ``_guard``, so an unknown
   alias degrades to the same closed envelope as any other ``MemoryError``.
 * **Store (T2/T3).** Each tool delegates to :class:`~extensions.memory.repo.MemoryRepo`,
-  scoped by ``Scope(identity.tenant, identity.user, investigation_id)`` — so a
-  missed scope dimension is structurally impossible and a cross-tenant call
-  collapses to NOT_FOUND.
+  scoped by ``Scope(identity.tenant, identity.user, investigation_id)``. By
+  default the key supplies the tenant; a personal key may select a joined team
+  with ``workspace_id``, which is revalidated against live membership before
+  any operation. A client-supplied id alone never grants the scope.
 
 Tool ordering is deliberate and load-bearing: the **memory verbs come first** —
 ``start_investigation``, ``record_finding``, ``record_ruled_out``,
@@ -34,8 +35,10 @@ and exactly one ``search_corpus``
 (a thin proxy to RAGFlow retrieval that degrades honestly when unconfigured,
 never fabricates) registered *last among the retrieval verbs*. The
 team-discovery verb ``list_my_teams`` and the operator's read-only
-``index_projection_stats`` (index backpressure counters) sit at the very
-end (design §6, additive tools). The headline of this product is memory,
+annotation operations, ``list_my_teams``, ``list_accessible_workspaces``, and
+``index_projection_stats`` (index backpressure counters) follow the retrieval
+verbs (additive tools). The
+headline of this product is memory,
 not retrieval; the registration order is what an MCP client sees in
 ``tools/list``, so retrieval must never sit above the memory verbs.
 
@@ -62,7 +65,7 @@ import os
 import sys
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import text
 
@@ -77,6 +80,7 @@ from extensions.auth.apikey import (
 from extensions.auth.principal import Principal, principal_from_identity, resolve_thread_id
 
 from . import prompt_templates
+from . import annotations as document_annotations
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .envelope import auth_envelope as _auth_envelope
 from .errors import (
@@ -197,6 +201,24 @@ class KeyResolver:
                 code=MemoryErrorCode.NOT_FOUND,
             )
 
+    def resolve_workspace(self, identity: Identity, workspace_id: str | None) -> Identity:
+        """Resolve a workspace selector against the authenticated user.
+
+        A supplied id never grants access. Personal keys may select their own
+        personal scope or a team with a live membership. Team keys stay within
+        their already-authenticated team scope.
+        """
+        requested = str(workspace_id or "").strip()
+        if not requested or requested == identity.tenant:
+            return identity
+        if identity.tenant != identity.user:
+            raise MemoryError("no memory scope for this identity", code=MemoryErrorCode.NOT_FOUND)
+        if requested == identity.user:
+            return identity
+        selected = Identity(tenant=requested, user=identity.user)
+        self._assert_membership(selected)
+        return selected
+
     def resolve_principal(self, presented_key: str | None) -> Principal:
         """Resolve ``presented_key`` to the M4 canonical :class:`Principal`.
 
@@ -258,6 +280,7 @@ def _guard(
     keyring: Keyring | None = None,
     api_key: str | None = None,
     key_alias: str | None = None,
+    workspace_id: str | None = None,
 ) -> dict[str, Any]:
     """Run ``work`` under a resolved identity, converting any failure to an envelope.
 
@@ -265,7 +288,8 @@ def _guard(
 
     1. Resolve the presented credential -> :class:`Identity` (explicit key >
        key-ring alias > env fallback; auth failure -> ``UNAUTHORIZED``).
-    2. Invoke ``work(identity)`` (the per-tool repo call).
+    2. Resolve the optional workspace selector against live membership, then
+       invoke ``work(identity)`` (the per-tool repo call).
     3. Map structured :class:`MemoryError` (NOT_FOUND / VALIDATION_ERROR /
        MEMORY_STORE_UNAVAILABLE / ...) onto its own closed envelope — this is
        also how an unknown alias or a malformed key-ring file surfaces, never
@@ -275,6 +299,7 @@ def _guard(
     """
     try:
         identity = resolver.resolve(_presented_key(keyring, api_key, key_alias))
+        identity = resolver.resolve_workspace(identity, workspace_id)
     except AuthError as exc:
         return _auth_envelope(exc)
     except MemoryError as exc:  # e.g. unknown alias / store-unreachable during the key lookup
@@ -504,7 +529,11 @@ TOOL_ORDER: tuple[str, ...] = (
     "corpus_parse",
     "corpus_documents",
     "search_corpus",
+    "create_annotation",
+    "list_annotations",
+    "delete_annotation",
     "list_my_teams",
+    "list_accessible_workspaces",
     "index_projection_stats",
     "list_prompt_templates",
     "create_prompt_template",
@@ -576,6 +605,7 @@ def build_server(
         title: str | None = None,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         # Server-generated id when the client opens a NEW investigation: a fresh
@@ -597,6 +627,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 2. record_finding -------------------------------------------------
@@ -621,6 +652,7 @@ def build_server(
         status: str = "open",
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
@@ -635,6 +667,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 3. record_ruled_out ----------------------------------------------
@@ -656,6 +689,7 @@ def build_server(
         reason: str | None = None,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
@@ -669,6 +703,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 4. record_claim_provenance ---------------------------------------
@@ -702,6 +737,7 @@ def build_server(
         jurisdiction: str | None = None,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
@@ -724,6 +760,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 5. recall_investigation ------------------------------------------
@@ -759,6 +796,7 @@ def build_server(
         budget_chars: int = DEFAULT_ENVELOPE_CHAR_BUDGET,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
             resolver,
@@ -771,6 +809,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 6. what_have_we_ruled_out ----------------------------------------
@@ -787,6 +826,7 @@ def build_server(
         investigation_id: str,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
             resolver,
@@ -797,6 +837,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 7. provenance_for -------------------------------------------------
@@ -815,6 +856,7 @@ def build_server(
         claim: str,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
             resolver,
@@ -826,6 +868,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 8. redact_quote -----------------------------------------------------
@@ -853,6 +896,7 @@ def build_server(
         provenance_id: str,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             result = dict(
@@ -872,7 +916,7 @@ def build_server(
             result.update(_index_purge_result(index, ident.tenant, result.get("event_id")))
             return result
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     # -- 9. list_investigations ---------------------------------------------
     @mcp.tool(
@@ -898,6 +942,7 @@ def build_server(
         namespace: str = "investigation",
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
             resolver,
@@ -916,6 +961,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 10. remember -------------------------------------------------------
@@ -938,6 +984,7 @@ def build_server(
         tags: dict[str, Any] | None = None,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
             resolver,
@@ -951,6 +998,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 11. recall ---------------------------------------------------------
@@ -984,6 +1032,7 @@ def build_server(
         cross_scope: bool = False,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
             resolver,
@@ -1003,6 +1052,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 12. forget ---------------------------------------------------------
@@ -1026,6 +1076,7 @@ def build_server(
         thread_id: str = "default",
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             scope = _ns_scope(ident, namespace, thread_id)
@@ -1043,7 +1094,7 @@ def build_server(
             result.update(_index_purge_result(index, ident.tenant, result.get("event_id")))
             return result
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     # -- 13. recall_latest --------------------------------------------------
     @mcp.tool(
@@ -1056,6 +1107,7 @@ def build_server(
     def recall_latest(
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             summaries = repo.list_memories(_ns_scope(ident, "default", "default"))
@@ -1071,7 +1123,7 @@ def build_server(
                 ),
             }
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     # -- 14. list_my_memory -------------------------------------------------
     @mcp.tool(
@@ -1088,6 +1140,7 @@ def build_server(
         until: str | None = None,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
             resolver,
@@ -1101,6 +1154,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 15. search_memory --------------------------------------------------
@@ -1124,6 +1178,7 @@ def build_server(
         threshold: float = 0.0,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return _guard(
             resolver,
@@ -1136,6 +1191,7 @@ def build_server(
             keyring=keyring,
             api_key=api_key,
             key_alias=key_alias,
+            workspace_id=workspace_id,
         )
 
     # -- 16. corpus_upload (file ingest into the RAGFlow corpus) ------------
@@ -1162,6 +1218,7 @@ def build_server(
         dataset_id: str | None = None,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             if not filename or not filename.strip():
@@ -1182,7 +1239,7 @@ def build_server(
                 }
             return {"filename": filename, "dataset_id": ds_id, "document": doc}
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     # -- 17. corpus_parse (trigger parse + bounded poll) ---------------------
     @mcp.tool(
@@ -1207,6 +1264,7 @@ def build_server(
         dataset_id: str | None = None,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             if not document_id or not document_id.strip():
@@ -1226,7 +1284,7 @@ def build_server(
                 }
             return {"dataset_id": ds_id, **result}
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     # -- 18. corpus_documents (list + parse status) --------------------------
     @mcp.tool(
@@ -1250,6 +1308,7 @@ def build_server(
         page_size: int = 30,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             if page < 1 or page_size < 1:
@@ -1269,7 +1328,7 @@ def build_server(
                 }
             return {"dataset_id": ds_id, **result}
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     # -- 19. search_corpus (thin proxy to RAGFlow artifact retrieval) -------
     @mcp.tool(
@@ -1296,6 +1355,7 @@ def build_server(
         dataset_id: str | None = None,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         ragflow_key = os.environ.get("RAGFLOW_API_KEY")
         ragflow_base = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380")
@@ -1360,16 +1420,140 @@ def build_server(
                     "results": [],
                 }
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
-    # -- 20. list_my_teams (team discovery, design §6) ----------------------
+    # -- 20-22. document annotations ----------------------------------------
+    @mcp.tool(
+        name="create_annotation",
+        description=(
+            "Save a document highlight/comment in the selected workspace. "
+            "Provide document_id, a verbatim selected quote and/or body, and an "
+            "optional JSON locator (1-based page; zero-based half-open character "
+            "offsets into extracted text; normalized page rectangles). Visibility "
+            "defaults to team in a team workspace and private in a personal "
+            "workspace; team annotations are visible to members, private ones "
+            "only to their author. dataset_id, when supplied, must match the "
+            "workspace's server-bound corpus dataset."
+        ),
+    )
+    def create_annotation(
+        document_id: str,
+        quote: str | None = None,
+        body: str | None = None,
+        locator: dict[str, Any] | None = None,
+        visibility: Literal["private", "team"] | None = None,
+        dataset_id: str | None = None,
+        api_key: str | None = None,
+        key_alias: str | None = None,
+        workspace_id: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            degraded = _corpus_gate(index)
+            if degraded is not None:
+                return {"degraded": True, "reason": degraded}
+            bound_dataset = _corpus_bound_dataset(index, ident, dataset_id)
+            if bound_dataset is None:
+                return _corpus_dataset_unavailable()
+            with repo._begin() as conn:
+                saved = document_annotations.create_annotation(
+                    conn,
+                    ident,
+                    dataset_id=bound_dataset,
+                    document_id=document_id,
+                    quote=quote,
+                    body=body,
+                    locator=locator,
+                    visibility=visibility,
+                )
+            return saved
+
+        return _guard(
+            resolver,
+            _work,
+            keyring=keyring,
+            api_key=api_key,
+            key_alias=key_alias,
+            workspace_id=workspace_id,
+        )
+
+    @mcp.tool(
+        name="list_annotations",
+        description=(
+            "List annotations for one document in the selected workspace. Returns "
+            "team-visible annotations plus your own private annotations; it never "
+            "returns another member's private annotations. The dataset id is "
+            "resolved and ownership-checked by the server."
+        ),
+    )
+    def list_annotations(
+        document_id: str,
+        dataset_id: str | None = None,
+        limit: int = 100,
+        api_key: str | None = None,
+        key_alias: str | None = None,
+        workspace_id: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            degraded = _corpus_gate(index)
+            if degraded is not None:
+                return {"document_id": document_id, "degraded": True, "reason": degraded, "annotations": []}
+            bound_dataset = _corpus_bound_dataset(index, ident, dataset_id)
+            if bound_dataset is None:
+                return {"document_id": document_id, **_corpus_dataset_unavailable(), "annotations": []}
+            with repo._connect() as conn:
+                return document_annotations.list_annotations(
+                    conn,
+                    ident,
+                    dataset_id=bound_dataset,
+                    document_id=document_id,
+                    limit=limit,
+                )
+
+        return _guard(
+            resolver,
+            _work,
+            keyring=keyring,
+            api_key=api_key,
+            key_alias=key_alias,
+            workspace_id=workspace_id,
+        )
+
+    @mcp.tool(
+        name="delete_annotation",
+        description=(
+            "Delete an annotation you created in the selected workspace. Even a "
+            "team owner cannot delete another member's annotation through this tool."
+        ),
+    )
+    def delete_annotation(
+        annotation_id: str,
+        api_key: str | None = None,
+        key_alias: str | None = None,
+        workspace_id: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            with repo._begin() as conn:
+                return document_annotations.delete_annotation(
+                    conn, ident, annotation_id=annotation_id
+                )
+
+        return _guard(
+            resolver,
+            _work,
+            keyring=keyring,
+            api_key=api_key,
+            key_alias=key_alias,
+            workspace_id=workspace_id,
+        )
+
+    # -- 23. list_my_teams (team discovery, design §6) ----------------------
     @mcp.tool(
         name="list_my_teams",
         description=(
             "Discover the teams your identity belongs to — each entry carries "
             "the team id, display name, and your role (owner|member). Call "
-            "this with your PERSONAL key to learn which team ids exist before "
-            "you select or mint a team key; under a team key it returns the "
+            "this to inspect membership before selecting a team workspace; "
+            "under a team key it returns the "
             "same list for the underlying user. Only YOUR memberships are "
             "returned: a user with no teams gets an empty list, and team "
             "existence is never observable to outsiders (T2)."
@@ -1389,7 +1573,50 @@ def build_server(
 
         return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
 
-    # -- 21. index_projection_stats (operator stats, read-only) --------------
+    # -- 24. Accessible workspaces (personal + live team memberships) ------
+    @mcp.tool(
+        name="list_accessible_workspaces",
+        description=(
+            "List workspaces accessible through this credential. A personal key "
+            "sees its personal workspace and joined teams; a team key sees only "
+            "its authenticated team workspace. Each entry includes workspace_id and the already-bound "
+            "RAGFlow dataset_id, if one exists. Use workspace_id on scope-bound "
+            "tools to select a workspace; membership is rechecked on every call."
+        ),
+    )
+    def list_accessible_workspaces(
+        api_key: str | None = None,
+        key_alias: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            with repo._connect() as conn:
+                teams = list_teams_for_user(conn, ident.user)
+            find_dataset = getattr(index, "find_dataset", None)
+            personal_key = ident.tenant == ident.user
+            workspaces = []
+            if personal_key:
+                workspaces.append({
+                    "workspace_id": ident.user,
+                    "name": "Personal",
+                    "kind": "personal",
+                    "role": "owner",
+                    "dataset_id": find_dataset(ident.user) if callable(find_dataset) else None,
+                })
+            for team in teams:
+                if not personal_key and team["team_id"] != ident.tenant:
+                    continue
+                workspaces.append({
+                    "workspace_id": team["team_id"],
+                    "name": team.get("display_name") or team["team_id"],
+                    "kind": "team",
+                    "role": team["role"],
+                    "dataset_id": find_dataset(team["team_id"]) if callable(find_dataset) else None,
+                })
+            return {"current_workspace_id": ident.tenant, "workspaces": workspaces}
+
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+
+    # -- 25. index_projection_stats (operator stats, read-only) --------------
     @mcp.tool(
         name="index_projection_stats",
         description=(
@@ -1418,7 +1645,7 @@ def build_server(
             key_alias=key_alias,
         )
 
-    # -- 22-25. prompt template library ------------------------------------
+    # -- 26-29. prompt template library ------------------------------------
     @mcp.tool(
         name="list_prompt_templates",
         description=(
@@ -1430,12 +1657,13 @@ def build_server(
     def list_prompt_templates(
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             with repo._connect() as conn:
                 return prompt_templates.list_templates(conn, ident)
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     @mcp.tool(
         name="create_prompt_template",
@@ -1450,12 +1678,13 @@ def build_server(
         prompt: str,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             with repo._begin() as conn:
                 return prompt_templates.create_template(conn, ident, name, prompt)
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     @mcp.tool(
         name="update_prompt_template",
@@ -1469,6 +1698,7 @@ def build_server(
         prompt: str,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             with repo._begin() as conn:
@@ -1476,7 +1706,7 @@ def build_server(
                     conn, ident, template_id, name=name, prompt=prompt
                 )
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     @mcp.tool(
         name="delete_prompt_template",
@@ -1488,12 +1718,13 @@ def build_server(
         template_id: str,
         api_key: str | None = None,
         key_alias: str | None = None,
+        workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             with repo._begin() as conn:
                 return prompt_templates.delete_template(conn, ident, template_id)
 
-        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias)
+        return _guard(resolver, _work, keyring=keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
 
     return mcp
 

@@ -1,0 +1,338 @@
+"""Tenant-scoped persistent document annotations.
+
+The caller supplies an already-authenticated identity and a dataset id that the
+MCP server has resolved against that identity's bound corpus. Team annotations
+are visible to every current team member; private annotations remain author-only.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import uuid
+from typing import Any
+
+import sqlalchemy as sa
+from sqlalchemy import text
+
+from extensions.auth.apikey import Identity
+
+from .errors import MemoryError, MemoryErrorCode
+
+SCHEMA = "agents_memory"
+MAX_QUOTE = 8_000
+MAX_BODY = 8_000
+MAX_LOCATOR_BYTES = 16_384
+MAX_DOCUMENT_ID = 256
+VISIBILITIES = ("private", "team")
+
+
+def _required_text(value: str | None, field: str, limit: int) -> str:
+    clean = value.strip() if isinstance(value, str) else ""
+    if not clean or len(clean) > limit:
+        raise MemoryError(
+            f"{field} must contain 1 to {limit} characters",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": field},
+        )
+    return clean
+
+
+def _validate_locator(locator: dict[str, Any] | None) -> dict[str, Any]:
+    """Validate page, extracted-text, and normalized-rectangle anchors.
+
+    Text offsets are zero-based, half-open character offsets into the document's
+    extracted text. Pages are one-based; rectangle coordinates are normalized
+    to the page dimensions.
+    """
+    if locator is None:
+        return {}
+    if not isinstance(locator, dict):
+        raise MemoryError(
+            "locator must be a JSON object",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "locator"},
+        )
+    allowed = {"page", "start_offset", "end_offset", "rects"}
+    if set(locator) - allowed:
+        raise MemoryError(
+            "locator supports only page, start_offset, end_offset, and rects",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "locator", "allowed": sorted(allowed)},
+        )
+
+    page = locator.get("page")
+    if page is not None and (
+        not isinstance(page, int) or isinstance(page, bool) or page < 1
+    ):
+        raise MemoryError(
+            "locator.page must be a 1-based positive integer",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "locator.page"},
+        )
+    start = locator.get("start_offset")
+    end = locator.get("end_offset")
+    if (start is None) != (end is None):
+        raise MemoryError(
+            "locator.start_offset and locator.end_offset must be supplied together",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "locator"},
+        )
+    if start is not None and (
+        not isinstance(start, int) or isinstance(start, bool)
+        or not isinstance(end, int) or isinstance(end, bool)
+        or start < 0 or end <= start
+    ):
+        raise MemoryError(
+            "locator offsets must be non-negative integers with end_offset > start_offset",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "locator"},
+        )
+
+    rects = locator.get("rects")
+    if rects is not None:
+        if not isinstance(rects, list) or not rects or len(rects) > 50 or page is None:
+            raise MemoryError(
+                "locator.rects must be a non-empty list of at most 50 rectangles with page",
+                code=MemoryErrorCode.VALIDATION_ERROR,
+                details={"field": "locator.rects"},
+            )
+        for rect in rects:
+            if not isinstance(rect, dict) or set(rect) != {"x", "y", "width", "height"}:
+                raise MemoryError(
+                    "each locator rectangle must contain x, y, width, and height",
+                    code=MemoryErrorCode.VALIDATION_ERROR,
+                    details={"field": "locator.rects"},
+                )
+            coords = [rect[k] for k in ("x", "y", "width", "height")]
+            if any(
+                not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not math.isfinite(value)
+                for value in coords
+            ):
+                raise MemoryError(
+                    "rectangle coordinates must be finite numbers",
+                    code=MemoryErrorCode.VALIDATION_ERROR,
+                    details={"field": "locator.rects"},
+                )
+            x, y, width, height = (float(value) for value in coords)
+            if (
+                x < 0 or y < 0 or width <= 0 or height <= 0
+                or x + width > 1.000001 or y + height > 1.000001
+            ):
+                raise MemoryError(
+                    "rectangle coordinates must be normalized to the page (0..1)",
+                    code=MemoryErrorCode.VALIDATION_ERROR,
+                    details={"field": "locator.rects"},
+                )
+    return locator
+
+
+def _validate(
+    identity: Identity,
+    document_id: str | None,
+    quote: str | None,
+    body: str | None,
+    locator: dict[str, Any] | None,
+    visibility: str | None,
+) -> tuple[str, str | None, str, dict[str, Any], str]:
+    doc = _required_text(document_id, "document_id", MAX_DOCUMENT_ID)
+    raw_quote = quote if isinstance(quote, str) else ""
+    clean_quote = raw_quote if raw_quote.strip() else ""
+    clean_body = body.strip() if isinstance(body, str) else ""
+    if len(clean_quote) > MAX_QUOTE:
+        raise MemoryError(
+            f"quote must be at most {MAX_QUOTE} characters",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "quote"},
+        )
+    if len(clean_body) > MAX_BODY:
+        raise MemoryError(
+            f"body must be at most {MAX_BODY} characters",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "body"},
+        )
+    if not clean_quote and not clean_body:
+        raise MemoryError(
+            "provide a selected quote, an annotation body, or both",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "quote"},
+        )
+    normalized_locator = _validate_locator(locator)
+    if len(json.dumps(normalized_locator, ensure_ascii=False, default=str).encode("utf-8")) > MAX_LOCATOR_BYTES:
+        raise MemoryError(
+            f"locator must be at most {MAX_LOCATOR_BYTES} bytes",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "locator"},
+        )
+
+    requested_visibility = visibility or ("team" if identity.tenant != identity.user else "private")
+    if requested_visibility not in VISIBILITIES:
+        raise MemoryError(
+            "visibility must be 'private' or 'team'",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "visibility", "allowed": list(VISIBILITIES)},
+        )
+    if identity.tenant == identity.user and requested_visibility != "private":
+        raise MemoryError(
+            "personal workspace annotations are private",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "visibility", "allowed": ["private"]},
+        )
+    return doc, clean_quote or None, clean_body, normalized_locator, requested_visibility
+
+
+def create_annotation(
+    conn: sa.Connection,
+    identity: Identity,
+    *,
+    dataset_id: str,
+    document_id: str,
+    quote: str | None = None,
+    body: str | None = None,
+    locator: dict[str, Any] | None = None,
+    visibility: str | None = None,
+) -> dict[str, Any]:
+    """Create a comment/highlight; default visibility follows workspace kind."""
+    dataset = _required_text(dataset_id, "dataset_id", 256)
+    doc, clean_quote, clean_body, normalized_locator, resolved_visibility = _validate(
+        identity, document_id, quote, body, locator, visibility
+    )
+    annotation_id = str(uuid.uuid4())
+    row = conn.execute(
+        text(
+            f"""
+            INSERT INTO {SCHEMA}.document_annotations (
+                annotation_id, tenant, author_user_id, dataset_id, document_id,
+                quote, body, locator, visibility
+            ) VALUES (
+                :annotation_id, :tenant, :author_user_id, :dataset_id, :document_id,
+                :quote, :body, CAST(:locator AS jsonb), :visibility
+            )
+            RETURNING created_at, updated_at
+            """
+        ),
+        {
+            "annotation_id": annotation_id,
+            "tenant": identity.tenant,
+            "author_user_id": identity.user,
+            "dataset_id": dataset,
+            "document_id": doc,
+            "quote": clean_quote,
+            "body": clean_body,
+            "locator": json.dumps(normalized_locator, ensure_ascii=False),
+            "visibility": resolved_visibility,
+        },
+    ).one()
+    return {
+        "annotation_id": annotation_id,
+        "tenant": identity.tenant,
+        "author_user_id": identity.user,
+        "dataset_id": dataset,
+        "document_id": doc,
+        "quote": clean_quote,
+        "body": clean_body,
+        "locator": normalized_locator,
+        "visibility": resolved_visibility,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def list_annotations(
+    conn: sa.Connection,
+    identity: Identity,
+    *,
+    dataset_id: str,
+    document_id: str,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """List team-visible and caller-authored private annotations in this scope."""
+    dataset = _required_text(dataset_id, "dataset_id", 256)
+    doc = _required_text(document_id, "document_id", MAX_DOCUMENT_ID)
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
+        raise MemoryError(
+            "limit must be between 1 and 500",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "limit"},
+        )
+    rows = conn.execute(
+        text(
+            f"""
+            SELECT annotation_id, author_user_id, dataset_id, document_id,
+                   quote, body, locator, visibility, created_at, updated_at
+            FROM {SCHEMA}.document_annotations
+            WHERE tenant = :tenant
+              AND dataset_id = :dataset_id
+              AND document_id = :document_id
+              AND (visibility = 'team' OR author_user_id = :author_user_id)
+            ORDER BY created_at DESC, annotation_id
+            LIMIT :limit
+            """
+        ),
+        {
+            "tenant": identity.tenant,
+            "author_user_id": identity.user,
+            "dataset_id": dataset,
+            "document_id": doc,
+            "limit": limit,
+        },
+    ).all()
+    return {
+        "dataset_id": dataset,
+        "document_id": doc,
+        "annotations": [
+            {
+                "annotation_id": str(row.annotation_id),
+                "author_user_id": row.author_user_id,
+                "dataset_id": row.dataset_id,
+                "document_id": row.document_id,
+                "quote": row.quote,
+                "body": row.body,
+                "locator": row.locator if isinstance(row.locator, dict) else json.loads(row.locator or "{}"),
+                "visibility": row.visibility,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+            }
+            for row in rows
+        ],
+    }
+
+
+def delete_annotation(
+    conn: sa.Connection,
+    identity: Identity,
+    *,
+    annotation_id: str,
+) -> dict[str, Any]:
+    """Delete an annotation only when the authenticated author owns it."""
+    try:
+        parsed_id = str(uuid.UUID(str(annotation_id)))
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise MemoryError(
+            "annotation_id must be a UUID",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "annotation_id"},
+        ) from exc
+    row = conn.execute(
+        text(
+            f"""
+            DELETE FROM {SCHEMA}.document_annotations
+            WHERE annotation_id = :annotation_id
+              AND tenant = :tenant
+              AND author_user_id = :author_user_id
+            RETURNING annotation_id
+            """
+        ),
+        {
+            "annotation_id": parsed_id,
+            "tenant": identity.tenant,
+            "author_user_id": identity.user,
+        },
+    ).first()
+    if row is None:
+        raise MemoryError("annotation not found", code=MemoryErrorCode.NOT_FOUND)
+    return {"annotation_id": str(row.annotation_id), "deleted": True}
+
+
+__all__ = ["create_annotation", "delete_annotation", "list_annotations"]

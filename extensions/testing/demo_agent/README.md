@@ -4,7 +4,7 @@ Three-process demo agent. Install it with environment.yml.
 
 | Path | What it is |
 | --- | --- |
-| [.venv/](.venv/) | Folder |
+| `.venv/` | Local virtual environment created by the setup steps; not committed. |
 | [sql/](sql/) | Folder |
 | [Dockerfile](Dockerfile) | File |
 | [environment.yml](environment.yml) | File |

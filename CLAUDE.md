@@ -44,14 +44,19 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · wirin
 
 - **`main` is the canonical branch.** `review-and-fix` is already fast-forwarded into
   `main`. Older docs claiming "main is empty, target `new-update`" are stale.
-- **Partial snapshot.** The LangGraph orchestrator core (intended at
-  `ragflow/langchain_agent/`; only the hardening modules under
-  `extensions/custom_services/langchain_agent/` are present), the Vue frontend, and the
-  `extensions/a2a/` package (only empty `README.md`/`__init__.py` placeholders remain;
-  the demo-skill contract moved to `extensions/testing/a2a_skills_contract.py`) are
-  **not in this checkout**. Vendored
-  RAGFlow is upstream v0.27.2; see [`ragflow/UPSTREAM.md`](ragflow/UPSTREAM.md). The status
-  matrix lists every gap.
+- **Product entry and tool boundary.** Agents-memory owns login, personal/team workspace
+  membership, and durable memory. After workspace selection, the same-origin gateway opens the
+  native React/UmiJS RAGFlow UI using a server-held RAGFlow credential. Team dataset files are
+  shared; Chats and saved Search records are account-private. See
+  [`docs/architecture/ragflow-workspace-route-audit.md`](docs/architecture/ragflow-workspace-route-audit.md).
+- **Separate agent surfaces.** RAGFlow's native Agent workflow is part of its UI/tool layer. The
+  optional agents-memory `POST /agent` orchestration path is separate and has its own implementation
+  status in [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
+  The `extensions/a2a/` package contains placeholders; the demo-skill contract is at
+  `extensions/testing/a2a_skills_contract.py`.
+- **Vendored engine.** RAGFlow is upstream v0.27.2; see [`ragflow/UPSTREAM.md`](ragflow/UPSTREAM.md).
+  Some `ragflow/*.md` files describe historical upstream designs. Current repository status lives
+  in [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
 - **Ports:** the agent runs on `8009` (some old docs say `8008`). RAGFlow API `9380`,
   RAGFlow MCP `9382`; full table in
   [`docs/architecture/repository-layout.md`](docs/architecture/repository-layout.md).

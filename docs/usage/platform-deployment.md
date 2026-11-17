@@ -300,9 +300,7 @@ docker compose --project-name "$project" --env-file secrets.env \
 
 Before switching users to the target, check `/ready`, authenticate with a key
 that was valid in the source, and verify a known investigation and finding.
-Keep the source untouched until the target is validated. The tested flow in the
-[database restore report](../../in-depth%20test/results/2026-10-14-platform-db-restore.md)
-used two independent projects/volumes and different random database passwords.
+Keep the source untouched until the target is validated. A dated database-restore exercise used two independent projects/volumes and different random database passwords; its local QA report is not distributed with this repository. Restoring files/indexes and testing an operator-managed encrypted off-host backup remain outstanding.
 Restoring files/indexes and testing an operator-managed encrypted off-host
 backup remain outstanding.
 

@@ -14,15 +14,24 @@ secrets.*.env
 ragflow
 !ragflow/
 ragflow/*
+!ragflow/LICENSE
 !ragflow/web/
 ragflow/web/*
 !ragflow/web/dist/
 ragflow/web/dist/*
 !ragflow/web/dist/**
 supabase-project
+in-depth test
+ragflow/in-depth test
+UPLOAD_CANDIDATE_MANIFEST.md
 docs/assets
 build
 dist
 .cache
 .pytest_cache
 .coverage
+!ragflow/
+!ragflow/LICENSE
+!ragflow/web/
+!ragflow/web/dist/
+!ragflow/web/dist/**

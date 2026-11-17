@@ -86,7 +86,7 @@ def create_router(server_factory=None) -> APIRouter:
 
     @router.get("/workbench/{asset}", include_in_schema=False)
     def asset(asset: str):
-        if asset not in {"app.js", "style.css", "favicon.svg"}:
+        if asset not in {"app.js", "style.css", "favicon.svg", "guide.html"}:
             raise HTTPException(status_code=404)
         return FileResponse(WEB / asset, headers=PRIVATE_HEADERS)
 
@@ -103,7 +103,7 @@ def create_router(server_factory=None) -> APIRouter:
                                     if k not in {"api_key", "key_alias"}}
             schema["required"] = [k for k in schema.get("required", [])
                                   if k not in {"api_key", "key_alias"}]
-            catalog.append({"name": tool.name, "schema": schema})
+            catalog.append({"name": tool.name, "description": tool.description or "", "schema": schema})
         return JSONResponse({"tools": catalog}, headers=PRIVATE_HEADERS)
 
     @router.post("/memory/tools/{name}")

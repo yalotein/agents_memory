@@ -14,15 +14,15 @@ agents_memory/
 │   ├── deepdoc/              document parsing/vision (pdf, docx, xlsx, html, OCR …)
 │   ├── web/                  React + UmiJS frontend (the one actually present; the Vue app is NOT in this checkout)
 │   ├── conf/service_conf.yaml  ports + infra hosts (mysql/redis/es/minio)
-│   ├── memory.md             ★ authoritative memory design
-│   ├── todo.md               ★ MCP × skills × orchestrator roadmap (Phases 0–4)
+│   ├── memory.md             ★ historical memory design reference
+│   ├── todo.md               ★ historical MCP × skills × orchestrator roadmap
 │   ├── RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md  ★ agent optimization design (Phases 1–3)
 │   ├── UPSTREAM.md           ★ vendored-version record (v0.27.2 sync, commit 7afd3f2)
-│   ├── how_to_start.md       run guide (⚠ machine-specific <previous-dev-machine-paths> paths)
+│   ├── how_to_start.md       upstream run guide (for a different frontend/deployment layout)
 │   └── {LEGACY_NEXT,MIGRATION_VUE,TIMEOUT_CONFIG_CHANGES}.md  local-mod notes (some stale)
 │
 ├── extensions/               ✅ the custom code that makes this "agents_memory", not plain RAGFlow
-│   ├── memory/               ★ memory + provenance wedge: FastMCP server (20 tools, stdio), event-sourced
+│   ├── memory/               ★ memory + provenance wedge: FastMCP server (29 tools, stdio), event-sourced
 │   │                         repo + migrations, `am` CLI, teams / retention / corpus verbs
 │   ├── auth/                 shared sk_am_ API-key seam (apikey.py, principal.py)
 │   ├── a2a/                  📐 design-only package (README/__init__; server/registry/client absent —
@@ -48,31 +48,16 @@ agents_memory/
 keep local changes minimal and documented. The project's own identity lives in `extensions/`,
 `scripts/`, `tests/`, `config/`, and the design docs under `ragflow/*.md`.
 
-> **Partial snapshot.** This checkout is a partial snapshot: the LangGraph
-> orchestrator core (intended at `ragflow/langchain_agent/`; only the hardening
-> modules plus the minimal `/agent` slice under
-> `extensions/custom_services/langchain_agent/` are present), the Vue frontend,
-> and most of `extensions/a2a/` (only `README.md`/`__init__.py`) are **not in
-> this checkout**. Ground truth: root `AGENTS.md` "Repository reality" and
-> [`component-status.md`](component-status.md).
+> **Current product path:** agents-memory handles login and workspace selection, then opens the
+> vendored React/UmiJS RAGFlow UI through the workspace gateway. The gateway checks the selected
+> workspace and uses a server-held RAGFlow credential. See [`component-status.md`](component-status.md)
+> for the implemented entry and service boundaries.
 
 ## Branch landscape
 
-`main` is the **canonical branch** (tip `a859ed4` at the time of writing); `review-and-fix`
-has already been fast-forwarded into it. Older docs claiming "`main` is an empty initial
-commit — do the work on `new-update`" are **stale**; do not target `new-update`.
-
-| Branch | Notes |
-|--------|-------|
-| `main` (origin/HEAD) | **Canonical.** Vendored RAGFlow v0.27.2 + extensions + memory wedge + tests. |
-| `review-and-fix` | Hardening line; already fast-forwarded into `main`. |
-| `new-update`, `master`, `sync-ragflow-agent-content` | Older RAGFlow-integration lines; superseded by `main`. |
-| `feature/a2a-integration`, `feature/english-translation-and-project-structure` | Early A2A/translation work; same tip family, unmerged. |
-| `copilot/reorganize-repository-structure` | One-off reorg experiment vs RAGFlow v0.21.1; unmerged. |
-| `feat/agents-memory-wedge`, `feat/phase-*`, `fix/phase-0-review-blockers` | Wedge/phase work that has since landed on `main`. |
-
-All branches except `main` and `review-and-fix` exist only as remote-tracking refs;
-branch new work off `main`.
+`main` is the repository's canonical branch. Branch names and local/remote branch
+availability change over time; inspect `git branch -a` before choosing a base, and
+use the GitHub default branch unless a task explicitly targets another branch.
 
 ## Tooling & runtimes
 
@@ -96,8 +81,7 @@ local checkout:
   `extensions/testing`, `extensions/custom_services/langchain_agent`; `asyncio_mode = "auto"`;
   the unit-only selection is `-m "not e2e"` (the `e2e` marker requires a live fleet/network).
   CI also ratchets coverage over `extensions/` (`--cov-fail-under=27`).
-- **Node**: RAGFlow frontend uses **pnpm** (React/UmiJS in `ragflow/web/`; the Vue/Vite app
-  described in some docs is **not in this checkout** — partial snapshot).
+- **Node**: The vendored RAGFlow frontend in `ragflow/web/` uses **pnpm** and React/UmiJS.
 - **Containers**: **Docker Compose** drives the RAGFlow base infra
   (`ragflow/docker/docker-compose-base.yml`) and the A2A test env (`docker-compose.test.yml`).
   Supabase is external (the Pigsty deployment) — reached over its Kong gateway via `SUPABASE_URL`.
@@ -116,8 +100,8 @@ documented LangChain agent both want 8000 — in practice the agent HTTP front d
 | RAGFlow backend API (`/v1/*`) | **9380** | `ragflow/conf/service_conf.yaml` | Flask. Liveness check used by `start_all.sh`: `/v1/system/version` (dedicated health route: `/v1/system/ping`) |
 | RAGFlow admin | 9381 | service_conf | |
 | RAGFlow MCP server (`/mcp/`) | **9382** | `ragflow/mcp/server/server.py` | streamable-http + SSE; upstream **3-tool** server; `--mode self-host --api-key …` |
-| **Platform MCP server** (memory wedge) | **stdio** (no TCP port) | `extensions/memory/server.py` | FastMCP, **20 tools**; run via `python -m extensions.memory`; auth via `sk_am_` keys / keyring |
-| RAGFlow frontend (dev) | 3001 | `how_to_start.md` | Vue/Vite per upstream docs; `ragflow/web/` is actually React |
+| **Platform MCP server** (memory wedge) | **stdio** (no TCP port) | `extensions/memory/server.py` | FastMCP, **29 tools**; run via `python -m extensions.memory`; auth via `sk_am_` keys / keyring |
+| RAGFlow frontend (dev) | 9222 | `ragflow/web/` | React + UmiJS in this checkout; `ragflow/how_to_start.md` contains upstream guidance for a different Vue/Vite frontend |
 | Agent HTTP front door (`/login`, `/agent`, `/health`, keys/teams) | **8009** | `extensions/custom_services/langchain_agent/app.py`, `scripts/start_all.sh` | REAL auth-seam app; `/health` → `{"status": "ok", …}`; the LLM/LangGraph agent body behind `/agent` is still a minimal deterministic slice |
 | Qdrant (Phase-3 vector cache) | 6333 | proposal | optional; in-memory fallback otherwise |
 | **Supabase** (external, Pigsty) | via `SUPABASE_URL` (e.g. `127.0.0.1:8000`) | env / Kong gateway | single ingress for all Supabase APIs; **not started by this repo** |

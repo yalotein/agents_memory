@@ -77,6 +77,8 @@ services:
       AM_PLATFORM_URL: http://platform:8009
       AM_RAGFLOW_WEB_DIST: /app/ragflow/web/dist
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+      AM_COOKIE_SECURE: ${AM_COOKIE_SECURE:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:

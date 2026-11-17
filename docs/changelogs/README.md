@@ -14,8 +14,10 @@ and why **without reading the full diff**.
 
 ## Entries
 
-- *None yet — this convention starts 2026-09-04. See [`../plans/`](../plans/README.md) for work
-  in flight and git history for earlier changes.*
+- [2026-11-17-ragflow-capability-repair.md](2026-11-17-ragflow-capability-repair.md) — restore workspace-owner access to shared RAGFlow model configuration
+- [2026-11-16-team-management-personal-chats-locale.md](2026-11-16-team-management-personal-chats-locale.md) — owner-managed team membership, personal RAGFlow chats, restored server session, locale handoff
+- [2026-11-16-ragflow-workspace-page-audit-guide.md](2026-11-16-ragflow-workspace-page-audit-guide.md) — workspace-scoped Search, clearer API denial messages, fail-closed entry, and a small Workspace guide link
+- [2026-11-13-workspaces-and-annotations.md](2026-11-13-workspaces-and-annotations.md) — workspace selection and persistent annotation slice
 
 ## Also in this folder
 

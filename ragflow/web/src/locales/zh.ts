@@ -119,7 +119,8 @@ export default {
       discord: 'Discord',
       github: 'GitHub',
       help: '帮助',
-      workbench: '调查工作台',
+      workbench: '工作空间',
+      workspaceGuide: '工作空间指南',
     },
     skills: {
       title: 'Skills',
@@ -428,6 +429,9 @@ export default {
       details: '详情',
       status: '状态',
       task: '任务',
+      conversationalModeShort: '人与 Agent 对话',
+      taskModeShort: '一次性输入与输出',
+      webhookModeShort: '应用通过 HTTP 调用',
       startDate: '开始时间',
       source: '来源',
       fileName: '文件名',
@@ -2874,6 +2878,12 @@ NER：使用 spaCy NER 和基于规则的关键词提取来抽取 Entities 和 R
       mode: '模式',
       conversational: '对话式',
       task: '任务',
+      conversationalModeDescription:
+        '供用户连续对话使用。工作流可以保留本轮会话上下文，并向用户显示开场白。',
+      taskModeDescription:
+        '供一次性、输入和输出明确的任务使用，例如处理表单或上传的文件。',
+      webhookModeDescription:
+        '供其他应用通过 HTTP 请求启动工作流。请在下方配置访问认证和请求字段。',
       beginInputTip: '通过定义输入参数，此内容可以被后续流程中的其他组件访问。',
       query: '查询变量',
       queryRequired: '查询变量是必填项',

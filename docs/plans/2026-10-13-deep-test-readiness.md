@@ -3,8 +3,7 @@
 Status: Done (owner answers incorporated; implementation and release acceptance have not started).
 Owner: Codex. Date: 2026-10-13.
 
-User-facing plan: [plan.md](../../in-depth%20test/plan.md).
-Source requirements: [requirements.md](../../in-depth%20test/requirements.md).
+The original user-facing plan and requirements are in the local QA archive (`in-depth test/`), which is excluded from the release candidate. This retained document is a dated planning record, not current release acceptance.
 
 ## Scope
 

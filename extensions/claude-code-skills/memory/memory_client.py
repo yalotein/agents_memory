@@ -268,9 +268,23 @@ _VERBS: dict[str, tuple[str, tuple[str, ...]]] = {
     "list-my-memory": ("list_my_memory", ("since", "until")),
     "search-memory": ("search_memory", ("query", "top_k", "threshold")),
     "search-corpus": ("search_corpus", ("query", "top_k", "dataset_id")),
-    # Team discovery: registered last on the server (tool #20), so it lands
-    # last here too — no args beyond the standard --api-key flag.
+    "corpus-upload": (
+        "corpus_upload",
+        ("filename", "content", "content_base64", "dataset_id"),
+    ),
+    "corpus-parse": ("corpus_parse", ("document_id", "dataset_id")),
+    "corpus-documents": ("corpus_documents", ("dataset_id", "page", "page_size")),
+    "annotation-create": (
+        "create_annotation",
+        ("document_id", "quote", "body", "locator", "visibility", "dataset_id"),
+    ),
+    "annotation-list": ("list_annotations", ("document_id", "dataset_id", "limit")),
+    "annotation-delete": ("delete_annotation", ("annotation_id",)),
+    "index-projection-stats": ("index_projection_stats", ()),
+    # Team discovery and accessible-workspace discovery follow the retrieval
+    # verbs, then index/projection and prompt-template operations.
     "list-my-teams": ("list_my_teams", ()),
+    "workspaces": ("list_accessible_workspaces", ()),
     "prompts-list": ("list_prompt_templates", ()),
     "prompts-create": ("create_prompt_template", ("name", "prompt")),
     "prompts-update": ("update_prompt_template", ("template_id", "name", "prompt")),
@@ -278,6 +292,15 @@ _VERBS: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 _WINDOW_ARGS = ("since", "until")
+_WORKSPACE_TOOLS = {
+    "start_investigation", "record_finding", "record_ruled_out",
+    "record_claim_provenance", "recall_investigation", "what_have_we_ruled_out",
+    "provenance_for", "redact_quote", "list_investigations", "remember", "recall",
+    "forget", "recall_latest", "list_my_memory", "search_memory", "corpus_upload",
+    "corpus_parse", "corpus_documents", "search_corpus", "list_prompt_templates",
+    "create_prompt_template", "update_prompt_template", "delete_prompt_template",
+    "create_annotation", "list_annotations", "delete_annotation",
+}
 
 
 def _json_object(raw: str) -> dict[str, Any]:
@@ -395,11 +418,50 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--top-k", type=int, default=3)
     p.add_argument("--dataset-id", help="RAGFlow dataset id scoping the search")
 
-    # -- Team discovery (the two-key pattern's entry point; MCP tool #20) -----
+    p = sub.add_parser("corpus-upload", help="upload a document into the current corpus")
+    p.add_argument("--filename", required=True, help="document name, including its file extension")
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--content", help="UTF-8 text content")
+    source.add_argument("--content-base64", help="base64-encoded binary content")
+    source.add_argument("--file", help="read a local file and encode its bytes as base64")
+    p.add_argument("--dataset-id", help="optional confirmation of the identity-bound dataset")
+
+    p = sub.add_parser("corpus-parse", help="parse an uploaded document")
+    p.add_argument("--document-id", required=True)
+    p.add_argument("--dataset-id", help="optional confirmation of the identity-bound dataset")
+
+    p = sub.add_parser("corpus-documents", help="list corpus documents and parse status")
+    p.add_argument("--dataset-id", help="optional confirmation of the identity-bound dataset")
+    p.add_argument("--page", type=int, default=1)
+    p.add_argument("--page-size", type=int, default=30)
+
+    p = sub.add_parser("annotation-create", help="save a document highlight/comment")
+    p.add_argument("--document-id", required=True)
+    p.add_argument("--dataset-id", help="optional confirmation of the bound dataset")
+    p.add_argument("--quote", help="verbatim selected text")
+    p.add_argument("--body", help="comment text")
+    p.add_argument("--locator", type=_json_object, help="JSON anchor, e.g. '{\"page\": 4}'")
+    p.add_argument("--visibility", choices=("private", "team"))
+
+    p = sub.add_parser("annotation-list", help="list visible annotations on a document")
+    p.add_argument("--document-id", required=True)
+    p.add_argument("--dataset-id", help="optional confirmation of the bound dataset")
+    p.add_argument("--limit", type=int, default=100)
+
+    p = sub.add_parser("annotation-delete", help="delete an annotation you created")
+    p.add_argument("--annotation-id", required=True)
+
+    sub.add_parser("index-projection-stats", help="show memory search-index projection status")
+
+    # -- Team and workspace discovery ----------------------------------------
 
     sub.add_parser(
         "list-my-teams",
         help="list your teams (id, display name, your role) — team discovery",
+    )
+    sub.add_parser(
+        "workspaces",
+        help="list your personal and team workspaces and their bound document datasets",
     )
 
     sub.add_parser(
@@ -420,6 +482,12 @@ def build_parser() -> argparse.ArgumentParser:
             "--api-key",
             help=f"sk_am_ key (default: {API_KEY_ENV} env var)",
         )
+        tool_name = _VERBS.get(name, (None, ()))[0]
+        if tool_name in _WORKSPACE_TOOLS:
+            sub.choices[name].add_argument(
+                "--workspace-id",
+                help="personal user id or joined team id from `workspaces`",
+            )
     return parser
 
 
@@ -434,6 +502,12 @@ def main(argv: list[str] | None = None) -> int:
         args = {
             name: getattr(ns, name) for name in arg_names if getattr(ns, name, None) is not None
         }
+        if getattr(ns, "workspace_id", None) and tool in _WORKSPACE_TOOLS:
+            args["workspace_id"] = ns.workspace_id
+        if ns.verb == "corpus-upload" and ns.file:
+            import base64
+
+            args["content_base64"] = base64.b64encode(Path(ns.file).read_bytes()).decode("ascii")
         result = call_tool(tool, args, api_key=api_key)
     except ToolError as exc:
         print(json.dumps({"error": exc.payload}, ensure_ascii=False), file=sys.stderr)

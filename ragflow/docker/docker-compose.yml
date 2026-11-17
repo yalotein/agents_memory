@@ -63,6 +63,10 @@ services:
     networks:
       - ragflow
     restart: unless-stopped
+    # Keep the host available for the platform and other workspace services.
+    # The connected preview has reached about 5.2 GiB; leave headroom before
+    # the cgroup limit so a runaway worker cannot exhaust host memory.
+    mem_limit: 6g
     # https://docs.docker.com/engine/daemon/prometheus/#create-a-prometheus-configuration
     # If you use Docker Desktop, the --add-host flag is optional. This flag ensures that the host's internal IP is exposed to the Prometheus container.
     extra_hosts:

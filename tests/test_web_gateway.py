@@ -12,9 +12,80 @@ class Body(httpx.AsyncByteStream):
         yield b'{"forwarded":true}'
 
 
+def test_personal_chat_names_are_namespaced_without_changing_the_visible_title():
+    owner_a = "[agents-memory-owner:0123456789abcdef01234567]"
+    owner_b = "[agents-memory-owner:fedcba9876543210fedcba98]"
+    chat_a = web_gateway._add_chat_owner({"name": "try", "description": ""}, owner_a)
+    chat_b = web_gateway._add_chat_owner({"name": "try", "description": ""}, owner_b)
+
+    assert chat_a["name"] != chat_b["name"]
+    assert chat_a["name"].startswith("try")
+    assert chat_b["name"].startswith("try")
+    web_gateway._strip_chat_owner(chat_a, owner_a)
+    web_gateway._strip_chat_owner(chat_b, owner_b)
+    assert chat_a == {"name": "try", "description": ""}
+    assert chat_b == {"name": "try", "description": ""}
+
+
+def test_same_account_chat_name_remains_stable_and_long_names_are_not_truncated():
+    owner = "[agents-memory-owner:0123456789abcdef01234567]"
+    first = web_gateway._add_chat_owner({"name": "try"}, owner)
+    second = web_gateway._add_chat_owner({"name": "try"}, owner)
+    long_title = "x" * 255
+    long_chat = web_gateway._add_chat_owner({"name": long_title}, owner)
+
+    assert first["name"] == second["name"]
+    assert long_chat["name"] == long_title
+
+
+def test_gateway_maps_workbench_chinese_locale_to_ragflow_locale(gateway):
+    client, _ = gateway
+    client.cookies.set("am_ui_language", "zh")
+    client.cookies.set("am_workspace_session", "demo-session")
+    response = client.get("/dataset/files/demo-dataset")
+
+    assert response.status_code == 200
+    assert 'localStorage.setItem("lng", "zh-Hans")' in response.text
+
+
+def test_workspace_dataset_filter_preserves_ragflow_id_or_ids_shape():
+    assert web_gateway._workspace_dataset_query_params(
+        {"ids": "foreign", "page": "1"}, "workspace-dataset"
+    ) == {"ids": "workspace-dataset", "page": "1"}
+    assert web_gateway._workspace_dataset_query_params(
+        {"id": "foreign", "page": "2"}, "workspace-dataset"
+    ) == {"id": "workspace-dataset", "page": "2"}
+
+
+def test_only_chat_configuration_names_are_namespaced():
+    assert web_gateway._is_chat_config_path("/chats/chat-123")
+    assert not web_gateway._is_chat_config_path("/chats/chat-123/sessions")
+
+
+def test_workspace_retrieval_body_is_pinned_to_the_selected_dataset():
+    assert web_gateway._workspace_retrieval_body(
+        {"dataset_ids": ["workspace-dataset"], "question": "Q"}, "workspace-dataset"
+    ) == {"dataset_ids": ["workspace-dataset"], "question": "Q"}
+    assert web_gateway._workspace_retrieval_body(
+        {"dataset_ids": ["foreign-dataset"], "question": "Q"}, "workspace-dataset"
+    ) is None
+    assert web_gateway._workspace_retrieval_body(
+        {"question": "Q"}, "workspace-dataset"
+    ) == {"question": "Q", "dataset_ids": ["workspace-dataset"]}
+
+
+def test_workspace_dataset_metadata_query_is_pinned_and_rejects_foreign_ids():
+    assert web_gateway._workspace_dataset_ids_query(
+        {"dataset_ids": "workspace-dataset", "page": "1"}, "workspace-dataset"
+    ) == {"dataset_ids": "workspace-dataset", "page": "1"}
+    assert web_gateway._workspace_dataset_ids_query(
+        {"dataset_ids": "foreign-dataset", "page": "1"}, "workspace-dataset"
+    ) is None
+
+
 @pytest.fixture
 def gateway(tmp_path, monkeypatch):
-    (tmp_path / "index.html").write_text("<html>application shell</html>")
+    (tmp_path / "index.html").write_text("<html><head></head><body>application shell</body></html>")
     (tmp_path / "asset.js").write_text("console.log('asset')")
     (tmp_path / "conf.json").write_text('{"appName":"RAGFlow"}')
     monkeypatch.setenv("AM_RAGFLOW_WEB_DIST", str(tmp_path))
@@ -44,21 +115,26 @@ def gateway(tmp_path, monkeypatch):
         yield client, requests
 
 
-def test_login_navigation_is_spa_but_login_submission_is_platform(gateway):
+def test_login_navigation_returns_to_workbench_but_submission_is_platform(gateway):
     client, requests = gateway
-    assert "application shell" in client.get("/login").text
-    assert not requests
+    navigation = client.get("/login", follow_redirects=False)
+    assert navigation.status_code == 307
+    assert navigation.headers["location"] == "/workbench"
     client.post("/login", json={"email": "example"})
     assert requests[-1].url.host == "platform.test"
 
 
 def test_agent_navigation_and_submission_use_correct_backends(gateway):
     client, requests = gateway
-    assert "application shell" in client.get("/agent").text
+    navigation = client.get("/agent", follow_redirects=False)
+    assert navigation.status_code == 307
+    assert navigation.headers["location"] == "/workbench"
     client.post("/agent", json={"message": "question"})
     assert requests[-1].url.host == "platform.test"
-    client.get("/api/v1/datasets?page=2")
-    assert str(requests[-1].url) == "http://ragflow.test/api/v1/datasets?page=2"
+    forwarded_count = len(requests)
+    unauthenticated = client.get("/api/v1/datasets?page=2")
+    assert unauthenticated.status_code == 401
+    assert len(requests) == forwarded_count
 
 
 def test_a2a_workbench_calls_are_routed_to_the_authenticated_platform(gateway):

@@ -3,9 +3,7 @@
 Date: 2026-10-13. Planning record:
 [2026-10-13-deep-test-readiness.md](../plans/2026-10-13-deep-test-readiness.md).
 
-Prepared the requested [Chinese plan](../../in-depth%20test/plan.md), tracing local
-deployment, lightweight fully remote deployment, and real-machine feature acceptance
-to staged implementation, owner responsibilities, and explicit release gates.
+Prepared a Chinese plan in the local QA archive (`in-depth test/plan.md`), tracing local deployment, lightweight fully remote deployment, and real-machine feature acceptance to staged implementation, owner responsibilities, and explicit release gates. The archive is not distributed with the release candidate; this changelog remains historical context.
 
 Current baseline inspected: `55c5927ac6d3a1508401eb4c1e7f320b5768551d`.
 Source inspection confirmed a deterministic orchestrator slice, stdio MCP,

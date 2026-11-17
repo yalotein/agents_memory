@@ -6,8 +6,8 @@ incorporated.** This is the load-bearing decision record for team/shared memory:
 option choice, the identity/ACL model, the schema, and the seam changes an
 implementation must make. The milestones in §9 are the contract; all four landed per it —
 evidence: [`../changelogs/2026-09-28-team-shared-memory.md`](../changelogs/2026-09-28-team-shared-memory.md).
-(Design-time line references and tool counts below are against the 2026-09-27 tree; the
-MCP surface is 20 tools since M3's `list_my_teams` — see
+(Design-time line references and tool counts below are against the 2026-09-27 tree; at that
+time the MCP surface had 20 tools since M3's `list_my_teams` — see
 [`four-surface-parity.md`](four-surface-parity.md).)
 
 - Source issue: [`../issues/2026-09-27-team-shared-memory-design.md`](../issues/2026-09-27-team-shared-memory-design.md)
@@ -581,15 +581,14 @@ follow-ups") was the trigger of record for each.
   Evidence: live gate on the live RAGFlow index — all green, residue 0.
   Corpus/document retention remains deferred
   ([`../issues/2026-09-29-corpus-retention-deferred.md`](../issues/2026-09-29-corpus-retention-deferred.md)).
-- **RAGFlow `user_tenant` mirror** — *WON'T-DO-UNLESS (recorded 2026-09-29 —
-  a decision, not a gap).*
-  Unnecessary while the wedge is the only ACL and no native RAGFlow UI/API
-  access exists for end users: nothing under `extensions/` calls RAGFlow's
-  native `UserTenantRole`/`TenantPermission` model (§2), and all RAGFlow
-  access is mediated by the wedge under one service account. **Trigger
-  condition:** native RAGFlow UI/API access by end users is introduced — then
-  revisit per this design (the wedge ACL stays authoritative; a mirror would
-  only ever be a projection of wedge memberships, never a second grant path).
+- **RAGFlow `user_tenant` mirror** — the 2026-09-29 decision was reviewed after
+  the 2026-11-17 workspace gateway integration. End users now reach the native
+  RAGFlow UI through an agents-memory-authenticated session; the gateway sends
+  requests with one server-held RAGFlow service identity and enforces workspace
+  membership plus selected-dataset and account-private Chat/Search rules. This
+  is proxy-mediated access, not direct RAGFlow user authentication. Agents-memory
+  remains the membership authority, and the current integration does not add a
+  `user_tenant` mirror or a second membership grant path.
 
 ## 11. Untrusted-content contract (ruled 2026-10-03 — AI-05/AI-06)
 

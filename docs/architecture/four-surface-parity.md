@@ -1,4 +1,12 @@
-# Four-surface parity — personal memory (2026-09-27)
+# Four-surface parity — memory-surface audit (2026-09-27)
+
+> **Historical snapshot.** This document records the 2026-09-27/29 memory-verb audit and its
+> then-intentional surface boundaries. The current cross-surface product requirement and 2026-11
+> capability inventory live in [`tool-surface-parity.md`](tool-surface-parity.md). New capabilities
+> should align across Workbench, MCP, and Skill; legacy differences remain documented and are not
+> automatically being retrofitted.
+
+> Counts and parity statements below describe the September 2026 snapshot only; current tool and Skill coverage is maintained in [`tool-surface-parity.md`](tool-surface-parity.md).
 
 **Question:** for *personal* memory, are API / MCP / CLI / Skill all usable across
 scenarios, and are their functions matched consistently?
