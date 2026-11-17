@@ -1,6 +1,6 @@
 # RAGFlow Workspace page audit and guide
 
-**Date:** 2026-11-16  
+**Date:** 2026-11-16
 **Plan:** [`../plans/2026-11-16-ragflow-workspace-page-audit-guide.md`](../plans/2026-11-16-ragflow-workspace-page-audit-guide.md)
 
 > **Historical policy note:** on 2026-11-17 the gateway moved from its narrower allowlist to native RAGFlow pass-through after workspace authorization. See the [current route behavior](../architecture/ragflow-workspace-route-audit.md) and [capability repair](2026-11-17-ragflow-capability-repair.md).

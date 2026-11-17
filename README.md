@@ -297,7 +297,7 @@ python tests/test_real_a2a.py                           # end-to-end A2A suite
 
 - [ ] Complete the model-backed Agent workflow: full RAGFlow tool orchestration, live corpus/model acceptance, and durable checkpoints
 - [ ] Stronger hybrid recall (vector + structured) for memory
-- [ ] One-click sign-in (Supabase GoTrue SSO channels)
+- [ ] Simplify agents-memory sign-in and workspace entry, with a persistent account session that carries into RAGFlow without manual key handling; keep API-key authentication for CLI and MCP
 - [ ] Admin monitoring dashboards (enterprise extension)
 - [ ] One-command full-stack Docker orchestration
 
