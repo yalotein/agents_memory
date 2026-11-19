@@ -604,7 +604,9 @@ def test_forget_memory_return_contract_author_path(repo: MemoryRepo):
 
     out = repo.forget_memory(scope, recorded["memory_id"])
 
-    assert set(out.keys()) == {"memory_id", "status", "event_id", "owner_override"}
+    assert set(out.keys()) == {
+        "memory_id", "status", "event_id", "owner_override", "deleted", "already_deleted"
+    }
     assert out["owner_override"] is False
     assert out["event_id"] == recorded["event_id"]
 

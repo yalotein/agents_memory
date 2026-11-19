@@ -1,4 +1,4 @@
-"""annotations.py on real Postgres: visibility, author-only delete, tenant scope (no dataset filter)."""
+"""annotations.py on real Postgres: visibility, moderated delete, tenant scope (no dataset filter)."""
 
 from __future__ import annotations
 
@@ -61,26 +61,26 @@ def test_non_author_delete_is_not_found_and_row_survives(conn, team):
 
 
 @requires_db
-def test_owner_cannot_delete_member_annotation(conn, team):
-    # Pins today's behavior; P3-5 (owner moderation) flips this deliberately.
+def test_owner_deletes_member_team_annotation(conn, team):
+    # P3-5 owner moderation: owners may delete team-visible annotations (audited).
     saved = _create(conn, Identity(team, "u_ann_a"))
-    with pytest.raises(MemoryError) as exc:
-        annotations.delete_annotation(conn, Identity(team, "u_ann_o"), annotation_id=saved["annotation_id"])
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    res = annotations.delete_annotation(conn, Identity(team, "u_ann_o"), annotation_id=saved["annotation_id"])
+    assert res["deleted"] is True and res["owner_override"] is True
+    assert _ids(conn, Identity(team, "u_ann_a")) == []
 
 
 @requires_db
-def test_author_delete_then_repeat_is_not_found(conn, team):
+def test_author_delete_then_repeat_is_already_deleted(conn, team):
     author = Identity(team, "u_ann_a")
     saved = _create(conn, author)
     aid = saved["annotation_id"]
     assert annotations.delete_annotation(conn, author, annotation_id=aid) == {
         "annotation_id": aid,
         "deleted": True,
+        "already_deleted": False,
+        "owner_override": False,
     }
-    with pytest.raises(MemoryError) as exc:
-        annotations.delete_annotation(conn, author, annotation_id=aid)
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    assert annotations.delete_annotation(conn, author, annotation_id=aid)["already_deleted"] is True
 
 
 @requires_db

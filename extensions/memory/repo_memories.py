@@ -267,7 +267,8 @@ class _Memories:
         Idempotent: forgetting an already-forgotten memory is a no-op success
         that appends no second event.
 
-        Returns ``{memory_id, status, event_id, owner_override}`` — the
+        Returns ``{memory_id, status, event_id, owner_override, deleted,
+        already_deleted}`` (``deleted`` when this call forgot it) — the
         ``event_id`` (the recorded-memory event id, already selected with the
         row) is what the index purge seam ``RagflowIndex.delete_memory(tenant,
         event_id)`` needs.
@@ -337,6 +338,8 @@ class _Memories:
                     "status": "forgotten",
                     "event_id": str(row.event_id),
                     "owner_override": owner_override,
+                    "deleted": False,
+                    "already_deleted": True,
                 }
 
             payload: dict[str, Any] = {
@@ -409,6 +412,8 @@ class _Memories:
                 "status": "forgotten",
                 "event_id": str(row.event_id),
                 "owner_override": owner_override,
+                "deleted": True,
+                "already_deleted": False,
             }
 
     def list_memories(

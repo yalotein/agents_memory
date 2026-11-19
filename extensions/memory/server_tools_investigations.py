@@ -343,12 +343,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                     provenance_id=provenance_id,
                 )
             )
-            # Same surfacing rule as forget: the owner override is escalation
-            # signal and appears only when the repo's role check fired.
-            if result.get("owner_override"):
-                result["owner_override"] = True
-            else:
-                result.pop("owner_override", None)
             # T6: the quote's index copy is keyed by the provenance record
             # event — purge it exactly like forget reports its purge.
             result.update(_index_purge_result(deps.index, ident.tenant, result.get("event_id")))

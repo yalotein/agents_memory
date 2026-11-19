@@ -18,8 +18,12 @@ from sqlalchemy.exc import IntegrityError
 from extensions.auth.apikey import Identity
 
 from .errors import MemoryError, MemoryErrorCode
+from .retention import _append_audit
 
 SCHEMA = "agents_memory"
+VERB_TEMPLATE_DELETED = "prompt_template_deleted"
+VERB_TEMPLATE_DELETED_OWNER_OVERRIDE = "prompt_template_deleted_owner_override"
+VERB_TEMPLATE_UPDATED_OWNER_OVERRIDE = "prompt_template_updated_owner_override"
 MAX_NAME = 100
 MAX_PROMPT = 16_000
 
@@ -153,7 +157,8 @@ def _editable(conn: sa.Connection, identity: Identity, template_id: str):
         owner = conn.execute(
             text(
                 f"""SELECT 1 FROM {SCHEMA}.memberships
-                    WHERE tenant = :tenant AND user_id = :user AND role = 'owner'"""
+                    WHERE tenant = :tenant AND user_id = :user AND role = 'owner'
+                    FOR SHARE"""
             ),
             {"tenant": tenant, "user": identity.user},
         ).first()
@@ -187,10 +192,56 @@ def update_template(
             "a prompt template with this name already exists in this scope",
             code=MemoryErrorCode.CONFLICT,
         ) from exc
+    if row.owner_user_id != identity.user:
+        _audit(conn, identity, row, VERB_TEMPLATE_UPDATED_OWNER_OVERRIDE, None)
     return _row(updated)
 
 
+def _audit(conn: sa.Connection, identity: Identity, row, verb: str, key: str | None) -> None:
+    _append_audit(
+        conn,
+        tenant=row.tenant,
+        user_id=identity.user,
+        investigation_id=str(row.id),
+        verb=verb,
+        payload={"template_id": str(row.id), "scope": row.scope, "owner_user_id": row.owner_user_id},
+        idempotency_key=key,
+    )
+
+
 def delete_template(conn: sa.Connection, identity: Identity, template_id: str) -> dict[str, Any]:
-    row = _editable(conn, identity, template_id)
+    """Delete by the author or a team owner (audited); a repeat is ``already_deleted``.
+
+    An already-deleted personal template is visible only to its owner; a team
+    template to any member of the team.
+    """
+    template_id = _uuid(template_id)
+    key = f"prompt_template_delete:{template_id}"
+    try:
+        row = _editable(conn, identity, template_id)
+    except MemoryError as exc:
+        if exc.code is not MemoryErrorCode.NOT_FOUND:
+            raise
+        tenant, scope, _ = _scope(identity)
+        audit = conn.execute(
+            text(
+                f"""SELECT payload FROM {SCHEMA}.investigation_events
+                    WHERE tenant = :tenant AND idempotency_key = :key LIMIT 1"""
+            ),
+            {"tenant": tenant, "key": key},
+        ).scalar()
+        if not audit or audit.get("scope") != scope or (
+            scope == "personal" and audit.get("owner_user_id") != identity.user
+        ):
+            raise
+        return {"template_id": template_id, "deleted": False, "already_deleted": True, "owner_override": False}
     conn.execute(text(f"DELETE FROM {SCHEMA}.prompt_templates WHERE id = :id"), {"id": row.id})
-    return {"template_id": str(row.id), "deleted": True}
+    owner_override = row.owner_user_id != identity.user
+    _audit(
+        conn,
+        identity,
+        row,
+        VERB_TEMPLATE_DELETED_OWNER_OVERRIDE if owner_override else VERB_TEMPLATE_DELETED,
+        key,
+    )
+    return {"template_id": template_id, "deleted": True, "already_deleted": False, "owner_override": owner_override}

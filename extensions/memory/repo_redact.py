@@ -54,7 +54,8 @@ class _Redact:
         NOT_FOUND (nothing to redact).
 
         Returns ``{provenance_id, content_id, redacted, event_id,
-        owner_override}`` — ``event_id`` is the id of the event whose
+        owner_override, deleted, already_deleted}`` (``deleted`` when this
+        call redacted it) — ``event_id`` is the id of the event whose
         projection wrote the claim into the semantic index, i.e. what the
         index purge seam ``RagflowIndex.delete_memory(tenant, event_id)``
         needs (``None`` when the row carries no event id); purging the index
@@ -132,6 +133,8 @@ class _Redact:
                     "redacted": True,
                     "event_id": event_id,
                     "owner_override": owner_override,
+                    "deleted": False,
+                    "already_deleted": True,
                 }
 
             # Structure-only payload: never the quote text itself.
@@ -167,4 +170,6 @@ class _Redact:
             "redacted": True,
             "event_id": event_id,
             "owner_override": owner_override,
+            "deleted": True,
+            "already_deleted": False,
         }

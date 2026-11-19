@@ -138,12 +138,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         def _work(ident: Identity) -> dict[str, Any]:
             scope = _ns_scope(ident, namespace, thread_id)
             result = dict(deps.repo.forget_memory(scope, memory_id=memory_id))
-            # owner_override is escalation signal (design §4.6): surface it
-            # only when the repo's in-transaction role check actually fired.
-            if result.get("owner_override"):
-                result["owner_override"] = True
-            else:
-                result.pop("owner_override", None)
             # The index document is keyed by the memory's ORIGINAL record
             # event (see RagflowIndex.upsert_memory); the repo's row lookup
             # returns it (no recall pre-scan), and under a team scope the

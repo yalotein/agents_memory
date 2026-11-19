@@ -4,6 +4,7 @@ Create takes a dataset id the MCP server has verified against RAGFlow; each row
 keeps it as information only. List and delete are scoped by tenant alone, so
 they work while RAGFlow is down and survive a dataset rebind. Team annotations
 are visible to every current team member; private annotations remain author-only.
+Team owners may delete team-visible annotations; deletes are audited in the ledger.
 """
 
 from __future__ import annotations
@@ -19,8 +20,11 @@ from sqlalchemy import text
 from extensions.auth.apikey import Identity
 
 from .errors import MemoryError, MemoryErrorCode
+from .retention import _append_audit
 
 SCHEMA = "agents_memory"
+VERB_ANNOTATION_DELETED = "annotation_deleted"
+VERB_ANNOTATION_DELETED_OWNER_OVERRIDE = "annotation_deleted_owner_override"
 MAX_QUOTE = 8_000
 MAX_BODY = 8_000
 MAX_LOCATOR_BYTES = 16_384
@@ -304,7 +308,12 @@ def delete_annotation(
     *,
     annotation_id: str,
 ) -> dict[str, Any]:
-    """Delete an annotation only when the authenticated author owns it."""
+    """Delete an annotation: its author, or a team owner for a team-visible row.
+
+    The owner role is re-read on this transaction. Every delete is audited in
+    the ledger, so a repeat by anyone who could see the row is
+    ``already_deleted``; anyone else gets NOT_FOUND.
+    """
     try:
         parsed_id = str(uuid.UUID(str(annotation_id)))
     except (TypeError, ValueError, AttributeError) as exc:
@@ -313,25 +322,86 @@ def delete_annotation(
             code=MemoryErrorCode.VALIDATION_ERROR,
             details={"field": "annotation_id"},
         ) from exc
+    key = f"annotation_delete:{parsed_id}"
     row = conn.execute(
         text(
             f"""
-            DELETE FROM {SCHEMA}.document_annotations
-            WHERE annotation_id = :annotation_id
-              AND tenant = :tenant
-              AND author_user_id = :author_user_id
-            RETURNING annotation_id
+            SELECT annotation_id, author_user_id, document_id, visibility
+            FROM {SCHEMA}.document_annotations
+            WHERE annotation_id = :annotation_id AND tenant = :tenant
+            FOR UPDATE
             """
         ),
-        {
-            "annotation_id": parsed_id,
-            "tenant": identity.tenant,
-            "author_user_id": identity.user,
-        },
+        {"annotation_id": parsed_id, "tenant": identity.tenant},
     ).first()
     if row is None:
+        audit = conn.execute(
+            text(
+                f"""
+                SELECT payload FROM {SCHEMA}.investigation_events
+                WHERE tenant = :tenant AND idempotency_key = :key
+                LIMIT 1
+                """
+            ),
+            {"tenant": identity.tenant, "key": key},
+        ).scalar()
+        if audit and (
+            audit.get("visibility") == "team" or audit.get("author_user_id") == identity.user
+        ):
+            return {
+                "annotation_id": parsed_id,
+                "deleted": False,
+                "already_deleted": True,
+                "owner_override": False,
+            }
         raise MemoryError("annotation not found", code=MemoryErrorCode.NOT_FOUND)
-    return {"annotation_id": str(row.annotation_id), "deleted": True}
+    owner_override = row.author_user_id != identity.user
+    if owner_override and (row.visibility != "team" or _caller_role(conn, identity) != "owner"):
+        raise MemoryError("annotation not found", code=MemoryErrorCode.NOT_FOUND)
+    conn.execute(
+        text(f"DELETE FROM {SCHEMA}.document_annotations WHERE annotation_id = :annotation_id"),
+        {"annotation_id": parsed_id},
+    )
+    _append_audit(
+        conn,
+        tenant=identity.tenant,
+        user_id=identity.user,
+        investigation_id=parsed_id,
+        verb=VERB_ANNOTATION_DELETED_OWNER_OVERRIDE if owner_override else VERB_ANNOTATION_DELETED,
+        payload={
+            "annotation_id": parsed_id,
+            "document_id": row.document_id,
+            "author_user_id": row.author_user_id,
+            "visibility": row.visibility,
+        },
+        idempotency_key=key,
+    )
+    return {
+        "annotation_id": parsed_id,
+        "deleted": True,
+        "already_deleted": False,
+        "owner_override": owner_override,
+    }
 
 
-__all__ = ["create_annotation", "delete_annotation", "list_annotations"]
+def _caller_role(conn: sa.Connection, identity: Identity) -> str | None:
+    """The caller's team role, re-read and share-locked on this transaction."""
+    return conn.execute(
+        text(
+            f"""
+            SELECT role FROM {SCHEMA}.memberships
+            WHERE tenant = :tenant AND user_id = :user_id
+            FOR SHARE
+            """
+        ),
+        {"tenant": identity.tenant, "user_id": identity.user},
+    ).scalar()
+
+
+__all__ = [
+    "VERB_ANNOTATION_DELETED",
+    "VERB_ANNOTATION_DELETED_OWNER_OVERRIDE",
+    "create_annotation",
+    "delete_annotation",
+    "list_annotations",
+]

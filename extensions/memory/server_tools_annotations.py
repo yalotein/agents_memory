@@ -146,8 +146,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     @mcp.tool(
         name="delete_annotation",
         description=(
-            "Delete an annotation you created in the selected workspace. Even a "
-            "team owner cannot delete another member's annotation through this tool."
+            "Delete an annotation you created in the selected workspace. "
+            "Owners may delete team-visible annotations; this is audited."
         ),
     )
     def delete_annotation(
