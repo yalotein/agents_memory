@@ -2,12 +2,8 @@
 
 ## Active
 
-- [2026-11-17-github-refresh.md](2026-11-17-github-refresh.md) — audit, reconcile, and prepare a complete current release branch for review
-- [2026-11-13-team-dataset-workbench-annotations.md](2026-11-13-team-dataset-workbench-annotations.md) — workspace entry and new annotation parity work (implementation ongoing; route acceptance remains open)
-- [2026-11-16-ragflow-workspace-page-audit-guide.md](2026-11-16-ragflow-workspace-page-audit-guide.md) — native RAGFlow route audit and lightweight Workspace guide
-- [2026-11-16-workspace-authz-rate-limit.md](2026-11-16-workspace-authz-rate-limit.md) — bounded workspace authorization lookup cache
-- [2026-11-17-complete-workspace-demo.md](2026-11-17-complete-workspace-demo.md) — complete, reviewed workspace and RAGFlow tutorial recording
-- [2026-11-17-preserve-ragflow-capabilities.md](2026-11-17-preserve-ragflow-capabilities.md) — preserve native RAGFlow operations behind agents-memory workspace authorization
+- [2026-11-19-release-rescue/](2026-11-19-release-rescue/2026-11-19-release-rescue.md) — release rescue: fix every 2026-11-19 review finding, local gate, interface redesign, per-workspace RAGFlow isolation (0.1.1 to 0.3.0)
+- [2026-11-17-github-refresh.md](2026-11-17-github-refresh.md) — release branch audit; holds the release gate record
 
 Every non-trivial piece of work gets a **plan file** here, and that same file is where its
 **execution is tracked**. This is a hard convention for both humans and agents (it is also stated in
@@ -64,8 +60,10 @@ next action. The detailed plan owns the rest.
 
 | Plan | Status | Owner | Depends on | Next action |
 |---|---|---|---|---|
-| [`2026-11-19-release-rescue/`](2026-11-19-release-rescue/2026-11-19-release-rescue.md): fix every 2026-11-19 review finding, redesign the interfaces (UI, HTTP, MCP, CLI, Skill; bilingual EN/ZH), and overhaul to native per-workspace RAGFlow isolation | in_progress | dev worker (Claude) | [2026-11-19 review](../review/2026-11-19-release-candidate-review/README.md) | Owner decisions answered 2026-11-19; executing on branch `rescue/2026-11-19` (cut from `0e8de3a`). Phase 0 done 2026-11-20, tagged `v0.1.1` locally ([evidence](../changelogs/2026-11-20-rescue-p0.md)); Phase 1 next. 14 phases, 121 tasks, 204 of 204 findings mapped, 0 deferred |
-| [`2026-11-17-github-refresh.md`](2026-11-17-github-refresh.md) — whole-repository content and release-candidate audit | in_progress | Codex | user review of local candidate; inherited-secret rotation gate before push | Inspect candidate branch and parity report; push only after user approval and security gate |
+| [`2026-11-19-release-rescue/`](2026-11-19-release-rescue/2026-11-19-release-rescue.md): fix every 2026-11-19 review finding, redesign the interfaces (UI, HTTP, MCP, CLI, Skill; bilingual EN/ZH), and overhaul to native per-workspace RAGFlow isolation | in_progress | dev worker (Claude) | [2026-11-19 review](../review/2026-11-19-release-candidate-review/README.md) | Owner decisions answered 2026-11-19; executing on branch `rescue/2026-11-19` (cut from `0e8de3a`). Phase 0 done 2026-11-20, tagged `v0.1.1` locally ([evidence](../changelogs/2026-11-20-rescue-p0.md)); Phase 1 tasks committed, phase exit next (full `scripts/gate_local.sh` PASS; [record](../changelogs/2026-11-19-ci-green-and-test-honesty.md)). 14 phases, 121 tasks, 204 of 204 findings mapped, 0 deferred |
+| [`2026-11-17-github-refresh.md`](2026-11-17-github-refresh.md) — whole-repository content and release-candidate audit; holds the [release gate record](2026-11-17-github-refresh.md#release-gate-record) | in_progress | Codex (record kept by the rescue dev worker) | owner key rotation, visibility check and approval; full local gate PASS | CI is retired (owner decision 4); each tag is gated by the release gate record |
+| [`2026-11-17-complete-workspace-demo.md`](2026-11-17-complete-workspace-demo.md) — checked EN/ZH tutorial recordings of the workspace and RAGFlow flow | done | Codex | workspace gateway | Recordings complete; media disposition is a release gate item (PROJ-08) |
+| [`2026-11-17-preserve-ragflow-capabilities.md`](2026-11-17-preserve-ragflow-capabilities.md) — preserve native RAGFlow operations behind workspace authorization | superseded | Codex | — | Superseded by owner decision 1 (deny-by-default gateway, rescue Phase 0) |
 | [`2026-11-13-team-dataset-workbench-annotations.md`](2026-11-13-team-dataset-workbench-annotations.md) — dataset entry, integrated tool-layer parity, and shared annotations | done | Codex | user-approved product direction | Workspace gateway, native RAGFlow entry, and new annotation parity implemented; walkthrough reviewed |
 | [`2026-11-16-ragflow-workspace-page-audit-guide.md`](2026-11-16-ragflow-workspace-page-audit-guide.md) — audit native RAGFlow pages and add a small Workspace guide without redesign | done | Codex | workspace security boundary | Route audit and guide deployed; walkthrough demonstrates workspace Search and chat |
 | [`2026-11-16-workspace-authz-rate-limit.md`](2026-11-16-workspace-authz-rate-limit.md) — coalesce repeated gateway membership checks that hit platform rate limits | done | Codex | RAGFlow workspace gateway | Three-second bounded cache deployed; workspace flow is included in the bilingual walkthrough |

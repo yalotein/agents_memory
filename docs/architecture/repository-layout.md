@@ -39,7 +39,7 @@ agents_memory/
 ├── setup.py                  ✅ wheel-hygiene override (keeps test_* modules out of the built wheel)
 ├── docs/                     ✅ architecture/ (this), usage/, plans/, changelogs/, issues/, learning/,
 │                                practices/, review/ — map: docs/index.md
-├── .github/workflows/ci.yml  ✅ CI gates (memory gates, compose build, coverage ratchet, secret scan)
+├── scripts/gate_local.sh     ✅ the local release gate (no hosted CI): ruff, secret scan, suites, coverage, real-Postgres gates, image
 ├── pyproject.toml            ✅ PEP 621 packaging + ruff + pytest config (python >=3.13; `pip install -e .[dev]`)
 ├── .gitignore  LICENSE (MPL-2.0)  NOTICE
 ```

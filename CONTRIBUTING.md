@@ -21,8 +21,8 @@ pip install -e ".[dev]"
 
 ### Behind a PyPI mirror (proxy / firewalled network)
 
-CI installs from **public PyPI** on purpose — no private or `tuna` mirror is
-hard-coded in `.github/workflows/ci.yml`. If your local network requires a
+The project installs from **public PyPI** on purpose — no private or `tuna`
+mirror is hard-coded in any committed file. If your local network requires a
 mirror, set it via the standard pip environment variable instead of editing any
 committed file:
 
@@ -36,7 +36,7 @@ pip install -e ".[dev]"
 ```
 
 `PIP_INDEX_URL` is honored by pip automatically; do **not** commit a mirror URL
-into `pyproject.toml`, scripts, or the CI workflow.
+into `pyproject.toml` or scripts.
 
 ## Before you push
 
@@ -60,7 +60,11 @@ Prerequisites:
   Postgres), or an exported `AGENTS_MEMORY_TEST_QA_DSN` plus the provisioning
   env that `scripts/ci/run_memory_gates.sh` requires.
 - Node 20+ for the Workbench JS syntax check.
-- Docker for the image step (skipped by `--fast`).
+- Docker with the Compose plugin 2.24.1 or newer for the image step (skipped
+  by `--fast`).
+
+Full step list, options and exit codes:
+[testing-and-development "Local gate"](docs/architecture/testing-and-development.md#local-gate).
 
 ### What the gate runs
 
@@ -88,6 +92,14 @@ env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_D
   .venv/bin/python -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" --cov=extensions --cov-report=term --cov-fail-under=<floor>'
 $C stop am-qa-pg && $C rm am-qa-pg
 ```
+
+### Releases
+
+A release tag needs the full `bash scripts/gate_local.sh` summary block (mode
+full, dirty=no, result PASS, commit = the tagged sha) pasted into its
+changelog; from 0.2.2 also two acceptance passes. A changelog that says no
+tests were run blocks the release. The per-release checklist is the
+[release gate record](docs/plans/2026-11-17-github-refresh.md#release-gate-record).
 
 ## Conventions
 

@@ -14,6 +14,7 @@ and why **without reading the full diff**.
 
 ## Entries
 
+- [2026-11-19 Local gate and honest gates (rescue Phase 1, 0.1.2)](2026-11-19-ci-green-and-test-honesty.md): hosted CI retired, `scripts/gate_local.sh` is the gate, DB skips fail it, dead console and hardening code gone, image builds on a fresh clone, status docs honest, release gate record added; full gate on `9a98099` FAIL on `secrets` (plan-doc literals) and `image` (local Compose 2.15.1), so the phase exit is open.
 - [2026-11-20 Rescue Phase 0 closed (0.1.1)](2026-11-20-rescue-p0.md): Phase 0 exit run on `36158e9`: local gates green (memory gates 603/0, 29/29 removed-member), live reproductions 1-4 refused (403/401), `v0.1.1` tagged locally; host key rotation is the owner's pre-deploy action.
 - [2026-11-19 Gateway deny-by-default hotfix (0.1.1)](2026-11-19-gateway-deny-by-default.md): Phase 0 isolation hotfix: RAGFlow routes outside the workspace allowlist return 403, live membership on every platform HTTP route, removed members' team keys revoked (0011), service key rotation runbook.
 - [2026-11-19 Release rescue plan](2026-11-19-release-rescue-plan.md): 14-phase plan (0.1.1 → 0.3.0) closing all 204 review, reproduction and interface-design findings.
