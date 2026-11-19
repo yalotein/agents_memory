@@ -7,14 +7,12 @@ import socket
 import threading
 import time
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
 
 import pytest
 import sqlalchemy as sa
 import uvicorn
 
-from extensions.memory import cli
+from extensions.memory import accounts, cli
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 pytestmark = pytest.mark.e2e
@@ -43,66 +41,8 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Run real CLI HTTP calls through FastAPI and verify actual DB revocation."""
-    sub = f"cli-loopback-{uuid.uuid4().hex[:16]}"
-    access_token = "loopback-auth-access-token"
-    auth_requests: list[tuple[str, str, dict]] = []
-
-    class AuthHandler(BaseHTTPRequestHandler):
-        def log_message(self, *_args) -> None:
-            return
-
-        def _respond(self, status: int, payload: dict) -> None:
-            data = json.dumps(payload).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def do_POST(self) -> None:
-            length = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(length) or b"{}")
-            query = parse_qs(urlparse(self.path).query)
-            auth_requests.append(("POST", self.path, body))
-            if query.get("grant_type") == ["password"]:
-                self._respond(
-                    200,
-                    {
-                        "access_token": access_token,
-                        "refresh_token": "loopback-refresh-token",
-                        "token_type": "bearer",
-                        "expires_in": 3600,
-                        "user": {"id": sub, "email": "cli-e2e@example.test"},
-                    },
-                )
-            else:
-                self._respond(400, {"message": "unsupported grant"})
-
-        def do_GET(self) -> None:
-            auth_requests.append(("GET", self.path, {}))
-            if (
-                self.path == "/auth/v1/user"
-                and self.headers.get("Authorization") == f"Bearer {access_token}"
-            ):
-                self._respond(
-                    200,
-                    {
-                        "id": sub,
-                        "aud": "authenticated",
-                        "role": "authenticated",
-                        "email": "cli-e2e@example.test",
-                    },
-                )
-            else:
-                self._respond(401, {"msg": "invalid token"})
-
-    auth_server = ThreadingHTTPServer(("127.0.0.1", 0), AuthHandler)
-    auth_thread = threading.Thread(target=auth_server.serve_forever, daemon=True)
-    auth_thread.start()
-
-    monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{auth_server.server_port}")
-    monkeypatch.setenv("SUPABASE_ANON_KEY", "loopback-e2e-anon-key")
-    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
+    email = f"cli-e2e-{uuid.uuid4().hex[:12]}@example.test"
+    password = "local-only-password"
     monkeypatch.setenv("AGENTS_MEMORY_CREDENTIALS", str(tmp_path / "credentials.json"))
 
     from extensions.custom_services.langchain_agent.app import create_app
@@ -126,6 +66,11 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
     )
     key_id: str | None = None
     team_id: str | None = None
+    member_sub = f"cli-e2e-member-{uuid.uuid4().hex[:12]}"
+    # Native account (0014): /login verifies the scrypt hash in Postgres.
+    with engine.begin() as conn:
+        sub = accounts.create_account(conn, email=email, password=password)["user_id"]
+        accounts.ensure_pending(conn, member_sub)  # add-member needs an account
     try:
         deadline = time.monotonic() + 10
         while not api_server.started and time.monotonic() < deadline:
@@ -138,9 +83,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
                 [
                     "login",
                     "--email",
-                    "cli-e2e@example.test",
+                    email,
                     "--password",
-                    "local-only-password",
+                    password,
                     "--host",
                     "qa-loopback",
                 ]
@@ -166,7 +111,6 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
         listed_teams = json.loads(capsys.readouterr().out)
         assert [row["team_id"] for row in listed_teams] == [team_id]
 
-        member_sub = f"cli-e2e-member-{uuid.uuid4().hex[:12]}"
         assert cli.main(["teams", "members", team_id, "--json"]) == 0
         owner_members = json.loads(capsys.readouterr().out)
         assert [row["user_id"] for row in owner_members] == [sub]
@@ -246,14 +190,6 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
                 {"key_id": key_id},
             ).scalar_one()
         assert status == "revoked"
-        assert [
-            method
-            for method, path, _body in auth_requests
-            if path.endswith("/token?grant_type=password")
-        ] == ["POST"]
-        assert any(
-            method == "GET" and path == "/auth/v1/user" for method, path, _body in auth_requests
-        )
         with engine.connect() as conn:
             stored_hash = conn.execute(
                 sa.text("SELECT key_hash FROM agents_memory.api_keys WHERE id = :key_id"),
@@ -292,8 +228,10 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
                     sa.text("DELETE FROM agents_memory.membership_events WHERE tenant = :t"),
                     {"t": team_id},
                 )
-        auth_server.shutdown()
-        auth_thread.join(timeout=5)
-        auth_server.server_close()
+        with engine.begin() as conn:  # auth_tokens cascade with the account
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:u)"),
+                {"u": [sub, member_sub]},
+            )
         engine.dispose()
         capsys.readouterr()
