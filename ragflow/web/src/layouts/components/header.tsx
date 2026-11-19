@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { useChangeLanguage } from '@/hooks/logic-hooks';
+import { useChangeLanguage, useFetchAppConf } from '@/hooks/logic-hooks';
 import {
   useFetchUserInfo,
   useListTenant,
@@ -41,7 +41,9 @@ export function Header({
     data: { language = 'en', avatar, nickname },
   } = useFetchUserInfo();
 
-  const { data: tenantData } = useListTenant();
+  const appConf = useFetchAppConf();
+  // Member mode: the gateway denies /tenants, so skip it (no 403 toast).
+  const { data: tenantData } = useListTenant(!appConf.workbenchUrl);
   const hasNotification = useMemo(
     () => tenantData?.some((x) => x.role === TenantRole.Invite),
     [tenantData],
@@ -175,7 +177,11 @@ export function Header({
           <ThemeButton className={cn(!isCompact && '!size-8')} />
 
           <Link
-            to={Routes.UserSetting}
+            to={
+              appConf.workbenchUrl
+                ? `${Routes.UserSetting}${Routes.Profile}`
+                : Routes.UserSetting
+            }
             className={cn(
               'relative flex size-10 shrink-0 items-center justify-center',
               !isCompact && 'ms-3',

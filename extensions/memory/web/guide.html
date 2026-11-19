@@ -23,7 +23,7 @@
         <li><strong>和文档聊天：</strong>打开 Chats，新建聊天并选择当前 Workspace 的 Dataset，然后发送问题。聊天记录只对你的 agents-memory 账户可见。</li>
       </ol>
       <p>团队 Dataset 中的文件由团队成员共享；个人空间的文件只属于个人。Search 应用和聊天记录属于个人账户。切换 Workspace 后，RAGFlow 会跟随当前选择的文档集。</p>
-      <p>Agents、RAGFlow Memories、全局 Files、API 令牌、连接器、模型供应商设置和租户级设置不属于空间功能。这些接口会以本部署共享的 RAGFlow 服务身份运行，因此网关会拒绝访问（HTTP 403）。出现权限提示不代表所选知识库或其中的文档损坏。</p>
+      <p>Agents、RAGFlow Memories、全局 Files、API 令牌、连接器、模型供应商设置和租户级设置不属于空间功能。这些接口会以本部署共享的 RAGFlow 服务身份运行，因此网关会拒绝访问（HTTP 403）。出现权限提示不代表所选知识库或其中的文档损坏。在空间内，这些导航入口（Agents、Memories、Files）已隐藏。</p>
     </section>
     <section class="card">
       <h2>访问密钥在哪里创建？</h2>
@@ -106,7 +106,7 @@
       </section>
       <section class="card">
         <h2>Pages outside the member workspace</h2>
-        <p>RAGFlow Agents, its internal Memories, global Files, API tokens, connectors, model-provider settings and tenant-wide settings are not part of a workspace. They would run under this deployment's shared RAGFlow service identity, so the gateway refuses them (HTTP 403). A permission message on one of these pages does not mean the selected dataset or its documents are broken.</p>
+        <p>RAGFlow Agents, its internal Memories, global Files, API tokens, connectors, model-provider settings and tenant-wide settings are not part of a workspace. They would run under this deployment's shared RAGFlow service identity, so the gateway refuses them (HTTP 403). A permission message on one of these pages does not mean the selected dataset or its documents are broken. Inside a workspace these navigation items (Agents, Memories, Files) are hidden.</p>
       </section>
     </div>
   </main>

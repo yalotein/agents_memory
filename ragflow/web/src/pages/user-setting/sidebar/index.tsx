@@ -19,6 +19,7 @@ import { RAGFlowAvatar } from '@/components/ragflow-avatar';
 import ThemeSwitch from '@/components/theme-switch';
 import { Button } from '@/components/ui/button';
 import { Domain } from '@/constants/common';
+import { useFetchAppConf } from '@/hooks/logic-hooks';
 import { useLogout } from '@/hooks/use-login-request';
 import {
   useFetchSystemVersion,
@@ -84,6 +85,11 @@ export function SideBar() {
   const { handleMenuClick, active: activeItemKey } = useHandleMenuClick();
   const { version, fetchSystemVersion } = useFetchSystemVersion();
   const { t } = useTranslation();
+  const appConf = useFetchAppConf();
+  // Member mode: only Profile; the other settings are workspace-denied.
+  const items = menuItems(t).filter(
+    (x) => !appConf.workbenchUrl || x.key === Routes.Profile,
+  );
   useEffect(() => {
     if (location.host !== Domain) {
       fetchSystemVersion();
@@ -109,7 +115,7 @@ export function SideBar() {
 
       <nav className="flex-1 overflow-auto mt-4 py-1">
         <ul className="px-2 md:px-6 flex flex-col gap-2 md:gap-5 items-center md:items-stretch">
-          {menuItems(t).map((item) => {
+          {items.map((item) => {
             const { key, icon, label, ...rest } = item;
 
             return (
