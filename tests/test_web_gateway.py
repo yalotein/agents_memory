@@ -4,7 +4,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from extensions.custom_services.langchain_agent import web_gateway
+from extensions.custom_services.langchain_agent.gateway import app as gateway_app
+from extensions.custom_services.langchain_agent.gateway import datasets, ownership
 
 
 class Body(httpx.AsyncByteStream):
@@ -15,24 +16,24 @@ class Body(httpx.AsyncByteStream):
 def test_personal_chat_names_are_namespaced_without_changing_the_visible_title():
     owner_a = "[agents-memory-owner:0123456789abcdef01234567]"
     owner_b = "[agents-memory-owner:fedcba9876543210fedcba98]"
-    chat_a = web_gateway._add_chat_owner({"name": "try", "description": ""}, owner_a)
-    chat_b = web_gateway._add_chat_owner({"name": "try", "description": ""}, owner_b)
+    chat_a = ownership._add_chat_owner({"name": "try", "description": ""}, owner_a)
+    chat_b = ownership._add_chat_owner({"name": "try", "description": ""}, owner_b)
 
     assert chat_a["name"] != chat_b["name"]
     assert chat_a["name"].startswith("try")
     assert chat_b["name"].startswith("try")
-    web_gateway._strip_chat_owner(chat_a, owner_a)
-    web_gateway._strip_chat_owner(chat_b, owner_b)
+    ownership._strip_chat_owner(chat_a, owner_a)
+    ownership._strip_chat_owner(chat_b, owner_b)
     assert chat_a == {"name": "try", "description": ""}
     assert chat_b == {"name": "try", "description": ""}
 
 
 def test_same_account_chat_name_remains_stable_and_long_names_are_not_truncated():
     owner = "[agents-memory-owner:0123456789abcdef01234567]"
-    first = web_gateway._add_chat_owner({"name": "try"}, owner)
-    second = web_gateway._add_chat_owner({"name": "try"}, owner)
+    first = ownership._add_chat_owner({"name": "try"}, owner)
+    second = ownership._add_chat_owner({"name": "try"}, owner)
     long_title = "x" * 255
-    long_chat = web_gateway._add_chat_owner({"name": long_title}, owner)
+    long_chat = ownership._add_chat_owner({"name": long_title}, owner)
 
     assert first["name"] == second["name"]
     assert long_chat["name"] == long_title
@@ -49,36 +50,36 @@ def test_gateway_maps_workbench_chinese_locale_to_ragflow_locale(gateway):
 
 
 def test_workspace_dataset_filter_preserves_ragflow_id_or_ids_shape():
-    assert web_gateway._workspace_dataset_query_params(
+    assert datasets._workspace_dataset_query_params(
         {"ids": "foreign", "page": "1"}, "workspace-dataset"
     ) == {"ids": "workspace-dataset", "page": "1"}
-    assert web_gateway._workspace_dataset_query_params(
+    assert datasets._workspace_dataset_query_params(
         {"id": "foreign", "page": "2"}, "workspace-dataset"
     ) == {"id": "workspace-dataset", "page": "2"}
 
 
 def test_only_chat_configuration_names_are_namespaced():
-    assert web_gateway._is_chat_config_path("/chats/chat-123")
-    assert not web_gateway._is_chat_config_path("/chats/chat-123/sessions")
+    assert ownership._is_chat_config_path("/chats/chat-123")
+    assert not ownership._is_chat_config_path("/chats/chat-123/sessions")
 
 
 def test_workspace_retrieval_body_is_pinned_to_the_selected_dataset():
-    assert web_gateway._workspace_retrieval_body(
+    assert datasets._workspace_retrieval_body(
         {"dataset_ids": ["workspace-dataset"], "question": "Q"}, "workspace-dataset"
     ) == {"dataset_ids": ["workspace-dataset"], "question": "Q"}
-    assert web_gateway._workspace_retrieval_body(
+    assert datasets._workspace_retrieval_body(
         {"dataset_ids": ["foreign-dataset"], "question": "Q"}, "workspace-dataset"
     ) is None
-    assert web_gateway._workspace_retrieval_body(
+    assert datasets._workspace_retrieval_body(
         {"question": "Q"}, "workspace-dataset"
     ) == {"question": "Q", "dataset_ids": ["workspace-dataset"]}
 
 
 def test_workspace_dataset_metadata_query_is_pinned_and_rejects_foreign_ids():
-    assert web_gateway._workspace_dataset_ids_query(
+    assert datasets._workspace_dataset_ids_query(
         {"dataset_ids": "workspace-dataset", "page": "1"}, "workspace-dataset"
     ) == {"dataset_ids": "workspace-dataset", "page": "1"}
-    assert web_gateway._workspace_dataset_ids_query(
+    assert datasets._workspace_dataset_ids_query(
         {"dataset_ids": "foreign-dataset", "page": "1"}, "workspace-dataset"
     ) is None
 
@@ -107,11 +108,11 @@ def gateway(tmp_path, monkeypatch):
 
     original_client = httpx.AsyncClient
     monkeypatch.setattr(
-        web_gateway.httpx,
+        gateway_app.httpx,
         "AsyncClient",
         lambda **kwargs: original_client(transport=httpx.MockTransport(upstream), **kwargs),
     )
-    with TestClient(web_gateway.create_app()) as client:
+    with TestClient(gateway_app.create_app()) as client:
         yield client, requests
 
 
