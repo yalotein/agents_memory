@@ -14,8 +14,12 @@ A root `pyproject.toml` makes the repo pip-installable. The dev workflow:
 ```bash
 pip install -e .[dev]        # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn, redis)
 ruff check .                 # lint (ragflow/ excluded via [tool.ruff])
-pytest                       # testpaths = ["tests", "extensions/testing", "extensions/custom_services/langchain_agent"]; ragflow/ excluded
+pytest                       # testpaths: see pyproject.toml; ragflow/ excluded
 ```
+
+The full pre-push command list lives in [CONTRIBUTING "Before you push"](../../CONTRIBUTING.md#before-you-push).
+
+Without a QA DSN, DB-backed tests skip and the run prints their count; `scripts/gate_local.sh` sets `AGENTS_MEMORY_REQUIRE_DB=1` for its DB steps, so any DB skip fails the gate.
 
 Installing the package makes the hardening modules importable as
 `extensions.custom_services.langchain_agent.*` (the package `__init__` keeps `unified_cache`
