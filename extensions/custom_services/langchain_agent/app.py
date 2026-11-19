@@ -164,13 +164,6 @@ def _wire_hardening(app: FastAPI) -> list[str]:
         logger.warning("rate-limit middleware not wired: %s", exc)
 
     # Error handlers: a catch-all Exception handler + request-id middleware.
-    # NOTE: error_handlers._handle_known_exceptions lazily imports
-    # `langchain_agent.supabase_memory` / `.ragflow_mcp`, which are ABSENT in
-    # this snapshot. That import only fires when the *catch-all* runs, i.e. for
-    # a genuinely unhandled exception. FastAPI routes HTTPException (our 401s)
-    # through its own built-in handler, so the auth paths never hit the absent
-    # imports. Wiring this is therefore safe at startup and for every auth
-    # route; we still guard it so a future signature change can't break boot.
     try:
         from . import error_handlers
 

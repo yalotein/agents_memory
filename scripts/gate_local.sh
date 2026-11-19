@@ -7,7 +7,7 @@
 #   --fast     skip the image step
 #   --no-db    skip the DB steps (memory-gates, platform-db, e2e)
 #   --only S   run one step: ruff secrets collect unit memory-gates platform-db e2e js image
-# Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (default 46),
+# Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (default 62),
 #      C (Apple Container CLI), GATE_PG_PORT (default 55433).
 # DB steps use the caller's exported QA env when AGENTS_MEMORY_TEST_QA_DSN is
 # set; otherwise they start a throwaway Apple Container Postgres, removed on exit.
@@ -41,7 +41,7 @@ elif [ $nodb = 1 ]; then mode="no-db"
 else mode="full"; fi
 
 PY=${PY:-$repo_root/.venv/bin/python}
-COV_FLOOR=${COV_FLOOR:-46}
+COV_FLOOR=${COV_FLOOR:-62}  # measured unit TOTAL 64% on 2026-11-20 (P1-5), minus 2
 export PATH="$(dirname "$PY"):$PATH"  # run_memory_gates.sh calls bare `python`
 
 commit=$(git rev-parse HEAD 2>/dev/null) || commit=none

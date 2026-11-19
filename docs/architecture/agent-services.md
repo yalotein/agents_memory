@@ -1,38 +1,16 @@
 # Production-Hardening Agent Services
 
-> **Status:** ✅ present & runnable. Location: `extensions/custom_services/langchain_agent/`. Three
-> of the four modules (tracing, error handlers, rate limiting) are wired into the orchestrator's
-> **real** FastAPI app (`app.py`); `unified_cache` is present but not wired, and its L3 vector tier
-> is a stub. They decorate the orchestrator front door — see
-> [`orchestrator.md`](orchestrator.md).
+> **Status:** ✅ present & runnable. Location: `extensions/custom_services/langchain_agent/`. All
+> three modules (tracing, error handlers, rate limiting) are wired into the orchestrator's **real**
+> FastAPI app (`app.py`). The unwired `unified_cache` module was deleted on 2026-11-20 (rescue P1-5).
+> They decorate the orchestrator front door — see [`orchestrator.md`](orchestrator.md).
 
-Four standalone modules add production resilience around the LangChain agent HTTP service. Each is
-config-driven via dataclasses with defaults, degrades gracefully when optional backends are missing,
-and exposes an `add_*(app)` helper plus drop-in decorators. As of P1 the directory **is a package**
-(`__init__.py` added, discovered by the root `pyproject.toml`), so the import path is
-`extensions.custom_services.langchain_agent.*`. The package `__init__` deliberately does **not** import
-submodules, so `import extensions.custom_services.langchain_agent.unified_cache` stays stdlib-only;
-`error_handlers`, `tracing`, and `rate_limit` import `fastapi` (and `error_handlers` also `pydantic`)
-at module load. Their *cross*-imports of the absent sibling modules
-(`langchain_agent.supabase_memory`, `langchain_agent.ragflow_mcp`) are now **lazy and guarded**
-inside the request-time exception dispatcher — a missing sibling logs a warning and the exception
-falls through to the generic error envelope instead of raising (see the per-module notes below).
-
-## `unified_cache.py` (~667 loc) — multi-tier read-through cache
-
-- **Pattern:** abstract `CacheBackend` (ABC) → facade `UnifiedCache` → module singleton
-  (`get_global_cache`/`set_global_cache`).
-- **Backends:** `MemoryCacheBackend` (L1, dict + `asyncio.Lock`, stats), `RedisCacheBackend`
-  (L2, lazy `redis.asyncio`, JSON, `cache:` prefix), `VectorCacheBackend` (L3 — **stub**: get/set
-  are no-ops, so the advertised Qdrant semantic cache does nothing).
-- **`UnifiedCache.get`:** tiered read-through L1 → L2 (backfill L1) → miss. On miss with a
-  `fetch_func`: per-key lock (cache-stampede protection), optional null-caching (penetration
-  protection), write-back through L1+L2. `@cached` decorator wraps async funcs against the global
-  cache.
-- **Degradation:** Redis import/connect failure → L2 disabled, L1-only.
-- **Defaults:** Redis `redis://localhost:6379/0`, L1 size 1000/ttl 300s, L2 ttl 3600s, L3 ttl 86400s.
-- **Gaps:** L3 inert (`l3_hits` always 0). L1 eviction **is** true LRU: `OrderedDict`
-  with `move_to_end` on hit and `popitem(last=False)` at capacity (`unified_cache.py:110-205`).
+Three standalone modules add production resilience around the LangChain agent HTTP service. Each is
+config-driven via dataclasses with defaults and exposes an `add_*(app)` helper. The directory is a
+package (`__init__.py`, discovered by the root `pyproject.toml`), so the import path is
+`extensions.custom_services.langchain_agent.*`. The package `__init__` does not import submodules;
+`error_handlers`, `tracing`, and `rate_limit` import `fastapi` (and `error_handlers` also
+`pydantic`) at module load.
 
 ## `rate_limit.py` (~832 loc) — throttling + circuit breaking
 
@@ -67,38 +45,30 @@ falls through to the generic error envelope instead of raising (see the per-modu
 - **Gap:** **no OTel exporter** — spans are held in memory and dropped on finish; contexts can leak
   if `finish_trace` is never called.
 
-## `error_handlers.py` (~436 loc) — unified error envelope
+## `error_handlers.py` (~220 loc) — unified error envelope
 
-- **Pattern:** centralized exception translator. `ErrorCode` enum bucketed by domain (generic, auth,
-  Supabase, RAGFlow/MCP, agent/cache), `STATUS_CODE_MAP` (RAGFlow transport/timeout → 504, Supabase
-  request → 502, RLS → 403), `ErrorDetail`/`ErrorResponse` pydantic models, `create_error_response`
-  → `{"error": {...}}` JSON.
-- **`ExceptionHandler`** isinstance-dispatches: `SupabaseAuthError/RlsError/RequestError` (from
-  `langchain_agent.supabase_memory`), `RagflowMcpError/TransportError/ToolError` (from
-  `langchain_agent.ragflow_mcp`), FastAPI `HTTPException`, pydantic `ValidationError`, else
-  `INTERNAL_ERROR`. `add_error_handlers(app, debug)` registers a global handler + an `X-Request-ID`
-  middleware.
-- **Note:** the isinstance dispatch lazily imports `langchain_agent.supabase_memory` /
-  `langchain_agent.ragflow_mcp` — **absent in this checkout** — inside per-call `try/except
-  ImportError` blocks (`error_handlers.py:204-215,243-254`): a missing sibling logs a warning and
-  the exception falls through to the generic `INTERNAL_ERROR` envelope instead of crashing the
-  handler (regression-tested in `tests/test_error_envelope.py`). This module remains the explicit
-  seam to the Supabase memory layer and the RAGFlow MCP layer once those siblings land.
+- **Pattern:** centralized exception translator. `ErrorCode` enum (generic, auth, agent/cache),
+  `STATUS_CODE_MAP`, `ErrorDetail`/`ErrorResponse` models, `create_error_response` →
+  `{"error": {code, message, details, timestamp, request_id}}` JSON.
+- **`ExceptionHandler`** isinstance-dispatches FastAPI `HTTPException` (401/403/404/429 map to
+  their codes, other statuses to `VALIDATION_ERROR`), pydantic `ValidationError`
+  (`"Request validation failed"`), else `INTERNAL_ERROR` with `"Internal server error"` (the
+  exception text only when `debug=True`). `add_error_handlers(app, debug)` registers a global
+  handler + an `X-Request-ID` middleware.
+- **History:** the `SUPABASE_*` / `RAGFLOW_*` codes and the lazy imports of the absent
+  `supabase_memory` / `ragflow_mcp` siblings were removed on 2026-11-20 (CODE-06); nothing raised
+  them, and `RagflowMCPError` is converted to `AgentUnavailable` before it reaches the app.
+  Regression-tested in `tests/test_error_envelope.py`.
 
 ## Wiring & how they connect
 
-These are **Layer-2 wrappers**, not Layer-1 or Layer-3. On startup the orchestrator's FastAPI app is
-meant to call `add_rate_limiting(app)`, `add_tracing(app)`, `add_error_handlers(app)`, and use
-`get_global_cache()`/`@cached` to cache expensive RAGFlow retrievals — today the orchestrator's
-`create_app()` wires the three middleware but not `unified_cache`. The only in-repo consumer today
-is `extensions/testing/test_vector_benchmark.py`: its `unified_cache` imports go through the new
-`extensions.custom_services.langchain_agent.*` package path and resolve; only its `vector_cache_v2`
-usage goes through `pytest.importorskip` and skips gracefully because the orchestrator core is not
-vendored here. See [`testing-and-development.md`](testing-and-development.md).
+These are **Layer-2 wrappers**, not Layer-1 or Layer-3. The orchestrator's `create_app()` calls
+`add_tracing(app)`, `add_rate_limiting(app)`, and `add_error_handlers(app)` in `_wire_hardening`
+and records them in `app.state.wired_hardening`. See
+[`testing-and-development.md`](testing-and-development.md).
 
-Each module also has a runnable `main()` self-test, e.g.:
+`rate_limit.py` and `tracing.py` also keep a runnable `main()` demo, e.g.:
 ```bash
-python extensions/custom_services/langchain_agent/unified_cache.py   # async self-test (stdlib-only)
 python extensions/custom_services/langchain_agent/rate_limit.py      # limiter/breaker demo (needs fastapi)
 python extensions/custom_services/langchain_agent/tracing.py         # tracer/span demo (needs fastapi)
 ```

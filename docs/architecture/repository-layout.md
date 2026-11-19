@@ -67,7 +67,7 @@ plus `[tool.ruff]` and `[tool.pytest.ini_options]`; `setup.py` exists only as a 
 override (keeps `test_*`/`conftest` out of the built wheel). Core runtime dependencies:
 `fastapi`, `pydantic`, `pyjwt`, `httpx`, `requests`, `sqlalchemy>=2`, `psycopg[binary]>=3`,
 `mcp>=1.2,<2`. The dev setup is `pip install -e .[dev]` (adds the pinned `ruff==0.16.9`,
-`pytest`, `pytest-asyncio`, `pytest-cov`, `pyyaml`, `uvicorn`, `redis`); the distribution also
+`pytest`, `pytest-asyncio`, `pytest-cov`, `pyyaml`, `uvicorn`); the distribution also
 exposes the `am` console script (`extensions.memory.cli:main`). Verified invocation from a
 local checkout:
 

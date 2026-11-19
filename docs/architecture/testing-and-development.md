@@ -12,7 +12,7 @@
 A root `pyproject.toml` makes the repo pip-installable. The dev workflow:
 
 ```bash
-pip install -e .[dev]        # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn, redis)
+pip install -e .[dev]        # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn)
 ruff check .                 # lint (ragflow/ excluded via [tool.ruff])
 pytest                       # testpaths: see pyproject.toml; ragflow/ excluded
 ```
@@ -22,9 +22,7 @@ The full pre-push command list lives in [CONTRIBUTING "Before you push"](../../C
 Without a QA DSN, DB-backed tests skip and the run prints their count; `scripts/gate_local.sh` sets `AGENTS_MEMORY_REQUIRE_DB=1` for its DB steps, so any DB skip fails the gate.
 
 Installing the package makes the hardening modules importable as
-`extensions.custom_services.langchain_agent.*` (the package `__init__` keeps `unified_cache`
-stdlib-only on import). Note `extensions/testing/test_vector_benchmark.py` still imports the legacy
-bare `langchain_agent.*` names, so those imports do not yet resolve — see below.
+`extensions.custom_services.langchain_agent.*`.
 
 ## Secrets (single file)
 
@@ -108,22 +106,6 @@ pydantic v2 + pyyaml, endpoints `/health`, `/chat`, `/a2a/call`, `/a2a/agents`, 
 Per-session memory is an in-process dict (last 5 turns) — the Postgres tables in `sql/init.sql` are
 provisioned but never written to. `Dockerfile` is `python:3.11-slim`, `EXPOSE 8000`, healthcheck on
 `/health`.
-
-## Vector cache benchmark
-
-`extensions/testing/test_vector_benchmark.py` is a pytest module benchmarking the
-[agent-services](agent-services.md) cache (`unified_cache`): `@cached` speedup, and a 100-op
-concurrency test. (The standalone `__main__` runner and the 9 tests targeting the absent
-`vector_cache_v2`/orchestrator core were deleted 2026-10-03, Wave 3 TESTING-03 — they could never
-run in this checkout.)
-
-```bash
-pytest extensions/testing/test_vector_benchmark.py
-```
-The remaining tests exercise the real `extensions.custom_services.langchain_agent.unified_cache`.
-The deleted cases' design targets (embedding latency, cache hit-rate, Qdrant) remain outside
-this benchmark. The current `/agent` path is partial; see [component-status.md](component-status.md)
-and the in-depth test plan for its implemented and unaccepted behavior.
 
 ## Dev scripts reference
 
