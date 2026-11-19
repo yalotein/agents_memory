@@ -91,7 +91,9 @@ class CorpusStubIndex:
         raise_documents: set[str] | None = None,
         probe_conn: sa.Connection | None = None,
         probe_tenant: str | None = None,
+        complete: bool = True,
     ) -> None:
+        self.complete = complete
         self.dataset_id = dataset_id
         self.documents = list(documents or [])
         self.fail_documents = set(fail_documents or set())
@@ -105,9 +107,13 @@ class CorpusStubIndex:
     def delete_memory(self, tenant: str, event_id: str) -> bool:
         return True
 
-    def list_corpus_documents(self, tenant: str) -> dict | None:
+    def list_corpus_documents(self, tenant: str, **_kw) -> dict | None:
         self.list_calls += 1
-        return {"dataset_id": self.dataset_id, "documents": list(self.documents)}
+        return {
+            "dataset_id": self.dataset_id,
+            "documents": list(self.documents),
+            "complete": self.complete,
+        }
 
     def delete_corpus_document(self, dataset_id: str, document_id: str) -> bool:
         if self.probe_conn is not None:
@@ -215,13 +221,16 @@ def _seed_team(conn: sa.Connection, *, team: str, owner: str = OWNER) -> None:
     )
 
 
-def _seed_policy(conn: sa.Connection, *, team: str, days: int = DAYS) -> None:
+def _seed_policy(
+    conn: sa.Connection, *, team: str, days: int = DAYS, document_days: int | None = DAYS
+) -> None:
     conn.execute(
         sa.text(
-            "INSERT INTO agents_memory.team_policies (tenant, retention_days, set_by) "
-            "VALUES (:tenant, :days, :owner)"
+            "INSERT INTO agents_memory.team_policies "
+            "(tenant, retention_days, document_retention_days, set_by) "
+            "VALUES (:tenant, :days, :document_days, :owner)"
         ),
-        {"tenant": team, "days": days, "owner": OWNER},
+        {"tenant": team, "days": days, "document_days": document_days, "owner": OWNER},
     )
 
 
@@ -255,7 +264,7 @@ def test_enforce_purges_expired_corpus_document_and_audits(
         [expired, fresh], probe_conn=conn, probe_tenant=team
     )
 
-    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     # Summary: corpus counts alongside the unchanged memory keys.
     assert summary["corpus_purged"] == 1
@@ -294,6 +303,9 @@ def test_enforce_purges_expired_corpus_document_and_audits(
         "actor": ACTOR,
         "corpus_purged": 1,
         "corpus_failures": 0,
+        "memories": 0,
+        "documents": 1,
+        "annotations_purged": 0,
     }
     # The corpus purge rides the same fresh per-run investigation id.
     assert summaries[0].investigation_id == event.investigation_id
@@ -310,13 +322,13 @@ def test_enforce_reference_time_drives_corpus_age(conn: sa.Connection) -> None:
     uploaded = _doc("doc_a", name="a.txt", create_time=_fresh_epoch())
     index = CorpusStubIndex([uploaded])
 
-    real = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    real = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
     assert real["corpus_purged"] == 0
     assert [d["document_id"] for d in index.documents] == ["doc_a"]
 
     future = datetime.now(UTC) + timedelta(days=DAYS + 10)
     advanced = retention.enforce_team_retention(
-        conn, index, team=team, actor=ACTOR, reference_time=future
+        conn, index, team=team, actor=ACTOR, reference_time=future, dry_run=False
     )
     assert advanced["corpus_purged"] == 1
     assert index.delete_calls == [(DATASET, "doc_a")]
@@ -344,7 +356,7 @@ def test_enforce_corpus_failure_skips_and_next_run_retries(
         raise_documents={"doc_failing"} if mode == "raise" else set(),
     )
 
-    first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
     assert first["corpus_purged"] == 1
     assert first["corpus_failures"] == 1
     # The failed document survives in the store and gets no audit row.
@@ -354,7 +366,7 @@ def test_enforce_corpus_failure_skips_and_next_run_retries(
 
     # Next run with a healthy client retries the survivor exactly once.
     healthy = CorpusStubIndex(list(index.documents))
-    second = retention.enforce_team_retention(conn, healthy, team=team, actor=ACTOR)
+    second = retention.enforce_team_retention(conn, healthy, team=team, actor=ACTOR, dry_run=False)
     assert second["corpus_purged"] == 1
     assert second["corpus_failures"] == 0
     assert healthy.delete_calls == [(DATASET, "doc_failing")]
@@ -378,7 +390,7 @@ def test_enforce_corpus_document_without_create_time_is_kept(
 
     future = datetime.now(UTC) + timedelta(days=DAYS + 10)
     summary = retention.enforce_team_retention(
-        conn, index, team=team, actor=ACTOR, reference_time=future
+        conn, index, team=team, actor=ACTOR, reference_time=future, dry_run=False
     )
 
     # An undated document can never be shown older than the window: keep it.
@@ -401,7 +413,7 @@ def test_enforce_without_policy_makes_no_corpus_enumeration(
     _seed_team(conn, team=team)
     index = CorpusStubIndex([_doc("doc_x", name="x.txt", create_time=_expired_epoch())])
 
-    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     assert summary["retention_days"] is None
     assert summary["corpus_purged"] == 0
@@ -421,11 +433,11 @@ def test_enforce_immediate_rerun_adds_no_corpus_audit(
     _seed_policy(conn, team=team)
     index = CorpusStubIndex([_doc("doc_a", name="a.txt", create_time=_expired_epoch())])
 
-    first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
     assert first["corpus_purged"] == 1
     assert len(index.delete_calls) == 1
 
-    second = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    second = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
     assert second["corpus_purged"] == 0
     assert second["corpus_failures"] == 0
     assert len(index.delete_calls) == 1  # the store is empty: not consulted again
@@ -445,10 +457,123 @@ def test_enforce_noop_index_skips_corpus_purge(conn: sa.Connection) -> None:
     _seed_policy(conn, team=team)
     index = NoopCorpusIndex()
 
-    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     assert summary["index_noop"] is True
     assert summary["corpus_purged"] == 0
     assert summary["corpus_failures"] == 0
     assert index.list_calls == 0
     assert _audit_rows(conn, tenant=team, verb="corpus_retention_purged") == []
+
+
+# --------------------------------------------------------------------------
+# P3-7: annotation purges (with the document, by age, as orphans).
+# --------------------------------------------------------------------------
+
+
+def _annotation(
+    conn: sa.Connection, team: str, document_id: str, *, dataset_id: str = DATASET, age_days: int = 0
+) -> None:
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.document_annotations "
+            "(annotation_id, tenant, author_user_id, dataset_id, document_id, body, "
+            " visibility, created_at) "
+            "VALUES (:id, :t, :a, :ds, :doc, 'note', 'team', now() - make_interval(days => :age))"
+        ),
+        {"id": str(uuid.uuid4()), "t": team, "a": OWNER, "ds": dataset_id,
+         "doc": document_id, "age": age_days},
+    )
+
+
+def _annotation_docs(conn: sa.Connection, team: str) -> list[str]:
+    return [
+        r[0]
+        for r in conn.execute(
+            sa.text(
+                "SELECT document_id FROM agents_memory.document_annotations "
+                "WHERE tenant = :t ORDER BY document_id"
+            ),
+            {"t": team},
+        )
+    ]
+
+
+@requires_db
+def test_purges_annotations_of_expired_document(conn: sa.Connection) -> None:
+    team = _team_id()
+    _seed_team(conn, team=team)
+    _seed_policy(conn, team=team, document_days=DAYS)
+    _annotation(conn, team, "doc-old")
+    _annotation(conn, team, "doc-new")
+    index = CorpusStubIndex([
+        _doc("doc-old", name="old", create_time=_expired_epoch()),
+        _doc("doc-new", name="new", create_time=_fresh_epoch()),
+    ])
+
+    dry = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    assert dry["dry_run"] is True and dry["documents"] == 1
+    assert dry["annotations_purged"] == 1 and dry["corpus_purged"] == 0
+    assert index.delete_calls == [] and len(_annotation_docs(conn, team)) == 2
+
+    s = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
+    assert s["annotations_purged"] == 1 and s["documents"] == 1 and s["corpus_purged"] == 1
+    assert _annotation_docs(conn, team) == ["doc-new"]
+
+
+@requires_db
+def test_aged_annotations_purged_with_noop_index(conn: sa.Connection) -> None:
+    team = _team_id()
+    _seed_team(conn, team=team)
+    _seed_policy(conn, team=team)
+    _annotation(conn, team, "doc-a", age_days=40)
+    _annotation(conn, team, "doc-b", age_days=1)
+
+    s = retention.enforce_team_retention(conn, NoopCorpusIndex(), team=team, actor=ACTOR, dry_run=False)
+
+    assert s["annotations_purged"] == 1
+    assert _annotation_docs(conn, team) == ["doc-b"]
+
+
+@requires_db
+@pytest.mark.parametrize("complete", [True, False])
+def test_orphan_sweep_only_when_listing_complete(conn: sa.Connection, complete: bool) -> None:
+    team = _team_id()
+    _seed_team(conn, team=team)
+    _seed_policy(conn, team=team)
+    _annotation(conn, team, "doc-gone")
+    _annotation(conn, team, "doc-live")
+    index = CorpusStubIndex([_doc("doc-live", name="l", create_time=_fresh_epoch())], complete=complete)
+
+    s = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
+
+    if complete:
+        assert s["annotations_purged"] == 1 and _annotation_docs(conn, team) == ["doc-live"]
+    else:
+        assert s["annotations_purged"] == 0 and _annotation_docs(conn, team) == ["doc-gone", "doc-live"]
+
+
+@requires_db
+def test_orphan_sweep_keeps_other_dataset_annotations(conn: sa.Connection) -> None:
+    team = _team_id()
+    _seed_team(conn, team=team)
+    _seed_policy(conn, team=team)
+    _annotation(conn, team, "doc-x", dataset_id="ds-other")
+    index = CorpusStubIndex([], dataset_id="ds-a")
+
+    s = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
+
+    assert s["annotations_purged"] == 0 and _annotation_docs(conn, team) == ["doc-x"]
+
+
+@requires_db
+def test_no_policy_keeps_annotations(conn: sa.Connection) -> None:
+    team = _team_id()
+    _seed_team(conn, team=team)
+    _annotation(conn, team, "doc-a", age_days=400)
+
+    s = retention.enforce_team_retention(
+        conn, CorpusStubIndex([]), team=team, actor=ACTOR, dry_run=False
+    )
+
+    assert s["annotations_purged"] == 0 and _annotation_docs(conn, team) == ["doc-a"]

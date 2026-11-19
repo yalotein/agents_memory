@@ -85,8 +85,8 @@ class StubRetentionIndex:
         self.delete_calls.append({"tenant": tenant, "event_id": event_id})
         return self.delete_result
 
-    def list_corpus_documents(self, tenant: str) -> dict:
-        return {"dataset_id": "ds_stub", "documents": []}
+    def list_corpus_documents(self, tenant: str, **_kw) -> dict:
+        return {"dataset_id": "ds_stub", "documents": [], "complete": True}
 
     def delete_corpus_document(self, dataset_id: str, document_id: str) -> bool:
         return True
@@ -112,8 +112,8 @@ class FlakyRetentionIndex:
             return False
         return True
 
-    def list_corpus_documents(self, tenant: str) -> dict:
-        return {"dataset_id": "ds_stub", "documents": []}
+    def list_corpus_documents(self, tenant: str, **_kw) -> dict:
+        return {"dataset_id": "ds_stub", "documents": [], "complete": True}
 
     def delete_corpus_document(self, dataset_id: str, document_id: str) -> bool:
         return True
@@ -346,10 +346,12 @@ def test_set_team_retention_owner_inserts_and_upserts(conn: sa.Connection) -> No
     )
 
     first = retention.set_team_retention(conn, team=team, days=30, actor=OWNER)
-    assert first == {"team": team, "retention_days": 30, "set_by": OWNER}
+    assert first == {"team": team, "retention_days": 30,
+                     "document_retention_days": None, "set_by": OWNER}
 
     second = retention.set_team_retention(conn, team=team, days=7, actor=second_owner)
-    assert second == {"team": team, "retention_days": 7, "set_by": second_owner}
+    assert second == {"team": team, "retention_days": 7,
+                      "document_retention_days": None, "set_by": second_owner}
 
     row = conn.execute(
         sa.text(
@@ -506,7 +508,7 @@ def test_enforce_purges_expired_memories_and_index_copies(
     fresh = _seed_memory(conn, tenant=team, user_id=OWNER, age_days=1)
     index = StubRetentionIndex()
 
-    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     assert summary["team"] == team
     assert summary["actor"] == ACTOR
@@ -540,7 +542,7 @@ def test_enforce_batches_are_bounded(conn: sa.Connection) -> None:
     index = StubRetentionIndex()
 
     summary = retention.enforce_team_retention(
-        conn, index, team=team, actor=ACTOR, batch_size=2
+        conn, index, team=team, actor=ACTOR, batch_size=2, dry_run=False
     )
 
     assert summary["purged"] == 5
@@ -566,7 +568,7 @@ def test_enforce_writes_exact_audit_rows_and_keeps_ledger(
     expired_b = _seed_memory(conn, tenant=team, user_id=MEMBER, age_days=90)
     index = StubRetentionIndex()
 
-    retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     purged = _audit_rows(conn, tenant=team, verb="memory_retention_purged")
     assert len(purged) == 2
@@ -601,6 +603,9 @@ def test_enforce_writes_exact_audit_rows_and_keeps_ledger(
         "actor": ACTOR,
         "corpus_purged": 0,
         "corpus_failures": 0,
+        "memories": 2,
+        "documents": 0,
+        "annotations_purged": 0,
     }
     assert summary.idempotency_key is None
 
@@ -695,7 +700,7 @@ def test_enforce_sweeps_only_unreferenced_claim_content(conn: sa.Connection) -> 
     )
     index = StubRetentionIndex()
 
-    retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     # Memory A's content is gone (orphan); memory B's survives (referenced);
     # both memories themselves are purged.
@@ -737,7 +742,7 @@ def test_enforce_index_failure_keeps_row_and_next_run_retries(
     failing = _seed_memory(conn, tenant=team, user_id=OWNER, age_days=90)
     flaky = FlakyRetentionIndex({failing["event_id"]}, raise_instead=raise_instead)
 
-    first = retention.enforce_team_retention(conn, flaky, team=team, actor=ACTOR)
+    first = retention.enforce_team_retention(conn, flaky, team=team, actor=ACTOR, dry_run=False)
     assert first["purged"] == 1
     assert first["index_failures"] == 1
     # The failed row KEEPS its store row (no permanent orphans) and gets no
@@ -753,7 +758,7 @@ def test_enforce_index_failure_keeps_row_and_next_run_retries(
 
     # Next run retries with a healthy index: the survivor purges cleanly.
     healthy = StubRetentionIndex()
-    second = retention.enforce_team_retention(conn, healthy, team=team, actor=ACTOR)
+    second = retention.enforce_team_retention(conn, healthy, team=team, actor=ACTOR, dry_run=False)
     assert second["purged"] == 1
     assert second["index_failures"] == 0
     assert _memory_rows(conn, tenant=team) == []
@@ -779,7 +784,7 @@ def test_enforce_noop_index_counts_every_row_as_index_failure(
     seeded = _seed_memory(conn, tenant=team, user_id=OWNER, age_days=90)
     index = NoopRetentionIndex()
 
-    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     assert summary["purged"] == 0
     assert summary["index_failures"] == 1
@@ -803,11 +808,11 @@ def test_enforce_immediate_rerun_purges_zero(conn: sa.Connection) -> None:
     _seed_memory(conn, tenant=team, user_id=OWNER, age_days=90)
     index = StubRetentionIndex()
 
-    first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
     assert first["purged"] == 1
 
     calls_after_first = len(index.delete_calls)
-    second = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    second = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
     assert second["purged"] == 0
     assert second["index_failures"] == 0
     assert second["batches"] == 0
@@ -829,12 +834,19 @@ def test_enforce_without_policy_is_pure_noop(conn: sa.Connection) -> None:
     seeded = _seed_memory(conn, tenant=team, user_id=OWNER, age_days=900)
     index = StubRetentionIndex()
 
-    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     assert summary == {
         "team": team,
         "actor": ACTOR,
+        "dry_run": False,
+        "cutoff": None,
         "retention_days": None,
+        "document_retention_days": None,
+        "memories": 0,
+        "documents": 0,
+        "annotations_purged": 0,
+        "failures": 0,
         "purged": 0,
         "index_failures": 0,
         "batches": 0,
@@ -882,7 +894,7 @@ def test_enforce_leaves_personal_and_other_team_memories_untouched(
     other = _seed_memory(conn, tenant=other_team, user_id=OWNER, age_days=900)
     index = StubRetentionIndex()
 
-    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
+    summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     assert summary["purged"] == 1
     assert _memory_rows(conn, tenant=team) == []
@@ -902,8 +914,70 @@ def test_enforce_rejects_non_team_tenant(conn: sa.Connection) -> None:
     index = StubRetentionIndex()
 
     with pytest.raises(MemoryError) as excinfo:
-        retention.enforce_team_retention(conn, index, team=PERSONAL, actor=ACTOR)
+        retention.enforce_team_retention(conn, index, team=PERSONAL, actor=ACTOR, dry_run=False)
 
     assert excinfo.value.detail.code == MemoryErrorCode.VALIDATION_ERROR
     assert excinfo.value.detail.details.get("field") == "team"
     assert index.delete_calls == []
+
+
+# --------------------------------------------------------------------------
+# P3-7: dry run by default, documents opt-in, document window setter.
+# --------------------------------------------------------------------------
+
+_RETENTION_VERBS = ("memory_retention_purged", "memory_retention_enforced", "corpus_retention_purged")
+
+
+def _retention_ledger(conn: sa.Connection, team: str) -> list[sa.Row]:
+    return conn.execute(
+        sa.text(
+            "SELECT verb FROM agents_memory.investigation_events "
+            "WHERE tenant = :t AND verb = ANY(:v)"
+        ),
+        {"t": team, "v": list(_RETENTION_VERBS)},
+    ).all()
+
+
+@requires_db
+def test_default_is_dry_run_no_writes(conn: sa.Connection) -> None:
+    team = _team_id()
+    _seed_team(conn, team=team)
+    _seed_policy(conn, team=team, days=30)
+    _seed_memory(conn, tenant=team, user_id=OWNER, age_days=90)
+    index = NoopRetentionIndex()
+
+    s = retention.enforce_team_retention(conn, index, team=team, actor=OWNER)
+
+    assert s["dry_run"] is True and s["memories"] == 1 and s["purged"] == 0
+    assert s["cutoff"] is not None
+    assert index.delete_calls == []
+    assert len(_memory_rows(conn, tenant=team)) == 1
+    assert _retention_ledger(conn, team) == []
+
+
+@requires_db
+def test_pre_0013_policy_keeps_documents(conn: sa.Connection) -> None:
+    from extensions.memory.test_retention_corpus import CorpusStubIndex, _doc, _expired_epoch
+
+    team = _team_id()
+    _seed_team(conn, team=team)
+    _seed_policy(conn, team=team, days=30)  # the 0008-era INSERT: no document column
+    index = CorpusStubIndex(documents=[_doc("d-old", name="a", create_time=_expired_epoch())])
+
+    s = retention.enforce_team_retention(conn, index, team=team, actor=OWNER, dry_run=False)
+
+    assert s["documents"] == 0 and s["corpus_purged"] == 0
+    assert s["document_retention_days"] is None
+    assert index.delete_calls == []
+
+
+@requires_db
+def test_set_document_days(conn: sa.Connection) -> None:
+    team = _team_id()
+    _seed_team(conn, team=team)
+    out = retention.set_team_retention(conn, team=team, days=30, actor=OWNER, document_days=90)
+    assert out["document_retention_days"] == 90
+    got = retention.get_team_retention(conn, team=team, actor=OWNER)
+    assert got["document_retention_days"] == 90
+    with pytest.raises(MemoryError):
+        retention.set_team_retention(conn, team=team, days=30, actor=OWNER, document_days=0)

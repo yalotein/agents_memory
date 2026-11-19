@@ -396,6 +396,12 @@ def _parser() -> argparse.ArgumentParser:
         "than this are purged on enforce.",
     )
     teams_retention_set.add_argument(
+        "--document-days",
+        type=int,
+        default=None,
+        help="Opt team documents into purging after N days. Omitted keeps documents.",
+    )
+    teams_retention_set.add_argument(
         "--by",
         default=None,
         help="Local mode only: owner sub recorded as the policy's set_by.",

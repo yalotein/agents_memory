@@ -307,14 +307,15 @@ def _cmd_teams_retention_set(args: argparse.Namespace) -> int:
         with _local_store() as conn:
             # Owner and input failures propagate as structured envelopes; the
             # context manager commits only after a successful policy upsert.
-            policy = retention.set_team_retention(conn, team=team, days=args.days, actor=by)
+            policy = retention.set_team_retention(
+                conn, team=team, days=args.days, actor=by, document_days=args.document_days
+            )
     else:
         base, access_token = remote._remote_team_admin_context(args, "teams retention set")
-        policy = remote._http_post(
-            f"{base}/teams/{team}/retention",
-            {"days": args.days},
-            bearer=access_token,
-        )
+        body = {"days": args.days}
+        if args.document_days is not None:
+            body["document_days"] = args.document_days
+        policy = remote._http_post(f"{base}/teams/{team}/retention", body, bearer=access_token)
     if args.json:
         _print_json(policy)
     else:
@@ -335,7 +336,9 @@ def _cmd_teams_retention_enforce(args: argparse.Namespace) -> int:
         by = _validate_local_identity(args.by, field="by")
         with _local_engine() as engine:
             index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
-            summary = retention.enforce_team_retention(engine, index, team=team, actor=by)
+            summary = retention.enforce_team_retention(
+                engine, index, team=team, actor=by, dry_run=False
+            )
     else:
         base, access_token = remote._remote_team_admin_context(args, "teams retention enforce")
         summary = remote._http_post(
@@ -350,7 +353,9 @@ def _cmd_teams_retention_enforce(args: argparse.Namespace) -> int:
             f"index_failures {summary['index_failures']} "
             f"in {summary['batches']} batch(es); "
             f"corpus purged {summary['corpus_purged']}, "
-            f"corpus_failures {summary['corpus_failures']}."
+            f"corpus_failures {summary['corpus_failures']}; "
+            f"documents {summary.get('documents', 0)}, "
+            f"annotations purged {summary.get('annotations_purged', 0)}."
         )
         if summary["index_noop"]:
             # Honest degradation, mirroring the forget verb's index purge:

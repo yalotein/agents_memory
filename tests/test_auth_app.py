@@ -621,6 +621,7 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
         assert set_response.json() == {
             "team": team,
             "retention_days": 30,
+            "document_retention_days": None,
             "set_by": owner,
         }
 

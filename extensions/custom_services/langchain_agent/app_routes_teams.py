@@ -55,6 +55,9 @@ class SetTeamRetentionRequest(BaseModel):
     """Retention policy written by an authenticated team owner."""
 
     days: int = Field(..., ge=1, description="Positive retention window in days.")
+    document_days: int | None = Field(
+        None, ge=1, description="Opt team documents into purging; omitted keeps documents."
+    )
 
 
 def _team_owner_or_404(conn: sa.Connection, *, team: str, sub: str) -> None:
@@ -282,7 +285,11 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         try:
             with _db_engine().connect() as conn:
                 policy = retention.set_team_retention(
-                    conn, team=tenant, days=body.days, actor=principal.user_id
+                    conn,
+                    team=tenant,
+                    days=body.days,
+                    actor=principal.user_id,
+                    document_days=body.document_days,
                 )
                 conn.commit()
         except retention.TeamRetentionNotFound as exc:
@@ -316,6 +323,7 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
                 idx,
                 team=tenant,
                 actor=principal.user_id,
+                dry_run=False,
             )
         except HTTPException:
             raise

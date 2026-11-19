@@ -1,72 +1,30 @@
 #!/usr/bin/env python3
 """Live gate — team corpus retention (2026-09-29 T2).
 
-What this gate proves (live, against the real Postgres store + real RAGFlow):
-a team retention policy now covers the team corpus, not just the memories
-projection. An owner sets a 30-day window; the corpus document that outlives
-it is REST-deleted from the team dataset BEFORE its audit event lands, one
-``corpus_retention_purged`` ledger event is appended per purged document
-(idempotency key ``retention:<dataset_id>:<document_id>``), the
-``memory_retention_enforced`` summary carries ``corpus_purged`` /
-``corpus_failures``, the dataset itself always survives, a fresh corpus
-document survives a real-clock enforce, a rerun is a no-op (no duplicate
-audit events), a team without a policy is a pure no-op that never even
-enumerates the corpus (no dataset is minted as a side effect), and the
-cleanup leaves ZERO residue in the store AND in RAGFlow.
+What this gate proves (live, real Postgres + real RAGFlow): an owner sets a
+30-day window with documents opted in (``--document-days``); a dry run under a
+policy without a document window reports ``documents: 0`` and writes nothing;
+the expired corpus document is REST-deleted BEFORE its
+``corpus_retention_purged`` event (key ``retention:<dataset_id>:<document_id>``)
+and its annotation goes with it; the summary carries the corpus counts; the
+dataset survives; a fresh document and its annotation survive a real-clock
+CLI enforce; a rerun adds no duplicate audit; a team without a policy is a
+pure no-op that never enumerates the corpus; cleanup leaves ZERO residue.
 
-The honest age mechanism (locked design, resolved against the real API):
-  * Age basis is RAGFlow document ``create_time`` — the wedge holds no
-    corpus-document table, so RAGFlow's ingest timestamp is the only
-    truthful age basis (ingest time, not source-document time).
-  * RAGFlow ``create_time`` is server-set at upload and NOT writable: the
-    vendored v0.27.2 update endpoint (``PUT /datasets/{id}/documents/{doc_id}``,
-    ``document_api.update_document`` / ``UpdateDocumentReq``) accepts only
-    name / parser_config / chunk_method / enabled / meta_fields / pipeline_id.
-    Faking timestamps in RAGFlow's own tables is forbidden by the locked
-    design, and no wedge-side corpus timestamp exists to backdate.
-  * Therefore the gate uses the lead-authorized threshold injection AT THE
-    ENFORCE CALL: ``enforce_team_retention(..., reference_time=...)`` is a
-    deterministic-clock seam (live gates only; the CLI never passes it).
-    Document A, uploaded at real time T0 with a genuine RAGFlow create_time,
-    is purged by an enforce run whose reference clock is T0 + 40 days: the
-    age comparison runs for real against the genuine create_time — the
-    document IS 40 days old relative to that reference, honestly past the
-    30-day window. Every RAGFlow interaction (upload, create_time,
-    enumeration, REST delete, live search) is REAL; only the clock is
-    injected.
-  * Document B is uploaded AFTER that run and must survive a REAL-CLOCK
-    enforce driven through the production CLI surface — proving fresh
-    survival and rerun idempotency with no injection at all. (Two documents
-    uploaded within the same minute cannot be split by any single honest
-    clock — their real create_times are seconds apart — so the gate proves
-    "expired purged" and "fresh survives" as two enforce runs over a
-    monotonically growing corpus; the final state has exactly the expired
-    document gone and the fresh one present.)
-  * Deviation from the M6 gate shape, recorded: the injected-clock run calls
-    ``enforce_team_retention`` in-process (the exact function the CLI's
-    ``teams retention enforce`` invokes, over the same Engine + live index)
-    because the CLI deliberately exposes no clock seam — a synthetic-clock
-    flag on an operator-facing compliance verb would be a footgun. Every
-    other enforce leg below goes through the CLI.
+Honest age mechanism: the age basis is RAGFlow ``create_time`` (ingest time),
+which is server-set and not writable, and faking RAGFlow timestamps is
+forbidden. So the in-process runs inject only the enforce call's clock
+(``reference_time``, never exposed by the CLI): document A, uploaded with a
+genuine create_time, is honestly 40 days old against that reference. Document
+B is uploaded afterwards and must survive a REAL-CLOCK enforce through the
+production CLI. Every RAGFlow interaction is real.
 
-Run it (from anywhere — the gate derives the repo root from its own path):
-
-    source scripts/secrets.sh
-    export RAGFLOW_API_KEY=$(psql ... api_token ...)   # see docs/usage
-    .venv/bin/python scripts/ci/gate_team_corpus_retention.py
-
-Requirements: AGENTS_MEMORY_DSN (local admin DML seam; the gate seeds and
-cleans through the same store the CLI uses) and RAGFLOW_API_KEY (the corpus
-legs run live and the dataset cleanup needs it), plus a reachable RAGFlow at
-RAGFLOW_BASE_URL (default http://127.0.0.1:9380). A missing or unreachable
-live stack prints one `SKIP: <reason>` line and exits 0; an HTTP/API rejection
-from a configured RAGFlow target prints `FAIL` and exits 1. A failed check
-also exits 1.
-
-Cleanup contract: the harness's committed FK-safe sweep (projections first,
-memberships BEFORE membership_events, team_policies to_regclass-guarded,
-teams last; RAGFlow datasets deleted via the HTTP API) with a zero-residue
-report covering the store AND RAGFlow.
+Run: ``source scripts/secrets.sh`` then ``.venv/bin/python
+scripts/ci/gate_team_corpus_retention.py``. Needs AGENTS_MEMORY_DSN,
+RAGFLOW_API_KEY and RAGFlow at RAGFLOW_BASE_URL (default :9380). A missing or
+unreachable stack prints ``SKIP: <reason>`` and exits 0; an API rejection or a
+failed check exits 1. Cleanup is the harness's committed FK-safe sweep (plus
+this gate's annotations) with a zero-residue report over the store and RAGFlow.
 """
 
 from __future__ import annotations
@@ -113,12 +71,8 @@ def _dataset_exists(tenant: str) -> bool:
     import httpx
 
     key = os.environ["RAGFLOW_API_KEY"]
-    resp = httpx.get(
-        f"{H.RF_BASE}/api/v1/datasets",
-        headers={"Authorization": f"Bearer {key}"},
-        params={"name": f"agent-memory::{tenant}"},
-        timeout=30,
-    )
+    resp = httpx.get(f"{H.RF_BASE}/api/v1/datasets", headers={"Authorization": f"Bearer {key}"},
+                     params={"name": f"agent-memory::{tenant}"}, timeout=30)
     return bool(resp.json().get("data") or [])
 
 
@@ -132,15 +86,26 @@ def _ledger(engine: sa.Engine, tenant: str, verb: str) -> list[dict]:
             ),
             {"t": tenant, "v": verb},
         ).all()
-    return [
-        {
-            "investigation_id": str(r[0]),
-            "user_id": r[1],
-            "payload": r[2],
-            "idempotency_key": r[3],
-        }
-        for r in rows
-    ]
+    keys = ("investigation_id", "user_id", "payload", "idempotency_key")
+    return [dict(zip(keys, (str(r[0]), r[1], r[2], r[3]), strict=True)) for r in rows]
+
+
+def _annotate(engine: sa.Engine, team: str, ds: str, doc: str, author: str) -> None:
+    with engine.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.document_annotations (annotation_id, tenant, "
+                "author_user_id, dataset_id, document_id, body, visibility) "
+                "VALUES (:id, :t, :a, :ds, :doc, 'retention gate note', 'team')"
+            ),
+            {"id": str(uuid.uuid4()), "t": team, "a": author, "ds": ds, "doc": doc},
+        )
+
+
+def _annotation_docs(engine: sa.Engine, team: str) -> list[str]:
+    sql = "SELECT document_id FROM agents_memory.document_annotations WHERE tenant = :t"
+    with engine.connect() as conn:
+        return [r[0] for r in conn.execute(sa.text(sql), {"t": team})]
 
 
 async def _upload_parse_searchable(filename: str, prose: str, team_key: str) -> tuple[str, str]:
@@ -266,12 +231,8 @@ def main() -> int:
     nonce = ctx.nonce
     print(f"{GATE}: nonce={nonce}")
 
-    team_id: str | None = None
-    team_nopolicy: str | None = None
-    team_key: str | None = None
-    owner_sub: str | None = None
-    doc_a_id = ""
-    ds_id = ""
+    team_id = team_nopolicy = team_key = owner_sub = None
+    doc_a_id = ds_id = ""
     aborted = False
 
     try:
@@ -319,23 +280,6 @@ def main() -> int:
             f"doc_a={doc_a_id} ds={ds_id}",
         )
 
-        # --- owner sets the 30-day window AFTER the upload ------------------
-        rc, out, err = H.cli(
-            "teams", "retention", "set", team_id, "--days", str(DAYS),
-            "--by", owner_sub, "--local", "--json",
-        )
-        H.check(
-            ctx, "owner sets the 30-day retention window",
-            rc == 0 and (out or {}).get("retention_days") == DAYS
-            and (out or {}).get("set_by") == owner_sub,
-            err[:200] + json.dumps(out)[:200],
-        )
-
-        # --- enforce run 1: injected reference clock purges document A ------
-        # Honest mechanism, recorded in the module docstring: A's RAGFlow
-        # create_time is genuine; the enforce call's reference clock is the
-        # only injected input, and A is genuinely 40 days older than the
-        # 30-day window relative to it.
         from extensions.memory import retention
         from extensions.memory.ragflow_index import RagflowIndex
         from extensions.memory.repo import MemoryRepo
@@ -343,8 +287,43 @@ def main() -> int:
         index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
         H.check(ctx, "live RAGFlow index available (not no-op)", not index.is_noop, "")
         reference = datetime.now(UTC) + timedelta(days=DAYS + 10)
-        summary1 = retention.enforce_team_retention(
+
+        # --- a policy without a document window keeps documents (dry run) ---
+        rc, out, err = H.cli(
+            "teams", "retention", "set", team_id, "--days", str(DAYS),
+            "--by", owner_sub, "--local", "--json",
+        )
+        H.check(ctx, "owner sets a 30-day window without --document-days",
+                rc == 0 and (out or {}).get("document_retention_days") is None, err[:200])
+        dry = retention.enforce_team_retention(
             engine, index, team=team_id, actor=owner_sub, reference_time=reference
+        )
+        H.check(
+            ctx, "pre-0013-style policy: dry run reports documents 0 and writes no ledger rows",
+            dry["dry_run"] is True and dry["documents"] == 0
+            and _ledger(engine, team_id, "memory_retention_enforced") == [],
+            json.dumps(dry)[:300],
+        )
+
+        # --- owner opts documents in AFTER the upload ------------------------
+        rc, out, err = H.cli(
+            "teams", "retention", "set", team_id, "--days", str(DAYS),
+            "--document-days", str(DAYS), "--by", owner_sub, "--local", "--json",
+        )
+        H.check(
+            ctx, "owner sets the 30-day window with documents opted in",
+            rc == 0 and (out or {}).get("retention_days") == DAYS
+            and (out or {}).get("document_retention_days") == DAYS
+            and (out or {}).get("set_by") == owner_sub,
+            err[:200] + json.dumps(out)[:200],
+        )
+        _annotate(engine, team_id, ds_id, doc_a_id, owner_sub)
+
+        # --- enforce run 1: injected reference clock purges document A ------
+        # Honest mechanism, recorded in the module docstring: A's RAGFlow
+        # create_time is genuine; only the enforce call's clock is injected.
+        summary1 = retention.enforce_team_retention(
+            engine, index, team=team_id, actor=owner_sub, reference_time=reference, dry_run=False
         )
         H.check(
             ctx,
@@ -356,6 +335,10 @@ def main() -> int:
             and summary1["index_noop"] is False,
             json.dumps(summary1)[:300],
         )
+        H.check(ctx, "document A's annotation is purged with it",
+                summary1["annotations_purged"] >= 1
+                and doc_a_id not in _annotation_docs(engine, team_id),
+                json.dumps(summary1)[:300])
         H.check(
             ctx, "document A gone from live search_corpus after enforce",
             _wait_phrase(team_key, PHRASE_A, nonce, expect=False),
@@ -409,6 +392,7 @@ def main() -> int:
             _upload_parse_searchable(f"t2gate-b-{nonce}.md", prose_b, team_key)
         )
         H.check(ctx, "document B lands in the SAME team dataset", ds_b == ds_id, f"{ds_b} vs {ds_id}")
+        _annotate(engine, team_id, ds_id, doc_b_id, owner_sub)
         H.check(
             ctx, "document B searchable alongside the purged document's ghost",
             _wait_phrase(team_key, PHRASE_B, nonce, expect=True),
@@ -422,11 +406,14 @@ def main() -> int:
         )
         H.check(
             ctx, "CLI rerun (real clock) purges 0 — fresh document survives",
-            rc == 0 and (out or {}).get("corpus_purged") == 0
+            rc == 0 and (out or {}).get("dry_run") is False
+            and (out or {}).get("corpus_purged") == 0
             and (out or {}).get("corpus_failures") == 0
             and (out or {}).get("purged") == 0,
             err[:200] + json.dumps(out)[:300],
         )
+        H.check(ctx, "document B's annotation is kept",
+                _annotation_docs(engine, team_id) == [doc_b_id], "")
         H.check(
             ctx, "document B still searchable after the real-clock rerun",
             _wait_phrase(team_key, PHRASE_B, nonce, expect=True),
@@ -480,6 +467,10 @@ def main() -> int:
         print(f"FAIL  gate run — {type(exc).__name__}: {exc}")
     finally:
         try:
+            if team_id:  # the harness sweep does not know annotations
+                with engine.begin() as conn:
+                    conn.execute(sa.text("DELETE FROM agents_memory.document_annotations "
+                                         "WHERE tenant = :t"), {"t": team_id})
             H.final_cleanup(ctx)
         except Exception as exc:  # cleanup failure is itself a FAIL
             ctx.checks.append(

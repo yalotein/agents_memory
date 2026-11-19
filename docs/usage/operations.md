@@ -8,7 +8,7 @@ documented procedure, not a feature. Prerequisites: `secrets.env` is populated
 ## Scheduled retention enforcement
 
 Retention windows are set per team by a team owner
-(`am teams retention set <team-id> <days> --local`). **Enforcement is manual/scheduled** — the
+(`am teams retention set <team-id> --days <days> [--document-days <days>] --by <owner> --local`). **Enforcement is manual/scheduled** — the
 platform deliberately ships no in-process scheduler (pilot ruling; revisit if multi-operator
 scheduling becomes a requirement). Run enforcement daily from cron or a systemd timer, once
 per team:
@@ -20,13 +20,27 @@ per team:
   --by ops-retention --json >> /var/log/agents-memory-retention.log 2>&1
 ```
 
-Semantics (from `am teams retention enforce --help`): purges memories older than the team's
-window (index copy first, then the store row, then audit events) and team corpus documents
-whose RAGFlow `create_time` outlives the window (document delete first, then the audit event;
-the dataset always survives). Bounded committing batches; **idempotent — safe to rerun**. The
-`--by` value is recorded as the actor in the run's audit summary. Teams with no policy are a
-no-op, so the job is safe even before every team sets a window. To cover all teams, loop the
-team ids (`am teams list --local --json`).
+Semantics (0.1.3):
+
+- **Memories** older than the team's window are purged (index copy first, then the store
+  row, then audit events).
+- **Documents are purged only when the owner opted in with `--document-days`.** Then team
+  corpus documents whose RAGFlow `create_time` outlives that window are deleted (document
+  delete first, then the audit event; the dataset always survives). Policies created before
+  0.1.3 have no document window, so they keep documents.
+- **Annotations** are purged with their document, by age (older than the memory window), and
+  as orphans: on a complete listing of the team dataset, annotations on documents that are no
+  longer listed go. Annotations in other datasets are never orphan-swept.
+- The summary reports `memories`, `documents` and `annotations_purged` (matches) next to the
+  deletion counters `purged`, `corpus_purged`, `index_failures` and `corpus_failures`.
+
+Bounded committing batches; **idempotent — safe to rerun**. The `--by` value is recorded as
+the actor in the run's audit summary. Teams with no policy are a no-op, so the job is safe
+even before every team sets a window. To cover all teams, loop the team ids
+(`am teams list --local --json`). The library entry point
+`retention.enforce_team_retention` is a dry run by default (it only counts and writes
+nothing); `am teams retention enforce` and `POST /teams/{tenant}/retention/enforce` run for
+real.
 
 Evidence that the mechanism works end-to-end:
 [`ragflow-live-tests.md#team-corpus-retention-live-gate`](ragflow-live-tests.md#team-corpus-retention-live-gate).

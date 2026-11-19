@@ -2245,6 +2245,7 @@ def test_teams_retention_set_local_happy_path(
         assert body == {
             "team": tenant,
             "retention_days": 30,
+            "document_retention_days": None,
             "set_by": _LOCAL_IDENTITY,
         }
 

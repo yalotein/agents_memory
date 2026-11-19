@@ -217,7 +217,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
             ["teams", "retention", "set", team_id, "--days", "30", "--json"]
         ) == 0
         policy = json.loads(capsys.readouterr().out)
-        assert policy == {"team": team_id, "retention_days": 30, "set_by": sub}
+        assert policy == {
+            "team": team_id, "retention_days": 30, "document_retention_days": None, "set_by": sub
+        }
 
         assert cli.main(["teams", "retention", "enforce", team_id, "--json"]) == 0
         enforced = json.loads(capsys.readouterr().out)

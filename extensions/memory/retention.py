@@ -1,71 +1,15 @@
 """Per-team retention policies and enforcement (M6).
 
-This module owns the ONLY code paths that read and write the 0008
-``agents_memory.team_policies`` table, and the enforce loop that
-hard-deletes expired team memories. It is used by the local-DSN admin CLI
-verbs ``am teams retention set|enforce``.
-
-The design contract (locked with the milestone):
-
-* **Postgres is the source of truth.** Enforcement hard-deletes
-  ``memories`` rows older than the team's retention window — the first
-  hard-deletes in the store (``forget_memory`` is soft-delete only). Age is
-  keyed on ``created_at`` — ``forget`` bumps ``updated_at``, so filtering on
-  ``updated_at`` would never purge forgotten rows. ANY status purges:
-  forgotten rows purge too.
-* **Index purge FIRST, per row.** Each candidate row is purged from the
-  derived RAGFlow semantic index via ``index.delete_memory(team, event_id)``
-  — keyed by the recorded-memory event id, exactly like the forget verb —
-  BEFORE the store row is deleted. A purge that raises or reports ``False``
-  SKIPS the store delete and is counted as an index failure: the row stays
-  for the NEXT run to retry (no permanent orphans, no index/store
-  divergence) and is excluded from the rest of THIS run, so a persistently
-  failing index can never spin the batch loop. Already-gone counts as
-  success.
-* **Bounded committing batches.** Each batch of at most
-  :data:`DEFAULT_BATCH_SIZE` rows runs in its OWN transaction: an Engine
-  bind commits per batch, so a huge backlog never holds one giant
-  transaction open; a Connection bind (the test recipe) runs each batch in
-  a SAVEPOINT inside the caller's transaction and rolls back with it.
-* **The audit trail survives the purge.** Every hard-deleted row appends
-  one ``memory_retention_purged`` event to the append-only
-  ``investigation_events`` ledger — under the ROW'S OWN investigation_id,
-  with a structure-only payload (``memory_id`` + ``event_id``) and the
-  replay-safe idempotency key ``retention:<memory_id>``. The run ends with
-  exactly one ``memory_retention_enforced`` summary event under a fresh
-  per-run investigation id. The ledger rows for the purged memories (and
-  every other event) are RETAINED by design — this module never deletes
-  from the ledger. ``findings`` / ``sources`` / ``claim_provenance`` /
-  ``ruled_out`` are OUT of scope.
-* **Corpus documents purge in the same pass (2026-09-29 T2).** Team corpus
-  uploads (``corpus_upload`` into the per-team RAGFlow dataset
-  ``agent-memory::<tenant>``) outliving the SAME policy window are purged
-  with the ordering M6 established for memory rows: enumerate the team
-  dataset's documents, then per expired document RAGFlow REST delete FIRST,
-  then one ``corpus_retention_purged`` audit event (tenant = team, payload
-  ``{dataset_id, document_id, name, create_time}``, replay-safe idempotency
-  key ``retention:<dataset_id>:<document_id>``). A failed delete skips only
-  that document, is counted in the run summary, and is retried next run; the
-  dataset itself always survives. **Age basis: RAGFlow document
-  ``create_time``** — the wedge holds no corpus-document table, so RAGFlow's
-  ingest timestamp is the only truthful age basis. Caveat recorded with the
-  design: it is INGEST time, not source-document time. A document without a
-  parseable ``create_time`` is never purged. A team WITHOUT a policy makes
-  NO corpus enumeration call at all.
-* **claim_content orphan sweep.** After each batch, unreferenced
-  ``claim_content`` rows are deleted with the guard SQL reused VERBATIM from
-  ``scripts/ci/smoke_live_stdio.py`` — the table has NO tenant column, so a
-  row still referenced by ``claim_provenance`` or a surviving ``memories``
-  row (from any tenant) is never touched, and only the content ids captured
-  from the batch are candidates.
-* **Closed authorization.** Setting a policy requires an OWNER membership,
-  read on the same connection/transaction as the upsert. A non-owner
-  member, an outsider, and an unknown team all collapse to the SAME closed
-  ``NOT_FOUND`` envelope (design T2): team existence never leaks.
-* **Idempotent.** Rerunning enforcement immediately purges 0 — the expired
-  rows are gone, and the per-row audit events dedupe on their idempotency
-  key. A team WITHOUT a policy is a pure no-op: nothing purged, nothing
-  written to the ledger.
+Owns the only reads and writes of ``agents_memory.team_policies`` and the
+enforce loop behind ``am teams retention set|enforce``. Enforcement hard-
+deletes team memories older than the window (index copy first, then the
+store row, then a ``memory_retention_purged`` audit event), sweeps orphaned
+``claim_content``, delegates the team corpus and annotations to
+:mod:`retention_documents`, and ends with one ``memory_retention_enforced``
+summary event. Ledger rows are never deleted; reruns are idempotent; a team
+without a policy is a no-op. Setting a policy is owner-gated with a closed
+``NOT_FOUND`` envelope. Operator semantics:
+``docs/usage/operations.md#scheduled-retention-enforcement``.
 """
 
 from __future__ import annotations
@@ -81,7 +25,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from . import teams
+from . import retention_documents, teams
 from .errors import MemoryError, MemoryErrorCode, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -145,18 +89,18 @@ def _validate_team(team: str) -> str:
     return team
 
 
-def _validate_days(days: Any) -> int:
+def _validate_days(days: Any, field: str = "days") -> int:
     try:
         days_int = int(days)
     except (TypeError, ValueError) as exc:
         raise ValidationError(
-            "days must be a positive integer",
-            details={"field": "days"},
+            f"{field} must be a positive integer",
+            details={"field": field},
         ) from exc
     if days_int <= 0:
         raise ValidationError(
-            "days must be a positive integer",
-            details={"field": "days"},
+            f"{field} must be a positive integer",
+            details={"field": field},
         )
     return days_int
 
@@ -166,11 +110,17 @@ def get_team_retention(conn: sa.Connection, *, team: str, actor: str) -> dict[st
     from .teams import assert_membership
 
     assert_membership(conn, team=team, user_id=actor)
-    return {"team": team, "retention_days": _fetch_policy(conn, team)}
+    days, document_days = _fetch_policy(conn, team)
+    return {"team": team, "retention_days": days, "document_retention_days": document_days}
 
 
 def set_team_retention(
-    conn: sa.Connection, *, team: str, days: Any, actor: str
+    conn: sa.Connection,
+    *,
+    team: str,
+    days: Any,
+    actor: str,
+    document_days: Any = None,
 ) -> dict[str, Any]:
     """Insert or update the team's retention policy (owner-gated).
 
@@ -180,10 +130,15 @@ def set_team_retention(
     A missing team, a non-owner membership, and no membership at all all
     raise the same closed :class:`TeamRetentionNotFound` (T2).
 
-    Returns ``{team, retention_days, set_by}``.
+    ``document_days`` opts team corpus documents into purging; ``None``
+    keeps documents. Returns ``{team, retention_days,
+    document_retention_days, set_by}``.
     """
     _validate_team(team)
     days_int = _validate_days(days)
+    document_days_int = (
+        None if document_days is None else _validate_days(document_days, "document_days")
+    )
 
     owner = conn.execute(
         text(
@@ -209,19 +164,22 @@ def set_team_retention(
     row = conn.execute(
         text(
             f"""
-            INSERT INTO {SCHEMA}.team_policies (tenant, retention_days, set_by)
-            VALUES (:team, :days, :actor)
+            INSERT INTO {SCHEMA}.team_policies
+                (tenant, retention_days, document_retention_days, set_by)
+            VALUES (:team, :days, :document_days, :actor)
             ON CONFLICT (tenant) DO UPDATE
             SET retention_days = EXCLUDED.retention_days,
+                document_retention_days = EXCLUDED.document_retention_days,
                 set_by = EXCLUDED.set_by
-            RETURNING tenant, retention_days, set_by
+            RETURNING tenant, retention_days, document_retention_days, set_by
             """
         ),
-        {"team": team, "days": days_int, "actor": actor},
+        {"team": team, "days": days_int, "document_days": document_days_int, "actor": actor},
     ).one()
     return {
         "team": str(row.tenant),
         "retention_days": int(row.retention_days),
+        "document_retention_days": row.document_retention_days,
         "set_by": row.set_by,
     }
 
@@ -300,57 +258,37 @@ def _purge_index_copy(index: Any, team: str, event_id: Any) -> bool:
         return False
 
 
-def _purge_corpus_document(index: Any, dataset_id: str, document_id: str) -> bool:
-    """Purge one corpus document from RAGFlow FIRST; True only on success.
-
-    Same contract as :func:`_purge_index_copy` — True on success or
-    already-gone, exceptions swallowed to False so a failing delete skips
-    only that document (retried next run) and never blocks the batch.
-    """
-    if index is None:
-        return False
-    try:
-        return bool(index.delete_corpus_document(dataset_id, document_id))
-    except Exception:
-        return False
-
-
 def enforce_team_retention(
     bind: sa.Engine | sa.Connection,
     index: Any,
     *,
     team: str,
     actor: str | None = None,
+    dry_run: bool = True,
     batch_size: int = DEFAULT_BATCH_SIZE,
     reference_time: datetime | None = None,
 ) -> dict[str, Any]:
-    """Purge the team's memories AND corpus documents older than its window.
+    """Purge the team's memories, opted-in documents and annotations.
 
-    No policy row → a pure no-op summary (nothing purged, nothing written
-    to the ledger, NO corpus enumeration call). Otherwise, for each bounded
-    batch of expired rows (``created_at < reference - retention_days``, ANY
-    status — forgotten rows purge too): purge the index copy FIRST,
-    hard-delete the store row, and append the per-row audit event; then
-    sweep orphaned ``claim_content``. Then the corpus half: enumerate the
-    team dataset's documents (RAGFlow is the only store of record for
-    corpus uploads — the wedge keeps no corpus-document table), and per
-    document whose RAGFlow ``create_time`` is older than the same cutoff:
-    REST delete FIRST, then one ``corpus_retention_purged`` audit event.
-    Finally append ONE summary event under a fresh per-run investigation id
-    and return the summary dict:
+    ``dry_run`` (the default) only counts: no index call that deletes, no
+    store delete and no ledger row, not even the summary event. No policy
+    row is a pure no-op (no corpus enumeration). Otherwise memories with
+    ``created_at < reference - retention_days`` (ANY status) are purged in
+    bounded batches: index copy FIRST, then the store row, then the per-row
+    audit event, then the ``claim_content`` orphan sweep. With a live index
+    :func:`retention_documents.enforce_documents` lists the team corpus
+    read-only and purges documents only when ``document_retention_days`` is
+    set; :func:`retention_documents.sweep_annotations` then purges
+    annotations by age and, on a complete listing, as orphans (it runs even
+    with a no-op index). A real run ends with ONE summary event under a
+    fresh per-run investigation id.
 
-    ``{team, actor, retention_days, purged, index_failures, batches,
-    index_noop, corpus_purged, corpus_failures}`` — ``index_noop`` mirrors
-    the forget verb's honest degradation: True when the injected index is
-    missing or the no-op instance, in which case every memory candidate is
-    skipped and counted as an index failure and the corpus half does not
-    run at all (nothing is silently half-purged).
-
+    Summary keys: ``team, actor, dry_run, cutoff, retention_days,
+    document_retention_days, memories, documents, annotations_purged,
+    failures`` plus the deletion counters ``purged, index_failures,
+    batches, index_noop, corpus_purged, corpus_failures`` (0 in a dry run).
     ``reference_time`` is a deterministic-clock seam for live gates only
-    (the CLI never passes it): the age comparison is executed for real
-    against genuine RAGFlow ``create_time`` values, only the clock is
-    injected. It never fakes timestamps in RAGFlow's own tables. A naive
-    value is read as UTC.
+    (the CLI never passes it); a naive value is read as UTC.
     """
     _validate_team(team)
     if batch_size <= 0:
@@ -360,19 +298,27 @@ def enforce_team_retention(
         )
 
     if isinstance(bind, sa.Connection):
-        policy_days = _fetch_policy(bind, team)
+        policy_days, document_days = _fetch_policy(bind, team)
     else:
         with bind.connect() as conn:
-            policy_days = _fetch_policy(conn, team)
+            policy_days, document_days = _fetch_policy(conn, team)
 
+    index_noop = index is None or bool(getattr(index, "is_noop", False))
     summary: dict[str, Any] = {
         "team": team,
         "actor": actor,
+        "dry_run": dry_run,
+        "cutoff": None,
         "retention_days": policy_days,
+        "document_retention_days": document_days,
+        "memories": 0,
+        "documents": 0,
+        "annotations_purged": 0,
+        "failures": 0,
         "purged": 0,
         "index_failures": 0,
         "batches": 0,
-        "index_noop": index is None or bool(getattr(index, "is_noop", False)),
+        "index_noop": index_noop,
         "corpus_purged": 0,
         "corpus_failures": 0,
     }
@@ -383,11 +329,80 @@ def enforce_team_retention(
         reference_time = reference_time.replace(tzinfo=UTC)
     reference = reference_time or datetime.now(UTC)
     cutoff = reference - timedelta(days=policy_days)
-    cutoff_ts = cutoff.timestamp()
+    document_cutoff = (
+        reference - timedelta(days=document_days) if document_days is not None else None
+    )
+    summary["cutoff"] = cutoff.isoformat()
     # One fresh investigation id per RUN: the corpus purge events and the
     # summary event ride it together (corpus documents have no wedge-side
     # investigation of their own).
     run_investigation_id = str(uuid.uuid4())
+    if dry_run:
+        with _batch_scope(bind) as conn:
+            summary["memories"] = conn.execute(
+                text(
+                    f"SELECT count(*) FROM {SCHEMA}.memories "
+                    "WHERE tenant = :team AND created_at < :cutoff"
+                ),
+                {"team": team, "cutoff": cutoff},
+            ).scalar_one()
+    else:
+        _purge_memories(bind, index, team, cutoff, batch_size, summary)
+        summary["memories"] = summary["purged"] + summary["index_failures"]
+
+    live_ids: list[str] | None = None
+    dataset_id: str | None = None
+    if not index_noop:
+        docs = retention_documents.enforce_documents(
+            bind, index, team=team, actor=actor, document_cutoff=document_cutoff,
+            run_investigation_id=run_investigation_id, dry_run=dry_run,
+        )
+        for key in ("documents", "corpus_purged", "corpus_failures", "annotations_purged"):
+            summary[key] = docs[key]
+        live_ids, dataset_id = docs["live_document_ids"], docs["dataset_id"]
+    summary["annotations_purged"] += retention_documents.sweep_annotations(
+        bind, team=team, dataset_id=dataset_id, cutoff=cutoff,
+        live_document_ids=live_ids, dry_run=dry_run,
+    )
+    summary["failures"] = summary["index_failures"] + summary["corpus_failures"]
+    if dry_run:
+        return summary
+
+    # ONE summary event per run, under the fresh per-run investigation id.
+    # The user_id is the operator (the CLI's --by); a system run records the
+    # self-describing sentinel.
+    with _batch_scope(bind) as conn:
+        _append_audit(
+            conn,
+            tenant=team,
+            user_id=actor or _SYSTEM_ACTOR,
+            investigation_id=run_investigation_id,
+            verb=VERB_RETENTION_ENFORCED,
+            payload={
+                "purged": summary["purged"],
+                "index_failures": summary["index_failures"],
+                "batches": summary["batches"],
+                "actor": actor,
+                "corpus_purged": summary["corpus_purged"],
+                "corpus_failures": summary["corpus_failures"],
+                "memories": summary["memories"],
+                "documents": summary["documents"],
+                "annotations_purged": summary["annotations_purged"],
+            },
+            idempotency_key=None,
+        )
+    return summary
+
+
+def _purge_memories(
+    bind: sa.Engine | sa.Connection,
+    index: Any,
+    team: str,
+    cutoff: datetime,
+    batch_size: int,
+    summary: dict[str, Any],
+) -> None:
+    """The memory half of a real run: bounded batches, index copy first."""
     failed_ids: list[Any] = []  # rows whose index purge failed: retried NEXT run
     while True:
         with _batch_scope(bind) as conn:
@@ -459,88 +474,18 @@ def enforce_team_retention(
                 # re-selecting the same batch forever.
                 break
 
-    # --- Corpus half (2026-09-29 T2) ---------------------------------------
-    # The dataset always survives; only aged documents go. Enumeration is
-    # read-only (never creates an empty dataset as an enforce side effect)
-    # and happens ONLY when a policy exists. A no-op/absent index skips the
-    # half entirely — the index_noop flag above is the honest signal.
-    if index is not None and not bool(getattr(index, "is_noop", False)):
-        corpus = index.list_corpus_documents(team)
-        if corpus:
-            dataset_id = corpus["dataset_id"]
-            with _batch_scope(bind) as conn:
-                for doc in corpus["documents"]:
-                    create_time = doc.get("create_time")
-                    try:
-                        aged = (
-                            create_time is not None
-                            and float(create_time) < cutoff_ts
-                        )
-                    except (TypeError, ValueError):
-                        # An undated document can never be SHOWN older than
-                        # the window — keep it, never purge blind.
-                        logger.warning(
-                            "enforce(%r): corpus document %r has unparseable "
-                            "create_time %r — keeping it",
-                            team,
-                            doc.get("document_id"),
-                            create_time,
-                        )
-                        aged = False
-                    if not aged:
-                        continue
-                    document_id = doc["document_id"]
-                    if not _purge_corpus_document(index, dataset_id, document_id):
-                        # Skip-and-retry-next-run, counted; never blocks the batch.
-                        summary["corpus_failures"] += 1
-                        continue
-                    _append_audit(
-                        conn,
-                        tenant=team,
-                        user_id=actor or _SYSTEM_ACTOR,
-                        investigation_id=run_investigation_id,
-                        verb=VERB_CORPUS_PURGED,
-                        payload={
-                            "dataset_id": dataset_id,
-                            "document_id": document_id,
-                            "name": doc.get("name"),
-                            "create_time": create_time,
-                        },
-                        idempotency_key=f"retention:{dataset_id}:{document_id}",
-                    )
-                    summary["corpus_purged"] += 1
 
-    # ONE summary event per run, under the fresh per-run investigation id.
-    # The user_id is the operator (the CLI's --by); a system run records the
-    # self-describing sentinel.
-    with _batch_scope(bind) as conn:
-        _append_audit(
-            conn,
-            tenant=team,
-            user_id=actor or _SYSTEM_ACTOR,
-            investigation_id=run_investigation_id,
-            verb=VERB_RETENTION_ENFORCED,
-            payload={
-                "purged": summary["purged"],
-                "index_failures": summary["index_failures"],
-                "batches": summary["batches"],
-                "actor": actor,
-                "corpus_purged": summary["corpus_purged"],
-                "corpus_failures": summary["corpus_failures"],
-            },
-            idempotency_key=None,
-        )
-    return summary
-
-
-def _fetch_policy(conn: sa.Connection, team: str) -> int | None:
+def _fetch_policy(conn: sa.Connection, team: str) -> tuple[int | None, int | None]:
+    """``(retention_days, document_retention_days)``; ``(None, None)`` without a policy."""
     row = conn.execute(
         text(
             f"""
-            SELECT retention_days FROM {SCHEMA}.team_policies
+            SELECT retention_days, document_retention_days FROM {SCHEMA}.team_policies
             WHERE tenant = :team
             """
         ),
         {"team": team},
     ).first()
-    return int(row[0]) if row is not None else None
+    if row is None:
+        return None, None
+    return int(row[0]), (int(row[1]) if row[1] is not None else None)
