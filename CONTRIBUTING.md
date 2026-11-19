@@ -40,18 +40,54 @@ into `pyproject.toml`, scripts, or the CI workflow.
 
 ## Before you push
 
-Run what CI runs, locally:
+There is no hosted CI; `scripts/gate_local.sh` is the gate. Run the fast gate
+while iterating, and the full gate before a phase PR merges or a tag is cut:
 
 ```bash
-ruff check .                                                   # lint (no auto-fix)
-python scripts/security/scan_secrets.py --tracked --fail-on-defaults   # secret scan
-pytest --collect-only -q tests extensions/testing             # import/collection check
-pytest -q tests extensions/testing -m "not e2e"               # unit tests (skip e2e)
+bash scripts/gate_local.sh --fast      # every step except the image build
+bash scripts/gate_local.sh             # full gate, including the image build
+bash scripts/gate_local.sh --only ruff # one step; --no-db skips the DB steps
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same steps on `ubuntu-latest` with
-Python 3.13, plus a `docker compose` (with `docker-compose` fallback) config
-smoke check on `docker-compose.test.yml`.
+It ends with a `== gate_local summary ==` block (one `PASS`/`FAIL`/`SKIP` line
+per step, the commit, and the log directory). Release evidence requires
+`mode: full`, `dirty=no`, `result: PASS` and the tagged commit.
+
+Prerequisites:
+
+- `.venv` with `pip install -e ".[dev]"`.
+- `psql` and Apple Container (the gate starts and removes a throwaway
+  Postgres), or an exported `AGENTS_MEMORY_TEST_QA_DSN` plus the provisioning
+  env that `scripts/ci/run_memory_gates.sh` requires.
+- Node 20+ for the Workbench JS syntax check.
+- Docker for the image step (skipped by `--fast`).
+
+### What the gate runs
+
+The manual equivalent, with throwaway Postgres values (`$C` is the Apple
+Container CLI, `$PY` is `.venv/bin/python`, `<floor>` is the coverage floor):
+
+```bash
+cd "$(git rev-parse --show-toplevel)"
+$C system start
+$C run -d --name am-qa-pg -e POSTGRES_USER=ci_superuser -e POSTGRES_PASSWORD=ci_superuser_pw \
+  -e POSTGRES_DB=agents_memory_qa -p 127.0.0.1:55432:5432 postgres:16
+until $C exec am-qa-pg pg_isready -U ci_superuser -d agents_memory_qa; do sleep 1; done
+# throwaway values; never real secrets
+export PGHOST=127.0.0.1 PGPORT=55432 AM_MIGRATE_PW=ci_am_migrate_pw AM_APP_PW=ci_am_app_pw
+export SUPERUSER_DSN=postgresql://ci_superuser:ci_superuser_pw@127.0.0.1:55432/agents_memory_qa
+export AGENTS_MEMORY_MIGRATE_DSN=postgresql://am_migrate:ci_am_migrate_pw@127.0.0.1:55432/agents_memory_qa
+export AGENTS_MEMORY_DSN=postgresql://am_app:ci_am_app_pw@127.0.0.1:55432/agents_memory_qa
+export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN AGENTS_MEMORY_REQUIRE_DB=1
+PATH="$WT/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                 # memory-gates step 1
+$PY -m pytest -q -m 'not e2e and not ragflow' tests extensions/custom_services/langchain_agent extensions/testing
+$PY -m pytest -q -m e2e
+env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN -u AGENTS_MEMORY_REQUIRE_DB sh -c '
+  .venv/bin/ruff check . && .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&
+  .venv/bin/python -m pytest -p no:cacheprovider --collect-only -q &&
+  .venv/bin/python -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" --cov=extensions --cov-report=term --cov-fail-under=<floor>'
+$C stop am-qa-pg && $C rm am-qa-pg
+```
 
 ## Conventions
 
