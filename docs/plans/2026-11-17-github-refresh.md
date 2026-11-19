@@ -197,25 +197,27 @@ records two acceptance passes (owner decision 18).
 - [ ] Demo media disposition (PROJ-08; P6-10 or an owner deferral)
 - [ ] Owner approval: name, date
 
-Latest full gate run (2026-11-20, on `9a98099`, the last Phase 1 code commit before the P1-6
-docs commit; log path shortened, `secrets` line abridged because its rule id matches the
-scanner's own pattern). It is **not** release evidence: `result: FAIL`.
+Latest full gate run (2026-11-20, Phase 1 exit, on `f4535eb`, the phase code head; the
+records commit after it is docs-only; log path shortened). `result: PASS`, `mode: full`,
+`dirty=no`. The image step ran with Compose 5.0.2 because the host plugin is 2.15.1 (see
+[Local gate](../architecture/testing-and-development.md#local-gate)). A 0.1.2 tag needs this
+run repeated on the tagged sha once the owner boxes above are ticked.
 
 ```text
 == gate_local summary ==
-commit: 9a98099032aa6954931012e310fb462847bf62c7 dirty=no
+commit: f4535eb5597c118732ee3bd414d965969af78425 dirty=no
 mode: full
 ruff: PASS
-secrets: FAIL docs/plans/2026-11-19-release-rescue/phase-8-live-acceptance.md:962 <rule a2a.api_key, value masked>
+secrets: PASS
 collect: PASS
-unit: PASS 597 passed, 594 skipped, 24 deselected, 20 warnings in 13.06s
-memory-gates: PASS 660 passed, 17 warnings in 28.13s
-platform-db: PASS 516 passed, 15 skipped, 24 deselected, 20 warnings in 14.69s
-e2e: PASS 11 passed, 1 skipped, 1203 deselected, 17 warnings in 2.40s
+unit: PASS 597 passed, 594 skipped, 24 deselected, 20 warnings in 11.69s
+memory-gates: PASS 660 passed, 17 warnings in 30.13s
+platform-db: PASS 516 passed, 15 skipped, 24 deselected, 20 warnings in 15.77s
+e2e: PASS 11 passed, 1 skipped, 1203 deselected, 17 warnings in 2.67s
 js: PASS 1 files
-image: FAIL services.agent-alpha.env_file.0 must be a string
-result: FAIL
-logs: $TMPDIR/gate_local.9a98099032aa
+image: PASS
+result: PASS
+logs: $TMPDIR/gate_local.f4535eb5597c
 == end gate_local summary ==
 ```
 

@@ -311,4 +311,9 @@ In progress on branch `rescue/2026-11-19`.
   [2026-11-20 Rescue Phase 0 closed](../../changelogs/2026-11-20-rescue-p0.md). Open: the owner
   rotates the RAGFlow service key on deployment hosts before deploying (decision 2), and
   [member mode dataset settings leftovers](../../issues/2026-11-20-member-mode-dataset-settings.md).
-- **Next:** Phase 1 (0.1.2), local gate and honest gates.
+- **Phase 1 (0.1.2): exit passed 2026-11-20.** All seven tasks plus two exit fixes (`d68b9d0`,
+  `f4535eb`); full `scripts/gate_local.sh` PASS on `f4535eb` (mode full, dirty=no). Evidence:
+  [2026-11-20 Rescue Phase 1 closed](../../changelogs/2026-11-20-rescue-p1.md). Not tagged:
+  `v0.1.2` waits for the owner's ticks in the
+  [release gate record](../2026-11-17-github-refresh.md#release-gate-record).
+- **Next:** Phase 2, structure before rewrites (P2-1 first).

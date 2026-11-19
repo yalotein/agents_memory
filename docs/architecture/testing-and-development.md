@@ -83,6 +83,9 @@ Options and environment:
 Prerequisites: `.venv` with `pip install -e .[dev]`; `psql`; Apple Container (or an exported
 QA DSN); Node 20+ for the `js` step; Docker with the Compose plugin 2.24.1 or newer for the
 `image` step (older plugins reject the long-form `env_file` in `docker-compose.test.yml`).
+With an older plugin, put a newer standalone `docker-compose` first on `PATH` behind a
+`docker` shim; if buildx is older than 0.17, also export `COMPOSE_BAKE=false DOCKER_BUILDKIT=0`
+(the Phase 1 exit run used Compose 5.0.2 this way).
 
 Exit codes: `0` every step passed or was skipped, `1` at least one step failed, `2` usage error.
 

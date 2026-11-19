@@ -21,10 +21,12 @@ pilot-ready.
   notes: [hotfix changelog](changelogs/2026-11-19-gateway-deny-by-default.md). Before deploying
   0.1.1 to any host that ran `0e8de3a`, the owner rotates the RAGFlow service API key
   ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)) and applies 0011.
-- **Phase 1 (0.1.2): all seven tasks committed; the phase exit is open.** There is no hosted
-  CI any more (owner decision 4): `bash scripts/gate_local.sh` is the gate
-  ([how it works](architecture/testing-and-development.md#local-gate)). Record:
-  [Phase 1 changelog](changelogs/2026-11-19-ci-green-and-test-honesty.md).
+- **Phase 1 (0.1.2): exit passed 2026-11-20, not tagged yet.** There is no hosted CI any more
+  (owner decision 4): `bash scripts/gate_local.sh` is the gate
+  ([how it works](architecture/testing-and-development.md#local-gate)); its full run on
+  `f4535eb` printed `result: PASS` (mode full, dirty=no). Records:
+  [Phase 1 changelog](changelogs/2026-11-19-ci-green-and-test-honesty.md),
+  [exit record](changelogs/2026-11-20-rescue-p1.md).
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
@@ -37,16 +39,16 @@ The 0.1.2 release gate: the
 `commit` equal to the tagged sha, plus the owner's ticks for key rotation (or a waiver in
 [`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)),
 repository visibility, `.github/workflows/` absent, and approval. The last full run (on
-`9a98099`) failed two steps; the causes are listed in the
-[Phase 1 changelog](changelogs/2026-11-19-ci-green-and-test-honesty.md#open-items).
+`f4535eb`, the Phase 1 code head) passed; after the owner ticks, rerun it on the sha to be
+tagged and tag `v0.1.2`.
 
 ## Next action
 
-Close the Phase 1 exit (the full gate green on the phase head), then the first unchecked task
-in Phase 2:
+The first unchecked task in Phase 2:
 [P2-1, split `server.py` into an auth core and tool-family registrars](plans/2026-11-19-release-rescue/phase-2-structure.md#task-p2-1-split-serverpy-into-auth-core-and-tool-family-registrars-one-membership-check).
-Open low issue:
-[member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md).
+Open low issues:
+[member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md),
+[gateway `/workbench/` redirect](issues/2026-11-20-workbench-trailing-slash-redirect.md).
 
 ## Done means
 
