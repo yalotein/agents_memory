@@ -10,21 +10,31 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from extensions.auth.apikey import AuthError, Identity
 from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
+from extensions.memory.server_auth import CALLER_IDENTITY
 from extensions.memory.web_api import create_router
 
 WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
 WEB = WORKBENCH_APP.parent
 
 
+class Resolver:
+    def resolve(self, key):
+        if key != "caller-key":
+            raise AuthError("bad key", reason="unknown")
+        return Identity(tenant="u_caller", user="u_caller")
+
+
 class Server:
+    resolver = Resolver()
+
     def __init__(self):
         self.calls = []
 
     async def call_tool(self, name, args):
-        self.calls.append((name, args))
-        if args["api_key"] != "caller-key":
-            return [], {"error": {"code": "UNAUTHORIZED", "message": "Invalid key"}}
+        # The transport authenticates; the tool sees the caller identity, never a key.
+        self.calls.append((name, args, CALLER_IDENTITY.get().user))
         return [], {"investigation_id": "test-investigation", "title": args.get("title")}
 
     async def list_tools(self):
@@ -33,8 +43,8 @@ class Server:
                 name="start_investigation",
                 description="Create a new investigation in the current scope.",
                 inputSchema={
-                    "properties": {"title": {"type": "string"}, "api_key": {}, "key_alias": {}},
-                    "required": ["title", "api_key"],
+                    "properties": {"title": {"type": "string"}},
+                    "required": ["title"],
                 },
             )
         ]
@@ -87,9 +97,7 @@ def test_operation_uses_only_authenticated_header_key():
         headers={"Authorization": "Bearer caller-key"},
     )
     assert r.status_code == 200
-    assert server.calls == [
-        ("start_investigation", {"title": "investigation", "api_key": "caller-key"})
-    ]
+    assert server.calls == [("start_investigation", {"title": "investigation"}, "u_caller")]
 
 
 def test_malformed_and_oversized_bodies_fail_closed(monkeypatch):
@@ -184,3 +192,46 @@ def test_workbench_has_no_tool_console():
 def test_guide_does_not_describe_the_console():
     guide = (WEB / "guide.html").read_text()
     assert "更多 MCP 工具" not in guide and "记忆工作台里的功能" not in guide and "Agent links" not in guide
+
+
+@pytest.fixture
+def real_server_client(monkeypatch):
+    """The production router factory over a DB-free server with a stub resolver."""
+    from extensions.auth.apikey import AuthError, Identity
+    from extensions.memory import server as server_mod
+    from extensions.memory import web_api
+
+    class Resolver:
+        def __init__(self, _repo):
+            pass
+
+        def resolve(self, key):
+            if key != "sk_am_operator":
+                raise AuthError("bad key", reason="unknown")
+            return Identity(tenant="u_operator", user="u_operator")
+
+        def resolve_workspace(self, identity, _workspace_id):
+            return identity
+
+    monkeypatch.setattr(server_mod, "KeyResolver", Resolver)
+    built = []
+    monkeypatch.setattr(web_api, "build_server",
+                        lambda **kw: built.append(server_mod.build_server(repo=object(), **kw)) or built[-1])
+    app = FastAPI()
+    add_error_handlers(app)
+    app.include_router(create_router())
+    c = TestClient(app)
+    c.built = built
+    return c
+
+
+def test_http_transport_never_uses_env_key(monkeypatch, real_server_client):
+    from extensions.memory.verbs import tool_result
+
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "sk_am_operator")
+    assert real_server_client.post("/memory/tools/recall_latest", json={}).status_code == 401
+    assert real_server_client.post("/memory/tools/recall_latest", json={},
+                                   headers={"Authorization": "Bearer sk_am_other"}).status_code == 401
+    (server,) = real_server_client.built
+    out = tool_result(asyncio.run(server.call_tool("recall_latest", {})))
+    assert out["error"]["code"] == "UNAUTHORIZED"

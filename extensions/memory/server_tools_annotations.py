@@ -9,8 +9,8 @@ from extensions.auth.apikey import Identity
 from . import annotations as document_annotations
 from .errors import MemoryError, MemoryErrorCode
 from .server_auth import (
+    SCOPE_SENTENCE,
     ToolDeps,
-    _guard,
 )
 from .server_tools_documents import _corpus_gate
 
@@ -25,15 +25,12 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     @mcp.tool(
         name="create_annotation",
         description=(
-            "Save a document highlight/comment in the selected workspace. "
-            "Provide document_id, a verbatim selected quote and/or body, and an "
-            "optional JSON locator (1-based page; zero-based half-open character "
-            "offsets into extracted text; normalized page rectangles). Visibility "
-            "defaults to team in a team workspace and private in a personal "
-            "workspace; team annotations are visible to members, private ones "
-            "only to their author. dataset_id, when supplied, must match the "
-            "workspace's server-bound corpus dataset. RAGFlow must confirm the "
-            "document exists; when it cannot, nothing is written."
+            "Use when the analyst highlights or comments on a document: pass document_id, the "
+            "verbatim quote and/or a body, and an optional locator (1-based page, zero-based "
+            "half-open character offsets, normalized page rectangles). visibility defaults to "
+            "team in a team workspace, else private. Nothing is written unless the document is "
+            "confirmed. "
+            + SCOPE_SENTENCE
         ),
     )
     def create_annotation(
@@ -42,9 +39,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         body: str | None = None,
         locator: dict[str, Any] | None = None,
         visibility: Literal["private", "team"] | None = None,
-        dataset_id: str | None = None,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
@@ -57,13 +51,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                     "workspace has no documents",
                     code=MemoryErrorCode.NOT_FOUND,
                     details={"reason": "workspace has no documents"},
-                )
-            requested = dataset_id.strip() if dataset_id else ""
-            if requested and requested != ds:
-                raise MemoryError(
-                    "corpus dataset is not bound to this identity",
-                    code=MemoryErrorCode.NOT_FOUND,
-                    details={"dataset_id": requested},
                 )
             exists = deps.index.document_exists(ds, document_id)
             if exists is None:
@@ -90,42 +77,25 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 )
             return saved
 
-        return _guard(
-            deps.resolver,
+        return deps.guard(
             _work,
-            keyring=deps.keyring,
-            api_key=api_key,
-            key_alias=key_alias,
             workspace_id=workspace_id,
         )
 
     @mcp.tool(
         name="list_annotations",
         description=(
-            "List annotations in the selected workspace, for one document when "
-            "document_id is given, otherwise all of them. Returns team-visible "
-            "annotations plus your own private annotations; it never returns "
-            "another member's private annotations. Reads Postgres only, so it "
-            "works while RAGFlow is down. dataset_id, when supplied, must match "
-            "the workspace's bound dataset."
+            "Use when reviewing comments on documents: lists team-visible annotations plus your "
+            "private ones, for one document_id or all. Works while document search is down. "
+            + SCOPE_SENTENCE
         ),
     )
     def list_annotations(
         document_id: str | None = None,
-        dataset_id: str | None = None,
         limit: int = 100,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
-            requested = dataset_id.strip() if dataset_id else ""
-            if requested and requested != deps.repo.bound_dataset_id(ident.tenant):
-                raise MemoryError(
-                    "corpus dataset is not bound to this identity",
-                    code=MemoryErrorCode.NOT_FOUND,
-                    details={"dataset_id": requested},
-                )
             with deps.repo._connect() as conn:
                 return document_annotations.list_annotations(
                     conn,
@@ -134,26 +104,21 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                     limit=limit,
                 )
 
-        return _guard(
-            deps.resolver,
+        return deps.guard(
             _work,
-            keyring=deps.keyring,
-            api_key=api_key,
-            key_alias=key_alias,
             workspace_id=workspace_id,
         )
 
     @mcp.tool(
         name="delete_annotation",
         description=(
-            "Delete an annotation you created in the selected workspace. "
-            "Owners may delete team-visible annotations; this is audited."
+            "Irreversible. Use when an annotation you created should be removed. Team owners may "
+            "delete team-visible annotations; this is audited. "
+            + SCOPE_SENTENCE
         ),
     )
     def delete_annotation(
         annotation_id: str,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
@@ -162,11 +127,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                     conn, ident, annotation_id=annotation_id
                 )
 
-        return _guard(
-            deps.resolver,
+        return deps.guard(
             _work,
-            keyring=deps.keyring,
-            api_key=api_key,
-            key_alias=key_alias,
             workspace_id=workspace_id,
         )

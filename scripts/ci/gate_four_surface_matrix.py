@@ -230,14 +230,16 @@ try:
         if http_team_key:
             from extensions.memory.ragflow_index import RagflowIndex
             from extensions.memory.repo import MemoryRepo
-            from extensions.memory.server import build_server
+            from extensions.memory.server import KeyResolver, build_server
+            from extensions.memory.server_auth import acting_as
             index = RagflowIndex.from_env()
             repo = MemoryRepo.from_env(index=index)
             mcp = build_server(repo=repo, index=index)
             tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
-            mem = tools["remember"](f"{token} http-minted team key note",
-                                    api_key=http_team_key)
-            rec = tools["recall"](cross_scope=True, api_key=team_a)
+            with acting_as(KeyResolver(repo).resolve(http_team_key)):
+                mem = tools["remember"](f"{token} http-minted team key note")
+            with acting_as(KeyResolver(repo).resolve(team_a)):
+                rec = tools["recall"](cross_scope=True)
             check("API-minted team key writes+reads the team scope",
                   bool(mem.get("memory_id")) and token in json.dumps(rec))
 

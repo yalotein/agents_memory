@@ -122,7 +122,7 @@ function renderWorkspaceList() {
   for (const workspace of accessibleWorkspaces) {
     const card = element('article');
     card.className = 'workspace-option';
-    const title = element('h2', workspace.name);
+    const title = element('h2', workspace.name ?? t('个人空间', 'Personal space'));
     const meta = element('p', workspace.kind === 'team'
       ? t(`团队空间 · ${workspace.role === 'owner' ? 'owner' : '成员'}`, `Team · ${workspace.role || 'member'}`)
       : t('个人空间', 'Personal space'));
@@ -243,7 +243,8 @@ byId('create-workspace-form').onsubmit = async (event) => {
 async function enterWorkspace(workspace) {
   const buttons = [...byId('workspace-list').querySelectorAll('button')];
   buttons.forEach((button) => { button.disabled = true; });
-  status(activeLanguage === 'en' ? `Entering “${workspace.name}”…` : `正在进入「${workspace.name}」…`);
+  const name = workspace.name ?? t('个人空间', 'Personal space');
+  status(activeLanguage === 'en' ? `Entering “${name}”…` : `正在进入「${name}」…`);
   try {
     const headers = { 'Content-Type': 'application/json' };
     if (key) headers.Authorization = `Bearer ${key}`;

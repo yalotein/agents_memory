@@ -2,8 +2,8 @@
 
 A hosted MCP server fronts many keys, not one. An operator keeps a JSON object
 ``{"alias": "sk_am_..."}`` at the path named by ``$AGENTS_MEMORY_KEYRING`` so a
-client can *name* a key (``key_alias="alice"``) instead of pasting plaintext
-into every call. The alias resolves to the same ``sk_am_`` key a client would
+stdio server names a key (``AGENTS_MEMORY_KEY_ALIAS=alice``) instead of holding
+plaintext in its env. The alias resolves to the same ``sk_am_`` key a client would
 otherwise present directly, so everything downstream (hash lookup, team
 membership exchange, closed envelopes) is unchanged — this module only owns
 the name -> key step.
@@ -37,6 +37,8 @@ from .errors import MemoryError, MemoryErrorCode
 # Where the server finds the alias -> key map. See the module docstring for
 # why this is a separate key space from the CLI's AGENTS_MEMORY_TEAM_KEYRING.
 KEYRING_PATH_ENV = "AGENTS_MEMORY_KEYRING"
+# Which ring entry a stdio MCP server presents when AGENTS_MEMORY_API_KEY is unset.
+KEY_ALIAS_ENV = "AGENTS_MEMORY_KEY_ALIAS"
 
 
 class Keyring:
@@ -48,6 +50,11 @@ class Keyring:
 
     def __init__(self, keys: dict[str, str] | None = None) -> None:
         self._keys = dict(keys or {})
+
+    @property
+    def configured(self) -> bool:
+        """An injected ring is explicit; an env ring needs ``AGENTS_MEMORY_KEYRING``."""
+        return True
 
     @classmethod
     def from_env(cls, env_var: str = KEYRING_PATH_ENV) -> Keyring:
@@ -98,7 +105,7 @@ class Keyring:
 
         ``build_server`` uses this when no ring is injected, so a server built
         while the env var is unset never touches the filesystem until a tool
-        is actually called with ``key_alias`` — existing single-key callers
+        presents an alias — existing single-key callers
         stay hermetic and byte-identical.
         """
         return _LazyKeyring(env_var)
@@ -132,6 +139,10 @@ class _LazyKeyring(Keyring):
         super().__init__()
         self._env_var = env_var
         self._loaded: Keyring | None = None
+
+    @property
+    def configured(self) -> bool:
+        return bool(os.environ.get(self._env_var))
 
     def resolve(self, alias: str) -> str:
         if self._loaded is None:

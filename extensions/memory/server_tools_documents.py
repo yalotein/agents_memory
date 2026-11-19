@@ -8,17 +8,17 @@ from typing import TYPE_CHECKING, Any
 
 from extensions.auth.apikey import Identity
 
-from .errors import MemoryError, MemoryErrorCode, ValidationError
+from .errors import ValidationError
 from .server_auth import (
+    SCOPE_SENTENCE,
     ToolDeps,
-    _guard,
 )
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
 # Corpus tools resolve their dataset server-side from the authenticated
-# identity (see ``_corpus_bound_dataset``); there is deliberately no
+# identity (``index.ensure_dataset(tenant)``); there is deliberately no
 # env-configured corpus dataset — a fixed default would bypass per-tenant
 # binding under the server's RAGFLOW_API_KEY.
 
@@ -38,34 +38,6 @@ def _corpus_gate(index: Any) -> str | None:
     if index is None or getattr(index, "is_noop", False):
         return "ragflow_not_configured: set RAGFLOW_API_KEY to use the real corpus"
     return None
-
-
-def _corpus_bound_dataset(index: Any, identity: Identity, explicit: str | None) -> str | None:
-    """Resolve the corpus dataset server-side from the authenticated identity.
-
-    Follows the wedge write-through convention (``RagflowIndex.ensure_dataset``):
-    the tenant's dataset is resolved — created if first seen — per identity,
-    exactly the path ``upsert_memory`` takes.  A caller-supplied ``dataset_id``
-    is honored only when it matches that resolved id; any other id collapses
-    to the ownership-404 ``NOT_FOUND`` envelope — the same shape as a
-    cross-tenant repo read — and is never probed against RAGFlow, so it leaks
-    nothing about other tenants' datasets.
-
-    Returns the bound dataset id, or ``None`` when the live index could not
-    resolve it (the caller degrades honestly — that is a failure, not a
-    binding violation).
-    """
-    bound = index.ensure_dataset(identity.tenant)
-    if bound is None:
-        return None
-    requested = explicit.strip() if explicit else ""
-    if requested and requested != bound:
-        raise MemoryError(
-            "corpus dataset is not bound to this identity",
-            code=MemoryErrorCode.NOT_FOUND,
-            details={"dataset_id": requested},
-        )
-    return bound
 
 
 def _corpus_dataset_unavailable() -> dict[str, Any]:
@@ -104,26 +76,16 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     @mcp.tool(
         name="corpus_upload",
         description=(
-            "Upload a FILE into the document corpus — the first step of "
-            "upload -> parse -> chunks, so source files become retrievable "
-            "through `search_corpus`. Pass the bytes either as utf-8 `content` "
-            "(text/markdown/code) or as `content_base64` (binary files like "
-            "PDF/DOCX — RAGFlow picks the parser from the `filename` suffix). "
-            "The document lands UNPARSED (run='UNSTART'); follow with "
-            "`corpus_parse`. Target dataset: resolved server-side from your "
-            "identity — pass `dataset_id` only to confirm it; an id not bound "
-            "to your tenant is NOT_FOUND. When RAGFlow is unconfigured or the "
-            "upload fails, returns an honest degraded envelope (degraded=true "
-            "+ reason), never a fabricated success."
+            "Use when a file should become searchable: uploads it to the workspace documents, "
+            "unparsed. Pass text as content, or binary files (PDF, DOCX) as content_base64; the "
+            "filename suffix selects the parser. Follow with corpus_parse. "
+            + SCOPE_SENTENCE
         ),
     )
     def corpus_upload(
         filename: str,
         content: str | None = None,
         content_base64: str | None = None,
-        dataset_id: str | None = None,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
@@ -132,7 +94,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"filename": filename, "degraded": True, "reason": degraded}
-            ds_id = _corpus_bound_dataset(deps.index, ident, dataset_id)
+            ds_id = deps.index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return {"filename": filename, **_corpus_dataset_unavailable()}
             blob = _decode_file_content(content=content, content_base64=content_base64)
@@ -145,31 +107,20 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 }
             return {"filename": filename, "dataset_id": ds_id, "document": doc}
 
-        return _guard(deps.resolver, _work, keyring=deps.keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
+        return deps.guard(_work, workspace_id)
 
     # -- 17. corpus_parse (trigger parse + bounded poll) ---------------------
     @mcp.tool(
         name="corpus_parse",
         description=(
-            "Parse an uploaded corpus file so it becomes chunks: triggers the "
-            "RAGFlow parse task for `document_id`, then polls with a bounded "
-            "loop (~30s) and reports the OBSERVED run status. run='DONE' (with "
-            "chunk_count) means the file is retrievable via `search_corpus`; "
-            "run='FAIL' carries progress_msg with the parser error — fix the "
-            "cause and call again (re-parse is supported, a FAILED document "
-            "re-runs from scratch); run='RUNNING' means the bounded poll "
-            "expired — check later with `corpus_documents`. Target dataset: "
-            "resolved server-side from your identity — pass `dataset_id` only "
-            "to confirm it; an id not bound to your tenant is NOT_FOUND. When "
-            "RAGFlow is unconfigured or unreachable, returns an honest "
-            "degraded envelope, never a fake DONE."
+            "Use when a document from corpus_upload should become searchable chunks. Waits up to about "
+            "30 seconds and reports the run status: DONE (searchable), FAIL (see progress_msg, "
+            "fix and call again) or RUNNING (check later with corpus_documents). "
+            + SCOPE_SENTENCE
         ),
     )
     def corpus_parse(
         document_id: str,
-        dataset_id: str | None = None,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
@@ -178,7 +129,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"document_id": document_id, "degraded": True, "reason": degraded}
-            ds_id = _corpus_bound_dataset(deps.index, ident, dataset_id)
+            ds_id = deps.index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return {"document_id": document_id, **_corpus_dataset_unavailable()}
             result = deps.index.parse_document(ds_id, document_id.strip())
@@ -190,30 +141,20 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 }
             return {"dataset_id": ds_id, **result}
 
-        return _guard(deps.resolver, _work, keyring=deps.keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
+        return deps.guard(_work, workspace_id)
 
     # -- 18. corpus_documents (list + parse status) --------------------------
     @mcp.tool(
         name="corpus_documents",
         description=(
-            "List the documents in the corpus dataset with their parse status "
-            "(run: UNSTART/RUNNING/DONE/FAIL/CANCEL) and chunk counts — the "
-            "operator's view of what has been ingested and what failed. Use it "
-            "to find a document_id for `corpus_parse`, or to check a parse "
-            "that was still RUNNING when `corpus_parse`'s bounded poll expired. "
-            "Target dataset: resolved server-side from your identity — pass "
-            "`dataset_id` only to confirm it; an id not bound to your tenant "
-            "is NOT_FOUND. When RAGFlow is unconfigured or unreachable, "
-            "returns an honest degraded envelope with an empty document list — "
-            "never fabricated entries."
+            "Use when you need a document_id or want to check parse progress: lists workspace "
+            "documents with run status (UNSTART, RUNNING, DONE, FAIL, CANCEL) and chunk counts. "
+            + SCOPE_SENTENCE
         ),
     )
     def corpus_documents(
-        dataset_id: str | None = None,
         page: int = 1,
         page_size: int = 30,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
@@ -222,7 +163,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"degraded": True, "reason": degraded}
-            ds_id = _corpus_bound_dataset(deps.index, ident, dataset_id)
+            ds_id = deps.index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return dict(_corpus_dataset_unavailable())
             result = deps.index.list_documents(ds_id, page=page, page_size=page_size)
@@ -234,33 +175,21 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 }
             return {"dataset_id": ds_id, **result}
 
-        return _guard(deps.resolver, _work, keyring=deps.keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
+        return deps.guard(_work, workspace_id)
 
     # -- 19. search_corpus (thin proxy to RAGFlow artifact retrieval) -------
     @mcp.tool(
         name="search_corpus",
         description=(
-            "Search the document/artifact corpus for passages relevant to a query. "
-            "This is a thin proxy to RAGFlow's own retrieval (port 9380). The "
-            "dataset is resolved server-side from your identity and scoped to "
-            "it — pass `dataset_id` only to confirm it; an id not bound to "
-            "your tenant is NOT_FOUND and never probed against RAGFlow. "
-            "Each hit carries `rank`, `source_ref` (the corpus document's "
-            "filename), `document_id` + `dataset_id` (trace it back with "
-            "`corpus_documents`), `snippet`, and `score`. Corpus documents "
-            "are files, not scoped memory — they carry NO namespace/thread_id. "
-            "Results are tagged with source='ragflow_corpus'. If RAGFlow is "
-            "not configured or the retrieval call fails, it returns an HONEST "
-            "degraded envelope — degraded=true, an empty results list, and a "
-            "human-readable reason — never fabricated placeholder results."
+            "Use when the answer may be in the workspace documents: returns ranked passages with "
+            "source_ref (file name), document_id, snippet and score. When document search is "
+            "unavailable the results are empty with a warning, never invented. "
+            + SCOPE_SENTENCE
         ),
     )
     def search_corpus(
         query: str,
         top_k: int = 3,
-        dataset_id: str | None = None,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
@@ -273,7 +202,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             # The dataset is bound server-side to the authenticated identity
             # (tenant convention, same path as the wedge write-through index);
             # a caller-supplied id that does not match collapses to NOT_FOUND.
-            ds_id = _corpus_bound_dataset(deps.index, ident, dataset_id)
+            ds_id = deps.index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return {"query": query, **_corpus_dataset_unavailable(), "results": []}
             found = deps.index.search_corpus(ident.tenant, query, top_k=top_k)
@@ -304,4 +233,4 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 ],
             }
 
-        return _guard(deps.resolver, _work, keyring=deps.keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
+        return deps.guard(_work, workspace_id)

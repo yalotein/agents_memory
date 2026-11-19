@@ -59,11 +59,11 @@ RAGFLOW_API_KEY set WITHOUT SMOKE_LIVE_CORPUS is a hard fail: the degraded
 assertions would be lies, and silently writing into a live corpus must never
 happen by accident.
 
-NOTE on the binding contract: tenant<->dataset binding has LANDED, so every
-live corpus call passes NO dataset_id and the server resolves the authenticated
-tenant's own dataset; the live round-trip additionally guards the contract by
-passing a bogus explicit dataset_id once and asserting the closed
-NOT_FOUND-shaped envelope. Across both modes the corpus assertions check
+NOTE on credentials and the binding contract (P4-3): each stdio session runs
+with one key in AGENTS_MEMORY_API_KEY; no tool takes api_key, key_alias or
+dataset_id. The server resolves the authenticated tenant's own dataset; the
+live round-trip passes a bogus dataset_id once and asserts it is ignored with
+an IGNORED_ARGUMENT warning. Across both modes the corpus assertions check
 envelope SHAPES (degraded / NOT_FOUND-shaped / success) and fabrication
 absence — never one exact reason string.
 
@@ -187,10 +187,13 @@ TWO_KEY_FINDING_SUMMARY = (
 TWO_KEY_INDEX_SETTLE_SECONDS = 5.0
 
 
-def _server_params() -> StdioServerParameters:
-    # Pass the full env through so AGENTS_MEMORY_DSN reaches the server. Force
+def _server_params(api_key: str) -> StdioServerParameters:
+    # Pass the full env through so AGENTS_MEMORY_DSN reaches the server; one
+    # session per key, the key in the server env (never a tool argument). Force
     # the same interpreter that runs this script.
     env = dict(os.environ)
+    env["AGENTS_MEMORY_API_KEY"] = api_key
+    env.pop("AGENTS_MEMORY_KEY_ALIAS", None)
     return StdioServerParameters(
         command=sys.executable,
         args=["-m", "extensions.memory"],
@@ -238,7 +241,7 @@ async def _assert_tool_order(session) -> list[str]:
     return order
 
 
-async def _prompt_template_crud(session, api_key: str) -> dict:
+async def _prompt_template_crud(session) -> dict:
     name = f"STDIO QA {uuid.uuid4().hex[:10]}"
     template_id = None
     try:
@@ -247,14 +250,14 @@ async def _prompt_template_crud(session, api_key: str) -> dict:
             _content_to_obj(
                 await session.call_tool(
                     "create_prompt_template",
-                    {"name": name, "prompt": "Use only supplied evidence.", "api_key": api_key},
+                    {"name": name, "prompt": "Use only supplied evidence."},
                 )
             ),
         )
         template_id = result["template_id"]
         listed = _check_no_error(
             "list_prompt_templates",
-            _content_to_obj(await session.call_tool("list_prompt_templates", {"api_key": api_key})),
+            _content_to_obj(await session.call_tool("list_prompt_templates", {})),
         )
         if not any(row.get("template_id") == template_id for row in listed.get("templates", [])):
             raise SystemExit("MCP prompt template was not visible after create")
@@ -267,7 +270,6 @@ async def _prompt_template_crud(session, api_key: str) -> dict:
                         "template_id": template_id,
                         "name": name + " updated",
                         "prompt": "Cite claims.",
-                        "api_key": api_key,
                     },
                 )
             ),
@@ -278,7 +280,7 @@ async def _prompt_template_crud(session, api_key: str) -> dict:
             "delete_prompt_template",
             _content_to_obj(
                 await session.call_tool(
-                    "delete_prompt_template", {"template_id": template_id, "api_key": api_key}
+                    "delete_prompt_template", {"template_id": template_id}
                 )
             ),
         )
@@ -289,7 +291,7 @@ async def _prompt_template_crud(session, api_key: str) -> dict:
     finally:
         if template_id:
             await session.call_tool(
-                "delete_prompt_template", {"template_id": template_id, "api_key": api_key}
+                "delete_prompt_template", {"template_id": template_id}
             )
 
 
@@ -400,20 +402,24 @@ def _delete_document_via_rest(dataset_id: str, document_id: str) -> dict:
 async def session1(api_key: str) -> dict:
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
-        await session.initialize()
-
+        init = await session.initialize()
+        out["instructions"] = bool(init.instructions)
+        tools = (await session.list_tools()).tools
+        out["credential_args_in_schema"] = sum(
+            len({"api_key", "key_alias", "dataset_id", "tenant"} & t.inputSchema.get("properties", {}).keys())
+            for t in tools
+        )
         out["tool_order"] = await _assert_tool_order(session)
-        out["prompt_templates"] = await _prompt_template_crud(session, api_key)
+        out["prompt_templates"] = await _prompt_template_crud(session)
 
         r = await session.call_tool(
             "start_investigation",
             {
                 "investigation_id": INVESTIGATION_ID,
                 "title": "FTO: competitor X widget — freedom-to-operate scan",
-                "api_key": api_key,
             },
         )
         out["start"] = _check_no_error("start_investigation", _content_to_obj(r))
@@ -425,7 +431,6 @@ async def session1(api_key: str) -> dict:
                 "summary": "Patent US-1234567 claim 1 covers the rotary coupling we use",
                 "detail": {"risk": "high", "area": "rotary coupling"},
                 "status": "open",
-                "api_key": api_key,
             },
         )
         out["finding1"] = _check_no_error("record_finding#1", _content_to_obj(r))
@@ -437,7 +442,6 @@ async def session1(api_key: str) -> dict:
                 "summary": "Competitor Y shipped a similar coupling in 2019 — possible prior art",
                 "detail": {"year": 2019, "use": "prior_art_candidate"},
                 "status": "open",
-                "api_key": api_key,
             },
         )
         out["finding2"] = _check_no_error("record_finding#2", _content_to_obj(r))
@@ -448,7 +452,6 @@ async def session1(api_key: str) -> dict:
                 "investigation_id": INVESTIGATION_ID,
                 "direction": "Design-around via magnetic coupling",
                 "reason": "fails the torque spec",
-                "api_key": api_key,
             },
         )
         out["ruled_out"] = _check_no_error("record_ruled_out", _content_to_obj(r))
@@ -465,7 +468,6 @@ async def session1(api_key: str) -> dict:
                 "patent_claim_no": "1",
                 "confidence": 0.85,
                 "jurisdiction": "US",
-                "api_key": api_key,
             },
         )
         out["prov1"] = _check_no_error("record_claim_provenance#1", _content_to_obj(r))
@@ -481,7 +483,6 @@ async def session1(api_key: str) -> dict:
                 "locator": {"page": 12},
                 "confidence": 0.5,
                 "jurisdiction": "US",
-                "api_key": api_key,
             },
         )
         out["prov2"] = _check_no_error("record_claim_provenance#2", _content_to_obj(r))
@@ -493,20 +494,20 @@ async def session2(api_key: str) -> dict:
     persistence through Postgres."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
 
         r = await session.call_tool(
             "recall_investigation",
-            {"investigation_id": INVESTIGATION_ID, "api_key": api_key},
+            {"investigation_id": INVESTIGATION_ID},
         )
         out["recall"] = _check_no_error("recall_investigation", _content_to_obj(r))
 
         r = await session.call_tool(
             "what_have_we_ruled_out",
-            {"investigation_id": INVESTIGATION_ID, "api_key": api_key},
+            {"investigation_id": INVESTIGATION_ID},
         )
         out["ruled_out"] = _check_no_error("what_have_we_ruled_out", _content_to_obj(r))
 
@@ -515,7 +516,6 @@ async def session2(api_key: str) -> dict:
             {
                 "investigation_id": INVESTIGATION_ID,
                 "claim": DEMO_CLAIM,
-                "api_key": api_key,
             },
         )
         out["provenance_for"] = _check_no_error("provenance_for", _content_to_obj(r))
@@ -528,7 +528,7 @@ async def corpus_session_degraded(api_key: str) -> dict:
     fabricates corpus data."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
@@ -538,7 +538,6 @@ async def corpus_session_degraded(api_key: str) -> dict:
             {
                 "filename": CORPUS_FIXTURE_FILENAME,
                 "content": CORPUS_FIXTURE,
-                "api_key": api_key,
             },
         )
         out["upload"] = _content_to_obj(r)
@@ -548,7 +547,6 @@ async def corpus_session_degraded(api_key: str) -> dict:
             "corpus_parse",
             {
                 "document_id": f"smoke-{CORPUS_NONCE}",
-                "api_key": api_key,
             },
         )
         out["parse"] = _content_to_obj(r)
@@ -556,14 +554,14 @@ async def corpus_session_degraded(api_key: str) -> dict:
 
         r = await session.call_tool(
             "corpus_documents",
-            {"api_key": api_key},
+            {},
         )
         out["documents"] = _content_to_obj(r)
         _assert_degraded("corpus_documents", out["documents"], forbid_keys=("documents", "total"))
 
         r = await session.call_tool(
             "search_corpus",
-            {"query": CORPUS_QUERY, "api_key": api_key},
+            {"query": CORPUS_QUERY},
         )
         out["search"] = _content_to_obj(r)
         _assert_search_honest("search_corpus", out["search"])
@@ -583,7 +581,7 @@ async def corpus_session_live(api_key: str) -> dict:
     resolved_dataset_id = None
     try:
         async with (
-            stdio_client(_server_params()) as (read, write),
+            stdio_client(_server_params(api_key)) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
@@ -593,7 +591,6 @@ async def corpus_session_live(api_key: str) -> dict:
                 {
                     "filename": CORPUS_FIXTURE_FILENAME,
                     "content": CORPUS_FIXTURE,
-                    "api_key": api_key,
                 },
             )
             upload = _assert_corpus_success("corpus_upload", _content_to_obj(r))
@@ -617,7 +614,7 @@ async def corpus_session_live(api_key: str) -> dict:
 
             r = await session.call_tool(
                 "corpus_parse",
-                {"document_id": document_id, "api_key": api_key},
+                {"document_id": document_id},
             )
             parsed = _assert_corpus_success("corpus_parse", _content_to_obj(r))
             if parsed.get("run") != "DONE":
@@ -631,7 +628,7 @@ async def corpus_session_live(api_key: str) -> dict:
 
             r = await session.call_tool(
                 "search_corpus",
-                {"query": CORPUS_QUERY, "top_k": 5, "api_key": api_key},
+                {"query": CORPUS_QUERY, "top_k": 5},
             )
             search = _assert_corpus_success("search_corpus", _content_to_obj(r))
             results = search.get("results") or []
@@ -652,7 +649,7 @@ async def corpus_session_live(api_key: str) -> dict:
 
             r = await session.call_tool(
                 "corpus_documents",
-                {"api_key": api_key},
+                {},
             )
             listed = _assert_corpus_success("corpus_documents", _content_to_obj(r))
             docs = listed.get("documents") or []
@@ -665,22 +662,21 @@ async def corpus_session_live(api_key: str) -> dict:
                 )
             out["documents"] = listed
 
-            # Binding guard: an explicit dataset_id that is not the tenant's
-            # own must collapse to the closed NOT_FOUND-shaped envelope —
-            # and the foreign id must never be probed against RAGFlow.
+            # Binding guard: a stray dataset_id is ignored with a warning and
+            # the call still lists the tenant's own dataset — never the foreign id.
             bogus_dataset_id = uuid.uuid4().hex
             r = await session.call_tool(
                 "corpus_documents",
-                {"dataset_id": bogus_dataset_id, "api_key": api_key},
+                {"dataset_id": bogus_dataset_id},
             )
             guard = _content_to_obj(r)
-            if not _is_not_found_shaped(guard):
+            codes = [w.get("code") for w in (guard or {}).get("warnings", [])]
+            if guard.get("dataset_id") != resolved_dataset_id or "IGNORED_ARGUMENT" not in codes:
                 raise SystemExit(
-                    "corpus_documents(bogus dataset_id): expected the binding contract "
-                    "(NOT_FOUND-shaped envelope), got: "
-                    f"{json.dumps(guard)[:400]}"
+                    "corpus_documents(bogus dataset_id): expected the own dataset plus an "
+                    f"IGNORED_ARGUMENT warning, got: {json.dumps(guard)[:400]}"
                 )
-            out["binding_guard"] = guard
+            out["binding_guard"] = {"dataset_id": guard["dataset_id"], "warnings": codes}
     finally:
         if document_id and resolved_dataset_id:
             out["cleanup"] = _delete_document_via_rest(resolved_dataset_id, document_id)
@@ -966,7 +962,7 @@ async def two_key_team_session(team_api_key: str) -> dict:
     general memory, investigation round-trip)."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(team_api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
@@ -980,7 +976,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
                 "namespace": TWO_KEY_TEAM_NS,
                 "thread_id": TWO_KEY_TEAM_THREAD,
                 "tags": {"smoke": "two-key", "nonce": TWO_KEY_NONCE},
-                "api_key": team_api_key,
             },
         )
         remembered = _check_no_error("two-key remember", _content_to_obj(r))
@@ -996,7 +991,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
                 "query": TWO_KEY_NONCE,
                 "namespace": TWO_KEY_TEAM_NS,
                 "thread_id": TWO_KEY_TEAM_THREAD,
-                "api_key": team_api_key,
             },
         )
         recall = _check_no_error("two-key recall", _content_to_obj(r))
@@ -1013,7 +1007,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
             {
                 "investigation_id": TWO_KEY_INVESTIGATION_ID,
                 "title": f"two-key smoke investigation {TWO_KEY_NONCE}",
-                "api_key": team_api_key,
             },
         )
         out["start_investigation"] = _check_no_error(
@@ -1027,7 +1020,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
                 "summary": TWO_KEY_FINDING_SUMMARY,
                 "detail": {"smoke": "two-key", "nonce": TWO_KEY_NONCE},
                 "status": "open",
-                "api_key": team_api_key,
             },
         )
         out["record_finding"] = _check_no_error("two-key record_finding", _content_to_obj(r))
@@ -1036,7 +1028,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
             "recall_investigation",
             {
                 "investigation_id": TWO_KEY_INVESTIGATION_ID,
-                "api_key": team_api_key,
             },
         )
         recalled = _check_no_error("two-key recall_investigation", _content_to_obj(r))
@@ -1064,7 +1055,7 @@ async def two_key_personal_session(personal_api_key: str) -> dict:
     never cross is the team tenant."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(personal_api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
@@ -1072,7 +1063,7 @@ async def two_key_personal_session(personal_api_key: str) -> dict:
 
         r = await session.call_tool(
             "recall",
-            {"query": TWO_KEY_NONCE, "cross_scope": True, "api_key": personal_api_key},
+            {"query": TWO_KEY_NONCE, "cross_scope": True},
         )
         recall = _check_no_error("two-key personal recall", _content_to_obj(r))
         memories = recall.get("memories") or []
@@ -1092,14 +1083,14 @@ async def two_key_removed_member_session(team_api_key: str) -> dict:
     envelope (the T4 request-time exchange) — never a traceback."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(team_api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
 
         r = await session.call_tool(
             "recall",
-            {"query": TWO_KEY_NONCE, "api_key": team_api_key},
+            {"query": TWO_KEY_NONCE},
         )
         obj = _content_to_obj(r)
         if (obj.get("error") or {}).get("code") != "WORKSPACE_NOT_AVAILABLE":
@@ -1180,6 +1171,8 @@ async def main() -> None:
                 "tenant": "pilot",
                 "user": "owner",
                 "corpus_mode": corpus_mode,
+                "credential_args_in_schema": s1["credential_args_in_schema"],
+                "instructions": s1["instructions"],
                 "session1": s1,
                 "session2": s2,
                 "corpus": corpus,

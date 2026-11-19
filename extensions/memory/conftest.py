@@ -37,7 +37,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
 from extensions.memory import _repo_test_support as _support
-from extensions.memory._server_test_support import TENANT, USER
+from extensions.memory._server_test_support import TENANT, USER, _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
 
@@ -118,4 +118,4 @@ def revoked_key(conn: sa.Connection) -> str:
 def tools(repo: MemoryRepo) -> dict:
     """The registered tool callables, keyed by name (calls run on the bound repo)."""
     mcp = build_server(repo=repo)
-    return {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    return _tool_fns(mcp)

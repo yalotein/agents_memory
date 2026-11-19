@@ -2,12 +2,13 @@
 
 A hosted MCP server fronts many keys, not one: an operator can keep a JSON
 ``{"alias": "sk_am_..."}`` map at ``$AGENTS_MEMORY_KEYRING`` so a client names
-a key instead of pasting plaintext into every call. This module pins the
-resolution contract and the failure shapes:
+a key (``AGENTS_MEMORY_KEY_ALIAS``) instead of holding plaintext. Credentials
+are never tool arguments (P4-3). This module pins the resolution contract and
+the failure shapes:
 
-  * **resolution order** — an explicit ``api_key`` beats a ``key_alias``, and a
-    ``key_alias`` beats the ``AGENTS_MEMORY_API_KEY`` env fallback. The choice
-    happens inside ``_guard`` (the single choke point), never at the call site.
+  * **resolution order** — a transport identity (here: an explicit key the
+    test wrapper resolves) beats the env, and ``AGENTS_MEMORY_API_KEY`` beats
+    ``AGENTS_MEMORY_KEY_ALIAS``. The choice happens inside ``_guard``.
   * **unknown alias** — the closed ``NOT_FOUND`` envelope (the ownership-404
     shape), carrying the alias in ``details`` so a client can branch; never a
     traceback, never ``INTERNAL_ERROR``.
@@ -38,8 +39,9 @@ import sqlalchemy as sa
 from extensions.auth.apikey import generate_key
 from extensions.memory import server as server_mod
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.errors import MemoryError, MemoryErrorCode
-from extensions.memory.keyring import KEYRING_PATH_ENV, Keyring
+from extensions.memory.keyring import KEY_ALIAS_ENV, KEYRING_PATH_ENV, Keyring
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import API_KEY_ENV, TOOL_ORDER, build_server
 
@@ -138,19 +140,17 @@ def test_lazy_keyring_loads_on_first_use(tmp_path, monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# Tool surface — every one of the 20 tools exposes key_alias; order unchanged.
+# Tool surface — no tool takes a credential argument; order unchanged.
 # --------------------------------------------------------------------------
 
 
-def test_all_tools_expose_key_alias():
+def test_no_tool_takes_a_credential_argument():
     mcp = build_server(repo=_FakeRepo())
     tools = mcp._tool_manager.list_tools()
     assert _tool_names(mcp) == list(TOOL_ORDER)
-    assert len(tools) == len(TOOL_ORDER)
     for t in tools:
         params = inspect.signature(t.fn).parameters
-        assert "key_alias" in params, f"{t.name} must accept key_alias"
-        assert params["key_alias"].default is None
+        assert not {"api_key", "key_alias"} & params.keys(), t.name
 
 
 # --------------------------------------------------------------------------
@@ -192,7 +192,7 @@ def test_main_names_no_env_credential_source(monkeypatch, capsys):
     server_mod.main()
 
     captured = capsys.readouterr()
-    assert "no env key — per-call arguments only" in captured.err
+    assert "no env key — AGENTS_MEMORY_KEY_ALIAS or none" in captured.err
     assert "AGENTS_MEMORY_API_KEY env" not in captured.err
     assert captured.out == ""
 
@@ -207,7 +207,7 @@ def test_main_empty_env_key_disables_fallback_message(monkeypatch, capsys):
     server_mod.main()
 
     captured = capsys.readouterr()
-    assert "no env key — per-call arguments only" in captured.err
+    assert "no env key — AGENTS_MEMORY_KEY_ALIAS or none" in captured.err
     assert "AGENTS_MEMORY_API_KEY env" not in captured.err
     assert captured.out == ""
 
@@ -265,7 +265,7 @@ def api_key(conn: sa.Connection) -> str:
 def tools(repo: MemoryRepo) -> dict:
     """The registered tool callables, keyed by name (default lazy keyring)."""
     mcp = build_server(repo=repo)
-    return {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    return _tool_fns(mcp)
 
 
 # Team seeding mirrors test_server.py lines 945-996 (the 0005 trigger-safe shape).
@@ -326,57 +326,57 @@ def _remove_membership(conn: sa.Connection, tenant: str, user: str) -> None:
 # --------------------------------------------------------------------------
 
 
-@requires_db
-def test_explicit_api_key_beats_alias(tools, api_key, tmp_path, monkeypatch):
-    """Whether the alias target is bogus (a) or the explicit key is bogus (b),
-    the explicit api_key wins — the alias is never consulted."""
-    bogus, _bogus_hash = generate_key()
-    path = _write_keyring(tmp_path, {"alice": bogus})
-    monkeypatch.setenv(KEYRING_PATH_ENV, path)
-
-    # (a) explicit valid, alias -> unknown key: succeeds.
-    res = tools["remember"](text="via explicit key", key_alias="alice", api_key=api_key)
-    assert not _is_error(res), res
-
-    # (b) explicit unknown key, alias -> valid: UNAUTHORIZED, alias not used.
-    res = tools["remember"](text="via bogus explicit", key_alias="alice", api_key=bogus)
-    assert _is_error(res, "UNAUTHORIZED")
+def _use_alias(monkeypatch, alias: str) -> None:
+    monkeypatch.delenv(API_KEY_ENV, raising=False)
+    monkeypatch.setenv(KEY_ALIAS_ENV, alias)
 
 
 @requires_db
-def test_alias_beats_env_fallback(tools, api_key, tmp_path, monkeypatch):
-    """The alias is consulted before the env fallback, in both directions."""
-    monkeypatch.delenv(KEYRING_PATH_ENV, raising=False)
+def test_env_key_beats_alias(repo, api_key, monkeypatch):
+    """AGENTS_MEMORY_API_KEY wins over AGENTS_MEMORY_KEY_ALIAS in both directions."""
     bogus, _bogus_hash = generate_key()
-    path = _write_keyring(tmp_path, {"alice": api_key})
-    monkeypatch.setenv(KEYRING_PATH_ENV, path)
+    monkeypatch.setenv(KEY_ALIAS_ENV, "alice")
 
-    # (a) env -> unknown key, alias -> valid: succeeds via the alias.
-    monkeypatch.setenv(API_KEY_ENV, bogus)
-    res = tools["remember"](text="via alias over env", key_alias="alice")
-    assert not _is_error(res), res
-    res = tools["recall"](namespace="default", thread_id="default", key_alias="alice")
-    assert not _is_error(res), res
-    assert [m["content"] for m in res["memories"]] == ["via alias over env"]
-
-    # (b) env -> valid key, alias -> unknown: closed NOT_FOUND, env not used.
+    # (a) env valid, alias -> unknown key: succeeds.
     monkeypatch.setenv(API_KEY_ENV, api_key)
-    res = tools["remember"](text="via unknown alias over env", key_alias="ghost")
-    assert _is_error(res, "NOT_FOUND")
+    tools = _tool_fns(build_server(repo=repo, keyring=Keyring({"alice": bogus})))
+    assert not _is_error(tools["remember"](text="via env key"))
+
+    # (b) env unknown key, alias -> valid: UNAUTHORIZED, alias not used.
+    monkeypatch.setenv(API_KEY_ENV, bogus)
+    tools = _tool_fns(build_server(repo=repo, keyring=Keyring({"alice": api_key})))
+    assert _is_error(tools["remember"](text="via bogus env"), "UNAUTHORIZED")
+
+
+@requires_db
+def test_alias_used_when_env_key_unset(tools, api_key, tmp_path, monkeypatch):
+    monkeypatch.setenv(KEYRING_PATH_ENV, _write_keyring(tmp_path, {"alice": api_key}))
+    _use_alias(monkeypatch, "alice")
+
+    res = tools["remember"](text="via alias")
+    assert not _is_error(res), res
+    res = tools["recall"](namespace="default", thread_id="default")
+    assert [m["content"] for m in res["memories"]] == ["via alias"]
 
 
 @requires_db
 def test_unknown_alias_returns_closed_not_found_envelope(
     tools, api_key, tmp_path, monkeypatch
 ):
-    monkeypatch.delenv(API_KEY_ENV, raising=False)
-    path = _write_keyring(tmp_path, {"alice": api_key})
-    monkeypatch.setenv(KEYRING_PATH_ENV, path)
+    monkeypatch.setenv(KEYRING_PATH_ENV, _write_keyring(tmp_path, {"alice": api_key}))
+    _use_alias(monkeypatch, "ghost")
 
-    res = tools["remember"](text="x", key_alias="ghost")
+    res = tools["remember"](text="x")
     assert set(res.keys()) == {"error"}
     assert _is_error(res, "NOT_FOUND")
     assert res["error"]["details"]["alias"] == "ghost"
+
+
+def test_alias_without_keyring_env_is_validation_error(monkeypatch):
+    monkeypatch.delenv(KEYRING_PATH_ENV, raising=False)
+    _use_alias(monkeypatch, "alice")
+    res = _tool_fns(build_server(repo=_FakeRepo()))["recall_latest"]()
+    assert _is_error(res, "VALIDATION_ERROR")
 
 
 @requires_db
@@ -406,9 +406,9 @@ def test_malformed_keyring_file_is_closed_envelope_not_traceback(
     path = tmp_path / "broken.json"
     path.write_text("{not json", encoding="utf-8")
     monkeypatch.setenv(KEYRING_PATH_ENV, str(path))
-    monkeypatch.delenv(API_KEY_ENV, raising=False)
+    _use_alias(monkeypatch, "alice")
 
-    res = tools["remember"](text="x", key_alias="alice")
+    res = tools["remember"](text="x")
     assert set(res.keys()) == {"error"}
     assert _is_error(res, "VALIDATION_ERROR")
 
@@ -425,22 +425,22 @@ def test_team_key_alias_works_end_to_end(tools, conn, tmp_path, monkeypatch):
     _seed_membership(conn, team, USER)
     team_key = _seed_team_key(conn, team, USER)
 
-    monkeypatch.delenv(API_KEY_ENV, raising=False)
+    _use_alias(monkeypatch, "crew")
     path = _write_keyring(tmp_path, {"crew": team_key})
     monkeypatch.setenv(KEYRING_PATH_ENV, path)
 
     res = tools["remember"](
-        text="team note via alias", namespace="team-ns", thread_id="t1", key_alias="crew"
+        text="team note via alias", namespace="team-ns", thread_id="t1"
     )
     assert not _is_error(res), res
 
     # start_investigation echoes the authenticated tenant — the alias must have
     # resolved to the TEAM key's identity, not the caller's personal one.
-    res = tools["start_investigation"](title="team study", key_alias="crew")
+    res = tools["start_investigation"](title="team study")
     assert not _is_error(res), res
     assert res["tenant"] == team
 
-    res = tools["recall"](namespace="team-ns", thread_id="t1", key_alias="crew")
+    res = tools["recall"](namespace="team-ns", thread_id="t1")
     assert not _is_error(res), res
     assert [m["content"] for m in res["memories"]] == ["team note via alias"]
 
@@ -457,16 +457,16 @@ def test_removed_member_alias_hits_membership_exchange(
     _seed_membership(conn, team, USER)
     team_key = _seed_team_key(conn, team, USER)
 
-    monkeypatch.delenv(API_KEY_ENV, raising=False)
+    _use_alias(monkeypatch, "crew")
     path = _write_keyring(tmp_path, {"crew": team_key})
     monkeypatch.setenv(KEYRING_PATH_ENV, path)
 
-    res = tools["remember"](text="before removal", key_alias="crew")
+    res = tools["remember"](text="before removal")
     assert not _is_error(res), res
 
     _remove_membership(conn, team, USER)
 
-    res = tools["remember"](text="after removal", key_alias="crew")
+    res = tools["remember"](text="after removal")
     assert set(res.keys()) == {"error"}
     assert _is_error(res, "WORKSPACE_NOT_AVAILABLE")
 
@@ -479,8 +479,9 @@ def test_injected_keyring_beats_env_file(tools, repo, api_key, tmp_path, monkeyp
     path = _write_keyring(tmp_path, {"alice": bogus})
     monkeypatch.setenv(KEYRING_PATH_ENV, path)
 
+    _use_alias(monkeypatch, "alice")
     mcp = build_server(repo=repo, keyring=Keyring({"alice": api_key}))
-    injected = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
-    res = injected["start_investigation"](title="injected ring study", key_alias="alice")
+    injected = _tool_fns(mcp)
+    res = injected["start_investigation"](title="injected ring study")
     assert not _is_error(res), res
     assert res["tenant"] == TENANT

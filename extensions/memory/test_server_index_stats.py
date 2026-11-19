@@ -18,6 +18,7 @@ import pytest
 from extensions.auth.apikey import AuthError, Identity
 from extensions.custom_services.langchain_agent import app_routes_keys
 from extensions.memory import server as server_mod
+from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.keyring import Keyring
 from extensions.memory.server import TOOL_ORDER, KeyResolver, KeyResolverProtocol, build_server
 from scripts.ci.smoke_live_stdio import EXPECTED_TOOL_ORDER
@@ -65,7 +66,7 @@ def _server_with_counters_repo(monkeypatch, resolver_cls, **build_kwargs):
     repo.index_projection_stats.return_value = dict(_COUNTERS)
     monkeypatch.setattr(server_mod, "KeyResolver", resolver_cls)
     mcp = build_server(repo=repo, **build_kwargs)
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     return repo, tools["index_projection_stats"]
 
 
@@ -115,25 +116,24 @@ def test_tool_repo_failure_maps_to_closed_envelope(monkeypatch):
     )
     monkeypatch.setattr(server_mod, "KeyResolver", _AcceptAllResolver)
     mcp = build_server(repo=repo)
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
 
     res = tools["index_projection_stats"](api_key="sk_am_x")
 
     assert res["error"]["code"] == "STORE_UNAVAILABLE"
 
 
-@pytest.mark.parametrize("name", ["api_key", "key_alias"])
-def test_tool_accepts_standard_credential_arguments(monkeypatch, name):
-    # A real ring mapping the presented alias, so _presented_key resolves it.
+def test_tool_resolves_the_env_key_alias(monkeypatch):
+    # A real ring mapping the alias, so _presented_key resolves it.
+    monkeypatch.delenv("AGENTS_MEMORY_API_KEY", raising=False)
+    monkeypatch.setenv("AGENTS_MEMORY_KEY_ALIAS", "presented")
     _repo, tool = _server_with_counters_repo(
         monkeypatch,
         _AcceptAllResolver,
         keyring=Keyring({"presented": "sk_am_alias_key"}),
     )
 
-    res = tool(**{name: "presented"})
-
-    assert res == _COUNTERS
+    assert tool() == _COUNTERS
 
 
 @pytest.mark.parametrize("cls", [_AcceptAllResolver, _RejectAllResolver, KeyResolver])

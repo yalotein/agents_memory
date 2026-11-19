@@ -15,10 +15,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from extensions.auth.apikey import AuthError
+
 from .error_catalog import error_body, http_status, pick_lang
 from .errors import MemoryError, MemoryErrorCode, invalid_field
 from .keyring import Keyring
 from .server import build_server
+from .server_auth import acting_as
 from .verbs import CREDENTIAL_ARGS, TOOL_ORDER, tool_result
 
 WEB = Path(__file__).with_name("web")
@@ -58,17 +61,32 @@ def create_router(server_factory=None) -> APIRouter:
     def server():
         nonlocal instance
         if instance is None:
-            # Never load an operator keyring for a remote HTTP caller.
-            instance = server_factory() if server_factory else build_server(keyring=Keyring())
+            # Never load an operator keyring or env key for a remote HTTP caller.
+            instance = server_factory() if server_factory else build_server(
+                keyring=Keyring(), env_credentials=False)
         return instance
 
-    async def call(name: str, arguments: dict) -> dict:
+    async def caller(key: str):
+        """Resolve the bearer to an identity; failures raise the catalog error."""
+        try:
+            resolver = server().resolver
+        except RuntimeError as exc:  # e.g. AGENTS_MEMORY_DSN unset
+            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
+        try:
+            return await run_in_threadpool(resolver.resolve, key)
+        except AuthError as exc:
+            raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": exc.reason}) from exc
+
+    async def call(name: str, arguments: dict, identity) -> dict:
+        def run():
+            with acting_as(identity):
+                return asyncio.run(mcp.call_tool(name, arguments))
+
         try:
             mcp = server()
             # These guarded tools perform synchronous Postgres/RAGFlow I/O.
             # FastMCP validates them but does not offload synchronous functions.
-            result = await run_in_threadpool(lambda: asyncio.run(mcp.call_tool(name, arguments)))
-            return tool_result(result)
+            return tool_result(await run_in_threadpool(run))
         except RuntimeError as exc:
             raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
         except Exception as exc:
@@ -87,18 +105,10 @@ def create_router(server_factory=None) -> APIRouter:
 
     @router.get("/memory/tools")
     async def tools(request: Request):
-        key = _bearer(request)
-        authenticated = await call("index_projection_stats", {"api_key": key})
-        if "error" in authenticated:
-            return _response(authenticated, request)
+        await caller(_bearer(request))
         catalog = []
         for tool in await server().list_tools():
-            schema = dict(tool.inputSchema)
-            schema["properties"] = {k: v for k, v in schema.get("properties", {}).items()
-                                    if k not in CREDENTIAL_ARGS}
-            schema["required"] = [k for k in schema.get("required", [])
-                                  if k not in CREDENTIAL_ARGS]
-            catalog.append({"name": tool.name, "description": tool.description or "", "schema": schema})
+            catalog.append({"name": tool.name, "description": tool.description or "", "schema": tool.inputSchema})
         return JSONResponse({"tools": catalog}, headers=PRIVATE_HEADERS)
 
     @router.post("/memory/tools/{name}")
@@ -124,7 +134,6 @@ def create_router(server_factory=None) -> APIRouter:
             fields = [{"field": k, "reason": "credential_in_body"}
                       for k in sorted(CREDENTIAL_ARGS.intersection(arguments))]
             raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"fields": fields})
-        arguments["api_key"] = key
-        return _response(await call(name, arguments), request)
+        return _response(await call(name, arguments, await caller(key)), request)
 
     return router

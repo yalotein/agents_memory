@@ -129,6 +129,7 @@ def test_recall_investigation_returns_compression(tools, api_key):
         "still_open",
         "why",
         "budget",
+        "workspace_id",
     }
     assert res["budget"]["used"] <= res["budget"]["limit"]
     assert "events" not in res and "timeline" not in res

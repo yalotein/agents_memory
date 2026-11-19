@@ -5,14 +5,19 @@ Seeds write inside the caller's rolled-back connection; nothing is committed.
 
 from __future__ import annotations
 
+import functools
 import uuid
 from collections.abc import Callable
 
 import sqlalchemy as sa
 
-from extensions.auth.apikey import generate_key
+from extensions.auth.apikey import AuthError, generate_key
 from extensions.memory._repo_test_support import requires_db
+from extensions.memory.envelope import auth_envelope
+from extensions.memory.error_catalog import hint
+from extensions.memory.errors import MemoryError
 from extensions.memory.server import TOOL_ORDER
+from extensions.memory.server_auth import acting_as
 
 __all__ = ["TOOL_ORDER", "requires_db"]
 
@@ -37,7 +42,31 @@ def _tool_names(mcp) -> list[str]:
 
 
 def _tool_fns(mcp) -> dict[str, Callable]:
-    return {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    """Tool callables that still take ``api_key=`` (and a now-ignored ``dataset_id=``).
+
+    The key is resolved like an authenticating transport would, and the tool runs
+    under ``acting_as`` that identity; without a key the tool sees no identity.
+    """
+
+    def wrap(fn: Callable) -> Callable:
+        @functools.wraps(fn)
+        def call(*args, api_key: str | None = None, dataset_id: str | None = None, **kwargs):
+            if api_key is None:
+                return fn(*args, **kwargs)
+            try:
+                identity = mcp.resolver.resolve(api_key)
+            except AuthError as exc:
+                envelope = auth_envelope(exc)
+                envelope["error"]["details"]["hint"] = hint("UNAUTHORIZED", "en")
+                return envelope
+            except MemoryError as exc:
+                return exc.to_envelope()
+            with acting_as(identity):
+                return fn(*args, **kwargs)
+
+        return call
+
+    return {t.name: wrap(t.fn) for t in mcp._tool_manager.list_tools()}
 
 
 class _StubIndex:

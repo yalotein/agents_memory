@@ -122,8 +122,11 @@ class MemorySession:
     ``extensions.*`` regardless of the caller's CWD.
     """
 
-    def __init__(self, *, env: dict[str, str] | None = None, timeout: float = 60.0) -> None:
+    def __init__(
+        self, *, env: dict[str, str] | None = None, timeout: float = 60.0, api_key: str | None = None
+    ) -> None:
         self._env = env
+        self._api_key = api_key  # the server reads credentials from its env, never tool arguments
         self._timeout = timeout
         self._transport: Any = None
         self._session: Any = None
@@ -135,6 +138,8 @@ class MemorySession:
         if env.get("PYTHONPATH"):
             pythonpath = pythonpath + os.pathsep + env["PYTHONPATH"]
         env["PYTHONPATH"] = pythonpath
+        if self._api_key:
+            env[API_KEY_ENV] = self._api_key
         return env
 
     async def __aenter__(self) -> Self:
@@ -183,6 +188,8 @@ class MemorySession:
         return False
 
     async def call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        # shortcut: selftest steps still pass api_key in args; P4-11 rewrites this client.
+        args = {k: v for k, v in args.items() if k != "api_key"}
         result = await asyncio.wait_for(self._session.call_tool(tool, args), timeout=self._timeout)
         return _check_result(tool, _content_to_obj(result))
 
@@ -191,14 +198,14 @@ def call_tool(
     tool: str, args: dict[str, Any], *, api_key: str, timeout: float = 60.0
 ) -> dict[str, Any]:
     """One-shot helper: one fresh server session, one tool call."""
-    payload = {**args, "api_key": api_key}
+    payload = args
 
     async def _run() -> dict[str, Any]:
         # A ToolError is captured and re-raised only AFTER the session has
         # exited cleanly: propagating it through mcp's stdio cancel scope
         # makes anyio log teardown noise (GeneratorExit across tasks).
         error: ToolError | None = None
-        async with MemorySession(timeout=timeout) as session:
+        async with MemorySession(timeout=timeout, api_key=api_key) as session:
             try:
                 return await session.call(tool, payload)
             except ToolError as exc:
@@ -718,7 +725,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
     prov_id: str | None = None
     memory_id: str | None = None
 
-    async with MemorySession() as session:
+    async with MemorySession(api_key=plaintext) as session:
         obj = await _call_step(
             steps, "list-baseline", session, "list_investigations", {"api_key": plaintext}
         )
@@ -845,7 +852,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             _record(steps, "remember", memory_ok, f"memory_id={raw or '<missing>'}")
 
     # ---- session B: a fresh subprocess; reads must come from Postgres ----
-    async with MemorySession() as session:
+    async with MemorySession(api_key=plaintext) as session:
         base = {"investigation_id": inv_id, "api_key": plaintext}
 
         obj = await _call_step(steps, "recall", session, "recall_investigation", dict(base))

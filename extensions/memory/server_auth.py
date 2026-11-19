@@ -8,7 +8,9 @@ Moved verbatim from :mod:`extensions.memory.server` (P2-1);
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -27,16 +29,32 @@ from extensions.auth.principal import Principal, principal_from_identity, resolv
 from . import teams
 from .db import SCHEMA
 from .envelope import auth_envelope as _auth_envelope
-from .error_catalog import error_body
+from .error_catalog import error_body, hint, warning
 from .errors import MemoryError, MemoryErrorCode
-from .keyring import Keyring
+from .keyring import KEY_ALIAS_ENV, Keyring
 from .repo import MemoryRepo, Scope
 from .scopes import scope_for
 
-# Where a tool finds the presented API key. A tool takes it as an explicit
-# ``api_key`` argument (so the MCP client passes it per-call); if omitted we fall
-# back to an env var for local/dev single-key runs.
+# Credentials never travel as tool arguments: a transport that authenticated
+# the caller sets CALLER_IDENTITY; a stdio server falls back to this env key.
 API_KEY_ENV = "AGENTS_MEMORY_API_KEY"
+
+CALLER_IDENTITY: ContextVar[Identity | None] = ContextVar("CALLER_IDENTITY", default=None)
+# Warnings AmFastMCP.call_tool queues (stripped arguments) for _guard to attach.
+NOTICES: ContextVar[list[dict] | None] = ContextVar("NOTICES", default=None)
+
+SCOPE_SENTENCE = ("Acts in the selected workspace (workspace_id; default: the key's workspace). "
+                  "In a team workspace results include all members' items.")
+
+
+@contextmanager
+def acting_as(identity: Identity) -> Iterator[None]:
+    """Run tool calls as an already-authenticated ``identity``."""
+    token = CALLER_IDENTITY.set(identity)
+    try:
+        yield
+    finally:
+        CALLER_IDENTITY.reset(token)
 
 
 # ---------------------------------------------------------------------------
@@ -117,14 +135,16 @@ class KeyResolver:
         """Resolve a workspace selector against the authenticated user.
 
         A supplied id never grants access. Personal keys may select their own
-        personal scope or a team with a live membership. Team keys stay within
-        their already-authenticated team scope.
+        personal scope (``"personal"`` is an alias for it) or a team with a
+        live membership. Pinned (team) keys stay within their team scope.
         """
         requested = str(workspace_id or "").strip()
+        if requested == "personal":
+            requested = identity.user
         if not requested or requested == identity.tenant:
             return identity
         if identity.tenant != identity.user:
-            raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
+            raise MemoryError(code=MemoryErrorCode.PINNED_KEY_NOT_ALLOWED)
         if requested == identity.user:
             return identity
         selected = Identity(tenant=requested, user=identity.user)
@@ -160,6 +180,17 @@ class ToolDeps:
     index: Any  # RagflowIndex | stub | None
     resolver: KeyResolverProtocol
     keyring: Keyring | None
+    env_credentials: bool = True
+
+    def guard(
+        self,
+        work: Callable[[Identity], dict[str, Any]],
+        workspace_id: str | None = None,
+        *,
+        scoped: bool = True,
+    ) -> dict[str, Any]:
+        return _guard(self.resolver, work, keyring=self.keyring, workspace_id=workspace_id,
+                      env_credentials=self.env_credentials, scoped=scoped)
 
 
 # ---------------------------------------------------------------------------
@@ -173,32 +204,38 @@ def _internal_envelope(exc: Exception) -> dict[str, Any]:
     return error_body("INTERNAL_ERROR", details={"exception": type(exc).__name__})
 
 
-def _presented_key(
-    keyring: Keyring | None,
-    api_key: str | None,
-    key_alias: str | None,
-) -> str | None:
-    """Pick the credential to present, in resolution order.
+def _presented_key(keyring: Keyring | None) -> str | None:
+    """The operator credential: ``AGENTS_MEMORY_API_KEY``, then the key-ring
+    entry named by ``AGENTS_MEMORY_KEY_ALIAS`` (an unknown alias is the closed
+    ``NOT_FOUND`` shape). An empty env value counts as unset."""
+    key = os.environ.get(API_KEY_ENV)
+    if key:
+        return key
+    alias = os.environ.get(KEY_ALIAS_ENV)
+    if not alias:
+        return None
+    if keyring is None or not keyring.configured:
+        raise MemoryError(
+            "key_alias is not supported on this server (AGENTS_MEMORY_KEYRING unset)",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"fields": [{"field": KEY_ALIAS_ENV, "reason": "keyring_unset"}]},
+        )
+    return keyring.resolve(alias)
 
-    1. an explicit ``api_key`` (the MCP client passes it per-call),
-    2. a named ``key_alias`` looked up in the server key ring (M5 multi-key
-       hosting — an unknown alias is the closed ``NOT_FOUND`` shape),
-    3. the ``AGENTS_MEMORY_API_KEY`` env fallback for local/dev single-key runs.
 
-    An empty-string ``api_key``/``key_alias`` is ignored, exactly the way the
-    pre-M5 ``api_key or env`` fallback treated an empty key.
-    """
-    if api_key:
-        return api_key
-    if key_alias:
-        if keyring is None:
-            raise MemoryError(
-                "key aliases are not configured on this server",
-                code=MemoryErrorCode.NOT_FOUND,
-                details={"alias": key_alias},
-            )
-        return keyring.resolve(key_alias)
-    return os.environ.get(API_KEY_ENV)
+def _degraded_warning(result: dict[str, Any]) -> dict[str, Any] | None:
+    """Map an honest degraded/purge report onto its catalog success warning."""
+    if result.get("degraded"):
+        reason = str(result.get("reason") or "")
+        if reason.startswith(("ragflow_not_configured", "ragflow_index_not_configured")):
+            return warning("RAGFLOW_UNCONFIGURED")
+        if reason.startswith("ragflow_dataset_unavailable"):
+            return warning("DATASET_UNAVAILABLE")
+        return warning("RAGFLOW_UNAVAILABLE")
+    if result.get("index_purged") is False:
+        failed = str(result.get("index_warning") or "").startswith("ragflow_delete_failed")
+        return warning("INDEX_PURGE_FAILED" if failed else "INDEX_PURGE_SKIPPED")
+    return None
 
 
 def _guard(
@@ -206,39 +243,54 @@ def _guard(
     work: Callable[[Identity], dict[str, Any]],
     *,
     keyring: Keyring | None = None,
-    api_key: str | None = None,
-    key_alias: str | None = None,
     workspace_id: str | None = None,
+    env_credentials: bool = True,
+    scoped: bool = True,
 ) -> dict[str, Any]:
     """Run ``work`` under a resolved identity, converting any failure to an envelope.
 
     The single choke point shared by every tool:
 
-    1. Resolve the presented credential -> :class:`Identity` (explicit key >
-       key-ring alias > env fallback; auth failure -> ``UNAUTHORIZED``).
+    1. Identity: ``CALLER_IDENTITY`` (set by an authenticating transport),
+       else (only when ``env_credentials``) the operator env key or key-ring
+       alias; auth failure -> ``UNAUTHORIZED`` with a hint naming the env var.
     2. Resolve the optional workspace selector against live membership, then
-       invoke ``work(identity)`` (the per-tool repo call).
-    3. Map structured :class:`MemoryError` (NOT_FOUND / VALIDATION_ERROR /
-       STORE_UNAVAILABLE / ...) onto its own closed envelope — this is
-       also how an unknown alias or a malformed key-ring file surfaces, never
-       as a raw traceback.
-    4. Catch anything unexpected as ``INTERNAL_ERROR`` — the client never sees a
-       raw traceback, and a result is *always* either ``{...}`` or ``{"error": ...}``.
+       invoke ``work(identity)``.
+    3. Structured :class:`MemoryError` -> its closed envelope; anything else
+       -> ``INTERNAL_ERROR``. Never a raw traceback.
+    4. A success echoes ``workspace_id`` (scoped tools) and carries queued
+       ``warnings`` (ignored arguments, degraded results).
     """
+    notices = list(NOTICES.get() or ())
     try:
-        identity = resolver.resolve(_presented_key(keyring, api_key, key_alias))
+        identity = CALLER_IDENTITY.get()
+        if identity is None:
+            identity = resolver.resolve(_presented_key(keyring) if env_credentials else None)
         identity = resolver.resolve_workspace(identity, workspace_id)
     except AuthError as exc:
-        return _auth_envelope(exc)
+        envelope = _auth_envelope(exc)
+        details = envelope["error"]["details"]
+        details["hint"] = hint("UNAUTHORIZED", "en")
+        if notices:
+            details["ignored_arguments"] = [n["details"]["argument"] for n in notices]
+        return envelope
     except MemoryError as exc:  # e.g. unknown alias / store-unreachable during the key lookup
         return exc.to_envelope()
 
     try:
-        return work(identity)
+        result = work(identity)
     except MemoryError as exc:
         return exc.to_envelope()
     except Exception as exc:
         return _internal_envelope(exc)
+    if isinstance(result, dict) and "error" not in result:
+        if scoped:
+            result.setdefault("workspace_id", identity.tenant)
+        degraded = _degraded_warning(result)
+        notices += [degraded] if degraded else []
+        if notices:
+            result["warnings"] = [*result.get("warnings", ()), *notices]
+    return result
 
 
 def _scope(identity: Identity, investigation_id: str) -> Scope:

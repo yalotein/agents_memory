@@ -3,26 +3,23 @@
 ``search_corpus`` and the ``corpus_*`` trio must resolve the target dataset
 **server-side from the authenticated identity**, following the wedge write-through
 convention (``RagflowIndex.ensure_dataset(tenant)``) — the same resolution path
-``upsert_memory`` uses.  A caller-supplied ``dataset_id`` is honored only when it
-matches the identity's resolved tenant dataset; any other id collapses to the
-ownership-404 ``NOT_FOUND`` envelope (the same shape as a cross-tenant repo read)
-and is never probed against RAGFlow.
+``upsert_memory`` uses.  ``dataset_id`` is no longer a tool argument (P4-3): a
+stray one is stripped with an ``IGNORED_ARGUMENT`` warning, so a foreign id never
+reaches RAGFlow and the call acts on the identity's own dataset.
 
 These tests inject a recording stub index (tenant -> dataset map) and drive the
 tools through real (rolled-back) ``api_keys`` rows, exactly like
 ``test_server_corpus.py``.
 
 What is asserted here:
-  * **same-tenant id accepted** — a ``dataset_id`` equal to the resolved tenant
-    dataset passes through to the index seam unchanged.
-  * **foreign/unknown id -> NOT_FOUND** — closed ``NOT_FOUND`` error envelope, and
-    the index seam is never touched with the foreign id (nothing leaks).
-  * **no id -> tenant resolution** — an omitted (or whitespace-only) ``dataset_id``
-    resolves to the identity's own tenant dataset; nothing is guessed from env.
+  * **foreign/unknown id ignored** — the index seam only ever sees the identity's
+    own dataset (nothing leaks).
+  * **tenant resolution** — the identity's own tenant dataset; nothing is guessed
+    from env.
   * **binding applies to all four tools** — upload/parse/documents/search_corpus.
   * **degraded paths unchanged** — no-op index -> ``ragflow_not_configured``;
     unresolvable tenant dataset -> honest degraded envelope; retrieval failure ->
-    ``ragflow_retrieval_failed``.  Binding failures are NOT_FOUND, not degraded.
+    ``ragflow_retrieval_failed``.
   * **auth precedes RAGFlow** — a bad key is ``UNAUTHORIZED`` before the stub's
     ``ensure_dataset`` is ever called.
 """
@@ -34,6 +31,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
 
@@ -222,7 +220,7 @@ def bound_tools(repo: MemoryRepo):
     """The four corpus tools wired to a tenant-bound recording stub index."""
     stub = StubBoundIndex()
     mcp = build_server(repo=repo, index=stub)
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     yield tools, stub
 
 
@@ -252,14 +250,14 @@ def test_upload_same_tenant_dataset_accepted(bound_tools, api_key):
 @requires_db
 @pytest.mark.parametrize("foreign", [DS_B, "ds-unknown"])
 def test_upload_foreign_dataset_is_not_found(bound_tools, api_key, foreign):
-    """Any id that is not the identity's resolved tenant dataset -> ownership-404."""
+    """A foreign id is ignored: the upload lands in the identity's own dataset."""
     tools, stub = bound_tools
     res = tools["corpus_upload"](
         filename="notes.txt", content="hello", dataset_id=foreign, api_key=api_key
     )
-    assert _is_error(res, "NOT_FOUND"), res
+    assert res["dataset_id"] == DS_A, res
     # The foreign id is never probed against the index seam — nothing leaks.
-    assert stub.upload_calls == []
+    assert [c["dataset_id"] for c in stub.upload_calls] == [DS_A]
     assert stub.ensure_calls == [TENANT_A]
 
 
@@ -285,19 +283,13 @@ def test_upload_whitespace_dataset_counts_as_absent(bound_tools, api_key):
 
 @requires_db
 def test_two_tenants_are_isolated(bound_tools, api_key, api_key_b):
-    """Tenant B cannot address tenant A's dataset by id; without an id B gets
-    B's own dataset."""
+    """Tenant B cannot address tenant A's dataset by id: B always gets B's own."""
     tools, stub = bound_tools
     res = tools["corpus_upload"](
         filename="n.txt", content="x", dataset_id=DS_A, api_key=api_key_b
     )
-    assert _is_error(res, "NOT_FOUND"), res
-    assert stub.upload_calls == []
-
-    res = tools["corpus_upload"](filename="n.txt", content="x", api_key=api_key_b)
-    assert not _is_error(res), res
-    assert res["dataset_id"] == DS_B
-    assert stub.upload_calls[0]["dataset_id"] == DS_B
+    assert res["dataset_id"] == DS_B, res
+    assert [c["dataset_id"] for c in stub.upload_calls] == [DS_B]
 
 
 # --------------------------------------------------------------------------
@@ -318,10 +310,9 @@ def test_two_tenants_are_isolated(bound_tools, api_key, api_key_b):
 def test_binding_applies_to_corpus_trio(bound_tools, api_key, call):
     tools, stub = bound_tools
     res = call(tools, api_key)
-    assert _is_error(res, "NOT_FOUND"), res
-    assert stub.upload_calls == []
-    assert stub.parse_calls == []
-    assert stub.list_calls == []
+    assert res["dataset_id"] == DS_A, res
+    calls = stub.upload_calls + stub.parse_calls + stub.list_calls
+    assert [c["dataset_id"] for c in calls] == [DS_A]
 
 
 @requires_db
@@ -329,9 +320,9 @@ def test_binding_applies_to_search_corpus(bound_tools, api_key):
     """search_corpus binds too: a foreign id never reaches the retrieval call."""
     tools, stub = bound_tools
     res = tools["search_corpus"](query="flange", dataset_id=DS_B, api_key=api_key)
-    assert _is_error(res, "NOT_FOUND"), res
+    assert not _is_error(res), res
     assert stub.ensure_calls == [TENANT_A]
-    assert stub.search_calls == []
+    assert all(h["dataset_id"] == DS_A for h in res["results"])
 
 
 @requires_db
@@ -416,7 +407,7 @@ def test_unconfigured_index_degrades_all_four(repo, api_key, call):
     """No-op index -> honest degraded envelope for all four tools, even with a
     foreign dataset_id (the gate precedes binding)."""
     mcp = build_server(repo=repo, index=NoopBoundIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     res = call(tools, api_key)
     assert not _is_error(res), res
     assert res["degraded"] is True

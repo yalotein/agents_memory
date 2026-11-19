@@ -7,6 +7,7 @@ import pytest
 from extensions.auth.apikey import generate_key
 from extensions.memory._server_test_support import (
     _is_error,
+    _tool_fns,
 )
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
@@ -31,7 +32,7 @@ def dead_tools() -> dict:
     repo = MemoryRepo.from_url(_DEAD_URL, connect_timeout=2)
     try:
         mcp = build_server(repo=repo)
-        yield {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+        yield _tool_fns(mcp)
     finally:
         repo.dispose()
 

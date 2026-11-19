@@ -84,14 +84,13 @@ def _member(conn, team: str) -> tuple[str, str, str]:
 
 
 @requires_db
-def test_foreign_dataset_id_is_not_found_and_writes_nothing(conn, team, ann_tools):
+def test_foreign_dataset_id_is_ignored(conn, team, ann_tools):
     _user, team_key, _ = _member(conn, team)
     res = ann_tools["create_annotation"](
         document_id="doc-1", body="b", dataset_id="ds-foreign", api_key=team_key
     )
-    assert _is_error(res, "NOT_FOUND"), res
-    assert res["error"]["details"]["dataset_id"] == "ds-foreign"
-    assert _count(conn, team) == 0
+    assert res["dataset_id"] == "ds-team", res
+    assert _count(conn, team) == 1
 
 
 @requires_db
@@ -168,12 +167,11 @@ def test_list_without_document_id(conn, repo, team):
 
 
 @requires_db
-def test_list_foreign_dataset_id_not_found(conn, repo, team):
+def test_list_foreign_dataset_id_is_ignored(conn, repo, team):
     _user, team_key, _ = _member(conn, team)
     repo.bind_dataset(team, "ds-team")
     res = _tools(repo, _RecIndex())["list_annotations"](dataset_id="ds-foreign", api_key=team_key)
-    assert _is_error(res, "NOT_FOUND"), res
-    assert res["error"]["details"]["dataset_id"] == "ds-foreign"
+    assert res["annotations"] == [] and res["workspace_id"] == team, res
 
 
 @requires_db
@@ -212,4 +210,5 @@ def test_delete_needs_no_index(conn, repo, team):
     res = _tools(repo, _NoOpRagflowIndex())["delete_annotation"](
         annotation_id=saved["annotation_id"], api_key=team_key
     )
-    assert res == {"annotation_id": saved["annotation_id"], "deleted": True, "already_deleted": False, "owner_override": False}
+    assert res == {"annotation_id": saved["annotation_id"], "deleted": True, "already_deleted": False,
+                   "owner_override": False, "workspace_id": team}

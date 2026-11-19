@@ -35,6 +35,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
 
@@ -140,7 +141,7 @@ def forget_tools(repo: MemoryRepo):
     """Forget tool wired to a recording stub index."""
     stub = StubPurgeIndex()
     mcp = build_server(repo=repo, index=stub)
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     yield tools, stub
 
 
@@ -217,7 +218,7 @@ def test_forget_purge_delete_uses_record_not_forget_event_id(forget_tools, api_k
 def test_forget_noop_index_warns_and_never_calls_delete(repo, api_key):
     """Unconfigured index -> index_purged false + reason, forget itself OK."""
     mcp = build_server(repo=repo, index=NoopPurgeIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     remembered = _remember(tools, api_key)
 
     res = _forget(tools, api_key, remembered["memory_id"])
@@ -232,7 +233,7 @@ def test_forget_noop_index_warns_and_never_calls_delete(repo, api_key):
 def test_forget_index_missing_when_repo_built_without_one(repo, api_key):
     """No index injected at all behaves like unconfigured (honest warning)."""
     mcp = build_server(repo=repo)
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     remembered = _remember(tools, api_key)
 
     res = _forget(tools, api_key, remembered["memory_id"])
@@ -267,7 +268,7 @@ def test_forget_delete_raises_warns_not_fails(forget_tools, repo, api_key):
     tools, _ = forget_tools
     remembered = _remember(tools, api_key)
     mcp = build_server(repo=repo, index=ExplodingPurgeIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
 
     res = _forget(tools, api_key, remembered["memory_id"])
 
@@ -350,7 +351,7 @@ def test_forget_unknown_memory_is_not_found_and_never_touches_index(
 @requires_db
 def test_forget_bad_key_is_unauthorized_and_never_touches_index(repo):
     mcp = build_server(repo=repo, index=StubPurgeIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     bogus, _ = generate_key()
 
     res = _forget(tools, bogus, str(uuid.uuid4()))
@@ -410,7 +411,7 @@ def test_redact_quote_purges_index_with_provenance_event_id(forget_tools, api_ke
 def test_redact_quote_noop_index_warns_and_never_calls_delete(repo, api_key):
     """Unconfigured index -> index_purged false + reason, redact itself OK."""
     mcp = build_server(repo=repo, index=NoopPurgeIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     inv, prov = _record_provenance(tools, api_key)
 
     res = _redact(tools, api_key, inv, prov["provenance_id"])
