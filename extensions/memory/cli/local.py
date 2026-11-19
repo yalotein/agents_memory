@@ -15,6 +15,7 @@ from .. import db, retention, teams
 from .._dsn import APP_DSN_ENV, resolve_dsn
 from ..errors import MemoryError, MemoryErrorCode, MemoryStoreUnavailable
 from ..ragflow_index import RagflowIndex
+from ..repo import MemoryRepo
 from . import remote
 from .printers import _print_json, _print_members_table, _print_my_teams_table, _print_teams_table
 
@@ -328,8 +329,8 @@ def _cmd_teams_retention_enforce(args: argparse.Namespace) -> int:
     team = _validate_team_id(args.team)
     if args.local:
         by = _validate_local_identity(args.by, field="by")
-        index = RagflowIndex.from_env()
         with _local_engine() as engine:
+            index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
             summary = retention.enforce_team_retention(engine, index, team=team, actor=by)
     else:
         base, access_token = remote._remote_team_admin_context(args, "teams retention enforce")

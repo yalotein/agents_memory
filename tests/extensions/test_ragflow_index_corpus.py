@@ -310,8 +310,14 @@ def test_noop_corpus_methods_degrade_to_none(monkeypatch: pytest.MonkeyPatch) ->
 _TENANT = "team_retention"
 
 
-def test_list_corpus_documents_looks_up_dataset_and_paginates() -> None:
-    found = {"code": 0, "data": [{"id": DS, "name": f"agent-memory::{_TENANT}"}]}
+def _bound_index(fake: FakeHttpClient) -> ragflow_index.RagflowIndex:
+    """An index whose scope is already bound (resolution: test_ragflow_dataset_binding)."""
+    idx = _make_index(fake)
+    idx._datasets[(_TENANT, "documents")] = DS
+    return idx
+
+
+def test_list_corpus_documents_paginates_bound_dataset() -> None:
     # RAGFlow v0.27.2 serializes create_time in epoch MILLISECONDS; the
     # client normalizes to epoch seconds (the retention age basis).
     page1 = {
@@ -338,10 +344,9 @@ def test_list_corpus_documents_looks_up_dataset_and_paginates() -> None:
     }
     fake = (
         FakeHttpClient()
-        .script("GET", "/datasets", [FakeResponse(found)])
         .script("GET", f"/datasets/{DS}/documents", [FakeResponse(page1), FakeResponse(page2)])
     )
-    idx = _make_index(fake)
+    idx = _bound_index(fake)
 
     result = idx.list_corpus_documents(_TENANT)
 
@@ -349,23 +354,22 @@ def test_list_corpus_documents_looks_up_dataset_and_paginates() -> None:
         "dataset_id": DS,
         "documents": [
             {"document_id": "doc-1", "name": "a.txt", "run": "DONE", "chunk_count": 2,
-             "create_time": 1_700_000_000.0},
+             "create_time": 1_700_000_000.0, "meta_fields": {}},
             {"document_id": "doc-2", "name": "b.txt", "run": "DONE", "chunk_count": 1,
-             "create_time": 1_700_100_000.0},
+             "create_time": 1_700_100_000.0, "meta_fields": {}},
             {"document_id": "doc-3", "name": "c.txt", "run": "FAIL", "chunk_count": 0,
-             "create_time": 1_700_200_000.0},
+             "create_time": 1_700_200_000.0, "meta_fields": {}},
         ],
+        "complete": True,
     }
-    # Lookup by exact dataset name, then page 1 + page 2 at the requested size.
-    assert fake.calls[0][2].get("params") == {"name": f"agent-memory::{_TENANT}"}
-    assert fake.calls[1][2].get("params") == {"page": 1, "page_size": 100}
-    assert fake.calls[2][2].get("params") == {"page": 2, "page_size": 100}
+    # Page 1 + page 2 at the requested size.
+    assert fake.calls[0][2].get("params") == {"page": 1, "page_size": 100}
+    assert fake.calls[1][2].get("params") == {"page": 2, "page_size": 100}
 
 
 def test_list_corpus_documents_leaves_seconds_values_untouched() -> None:
     """The ms→s normalization is heuristic: an already-seconds value (or a
     non-numeric one) passes through unchanged — ages are never re-based."""
-    found = {"code": 0, "data": [{"id": DS, "name": f"agent-memory::{_TENANT}"}]}
     page = {
         "code": 0,
         "data": {
@@ -378,53 +382,30 @@ def test_list_corpus_documents_leaves_seconds_values_untouched() -> None:
     }
     fake = (
         FakeHttpClient()
-        .script("GET", "/datasets", [FakeResponse(found)])
         .script("GET", f"/datasets/{DS}/documents", [FakeResponse(page)])
     )
-    idx = _make_index(fake)
+    idx = _bound_index(fake)
 
     result = idx.list_corpus_documents(_TENANT)
 
     assert result["documents"][0]["create_time"] == 1_700_000_000.0
 
 
-def test_list_corpus_documents_returns_none_when_dataset_absent() -> None:
-    fake = FakeHttpClient().script("GET", "/datasets", [FakeResponse({"code": 0, "data": []})])
+def test_list_corpus_documents_unattached_index_fails_closed() -> None:
+    fake = FakeHttpClient()
     idx = _make_index(fake)
 
     assert idx.list_corpus_documents(_TENANT) is None
-    # Read-only: no create POST, no documents GET for a missing dataset.
-    assert [c[:2] for c in fake.calls] == [("GET", "/datasets")]
-
-
-def test_list_corpus_documents_caches_dataset_lookup() -> None:
-    found = {"code": 0, "data": [{"id": DS, "name": f"agent-memory::{_TENANT}"}]}
-    empty = {"code": 0, "data": {"total": 0, "docs": []}}
-    fake = (
-        FakeHttpClient()
-        .script("GET", "/datasets", [FakeResponse(found)])
-        .script("GET", f"/datasets/{DS}/documents", [FakeResponse(empty), FakeResponse(empty)])
-    )
-    idx = _make_index(fake)
-
-    idx.list_corpus_documents(_TENANT)
-    idx.list_corpus_documents(_TENANT)
-
-    assert [c[:2] for c in fake.calls] == [
-        ("GET", "/datasets"),
-        ("GET", f"/datasets/{DS}/documents"),
-        ("GET", f"/datasets/{DS}/documents"),
-    ]
+    # Read-only and fail-closed: no lookup, no create, no documents GET.
+    assert fake.calls == []
 
 
 def test_list_corpus_documents_returns_none_on_error() -> None:
-    found = {"code": 0, "data": [{"id": DS, "name": f"agent-memory::{_TENANT}"}]}
     fake = (
         FakeHttpClient()
-        .script("GET", "/datasets", [FakeResponse(found)])
         .script("GET", f"/datasets/{DS}/documents", [FakeResponse({"code": 100, "message": "nope"})])
     )
-    idx = _make_index(fake)
+    idx = _bound_index(fake)
     assert idx.list_corpus_documents(_TENANT) is None
 
 

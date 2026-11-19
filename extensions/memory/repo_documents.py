@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from . import scope_datasets
+
 # Keeps the original logger name so caplog filters and log routing are unchanged.
 logger = logging.getLogger("extensions.memory.repo")
 
@@ -65,3 +67,13 @@ class _Documents:
         except Exception as exc:
             logger.warning("corpus dataset resolution failed: %s", type(exc).__name__)
             return None
+
+    def bound_dataset_id(self, scope_id: str, purpose: str = "documents") -> str | None:
+        """Return the RAGFlow dataset id bound to ``scope_id`` (0012), or ``None``."""
+        with self._connect() as conn:
+            return scope_datasets.bound_dataset_id(conn, scope_id, purpose)
+
+    def bind_dataset(self, scope_id: str, dataset_id: str, purpose: str = "documents") -> None:
+        """Bind ``dataset_id`` to ``scope_id``; the first writer wins on either key."""
+        with self._begin() as conn:
+            scope_datasets.bind_dataset(conn, scope_id, dataset_id, purpose)

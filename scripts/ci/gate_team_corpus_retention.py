@@ -338,8 +338,9 @@ def main() -> int:
         # 30-day window relative to it.
         from extensions.memory import retention
         from extensions.memory.ragflow_index import RagflowIndex
+        from extensions.memory.repo import MemoryRepo
 
-        index = RagflowIndex.from_env()
+        index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
         H.check(ctx, "live RAGFlow index available (not no-op)", not index.is_noop, "")
         reference = datetime.now(UTC) + timedelta(days=DAYS + 10)
         summary1 = retention.enforce_team_retention(

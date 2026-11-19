@@ -70,8 +70,11 @@ def live_index(monkeypatch: pytest.MonkeyPatch) -> ragflow_index.RagflowIndex:
     monkeypatch.setenv("RAGFLOW_BASE_URL", target["base_url"])
     if not _ragflow_reachable():
         pytest.skip("explicit isolated RAGFlow QA service is not reachable")
+    if not os.getenv("AGENTS_MEMORY_DSN"):
+        pytest.skip("AGENTS_MEMORY_DSN is not set (dataset bindings live in Postgres)")
+    from extensions.memory.repo import MemoryRepo
 
-    return ragflow_index.RagflowIndex.from_env()
+    return ragflow_index.RagflowIndex.from_env(bindings=MemoryRepo.from_env())
 
 
 @pytest.fixture(scope="function", autouse=True)

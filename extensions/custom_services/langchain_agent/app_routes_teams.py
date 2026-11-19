@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from extensions.memory import db, retention, teams
 from extensions.memory.errors import MemoryError as MemoryDomainError
 from extensions.memory.errors import MemoryErrorCode
+from extensions.memory.repo import MemoryRepo
 
 from .app_routes_keys import _TEAM_NOT_FOUND_DETAIL
 
@@ -304,9 +305,13 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         try:
             with _db_engine().connect() as conn:
                 _team_owner_or_404(conn, team=tenant, sub=principal.user_id)
+            idx = index()
+            attach = getattr(idx, "attach_bindings", None)
+            if attach:  # resolve the team's dataset by its stored id (0012)
+                attach(MemoryRepo(engine=_db_engine()))
             summary = retention.enforce_team_retention(
                 _db_engine(),
-                index(),
+                idx,
                 team=tenant,
                 actor=principal.user_id,
             )

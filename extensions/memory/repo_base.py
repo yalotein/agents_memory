@@ -57,6 +57,9 @@ class _Base:
         self._engine = engine
         self._bind = bind
         self._index = index
+        attach = getattr(index, "attach_bindings", None)
+        if attach:
+            attach(self)
 
     # -- construction -------------------------------------------------------
 

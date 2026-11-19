@@ -143,9 +143,6 @@ class TestUpsertMemoryHttpx:
     def test_upsert_triggers_parse_then_polls_to_done(self) -> None:
         fake = (
             FakeHttpClient()
-            # ensure_dataset: miss then create
-            .script("GET", "/datasets", [FakeResponse({"code": 0, "data": []})])
-            .script("POST", "/datasets", [FakeResponse({"code": 0, "data": {"id": "ds-1"}})])
             # pre-upsert delete probe (docs: []) then status poll (DONE) — same
             # endpoint, so both responses live in one script queue
             .script(
@@ -174,6 +171,7 @@ class TestUpsertMemoryHttpx:
             )
         )
         idx = _make_httpx_index(fake)
+        idx._datasets[("t-1", "documents")] = "ds-1"  # bound scope (binding: test_ragflow_dataset_binding)
 
         assert idx.upsert_memory(tenant="t-1", event_id="evt-1", text="hello memory") is True
 
@@ -221,7 +219,7 @@ class TestCorpusSearchHttpx:
             ],
         )
         idx = _make_httpx_index(fake)
-        idx._datasets["team-1"] = "ds-team"
+        idx._datasets[("team-1", "documents")] = "ds-team"
 
         result = idx.search_corpus("team-1", "policy question", top_k=3)
 
@@ -241,9 +239,6 @@ class TestCorpusSearchHttpx:
     def test_upsert_returns_false_when_parse_trigger_rejected(self) -> None:
         fake = (
             FakeHttpClient()
-            # ensure_dataset: miss then create
-            .script("GET", "/datasets", [FakeResponse({"code": 0, "data": []})])
-            .script("POST", "/datasets", [FakeResponse({"code": 0, "data": {"id": "ds-1"}})])
             .script(
                 "GET", "/datasets/ds-1/documents", [FakeResponse({"code": 0, "data": {"docs": []}})]
             )
@@ -262,64 +257,9 @@ class TestCorpusSearchHttpx:
             )
         )
         idx = _make_httpx_index(fake)
+        idx._datasets[("t-1", "documents")] = "ds-1"  # bound scope (binding: test_ragflow_dataset_binding)
 
         assert idx.upsert_memory(tenant="t-1", event_id="evt-1", text="hello memory") is False
-
-
-# ---------------------------------------------------------------------------
-# ensure_dataset single-flight — concurrent first-touch must create once
-# ---------------------------------------------------------------------------
-
-
-class TestEnsureDatasetConcurrency:
-    """Concurrent ``ensure_dataset`` for the same tenant creates one dataset.
-
-    Regression test: two ``_INDEX_WORKERS`` projection threads raced the
-    lookup-or-create and both created — RAGFlow deduplicated the name to
-    "<name>(1)", writes split across the two datasets, and exact-name lookups
-    (search / parse polling) missed half of them (surfaced live in the team
-    shared-memory gate).
-    """
-
-    def test_concurrent_ensure_dataset_creates_once(self) -> None:
-        import threading
-        import time
-
-        class _SlowResp(FakeResponse):
-            # Widen the race window so all workers finish the lookup before
-            # any create lands — without single-flight this forces duplicates.
-            def json(self) -> dict:
-                time.sleep(0.02)
-                return super().json()
-
-        fake = (
-            FakeHttpClient()
-            .script("GET", "/datasets", [_SlowResp({"code": 0, "data": []})])
-            .script("POST", "/datasets", [FakeResponse({"code": 0, "data": {"id": "ds-1"}})])
-        )
-        idx = _make_httpx_index(fake)
-
-        barrier = threading.Barrier(8)
-        results: list[str | None] = []
-        errors: list[BaseException] = []
-
-        def _worker() -> None:
-            try:
-                barrier.wait(timeout=5)
-                results.append(idx.ensure_dataset("t-1"))
-            except BaseException as exc:
-                errors.append(exc)
-
-        threads = [threading.Thread(target=_worker) for _ in range(8)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join(timeout=10)
-
-        assert not errors, f"worker errors: {[type(e).__name__ for e in errors]}"
-        assert results == ["ds-1"] * 8, f"results: {results}"
-        creates = [c for c in fake.calls if c[0] == "POST" and c[1] == "/datasets"]
-        assert len(creates) == 1, f"dataset created {len(creates)} times: {fake.calls}"
 
 
 # ---------------------------------------------------------------------------
@@ -336,7 +276,7 @@ def test_single_httpx_transport():
 
 def test_search_corpus_uses_instance_client():
     idx = ragflow_index.RagflowIndex("k", "http://rf")
-    idx._datasets["team-1"] = "ds-team"
+    idx._datasets[("team-1", "documents")] = "ds-team"
     idx._client = FakeHttpClient().script(
         "POST",
         "/retrieval",
@@ -347,7 +287,7 @@ def test_search_corpus_uses_instance_client():
 
 def test_search_raises_on_transport_error():
     idx = ragflow_index.RagflowIndex("k", "http://rf")
-    idx._datasets["team-1"] = "ds-1"
+    idx._datasets[("team-1", "documents")] = "ds-1"
     idx._client = FakeHttpClient().script("POST", "/retrieval", [FakeResponse({}, 503)])
     with pytest.raises(RuntimeError):
         idx.search("team-1", "q")

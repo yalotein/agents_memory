@@ -49,12 +49,14 @@ class RagflowIndex(DocumentOps):
         self._dataset_prefix = dataset_prefix
         self._embedding_model = embedding_model
         self._chunk_method = chunk_method
-        self._datasets: dict[str, str] = {}  # tenant -> dataset_id cache
-        # Single-flight guard for ensure_dataset: projection runs on a thread
+        # (scope_id, purpose) -> dataset_id; binding rows never change once written.
+        self._datasets: dict[tuple[str, str], str] = {}
+        # Single-flight guard for dataset resolution: projection runs on a thread
         # pool (_INDEX_WORKERS), and two workers racing the lookup-or-create
         # both created — RAGFlow deduplicates the name to "<name>(1)" and
         # exact-name lookups then silently split reads/writes across datasets.
         self._datasets_lock = threading.Lock()
+        self._bindings: Any = None
 
         self._client: httpx.Client = httpx.Client(
             base_url=f"{self._base_url}/api/v1",
@@ -65,14 +67,15 @@ class RagflowIndex(DocumentOps):
     # -- class construction ---------------------------------------------------
 
     @classmethod
-    def from_env(cls) -> RagflowIndex | _NoOpRagflowIndex:
+    def from_env(cls, *, bindings: Any = None) -> RagflowIndex | _NoOpRagflowIndex:
         """Build from environment.
 
         * ``RAGFLOW_API_KEY``   — required for a real instance.
         * ``RAGFLOW_BASE_URL``  — default ``http://127.0.0.1:9380``.
         * ``RAGFLOW_DATASET_PREFIX`` — default ``agent-memory``.
 
-        If the API key is absent a no-op instance is returned.
+        If the API key is absent a no-op instance is returned. ``bindings``
+        (a ``MemoryRepo``) is attached when given; see :meth:`attach_bindings`.
         """
         api_key = os.getenv("RAGFLOW_API_KEY")
         if not api_key:
@@ -82,84 +85,114 @@ class RagflowIndex(DocumentOps):
             "RAGFLOW_BASE_URL", os.getenv("RAGFLOW_API_URL", "http://localhost:9380")
         )
         dataset_prefix = os.getenv("RAGFLOW_DATASET_PREFIX", "agent-memory")
-        return cls(
-            api_key=api_key,
-            base_url=base_url,
-            dataset_prefix=dataset_prefix,
-        )
+        index = cls(api_key=api_key, base_url=base_url, dataset_prefix=dataset_prefix)
+        if bindings is not None:
+            index.attach_bindings(bindings)
+        return index
 
     # -- internal helpers -----------------------------------------------------
 
-    def _dataset_name(self, tenant: str) -> str:
-        return f"{self._dataset_prefix}::{tenant}"
+    def _dataset_name(self, scope_id: str, purpose: str = "documents") -> str:
+        name = f"{self._dataset_prefix}::{scope_id}"
+        return name if purpose == "documents" else f"{name}::{purpose}"
 
-    # -- dataset lifecycle ----------------------------------------------------
+    # -- dataset binding (agents_memory.scope_datasets, 0012) -----------------
+
+    def attach_bindings(self, store: Any) -> None:
+        """Attach the binding store (any object with ``MemoryRepo.bound_dataset_id``
+        and ``MemoryRepo.bind_dataset``). Without one, every resolution fails closed."""
+        self._bindings = store
 
     def ensure_dataset(self, tenant: str) -> str | None:
-        """Idempotently create / fetch the dataset for *tenant*.
+        """Return the scope's bound documents dataset, creating it on a miss.
 
         Returns the dataset id, or ``None`` on degradation.
         """
-        if tenant in self._datasets:
-            return self._datasets[tenant]
+        return self._resolve_dataset(tenant, create=True)
 
-        with self._datasets_lock:
-            if tenant in self._datasets:  # another worker won the create race
-                return self._datasets[tenant]
+    def find_dataset(self, tenant: str, *, bind: bool = True) -> str | None:
+        """Return the scope's bound documents dataset without ever creating one.
 
-            name = self._dataset_name(tenant)
-
-            try:
-                ds_id = self._ensure_dataset_httpx(name)
-                self._datasets[tenant] = ds_id
-                return ds_id
-            except Exception as exc:
-                logger.warning("ensure_dataset(%r) failed: %s", tenant, exc)
-                return None
-
-    def find_dataset(self, tenant: str) -> str | None:
-        """Look up the dataset bound to *tenant* without creating one.
-
-        Workspace-directory reads must not provision an empty dataset as a side
-        effect. Existing cached bindings are safe to return; uncached bindings
-        are resolved by the deterministic dataset name and cached only if found.
+        ``bind=False`` is a dry run: a legacy-name hit is returned unwritten.
         """
-        if not tenant:
+        return self._resolve_dataset(tenant, create=False, bind=bind)
+
+    def _resolve_dataset(
+        self, scope_id: str, *, purpose: str = "documents", create: bool, bind: bool = True
+    ) -> str | None:
+        """Resolve ``(scope_id, purpose)`` to a dataset id by the stored binding.
+
+        The legacy ``<prefix>::<scope>`` name is read once to backfill a scope
+        that predates 0012; a name already bound to another scope (squatted) is
+        never reused. Any error logs and returns ``None``; nothing is created
+        unless the lookup itself succeeded.
+        """
+        if not scope_id:
             return None
-        cached = self._datasets.get(tenant)
+        key = (scope_id, purpose)
+        cached = self._datasets.get(key)
         if cached:
             return cached
-        name = self._dataset_name(tenant)
+        store = self._bindings
+        if store is None:
+            logger.warning("dataset resolution for %r refused: no binding store attached", scope_id)
+            return None
         try:
-            ds_id = self._find_dataset_httpx(name)
-            if ds_id:
-                self._datasets[tenant] = str(ds_id)
-                return str(ds_id)
+            with self._datasets_lock:
+                cached = self._datasets.get(key)
+                if cached:  # another worker resolved it while we waited
+                    return cached
+                name = self._dataset_name(scope_id, purpose)
+                ds_id = store.bound_dataset_id(scope_id, purpose)
+                if ds_id is None and purpose == "documents":
+                    legacy = self._lookup_legacy_dataset(name)
+                    if legacy and not bind:
+                        return legacy
+                    if legacy:
+                        store.bind_dataset(scope_id, legacy, purpose)
+                        ds_id = store.bound_dataset_id(scope_id, purpose)
+                        if ds_id is None:
+                            logger.warning(
+                                "legacy dataset of %r is bound to another scope; not reused",
+                                scope_id,
+                            )
+                if ds_id is None and create:
+                    fresh = self._create_dataset(name)
+                    store.bind_dataset(scope_id, fresh, purpose)
+                    ds_id = store.bound_dataset_id(scope_id, purpose)
+                    if ds_id != fresh:  # another process bound first: drop ours
+                        self.delete_dataset(fresh)
+                if ds_id:
+                    self._datasets[key] = ds_id
+                return ds_id
         except Exception as exc:
-            logger.warning("find_dataset(%r) failed: %s", tenant, exc)
-        return None
+            logger.warning("dataset resolution for %r failed: %s", scope_id, exc)
+            return None
 
-    def _ensure_dataset_httpx(self, name: str) -> str:
-        """List-or-create via raw REST."""
-        # 1. Try to find existing by name
+    def _lookup_legacy_dataset(self, name: str) -> str | None:
+        """Exact-name lookup; ``None`` when absent, raises when ambiguous or failed."""
         resp = self._client.get("/datasets", params={"name": name})
         resp.raise_for_status()
         data = resp.json()
-        if data.get("code") == 0 and data.get("data"):
-            return data["data"][0]["id"]
-        # 2. Create — omit embedding_model so RAGFlow falls back to the tenant
-        # default.  This avoids the <model_name>@<provider> validation that
-        # rejects bare identifiers like "openai/text-embedding-3-small".
-        payload = {
-            "name": name,
-            "chunk_method": self._chunk_method,
-            "permission": "me",
-        }
+        if data.get("code") == 0:
+            rows = data.get("data") or []
+            if len(rows) > 1:
+                raise RuntimeError("ambiguous")
+            return str(rows[0]["id"]) if rows else None
+        message = str(data.get("message", ""))
+        if "lacks permission for dataset" in message:  # RAGFlow's "no such name"
+            return None
+        raise RuntimeError(message or "dataset lookup failed")
+
+    def _create_dataset(self, name: str) -> str:
+        # No embedding_model: RAGFlow falls back to the tenant default, which
+        # avoids the <model_name>@<provider> validation of bare identifiers.
+        payload = {"name": name, "chunk_method": self._chunk_method, "permission": "me"}
         resp = self._client.post("/datasets", json=payload)
         resp.raise_for_status()
         data = resp.json()
         if data.get("code") == 0:
-            return data["data"]["id"]
+            return str(data["data"]["id"])
         raise RuntimeError(data.get("message", "dataset creation failed"))
 
     # -- search ---------------------------------------------------------------
@@ -193,7 +226,7 @@ class RagflowIndex(DocumentOps):
         if not tenant:
             raise ValueError("tenant is required")
 
-        ds_id = self._datasets.get(tenant) or self.ensure_dataset(tenant)
+        ds_id = self.ensure_dataset(tenant)
         if ds_id is None:
             raise RuntimeError("RAGFlow dataset unavailable")
 
@@ -264,7 +297,7 @@ class RagflowIndex(DocumentOps):
 
         Returns ``True`` on apparent success, ``False`` on degradation.
         """
-        ds_id = self._datasets.get(tenant) or self.ensure_dataset(tenant)
+        ds_id = self.ensure_dataset(tenant)
         if ds_id is None:
             logger.debug("upsert_memory(%r, %r): no dataset — degrading", tenant, event_id)
             return False
@@ -340,7 +373,7 @@ class RagflowIndex(DocumentOps):
 
         Returns ``True`` on apparent success, ``False`` on degradation.
         """
-        ds_id = self._datasets.get(tenant) or self.ensure_dataset(tenant)
+        ds_id = self.ensure_dataset(tenant)
         if ds_id is None:
             logger.debug("delete_memory(%r, %r): no dataset — degrading", tenant, event_id)
             return False

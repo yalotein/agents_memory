@@ -2077,7 +2077,7 @@ def _patch_index(monkeypatch: pytest.MonkeyPatch, stub: _RecordingRetentionIndex
 
     class _FakeRagflowIndex:
         @staticmethod
-        def from_env() -> _RecordingRetentionIndex:
+        def from_env(**_kwargs: object) -> _RecordingRetentionIndex:
             return stub
 
     monkeypatch.setattr(cli.local, "RagflowIndex", _FakeRagflowIndex)

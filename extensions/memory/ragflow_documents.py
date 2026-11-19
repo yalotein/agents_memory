@@ -1,8 +1,8 @@
 """Corpus document operations of :class:`RagflowIndex` (thin ``/api/v1`` wrappers).
 
 ``DocumentOps`` is a mixin: it uses the core's ``_client`` (an
-``httpx.Client`` rooted at ``<base>/api/v1``), ``_datasets``,
-``_datasets_lock``, ``_dataset_name`` and ``ensure_dataset``. Every method
+``httpx.Client`` rooted at ``<base>/api/v1``), ``ensure_dataset`` and
+``find_dataset``. Every method
 keeps the never-raise contract: ``None``/``False`` or a degraded envelope
 means RAGFlow failed.
 """
@@ -31,7 +31,7 @@ class DocumentOps:
         """
         if not tenant:
             raise ValueError("tenant is required")
-        ds_id = self._datasets.get(tenant) or self.ensure_dataset(tenant)
+        ds_id = self.find_dataset(tenant)  # a search never creates a dataset
         if ds_id is None:
             return {"degraded": True, "reason": "ragflow_dataset_unavailable", "results": []}
         try:
@@ -239,19 +239,6 @@ class DocumentOps:
             "progress_msg": doc.get("progress_msg") or None,
         }
 
-    def _find_dataset_httpx(self, name: str) -> str | None:
-        """List-by-name lookup ONLY — never creates the dataset.
-
-        The retention enumeration uses this so enforcing a policy can never
-        mint an empty ``agent-memory::<tenant>`` dataset as a side effect.
-        """
-        resp = self._client.get("/datasets", params={"name": name})
-        resp.raise_for_status()
-        data = resp.json()
-        if data.get("code") == 0 and data.get("data"):
-            return data["data"][0]["id"]
-        return None
-
     def list_corpus_documents(self, tenant: str, *, page_size: int = 100) -> dict[str, Any] | None:
         """List ALL documents of the tenant's corpus dataset, including age.
 
@@ -260,16 +247,14 @@ class DocumentOps:
         ``create_time`` as epoch SECONDS — RAGFlow v0.27.2 serializes the
         raw value in epoch milliseconds, normalized here (values that are
         already seconds are left untouched) because the retention age basis
-        is compared against Python timestamps.
+        is compared against Python timestamps, plus its ``meta_fields``.
+        ``complete`` is ``False`` when fewer documents than RAGFlow's total
+        were listed, so a caller never treats a partial page as the corpus.
         """
         try:
-            ds_id = self._datasets.get(tenant)
+            ds_id = self.find_dataset(tenant)
             if ds_id is None:
-                ds_id = self._find_dataset_httpx(self._dataset_name(tenant))
-                if ds_id is None:
-                    return None
-                with self._datasets_lock:
-                    self._datasets[tenant] = ds_id
+                return None
             documents: list[dict[str, Any]] = []
             page = 1
             total: int | None = None
@@ -299,6 +284,7 @@ class DocumentOps:
                             "run": d.get("run", "UNSTART"),
                             "chunk_count": d.get("chunk_count", 0),
                             "create_time": raw_ct,
+                            "meta_fields": d.get("meta_fields") or {},
                         }
                     )
                 if not docs or len(documents) >= total:
@@ -307,7 +293,11 @@ class DocumentOps:
                 if page > 1000:
                     logger.warning("list_corpus_documents(%r): pagination guard tripped", tenant)
                     break
-            return {"dataset_id": ds_id, "documents": documents}
+            return {
+                "dataset_id": ds_id,
+                "documents": documents,
+                "complete": len(documents) >= (total or 0),
+            }
         except Exception as exc:
             logger.warning("list_corpus_documents(%r) failed: %s", tenant, exc)
             return None
@@ -337,3 +327,16 @@ class DocumentOps:
                 "delete_corpus_document(%r, %r) failed: %s", dataset_id, document_id, exc
             )
             return False
+
+    def delete_dataset(self, dataset_id: str) -> bool:
+        """Delete a whole dataset by id; ``False`` (logged) on any failure."""
+        try:
+            resp = self._client.request("DELETE", "/datasets", json={"ids": [dataset_id]})
+            resp.raise_for_status()
+            data = resp.json()
+            if data.get("code") == 0:
+                return True
+            logger.warning("delete_dataset(%r) failed: %s", dataset_id, data.get("message", ""))
+        except Exception as exc:
+            logger.warning("delete_dataset(%r) failed: %s", dataset_id, exc)
+        return False

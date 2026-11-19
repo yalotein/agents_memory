@@ -74,7 +74,8 @@ include = ["extensions*"]
 # declared package data lands in BOTH the sdist and the wheel, so no
 # MANIFEST.in is needed. setup.py's test-excluding build_py only filters
 # test_*.py/conftest *modules* — it does not touch these data files.
-"extensions.memory" = ["migrations/*.sql", "web/*.html", "web/*.js", "web/*.css", "web/*.svg"]
+# migrations/rollback/*.down.sql are hand-run rollbacks: shipped, never discovered.
+"extensions.memory" = ["migrations/*.sql", "migrations/rollback/*.sql", "web/*.html", "web/*.js", "web/*.css", "web/*.svg"]
 
 [tool.ruff]
 target-version = "py311"
