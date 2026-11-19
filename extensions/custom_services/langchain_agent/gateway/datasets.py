@@ -155,8 +155,9 @@ async def authorize_dataset(state, request: Request, session: dict, match: re.Ma
         body = await json_body(request)
         if not isinstance(body, dict):
             raise HTTPException(status_code=400, detail="Expected a JSON object")
-        # The name binds the dataset to its workspace; permission would share it outside.
-        body = {k: v for k, v in body.items() if k not in {"name", "permission"}}
+        # The name binds the dataset to its workspace; permission would share it outside;
+        # connectors would link a (denied-family) data-source connector and sync it in.
+        body = {k: v for k, v in body.items() if k not in {"name", "permission", "connectors"}}
         return ScopeResult(True, body=json.dumps(body).encode("utf-8"))
     if (
         request.method == "POST"

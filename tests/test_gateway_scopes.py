@@ -131,7 +131,8 @@ def test_search_completion_nested_kb_ids_pinned(entered_with_owned_search):
 
 
 def test_dataset_put_drops_name_and_permission(entered):
-    entered.client.put("/api/v1/datasets/ds-a", json={"name": "T", "permission": "team", "description": "d"}, headers=SO)
+    body = {"name": "T", "permission": "team", "connectors": [{"id": "c1"}], "description": "d"}
+    entered.client.put("/api/v1/datasets/ds-a", json=body, headers=SO)
     assert json.loads(entered.ragflow_calls[-1].content) == {"description": "d"}
     assert entered.client.put("/api/v1/datasets/ds-a", json=["x"], headers=SO).status_code == 400
 
