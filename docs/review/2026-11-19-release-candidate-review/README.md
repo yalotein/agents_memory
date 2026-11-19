@@ -87,10 +87,10 @@ the code the 0.1.1 code returns and the named tests assert. "Live" is filled in 
 
 | # | Expected in 0.1.1 | Pinned by | Live |
 | --- | --- | --- | --- |
-| 1 | `403 ROUTE_NOT_ALLOWED` on `GET /api/v1/system/tokens`, no upstream call | `tests/test_gateway_policy.py::test_classify` | pending |
-| 2 | `403 ROUTE_NOT_ALLOWED` on `POST /api/v1/system/tokens`; the service key is rotated | `tests/test_gateway_policy.py::test_classify` | pending |
-| 3 | `403 ROUTE_NOT_ALLOWED` on `GET /api/v1/files`, `/files/<id>` and `/document/get/<id>` | `tests/test_gateway_policy.py::test_classify` | pending |
-| 4 | `404` for the removed member's team key on `/prompt-templates`, `/agent` and `/a2a/*`; the key is also revoked | `extensions/custom_services/langchain_agent/test_live_principal.py`, `extensions/memory/test_team_lifecycle.py` | pending |
+| 1 | `403 ROUTE_NOT_ALLOWED` on `GET /api/v1/system/tokens`, no upstream call | `tests/test_gateway_policy.py::test_classify` | 403 (2026-11-20) |
+| 2 | `403 ROUTE_NOT_ALLOWED` on `POST /api/v1/system/tokens`; the service key is rotated | `tests/test_gateway_policy.py::test_classify` | 403 (2026-11-20) |
+| 3 | `403 ROUTE_NOT_ALLOWED` on `GET /api/v1/files`, `/files/<id>` and `/document/get/<id>` | `tests/test_gateway_policy.py::test_classify` | 403 each (2026-11-20) |
+| 4 | `404` for the removed member's team key on `/prompt-templates`, `/agent` and `/a2a/*`; the key is also revoked | `extensions/custom_services/langchain_agent/test_live_principal.py`, `extensions/memory/test_team_lifecycle.py` | 401 on both (2026-11-20); key revoked |
 
 Screenshots: [team dataset inside RAGFlow](assets/team-dataset-in-ragflow.png) (integration
 looks native) and [the global file manager reachable from the navbar](assets/global-file-manager.png).

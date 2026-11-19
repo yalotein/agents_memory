@@ -304,4 +304,11 @@ P5-5 still ships the Workbench part of FEAT-07 and P7-1 the folder hygiene of CO
 
 ## Status
 
-Planned, not started.
+In progress on branch `rescue/2026-11-19`.
+
+- **Phase 0 (0.1.1): done 2026-11-20.** All ten tasks plus one review fix (`36158e9`); exit check
+  passed and `v0.1.1` is tagged locally. Evidence:
+  [2026-11-20 Rescue Phase 0 closed](../../changelogs/2026-11-20-rescue-p0.md). Open: the owner
+  rotates the RAGFlow service key on deployment hosts before deploying (decision 2), and
+  [member mode dataset settings leftovers](../../issues/2026-11-20-member-mode-dataset-settings.md).
+- **Next:** Phase 1 (0.1.2), local gate and honest gates.

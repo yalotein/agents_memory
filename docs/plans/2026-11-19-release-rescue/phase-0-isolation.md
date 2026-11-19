@@ -139,7 +139,7 @@ The baseline at `0e8de3a`: without a DB, 28 failed, 517 passed, 503 skipped and 
 - Consumes: `extensions.memory.server.TOOL_ORDER` (29 names), `scripts.ci.smoke_live_stdio.EXPECTED_TOOL_ORDER`, `migrate._discover()`.
 - Produces: `tests/test_repo_hygiene.py::test_no_tracked_file_references_deleted_harness`, and the invariant that migration filenames are contiguous from `0001`. P3-2, P3-6 and P5-1 rely on that invariant and add no test edits.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # extensions/memory/test_server.py (no DB)
@@ -164,7 +164,7 @@ assert summary["feature_count"] == len(generated["features"]) > 0
 assert len({r["id"] for r in generated["features"]}) == len(generated["features"])
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 `.venv/bin/ruff check . --output-format concise; $T -q extensions/memory/test_server.py extensions/memory/test_server_index_stats.py tests/test_repo_hygiene.py tests/test_migrate_packaging.py`
 
@@ -176,7 +176,7 @@ Expected:
 - the hygiene guard lists 11 files
 - the migration mismatch on `0010_document_annotations.sql`
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Run `ruff check --fix .`, then make the 2 SIM edits, delete the archive tests and scripts, and make the edits listed above. The gate entries to add:
 
@@ -189,16 +189,16 @@ Run `ruff check --fix .`, then make the 2 SIM edits, delete the archive tests an
 
 Do not move KeyResolver (P2-1) and do not split `test_server.py` (P1-3).
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
   - `.venv/bin/ruff check .` gives `All checks passed!`.
   - `$T --collect-only -q` collects with no errors.
   - `$T -q -m 'not e2e and not ragflow'` gives `0 failed`. `test_agent_graph.py` passes now that langgraph is installed, and `test_d05_runbook_mock.py` is skipped on macOS.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 With QA-PG, `bash scripts/ci/run_memory_gates.sh` gives `0 failed`, and `$T -q -k removed_member_not_found_envelope_on_every_tool extensions/memory` gives `29 passed`. This is REPRO-06: the isolation was already holding, and the test was stale.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add -A tests/ scripts/ci/ extensions/memory/test_server.py extensions/memory/test_server_index_stats.py extensions/memory/ragflow_index.py extensions/memory/server.py $GW/web_gateway.py pyproject.toml uv.lock docs/architecture/four-surface-parity.md docs/architecture/component-status.md && git commit -m "fix(gates): ruff clean, removed-member gate covers all 29 tools, drop QA-archive tests"`
 
@@ -287,7 +287,7 @@ The RULES table, verbatim. Paths are relative to `/api/v1`, `ID = [^/]+`, and th
     - Fixture attributes: `.client`, `.platform_calls`, `.ragflow_calls`, `.directory`, `.entry_response`, `.cookie_value`.
     - `entered` posts `/workbench/session` with `{"workspace_id": "team_a"}` and headers `Authorization: Bearer am-key-a` and `Origin: http://testserver`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_gateway_policy.py
@@ -331,13 +331,13 @@ def test_chat_create_is_owner_marked(entered): # forwarded description startswit
 def test_users_me_is_scrubbed(entered):        # data.email == "" and data.id == "team_a"
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 First point the conftest's `create_app` import at `web_gateway`. Running `$T -q tests/test_gateway_scopes.py -k "not modules"` should pass on the old module, which proves the tests capture current behavior.
 
 Then `$T -q tests/test_gateway_policy.py tests/test_gateway_scopes.py` should fail with `ModuleNotFoundError: ...gateway.policy` and with `1049 <= 10`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Write `policy.py` from the table. `classify` returns `DENY_RULE` for any path that:
 - does not start with `/`;
@@ -351,18 +351,18 @@ Generate `EXPECTED_ALLOWED` once with `inventory()`, then review it by hand agai
 
 Move the rest of `web_gateway.py` as mapped, changing nothing else. `policy.py` is not wired into dispatch yet. Nobody edits `web_gateway.py` after this task.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 Run `$T -q tests/test_gateway_policy.py tests/test_gateway_scopes.py tests/test_web_gateway.py`: all pass. Run `.venv/bin/ruff check $GW tests`: clean.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 STACK, gateway started through the shim:
 - `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/conf.json` gives `200`.
 - Run ENTER with `<personal-key>` and `$WS=$TEAM`. It gives `200`.
 - In a browser, the dataset files page at `:18081` lists the team documents.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add $GW/gateway $GW/web_gateway.py tests/conftest.py tests/test_gateway_policy.py tests/test_gateway_scopes.py tests/test_web_gateway.py && git commit -m "refactor(gateway): split web_gateway into gateway package; add route policy table"`
 
@@ -423,7 +423,7 @@ Check order in `route()` for `/api/` and `/v1/` paths. P0-5 inserts the origin c
 
 The existing `GET /users/me` rewrite already reports the cookie language and stays as it is.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # gateway/policy.py
@@ -474,7 +474,7 @@ REQUIRED = {"docs/usage/platform-deployment.md": ["gateway/policy.py", "returns 
 def test_gateway_docs_match_the_deny_by_default_policy(): ...   # no FORBIDDEN phrase present, every REQUIRED phrase present
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 `$T -q tests/test_gateway_scopes.py tests/test_docs_truth.py`. Expected:
 - the import of `DENIED_FAMILIES` fails, and once it exists most cases fail with `assert 200 == 403`;
@@ -482,7 +482,7 @@ def test_gateway_docs_match_the_deny_by_default_policy(): ...   # no FORBIDDEN p
 - the PATCH is forwarded upstream;
 - the docs test fails on `platform-deployment.md`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Make the edits listed above. The doc and guide replacements, in the glossary's terms:
 
@@ -495,11 +495,11 @@ Make the edits listed above. The doc and guide replacements, in the glossary's t
 - `README.md:74`, last cell: `🟡 per-workspace memory scopes; one shared RAGFlow tenant behind the gateway allowlist`
 - `README_zh.md:67`, last cell: `🟡 记忆按空间隔离；RAGFlow 为单一共享租户，由网关白名单限制`
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 `$T -q tests/test_gateway_scopes.py tests/test_gateway_policy.py tests/test_web_gateway.py tests/test_docs_truth.py`: all pass. The `test_web_gateway.py` expectation that an unauthenticated `/api/v1/datasets` request gives 401 still holds.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 STACK. Run ENTER for alice with her personal key into her personal workspace, writing `$ALICE_JAR`. Then:
 
@@ -509,7 +509,7 @@ Every line ends in `403`. Next, `curl -s -b "$BOB_JAR" 'http://127.0.0.1:18081/a
 
 In the browser as bob: the dataset files page, settings save, retrieval test, chunk edit, chat create and converse, and search create and completion all work, with no 403 toast. Thumbnails stay empty until P0-4. Review reproductions 1 to 3 now return 403.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add $GW/gateway tests/test_gateway_scopes.py tests/test_docs_truth.py docs/architecture/ragflow-workspace-route-audit.md docs/architecture/component-status.md docs/usage/platform-deployment.md docs/usage/workspaces-and-annotations.md extensions/memory/web/guide.html README.md README_zh.md && git commit -m "fix(gateway)!: deny RAGFlow routes outside the workspace allowlist; answer language PATCH locally"`
 
@@ -545,7 +545,7 @@ Restrictions:
 - `POST /datasets/{own}/documents` with any `type=web` query value returns 403 `ROUTE_NOT_ALLOWED`.
 - Repeated or bracketed query parameters: `GET /datasets?id=own&id=foreign` and `?id[]=foreign` are forwarded with only the session dataset, and `id[]` is never forwarded. For the doc and dataset checks, every value of a repeated key must pass.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 SO = {"Origin": "http://testserver"}
@@ -584,19 +584,19 @@ def test_nested_dataset_ids_in_chat_body_denied(entered, extra):
     assert len(entered.ragflow_calls) == n
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 `$T -q tests/test_gateway_scopes.py -k "thumbnails or retrieval or nested or put_drops or web_crawl or variants or repeated"` gives failures. The thumbnails test gets 403 for `doc-a` (denied since P0-3), `name` is still in the forwarded body, and `type=web` returns 200.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Write the functions with the signatures above and swap the scope dispatch in `app.py` to call them. Delete the P0-3 adapters they replace.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 `$T -q tests/test_gateway_*.py tests/test_web_gateway.py`: all pass.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 STACK, browser as bob at `:18081`:
 - Document thumbnails render.
@@ -605,7 +605,7 @@ STACK, browser as bob at `:18081`:
 
 Then `curl -s -o /dev/null -w '%{http_code}\n' -b "$BOB_JAR" -H 'Origin: http://127.0.0.1:18081' -F url=http://169.254.169.254 "http://127.0.0.1:18081/api/v1/datasets/$TEAM_DS/documents?type=web"` gives `403`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add $GW/gateway tests/test_gateway_scopes.py docs/architecture/ragflow-workspace-route-audit.md && git commit -m "fix(gateway): scope thumbnails, retrieval and nested dataset ids; block dataset rename and web crawl"`
 
@@ -636,7 +636,7 @@ Rules:
 - `am_workspace_session` and `am_ui_language` are set with `samesite="strict"`.
 - The `X-AM-Workbench` guard comes in P5-2.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 def test_caller_authorization_wins_over_cookie_session(entered):
@@ -662,24 +662,24 @@ def test_cookies_are_strict(entered):
     assert "samesite=strict" in r.headers["set-cookie"].lower()
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 `$T -q tests/test_gateway_hardening.py`. The precedence test sees the cookie key replace `key-b`, and the origin, 415 and strict tests fail.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Add `same_origin`. Call it at the top of `route()` and in the three Workbench endpoints. Inject the session key only when `"authorization" not in request.headers`. Add the content-type check. Change the 4 `samesite="lax"` sites to `"strict"`.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 `$T -q tests/test_gateway_hardening.py tests/test_gateway_scopes.py tests/test_web_gateway.py`: all pass. The scope fixtures send `Origin: http://testserver`.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
   - `curl -s -o /dev/null -w '%{http_code}\n' -b "$BOB_JAR" -H 'Origin: http://127.0.0.1:9999' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:18081/api/v1/chats` gives `403`.
   - The same request with `-H 'Origin: http://127.0.0.1:18081'` does not give 403.
   - In the browser, workspace entry and chat creation at `:18081` still work.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add $GW/gateway/app.py tests/test_gateway_hardening.py && git commit -m "fix(gateway): caller credentials win; refuse cross-origin cookie mutations; strict cookies"`
 
@@ -711,7 +711,7 @@ Member mode means `appConf.workbenchUrl` is set. The gateway's `conf.json` alway
 - Consumes: `AppConf.workbenchUrl` (`ragflow/web/src/hooks/logic-hooks.ts:247`) and gateway `conf.json`.
 - Produces: `useListTenant(enabled?: boolean)`, and test ids `nav-memory` and `nav-files`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```tsx
 let mockConf: AppConf;
@@ -729,19 +729,19 @@ it('operator mode keeps upstream items', () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 `cd ragflow/web && npx jest src/layouts/components/__tests__/global-navbar.test.tsx` fails because `nav-agent` is found in member mode and `nav-memory` is missing in operator mode.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Make the listed edits. Each filter is one expression; no new component. Rebuild `dist` on the host with `npm run build` until P1-4 lands; after P1-4 it is built through the Docker web stage.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
 
 The jest command passes, and `cd ragflow/web && npm run build` succeeds.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 STACK, gateway restarted on the new `dist`, browser as bob at `:18081` after entry:
 - The navbar shows Home, Dataset, Chat, Search, Workbench and Guide only.
@@ -750,7 +750,7 @@ STACK, gateway restarted on the new `dist`, browser as bob at `:18081` after ent
 - DevTools Network shows no `GET /api/v1/tenants`.
 - Native `:9380` as operator still shows every item.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add ragflow/web/src/layouts/components ragflow/web/src/pages/user-setting/sidebar/index.tsx ragflow/web/src/hooks/use-user-setting-request.tsx ragflow/web/src/pages/home/applications.tsx ragflow/UPSTREAM.md extensions/memory/web/guide.html && git commit -m "feat(ragflow-web): member mode hides workspace-denied families"`
 
@@ -783,7 +783,7 @@ STACK, gateway restarted on the new `dist`, browser as bob at `:18081` after ent
 
   `app.py` passes `engine=lambda: _db_engine()`, `repo=lambda: _memory_repo()` and `index=lambda: RagflowIndex.from_env()`, so the existing `monkeypatch.setattr(app_module, "_db_engine" | "_memory_repo" | "RagflowIndex", ...)` calls keep working. The `app_module.prompt_templates` and `app_module.orchestrator` patches work too, because they patch the shared module objects.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 EXPECTED_ROUTES = sorted([("POST","/login"),("POST","/refresh"),("GET","/tenant"),("POST","/magic-link"),("POST","/agent"),
@@ -801,24 +801,24 @@ def test_app_module_is_under_500_lines():
     assert len(Path(app_module.__file__).read_text().splitlines()) <= 500
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 First record `$T --collect-only -q extensions/custom_services/langchain_agent tests > /tmp/p07-before.txt`. Then `$T -q $GW/test_route_table.py` gives 1 passed (the table already matches) and 1 failed (`1308 <= 500`).
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Move the code verbatim. The only edits are indentation and turning module globals into the injected factories. Request models move with their router. Run `wc -l` and confirm every new file has 500 lines or fewer.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
   - `$T --collect-only -q extensions/custom_services/langchain_agent tests | grep -v test_route_table | diff - <(grep -v test_route_table /tmp/p07-before.txt)` prints nothing, apart from the trailing count line.
   - `$T -q extensions/custom_services/langchain_agent tests/test_auth_app.py tests/test_error_envelope.py tests/test_a2a_boundary.py tests/test_orchestrator_slice_e2e.py` gives the same pass and skip counts as before, plus 2.
   - `.venv/bin/ruff check $GW` is clean.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 STACK: `curl -s localhost:8009/openapi.json | $PY -c 'import json,sys;print(len(json.load(sys.stdin)["paths"]))'` prints the same count as on `0e8de3a`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add $GW/app.py $GW/app_routes_*.py $GW/test_route_table.py && git commit -m "refactor(platform): split app.py into route modules (pure move)"`
 
@@ -888,7 +888,7 @@ Route bindings:
 | `/tenant`, `/keys*`, `/provision-key`, `/teams*`, `/invites*` | `require_personal_identity` |
 | `/memory/tools*` | keeps the MCP guard, which uses the same resolver |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # test_live_principal.py: real QA Postgres. Seed team(owner sub-lp-owner, alice sub-lp-alice, bob sub-lp-bob) with
@@ -933,32 +933,32 @@ def test_each_method_path_registered_once():
 
 `requires_db` skips with a reason that names `AGENTS_MEMORY_TEST_QA_DSN`. P1-2 makes such skips fail under `AGENTS_MEMORY_REQUIRE_DB=1`.
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 With QA-PG, `$T -q $GW/test_live_principal.py $GW/test_route_table.py`. Expected:
 - `/agent`, `/prompt-templates` and `/a2a/*` return 200 for the removed member's key, which reproduces REPRO-01;
 - the route-table tests fail with an ImportError on `require_live_principal`;
 - the duplicate check fails, `36 != 34`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Create `live_principal.py` with the signatures and error mapping above. It is a plain `def` dependency, so FastAPI runs the sync KeyResolver call in its threadpool, the same as today's `require_principal`. Swap every router's dependency, delete the old resolver block and `web_admin.py`, and move `GET` retention.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
   - With QA-PG, the Step 2 command passes all 24 parametrized rows.
   - `$T -q extensions/custom_services/langchain_agent tests/test_auth_app.py tests/test_a2a_boundary.py tests/test_orchestrator_slice_e2e.py -m "not e2e"` gives 0 failed.
   - `bash scripts/ci/run_memory_gates.sh` gives 0 failed.
   - `.venv/bin/ruff check .` is clean.
   - With QA-PG, `$T -q extensions/custom_services/langchain_agent/test_provision_key.py extensions/custom_services/langchain_agent/test_live_principal.py extensions/custom_services/langchain_agent/test_route_table.py extensions/custom_services/langchain_agent/test_teams_api.py extensions/custom_services/langchain_agent/test_prompt_templates_api.py extensions/custom_services/langchain_agent/test_a2a_web.py` gives 0 failed.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 STACK:
 1. The owner runs `curl -s -o /dev/null -w '%{http_code}\n' -X DELETE localhost:8009/teams/$TEAM/members/alice-qa -H "Authorization: Bearer $OWNER_KEY"`, which gives `200`.
 2. Run the exit-check loop for `/prompt-templates` and `/agent` with `$ALICE_TEAM_KEY`. Each gives `404`, with body `no memory scope for this identity`.
 3. `curl -s -o /dev/null -w '%{http_code}\n' -X PUT localhost:8009/teams/$TEAM/retention -H "Authorization: Bearer $OWNER_KEY" -H 'Content-Type: application/json' -d '{"days":30}'` gives `405`.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git rm $GW/web_admin.py && git add $GW extensions/memory/scopes.py docs/architecture/component-status.md docs/architecture/team-shared-memory.md extensions/memory/web/guide.html && git commit -m "fix(security): resolve every platform HTTP bearer through the live-membership KeyResolver"`
 
@@ -995,7 +995,7 @@ UPDATE agents_memory.api_keys k
    AND NOT EXISTS (SELECT 1 FROM agents_memory.memberships m WHERE m.tenant = k.tenant AND m.user_id = k.user_id);
 ```
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 @requires_db
@@ -1020,27 +1020,27 @@ def test_teams_module_under_500_lines():
     assert len(Path(teams.__file__).read_text().splitlines()) <= 500
 ```
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 With QA-PG, `$T -q extensions/memory/test_team_lifecycle.py` gives `'active' == 'revoked'`, a missing-migration `FileNotFoundError` and `581 <= 500`.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Do the pure move first and confirm that `$T -q extensions/memory/test_teams.py extensions/memory/test_teams_invites.py` is unchanged. Then add the UPDATE and the migration.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
   - With QA-PG, `$T -q extensions/memory/test_team_lifecycle.py extensions/memory/test_teams.py extensions/memory/test_teams_invites.py $GW/test_teams_api.py $GW/test_live_principal.py` passes.
   - `tests/test_migrate_packaging.py` passes, so numbering is still contiguous.
   - `bash scripts/ci/run_memory_gates.sh` gives 0 failed.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 STACK:
 - `$PY -m extensions.memory.migrate` prints `applied 0011_revoke_removed_member_keys.sql`, and `--status | tail -1` prints `[applied] 0011_revoke_removed_member_keys.sql`.
 - Running the migration again prints no new apply.
 - Then `curl -s -o /dev/null -w '%{http_code}\n' -X POST localhost:8009/agent -H "Authorization: Bearer $ALICE_TEAM_KEY" -H 'Content-Type: application/json' -d '{"message":"hi","session_id":"2f6c0d6e-0000-4000-8000-000000000001"}'` gives `401` (`invalid API key (revoked)`).
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add extensions/memory/teams.py extensions/memory/team_invites.py extensions/memory/migrations/0011_revoke_removed_member_keys.sql extensions/memory/migrations/README.md extensions/memory/test_team_lifecycle.py extensions/memory/web/guide.html docs/usage/workspaces-and-annotations.md && git commit -m "fix(teams): removing a member revokes their team keys; backfill orphans (0011)"`
 
@@ -1074,24 +1074,24 @@ STACK:
 - Consumes: every earlier P0 task.
 - Produces: tag `v0.1.1`, plus a rotated service key on every host that ran `0e8de3a` (owner decision 2).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 `grep -c '## Rotate the RAGFlow service key' docs/usage/platform-deployment.md; test -f docs/changelogs/2026-11-19-gateway-deny-by-default.md`
 
-- [ ] **Step 2: Run it to verify it fails**
+- [x] **Step 2: Run it to verify it fails**
 
 The same command prints `0` and exits with status 1.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 Write the docs above in English, with clickable relative links. Copy the two carried-over paths with `cp -R` from `/Users/frankji/Projects/Yalotein/agents_memory/docs/...`.
 
-- [ ] **Step 4: Run to verify it passes**
+- [x] **Step 4: Run to verify it passes**
   - The grep prints `1` and the `test -f` succeeds.
   - `$T -q tests/test_docs_truth.py` passes.
   - Every link in the new and changed files resolves. Check with `grep -o '](\([^)]*\))' <files>` and `ls` each target.
 
-- [ ] **Step 5: Live check**
+- [x] **Step 5: Live check**
 
 The owner rotates the key on every host that ran `0e8de3a`, using the new runbook. Then, on STACK:
 - With the old key, `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <old-ragflow-key>" http://127.0.0.1:9380/api/v1/datasets` returns a RAGFlow auth error. With the new key, the same request returns `"code":0`.
@@ -1100,21 +1100,21 @@ The owner rotates the key on every host that ran `0e8de3a`, using the new runboo
 
 Record codes only, never token values.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 `git add docs/usage/platform-deployment.md docs/changelogs docs/issues docs/review pyproject.toml uv.lock && git commit -m "docs: record gateway deny-by-default hotfix and service key rotation (0.1.1)"`, then `git tag -a v0.1.1 -m "agents-memory 0.1.1 security hotfix"` once the exit check passes and its output is in the changelog (owner decisions 3 and 4).
 
 ## Phase exit
 
-- [ ] `ruff check .` gives `All checks passed!`. Collection has no errors. The no-DB unit run gives 0 failed with `--cov-fail-under=46`.
-- [ ] With QA-PG, `run_memory_gates.sh` gives 0 failed, `removed_member_not_found_envelope_on_every_tool` gives 29 passed, and the Phase 0 suites give all passed with 0 skipped.
-- [ ] `migrate --status` ends in `[applied] 0011_revoke_removed_member_keys.sql`, and a second apply is a no-op.
-- [ ] The navbar jest test passes and `npm run build` succeeds.
-- [ ] Live, as the removed member at `:18081`: `/system/tokens` (GET and POST), `/files`, `/document/get/<team-doc>` and non-language `PATCH /users/me` give 403. A language PATCH as a member gives 200 and sets `am_ui_language=zh`.
-- [ ] Live, at `:8009`: alice's old team key on `/prompt-templates` and `/agent` gives 401 or 404.
-- [ ] The old RAGFlow service key is refused on every host and the new one works (owner decision 2).
-- [ ] `web_gateway.py` has 10 lines or fewer; `app.py`, `teams.py` and every `gateway/*.py` have 500 or fewer. No doc claims a native pass-through (`test_docs_truth.py`).
-- [ ] The changelog, the issue, the review and the indexes are updated. The tracker and its history are updated, the Phase 0 exit-check output for the tagged commit is in the changelog, and `v0.1.1` is tagged.
+- [x] `ruff check .` gives `All checks passed!`. Collection has no errors. The no-DB unit run gives 0 failed with `--cov-fail-under=46`.
+- [x] With QA-PG, `run_memory_gates.sh` gives 0 failed, `removed_member_not_found_envelope_on_every_tool` gives 29 passed, and the Phase 0 suites give all passed with 0 skipped.
+- [x] `migrate --status` ends in `[applied] 0011_revoke_removed_member_keys.sql`, and a second apply is a no-op.
+- [x] The navbar jest test passes and `npm run build` succeeds.
+- [x] Live, as the removed member at `:18081`: `/system/tokens` (GET and POST), `/files`, `/document/get/<team-doc>` and non-language `PATCH /users/me` give 403. A language PATCH as a member gives 200 and sets `am_ui_language=zh`.
+- [x] Live, at `:8009`: alice's old team key on `/prompt-templates` and `/agent` gives 401 or 404.
+- [ ] The old RAGFlow service key is refused on every host and the new one works (owner decision 2). Local stack verified 2026-11-20 (deleted token 401, current key code 0); the owner rotates the deployment hosts before the 0.1.1 deploy.
+- [x] `web_gateway.py` has 10 lines or fewer; `app.py`, `teams.py` and every `gateway/*.py` have 500 or fewer. No doc claims a native pass-through (`test_docs_truth.py`).
+- [x] The changelog, the issue, the review and the indexes are updated. The tracker and its history are updated, the Phase 0 exit-check output for the tagged commit is in the changelog, and `v0.1.1` is tagged.
 
 ## Deviations from skeleton
 

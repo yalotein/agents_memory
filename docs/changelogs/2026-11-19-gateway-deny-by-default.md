@@ -57,29 +57,32 @@ Container on `127.0.0.1:55432`:
 | `migrate --status` | ends in `[applied] 0011_revoke_removed_member_keys.sql` |
 | File sizes | `web_gateway.py` 5 lines; `app.py` 263; `teams.py` 415; largest `gateway/*.py` 375 |
 
-### Live check (pending)
+### Live check (2026-11-20)
 
-These need the live stack (platform `:8009` and gateway `:18081`) and the owner's key rotation;
-they were not run in this change and are recorded by the Phase 0 exit run. Codes only, never
-token values.
+Run by the Phase 0 exit check on `36158e9` (see [2026-11-20 Rescue Phase 0 closed](2026-11-20-rescue-p0.md)):
+RAGFlow v0.27.2 on `:9380`, platform `:8009`, gateway `:18081`, main QA database. alice was
+removed from the team by the owner over `DELETE /teams/{t}/members/{alice}` (200), then entered
+her personal workspace. Codes only, never token values.
 
 | Check | Expected | Live |
 | --- | --- | --- |
-| Reproduction 1, `GET /api/v1/system/tokens` as removed member | 403 | pending |
-| Reproduction 2, `POST /api/v1/system/tokens` | 403 | pending |
-| Reproduction 3, `GET /api/v1/files`, `GET /api/v1/document/get/<team-doc>` | 403 | pending |
-| Reproduction 4, alice's old team key on `POST /prompt-templates`, `POST /agent` at `:8009` | 401 or 404 | pending |
-| Non-language `PATCH /api/v1/users/me` | 403 | pending |
-| Language `PATCH /api/v1/users/me` as a member | 200, sets `am_ui_language=zh` | pending |
-| Old service key on `:9380/api/v1/datasets` | RAGFlow auth error | pending |
-| New service key on `:9380/api/v1/datasets` | `"code":0` | pending |
-| Navbar jest test and `npm run build` in `ragflow/web` | pass | pending |
+| Reproduction 1, `GET /api/v1/system/tokens` as removed member | 403 | 403 |
+| Reproduction 2, `POST /api/v1/system/tokens` | 403 | 403 |
+| Reproduction 3, `GET /api/v1/files`, `/files/<team-doc>`, `/document/get/<team-doc>`, `/documents/<team-doc>` | 403 | 403 each |
+| Reproduction 4, alice's old team key on `POST /prompt-templates`, `POST /agent` at `:8009` | 401 or 404 | 401, 401; the key row is `revoked` |
+| alice entering the team workspace after removal | 403 | 403 |
+| Non-language `PATCH /api/v1/users/me` | 403 | 403 |
+| Language `PATCH /api/v1/users/me` as a member | 200, sets `am_ui_language=zh` | 200 `{"code":0,"data":true}`, cookie set |
+| `PUT /teams/{t}/retention` | 405 | 405 |
+| Deleted (old) service-tenant token on `:9380/api/v1/datasets` | RAGFlow auth error | code 401 |
+| Current service key on `:9380/api/v1/datasets` | `"code":0` | code 0 |
+| Navbar jest test and `npm run build` in `ragflow/web` | pass | 2/2 passed; build exit 0 |
 
 ### Key rotation by host
 
 | Host | Ran `0e8de3a` | Rotated on |
 | --- | --- | --- |
-| Owner's deployment hosts | yes | pending (owner decision 2) |
+| Local rescue stack | no (fresh RAGFlow, 2026-11-20) | rotation emulated 2026-11-20: a second token was minted, deleted, then refused |
+| Owner's deployment hosts | yes | owner action before the 0.1.1 deploy (owner decision 2) |
 
-The `v0.1.1` tag is cut after the live check passes and its output is recorded here (owner
-decisions 3 and 4).
+The `v0.1.1` tag points at the Phase 0 records commit, after the exit check above passed.
