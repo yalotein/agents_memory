@@ -83,6 +83,19 @@ class StubBoundIndex:
         self.upload_calls: list[dict] = []
         self.parse_calls: list[dict] = []
         self.list_calls: list[dict] = []
+        self.search_calls: list[tuple[str, str, int]] = []
+        self.search_result: dict = {
+            "degraded": False,
+            "results": [
+                {
+                    "source_ref": "notes.txt",
+                    "document_id": "doc-1",
+                    "dataset_id": DS_A,
+                    "content": "the flange extends radially",
+                    "score": 0.91,
+                }
+            ],
+        }
         self.upload_result: dict | None = dict(DEFAULT_DOC)
         self.parse_result: dict | None = {
             "document_id": "doc-1",
@@ -121,6 +134,10 @@ class StubBoundIndex:
         self.list_calls.append({"dataset_id": dataset_id})
         return self.list_result
 
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict:
+        self.search_calls.append((tenant, question, top_k))
+        return self.search_result
+
 
 class NoopBoundIndex:
     """Stand-in for the unconfigured (no RAGFLOW_API_KEY) index — every seam
@@ -139,19 +156,6 @@ class NoopBoundIndex:
 
     def list_documents(self, *args: object, **kwargs: object) -> None:
         raise AssertionError("no-op index must never be called")
-
-
-class _FakeResp:
-    """Minimal stand-in for an httpx.Response on the retrieval path."""
-
-    def __init__(self, payload: dict) -> None:
-        self._payload = payload
-
-    def raise_for_status(self) -> None:
-        return None
-
-    def json(self) -> dict:
-        return self._payload
 
 
 # --------------------------------------------------------------------------
@@ -226,33 +230,6 @@ def _is_error(result: dict, code: str | None = None) -> bool:
     if "error" not in result:
         return False
     return code is None or result["error"]["code"] == code
-
-
-def _recording_httpx(monkeypatch, payload: dict) -> dict:
-    """Patch ``httpx.post`` (looked up at call time by search_corpus) to record
-    its kwargs and return ``payload``; returns the record dict."""
-    record: dict = {}
-
-    def _fake_post(url: str, **kwargs: object) -> _FakeResp:
-        record["url"] = url
-        record.update(kwargs)
-        return _FakeResp(payload)
-
-    monkeypatch.setattr("httpx.post", _fake_post)
-    return record
-
-
-_RETRIEVAL_PAYLOAD = {
-    "data": {
-        "chunks": [
-            {
-                "document_keyword": "notes.txt",
-                "content": "the flange extends radially",
-                "similarity": 0.91,
-            }
-        ]
-    }
-}
 
 
 # --------------------------------------------------------------------------
@@ -348,70 +325,63 @@ def test_binding_applies_to_corpus_trio(bound_tools, api_key, call):
 
 
 @requires_db
-def test_binding_applies_to_search_corpus(bound_tools, api_key, monkeypatch):
+def test_binding_applies_to_search_corpus(bound_tools, api_key):
     """search_corpus binds too: a foreign id never reaches the retrieval call."""
-
-    def _boom(url: str, **kwargs: object) -> None:
-        raise AssertionError("foreign dataset_id must never be probed against RAGFlow")
-
-    monkeypatch.setattr("httpx.post", _boom)
     tools, stub = bound_tools
     res = tools["search_corpus"](query="flange", dataset_id=DS_B, api_key=api_key)
     assert _is_error(res, "NOT_FOUND"), res
     assert stub.ensure_calls == [TENANT_A]
+    assert stub.search_calls == []
 
 
 @requires_db
-def test_search_corpus_same_tenant_dataset_retrieves(bound_tools, api_key, monkeypatch):
+def test_search_corpus_same_tenant_dataset_retrieves(bound_tools, api_key):
     tools, stub = bound_tools
-    record = _recording_httpx(monkeypatch, _RETRIEVAL_PAYLOAD)
     res = tools["search_corpus"](query="flange", dataset_id=DS_A, api_key=api_key)
     assert not _is_error(res), res
     assert res["source"] == "ragflow_corpus"
     assert len(res["results"]) == 1
-    assert record["json"]["dataset_ids"] == [DS_A]
+    assert stub.search_calls == [(TENANT_A, "flange", 3)]
     assert stub.ensure_calls == [TENANT_A]
 
 
 @requires_db
-def test_search_corpus_no_dataset_resolves_to_tenant(bound_tools, api_key, monkeypatch):
-    tools, _stub = bound_tools
-    record = _recording_httpx(monkeypatch, _RETRIEVAL_PAYLOAD)
+def test_search_corpus_no_dataset_resolves_to_tenant(bound_tools, api_key):
+    tools, stub = bound_tools
     res = tools["search_corpus"](query="flange", api_key=api_key)
     assert not _is_error(res), res
-    assert record["json"]["dataset_ids"] == [DS_A]
+    assert stub.search_calls == [(TENANT_A, "flange", 3)]
     assert res["results"][0]["source_ref"] == "notes.txt"
+    assert res["results"][0]["dataset_id"] == DS_A
 
 
 @requires_db
-def test_search_corpus_hits_carry_document_and_dataset_refs(bound_tools, api_key, monkeypatch):
+def test_search_corpus_hits_carry_document_and_dataset_refs(bound_tools, api_key):
     """A corpus hit traces back to its corpus document: it carries the
     ``document_id`` (resolvable via ``corpus_documents``) and ``dataset_id``
-    straight from the retrieval chunk.  Corpus documents are NOT scoped
-    memory — they honestly carry no ``namespace``/``thread_id``."""
-    payload = {
-        "data": {
-            "chunks": [
-                {
-                    "document_keyword": "notes.txt",
-                    "content": "the flange extends radially",
-                    "similarity": 0.91,
-                    "document_id": "doc-42",
-                    "dataset_id": DS_A,
-                },
-                {
-                    # raw (pre-key-mapping) chunk keys must work too
-                    "docnm_kwd": "legacy.txt",
-                    "content": "legacy chunk shape",
-                    "similarity": 0.7,
-                    "doc_id": "doc-43",
-                    "kb_id": DS_A,
-                },
-            ]
-        }
+    from the index hit, ranked in order, with a 400-char snippet.  Corpus
+    documents are NOT scoped memory — they honestly carry no
+    ``namespace``/``thread_id``."""
+    tools, stub = bound_tools
+    stub.search_result = {
+        "degraded": False,
+        "results": [
+            {
+                "source_ref": "notes.txt",
+                "document_id": "doc-42",
+                "dataset_id": DS_A,
+                "content": "x" * 500,
+                "score": 0.91,
+            },
+            {
+                "source_ref": "legacy.txt",
+                "document_id": "doc-43",
+                "dataset_id": DS_A,
+                "content": "legacy chunk shape",
+                "score": 0.7,
+            },
+        ],
     }
-    tools, _ = bound_tools
-    _recording_httpx(monkeypatch, payload)
     res = tools["search_corpus"](query="flange", api_key=api_key)
     assert not _is_error(res), res
     assert [r["rank"] for r in res["results"]] == [1, 2]
@@ -419,8 +389,10 @@ def test_search_corpus_hits_carry_document_and_dataset_refs(bound_tools, api_key
     assert first["document_id"] == "doc-42"
     assert first["dataset_id"] == DS_A
     assert first["source_ref"] == "notes.txt"
+    assert len(first["snippet"]) == 400
+    assert first["score"] == 0.91
+    assert "namespace" not in first and "thread_id" not in first
     assert second["document_id"] == "doc-43"
-    assert second["dataset_id"] == DS_A
     assert second["source_ref"] == "legacy.txt"
 
 
@@ -477,18 +449,19 @@ def test_unresolvable_tenant_dataset_degrades_all_four(bound_tools, api_key, cal
 
 
 @requires_db
-def test_search_corpus_retrieval_failure_still_degrades(bound_tools, api_key, monkeypatch):
-    """A RAGFlow-side retrieval failure keeps the existing degraded envelope."""
-
-    def _raise(url: str, **kwargs: object) -> None:
-        raise RuntimeError("connection refused")
-
-    monkeypatch.setattr("httpx.post", _raise)
-    tools, _ = bound_tools
+def test_search_corpus_retrieval_failure_still_degrades(bound_tools, api_key):
+    """A RAGFlow-side retrieval failure passes through as the degraded envelope."""
+    tools, stub = bound_tools
+    stub.search_result = {
+        "degraded": True,
+        "reason": "ragflow_corpus_retrieval_failed",
+        "results": [],
+    }
     res = tools["search_corpus"](query="flange", api_key=api_key)
     assert not _is_error(res), res
     assert res["degraded"] is True
-    assert "ragflow_retrieval_failed" in res["reason"]
+    assert res["reason"] == "ragflow_corpus_retrieval_failed"
+    assert res["source"] == "ragflow_corpus"
     assert res["results"] == []
 
 

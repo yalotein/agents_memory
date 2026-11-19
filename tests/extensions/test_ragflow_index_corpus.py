@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import pytest
 
+from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
+
 ragflow_index = pytest.importorskip(
     "extensions.memory.ragflow_index",
     reason="ragflow_index module not present",
@@ -36,55 +38,7 @@ ragflow_index = pytest.importorskip(
 DS = "ds-corpus-1"
 
 
-class _Response:
-    """Minimal stand-in for httpx.Response."""
-
-    def __init__(self, payload: dict, status_code: int = 200) -> None:
-        self._payload = payload
-        self.status_code = status_code
-
-    def json(self) -> dict:
-        return self._payload
-
-    def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise RuntimeError(f"HTTP {self.status_code}")
-
-
-class _FakeHttpClient:
-    """Scripts responses per exact (method, path); records every call.
-
-    ``script()`` queues responses for one endpoint; each matching call pops
-    the next response. Unscripted calls and exhausted scripts fail the test
-    loudly instead of silently returning wrong data.
-    """
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, str, dict]] = []
-        self._scripts: dict[tuple[str, str], list[_Response]] = {}
-
-    def script(self, method: str, path: str, responses: list[_Response]) -> _FakeHttpClient:
-        self._scripts[(method, path)] = list(responses)
-        return self
-
-    def _dispatch(self, method: str, path: str, **kwargs: object) -> _Response:
-        self.calls.append((method, path, kwargs))
-        queue = self._scripts.get((method, path))
-        if not queue:
-            raise AssertionError(f"unscripted/exhausted call: {method} {path}")
-        return queue.pop(0)
-
-    def post(self, path: str, **kwargs: object) -> _Response:
-        return self._dispatch("POST", path, **kwargs)
-
-    def get(self, path: str, **kwargs: object) -> _Response:
-        return self._dispatch("GET", path, **kwargs)
-
-    def request(self, method: str, path: str, **kwargs: object) -> _Response:
-        return self._dispatch(method.upper(), path, **kwargs)
-
-
-def _make_index(fake: _FakeHttpClient) -> ragflow_index.RagflowIndex:
+def _make_index(fake: FakeHttpClient) -> ragflow_index.RagflowIndex:
     idx = ragflow_index.RagflowIndex(api_key="sk-test", base_url="http://ragflow.test")
     assert idx.is_noop is False
     idx._client = fake
@@ -113,7 +67,7 @@ _UPLOADED = {
 
 
 def test_upload_document_posts_multipart_and_normalizes() -> None:
-    fake = _FakeHttpClient().script("POST", f"/datasets/{DS}/documents", [_Response(_UPLOADED)])
+    fake = FakeHttpClient().script("POST", f"/datasets/{DS}/documents", [FakeResponse(_UPLOADED)])
     idx = _make_index(fake)
 
     result = idx.upload_document(DS, "notes.txt", b"hello corpus")
@@ -133,10 +87,10 @@ def test_upload_document_posts_multipart_and_normalizes() -> None:
 
 
 def test_upload_document_returns_none_on_ragflow_error() -> None:
-    fake = _FakeHttpClient().script(
+    fake = FakeHttpClient().script(
         "POST",
         f"/datasets/{DS}/documents",
-        [_Response({"code": 100, "message": "dataset not found"})],
+        [FakeResponse({"code": 100, "message": "dataset not found"})],
     )
     idx = _make_index(fake)
 
@@ -177,16 +131,16 @@ def _status_payload(run: str, chunk_count: int = 0, progress_msg: str = "") -> d
 
 def test_parse_document_triggers_then_polls_to_done() -> None:
     fake = (
-        _FakeHttpClient()
+        FakeHttpClient()
         .script(
             "POST",
             f"/datasets/{DS}/documents/parse",
-            [_Response({"code": 0, "data": {"success_count": 1}})],
+            [FakeResponse({"code": 0, "data": {"success_count": 1}})],
         )
         .script(
             "GET",
             f"/datasets/{DS}/documents",
-            [_Response(_status_payload("RUNNING")), _Response(_status_payload("DONE", chunk_count=3))],
+            [FakeResponse(_status_payload("RUNNING")), FakeResponse(_status_payload("DONE", chunk_count=3))],
         )
     )
     idx = _make_index(fake)
@@ -211,16 +165,16 @@ def test_parse_document_triggers_then_polls_to_done() -> None:
 
 def test_parse_document_surfaces_failed_status() -> None:
     fake = (
-        _FakeHttpClient()
+        FakeHttpClient()
         .script(
             "POST",
             f"/datasets/{DS}/documents/parse",
-            [_Response({"code": 0, "data": {"success_count": 1}})],
+            [FakeResponse({"code": 0, "data": {"success_count": 1}})],
         )
         .script(
             "GET",
             f"/datasets/{DS}/documents",
-            [_Response(_status_payload("FAIL", progress_msg="Fail to bind embedding model"))],
+            [FakeResponse(_status_payload("FAIL", progress_msg="Fail to bind embedding model"))],
         )
     )
     idx = _make_index(fake)
@@ -234,16 +188,16 @@ def test_parse_document_surfaces_failed_status() -> None:
 
 def test_parse_document_times_out_still_running_with_bounded_poll() -> None:
     fake = (
-        _FakeHttpClient()
+        FakeHttpClient()
         .script(
             "POST",
             f"/datasets/{DS}/documents/parse",
-            [_Response({"code": 0, "data": {"success_count": 1}})],
+            [FakeResponse({"code": 0, "data": {"success_count": 1}})],
         )
     )
     # Always-RUNNING status: re-script the GET queue before each pop so the
     # poll never runs dry, then count calls to prove the bound.
-    statuses = [_Response(_status_payload("RUNNING")) for _ in range(1000)]
+    statuses = [FakeResponse(_status_payload("RUNNING")) for _ in range(1000)]
     fake.script("GET", f"/datasets/{DS}/documents", statuses)
     idx = _make_index(fake)
 
@@ -256,10 +210,10 @@ def test_parse_document_times_out_still_running_with_bounded_poll() -> None:
 
 
 def test_parse_document_returns_none_when_trigger_fails() -> None:
-    fake = _FakeHttpClient().script(
+    fake = FakeHttpClient().script(
         "POST",
         f"/datasets/{DS}/documents/parse",
-        [_Response({"code": 100, "message": "you don't own the dataset"})],
+        [FakeResponse({"code": 100, "message": "you don't own the dataset"})],
     )
     idx = _make_index(fake)
 
@@ -282,7 +236,7 @@ def test_list_documents_normalizes_page() -> None:
             ],
         },
     }
-    fake = _FakeHttpClient().script("GET", f"/datasets/{DS}/documents", [_Response(payload)])
+    fake = FakeHttpClient().script("GET", f"/datasets/{DS}/documents", [FakeResponse(payload)])
     idx = _make_index(fake)
 
     result = idx.list_documents(DS)
@@ -312,7 +266,7 @@ def test_list_documents_normalizes_page() -> None:
 
 def test_list_documents_honours_page_size() -> None:
     payload = {"code": 0, "data": {"total": 0, "docs": []}}
-    fake = _FakeHttpClient().script("GET", f"/datasets/{DS}/documents", [_Response(payload)])
+    fake = FakeHttpClient().script("GET", f"/datasets/{DS}/documents", [FakeResponse(payload)])
     idx = _make_index(fake)
 
     result = idx.list_documents(DS, page=2, page_size=10)
@@ -323,10 +277,10 @@ def test_list_documents_honours_page_size() -> None:
 
 
 def test_list_documents_returns_none_on_error() -> None:
-    fake = _FakeHttpClient().script(
+    fake = FakeHttpClient().script(
         "GET",
         f"/datasets/{DS}/documents",
-        [_Response({"code": 100, "message": "nope"})],
+        [FakeResponse({"code": 100, "message": "nope"})],
     )
     idx = _make_index(fake)
     assert idx.list_documents(DS) is None
@@ -383,9 +337,9 @@ def test_list_corpus_documents_looks_up_dataset_and_paginates() -> None:
         },
     }
     fake = (
-        _FakeHttpClient()
-        .script("GET", "/datasets", [_Response(found)])
-        .script("GET", f"/datasets/{DS}/documents", [_Response(page1), _Response(page2)])
+        FakeHttpClient()
+        .script("GET", "/datasets", [FakeResponse(found)])
+        .script("GET", f"/datasets/{DS}/documents", [FakeResponse(page1), FakeResponse(page2)])
     )
     idx = _make_index(fake)
 
@@ -423,9 +377,9 @@ def test_list_corpus_documents_leaves_seconds_values_untouched() -> None:
         },
     }
     fake = (
-        _FakeHttpClient()
-        .script("GET", "/datasets", [_Response(found)])
-        .script("GET", f"/datasets/{DS}/documents", [_Response(page)])
+        FakeHttpClient()
+        .script("GET", "/datasets", [FakeResponse(found)])
+        .script("GET", f"/datasets/{DS}/documents", [FakeResponse(page)])
     )
     idx = _make_index(fake)
 
@@ -435,7 +389,7 @@ def test_list_corpus_documents_leaves_seconds_values_untouched() -> None:
 
 
 def test_list_corpus_documents_returns_none_when_dataset_absent() -> None:
-    fake = _FakeHttpClient().script("GET", "/datasets", [_Response({"code": 0, "data": []})])
+    fake = FakeHttpClient().script("GET", "/datasets", [FakeResponse({"code": 0, "data": []})])
     idx = _make_index(fake)
 
     assert idx.list_corpus_documents(_TENANT) is None
@@ -447,9 +401,9 @@ def test_list_corpus_documents_caches_dataset_lookup() -> None:
     found = {"code": 0, "data": [{"id": DS, "name": f"agent-memory::{_TENANT}"}]}
     empty = {"code": 0, "data": {"total": 0, "docs": []}}
     fake = (
-        _FakeHttpClient()
-        .script("GET", "/datasets", [_Response(found)])
-        .script("GET", f"/datasets/{DS}/documents", [_Response(empty), _Response(empty)])
+        FakeHttpClient()
+        .script("GET", "/datasets", [FakeResponse(found)])
+        .script("GET", f"/datasets/{DS}/documents", [FakeResponse(empty), FakeResponse(empty)])
     )
     idx = _make_index(fake)
 
@@ -466,17 +420,17 @@ def test_list_corpus_documents_caches_dataset_lookup() -> None:
 def test_list_corpus_documents_returns_none_on_error() -> None:
     found = {"code": 0, "data": [{"id": DS, "name": f"agent-memory::{_TENANT}"}]}
     fake = (
-        _FakeHttpClient()
-        .script("GET", "/datasets", [_Response(found)])
-        .script("GET", f"/datasets/{DS}/documents", [_Response({"code": 100, "message": "nope"})])
+        FakeHttpClient()
+        .script("GET", "/datasets", [FakeResponse(found)])
+        .script("GET", f"/datasets/{DS}/documents", [FakeResponse({"code": 100, "message": "nope"})])
     )
     idx = _make_index(fake)
     assert idx.list_corpus_documents(_TENANT) is None
 
 
 def test_delete_corpus_document_deletes_by_id() -> None:
-    fake = _FakeHttpClient().script(
-        "DELETE", f"/datasets/{DS}/documents", [_Response({"code": 0})]
+    fake = FakeHttpClient().script(
+        "DELETE", f"/datasets/{DS}/documents", [FakeResponse({"code": 0})]
     )
     idx = _make_index(fake)
 
@@ -488,20 +442,20 @@ def test_delete_corpus_document_deletes_by_id() -> None:
 
 
 def test_delete_corpus_document_treats_already_gone_as_success() -> None:
-    fake = _FakeHttpClient().script(
+    fake = FakeHttpClient().script(
         "DELETE",
         f"/datasets/{DS}/documents",
-        [_Response({"code": 100, "message": "you don't own the document"})],
+        [FakeResponse({"code": 100, "message": "you don't own the document"})],
     )
     idx = _make_index(fake)
     assert idx.delete_corpus_document(DS, "doc-gone") is True
 
 
 def test_delete_corpus_document_returns_false_on_error() -> None:
-    fake = _FakeHttpClient().script(
+    fake = FakeHttpClient().script(
         "DELETE",
         f"/datasets/{DS}/documents",
-        [_Response({"code": 102, "message": "boom"})],
+        [FakeResponse({"code": 102, "message": "boom"})],
     )
     idx = _make_index(fake)
     assert idx.delete_corpus_document(DS, "doc-x") is False

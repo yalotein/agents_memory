@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import binascii
-import os
 from typing import TYPE_CHECKING, Any
 
 from extensions.auth.apikey import Identity
@@ -264,9 +263,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
-        ragflow_key = os.environ.get("RAGFLOW_API_KEY")
-        ragflow_base = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380")
-
         def _work(ident: Identity) -> dict[str, Any]:
             # Unconfigured: the honest degraded envelope — the same contract as
             # search_memory — never fabricated MOCK-DOC results. A caller must
@@ -280,51 +276,32 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             ds_id = _corpus_bound_dataset(deps.index, ident, dataset_id)
             if ds_id is None:
                 return {"query": query, **_corpus_dataset_unavailable(), "results": []}
-
-            try:
-                import httpx
-
-                resp = httpx.post(
-                    f"{ragflow_base}/api/v1/retrieval",
-                    headers={"Authorization": f"Bearer {ragflow_key}"},
-                    json={
-                        "dataset_ids": [ds_id],
-                        "question": query,
-                        "page_size": top_k,
-                        "similarity_threshold": 0.0,
-                    },
-                    timeout=60,
-                )
-                resp.raise_for_status()
-                data = resp.json().get("data") or {}
-                chunks = data.get("chunks") or []
-                return {
-                    "query": query,
-                    "source": "ragflow_corpus",
-                    "results": [
-                        {
-                            "rank": i + 1,
-                            "source_ref": c.get("document_keyword") or c.get("docnm_kwd", ""),
-                            # Trace-back refs: corpus documents are NOT scoped
-                            # memory — they honestly carry no namespace /
-                            # thread_id — but the chunk knows its corpus
-                            # document and dataset, so a hit resolves through
-                            # `corpus_documents`.
-                            "document_id": c.get("document_id") or c.get("doc_id", ""),
-                            "dataset_id": c.get("dataset_id") or c.get("kb_id") or ds_id,
-                            "snippet": (c.get("content") or "")[:400],
-                            "score": c.get("similarity", 0.0),
-                        }
-                        for i, c in enumerate(chunks[:top_k])
-                    ],
-                }
-            except Exception as exc:
+            found = deps.index.search_corpus(ident.tenant, query, top_k=top_k)
+            if found.get("degraded"):
                 return {
                     "query": query,
                     "source": "ragflow_corpus",
                     "degraded": True,
-                    "reason": f"ragflow_retrieval_failed: {type(exc).__name__}: {exc}",
+                    "reason": found.get("reason", "ragflow_corpus_retrieval_failed"),
                     "results": [],
                 }
+            # Corpus documents are NOT scoped memory — they honestly carry no
+            # namespace / thread_id — but each hit resolves through
+            # `corpus_documents` by its document_id and dataset_id.
+            return {
+                "query": query,
+                "source": "ragflow_corpus",
+                "results": [
+                    {
+                        "rank": i + 1,
+                        "source_ref": h["source_ref"],
+                        "document_id": h["document_id"],
+                        "dataset_id": h["dataset_id"],
+                        "snippet": h["content"][:400],
+                        "score": h["score"],
+                    }
+                    for i, h in enumerate(found["results"])
+                ],
+            }
 
         return _guard(deps.resolver, _work, keyring=deps.keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)

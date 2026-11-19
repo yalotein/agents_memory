@@ -32,8 +32,10 @@ Rules:
   ownership-404 shape) and is never probed against RAGFlow, so it leaks
   nothing. An omitted (or empty) `dataset_id` simply resolves to the
   identity's own tenant dataset.
-- The corpus tools speak to RAGFlow through the plain httpx REST path; the repo venv ships
-  no `ragflow_sdk`.
+- The corpus tools and `search_corpus` speak to RAGFlow through the one `httpx.Client`
+  that `RagflowIndex` holds; there is no `ragflow_sdk` path. `search_corpus` drops memory
+  projections (documents carrying `wedge_tenant`/`event_id` metadata), so only uploaded
+  files come back.
 
 ## Tool contracts
 
