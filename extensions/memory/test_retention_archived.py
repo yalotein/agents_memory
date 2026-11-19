@@ -16,10 +16,10 @@ import sqlalchemy as sa
 
 from extensions.memory import retention, scope_datasets, team_lifecycle
 from extensions.memory.test_retention import _seed_memory
+from extensions.memory.test_retention_annotations import _annotation
 from extensions.memory.test_retention_corpus import (
     OWNER,
     CorpusStubIndex,
-    _annotation,
     _doc,
     _fresh_epoch,
     _seed_team,
