@@ -1,7 +1,8 @@
-"""Tenant-scoped persistent document annotations.
+"""Tenant-scoped persistent document annotations; Postgres is their only owner.
 
-The caller supplies an already-authenticated identity and a dataset id that the
-MCP server has resolved against that identity's bound corpus. Team annotations
+Create takes a dataset id the MCP server has verified against RAGFlow; each row
+keeps it as information only. List and delete are scoped by tenant alone, so
+they work while RAGFlow is down and survive a dataset rebind. Team annotations
 are visible to every current team member; private annotations remain author-only.
 """
 
@@ -243,13 +244,14 @@ def list_annotations(
     conn: sa.Connection,
     identity: Identity,
     *,
-    dataset_id: str,
-    document_id: str,
+    document_id: str | None = None,
     limit: int = 100,
 ) -> dict[str, Any]:
-    """List team-visible and caller-authored private annotations in this scope."""
-    dataset = _required_text(dataset_id, "dataset_id", 256)
-    doc = _required_text(document_id, "document_id", MAX_DOCUMENT_ID)
+    """List team-visible and caller-authored private annotations in this tenant.
+
+    ``document_id`` narrows to one document; without it every visible row is listed.
+    """
+    doc = None if document_id is None else _required_text(document_id, "document_id", MAX_DOCUMENT_ID)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
         raise MemoryError(
             "limit must be between 1 and 500",
@@ -263,8 +265,7 @@ def list_annotations(
                    quote, body, locator, visibility, created_at, updated_at
             FROM {SCHEMA}.document_annotations
             WHERE tenant = :tenant
-              AND dataset_id = :dataset_id
-              AND document_id = :document_id
+              AND (CAST(:document_id AS text) IS NULL OR document_id = :document_id)
               AND (visibility = 'team' OR author_user_id = :author_user_id)
             ORDER BY created_at DESC, annotation_id
             LIMIT :limit
@@ -273,13 +274,11 @@ def list_annotations(
         {
             "tenant": identity.tenant,
             "author_user_id": identity.user,
-            "dataset_id": dataset,
             "document_id": doc,
             "limit": limit,
         },
     ).all()
     return {
-        "dataset_id": dataset,
         "document_id": doc,
         "annotations": [
             {

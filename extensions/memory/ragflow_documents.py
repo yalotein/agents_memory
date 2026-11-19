@@ -204,6 +204,22 @@ class DocumentOps:
             return None
         return docs[0]
 
+    def document_exists(self, dataset_id: str, document_id: str) -> bool | None:
+        """``True``/``False`` when RAGFlow answered; ``None`` when it could not be asked."""
+        try:
+            resp = self._client.get(f"/datasets/{dataset_id}/documents", params={"id": document_id})
+            resp.raise_for_status()
+            data = resp.json()
+            if data.get("code") == 0:
+                return bool((data.get("data") or {}).get("docs"))
+            msg = data.get("message", "")
+            if "don't own" in msg or "not own" in msg:
+                return False
+            raise RuntimeError(msg or "document lookup failed")
+        except Exception as exc:
+            logger.warning("document_exists(%r, %r) failed: %s", dataset_id, document_id, exc)
+            return None
+
     def list_documents(
         self, dataset_id: str, *, page: int = 1, page_size: int = 30
     ) -> dict[str, Any] | None:

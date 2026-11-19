@@ -301,6 +301,7 @@ def test_noop_corpus_methods_degrade_to_none(monkeypatch: pytest.MonkeyPatch) ->
     assert idx.list_documents(DS) is None
     assert idx.list_corpus_documents("team_abc") is None
     assert idx.delete_corpus_document(DS, "doc-1") is False
+    assert idx.document_exists(DS, "doc-1") is None
 
 
 # ---------------------------------------------------------------------------
@@ -440,3 +441,22 @@ def test_delete_corpus_document_returns_false_on_error() -> None:
     )
     idx = _make_index(fake)
     assert idx.delete_corpus_document(DS, "doc-x") is False
+
+
+def test_document_exists_tristate() -> None:
+    path = f"/datasets/{DS}/documents"
+    fake = FakeHttpClient().script(
+        "GET",
+        path,
+        [
+            FakeResponse({"code": 0, "data": {"docs": [{"id": "doc-1"}], "total": 1}}),
+            FakeResponse({"code": 0, "data": {"docs": [], "total": 0}}),
+            FakeResponse({"code": 102, "message": "You don't own the document doc-x."}),
+            FakeResponse({}, status_code=503),
+            FakeResponse({"code": 100, "message": "boom"}),
+        ],
+    )
+    idx = _make_index(fake)
+    got = [idx.document_exists(DS, d) for d in ("doc-1", "doc-2", "doc-x", "doc-3", "doc-4")]
+    assert got == [True, False, False, None, None]
+    assert fake.calls[0][2].get("params") == {"id": "doc-1"}

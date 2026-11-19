@@ -76,6 +76,9 @@ class _NoOpRagflowIndex:
         logger.debug("NoOpRagflowIndex.list_documents(%r) — skipped", dataset_id)
         return None
 
+    def document_exists(self, dataset_id: str, document_id: str) -> None:
+        logger.debug("NoOpRagflowIndex.document_exists(%r, %r) — skipped", dataset_id, document_id)
+
     def list_corpus_documents(self, tenant: str) -> dict[str, Any] | None:
         logger.debug("NoOpRagflowIndex.list_corpus_documents(%r) — skipped", tenant)
         return None

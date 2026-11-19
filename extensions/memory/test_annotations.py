@@ -1,4 +1,4 @@
-"""annotations.py on real Postgres: visibility, author-only delete, tenant and dataset scope."""
+"""annotations.py on real Postgres: visibility, author-only delete, tenant scope (no dataset filter)."""
 
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ def _create(conn, ident, **kw):
     return annotations.create_annotation(conn, ident, dataset_id=DS, document_id=DOC, body="b", **kw)
 
 
-def _ids(conn, ident, dataset_id=DS):
-    listed = annotations.list_annotations(conn, ident, dataset_id=dataset_id, document_id=DOC)
+def _ids(conn, ident, document_id=DOC):
+    listed = annotations.list_annotations(conn, ident, document_id=document_id)
     return [a["annotation_id"] for a in listed["annotations"]]
 
 
@@ -93,9 +93,15 @@ def test_other_team_never_sees_annotation(conn, team):
 
 
 @requires_db
-def test_list_is_scoped_to_dataset_id(conn, team):
-    _create(conn, Identity(team, "u_ann_a"))
-    assert _ids(conn, Identity(team, "u_ann_a"), dataset_id="ds-other") == []
+def test_list_ignores_dataset_id_and_filters_document(conn, team):
+    author = Identity(team, "u_ann_a")
+    old = annotations.create_annotation(conn, author, dataset_id="ds-old", document_id=DOC, body="b")
+    new = _create(conn, author)
+    other = annotations.create_annotation(conn, author, dataset_id=DS, document_id="doc-2", body="b")
+    assert sorted(_ids(conn, author)) == sorted([old["annotation_id"], new["annotation_id"]])
+    listed = annotations.list_annotations(conn, author)
+    assert listed["document_id"] is None and "dataset_id" not in listed
+    assert len(listed["annotations"]) == 3 and other["annotation_id"] in _ids(conn, author, None)
 
 
 def test_personal_scope_rejects_team_visibility():
