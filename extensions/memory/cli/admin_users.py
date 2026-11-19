@@ -1,4 +1,4 @@
-"""``am admin users``: operator account admin over the host DSN (0014, P3-10).
+"""``am admin users`` and ``am accounts link``: operator account admin over the host DSN (0014, P3-10, P3-11).
 
 Local only (``AGENTS_MEMORY_DSN`` through :func:`.local._local_store`), never
 over HTTP. With ``--password-stdin`` the password is the first stdin line,
@@ -13,7 +13,7 @@ import getpass
 import sys
 from typing import Any
 
-from .. import accounts
+from .. import accounts, auth_links, mail
 from .local import _local_store
 from .printers import _EXIT_BAD_REQUEST, _print_json
 
@@ -109,6 +109,34 @@ def _cmd_reset_password(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_accounts_link(args: argparse.Namespace) -> int:
+    try:
+        with _local_store() as conn:
+            link = auth_links.operator_link(conn, email=args.email, purpose=args.purpose, lang=args.lang)
+    except accounts.AccountNotFound:
+        return _fail("account not found (or disabled; magic links need an active account)")
+    except auth_links.RateLimited as exc:
+        return _fail(f"rate limited; retry after {exc.retry_after}s")
+    except (mail.MailSendError, ValueError) as exc:  # ValueError: a malformed email
+        return _fail(str(exc))
+    print(link if link is not None else f"Sent the {args.purpose} link to {args.email}.")
+    return 0
+
+
+def _add_accounts_parser(sub: Any, common: argparse.ArgumentParser) -> None:
+    acc = sub.add_parser("accounts", parents=[common], help="Operator one-time links over AGENTS_MEMORY_DSN.")
+    acc_sub = acc.add_subparsers(dest="accounts_command")
+    link = acc_sub.add_parser(
+        "link", parents=[common],
+        help="Mail a one-time link, or print it once when MAIL_BACKEND is none.",
+    )
+    link.add_argument("email", help="The account's email.")
+    link.add_argument("--purpose", required=True, choices=sorted(auth_links.TTL_MINUTES))
+    link.add_argument("--lang", default="en", help="Mail language: en or zh.")
+    link.add_argument("--local", action="store_true", help="Use AGENTS_MEMORY_DSN (the only mode).")
+    link.set_defaults(func=_cmd_accounts_link)
+
+
 def _who(parser: argparse.ArgumentParser) -> None:
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--email", default=None, help="The account's email.")
@@ -147,3 +175,4 @@ def _add_admin_users_parser(sub: Any, common: argparse.ArgumentParser) -> None:
     reset.add_argument("--password-stdin", action="store_true", help="Read the password from the first stdin line.")
     reset.add_argument("--json", action="store_true", help="Print raw JSON.")
     reset.set_defaults(func=_cmd_reset_password)
+    _add_accounts_parser(sub, common)

@@ -1,0 +1,8 @@
+Subject: 重置您的 agents-memory 密码
+
+请使用以下链接设置新的 agents-memory 密码：
+
+$link
+
+该链接仅可使用一次，$minutes 分钟后失效。
+如果您没有请求重置密码，请忽略此邮件，您的密码不会改变。

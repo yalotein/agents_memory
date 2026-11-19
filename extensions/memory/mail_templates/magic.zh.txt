@@ -1,0 +1,8 @@
+Subject: 您的 agents-memory 登录链接
+
+请使用以下链接登录 agents-memory：
+
+$link
+
+该链接仅可使用一次，$minutes 分钟后失效。
+如果您没有请求登录，请忽略此邮件。
