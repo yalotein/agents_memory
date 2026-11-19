@@ -27,7 +27,7 @@ executes these splits. `wc -l` re-measured 2026-11-20 on `rescue/2026-11-19` (Ph
 | `extensions/custom_services/langchain_agent/unified_cache.py` | — | **deleted** (763 at 0e8de3a) | done: unwired dead code removed | P1-5 |
 | `extensions/memory/server.py` | 1398 | **237** (1757 at 0e8de3a) | done: split into `server_auth.py` (334) and the `server_tools_*.py` registrars: investigations (403), memory (252), documents (330), annotations (149), workspaces (201) | P2-1 |
 | `extensions/memory/repo.py` | 1869 | **66** (2014 at 0e8de3a) | done: `MemoryRepo` facade over mixins in `repo_models.py` (233), `repo_index.py` (165), `repo_base.py` (243), `repo_investigations.py` (353), `repo_reads.py` (406), `repo_redact.py` (170), `repo_documents.py` (67), `repo_memories.py` (465); the engine-factory clause is closed: `from_url` builds its engine with `db.create_engine` | P2-2 |
-| `extensions/memory/cli.py` | 1747 | **1863** | open | P2-3 |
+| `extensions/memory/cli.py` | 1747 | **deleted** (1863 at 0e8de3a) | done: moved into the `cli/` package: `__init__.py` (125, `main` + re-exports), `__main__.py` (5), `tree.py` (435), `repo_verbs.py` (251), `auth.py` (410), `local.py` (359), `remote.py` (216), `printers.py` (178); `_local_store` now opens its connection through `_local_engine`, the only engine builder | P2-3 |
 | `extensions/custom_services/langchain_agent/rate_limit.py` | — | **889** | open | P2-4 |
 | `extensions/custom_services/langchain_agent/tracing.py` | — | **674** | open | P2-4 |
 | `extensions/memory/ragflow_index.py` | — | **975** | open | P3-1 |

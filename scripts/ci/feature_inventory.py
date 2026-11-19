@@ -165,7 +165,7 @@ def cli_inventory() -> list[dict]:
                 entry(
                     "cli",
                     command,
-                    "extensions/memory/cli.py",
+                    "extensions/memory/cli/tree.py",
                     "Postgres; authenticated HTTP for account broker; remote transport to verify",
                 )
             )

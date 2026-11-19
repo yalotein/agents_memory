@@ -19,8 +19,11 @@ bootstrap path), so each one deletes its key rows in a ``finally`` block.
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
+import subprocess
+import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -53,6 +56,27 @@ _DEAD_URL = "postgresql+psycopg://am_app:nopass@127.0.0.1:1/postgres"
 # printed line (TEAM_ID_RE itself is ^$-anchored and only matches whole ids).
 _TEAM_ID_SEARCH = re.compile(r"team_[0-9a-f]{32}")
 
+
+
+def test_cli_is_a_package_of_bounded_modules():
+    pkg = Path(cli.__file__).parent
+    assert Path(cli.__file__).name == "__init__.py"
+    for path in pkg.glob("*.py"):
+        assert len(path.read_text().splitlines()) <= 500, path.name
+    from extensions.memory.cli import local
+
+    src = inspect.getsource(local._local_store.__wrapped__)
+    assert "_local_engine()" in src and "create_engine" not in src
+
+
+def test_module_main_prints_help():
+    r = subprocess.run(
+        [sys.executable, "-m", "extensions.memory.cli", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert r.returncode == 0 and r.stdout.startswith("usage: am")
 
 @pytest.fixture(scope="module")
 def engine() -> sa.Engine:
@@ -376,13 +400,13 @@ def test_recall_window_delegates_to_repo_parse_time_window(
     """Window validation happens at the CLI seam via repo._parse_time_window,
     even when the repo verb itself is stubbed out."""
     calls: list = []
-    real_parse = cli._parse_time_window
+    real_parse = cli.repo_verbs._parse_time_window
 
     def spy(since, until):
         calls.append((since, until))
         return real_parse(since, until)
 
-    monkeypatch.setattr(cli, "_parse_time_window", spy)
+    monkeypatch.setattr(cli.repo_verbs, "_parse_time_window", spy)
     repo = MemoryRepo.bound(conn)
     monkeypatch.setattr(cli, "_repo_from_env", lambda: repo)
     monkeypatch.setattr(
@@ -980,13 +1004,13 @@ def test_remember_routes_scope_construction_through_scope_for(
     """The CLI's inline ``Scope(...)`` sites route through the one shared
     builder (design §4.4), which derives ``shared`` from the identity."""
     calls: list[tuple[object, str, str]] = []
-    real = cli.scope_for
+    real = cli.repo_verbs.scope_for
 
     def recording(identity: object, namespace: str, thread_id: str) -> Scope:
         calls.append((identity, namespace, thread_id))
         return real(identity, namespace, thread_id)
 
-    monkeypatch.setattr(cli, "scope_for", recording)
+    monkeypatch.setattr(cli.repo_verbs, "scope_for", recording)
 
     code, _stdout, stderr = _run(
         capsys,
@@ -1232,7 +1256,7 @@ def test_keys_local_store_unavailable_when_dsn_unset(
     def _raise(_env: str):
         raise RuntimeError(f"{_env} is not set (checked environment and secrets.env).")
 
-    monkeypatch.setattr(cli, "resolve_dsn", _raise)
+    monkeypatch.setattr(cli.local, "resolve_dsn", _raise)
 
     code, stdout, stderr = _run(
         capsys, ["keys", "mint", "--local", "--identity", _LOCAL_IDENTITY]
@@ -2056,7 +2080,7 @@ def _patch_index(monkeypatch: pytest.MonkeyPatch, stub: _RecordingRetentionIndex
         def from_env() -> _RecordingRetentionIndex:
             return stub
 
-    monkeypatch.setattr(cli, "RagflowIndex", _FakeRagflowIndex)
+    monkeypatch.setattr(cli.local, "RagflowIndex", _FakeRagflowIndex)
 
 
 def _seed_expired_team_memory(
@@ -2555,7 +2579,7 @@ def test_teams_retention_cli_uses_authenticated_remote_api_by_default(
     team = f"team_{'a' * 32}"
     calls: list[tuple[str, str, dict, str | None]] = []
     monkeypatch.setattr(
-        cli,
+        cli.remote,
         "_load_credentials",
         lambda: {"orchestrator_url": "https://memory.example", "access_token": "qa-token"},
     )
@@ -2566,7 +2590,7 @@ def test_teams_retention_cli_uses_authenticated_remote_api_by_default(
             return {"team": team, "actor": "qa-owner", "retention_days": 30, "purged": 0}
         return {"team": team, "retention_days": body["days"], "set_by": "qa-owner"}
 
-    monkeypatch.setattr(cli, "_http_post", fake_post)
+    monkeypatch.setattr(cli.remote, "_http_post", fake_post)
 
     assert cli.main(["teams", "retention", "set", team, "--days", "30", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == {
@@ -2589,7 +2613,7 @@ def test_teams_admin_cli_uses_authenticated_remote_api_by_default(
     team = f"team_{'b' * 32}"
     calls: list[tuple[str, str, dict | None, str | None]] = []
     monkeypatch.setattr(
-        cli,
+        cli.remote,
         "_load_credentials",
         lambda: {"orchestrator_url": "https://memory.example", "access_token": "qa-token"},
     )
@@ -2610,9 +2634,9 @@ def test_teams_admin_cli_uses_authenticated_remote_api_by_default(
         calls.append(("DELETE", url, None, bearer))
         return {}
 
-    monkeypatch.setattr(cli, "_http_post", fake_post)
-    monkeypatch.setattr(cli, "_http_get", fake_get)
-    monkeypatch.setattr(cli, "_http_delete", fake_delete)
+    monkeypatch.setattr(cli.remote, "_http_post", fake_post)
+    monkeypatch.setattr(cli.remote, "_http_get", fake_get)
+    monkeypatch.setattr(cli.remote, "_http_delete", fake_delete)
 
     assert cli.main(["teams", "create", "--name", "QA team", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["created_by"] == "qa-owner"

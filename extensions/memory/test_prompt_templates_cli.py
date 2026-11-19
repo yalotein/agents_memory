@@ -12,7 +12,7 @@ TEMPLATE_ID = "8719c87d-80e2-4ced-86ca-f81f33c4ba6a"
 def test_prompt_template_cli_crud_uses_authenticated_api(monkeypatch, capsys):
     calls = []
     monkeypatch.setattr(
-        cli, "_remote_team_admin_context", lambda *args, **kwargs: ("https://api.test", "token")
+        cli.remote, "_remote_team_admin_context", lambda *args, **kwargs: ("https://api.test", "token")
     )
 
     def fake(method, result):
@@ -22,11 +22,11 @@ def test_prompt_template_cli_crud_uses_authenticated_api(monkeypatch, capsys):
 
         return call
 
-    monkeypatch.setattr(cli, "_http_get", fake("GET", {"templates": []}))
-    monkeypatch.setattr(cli, "_http_post", fake("POST", {"template_id": TEMPLATE_ID, "name": "QA"}))
-    monkeypatch.setattr(cli, "_http_put", fake("PUT", {"template_id": TEMPLATE_ID, "name": "QA2"}))
+    monkeypatch.setattr(cli.remote, "_http_get", fake("GET", {"templates": []}))
+    monkeypatch.setattr(cli.remote, "_http_post", fake("POST", {"template_id": TEMPLATE_ID, "name": "QA"}))
+    monkeypatch.setattr(cli.remote, "_http_put", fake("PUT", {"template_id": TEMPLATE_ID, "name": "QA2"}))
     monkeypatch.setattr(
-        cli, "_http_delete", fake("DELETE", {"template_id": TEMPLATE_ID, "deleted": True})
+        cli.remote, "_http_delete", fake("DELETE", {"template_id": TEMPLATE_ID, "deleted": True})
     )
 
     assert cli.main(["prompts", "list", "--json"]) == 0
@@ -53,10 +53,10 @@ def test_prompt_template_cli_crud_uses_authenticated_api(monkeypatch, capsys):
 
 def test_prompt_template_cli_rejects_non_uuid_before_http(monkeypatch, capsys):
     monkeypatch.setattr(
-        cli, "_remote_team_admin_context", lambda *args, **kwargs: ("https://api.test", "token")
+        cli.remote, "_remote_team_admin_context", lambda *args, **kwargs: ("https://api.test", "token")
     )
     monkeypatch.setattr(
-        cli, "_http_delete", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError())
+        cli.remote, "_http_delete", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError())
     )
 
     assert cli.main(["prompts", "delete", "bad-id"]) != 0
