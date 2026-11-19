@@ -87,3 +87,83 @@ def test_language_patch_is_local(entered):
     assert len(entered.ragflow_calls) == n
     r = entered.client.patch("/api/v1/users/me", json={"nickname": "x"}, headers={"Origin": "http://testserver"})
     assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED" and len(entered.ragflow_calls) == n
+
+
+# P0-4: residual leaks inside allowed families.
+
+SO = {"Origin": "http://testserver"}
+
+
+def test_thumbnails_require_owned_docs(entered):
+    assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-x").status_code == 403
+    assert entered.client.get("/api/v1/thumbnails?doc_ids[]=doc-a&doc_ids[]=doc-x").status_code == 403
+    assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-a&doc_ids=doc-x").status_code == 403
+    assert entered.client.get("/api/v1/thumbnails").status_code == 403
+    assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-a").status_code == 200
+
+
+def test_retrieval_rejects_foreign_ids(entered):
+    c = entered.client
+    assert c.post("/api/v1/datasets/search", json={"question": "q", "search_id": "foreign"}, headers=SO).status_code == 403
+    assert c.post("/api/v1/retrieval", json={"question": "q", "chat_id": "foreign"}, headers=SO).status_code == 403
+    assert c.post("/api/v1/chat/mindmap", json={"question": "q", "kb_ids": ["ds-other"]}, headers=SO).status_code == 403
+    assert c.post("/api/v1/datasets/ds-other/search", json={"question": "q"}, headers=SO).status_code == 403
+    assert c.post("/api/v1/datasets/search", json={"question": "q", "x": {"kb_id": "ds-other"}}, headers=SO).status_code == 403
+
+
+def test_retrieval_pins_session_dataset(entered):
+    assert entered.client.post("/api/v1/chat/mindmap", json={"question": "q", "kb_ids": []}, headers=SO).status_code == 200
+    assert json.loads(entered.ragflow_calls[-1].content)["kb_ids"] == ["ds-a"]
+    assert entered.client.post("/api/v1/retrieval", json={"question": "q"}, headers=SO).status_code == 200
+    assert json.loads(entered.ragflow_calls[-1].content)["dataset_ids"] == ["ds-a"]
+    assert entered.client.post("/api/v1/datasets/ds-a/search", json={"question": "q"}, headers=SO).status_code == 200
+
+
+def test_search_completion_nested_kb_ids_pinned(entered_with_owned_search):
+    c = entered_with_owned_search.client
+    r = c.post("/api/v1/searches/s-a/completion",
+               json={"question": "q", "kb_ids": ["ds-other"], "search_config": {"kb_ids": ["ds-a"]}}, headers=SO)
+    assert r.status_code == 403
+    r = c.post("/api/v1/searches/s-a/completion", json={"question": "q", "kb_ids": ["ds-a"]}, headers=SO)
+    assert r.status_code == 200
+    r = c.post("/api/v1/chat/mindmap", json={"question": "q", "kb_ids": ["ds-a"], "search_id": "s-a"}, headers=SO)
+    assert r.status_code == 200
+
+
+def test_dataset_put_drops_name_and_permission(entered):
+    entered.client.put("/api/v1/datasets/ds-a", json={"name": "T", "permission": "team", "description": "d"}, headers=SO)
+    assert json.loads(entered.ragflow_calls[-1].content) == {"description": "d"}
+    assert entered.client.put("/api/v1/datasets/ds-a", json=["x"], headers=SO).status_code == 400
+
+
+def test_web_crawl_upload_denied(entered):
+    for query in ("type=web", "type=WEB", "type=local&type=web"):
+        r = entered.client.post(f"/api/v1/datasets/ds-a/documents?{query}", data={"url": "http://10.0.0.1"}, headers=SO)
+        assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
+
+
+@pytest.mark.parametrize("method,path", [("GET", "/api/v1/datasets/ds-a/documents/"), ("GET", "/api/v1/Datasets/ds-a"),
+    ("HEAD", "/api/v1/datasets"), ("OPTIONS", "/api/v1/datasets/ds-a")])
+def test_variants_denied(entered, method, path):
+    assert entered.client.request(method, path, headers=SO).status_code == 403
+
+
+@pytest.mark.parametrize("query", ["id=ds-a&id=ds-other", "id[]=ds-other", "id=ds-a&id[]=ds-other"])
+def test_repeated_dataset_id_is_pinned(entered, query):
+    entered.client.get(f"/api/v1/datasets?{query}")
+    params = entered.ragflow_calls[-1].url.params
+    assert params.get_list("id") in ([], ["ds-a"]) and params.get_list("id[]") == []
+
+
+@pytest.mark.parametrize("extra", [{"kb_ids": ["ds-other"]}, {"meta": {"kb_id": "ds-other"}},
+                                   {"search_config": {"kb_ids": ["ds-other"]}}])
+def test_nested_dataset_ids_in_chat_body_denied(entered, extra):
+    n = len(entered.ragflow_calls)
+    assert entered.client.post("/api/v1/chats", json={"name": "c", **extra}, headers=SO).status_code == 403
+    assert len(entered.ragflow_calls) == n
+
+
+def test_referenced_dataset_ids_collects_nested_keys():
+    from extensions.custom_services.langchain_agent.gateway.datasets import referenced_dataset_ids
+    body = {"kb_ids": ["a"], "x": [{"dataset_id": "b"}, {"meta": {"kb_id": "c", "dataset_ids": ["d", 1]}}]}
+    assert referenced_dataset_ids(body) == {"a", "b", "c", "d", "<non-string dataset_ids>"}

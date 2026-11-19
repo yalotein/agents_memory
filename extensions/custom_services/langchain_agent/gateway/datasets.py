@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
 
 from fastapi import HTTPException, Request
+
+from .policy import DENY_MESSAGE, RETRIEVAL_PIN_FIELDS, ScopeResult, ragflow_error
+
+DATASET_ID_KEYS = frozenset({"kb_ids", "dataset_ids", "kb_id", "dataset_id"})
 
 
 def _workspace_dataset_query_params(query_params, dataset_id: str) -> dict[str, str]:
@@ -22,14 +27,14 @@ def _workspace_dataset_query_params(query_params, dataset_id: str) -> dict[str, 
     return query
 
 
-def _workspace_retrieval_body(payload: dict, dataset_id: str) -> dict | None:
-    dataset_ids = payload.get("dataset_ids")
+def _workspace_retrieval_body(payload: dict, dataset_id: str, field: str = "dataset_ids") -> dict | None:
+    dataset_ids = payload.get(field)
     if dataset_ids is not None and (
         not isinstance(dataset_ids, list)
         or any(str(value) != dataset_id for value in dataset_ids)
     ):
         return None
-    payload["dataset_ids"] = [dataset_id]
+    payload[field] = [dataset_id]
     return payload
 
 
@@ -100,21 +105,111 @@ async def scoped_document_ingest(state, request: Request, dataset_id: str) -> bo
     return all(doc_id in owned_document_ids for doc_id in doc_ids)
 
 
-async def scoped_dataset_request(state, path: str, method: str, dataset_id: str) -> bool:
-    api_path = "/" + path.removeprefix("api/v1/")
+def referenced_dataset_ids(body: object) -> set[str]:
+    """String values of `kb_ids`, `dataset_ids`, `kb_id` and `dataset_id` at any depth."""
+    found: set[str] = set()
+    stack = [body]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+        elif isinstance(node, dict):
+            for key, value in node.items():
+                if key in DATASET_ID_KEYS:
+                    for item in value if isinstance(value, list) else [value]:
+                        if isinstance(item, str):
+                            found.update([item] if item else [])
+                        elif item is not None:
+                            found.add(f"<non-string {key}>")  # fails any subset check closed
+                stack.append(value)
+    return found
+
+
+def _query_values(request: Request, key: str) -> list[str]:
+    """Every value of a repeated key, plain and bracketed (`key=` and `key[]=`)."""
+    return request.query_params.getlist(key) + request.query_params.getlist(f"{key}[]")
+
+
+async def json_body(request: Request):
+    """The parsed JSON body, or ``None`` when there is no valid JSON body."""
+    try:
+        return await request.json()
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+async def authorize_dataset(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
+    dataset_id = session["dataset_id"]
+    api_path = match.string
     if api_path == "/datasets":
-        return method == "GET"
-    match = re.match(r"^/(?:datasets|chunks)/([^/]+)(?:/|$)", api_path)
-    if match and match.group(1) == dataset_id:
-        # A workspace member may manage dataset contents, but cannot
-        # delete the workspace's dataset itself.
-        return not (api_path == f"/datasets/{dataset_id}" and method == "DELETE")
-    doc_match = re.match(r"^/documents/([^/]+)(?:/(preview))?$", api_path)
-    if doc_match and method == "GET":
-        document_ids, _ = await dataset_document_ids(state, dataset_id)
-        return doc_match.group(1) in document_ids
-    image_match = re.match(r"^/documents/images/([^/]+)$", api_path)
-    if image_match and method == "GET":
-        _, image_ids = await dataset_document_ids(state, dataset_id)
-        return image_match.group(1) in image_ids
-    return False
+        query = {k: v for k, v in request.query_params.items() if not k.endswith("[]")}
+        return ScopeResult(True, query=_workspace_dataset_query_params(query, dataset_id))
+    if api_path in {"/datasets/tags/aggregation", "/datasets/metadata/flattened"}:
+        requested = ",".join(_query_values(request, "dataset_ids"))
+        query = {k: v for k, v in request.query_params.items() if not k.endswith("[]")}
+        query = _workspace_dataset_ids_query({**query, "dataset_ids": requested}, dataset_id)
+        return ScopeResult(query is not None, query=query)
+    if match.group("dataset_id") != dataset_id:
+        return ScopeResult(False)
+    if request.method == "PUT" and api_path == f"/datasets/{dataset_id}":
+        body = await json_body(request)
+        if not isinstance(body, dict):
+            raise HTTPException(status_code=400, detail="Expected a JSON object")
+        # The name binds the dataset to its workspace; permission would share it outside.
+        body = {k: v for k, v in body.items() if k not in {"name", "permission"}}
+        return ScopeResult(True, body=json.dumps(body).encode("utf-8"))
+    if (
+        request.method == "POST"
+        and api_path == f"/datasets/{dataset_id}/documents"
+        and any(value.strip().lower() == "web" for value in _query_values(request, "type"))
+    ):
+        # `type=web` makes RAGFlow fetch an arbitrary URL server-side (SSRF).
+        return ScopeResult(False, response=ragflow_error(request, 403, "ROUTE_NOT_ALLOWED", DENY_MESSAGE))
+    return ScopeResult(True)
+
+
+async def authorize_owned_doc(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
+    dataset_id = session["dataset_id"]
+    api_path = match.string
+    if api_path == "/documents/ingest":
+        return ScopeResult(await scoped_document_ingest(state, request, dataset_id))
+    document_ids, image_ids = await dataset_document_ids(state, dataset_id)
+    if api_path == "/thumbnails":
+        requested = set(_query_values(request, "doc_ids"))
+        return ScopeResult(bool(requested) and requested <= document_ids)
+    if "image_id" in match.groupdict():
+        return ScopeResult(match.group("image_id") in image_ids)
+    return ScopeResult(match.group("doc_id") in document_ids)
+
+
+async def authorize_retrieval(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
+    from .ownership import (  # local: ownership imports this module
+        accessible_dataset_ids,
+        chat_owner_marker,
+        personal_chat_details,
+        personal_search_details,
+        workspace_owner_marker,
+    )
+
+    dataset_id = session["dataset_id"]
+    if match.groupdict().get("dataset_id", dataset_id) != dataset_id:
+        return ScopeResult(False)
+    body = await json_body(request)
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=400, detail="Expected a retrieval request")
+    if not referenced_dataset_ids(body) <= {dataset_id}:
+        return ScopeResult(False)
+    search_id = body.get("search_id")
+    if search_id and not (isinstance(search_id, str) and await personal_search_details(
+        state, search_id, workspace_owner_marker("search", session["account_id"]), dataset_id
+    )):
+        return ScopeResult(False)
+    chat_id = body.get("chat_id")
+    if chat_id and not (isinstance(chat_id, str) and await personal_chat_details(
+        state, chat_id, chat_owner_marker(session["account_id"]), await accessible_dataset_ids(state, session)
+    )):
+        return ScopeResult(False)
+    field = RETRIEVAL_PIN_FIELDS.get(match.string)
+    if field and _workspace_retrieval_body(body, dataset_id, field) is None:
+        return ScopeResult(False)
+    return ScopeResult(True, body=json.dumps(body).encode("utf-8"))

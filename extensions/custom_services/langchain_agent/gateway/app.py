@@ -10,21 +10,14 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlencode
-from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
-from .datasets import (
-    _workspace_dataset_ids_query,
-    _workspace_dataset_query_params,
-    _workspace_retrieval_body,
-    scoped_dataset_request,
-    scoped_document_ingest,
-)
-from .ownership import prepare_personal_chat_request, prepare_personal_search_request
-from .policy import RouteRule, ScopeResult, api_path_for, classify
+from .datasets import authorize_dataset, authorize_owned_doc, authorize_retrieval
+from .ownership import authorize_owned_chat, authorize_owned_search
+from .policy import DENY_MESSAGE, ScopeResult, api_path_for, classify, ragflow_error
 from .proxy import HOP_HEADERS, LANGUAGE_COOKIE, PLATFORM_PATHS, _ragflow_language_code, forward
 from .sessions import (
     WORKSPACE_COOKIE,
@@ -40,28 +33,12 @@ from .sessions import (
 
 ROOT = Path(__file__).resolve().parents[4]
 GATEWAY_ERROR_CODES = {401: "NO_SESSION", 403: "OUTSIDE_WORKSPACE"}
-DENY_MESSAGE = "This RAGFlow feature is not available inside an agents-memory workspace"
 LANGUAGE_CODES = {"en": "en", "zh": "zh", "zh-Hans": "zh"}
 
 
 def _is_ragflow_path(url_path: str) -> bool:
     # lstrip: `//api/...` must reach classify (and its non-canonical deny), not the static files.
     return url_path.lstrip("/").startswith(("api/", "v1/"))
-
-
-def ragflow_error(request: Request, status: int, code: str, message: str, headers=None) -> JSONResponse:
-    """RAGFlow's axios layer reads `code`/`message`; `error` carries the stable gateway code."""
-    details = {"method": request.method, "path": api_path_for(request.url.path)}
-    return JSONResponse(
-        {
-            "code": status,
-            "message": message,
-            "data": False,
-            "error": {"code": code, "message": message, "details": details, "request_id": uuid4().hex},
-        },
-        status_code=status,
-        headers=headers,
-    )
 
 
 def _cookie_secure(request: Request) -> bool:
@@ -87,44 +64,13 @@ def set_language_cookie(response, request: Request, language: str | None) -> Non
     )
 
 
-async def authorize(state, rule: RouteRule, request: Request, session: dict, api_path: str) -> ScopeResult:
-    """Adapt one allowlisted rule's scope to the dataset, document, chat and search checks."""
-    dataset_id = session["dataset_id"]
-    method = request.method
-    path = "api/v1" + api_path  # the moved helpers take the route path without its leading slash
-    if rule.scope in {"session", "public"}:
-        return ScopeResult(True)
-    if rule.scope == "dataset":
-        if api_path == "/datasets":
-            return ScopeResult(True, query=_workspace_dataset_query_params(request.query_params, dataset_id))
-        if api_path in {"/datasets/tags/aggregation", "/datasets/metadata/flattened"}:
-            query = _workspace_dataset_ids_query(request.query_params, dataset_id)
-            return ScopeResult(query is not None, query=query)
-        return ScopeResult(await scoped_dataset_request(state, path, method, dataset_id))
-    if rule.scope == "owned_doc":
-        if api_path == "/thumbnails":
-            return ScopeResult(False)  # shortcut: denied until P0-4 pins its doc_ids
-        if api_path == "/documents/ingest":
-            return ScopeResult(await scoped_document_ingest(state, request, dataset_id))
-        return ScopeResult(await scoped_dataset_request(state, path, method, dataset_id))
-    if rule.scope == "retrieval":
-        if api_path in {"/retrieval", "/datasets/search"}:
-            try:
-                body = await request.json()
-            except (ValueError, UnicodeDecodeError):
-                raise HTTPException(status_code=400, detail="Expected a retrieval request") from None
-            pinned = _workspace_retrieval_body(body, dataset_id) if isinstance(body, dict) else None
-            if pinned is None:
-                return ScopeResult(False)
-            return ScopeResult(True, body=json.dumps(pinned).encode("utf-8"))
-        if api_path == f"/datasets/{dataset_id}/search":
-            return ScopeResult(True)
-        return ScopeResult(False)  # /chat/mindmap and /chat/recommendation: denied until P0-4
-    if rule.scope in {"owned_chat", "owned_search"}:
-        prepare = prepare_personal_chat_request if rule.scope == "owned_chat" else prepare_personal_search_request
-        allowed, body, response = await prepare(state, path, request, session)
-        return ScopeResult(allowed, body=body, response=response)
-    return ScopeResult(False)
+AUTHORIZERS = {
+    "dataset": authorize_dataset,
+    "owned_doc": authorize_owned_doc,
+    "retrieval": authorize_retrieval,
+    "owned_chat": authorize_owned_chat,
+    "owned_search": authorize_owned_search,
+}
 
 
 def create_app() -> FastAPI:
@@ -326,7 +272,11 @@ def create_app() -> FastAPI:
             response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="lax")
             return response
-        result = await authorize(state, rule, request, workspace_session, api_path)
+        result = (
+            ScopeResult(True)
+            if rule.scope == "session"
+            else await AUTHORIZERS[rule.scope](state, request, workspace_session, rule.path_regex.fullmatch(api_path))
+        )
         if result.response is not None:
             return result.response
         if not result.allowed:

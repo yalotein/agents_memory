@@ -10,11 +10,16 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Literal, NamedTuple
+from uuid import uuid4
 
-from starlette.responses import Response
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
 
 Scope = Literal["public", "session", "dataset", "owned_doc", "owned_chat", "owned_search", "retrieval", "deny"]
 ID = r"[^/]+"
+DENY_MESSAGE = "This RAGFlow feature is not available inside an agents-memory workspace"
+# Retrieval body field pinned to `[session dataset]`, by route.
+RETRIEVAL_PIN_FIELDS = {"/retrieval": "dataset_ids", "/datasets/search": "dataset_ids", "/chat/mindmap": "kb_ids"}
 
 
 @dataclass(frozen=True)
@@ -75,8 +80,24 @@ def api_path_for(url_path: str) -> str:
     return url_path
 
 
+def ragflow_error(request: Request, status: int, code: str, message: str, headers=None) -> JSONResponse:
+    """RAGFlow's axios layer reads `code`/`message`; `error` carries the stable gateway code."""
+    details = {"method": request.method, "path": api_path_for(request.url.path)}
+    return JSONResponse(
+        {
+            "code": status,
+            "message": message,
+            "data": False,
+            "error": {"code": code, "message": message, "details": details, "request_id": uuid4().hex},
+        },
+        status_code=status,
+        headers=headers,
+    )
+
+
 def _non_canonical(api_path: str) -> bool:
-    if not api_path.startswith("/") or "//" in api_path:
+    # A trailing slash would let `(?:/.+)?` rules match a path RAGFlow routes differently.
+    if not api_path.startswith("/") or "//" in api_path or (api_path != "/" and api_path.endswith("/")):
         return True
     # A `%` left after the server's single decode means double encoding.
     if any(ch in api_path for ch in ("\\", "%", "\x00")):

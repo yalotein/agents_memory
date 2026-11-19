@@ -1,6 +1,6 @@
 # RAGFlow routes inside an agents-memory workspace
 
-**Reviewed:** 2026-11-19 (release rescue, task P0-3). The gateway forwards only the RAGFlow
+**Reviewed:** 2026-11-19 (release rescue, tasks P0-3 and P0-4). The gateway forwards only the RAGFlow
 routes listed in its route table,
 [`extensions/custom_services/langchain_agent/gateway/policy.py`](../../extensions/custom_services/langchain_agent/gateway/policy.py)
 (`RULES`). Every other RAGFlow route returns 403 `ROUTE_NOT_ALLOWED` without an upstream call.
@@ -21,8 +21,9 @@ when a rule names it, and each rule carries a scope check.
 For every `/api/*` and `/v1/*` request:
 
 1. `classify(method, api_path_for(path))`. A `deny` result answers 403 `ROUTE_NOT_ALLOWED` with
-   no upstream call. `OPTIONS`, every `/v1/*` path and every non-canonical path (`//`, `.` or
-   `..` segments, backslash, NUL, or a `%` left after one decode) are denied.
+   no upstream call. `OPTIONS`, every `/v1/*` path and every non-canonical path (`//`, a trailing
+   `/`, `.` or `..` segments, backslash, NUL, or a `%` left after one decode) are denied. Paths are
+   case-sensitive, so `/Datasets/ID` matches no rule.
 2. A `public` route (`GET /language`) is forwarded without `Authorization` and without a session.
 3. No workspace cookie: 401 `NO_SESSION`.
 4. Live membership: `current_workspace_session` asks the platform for the caller's workspace
@@ -32,7 +33,8 @@ For every `/api/*` and `/v1/*` request:
 5. `PATCH /users/me` is answered locally and never forwarded. A body of exactly `{"language"}`
    sets the `am_ui_language` cookie (`en` to en, `zh` or `zh-Hans` to zh, anything else deletes
    it) and returns `{"code": 0, "data": true}`. Any other body is 403 `ROUTE_NOT_ALLOWED`.
-6. `authorize` applies the rule's scope (below).
+6. The rule's `authorize_<scope>` function (`gateway/datasets.py` or `gateway/ownership.py`)
+   applies its check (below and in "Restrictions inside allowed families").
 7. `forward` calls RAGFlow with the server-held service key (`RAGFLOW_API_KEY`). The browser's
    cookie and `Authorization` header are never forwarded.
 
@@ -54,25 +56,42 @@ Paths are relative to `/api/v1`, `ID` is `[^/]+`, and the first match wins.
 | 6 | GET | `/models(/default)?` | session | none |
 | 7 | POST | `/documents/upload` | session | chat attachment parser |
 | 8 | POST | `/chat/audio/(speech\|transcription)` | session | none |
-| 9 | POST | `/(retrieval\|datasets/search)` | retrieval | body `dataset_ids` pinned to the session dataset |
-| 10 | POST | `/datasets/ID/search` | retrieval | `ID` must be the session dataset |
-| 11 | POST | `/chat/(mindmap\|recommendation)` | retrieval | denied until P0-4 pins its body |
-| 12 | GET | `/datasets` | dataset | `id`/`ids` query pinned to the session dataset |
-| 13 | GET | `/datasets/(tags/aggregation\|metadata/flattened)` | dataset | `dataset_ids` query pinned; a foreign id is denied |
+| 9 | POST | `/(retrieval\|datasets/search)` | retrieval | body `dataset_ids` pinned to the session dataset; see restrictions |
+| 10 | POST | `/datasets/ID/search` | retrieval | `ID` must be the session dataset; see restrictions |
+| 11 | POST | `/chat/(mindmap\|recommendation)` | retrieval | mindmap body `kb_ids` pinned to the session dataset; see restrictions |
+| 12 | GET | `/datasets` | dataset | `id`/`ids` query pinned to the session dataset; bracketed keys (`id[]`) are dropped |
+| 13 | GET | `/datasets/(tags/aggregation\|metadata/flattened)` | dataset | `dataset_ids` query pinned; any foreign value (repeated or `dataset_ids[]`) is denied |
 | 14 | DELETE | `/datasets/ID` | deny | the workspace dataset is managed by the workspace lifecycle |
-| 15 | any but OPTIONS | `/datasets/ID(/...)?` | dataset | `ID` must be the session dataset |
+| 15 | any but OPTIONS | `/datasets/ID(/...)?` | dataset | `ID` must be the session dataset; see restrictions for `PUT /datasets/ID` and `type=web` |
 | 16 | GET | `/documents/images/ID` | owned_doc | image must belong to a document of the session dataset |
 | 17 | GET | `/documents/ID(/preview)?` | owned_doc | document must belong to the session dataset |
-| 18 | GET | `/thumbnails` | owned_doc | denied until P0-4 pins its `doc_ids` |
+| 18 | GET | `/thumbnails` | owned_doc | every `doc_ids` and `doc_ids[]` value must belong to the session dataset, and at least one is required |
 | 19 | POST | `/documents/ingest` | owned_doc | every `doc_ids` entry must belong to the session dataset |
 | 20 | GET, POST | `/chats` | owned_chat | list filtered by the account owner marker; create marks the owner |
 | 21 | POST | `/chats/ID/completions` | deny | legacy completion path |
-| 22 | GET, POST, PUT, PATCH, DELETE | `/chats/ID(/...)?` | owned_chat | chat must carry the caller's owner marker and only accessible datasets |
+| 22 | GET, POST, PUT, PATCH, DELETE | `/chats/ID(/...)?` | owned_chat | chat must carry the caller's owner marker and only accessible datasets; nested body ids checked |
 | 23 | POST | `/chat/completions` | owned_chat | body `chat_id` owner-checked |
 | 24 | POST | `/openai/ID/chat/completions` | owned_chat | `ID` owner-checked |
 | 25 | GET, POST | `/searches` | owned_search | list filtered by owner marker; create pinned to the session dataset |
 | 26 | GET, PUT, DELETE | `/searches/ID` | owned_search | owner marker and session dataset |
 | 27 | POST | `/searches/ID/completions?` | owned_search | owner marker and session dataset |
+
+## Restrictions inside allowed families
+
+Added by P0-4. Each row is enforced before any RAGFlow call and covered in
+`tests/test_gateway_scopes.py`.
+
+| Route | Restriction | Failure |
+|---|---|---|
+| `GET /thumbnails` | every `doc_ids` and `doc_ids[]` value is a document of the session dataset; an empty set is refused | 403 `OUTSIDE_WORKSPACE` |
+| `POST /retrieval`, `/datasets/search`, `/chat/mindmap` | the `policy.RETRIEVAL_PIN_FIELDS` field (`dataset_ids`, or `kb_ids` for mindmap) is pinned to `[session dataset]`; a foreign value is refused | 403 |
+| `POST /datasets/ID/search` | `ID` equals the session dataset | 403 |
+| every retrieval route | a non-empty `search_id` must be the caller's saved search on the session dataset (`personal_search_details`); a non-empty `chat_id` must be the caller's chat (`personal_chat_details`) | 403 |
+| retrieval and search bodies (create, update, completion) | `datasets.referenced_dataset_ids(body)` (every `kb_ids`, `dataset_ids`, `kb_id`, `dataset_id` at any depth, including `search_config.kb_ids` and a top-level `kb_ids`) is a subset of `{session dataset}` | 403 |
+| chat bodies (`/chats*`, `/chat/completions`, `/openai/ID/chat/completions`) | `referenced_dataset_ids(body)` is a subset of the caller's accessible datasets | 403 |
+| `PUT /datasets/ID` | a body that is not a JSON object is refused; `name` and `permission` are removed before forwarding, so the `agent-memory::<team-id>` binding name and dataset sharing cannot change | 400 for a non-object |
+| `POST /datasets/ID/documents?type=web` | any `type` value equal to `web` (case-insensitive) is refused: RAGFlow would fetch an arbitrary URL server-side (SSRF, `ragflow/api/apps/restful_apis/document_api.py:521`) | 403 `ROUTE_NOT_ALLOWED` |
+| `GET /datasets` | repeated `id` values are replaced by the session dataset; `id[]` and other bracketed keys are never forwarded | pinned, not refused |
 
 ## Denied families
 

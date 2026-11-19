@@ -9,7 +9,8 @@ import re
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from .datasets import dataset_document_ids
+from .datasets import dataset_document_ids, json_body, referenced_dataset_ids
+from .policy import ScopeResult
 from .sessions import workspace_directory
 
 
@@ -374,3 +375,24 @@ async def prepare_personal_chat_request(state, path: str, request: Request, work
             return False, None, None
         return True, None, None
     return False, None, None
+
+
+async def _nested_ids_allowed(request: Request, allowed: set[str]) -> bool:
+    """Every dataset id anywhere in a JSON body must be in ``allowed``."""
+    if request.method not in {"POST", "PUT", "PATCH"}:
+        return True
+    return referenced_dataset_ids(await json_body(request)) <= allowed
+
+
+async def authorize_owned_chat(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
+    if not await _nested_ids_allowed(request, await accessible_dataset_ids(state, session)):
+        return ScopeResult(False)
+    allowed, body, response = await prepare_personal_chat_request(state, "api/v1" + match.string, request, session)
+    return ScopeResult(allowed, body=body, response=response)
+
+
+async def authorize_owned_search(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
+    if not await _nested_ids_allowed(request, {session["dataset_id"]}):
+        return ScopeResult(False)
+    allowed, body, response = await prepare_personal_search_request(state, "api/v1" + match.string, request, session)
+    return ScopeResult(allowed, body=body, response=response)

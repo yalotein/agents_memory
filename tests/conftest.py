@@ -14,6 +14,8 @@ from extensions.custom_services.langchain_agent.gateway import app as gateway_ap
 
 ACCOUNT_ID = "u_a"
 CHAT_MARKER = f"[agents-memory-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"
+SEARCH_MARKER = f"[agents-memory-search-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"
+OWNED_SEARCH = {"id": "s-a", "description": f"{SEARCH_MARKER}\nmine", "search_config": {"kb_ids": ["ds-a"]}}
 OWNED_CHAT = {"id": "chat-a", "name": "c", "description": f"{CHAT_MARKER}\nmine", "dataset_ids": ["ds-a"]}
 
 
@@ -41,6 +43,7 @@ def gateway(tmp_path, monkeypatch):
     directory = [{"workspace_id": "team_a", "name": "Team A", "dataset_id": "ds-a"}]
     platform_calls: list[httpx.Request] = []
     ragflow_calls: list[httpx.Request] = []
+    searches: dict[str, dict] = {}
 
     def platform(request: httpx.Request) -> httpx.Response:
         platform_calls.append(request)
@@ -63,6 +66,8 @@ def gateway(tmp_path, monkeypatch):
             return _json({"code": 0, "data": {"chats": [dict(OWNED_CHAT)], "total": 1}})
         if route == ("GET", "/api/v1/chats/chat-a"):
             return _json({"code": 0, "data": dict(OWNED_CHAT)})
+        if request.method == "GET" and request.url.path.removeprefix("/api/v1/searches/") in searches:
+            return _json({"code": 0, "data": dict(searches[request.url.path.removeprefix("/api/v1/searches/")])})
         return _json({"code": 0, "data": {}})
 
     def upstream(request: httpx.Request) -> httpx.Response:
@@ -80,6 +85,7 @@ def gateway(tmp_path, monkeypatch):
             platform_calls=platform_calls,
             ragflow_calls=ragflow_calls,
             directory=directory,
+            searches=searches,
             entry_response=None,
             cookie_value=None,
         )
@@ -96,3 +102,9 @@ def entered(gateway):
     gateway.entry_response = response
     gateway.cookie_value = gateway.client.cookies.get("am_workspace_session")
     return gateway
+
+
+@pytest.fixture
+def entered_with_owned_search(entered):
+    entered.searches["s-a"] = OWNED_SEARCH
+    return entered
