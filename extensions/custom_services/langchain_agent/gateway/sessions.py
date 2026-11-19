@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import time
 
@@ -9,8 +10,6 @@ from fastapi import HTTPException, Request
 
 WORKSPACE_COOKIE = "am_workspace_session"
 WORKSPACE_SESSION_TTL = 8 * 60 * 60
-WORKSPACE_DIRECTORY_TTL = 3.0
-WORKSPACE_DIRECTORY_CACHE_LIMIT = 256
 
 
 class InMemorySessionStore:
@@ -60,43 +59,29 @@ async def call_memory_tool(state, name: str, api_key: str, arguments: dict):
     return payload
 
 
-async def accessible_workspace(state, api_key: str, workspace_id: str, *, force_refresh: bool = False):
-    directory = await workspace_directory(state, api_key, force_refresh=force_refresh)
+async def accessible_workspace(state, api_key: str, workspace_id: str):
+    directory = await workspace_directory(state, api_key)
     return next(
         (item for item in directory.get("workspaces", []) if item.get("workspace_id") == workspace_id),
         None,
     )
 
 
-async def workspace_directory(state, api_key: str, *, force_refresh: bool = False):
-    """Cache the membership directory briefly to coalesce UI request bursts.
+async def workspace_directory(state, api_key: str) -> dict:
+    """Live membership lookup; concurrent calls for one key share a single in-flight request.
 
-    Every proxied RAGFlow call still verifies the selected workspace against
-    agents-memory. The three-second bound limits stale membership after an
-    external revoke; direct entry and explicit Workbench refresh bypass it.
+    No result is reused after it completes, so the first request after a removal
+    is denied even when a page has just loaded.
     """
-    cache = state.workspace_directory_cache
-    cache_key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-    now = time.monotonic()
-    cached = cache.get(cache_key)
-    if not force_refresh and cached and cached[0] > now:
-        return cached[1]
-    async with state.workspace_directory_lock:
-        now = time.monotonic()
-        cached = cache.get(cache_key)
-        if not force_refresh and cached and cached[0] > now:
-            return cached[1]
-        directory = await call_memory_tool(state, "list_accessible_workspaces", api_key, {})
-        cache[cache_key] = (time.monotonic() + WORKSPACE_DIRECTORY_TTL, directory)
-        if len(cache) > WORKSPACE_DIRECTORY_CACHE_LIMIT:
-            oldest_key = min(cache, key=lambda key: cache[key][0])
-            cache.pop(oldest_key, None)
-        return directory
-
-
-def invalidate_workspace_directory(state, api_key: str) -> None:
-    cache_key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
-    state.workspace_directory_cache.pop(cache_key, None)
+    inflight = state.workspace_directory_inflight
+    key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    task = inflight.get(key)
+    if task is None:
+        task = asyncio.ensure_future(call_memory_tool(state, "list_accessible_workspaces", api_key, {}))
+        inflight[key] = task
+        task.add_done_callback(lambda done: inflight.pop(key, None) if inflight.get(key) is done else None)
+    # shield: one cancelled waiter (client disconnect) must not cancel the shared lookup.
+    return await asyncio.shield(task)
 
 
 async def account_id_for_key(state, api_key: str) -> str:
@@ -129,11 +114,16 @@ async def current_workspace_session(state, request: Request) -> dict:
     if not session or session["expires_at"] <= time.time():
         state.sessions.delete(session_id)
         raise HTTPException(status_code=401, detail="Choose a workspace from agents-memory to continue")
-    workspace = await accessible_workspace(state, session["api_key"], session["workspace_id"])
+    directory = await workspace_directory(state, session["api_key"])
+    workspace = next(
+        (item for item in directory.get("workspaces", []) if item.get("workspace_id") == session["workspace_id"]),
+        None,
+    )
     if not workspace or workspace.get("dataset_id") != session["dataset_id"]:
         state.sessions.delete(session_id)
         raise HTTPException(status_code=403, detail="Workspace membership or dataset binding changed")
     return {
         **session,
         "workspace_name": workspace.get("name") or session["workspace_id"],
+        "directory": directory,
     }

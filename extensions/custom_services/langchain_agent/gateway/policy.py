@@ -2,7 +2,7 @@
 
 Paths are relative to ``/api/v1``. The first matching rule wins; anything else,
 any OPTIONS request, any ``/v1/*`` path and any non-canonical path is denied.
-Not wired into dispatch yet (P0-3 does that).
+`gateway.app.route` dispatches every RAGFlow request through `classify`.
 """
 
 from __future__ import annotations
@@ -91,3 +91,17 @@ def classify(method: str, api_path: str) -> RouteRule:
         (rule for rule in RULES if method in rule.methods and rule.path_regex.fullmatch(api_path)),
         DENY_RULE,
     )
+
+
+# One (method, path) probe per denied RAGFlow family; the tests and the route audit use it.
+DENIED_FAMILIES: tuple[tuple[str, str], ...] = (
+    ("GET", "/api/v1/files"), ("GET", "/api/v1/files/f1"), ("POST", "/api/v1/file/rm"),
+    ("GET", "/api/v1/document/get/doc-a"), ("GET", "/api/v1/system/tokens"), ("POST", "/api/v1/system/tokens"),
+    ("DELETE", "/api/v1/system/tokens/t1"), ("GET", "/api/v1/tenants"), ("GET", "/api/v1/providers"),
+    ("PATCH", "/api/v1/models/default"), ("POST", "/api/v1/mcp/servers"), ("GET", "/api/v1/connectors"),
+    ("GET", "/api/v1/agents"), ("POST", "/api/v1/agents_openai/a1/chat/completions"),
+    ("POST", "/api/v1/chats_openai/c1/chat/completions"), ("GET", "/api/v1/memories"),
+    ("POST", "/api/v1/dify/retrieval"), ("GET", "/api/v1/admin/users"), ("POST", "/api/v1/files/link-to-datasets"),
+    ("POST", "/api/v1/datasets"), ("DELETE", "/api/v1/datasets/ds-a"), ("GET", "/v1/document/download/x"),
+    ("GET", "/api/v1/datasets/ds-a/%2e%2e/%2e%2e/system/tokens"), ("GET", "//api/v1/datasets"),
+)

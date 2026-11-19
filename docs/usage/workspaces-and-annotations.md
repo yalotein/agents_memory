@@ -41,8 +41,9 @@ the configured RAGFlow key only from the server. The browser never receives that
 gateway filters dataset lists, scopes dataset/document/chunk operations, validates global ingest
 requests against documents in the selected dataset, and checks global document/image IDs against
 that dataset. Personal chats use a server-hidden account marker and are checked against the
-account's current workspace memberships. Native RAGFlow model, connector, Agent, file, and setting
-operations use the configured RAGFlow service identity. Sessions expire after eight hours and are
+account's current workspace memberships. Native RAGFlow Agent, Memory, global file, API-token,
+connector, model-provider, tenant and admin operations are not workspace-scoped, so the gateway
+refuses them with 403. Sessions expire after eight hours and are
 lost when the gateway process restarts. Run one gateway worker unless the session store is moved to
 a shared backend.
 

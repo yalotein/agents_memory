@@ -26,8 +26,16 @@ The build places the production UI at `ragflow/web/dist`; the platform image
 packages that artifact for the gateway. The Compose project starts the API,
 private Postgres, and same-origin Web gateway. The UI defaults to
 `http://127.0.0.1:18081`; the API remains on loopback port 18080. The gateway
-proxies platform and RAGFlow requests while forwarding only the caller's
-credentials. It does not inject operator keys. These defaults are for local
+proxies platform requests with the caller's own credentials. For RAGFlow
+requests it keeps the caller's agents-memory key on the server, checks live
+workspace membership, and calls RAGFlow with the configured service key
+(`RAGFLOW_API_KEY`); the browser never receives that key. Only the routes the
+dataset, chat and search pages need are forwarded, each scoped to the selected
+workspace; every other RAGFlow route returns 403. The route table is
+`extensions/custom_services/langchain_agent/gateway/policy.py`; the
+page-by-page audit is
+[ragflow-workspace-route-audit.md](../architecture/ragflow-workspace-route-audit.md).
+These defaults are for local
 acceptance; remote access requires an explicitly configured private ingress
 (for example, a Tailscale Serve endpoint) and separate remote-client checks.
 
@@ -160,8 +168,10 @@ complete account UX, cross-plane identity/ACL integration and release tests rema
 pending. Do not present it as complete owner acceptance yet.
 
 Corpus operations require a configured external RAGFlow and actual provider
-access. `AM_PLATFORM_RAGFLOW_URL` selects its URL; `RAGFLOW_API_KEY` is optional
-only for memory-only operation. Unconfigured corpus operations report degradation
+access. `AM_PLATFORM_RAGFLOW_URL` selects its URL. `RAGFLOW_API_KEY` is
+required for document operations and for workspace entry; without it,
+`POST /workbench/session` returns 503 and memory-only operation keeps working.
+Unconfigured corpus operations report degradation
 rather than fabricated retrieval. The private foundation database is distinct
 from pre-existing operator databases.
 

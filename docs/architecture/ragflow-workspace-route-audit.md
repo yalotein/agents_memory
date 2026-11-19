@@ -1,65 +1,116 @@
 # RAGFlow routes inside an agents-memory workspace
 
-**Reviewed:** 2026-11-17. This is a source-level review of RAGFlow v0.27.2 routes in
-`ragflow/web/src/routes.tsx`, the gateway policy in `web_gateway.py`, and local gateway
-requests. The 2026-11-17 bilingual walkthrough demonstrates the workspace entry, shared-document
-upload/parse, retrieval, cited chat, Search, and Agent retrieval.
+**Reviewed:** 2026-11-19 (release rescue, task P0-3). The gateway forwards only the RAGFlow
+routes listed in its route table,
+[`extensions/custom_services/langchain_agent/gateway/policy.py`](../../extensions/custom_services/langchain_agent/gateway/policy.py)
+(`RULES`). Every other RAGFlow route returns 403 `ROUTE_NOT_ALLOWED` without an upstream call.
+Dispatch lives in
+[`gateway/app.py`](../../extensions/custom_services/langchain_agent/gateway/app.py).
 
-## Gateway rules
+## Why deny by default
 
-### Product direction correction — 2026-11-17
+On 2026-11-17 the gateway passed every native RAGFlow API through once a workspace session
+existed, calling RAGFlow with the deployment's single service key. The 2026-11-19 review
+reproduced a service-token read and mint (`/system/tokens`) and a removed member's download of a
+team file through that path. Those families run as the shared RAGFlow service identity, not as
+the workspace, so they cannot be scoped. The table is now an allowlist: a route is forwarded only
+when a rule names it, and each rule carries a scope check.
 
-Agents-memory is the sign-in and workspace-selection layer; entering a workspace should retain
-RAGFlow's native functionality. The earlier rule that every API without an explicit workspace
-mapping must be denied was too broad and is superseded. Every RAGFlow API now requires an active,
-agents-memory-verified workspace session, then passes through by default. The gateway keeps the
-product-confirmed boundaries: dataset operations are limited to the selected workspace, and Chat
-and saved Search records remain account-private. Chat attachment uploads use RAGFlow's native
-`/documents/upload` API and pass through. The deployment uses one RAGFlow service identity, so
-other native RAGFlow resources and settings remain service-tenant-wide, as they are in RAGFlow.
+## Check order
 
-The gateway requires an active agents-memory workspace session for every `/api/*` and `/v1/*`
-request. It replaces client credentials with the server-held RAGFlow credential. Native operations
-pass through by default; dataset/document IDs, Chat IDs, and Search IDs are checked against their
-confirmed workspace/account bindings. Denials use a RAGFlow-style `message` response. All other
-RAGFlow objects use the shared service identity and are visible at that service-tenant scope.
+For every `/api/*` and `/v1/*` request:
 
-Membership directories are cached for at most three seconds per key to coalesce parallel native-UI
-requests. Explicit workspace entry and Workbench refresh bypass the cache; successful team/invite
-mutations invalidate the current key's entry. A removal by another owner may take up to three
-seconds to reach an already-open gateway session.
+1. `classify(method, api_path_for(path))`. A `deny` result answers 403 `ROUTE_NOT_ALLOWED` with
+   no upstream call. `OPTIONS`, every `/v1/*` path and every non-canonical path (`//`, `.` or
+   `..` segments, backslash, NUL, or a `%` left after one decode) are denied.
+2. A `public` route (`GET /language`) is forwarded without `Authorization` and without a session.
+3. No workspace cookie: 401 `NO_SESSION`.
+4. Live membership: `current_workspace_session` asks the platform for the caller's workspace
+   directory on every request. Concurrent requests for one key share a single in-flight lookup,
+   and no result is reused after it completes. A lost membership or a changed dataset binding
+   answers 403 `OUTSIDE_WORKSPACE` and drops the session; the next request is 401 `NO_SESSION`.
+5. `PATCH /users/me` is answered locally and never forwarded. A body of exactly `{"language"}`
+   sets the `am_ui_language` cookie (`en` to en, `zh` or `zh-Hans` to zh, anything else deletes
+   it) and returns `{"code": 0, "data": true}`. Any other body is 403 `ROUTE_NOT_ALLOWED`.
+6. `authorize` applies the rule's scope (below).
+7. `forward` calls RAGFlow with the server-held service key (`RAGFLOW_API_KEY`). The browser's
+   cookie and `Authorization` header are never forwarded.
 
-## Page-by-page review
+Gateway errors on `/api/*` and `/v1/*` use RAGFlow's `{code, message, data}` shape plus
+`error: {code, message, details: {method, path}, request_id}`. The deny message is "This RAGFlow
+feature is not available inside an agents-memory workspace".
 
-| RAGFlow route/page family | Data and operations | Workspace behavior | Implemented behavior / walkthrough |
-|---|---|---|---|
-| `/` Home | Tenant dashboard and global summaries | Page redirects to Workspace chooser until a workspace session exists. With an active workspace, native APIs pass through. | Workspace entry establishes the session used by native RAGFlow pages. |
-| `/datasets` | Dataset directory, owner filters, create/delete/manage datasets | Dataset list is rewritten to the selected dataset; operations on foreign dataset IDs are denied. Creating unrelated datasets and deleting the bound workspace dataset remain controlled by workspace lifecycle. | The gateway presents the selected workspace dataset and constrains dataset operations to it. |
-| `/dataset/files/:id` | Dataset metadata, document upload/parse/list/delete, chunks, preview, images | Bound dataset and its chunks are allowed; global document/image IDs are checked against the selected dataset; global ingest requires every document ID to belong to it. | The walkthrough demonstrates shared-document upload and parse; the gateway scopes file operations to the selected dataset. |
-| `/dataset/retrieval/:id` | Retrieval test against a dataset | Only the selected dataset ID is allowed; foreign IDs fail closed. | The gateway scopes retrieval requests to the selected dataset. |
-| `/dataset/knowledge-graph/:id` | Dataset knowledge graph | Dataset ID must match selected workspace. | The gateway applies the selected dataset context to these operations. |
-| `/logs/:id` | Dataset operation logs | Dataset-scoped requests are allowed only for the selected dataset. | The gateway applies the selected dataset context to these operations. |
-| `/dataset/configuration/:id` | Parser and dataset settings | Dataset requests are checked against the selected workspace; native provider/model settings pass through with the configured RAGFlow service identity. | The gateway applies the selected dataset context to these operations. |
-| `/dataset/compilation/:id`, `/compilation-templates*` | Dataset compilation and reusable template management | Dataset-bound requests use the selected dataset context; other native operations pass through with the configured RAGFlow service identity. | The gateway applies the selected dataset context to these operations. |
-| `/chats`, `/chat/:id` | Chat list, creation, settings, sessions, completions, attachments | List is filtered by agents-memory account marker. Chat detail and completion require ownership and permitted dataset IDs. The native `/documents/upload` attachment parser is allowed through. | The walkthrough demonstrates chat against shared workspace documents. Native chat requests and attachment uploads pass through the authorized gateway; chat records are account-private. |
-| `/searches`, `/search/:id` | Saved search creation, list, update/delete, retrieval completion | Search list and details are filtered by account marker. Search dataset IDs must be the selected dataset; pinned document IDs are verified against that dataset. | The walkthrough demonstrates representative Search creation and completion; saved Search records remain account-private. |
-| `/search/share`, `/search/share/*` | Public/shared Search links | Native share APIs pass through after workspace entry; private saved Search records remain account- and dataset-checked on `/searches/*`. | Native share routes pass through after workspace entry. |
-| `/agents`, `/agent-list`, `/agent-templates`, `/agent/:id`, `/agent/:id/explore`, `/agent-log-page/:id`, `/dataflow-result` | Workflow/Agent definitions, attachments, logs, execution results | Native APIs pass through at the shared RAGFlow service-tenant scope after workspace entry. | Native RAGFlow operations pass through the authenticated workspace gateway using the configured service identity. |
-| `/memories`, `/memory/*` | RAGFlow's internal Agent memory | Native APIs pass through at the shared RAGFlow service-tenant scope. This remains distinct from agents-memory durable memory. | Native RAGFlow operations pass through the authenticated workspace gateway using the configured service identity. |
-| `/files`, `/files/skills` | RAGFlow global file manager and skill files | Native APIs pass through at the shared RAGFlow service-tenant scope. | Native RAGFlow operations pass through the authenticated workspace gateway using the configured service identity. |
-| `/user-setting/profile`, `/user-setting/model`, `/user-setting/team`, `/user-setting/api`, `/user-setting/mcp`, `/user-setting/data-source`, `/user-setting/chat-channel` | Profile, model providers, API/MCP credentials, integrations, and tenant membership | Native APIs pass through to the shared RAGFlow service identity after workspace entry. | Provider model discovery is available through the authenticated workspace gateway; native settings use the configured service identity. |
-| `/chunk*`, `/parsed*`, `/result*`, `/document/:id` | Chunk detail, parse result, document viewer | Chunk routes must carry the selected dataset ID. Global document detail/preview is allowed only when the document belongs to that dataset. | Document and chunk requests carry the selected dataset context. |
-| `/skills`, `/chat-channel`, `/user-setting/*` | Skill library and channel integrations | Native APIs pass through to RAGFlow; RAGFlow's own service-user permissions still apply. | Native requests pass through the authenticated workspace gateway using the configured RAGFlow service identity. |
-| `/admin*` | RAGFlow system administration | Requests pass through with the service credential; RAGFlow decides whether the service identity has admin rights. | Native requests pass through the authenticated workspace gateway using the configured RAGFlow service identity. |
-| `/login*`, `/logout`, chat/agent widgets and share pages | Authentication or public/embed flows | Login routes return to agents-memory. RAGFlow API requests without a selected workspace return 401; after entry, native share/embed operations pass through. | Login returns users to agents-memory; native pages use the workspace session. |
+## Allowlist
 
-## Why users saw frequent 403s
+Paths are relative to `/api/v1`, `ID` is `[^/]+`, and the first match wins.
 
-The gateway previously rejected native RAGFlow APIs that were not in its allowlist. That blocked
-chat attachment upload and many visible native pages. This was an over-broad policy. The gateway now
-requires agents-memory authorization at entry and passes native RAGFlow APIs through by default;
-explicit workspace dataset and personal Chat/Search ownership checks remain.
+| # | Methods | Path | Scope | Check |
+|---|---|---|---|---|
+| 1 | GET | `/language` | public | none; no service key |
+| 2 | GET, PATCH | `/users/me` | session | GET is scrubbed to the workspace identity; PATCH is local (language only) |
+| 3 | GET | `/users/me/models` | session | none |
+| 4 | POST | `/auth/logout` | session | answered locally: drops the workspace session |
+| 5 | GET | `/system/(version\|config)` | session | none |
+| 6 | GET | `/models(/default)?` | session | none |
+| 7 | POST | `/documents/upload` | session | chat attachment parser |
+| 8 | POST | `/chat/audio/(speech\|transcription)` | session | none |
+| 9 | POST | `/(retrieval\|datasets/search)` | retrieval | body `dataset_ids` pinned to the session dataset |
+| 10 | POST | `/datasets/ID/search` | retrieval | `ID` must be the session dataset |
+| 11 | POST | `/chat/(mindmap\|recommendation)` | retrieval | denied until P0-4 pins its body |
+| 12 | GET | `/datasets` | dataset | `id`/`ids` query pinned to the session dataset |
+| 13 | GET | `/datasets/(tags/aggregation\|metadata/flattened)` | dataset | `dataset_ids` query pinned; a foreign id is denied |
+| 14 | DELETE | `/datasets/ID` | deny | the workspace dataset is managed by the workspace lifecycle |
+| 15 | any but OPTIONS | `/datasets/ID(/...)?` | dataset | `ID` must be the session dataset |
+| 16 | GET | `/documents/images/ID` | owned_doc | image must belong to a document of the session dataset |
+| 17 | GET | `/documents/ID(/preview)?` | owned_doc | document must belong to the session dataset |
+| 18 | GET | `/thumbnails` | owned_doc | denied until P0-4 pins its `doc_ids` |
+| 19 | POST | `/documents/ingest` | owned_doc | every `doc_ids` entry must belong to the session dataset |
+| 20 | GET, POST | `/chats` | owned_chat | list filtered by the account owner marker; create marks the owner |
+| 21 | POST | `/chats/ID/completions` | deny | legacy completion path |
+| 22 | GET, POST, PUT, PATCH, DELETE | `/chats/ID(/...)?` | owned_chat | chat must carry the caller's owner marker and only accessible datasets |
+| 23 | POST | `/chat/completions` | owned_chat | body `chat_id` owner-checked |
+| 24 | POST | `/openai/ID/chat/completions` | owned_chat | `ID` owner-checked |
+| 25 | GET, POST | `/searches` | owned_search | list filtered by owner marker; create pinned to the session dataset |
+| 26 | GET, PUT, DELETE | `/searches/ID` | owned_search | owner marker and session dataset |
+| 27 | POST | `/searches/ID/completions?` | owned_search | owner marker and session dataset |
 
-## Demonstrated workflow
+## Denied families
 
-The bilingual walkthrough demonstrates workspace entry, shared-document upload/parse, retrieval, cited chat, Search, and Agent retrieval through the native RAGFlow interface. Dataset operations use the selected workspace; team members share its documents; chat and saved Search records are account-private. Other native RAGFlow operations use the configured service identity.
+`policy.DENIED_FAMILIES` holds one `(method, path)` probe per family below; the gateway tests
+(`tests/test_gateway_scopes.py`) assert each returns 403 `ROUTE_NOT_ALLOWED` with no RAGFlow call.
+
+| Family | Reason |
+|---|---|
+| `/system/tokens*` | mints and lists RAGFlow API keys for the shared service identity |
+| `/tenants*` | RAGFlow tenant membership is service-wide, not per workspace |
+| `/providers*`, `PATCH /models/default` | model-provider credentials and defaults are service-wide |
+| `/connectors*` | data-source credentials are service-wide |
+| `/mcp/*` | MCP server definitions and credentials are service-wide |
+| `/files*`, `/file/*` | the global file manager spans every workspace's files |
+| `/document/*` | legacy document routes take no dataset and bypass the ownership check |
+| `/agents*`, `/agents_openai/*` | RAGFlow Agents run as the service identity over any dataset |
+| `/memories*`, `/messages*` | RAGFlow's internal Agent memory is service-wide (distinct from agents-memory) |
+| `/chats_openai/*`, `/chatbots/*`, `/searchbots/*` | embed and OpenAI-compatible endpoints skip the owner check |
+| `/dify/retrieval` | external retrieval over any dataset id |
+| `/admin/*` | RAGFlow system administration |
+| `/skills/*` | skill files are service-wide |
+| `/compilation-template*`, `/pipelines*` | templates and pipelines are service-wide |
+| `POST /datasets`, `DELETE /datasets/ID` | the workspace dataset is created and deleted by the workspace lifecycle |
+| `/v1/*` | legacy API surface, not reviewed |
+
+## Tenancy decision (ARCH-02)
+
+The deployment keeps one shared RAGFlow tenant behind this allowlist: every workspace's dataset,
+chat and search lives under the same service identity, and the gateway's scope checks separate
+them. Per-workspace RAGFlow tenants are the documented end state, scheduled in phase P10 of the
+[release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md).
+
+## Page-by-page effect
+
+| RAGFlow page family | Behavior inside a workspace |
+|---|---|
+| `/datasets`, `/dataset/*/:id` | The selected workspace dataset only: files, chunks, settings, retrieval test, graph and logs. |
+| `/chats`, `/chat/:id` | Account-private chats over accessible datasets; attachments use `/documents/upload`. |
+| `/searches`, `/search/:id` | Account-private saved searches pinned to the selected dataset. |
+| `/agents*`, `/memories`, `/files`, `/user-setting/*` (API, model, MCP, data source, team), `/admin*`, `/skills` | Refused with 403; the page shows a permission message. |
+| `/login*` | Returns to the agents-memory Workbench. |

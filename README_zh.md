@@ -64,7 +64,7 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 | 内建知识库（解析 / 切块 / 检索 / 聊天 UI） | ❌ 需自配 | ❌ 需自配 | 🟡 基础 | ❌ 需自配 | ✅ RAGFlow v0.27.2 |
 | Agent 工作流画布（48 个算子 / 模板） | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ 内置 RAGFlow |
 | 开箱即用 Web UI | ❌ | 🟡 付费云 | ✅ | ❌ | ✅ |
-| 多租户 + API Key 隔离 | ✅ 云版 | ✅ | 🟡 | ❌ | ✅ 自托管内建 |
+| 多租户 + API Key 隔离 | ✅ 云版 | ✅ | 🟡 | ❌ | 🟡 记忆按空间隔离；RAGFlow 为单一共享租户，由网关白名单限制 |
 | 事件溯源审计日志 | ❌ | 🟡 | ❌ | ❌ | ✅ |
 | 部署形态 | OSS + 云 | OSS(Graphiti) + 云 | OSS + 云 | SDK | ✅ 纯自托管 |
 

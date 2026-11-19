@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import re
@@ -11,6 +10,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlencode
+from uuid import uuid4
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -23,7 +23,8 @@ from .datasets import (
     scoped_dataset_request,
     scoped_document_ingest,
 )
-from .ownership import _is_chat_path, prepare_personal_chat_request, prepare_personal_search_request
+from .ownership import prepare_personal_chat_request, prepare_personal_search_request
+from .policy import RouteRule, ScopeResult, api_path_for, classify
 from .proxy import HOP_HEADERS, LANGUAGE_COOKIE, PLATFORM_PATHS, _ragflow_language_code, forward
 from .sessions import (
     WORKSPACE_COOKIE,
@@ -33,12 +34,34 @@ from .sessions import (
     account_id_for_key,
     call_memory_tool,
     current_workspace_session,
-    invalidate_workspace_directory,
     session_from_cookie,
     workspace_directory,
 )
 
 ROOT = Path(__file__).resolve().parents[4]
+GATEWAY_ERROR_CODES = {401: "NO_SESSION", 403: "OUTSIDE_WORKSPACE"}
+DENY_MESSAGE = "This RAGFlow feature is not available inside an agents-memory workspace"
+LANGUAGE_CODES = {"en": "en", "zh": "zh", "zh-Hans": "zh"}
+
+
+def _is_ragflow_path(url_path: str) -> bool:
+    # lstrip: `//api/...` must reach classify (and its non-canonical deny), not the static files.
+    return url_path.lstrip("/").startswith(("api/", "v1/"))
+
+
+def ragflow_error(request: Request, status: int, code: str, message: str, headers=None) -> JSONResponse:
+    """RAGFlow's axios layer reads `code`/`message`; `error` carries the stable gateway code."""
+    details = {"method": request.method, "path": api_path_for(request.url.path)}
+    return JSONResponse(
+        {
+            "code": status,
+            "message": message,
+            "data": False,
+            "error": {"code": code, "message": message, "details": details, "request_id": uuid4().hex},
+        },
+        status_code=status,
+        headers=headers,
+    )
 
 
 def _cookie_secure(request: Request) -> bool:
@@ -47,6 +70,61 @@ def _cookie_secure(request: Request) -> bool:
         or (not os.environ.get("AM_COOKIE_SECURE") and request.url.scheme == "https")
         or request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip() == "https"
     )
+
+
+def set_language_cookie(response, request: Request, language: str | None) -> None:
+    """Set the Workbench/RAGFlow UI language cookie; ``None`` deletes it."""
+    if language is None:
+        response.delete_cookie(LANGUAGE_COOKIE, path="/", samesite="lax")
+        return
+    response.set_cookie(
+        LANGUAGE_COOKIE,
+        language,
+        max_age=365 * 24 * 60 * 60,
+        secure=_cookie_secure(request),
+        samesite="lax",
+        path="/",
+    )
+
+
+async def authorize(state, rule: RouteRule, request: Request, session: dict, api_path: str) -> ScopeResult:
+    """Adapt one allowlisted rule's scope to the dataset, document, chat and search checks."""
+    dataset_id = session["dataset_id"]
+    method = request.method
+    path = "api/v1" + api_path  # the moved helpers take the route path without its leading slash
+    if rule.scope in {"session", "public"}:
+        return ScopeResult(True)
+    if rule.scope == "dataset":
+        if api_path == "/datasets":
+            return ScopeResult(True, query=_workspace_dataset_query_params(request.query_params, dataset_id))
+        if api_path in {"/datasets/tags/aggregation", "/datasets/metadata/flattened"}:
+            query = _workspace_dataset_ids_query(request.query_params, dataset_id)
+            return ScopeResult(query is not None, query=query)
+        return ScopeResult(await scoped_dataset_request(state, path, method, dataset_id))
+    if rule.scope == "owned_doc":
+        if api_path == "/thumbnails":
+            return ScopeResult(False)  # shortcut: denied until P0-4 pins its doc_ids
+        if api_path == "/documents/ingest":
+            return ScopeResult(await scoped_document_ingest(state, request, dataset_id))
+        return ScopeResult(await scoped_dataset_request(state, path, method, dataset_id))
+    if rule.scope == "retrieval":
+        if api_path in {"/retrieval", "/datasets/search"}:
+            try:
+                body = await request.json()
+            except (ValueError, UnicodeDecodeError):
+                raise HTTPException(status_code=400, detail="Expected a retrieval request") from None
+            pinned = _workspace_retrieval_body(body, dataset_id) if isinstance(body, dict) else None
+            if pinned is None:
+                return ScopeResult(False)
+            return ScopeResult(True, body=json.dumps(pinned).encode("utf-8"))
+        if api_path == f"/datasets/{dataset_id}/search":
+            return ScopeResult(True)
+        return ScopeResult(False)  # /chat/mindmap and /chat/recommendation: denied until P0-4
+    if rule.scope in {"owned_chat", "owned_search"}:
+        prepare = prepare_personal_chat_request if rule.scope == "owned_chat" else prepare_personal_search_request
+        allowed, body, response = await prepare(state, path, request, session)
+        return ScopeResult(allowed, body=body, response=response)
+    return ScopeResult(False)
 
 
 def create_app() -> FastAPI:
@@ -64,8 +142,7 @@ def create_app() -> FastAPI:
             # are intentionally process-local and expire on restart.
             app.state.sessions = InMemorySessionStore()
             app.state.dataset_document_cache = {}
-            app.state.workspace_directory_cache = {}
-            app.state.workspace_directory_lock = asyncio.Lock()
+            app.state.workspace_directory_inflight = {}
             yield
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -78,12 +155,9 @@ def create_app() -> FastAPI:
     async def workspace_error_response(request: Request, exc: HTTPException):
         # RAGFlow's axios layer reads `message`; FastAPI's default `detail`
         # shape produces the confusing “Request error … undefined” toast.
-        if request.url.path.startswith(("/api/", "/v1/")):
-            return JSONResponse(
-                {"code": exc.status_code, "message": str(exc.detail), "data": False},
-                status_code=exc.status_code,
-                headers=exc.headers,
-            )
+        if _is_ragflow_path(request.url.path):
+            code = GATEWAY_ERROR_CODES.get(exc.status_code, f"HTTP_{exc.status_code}")
+            return ragflow_error(request, exc.status_code, code, str(exc.detail), headers=exc.headers)
         return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
 
     @app.post("/workbench/language")
@@ -96,14 +170,7 @@ def create_app() -> FastAPI:
         if language not in {"zh", "en"}:
             raise HTTPException(status_code=400, detail="Language must be 'zh' or 'en'")
         response = JSONResponse({"language": language}, headers={"Cache-Control": "no-store"})
-        response.set_cookie(
-            LANGUAGE_COOKIE,
-            language,
-            max_age=365 * 24 * 60 * 60,
-            secure=_cookie_secure(request),
-            samesite="lax",
-            path="/",
-        )
+        set_language_cookie(response, request, language)
         return response
 
     @app.get("/workbench/session")
@@ -111,7 +178,7 @@ def create_app() -> FastAPI:
         session = await session_from_cookie(state, request)
         if not session:
             raise HTTPException(status_code=401, detail="No active workspace session")
-        directory = await workspace_directory(state, session["api_key"], force_refresh=True)
+        directory = await workspace_directory(state, session["api_key"])
         selected = next(
             (item for item in directory.get("workspaces", []) if item.get("workspace_id") == session["workspace_id"]),
             None,
@@ -140,7 +207,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail="Expected a workspace_id")
 
         api_key = api_key.strip()
-        workspace = await accessible_workspace(state, api_key, workspace_id, force_refresh=True)
+        workspace = await accessible_workspace(state, api_key, workspace_id)
         if not workspace:
             raise HTTPException(status_code=403, detail="The selected workspace is not accessible")
         account_id = await account_id_for_key(state, api_key)
@@ -164,11 +231,6 @@ def create_app() -> FastAPI:
             else:
                 detail = "Could not prepare this workspace's RAGFlow dataset."
             raise HTTPException(status_code=503, detail=detail)
-
-        # corpus_documents may have just created the workspace's first dataset.
-        # The directory read above is cached for a few seconds, so invalidate it
-        # before the first RAGFlow page request validates this new session.
-        invalidate_workspace_directory(state, api_key)
 
         state.sessions.delete(request.cookies.get(WORKSPACE_COOKIE, ""))
         session_id = secrets.token_urlsafe(32)
@@ -215,130 +277,84 @@ def create_app() -> FastAPI:
             or url_path.startswith(("/workbench", "/memory/", "/teams/", "/keys/", "/invites/", "/a2a/"))
             or (url_path == "/agent" and request.method == "POST")
         )
-        is_ragflow = url_path.startswith(("/api/", "/v1/"))
-        if is_ragflow and not request.cookies.get(WORKSPACE_COOKIE):
-            raise HTTPException(status_code=401, detail="Choose a workspace in agents-memory before using RAGFlow")
-        if is_platform or is_ragflow:
-            return await dispatch(path, url_path, is_platform, request)
+        if is_platform:
+            return await dispatch_platform(url_path, request)
+        if _is_ragflow_path(url_path):
+            return await dispatch_ragflow(url_path, request)
         return static(path, request)
 
-    async def dispatch(path: str, url_path: str, is_platform: bool, request: Request):
-        base = state.platform if is_platform else state.ragflow
-        url = base + url_path
+    async def dispatch_platform(url_path: str, request: Request):
+        url = state.platform + url_path
         headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
         # Team administration is performed with the member's agents-memory
         # identity. After a full-page trip through RAGFlow, the browser's
         # in-memory key is gone; recover it only from the HttpOnly server
         # session and leave the platform's existing owner/member checks in
         # charge of each operation.
-        if is_platform and url_path.startswith(("/teams", "/invites/", "/memory/")):
+        if url_path.startswith(("/teams", "/invites/", "/memory/")):
             identity_session = await session_from_cookie(state, request)
             if identity_session:
                 headers["authorization"] = f"Bearer {identity_session['api_key']}"
-        if is_platform:
+        if request.url.query:
+            url += "?" + request.url.query
+        return await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
+
+    async def dispatch_ragflow(url_path: str, request: Request):
+        """Deny by default: only `policy.RULES` routes reach RAGFlow, each under its scope."""
+        api_path = api_path_for(url_path)
+        rule = classify(request.method, api_path)
+        if rule.scope == "deny":
+            return ragflow_error(request, 403, "ROUTE_NOT_ALLOWED", DENY_MESSAGE)
+        url = state.ragflow + url_path
+        headers = {
+            k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS | {"authorization", "cookie"}
+        }
+        if rule.scope == "public":
             if request.url.query:
                 url += "?" + request.url.query
-            return await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
-
-        chat_body = search_body = retrieval_body = metadata_dataset_query = None
+            response = await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
+            if "set-cookie" in response.headers:
+                del response.headers["set-cookie"]
+            return response
+        if not request.cookies.get(WORKSPACE_COOKIE):
+            raise HTTPException(status_code=401, detail="Choose a workspace in agents-memory before using RAGFlow")
         workspace_session = await current_workspace_session(state, request)
-        api_path = "/" + path.removeprefix("api/v1/")
-        is_chat_path = _is_chat_path(api_path)
-        if is_chat_path:
-            chat_allowed, chat_body, chat_response = await prepare_personal_chat_request(
-                state, path, request, workspace_session
-            )
-            if chat_response is not None:
-                return chat_response
-        else:
-            chat_allowed = False
-        retrieval_path = api_path in {"/datasets/search", "/retrieval"}
-        if request.method == "POST" and retrieval_path:
-            try:
-                body = await request.json()
-            except (ValueError, UnicodeDecodeError):
-                raise HTTPException(status_code=400, detail="Expected a retrieval request") from None
-            if not isinstance(body, dict):
-                raise HTTPException(status_code=400, detail="Expected a retrieval request")
-            retrieval_body = _workspace_retrieval_body(body, workspace_session["dataset_id"])
-            if retrieval_body is None:
-                raise HTTPException(status_code=403, detail="Retrieval is outside the selected workspace")
-        is_search_path = api_path == "/searches" or api_path.startswith("/searches/")
-        if is_search_path:
-            search_allowed, search_body, search_response = await prepare_personal_search_request(
-                state, path, request, workspace_session
-            )
-            if search_response is not None:
-                return search_response
-        else:
-            search_allowed = False
+        if request.method == "PATCH" and api_path == "/users/me":
+            return await local_language_patch(request)
         if request.method == "POST" and api_path == "/auth/logout":
             state.sessions.delete(request.cookies.get(WORKSPACE_COOKIE, ""))
             response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="lax")
             return response
-        scoped_request = await scoped_dataset_request(
-            state, path, request.method, workspace_session["dataset_id"]
-        )
-        scoped_request = scoped_request or retrieval_body is not None
-        metadata_dataset_path = api_path in {
-            "/datasets/metadata/flattened",
-            "/datasets/tags/aggregation",
-        }
-        if request.method == "GET" and metadata_dataset_path:
-            metadata_dataset_query = _workspace_dataset_ids_query(
-                request.query_params, workspace_session["dataset_id"]
-            )
-            if metadata_dataset_query is None:
-                raise HTTPException(status_code=403, detail="Dataset metadata is outside the selected workspace")
-            scoped_request = True
-        scoped_request = scoped_request or chat_allowed
-        scoped_request = scoped_request or search_allowed
-        if request.method == "POST" and api_path == "/documents/ingest":
-            scoped_request = await scoped_document_ingest(
-                state, request, workspace_session["dataset_id"]
-            )
-        # Agents-memory is the entry point, not a replacement RAGFlow
-        # feature allowlist. Once membership and the workspace session
-        # are valid, pass native RAGFlow operations through by default.
-        # Keep explicit authorization only where the product has a
-        # confirmed private/shared boundary: workspace datasets,
-        # account-private chats, and account-private saved searches.
-        dataset_resource_path = (
-            api_path == "/datasets"
-            or api_path.startswith(("/datasets/", "/chunks/", "/documents/"))
-        ) and api_path != "/documents/upload"
-        if (
-            (dataset_resource_path and not scoped_request)
-            or (is_chat_path and not chat_allowed)
-            or (is_search_path and not search_allowed)
-        ):
+        result = await authorize(state, rule, request, workspace_session, api_path)
+        if result.response is not None:
+            return result.response
+        if not result.allowed:
             raise HTTPException(status_code=403, detail="This RAGFlow operation is outside the selected workspace")
         headers["authorization"] = f"Bearer {state.ragflow_api_key}"
-        headers.pop("cookie", None)
-        if path == "api/v1/datasets":
-            query = _workspace_dataset_query_params(
-                request.query_params, workspace_session["dataset_id"]
-            )
-            url += "?" + urlencode(query)
-        elif metadata_dataset_query is not None:
-            url += "?" + urlencode(metadata_dataset_query)
+        if result.query is not None:
+            url += "?" + urlencode(result.query)
         elif request.url.query:
             url += "?" + request.url.query
-        document_list_match = re.match(
-            r"^api/v1/datasets/([^/]+)/documents$", path
-        )
+        document_list_match = re.fullmatch(r"/datasets/([^/]+)/documents", api_path)
         if document_list_match and request.method in {"POST", "DELETE"}:
             state.dataset_document_cache.pop(document_list_match.group(1), None)
-        body = (
-            chat_body if chat_body is not None else
-            search_body if search_body is not None else
-            json.dumps(retrieval_body).encode("utf-8") if retrieval_body is not None else
-            None
-        )
         return await forward(
-            state, request, url, headers, body=body, workspace_session=workspace_session, api_path=api_path
+            state, request, url, headers, body=result.body, workspace_session=workspace_session, api_path=api_path
         )
+
+    async def local_language_patch(request: Request):
+        """`PATCH /users/me` is never forwarded: only a language change is answered, locally."""
+        try:
+            body = await request.json()
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        if not isinstance(body, dict) or set(body) != {"language"}:
+            return ragflow_error(request, 403, "ROUTE_NOT_ALLOWED", DENY_MESSAGE)
+        language = body["language"]
+        response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
+        set_language_cookie(response, request, LANGUAGE_CODES.get(language) if isinstance(language, str) else None)
+        return response
 
     def static(path: str, request: Request):
         if request.method not in {"GET", "HEAD"}:

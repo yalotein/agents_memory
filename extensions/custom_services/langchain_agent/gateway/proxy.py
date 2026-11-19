@@ -17,7 +17,6 @@ from .ownership import (
     strip_search_owner,
     workspace_owner_marker,
 )
-from .sessions import invalidate_workspace_directory, session_from_cookie
 
 LANGUAGE_COOKIE = "am_ui_language"
 HOP_HEADERS = {
@@ -64,8 +63,6 @@ async def forward(
     api_path: str | None,
 ) -> Response:
     """Send to the upstream; ``workspace_session`` is set only for scoped RAGFlow requests."""
-    url_path = request.url.path
-    is_platform = workspace_session is None
     # Raw streaming responses are forwarded without decompression.
     headers["accept-encoding"] = "identity"
     if workspace_session is not None and body is not None:
@@ -82,15 +79,6 @@ async def forward(
         upstream = await state.client.send(outgoing, stream=True)
     except httpx.RequestError as exc:
         raise HTTPException(status_code=502, detail="Backend unavailable") from exc
-    if (
-        is_platform
-        and url_path.startswith(("/teams", "/invites/"))
-        and request.method != "GET"
-        and upstream.status_code < 400
-    ):
-        identity_session = await session_from_cookie(state, request)
-        if identity_session:
-            invalidate_workspace_directory(state, identity_session["api_key"])
     response_headers = {
         k: v for k, v in upstream.headers.items() if k.lower() not in HOP_HEADERS
     }

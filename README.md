@@ -71,7 +71,7 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 | Built-in knowledge base (parsing / chunking / retrieval / chat UI) | ❌ bring your own | ❌ bring your own | 🟡 basic | ❌ bring your own | ✅ RAGFlow v0.27.2 |
 | Agent workflow canvas (48 operators / templates) | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ bundled RAGFlow |
 | Ready-to-use web UI | ❌ | 🟡 paid cloud | ✅ | ❌ | ✅ |
-| Multi-tenancy + API-key isolation | ✅ cloud | ✅ | 🟡 | ❌ | ✅ built-in, self-hosted |
+| Multi-tenancy + API-key isolation | ✅ cloud | ✅ | 🟡 | ❌ | 🟡 per-workspace memory scopes; one shared RAGFlow tenant behind the gateway allowlist |
 | Event-sourced audit log | ❌ | 🟡 | ❌ | ❌ | ✅ |
 | Deployment | OSS + cloud | OSS (Graphiti) + cloud | OSS + cloud | SDK | ✅ fully self-hosted |
 
