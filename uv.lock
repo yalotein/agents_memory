@@ -29,6 +29,7 @@ agent = [
     { name = "langgraph" },
 ]
 dev = [
+    { name = "langgraph" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
@@ -39,6 +40,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agents-memory", extras = ["agent"], marker = "extra == 'dev'" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "langgraph", marker = "extra == 'agent'", specifier = ">=1.2,<2" },

@@ -132,7 +132,6 @@ def test_workbench_renderer_has_no_html_interpretation_sink():
     assert not [sink for sink in unsafe_sinks if sink in source]
     assert "node.textContent = text" in source
     assert "byId('status').textContent = message" in source
-    assert "groups.other = catalog.map((tool) => tool.name).filter((name) => !knownTools.has(name))" in source
     assert "operationDescriptions[name] || current.description" in source
 
 

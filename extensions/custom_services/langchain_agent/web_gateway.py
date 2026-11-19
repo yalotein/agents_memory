@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import json
-import hashlib
 import asyncio
+import hashlib
+import json
 import os
 import re
 import secrets
@@ -15,7 +15,13 @@ from urllib.parse import urlencode
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    StreamingResponse,
+)
 from starlette.background import BackgroundTask
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -56,11 +62,10 @@ def _add_chat_owner(payload: dict, marker: str) -> dict:
     name = payload.get("name")
     if isinstance(name, str):
         owner_suffix = _chat_name_marker_from_owner_marker(marker)
-        if not name.endswith(owner_suffix):
-            # Dialog.name is varchar(255). Keep the original title intact when
-            # there is room for the namespace suffix.
-            if len(name) + len(owner_suffix) <= 255:
-                payload["name"] = f"{name}{owner_suffix}"
+        # Dialog.name is varchar(255). Keep the original title intact when
+        # there is room for the namespace suffix.
+        if not name.endswith(owner_suffix) and len(name) + len(owner_suffix) <= 255:
+            payload["name"] = f"{name}{owner_suffix}"
     return payload
 
 
@@ -441,9 +446,7 @@ def create_app() -> FastAPI:
         if match and match.group(1) == dataset_id:
             # A workspace member may manage dataset contents, but cannot
             # delete the workspace's dataset itself.
-            if api_path == f"/datasets/{dataset_id}" and method == "DELETE":
-                return False
-            return True
+            return not (api_path == f"/datasets/{dataset_id}" and method == "DELETE")
         doc_match = re.match(r"^/documents/([^/]+)(?:/(preview))?$", api_path)
         if doc_match and method == "GET":
             document_ids, _ = await dataset_document_ids(dataset_id)

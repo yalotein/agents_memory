@@ -79,8 +79,8 @@ from extensions.auth.apikey import (
 )
 from extensions.auth.principal import Principal, principal_from_identity, resolve_thread_id
 
-from . import prompt_templates
 from . import annotations as document_annotations
+from . import prompt_templates
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .envelope import auth_envelope as _auth_envelope
 from .errors import (

@@ -54,7 +54,6 @@ class _NoOpRagflowIndex:
     def find_dataset(self, tenant: str) -> None:
         """Read-only dataset lookup; the no-op index has no bound datasets."""
         logger.debug("NoOpRagflowIndex.find_dataset(%r) — skipped", tenant)
-        return None
 
     def search(
         self,

@@ -48,6 +48,7 @@ agent = ["langgraph>=1.2,<2"]
 # here because it is now a core runtime dep (auth seam) — it is still installed
 # transitively for the suite; fastapi's TestClient also requires it.
 dev = [
+    "agents-memory[agent]",
     # Pinned exact: the lint gate below ([tool.ruff.lint] select) is the
     # ruff 0.16.9 default rule set, enumerated explicitly so later ruff
     # releases cannot silently move the gate. On upgrade, re-run

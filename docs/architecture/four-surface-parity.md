@@ -98,8 +98,8 @@ agents *converse*, and memory verbs reach the same store via MCP/Skill/CLI.
 
 **MCP (`python -m extensions.memory`) — the full memory verb surface.**
 All 16 personal-memory tools plus retrieval and the corpus-ingest trio, and —
-since 2026-09-28 — team discovery `list_my_teams` (registered last, tool #20;
-`TOOL_ORDER` `server.py:434-454`, memory-verbs-first order). The server owns auth
+since 2026-09-28 — team discovery `list_my_teams` (registered after the annotation tools;
+`TOOL_ORDER` in `server.py` is the order; memory verbs first). The server owns auth
 (`KeyResolver`, including the per-request team-membership exchange), scope
 enforcement, and the closed error envelope; every other surface either drives it
 (Skill) or delegates to the same repo behind the same identity resolution (CLI,
