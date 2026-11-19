@@ -853,6 +853,9 @@ def test_enforce_without_policy_is_pure_noop(conn: sa.Connection) -> None:
         "index_noop": False,
         "corpus_purged": 0,
         "corpus_failures": 0,
+        "archived": False,
+        "rows_purged": 0,
+        "datasets_deleted": 0,
     }
     assert index.delete_calls == []
     assert [str(r.id) for r in _memory_rows(conn, tenant=team)] == [

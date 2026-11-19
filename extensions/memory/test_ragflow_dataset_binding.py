@@ -160,6 +160,12 @@ def test_delete_dataset_reports_failure(repo):
     assert _index(repo, fake).delete_dataset("ds-1") is False
 
 
+def test_delete_dataset_already_gone_is_success(repo):
+    gone = FakeResponse({"code": 108, "message": "User 't' lacks permission for datasets: 'ds-1'"})
+    fake = FakeHttpClient().script("DELETE", "/datasets", [gone])
+    assert _index(repo, fake).delete_dataset("ds-1") is True
+
+
 def test_corpus_listing_reports_complete(repo):
     repo.bind_dataset(T, "ds-1")
     docs = [{"id": f"doc-{n}", "name": f"{n}.txt", "run": "DONE", "chunk_count": 1} for n in range(3)]

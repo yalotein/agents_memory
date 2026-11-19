@@ -243,3 +243,84 @@ def test_add_member_requires_an_account(conn: sa.Connection) -> None:
     accounts.disable(conn, disabled)
     with pytest.raises(teams.UserNotFoundError):
         teams.add_member(conn, team=team, user_id=disabled, created_by=owner)
+
+
+# -- P3-8: team delete archives now; the next retention run purges -----------
+
+
+def _archived_at(conn: sa.Connection, team: str):
+    return conn.execute(
+        text("SELECT archived_at FROM agents_memory.teams WHERE tenant = :t"), {"t": team}
+    ).scalar_one()
+
+
+def _membership_events(conn: sa.Connection, team: str, *, action: str, actor: str) -> int:
+    return conn.execute(
+        text(
+            "SELECT count(*) FROM agents_memory.membership_events"
+            " WHERE tenant = :t AND action = :a AND actor_sub = :actor"
+        ),
+        {"t": team, "a": action, "actor": actor},
+    ).scalar_one()
+
+
+@pytest.fixture
+def acme(conn: sa.Connection) -> tuple[str, str, str]:
+    """(team, owner, bob): team "Acme Pilot" with one owner and one member."""
+    owner, _, bob = _subs("ar")
+    _accounts(conn, bob)
+    team = teams.create_team(conn, display_name="Acme Pilot", created_by=owner)["tenant"]
+    teams.add_member(conn, team=team, user_id=bob, created_by=owner)
+    return team, owner, bob
+
+
+@requires_db
+def test_archive_revokes_access_and_schedules_purge(conn: sa.Connection, acme) -> None:
+    team, owner, bob = acme
+    _, bob_key = keymint.mint_key(conn, sub=bob, tenant=team, user=bob, tenant_origin="team")
+    teams.create_invite(conn, team=team, invitee_sub=f"sub-carol-{uuid.uuid4().hex[:8]}", role="member", invited_by=owner)
+    out = team_lifecycle.archive_team(conn, team_id=team, confirm_name=" Acme Pilot　", by=owner)
+    keys = ("archived", "revoked_keys", "revoked_invites", "removed_members", "retention_days", "document_retention_days")
+    assert {k: out[k] for k in keys} == {
+        "archived": True, "revoked_keys": 1, "revoked_invites": 1,
+        "removed_members": 2, "retention_days": 1, "document_retention_days": 1,
+    }
+    assert out["team_id"] == team and out["archived_at"]
+    assert _key(conn, bob_key) == ("revoked", "team_deleted") and teams.list_teams_for_user(conn, bob) == []
+    assert team not in {t["tenant"] for t in teams.list_teams(conn)}
+    assert _membership_events(conn, team, action="revoke", actor=owner) == 2
+    _accounts(conn, "sub-d-archive")
+    with pytest.raises(teams.TeamNotFoundError):
+        teams.add_member(conn, team=team, user_id="sub-d-archive", created_by=owner)
+    with pytest.raises(teams.TeamNotFoundError):  # an archived team is gone for every verb
+        team_lifecycle.archive_team(conn, team_id=team, confirm_name="Acme Pilot", by=owner)
+
+
+@requires_db
+def test_confirm_name_nfd_input_matches(conn: sa.Connection) -> None:
+    owner, _, _ = _subs("nfd")
+    team = teams.create_team(conn, display_name="Café", created_by=owner)["tenant"]
+    out = team_lifecycle.archive_team(conn, team_id=team, confirm_name="Café", by=owner)
+    assert out["archived"] is True and _archived_at(conn, team) is not None
+    assert team_lifecycle.normalize_confirm_name("\tCafé　\n") == "Café"
+
+
+@requires_db
+def test_wrong_confirm_name_changes_nothing(conn: sa.Connection, acme) -> None:
+    team, owner, _ = acme
+    with pytest.raises(ValidationError) as exc:
+        team_lifecycle.archive_team(conn, team_id=team, confirm_name="acme pilot", by=owner)
+    assert exc.value.detail.details == {"field": "confirm_name"}
+    assert _archived_at(conn, team) is None and len(teams.list_members(conn, team)) == 2
+    # The team id is an accepted confirmation too.
+    assert team_lifecycle.archive_team(conn, team_id=team, confirm_name=team, by=owner)["archived"]
+
+
+@requires_db
+def test_member_cannot_archive(conn: sa.Connection, acme) -> None:
+    team, _, bob = acme
+    with pytest.raises(teams.OwnerRequiredError):
+        team_lifecycle.archive_team(conn, team_id=team, confirm_name="Acme Pilot", by=bob)
+    with pytest.raises(teams.TeamNotFoundError):
+        team_lifecycle.archive_team(conn, team_id=team, confirm_name="Acme Pilot", by="sub-stranger")
+    assert _archived_at(conn, team) is None

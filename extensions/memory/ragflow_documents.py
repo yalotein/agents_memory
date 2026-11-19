@@ -364,14 +364,19 @@ class DocumentOps:
             return False
 
     def delete_dataset(self, dataset_id: str) -> bool:
-        """Delete a whole dataset by id; ``False`` (logged) on any failure."""
+        """Delete a whole dataset by id; ``False`` (logged) on any failure.
+
+        Already gone counts as success: RAGFlow reports a missing id as
+        ``lacks permission``, so a retried purge converges.
+        """
         try:
             resp = self._client.request("DELETE", "/datasets", json={"ids": [dataset_id]})
             resp.raise_for_status()
             data = resp.json()
-            if data.get("code") == 0:
+            message = str(data.get("message", ""))
+            if data.get("code") == 0 or "lacks permission" in message or "not found" in message:
                 return True
-            logger.warning("delete_dataset(%r) failed: %s", dataset_id, data.get("message", ""))
+            logger.warning("delete_dataset(%r) failed: %s", dataset_id, message)
         except Exception as exc:
             logger.warning("delete_dataset(%r) failed: %s", dataset_id, exc)
         return False

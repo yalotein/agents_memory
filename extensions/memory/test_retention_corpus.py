@@ -103,6 +103,8 @@ class CorpusStubIndex:
         self.list_calls = 0
         self.delete_calls: list[tuple[str, str]] = []
         self.saw_audit_before_delete = False
+        self.deleted_datasets: list[str] = []
+        self.fail_datasets: set[str] = set()
 
     def delete_memory(self, tenant: str, event_id: str) -> bool:
         return True
@@ -114,6 +116,12 @@ class CorpusStubIndex:
             "documents": list(self.documents),
             "complete": self.complete,
         }
+
+    def delete_dataset(self, dataset_id: str) -> bool:
+        if dataset_id in self.fail_datasets:
+            return False
+        self.deleted_datasets.append(dataset_id)
+        return True
 
     def delete_corpus_document(self, dataset_id: str, document_id: str) -> bool:
         if self.probe_conn is not None:

@@ -124,7 +124,7 @@ def _set_actor(conn: sa.Connection, actor: str) -> None:
 
 def _assert_team_exists(conn: sa.Connection, team: str) -> None:
     row = conn.execute(
-        text(f"SELECT 1 FROM {SCHEMA}.teams WHERE tenant = :team"),
+        text(f"SELECT 1 FROM {SCHEMA}.teams WHERE tenant = :team AND archived_at IS NULL"),
         {"team": team},
     ).first()
     if row is None:
@@ -164,7 +164,7 @@ def create_team(
 
 
 def list_teams(conn: sa.Connection) -> list[dict[str, Any]]:
-    """List every team with its live membership count."""
+    """List every live (not archived) team with its membership count."""
     rows = conn.execute(
         text(
             f"""
@@ -172,6 +172,7 @@ def list_teams(conn: sa.Connection) -> list[dict[str, Any]]:
                    COUNT(m.user_id) AS member_count
             FROM {SCHEMA}.teams t
             LEFT JOIN {SCHEMA}.memberships m ON m.tenant = t.tenant
+            WHERE t.archived_at IS NULL
             GROUP BY t.tenant, t.display_name, t.created_by, t.created_at
             ORDER BY t.created_at, t.tenant
             """
@@ -415,7 +416,7 @@ def list_teams_for_user(conn: sa.Connection, user_id: str) -> list[dict[str, Any
             SELECT m.tenant, t.display_name, m.role
             FROM {SCHEMA}.memberships m
             JOIN {SCHEMA}.teams t ON t.tenant = m.tenant
-            WHERE m.user_id = :user_id
+            WHERE m.user_id = :user_id AND t.archived_at IS NULL
             ORDER BY t.created_at, m.tenant
             """
         ),

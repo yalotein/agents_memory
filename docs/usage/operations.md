@@ -1,4 +1,4 @@
-# Operations — scheduled retention, upgrades and secrets rotation
+# Operations — scheduled retention, team deletion, backups, upgrades and secrets rotation
 
 Day-2 operator runbook for the memory platform. Ruled 2026-10-03 (Wave 4, SEC-04/REL-12):
 retention runs as an **operator-scheduled job**, not an in-app scheduler; secret rotation is a
@@ -44,6 +44,78 @@ real.
 
 Evidence that the mechanism works end-to-end:
 [`ragflow-live-tests.md#team-corpus-retention-live-gate`](ragflow-live-tests.md#team-corpus-retention-live-gate).
+
+## Team deletion and purge
+
+Deleting a team is two steps: an owner **archives** it now, and the **next retention run**
+purges its data. There is no hard delete and no trigger.
+
+**Archive** (`team_lifecycle.archive_team`; the HTTP route arrives in P4-6). The owner types
+the team's name (or its id) as `confirm_name`; only surrounding whitespace and Unicode
+normalization (NFC) are forgiven. In one transaction it:
+
+- stamps `teams.archived_at` / `archived_by`; from then on the team is gone for every team
+  verb (`TeamNotFoundError`) and from `am teams list` and the members' team lists;
+- revokes every active team key (`revoked_reason = 'team_deleted'`) and every pending invite;
+- deletes every membership (the 0006 trigger writes one `membership_events` revoke row each);
+- sets the team policy to `retention_days = 1`, `document_retention_days = 1`.
+
+A member gets `OwnerRequiredError`; a non-member, an unknown or an already archived team gets
+the closed `TeamNotFoundError`; a wrong name gets `ValidationError` (`field: confirm_name`) and
+changes nothing.
+
+**Purge.** Archived teams no longer appear in `am teams list`, so a cron loop over that list
+skips them. Run enforcement on the archived team id explicitly (it is in the archive result,
+or `select tenant from agents_memory.teams where archived_at is not null`). For an archived
+team both retention windows are zero, so everything goes:
+
+- memories, opted-in documents and annotations as in a normal run;
+- then every remaining row of the team in `claim_provenance`, `sources`, `findings`,
+  `ruled_out`, `prompt_templates` and `document_annotations`, plus orphaned `claim_content`;
+- then, only when the run had `failures == 0` and a complete corpus listing, **both RAGFlow
+  datasets** (documents and hidden memory) are deleted, and each binding in `scope_datasets` is
+  dropped once its dataset is gone. A failed dataset delete keeps the binding, so the next run
+  retries it; a dataset that is already gone counts as deleted.
+
+The `investigation_events` ledger survives by design (its payloads hold structure, not
+content). The summary adds `archived`, `rows_purged` and `datasets_deleted`.
+
+Preview first. Until the P4-8/P4-10 CLI lands
+(`am --profile local --as ops teams retention run <team-id> --dry-run --json`), use the library
+call, which is a dry run by default and reports would-be counts without writing anything:
+
+```bash
+.venv/bin/python - <<'PY'
+from extensions.memory import retention
+from extensions.memory.repo import MemoryRepo
+from extensions.memory.ragflow_index import RagflowIndex
+repo = MemoryRepo.from_env()
+print(retention.enforce_team_retention(repo._engine, RagflowIndex.from_env(bindings=repo),
+                                       team="<team-id>", actor="ops"))
+PY
+```
+
+The real run is `am teams retention enforce <team-id> --local --by ops --json`.
+
+## Backup and restore
+
+Postgres and RAGFlow hold one logical state, so back them up in the same maintenance window:
+
+1. `pg_dump -n agents_memory "<owner dsn>" > agents_memory.sql` (schema `agents_memory` only).
+2. In the same window, snapshot RAGFlow's MySQL database and its MinIO object store (the
+   documents and both datasets per workspace live there; Postgres stores only the dataset ids).
+
+Restore in this order:
+
+1. Postgres first (`psql "<owner dsn>" -f agents_memory.sql` into a database without an `agents_memory` schema), then apply
+   any newer migrations with `python -m extensions.memory.migrate`.
+2. RAGFlow next: restore MySQL and MinIO from the matching snapshot, then start RAGFlow.
+3. Rerun `.venv/bin/python -m extensions.memory.move_projections --apply --json` and expect
+   `"failures": 0`, so every workspace binding and memory projection matches the restored
+   RAGFlow.
+
+Never pair snapshots from different windows: a `scope_datasets` binding may then point at a
+dataset the RAGFlow snapshot does not have.
 
 ## Upgrading to 0.1.3
 

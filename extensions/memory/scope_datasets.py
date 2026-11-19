@@ -2,7 +2,8 @@
 
 Connection-level SQL only. A binding row never changes once written: the first
 writer wins on either unique key, so a dataset id already bound to another
-scope can never be claimed (a squatted legacy name stays unbound).
+scope can never be claimed (a squatted legacy name stays unbound). A binding is
+deleted only after its dataset is deleted by an archived team's purge (P3-8).
 """
 
 from __future__ import annotations
@@ -46,4 +47,25 @@ def bind_dataset(
             " VALUES (:s, :p, :d) ON CONFLICT DO NOTHING"
         ),
         {"s": scope_id, "p": purpose, "d": dataset_id},
+    )
+
+
+def bound_datasets(conn: sa.Connection, scope_id: str) -> dict[str, str]:
+    """Every binding of ``scope_id`` as ``{purpose: dataset_id}``, in purpose order."""
+    rows = conn.execute(
+        sa.text(
+            "SELECT purpose, dataset_id FROM agents_memory.scope_datasets"
+            " WHERE scope_id = :s ORDER BY purpose"
+        ),
+        {"s": scope_id},
+    ).all()
+    return {r.purpose: r.dataset_id for r in rows}
+
+
+def unbind_dataset(conn: sa.Connection, scope_id: str, purpose: str) -> None:
+    """Drop the ``(scope_id, purpose)`` binding; only a purge of a deleted dataset calls this."""
+    _check(scope_id, purpose)
+    conn.execute(
+        sa.text("DELETE FROM agents_memory.scope_datasets WHERE scope_id = :s AND purpose = :p"),
+        {"s": scope_id, "p": purpose},
     )

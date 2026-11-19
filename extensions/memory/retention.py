@@ -40,8 +40,7 @@ VERB_RETENTION_ENFORCED = "memory_retention_enforced"
 VERB_CORPUS_PURGED = "corpus_retention_purged"
 _EVENT_VERSION = 1
 
-# Bounded per-transaction batch: one enforce run commits at most this many
-# memory deletions per transaction, so a huge backlog never holds one giant
+# Bounded per-transaction batch, so a huge backlog never holds one giant
 # transaction open. Callers may lower it; raising it is their risk.
 DEFAULT_BATCH_SIZE = 200
 
@@ -49,11 +48,9 @@ DEFAULT_BATCH_SIZE = 200
 # called without an operator (the CLI always passes --by).
 _SYSTEM_ACTOR = "retention"
 
-# claim_content has NO tenant column — the orphan sweep must therefore guard
-# on references from ANY tenant. This SQL is reused verbatim from
-# scripts/ci/smoke_live_stdio.py (the verified-live cleanup idiom): only the
-# captured ids are candidates, and a row any surviving reference still points
-# at is never touched.
+# claim_content has NO tenant column, so the orphan sweep guards on references
+# from ANY tenant: only the captured ids are candidates, and a row any
+# surviving reference still points at is never touched.
 _CLAIM_CONTENT_ORPHAN_SWEEP = (
     "DELETE FROM agents_memory.claim_content c "
     "WHERE c.id = ANY(:ids) "
@@ -110,7 +107,7 @@ def get_team_retention(conn: sa.Connection, *, team: str, actor: str) -> dict[st
     from .teams import assert_membership
 
     assert_membership(conn, team=team, user_id=actor)
-    days, document_days = _fetch_policy(conn, team)
+    days, document_days, _ = _fetch_policy(conn, team)
     return {"team": team, "retention_days": days, "document_retention_days": document_days}
 
 
@@ -270,25 +267,24 @@ def enforce_team_retention(
 ) -> dict[str, Any]:
     """Purge the team's memories, opted-in documents and annotations.
 
-    ``dry_run`` (the default) only counts: no index call that deletes, no
-    store delete and no ledger row, not even the summary event. No policy
-    row is a pure no-op (no corpus enumeration). Otherwise memories with
-    ``created_at < reference - retention_days`` (ANY status) are purged in
-    bounded batches: index copy FIRST, then the store row, then the per-row
-    audit event, then the ``claim_content`` orphan sweep. With a live index
-    :func:`retention_documents.enforce_documents` lists the team corpus
-    read-only and purges documents only when ``document_retention_days`` is
-    set; :func:`retention_documents.sweep_annotations` then purges
-    annotations by age and, on a complete listing, as orphans (it runs even
-    with a no-op index). A real run ends with ONE summary event under a
-    fresh per-run investigation id.
+    ``dry_run`` (the default) only counts: no deleting index call, no store
+    delete, no ledger row. No policy row is a pure no-op. Otherwise memories
+    with ``created_at < reference - retention_days`` (ANY status) are purged
+    in bounded batches: index copy FIRST, then the store row, the per-row
+    audit event and the ``claim_content`` orphan sweep. With a live index
+    :func:`retention_documents.enforce_documents` purges documents only when
+    ``document_retention_days`` is set; ``sweep_annotations`` then purges
+    annotations by age and, on a complete listing, as orphans. An archived
+    team has zero windows and :func:`retention_documents.purge_archived_team`
+    then deletes its remaining rows and both datasets. A real run ends with
+    ONE summary event under a fresh per-run investigation id.
 
     Summary keys: ``team, actor, dry_run, cutoff, retention_days,
     document_retention_days, memories, documents, annotations_purged,
-    failures`` plus the deletion counters ``purged, index_failures,
-    batches, index_noop, corpus_purged, corpus_failures`` (0 in a dry run).
-    ``reference_time`` is a deterministic-clock seam for live gates only
-    (the CLI never passes it); a naive value is read as UTC.
+    failures, archived, rows_purged, datasets_deleted`` plus ``purged,
+    index_failures, batches, index_noop, corpus_purged, corpus_failures``
+    (0 in a dry run). ``reference_time`` is a clock seam for live gates
+    only; a naive value is read as UTC.
     """
     _validate_team(team)
     if batch_size <= 0:
@@ -298,10 +294,10 @@ def enforce_team_retention(
         )
 
     if isinstance(bind, sa.Connection):
-        policy_days, document_days = _fetch_policy(bind, team)
+        policy_days, document_days, archived = _fetch_policy(bind, team)
     else:
         with bind.connect() as conn:
-            policy_days, document_days = _fetch_policy(conn, team)
+            policy_days, document_days, archived = _fetch_policy(conn, team)
 
     index_noop = index is None or bool(getattr(index, "is_noop", False))
     summary: dict[str, Any] = {
@@ -321,6 +317,9 @@ def enforce_team_retention(
         "index_noop": index_noop,
         "corpus_purged": 0,
         "corpus_failures": 0,
+        "archived": archived,
+        "rows_purged": 0,
+        "datasets_deleted": 0,
     }
     if policy_days is None:
         return summary
@@ -328,8 +327,9 @@ def enforce_team_retention(
     if reference_time is not None and reference_time.tzinfo is None:
         reference_time = reference_time.replace(tzinfo=UTC)
     reference = reference_time or datetime.now(UTC)
-    cutoff = reference - timedelta(days=policy_days)
-    document_cutoff = (
+    # An archived team keeps nothing: both windows close at the reference time.
+    cutoff = reference if archived else reference - timedelta(days=policy_days)
+    document_cutoff = reference if archived else (
         reference - timedelta(days=document_days) if document_days is not None else None
     )
     summary["cutoff"] = cutoff.isoformat()
@@ -365,6 +365,11 @@ def enforce_team_retention(
         live_document_ids=live_ids, dry_run=dry_run,
     )
     summary["failures"] = summary["index_failures"] + summary["corpus_failures"]
+    if archived:
+        summary.update(retention_documents.purge_archived_team(
+            bind, index, team=team, complete_listing=live_ids is not None,
+            failures=summary["failures"], dry_run=dry_run,
+        ))
     if dry_run:
         return summary
 
@@ -475,17 +480,19 @@ def _purge_memories(
                 break
 
 
-def _fetch_policy(conn: sa.Connection, team: str) -> tuple[int | None, int | None]:
-    """``(retention_days, document_retention_days)``; ``(None, None)`` without a policy."""
+def _fetch_policy(conn: sa.Connection, team: str) -> tuple[int | None, int | None, bool]:
+    """``(retention_days, document_retention_days, archived)``; no policy gives ``None`` days."""
     row = conn.execute(
         text(
             f"""
-            SELECT retention_days, document_retention_days FROM {SCHEMA}.team_policies
-            WHERE tenant = :team
+            SELECT p.retention_days, p.document_retention_days, t.archived_at IS NOT NULL
+            FROM {SCHEMA}.team_policies p
+            LEFT JOIN {SCHEMA}.teams t ON t.tenant = p.tenant
+            WHERE p.tenant = :team
             """
         ),
         {"team": team},
     ).first()
     if row is None:
-        return None, None
-    return int(row[0]), (int(row[1]) if row[1] is not None else None)
+        return None, None, False
+    return int(row[0]), (int(row[1]) if row[1] is not None else None), bool(row[2])

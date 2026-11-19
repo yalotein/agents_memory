@@ -8,6 +8,7 @@ Age basis is RAGFlow ``create_time`` (ingest time); an undated document is
 never purged. A failed delete skips only that document and is retried next
 run; the dataset always survives. Annotations are also purged by age and, on a
 complete listing, as orphans of the listed dataset. A dry run only counts.
+An archived team is purged completely by :func:`purge_archived_team`.
 """
 
 from __future__ import annotations
@@ -20,10 +21,15 @@ import sqlalchemy as sa
 from sqlalchemy import text
 
 from . import retention as _ret
+from . import scope_datasets
 
 logger = logging.getLogger(__name__)
 
 _ANNOTATIONS = "agents_memory.document_annotations"
+# Child tables first: claim_provenance references sources.
+_ARCHIVE_TABLES = (
+    "claim_provenance", "sources", "findings", "ruled_out", "prompt_templates", "document_annotations",
+)
 
 
 def _purge_corpus_document(index: Any, dataset_id: str, document_id: str) -> bool:
@@ -169,3 +175,60 @@ def sweep_annotations(
                 params,
             ).rowcount
         return n
+
+
+def purge_archived_team(
+    bind: sa.Engine | sa.Connection,
+    index: Any,
+    *,
+    team: str,
+    complete_listing: bool,
+    failures: int,
+    dry_run: bool,
+) -> dict[str, int]:
+    """Delete an archived team's remaining tenant rows, then its RAGFlow datasets.
+
+    Rows go in one transaction (the ``investigation_events`` ledger survives).
+    Datasets are deleted only after a clean run (``failures == 0``) with a
+    complete corpus listing; a binding is dropped only once its dataset is gone,
+    so a failed delete is retried next run. A dry run returns the would-be counts.
+    """
+    out = {"rows_purged": 0, "datasets_deleted": 0}
+    with _ret._batch_scope(bind) as conn:
+        if dry_run:
+            out["rows_purged"] = sum(
+                conn.execute(
+                    text(f"SELECT count(*) FROM agents_memory.{t} WHERE tenant = :team"), {"team": team}
+                ).scalar_one()
+                for t in _ARCHIVE_TABLES
+            )
+        else:
+            content_ids = conn.execute(
+                text(
+                    "SELECT content_id FROM agents_memory.claim_provenance"
+                    " WHERE tenant = :team AND content_id IS NOT NULL"
+                ),
+                {"team": team},
+            ).scalars().all()
+            for t in _ARCHIVE_TABLES:
+                out["rows_purged"] += conn.execute(
+                    text(f"DELETE FROM agents_memory.{t} WHERE tenant = :team"), {"team": team}
+                ).rowcount
+            if content_ids:
+                conn.execute(text(_ret._CLAIM_CONTENT_ORPHAN_SWEEP), {"ids": list(content_ids)})
+        bound = scope_datasets.bound_datasets(conn, team)
+    if failures or not complete_listing:
+        return out
+    if dry_run:
+        out["datasets_deleted"] = len(bound)
+        return out
+    for purpose, dataset_id in bound.items():
+        try:
+            gone = bool(index.delete_dataset(dataset_id))
+        except Exception:
+            gone = False
+        if gone:
+            with _ret._batch_scope(bind) as conn:
+                scope_datasets.unbind_dataset(conn, team, purpose)
+            out["datasets_deleted"] += 1
+    return out
