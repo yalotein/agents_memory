@@ -20,7 +20,9 @@ Each team card has a **View team members** panel. All team members can view the 
 an owner sees the controls to add or remove members. Owners add an existing account by its account
 ID; the new membership is active immediately, and the account sees the team on its workspace list
 refresh. The list refreshes every 20 seconds while the chooser is open. Removing a member revokes
-future dataset access through the normal membership check. The team must retain at least one owner.
+future dataset access through the normal membership check. Removing a member revokes that
+member's team keys in the same transaction; a re-added member mints new keys. Existing
+deployments are backfilled by migration 0011. The team must retain at least one owner.
 
 RAGFlow document datasets are shared within a team. Chat records remain personal to the
 agents-memory account even when the user enters a team workspace. The gateway applies the verified

@@ -56,7 +56,7 @@
         <li>被添加的人使用自己的个人密钥连接 agents-memory；团队会自动出现在 Workspace 列表中，不需要再接受邀请。</li>
         <li>团队成员都可以查看成员名单；只有 owner 可以添加或移除成员。</li>
       </ol>
-      <p>移除成员会立即撤销其团队成员资格；已经签发给该成员的团队密钥仍须由密钥所有者撤销。不要把团队密钥发给非成员。</p>
+      <p>移除成员后，该成员的团队密钥在所有接口上立即失效并被撤销；重新加入的成员需要创建新的团队密钥。不要把团队密钥发给非成员。</p>
     </section>
     <section class="card">
       <h2>记忆工作台里的功能</h2>
@@ -101,6 +101,7 @@
           <li>Create a team in the Workspace chooser. The creator becomes its owner.</li>
           <li>Ask the other person for their existing agents-memory account ID. Only an owner can add or remove members; every member can view the roster.</li>
           <li>The added person connects with their own personal key. The team appears in their Workspace list automatically.</li>
+          <li>Removing a member revokes their team keys immediately; a re-added member must create new team keys.</li>
         </ol>
       </section>
       <section class="card">
