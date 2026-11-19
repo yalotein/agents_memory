@@ -89,6 +89,15 @@ class LastOwnerError(Exception):
         self.user_id = user_id
 
 
+class OwnerRequiredError(Exception):
+    """The caller is a member but the action needs the owner role (403 OWNER_REQUIRED)."""
+
+    def __init__(self, team: str, user_id: str) -> None:
+        super().__init__(f"owner role required: {user_id} (team {team})")
+        self.team = team
+        self.user_id = user_id
+
+
 def _set_actor(conn: sa.Connection, actor: str) -> None:
     """Stamp the audit actor on this connection before a membership mutation.
 
@@ -289,14 +298,16 @@ def change_role(
     return {"tenant": team, "user_id": user_id, "role": role}
 
 
-def remove_member(conn: sa.Connection, *, team: str, user_id: str, actor: str) -> None:
+def remove_member(
+    conn: sa.Connection, *, team: str, user_id: str, actor: str
+) -> dict[str, Any]:
     """Delete one membership, refusing to remove the team's last owner (T12).
 
     The target row's role and the owner count are read on the same connection
     as the DELETE, so the last-owner guard is evaluated against the same view
     of the table the deletion sees. ``actor`` is recorded in the 0006 audit
-    trail. The member's active team keys are revoked in the same transaction.
-    Raises :class:`TeamNotFoundError`,
+    trail. The member's active team keys are revoked in the same transaction
+    and counted in the returned ``keys_revoked``. Raises :class:`TeamNotFoundError`,
     :class:`MembershipNotFoundError`, or :class:`LastOwnerError`.
     """
     _assert_team_exists(conn, team)
@@ -334,16 +345,18 @@ def remove_member(conn: sa.Connection, *, team: str, user_id: str, actor: str) -
         {"team": team, "user_id": user_id},
     )
     # IX-DOMA-02: the removed member's team keys die in the same transaction.
-    # Only status/revoked_at change, so the 0005 tenant/user_id trigger stays quiet.
-    conn.execute(
+    # Only status/revoked_at/revoked_reason change, so the 0005 tenant/user_id trigger stays quiet.
+    revoked = conn.execute(
         text(
             f"""
-            UPDATE {SCHEMA}.api_keys SET status = 'revoked', revoked_at = now()
+            UPDATE {SCHEMA}.api_keys
+            SET status = 'revoked', revoked_at = now(), revoked_reason = 'membership_removed'
             WHERE tenant = :team AND user_id = :user_id AND status = 'active'
             """
         ),
         {"team": team, "user_id": user_id},
-    )
+    ).rowcount
+    return {"removed": True, "keys_revoked": revoked}
 
 
 def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:

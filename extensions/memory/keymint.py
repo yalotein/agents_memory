@@ -109,7 +109,7 @@ def revoke_key(conn: sa.Connection, key_id: str, sub: str) -> bool:
         text(
             f"""
             UPDATE {SCHEMA}.api_keys
-            SET status = 'revoked', revoked_at = now()
+            SET status = 'revoked', revoked_at = now(), revoked_reason = 'user'
             WHERE id = :key_id
               AND sub = :sub
               AND tenant_origin IN ('provisioned', 'team')
@@ -141,7 +141,7 @@ def list_keys(
     rows = conn.execute(
         text(
             f"""
-            SELECT id, tenant, user_id, label, host, status, created_at, revoked_at
+            SELECT id, tenant, user_id, label, host, status, created_at, revoked_at, revoked_reason
             FROM {SCHEMA}.api_keys
             WHERE {where_clause}
             ORDER BY created_at DESC
@@ -160,6 +160,7 @@ def list_keys(
             "status": r.status,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
+            "revoked_reason": r.revoked_reason,
         }
         for r in rows
     ]

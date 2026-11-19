@@ -69,6 +69,7 @@ def test_rollbacks_are_packaged_but_never_discovered() -> None:
     rollbacks = sorted(p.relative_to(root).as_posix() for p in (root / "migrations" / "rollback").glob("*.sql"))
     assert "migrations/rollback/0011_revoke_removed_member_keys.down.sql" in rollbacks
     assert "migrations/rollback/0012_scope_datasets.down.sql" in rollbacks
+    assert "migrations/rollback/0013_membership_lifecycle.down.sql" in rollbacks
     pyproject = tomllib.loads((root.parents[1] / "pyproject.toml").read_text())
     patterns = pyproject["tool"]["setuptools"]["package-data"]["extensions.memory"]
     # setuptools globs per path segment: "migrations/*.sql" does not reach rollback/.

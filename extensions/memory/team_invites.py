@@ -68,7 +68,8 @@ def create_invite(
     Raises :class:`TeamNotFoundError` for an unknown team,
     :class:`MembershipExistsError` when the invitee is already a member, and
     :class:`InviteExistsError` when an open invite for the same pair already
-    exists (the 0007 partial unique index is the backstop). No membership or
+    exists (the 0007 partial unique index is the backstop); an expired pending
+    invite for the pair is revoked first, so it never blocks a re-invite. No membership or
     audit row is written — the invite grants nothing until accepted.
     """
     if role not in ROLES:
@@ -85,6 +86,17 @@ def create_invite(
     ).first()
     if existing is not None:
         raise MembershipExistsError(team, invitee_sub)
+    # An expired pending invite would block the partial unique index; close it first.
+    conn.execute(
+        text(
+            f"""
+            UPDATE {SCHEMA}.team_invites SET status = 'revoked', responded_at = now()
+            WHERE tenant = :team AND invitee_sub = :invitee_sub
+              AND status = 'pending' AND expires_at <= now()
+            """
+        ),
+        {"team": team, "invitee_sub": invitee_sub},
+    )
     open_invite = conn.execute(
         text(
             f"""
@@ -147,6 +159,7 @@ def respond_invite(
             UPDATE {SCHEMA}.team_invites
             SET status = :status, responded_at = now()
             WHERE id = :id AND invitee_sub = :responder AND status = 'pending'
+              AND expires_at > now()
             RETURNING tenant, role, invited_by
             """
         ),
@@ -206,6 +219,7 @@ def revoke_invite(
             UPDATE {SCHEMA}.team_invites
             SET status = 'revoked', responded_at = now()
             WHERE id = :id AND tenant = :team AND status = 'pending'
+              AND expires_at > now()
             RETURNING id
             """
         ),
