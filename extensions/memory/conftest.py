@@ -35,8 +35,11 @@ def _force_heuristic_recall(monkeypatch: pytest.MonkeyPatch) -> None:
 
 import sqlalchemy as sa
 
+from extensions.auth.apikey import generate_key
 from extensions.memory import _repo_test_support as _support
+from extensions.memory._server_test_support import TENANT, USER
 from extensions.memory.repo import MemoryRepo
+from extensions.memory.server import build_server
 
 
 @pytest.fixture(scope="module")
@@ -69,3 +72,50 @@ def conn(engine: sa.Engine):
 @pytest.fixture
 def repo(conn: sa.Connection) -> MemoryRepo:
     return MemoryRepo.bound(conn)
+
+
+# ---------------------------------------------------------------------------
+# MCP server fixtures shared by the test_server* modules (keys rolled back).
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def api_key(conn: sa.Connection) -> str:
+    """Mint an sk_am_ key and insert its HASH into api_keys (rolled back).
+
+    Returns the plaintext key for the test to present. Only the hash is stored,
+    mirroring production; the row vanishes on rollback.
+    """
+    plaintext, key_hash = generate_key()  # sk_am_ prefix by default
+    conn.execute(
+        sa.text(
+            """
+            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+            VALUES (:h, :t, :u, 'active')
+            """
+        ),
+        {"h": key_hash, "t": TENANT, "u": USER},
+    )
+    return plaintext
+
+
+@pytest.fixture
+def revoked_key(conn: sa.Connection) -> str:
+    plaintext, key_hash = generate_key()
+    conn.execute(
+        sa.text(
+            """
+            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+            VALUES (:h, :t, :u, 'revoked')
+            """
+        ),
+        {"h": key_hash, "t": TENANT, "u": USER},
+    )
+    return plaintext
+
+
+@pytest.fixture
+def tools(repo: MemoryRepo) -> dict:
+    """The registered tool callables, keyed by name (calls run on the bound repo)."""
+    mcp = build_server(repo=repo)
+    return {t.name: t.fn for t in mcp._tool_manager.list_tools()}
