@@ -151,9 +151,11 @@ def _run_acceptance() -> dict[str, Any]:
                         console_errors.append(message.text) if message.type == "error" else None
                     ),
                 )
+                # Not "networkidle": Chromium never finishes the fire-and-forget
+                # language POST whose body app.js does not read.
                 page.goto(
                     f"http://127.0.0.1:{gateway_port}/workbench",
-                    wait_until="networkidle",
+                    wait_until="load",
                     timeout=30000,
                 )
                 auth_requests = []
@@ -216,6 +218,8 @@ def _run_acceptance() -> dict[str, Any]:
                 page.evaluate("window.__qaXssFired = 0")
                 xss_payload = '<img src=x onerror="window.__qaXssFired=1">'
                 page.get_by_role("button", name="Disconnect").click()
+                # Disconnect awaits DELETE /workbench/session before it hides the chooser.
+                page.locator("#connect-panel").wait_for(state="visible", timeout=10000)
                 if (
                     page.locator("#workspace").is_visible()
                     or page.locator("#access-key").input_value()
@@ -287,28 +291,28 @@ def _run_acceptance() -> dict[str, Any]:
                 secret_values=secret_values,
                 check=False,
             )
-            if down.returncode:
-                result["cleanup"] = "FAIL"
-            else:
-                resource_queries = {
-                    "containers": ["docker", "ps", "-aq"],
-                    "volumes": ["docker", "volume", "ls", "-q"],
-                    "networks": ["docker", "network", "ls", "-q"],
-                    "images": ["docker", "image", "ls", "-q"],
-                }
-                remaining_counts: dict[str, int] = {}
-                for resource, command in resource_queries.items():
-                    query = _run(
-                        command + ["--filter", f"label=com.docker.compose.project={project}"],
-                        timeout=20,
-                        secret_values=secret_values,
-                        check=False,
-                    )
-                    remaining_counts[resource] = sum(
-                        bool(line.strip()) for line in query.stdout.splitlines()
-                    )
-                result["cleanup_resources_remaining"] = remaining_counts
-                result["cleanup"] = "PASS" if not any(remaining_counts.values()) else "FAIL"
+            # Judge cleanup by residue, not by `down`'s exit code: services that share
+            # one image id make `--rmi local` report an already-removed image.
+            result["cleanup_down_exit"] = down.returncode
+            resource_queries = {
+                "containers": ["docker", "ps", "-aq"],
+                "volumes": ["docker", "volume", "ls", "-q"],
+                "networks": ["docker", "network", "ls", "-q"],
+                "images": ["docker", "image", "ls", "-q"],
+            }
+            remaining_counts: dict[str, int] = {}
+            for resource, command in resource_queries.items():
+                query = _run(
+                    command + ["--filter", f"label=com.docker.compose.project={project}"],
+                    timeout=20,
+                    secret_values=secret_values,
+                    check=False,
+                )
+                remaining_counts[resource] = sum(
+                    bool(line.strip()) for line in query.stdout.splitlines()
+                )
+            result["cleanup_resources_remaining"] = remaining_counts
+            result["cleanup"] = "PASS" if not any(remaining_counts.values()) else "FAIL"
             if result["cleanup"] != "PASS":
                 raise RuntimeError("isolated Compose cleanup was incomplete")
     return result
