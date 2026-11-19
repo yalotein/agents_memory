@@ -28,7 +28,9 @@ What is asserted here:
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from pathlib import Path
 from unittest.mock import Mock
 
 import sqlalchemy as sa
@@ -49,6 +51,13 @@ from extensions.memory.server import TOOL_ORDER, _ns_scope, build_server
 # --------------------------------------------------------------------------
 # Tool ordering — no DB needed (memory verbs first; search_corpus last).
 # --------------------------------------------------------------------------
+
+
+def test_server_modules_stay_under_500_lines_and_order_is_unchanged():
+    for path in Path(server_mod.__file__).parent.glob("server*.py"):
+        assert len(path.read_text().splitlines()) <= 500, path.name
+    names = [t.name for t in asyncio.run(build_server(repo=object()).list_tools())]
+    assert names == list(TOOL_ORDER) and len(names) == 29
 
 
 def test_registered_tool_list_leads_with_memory_verbs():

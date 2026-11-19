@@ -9,14 +9,17 @@ the resolver and repo are stubbed.
 
 from __future__ import annotations
 
+import inspect
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
 from extensions.auth.apikey import AuthError, Identity
+from extensions.custom_services.langchain_agent import app_routes_keys
 from extensions.memory import server as server_mod
 from extensions.memory.keyring import Keyring
-from extensions.memory.server import TOOL_ORDER, build_server
+from extensions.memory.server import TOOL_ORDER, KeyResolver, KeyResolverProtocol, build_server
 from scripts.ci.smoke_live_stdio import EXPECTED_TOOL_ORDER
 
 _COUNTERS = {
@@ -131,3 +134,15 @@ def test_tool_accepts_standard_credential_arguments(monkeypatch, name):
     res = tool(**{name: "presented"})
 
     assert res == _COUNTERS
+
+
+@pytest.mark.parametrize("cls", [_AcceptAllResolver, _RejectAllResolver, KeyResolver])
+def test_resolver_doubles_conform_to_protocol(cls):
+    assert isinstance(cls(None), KeyResolverProtocol)
+
+
+def test_one_membership_check():
+    src = inspect.getsource(KeyResolver._assert_membership)
+    assert "teams.assert_membership(" in src and "SELECT" not in src
+    keys_src = Path(app_routes_keys.__file__).read_text()
+    assert "_assert_team_membership" not in keys_src and "teams.assert_membership(" in keys_src

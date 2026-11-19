@@ -353,6 +353,11 @@ def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
     Deliberately carries no distinguishing detail: an unknown team and a
     known-team non-member produce byte-identical failures, so the mint path
     leaks no team existence.
+
+    The one membership check. Callers: ``server_auth.KeyResolver._assert_membership``
+    (every shared-scope resolve), the ``/provision-key`` team mint in
+    ``app_routes_keys``, and the ``/teams/{tenant}/members`` listing in
+    ``app_routes_teams``.
     """
     row = conn.execute(
         text(

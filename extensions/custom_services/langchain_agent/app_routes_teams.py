@@ -11,8 +11,9 @@ from pydantic import BaseModel, Field
 
 from extensions.memory import db, retention, teams
 from extensions.memory.errors import MemoryError as MemoryDomainError
+from extensions.memory.errors import MemoryErrorCode
 
-from .app_routes_keys import _TEAM_NOT_FOUND_DETAIL, _assert_team_membership, _TeamScopeUnavailable
+from .app_routes_keys import _TEAM_NOT_FOUND_DETAIL
 
 logger = logging.getLogger("langchain_agent.app")
 
@@ -135,9 +136,11 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         principal, _claims = auth
         try:
             with _db_engine().connect() as conn:
-                _assert_team_membership(conn, tenant, principal.user_id)
+                teams.assert_membership(conn, team=tenant, user_id=principal.user_id)
                 rows = teams.list_members(conn, tenant)
-        except _TeamScopeUnavailable as exc:
+        except MemoryDomainError as exc:
+            if exc.code is not MemoryErrorCode.NOT_FOUND:
+                raise
             raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
         except teams.TeamNotFoundError as exc:
             raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc

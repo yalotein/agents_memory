@@ -25,7 +25,7 @@ executes these splits. `wc -l` re-measured 2026-11-20 on `rescue/2026-11-19` (Ph
 | `extensions/custom_services/langchain_agent/web_gateway.py` | — | **5** (1049 at 0e8de3a) | done: split into the `gateway/` package | P0-2 |
 | `extensions/custom_services/langchain_agent/app.py` | 1007 | **256** (1308 at 0e8de3a) | done: split into `app_routes_*.py` | P0-7 |
 | `extensions/custom_services/langchain_agent/unified_cache.py` | — | **deleted** (763 at 0e8de3a) | done: unwired dead code removed | P1-5 |
-| `extensions/memory/server.py` | 1398 | **1757** | open | P2-1 |
+| `extensions/memory/server.py` | 1398 | **237** (1757 at 0e8de3a) | done: split into `server_auth.py` (334) and the `server_tools_*.py` registrars: investigations (403), memory (252), documents (330), annotations (149), workspaces (201) | P2-1 |
 | `extensions/memory/repo.py` | 1869 | **2014** | open | P2-2 |
 | `extensions/memory/cli.py` | 1747 | **1863** | open | P2-3 |
 | `extensions/custom_services/langchain_agent/rate_limit.py` | — | **889** | open | P2-4 |
@@ -117,6 +117,8 @@ already sketch these split lines.
 5. Verify: `.venv/bin/python -m pytest extensions/memory tests -q -m "not e2e"` then `.venv/bin/ruff check extensions/memory`.
 
 ### 3. `extensions/memory/server.py` (1434) — the MCP front door (FastMCP)
+
+**Done (P2-1, 2026-11-20).** The landed layout differs from (b): `server_auth.py` holds the auth core, `_index_purge_result`, `KeyResolverProtocol` and `ToolDeps`; five `server_tools_<family>.py` modules each expose `register(mcp, deps)`; the corpus helpers live in `server_tools_documents.py`; `build_server()` stays in `server.py`. `KeyResolver._assert_membership`, the `/provision-key` team mint and the `/teams/{tenant}/members` listing all call `teams.assert_membership`.
 
 **(a) Responsibility:** key→identity resolution (`KeyResolver`), request guards and
 scope builders, and `build_server()` registering ~20 MCP tools as one ~880-line closure
