@@ -25,8 +25,8 @@ for capabilities added in this implementation.
 | Team discovery | Workspace chooser | `list_my_teams` and new `list_accessible_workspaces` | `list-my-teams` and `workspaces` | HTTP `/teams`; `am teams list` | Team administration remains intentionally split across HTTP/CLI |
 | Team membership/invites/roles/retention | Team member list (add by account ID, remove) and team creation | Not all operations are memory MCP tools | No full management operation set | HTTP API and CLI support subsets | Workbench, MCP, Skill, and CLI are different surfaces |
 | Prompt templates | absent until the 0.2.0 task screens | Full MCP set | Full set | CLI set | Same operation is duplicated across MCP and HTTP paths |
-| Assistant / chat | Native RAGFlow UI | RAGFlow MCP only lists chats; agents-memory MCP has no chat CRUD tool | No RAGFlow chat operations | RAGFlow REST/UI | Conversation capability is not a shared tool contract |
-| Retrieval | RAGFlow UI | agents-memory `search_corpus`/`search_memory`; RAGFlow MCP `ragflow_retrieval` | agents-memory search verbs | CLI does not expose corpus search; RAGFlow has REST | Two retrieval contracts, identity and options differ |
+| Assistant / chat | Native RAGFlow UI | RAGFlow MCP (operator-only) only lists chats; agents-memory MCP has no chat CRUD tool | No RAGFlow chat operations | RAGFlow REST/UI | Conversation capability is not a shared tool contract |
+| Retrieval | RAGFlow UI | agents-memory `search_documents`/`search_memory` for members; operator-only RAGFlow MCP `ragflow_retrieval` | agents-memory search verbs | CLI does not expose corpus search; RAGFlow has REST | Two retrieval contracts, identity and options differ |
 | Agent workflows / A2A | HTTP API only | No equivalent full tool set | No equivalent full tool set | RAGFlow REST / A2A HTTP | No shared operation catalog |
 | Document annotation/highlight | absent until the 0.2.0 task screens; native PDF selection overlay not yet connected | `create_annotation`, `list_annotations`, `delete_annotation` | `annotation-create`, `annotation-list`, `annotation-delete` | Same workspace scope and defaults through the shared MCP contract | Persistent visibility is aligned; selecting text directly in the RAGFlow PDF preview remains to be connected |
 | Access keys/account | absent until the 0.2.0 task screens (the connect page signs in and creates one personal key) | Keys presented out of band | Key supplied out of band | `/keys`, `/provision-key`, `am keys` | Account bootstrap is not a shared content-tool operation |
@@ -58,9 +58,12 @@ For each new capability in this implementation, the parity matrix must capture:
   the backend with its configured service credential after agents-memory authorizes the selected
   workspace. Members use the native RAGFlow UI without a second login; native admin operations
   available in that UI also run under the configured RAGFlow service identity and its permissions.
-- Agents can connect to RAGFlow MCP directly for RAGFlow-native capabilities. A bridge is only
-  needed when a new agents-memory capability must use agents-memory membership as its authorization
-  source; agents-memory does not need to mirror the full RAGFlow MCP/REST catalog.
+- Member agents never receive the deployment's RAGFlow service key and must not connect to RAGFlow
+  MCP (`:9382`). It authenticates with that key and performs no agents-memory membership check, so
+  `ragflow_retrieval` without `dataset_ids` searches every dataset the service tenant owns. Members
+  retrieve documents through agents-memory `search_documents` (Skill `search-documents`, CLI
+  `am documents search`), which resolves the selected workspace and checks live membership on every
+  call. RAGFlow MCP is an operator-only connection and is never registered for member agents.
 - **Workspace identity:** a workspace is the agents-memory scope id: a user's stable id for a
   personal workspace or `team_…` for a team. The authenticated user id remains the actor inside
   that scope. A supplied workspace id selects scope but never grants it: personal scope must match

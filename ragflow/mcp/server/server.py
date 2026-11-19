@@ -161,11 +161,11 @@ class RAGFlowConnector:
                     error_message = res.json().get("message")
                 except Exception:
                     error_message = None
-            raise Exception([types.TextContent(type="text", text=error_message or "Cannot process this operation.")])
+            raise Exception(error_message or "Cannot process this operation.")
 
         res_json = res.json()
         if res_json.get("code") != 0:
-            raise Exception([types.TextContent(type="text", text=res_json.get("message", "Cannot process this operation."))])
+            raise Exception(res_json.get("message", "Cannot process this operation."))
 
         return res_json
 
@@ -183,11 +183,11 @@ class RAGFlowConnector:
                 except Exception:
                     error_message = None
                     logging.warning("list_chats request failed: status=%s (parse error)", res.status_code)
-            raise Exception([types.TextContent(type="text", text=error_message or "Cannot list chats.")])
+            raise Exception(error_message or "Cannot list chats.")
         res_json = res.json()
         if res_json.get("code") != 0:
             logging.warning("list_chats API error: code=%s message=%s", res_json.get("code"), res_json.get("message"))
-            raise Exception([types.TextContent(type="text", text=res_json.get("message", "Cannot list chats."))])
+            raise Exception(res_json.get("message", "Cannot list chats."))
         _chats_data = res_json.get("data", [])
         if isinstance(_chats_data, dict):
             _chats_data = _chats_data.get("chats", [])
@@ -292,7 +292,7 @@ class RAGFlowConnector:
             dataset_ids = await self.resolve_dataset_ids(api_key=api_key)
             if not dataset_ids:
                 logging.info("MCP retrieval found no accessible datasets for current user")
-                raise Exception([types.TextContent(type="text", text="No accessible datasets found.")])
+                raise Exception("No accessible datasets found.")
 
         data_json = {
             "page": page,
@@ -309,7 +309,7 @@ class RAGFlowConnector:
         # Send a POST request to the backend service (using requests library as an example, actual implementation may vary)
         res = await self._post("/retrieval", json=data_json, api_key=api_key)
         if not res or res.status_code != 200:
-            raise Exception([types.TextContent(type="text", text="Cannot process this operation.")])
+            raise Exception("Cannot process this operation.")
 
         res = res.json()
         if res.get("code") == 0:
@@ -344,7 +344,7 @@ class RAGFlowConnector:
 
             return [types.TextContent(type="text", text=json.dumps(response, ensure_ascii=False))]
 
-        raise Exception([types.TextContent(type="text", text=res.get("message"))])
+        raise Exception(res.get("message"))
 
     async def _get_document_metadata_cache(self, dataset_ids, *, api_key: str, force_refresh=False):
         """Cache document metadata for all documents in the specified datasets"""
@@ -546,117 +546,41 @@ def with_api_key(required: bool = True):
 @app.list_tools()
 @with_api_key(required=True)
 async def list_tools(*, connector: RAGFlowConnector, api_key: str) -> list[types.Tool]:
-    dataset_description = await connector.list_datasets(api_key=api_key)
-    chat_description = await connector.list_chats(api_key=api_key)
+    # agents-memory: static descriptions; listing tools must not leak dataset or chat names.
+    def page_schema(default_size):
+        return {
+            "type": "object",
+            "properties": {
+                "page": {"type": "integer", "description": "Page number", "default": 1, "minimum": 1},
+                "page_size": {"type": "integer", "description": "Results per page", "default": default_size, "minimum": 1, "maximum": 100},
+            },
+        }
 
     return [
         types.Tool(
             name="ragflow_retrieval",
-            description="Retrieve relevant chunks from the RAGFlow retrieve interface based on the question. You can optionally specify dataset_ids to search only specific datasets, or omit dataset_ids entirely to search across ALL available datasets. You can also optionally specify document_ids to search within specific documents. When dataset_ids is not provided or is empty, the system will automatically search across all available datasets. Below is the list of all available datasets, including their descriptions and IDs:"
-            + dataset_description,
+            description="Retrieve relevant chunks for a question. Optionally restrict the search with dataset_ids or document_ids; without dataset_ids every dataset the authenticated key can access is searched. Call ragflow_list_datasets to discover dataset IDs.",
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "dataset_ids": {"type": "array", "items": {"type": "string"}, "description": "Optional array of dataset IDs to search. If not provided or empty, all datasets will be searched."},
-                    "document_ids": {"type": "array", "items": {"type": "string"}, "description": "Optional array of document IDs to search within."},
                     "question": {"type": "string", "description": "The question or query to search for."},
-                    "page": {
-                        "type": "integer",
-                        "description": "Page number for pagination",
-                        "default": 1,
-                        "minimum": 1,
-                    },
-                    "page_size": {
-                        "type": "integer",
-                        "description": "Number of results to return per page (default: 10, max recommended: 50 to avoid token limits)",
-                        "default": 10,
-                        "minimum": 1,
-                        "maximum": 100,
-                    },
-                    "similarity_threshold": {
-                        "type": "number",
-                        "description": "Minimum similarity threshold for results",
-                        "default": 0.2,
-                        "minimum": 0.0,
-                        "maximum": 1.0,
-                    },
-                    "vector_similarity_weight": {
-                        "type": "number",
-                        "description": "Weight for vector similarity vs term similarity",
-                        "default": 0.3,
-                        "minimum": 0.0,
-                        "maximum": 1.0,
-                    },
-                    "keyword": {
-                        "type": "boolean",
-                        "description": "Enable keyword-based search",
-                        "default": False,
-                    },
-                    "top_k": {
-                        "type": "integer",
-                        "description": "Maximum results to consider before ranking",
-                        "default": 1024,
-                        "minimum": 1,
-                        "maximum": 1024,
-                    },
-                    "rerank_id": {
-                        "type": "string",
-                        "description": "Optional reranking model identifier",
-                    },
-                    "force_refresh": {
-                        "type": "boolean",
-                        "description": "Set to true only if fresh dataset and document metadata is explicitly required. Otherwise, cached metadata is used (default: false).",
-                        "default": False,
-                    },
+                    "dataset_ids": {"type": "array", "items": {"type": "string"}, "description": "Optional dataset IDs to search. Empty or omitted searches all accessible datasets."},
+                    "document_ids": {"type": "array", "items": {"type": "string"}, "description": "Optional document IDs to search within."},
+                    "top_k": {"type": "integer", "description": "Number of chunks to return.", "default": 5, "minimum": 1, "maximum": 100},
+                    "similarity_threshold": {"type": "number", "description": "Minimum similarity for a chunk to be returned.", "default": 0.2, "minimum": 0.0, "maximum": 1.0},
                 },
                 "required": ["question"],
             },
         ),
         types.Tool(
             name="ragflow_list_datasets",
-            description="List all accessible datasets (knowledge bases) in RAGFlow. Returns dataset IDs, names, and descriptions. Use this tool to discover which datasets are available before performing retrieval."
-            + dataset_description,
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "page": {
-                        "type": "integer",
-                        "description": "Page number",
-                        "default": 1,
-                        "minimum": 1,
-                    },
-                    "page_size": {
-                        "type": "integer",
-                        "description": "Results per page",
-                        "default": 100,
-                        "minimum": 1,
-                        "maximum": 1000,
-                    },
-                },
-            },
+            description="List accessible datasets (knowledge bases). Returns dataset IDs, names, and descriptions.",
+            inputSchema=page_schema(100),
         ),
         types.Tool(
             name="ragflow_list_chats",
-            description="List all accessible chat assistants in RAGFlow. Returns chat assistant IDs, names, and descriptions. Use this tool to discover available chat assistants that can be used for conversations."
-            + chat_description,
-            inputSchema={
-                "type": "object",
-                "properties": {
-                    "page": {
-                        "type": "integer",
-                        "description": "Page number",
-                        "default": 1,
-                        "minimum": 1,
-                    },
-                    "page_size": {
-                        "type": "integer",
-                        "description": "Results per page",
-                        "default": 30,
-                        "minimum": 1,
-                        "maximum": 100,
-                    },
-                },
-            },
+            description="List accessible chat assistants. Returns chat assistant IDs, names, and descriptions.",
+            inputSchema=page_schema(30),
         ),
     ]
 
@@ -671,31 +595,14 @@ async def call_tool(
     api_key: str,
 ) -> list[types.TextContent | types.ImageContent | types.EmbeddedResource]:
     if name == "ragflow_retrieval":
-        document_ids = arguments.get("document_ids", [])
-        dataset_ids = arguments.get("dataset_ids", [])
-        question = arguments.get("question", "")
-        page = arguments.get("page", 1)
-        page_size = arguments.get("page_size", 10)
-        similarity_threshold = arguments.get("similarity_threshold", 0.2)
-        vector_similarity_weight = arguments.get("vector_similarity_weight", 0.3)
-        keyword = arguments.get("keyword", False)
-        top_k = arguments.get("top_k", 1024)
-        rerank_id = arguments.get("rerank_id")
-        force_refresh = arguments.get("force_refresh", False)
-
+        # agents-memory: top_k is the result count (connector page_size); the candidate pool keeps the connector default.
         return await connector.retrieval(
             api_key=api_key,
-            dataset_ids=dataset_ids,
-            document_ids=document_ids,
-            question=question,
-            page=page,
-            page_size=page_size,
-            similarity_threshold=similarity_threshold,
-            vector_similarity_weight=vector_similarity_weight,
-            keyword=keyword,
-            top_k=top_k,
-            rerank_id=rerank_id,
-            force_refresh=force_refresh,
+            dataset_ids=arguments.get("dataset_ids", []),
+            document_ids=arguments.get("document_ids", []),
+            question=arguments.get("question", ""),
+            page_size=arguments.get("top_k", 5),
+            similarity_threshold=arguments.get("similarity_threshold", 0.2),
         )
 
     if name == "ragflow_list_datasets":
