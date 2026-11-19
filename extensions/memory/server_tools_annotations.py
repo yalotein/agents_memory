@@ -92,7 +92,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     )
     def list_annotations(
         document_id: str | None = None,
-        limit: int = 100,
+        limit: int = 50,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:

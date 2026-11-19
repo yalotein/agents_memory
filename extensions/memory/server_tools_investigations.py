@@ -14,6 +14,7 @@ from .server_auth import (
     _index_purge_result,
     _ns_scope,
     _scope,
+    register_alias,
 )
 
 if TYPE_CHECKING:
@@ -128,7 +129,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     def record_claim_provenance(
         investigation_id: str,
         claim: str,
-        source: str | None = None,
+        source_ref: str | None = None,
         quote: str | None = None,
         stance: Literal["support", "contradict", "uncertain"] = "uncertain",
         locator: dict[str, Any] | None = None,
@@ -145,7 +146,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             lambda ident: deps.repo.record_claim_provenance(
                 _scope(ident, investigation_id),
                 claim=claim,
-                source_ref=source,
+                source_ref=source_ref,
                 source_version=source_version,
                 source_title=source_title,
                 source_metadata=source_metadata,
@@ -188,16 +189,16 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             workspace_id=workspace_id,
         )
 
-    # -- 6. what_have_we_ruled_out ----------------------------------------
+    # -- 6. list_ruled_out ------------------------------------------------
     @mcp.tool(
-        name="what_have_we_ruled_out",
+        name="list_ruled_out",
         description=(
             "Use when about to propose a new line of attack: lists the directions already "
             "eliminated in this investigation, each with its reason. "
             + SCOPE_SENTENCE
         ),
     )
-    def what_have_we_ruled_out(
+    def list_ruled_out(
         investigation_id: str,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
@@ -209,35 +210,42 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             workspace_id=workspace_id,
         )
 
-    # -- 7. provenance_for -------------------------------------------------
+    register_alias(mcp, "what_have_we_ruled_out", list_ruled_out)
+
+    # -- 7. get_provenance -------------------------------------------------
     @mcp.tool(
-        name="provenance_for",
+        name="get_provenance",
         description=(
             "Use when answering with citations: returns every source, stance, locator and "
-            "unredacted quote recorded for one claim. "
+            "unredacted quote recorded for one claim. Pass exactly one of claim_id (from "
+            "record_claim_provenance) or claim; claim text ignores case and spacing, and a miss "
+            "lists near matches in warnings. "
             + SCOPE_SENTENCE
         ),
     )
-    def provenance_for(
+    def get_provenance(
         investigation_id: str,
-        claim: str,
+        claim_id: str | None = None,
+        claim: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return deps.guard(
             lambda ident: {
                 "investigation_id": investigation_id,
                 "claim": claim,
-                "provenance": deps.repo.provenance_for(_scope(ident, investigation_id), claim),
+                **deps.repo.get_provenance(_scope(ident, investigation_id), claim_id=claim_id, claim=claim),
             },
             workspace_id=workspace_id,
         )
+
+    register_alias(mcp, "provenance_for", get_provenance)
 
     # -- 8. redact_quote -----------------------------------------------------
     @mcp.tool(
         name="redact_quote",
         description=(
             "Soft: content redacted, audit row kept. Use when a cited quote must be forgotten: "
-            "pass the provenance_id from record_claim_provenance or provenance_for. The "
+            "pass the provenance_id from record_claim_provenance or get_provenance. The "
             "claim-to-source link stays and the search index copy is purged. Idempotent. A team "
             "owner may redact a member's citation (audited). "
             + SCOPE_SENTENCE
@@ -269,14 +277,13 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when starting a session, to find which investigation to resume with "
             "recall_investigation. Lists investigations newest first with counts and last "
             "activity. Optional since/until (ISO-8601, half-open) keep those active in that "
-            "window; namespace lists another namespace's event groups instead. "
+            "window. "
             + SCOPE_SENTENCE
         ),
     )
     def list_investigations(
         since: str | None = None,
         until: str | None = None,
-        namespace: str = "investigation",
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return deps.guard(
@@ -289,7 +296,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                     _ns_scope(ident, "default", "default"),
                     since=since,
                     until=until,
-                    namespace=namespace,
+                    namespace="investigation",
                 ),
             },
             workspace_id=workspace_id,

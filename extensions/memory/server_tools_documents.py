@@ -1,4 +1,4 @@
-"""MCP tools 16-19: corpus file ingest and ``search_corpus`` (thin RAGFlow layer)."""
+"""MCP tools 15-18: workspace document ingest and ``search_documents`` (thin RAGFlow layer)."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from .errors import ValidationError
 from .server_auth import (
     SCOPE_SENTENCE,
     ToolDeps,
+    register_alias,
 )
 
 if TYPE_CHECKING:
@@ -72,17 +73,17 @@ def _decode_file_content(*, content: str | None, content_base64: str | None) -> 
 def register(mcp: FastMCP, deps: ToolDeps) -> None:
     """Register the documents tools on ``mcp`` (order is load-bearing)."""
 
-    # -- 16. corpus_upload (file ingest into the RAGFlow corpus) ------------
+    # -- 15. upload_document (file ingest into the RAGFlow corpus) ----------
     @mcp.tool(
-        name="corpus_upload",
+        name="upload_document",
         description=(
             "Use when a file should become searchable: uploads it to the workspace documents, "
             "unparsed. Pass text as content, or binary files (PDF, DOCX) as content_base64; the "
-            "filename suffix selects the parser. Follow with corpus_parse. "
+            "filename suffix selects the parser. Follow with parse_document. "
             + SCOPE_SENTENCE
         ),
     )
-    def corpus_upload(
+    def upload_document(
         filename: str,
         content: str | None = None,
         content_base64: str | None = None,
@@ -109,17 +110,19 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         return deps.guard(_work, workspace_id)
 
-    # -- 17. corpus_parse (trigger parse + bounded poll) ---------------------
+    register_alias(mcp, "corpus_upload", upload_document)
+
+    # -- 16. parse_document (trigger parse + bounded poll) -------------------
     @mcp.tool(
-        name="corpus_parse",
+        name="parse_document",
         description=(
-            "Use when a document from corpus_upload should become searchable chunks. Waits up to about "
-            "30 seconds and reports the run status: DONE (searchable), FAIL (see progress_msg, "
-            "fix and call again) or RUNNING (check later with corpus_documents). "
+            "Use when a document from upload_document should become searchable chunks. Waits up to "
+            "about 30 seconds and reports the run status: DONE (searchable), FAIL (see progress_msg, "
+            "fix and call again) or RUNNING (check later with list_documents). "
             + SCOPE_SENTENCE
         ),
     )
-    def corpus_parse(
+    def parse_document(
         document_id: str,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
@@ -143,30 +146,37 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         return deps.guard(_work, workspace_id)
 
-    # -- 18. corpus_documents (list + parse status) --------------------------
+    register_alias(mcp, "corpus_parse", parse_document)
+
+    # -- 17. list_documents (list + parse status) ----------------------------
     @mcp.tool(
-        name="corpus_documents",
+        name="list_documents",
         description=(
             "Use when you need a document_id or want to check parse progress: lists workspace "
             "documents with run status (UNSTART, RUNNING, DONE, FAIL, CANCEL) and chunk counts. "
             + SCOPE_SENTENCE
         ),
     )
-    def corpus_documents(
-        page: int = 1,
-        page_size: int = 30,
+    def list_documents(
+        offset: int = 0,
+        limit: int = 30,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
-            if page < 1 or page_size < 1:
-                raise ValidationError("page and page_size must be >= 1")
+            if offset < 0 or limit < 1:
+                raise ValidationError("offset must be >= 0 and limit >= 1", details={"field": "offset"})
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"degraded": True, "reason": degraded}
             ds_id = deps.index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return dict(_corpus_dataset_unavailable())
-            result = deps.index.list_documents(ds_id, page=page, page_size=page_size)
+            # RAGFlow pages by number: an aligned offset is one page; otherwise read up to it and slice.
+            aligned = offset % limit == 0
+            result = deps.index.list_documents(
+                ds_id, page=offset // limit + 1 if aligned else 1, page_size=limit if aligned else offset + limit)
+            if result is not None and not aligned:
+                result = {**result, "documents": result["documents"][offset:]}
             if result is None:
                 return {
                     "dataset_id": ds_id,
@@ -177,19 +187,27 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         return deps.guard(_work, workspace_id)
 
-    # -- 19. search_corpus (thin proxy to RAGFlow artifact retrieval) -------
+    def corpus_documents(page: int = 1, page_size: int = 30, workspace_id: str | None = None) -> dict[str, Any]:
+        # page < 1 or page_size < 1 maps to a negative offset or zero limit, which list_documents rejects.
+        return list_documents(offset=(page - 1) * page_size, limit=page_size, workspace_id=workspace_id)
+
+    register_alias(mcp, "corpus_documents", corpus_documents)
+
+    # -- 18. search_documents (thin proxy to RAGFlow artifact retrieval) -----
     @mcp.tool(
-        name="search_corpus",
+        name="search_documents",
         description=(
             "Use when the answer may be in the workspace documents: returns ranked passages with "
-            "source_ref (file name), document_id, snippet and score. When document search is "
-            "unavailable the results are empty with a warning, never invented. "
+            "source_ref (file name), document_id, snippet and score; document_ids narrows the "
+            "search to those documents. When document search is unavailable the results are "
+            "empty with a warning, never invented. "
             + SCOPE_SENTENCE
         ),
     )
-    def search_corpus(
+    def search_documents(
         query: str,
-        top_k: int = 3,
+        top_k: int = 5,
+        document_ids: list[str] | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
@@ -205,7 +223,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             ds_id = deps.index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return {"query": query, **_corpus_dataset_unavailable(), "results": []}
-            found = deps.index.search_corpus(ident.tenant, query, top_k=top_k)
+            narrow = {"document_ids": document_ids} if document_ids else {}
+            found = deps.index.search_corpus(ident.tenant, query, top_k=top_k, **narrow)
             if found.get("degraded"):
                 return {
                     "query": query,
@@ -216,7 +235,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 }
             # Corpus documents are NOT scoped memory — they honestly carry no
             # namespace / thread_id — but each hit resolves through
-            # `corpus_documents` by its document_id and dataset_id.
+            # `list_documents` by its document_id and dataset_id.
             return {
                 "query": query,
                 "source": "ragflow_corpus",
@@ -234,3 +253,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             }
 
         return deps.guard(_work, workspace_id)
+
+    def search_corpus(query: str, top_k: int = 3, workspace_id: str | None = None) -> dict[str, Any]:
+        return search_documents(query=query, top_k=top_k, workspace_id=workspace_id)
+
+    register_alias(mcp, "search_corpus", search_corpus)

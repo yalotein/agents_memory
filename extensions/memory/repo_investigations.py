@@ -18,6 +18,7 @@ from .repo_models import (
     _json,
     _valid_confidence,
 )
+from .repo_reads import claim_id
 
 
 class _Investigations:
@@ -229,6 +230,7 @@ class _Investigations:
             result: dict[str, Any] = {
                 "event_id": event_id,
                 "claim": claim,
+                "claim_id": claim_id(claim),
                 "stance": stance,
             }
             if not created:

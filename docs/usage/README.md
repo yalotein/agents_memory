@@ -19,7 +19,7 @@ the relevant file here in the same change.
 | Native accounts: first account, invites and resets (one-time links), disabling, moving Supabase users (`am admin users`) | [accounts.md](accounts.md) | operators |
 | Secrets bootstrap and loading | [`../../SECRETS.md`](../../SECRETS.md) | everyone |
 | Provider keys: create, store, verify, rotate (DashScope, OpenRouter, Resend mail) | [`keys/`](keys/README.md) and [`keys/resend/`](keys/resend/README.md) | everyone |
-| Corpus file ingest via MCP (`corpus_upload`/`corpus_parse`/`corpus_documents`) | [`corpus-file-ingest.md`](corpus-file-ingest.md) | operators / agent integrators |
+| Workspace document ingest via MCP (`upload_document`/`parse_document`/`list_documents`; the old `corpus_*` names are hidden aliases until 0.3.0) | [`corpus-file-ingest.md`](corpus-file-ingest.md) | operators / agent integrators |
 | Personal/team workspace selection and persistent document annotations | [`workspaces-and-annotations.md`](workspaces-and-annotations.md) | end users / agent integrators |
 | Using native RAGFlow pages from a Workspace | [`workspaces-and-annotations.md`](workspaces-and-annotations.md#using-ragflow-from-a-workspace) and [`../architecture/ragflow-workspace-route-audit.md`](../architecture/ragflow-workspace-route-audit.md) | end users / operators |
 | RAGFlow live tests (unskipped `test_ragflow_index_live.py`, tenant embedding bootstrap) | [`ragflow-live-tests.md`](ragflow-live-tests.md) | developers / operators |

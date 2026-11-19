@@ -57,7 +57,7 @@ def test_server_modules_stay_under_500_lines_and_order_is_unchanged():
     for path in Path(server_mod.__file__).parent.glob("server*.py"):
         assert len(path.read_text().splitlines()) <= 500, path.name
     names = [t.name for t in asyncio.run(build_server(repo=object()).list_tools())]
-    assert names == list(TOOL_ORDER) and len(names) == 29
+    assert names == list(TOOL_ORDER) and len(names) == 26
 
 
 def test_registered_tool_list_leads_with_memory_verbs():
@@ -73,27 +73,26 @@ def test_registered_tool_list_leads_with_memory_verbs():
         "record_ruled_out",
         "record_claim_provenance",
         "recall_investigation",
-        "what_have_we_ruled_out",
-        "provenance_for",
+        "list_ruled_out",
+        "get_provenance",
         "redact_quote",
         "list_investigations",
         "remember",
-        "recall",
+        "recall_memory",
         "forget",
-        "recall_latest",
-        "list_my_memory",
+        "list_memory_threads",
     ]
     # All memory verbs appear, in order, before anything else.
     assert names[: len(memory_verbs)] == memory_verbs
 
     # Order invariants; TOOL_ORDER in server.py is the single source of order.
-    assert len(set(names)) == len(names) == 29
-    assert names.index("search_corpus") < names.index("create_annotation")
-    assert names.index("list_my_teams") < names.index("index_projection_stats")
+    assert len(set(names)) == len(names) == 26
+    assert names.index("search_documents") < names.index("create_annotation")
+    assert names.index("delete_annotation") < names.index("list_workspaces")
     assert names[-1] == "delete_prompt_template"
     assert names.count("search_memory") == 1
-    assert names.count("search_corpus") == 1
-    for verb in ("corpus_upload", "corpus_parse", "corpus_documents"):
+    assert names.count("search_documents") == 1
+    for verb in ("upload_document", "parse_document", "list_documents"):
         assert names.count(verb) == 1
     # No search/retrieve/query verb sits above the memory verbs.
     first_search_idx = min(i for i, n in enumerate(names) if "search" in n or "retriev" in n)

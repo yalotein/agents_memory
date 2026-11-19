@@ -294,3 +294,22 @@ def test_list_memories_window(repo: MemoryRepo, conn: sa.Connection):
     assert [(s["namespace"], s["thread_id"], s["memory_count"]) for s in windowed] == [
         ("default", "t1", 1)
     ]
+
+
+@requires_db
+def test_forget_by_id_across_threads(repo: MemoryRepo):
+    me = f"u_{uuid.uuid4().hex[:12]}"
+    mem = repo.record_memory(_scope(me, me, "project-x", "t1"), "n", kind="note")
+    out = repo.forget_by_id(_scope(me, me, "default", "default"), mem["memory_id"])
+    assert out["status"] == "forgotten" and out["deleted"] is True
+    again = repo.forget_by_id(_scope(me, me, "default", "default"), mem["memory_id"])
+    assert again["already_deleted"] is True
+    with pytest.raises(InvestigationNotFound):  # another user's personal scope cannot see it
+        repo.forget_by_id(_scope("u_other", "u_other", "default", "default"), mem["memory_id"])
+
+
+@requires_db
+def test_investigation_namespace_is_reserved(repo: MemoryRepo):
+    with pytest.raises(ValidationError) as exc:
+        repo.record_memory(_scope("u_r", "u_r"), "n", kind="note")
+    assert exc.value.detail.details == {"field": "namespace"}

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 from typing import Any
 
 from sqlalchemy import text
 
+from .error_catalog import warning
 from .errors import ValidationError
 from .repo_models import (
     SCHEMA,
@@ -15,6 +18,21 @@ from .repo_models import (
     _parse_time_window,
     _read_filter,
 )
+
+# SQL twin of _normalize_claim: collapse whitespace runs, trim, lower-case.
+_NORM_CLAIM = r"lower(btrim(regexp_replace(p.claim, '\s+', ' ', 'g')))"
+
+
+def _normalize_claim(claim: str) -> str:
+    return re.sub(r"\s+", " ", claim.strip()).lower()
+
+
+def claim_id(claim: str) -> str:
+    """Stable id of a claim text: md5 of the normalized claim (see :data:`_NORM_CLAIM`)."""
+    return hashlib.md5(_normalize_claim(claim).encode()).hexdigest()
+
+
+_claim_id = claim_id  # get_provenance's ``claim_id`` parameter shadows the function
 
 
 class _Reads:
@@ -355,15 +373,29 @@ class _Reads:
         return [{"direction": d, "reason": r, "created_at": ts.isoformat()} for (d, r, ts) in rows]
 
     def provenance_for(self, scope: Scope, claim: str) -> list[dict[str, Any]]:
-        """Return provenance rows for ``claim`` (scoped), with non-redacted quote text.
+        """Provenance rows for ``claim`` (normalized match); see :meth:`get_provenance`."""
+        return self.get_provenance(scope, claim=claim)["provenance"]
 
-        Joins ``claim_content`` for the quote, but only returns it when the
-        content row is not redacted (forget = redact => quote disappears, the
+    def get_provenance(
+        self, scope: Scope, *, claim_id: str | None = None, claim: str | None = None
+    ) -> dict[str, Any]:
+        """Return ``{claim_id, provenance}`` for one claim (scoped), with non-redacted quote text.
+
+        Exactly one of ``claim_id`` / ``claim``. A claim matches on its
+        :func:`claim_id` (whitespace-collapsed, trimmed, lower-cased), so case
+        and spacing do not matter. A ``claim`` with no hit adds a
+        ``NEAR_MATCHES`` warning listing up to 5 claims that contain the query
+        or are contained in it. The quote is returned only when its content
+        row is not redacted (forget = redact => quote disappears, the
         structural provenance row stays).
         """
-        if not claim or not claim.strip():
-            raise ValidationError("claim must be non-empty")
+        if (claim_id is None) == (claim is None):
+            raise ValidationError("pass exactly one of claim_id or claim", details={"field": "claim_id"})
+        if claim is not None and not claim.strip():
+            raise ValidationError("claim must be non-empty", details={"field": "claim"})
+        cid = claim_id if claim_id is not None else _claim_id(claim)
         filter_sql, filter_params = _read_filter(scope, alias="p.")
+        params = {**filter_params, "investigation_id": scope.event_group_id(), "claim_id": cid}
         with self._connect() as conn:
             self._assert_exists(conn, scope)
             rows = conn.execute(
@@ -378,12 +410,28 @@ class _Reads:
                     LEFT JOIN {SCHEMA}.claim_content c ON c.id = p.content_id
                     WHERE {filter_sql}
                       AND p.investigation_id = :investigation_id
-                      AND p.claim = :claim
+                      AND md5({_NORM_CLAIM}) = :claim_id
                     ORDER BY p.created_at
                     """
                 ),
-                {**filter_params, "investigation_id": scope.event_group_id(), "claim": claim},
+                params,
             ).all()
+            near = []
+            if not rows and claim is not None:
+                near = conn.execute(
+                    text(
+                        f"""
+                        SELECT DISTINCT ON (md5({_NORM_CLAIM})) md5({_NORM_CLAIM}) AS claim_id, p.claim
+                        FROM {SCHEMA}.claim_provenance p
+                        WHERE {filter_sql}
+                          AND p.investigation_id = :investigation_id
+                          AND (strpos({_NORM_CLAIM}, :q) > 0 OR strpos(:q, {_NORM_CLAIM}) > 0)
+                        ORDER BY md5({_NORM_CLAIM}), p.created_at
+                        LIMIT 5
+                        """
+                    ),
+                    {**params, "q": _normalize_claim(claim)},
+                ).all()
         out: list[dict[str, Any]] = []
         for r in rows:
             redacted = bool(r.redacted)
@@ -403,4 +451,8 @@ class _Reads:
                     "redacted": redacted,
                 }
             )
-        return out
+        result: dict[str, Any] = {"claim_id": cid, "provenance": out}
+        if near:
+            candidates = [{"claim_id": r.claim_id, "claim": r.claim} for r in near]
+            result["warnings"] = [warning("NEAR_MATCHES", {"candidates": candidates})]
+        return result

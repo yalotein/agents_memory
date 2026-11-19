@@ -62,7 +62,7 @@ def test_record_claim_provenance_happy_path(tools, api_key):
     res = tools["record_claim_provenance"](
         investigation_id=inv,
         claim="the flange is disclosed",
-        source="US1234567B2",
+        source_ref="US1234567B2",
         quote="...wherein the flange extends radially...",
         stance="contradict",
         locator={"page": 4, "col": 4},
@@ -81,7 +81,7 @@ def test_record_claim_provenance_passes_source_title_and_metadata(tools, api_key
     res = tools["record_claim_provenance"](
         investigation_id=inv,
         claim="the flange is disclosed",
-        source="US1234567B2",
+        source_ref="US1234567B2",
         source_version="v1",
         source_title="Flange patent",
         source_metadata={"kind": "patent"},
@@ -113,7 +113,7 @@ def test_recall_investigation_returns_compression(tools, api_key):
     tools["record_claim_provenance"](
         investigation_id=inv,
         claim="open thing",
-        source="SRC-1",
+        source_ref="SRC-1",
         quote="the receipt",
         stance="contradict",
         api_key=api_key,
@@ -165,7 +165,7 @@ def test_provenance_for_happy_path(tools, api_key):
     tools["record_claim_provenance"](
         investigation_id=inv,
         claim="claim Q",
-        source="US7654321B1",
+        source_ref="US7654321B1",
         quote="the exact quote",
         stance="support",
         api_key=api_key,
@@ -191,7 +191,7 @@ def test_redact_quote_hides_quote_from_all_read_paths(tools, api_key):
     res = tools["record_claim_provenance"](
         investigation_id=inv,
         claim="claim 1 is anticipated",
-        source="US1234567B2",
+        source_ref="US1234567B2",
         quote="the sensitive passage text",
         stance="contradict",
         api_key=api_key,
@@ -229,7 +229,7 @@ def test_redact_quote_cross_user_is_not_found(tools, conn, api_key):
     pid = tools["record_claim_provenance"](
         investigation_id=inv,
         claim="c",
-        source="S",
+        source_ref="S",
         quote="A quote",
         stance="support",
         api_key=api_key,

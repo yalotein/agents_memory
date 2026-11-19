@@ -83,7 +83,7 @@ async def workspace_directory(state, api_key: str) -> dict:
     key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
     task = inflight.get(key)
     if task is None:
-        task = asyncio.ensure_future(call_memory_tool(state, "list_accessible_workspaces", api_key, {}))
+        task = asyncio.ensure_future(call_memory_tool(state, "list_workspaces", api_key, {}))
         inflight[key] = task
         task.add_done_callback(lambda done: inflight.pop(key, None) if inflight.get(key) is done else None)
     # shield: one cancelled waiter (client disconnect) must not cancel the shared lookup.

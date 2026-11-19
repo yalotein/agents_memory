@@ -87,6 +87,7 @@ from .server_auth import (
     ToolDeps,
     _guard,  # noqa: F401  (re-export: tests/test_a2a_boundary.py)
     _ns_scope,  # noqa: F401  (re-export: test_server.py)
+    register_alias,  # noqa: F401  (re-export: lives in server_auth so tool families can import it)
 )
 from .verbs import ALIASES, TOOL_ORDER, VERBS  # TOOL_ORDER: the canonical registration order
 
@@ -94,8 +95,17 @@ SCHEMA = "agents_memory"
 
 logger = logging.getLogger(__name__)
 
-# Arguments no tool accepts any more; stripped with a warning ("*" = every tool).
-IGNORED_ARGS: dict[str, frozenset[str]] = {"*": frozenset({"api_key", "key_alias", "dataset_id"})}
+# Arguments no tool accepts any more; stripped with a warning ("*" = every tool, unioned).
+IGNORED_ARGS: dict[str, frozenset[str]] = {
+    "*": frozenset({"api_key", "key_alias", "dataset_id"}),
+    "forget": frozenset({"namespace", "thread_id"}),
+    "list_investigations": frozenset({"namespace"}),
+}
+# Renamed arguments: the old name still works for one release, with a DEPRECATED_NAME warning.
+ARG_RENAMES: dict[tuple[str, str], str] = {
+    ("record_claim_provenance", "source"): "source_ref",
+    ("search_memory", "threshold"): "min_score",
+}
 
 _NAMES = {v.id: v.mcp for v in VERBS if v.mcp}  # verb id -> current MCP name (P4-4 renames flow in)
 INSTRUCTIONS = (
@@ -128,7 +138,7 @@ def _am_fastmcp_class():
     from mcp.server.fastmcp import FastMCP
 
     class AmFastMCP(FastMCP):
-        """FastMCP with hidden aliases and stray-argument warnings."""
+        """FastMCP with hidden aliases, renamed arguments and stray-argument warnings."""
 
         resolver: KeyResolverProtocol
 
@@ -137,11 +147,19 @@ def _am_fastmcp_class():
 
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
             arguments = dict(arguments or {})
-            ignored = IGNORED_ARGS.get(name, IGNORED_ARGS["*"])
+            ignored = IGNORED_ARGS["*"] | IGNORED_ARGS.get(name, frozenset())
             stray = sorted(k for k in arguments if k in ignored)
             for k in stray:
                 del arguments[k]
-            token = NOTICES.set([warning("IGNORED_ARGUMENT", {"argument": k}) for k in stray])
+            notices = [warning("IGNORED_ARGUMENT", {"argument": k}) for k in stray]
+            for (tool, old), new in ARG_RENAMES.items():
+                if tool == name and old in arguments:
+                    value = arguments.pop(old)
+                    arguments.setdefault(new, value)  # the new name wins when both are sent
+                    notices.append(warning("DEPRECATED_NAME", {"argument": old, "use": new}))
+            if name in ALIASES:
+                notices.append(warning("DEPRECATED_NAME", {"use": ALIASES[name]}))
+            token = NOTICES.set(notices)
             try:
                 return await super().call_tool(name, arguments)
             finally:

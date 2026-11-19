@@ -141,7 +141,7 @@ def test_team_members_share_investigation_and_provenance(tools, conn):
     tools["record_claim_provenance"](
         investigation_id=inv,
         claim="claim 1 anticipated",
-        source="US1111",
+        source_ref="US1111",
         quote="the team receipt",
         stance="support",
         api_key=key_a,
@@ -223,8 +223,6 @@ def test_forget_owner_override_via_mcp_surfaces_and_audits(tools, conn):
 
     res = tools["forget"](
         memory_id=remembered["memory_id"],
-        namespace="default",
-        thread_id="t1",
         api_key=key_owner,
     )
     assert not _is_error(res), res
@@ -261,8 +259,6 @@ def test_forget_non_owner_teammate_is_not_found(tools, conn):
 
     res = tools["forget"](
         memory_id=remembered["memory_id"],
-        namespace="default",
-        thread_id="t1",
         api_key=key_teammate,
     )
     assert _is_error(res, "NOT_FOUND")
@@ -318,11 +314,8 @@ def test_list_my_teams_returns_team_id_name_and_role(tools, conn, api_key):
 
 @requires_db
 def test_list_my_teams_under_team_key_resolves_underlying_user(tools, conn):
-    """A team key lists the SAME rows the member's personal key would: the
-    tool resolves ``WHERE user_id = identity.user``, so the membership
-    exchange already passed for the calling team and no extra gate is
-    needed (design doc is silent on team keys here; the uniform query is
-    the natural reading and leaks nothing beyond the member's own rows)."""
+    """The list_my_teams alias derives from list_workspaces (P4-4): a team
+    key is pinned to its team, so only that team is listed."""
     team = _new_team_tenant()
     other_team = _new_team_tenant()
     _seed_team(conn, team, display_name="Mine")
@@ -333,7 +326,7 @@ def test_list_my_teams_under_team_key_resolves_underlying_user(tools, conn):
 
     res = tools["list_my_teams"](api_key=team_key)
     assert not _is_error(res), res
-    assert {t["team_id"] for t in res["teams"]} == {team, other_team}
+    assert {t["team_id"] for t in res["teams"]} == {team}
 
 
 @requires_db

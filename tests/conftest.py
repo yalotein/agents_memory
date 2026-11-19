@@ -48,9 +48,9 @@ def gateway(tmp_path, monkeypatch):
     def platform(request: httpx.Request) -> httpx.Response:
         platform_calls.append(request)
         route = (request.method, request.url.path)
-        if route == ("POST", "/memory/tools/list_accessible_workspaces"):
+        if route == ("POST", "/memory/tools/list_workspaces"):
             return _json({"workspaces": directory})
-        if route == ("POST", "/memory/tools/corpus_documents"):
+        if route == ("POST", "/memory/tools/list_documents"):
             return _json({"dataset_id": "ds-a"})
         if route == ("GET", "/tenant"):
             return _json({"tenant_id": ACCOUNT_ID})

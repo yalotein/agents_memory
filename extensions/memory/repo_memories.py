@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid as _uuid
+from dataclasses import replace
 from typing import Any, ClassVar
 
 from sqlalchemy import text
@@ -18,6 +19,15 @@ from .repo_models import (
     _parse_time_window,
     _read_filter,
 )
+
+
+def _memory_uuid(memory_id: str) -> _uuid.UUID:
+    if not memory_id or not memory_id.strip():
+        raise ValidationError("memory_id must be non-empty")
+    try:
+        return _uuid.UUID(str(memory_id))
+    except (ValueError, AttributeError, TypeError) as exc:
+        raise ValidationError("memory_id must be a valid UUID", details={"field": "memory_id"}) from exc
 
 
 class _Memories:
@@ -52,6 +62,8 @@ class _Memories:
         """Store a general memory row scoped to (tenant, user, namespace, thread_id)."""
         if not content or not content.strip():
             raise ValidationError("content must be non-empty")
+        if scope.namespace == "investigation":  # reserved for the investigation verbs
+            raise ValidationError("namespace 'investigation' is reserved", details={"field": "namespace"})
         if kind not in self._MEMORY_KINDS:
             raise ValidationError(
                 f"kind must be one of {sorted(self._MEMORY_KINDS)}",
@@ -249,6 +261,21 @@ class _Memories:
             for r in rows
         ]
 
+    def forget_by_id(self, scope: Scope, memory_id: str) -> dict[str, Any]:
+        """Forget a memory located by id within ``scope.tenant``, in any namespace or thread.
+
+        Finds the row's ``(namespace, thread_id)`` and runs :meth:`forget_memory`
+        there, so the author check, owner override and audit event are unchanged.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                text(f"SELECT namespace, thread_id FROM {SCHEMA}.memories WHERE tenant = :tenant AND id = :memory_id"),
+                {"tenant": scope.tenant, "memory_id": str(_memory_uuid(memory_id))},
+            ).first()
+        if row is None:
+            raise InvestigationNotFound("memory not found", details={"memory_id": memory_id})
+        return self.forget_memory(replace(scope, namespace=row.namespace, thread_id=row.thread_id), memory_id)
+
     def forget_memory(self, scope: Scope, memory_id: str) -> dict[str, Any]:
         """Soft-delete a memory: mark forgotten and redact its content.
 
@@ -273,16 +300,7 @@ class _Memories:
         row) is what the index purge seam ``RagflowIndex.delete_memory(tenant,
         event_id)`` needs.
         """
-        if not memory_id or not memory_id.strip():
-            raise ValidationError("memory_id must be non-empty")
-        try:
-            mid = _uuid.UUID(str(memory_id))
-        except (ValueError, AttributeError, TypeError) as exc:
-            raise ValidationError(
-                "memory_id must be a valid UUID",
-                details={"field": "memory_id"},
-            ) from exc
-
+        mid = _memory_uuid(memory_id)
         with self._begin() as conn:
             row = conn.execute(
                 text(

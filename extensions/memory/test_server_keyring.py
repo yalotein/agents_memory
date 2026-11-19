@@ -147,7 +147,7 @@ def test_lazy_keyring_loads_on_first_use(tmp_path, monkeypatch):
 def test_no_tool_takes_a_credential_argument():
     mcp = build_server(repo=_FakeRepo())
     tools = mcp._tool_manager.list_tools()
-    assert _tool_names(mcp) == list(TOOL_ORDER)
+    assert [n for n in _tool_names(mcp) if n in TOOL_ORDER] == list(TOOL_ORDER)  # aliases are extra
     for t in tools:
         params = inspect.signature(t.fn).parameters
         assert not {"api_key", "key_alias"} & params.keys(), t.name

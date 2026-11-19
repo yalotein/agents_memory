@@ -91,7 +91,7 @@ def mem(conn):
     scopes: dict[str, object] = {}
 
     def remember(tenant: str, text: str) -> str:
-        scope = _scope(tenant)
+        scope = _scope(tenant, namespace="notes")  # "investigation" is reserved for the investigation verbs
         row = repo.record_memory(scope, text)
         scopes[row["event_id"]] = (scope, row["memory_id"])
         return row["event_id"]

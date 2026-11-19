@@ -226,3 +226,18 @@ def test_provenance_for_includes_created_at(repo: MemoryRepo):
 # --------------------------------------------------------------------------
 # Idempotency replay
 # --------------------------------------------------------------------------
+
+@requires_db
+def test_get_provenance_by_claim_id_and_normalized_claim(repo: MemoryRepo):
+    from extensions.memory.repo_reads import claim_id
+
+    scope = _scope()
+    repo.start_investigation(scope)
+    rec = repo.record_claim_provenance(scope, claim="Claim  1 Reads On Ref A", source_ref="doc-1")
+    assert rec["claim_id"] == claim_id("claim 1 reads on ref a")
+    assert len(repo.get_provenance(scope, claim_id=rec["claim_id"])["provenance"]) == 1
+    assert len(repo.get_provenance(scope, claim=" claim 1 reads\ton ref A")["provenance"]) == 1
+    near = repo.get_provenance(scope, claim="claim 1 reads")
+    assert near["provenance"] == [] and near["warnings"][0]["code"] == "NEAR_MATCHES"
+    assert near["warnings"][0]["details"]["candidates"] == [
+        {"claim_id": rec["claim_id"], "claim": "Claim  1 Reads On Ref A"}]

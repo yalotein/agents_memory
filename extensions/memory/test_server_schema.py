@@ -21,7 +21,7 @@ from extensions.memory.server import SCOPE_SENTENCE, build_server
 from extensions.memory.server_auth import acting_as
 from extensions.memory.verbs import tool_result
 
-UNSCOPED = {"list_my_teams", "list_accessible_workspaces", "index_projection_stats"}
+UNSCOPED = {"list_workspaces"}
 
 
 def _schemas():
@@ -50,7 +50,7 @@ def test_enums():
     assert _enum(s["record_finding"], "status") == ["open", "decided", "closed", "resolved"]
     assert _enum(s["record_claim_provenance"], "stance") == ["support", "contradict", "uncertain"]
     assert _enum(s["remember"], "kind") == ["preference", "fact", "episode", "decision", "note", "summary"]
-    assert _enum(s["recall"], "kind") == ["preference", "fact", "episode", "decision", "note", "summary"]
+    assert _enum(s["recall_memory"], "kind") == ["preference", "fact", "episode", "decision", "note", "summary"]
     assert _enum(s["create_annotation"], "visibility") == ["private", "team"]
 
 
@@ -127,7 +127,7 @@ def test_personal_alias_and_pinned_key(server, personal_identity, pinned_identit
 @requires_db
 def test_personal_workspace_row_has_no_name(server, personal_identity):
     with acting_as(personal_identity):
-        out = tool_result(asyncio.run(server.call_tool("list_accessible_workspaces", {})))
+        out = tool_result(asyncio.run(server.call_tool("list_workspaces", {})))
     personal = [w for w in out["workspaces"] if w["kind"] == "personal"]
     assert personal == [{**personal[0], "workspace_id": USER, "name": None}]
 
@@ -144,6 +144,6 @@ def personal_server_without_index():
 
 
 def test_degraded_is_success_with_warning(personal_server_without_index):
-    out = personal_server_without_index("search_corpus", {"query": "q"})
+    out = personal_server_without_index("search_documents", {"query": "q"})
     assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNCONFIGURED" and out["degraded"] is True
     assert out["workspace_id"] == USER

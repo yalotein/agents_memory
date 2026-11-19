@@ -18,6 +18,7 @@ from extensions.memory.error_catalog import hint
 from extensions.memory.errors import MemoryError
 from extensions.memory.server import TOOL_ORDER
 from extensions.memory.server_auth import acting_as
+from extensions.memory.verbs import ALIASES
 
 __all__ = ["TOOL_ORDER", "requires_db"]
 
@@ -38,7 +39,8 @@ class _FakeRepo:
 
 
 def _tool_names(mcp) -> list[str]:
-    return [t.name for t in mcp._tool_manager.list_tools()]
+    """Registered canonical names in registration order (hidden aliases excluded)."""
+    return [t.name for t in mcp._tool_manager.list_tools() if t.name not in ALIASES]
 
 
 def _tool_fns(mcp) -> dict[str, Callable]:
@@ -182,10 +184,8 @@ def _removed_member_call(tools: dict, name: str, key: str) -> dict:
         "recall_investigation": lambda: tools["recall_investigation"](
             investigation_id=inv, api_key=key
         ),
-        "what_have_we_ruled_out": lambda: tools["what_have_we_ruled_out"](
-            investigation_id=inv, api_key=key
-        ),
-        "provenance_for": lambda: tools["provenance_for"](
+        "list_ruled_out": lambda: tools["list_ruled_out"](investigation_id=inv, api_key=key),
+        "get_provenance": lambda: tools["get_provenance"](
             investigation_id=inv, claim="c", api_key=key
         ),
         "redact_quote": lambda: tools["redact_quote"](
@@ -193,15 +193,14 @@ def _removed_member_call(tools: dict, name: str, key: str) -> dict:
         ),
         "list_investigations": lambda: tools["list_investigations"](api_key=key),
         "remember": lambda: tools["remember"](text="x", api_key=key),
-        "recall": lambda: tools["recall"](api_key=key),
+        "recall_memory": lambda: tools["recall_memory"](api_key=key),
         "forget": lambda: tools["forget"](memory_id=str(uuid.uuid4()), api_key=key),
-        "recall_latest": lambda: tools["recall_latest"](api_key=key),
-        "list_my_memory": lambda: tools["list_my_memory"](api_key=key),
+        "list_memory_threads": lambda: tools["list_memory_threads"](api_key=key),
         "search_memory": lambda: tools["search_memory"](query="q", api_key=key),
-        "corpus_upload": lambda: tools["corpus_upload"](filename="f.txt", content="x", api_key=key),
-        "corpus_parse": lambda: tools["corpus_parse"](document_id="d", api_key=key),
-        "corpus_documents": lambda: tools["corpus_documents"](api_key=key),
-        "search_corpus": lambda: tools["search_corpus"](query="q", api_key=key),
+        "upload_document": lambda: tools["upload_document"](filename="f.txt", content="x", api_key=key),
+        "parse_document": lambda: tools["parse_document"](document_id="d", api_key=key),
+        "list_documents": lambda: tools["list_documents"](api_key=key),
+        "search_documents": lambda: tools["search_documents"](query="q", api_key=key),
         "create_annotation": lambda: tools["create_annotation"](
             document_id="d", body="b", api_key=key
         ),
@@ -209,9 +208,7 @@ def _removed_member_call(tools: dict, name: str, key: str) -> dict:
         "delete_annotation": lambda: tools["delete_annotation"](
             annotation_id=str(uuid.uuid4()), api_key=key
         ),
-        "list_my_teams": lambda: tools["list_my_teams"](api_key=key),
-        "list_accessible_workspaces": lambda: tools["list_accessible_workspaces"](api_key=key),
-        "index_projection_stats": lambda: tools["index_projection_stats"](api_key=key),
+        "list_workspaces": lambda: tools["list_workspaces"](api_key=key),
         "list_prompt_templates": lambda: tools["list_prompt_templates"](api_key=key),
         "create_prompt_template": lambda: tools["create_prompt_template"](
             name="template", prompt="prompt", api_key=key

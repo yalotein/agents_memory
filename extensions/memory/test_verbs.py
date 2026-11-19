@@ -13,7 +13,16 @@ def test_skill_is_kebab_mcp():
 
 def test_tool_order_matches_tools_list():
     names = [t.name for t in asyncio.run(build_server(repo=object()).list_tools())]
-    assert names == list(TOOL_ORDER) and len(names) == 29
+    assert names == list(TOOL_ORDER) and len(names) == 26
+
+
+def test_every_alias_is_registered_but_hidden():
+    from extensions.memory.verbs import ALIASES
+
+    mcp = build_server(repo=object())
+    registered = [t.name for t in mcp._tool_manager.list_tools()]
+    assert sorted(registered) == sorted([*TOOL_ORDER, *ALIASES])
+    assert ALIASES["index_projection_stats"] == "am admin index-stats"
 
 
 def test_every_verb_has_cli_path():

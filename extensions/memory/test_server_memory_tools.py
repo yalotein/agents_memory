@@ -39,8 +39,6 @@ def test_remember_recall_forget_happy_path(tools, api_key):
 
     res = tools["forget"](
         memory_id=memory_id,
-        namespace="defaults",
-        thread_id="session-1",
         api_key=api_key,
     )
     assert not _is_error(res)
@@ -285,8 +283,7 @@ def test_search_memory_hits_carry_scope_metadata(conn, api_key):
 @requires_db
 def test_list_investigations_defaults_to_investigation_namespace(tools, api_key):
     """De-noised listing: by default only real investigations surface.
-    General-memory event groups (uuid5, title-less) stay hidden unless the
-    caller explicitly asks for their namespace."""
+    General-memory event groups (uuid5, title-less) stay hidden."""
     inv = _new_investigation_id()
     tools["start_investigation"](investigation_id=inv, title="FTO widget X", api_key=api_key)
     tools["remember"](
@@ -301,22 +298,7 @@ def test_list_investigations_defaults_to_investigation_namespace(tools, api_key)
     assert not _is_error(res), res
     assert [r["id"] for r in res["investigations"]] == [inv]
 
-    res = tools["list_investigations"](namespace="investigation", api_key=api_key)
-    assert not _is_error(res), res
-    assert [r["id"] for r in res["investigations"]] == [inv]
-
-    res = tools["list_investigations"](namespace="default", api_key=api_key)
-    assert not _is_error(res), res
-    rows = res["investigations"]
-    assert len(rows) == 1
-    assert rows[0]["id"] != inv
-    assert rows[0]["title"] is None  # memory event group, not an investigation
-
-
-@requires_db
-def test_list_investigations_blank_namespace_is_validation_error(tools, api_key):
-    res = tools["list_investigations"](namespace="   ", api_key=api_key)
-    assert _is_error(res, "VALIDATION_ERROR")
+    # The namespace argument is gone (P4-4): the MCP layer strips it with an IGNORED_ARGUMENT warning.
 
 
 @requires_db

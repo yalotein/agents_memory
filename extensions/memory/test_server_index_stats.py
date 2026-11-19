@@ -9,6 +9,7 @@ the resolver and repo are stubbed.
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 from pathlib import Path
 from unittest.mock import Mock
@@ -72,9 +73,11 @@ def _server_with_counters_repo(monkeypatch, resolver_cls, **build_kwargs):
 
 def test_tools_registered_in_canonical_order():
     mcp = build_server(repo=Mock())
-    names = [t.name for t in mcp._tool_manager.list_tools()]
+    names = [t.name for t in asyncio.run(mcp.list_tools())]
     assert names == list(TOOL_ORDER)
-    assert names.count("index_projection_stats") == 1
+    # Operator stats left MCP (`am admin index-stats`): callable as a hidden alias only.
+    assert "index_projection_stats" not in names
+    assert "index_projection_stats" in {t.name for t in mcp._tool_manager.list_tools()}
     assert names[-1] == "delete_prompt_template"
     assert EXPECTED_TOOL_ORDER == TOOL_ORDER
 

@@ -190,7 +190,7 @@ def create_app() -> FastAPI:
         # This is an explicit enter action, so using the existing corpus tool
         # may lazily create the workspace's deterministic, server-bound dataset.
         corpus = await call_memory_tool(
-            state, "corpus_documents", api_key, {"workspace_id": workspace_id, "page": 1, "page_size": 1}
+            state, "list_documents", api_key, {"workspace_id": workspace_id, "offset": 0, "limit": 1}
         )
         dataset_id = corpus.get("dataset_id")
         if corpus.get("degraded") or not dataset_id:

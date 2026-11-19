@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import uuid
 
 import pytest
 
+from extensions.auth.apikey import Identity
 from extensions.memory._server_test_support import (
     TOOL_ORDER,
+    USER,
     _FakeRepo,
     _new_team_tenant,
     _remove_membership,
@@ -21,6 +24,59 @@ from extensions.memory._server_test_support import (
     requires_db,
 )
 from extensions.memory.server import build_server
+from extensions.memory.server_auth import acting_as
+from extensions.memory.verbs import tool_result
+
+CANONICAL = [
+    "start_investigation", "record_finding", "record_ruled_out", "record_claim_provenance",
+    "recall_investigation", "list_ruled_out", "get_provenance", "redact_quote", "list_investigations",
+    "remember", "recall_memory", "forget", "list_memory_threads", "search_memory",
+    "upload_document", "parse_document", "list_documents", "search_documents",
+    "create_annotation", "list_annotations", "delete_annotation", "list_workspaces",
+    "list_prompt_templates", "create_prompt_template", "update_prompt_template", "delete_prompt_template",
+]
+
+
+def test_tools_list_is_canonical():
+    assert [t.name for t in asyncio.run(build_server(repo=object()).list_tools())] == CANONICAL
+    assert list(TOOL_ORDER) == CANONICAL
+
+
+@pytest.fixture
+def server(repo):
+    return build_server(repo=repo)
+
+
+@pytest.fixture
+def personal_identity():
+    return Identity(tenant=USER, user=USER)
+
+
+@requires_db
+@pytest.mark.parametrize("old,use", [("list_my_teams", "list_workspaces"), ("recall", "recall_memory"),
+                                     ("index_projection_stats", "am admin index-stats")])
+def test_aliases_hidden_and_warn(server, personal_identity, old, use):
+    with acting_as(personal_identity):
+        out = tool_result(asyncio.run(server.call_tool(old, {})))
+    assert "error" not in out and out["warnings"][-1]["code"] == "DEPRECATED_NAME"
+    assert out["warnings"][-1]["details"]["use"] == use
+
+
+@requires_db
+def test_renamed_argument_warns(server, personal_identity):
+    with acting_as(personal_identity):
+        out = tool_result(asyncio.run(server.call_tool("search_memory", {"query": "q", "threshold": 0.1})))
+    assert {"code": "DEPRECATED_NAME", "argument": "threshold", "use": "min_score"} == {
+        "code": out["warnings"][0]["code"], **out["warnings"][0]["details"]}
+
+
+@requires_db
+def test_forget_by_id_tool_ignores_old_thread_args(server, personal_identity):
+    with acting_as(personal_identity):
+        mid = tool_result(asyncio.run(server.call_tool("remember", {"text": "x", "namespace": "project-x"})))["memory_id"]
+        out = tool_result(asyncio.run(server.call_tool("forget", {"memory_id": mid, "namespace": "default"})))
+    assert out["deleted"] is True and out["warnings"][0]["code"] == "IGNORED_ARGUMENT"
+    assert out["warnings"][0]["details"]["argument"] == "namespace"
 
 
 def test_removed_member_gate_has_a_call_for_every_tool():
@@ -58,18 +114,13 @@ def test_removed_member_not_found_envelope_on_every_tool(tools, conn, tool_name)
 _WORKSPACE_AWARE = [
     n
     for n, fn in _tool_fns(build_server(repo=_FakeRepo())).items()
-    if "workspace_id" in inspect.signature(fn).parameters
+    if n in TOOL_ORDER and "workspace_id" in inspect.signature(fn).parameters
 ]
 
 
 def test_workspace_aware_set_is_tool_order_minus_discovery():
-    # index_projection_stats is process-global operator state: no workspace selector.
-    assert set(TOOL_ORDER) - set(_WORKSPACE_AWARE) == {
-        "list_my_teams",
-        "list_accessible_workspaces",
-        "index_projection_stats",
-    }
-    assert len(_WORKSPACE_AWARE) == 26
+    assert set(TOOL_ORDER) - set(_WORKSPACE_AWARE) == {"list_workspaces"}
+    assert len(_WORKSPACE_AWARE) == 25
 
 
 @pytest.mark.parametrize("tool_name", _WORKSPACE_AWARE)

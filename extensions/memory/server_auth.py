@@ -34,6 +34,7 @@ from .errors import MemoryError, MemoryErrorCode
 from .keyring import KEY_ALIAS_ENV, Keyring
 from .repo import MemoryRepo, Scope
 from .scopes import scope_for
+from .verbs import ALIASES
 
 # Credentials never travel as tool arguments: a transport that authenticated
 # the caller sets CALLER_IDENTITY; a stdio server falls back to this env key.
@@ -271,8 +272,9 @@ def _guard(
         envelope = _auth_envelope(exc)
         details = envelope["error"]["details"]
         details["hint"] = hint("UNAUTHORIZED", "en")
-        if notices:
-            details["ignored_arguments"] = [n["details"]["argument"] for n in notices]
+        ignored = [n["details"]["argument"] for n in notices if n["code"] == "IGNORED_ARGUMENT"]
+        if ignored:
+            details["ignored_arguments"] = ignored
         return envelope
     except MemoryError as exc:  # e.g. unknown alias / store-unreachable during the key lookup
         return exc.to_envelope()
@@ -291,6 +293,11 @@ def _guard(
         if notices:
             result["warnings"] = [*result.get("warnings", ()), *notices]
     return result
+
+
+def register_alias(mcp: Any, old: str, fn: Callable[..., dict[str, Any]]) -> None:
+    """Register a retired tool name: callable, hidden from tools/list, warned in call_tool."""
+    mcp.add_tool(fn, name=old, description=f"Deprecated: use {ALIASES[old]}.")
 
 
 def _scope(identity: Identity, investigation_id: str) -> Scope:

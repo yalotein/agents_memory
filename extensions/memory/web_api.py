@@ -22,7 +22,7 @@ from .errors import MemoryError, MemoryErrorCode, invalid_field
 from .keyring import Keyring
 from .server import build_server
 from .server_auth import acting_as
-from .verbs import CREDENTIAL_ARGS, TOOL_ORDER, tool_result
+from .verbs import ALIASES, CREDENTIAL_ARGS, TOOL_ORDER, tool_result
 
 WEB = Path(__file__).with_name("web")
 MAX_BODY_BYTES = 16 * 1024 * 1024
@@ -114,7 +114,7 @@ def create_router(server_factory=None) -> APIRouter:
     @router.post("/memory/tools/{name}")
     async def execute(name: str, request: Request):
         key = _bearer(request)
-        if name not in TOOL_ORDER:
+        if name not in TOOL_ORDER and name not in ALIASES:  # aliases answer DEPRECATED_NAME
             raise MemoryError(code=MemoryErrorCode.UNKNOWN_TOOL, details={"tool": name})
         chunks = []
         size = 0

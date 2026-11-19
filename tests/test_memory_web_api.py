@@ -186,7 +186,7 @@ def test_workbench_has_no_tool_console():
                  "renderGroup", "renderResult", "const management", "catalog", "a2a", "'/agent'"):
         assert gone not in app and gone not in index, gone
     assert "Account & keys" not in app and "账户与密钥" not in app + index
-    assert "api('/memory/tools/list_accessible_workspaces', {})" in app
+    assert "api('/memory/tools/list_workspaces', {})" in app
 
 
 def test_guide_does_not_describe_the_console():

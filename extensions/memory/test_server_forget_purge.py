@@ -165,8 +165,6 @@ def _remember(tools, api_key, text="forget me") -> dict:
 def _forget(tools, api_key, memory_id) -> dict:
     return tools["forget"](
         memory_id=memory_id,
-        namespace="defaults",
-        thread_id="session-1",
         api_key=api_key,
     )
 
@@ -374,7 +372,7 @@ def _record_provenance(tools, api_key):
     res = tools["record_claim_provenance"](
         investigation_id=inv,
         claim="the claim",
-        source="SRC-1",
+        source_ref="SRC-1",
         quote="the sensitive quote",
         stance="support",
         api_key=api_key,
