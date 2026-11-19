@@ -95,10 +95,9 @@ def test_initialization_refuses_symlink(tmp_path):
     assert target.read_text() == "do-not-edit"
 
 
-def test_platform_docker_context_includes_the_required_ragflow_license():
-    dockerignore = (platform_deploy.ROOT / ".dockerignore").read_text().splitlines()
-    assert "!ragflow/LICENSE" in dockerignore
+def test_platform_docker_context_ships_web_sources_not_build_output():
+    rules = (platform_deploy.ROOT / ".dockerignore").read_text().splitlines()
+    assert {"!ragflow/LICENSE", "!ragflow/web/", "!ragflow/docs/", "ragflow/web/node_modules", "ragflow/web/dist"} <= set(rules)
+    assert not [r for r in rules if r.startswith("!ragflow/web/dist")]
+    assert "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist" in (platform_deploy.ROOT / "Dockerfile.platform").read_text()
     assert (platform_deploy.ROOT / "ragflow" / "LICENSE").is_file()
-    assert dockerignore.index("dist") < max(
-        i for i, pattern in enumerate(dockerignore) if pattern == "!ragflow/web/dist/**"
-    )

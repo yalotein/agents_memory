@@ -15,11 +15,15 @@ ragflow
 !ragflow/
 ragflow/*
 !ragflow/LICENSE
+!ragflow/docs/
 !ragflow/web/
-ragflow/web/*
-!ragflow/web/dist/
-ragflow/web/dist/*
-!ragflow/web/dist/**
+ragflow/web/node_modules
+ragflow/web/dist
+# re-apply the secret exclusions that !ragflow/web/ above undid
+ragflow/web/**/.env*
+ragflow/web/**/*.pem
+ragflow/web/**/*.key
+!ragflow/web/.env.production
 supabase-project
 in-depth test
 ragflow/in-depth test
@@ -30,8 +34,3 @@ dist
 .cache
 .pytest_cache
 .coverage
-!ragflow/
-!ragflow/LICENSE
-!ragflow/web/
-!ragflow/web/dist/
-!ragflow/web/dist/**

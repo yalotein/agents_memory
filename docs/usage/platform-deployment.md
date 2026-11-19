@@ -7,23 +7,22 @@ acceptance remains incomplete; do not call this a full-stack release.
 
 ## Initialize and run
 
-From the repository root, with Python 3.13, Node.js 18.20.4 or newer, and
-Docker Compose 2.17.0 or newer (the `up --wait --wait-timeout` options are
-required):
+From the repository root, with Python 3.13 and Docker Compose 2.17.0 or newer
+(the `up --wait --wait-timeout` options are required):
 
 ```bash
-cd ragflow/web
-npm ci
-npm run build
-cd ../..
 python scripts/platform_deploy.py init
 python scripts/platform_deploy.py check
 python scripts/platform_deploy.py up
 python scripts/platform_deploy.py status
 ```
 
-The build places the production UI at `ragflow/web/dist`; the platform image
-packages that artifact for the gateway. The Compose project starts the API,
+`platform_deploy.py up` builds the RAGFlow UI inside the image, so the build
+needs npm registry access. To build the image directly through an npm mirror,
+pass `--build-arg NPM_REGISTRY=<mirror>` to `docker build -f Dockerfile.platform .`
+(`platform_deploy.py up` uses the default registry). The image's `web` stage runs
+`npm ci` and `npm run build` from the tracked `ragflow/web` sources, so no local
+Node.js or `ragflow/web/dist` is needed and a stale local build is never shipped. The Compose project starts the API,
 private Postgres, and same-origin Web gateway. The UI defaults to
 `http://127.0.0.1:18081`; the API remains on loopback port 18080. The gateway
 proxies platform requests with the caller's own credentials. For RAGFlow

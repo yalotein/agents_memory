@@ -1,9 +1,18 @@
+FROM node:20-bookworm-slim AS web
+ARG NPM_REGISTRY=https://registry.npmjs.org
+WORKDIR /src/ragflow/web
+COPY ragflow/web/package.json ragflow/web/package-lock.json ragflow/web/.npmrc ./
+RUN NODE_OPTIONS=--max-old-space-size=5120 npm ci --registry="$NPM_REGISTRY"
+COPY ragflow/web/ ./
+COPY ragflow/docs/ /src/ragflow/docs/
+RUN NODE_OPTIONS=--max-old-space-size=5120 VITE_BUILD_SOURCEMAP=false VITE_MINIFY=esbuild npm run build
+
 FROM python:3.13-slim
 WORKDIR /app
 COPY pyproject.toml setup.py README.md LICENSE NOTICE requirements.platform.lock ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.platform.lock
 COPY extensions ./extensions
-COPY ragflow/web/dist ./ragflow/web/dist
+COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist
 COPY ragflow/LICENSE ./RAGFLOW-LICENSE
 RUN pip install --no-cache-dir --no-deps '.[agent]' \
     && useradd --uid 10001 --create-home platform
