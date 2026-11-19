@@ -10,14 +10,14 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from .keyring import Keyring
-from .server import TOOL_ORDER, build_server
+from .server import build_server
+from .verbs import CREDENTIAL_ARGS, TOOL_ORDER, tool_result
 
 WEB = Path(__file__).with_name("web")
 MAX_BODY_BYTES = 16 * 1024 * 1024
@@ -35,15 +35,6 @@ def _bearer(request: Request) -> str:
     if scheme.lower() != "bearer" or not key.strip():
         raise HTTPException(status_code=401, detail="A bearer API key is required")
     return key.strip()
-
-
-def _payload(result: Any) -> dict:
-    # FastMCP returns (content, structuredContent) for typed dictionary tools.
-    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], dict):
-        return result[1]
-    if isinstance(result, dict):
-        return result
-    raise RuntimeError("memory tool did not return a structured result")
 
 
 def _response(payload: dict) -> JSONResponse:
@@ -73,7 +64,7 @@ def create_router(server_factory=None) -> APIRouter:
             # These guarded tools perform synchronous Postgres/RAGFlow I/O.
             # FastMCP validates them but does not offload synchronous functions.
             result = await run_in_threadpool(lambda: asyncio.run(mcp.call_tool(name, arguments)))
-            return _payload(result)
+            return tool_result(result)
         except RuntimeError as exc:
             raise HTTPException(status_code=503, detail="Memory service is unavailable") from exc
         except Exception as exc:
@@ -100,9 +91,9 @@ def create_router(server_factory=None) -> APIRouter:
         for tool in await server().list_tools():
             schema = dict(tool.inputSchema)
             schema["properties"] = {k: v for k, v in schema.get("properties", {}).items()
-                                    if k not in {"api_key", "key_alias"}}
+                                    if k not in CREDENTIAL_ARGS}
             schema["required"] = [k for k in schema.get("required", [])
-                                  if k not in {"api_key", "key_alias"}]
+                                  if k not in CREDENTIAL_ARGS]
             catalog.append({"name": tool.name, "description": tool.description or "", "schema": schema})
         return JSONResponse({"tools": catalog}, headers=PRIVATE_HEADERS)
 
@@ -122,7 +113,7 @@ def create_router(server_factory=None) -> APIRouter:
             arguments = json.loads(b"".join(chunks))
         except (ValueError, UnicodeDecodeError) as exc:
             raise HTTPException(status_code=400, detail="Expected a JSON object") from exc
-        if not isinstance(arguments, dict) or {"api_key", "key_alias"}.intersection(arguments):
+        if not isinstance(arguments, dict) or CREDENTIAL_ARGS.intersection(arguments):
             raise HTTPException(status_code=400, detail="Credentials belong in the Authorization header")
         arguments["api_key"] = key
         return _response(await call(name, arguments))

@@ -84,6 +84,7 @@ from .server_auth import (
     _guard,  # noqa: F401  (re-export: tests/test_a2a_boundary.py)
     _ns_scope,  # noqa: F401  (re-export: test_server.py)
 )
+from .verbs import TOOL_ORDER  # the canonical registration order
 
 SCHEMA = "agents_memory"
 
@@ -117,41 +118,6 @@ def _dispose_server_resources(repo: MemoryRepo, index: Any) -> None:
             close()
         except Exception:
             logger.debug("server exit: index client close failed", exc_info=True)
-
-
-# The canonical registration order. Tests assert the live tool list matches this
-# and that no search/retrieve verb sits above the memory verbs.
-TOOL_ORDER: tuple[str, ...] = (
-    "start_investigation",
-    "record_finding",
-    "record_ruled_out",
-    "record_claim_provenance",
-    "recall_investigation",
-    "what_have_we_ruled_out",
-    "provenance_for",
-    "redact_quote",
-    "list_investigations",
-    "remember",
-    "recall",
-    "forget",
-    "recall_latest",
-    "list_my_memory",
-    "search_memory",
-    "corpus_upload",
-    "corpus_parse",
-    "corpus_documents",
-    "search_corpus",
-    "create_annotation",
-    "list_annotations",
-    "delete_annotation",
-    "list_my_teams",
-    "list_accessible_workspaces",
-    "index_projection_stats",
-    "list_prompt_templates",
-    "create_prompt_template",
-    "update_prompt_template",
-    "delete_prompt_template",
-)
 
 
 def build_server(
