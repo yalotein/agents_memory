@@ -44,6 +44,7 @@ __all__ = [
     "CANONICAL_SCOPE_TERM",
     "SCOPE_ALIASES",
     "Principal",
+    "principal_from_account",
     "principal_from_claims",
     "principal_from_identity",
     "resolve_thread_id",
@@ -56,7 +57,7 @@ SCOPE_ALIASES = ("investigation_id", "session_id")
 
 # How the caller authenticated. Informational (auditing/logging); the trust
 # decision has already been made by the plane-local verifier.
-AuthMethod = Literal["jwt", "api_key"]
+AuthMethod = Literal["session", "jwt", "api_key"]
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,18 @@ def principal_from_claims(claims: dict) -> Principal:
         user_id=sub,
         auth_method="jwt",
     )
+
+
+def principal_from_account(user_id: str) -> Principal:
+    """Resolve a verified native session (0014) to the canonical principal.
+
+    ``user_id`` is the account id returned by ``accounts.verify_session``;
+    the account is personal, so tenant = user = principal id.
+    """
+    if not user_id or not str(user_id).strip():
+        raise AuthError("session has no account", reason="missing_sub")
+    user_id = str(user_id)
+    return Principal(principal_id=user_id, tenant_id=user_id, user_id=user_id, auth_method="session")
 
 
 def principal_from_identity(identity: Identity) -> Principal:

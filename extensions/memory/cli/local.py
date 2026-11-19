@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -248,6 +249,9 @@ def _cmd_teams_add_member(args: argparse.Namespace) -> int:
                     role=args.role,
                     created_by=created_by,
                 )
+            except teams.UserNotFoundError:
+                print("error: account not found", file=sys.stderr)
+                return 1
             except _TEAM_DOMAIN_ERRORS as exc:
                 _raise_team_error(exc)
         role = result["role"]

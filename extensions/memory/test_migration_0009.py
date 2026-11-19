@@ -9,7 +9,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import Identity
-from extensions.memory import prompt_templates, teams
+from extensions.memory import accounts, prompt_templates, teams
 from extensions.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
@@ -118,6 +118,7 @@ def test_prompt_template_ddl_shape_and_personal_scope(conn):
 def test_team_scope_membership_visibility_and_owner_controls(conn):
     owner, member, outsider = _user(), _user(), _user()
     team = teams.create_team(conn, display_name="Prompt QA", created_by=owner)["tenant"]
+    accounts.ensure_pending(conn, member)  # members need an account (0014)
     teams.add_member(conn, team=team, user_id=member, created_by=owner)
     owner_identity = Identity(tenant=team, user=owner)
     member_identity = Identity(tenant=team, user=member)

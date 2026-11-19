@@ -15,6 +15,7 @@ from .test_live_principal import REMOVED_MEMBER_ROUTES
 EXPECTED_ROUTES = sorted(
     [
         ("POST", "/login"),
+        ("POST", "/auth/password"),
         ("POST", "/refresh"),
         ("GET", "/tenant"),
         ("POST", "/magic-link"),
@@ -80,7 +81,7 @@ def test_app_module_is_under_500_lines():
 
 
 EXEMPT = {
-    "/health", "/ready", "/login", "/refresh", "/magic-link",
+    "/health", "/ready", "/login", "/auth/password", "/refresh", "/magic-link",
     "/workbench", "/workbench/{asset}", "/memory/tools", "/memory/tools/{name}",
 }
 

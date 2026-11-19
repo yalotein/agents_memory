@@ -70,6 +70,10 @@ def test_rollbacks_are_packaged_but_never_discovered() -> None:
     assert "migrations/rollback/0011_revoke_removed_member_keys.down.sql" in rollbacks
     assert "migrations/rollback/0012_scope_datasets.down.sql" in rollbacks
     assert "migrations/rollback/0013_membership_lifecycle.down.sql" in rollbacks
+    assert "migrations/rollback/0014_native_accounts.down.sql" in rollbacks
+    # Every migration from 0011 on ships a rollback, and 0011-0014 are contiguous.
+    numbered = sorted(int(Path(r).name[:4]) for r in rollbacks)
+    assert numbered[: 4] == [11, 12, 13, 14] and numbered == list(range(11, 11 + len(numbered)))
     pyproject = tomllib.loads((root.parents[1] / "pyproject.toml").read_text())
     patterns = pyproject["tool"]["setuptools"]["package-data"]["extensions.memory"]
     # setuptools globs per path segment: "migrations/*.sql" does not reach rollback/.

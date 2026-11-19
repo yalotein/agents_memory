@@ -28,7 +28,7 @@ import uuid
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import team_invites, teams
+from extensions.memory import accounts, team_invites, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 try:
@@ -39,6 +39,12 @@ except RuntimeError:
 requires_db = pytest.mark.skipif(
     _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
+
+
+def _add_member(conn: sa.Connection, **kw):
+    """``teams.add_member`` for a fresh test user: members need an account (0014)."""
+    accounts.ensure_pending(conn, kw["user_id"])
+    return teams.add_member(conn, **kw)
 
 
 @pytest.fixture(scope="module")
@@ -140,7 +146,7 @@ def test_create_invite_inserts_pending_row(conn: sa.Connection) -> None:
 def test_create_invite_rejects_existing_member(conn: sa.Connection) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    teams.add_member(conn, team=team_id, user_id=invitee, created_by=owner)
+    _add_member(conn, team=team_id, user_id=invitee, created_by=owner)
 
     with pytest.raises(teams.MembershipExistsError):
         teams.create_invite(
@@ -301,7 +307,7 @@ def test_accept_membership_collision_maps_to_the_closed_error(conn: sa.Connectio
     invite = teams.create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
-    teams.add_member(conn, team=team_id, user_id=invitee, created_by=owner)
+    _add_member(conn, team=team_id, user_id=invitee, created_by=owner)
 
     with pytest.raises(teams.InviteNotFoundError):
         teams.respond_invite(
@@ -387,7 +393,7 @@ def test_owner_revokes_pending_invite_and_accept_then_fails_closed(
 ) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    teams.add_member(conn, team=team_id, user_id=owner, role="owner", created_by=owner)
+    _add_member(conn, team=team_id, user_id=owner, role="owner", created_by=owner)
     invite = teams.create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
@@ -411,7 +417,7 @@ def test_owner_revokes_pending_invite_and_accept_then_fails_closed(
 def test_revoke_by_non_owner_is_rejected_closed(conn: sa.Connection) -> None:
     team_id, owner, other, invitee = _team_id(), _sub(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    teams.add_member(conn, team=team_id, user_id=owner, role="owner", created_by=owner)
+    _add_member(conn, team=team_id, user_id=owner, role="owner", created_by=owner)
     invite = teams.create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
@@ -434,8 +440,8 @@ def test_revoke_by_non_owner_is_rejected_closed(conn: sa.Connection) -> None:
 def invited(conn: sa.Connection) -> dict[str, str]:
     t1, owner, member, b, c = _team_id(), _sub(), _sub(), _sub(), _sub()
     _seed_team(conn, team_id=t1, creator=owner)
-    teams.add_member(conn, team=t1, user_id=owner, role="owner", created_by=owner)
-    teams.add_member(conn, team=t1, user_id=member, role="member", created_by=owner)
+    _add_member(conn, team=t1, user_id=owner, role="owner", created_by=owner)
+    _add_member(conn, team=t1, user_id=member, role="member", created_by=owner)
     ib = teams.create_invite(conn, team=t1, invitee_sub=b, role="member", invited_by=owner)
     teams.create_invite(conn, team=t1, invitee_sub=c, role="member", invited_by=owner)
     return {"t1": t1, "A": owner, "M": member, "B": b, "C": c, "ib": ib["invite_id"]}

@@ -16,6 +16,7 @@ the relevant file here in the same change.
 | Analyst memory MCP workflow (the flagship working path; README tier b) | [`../RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) | analysts / operators |
 | Browser Workbench first-use guide (memory tools, team sharing, and Agent start modes) | [`../../extensions/memory/web/guide.html`](../../extensions/memory/web/guide.html) | end users |
 | Supabase login, JWT minting, platform wiring | [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) | developers / operators |
+| Native accounts: first account, invites and resets (one-time links), disabling, moving Supabase users (`am admin users`) | [accounts.md](accounts.md) | operators |
 | Secrets bootstrap and loading | [`../../SECRETS.md`](../../SECRETS.md) | everyone |
 | Provider keys: create, store, verify, rotate (DashScope, OpenRouter) | [`keys/`](keys/README.md) | everyone |
 | Corpus file ingest via MCP (`corpus_upload`/`corpus_parse`/`corpus_documents`) | [`corpus-file-ingest.md`](corpus-file-ingest.md) | operators / agent integrators |

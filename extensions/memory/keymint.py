@@ -20,6 +20,8 @@ from sqlalchemy import text
 
 from extensions.auth.apikey import generate_key
 
+from . import accounts
+
 SCHEMA = "agents_memory"
 
 # Hard cap on active keys (provisioned + team origins) per Supabase identity.
@@ -72,6 +74,8 @@ def mint_key(
             f"(cap {MAX_ACTIVE_KEYS_PER_SUB}); revoke one before provisioning another"
         )
 
+    # Every key holder has an account row (the invariant the 0014 backfill establishes).
+    accounts.ensure_pending(conn, user)
     plaintext, key_hash = generate_key("sk_am_")
     label_value = label or (agent_id if agent_id else None)
     key_id = str(uuid.uuid4())

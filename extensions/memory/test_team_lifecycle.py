@@ -14,7 +14,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from extensions.memory import keymint, team_lifecycle, teams
+from extensions.memory import accounts, keymint, team_lifecycle, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.errors import ValidationError
 
@@ -73,9 +73,16 @@ def _subs(prefix: str) -> tuple[str, str, str]:
     return (f"sub-{prefix}-owner-{tag}", f"sub-{prefix}-alice-{tag}", f"sub-{prefix}-bob-{tag}")
 
 
+def _accounts(conn: sa.Connection, *subs: str) -> None:
+    """Members need an account (0014); pre-0014 users are backfilled as pending."""
+    for sub in subs:
+        accounts.ensure_pending(conn, sub)
+
+
 @requires_db
 def test_remove_member_revokes_only_that_members_team_keys(conn: sa.Connection) -> None:
     owner, alice, bob = _subs("rk")
+    _accounts(conn, alice, bob)
     team = teams.create_team(conn, display_name="rk", created_by=owner)["tenant"]
     teams.add_member(conn, team=team, user_id=alice, created_by=owner)
     teams.add_member(conn, team=team, user_id=bob, created_by=owner)
@@ -92,6 +99,7 @@ def test_remove_member_revokes_only_that_members_team_keys(conn: sa.Connection) 
 @requires_db
 def test_backfill_revokes_orphans_and_is_idempotent(conn: sa.Connection) -> None:
     owner, alice, bob = _subs("bf")
+    _accounts(conn, alice, bob)
     team = teams.create_team(conn, display_name="bf", created_by=owner)["tenant"]
     teams.add_member(conn, team=team, user_id=alice, created_by=owner)
     teams.add_member(conn, team=team, user_id=bob, created_by=owner)
@@ -128,6 +136,7 @@ def _roles(conn: sa.Connection, team: str) -> dict[str, str]:
 def crew(conn: sa.Connection) -> tuple[str, str, str]:
     """(team, owner, bob): a fresh team with one owner and one member."""
     owner, _, bob = _subs("lc")
+    _accounts(conn, bob)
     team = teams.create_team(conn, display_name="lc", created_by=owner)["tenant"]
     teams.add_member(conn, team=team, user_id=bob, created_by=owner)
     return team, owner, bob
@@ -220,3 +229,17 @@ def test_user_revoke_records_reason(conn: sa.Connection) -> None:
 
 def test_teams_module_under_500_lines() -> None:
     assert len(Path(teams.__file__).read_text().splitlines()) <= 500
+
+
+@requires_db
+def test_add_member_requires_an_account(conn: sa.Connection) -> None:
+    owner, known, _ = _subs("acct")
+    team = teams.create_team(conn, display_name="acct", created_by=owner)["tenant"]
+    with pytest.raises(teams.UserNotFoundError):
+        teams.add_member(conn, team=team, user_id=f"nobody-{uuid.uuid4().hex[:8]}", created_by=owner)
+    keymint.mint_key(conn, sub=known, tenant=known, user=known)  # mint_key ensures a pending account
+    assert teams.add_member(conn, team=team, user_id=known, created_by=owner)["role"] == "member"
+    disabled = accounts.create_account(conn, email=f"{uuid.uuid4().hex[:10]}@example.com")["user_id"]
+    accounts.disable(conn, disabled)
+    with pytest.raises(teams.UserNotFoundError):
+        teams.add_member(conn, team=team, user_id=disabled, created_by=owner)

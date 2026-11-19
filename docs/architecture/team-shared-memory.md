@@ -426,6 +426,24 @@ No new machinery — this is the payoff for keeping the wedge as the only ACL:
   `ragflow/` — verified: dataset naming, embedding default, service-account ownership,
   and the `wedge_tenant` metadata filter are all tenant-opaque).
 
+### Membership flow (0.1.3)
+
+Identity is native since 0.1.3 (`agents_memory.accounts`, migration 0014; operator guide:
+[`../usage/accounts.md`](../usage/accounts.md)), so membership is decided against our own
+account table, with no GoTrue lookup and no admin key.
+
+- Owners add members by email. An email with no account creates a `pending` account
+  (`accounts.ensure_by_email`); the invite mail that lets the person set a password is P3-11,
+  and the HTTP and UI surface for add-by-email is Phase 4.
+- Details: adding by `user_id` needs an existing account whose status is `active` or
+  `pending`. A missing or disabled account raises `teams.UserNotFoundError` (HTTP 404
+  `account not found`; CLI `error: account not found`, exit 1). Every key holder has an
+  account: `keymint.mint_key` ensures a pending row, and 0014 backfilled every pre-0014
+  member and key holder.
+- Invites exist only in the HTTP API and the CLI. An expired invite behaves as a missing one.
+- Roles do not gate documents: owners and members read and write the team corpus alike;
+  roles gate membership, retention and team deletion.
+
 ## 5. Threat model
 
 | # | Threat | Vector | Mitigation | Enforced at |

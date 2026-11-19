@@ -40,6 +40,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import text
 
+from . import accounts
 from .errors import MemoryError, MemoryErrorCode
 
 SCHEMA = "agents_memory"
@@ -95,6 +96,14 @@ class OwnerRequiredError(Exception):
     def __init__(self, team: str, user_id: str) -> None:
         super().__init__(f"owner role required: {user_id} (team {team})")
         self.team = team
+        self.user_id = user_id
+
+
+class UserNotFoundError(Exception):
+    """No active or pending account for ``user_id`` (0014); disabled counts as missing."""
+
+    def __init__(self, user_id: str) -> None:
+        super().__init__(f"account not found: {user_id}")
         self.user_id = user_id
 
 
@@ -219,10 +228,14 @@ def add_member(
 ) -> dict[str, Any]:
     """Grant a membership (``role`` ∈ {owner, member}; default ``member``).
 
-    Raises :class:`TeamNotFoundError` for an unknown team and
-    :class:`MembershipExistsError` when the membership is already present.
+    Raises :class:`TeamNotFoundError` for an unknown team,
+    :class:`UserNotFoundError` unless ``user_id`` has an active or pending
+    account, and :class:`MembershipExistsError` when the membership is
+    already present.
     """
     _assert_team_exists(conn, team)
+    if not accounts.exists(conn, user_id):
+        raise UserNotFoundError(user_id)
     existing = conn.execute(
         text(
             f"""

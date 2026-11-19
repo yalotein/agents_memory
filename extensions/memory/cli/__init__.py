@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     # orchestrator over HTTP, and keys --local / teams * open their own
     # committing connection over AGENTS_MEMORY_DSN. Branch early so a missing
     # AGENTS_MEMORY_DSN doesn't block login.
-    if args.command in {"login", "logout", "keys", "teams", "prompts"}:
+    if args.command in {"login", "logout", "keys", "teams", "prompts", "admin"}:
         try:
             return int(args.func(args))
         except MemoryError as exc:

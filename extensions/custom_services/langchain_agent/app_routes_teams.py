@@ -178,6 +178,8 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
             raise HTTPException(status_code=409, detail="member already exists") from exc
         except teams.TeamNotFoundError as exc:
             raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
+        except teams.UserNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="account not found") from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:

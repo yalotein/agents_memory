@@ -32,7 +32,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
-from extensions.memory import cli, teams
+from extensions.memory import accounts, cli, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.repo import MemoryRepo, Recall, Scope
 from extensions.memory.server import API_KEY_ENV
@@ -1333,9 +1333,25 @@ def _delete_team_rows(tenant: str) -> None:
         eng.dispose()
 
 
+# The fixed peers the team tests add; members need an account (0014).
+_CLI_PEERS = ("u_cli_team_peer", "u_cli_audit_peer", "u_cli_ret_peer")
+
+
+def _ensure_peer_accounts() -> None:
+    """Commit pending accounts for :data:`_CLI_PEERS` (idempotent; the CLI uses its own connection)."""
+    eng = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
+    try:
+        with eng.begin() as c:
+            for user in _CLI_PEERS:
+                accounts.ensure_pending(c, user)
+    finally:
+        eng.dispose()
+
+
 def _create_team(capsys: pytest.CaptureFixture[str], *, name: str,
                  created_by: str = _LOCAL_IDENTITY) -> str:
     """Run `am teams create --local` and return the minted team id."""
+    _ensure_peer_accounts()
     code, stdout, stderr = _run(
         capsys,
         ["teams", "create", "--local", "--name", name,

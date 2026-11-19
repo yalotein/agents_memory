@@ -1,0 +1,88 @@
+# Accounts: first account, invites, resets and disabling
+
+Since 0.1.3 identity is native: accounts live in `agents_memory.accounts` (migration
+[0014](../../extensions/memory/migrations/0014_native_accounts.sql)), passwords are stored as
+scrypt hashes, and sign-in returns an 8-hour `ams_` session token checked in Postgres on every
+request. There is no public sign-up: an operator creates accounts with the CLI, and team owners
+add people by email (owner decisions 7 and 21). Code:
+[`extensions/memory/accounts.py`](../../extensions/memory/accounts.py),
+[`extensions/memory/cli/admin_users.py`](../../extensions/memory/cli/admin_users.py).
+
+`am admin users` is an operator command. It runs only against the host database
+(`AGENTS_MEMORY_DSN`), never over HTTP. Load it the usual way (`source scripts/secrets.sh`).
+
+## First account
+
+```bash
+read -rs AM_PW; printf '%s\n' "$AM_PW" | am admin users create --email owner@example.test --password-stdin
+# Created account <uuid> (owner@example.test, active).
+```
+
+Passwords are read only from the first stdin line (or a no-echo prompt when stdin is a
+terminal), never from a flag. A password is 12 to 256 characters.
+
+Sign in with `POST /login {email, password}`. The answer keeps the 0.1.x session shape
+(`access_token`, `refresh_token` = `null`, `token_type`, `expires_in`, `user`), so the
+Workbench and `am login` work unchanged. Wrong password, unknown email and a pending account
+all get the same 401 `invalid email or password`; a disabled account gets 403; 10 failed
+logins for one email within 15 minutes get 429 with `Retry-After`, even with the right password.
+
+## Invites and resets (one-time links)
+
+Without `--password-stdin`, `create` makes a `pending` account and prints a set-password link
+once:
+
+```bash
+am admin users create --email invitee@example.test
+# Set-password link (valid 7 days, shown once): <public-url>/workbench#/password?token=<token>
+```
+
+The person opens the link and sets a password (`POST /auth/password {token, password}` → 204);
+the account becomes `active`. A used, expired or unknown link answers 400
+`invalid or expired link`. The token is stored only as a sha256 hash and travels in the URL
+fragment. The link base is `AM_PUBLIC_URL` (default `http://127.0.0.1:18081`). Sending these
+links by email arrives with the mail adapter (P3-11); until then the operator passes the link on.
+
+Reset a password:
+
+```bash
+am admin users reset-password --email person@example.test                 # prints a link (valid 1 hour)
+printf '%s\n' "$NEW_PW" | am admin users reset-password --email person@example.test --password-stdin
+```
+
+Setting a password, by link or by stdin, revokes the account's sessions and its open invite
+and reset links.
+
+## Disabling
+
+```bash
+am admin users disable --email person@example.test --yes
+# Disabled <uuid>: <n> sessions and <m> keys revoked.
+```
+
+Without `--yes` the command exits 3 and changes nothing. Disabling revokes every session,
+every open link and every active `sk_am_` key of the account (`revoked_reason =
+'account_disabled'`). There is no re-enable command; create a new account instead. An unknown
+account prints `error: account not found` and exits 1.
+
+## Moving Supabase users
+
+Migration 0014 turns every existing `user_id` (from memberships and API keys) into a `pending`
+account with no email, so team rosters and keys keep working. Supabase sign-in stops working at
+0.1.3. For each person, the operator claims their old id and gives them a link:
+
+```bash
+am admin users create --user-id <old-user-id> --email person@example.test
+# Set-password link (valid 7 days, shown once): ...
+```
+
+The person sets a password through the printed link and then signs in natively under the same
+`user_id`, so their personal memory and team memberships stay theirs. Supabase JWTs are still
+accepted as bearers until P5-2 removes GoTrue.
+
+## Team membership
+
+Adding a member (`POST /teams/{team}/members`, `am teams add-member`) needs an existing
+`active` or `pending` account; an unknown or disabled id answers 404 `account not found`
+(CLI: `error: account not found`, exit 1). See
+[team-shared-memory.md § Membership flow (0.1.3)](../architecture/team-shared-memory.md#membership-flow-013).

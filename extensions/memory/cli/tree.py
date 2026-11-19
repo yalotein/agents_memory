@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 
 from ..server import API_KEY_ENV
+from .admin_users import _add_admin_users_parser
 from .auth import DEMO_KEY_ENV, TEAM_KEYRING_PATH_ENV, _add_keys_parser, _cmd_login, _cmd_logout
 from .local import (
     _cmd_teams_add_member,
@@ -239,6 +240,7 @@ def _parser() -> argparse.ArgumentParser:
         help="Manage teams and memberships through the authenticated API; --local uses the direct database.",
     )
     teams_sub = teams_parser.add_subparsers(dest="teams_command")
+    _add_admin_users_parser(sub, common)
 
     prompts_parser = sub.add_parser(
         "prompts",
