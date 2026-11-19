@@ -78,6 +78,20 @@ removed.
 | 8 | Vendored RAGFlow cannot boot as shipped | `docker compose -f ragflow/docker/docker-compose.yml`; native register | No `docker/.env`; no `conf/private.pem`; registration needs an email OTP (REPRO-02..04) |
 | 9 | Platform image | `container build -f Dockerfile.platform .` (Apple Container) | Builds only after a manual `ragflow/web` build; image runs as uid 10001, imports OK. Fails on a fresh clone; CI never builds it |
 
+### Status after 0.1.1
+
+Fixed on branch `rescue/2026-11-19`; see
+[the hotfix changelog](../../changelogs/2026-11-19-gateway-deny-by-default.md). "Expected" is
+the code the 0.1.1 code returns and the named tests assert. "Live" is filled in from the
+[Phase 0](../../plans/2026-11-19-release-rescue/phase-0-isolation.md) live check.
+
+| # | Expected in 0.1.1 | Pinned by | Live |
+| --- | --- | --- | --- |
+| 1 | `403 ROUTE_NOT_ALLOWED` on `GET /api/v1/system/tokens`, no upstream call | `tests/test_gateway_policy.py::test_classify` | pending |
+| 2 | `403 ROUTE_NOT_ALLOWED` on `POST /api/v1/system/tokens`; the service key is rotated | `tests/test_gateway_policy.py::test_classify` | pending |
+| 3 | `403 ROUTE_NOT_ALLOWED` on `GET /api/v1/files`, `/files/<id>` and `/document/get/<id>` | `tests/test_gateway_policy.py::test_classify` | pending |
+| 4 | `404` for the removed member's team key on `/prompt-templates`, `/agent` and `/a2a/*`; the key is also revoked | `extensions/custom_services/langchain_agent/test_live_principal.py`, `extensions/memory/test_team_lifecycle.py` | pending |
+
 Screenshots: [team dataset inside RAGFlow](assets/team-dataset-in-ragflow.png) (integration
 looks native) and [the global file manager reachable from the navbar](assets/global-file-manager.png).
 

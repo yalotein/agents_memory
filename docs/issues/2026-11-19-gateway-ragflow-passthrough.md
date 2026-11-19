@@ -1,6 +1,7 @@
 # Gateway forwards unscoped RAGFlow routes with the service key (release blocker)
 
-**Status:** open, Critical. Found by review
+**Status:** resolved in 0.1.1. See [the hotfix changelog](../changelogs/2026-11-19-gateway-deny-by-default.md).
+Was: open, Critical. Found by review
 [2026-11-19-release-candidate-review](../review/2026-11-19-release-candidate-review/README.md).
 Register IDs: PROJ-01, FULL-01, ARCH-01, FEAT-01, FEAT-02, SECU-01, SECU-02 (one defect), plus
 USER-01/REPRO-01 (removed member's team key accepted on HTTP routes).

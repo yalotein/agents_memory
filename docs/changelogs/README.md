@@ -14,6 +14,7 @@ and why **without reading the full diff**.
 
 ## Entries
 
+- [2026-11-19 Gateway deny-by-default hotfix (0.1.1)](2026-11-19-gateway-deny-by-default.md): Phase 0 isolation hotfix: RAGFlow routes outside the workspace allowlist return 403, live membership on every platform HTTP route, removed members' team keys revoked (0011), service key rotation runbook.
 - [2026-11-19 Release rescue plan](2026-11-19-release-rescue-plan.md): 14-phase plan (0.1.1 → 0.3.0) closing all 204 review, reproduction and interface-design findings.
 - [2026-11-19 secrets.env.example annotated by goal](2026-11-19-secrets-template-annotations.md): goal table, per-variable tags, 17 missing vars, shell-safe placeholder fix.
 - [2026-11-19 Release-candidate review](2026-11-19-release-candidate-review.md): review + live reproduction of the 2026-11-17 release branch; not pilot-ready.

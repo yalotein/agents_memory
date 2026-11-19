@@ -35,6 +35,9 @@ workspace; every other RAGFlow route returns 403. The route table is
 `extensions/custom_services/langchain_agent/gateway/policy.py`; the
 page-by-page audit is
 [ragflow-workspace-route-audit.md](../architecture/ragflow-workspace-route-audit.md).
+Deployments that ran the 2026-11-17 pass-through gateway (`0e8de3a`) must rotate
+the RAGFlow service key; see
+[Rotate the RAGFlow service key](#rotate-the-ragflow-service-key).
 These defaults are for local
 acceptance; remote access requires an explicitly configured private ingress
 (for example, a Tailscale Serve endpoint) and separate remote-client checks.
@@ -183,6 +186,27 @@ dataset and fixes page/result limits, so the model cannot choose dataset IDs or
 invoke dataset/chat mutations. The platform uses the existing server-side
 `RAGFLOW_API_KEY`. Keep the MCP endpoint private and reachable only from the
 platform service. Live MCP/model acceptance remains pending.
+
+## Rotate the RAGFlow service key
+
+The gateway calls RAGFlow with one service key, `RAGFLOW_API_KEY`. The
+2026-11-17 pass-through gateway (`0e8de3a`) let any signed-in member read and
+mint tokens on the service tenant, so every host that ran it must rotate the
+key. Rotate it again whenever the key may have been exposed.
+
+1. Sign in to RAGFlow at `:9380` as the service user and create a new API
+   token.
+2. Set `RAGFLOW_API_KEY` in `secrets.env` to the new value. Edit the file
+   directly; do not paste the value into a shell history, a ticket or a log.
+3. Restart the gateway and the platform:
+   `docker compose -f docker-compose.platform.yml up -d gateway platform`, or
+   restart the native processes.
+4. Delete every other token on the service tenant, including the old one.
+
+Check the result without printing either key: a request to
+`http://127.0.0.1:9380/api/v1/datasets` with the old key returns a RAGFlow
+authentication error, and the same request with the new key returns
+`"code":0`.
 
 ## Database backup and clean-target restore (partial coverage)
 
