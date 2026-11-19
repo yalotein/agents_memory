@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from extensions.custom_services.langchain_agent import a2a_web
 from extensions.custom_services.langchain_agent import app as app_module
+from extensions.custom_services.langchain_agent.auth import live_principal
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,7 @@ def _peer(**overrides):
 def client(monkeypatch):
     monkeypatch.setenv("A2A_WEB_PEERS_JSON", json.dumps([_peer()]))
     app = app_module.create_app()
-    app.dependency_overrides[app_module.require_agent_principal] = lambda: (
+    app.dependency_overrides[live_principal.require_live_principal] = lambda: (
         Principal(),
         {"sub": "qa-user", "am_api_key": True},
     )
@@ -58,7 +59,7 @@ def test_peer_catalog_is_principal_scoped_and_never_returns_credentials(client):
 def test_peer_catalog_hides_peers_from_other_tenants(monkeypatch, client):
     from extensions.auth.principal import Principal as CanonicalPrincipal
 
-    client.app.dependency_overrides[app_module.require_agent_principal] = lambda: (
+    client.app.dependency_overrides[live_principal.require_live_principal] = lambda: (
         CanonicalPrincipal("other-user", "other-tenant", "other-user", "api_key"),
         {"sub": "other-user"},
     )

@@ -48,11 +48,11 @@ class PromptTemplateRequest(BaseModel):
     prompt: str = Field(..., min_length=1, max_length=16000)
 
 
-def create_router(*, engine, repo, agent_principal) -> APIRouter:
+def create_router(*, engine, repo, live_principal) -> APIRouter:
     """Build the agent router over the injected engine/repo factories and auth dependency."""
     _db_engine = engine
     _memory_repo = repo
-    require_agent_principal = agent_principal
+    require_live_principal = live_principal
     router = APIRouter()
 
     def _run_agent(
@@ -121,7 +121,7 @@ def create_router(*, engine, repo, agent_principal) -> APIRouter:
         }
 
     @router.post("/agent")
-    def agent(body: AgentRequest, auth=Depends(require_agent_principal)) -> dict:
+    def agent(body: AgentRequest, auth=Depends(require_live_principal)) -> dict:
         """Authenticated, tenant-scoped, memory-owning entry point for the agent.
 
         Verifies the bearer credential (sk_am_ key against Postgres, or a
@@ -133,9 +133,8 @@ def create_router(*, engine, repo, agent_principal) -> APIRouter:
         the shared memory repo seam (see :mod:`orchestrator`); ``llm`` mode may
         retrieve tenant-bound corpus passages through the read-only RAGFlow MCP
         tool and validate citations. Bound by
-        :func:`require_agent_principal`: the
-        ONE route that admits shared-scope (team) keys (M3); the response
-        echoes ``tenant_id`` (team) and ``sub`` (member), which diverge under
+        :func:`~.auth.live_principal.require_live_principal`, which admits team
+        keys after a live membership check (M3); the response echoes ``tenant_id`` (team) and ``sub`` (member), which diverge under
         a team principal.
         """
         principal, claims = auth
@@ -150,7 +149,7 @@ def create_router(*, engine, repo, agent_principal) -> APIRouter:
         )
 
     @router.get("/prompt-templates")
-    def list_prompt_templates(auth=Depends(require_agent_principal)) -> dict:
+    def list_prompt_templates(auth=Depends(require_live_principal)) -> dict:
         principal, _claims = auth
         try:
             with _db_engine().connect() as conn:
@@ -162,7 +161,7 @@ def create_router(*, engine, repo, agent_principal) -> APIRouter:
 
     @router.post("/prompt-templates")
     def create_prompt_template(
-        body: PromptTemplateRequest, auth=Depends(require_agent_principal)
+        body: PromptTemplateRequest, auth=Depends(require_live_principal)
     ) -> dict:
         principal, _claims = auth
         try:
@@ -183,7 +182,7 @@ def create_router(*, engine, repo, agent_principal) -> APIRouter:
 
     @router.put("/prompt-templates/{template_id}")
     def update_prompt_template(
-        template_id: str, body: PromptTemplateRequest, auth=Depends(require_agent_principal)
+        template_id: str, body: PromptTemplateRequest, auth=Depends(require_live_principal)
     ) -> dict:
         principal, _claims = auth
         try:
@@ -208,7 +207,7 @@ def create_router(*, engine, repo, agent_principal) -> APIRouter:
             raise HTTPException(status_code=500, detail="memory store not configured") from exc
 
     @router.delete("/prompt-templates/{template_id}")
-    def delete_prompt_template(template_id: str, auth=Depends(require_agent_principal)) -> dict:
+    def delete_prompt_template(template_id: str, auth=Depends(require_live_principal)) -> dict:
         principal, _claims = auth
         try:
             with _db_engine().connect() as conn:

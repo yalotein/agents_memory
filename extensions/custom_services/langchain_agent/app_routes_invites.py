@@ -30,10 +30,10 @@ class CreateInviteRequest(BaseModel):
     )
 
 
-def create_router(*, engine, principal) -> APIRouter:
+def create_router(*, engine, personal_identity) -> APIRouter:
     """Build the invite router over the injected engine factory and auth dependency."""
     _db_engine = engine
-    require_principal = principal
+    require_personal_identity = personal_identity
     router = APIRouter()
 
     def _respond_invite(invite_id: str, *, accept: bool, auth: tuple) -> dict:
@@ -71,7 +71,7 @@ def create_router(*, engine, principal) -> APIRouter:
 
     @router.post("/teams/{tenant}/invites")
     def create_invite(
-        tenant: str, body: CreateInviteRequest, auth=Depends(require_principal)
+        tenant: str, body: CreateInviteRequest, auth=Depends(require_personal_identity)
     ) -> dict:
         """Open a team invite — owner-only (M2).
 
@@ -119,12 +119,12 @@ def create_router(*, engine, principal) -> APIRouter:
         }
 
     @router.post("/invites/{invite_id}/accept")
-    def accept_invite(invite_id: str, auth=Depends(require_principal)) -> dict:
+    def accept_invite(invite_id: str, auth=Depends(require_personal_identity)) -> dict:
         """Accept one invite — the invitee only (M2)."""
         return _respond_invite(invite_id, accept=True, auth=auth)
 
     @router.post("/invites/{invite_id}/decline")
-    def decline_invite(invite_id: str, auth=Depends(require_principal)) -> dict:
+    def decline_invite(invite_id: str, auth=Depends(require_personal_identity)) -> dict:
         """Decline one invite — the invitee only (M2)."""
         return _respond_invite(invite_id, accept=False, auth=auth)
 

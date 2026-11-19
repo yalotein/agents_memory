@@ -15,8 +15,9 @@ from sqlalchemy.engine import make_url
 import extensions.custom_services.langchain_agent.app as app_module
 from extensions.auth.apikey import AuthError as ApiKeyAuthError
 from extensions.auth.apikey import Identity
+from extensions.auth.principal import principal_from_identity
 from extensions.custom_services.langchain_agent.app import create_app
-from extensions.custom_services.langchain_agent.auth import jwt_verify
+from extensions.custom_services.langchain_agent.auth import jwt_verify, live_principal
 from extensions.custom_services.langchain_agent.auth.jwt_verify import AuthError
 from extensions.memory import keymint
 from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
@@ -161,9 +162,9 @@ def test_provision_key_returns_409_when_per_user_cap_hit(
 
 # --------------------------------------------------------------------------- #
 # Front door: shared-scope (team) identities — the M3 two-dependency split     #
-# require_principal still rejects team keys with 403 at /tenant, /keys and    #
-# /provision-key; /agent alone is bound by require_agent_principal and admits #
-# them (a shared-scope step over the team namespace).                         #
+# require_personal_identity rejects team keys with 403 at /tenant, /keys and #
+# /provision-key; /agent binds require_live_principal and admits them (a     #
+# shared-scope step over the team namespace).                                 #
 # --------------------------------------------------------------------------- #
 
 
@@ -196,10 +197,9 @@ def team_key_client(
     """Client whose sk_am_ verification resolves ANY key to a shared-scope
     (team) identity — simulates a member presenting a real team key. The
     /agent memory seam is faked so the admitted step never touches a store."""
-    monkeypatch.setattr(
-        app_module,
-        "_api_key_identity",
-        lambda presented: Identity(tenant=TEAM_KEY, user=SUB),
+    app.dependency_overrides[live_principal.require_live_principal] = lambda: (
+        principal_from_identity(Identity(tenant=TEAM_KEY, user=SUB)),
+        {"sub": SUB, "am_api_key": True},
     )
     monkeypatch.setattr(app_module, "_memory_repo", lambda: _FakeAgentRepo())
     return TestClient(app)
@@ -219,7 +219,7 @@ def test_team_key_rejected_with_403_at_provision_key(
 def test_team_key_admitted_at_agent_with_team_principal(
     team_key_client: TestClient,
 ) -> None:
-    """M3: /agent is the ONE route bound by require_agent_principal — a team
+    """M3: /agent binds require_live_principal — a team
     key is admitted and runs a shared-scope step; the response echoes the
     diverging dimensions: tenant_id is the team, sub/principal_id the member."""
     resp = team_key_client.post(

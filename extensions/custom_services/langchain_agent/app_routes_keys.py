@@ -89,14 +89,14 @@ def _assert_team_membership(conn: sa.Connection, team: str, user_id: str) -> Non
         raise _TeamScopeUnavailable(team)
 
 
-def create_router(*, engine, principal) -> APIRouter:
+def create_router(*, engine, personal_identity) -> APIRouter:
     """Build the key router over the injected engine factory and auth dependency."""
     _db_engine = engine
-    require_principal = principal
+    require_personal_identity = personal_identity
     router = APIRouter()
 
     @router.post("/provision-key")
-    def provision_key(body: ProvisionKeyRequest, auth=Depends(require_principal)) -> dict:
+    def provision_key(body: ProvisionKeyRequest, auth=Depends(require_personal_identity)) -> dict:
         """Mint a fresh ``sk_am_`` API key scoped to the authenticated identity.
 
         Gated by either auth plane (JWT session or — Postgres-native mode — an
@@ -112,8 +112,7 @@ def create_router(*, engine, principal) -> APIRouter:
         membership first; an unknown team, a non-membership, and the SQL
         trigger's backstop violation all return the SAME 404-shaped envelope
         (never a 500-with-detail, never distinguishable — T2). Team keys never
-        mint here (403 gate in :func:`require_principal`); the one route that
-        admits a team key is ``/agent`` (:func:`require_agent_principal`, M3).
+        mint here (403 gate in :func:`~.auth.live_principal.require_personal_identity`).
         """
         principal, _claims = auth
         sub = principal.user_id
@@ -171,7 +170,7 @@ def create_router(*, engine, principal) -> APIRouter:
 
     @router.get("/keys")
     def list_keys(
-        auth=Depends(require_principal),
+        auth=Depends(require_personal_identity),
         include_revoked: bool = Query(
             False, description="If true, include revoked keys in the listing."
         ),
@@ -199,7 +198,7 @@ def create_router(*, engine, principal) -> APIRouter:
     @router.delete("/keys/{key_id}")
     def revoke_key(
         key_id: str = Path(..., description="The provisioned key id to revoke."),
-        auth=Depends(require_principal),
+        auth=Depends(require_personal_identity),
     ) -> dict:
         """Revoke a provisioned key owned by the authenticated identity."""
         principal, _claims = auth

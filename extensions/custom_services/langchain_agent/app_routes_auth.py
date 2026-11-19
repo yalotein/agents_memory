@@ -29,9 +29,9 @@ class MagicLinkRequest(BaseModel):
     email: str = Field(..., description="User email address.")
 
 
-def create_router(*, principal) -> APIRouter:
-    """Build the auth router; ``principal`` is :func:`app.require_principal`."""
-    require_principal = principal
+def create_router(*, personal_identity) -> APIRouter:
+    """Build the auth router; ``personal_identity`` is ``live_principal.require_personal_identity``."""
+    require_personal_identity = personal_identity
     router = APIRouter()
 
     @router.post("/login")
@@ -59,10 +59,10 @@ def create_router(*, principal) -> APIRouter:
         return _session_response(session)
 
     @router.get("/tenant")
-    def tenant(auth=Depends(require_principal)) -> dict:
+    def tenant(auth=Depends(require_personal_identity)) -> dict:
         """Resolve the verified caller to their tenant record.
 
-        Accepts EITHER auth plane (``Depends(require_principal)``): a Supabase
+        Accepts EITHER auth plane (``Depends(require_personal_identity)``): a Supabase
         user JWT (remote-GoTrue verified) or an ``sk_am_`` API key (Postgres
         verified). Both resolve to the same ``tenant_id == sub`` contract; a
         key-authenticated caller reports ``provisioned: true`` (the presented

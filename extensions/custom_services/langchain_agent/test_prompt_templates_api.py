@@ -17,7 +17,8 @@ from fastapi.testclient import TestClient
 import extensions.custom_services.langchain_agent.app as app_module
 from extensions.auth.apikey import Identity, generate_key
 from extensions.auth.principal import Principal
-from extensions.custom_services.langchain_agent.app import create_app, require_agent_principal
+from extensions.custom_services.langchain_agent.app import create_app
+from extensions.custom_services.langchain_agent.auth.live_principal import require_live_principal
 from extensions.memory import cli as memory_cli
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.recall_llm import LLMConfig
@@ -48,7 +49,7 @@ def test_prompt_template_crud_and_agent_selection_are_identity_scoped(monkeypatc
         principal_id="user-a", tenant_id="team-a", user_id="user-a", auth_method="api_key"
     )
     app = create_app()
-    app.dependency_overrides[require_agent_principal] = lambda: (
+    app.dependency_overrides[require_live_principal] = lambda: (
         principal,
         {"sub": "user-a"},
     )
@@ -151,7 +152,7 @@ def test_agent_rejects_template_when_default_memory_mode_is_selected(monkeypatch
         principal_id="user-a", tenant_id="user-a", user_id="user-a", auth_method="api_key"
     )
     app = create_app()
-    app.dependency_overrides[require_agent_principal] = lambda: (principal, {"sub": "user-a"})
+    app.dependency_overrides[require_live_principal] = lambda: (principal, {"sub": "user-a"})
     monkeypatch.setattr(app_module, "_db_engine", lambda: _Engine())
     monkeypatch.setattr(app_module, "_memory_repo", lambda: object())
     monkeypatch.setattr(
@@ -228,12 +229,12 @@ def test_prompt_template_routes_persist_and_isolate_real_database(monkeypatch):
     )
     monkeypatch.setattr(agent_graph.httpx, "Client", lambda **kwargs: ProviderClient())
     owner_app = create_app()
-    owner_app.dependency_overrides[require_agent_principal] = lambda: (
+    owner_app.dependency_overrides[require_live_principal] = lambda: (
         owner,
         {"sub": identity.user},
     )
     other_app = create_app()
-    other_app.dependency_overrides[require_agent_principal] = lambda: (
+    other_app.dependency_overrides[require_live_principal] = lambda: (
         other,
         {"sub": other.user_id},
     )

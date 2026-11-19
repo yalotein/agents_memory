@@ -42,7 +42,7 @@ def test_inventory_reports_effective_team_member_route_source(tmp_path):
         for feature in inventory["features"]
         if feature["id"] == "http:GET /teams/{tenant}/members"
     )
-    assert row["source"] == "extensions/custom_services/langchain_agent/web_admin.py"
+    assert row["source"] == "extensions/custom_services/langchain_agent/app_routes_teams.py"
 
 
 def test_inventory_script_runs_directly_and_writes_machine_readable_output(tmp_path):

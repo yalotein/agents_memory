@@ -8,6 +8,9 @@ from fastapi.routing import APIRoute
 
 from extensions.custom_services.langchain_agent import app as app_module
 from extensions.custom_services.langchain_agent.app import create_app
+from extensions.custom_services.langchain_agent.auth.live_principal import require_live_principal
+
+from .test_live_principal import REMOVED_MEMBER_ROUTES
 
 EXPECTED_ROUTES = sorted(
     [
@@ -26,7 +29,6 @@ EXPECTED_ROUTES = sorted(
         ("POST", "/teams"),
         ("GET", "/teams"),
         ("GET", "/teams/{tenant}/members"),
-        ("GET", "/teams/{tenant}/members"),  # web_admin duplicate
         ("POST", "/teams/{tenant}/members"),
         ("POST", "/teams/{tenant}/invites"),
         ("POST", "/invites/{invite_id}/accept"),
@@ -34,7 +36,6 @@ EXPECTED_ROUTES = sorted(
         ("POST", "/teams/{tenant}/members/{sub}/role"),
         ("DELETE", "/teams/{tenant}/members/{sub}"),
         ("GET", "/teams/{tenant}/retention"),
-        ("PUT", "/teams/{tenant}/retention"),
         ("POST", "/teams/{tenant}/retention"),
         ("POST", "/teams/{tenant}/retention/enforce"),
         ("GET", "/a2a/peers"),
@@ -76,3 +77,57 @@ def test_route_table_is_exactly_the_documented_surface():
 
 def test_app_module_is_under_500_lines():
     assert len(Path(app_module.__file__).read_text().splitlines()) <= 500
+
+
+EXEMPT = {
+    "/health", "/ready", "/login", "/refresh", "/magic-link",
+    "/workbench", "/workbench/{asset}", "/memory/tools", "/memory/tools/{name}",
+}
+
+
+def _api_routes(app) -> list[APIRoute]:
+    routes = []
+    for route in app.routes:
+        if isinstance(route, APIRoute):
+            routes.append(route)
+        elif hasattr(route, "effective_route_contexts"):
+            routes.extend(
+                ctx.original_route
+                for ctx in route.effective_route_contexts()
+                if isinstance(ctx.original_route, APIRoute)
+            )
+    return [r for r in routes if not r.path.startswith("/_internal/")]
+
+
+def _dependency_calls(dependant) -> set:
+    calls = {dependant.call}
+    for sub in dependant.dependencies:
+        calls |= _dependency_calls(sub)
+    return calls
+
+
+def _normalize(path: str) -> str:
+    """Map a concrete test path onto its route template."""
+    for route in _api_routes(create_app()):
+        if route.path_regex.match(path.format(team="team_x")):
+            return route.path
+    return path
+
+
+def _live_routes(app) -> set[tuple[str, str]]:
+    return {(m, p) for m, p in _routes(app) if p not in EXEMPT}
+
+
+def test_every_authenticated_route_depends_on_require_live_principal():
+    for route in _api_routes(create_app()):
+        if route.path not in EXEMPT:
+            assert require_live_principal in _dependency_calls(route.dependant), route.path
+
+
+def test_removed_member_table_covers_every_live_route():
+    assert {(m, _normalize(p)) for m, p, _ in REMOVED_MEMBER_ROUTES} == _live_routes(create_app())
+
+
+def test_each_method_path_registered_once():
+    routes = _routes(create_app())
+    assert len(routes) == len(set(routes)) and ("PUT", "/teams/{tenant}/retention") not in routes

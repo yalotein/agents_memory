@@ -78,22 +78,22 @@ def _team_owner_or_404(conn: sa.Connection, *, team: str, sub: str) -> None:
 _LAST_OWNER_DETAIL = "cannot remove or demote the team's last owner"
 
 
-def create_router(*, engine, index, principal) -> APIRouter:
+def create_router(*, engine, index, personal_identity) -> APIRouter:
     """Build the team router over the injected engine/index factories and auth dependency."""
     _db_engine = engine
-    require_principal = principal
+    require_personal_identity = personal_identity
     router = APIRouter()
 
     # ------------------------------------------------------------------ #
     # M2: self-serve team admin + invites (design §4.2/§4.3)             #
-    # Every route binds require_principal: personal keys/JWT only — team  #
-    # keys get the 403 gate. Owner-only routes fail closed through        #
+    # Every route binds require_personal_identity: personal keys/JWT     #
+    # only; team keys get the 403 gate. Owner-only routes fail closed through        #
     # _team_owner_or_404; invite responses fail closed through the ONE    #
     # closed teams.InviteNotFoundError → the team-not-found envelope.     #
     # ------------------------------------------------------------------ #
 
     @router.post("/teams")
-    def create_team(body: CreateTeamRequest, auth=Depends(require_principal)) -> dict:
+    def create_team(body: CreateTeamRequest, auth=Depends(require_personal_identity)) -> dict:
         """Create a team; the caller becomes its first owner (M2)."""
         principal, _claims = auth
         sub = principal.user_id
@@ -115,7 +115,7 @@ def create_router(*, engine, index, principal) -> APIRouter:
         }
 
     @router.get("/teams")
-    def list_my_teams(auth=Depends(require_principal)) -> dict:
+    def list_my_teams(auth=Depends(require_personal_identity)) -> dict:
         """List only teams where the authenticated user has a membership."""
         principal, _claims = auth
         try:
@@ -130,7 +130,7 @@ def create_router(*, engine, index, principal) -> APIRouter:
         return {"teams": rows}
 
     @router.get("/teams/{tenant}/members")
-    def list_team_members(tenant: str, auth=Depends(require_principal)) -> dict:
+    def list_team_members(tenant: str, auth=Depends(require_personal_identity)) -> dict:
         """List members only to a current team member; outsiders get closed 404."""
         principal, _claims = auth
         try:
@@ -153,7 +153,7 @@ def create_router(*, engine, index, principal) -> APIRouter:
     def add_team_member(
         tenant: str,
         body: AddTeamMemberRequest,
-        auth=Depends(require_principal),
+        auth=Depends(require_personal_identity),
     ) -> dict:
         """Grant a membership only when the authenticated caller owns the team."""
         principal, _claims = auth
@@ -186,7 +186,7 @@ def create_router(*, engine, index, principal) -> APIRouter:
 
     @router.post("/teams/{tenant}/members/{sub}/role")
     def change_member_role(
-        tenant: str, sub: str, body: ChangeRoleRequest, auth=Depends(require_principal)
+        tenant: str, sub: str, body: ChangeRoleRequest, auth=Depends(require_personal_identity)
     ) -> dict:
         """Change one member's role — owner-only (M2).
 
@@ -225,7 +225,7 @@ def create_router(*, engine, index, principal) -> APIRouter:
         }
 
     @router.delete("/teams/{tenant}/members/{sub}")
-    def remove_member(tenant: str, sub: str, auth=Depends(require_principal)) -> dict:
+    def remove_member(tenant: str, sub: str, auth=Depends(require_personal_identity)) -> dict:
         """Remove one member — owner-only (M2); the last-owner guard is a 409."""
         principal, _claims = auth
         caller = principal.user_id
@@ -249,11 +249,23 @@ def create_router(*, engine, index, principal) -> APIRouter:
 
         return {"removed": True}
 
+    @router.get("/teams/{tenant}/retention")
+    def get_team_retention(tenant: str, auth=Depends(require_personal_identity)) -> dict:
+        """Read the retention policy of a team the caller belongs to."""
+        principal, _claims = auth
+        try:
+            with _db_engine().connect() as conn:
+                return retention.get_team_retention(conn, team=tenant, actor=principal.user_id)
+        except MemoryDomainError as exc:
+            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+
     @router.post("/teams/{tenant}/retention")
     def set_team_retention(
         tenant: str,
         body: SetTeamRetentionRequest,
-        auth=Depends(require_principal),
+        auth=Depends(require_personal_identity),
     ) -> dict:
         """Set the retention policy for a team the caller owns.
 
@@ -282,7 +294,7 @@ def create_router(*, engine, index, principal) -> APIRouter:
     @router.post("/teams/{tenant}/retention/enforce")
     def enforce_team_retention(
         tenant: str,
-        auth=Depends(require_principal),
+        auth=Depends(require_personal_identity),
     ) -> dict:
         """Enforce retention for an owned team through the authenticated API."""
         principal, _claims = auth

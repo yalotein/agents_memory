@@ -12,22 +12,17 @@ This module assembles the *real* authenticated front door for the orchestrator:
   deterministic memory and optional model-backed LangGraph modes.
 
 Authentication is Postgres-native with an optional Supabase JWT plane
-(user directive, A1): :func:`require_principal` dispatches the presented
-``Authorization: Bearer …`` credential — an ``sk_am_`` API key verifies
-against the Postgres ``api_keys`` table (``AGENTS_MEMORY_DSN``, hashed at
-rest) and is the PRIMARY path, usable with no other config; any other bearer
-is treated as a Supabase user JWT and verified remotely via GoTrue
-(``/auth/v1/user``) ONLY when ``SUPABASE_URL`` + ``SUPABASE_ANON_KEY`` are
-configured — otherwise it fails closed with a clean **503**. Both planes
-resolve to the one canonical :class:`~extensions.auth.principal.Principal`.
-**Shared-scope (team) keys split by route**: one private resolver
-(:func:`_resolve_principal`) backs two thin dependencies that differ ONLY in
-the final shared-scope check — :func:`require_principal` (bound by ``/tenant``,
-``/keys``, ``/provision-key``) still rejects team keys with **403**, while
-:func:`require_agent_principal` (bound ONLY by ``/agent``) admits them and runs
-the step over the shared team namespace (M3). ``/provision-key`` can mint team
-keys for team members via its optional ``team`` field (uniform 404 on any mint
-refusal, design §4.3).
+(user directive, A1), resolved by :mod:`.auth.live_principal` on EVERY
+authenticated route: an ``sk_am_`` bearer goes through the memory server's
+``KeyResolver`` on every request (hashed-key lookup plus a live membership
+check for team keys, so a removed member gets **404** at once, the same as
+the MCP guard); any other bearer is a Supabase user JWT verified remotely via
+GoTrue only when ``SUPABASE_URL`` + ``SUPABASE_ANON_KEY`` are configured,
+otherwise a clean **503**. Team keys are accepted on ``/agent``,
+``/prompt-templates*`` and ``/a2a/*`` (``require_live_principal``); the
+management routes (``/tenant``, ``/keys*``, ``/provision-key``, ``/teams*``,
+``/invites*``) bind ``require_personal_identity`` and return **403** for team
+keys. ``/memory/tools*`` keeps the MCP guard over the same resolver.
 
 Configuration is entirely environment-driven and read **at request time**, not
 at import/construction time: ``create_app`` builds a fully functional app with
@@ -39,14 +34,14 @@ read-only follow-up retrieval through RAGFlow MCP. It does not yet implement
 the complete designed Agent workflow or durable graph checkpoints. The default
 ``/agent`` mode remains the deterministic memory slice.
 
-This module keeps the infrastructure (engine/repo singletons, lifespan), the
-auth resolver, hardening wiring, ``/health`` and ``/ready``. The routes live in
+This module keeps the infrastructure (engine/repo singletons, lifespan),
+hardening wiring, ``/health`` and ``/ready``. The routes live in
 route modules, each exposing ``create_router(**factories)``:
 
 * :mod:`.app_routes_auth` — ``/login``, ``/refresh``, ``/tenant``, ``/magic-link``;
 * :mod:`.app_routes_agent` — ``/agent``, ``/prompt-templates*``;
 * :mod:`.app_routes_keys` — ``/provision-key``, ``/keys*`` and the team-key mint helpers;
-* :mod:`.app_routes_teams` — ``/teams``, members, role, remove, retention;
+* :mod:`.app_routes_teams` — ``/teams``, members, role, remove, retention (GET/POST);
 * :mod:`.app_routes_invites` — team invites and their accept/decline.
 """
 
@@ -59,8 +54,6 @@ from contextlib import asynccontextmanager
 import sqlalchemy as sa
 from fastapi import FastAPI, HTTPException
 
-from extensions.auth import apikey as sk_auth
-from extensions.auth import principal as auth_principal
 from extensions.memory import (
     db,
     prompt_templates,  # noqa: F401 - tests patch app.prompt_templates
@@ -70,7 +63,7 @@ from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.repo import MemoryRepo
 
 from . import orchestrator  # noqa: F401 - tests patch app.orchestrator
-from .auth import jwt_verify
+from .auth import live_principal
 
 logger = logging.getLogger("langchain_agent.app")
 
@@ -133,169 +126,6 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = vars(_db_engine).pop("_engine", None)
     if engine is not None:
         engine.dispose()
-
-
-def _api_key_identity(presented: str) -> sk_auth.Identity:
-    """Resolve a presented ``sk_am_`` key to its :class:`Identity` via Postgres.
-
-    PRIMARY auth path (A1): the same hashed-key verification the memory MCP
-    server uses, over the same ``AGENTS_MEMORY.api_keys`` table
-    (``AGENTS_MEMORY_DSN``). Verification is keyed by the key's sha256 hash —
-    the plaintext is never stored or logged.
-
-    Fails closed: unknown/revoked/malformed → :class:`~extensions.auth.apikey.AuthError`
-    (mapped to 401 by :func:`require_principal`); DSN unset → :class:`RuntimeError`
-    (500); store unreachable → the SQLAlchemy error (500). The two error layers
-    are kept distinct so "auth backend down" never looks like "bad key".
-    """
-    from sqlalchemy import text
-
-    def lookup(key_hash: str) -> sk_auth.KeyRecord | None:
-        with _db_engine().connect() as conn:
-            row = conn.execute(
-                text(
-                    f"""
-                    SELECT key_hash, tenant, user_id, status
-                    FROM {db.SCHEMA}.api_keys
-                    WHERE key_hash = :key_hash
-                    """
-                ),
-                {"key_hash": key_hash},
-            ).first()
-        if row is None:
-            return None
-        status = sk_auth.KeyStatus.ACTIVE if row.status == "active" else sk_auth.KeyStatus.REVOKED
-        return sk_auth.KeyRecord(
-            key_hash=row.key_hash,
-            identity=sk_auth.Identity(tenant=row.tenant, user=row.user_id),
-            status=status,
-        )
-
-    return sk_auth.verify_key(presented, lookup)
-
-
-def _resolve_principal(
-    authorization: str | None, *, admit_shared: bool
-) -> tuple[auth_principal.Principal, dict]:
-    """Private resolver shared by :func:`require_principal` and
-    :func:`require_agent_principal` — DRY: both dependencies resolve identity
-    through this ONE body; only the final shared-scope check differs
-    (``admit_shared``).
-
-    Dispatches on the credential shape — ONE Authorization header, two
-    optional auth planes:
-
-    * ``Bearer sk_am_…``  → Postgres api-key verification (PRIMARY; works with
-      only ``AGENTS_MEMORY_DSN`` configured). Yields
-      ``Principal(auth_method="api_key")`` and a synthesized claims dict
-      ``{"sub": user_id, "am_api_key": True}`` so downstream routes keep one
-      contract. **Shared-scope identities rejected unless ``admit_shared``**:
-      a team key (``tenant != user``) gets a clean **403** — the management
-      routes never act on a shared-scope principal (design §4.3, threats
-      T2/T11); only ``/agent`` opts in via :func:`require_agent_principal`.
-    * any other Bearer     → the OPTIONAL remote-GoTrue JWT path, enabled only
-      when ``SUPABASE_URL`` + ``SUPABASE_ANON_KEY`` are set. Not configured →
-      clean **503** (the JWT backend is not provisioned; this is not a crash).
-      Yields ``Principal(auth_method="jwt")`` and the verified GoTrue claims.
-      The JWT plane always resolves ``tenant == user``, so ``admit_shared``
-      never changes its outcome.
-
-    Fail-closed matrix: no header / wrong scheme / empty credential → 401;
-    unknown or revoked key → 401; shared-scope (team) key with
-    ``admit_shared=False`` → 403; DSN unset under an sk_am_ bearer → 500;
-    store unreachable → 500. The key is never echoed into any error message.
-    """
-    from fastapi import HTTPException
-
-    if not isinstance(authorization, str):
-        authorization = None
-    if not authorization:
-        raise HTTPException(status_code=401, detail="missing Authorization header")
-    scheme, _, credential = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not credential.strip():
-        raise HTTPException(status_code=401, detail="invalid Authorization header")
-    credential = credential.strip()
-
-    if credential.startswith(sk_auth.DEFAULT_PREFIX):
-        try:
-            identity = _api_key_identity(credential)
-        except sk_auth.AuthError as exc:
-            # Stable reason codes (unknown/revoked/...) — never echo the key.
-            raise HTTPException(status_code=401, detail=f"invalid API key ({exc.reason})") from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except sa.exc.SQLAlchemyError as exc:
-            logger.error("api-key auth: memory store unavailable: %s", type(exc).__name__)
-            raise HTTPException(status_code=500, detail="memory store unavailable") from exc
-        principal = auth_principal.principal_from_identity(identity)
-        if identity.tenant != identity.user and not admit_shared:
-            # require_principal's routes (/tenant, /keys, /provision-key) never
-            # act on a shared-scope principal: this ONE check closes the
-            # confused-deputy mint and the removed-member /tenant oracle
-            # (T2/T11). /agent alone binds require_agent_principal, which
-            # admits team keys and runs the step over the shared team
-            # namespace (M3).
-            raise HTTPException(
-                status_code=403,
-                detail="shared-scope API keys are not accepted here; use a personal key",
-            )
-        # One claims contract downstream: sub is the accountable member's id
-        # (== tenant for every personal key; the member sub under a team key,
-        # derived from user_id, not the team namespace, per design §4.3).
-        return principal, {"sub": principal.user_id, "am_api_key": True}
-
-    try:
-        # Called through the module so tests can monkeypatch jwt_verify.verify_token.
-        claims = jwt_verify.verify_token(credential)
-    except jwt_verify.AuthError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    return auth_principal.principal_from_claims(claims), claims
-
-
-def require_principal(authorization: str | None = None):
-    """FastAPI dependency: Bearer auth → ``(Principal, claims)`` — management
-    routes only (``/tenant``, ``/keys``, ``/provision-key``).
-
-    Identical resolution to :func:`require_agent_principal` (one shared
-    resolver, :func:`_resolve_principal`) with ONE difference: shared-scope
-    (team) keys are rejected with a clean **403** here. Team keys may mint
-    nothing, list nothing, and resolve no tenant over HTTP — the wedge/CLI
-    planes own those flows (design §4.3, threats T2/T11). ``/agent`` is bound
-    by :func:`require_agent_principal` instead.
-
-    Bound as a FastAPI ``Header`` dependency at import time (same lazy-binding
-    pattern as :func:`~extensions.custom_services.langchain_agent.auth.jwt_verify.require_user`).
-    """
-    return _resolve_principal(authorization, admit_shared=False)
-
-
-def require_agent_principal(authorization: str | None = None):
-    """FastAPI dependency: Bearer auth → ``(Principal, claims)`` — bound ONLY
-    by ``POST /agent`` (M3).
-
-    Identical resolution to :func:`require_principal` (one shared resolver,
-    :func:`_resolve_principal`) with ONE difference: shared-scope (team) keys
-    are ADMITTED, and the step runs over the shared team namespace —
-    ``tenant_id`` is the team, ``user_id``/``principal_id`` stay the member's
-    sub, and the orchestrator builds a shared scope via
-    :func:`extensions.memory.scopes.scope_for` (team-wide recall, member
-    attribution on writes, one event group per (team, namespace, thread)).
-
-    Bound as a FastAPI ``Header`` dependency at import time (same lazy-binding
-    pattern as :func:`require_principal`).
-    """
-    return _resolve_principal(authorization, admit_shared=True)
-
-
-# Bind the FastAPI Header default at import time (see jwt_verify.require_user).
-try:  # pragma: no cover - exercised indirectly via TestClient
-    from fastapi import Header as _Header
-
-    _AUTHORIZATION_HEADER = _Header(default=None, alias="Authorization")
-    require_principal.__defaults__ = (_AUTHORIZATION_HEADER,)
-    require_agent_principal.__defaults__ = (_AUTHORIZATION_HEADER,)
-except Exception:  # pragma: no cover - FastAPI is a core dep; defensive only
-    logger.debug("FastAPI Header default binding failed", exc_info=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -368,6 +198,7 @@ def create_app() -> FastAPI:
     importing this module and calling ``create_app()`` is always safe (used by
     the import smoke test and by ``python -m`` startup alike).
     """
+    live_principal.configure(lambda: _db_engine())
     app = FastAPI(
         title="agents_memory orchestrator",
         description=(
@@ -384,13 +215,9 @@ def create_app() -> FastAPI:
 
     app.include_router(create_router())
 
-    from .web_admin import create_router as create_admin_router
-
-    app.include_router(create_admin_router(_db_engine, require_principal))
-
     from .a2a_web import create_router as create_a2a_web_router
 
-    app.include_router(create_a2a_web_router(require_agent_principal))
+    app.include_router(create_a2a_web_router(live_principal.require_live_principal))
 
     @app.get("/health")
     def health() -> dict:
@@ -418,18 +245,19 @@ def create_app() -> FastAPI:
 
     # Factories are lambdas so monkeypatching app._db_engine / _memory_repo / RagflowIndex still works.
     engine = lambda: _db_engine()
-    app.include_router(app_routes_auth.create_router(principal=require_principal))
+    personal = live_principal.require_personal_identity
+    app.include_router(app_routes_auth.create_router(personal_identity=personal))
     app.include_router(
         app_routes_agent.create_router(
-            engine=engine, repo=lambda: _memory_repo(), agent_principal=require_agent_principal
+            engine=engine, repo=lambda: _memory_repo(), live_principal=live_principal.require_live_principal
         )
     )
-    app.include_router(app_routes_keys.create_router(engine=engine, principal=require_principal))
+    app.include_router(app_routes_keys.create_router(engine=engine, personal_identity=personal))
     app.include_router(
         app_routes_teams.create_router(
-            engine=engine, index=lambda: RagflowIndex.from_env(), principal=require_principal
+            engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
         )
     )
-    app.include_router(app_routes_invites.create_router(engine=engine, principal=require_principal))
+    app.include_router(app_routes_invites.create_router(engine=engine, personal_identity=personal))
 
     return app

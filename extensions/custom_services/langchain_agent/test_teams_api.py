@@ -1,6 +1,6 @@
 """Tests for the self-serve team HTTP API + invites (M2).
 
-Routes under test (all bound by ``require_principal`` — personal keys/JWT
+Routes under test (all bound by ``require_personal_identity`` — personal keys/JWT
 only; a shared-scope team key gets the existing clean **403**):
 
   * ``POST /teams`` — create a team (caller becomes owner);
@@ -27,10 +27,10 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-import extensions.custom_services.langchain_agent.app as app_module
 from extensions.auth.apikey import Identity
+from extensions.auth.principal import principal_from_identity
 from extensions.custom_services.langchain_agent.app import create_app
-from extensions.custom_services.langchain_agent.auth import jwt_verify
+from extensions.custom_services.langchain_agent.auth import jwt_verify, live_principal
 from extensions.custom_services.langchain_agent.auth.jwt_verify import AuthError
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
@@ -82,10 +82,9 @@ def client(app):
 def team_key_client(app: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Client whose sk_am_ verification resolves ANY key to a shared-scope
     (team) identity — simulates a member presenting a real team key."""
-    monkeypatch.setattr(
-        app_module,
-        "_api_key_identity",
-        lambda presented: Identity(tenant=TEAM_KEY, user=SUB_A),
+    app.dependency_overrides[live_principal.require_live_principal] = lambda: (
+        principal_from_identity(Identity(tenant=TEAM_KEY, user=SUB_A)),
+        {"sub": SUB_A, "am_api_key": True},
     )
     return TestClient(app)
 
@@ -125,7 +124,7 @@ def test_team_key_rejected_with_403_at_every_team_route(
 
     assert team_key_client.get(f"/teams/{TEAM_KEY}/members", headers=headers).status_code == 403
     assert team_key_client.get(f"/teams/{TEAM_KEY}/retention", headers=headers).status_code == 403
-    assert team_key_client.put(f"/teams/{TEAM_KEY}/retention", json={"days": 30}, headers=headers).status_code == 403
+    assert team_key_client.post(f"/teams/{TEAM_KEY}/retention", json={"days": 30}, headers=headers).status_code == 403
 
 
 def test_team_routes_require_auth(client: TestClient) -> None:
@@ -137,11 +136,11 @@ def test_team_routes_require_auth(client: TestClient) -> None:
     assert client.delete(f"/teams/{TEAM_KEY}/members/{SUB_B}").status_code == 401
     assert client.get(f"/teams/{TEAM_KEY}/members").status_code == 401
     assert client.get(f"/teams/{TEAM_KEY}/retention").status_code == 401
-    assert client.put(f"/teams/{TEAM_KEY}/retention", json={"days": 30}).status_code == 401
+    assert client.post(f"/teams/{TEAM_KEY}/retention", json={"days": 30}).status_code == 401
 
 
 def test_invalid_retention_window_rejected_before_db(client: TestClient):
-    assert client.put(f"/teams/{TEAM_KEY}/retention", json={"days": 0},
+    assert client.post(f"/teams/{TEAM_KEY}/retention", json={"days": 0},
                       headers=_headers(TOKEN_A)).status_code == 422
 
 
@@ -675,8 +674,8 @@ def test_web_roster_and_retention_preserve_membership_and_owner_boundaries(clien
         assert {row["user_id"] for row in roster.json()["members"]} == {SUB_A, SUB_B}
         assert client.get(f"/teams/{team}/members", headers=outsider).status_code == 404
         assert client.get(f"/teams/{team}/retention", headers=outsider).status_code == 404
-        assert client.put(f"/teams/{team}/retention", headers=member, json={"days": 30}).status_code == 404
-        changed = client.put(f"/teams/{team}/retention", headers=owner,
+        assert client.post(f"/teams/{team}/retention", headers=member, json={"days": 30}).status_code == 404
+        changed = client.post(f"/teams/{team}/retention", headers=owner,
                              json={"days": 30, "actor": SUB_C})
         assert changed.status_code == 200
         assert changed.json()["set_by"] == SUB_A
