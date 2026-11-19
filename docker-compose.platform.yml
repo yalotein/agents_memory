@@ -5,20 +5,29 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: am_admin
-      POSTGRES_DB: agents_memory
       POSTGRES_PASSWORD: ${AM_POSTGRES_PASSWORD:?run python scripts/platform_deploy.py init}
-      AM_APP_PASSWORD: ${AM_APP_PASSWORD:?run python scripts/platform_deploy.py init}
-      AM_MIGRATE_PASSWORD: ${AM_MIGRATE_PASSWORD:?run python scripts/platform_deploy.py init}
     volumes:
       - platform_data:/var/lib/postgresql/data
-      - ./docker/postgres-init.sh:/docker-entrypoint-initdb.d/10-platform.sh:ro
-      - ./scripts/provision_schema.sql:/opt/agents-memory/provision_schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U am_admin -d agents_memory"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U am_admin -d postgres"]
       interval: 3s
       timeout: 3s
       retries: 20
     restart: unless-stopped
+  # One-shot: database, roles and schema (extensions/memory/provision.py), idempotent.
+  provision:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    command: ["python", "-m", "extensions.memory.provision"]
+    environment:
+      AM_PG_OWNER_DSN: postgresql://am_admin:${AM_POSTGRES_PASSWORD}@postgres:5432/postgres
+      AM_APP_PASSWORD: ${AM_APP_PASSWORD:?run python scripts/platform_deploy.py init}
+      AM_MIGRATE_PASSWORD: ${AM_MIGRATE_PASSWORD:?run python scripts/platform_deploy.py init}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
   migrate:
     build:
       context: .
@@ -27,8 +36,8 @@ services:
     environment:
       AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
     depends_on:
-      postgres:
-        condition: service_healthy
+      provision:
+        condition: service_completed_successfully
   platform:
     build:
       context: .

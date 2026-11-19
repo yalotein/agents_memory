@@ -154,19 +154,17 @@ docker compose -f docker-compose.test.yml down        # 清理
 pip install -e .[dev]
 ./scripts/gen_secrets.sh        # 生成被 Git 忽略的 secrets.env，然后填写数据库连接配置
 
-# 每个环境只需执行一次：创建 schema 和 am_migrate / am_app 数据库角色。
-# 前置条件及密码生成说明见脚本头部；已按该权限结构初始化的数据库可跳过。
-psql "$SUPERUSER_DSN" -v ON_ERROR_STOP=1 \
-     -v am_migrate_pw="$(openssl rand -hex 24)" \
-     -v am_app_pw="$(openssl rand -hex 24)" \
-     -f scripts/provision_schema.sql
+# 在任意 Postgres 13+ 上创建数据库、am_migrate / am_app 角色和 schema（幂等）。
+# 所有者 DSN 需要 CREATEDB 和 CREATEROLE；已有角色的密码仅在 --reset-passwords 时修改。
+AM_PG_OWNER_DSN=<owner dsn> AM_APP_PASSWORD=<app password> \
+    AM_MIGRATE_PASSWORD=<migrate password> python scripts/provision_postgres.py
 
 python -m extensions.memory.migrate   # 以 am_migrate 身份应用表结构迁移
 set -a; . secrets.env; set +a        # 导出 AGENTS_MEMORY_DSN
 am keys mint --local --identity you  # 创建个人 sk_am_ key；明文只显示一次
 ```
 
-`scripts/provision_schema.sql` 负责初始化 schema、角色和默认权限；迁移命令只创建表。
+`scripts/provision_postgres.py` 负责初始化数据库、schema、角色和默认权限；迁移命令只创建表。
 `am keys mint --local --identity <name>` 直接通过 Postgres 创建 key（不需要编排器或 Supabase），
 数据库只保存 key 的哈希。将明文设置为 `AGENTS_MEMORY_API_KEY`，即可供 CLI 和 MCP 服务器使用。
 `am login` 是另一条可选路径：在第 c 层配置 GoTrue 后，通过 :8009 登录并经 HTTP 创建 key。

@@ -149,8 +149,9 @@ git-ignored root `secrets.env`; never commit or quote it.
 
 1. `cp secrets.env secrets.env.bak.$(date +%Y%m%d)` (same directory, still git-ignored).
 2. Rotate the underlying credential first where one exists outside the file — e.g.
-   `ALTER ROLE am_app PASSWORD '...'` for the DSN roles (role names in
-   [`../../scripts/provision_schema.sql`](../../scripts/provision_schema.sql)).
+   re-run [`../../scripts/provision_postgres.py`](../../scripts/provision_postgres.py) with the
+   new `AM_APP_PASSWORD` / `AM_MIGRATE_PASSWORD` and `--reset-passwords` (see
+   [accounts.md](accounts.md#provision-the-database)).
 3. Regenerate or edit the matching entries in `secrets.env`.
 4. Restart consumers: the agent app (`bash scripts/stop_all.sh && bash scripts/start_all.sh`),
    and any MCP client sessions (they read env at spawn).

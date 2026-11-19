@@ -4,13 +4,15 @@
 #   * scripts/gate_local.sh     (memory-gates step)
 #   * a developer locally        (point it at any throwaway Postgres)
 #
-# It is deliberately self-contained: provision roles+schema, apply migrations as
+# It is deliberately self-contained: provision roles+schema (python -m
+# extensions.memory.provision), apply migrations as
 # am_migrate, then run the gate tests as am_app. The tests themselves wrap every
 # write in a transaction that is rolled back, so they never leave rows behind.
 #
 # Required env (all are throwaway CI-local values, NEVER real secrets):
 #   PGHOST PGPORT                         - where the test Postgres listens
-#   SUPERUSER_DSN                         - superuser DSN for provisioning
+#   SUPERUSER_DSN                         - superuser DSN for provisioning; also exported
+#                                           as AGENTS_MEMORY_TEST_OWNER_DSN for the provision tests
 #   AGENTS_MEMORY_MIGRATE_DSN             - am_migrate DSN (DDL)  -> used by migrate.py
 #   AGENTS_MEMORY_DSN                     - am_app DSN (runtime) -> used by the tests
 #   AGENTS_MEMORY_TEST_QA_DSN             - loopback QA am_app DSN; root conftest.py
@@ -34,11 +36,10 @@ cd "$repo_root"
 export AGENTS_MEMORY_REQUIRE_DB=1
 
 echo "==> provisioning roles + agents_memory schema (superuser)"
-psql "$SUPERUSER_DSN" \
-    -v ON_ERROR_STOP=1 \
-    -v am_migrate_pw="$AM_MIGRATE_PW" \
-    -v am_app_pw="$AM_APP_PW" \
-    -f scripts/ci/provision_test_db.sql
+AM_PG_OWNER_DSN="$SUPERUSER_DSN" AM_APP_PASSWORD="$AM_APP_PW" AM_MIGRATE_PASSWORD="$AM_MIGRATE_PW" \
+    python -m extensions.memory.provision --reset-passwords \
+    --database "$(python -c 'import os,sqlalchemy as sa; print(sa.engine.make_url(os.environ["AGENTS_MEMORY_DSN"]).database)')"
+export AGENTS_MEMORY_TEST_OWNER_DSN="$SUPERUSER_DSN"
 
 echo "==> applying migrations as am_migrate"
 python -m extensions.memory.migrate
@@ -47,4 +48,4 @@ echo "==> running hard-gate tests as am_app (isolation + idempotency + dsn-down)
 # These are the gates T6 must run: extensions/memory (repo + server) and
 # extensions/auth (key auth). DB-backed tests run for real here (DSN is set), so
 # a seeded cross-tenant leak makes this command — and the CI job — RED.
-exec python -m pytest -q extensions/memory extensions/auth
+exec python -m pytest -q extensions/memory extensions/auth tests/test_provision_postgres.py

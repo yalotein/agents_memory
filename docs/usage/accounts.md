@@ -11,6 +11,31 @@ add people by email (owner decisions 7 and 21). Code:
 `am admin users` is an operator command. It runs only against the host database
 (`AGENTS_MEMORY_DSN`), never over HTTP. Load it the usual way (`source scripts/secrets.sh`).
 
+## Provision the database
+
+Run once per environment, before `python -m extensions.memory.migrate`. It works on any
+Postgres 13 or newer (plain, Pigsty, or Supabase's Postgres used as plain Postgres) and creates
+the `agents_memory` database, the `am_migrate` (DDL) and `am_app` (runtime DML) roles and the
+`agents_memory` schema. Code: [`extensions/memory/provision.py`](../../extensions/memory/provision.py).
+
+```bash
+# Owner DSN: a role with CREATEDB and CREATEROLE (superuser, dbuser_dba, Supabase postgres).
+AM_PG_OWNER_DSN=<owner dsn> AM_APP_PASSWORD=<app password> AM_MIGRATE_PASSWORD=<migrate password> \
+  python scripts/provision_postgres.py [--database agents_memory] [--reset-passwords]
+# {"database": "agents_memory", "created": {"database": true, "app_role": true,
+#  "migrate_role": true, "schema": true}, "warnings": []}
+```
+
+- Re-running is safe: every `created` value is `false` and nothing changes.
+- An existing role keeps its password unless you pass `--reset-passwords` (use it to rotate).
+- Passwords are sent only as SCRAM-SHA-256 verifiers, so server statement logs never hold them.
+- A database the script creates is closed to `PUBLIC`; an existing shared database is not.
+- `warnings` lists `public schema CREATE not revoked (not owner)` when the owner role does not
+  own the `public` schema. On Postgres 15+ `PUBLIC` has no `CREATE` there anyway; on 13 and 14
+  ask the schema owner to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC`.
+- Docker: `docker-compose.platform.yml` runs the same module as the one-shot `provision`
+  service before `migrate`.
+
 ## First account
 
 ```bash

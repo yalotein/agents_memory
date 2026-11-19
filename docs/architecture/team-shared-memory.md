@@ -231,7 +231,7 @@ Notes:
   `teams` (the membership FK target), so the strict shape is still enforced end-to-end.
 - **No per-table GRANT statements.** The 0001 pattern is none — `ALTER DEFAULT
   PRIVILEGES` already covers tables the migrate role creates for `am_app`
-  (`scripts/ci/provision_test_db.sql:60-63` reproduces this in CI), which is also why the trigger
+  (`extensions/memory/provision.py` grants it on every provisioned database), which is also why the trigger
   function's `SELECT` on `memberships` works when `am_app` inserts keys.
 - **No backfill; one rollout pre-check.** Every existing key must satisfy
   `tenant == user_id` — verify with `SELECT count(*) FROM api_keys WHERE tenant <>
