@@ -15,23 +15,20 @@
   以结构化记录（``extra={"trace": ...}``）的形式发出，便于日志聚合，
   但 span 数据本身仅驻留在内存中，进程退出即丢失。
 - 活跃的 trace 上下文（``Tracer._context``）被限制为有界的 LRU 映射，
-  以防止被装饰器/中间件自动创建却未显式 finish 的 trace 无限累积。
+  以防止被中间件自动创建却未显式 finish 的 trace 无限累积。
 """
 
-import asyncio
 import contextlib
 import contextvars
 import logging
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable
-from dataclasses import dataclass, field
-from enum import Enum
-from functools import wraps
 from typing import Any
 
 from fastapi import Request, Response
+
+from .tracing_models import Span, SpanKind, TraceContext
 
 logger = logging.getLogger("tracing")
 
@@ -48,90 +45,6 @@ span_id_context: contextvars.ContextVar[str] = contextvars.ContextVar("span_id",
 parent_span_id_context: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "parent_span_id", default=None
 )
-
-
-class SpanKind(str, Enum):
-    """Span 类型"""
-
-    SERVER = "server"
-    CLIENT = "client"
-    PRODUCER = "producer"
-    CONSUMER = "consumer"
-    INTERNAL = "internal"
-
-
-@dataclass
-class Span:
-    """
-    追踪 Span
-
-    表示一个操作的时间跨度。
-    """
-
-    trace_id: str
-    span_id: str
-    parent_span_id: str | None = None
-    name: str = ""
-    kind: SpanKind = SpanKind.INTERNAL
-    start_time: float = field(default_factory=time.time)
-    end_time: float | None = None
-    status: str = "ok"  # ok, error
-    attributes: dict[str, Any] = field(default_factory=dict)
-    events: list[dict[str, Any]] = field(default_factory=list)
-    links: list[str] = field(default_factory=list)
-
-    @property
-    def duration(self) -> float | None:
-        """获取持续时间（毫秒）"""
-        if self.end_time is None:
-            return None
-        return (self.end_time - self.start_time) * 1000
-
-    def to_dict(self) -> dict[str, Any]:
-        """转换为字典"""
-        return {
-            "traceId": self.trace_id,
-            "spanId": self.span_id,
-            "parentSpanId": self.parent_span_id,
-            "name": self.name,
-            "kind": self.kind.value,
-            "startTime": self.start_time,
-            "endTime": self.end_time,
-            "duration": self.duration,
-            "status": self.status,
-            "attributes": self.attributes,
-            "events": self.events,
-        }
-
-
-@dataclass
-class TraceContext:
-    """
-    追踪上下文
-
-    包含当前请求的所有追踪信息。
-    """
-
-    trace_id: str
-    root_span: Span
-    current_span: Span | None = None
-    spans: list[Span] = field(default_factory=list)
-    baggage: dict[str, str] = field(default_factory=dict)
-
-    def add_span(self, span: Span) -> None:
-        """添加 Span"""
-        self.spans.append(span)
-        self.current_span = span
-
-    def to_dict(self) -> dict[str, Any]:
-        """转换为字典"""
-        return {
-            "traceId": self.trace_id,
-            "rootSpan": self.root_span.to_dict() if self.root_span else None,
-            "currentSpan": self.current_span.to_dict() if self.current_span else None,
-            "spanCount": len(self.spans),
-            "baggage": self.baggage,
-        }
 
 
 # ========== 追踪器 ==========
@@ -152,7 +65,7 @@ class Tracer:
         self.service_name = service_name
         self.max_active_traces = max_active_traces
         # Bounded LRU map of active traces. Auto-created traces (from the
-        # @traced decorator / start_span) that are never explicitly finished
+        # middleware / start_span) that are never explicitly finished
         # would otherwise grow this map without limit; the bound evicts the
         # oldest entries once max_active_traces is exceeded.
         self._context: OrderedDict[str, TraceContext] = OrderedDict()
@@ -345,71 +258,6 @@ def get_tracer(service_name: str = "langchain-agent") -> Tracer:
     return _global_tracer
 
 
-# ========== 装饰器 ==========
-
-
-def traced(name: str | None = None, kind: SpanKind = SpanKind.INTERNAL):
-    """
-    追踪装饰器
-
-    Args:
-        name: Span 名称（默认使用函数名）
-        kind: Span 类型
-
-    Example:
-        @traced(name="database_query")
-        async def fetch_data():
-            ...
-    """
-
-    def decorator(func: Callable):
-        span_name = name or func.__name__
-
-        @wraps(func)
-        async def async_wrapper(*args, **kwargs):
-            tracer = get_tracer()
-            # 若当前没有活跃 trace，start_span 会隐式创建一个。此时本装饰器
-            # 拥有该 trace，需在结束时 finish_trace，避免 _context 泄漏。
-            owns_trace = not trace_id_context.get()
-            span = tracer.start_span(span_name, kind=kind)
-
-            try:
-                result = await func(*args, **kwargs)
-                tracer.end_span(span, status="ok")
-                return result
-            except Exception as e:
-                tracer.end_span(span, status="error", attributes={"error": str(e)})
-                raise
-            finally:
-                if owns_trace:
-                    tracer.finish_trace(span.trace_id)
-
-        @wraps(func)
-        def sync_wrapper(*args, **kwargs):
-            tracer = get_tracer()
-            owns_trace = not trace_id_context.get()
-            span = tracer.start_span(span_name, kind=kind)
-
-            try:
-                result = func(*args, **kwargs)
-                tracer.end_span(span, status="ok")
-                return result
-            except Exception as e:
-                tracer.end_span(span, status="error", attributes={"error": str(e)})
-                raise
-            finally:
-                if owns_trace:
-                    tracer.finish_trace(span.trace_id)
-
-        # 根据函数类型返回对应的包装器
-        if asyncio.iscoroutinefunction(func):
-            return async_wrapper
-        else:
-            return sync_wrapper
-
-    return decorator
-
-
 # ========== FastAPI 中间件 ==========
 
 
@@ -561,114 +409,3 @@ def add_tracing(
         return {"error": "No active trace"}
 
     return middleware
-
-
-# ========== 上下文管理器 ==========
-
-
-class span:
-    """
-    Span 上下文管理器
-
-    Example:
-        with span("database_query") as s:
-            result = await db.execute(query)
-    """
-
-    def __init__(
-        self,
-        name: str,
-        kind: SpanKind = SpanKind.INTERNAL,
-        attributes: dict[str, Any] | None = None,
-    ):
-        self.name = name
-        self.kind = kind
-        self.attributes = attributes
-        self.tracer = get_tracer()
-        self._span: Span | None = None
-
-    def __enter__(self):
-        self._span = self.tracer.start_span(self.name, kind=self.kind, attributes=self.attributes)
-        return self._span
-
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        if self._span:
-            status = "ok" if exc_type is None else "error"
-            attrs = {}
-            if exc_type:
-                attrs["error"] = str(exc_val)
-            self.tracer.end_span(self._span, status=status, attributes=attrs)
-        return False
-
-
-class async_span(span):
-    """异步 Span 上下文管理器"""
-
-    async def __aenter__(self):
-        return self.__enter__()
-
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
-        return self.__exit__(exc_type, exc_val, exc_tb)
-
-
-# ========== 测试 ==========
-
-
-async def main():
-    """测试追踪功能"""
-    print("=" * 70)
-    print("🧪 追踪功能测试")
-    print("=" * 70)
-
-    tracer = get_tracer("test-service")
-
-    # 测试基本追踪
-    print("\n1. 基本追踪测试")
-    context = tracer.start_trace(span_name="test_request", attributes={"test": "value"})
-
-    # 创建子 Span
-    span1 = tracer.start_span("database_query", kind=SpanKind.CLIENT)
-    await asyncio.sleep(0.1)
-    tracer.end_span(span1, status="ok", attributes={"rows": 10})
-
-    span2 = tracer.start_span("cache_lookup", kind=SpanKind.INTERNAL)
-    await asyncio.sleep(0.05)
-    tracer.end_span(span2, status="ok", attributes={"hit": True})
-
-    # 完成追踪
-    finished = tracer.finish_trace(context.trace_id)
-
-    print(f"  Trace ID: {finished.trace_id}")
-    print(f"  Span 数量: {len(finished.spans)}")
-    print(f"  Root Span 持续时间: {finished.root_span.duration:.2f}ms")
-
-    for s in finished.spans:
-        print(f"    - {s.name}: {s.duration:.2f}ms ({s.status})")
-
-    # 测试装饰器
-    print("\n2. 装饰器测试")
-
-    @traced(name="test_function")
-    async def test_function(x: int) -> int:
-        await asyncio.sleep(0.01)
-        return x * 2
-
-    result = await test_function(5)
-    print(f"  结果: {result}")
-
-    # 测试上下文管理器
-    print("\n3. 上下文管理器测试")
-
-    async with async_span("manual_span") as s:
-        await asyncio.sleep(0.02)
-        s.attributes["custom"] = "value"
-
-    print("  Span 完成")
-
-    print("\n" + "=" * 70)
-    print("✅ 追踪功能测试完成")
-    print("=" * 70)
-
-
-if __name__ == "__main__":
-    asyncio.run(main())

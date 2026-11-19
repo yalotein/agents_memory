@@ -12,7 +12,11 @@ package (`__init__.py`, discovered by the root `pyproject.toml`), so the import 
 `error_handlers`, `tracing`, and `rate_limit` import `fastapi` (and `error_handlers` also
 `pydantic`) at module load.
 
-## `rate_limit.py` (~832 loc) — throttling + circuit breaking
+## `rate_limit.py` (382 loc) + `rate_limit_buckets.py` (245) + `circuit_breaker.py` (187) — throttling + circuit breaking
+
+`rate_limit.py` holds the middleware and re-exports the limiter classes from `rate_limit_buckets.py`
+and the breaker from `circuit_breaker.py`.
+
 
 - **Patterns:** `TokenBucket`, `SlidingWindowLimiter`, composite `RateLimiter` (both must pass), and
   a `CircuitBreaker` state machine (CLOSED/OPEN/HALF_OPEN).
@@ -25,15 +29,17 @@ package (`__init__.py`, discovered by the root `pyproject.toml`), so the import 
   case `X-Forwarded-For`/`X-Real-IP` are trusted. The per-IP table is a bounded LRU
   (`_MAX_IP_LIMITERS`; oldest entry evicted when full — a full table never 429s new IPs).
   `429` (with `X-RateLimit-*`/`Retry-After`) on throttle, `503` on open breaker.
-  `add_rate_limiting(app, config)` + `GET /_internal/rate_limit_stats`. Decorators `@rate_limit`,
-  `@circuit_breaker`.
+  `add_rate_limiting(app, config)` + `GET /_internal/rate_limit_stats`.
 - **Defaults:** 10 rps / 100 rpm / burst 20 / per-IP 50 rpm / trusted proxies: none.
 - **Scope:** all state is **in-process only**, and the docstring now says so explicitly
   (`rate_limit.py:11-18`): limiter/breaker/middleware state is never shared across processes or
   instances, and there is no distributed/Redis backend — under multiple uvicorn workers each
   process counts independently.
 
-## `tracing.py` (~614 loc) — distributed tracing
+## `tracing.py` (411 loc) + `tracing_models.py` (90) — distributed tracing
+
+`tracing.py` re-exports `Span`, `SpanKind` and `TraceContext` from `tracing_models.py`.
+
 
 - **Pattern:** OTel-style tracer using `contextvars` for async-safe propagation. `Span` (with
   `duration` ms), `TraceContext`, `Tracer` (`start_trace`/`start_span` auto-parents/`end_span`/
@@ -41,7 +47,6 @@ package (`__init__.py`, discovered by the root `pyproject.toml`), so the import 
 - **FastAPI:** `TracingMiddleware` extracts/propagates trace id from `X-Trace-ID` or W3C
   `traceparent`, opens a SERVER span `"{method} {path}"`, injects `X-Trace-ID` + `traceparent`
   response headers, always finishes in `finally`. `add_tracing(app)` + `GET /_internal/trace_info`.
-  Decorator `@traced`, context managers `span`/`async_span`.
 - **Gap:** **no OTel exporter** — spans are held in memory and dropped on finish; contexts can leak
   if `finish_trace` is never called.
 
@@ -66,12 +71,6 @@ These are **Layer-2 wrappers**, not Layer-1 or Layer-3. The orchestrator's `crea
 `add_tracing(app)`, `add_rate_limiting(app)`, and `add_error_handlers(app)` in `_wire_hardening`
 and records them in `app.state.wired_hardening`. See
 [`testing-and-development.md`](testing-and-development.md).
-
-`rate_limit.py` and `tracing.py` also keep a runnable `main()` demo, e.g.:
-```bash
-python extensions/custom_services/langchain_agent/rate_limit.py      # limiter/breaker demo (needs fastapi)
-python extensions/custom_services/langchain_agent/tracing.py         # tracer/span demo (needs fastapi)
-```
 
 ## `/agent` team-principal contract (M3, 2026-09-29)
 

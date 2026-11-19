@@ -32,12 +32,14 @@ REL-02 (Wave 3) pins the breaker table's bounded growth:
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 rl = importlib.import_module("extensions.custom_services.langchain_agent.rate_limit")
+tracing = importlib.import_module("extensions.custom_services.langchain_agent.tracing")
 
 
 def _build_app(config: rl.MiddlewareConfig) -> FastAPI:
@@ -482,3 +484,13 @@ def test_rate_limit_unset_preserves_default(monkeypatch):
     assert cfg.requests_per_second == rl.DEFAULT_RATE_LIMIT_PER_SECOND == 10.0
     assert cfg.requests_per_minute == rl.DEFAULT_RATE_LIMIT_PER_MINUTE == 100
     assert cfg.burst_size == rl.DEFAULT_RATE_LIMIT_BURST == 20
+
+
+def test_hardening_modules_bounded_and_dead_code_gone():
+    pkg = Path(rl.__file__).parent
+    for name in ("rate_limit.py", "rate_limit_buckets.py", "circuit_breaker.py", "tracing.py", "tracing_models.py"):
+        assert len((pkg / name).read_text().splitlines()) <= 500, name
+    assert not any(hasattr(rl, n) for n in ("rate_limit", "circuit_breaker", "main"))
+    assert not any(hasattr(tracing, n) for n in ("traced", "span", "async_span", "main"))
+    assert rl.CircuitBreaker.__module__.endswith(".circuit_breaker")
+    assert tracing.Span.__module__.endswith(".tracing_models")
