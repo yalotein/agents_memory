@@ -6,7 +6,8 @@ verbs. Decision (option (b),
 [`../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md`](../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md)):
 keep upstream's 3-tool server untouched and add a thin local layer over RAGFlow's
 `/api/v1/datasets/{id}/documents` REST surface on the platform's **own** MCP server
-(`extensions/memory/server.py`, served by `python -m extensions.memory` over stdio).
+(`extensions/memory/server.py`, served by `python -m extensions.memory` over stdio; the
+corpus tools register from `extensions/memory/server_tools_documents.py`).
 
 These tools live next to the memory verbs — they are **not** part of the vendored RAGFlow
 MCP server on `:9382`.

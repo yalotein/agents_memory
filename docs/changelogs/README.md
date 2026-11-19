@@ -14,6 +14,7 @@ and why **without reading the full diff**.
 
 ## Entries
 
+- [2026-11-20 Rescue Phase 2 closed (structure splits, internal)](2026-11-20-rescue-p2.md): `server.py`, `repo.py`, `cli.py`, `rate_limit.py` and `tracing.py` split under 500 lines as pure moves, one membership check, repo engine via `db.create_engine`; identical tools/list and `am --help`; full `scripts/gate_local.sh` PASS on `d8aae43` (unit 604, memory gates 669, platform-db 514, e2e 11, image built); no tag (internal phase).
 - [2026-11-20 Rescue Phase 1 closed (0.1.2, not tagged)](2026-11-20-rescue-p1.md): Phase 1 exit run: full `scripts/gate_local.sh` PASS on `f4535eb` (unit 597 cov 64%, memory gates 660, platform-db 516, e2e 11, image built), `REQUIRE_DB` without a DSN exits 4, live Workbench chooser checks and `run_workbench_browser_e2e.py` pass; `v0.1.2` waits for the owner gate-record ticks.
 - [2026-11-19 Local gate and honest gates (rescue Phase 1, 0.1.2)](2026-11-19-ci-green-and-test-honesty.md): hosted CI retired, `scripts/gate_local.sh` is the gate, DB skips fail it, dead console and hardening code gone, image builds on a fresh clone, status docs honest, release gate record added; full gate on `9a98099` FAIL on `secrets` (plan-doc literals) and `image` (local Compose 2.15.1), so the phase exit is open.
 - [2026-11-20 Rescue Phase 0 closed (0.1.1)](2026-11-20-rescue-p0.md): Phase 0 exit run on `36158e9`: local gates green (memory gates 603/0, 29/29 removed-member), live reproductions 1-4 refused (403/401), `v0.1.1` tagged locally; host key rotation is the owner's pre-deploy action.

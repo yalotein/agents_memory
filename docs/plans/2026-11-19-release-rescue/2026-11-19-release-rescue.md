@@ -316,4 +316,10 @@ In progress on branch `rescue/2026-11-19`.
   [2026-11-20 Rescue Phase 1 closed](../../changelogs/2026-11-20-rescue-p1.md). Not tagged:
   `v0.1.2` waits for the owner's ticks in the
   [release gate record](../2026-11-17-github-refresh.md#release-gate-record).
-- **Next:** Phase 2, structure before rewrites (P2-1 first).
+- **Phase 2 (internal): done 2026-11-20.** All four tasks (`47f48b2`, `2134df2`, `84d1d76`,
+  `d8aae43`); pure-move splits of `server.py`, `repo.py`, `cli.py`, `rate_limit.py` and
+  `tracing.py`, identical tools/list and `am --help`; full `scripts/gate_local.sh` PASS on
+  `d8aae43` (mode full, dirty=no). Evidence:
+  [2026-11-20 Rescue Phase 2 closed](../../changelogs/2026-11-20-rescue-p2.md). No tag (ships
+  inside 0.1.3).
+- **Next:** Phase 3, domain and data model (0.1.3).

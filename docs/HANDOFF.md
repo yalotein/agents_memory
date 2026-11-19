@@ -27,6 +27,11 @@ pilot-ready.
   `f4535eb` printed `result: PASS` (mode full, dirty=no). Records:
   [Phase 1 changelog](changelogs/2026-11-19-ci-green-and-test-honesty.md),
   [exit record](changelogs/2026-11-20-rescue-p1.md).
+- **Phase 2 (internal structure splits): done 2026-11-20.** `server.py`, `repo.py`, `cli.py`
+  (now the `extensions/memory/cli/` package), `rate_limit.py` and `tracing.py` were split under
+  500 lines as pure moves, with one membership check and the repo engine built by
+  `db.create_engine`; tools/list and `am --help` are identical. Full `scripts/gate_local.sh` PASS
+  on `d8aae43`. Evidence: [Phase 2 closed](changelogs/2026-11-20-rescue-p2.md).
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
@@ -44,8 +49,8 @@ tagged and tag `v0.1.2`.
 
 ## Next action
 
-The first unchecked task in Phase 2:
-[P2-1, split `server.py` into an auth core and tool-family registrars](plans/2026-11-19-release-rescue/phase-2-structure.md#task-p2-1-split-serverpy-into-auth-core-and-tool-family-registrars-one-membership-check).
+The first unchecked task in Phase 3:
+[P3-1, one HTTP transport for `RagflowIndex`; split documents ops](plans/2026-11-19-release-rescue/phase-3-domain-data.md#task-p3-1-one-http-transport-for-ragflowindex-split-documents-ops).
 Open low issues:
 [member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md),
 [gateway `/workbench/` redirect](issues/2026-11-20-workbench-trailing-slash-redirect.md).
