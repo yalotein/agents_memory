@@ -34,7 +34,7 @@ Start, stop, secret, and client helpers for this app — grouped by who uses the
 
 | Path | What it is |
 | --- | --- |
-| [ci/](ci/) | CI-only helpers (invoked from `.github/workflows/ci.yml`, not meant for local use). |
+| [ci/](ci/) | Gate and harness helpers (invoked from `scripts/gate_local.sh` or run by hand). |
 
 ## Security (single-secret-file model)
 

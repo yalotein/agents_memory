@@ -55,8 +55,8 @@ dev = [
     "ruff==0.16.9",
     "pytest",
     "pytest-asyncio",
-    # Coverage measurement for the CI floor on extensions/ (see the
-    # --cov-fail-under step in .github/workflows/ci.yml).
+    # Coverage measurement for the gate floor on extensions/ (see COV_FLOOR
+    # in scripts/gate_local.sh).
     "pytest-cov",
     "pyyaml",
 ]

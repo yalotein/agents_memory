@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the agents_memory hard-gate tests (cross-tenant isolation + idempotency +
-# DSN-down) against a Postgres, the SAME way CI does. Used by:
-#   * .github/workflows/ci.yml  (memory-gates job, Postgres service container)
+# DSN-down) against a Postgres. Used by:
+#   * scripts/gate_local.sh     (memory-gates step)
 #   * a developer locally        (point it at any throwaway Postgres)
 #
 # It is deliberately self-contained: provision roles+schema, apply migrations as
