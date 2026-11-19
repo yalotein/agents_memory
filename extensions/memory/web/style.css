@@ -13,7 +13,6 @@ p { color: var(--muted); }
 #create-key-panel summary { color: var(--accent); cursor: pointer; }
 #new-key-panel { margin-top: 20px; }
 #new-key-panel button { margin: 10px 8px 0 0; }
-.columns { display: grid; grid-template-columns: 260px 1fr; gap: 20px; }
 label { display: block; margin-top: 16px; margin-bottom: 6px; }
 input, textarea, select { width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); padding: 12px; font: inherit; }
 textarea { min-height: 100px; resize: vertical; }
@@ -21,19 +20,14 @@ button { border: 1px solid var(--line); border-radius: 6px; background: transpar
 button:hover, button[aria-current="true"] { border-color: var(--accent); color: var(--accent); }
 button:disabled { cursor: wait; opacity: .6; }
 form > button { background: var(--accent); color: var(--bg); margin-top: 24px; }
-nav { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
 .guide-link { align-self: center; padding: 8px; }
-#group-help { border-color: var(--accent); }
 .guide { max-width: 900px; }
 .guide ol, .guide ul { padding-left: 24px; }
 .guide li { margin: 10px 0; }
-#operations button { width: 100%; text-align: left; margin-bottom: 8px; }
 .field-help { font-size: 13px; color: var(--muted); margin-top: 4px; }
-#result ul { padding-left: 22px; }
-#result pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 #status { min-height: 24px; }
 [hidden] { display: none !important; }
-@media (max-width: 720px) { .columns { grid-template-columns: 1fr; } header { flex-wrap: wrap; } main { padding: 0 14px; } }
+@media (max-width: 720px) { header { flex-wrap: wrap; } main { padding: 0 14px; } }
 .workspace-switcher { display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0; }
 .workspace-switcher label { font-weight: 600; }
 .workspace-switcher select { max-width: min(28rem, 100%); }

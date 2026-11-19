@@ -13,7 +13,7 @@
     <section class="card">
       <h1>从哪里开始</h1>
       <p>先在 agents-memory 选择一个 Workspace（个人空间或团队空间），再使用 RAGFlow。agents-memory 管理团队成员和访问权限；普通成员不需要单独登录 RAGFlow。</p>
-      <p>页面上的每个功能组和操作旁都有说明。表单字段说明来自服务端 MCP 工具定义；新增的 MCP 工具也会自动出现在“更多 MCP 工具”中。</p>
+      <p>调查、记忆和批注请通过 MCP 客户端、<code>am</code> 命令行或 Skill 使用。</p>
     </section>
     <section class="card">
       <h2>在 RAGFlow 里完成常见任务</h2>
@@ -27,21 +27,8 @@
     </section>
     <section class="card">
       <h2>访问密钥在哪里创建？</h2>
-      <p>如果还没有密钥，在 Workbench 连接页展开“我还没有访问密钥：登录并创建一个”，用已有账户登录即可创建个人密钥。连接后也可进入“账户与密钥”管理或创建密钥。密钥只在创建时显示一次。</p>
+      <p>如果还没有密钥，在 Workbench 连接页展开“我还没有访问密钥：登录并创建一个”，用已有账户登录即可创建个人密钥。密钥只在创建时显示一次。</p>
       <p>“创建密钥”是创建一张访问凭证，不是创建账户、记忆或数据库。请把密钥保存在安全位置；不要发到聊天或代码仓库。</p>
-    </section>
-    <section class="card">
-      <h2>知识库：让文档可以被搜索</h2>
-      <ol>
-        <li>在 agents-memory 工作台选择个人空间或已加入的团队空间。空间列表只显示当前 scope 已绑定的文档集。</li>
-        <li>在“文档”中上传文件，再调用“解析文档”；解析完成后用“查看文档”确认状态。</li>
-        <li>用“搜索文档”检查返回片段和来源文件。文档处理与检索由 agents-memory 后端调用 RAGFlow，团队权限仍由 agents-memory 成员关系控制。</li>
-      </ol>
-      <p>普通成员不需要单独登录 RAGFlow。当前每个个人/团队空间最多绑定一个文档集；首次文档使用会按空间创建绑定。RAGFlow 的分块、模型等高级配置仍是独立的运维入口。</p>
-    </section>
-    <section class="card">
-      <h2>助手：通过 agents-memory 提问</h2>
-      <p>Workbench 的“助手”调用 agents-memory 的 `/agent`。它目前仍按连接密钥对应的空间工作，不会跟随上方空间选择器切换；团队任务请先使用团队 scope 的既有凭证。选定空间的助手调用仍是后续跨入口能力，不要把界面选择误认为助手已切换。</p>
     </section>
     <section class="card">
       <h2>RAGFlow 管理能力</h2>
@@ -51,25 +38,12 @@
       <h2>让多个账户共享记忆和文档</h2>
       <p>所有账户连接同一套 PostgreSQL 服务，但个人空间默认隔离。团队共享使用单独的 team scope；个人密钥可以在通过成员校验后切换到已加入的团队空间。</p>
       <ol>
-        <li>在“团队共享”创建团队。创建者自动成为 owner；这会建立团队身份和成员权限，不会创建另一套数据库。</li>
+        <li>在空间选择页创建团队。创建者自动成为 owner；这会建立团队身份和成员权限，不会创建另一套数据库。</li>
         <li>让其他人先拥有 agents-memory 账户。owner 在成员面板中填写对方的账户 ID 并直接添加。</li>
         <li>被添加的人使用自己的个人密钥连接 agents-memory；团队会自动出现在 Workspace 列表中，不需要再接受邀请。</li>
         <li>团队成员都可以查看成员名单；只有 owner 可以添加或移除成员。</li>
       </ol>
       <p>移除成员后，该成员的团队密钥在所有接口上立即失效并被撤销；重新加入的成员需要创建新的团队密钥。不要把团队密钥发给非成员。</p>
-    </section>
-    <section class="card">
-      <h2>记忆工作台里的功能</h2>
-      <ul>
-        <li><strong>Investigations</strong>：先创建调查，再记录发现、排除方向和结论来源。</li>
-        <li><strong>长期记忆</strong>：保存可跨调查召回的事实或偏好。“保存”会新增一条记忆记录，写入当前密钥对应的个人或团队空间。</li>
-        <li><strong>团队共享</strong>：管理团队和成员。它与长期记忆分开是因为前者管“谁能加入、谁有权限”，后者管“保存和查找什么”；两者使用同一服务和数据库，通过访问密钥确定数据范围。</li>
-        <li><strong>Documents</strong>：上传、解析并搜索当前密钥范围内的文档集。</li>
-        <li><strong>Assistant</strong>：通过 agents-memory `/agent` 直接提问；目前按连接密钥的空间工作。</li>
-        <li><strong>Agent links</strong>：发现和调用其它 A2A Agent。这用于 Agent 间通信，不是创建工作流。</li>
-        <li><strong>Prompt templates</strong>：创建个人或团队提示词模板；团队模板按当前团队密钥的范围读写。</li>
-      </ul>
-      <p>尚未为这些流程录制逐屏视频；工作台内的字段和功能说明与本指南先提供操作指引。</p>
     </section>
     <section class="card">
       <h2>几个常见词</h2>
@@ -85,6 +59,7 @@
       <section class="card">
         <h1>Start with a Workspace</h1>
         <p>Choose Personal or a team in agents-memory, then use the native RAGFlow interface. agents-memory controls membership and access; team members do not need a separate RAGFlow login.</p>
+        <p>Use an MCP client, the <code>am</code> CLI or the Skill for investigations, memory and annotations.</p>
       </section>
       <section class="card">
         <h2>Common tasks</h2>

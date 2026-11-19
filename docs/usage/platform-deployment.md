@@ -1,7 +1,7 @@
 # Platform foundation deployment
 
 Execution plan: [deep-test execution](../plans/2026-10-13-deep-test-execution.md).
-This deploys the platform API, investigation workbench and private Postgres.
+This deploys the platform API, the Workbench workspace chooser and private Postgres.
 It does not deploy or certify the entire RAGFlow feature set. Current release
 acceptance remains incomplete; do not call this a full-stack release.
 
@@ -134,16 +134,16 @@ operator aliases and body-supplied credentials are rejected. Keys remain in tab
 memory, not localStorage. JSON request size is bounded to 16 MiB, and the
 browser file chooser accepts at most 10 MiB.
 
-The current workbench provides investigation, findings, ruled-out directions,
-provenance, general memory, corpus tools and team discovery, plus team creation,
-membership/invitation management, key management, retention-policy forms, and an
-optional Agents section for configured A2A peers. A2A peer URLs, per-caller
-credentials, allowed actions, and allowed user/team scopes are supplied to the
-platform through the private `AM_A2A_WEB_PEERS_JSON` environment variable. Use
-HTTPS for remote peers; plain HTTP is accepted only for loopback test agents.
-Peer credentials stay server-side. The authenticated Workbench shows the peer's
-skill list, executes allowlisted calls, and displays the request/trace IDs and
-peer result. For example, the private env file can contain:
+The Workbench is the workspace chooser: it lists workspaces, shows team members
+(owners add by account ID or remove) and creates teams. It has no tool console;
+task screens arrive in 0.2.0. Investigations, memory, corpus and annotations are
+used through MCP, the `am` CLI or the Skill.
+
+A2A is configured for the HTTP API only; the Workbench has no A2A screen. A2A
+peer URLs, per-caller credentials, allowed actions, and allowed user/team scopes
+are supplied to the platform through the private `AM_A2A_WEB_PEERS_JSON`
+environment variable. Use HTTPS for remote peers; plain HTTP is accepted only for
+loopback test agents. Peer credentials stay server-side. For example, the private env file can contain:
 
 ```json
 [
@@ -163,8 +163,7 @@ peer result. For example, the private env file can contain:
 The A2A peer must recognize the configured `A2A_WEB_CALLER_ID` (default
 `agent_web`) and permit its key and actions in its own inbound ACL. Calls that
 the peer rejects as unauthorized or forbidden are shown as failed results with
-their peer HTTP status and trace ID; peer response bodies and credentials are
-not copied into the UI.
+their peer HTTP status and trace ID; peer credentials are never returned.
 
 A private same-origin gateway serves the built RAGFlow frontend and the workbench;
 complete account UX, cross-plane identity/ACL integration and release tests remain
