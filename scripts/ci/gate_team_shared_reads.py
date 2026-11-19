@@ -10,8 +10,8 @@ NOT_FOUND, the owner override forget succeeds and lands the audited
 to `(<team>, 'memory')` in `scope_datasets` holds every projection (run=DONE)
 and the documents dataset holds none, `forget`/`redact_quote` purge the
 semantic index, redacted quotes
-are suppressed for teammate reads, and a removed member's team key dies with a
-closed NOT_FOUND envelope. A green run leaves ZERO residue: every seeded row
+are suppressed for teammate reads, and a removed member's team key is revoked
+with the membership, so it dies with UNAUTHORIZED. A green run leaves ZERO residue: every seeded row
 (team tables, keys, events, and the RAGFlow datasets) is wiped in FK-safe
 order and the residue line below proves it.
 
@@ -158,6 +158,9 @@ personal_key_a = team_key_a = team_key_b = None
 try:
     rc, out = cli("teams", "create", "--local", "--name", "M2 Gate", "--created-by", a)
     team_id = out["team"]
+    with engine.begin() as c:  # add-member needs an account (0014)
+        c.execute(sa.text("INSERT INTO agents_memory.accounts (user_id) VALUES (:u) "
+                          "ON CONFLICT DO NOTHING"), {"u": b})
     cli("teams", "add-member", team_id, "--user", b, "--created-by", a, "--local")
     _, out = cli("keys", "mint", "--local", "--identity", a, "--team", team_id)
     team_key_a = out["api_key"]
@@ -311,11 +314,11 @@ try:
         check("redacted quote suppressed for teammate reads",
               "alpha quote text" not in json.dumps(r))
 
-    # 7) Removed member -> NOT_FOUND (post-M2 code)
+    # 7) Removed member: remove_member revokes their team keys (0011) -> UNAUTHORIZED
     cli("teams", "remove-member", team_id, "--user", b, "--removed-by", a, "--local")
     r = tools["recall_investigation"](inv_id, api_key=team_key_b)
-    check("removed member recall_investigation -> NOT_FOUND",
-          isinstance(r, dict) and r.get("error", {}).get("code") == "NOT_FOUND")
+    check("removed member recall_investigation -> UNAUTHORIZED (key revoked)",
+          isinstance(r, dict) and r.get("error", {}).get("code") == "UNAUTHORIZED")
 
 finally:
     bound_ids: list[str] = []
@@ -350,12 +353,17 @@ finally:
             _wipe_team_glue(c, team_id)
             c.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"),
                       {"t": team_id})
+        c.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:u)"),
+                  {"u": [a, b]})
     with engine.connect() as c:
         n = c.execute(sa.text(
             "SELECT count(*) FROM agents_memory.teams WHERE tenant = :t"),
             {"t": team_id or ""}).scalar_one()
         k = c.execute(sa.text(
             "SELECT count(*) FROM agents_memory.api_keys WHERE sub = ANY(:u)"),
+            {"u": [a, b]}).scalar_one()
+        acc = c.execute(sa.text(
+            "SELECT count(*) FROM agents_memory.accounts WHERE user_id = ANY(:u)"),
             {"u": [a, b]}).scalar_one()
         e = 0
         if c.execute(sa.text(
@@ -366,7 +374,7 @@ finally:
                 "WHERE tenant = :t"),
                 {"t": team_id or ""}).scalar_one()
         bound_left = scope_dataset_residue(c, [t for t in (team_id, a, b) if t], bound_ids)
-    residue = {"teams": n, "keys": k, "membership_events": e, **bound_left}
+    residue = {"teams": n, "keys": k, "accounts": acc, "membership_events": e, **bound_left}
     print(f"{GATE} RESIDUE: " + json.dumps(residue, sort_keys=True))
     check("cleanup residue = 0 (db + bound ragflow datasets)",
           all(v == 0 for v in residue.values()), json.dumps(residue, sort_keys=True))
