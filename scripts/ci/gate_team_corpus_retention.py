@@ -177,41 +177,26 @@ def _wait_phrase(team_key: str, phrase: str, nonce: str, *, expect: bool) -> boo
     return False
 
 
-def _workbench_verify_post_purge(team_key: str, nonce: str) -> dict[str, bool | int]:
-    """Use the real Workbench UI to verify post-purge corpus search."""
-    from playwright.sync_api import sync_playwright
+def _gateway_verify_post_purge(
+    personal_key: str, team_id: str, ds_id: str, doc_id: str
+) -> dict[str, bool | int]:
+    """Post-purge human-surface check through the Web gateway (the Workbench tool
+    console that used to run a corpus search was removed): a workbench session for
+    the team (entered with the owner's personal key) lists the team dataset
+    without the purged document."""
+    import httpx
 
-    base = os.environ.get("WORKBENCH_BASE_URL", "http://127.0.0.1:18080").rstrip("/")
-    chrome = os.environ.get("RAGFLOW_BROWSER_PATH", "/usr/bin/google-chrome")
-    checks: dict[str, bool | int] = {}
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path=chrome, headless=True, args=["--no-sandbox"]
+    base = os.environ.get("GATEWAY_BASE_URL", "http://127.0.0.1:18081").rstrip("/")
+    with httpx.Client(base_url=base, timeout=60) as c:
+        r = c.post(
+            "/workbench/session", json={"workspace_id": team_id},
+            headers={"Authorization": f"Bearer {personal_key}", "Origin": base},
         )
-        page = browser.new_page()
-        page_errors: list[str] = []
-        page.on("pageerror", lambda error: page_errors.append(type(error).__name__))
-        page.goto(f"{base}/workbench", wait_until="domcontentloaded", timeout=60_000)
-        page.locator("#access-key").fill(team_key)
-        page.get_by_role("button", name="Connect").click()
-        page.locator("#workspace").wait_for(state="visible", timeout=20_000)
-
-        page.get_by_role("button", name="Documents").click()
-        page.get_by_role("button", name="Search documents").click()
-        page.locator('[name="query"]').fill(f"{PHRASE_A} {nonce}")
-        page.get_by_role("button", name="Run").click()
-        page.get_by_text("Completed.", exact=True).wait_for(timeout=90_000)
-        result_text = page.locator("#result").inner_text()
-        result_items = page.locator("#result ul li").all_inner_texts()
-        checks["expired_marker_absent_from_workbench_search"] = all(
-            PHRASE_A not in item for item in result_items
-        )
-        checks["search_results_were_empty"] = (
-            not result_items and "No records found." in result_text
-        )
-        checks["page_errors"] = len(page_errors)
-        browser.close()
-    return checks
+        docs = c.get(f"/api/v1/datasets/{ds_id}/documents", params={"page": 1, "page_size": 100})
+        body = docs.json() if docs.status_code == 200 else {}
+    names = [d.get("id") for d in (body.get("data") or {}).get("docs", [])]
+    return {"session": r.status_code, "list": docs.status_code, "code": body.get("code", -1),
+            "purged_doc_absent": doc_id not in names}
 
 
 GATE_CTX: H.Ctx  # set in main(); module-level so async helpers can check()
@@ -231,13 +216,14 @@ def main() -> int:
     nonce = ctx.nonce
     print(f"{GATE}: nonce={nonce}")
 
-    team_id = team_nopolicy = team_key = owner_sub = None
+    team_id = team_nopolicy = team_key = owner_sub = owner_key = None
     doc_a_id = ds_id = ""
     aborted = False
 
     try:
         # --- personas + teams via the documented bootstrap (CLI only) -------
-        owner_sub, team_key = H.mint_personal(ctx, "t2gate")
+        owner_sub, owner_key = H.mint_personal(ctx, "t2gate")
+        team_key = owner_key
         rc, out, err = H.cli(
             "teams", "create", "--local", "--name", f"T2Gate-{nonce}",
             "--created-by", owner_sub, "--json",
@@ -373,13 +359,11 @@ def main() -> int:
             json.dumps(summaries)[:300],
         )
 
-        # --- the required post-purge browser leg ----------------------------
-        ui_checks = _workbench_verify_post_purge(team_key, nonce)
+        # --- post-purge human-surface leg (Web gateway session) --------------
+        ui_checks = _gateway_verify_post_purge(owner_key, team_id, ds_id, doc_a_id)
         H.check(
-            ctx, "Workbench search does not return the purged unique corpus marker",
-            ui_checks.get("expired_marker_absent_from_workbench_search") is True
-            and ui_checks.get("search_results_were_empty") is True
-            and ui_checks.get("page_errors") == 0,
+            ctx, "gateway session lists the team dataset without the purged document",
+            ui_checks == {"session": 200, "list": 200, "code": 0, "purged_doc_absent": True},
             json.dumps(ui_checks),
         )
 
