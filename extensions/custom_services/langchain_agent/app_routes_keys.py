@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
-from extensions.memory import keymint, teams
+from extensions.memory import accounts, keymint, teams
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 logger = logging.getLogger("langchain_agent.app")
@@ -126,6 +126,8 @@ def create_router(*, engine, personal_identity) -> APIRouter:
             raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL)
         except keymint.KeyLimitExceeded as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except accounts.AccountDisabled as exc:
+            raise HTTPException(status_code=403, detail="account disabled") from exc
         except RuntimeError as exc:
             # DSN misconfiguration surfaced as a clean 500 envelope.
             logger.error("provision-key: DSN not configured: %s", exc)

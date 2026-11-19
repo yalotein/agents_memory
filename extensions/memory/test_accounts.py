@@ -90,6 +90,9 @@ def test_disable_revokes_sessions_and_keys(conn):
     with pytest.raises(accounts.AccountDisabled):
         accounts.authenticate(conn, "d@example.com", PW)
     assert accounts.exists(conn, u["user_id"]) is False
+    # A still-valid legacy JWT for the same sub must not re-mint access.
+    with pytest.raises(accounts.AccountDisabled):
+        keymint.mint_key(conn, sub=u["user_id"], tenant=u["user_id"], user=u["user_id"])
     with pytest.raises(accounts.AccountNotFound):
         accounts.disable(conn, "no-such-user")
 

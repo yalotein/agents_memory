@@ -56,7 +56,8 @@ def mint_key(
     ('team'); the 0005 trigger enforces the matching membership for team keys.
 
     Raises ``KeyLimitExceeded`` if the caller already has
-    :data:`MAX_ACTIVE_KEYS_PER_SUB` active keys across both origins.
+    :data:`MAX_ACTIVE_KEYS_PER_SUB` active keys across both origins, and
+    ``accounts.AccountDisabled`` for a disabled account.
     """
     active_count = conn.execute(
         text(
@@ -76,6 +77,8 @@ def mint_key(
 
     # Every key holder has an account row (the invariant the 0014 backfill establishes).
     accounts.ensure_pending(conn, user)
+    if not accounts.exists(conn, user):  # disabled: a still-valid legacy JWT must not re-mint
+        raise accounts.AccountDisabled()
     plaintext, key_hash = generate_key("sk_am_")
     label_value = label or (agent_id if agent_id else None)
     key_id = str(uuid.uuid4())

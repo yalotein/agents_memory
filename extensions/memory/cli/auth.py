@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .. import keymint, teams
+from .. import accounts, keymint, teams
 from .._dsn import APP_DSN_ENV
 from ..errors import MemoryError, MemoryErrorCode
 from ..server import API_KEY_ENV
@@ -211,6 +211,8 @@ def _cmd_keys_mint(args: argparse.Namespace) -> int:
         except keymint.KeyLimitExceeded as exc:
             # Same cap the /provision-key endpoint enforces (409 there).
             raise MemoryError(message=str(exc), code=MemoryErrorCode.CONFLICT) from exc
+        except accounts.AccountDisabled as exc:
+            raise MemoryError(message="account disabled", code=MemoryErrorCode.UNAUTHORIZED) from exc
 
     if args.json:
         body: dict[str, Any] = {
