@@ -35,7 +35,7 @@ def read_secrets_env(key: str) -> str | None:
             continue
         name, _, value = line.partition("=")
         if name.strip() == key:
-            return value.strip()
+            return value.strip().strip("'\"")  # secrets.env may quote values
     return None
 
 

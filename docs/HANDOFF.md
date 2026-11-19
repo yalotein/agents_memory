@@ -5,6 +5,24 @@ Pickup brief for a reader with **no conversation context**. Status history lives
 [`changelogs/`](changelogs/README.md); this file answers: what are we finishing,
 where are we now, what is next, and what does done look like.
 
+## Current state (2026-11-19). Read this first; the sections below are history up to 2026-10-03
+
+- **Release candidate under review:** branch `codex/agents-memory-release-2026-11-17` @ `0e8de3a`.
+  It is **not pilot-ready**. The review reproduced a cross-team leak: the gateway forwards
+  unscoped RAGFlow routes using the service key, so a removed member could read the service
+  token and download a team's files. It also reproduced HTTP routes that still accept a
+  removed member's team key, a dead Workbench tool panel, and red CI. See the
+  [review](review/2026-11-19-release-candidate-review/README.md) and the
+  [P0 issue](issues/2026-11-19-gateway-ragflow-passthrough.md).
+- **Next:** [rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
+  (14 phases, 127 tasks, 0.1.1 → 0.3.0). The owner answers its 10 pre-execution decisions,
+  then Phase 0 starts on a new branch `rescue/2026-11-19` cut from `0e8de3a`.
+- **Before any further use of a deployment that ran this branch,** rotate the RAGFlow
+  service API key (plan task P0-10).
+- **Local setup:** `secrets.env` uses the annotated
+  [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
+  OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
+
 ## What the team is trying to finish
 
 **Nothing — every planned arc is COMPLETE, RULED, and pushed to `origin/main` (HEAD

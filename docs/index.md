@@ -8,7 +8,7 @@ everything substantive lives in one of these folders.
 | [`architecture/`](architecture/README.md) | How the system **is** — overview, component status (real vs design-only), repository layout, testing & development | [`component-status.md`](architecture/component-status.md) |
 | [`usage/`](usage/README.md) | How to **use and operate** it — commands, install flows, integration, operator workflows | [`usage/README.md`](usage/README.md) |
 | [`plans/`](plans/README.md) | What we are **changing** — dated plans that double as execution logs; the task board | [`plans/README.md`](plans/README.md) |
-| [`review/`](review/) | Independent review reports — one folder per review, one file per aspect, `README.md` index | [`2026-09-04-codespace-review/`](review/2026-09-04-codespace-review/README.md) |
+| [`review/`](review/) | Independent review reports — one folder per review, one file per aspect, `README.md` index | [`2026-11-19-release-candidate-review/`](review/2026-11-19-release-candidate-review/README.md) |
 | [`issues/`](issues/README.md) | Concrete known problems and deferred work (incl. chunky-file modularity records) | [`issues/README.md`](issues/README.md) |
 | [`changelogs/`](changelogs/README.md) | Dated change records — one file per ordinary change, a folder per large change | [`changelogs/README.md`](changelogs/README.md) |
 | [`learning/`](learning/README.md) | Durable lessons learned | [`learning/README.md`](learning/README.md) |
