@@ -134,6 +134,7 @@ documents dataset. Run once per deployment, with `secrets.env` loaded:
    `"failures": 0`. A live projection is copied to the memory dataset before its documents copy
    is deleted; a projection of a forgotten or redacted event is deleted; user files are never
    touched. The exit code is 1 when `failures > 0` or `RAGFLOW_API_KEY` is not set.
+   A failed projection keeps its documents copy; rerun `--apply` until `failures` is 0.
 4. Restart the platform and the gateway, so no process holds a cached pre-move dataset.
 5. Rerun `--apply --json` and expect `"moved": 0` and `"deleted_stale": 0`.
 

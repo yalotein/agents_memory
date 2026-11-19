@@ -30,7 +30,7 @@ executes these splits. `wc -l` re-measured 2026-11-20 on `rescue/2026-11-19` (Ph
 | `extensions/memory/cli.py` | 1747 | **deleted** (1863 at 0e8de3a) | done: moved into the `cli/` package: `__init__.py` (125, `main` + re-exports), `__main__.py` (5), `tree.py` (435), `repo_verbs.py` (251), `auth.py` (410), `local.py` (359), `remote.py` (216), `printers.py` (178); `_local_store` now opens its connection through `_local_engine`, the only engine builder | P2-3 |
 | `extensions/custom_services/langchain_agent/rate_limit.py` | — | **382** (889 at 0e8de3a) | done: the dead `rate_limit`/`circuit_breaker` decorators and the demo `main` deleted; buckets moved to `rate_limit_buckets.py` (245), the breaker to `circuit_breaker.py` (187), both re-exported | P2-4 |
 | `extensions/custom_services/langchain_agent/tracing.py` | — | **411** (674 at 0e8de3a) | done: the dead `traced`/`span`/`async_span` helpers and the demo `main` deleted; `SpanKind`, `Span` and `TraceContext` moved to `tracing_models.py` (90), re-exported | P2-4 |
-| `extensions/memory/ragflow_index.py` | — | **975** | open | P3-1 |
+| `extensions/memory/ragflow_index.py` | — | **427** (975 at 0e8de3a) | done: SDK path deleted; documents ops in `ragflow_documents.py` (382), the no-op index in `ragflow_noop.py` (90) | P3-1 |
 | `extensions/claude-code-skills/memory/memory_client.py` | 1039 | **1126** | open | P4-11 |
 
 `extensions/memory/recall.py` (880 on 2026-10-03) is 217 lines now and no longer needs a split.

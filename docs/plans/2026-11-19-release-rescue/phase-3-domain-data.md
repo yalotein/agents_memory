@@ -93,7 +93,7 @@ $PY scripts/ci/gate_team_corpus_retention.py              # passes
     - `FakeHttpClient()`, with `.script(method, path, responses) -> FakeHttpClient`, `.on_call(method, path, fn) -> FakeHttpClient` (where `fn()` runs before the scripted response is returned), `.calls: list[tuple[str, str, dict]]`, and `get/post/put/request`.
   - MCP `search_corpus` keeps its result shape `{query, source: "ragflow_corpus", results: [{rank, source_ref, document_id, dataset_id, snippet, score}]}`. Memory projections are now filtered out of it.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/extensions/test_ragflow_index.py
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
@@ -116,19 +116,19 @@ def test_ragflow_modules_bounded():
     for p in Path(ragflow_index.__file__).parent.glob("ragflow_*.py"):
         assert len(p.read_text().splitlines()) <= 500, p.name
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/extensions/test_ragflow_index.py -k "single_httpx or instance_client or raises_on_transport or bounded"`. Expected:
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/extensions/test_ragflow_index.py -k "single_httpx or instance_client or raises_on_transport or bounded"`. Expected:
   - `AssertionError` (`_SDK_AVAILABLE` exists)
   - `IndexError` (module-level `_httpx.post` to `http://rf` degrades to `results: []`)
   - `DID NOT RAISE` (`search` swallows to `[]`)
   - `AssertionError: ragflow_index.py` (976 lines)
-- [ ] **Step 3: Implement.** Do the split and deletions under Files. Move code by symbol name and keep the logger name `extensions.memory.ragflow_index` in every new module. In the MCP tool:
+- [x] **Step 3: Implement.** Do the split and deletions under Files. Move code by symbol name and keep the logger name `extensions.memory.ragflow_index` in every new module. In the MCP tool:
   - Call `deps.index.search_corpus(ident.tenant, query, top_k=top_k)`.
   - A `degraded` result passes through as `{query, source, degraded, reason, results: []}`.
   - Otherwise map each hit `h` with index `i` to `{rank: i + 1, source_ref, document_id, dataset_id, snippet: h["content"][:400], score}`.
   - The `ragflow_sdk` wheel is installed by hand for the RAGFlow live tests only (`docs/usage/ragflow-live-tests.md`); the local gate has no SDK step (owner decision 4).
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_ragflow_index.py extensions/memory/test_server_corpus_binding.py extensions/memory/test_server_corpus_teams.py extensions/memory/test_repo_index.py tests/test_ragflow_mcp.py`. Expected: `0 failed`. `.venv/bin/ruff check extensions/memory tests/extensions` prints `All checks passed!`. `wc -l extensions/memory/ragflow_*.py` shows every file at 500 lines or fewer.
-- [ ] **Step 5: Live check.** Run `$SKILL search-corpus --workspace-id <team_id> --query "<phrase from an uploaded document>"`. Expected: `degraded` is absent, there is at least 1 result with a `source_ref`, and no result's `source_ref` matches `^[0-9a-f-]{36}\.txt$`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_index.py extensions/memory/ragflow_noop.py extensions/memory/ragflow_documents.py extensions/memory/_ragflow_test_fake.py extensions/memory/server_tools_documents.py extensions/memory/test_ragflow_index.py tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_server_corpus_binding.py extensions/memory/test_server_corpus_teams.py && git commit -m "refactor(memory): single httpx transport for RagflowIndex; split documents ops (CODE-07)"`
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_ragflow_index.py extensions/memory/test_server_corpus_binding.py extensions/memory/test_server_corpus_teams.py extensions/memory/test_repo_index.py tests/test_ragflow_mcp.py`. Expected: `0 failed`. `.venv/bin/ruff check extensions/memory tests/extensions` prints `All checks passed!`. `wc -l extensions/memory/ragflow_*.py` shows every file at 500 lines or fewer.
+- [x] **Step 5: Live check.** Run `$SKILL search-corpus --workspace-id <team_id> --query "<phrase from an uploaded document>"`. Expected: `degraded` is absent, there is at least 1 result with a `source_ref`, and no result's `source_ref` matches `^[0-9a-f-]{36}\.txt$`.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_index.py extensions/memory/ragflow_noop.py extensions/memory/ragflow_documents.py extensions/memory/_ragflow_test_fake.py extensions/memory/server_tools_documents.py extensions/memory/test_ragflow_index.py tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_server_corpus_binding.py extensions/memory/test_server_corpus_teams.py && git commit -m "refactor(memory): single httpx transport for RagflowIndex; split documents ops (CODE-07)"`
 
 ### Task P3-2: Bind each workspace to its RAGFlow dataset by id (0012)
 **Findings:** ARCH-03, SECU-03, FEAT-05   **Depends on:** P3-1, P2-3
@@ -170,7 +170,7 @@ def test_ragflow_modules_bounded():
   - `DocumentOps.delete_dataset(dataset_id: str) -> bool`
   - `list_corpus_documents(tenant) -> {"dataset_id", "documents": [{document_id, name, run, chunk_count, create_time, meta_fields}], "complete": bool} | None`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_repo_scope_datasets.py
 T = "team_" + "a" * 32
@@ -217,8 +217,8 @@ def test_unattached_index_fails_closed():
     assert RagflowIndex("k", "http://rf").ensure_dataset(T) is None
 def test_corpus_listing_reports_complete(repo): ... # total 3, page returns 3 docs -> complete True, meta_fields {}
 ```
-- [ ] **Step 2: Run it to verify it fails.** First apply the migrations to the QA database (0012 is missing). Then run `$PYTEST extensions/memory/test_repo_scope_datasets.py extensions/memory/test_migration_0012.py extensions/memory/test_ragflow_dataset_binding.py`. Expected: `FileNotFoundError` for `0012_scope_datasets.sql`, `AttributeError: 'MemoryRepo' object has no attribute 'bind_dataset'` and `AttributeError: 'RagflowIndex' object has no attribute 'attach_bindings'`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** First apply the migrations to the QA database (0012 is missing). Then run `$PYTEST extensions/memory/test_repo_scope_datasets.py extensions/memory/test_migration_0012.py extensions/memory/test_ragflow_dataset_binding.py`. Expected: `FileNotFoundError` for `0012_scope_datasets.sql`, `AttributeError: 'MemoryRepo' object has no attribute 'bind_dataset'` and `AttributeError: 'RagflowIndex' object has no attribute 'attach_bindings'`.
+- [x] **Step 3: Implement.**
   Migration (the DDL is the contract):
   ```sql
   -- No SQL backfill: SQL cannot reach RAGFlow. The first resolution of a scope does one
@@ -249,8 +249,8 @@ def test_corpus_listing_reports_complete(repo): ... # total 3, page returns 3 do
     - More than 1 row raises `RuntimeError("ambiguous")`. Any other error raises too.
   - `_create_dataset(name)` sends `POST /datasets {name, chunk_method, permission: "me"}` (the body the old `_ensure_dataset_httpx` sends) and returns the id. There is no `embedding_model`: the tenant's default model applies, and P10-4 sets each tenant's default model profile. It raises on a non-zero code.
   - `delete_dataset(ds)` sends `request("DELETE", "/datasets", json={"ids": [ds]})` and returns `True` on code 0. On any other result it logs and returns `False`.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command, then `$PYTEST tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_ragflow_index.py extensions/memory/test_retention_corpus.py extensions/memory/test_server_corpus_binding.py extensions/memory/test_server_corpus_teams.py extensions/memory/test_cli.py tests/test_ragflow_mcp.py tests/test_migrate_packaging.py`. Expected: `0 failed`, and `test_migrate_packaging` passes the contiguity check with 0012. Ruff is clean.
-- [ ] **Step 5: Live check.**
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command, then `$PYTEST tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_ragflow_index.py extensions/memory/test_retention_corpus.py extensions/memory/test_server_corpus_binding.py extensions/memory/test_server_corpus_teams.py extensions/memory/test_cli.py tests/test_ragflow_mcp.py tests/test_migrate_packaging.py`. Expected: `0 failed`, and `test_migrate_packaging` passes the contiguity check with 0012. Ruff is clean.
+- [x] **Step 5: Live check.**
   ```bash
   AGENTS_MEMORY_MIGRATE_DSN=<migrate dsn> $PY -m extensions.memory.migrate     # applies 0012
   $SKILL corpus-documents --workspace-id <team_id>                              # binds; note dataset_id
@@ -262,7 +262,7 @@ def test_corpus_listing_reports_complete(repo): ... # total 3, page returns 3 do
   curl -s -H "Authorization: Bearer $RAGFLOW_API_KEY" "http://127.0.0.1:9380/api/v1/datasets?name=agent-memory::<team_id>"
   #   no new dataset under the old name
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0012_scope_datasets.sql extensions/memory/migrations/rollback/0011_revoke_removed_member_keys.down.sql extensions/memory/migrations/rollback/0012_scope_datasets.down.sql extensions/memory/migrations/README.md pyproject.toml tests/test_migrate_packaging.py extensions/memory/scope_datasets.py extensions/memory/repo_documents.py extensions/memory/repo_base.py extensions/memory/ragflow_index.py extensions/memory/ragflow_documents.py extensions/custom_services/langchain_agent/app_routes_teams.py extensions/memory/cli/local.py scripts/ci/gate_team_corpus_retention.py scripts/ci/run_workbench_model_session_e2e.py tests/extensions/test_ragflow_index_live.py extensions/memory/test_migration_0012.py extensions/memory/test_repo_scope_datasets.py extensions/memory/test_ragflow_dataset_binding.py docs/architecture/memory-and-persistence.md docs/architecture/component-status.md && git commit -m "fix(memory): resolve workspace datasets by stored id, not mutable name (ARCH-03, SECU-03, FEAT-05)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/migrations/0012_scope_datasets.sql extensions/memory/migrations/rollback/0011_revoke_removed_member_keys.down.sql extensions/memory/migrations/rollback/0012_scope_datasets.down.sql extensions/memory/migrations/README.md pyproject.toml tests/test_migrate_packaging.py extensions/memory/scope_datasets.py extensions/memory/repo_documents.py extensions/memory/repo_base.py extensions/memory/ragflow_index.py extensions/memory/ragflow_documents.py extensions/custom_services/langchain_agent/app_routes_teams.py extensions/memory/cli/local.py scripts/ci/gate_team_corpus_retention.py scripts/ci/run_workbench_model_session_e2e.py tests/extensions/test_ragflow_index_live.py extensions/memory/test_migration_0012.py extensions/memory/test_repo_scope_datasets.py extensions/memory/test_ragflow_dataset_binding.py docs/architecture/memory-and-persistence.md docs/architecture/component-status.md && git commit -m "fix(memory): resolve workspace datasets by stored id, not mutable name (ARCH-03, SECU-03, FEAT-05)"`
 
 ### Task P3-3: Hidden memory dataset per workspace and one-shot projection move
 **Findings:** ARCH-05, FEAT-09   **Depends on:** P3-2
@@ -295,7 +295,7 @@ def test_corpus_listing_reports_complete(repo): ... # total 3, page returns 3 do
   - Dataset naming: memory datasets are named `agent-memory::<scope>::memory`, and nothing reads that name back.
   - The gateway needs no code change. It pins the dataset that `corpus_documents` returns, which is the documents purpose.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_ragflow_dataset_binding.py
 def test_upsert_memory_targets_memory_dataset(repo):
@@ -340,8 +340,8 @@ def test_squatted_legacy_name_is_not_bound_on_upgrade(conn):
     assert _bound(conn, TEAM3) is None and _bound(conn, TEAM) == "ds-legacy"
     assert index.upserts == [] and index.deleted == [] and s["moved"] == 0
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_move_projections.py extensions/memory/test_ragflow_dataset_binding.py -k "memory or legacy or move or dry or upsert_failure or annotations or squatted"`. Expected: `ModuleNotFoundError: extensions.memory.move_projections`, and uploads that land on `ds-doc`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_move_projections.py extensions/memory/test_ragflow_dataset_binding.py -k "memory or legacy or move or dry or upsert_failure or annotations or squatted"`. Expected: `ModuleNotFoundError: extensions.memory.move_projections`, and uploads that land on `ds-doc`.
+- [x] **Step 3: Implement.**
   Scopes are `SELECT tenant FROM agents_memory.teams UNION SELECT tenant FROM agents_memory.api_keys UNION SELECT DISTINCT tenant FROM agents_memory.memories UNION SELECT DISTINCT tenant FROM agents_memory.document_annotations`. For each scope:
   - Run `ds = index.find_dataset(scope, bind=apply)`. A legacy hit already bound to another scope is squatted, so `find_dataset` returns `None` for it (the P3-2 rule) and the scope's documents are never touched.
   - If `ds` is `None` and the scope has annotations, append the scope to `unbound_with_annotations`.
@@ -361,8 +361,8 @@ def test_squatted_legacy_name_is_not_bound_on_upgrade(conn):
   - A candidate that is not live is deleted only.
   - The dry run counts the same work and calls no write method.
   - `main` builds the engine from `AGENTS_MEMORY_DSN` and the index with `RagflowIndex.from_env(bindings=MemoryRepo(engine))`. With a no-op index it prints `RAGFLOW_API_KEY is not set` and returns 1. Human output is one EN line of counts. `--json` prints the dict.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_move_projections.py extensions/memory/test_ragflow_dataset_binding.py extensions/memory/test_ragflow_index.py tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_repo_index.py extensions/memory/test_server_forget_purge.py extensions/memory/test_retention.py`. Expected: `0 failed`. Ruff is clean and `wc -l extensions/memory/ragflow_*.py extensions/memory/move_projections.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check.**
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_move_projections.py extensions/memory/test_ragflow_dataset_binding.py extensions/memory/test_ragflow_index.py tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_repo_index.py extensions/memory/test_server_forget_purge.py extensions/memory/test_retention.py`. Expected: `0 failed`. Ruff is clean and `wc -l extensions/memory/ragflow_*.py extensions/memory/move_projections.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check.**
   ```bash
   $PY -m extensions.memory.move_projections --json            # dry run; scope_datasets row count unchanged
   $PY -m extensions.memory.move_projections --apply --json    # "failures": 0
@@ -375,7 +375,7 @@ def test_squatted_legacy_name_is_not_bound_on_upgrade(conn):
   $SKILL search-memory --workspace-id <team_id> --query probe                            # finds it
   $PY scripts/ci/gate_team_shared_reads.py                                               # passes, residue 0
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_index.py extensions/memory/ragflow_documents.py extensions/memory/move_projections.py extensions/memory/test_move_projections.py extensions/memory/test_ragflow_dataset_binding.py scripts/ci/gate_team_shared_reads.py scripts/ci/gate_team_corpus.py scripts/ci/gate_four_surface_matrix.py scripts/ci/smoke_live_stdio.py scripts/ci/realuser/harness.py docs/usage/operations.md docs/architecture/overview.md docs/architecture/memory-and-persistence.md && git commit -m "fix(memory): project memories into a hidden per-workspace dataset; move legacy projections (ARCH-05, FEAT-09)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_index.py extensions/memory/ragflow_documents.py extensions/memory/move_projections.py extensions/memory/test_move_projections.py extensions/memory/test_ragflow_dataset_binding.py scripts/ci/gate_team_shared_reads.py scripts/ci/gate_team_corpus.py scripts/ci/gate_four_surface_matrix.py scripts/ci/smoke_live_stdio.py scripts/ci/realuser/harness.py docs/usage/operations.md docs/architecture/overview.md docs/architecture/memory-and-persistence.md && git commit -m "fix(memory): project memories into a hidden per-workspace dataset; move legacy projections (ARCH-05, FEAT-09)"`
 
 ### Task P3-4: Annotations read and delete from Postgres only; verify documents on create
 **Findings:** CRIT-05   **Depends on:** P3-2
@@ -413,7 +413,7 @@ def test_squatted_legacy_name_is_not_bound_on_upgrade(conn):
   - `DocumentOps.document_exists(dataset_id: str, document_id: str) -> bool | None`, plus `_NoOpRagflowIndex.document_exists -> None`
   - MCP `list_annotations(document_id=None, dataset_id=None, limit=100, ...)`, which RAGFlow can never degrade
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_server_annotations.py  (team-key fixture from _server_test_support; stub index records calls)
 def test_list_works_when_ragflow_down(team_key, conn, repo):
@@ -430,13 +430,13 @@ def test_delete_needs_no_index(...): ...                # tools built with _NoOp
 # tests/extensions/test_ragflow_index_corpus.py
 def test_document_exists_tristate(): ...                # code 0 docs -> True; docs [] -> False; 503 -> None
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_server_annotations.py tests/extensions/test_ragflow_index_corpus.py -k "list_ or create_ or delete_needs or tristate"`. Expected: the list tests get `degraded`/`ragflow_dataset_unavailable`, `list_annotations()` without a document raises `TypeError: missing ... 'document_id'`, and `AttributeError: ... 'document_exists'`.
-- [ ] **Step 3: Implement** as listed. Annotations are scoped by `tenant` only, and the visibility predicate `visibility = 'team' OR author_user_id = :user` is unchanged.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_server_annotations.py extensions/memory/test_annotations.py extensions/memory/test_server_membership_gate.py tests/extensions/test_ragflow_index_corpus.py extensions/claude-code-skills/memory/test_memory_skill.py`. Expected: `0 failed`. Ruff is clean.
-- [ ] **Step 5: Live check.**
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_server_annotations.py tests/extensions/test_ragflow_index_corpus.py -k "list_ or create_ or delete_needs or tristate"`. Expected: the list tests get `degraded`/`ragflow_dataset_unavailable`, `list_annotations()` without a document raises `TypeError: missing ... 'document_id'`, and `AttributeError: ... 'document_exists'`.
+- [x] **Step 3: Implement** as listed. Annotations are scoped by `tenant` only, and the visibility predicate `visibility = 'team' OR author_user_id = :user` is unchanged.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_server_annotations.py extensions/memory/test_annotations.py extensions/memory/test_server_membership_gate.py tests/extensions/test_ragflow_index_corpus.py extensions/claude-code-skills/memory/test_memory_skill.py`. Expected: `0 failed`. Ruff is clean.
+- [x] **Step 5: Live check.**
   - Stop native RAGFlow (`bash scripts/stop_all.sh --with-ragflow`, then restart the platform only with `bash scripts/start_all.sh`). Then `$SKILL annotation-list --workspace-id <team_id> --document-id <doc_id>` lists the rows with `degraded` absent. `$SKILL annotation-create --workspace-id <team_id> --document-id <doc_id> --body x` returns `degraded: true`, and `psql "$AGENTS_MEMORY_DSN" -Atc "select count(*) from agents_memory.document_annotations where tenant='<team_id>'"` is unchanged.
   - Start RAGFlow again. `$SKILL annotation-create --workspace-id <team_id> --document-id does-not-exist --body x` returns error code `NOT_FOUND`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/annotations.py extensions/memory/server_tools_annotations.py extensions/memory/ragflow_documents.py extensions/memory/ragflow_noop.py extensions/memory/test_server_annotations.py extensions/memory/test_annotations.py extensions/memory/test_server_membership_gate.py tests/extensions/test_ragflow_index_corpus.py docs/usage/workspaces-and-annotations.md && git commit -m "fix(memory): annotations read and delete without RAGFlow; verify the document on create (CRIT-05)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/annotations.py extensions/memory/server_tools_annotations.py extensions/memory/ragflow_documents.py extensions/memory/ragflow_noop.py extensions/memory/test_server_annotations.py extensions/memory/test_annotations.py extensions/memory/test_server_membership_gate.py tests/extensions/test_ragflow_index_corpus.py docs/usage/workspaces-and-annotations.md && git commit -m "fix(memory): annotations read and delete without RAGFlow; verify the document on create (CRIT-05)"`
 
 ### Task P3-5: One moderation rule for destructive actions
 **Findings:** IX-MCP-09, IX-DOMA-04   **Depends on:** P3-4, P2-1
@@ -475,7 +475,7 @@ def test_document_exists_tristate(): ...                # code 0 docs -> True; d
   - `forget_memory(...)` gains `deleted` and `already_deleted`. `redact_claim_content(...)` gains the same two keys.
   - New ledger verbs: `annotations.VERB_ANNOTATION_DELETED = "annotation_deleted"`, `VERB_ANNOTATION_DELETED_OWNER_OVERRIDE = "annotation_deleted_owner_override"`, `prompt_templates.VERB_TEMPLATE_DELETED = "prompt_template_deleted"`, `VERB_TEMPLATE_DELETED_OWNER_OVERRIDE = "prompt_template_deleted_owner_override"` and `VERB_TEMPLATE_UPDATED_OWNER_OVERRIDE = "prompt_template_updated_owner_override"`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_annotations_moderation.py  (real Postgres; owner, member and stranger in one team)
 def test_owner_deletes_member_team_annotation_audited(conn):
@@ -494,15 +494,15 @@ def test_demoted_owner_is_refused(conn): ...      # change_role(owner -> member)
 def test_template_owner_override_audited(conn): ...   # delete_template(owner, member's team template)
 def test_forget_and_redact_report_already_deleted(repo): ...  # second call -> already_deleted True, deleted False
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_annotations_moderation.py`. Expected: `MemoryError NOT_FOUND` for the owner delete, and `KeyError: 'already_deleted'`.
-- [ ] **Step 3: Implement** as listed. All checks and writes happen on the caller's connection, inside one transaction.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_annotations_moderation.py extensions/memory/test_annotations.py extensions/memory/test_server_annotations.py extensions/memory/test_server_memory_tools.py extensions/memory/test_server_forget_purge.py extensions/memory/test_repo_provenance.py extensions/memory/test_migration_0009.py extensions/memory/test_prompt_templates_cli.py extensions/custom_services/langchain_agent/test_prompt_templates_api.py`. Expected: `0 failed`. Ruff is clean.
-- [ ] **Step 5: Live check.** Use two keys in one team, `$OWNER_KEY` and `$MEMBER_KEY`, both personal keys used with `--workspace-id <team_id>`:
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_annotations_moderation.py`. Expected: `MemoryError NOT_FOUND` for the owner delete, and `KeyError: 'already_deleted'`.
+- [x] **Step 3: Implement** as listed. All checks and writes happen on the caller's connection, inside one transaction.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_annotations_moderation.py extensions/memory/test_annotations.py extensions/memory/test_server_annotations.py extensions/memory/test_server_memory_tools.py extensions/memory/test_server_forget_purge.py extensions/memory/test_repo_provenance.py extensions/memory/test_migration_0009.py extensions/memory/test_prompt_templates_cli.py extensions/custom_services/langchain_agent/test_prompt_templates_api.py`. Expected: `0 failed`. Ruff is clean.
+- [x] **Step 5: Live check.** Use two keys in one team, `$OWNER_KEY` and `$MEMBER_KEY`, both personal keys used with `--workspace-id <team_id>`:
   1. The member creates a team annotation.
   2. `AGENTS_MEMORY_API_KEY=$OWNER_KEY $SKILL annotation-delete --workspace-id <team_id> --annotation-id <id>` returns `owner_override: true`.
   3. Repeating it returns `already_deleted: true`.
   4. `psql "$AGENTS_MEMORY_DSN" -Atc "select verb from agents_memory.investigation_events where tenant='<team_id>' and verb like '%owner_override'"` lists `annotation_deleted_owner_override`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/annotations.py extensions/memory/prompt_templates.py extensions/memory/repo_memories.py extensions/memory/repo_redact.py extensions/memory/server_tools_annotations.py extensions/memory/server_tools_workspaces.py extensions/memory/server_tools_memory.py extensions/memory/server_tools_investigations.py extensions/memory/test_annotations_moderation.py extensions/memory/test_annotations.py && git commit -m "feat(memory): one moderation rule; idempotent audited deletes (IX-MCP-09, IX-DOMA-04)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/annotations.py extensions/memory/prompt_templates.py extensions/memory/repo_memories.py extensions/memory/repo_redact.py extensions/memory/server_tools_annotations.py extensions/memory/server_tools_workspaces.py extensions/memory/server_tools_memory.py extensions/memory/server_tools_investigations.py extensions/memory/test_annotations_moderation.py extensions/memory/test_annotations.py && git commit -m "feat(memory): one moderation rule; idempotent audited deletes (IX-MCP-09, IX-DOMA-04)"`
 
 ### Task P3-6: Membership lifecycle: leave, transfer, invite expiry, revoke reason (0013)
 **Findings:** IX-DOMA-03   **Depends on:** P0-9, P3-2
@@ -538,7 +538,7 @@ def test_forget_and_redact_report_already_deleted(repo): ...  # second call -> a
     - `MembershipNotFoundError` if `to_user` is not a member
     - `ValidationError` if `to_user == from_user`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_team_lifecycle.py
 def test_member_can_leave_and_team_keys_are_revoked(conn):
@@ -566,8 +566,8 @@ def test_columns_and_checks(conn): ...             # revoked_reason 'bogus' -> I
 def test_pending_invites_backfilled(migrate_conn): ...  # a pre-0013 row gets expires_at = created_at + 14 days
 def test_reapply_is_noop(migrate_conn): ...
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_migration_0013.py`. Expected: `FileNotFoundError` for 0013, `ModuleNotFoundError: extensions.memory.team_lifecycle` and `AttributeError: OwnerRequiredError`.
-- [ ] **Step 3: Implement.** Migration:
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_migration_0013.py`. Expected: `FileNotFoundError` for 0013, `ModuleNotFoundError: extensions.memory.team_lifecycle` and `AttributeError: OwnerRequiredError`.
+- [x] **Step 3: Implement.** Migration:
   ```sql
   ALTER TABLE agents_memory.api_keys ADD COLUMN IF NOT EXISTS revoked_reason text;
   ALTER TABLE agents_memory.api_keys DROP CONSTRAINT IF EXISTS api_keys_revoked_reason_chk;
@@ -592,9 +592,9 @@ def test_reapply_is_noop(migrate_conn): ...
     3. Run the role checks listed under Interfaces.
     4. `_set_actor(conn, from_user)`.
     5. Run `UPDATE ... role='owner'` for `to_user`, then `role='member'` for `from_user`.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_migration_0013.py extensions/memory/test_teams.py extensions/memory/test_teams_invites.py extensions/memory/test_keymint.py tests/test_migrate_packaging.py`. Then run `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, with 0013 applied on the throwaway Postgres. `wc -l extensions/memory/team*.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check.** Run `AGENTS_MEMORY_MIGRATE_DSN=<migrate dsn> $PY -m extensions.memory.migrate --status | tail -1`. Expected: `[applied] 0013_membership_lifecycle.sql`. Then `psql "$AGENTS_MEMORY_DSN" -c '\d agents_memory.team_invites'` shows `expires_at ... not null default (now() + '14 days'::interval)`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0013_membership_lifecycle.sql extensions/memory/migrations/rollback/0013_membership_lifecycle.down.sql tests/test_migrate_packaging.py extensions/memory/migrations/README.md extensions/memory/teams.py extensions/memory/team_invites.py extensions/memory/team_lifecycle.py extensions/memory/keymint.py extensions/memory/test_migration_0013.py extensions/memory/test_team_lifecycle.py && git commit -m "feat(teams): leave, transfer, invite expiry and key revoke reason (migration 0013, IX-DOMA-03)"`
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_migration_0013.py extensions/memory/test_teams.py extensions/memory/test_teams_invites.py extensions/memory/test_keymint.py tests/test_migrate_packaging.py`. Then run `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, with 0013 applied on the throwaway Postgres. `wc -l extensions/memory/team*.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check.** Run `AGENTS_MEMORY_MIGRATE_DSN=<migrate dsn> $PY -m extensions.memory.migrate --status | tail -1`. Expected: `[applied] 0013_membership_lifecycle.sql`. Then `psql "$AGENTS_MEMORY_DSN" -c '\d agents_memory.team_invites'` shows `expires_at ... not null default (now() + '14 days'::interval)`.
+- [x] **Step 6: Commit.** `git add extensions/memory/migrations/0013_membership_lifecycle.sql extensions/memory/migrations/rollback/0013_membership_lifecycle.down.sql tests/test_migrate_packaging.py extensions/memory/migrations/README.md extensions/memory/teams.py extensions/memory/team_invites.py extensions/memory/team_lifecycle.py extensions/memory/keymint.py extensions/memory/test_migration_0013.py extensions/memory/test_team_lifecycle.py && git commit -m "feat(teams): leave, transfer, invite expiry and key revoke reason (migration 0013, IX-DOMA-03)"`
 
 ### Task P3-7: Retention safety: dry run by default, documents opt-in, annotation purges
 **Findings:** IX-DOMA-08, FEAT-08, TEST-08   **Depends on:** P3-6, P3-4, P3-2
@@ -644,7 +644,7 @@ def test_reapply_is_noop(migrate_conn): ...
   - `retention_documents.sweep_annotations(bind, *, team: str, dataset_id: str, cutoff: datetime, live_document_ids: list[str] | None, dry_run: bool) -> int`. `dataset_id` is the dataset whose listing produced `live_document_ids`.
   - The `memory_retention_enforced` event payload adds `memories`, `documents` and `annotations_purged`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_retention.py
 def test_default_is_dry_run_no_writes(conn):
@@ -668,8 +668,8 @@ def test_orphan_sweep_only_when_listing_complete(conn): ...       # 'doc-gone' u
 def test_orphan_sweep_keeps_other_dataset_annotations(conn): ...  # annotation on 'doc-x' with dataset_id 'ds-other' survives a complete listing of 'ds-a'
 def test_no_policy_keeps_annotations(conn): ...                   # annotations_purged == 0, row kept
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py -k "dry_run or pre_0013 or document_days or annotations or orphan"`. Expected: `TypeError: unexpected keyword 'dry_run'` and `KeyError: 'annotations_purged'`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py -k "dry_run or pre_0013 or document_days or annotations or orphan"`. Expected: `TypeError: unexpected keyword 'dry_run'` and `KeyError: 'annotations_purged'`.
+- [x] **Step 3: Implement.**
   - `_fetch_policy` returns `(retention_days, document_retention_days)`.
   - `cutoff = reference - retention_days`. `document_cutoff = reference - document_retention_days`, or `None`.
   - In a dry run, the memory half runs `SELECT count(*) ... created_at < :cutoff` and calls no index method.
@@ -680,11 +680,11 @@ def test_no_policy_keeps_annotations(conn): ...                   # annotations_
     - when `live_document_ids` is not `None`, an orphan sweep for the listed dataset only, `DELETE ... WHERE tenant=:team AND dataset_id = :dataset_id AND document_id <> ALL(:live)`, so annotations in other datasets survive (P11-7 adds the multi-dataset regression tests)
   - In a dry run both sweeps run as `SELECT count(*)` with the same predicates.
   - This is a behavior change for document purges, so it is recorded in the changelog callout.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py extensions/memory/test_cli.py tests/test_auth_app.py tests/test_cli_auth_e2e.py extensions/custom_services/langchain_agent/test_teams_api.py`. Expected: `0 failed`. `wc -l extensions/memory/retention*.py` shows each file at 500 lines or fewer. Ruff is clean.
-- [ ] **Step 5: Live check.**
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py extensions/memory/test_cli.py tests/test_auth_app.py tests/test_cli_auth_e2e.py extensions/custom_services/langchain_agent/test_teams_api.py`. Expected: `0 failed`. `wc -l extensions/memory/retention*.py` shows each file at 500 lines or fewer. Ruff is clean.
+- [x] **Step 5: Live check.**
   - Run `$PY scripts/ci/gate_team_corpus_retention.py`. It passes, including the annotation checks and the pre-0013 dry run that reports `documents: 0`.
   - Run `$PY -m extensions.memory.cli teams retention enforce <team_id> --local --by ops --json | jq '{dry_run, memories, documents, annotations_purged}'`. Expected: `dry_run: false` with integer counts.
-- [ ] **Step 6: Commit.** `git add extensions/memory/retention.py extensions/memory/retention_documents.py extensions/custom_services/langchain_agent/app_routes_teams.py extensions/memory/cli/local.py extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py scripts/ci/gate_team_corpus_retention.py docs/usage/operations.md docs/changelogs && git commit -m "fix(memory): retention dry-run by default, documents opt-in, annotation purges (IX-DOMA-08, FEAT-08, TEST-08)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/retention.py extensions/memory/retention_documents.py extensions/custom_services/langchain_agent/app_routes_teams.py extensions/memory/cli/local.py extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py scripts/ci/gate_team_corpus_retention.py docs/usage/operations.md docs/changelogs && git commit -m "fix(memory): retention dry-run by default, documents opt-in, annotation purges (IX-DOMA-08, FEAT-08, TEST-08)"`
 
 ### Task P3-8: Team delete: archive now, purge on the next retention run
 **Findings:** CRIT-06   **Depends on:** P3-7
@@ -736,7 +736,7 @@ def test_no_policy_keeps_annotations(conn): ...                   # annotations_
   - `retention_documents.purge_archived_team(bind, index, *, team: str, complete_listing: bool, failures: int, dry_run: bool) -> {"rows_purged": int, "datasets_deleted": int}`
   - The `enforce_team_retention` summary adds `archived: bool`, `rows_purged` and `datasets_deleted`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_team_lifecycle.py
 def test_archive_revokes_access_and_schedules_purge(conn):
@@ -767,8 +767,8 @@ def test_archived_team_purged_completely(conn):
 def test_archived_dry_run_touches_nothing(conn): ...      # counts > 0; rows, bindings and datasets intact
 def test_dataset_delete_failure_keeps_binding(conn): ...  # delete_dataset -> False: binding row kept for the next run
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_retention_corpus.py -k "archive or archived or confirm_name or dataset_delete"`. Expected: `AttributeError: module 'extensions.memory.team_lifecycle' has no attribute 'archive_team'`.
-- [ ] **Step 3: Implement.** `archive_team` runs in one transaction, in this order:
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_retention_corpus.py -k "archive or archived or confirm_name or dataset_delete"`. Expected: `AttributeError: module 'extensions.memory.team_lifecycle' has no attribute 'archive_team'`.
+- [x] **Step 3: Implement.** `archive_team` runs in one transaction, in this order:
   1. `SELECT display_name FROM teams WHERE tenant=:t AND archived_at IS NULL FOR UPDATE`. No row raises `TeamNotFoundError`.
   2. Read the caller's role `FOR SHARE`. No membership raises `TeamNotFoundError`, and `member` raises `OwnerRequiredError`.
   3. `normalize_confirm_name(confirm_name)` must equal `normalize_confirm_name(display_name)` or `team_id`. Otherwise raise `ValidationError`.
@@ -777,8 +777,8 @@ def test_dataset_delete_failure_keeps_binding(conn): ...  # delete_dataset -> Fa
   6. `UPDATE team_invites SET status='revoked', responded_at=now() WHERE tenant=:t AND status='pending'`.
   7. `_set_actor(conn, by)`, then `DELETE FROM memberships WHERE tenant=:t`. The 0006 trigger writes one `membership_events` row per member.
   8. Upsert `team_policies (retention_days=1, document_retention_days=1, set_by=:by)`.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_retention_corpus.py extensions/memory/test_retention.py extensions/memory/test_teams.py extensions/memory/test_migration_0009.py`, then `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`. `wc -l extensions/memory/retention*.py extensions/memory/team*.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check.** Use a throwaway team on the local stack, with one uploaded document and one `remember`:
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_retention_corpus.py extensions/memory/test_retention.py extensions/memory/test_teams.py extensions/memory/test_migration_0009.py`, then `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`. `wc -l extensions/memory/retention*.py extensions/memory/team*.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check.** Use a throwaway team on the local stack, with one uploaded document and one `remember`:
   ```bash
   $PY - <<'PY'
   from extensions.memory.repo import MemoryRepo
@@ -792,7 +792,7 @@ def test_dataset_delete_failure_keeps_binding(conn): ...  # delete_dataset -> Fa
   curl -s -H "Authorization: Bearer $RAGFLOW_API_KEY" "http://127.0.0.1:9380/api/v1/datasets?id=<documents_ds>" | jq .code  # non-zero: gone
   psql "$AGENTS_MEMORY_DSN" -Atc "select count(*) from agents_memory.scope_datasets where scope_id='<team_id>'"       # 0
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/team_lifecycle.py extensions/memory/teams.py extensions/memory/retention.py extensions/memory/retention_documents.py extensions/memory/ragflow_documents.py extensions/memory/scope_datasets.py extensions/memory/test_team_lifecycle.py extensions/memory/test_retention_corpus.py docs/usage/operations.md docs/usage/README.md docs/architecture/component-status.md docs/changelogs && git commit -m "feat(teams): owner archive with confirm-name; next retention run purges data and both datasets (CRIT-06)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/team_lifecycle.py extensions/memory/teams.py extensions/memory/retention.py extensions/memory/retention_documents.py extensions/memory/ragflow_documents.py extensions/memory/scope_datasets.py extensions/memory/test_team_lifecycle.py extensions/memory/test_retention_corpus.py docs/usage/operations.md docs/usage/README.md docs/architecture/component-status.md docs/changelogs && git commit -m "feat(teams): owner archive with confirm-name; next retention run purges data and both datasets (CRIT-06)"`
 
 ### Task P3-9: Invites completion: list, idempotent responses
 **Findings:** FEAT-10 (invite half; P3-10 closes FEAT-10 with add by email against native accounts)   **Depends on:** P3-6
@@ -810,7 +810,7 @@ def test_dataset_delete_failure_keeps_binding(conn): ...  # delete_dataset -> Fa
   - `team_invites.list_team_invites(conn, *, team_id: str, actor: str, include_closed: bool = False) -> list[dict]`. Each row is `{invite_id, user_id, role, invited_by, status, created_at, expires_at}`. A member caller raises `teams.OwnerRequiredError`, and a non-member raises `teams.TeamNotFoundError`.
   - `team_invites.respond_invite(...)` adds `already_responded: bool` to its result.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_teams_invites.py
 def test_invitee_lists_only_own_pending_unexpired(conn):
@@ -825,11 +825,11 @@ def test_accept_twice_is_idempotent(conn):
     inv = teams.create_invite(...); teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=B, accept=True)
     assert teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=B, accept=True)["already_responded"] is True
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_teams_invites.py -k "lists or idempotent"`. Expected: `AttributeError: ... 'list_invites_for_user'` and `InviteNotFoundError` on the second accept.
-- [ ] **Step 3: Implement** as listed.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_teams_invites.py extensions/memory/test_team_lifecycle.py extensions/memory/test_teams.py extensions/custom_services/langchain_agent/test_teams_api.py extensions/memory/test_cli.py`. Expected: `0 failed`. Ruff is clean, and `wc -l extensions/memory/team*.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check.** As the invitee, run `curl -s -X POST http://127.0.0.1:8009/invites/<invite_id>/accept -H "Authorization: Bearer <invitee personal-key>"` twice. Expected: the second answer carries `"already_responded": true`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/team_invites.py extensions/memory/test_teams_invites.py docs/changelogs && git commit -m "feat(teams): list invites and idempotent responses (FEAT-10, invite half)"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_teams_invites.py -k "lists or idempotent"`. Expected: `AttributeError: ... 'list_invites_for_user'` and `InviteNotFoundError` on the second accept.
+- [x] **Step 3: Implement** as listed.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_teams_invites.py extensions/memory/test_team_lifecycle.py extensions/memory/test_teams.py extensions/custom_services/langchain_agent/test_teams_api.py extensions/memory/test_cli.py`. Expected: `0 failed`. Ruff is clean, and `wc -l extensions/memory/team*.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check.** As the invitee, run `curl -s -X POST http://127.0.0.1:8009/invites/<invite_id>/accept -H "Authorization: Bearer <invitee personal-key>"` twice. Expected: the second answer carries `"already_responded": true`.
+- [x] **Step 6: Commit.** `git add extensions/memory/team_invites.py extensions/memory/test_teams_invites.py docs/changelogs && git commit -m "feat(teams): list invites and idempotent responses (FEAT-10, invite half)"`
 
 ### Task P3-10: Native accounts, invite-only sign-up and operator user admin (0014)
 **Findings:** FEAT-10 (add by email; P3-9 ships the invite half), owner decisions 7 and 21   **Depends on:** P3-9, P3-6, P2-3, P0-8
@@ -914,7 +914,7 @@ Design notes (binding):
 - `ACCOUNT_PENDING` is not a login answer: a pending account has no password, and a distinct answer would reveal which emails were invited. Pending, unknown and wrong-password logins all raise `InvalidCredentials`.
 - `disable` sets `status='disabled'`, revokes every unconsumed `auth_tokens` row and every active `api_keys` row of the user (`revoked_reason='account_disabled'`) in one transaction. There is no re-enable command; the operator creates a new account.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_accounts.py  (real QA Postgres)
 def test_hash_is_salted_scrypt_and_verifies():
@@ -1010,8 +1010,8 @@ def test_eleventh_failure_is_429_with_retry_after(client, account): ...    # 10 
 @requires_db
 def test_set_password_route(client, pending_account_with_invite): ...     # POST /auth/password -> 204; reuse -> 400
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_accounts.py extensions/memory/test_migration_0014.py extensions/memory/test_cli_admin_users.py extensions/memory/test_team_lifecycle.py extensions/custom_services/langchain_agent/test_login_native.py`. Expected: `ModuleNotFoundError: extensions.memory.accounts`, `FileNotFoundError` for 0014, `AttributeError: UserNotFoundError`, argparse `invalid choice: 'admin'`, and `/login` answering 500 (no `SUPABASE_URL`).
-- [ ] **Step 3: Implement.** `def create_account(conn, *, email, password=None, user_id=None) -> dict:` one transaction that either claims `UPDATE accounts SET email=:e WHERE user_id=:u AND email IS NULL AND status='pending'` or inserts a new `uuid4` row (a unique violation becomes `EmailTaken`), then `set_password` when a password is given. Migration:
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_accounts.py extensions/memory/test_migration_0014.py extensions/memory/test_cli_admin_users.py extensions/memory/test_team_lifecycle.py extensions/custom_services/langchain_agent/test_login_native.py`. Expected: `ModuleNotFoundError: extensions.memory.accounts`, `FileNotFoundError` for 0014, `AttributeError: UserNotFoundError`, argparse `invalid choice: 'admin'`, and `/login` answering 500 (no `SUPABASE_URL`).
+- [x] **Step 3: Implement.** `def create_account(conn, *, email, password=None, user_id=None) -> dict:` one transaction that either claims `UPDATE accounts SET email=:e WHERE user_id=:u AND email IS NULL AND status='pending'` or inserts a new `uuid4` row (a unique violation becomes `EmailTaken`), then `set_password` when a password is given. Migration:
   ```sql
   CREATE TABLE IF NOT EXISTS agents_memory.accounts (...);      -- the table above
   CREATE TABLE IF NOT EXISTS agents_memory.auth_tokens (...);   -- the table above
@@ -1029,8 +1029,8 @@ def test_set_password_route(client, pending_account_with_invite): ...     # POST
       OR revoked_reason IN ('membership_removed', 'rotated', 'team_deleted', 'user', 'account_disabled'));
   ```
   No GRANT: `ALTER DEFAULT PRIVILEGES` gives `am_app` DML (including INSERT, SELECT and DELETE on `auth_mail_log`) on the three tables. `consume_token` is `UPDATE auth_tokens SET consumed_at = now() WHERE token_hash = :h AND purpose = ANY(:p) AND consumed_at IS NULL AND expires_at > now() RETURNING user_id`. `authenticate` normalizes the email, checks the throttle in the route (not in the domain function), runs `verify_password` even when the row is missing, and only then looks at `status`.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus `extensions/memory/test_teams.py extensions/memory/test_teams_invites.py extensions/memory/test_migration_0009.py extensions/memory/test_keymint.py tests/test_auth_app.py tests/test_migrate_packaging.py extensions/custom_services/langchain_agent/test_teams_api.py extensions/memory/test_cli.py`, then `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, 0014 applied on the throwaway Postgres. Ruff is clean; `wc -l extensions/memory/accounts.py extensions/memory/cli/admin_users.py` shows each at 500 lines or fewer.
-- [ ] **Step 5: Live check.** On the QA stack (platform on :8009), with the password typed into a shell variable and never echoed:
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus `extensions/memory/test_teams.py extensions/memory/test_teams_invites.py extensions/memory/test_migration_0009.py extensions/memory/test_keymint.py tests/test_auth_app.py tests/test_migrate_packaging.py extensions/custom_services/langchain_agent/test_teams_api.py extensions/memory/test_cli.py`, then `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, 0014 applied on the throwaway Postgres. Ruff is clean; `wc -l extensions/memory/accounts.py extensions/memory/cli/admin_users.py` shows each at 500 lines or fewer.
+- [x] **Step 5: Live check.** On the QA stack (platform on :8009), with the password typed into a shell variable and never echoed:
   ```bash
   AGENTS_MEMORY_MIGRATE_DSN=<qa migrate dsn> $PY -m extensions.memory.migrate --status | tail -1      # [applied] 0014_native_accounts.sql
   psql "$AGENTS_MEMORY_DSN" -tc "select count(*) from agents_memory.accounts where status='pending' and email is null"   # = distinct user_ids in memberships + api_keys
@@ -1043,7 +1043,7 @@ def test_set_password_route(client, pending_account_with_invite): ...     # POST
   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $T" http://127.0.0.1:8009/tenant                   # 401
   .venv/bin/am admin users create --email invitee@example.test | grep -c '#/password?token='                               # 1
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0014_native_accounts.sql extensions/memory/migrations/rollback/0014_native_accounts.down.sql extensions/memory/migrations/README.md tests/test_migrate_packaging.py extensions/memory/accounts.py extensions/memory/keymint.py extensions/memory/teams.py extensions/memory/cli/admin_users.py extensions/memory/cli/tree.py extensions/memory/cli/local.py extensions/auth/principal.py extensions/custom_services/langchain_agent/auth/throttle.py extensions/custom_services/langchain_agent/auth/live_principal.py extensions/custom_services/langchain_agent/app_routes_auth.py extensions/custom_services/langchain_agent/app_routes_teams.py extensions/memory/test_accounts.py extensions/memory/test_migration_0014.py extensions/memory/test_cli_admin_users.py extensions/memory/test_team_lifecycle.py extensions/memory/test_teams.py extensions/memory/test_teams_invites.py extensions/memory/test_migration_0009.py tests/test_auth_app.py extensions/custom_services/langchain_agent/test_login_native.py docs/usage/accounts.md docs/usage/README.md docs/architecture/team-shared-memory.md docs/architecture/component-status.md docs/changelogs && git commit -m "feat(auth): native Postgres accounts, invite-only sign-up, scrypt passwords and operator user admin (0014, D7, D21)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/migrations/0014_native_accounts.sql extensions/memory/migrations/rollback/0014_native_accounts.down.sql extensions/memory/migrations/README.md tests/test_migrate_packaging.py extensions/memory/accounts.py extensions/memory/keymint.py extensions/memory/teams.py extensions/memory/cli/admin_users.py extensions/memory/cli/tree.py extensions/memory/cli/local.py extensions/auth/principal.py extensions/custom_services/langchain_agent/auth/throttle.py extensions/custom_services/langchain_agent/auth/live_principal.py extensions/custom_services/langchain_agent/app_routes_auth.py extensions/custom_services/langchain_agent/app_routes_teams.py extensions/memory/test_accounts.py extensions/memory/test_migration_0014.py extensions/memory/test_cli_admin_users.py extensions/memory/test_team_lifecycle.py extensions/memory/test_teams.py extensions/memory/test_teams_invites.py extensions/memory/test_migration_0009.py tests/test_auth_app.py extensions/custom_services/langchain_agent/test_login_native.py docs/usage/accounts.md docs/usage/README.md docs/architecture/team-shared-memory.md docs/architecture/component-status.md docs/changelogs && git commit -m "feat(auth): native Postgres accounts, invite-only sign-up, scrypt passwords and operator user admin (0014, D7, D21)"`
 
 ### Task P3-11: Mail adapter, one-time auth links and mail rate limits
 **Findings:** none (owner decision 22; serves owner decisions 7 and 21)   **Depends on:** P3-10
@@ -1113,7 +1113,7 @@ def operator_link(conn, *, email: str, purpose: str, lang: str = "en") -> str | 
 - `send_invite`: a `pending` account gets an `invite` token link; an `active` one gets `f"{AM_PUBLIC_URL}/workbench#/workspaces"`. Returns `False` on `MailNotConfigured` or `MailSendError`; `RateLimited` propagates.
 - Links and tokens are never logged and never returned over HTTP. Only `operator_link` (local CLI, DB access) returns one.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_mail.py   (no DB; providers are external)
 def test_every_template_renders_in_both_languages():
@@ -1173,10 +1173,10 @@ def test_operator_link_prints_when_unconfigured(conn, monkeypatch, active_accoun
     assert auth_links.operator_link(conn, email=active_account_email, purpose="reset").startswith("http://127.0.0.1:18081/workbench#/auth/reset?token=")
 ```
 `rec_mail` registers the recording backend as in `test_recording_backend_receives_message`; `active_account`, `pending_email` and `active_account_email` are created through the P3-10 `accounts` functions and deleted afterwards.
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_mail.py extensions/memory/test_auth_links.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.mail'` and `... 'extensions.memory.auth_links'`.
-- [ ] **Step 3: Implement** `send_mail(to: str, template: str, lang: str, params: dict) -> None`: `BACKENDS[os.environ.get("MAIL_BACKEND", "none")](render(...))` behind the `mail_configured()` check, and the `auth_links` functions as listed, the templates, the CLI subcommand, `secrets.env.example`, the runbook and the package data.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_mail.py extensions/memory/test_auth_links.py extensions/memory/test_cli.py tests/test_migrate_packaging.py`. Expected: `0 failed`. Ruff is clean, and `wc -l extensions/memory/mail.py extensions/memory/auth_links.py` shows each at 500 lines or fewer. `$PY -m build --wheel` then `unzip -l dist/*.whl | grep -c mail_templates/` → `6`.
-- [ ] **Step 5: Live check**, one line per backend the operator has configured (`source scripts/secrets.sh` first; never print a key or a token; redact `token=` to `token=<redacted>` in the changelog transcript):
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_mail.py extensions/memory/test_auth_links.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.mail'` and `... 'extensions.memory.auth_links'`.
+- [x] **Step 3: Implement** `send_mail(to: str, template: str, lang: str, params: dict) -> None`: `BACKENDS[os.environ.get("MAIL_BACKEND", "none")](render(...))` behind the `mail_configured()` check, and the `auth_links` functions as listed, the templates, the CLI subcommand, `secrets.env.example`, the runbook and the package data.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_mail.py extensions/memory/test_auth_links.py extensions/memory/test_cli.py tests/test_migrate_packaging.py`. Expected: `0 failed`. Ruff is clean, and `wc -l extensions/memory/mail.py extensions/memory/auth_links.py` shows each at 500 lines or fewer. `$PY -m build --wheel` then `unzip -l dist/*.whl | grep -c mail_templates/` → `6`.
+- [x] **Step 5: Live check**, one line per backend the operator has configured (`source scripts/secrets.sh` first; never print a key or a token; redact `token=` to `token=<redacted>` in the changelog transcript):
   ```bash
   MAIL_BACKEND=resend $PY -m extensions.memory.mail --test-send delivered@resend.dev    # sent via resend; Delivered in the Resend dashboard
   MAIL_BACKEND=smtp $PY -m extensions.memory.mail --test-send <operator mailbox>        # sent via smtp; the message arrives with the zh/en subject
@@ -1184,7 +1184,7 @@ def test_operator_link_prints_when_unconfigured(conn, monkeypatch, active_accoun
   env $DBENV MAIL_BACKEND=none $PY -m extensions.memory.cli accounts link <qa account email> --purpose magic --local | sed 's/token=.*/token=<redacted>/'   # one http://127.0.0.1:18081/workbench#/auth/magic?token=<redacted> line
   ```
   A backend that is not configured on the machine is recorded as `skipped: not configured` in the changelog, never as a pass.
-- [ ] **Step 6: Commit.** `git add extensions/memory/mail.py extensions/memory/auth_links.py extensions/memory/mail_templates extensions/memory/cli extensions/memory/test_mail.py extensions/memory/test_auth_links.py pyproject.toml secrets.env.example docs/usage/keys docs/usage/README.md docs/architecture/component-status.md docs/changelogs && git commit -m "feat(accounts): mail adapter (resend, smtp, none), one-time auth links and Postgres mail rate limits"`
+- [x] **Step 6: Commit.** `git add extensions/memory/mail.py extensions/memory/auth_links.py extensions/memory/mail_templates extensions/memory/cli extensions/memory/test_mail.py extensions/memory/test_auth_links.py pyproject.toml secrets.env.example docs/usage/keys docs/usage/README.md docs/architecture/component-status.md docs/changelogs && git commit -m "feat(accounts): mail adapter (resend, smtp, none), one-time auth links and Postgres mail rate limits"`
 
 ### Task P3-12: One Postgres provisioning script for any Postgres
 **Findings:** owner decision 7 ("provisioning works against any Postgres, with database, role and schema created by one script")   **Depends on:** P3-10, P1-2
@@ -1225,7 +1225,7 @@ Behavior (binding; every step is idempotent):
 5. As the owner on the target database: `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only when the owner owns `public` or is superuser; otherwise add the warning `public schema CREATE not revoked (not owner)`.
 6. Statements are composed with `psycopg.sql.Identifier` and `sql.Literal`. A plaintext password never leaves the process: Postgres stores the precomputed SCRAM verifier, so statement logs cannot capture it.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_provision_postgres.py
 # owner_dsn: AGENTS_MEMORY_TEST_OWNER_DSN (loopback, superuser of the throwaway Postgres); requires_owner_db fails
@@ -1267,22 +1267,22 @@ def test_migrations_apply_under_the_provisioned_roles(provisioned, monkeypatch):
     assert "0014_native_accounts.sql" in migrate.apply_migrations(echo=False)
     with provisioned.connect_as("app") as c: assert c.execute("select count(*) from agents_memory.accounts").fetchone()[0] == 0
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `env $DBENV AGENTS_MEMORY_TEST_OWNER_DSN=<qa owner dsn> $PY -m pytest -q -p no:cacheprovider tests/test_provision_postgres.py`. Expected: `ModuleNotFoundError: extensions.memory.provision`.
-- [ ] **Step 3: Implement** `def provision(owner_dsn, *, database="agents_memory", app_role="am_app", migrate_role="am_migrate", app_password, migrate_password, reset_passwords=False) -> dict:` as the steps above, with `psycopg.connect(..., autocommit=True)` (needed for `CREATE DATABASE`) and `psycopg.conninfo.make_conninfo(owner_dsn, dbname=..., user=..., password=...)` for the second and third connections. Then the compose, gate-script and docs edits, and the three deletions.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command, then `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh` (it now provisions with the script) and `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet` (only the known `AM_*_PASSWORD` init errors). Expected: `0 failed`. `git grep -n -E "provision_schema\.sql|provision_test_db\.sql|postgres-init\.sh" -- . ':!docs/changelogs' ':!docs/review' ':!docs/plans' ':!docs/issues' ':!docs/learning' ':!docs/usage/20*'` prints nothing.
-- [ ] **Step 5: Live check.**
+- [x] **Step 2: Run it to verify it fails.** Run `env $DBENV AGENTS_MEMORY_TEST_OWNER_DSN=<qa owner dsn> $PY -m pytest -q -p no:cacheprovider tests/test_provision_postgres.py`. Expected: `ModuleNotFoundError: extensions.memory.provision`.
+- [x] **Step 3: Implement** `def provision(owner_dsn, *, database="agents_memory", app_role="am_app", migrate_role="am_migrate", app_password, migrate_password, reset_passwords=False) -> dict:` as the steps above, with `psycopg.connect(..., autocommit=True)` (needed for `CREATE DATABASE`) and `psycopg.conninfo.make_conninfo(owner_dsn, dbname=..., user=..., password=...)` for the second and third connections. Then the compose, gate-script and docs edits, and the three deletions.
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command, then `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh` (it now provisions with the script) and `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet` (only the known `AM_*_PASSWORD` init errors). Expected: `0 failed`. `git grep -n -E "provision_schema\.sql|provision_test_db\.sql|postgres-init\.sh" -- . ':!docs/changelogs' ':!docs/review' ':!docs/plans' ':!docs/issues' ':!docs/learning' ':!docs/usage/20*'` prints nothing.
+- [x] **Step 5: Live check.**
   - Fresh compose volume: `docker compose -f docker-compose.platform.yml up -d` → `docker compose ... ps -a provision` shows `exited (0)`, `migrate` applied through 0014, and `/ready` on the platform answers 200.
   - Run it again (`docker compose ... run --rm provision`): the JSON shows every `created` value `false`.
   - Against the loopback QA cluster with an owner DSN from `secrets.env`: `AM_PG_OWNER_DSN=<owner dsn> $PY scripts/provision_postgres.py --database am_prov_live_test` prints `"database": true`; `psql "<am_app dsn for am_prov_live_test>" -c 'show search_path'` prints `agents_memory`; then drop that database.
-- [ ] **Step 6: Commit.** `git add -A extensions/memory/provision.py scripts/provision_postgres.py scripts/provision_schema.sql scripts/ci/provision_test_db.sql docker/postgres-init.sh docker-compose.platform.yml scripts/ci/run_memory_gates.sh scripts/ci/README.md tests/test_provision_postgres.py README.md README_zh.md SECRETS.md docs/usage/operations.md docs/usage/accounts.md docs/architecture/testing-and-development.md docs/architecture/team-shared-memory.md docs/changelogs && git commit -m "feat(ops): one Python provisioning script for database, roles and schema on any Postgres (D7)"`
+- [x] **Step 6: Commit.** `git add -A extensions/memory/provision.py scripts/provision_postgres.py scripts/provision_schema.sql scripts/ci/provision_test_db.sql docker/postgres-init.sh docker-compose.platform.yml scripts/ci/run_memory_gates.sh scripts/ci/README.md tests/test_provision_postgres.py README.md README_zh.md SECRETS.md docs/usage/operations.md docs/usage/accounts.md docs/architecture/testing-and-development.md docs/architecture/team-shared-memory.md docs/changelogs && git commit -m "feat(ops): one Python provisioning script for database, roles and schema on any Postgres (D7)"`
 
 ## Phase exit
-- [ ] Exit check items 1-9 above pass on the execution branch, and their output is pasted (secrets redacted) into the phase changelog.
-- [ ] `env $DBENV $PY -m pytest -q -p no:cacheprovider -m "not e2e"` and `env $DBENV $PY -m pytest -q extensions/memory -m "not e2e"` both report `0 failed` with no DB skips.
-- [ ] `.venv/bin/ruff check .` prints `All checks passed!`.
-- [ ] `tests/test_migrate_packaging.py` passes: 0011, 0012, 0013 and 0014 are contiguous, each with its rollback file.
-- [ ] P3-11 live check recorded per backend: resend and smtp either pass or are recorded as skipped: not configured; none exits 4 with MAIL_NOT_CONFIGURED.
-- [ ] `docs/changelogs/<exec-date>-0.1.3-domain-data.md` covers:
+- [x] Exit check items 1-9 above pass on the execution branch, and their output is pasted (secrets redacted) into the phase changelog.
+- [x] `env $DBENV $PY -m pytest -q -p no:cacheprovider -m "not e2e"` and `env $DBENV $PY -m pytest -q extensions/memory -m "not e2e"` both report `0 failed` with no DB skips.
+- [x] `.venv/bin/ruff check .` prints `All checks passed!`.
+- [x] `tests/test_migrate_packaging.py` passes: 0011, 0012, 0013 and 0014 are contiguous, each with its rollback file.
+- [x] P3-11 live check recorded per backend: resend and smtp either pass or are recorded as skipped: not configured; none exits 4 with MAIL_NOT_CONFIGURED.
+- [x] `docs/changelogs/<exec-date>-0.1.3-domain-data.md` covers:
   - the deploy order: migrate, `move_projections` dry run, `--apply`, restart
   - the retention behavior-change callout
   - archive semantics
@@ -1292,8 +1292,8 @@ def test_migrations_apply_under_the_provisioned_roles(provisioned, monkeypatch):
   - the MAIL_* variables, the MAIL_BACKEND=none fallback (operator prints links with am accounts link), and the mail rate limits (5 per address, 20 per IP per hour)
   
   It is indexed in `docs/changelogs/README.md`.
-- [ ] `docs/architecture/component-status.md` rows for dataset binding, annotations, retention and team lifecycle cite the changelog.
-- [ ] `docs/plans/README.md` marks Phase 3 done.
+- [x] `docs/architecture/component-status.md` rows for dataset binding, annotations, retention and team lifecycle cite the changelog.
+- [x] `docs/plans/README.md` marks Phase 3 done.
 
 ## Deviations from skeleton
 1. **P3-2 also edits `extensions/memory/repo_base.py`.** `MemoryRepo.__init__` lives in `repo_base._Base` after P2-2. The two-line `attach_bindings(self)` hook is the single choke point that binds every index built with a repo. `RagflowIndex.from_env(bindings=...)` covers the four sites that build an index without a repo, instead of four copies of an attach call.

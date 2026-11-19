@@ -313,13 +313,20 @@ In progress on branch `rescue/2026-11-19`.
   [member mode dataset settings leftovers](../../issues/2026-11-20-member-mode-dataset-settings.md).
 - **Phase 1 (0.1.2): exit passed 2026-11-20.** All seven tasks plus two exit fixes (`d68b9d0`,
   `f4535eb`); full `scripts/gate_local.sh` PASS on `f4535eb` (mode full, dirty=no). Evidence:
-  [2026-11-20 Rescue Phase 1 closed](../../changelogs/2026-11-20-rescue-p1.md). Not tagged:
-  `v0.1.2` waits for the owner's ticks in the
-  [release gate record](../2026-11-17-github-refresh.md#release-gate-record).
+  [2026-11-20 Rescue Phase 1 closed](../../changelogs/2026-11-20-rescue-p1.md). `v0.1.2` is
+  tagged locally on `e23c955`; the owner's ticks in the
+  [release gate record](../2026-11-17-github-refresh.md#release-gate-record) are still pending.
 - **Phase 2 (internal): done 2026-11-20.** All four tasks (`47f48b2`, `2134df2`, `84d1d76`,
   `d8aae43`); pure-move splits of `server.py`, `repo.py`, `cli.py`, `rate_limit.py` and
   `tracing.py`, identical tools/list and `am --help`; full `scripts/gate_local.sh` PASS on
   `d8aae43` (mode full, dirty=no). Evidence:
   [2026-11-20 Rescue Phase 2 closed](../../changelogs/2026-11-20-rescue-p2.md). No tag (ships
   inside 0.1.3).
-- **Next:** Phase 3, domain and data model (0.1.3).
+- **Phase 3 (0.1.3): done 2026-11-20.** All twelve tasks (`33308cf`, `5ad161e`, `e9bfec0`,
+  `b468588`, `d955b59`, `5e7ebc6`, `6bb2fb5`, `caf8564`, `21fc415`, `b618ec2`, `ddd61e1`,
+  `91ddeb6`), three review fixes (`6e3bbed`, `30dada5`, `f8dc680`) and two exit fixes to live
+  gates (`4bdec07`, `c13faf3`); exit-check items 1-9 pass; full `scripts/gate_local.sh` PASS on
+  `c13faf3` (mode full, dirty=no); `v0.1.3` tagged locally. Evidence:
+  [2026-11-20 Rescue Phase 3 closed](../../changelogs/2026-11-20-rescue-p3.md). Open: owner
+  release-record ticks and host key rotation before deploy.
+- **Next:** Phase 4, interface v1 with aliases (0.2.0-rc1).

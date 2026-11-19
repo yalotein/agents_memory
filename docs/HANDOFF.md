@@ -21,7 +21,7 @@ pilot-ready.
   notes: [hotfix changelog](changelogs/2026-11-19-gateway-deny-by-default.md). Before deploying
   0.1.1 to any host that ran `0e8de3a`, the owner rotates the RAGFlow service API key
   ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)) and applies 0011.
-- **Phase 1 (0.1.2): exit passed 2026-11-20, not tagged yet.** There is no hosted CI any more
+- **Phase 1 (0.1.2): exit passed 2026-11-20**, tagged `v0.1.2` locally on the records commit `e23c955` with the owner's release-record ticks still pending. There is no hosted CI any more
   (owner decision 4): `bash scripts/gate_local.sh` is the gate
   ([how it works](architecture/testing-and-development.md#local-gate)); its full run on
   `f4535eb` printed `result: PASS` (mode full, dirty=no). Records:
@@ -32,6 +32,15 @@ pilot-ready.
   500 lines as pure moves, with one membership check and the repo engine built by
   `db.create_engine`; tools/list and `am --help` are identical. Full `scripts/gate_local.sh` PASS
   on `d8aae43`. Evidence: [Phase 2 closed](changelogs/2026-11-20-rescue-p2.md).
+- **Phase 3 (0.1.3 domain and data model): done 2026-11-20**, tagged `v0.1.3` locally (not
+  pushed). Workspaces resolve RAGFlow datasets by stored id (0012), memory projections live in a
+  hidden memory dataset (run `move_projections` on upgrade), annotations are owned by Postgres,
+  one moderation rule, leave/transfer/invite expiry (0013), safe retention defaults, archive then
+  purge, native accounts with invite-only sign-up (0014), a mail adapter and one provisioning
+  script. Full `scripts/gate_local.sh` PASS on `c13faf3`. Evidence:
+  [Phase 3 closed](changelogs/2026-11-20-rescue-p3.md); operator notes:
+  [0.1.3 changelog](changelogs/2026-11-20-0.1.3-domain-data.md) and
+  [upgrading to 0.1.3](usage/operations.md#upgrading-to-013).
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
@@ -49,8 +58,8 @@ tagged and tag `v0.1.2`.
 
 ## Next action
 
-The first unchecked task in Phase 3:
-[P3-1, one HTTP transport for `RagflowIndex`; split documents ops](plans/2026-11-19-release-rescue/phase-3-domain-data.md#task-p3-1-one-http-transport-for-ragflowindex-split-documents-ops).
+The first unchecked task in Phase 4:
+[P4-1, single verb registry with schema-derived arguments and parity tests](plans/2026-11-19-release-rescue/phase-4-interface-v1.md#task-p4-1-single-verb-registry-with-schema-derived-arguments-and-parity-tests).
 Open low issues:
 [member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md),
 [gateway `/workbench/` redirect](issues/2026-11-20-workbench-trailing-slash-redirect.md).

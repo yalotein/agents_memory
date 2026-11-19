@@ -65,8 +65,17 @@ am admin users create --email invitee@example.test
 The person opens the link and sets a password (`POST /auth/password {token, password}` → 204);
 the account becomes `active`. A used, expired or unknown link answers 400
 `invalid or expired link`. The token is stored only as a sha256 hash and travels in the URL
-fragment. The link base is `AM_PUBLIC_URL` (default `http://127.0.0.1:18081`). Sending these
-links by email arrives with the mail adapter (P3-11); until then the operator passes the link on.
+fragment. The link base is `AM_PUBLIC_URL` (default `http://127.0.0.1:18081`).
+
+With no mail backend (`MAIL_BACKEND=none`, the default), the operator prints a one-time link and
+passes it on:
+
+```bash
+am accounts link person@example.test --purpose magic --local    # or invite, reset
+# http://127.0.0.1:18081/workbench#/auth/magic?token=<token>
+```
+
+Mail settings and rate limits: [Resend key runbook](keys/resend/README.md).
 
 Reset a password:
 
@@ -88,7 +97,8 @@ am admin users disable --email person@example.test --yes
 Without `--yes` the command exits 3 and changes nothing. Disabling revokes every session,
 every open link and every active `sk_am_` key of the account (`revoked_reason =
 'account_disabled'`). There is no re-enable command; create a new account instead. An unknown
-account prints `error: account not found` and exits 1.
+account prints `error: account not found` and exits 1. A disabled account cannot mint a new key either: with a still-accepted legacy Supabase
+bearer, `/provision-key` answers 403 `account disabled`.
 
 ## Moving Supabase users
 
