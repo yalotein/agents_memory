@@ -5,7 +5,7 @@ Three small, independently testable modules:
 * :mod:`jwt_verify` — **remote** verification of Supabase user JWTs via
   ``GET {SUPABASE_URL}/auth/v1/user`` with the anon key (GoTrue enforces
   signature, ``exp``, and session revocation; the app holds no ``JWT_SECRET``
-  and never decodes HS256 locally) + a FastAPI ``require_user`` dependency.
+  and never decodes HS256 locally).
 * :mod:`gotrue` — server-side GoTrue broker (``password_login`` / ``refresh`` /
   ``magic_link``).
 * :mod:`provisioning` — ``sub`` → ``tenant_id`` mapping. Server-side upsert of

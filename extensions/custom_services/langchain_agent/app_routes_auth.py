@@ -3,19 +3,13 @@
 
 from __future__ import annotations
 
-import logging
-
-import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Response
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from extensions.memory import accounts
+from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 from .auth import gotrue, live_principal, provisioning, throttle
-from .auth.jwt_verify import AuthError
-
-logger = logging.getLogger("langchain_agent.auth_routes")
 
 # 10 failed logins per normalized email per 15 minutes; then 429 even with the right password.
 LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S = 10, 900
@@ -68,18 +62,14 @@ def create_router(*, personal_identity) -> APIRouter:
             key = body.email.strip().casefold()
         wait = failures.blocked(key)
         if wait is not None:
-            return _error(429, "too many failed logins; try again later", {"Retry-After": str(wait)})
+            raise MemoryError(code=MemoryErrorCode.RATE_LIMITED, details={"retry_after": wait})
+        # InvalidCredentials, AccountDisabled and a dead store render through the error handlers.
         try:
             with live_principal.engine().begin() as conn:
                 session = accounts.login(conn, body.email, body.password)
         except accounts.InvalidCredentials:
             failures.record_failure(key)
-            return _error(401, "invalid email or password")
-        except accounts.AccountDisabled:
-            return _error(403, "account disabled")
-        except (RuntimeError, sa.exc.SQLAlchemyError) as exc:
-            logger.error("login: memory store unavailable: %s", type(exc).__name__)
-            return _error(500, "memory store unavailable")
+            raise
         return _session_response(session)
 
     @router.post("/auth/password", status_code=204)
@@ -88,23 +78,14 @@ def create_router(*, personal_identity) -> APIRouter:
         try:
             with live_principal.engine().begin() as conn:
                 accounts.set_password_with_token(conn, body.token, body.password)
-        except accounts.WeakPassword as exc:
-            return _error(400, str(exc))
-        except (accounts.InvalidToken, accounts.AccountNotFound):
-            return _error(400, "invalid or expired link")
-        except (RuntimeError, sa.exc.SQLAlchemyError) as exc:
-            logger.error("set-password: memory store unavailable: %s", type(exc).__name__)
-            return _error(500, "memory store unavailable")
+        except accounts.AccountNotFound as exc:
+            raise MemoryError(code=MemoryErrorCode.TOKEN_INVALID) from exc
         return Response(status_code=204)
 
     @router.post("/refresh")
     def refresh(body: RefreshRequest):
         """Exchange a refresh token for a fresh Supabase session via GoTrue."""
-        try:
-            session = gotrue.refresh(body.refresh_token)
-        except AuthError as exc:
-            return _auth_error_response(exc)
-        return _session_response(session)
+        return _session_response(gotrue.refresh(body.refresh_token))
 
     @router.get("/tenant")
     def tenant(auth=Depends(require_personal_identity)) -> dict:
@@ -133,10 +114,7 @@ def create_router(*, personal_identity) -> APIRouter:
         The orchestrator owns the anon key, so the client never sends email
         credentials directly to Supabase. Returns a lightweight acknowledgement.
         """
-        try:
-            gotrue.magic_link(body.email)
-        except AuthError as exc:
-            return _auth_error_response(exc)
+        gotrue.magic_link(body.email)
         return {"sent": True}
 
     return router
@@ -156,11 +134,3 @@ def _session_response(session: dict) -> dict:
         "user": session.get("user"),
     }
 
-
-def _auth_error_response(exc: AuthError) -> JSONResponse:
-    """Render an :class:`AuthError` as a clean JSON error at its status code."""
-    return _error(exc.status_code, exc.detail)
-
-
-def _error(status: int, message: str, headers: dict[str, str] | None = None) -> JSONResponse:
-    return JSONResponse(status_code=status, content={"error": {"message": message, "status": status}}, headers=headers)

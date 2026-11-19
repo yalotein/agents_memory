@@ -1088,7 +1088,7 @@ async def two_key_personal_session(personal_api_key: str) -> dict:
 
 async def two_key_removed_member_session(team_api_key: str) -> dict:
     """REMOVED session: after the membership row was deleted, the still-active
-    team key's next call must collapse to the closed NOT_FOUND-shaped
+    team key's next call must collapse to the closed WORKSPACE_NOT_AVAILABLE
     envelope (the T4 request-time exchange) — never a traceback."""
     out = {}
     async with (
@@ -1102,10 +1102,10 @@ async def two_key_removed_member_session(team_api_key: str) -> dict:
             {"query": TWO_KEY_NONCE, "api_key": team_api_key},
         )
         obj = _content_to_obj(r)
-        if not _is_not_found_shaped(obj):
+        if (obj.get("error") or {}).get("code") != "WORKSPACE_NOT_AVAILABLE":
             raise SystemExit(
                 "two-key: the removed member's team key expected the closed "
-                f"NOT_FOUND-shaped envelope, got: {json.dumps(obj)[:400]}"
+                f"WORKSPACE_NOT_AVAILABLE envelope, got: {json.dumps(obj)[:400]}"
             )
         if "Traceback" in json.dumps(obj):
             raise SystemExit(

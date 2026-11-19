@@ -28,8 +28,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Request, Response
 from starlette.routing import Match
 
 from .circuit_breaker import (  # noqa: F401  re-exported
@@ -39,6 +38,7 @@ from .circuit_breaker import (  # noqa: F401  re-exported
     CircuitBreakerOpenError,
     CircuitState,
 )
+from .error_handlers import render_error
 from .rate_limit_buckets import (  # noqa: F401  re-exported
     DEFAULT_RATE_LIMIT_BURST,
     DEFAULT_RATE_LIMIT_PER_MINUTE,
@@ -66,18 +66,14 @@ _BREAKER_EXEMPT_PATHS = frozenset({"/health"})
 _BREAKER_EXEMPT_PREFIXES = ("/_internal/",)
 
 
-# ========== 限流器 ==========
-
-
-class RateLimitExceeded(HTTPException):
-    """限流异常"""
-
-    def __init__(self, retry_after: int | None = None):
-        super().__init__(status_code=429, detail="Rate limit exceeded")
-        self.retry_after = retry_after
-
-
 # ========== FastAPI 中间件 ==========
+
+
+def _limited(request: Request, details: dict, headers: dict[str, str]) -> Response:
+    """429 ``RATE_LIMITED`` from the one catalog; ``Retry-After`` stays the window length."""
+    response = render_error(request, "RATE_LIMITED", details)
+    response.headers.update({**headers, "Retry-After": "60"})
+    return response
 
 
 @dataclass
@@ -167,41 +163,20 @@ class RateLimitMiddleware:
 
         # 检查 IP 限流
         if self.config.ip_limit_enabled and not await self._check_ip_limit(client_ip):
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "error": {
-                        "code": "RATE_LIMIT_EXCEEDED",
-                        "message": "IP rate limit exceeded",
-                        "details": {"limit_type": "ip"},
-                    }
-                },
-                headers={
-                    "X-RateLimit-Limit": str(self.config.ip_limit_per_minute),
-                    "X-RateLimit-Remaining": "0",
-                    "Retry-After": "60",
-                },
+            return _limited(
+                request,
+                {"limit_type": "ip"},
+                {"X-RateLimit-Limit": str(self.config.ip_limit_per_minute), "X-RateLimit-Remaining": "0"},
             )
 
         # 检查全局限流
         if self.config.rate_limit_enabled and not await self.global_limiter.is_allowed():
             stats = self.global_limiter.get_stats()
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "error": {
-                        "code": "RATE_LIMIT_EXCEEDED",
-                        "message": "Global rate limit exceeded",
-                        "details": stats,
-                    }
-                },
-                headers={
-                    "X-RateLimit-Limit": str(self.config.rate_limit_per_minute),
-                    "X-RateLimit-Remaining": str(
-                        max(0, self.config.rate_limit_per_minute - stats["window_requests"])
-                    ),
-                    "Retry-After": "60",
-                },
+            remaining = max(0, self.config.rate_limit_per_minute - stats["window_requests"])
+            return _limited(
+                request,
+                {"limit_type": "global", **stats},
+                {"X-RateLimit-Limit": str(self.config.rate_limit_per_minute), "X-RateLimit-Remaining": str(remaining)},
             )
 
         # 通过熔断器处理请求（健康检查与内部端点直接放行，不经熔断器；
@@ -216,15 +191,12 @@ class RateLimitMiddleware:
         try:
             response = await breaker.call(call_next, request)
             return response
-        except CircuitBreakerOpenError as e:
+        except CircuitBreakerOpenError:
             stats = breaker.get_stats()
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": {"code": "SERVICE_UNAVAILABLE", "message": str(e), "details": stats}
-                },
-                headers={"Retry-After": str(int(stats["time_until_retry"]))},
-            )
+            # The breaker opens on repeated 5xx from one route, almost always a dead store.
+            response = render_error(request, "STORE_UNAVAILABLE", {"reason": "circuit_open", **stats})
+            response.headers["Retry-After"] = str(int(stats["time_until_retry"]))
+            return response
 
     @staticmethod
     def _is_breaker_exempt(path: str) -> bool:

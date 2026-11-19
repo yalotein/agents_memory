@@ -111,7 +111,7 @@ def test_tool_repo_failure_maps_to_closed_envelope(monkeypatch):
 
     repo = Mock()
     repo.index_projection_stats.side_effect = MemoryError(
-        "store gone", code=MemoryErrorCode.MEMORY_STORE_UNAVAILABLE
+        "store gone", code=MemoryErrorCode.STORE_UNAVAILABLE
     )
     monkeypatch.setattr(server_mod, "KeyResolver", _AcceptAllResolver)
     mcp = build_server(repo=repo)
@@ -119,7 +119,7 @@ def test_tool_repo_failure_maps_to_closed_envelope(monkeypatch):
 
     res = tools["index_projection_stats"](api_key="sk_am_x")
 
-    assert res["error"]["code"] == "MEMORY_STORE_UNAVAILABLE"
+    assert res["error"]["code"] == "STORE_UNAVAILABLE"
 
 
 @pytest.mark.parametrize("name", ["api_key", "key_alias"])

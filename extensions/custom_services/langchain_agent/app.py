@@ -3,9 +3,9 @@
 This module assembles the *real* authenticated front door for the orchestrator:
 
 * it wires whichever hardening middleware are present in this checkout
-  (:func:`tracing.add_tracing`, :func:`error_handlers.add_error_handlers`,
-  :func:`rate_limit.add_rate_limiting`), each guarded so a missing or awkward
-  one never breaks startup;
+  (:func:`tracing.add_tracing`, :func:`rate_limit.add_rate_limiting`), each
+  guarded so a missing or awkward one never breaks startup, and always the one
+  error envelope (:func:`error_handlers.add_error_handlers`);
 * it mounts the auth routes built on the :mod:`auth` package: ``/login`` and
   ``/refresh`` broker Supabase GoTrue (optional backend), ``/tenant`` resolves
   the caller's tenant, and ``/agent`` is the Bearer-verified entry point for
@@ -18,7 +18,7 @@ authenticated route: an ``sk_am_`` bearer goes through the memory server's
 check for team keys, so a removed member gets **404** at once, the same as
 the MCP guard); any other bearer is a Supabase user JWT verified remotely via
 GoTrue only when ``SUPABASE_URL`` + ``SUPABASE_ANON_KEY`` are configured,
-otherwise a clean **503**. Team keys are accepted on ``/agent``,
+otherwise ``UNAUTHORIZED``. Team keys are accepted on ``/agent``,
 ``/prompt-templates*`` and ``/a2a/*`` (``require_live_principal``); the
 management routes (``/tenant``, ``/keys*``, ``/provision-key``, ``/teams*``,
 ``/invites*``) bind ``require_personal_identity`` and return **403** for team
@@ -52,18 +52,20 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import sqlalchemy as sa
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 
 from extensions.memory import (
     db,
     prompt_templates,  # noqa: F401 - tests patch app.prompt_templates
 )
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.repo import MemoryRepo
 
 from . import orchestrator  # noqa: F401 - tests patch app.orchestrator
 from .auth import live_principal
+from .error_handlers import add_error_handlers
 
 logger = logging.getLogger("langchain_agent.app")
 
@@ -95,8 +97,8 @@ def _memory_repo() -> MemoryRepo:
     Same DSN contract as :func:`_db_engine` (runtime ``am_app`` role), built over
     the SHARED engine so the app keeps a single connection pool (``MemoryRepo``
     pins ``search_path`` per connection and the app engine already sets it).
-    Raises :class:`RuntimeError` when the DSN is unconfigured — callers map that
-    to the closed 500 envelope.
+    Raises :class:`RuntimeError` when the DSN is unconfigured — the error handlers
+    map that to ``STORE_UNAVAILABLE``.
     """
     repo: MemoryRepo | None = vars(_memory_repo).get("_repo")
     if repo is None:
@@ -163,16 +165,6 @@ def _wire_hardening(app: FastAPI) -> list[str]:
     except Exception as exc:  # pragma: no cover - defensive; rate_limit present
         logger.warning("rate-limit middleware not wired: %s", exc)
 
-    # Error handlers: a catch-all Exception handler + request-id middleware.
-    try:
-        from . import error_handlers
-
-        if hasattr(error_handlers, "add_error_handlers"):
-            error_handlers.add_error_handlers(app)
-            wired.append("error_handlers")
-    except Exception as exc:  # pragma: no cover - defensive; module is present
-        logger.warning("error handlers not wired: %s", exc)
-
     app.state.wired_hardening = wired
     logger.info("hardening middleware wired: %s", ", ".join(wired) or "(none)")
     return wired
@@ -203,6 +195,8 @@ def create_app() -> FastAPI:
     )
 
     _wire_hardening(app)
+    # Added last, so its request-id middleware is outermost and the rate limiter sees the id.
+    add_error_handlers(app)
 
     from extensions.memory.web_api import create_router
 
@@ -225,7 +219,9 @@ def create_app() -> FastAPI:
                 conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.api_keys WHERE false"))
                 conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.teams WHERE false"))
         except Exception as exc:
-            raise HTTPException(status_code=503, detail="Memory schema is not ready") from exc
+            raise MemoryError(
+                code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "schema_not_ready"}
+            ) from exc
         return {"status": "ready", "service": SERVICE_NAME}
 
     from . import (

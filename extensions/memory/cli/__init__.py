@@ -49,7 +49,8 @@ from __future__ import annotations
 from extensions.auth.apikey import AuthError
 
 from ..envelope import auth_envelope as _auth_envelope
-from ..errors import MemoryError, MemoryErrorCode, MemoryErrorDetail, MemoryStoreUnavailable
+from ..error_catalog import error_body
+from ..errors import MemoryError, MemoryStoreUnavailable
 from ..repo import MemoryRepo, _parse_time_window
 from ..server import API_KEY_ENV, KeyResolver
 from .auth import DEMO_KEY_ENV, TEAM_KEYRING_PATH_ENV
@@ -71,6 +72,11 @@ __all__ = [
     "_repo_from_env",
     "main",
 ]
+
+
+def _internal(exc: Exception) -> dict:
+    # The type only, as on MCP: exception text can carry SQL or DSNs.
+    return error_body("INTERNAL_ERROR", details={"exception": type(exc).__name__})
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -97,11 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         except AuthError as exc:
             return _emit_error(_auth_envelope(exc))
         except Exception as exc:
-            detail = MemoryErrorDetail(
-                code=MemoryErrorCode.INTERNAL_ERROR,
-                message=f"unexpected memory error: {type(exc).__name__}: {exc}",
-            )
-            return _emit_error({"error": detail.to_dict()})
+            return _emit_error(_internal(exc))
 
     repo: MemoryRepo | None = None
     try:
@@ -115,11 +117,7 @@ def main(argv: list[str] | None = None) -> int:
     except MemoryError as exc:
         return _emit_error(exc.to_envelope())
     except Exception as exc:
-        detail = MemoryErrorDetail(
-            code=MemoryErrorCode.INTERNAL_ERROR,
-            message=f"unexpected memory error: {type(exc).__name__}: {exc}",
-        )
-        return _emit_error({"error": detail.to_dict()})
+        return _emit_error(_internal(exc))
     finally:
         if repo is not None:
             repo.dispose()

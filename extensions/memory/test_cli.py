@@ -274,7 +274,7 @@ def test_dsn_down_prints_store_unavailable_envelope(
     assert code == 4
     assert stdout == ""
     err = _stderr_error(stderr)
-    assert err["code"] == "MEMORY_STORE_UNAVAILABLE"
+    assert err["code"] == "STORE_UNAVAILABLE"
     assert err["details"]["cause"] in {"OperationalError", "TimeoutError"}
 
 
@@ -1265,7 +1265,7 @@ def test_keys_local_store_unavailable_when_dsn_unset(
     assert code == 4
     assert stdout == ""
     err = _stderr_error(stderr)
-    assert err["code"] == "MEMORY_STORE_UNAVAILABLE"
+    assert err["code"] == "STORE_UNAVAILABLE"
 
 
 @requires_db
@@ -1629,7 +1629,7 @@ def test_teams_remove_last_owner_is_rejected(
         assert stdout == ""
         err = _stderr_error(stderr)
         assert err["code"] == "CONFLICT"
-        assert "last owner" in err["message"]
+        assert err["details"]["user_id"] == _LOCAL_IDENTITY  # catalog text; the row names who
 
         # The guard runs inside the same transaction: the owner row survives.
         code, stdout, stderr = _run(
@@ -1793,8 +1793,8 @@ def test_keys_mint_team_without_membership_is_not_found(
         assert code == 3
         assert stdout == ""
         err = _stderr_error(stderr)
-        assert err["code"] == "NOT_FOUND"
-        assert err["message"] == "no memory scope for this identity"
+        assert err["code"] == "WORKSPACE_NOT_AVAILABLE"
+        assert err["message"] == "This workspace is not available to this credential."
     finally:
         if tenant is not None:
             _delete_team_rows(tenant)
@@ -2303,7 +2303,7 @@ def test_teams_retention_set_owner_gate_is_closed_not_found(
         assert stdout == ""
         envelopes.append(_stderr_error(stderr))
 
-        assert {e["code"] for e in envelopes} == {"NOT_FOUND"}
+        assert {e["code"] for e in envelopes} == {"WORKSPACE_NOT_AVAILABLE"}
         assert len({e["message"] for e in envelopes}) == 1
     finally:
         if tenant is not None:

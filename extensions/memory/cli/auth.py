@@ -107,7 +107,7 @@ def _cmd_login(args: argparse.Namespace) -> int:
     if not access_token:
         raise MemoryError(
             message="orchestrator returned no access_token",
-            code=MemoryErrorCode.MEMORY_STORE_UNAVAILABLE,
+            code=MemoryErrorCode.STORE_UNAVAILABLE,
         )
 
     # Attach host/label to the FIRST and only provision call — the endpoint
@@ -124,7 +124,7 @@ def _cmd_login(args: argparse.Namespace) -> int:
     if not api_key or not key_id:
         raise MemoryError(
             message="provision-key did not return api_key/key_id",
-            code=MemoryErrorCode.MEMORY_STORE_UNAVAILABLE,
+            code=MemoryErrorCode.STORE_UNAVAILABLE,
         )
 
     creds = {

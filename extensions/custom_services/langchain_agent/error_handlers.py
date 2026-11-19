@@ -1,222 +1,127 @@
-"""Global exception handling for the FastAPI app.
+"""One error envelope for the platform HTTP app (P4-2, interface contract section 7).
 
-Every unhandled exception becomes the closed envelope
-``{"error": {code, message, details, timestamp, request_id}}``. HTTP and
-Pydantic errors map to their codes; anything else is ``INTERNAL_ERROR`` with a
-generic English message (the exception text only in debug mode). A middleware
-stamps an ``X-Request-ID`` header on every response.
+Every failure reaches the client as ``error_catalog.error_body``:
+``{"error": {code, message, message_zh, request_id, details}}`` with the
+catalog status. Route code raises :class:`MemoryError` codes or lets domain
+exceptions propagate; :func:`add_error_handlers` maps them here, once.
 """
 
-import logging
-import traceback
-import uuid
-from dataclasses import dataclass, field
-from datetime import UTC, datetime
-from enum import Enum
-from typing import Any
+from __future__ import annotations
 
-from fastapi import Request, status
+import logging
+import uuid
+
+import sqlalchemy as sa
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from extensions.auth import apikey
+from extensions.memory import accounts, auth_links, keymint, mail, team_invites, teams
+from extensions.memory.error_catalog import error_body, http_status, pick_lang
+from extensions.memory.errors import MemoryError
+
+from .auth import jwt_verify
 
 logger = logging.getLogger(__name__)
 
-
-class ErrorCode(str, Enum):
-    """Error codes carried in the envelope."""
-
-    # General
-    INTERNAL_ERROR = "INTERNAL_ERROR"
-    VALIDATION_ERROR = "VALIDATION_ERROR"
-    NOT_FOUND = "NOT_FOUND"
-    CONFLICT = "CONFLICT"
-    RATE_LIMIT_EXCEEDED = "RATE_LIMIT_EXCEEDED"
-
-    # Authentication / authorization
-    UNAUTHORIZED = "UNAUTHORIZED"
-    FORBIDDEN = "FORBIDDEN"
-    INVALID_TOKEN = "INVALID_TOKEN"
-    TOKEN_EXPIRED = "TOKEN_EXPIRED"
-
-    # Agent
-    AGENT_ERROR = "AGENT_ERROR"
-    AGENT_EXECUTION_ERROR = "AGENT_EXECUTION_ERROR"
-    CACHE_ERROR = "CACHE_ERROR"
-
-
-@dataclass
-class ErrorDetail:
-    """Error envelope body."""
-
-    code: ErrorCode
-    message: str
-    details: dict[str, Any] = field(default_factory=dict)
-    timestamp: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
-    request_id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    stack_trace: str | None = None
+# First isinstance match wins (LinkInvalid subclasses InvalidToken, so it comes first).
+_DOMAIN_ERRORS = (
+    (auth_links.LinkInvalid, "LINK_INVALID", None),
+    (auth_links.RateLimited, "RATE_LIMITED", lambda e: {"retry_after": e.retry_after}),
+    (accounts.InvalidCredentials, "INVALID_CREDENTIALS", None),
+    (accounts.AccountDisabled, "ACCOUNT_DISABLED", None),
+    (accounts.InvalidToken, "TOKEN_INVALID", None),
+    (accounts.WeakPassword, "VALIDATION_ERROR",
+     lambda e: {"fields": [{"field": "password", "reason": "length"}]}),
+    (mail.MailNotConfigured, "MAIL_NOT_CONFIGURED", None),
+    (apikey.AuthError, "UNAUTHORIZED", lambda e: {"reason": e.reason}),
+    (jwt_verify.AuthError, "UNAUTHORIZED", None),  # until P5-2 deletes the JWT plane
+    (teams.TeamNotFoundError, "WORKSPACE_NOT_AVAILABLE", None),
+    (teams.MembershipNotFoundError, "NOT_FOUND", lambda e: {"object": "member"}),
+    (team_invites.InviteNotFoundError, "NOT_FOUND", lambda e: {"object": "invite"}),
+    (teams.MembershipExistsError, "MEMBER_EXISTS", None),
+    (team_invites.InviteExistsError, "INVITE_EXISTS", None),
+    (teams.LastOwnerError, "LAST_OWNER", None),
+    (teams.OwnerRequiredError, "OWNER_REQUIRED", None),
+    (teams.UserNotFoundError, "USER_NOT_FOUND", None),
+    (keymint.KeyLimitExceeded, "KEY_LIMIT_REACHED", None),
+    (sa.exc.SQLAlchemyError, "STORE_UNAVAILABLE", None),
+)
 
 
-class ErrorResponse(BaseModel):
-    """Standard error response model."""
-
-    error: ErrorDetail
-
-    class Config:
-        use_enum_values = True
-
-
-# HTTP status per error code
-STATUS_CODE_MAP = {
-    ErrorCode.INTERNAL_ERROR: status.HTTP_500_INTERNAL_SERVER_ERROR,
-    ErrorCode.VALIDATION_ERROR: status.HTTP_400_BAD_REQUEST,
-    ErrorCode.NOT_FOUND: status.HTTP_404_NOT_FOUND,
-    ErrorCode.CONFLICT: status.HTTP_409_CONFLICT,
-    ErrorCode.RATE_LIMIT_EXCEEDED: status.HTTP_429_TOO_MANY_REQUESTS,
-    ErrorCode.UNAUTHORIZED: status.HTTP_401_UNAUTHORIZED,
-    ErrorCode.FORBIDDEN: status.HTTP_403_FORBIDDEN,
-    ErrorCode.INVALID_TOKEN: status.HTTP_401_UNAUTHORIZED,
-    ErrorCode.TOKEN_EXPIRED: status.HTTP_401_UNAUTHORIZED,
-    ErrorCode.AGENT_ERROR: status.HTTP_500_INTERNAL_SERVER_ERROR,
-    ErrorCode.AGENT_EXECUTION_ERROR: status.HTTP_500_INTERNAL_SERVER_ERROR,
-    ErrorCode.CACHE_ERROR: status.HTTP_500_INTERNAL_SERVER_ERROR,
-}
+def _validation_fields(exc: RequestValidationError) -> list[dict]:
+    """Field names, pydantic reasons and enum choices; input values are never echoed."""
+    fields = []
+    for err in exc.errors():
+        field = ".".join(str(p) for p in err.get("loc", ())[1:])
+        item = {"field": field, "reason": err.get("type")}
+        expected = (err.get("ctx") or {}).get("expected")
+        if err.get("type") == "literal_error" and expected:
+            item["allowed"] = expected
+        fields.append(item)
+    return fields
 
 
-def create_error_response(
-    code: ErrorCode,
-    message: str,
-    details: dict[str, Any] | None = None,
-    include_stack: bool = False,
-    request_id: str | None = None,
-    status_override: int | None = None,
-) -> JSONResponse:
-    """Build the envelope response.
-
-    ``include_stack`` adds the traceback (debug only); ``status_override``
-    replaces the status from ``STATUS_CODE_MAP``.
-    """
-    error_detail = ErrorDetail(
-        code=code,
-        message=message,
-        details=details or {},
-        request_id=request_id or str(uuid.uuid4()),
-    )
-
-    if include_stack:
-        error_detail.stack_trace = traceback.format_exc()
-
-    http_status = status_override or STATUS_CODE_MAP.get(
-        code, status.HTTP_500_INTERNAL_SERVER_ERROR
-    )
-
-    return JSONResponse(status_code=http_status, content={"error": error_detail.__dict__})
+def classify(exc: Exception) -> tuple[str, dict | None]:
+    """Map an exception to ``(catalog code, details)``."""
+    if isinstance(exc, MemoryError):
+        return exc.code.value, exc.detail.details
+    if isinstance(exc, RequestValidationError):
+        return "VALIDATION_ERROR", {"fields": _validation_fields(exc)}
+    if isinstance(exc, StarletteHTTPException):
+        if exc.status_code == 404:
+            return "NOT_FOUND", {"object": "route"}
+        if exc.status_code == 405:
+            return "METHOD_NOT_ALLOWED", None
+        return "INTERNAL_ERROR", None
+    for cls, code, details in _DOMAIN_ERRORS:
+        if isinstance(exc, cls):
+            return code, details(exc) if details else None
+    if isinstance(exc, RuntimeError) and "DSN" in str(exc):
+        return "STORE_UNAVAILABLE", None
+    return "INTERNAL_ERROR", None
 
 
-class ExceptionHandler:
-    """Turn any exception into the standard envelope."""
+def render_error(request: Request, code: str, details: dict | None = None) -> JSONResponse:
+    """The catalog envelope in the caller's language, with the contract's headers."""
+    lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
+    request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
+    body = error_body(code, lang, details, request_id)
+    code = body["error"]["code"]
+    headers = {"X-Request-ID": request_id}
+    status = http_status(code)
+    if code == "UNAUTHORIZED":
+        headers["WWW-Authenticate"] = "Bearer"
+    if status == 503:
+        headers["Retry-After"] = "30"
+    if code == "RATE_LIMITED" and (details or {}).get("retry_after"):
+        headers["Retry-After"] = str(details["retry_after"])
+    return JSONResponse(body, status_code=status, headers=headers)
 
-    def __init__(self, debug: bool = False, log_errors: bool = True):
-        """``debug`` exposes exception text and stack; ``log_errors`` logs each error."""
-        self.debug = debug
-        self.log_errors = log_errors
 
-    async def handle_exception(self, request: Request, exc: Exception) -> JSONResponse:
-        """Log the error and return its envelope."""
-        request_id = (
-            request.state.request_id if hasattr(request.state, "request_id") else str(uuid.uuid4())
+async def _handle(request: Request, exc: Exception) -> JSONResponse:
+    code, details = classify(exc)
+    if code == "INTERNAL_ERROR" or code == "STORE_UNAVAILABLE":
+        # The type only: exception text can carry SQL, DSNs or request values.
+        logger.error(
+            "request failed: %s %s -> %s (%s) request_id=%s", request.method, request.url.path,
+            code, type(exc).__name__, getattr(request.state, "request_id", None),
         )
-
-        if self.log_errors:
-            logger.error(
-                f"Request error: request_id={request_id}, "
-                f"path={request.url.path}, "
-                f"method={request.method}, "
-                f"error={type(exc).__name__}: {exc!s}",
-                exc_info=exc if self.debug else None,
-            )
-
-        return await self._handle_known_exceptions(request, exc, request_id)
-
-    async def _handle_known_exceptions(
-        self, request: Request, exc: Exception, request_id: str
-    ) -> JSONResponse:
-        """Map known exception types to codes."""
-
-        # FastAPI HTTPException
-        from fastapi import HTTPException
-
-        if isinstance(exc, HTTPException):
-            code = ErrorCode.VALIDATION_ERROR
-            if exc.status_code == 401:
-                code = ErrorCode.UNAUTHORIZED
-            elif exc.status_code == 403:
-                code = ErrorCode.FORBIDDEN
-            elif exc.status_code == 404:
-                code = ErrorCode.NOT_FOUND
-            elif exc.status_code == 429:
-                code = ErrorCode.RATE_LIMIT_EXCEEDED
-
-            return create_error_response(
-                code=code,
-                message=exc.detail or str(exc),
-                request_id=request_id,
-                include_stack=self.debug,
-                status_override=exc.status_code,
-            )
-
-        # Pydantic validation error
-        from pydantic import ValidationError
-
-        if isinstance(exc, ValidationError):
-            return create_error_response(
-                code=ErrorCode.VALIDATION_ERROR,
-                message="Request validation failed",
-                details={"errors": exc.errors()},
-                request_id=request_id,
-                include_stack=self.debug,
-            )
-
-        # Anything else
-        return create_error_response(
-            code=ErrorCode.INTERNAL_ERROR,
-            message=str(exc) if self.debug else "Internal server error",
-            request_id=request_id,
-            include_stack=self.debug,
-        )
+    return render_error(request, code, details)
 
 
-def add_error_handlers(app, debug: bool = False) -> None:
-    """Register the catch-all handler and the request-id middleware on ``app``.
-
-    ``app.create_app`` -> ``_wire_hardening`` calls this for every app it
-    builds (regression-covered by ``tests/test_error_envelope.py``).
-
-    Example:
-        ```python
-        from fastapi import FastAPI
-        from extensions.custom_services.langchain_agent.error_handlers import (
-            add_error_handlers,
-        )
-
-        app = FastAPI()
-        add_error_handlers(app, debug=True)
-        ```
-    """
-    exception_handler = ExceptionHandler(debug=debug)
-
-    @app.exception_handler(Exception)
-    async def global_exception_handler(request: Request, exc: Exception):
-        """Global exception handler."""
-        return await exception_handler.handle_exception(request, exc)
+def add_error_handlers(app: FastAPI) -> None:
+    """Register the one handler set and the request-id middleware on ``app``."""
+    handled = {MemoryError, RequestValidationError, StarletteHTTPException, RuntimeError, Exception}
+    handled.update(cls for cls, _, _ in _DOMAIN_ERRORS)
+    for cls in handled:
+        app.add_exception_handler(cls, _handle)
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
-        """Stamp a request id on the request and response."""
-        import uuid
-
-        request_id = str(uuid.uuid4())
-        request.state.request_id = request_id
-
+        request.state.request_id = str(uuid.uuid4())
         response = await call_next(request)
-        response.headers["X-Request-ID"] = request_id
+        response.headers["X-Request-ID"] = request.state.request_id
         return response

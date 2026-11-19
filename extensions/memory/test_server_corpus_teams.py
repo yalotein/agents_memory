@@ -395,7 +395,7 @@ def test_removed_member_team_key_corpus_call_is_not_found(team_tools, conn, team
     )
 
     res = tools["corpus_upload"](filename="n.txt", content="x", api_key=team_key)
-    assert _is_error(res, "NOT_FOUND"), res
+    assert _is_error(res, "WORKSPACE_NOT_AVAILABLE"), res
     assert stub.ensure_calls == []
     assert stub.upload_calls == []
 

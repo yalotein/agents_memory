@@ -2,21 +2,16 @@
 
 from __future__ import annotations
 
-import logging
 from typing import Literal
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from extensions.memory import db, retention, teams
 from extensions.memory.errors import MemoryError as MemoryDomainError
-from extensions.memory.errors import MemoryErrorCode
+from extensions.memory.errors import MemoryErrorCode, invalid_field
 from extensions.memory.repo import MemoryRepo
-
-from .app_routes_keys import _TEAM_NOT_FOUND_DETAIL
-
-logger = logging.getLogger("langchain_agent.app")
 
 
 class CreateTeamRequest(BaseModel):
@@ -63,8 +58,9 @@ class SetTeamRetentionRequest(BaseModel):
 def _team_owner_or_404(conn: sa.Connection, *, team: str, sub: str) -> None:
     """Owner gate for the M2 team-admin routes: the caller must hold an owner
     membership for ``team``. An unknown team, a non-membership, and a
-    non-owner caller are deliberately indistinguishable — the same 404
-    envelope, so the routes never leak team existence (design §4.3, T2).
+    non-owner caller are deliberately indistinguishable — the same closed
+    ``WORKSPACE_NOT_AVAILABLE`` envelope, so the routes never leak team
+    existence (design §4.3, T2).
     """
     row = conn.execute(
         sa.text(
@@ -74,13 +70,12 @@ def _team_owner_or_404(conn: sa.Connection, *, team: str, sub: str) -> None:
         {"tenant": team, "user_id": sub},
     ).first()
     if row is None or row.role != "owner":
-        raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL)
+        raise MemoryDomainError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
 
 
-# One 409 detail for both last-owner refusals (remove / demote). It never
-# names the team beyond the request path — a role conflict on a team the
-# caller demonstrably belongs to is fine to distinguish (unlike existence).
-_LAST_OWNER_DETAIL = "cannot remove or demote the team's last owner"
+def role_error() -> MemoryDomainError:
+    """A role outside ``teams.ROLES``."""
+    return invalid_field("role", "enum", allowed=list(teams.ROLES))
 
 
 def create_router(*, engine, index, personal_identity) -> APIRouter:
@@ -93,8 +88,8 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     # M2: self-serve team admin + invites (design §4.2/§4.3)             #
     # Every route binds require_personal_identity: personal keys/JWT     #
     # only; team keys get the 403 gate. Owner-only routes fail closed through        #
-    # _team_owner_or_404; invite responses fail closed through the ONE    #
-    # closed teams.InviteNotFoundError → the team-not-found envelope.     #
+    # _team_owner_or_404. Domain errors render through error_handlers;    #
+    # a dead or unset store is STORE_UNAVAILABLE.                         #
     # ------------------------------------------------------------------ #
 
     @router.post("/teams")
@@ -102,17 +97,9 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         """Create a team; the caller becomes its first owner (M2)."""
         principal, _claims = auth
         sub = principal.user_id
-        try:
-            with _db_engine().connect() as conn:
-                team = teams.create_team(conn, display_name=body.display_name, created_by=sub)
-                conn.commit()
-        except RuntimeError as exc:
-            logger.error("create-team: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("create-team: failed to create team")
-            raise HTTPException(status_code=500, detail="failed to create team") from exc
-
+        with _db_engine().connect() as conn:
+            team = teams.create_team(conn, display_name=body.display_name, created_by=sub)
+            conn.commit()
         return {
             "team": team["tenant"],
             "display_name": team["display_name"],
@@ -123,37 +110,17 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     def list_my_teams(auth=Depends(require_personal_identity)) -> dict:
         """List only teams where the authenticated user has a membership."""
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                rows = teams.list_teams_for_user(conn, principal.user_id)
-        except RuntimeError as exc:
-            logger.error("list-teams: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("list-teams: failed to list memberships")
-            raise HTTPException(status_code=500, detail="failed to list teams") from exc
+        with _db_engine().connect() as conn:
+            rows = teams.list_teams_for_user(conn, principal.user_id)
         return {"teams": rows}
 
     @router.get("/teams/{tenant}/members")
     def list_team_members(tenant: str, auth=Depends(require_personal_identity)) -> dict:
-        """List members only to a current team member; outsiders get closed 404."""
+        """List members only to a current team member; outsiders get the closed envelope."""
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                teams.assert_membership(conn, team=tenant, user_id=principal.user_id)
-                rows = teams.list_members(conn, tenant)
-        except MemoryDomainError as exc:
-            if exc.code is not MemoryErrorCode.NOT_FOUND:
-                raise
-            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
-        except teams.TeamNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
-        except RuntimeError as exc:
-            logger.error("list-team-members: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("list-team-members: failed to list members")
-            raise HTTPException(status_code=500, detail="failed to list team members") from exc
+        with _db_engine().connect() as conn:
+            teams.assert_membership(conn, team=tenant, user_id=principal.user_id)
+            rows = teams.list_members(conn, tenant)
         return {"members": rows}
 
     @router.post("/teams/{tenant}/members")
@@ -175,22 +142,8 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
                     created_by=principal.user_id,
                 )
                 conn.commit()
-        except HTTPException:
-            raise
-        except teams.MembershipExistsError as exc:
-            raise HTTPException(status_code=409, detail="member already exists") from exc
-        except teams.TeamNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
-        except teams.UserNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="account not found") from exc
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            logger.error("add-team-member: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("add-team-member: failed to add member")
-            raise HTTPException(status_code=500, detail="failed to add team member") from exc
+            raise role_error() from exc
         return {"team": result["tenant"], "user_id": result["user_id"], "role": result["role"]}
 
     @router.post("/teams/{tenant}/members/{sub}/role")
@@ -212,21 +165,8 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
                     conn, team=tenant, user_id=sub, role=body.role, actor=caller
                 )
                 conn.commit()
-        except HTTPException:
-            raise
-        except teams.MembershipNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="member not found") from exc
-        except teams.LastOwnerError as exc:
-            raise HTTPException(status_code=409, detail=_LAST_OWNER_DETAIL) from exc
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            logger.error("change-role: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("change-role: failed to change role")
-            raise HTTPException(status_code=500, detail="failed to change role") from exc
-
+            raise role_error() from exc
         return {
             "team": result["tenant"],
             "user_id": result["user_id"],
@@ -238,37 +178,18 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         """Remove one member — owner-only (M2); the last-owner guard is a 409."""
         principal, _claims = auth
         caller = principal.user_id
-        try:
-            with _db_engine().connect() as conn:
-                _team_owner_or_404(conn, team=tenant, sub=caller)
-                teams.remove_member(conn, team=tenant, user_id=sub, actor=caller)
-                conn.commit()
-        except HTTPException:
-            raise
-        except teams.MembershipNotFoundError as exc:
-            raise HTTPException(status_code=404, detail="member not found") from exc
-        except teams.LastOwnerError as exc:
-            raise HTTPException(status_code=409, detail=_LAST_OWNER_DETAIL) from exc
-        except RuntimeError as exc:
-            logger.error("remove-member: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("remove-member: failed to remove member")
-            raise HTTPException(status_code=500, detail="failed to remove member") from exc
-
+        with _db_engine().connect() as conn:
+            _team_owner_or_404(conn, team=tenant, sub=caller)
+            teams.remove_member(conn, team=tenant, user_id=sub, actor=caller)
+            conn.commit()
         return {"removed": True}
 
     @router.get("/teams/{tenant}/retention")
     def get_team_retention(tenant: str, auth=Depends(require_personal_identity)) -> dict:
         """Read the retention policy of a team the caller belongs to."""
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                return retention.get_team_retention(conn, team=tenant, actor=principal.user_id)
-        except MemoryDomainError as exc:
-            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        with _db_engine().connect() as conn:
+            return retention.get_team_retention(conn, team=tenant, actor=principal.user_id)
 
     @router.post("/teams/{tenant}/retention")
     def set_team_retention(
@@ -282,26 +203,15 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         audit identities are never accepted on this remote control-plane API.
         """
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                policy = retention.set_team_retention(
-                    conn,
-                    team=tenant,
-                    days=body.days,
-                    actor=principal.user_id,
-                    document_days=body.document_days,
-                )
-                conn.commit()
-        except retention.TeamRetentionNotFound as exc:
-            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
-        except MemoryDomainError as exc:
-            raise HTTPException(status_code=400, detail=exc.detail.message) from exc
-        except RuntimeError as exc:
-            logger.error("set-team-retention: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("set-team-retention: failed to set policy")
-            raise HTTPException(status_code=500, detail="failed to set retention policy") from exc
+        with _db_engine().connect() as conn:
+            policy = retention.set_team_retention(
+                conn,
+                team=tenant,
+                days=body.days,
+                actor=principal.user_id,
+                document_days=body.document_days,
+            )
+            conn.commit()
         return policy
 
     @router.post("/teams/{tenant}/retention/enforce")
@@ -311,30 +221,18 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     ) -> dict:
         """Enforce retention for an owned team through the authenticated API."""
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                _team_owner_or_404(conn, team=tenant, sub=principal.user_id)
-            idx = index()
-            attach = getattr(idx, "attach_bindings", None)
-            if attach:  # resolve the team's dataset by its stored id (0012)
-                attach(MemoryRepo(engine=_db_engine()))
-            summary = retention.enforce_team_retention(
-                _db_engine(),
-                idx,
-                team=tenant,
-                actor=principal.user_id,
-                dry_run=False,
-            )
-        except HTTPException:
-            raise
-        except MemoryDomainError as exc:
-            raise HTTPException(status_code=400, detail=exc.detail.message) from exc
-        except RuntimeError as exc:
-            logger.error("enforce-team-retention: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("enforce-team-retention: failed to enforce policy")
-            raise HTTPException(status_code=500, detail="failed to enforce retention") from exc
-        return summary
+        with _db_engine().connect() as conn:
+            _team_owner_or_404(conn, team=tenant, sub=principal.user_id)
+        idx = index()
+        attach = getattr(idx, "attach_bindings", None)
+        if attach:  # resolve the team's dataset by its stored id (0012)
+            attach(MemoryRepo(engine=_db_engine()))
+        return retention.enforce_team_retention(
+            _db_engine(),
+            idx,
+            team=tenant,
+            actor=principal.user_id,
+            dry_run=False,
+        )
 
     return router

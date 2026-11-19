@@ -27,7 +27,8 @@ from extensions.auth.principal import Principal, principal_from_identity, resolv
 from . import teams
 from .db import SCHEMA
 from .envelope import auth_envelope as _auth_envelope
-from .errors import MemoryError, MemoryErrorCode, MemoryErrorDetail
+from .error_catalog import error_body
+from .errors import MemoryError, MemoryErrorCode
 from .keyring import Keyring
 from .repo import MemoryRepo, Scope
 from .scopes import scope_for
@@ -96,8 +97,7 @@ class KeyResolver:
         The membership exchange (design §4.3): a shared-scope identity
         (``tenant != user`` — a team key) additionally needs a live
         ``memberships(tenant, user)`` row. Failure raises :class:`MemoryError`
-        with the ``NOT_FOUND`` code — deliberately the same closed envelope as
-        a cross-tenant read, not an auth error. Because the api_keys trigger
+        with the closed ``WORKSPACE_NOT_AVAILABLE`` code, not an auth error. Because the api_keys trigger
         makes team keys unmintable without membership, this only ever fires
         for *removed* members, so it leaks no team existence. Enforcement is
         per-request: removal takes effect on the next resolve, exactly like
@@ -124,7 +124,7 @@ class KeyResolver:
         if not requested or requested == identity.tenant:
             return identity
         if identity.tenant != identity.user:
-            raise MemoryError("no memory scope for this identity", code=MemoryErrorCode.NOT_FOUND)
+            raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
         if requested == identity.user:
             return identity
         selected = Identity(tenant=requested, user=identity.user)
@@ -168,12 +168,9 @@ class ToolDeps:
 # ---------------------------------------------------------------------------
 
 
-def _internal_envelope(message: str) -> dict[str, Any]:
-    detail = MemoryErrorDetail(
-        code=MemoryErrorCode.INTERNAL_ERROR,
-        message=message,
-    )
-    return {"error": detail.to_dict()}
+def _internal_envelope(exc: Exception) -> dict[str, Any]:
+    # Only the exception type travels: its text can carry SQL, DSNs or argument values.
+    return error_body("INTERNAL_ERROR", details={"exception": type(exc).__name__})
 
 
 def _presented_key(
@@ -222,7 +219,7 @@ def _guard(
     2. Resolve the optional workspace selector against live membership, then
        invoke ``work(identity)`` (the per-tool repo call).
     3. Map structured :class:`MemoryError` (NOT_FOUND / VALIDATION_ERROR /
-       MEMORY_STORE_UNAVAILABLE / ...) onto its own closed envelope — this is
+       STORE_UNAVAILABLE / ...) onto its own closed envelope — this is
        also how an unknown alias or a malformed key-ring file surfaces, never
        as a raw traceback.
     4. Catch anything unexpected as ``INTERNAL_ERROR`` — the client never sees a
@@ -241,7 +238,7 @@ def _guard(
     except MemoryError as exc:
         return exc.to_envelope()
     except Exception as exc:
-        return _internal_envelope(f"unexpected memory error: {type(exc).__name__}: {exc}")
+        return _internal_envelope(exc)
 
 
 def _scope(identity: Identity, investigation_id: str) -> Scope:

@@ -59,7 +59,7 @@ def test_resolver_removed_member_collapses_to_not_found(repo, conn):
 
     with pytest.raises(MemoryError) as exc_info:
         resolver.resolve(team_key)
-    assert exc_info.value.code == MemoryErrorCode.NOT_FOUND
+    assert exc_info.value.code == MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
 
 
 @requires_db
@@ -79,7 +79,7 @@ def test_tool_with_removed_member_team_key_returns_not_found_envelope(tools, con
     res = tools["remember"](
         text="team note 2", namespace="default", thread_id="t1", api_key=team_key
     )
-    assert _is_error(res, "NOT_FOUND")
+    assert _is_error(res, "WORKSPACE_NOT_AVAILABLE")
 
 
 # --------------------------------------------------------------------------

@@ -51,7 +51,7 @@ under deadline pressure and the memory bet fails on empty data.
 Every failure is returned as the **closed error envelope** (the
 ``MemoryErrorCode``/``MemoryErrorDetail`` shape from :mod:`extensions.memory.errors`),
 including auth failures (``UNAUTHORIZED``) and the DSN-unreachable invariant
-(``MEMORY_STORE_UNAVAILABLE``) — never a silent empty result, never a raw
+(``STORE_UNAVAILABLE``) — never a silent empty result, never a raw
 traceback to the client.
 """
 

@@ -6,9 +6,11 @@ import json
 import re
 import time
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 
-from .policy import DENY_MESSAGE, RETRIEVAL_PIN_FIELDS, ScopeResult, ragflow_error
+from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
+
+from .policy import RETRIEVAL_PIN_FIELDS, ScopeResult, gateway_error
 
 DATASET_ID_KEYS = frozenset({"kb_ids", "dataset_ids", "kb_id", "dataset_id"})
 
@@ -62,7 +64,7 @@ async def dataset_document_ids(state, dataset_id: str):
             headers={"Authorization": f"Bearer {state.ragflow_api_key}"},
         )
         if response.status_code != 200:
-            raise HTTPException(status_code=502, detail="Could not verify document ownership")
+            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE)
         payload = response.json()
         data = payload.get("data") if isinstance(payload, dict) else None
         docs = data.get("docs", []) if isinstance(data, dict) else []
@@ -154,7 +156,7 @@ async def authorize_dataset(state, request: Request, session: dict, match: re.Ma
     if request.method == "PUT" and api_path == f"/datasets/{dataset_id}":
         body = await json_body(request)
         if not isinstance(body, dict):
-            raise HTTPException(status_code=400, detail="Expected a JSON object")
+            raise invalid_field("body", "json_object")
         # The name binds the dataset to its workspace; permission would share it outside;
         # connectors would link a (denied-family) data-source connector and sync it in.
         body = {k: v for k, v in body.items() if k not in {"name", "permission", "connectors"}}
@@ -165,7 +167,7 @@ async def authorize_dataset(state, request: Request, session: dict, match: re.Ma
         and any(value.strip().lower() == "web" for value in _query_values(request, "type"))
     ):
         # `type=web` makes RAGFlow fetch an arbitrary URL server-side (SSRF).
-        return ScopeResult(False, response=ragflow_error(request, 403, "ROUTE_NOT_ALLOWED", DENY_MESSAGE))
+        return ScopeResult(False, response=gateway_error(request, "ROUTE_NOT_ALLOWED"))
     return ScopeResult(True)
 
 
@@ -197,7 +199,7 @@ async def authorize_retrieval(state, request: Request, session: dict, match: re.
         return ScopeResult(False)
     body = await json_body(request)
     if not isinstance(body, dict):
-        raise HTTPException(status_code=400, detail="Expected a retrieval request")
+        raise invalid_field("body", "retrieval_request")
     if not referenced_dataset_ids(body) <= {dataset_id}:
         return ScopeResult(False)
     search_id = body.get("search_id")

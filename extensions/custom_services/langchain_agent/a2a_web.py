@@ -13,11 +13,18 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
+
+from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 MAX_PARAMS_BYTES = 16 * 1024
 PEER_TIMEOUT_SECONDS = 15
+
+
+def _bad_peer_config() -> MemoryError:
+    reason = {"reason": "peer_config_invalid"}
+    return MemoryError(code=MemoryErrorCode.PEER_UNAVAILABLE, details=reason)
 
 
 class A2ACallRequest(BaseModel):
@@ -54,14 +61,14 @@ def _load_peers() -> list[dict]:
     try:
         peers = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=503, detail="A2A peer configuration is invalid") from exc
+        raise _bad_peer_config() from exc
     if not isinstance(peers, list) or len(peers) > 32:
-        raise HTTPException(status_code=503, detail="A2A peer configuration is invalid")
+        raise _bad_peer_config()
     result = []
     seen = set()
     for peer in peers:
         if not isinstance(peer, dict):
-            raise HTTPException(status_code=503, detail="A2A peer configuration is invalid")
+            raise _bad_peer_config()
         peer_id = peer.get("id")
         name = peer.get("name")
         base_url = _valid_base_url(peer.get("base_url"))
@@ -90,7 +97,7 @@ def _load_peers() -> list[dict]:
             or not tenants and not users
             or any(not isinstance(item, str) or not item for item in [*tenants, *users])
         ):
-            raise HTTPException(status_code=503, detail="A2A peer configuration is invalid")
+            raise _bad_peer_config()
         seen.add(peer_id)
         result.append(
             {
@@ -110,9 +117,9 @@ def _load_peers() -> list[dict]:
 def _peer_for_principal(peer_id: str, principal) -> dict:
     peer = next((row for row in _load_peers() if row["id"] == peer_id), None)
     if peer is None:
-        raise HTTPException(status_code=404, detail="A2A peer not found")
+        raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "peer"})
     if principal.tenant_id not in peer["allowed_tenants"] and principal.user_id not in peer["allowed_users"]:
-        raise HTTPException(status_code=404, detail="A2A peer not found")
+        raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "peer"})
     return peer
 
 
@@ -156,16 +163,17 @@ def create_router(principal) -> APIRouter:
             ]
             return {"peer": _public_peer(peer), "skills": public_skills}
         except (httpx.HTTPError, TypeError, ValueError):
-            raise HTTPException(status_code=502, detail="Could not retrieve A2A peer skills") from None
+            raise MemoryError(code=MemoryErrorCode.PEER_CALL_FAILED) from None
 
     @router.post("/a2a/call")
     async def call_peer(body: A2ACallRequest, auth=Depends(principal)) -> dict:
         principal, _claims = auth
         peer = _peer_for_principal(body.peer_id, principal)
         if body.action not in peer["allowed_actions"]:
-            raise HTTPException(status_code=403, detail="A2A action is not permitted")
+            raise MemoryError(code=MemoryErrorCode.PEER_ACL_DENIED)
         if len(json.dumps(body.params, ensure_ascii=False).encode("utf-8")) > MAX_PARAMS_BYTES:
-            raise HTTPException(status_code=413, detail="A2A parameters exceed the 16 KiB limit")
+            limit = {"limit_bytes": MAX_PARAMS_BYTES}
+            raise MemoryError(code=MemoryErrorCode.PAYLOAD_TOO_LARGE, details=limit)
 
         request_id = str(uuid4())
         trace_id = str(uuid4())

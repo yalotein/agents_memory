@@ -176,3 +176,14 @@ def test_gateway_advertises_same_origin_workbench_from_runtime_config(gateway):
     assert response.status_code == 200
     assert response.json() == {"appName": "RAGFlow", "workbenchUrl": "/workbench"}
     assert not requests
+
+
+def test_gateway_deny_keeps_ragflow_shape_and_localizes(gateway):
+    client, _ = gateway
+    client.cookies.set("am_ui_language", "zh")
+    r = client.get("/api/v1/datasets")
+    body = r.json()
+    assert r.status_code == 401 and {k: body[k] for k in ("code", "message", "data")} == {
+        "code": 401, "message": "agents-memory 会话已结束。", "data": False}
+    # Contract section 7: the RAGFlow shape plus the catalog `error` object.
+    assert body["error"]["code"] == "NO_SESSION" and body["error"]["message_zh"] == body["message"]

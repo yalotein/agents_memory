@@ -130,7 +130,7 @@ def _raise_or_json(resp: httpx.Response) -> dict:
         raise MemoryError(
             message=detail,
             code=(
-                MemoryErrorCode.MEMORY_STORE_UNAVAILABLE
+                MemoryErrorCode.STORE_UNAVAILABLE
                 if resp.status_code >= 500
                 else MemoryErrorCode.VALIDATION_ERROR
             ),

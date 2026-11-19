@@ -6,9 +6,6 @@ Covers:
   ``/auth/v1/user`` (the ``jwt_verify._get`` seam is monkeypatched). Accepts a
   200 user (returns ``sub``); rejects non-200 (bad/expired/revoked), missing
   token, wrong audience, missing-config (500), and upstream-unreachable (502).
-* ``jwt_verify.require_user`` — extracts the Bearer credential and raises
-  ``HTTPException(401)`` on missing/garbage, both directly and through a real
-  FastAPI ``TestClient``.
 * ``gotrue.password_login`` / ``refresh`` — parse a mocked 200 session; raise
   ``AuthError`` on non-200 (HTTP seam monkeypatched).
 * ``provisioning.tenant_for`` — ``tenant_id == sub`` and ``provisioned=False``
@@ -158,83 +155,6 @@ def test_verify_token_requires_sub(monkeypatch):
     _install_get(monkeypatch, token_map={"noid": {"aud": "authenticated"}})
     with pytest.raises(AuthError):
         jwt_verify.verify_token("noid")
-
-
-# --------------------------------------------------------------------------- #
-# require_user (FastAPI dependency)                                           #
-# --------------------------------------------------------------------------- #
-
-
-def test_require_user_accepts_bearer(monkeypatch):
-    _set_creds(monkeypatch)
-    _install_get(monkeypatch, token_map={"bob-token": _user(sub="bob")})
-    claims = jwt_verify.require_user("Bearer bob-token")
-    assert claims["sub"] == "bob"
-
-
-def test_require_user_bearer_case_insensitive(monkeypatch):
-    _set_creds(monkeypatch)
-    _install_get(monkeypatch, token_map={"carol-token": _user(sub="carol")})
-    claims = jwt_verify.require_user("bEaReR carol-token")
-    assert claims["sub"] == "carol"
-
-
-def test_require_user_missing_header_raises_401():
-    from fastapi import HTTPException
-
-    with pytest.raises(HTTPException) as exc:
-        jwt_verify.require_user(None)
-    assert exc.value.status_code == 401
-
-
-def test_require_user_garbage_raises_401(monkeypatch):
-    from fastapi import HTTPException
-
-    _set_creds(monkeypatch)
-    _install_get(monkeypatch, token_map={})  # any token → 401
-
-    # Wrong scheme (never hits the network).
-    with pytest.raises(HTTPException) as exc1:
-        jwt_verify.require_user("Basic abc123")
-    assert exc1.value.status_code == 401
-
-    # Bearer scheme but a token GoTrue rejects.
-    with pytest.raises(HTTPException) as exc2:
-        jwt_verify.require_user("Bearer not-a-jwt")
-    assert exc2.value.status_code == 401
-
-    # Empty credential after Bearer.
-    with pytest.raises(HTTPException) as exc3:
-        jwt_verify.require_user("Bearer ")
-    assert exc3.value.status_code == 401
-
-
-def test_require_user_via_fastapi_testclient(monkeypatch):
-    """End-to-end through a real FastAPI app + TestClient."""
-    from fastapi import Depends, FastAPI
-    from fastapi.testclient import TestClient
-
-    _set_creds(monkeypatch)
-    _install_get(monkeypatch, token_map={"dave-token": _user(sub="dave")})
-
-    app = FastAPI()
-
-    @app.get("/me")
-    def me(user: dict = Depends(jwt_verify.require_user)):
-        return {"sub": user["sub"]}
-
-    client = TestClient(app)
-
-    # No header → 401.
-    assert client.get("/me").status_code == 401
-
-    # Garbage (GoTrue rejects) → 401.
-    assert client.get("/me", headers={"Authorization": "Bearer junk"}).status_code == 401
-
-    # Valid token → 200 and correct sub.
-    ok = client.get("/me", headers={"Authorization": "Bearer dave-token"})
-    assert ok.status_code == 200
-    assert ok.json() == {"sub": "dave"}
 
 
 # --------------------------------------------------------------------------- #

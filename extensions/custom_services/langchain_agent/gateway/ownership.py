@@ -6,8 +6,10 @@ import hashlib
 import json
 import re
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse
+
+from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 
 from .datasets import dataset_document_ids, json_body, referenced_dataset_ids
 from .policy import ScopeResult
@@ -118,7 +120,7 @@ async def personal_chat_list(state, request: Request, workspace_session: dict):
             headers={"Authorization": f"Bearer {state.ragflow_api_key}"},
         )
         if response.status_code != 200:
-            raise HTTPException(status_code=502, detail="Could not load personal chats")
+            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE)
         payload = response.json()
         data = payload.get("data") if isinstance(payload, dict) else None
         chats = data.get("chats", []) if isinstance(data, dict) else []
@@ -140,7 +142,7 @@ async def personal_chat_list(state, request: Request, workspace_session: dict):
         page_number = max(1, int(request.query_params.get("page", "1")))
         page_size = min(100, max(1, int(request.query_params.get("page_size", "30"))))
     except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid chat pagination") from None
+        raise invalid_field("page", "int") from None
     start = (page_number - 1) * page_size
     result = {"code": 0, "data": {"chats": all_chats[start:start + page_size], "total": len(all_chats)}}
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
@@ -220,7 +222,7 @@ async def personal_search_list(state, request: Request, workspace_session: dict)
         page_size = max(1, min(100, int(page_size)))
         page_number = max(1, int(page_number))
     except (TypeError, ValueError):
-        raise HTTPException(status_code=400, detail="Invalid search pagination") from None
+        raise invalid_field("page", "int") from None
     searches = []
     upstream_page = 1
     while upstream_page <= 100:
@@ -230,7 +232,7 @@ async def personal_search_list(state, request: Request, workspace_session: dict)
             headers={"Authorization": f"Bearer {state.ragflow_api_key}"},
         )
         if response.status_code != 200:
-            raise HTTPException(status_code=502, detail="Could not load workspace searches")
+            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE)
         payload = response.json()
         data = payload.get("data") if isinstance(payload, dict) else None
         records = data.get("search_apps", []) if isinstance(data, dict) else []

@@ -214,14 +214,14 @@ try:
         http_team_key = body.get("api_key")
         r = httpx.post(f"{AGENT_URL}/provision-key", json={"team": team_id},
                        headers={"Authorization": f"Bearer {personal_x}"}, timeout=15)
-        check("API: non-member mint -> 404 'team not found'",
-              r.status_code == 404 and r.json().get("detail") == "team not found",
+        check("API: non-member mint -> 404 WORKSPACE_NOT_AVAILABLE",
+              r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE",
               f"{r.status_code} {r.text[:80]}")
         r = httpx.post(f"{AGENT_URL}/provision-key",
                        json={"team": "team_" + "0" * 32},
                        headers={"Authorization": f"Bearer {personal_a}"}, timeout=15)
         check("API: unknown team -> same 404 shape (T2)",
-              r.status_code == 404 and r.json().get("detail") == "team not found")
+              r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE")
         r = httpx.post(f"{AGENT_URL}/provision-key", json={},
                        headers={"Authorization": f"Bearer {team_a}"}, timeout=15)
         check("API: team key at the HTTP front door -> 403", r.status_code == 403,

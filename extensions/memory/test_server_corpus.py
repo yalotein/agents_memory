@@ -20,7 +20,7 @@ What is asserted here:
   * **validation** — bad content arguments are closed ``VALIDATION_ERROR``
     envelopes, not tracebacks.
   * **auth** — a bad key is ``UNAUTHORIZED`` without touching the index; a
-    dead DSN is ``MEMORY_STORE_UNAVAILABLE`` (fail closed, never ingest under
+    dead DSN is ``STORE_UNAVAILABLE`` (fail closed, never ingest under
     an unverified identity).
 """
 
@@ -477,7 +477,7 @@ def test_corpus_tools_dsn_down_fail_closed(call):
         plaintext, _ = generate_key()
         res = call(tools, plaintext)
         assert isinstance(res, dict)
-        assert _is_error(res, "MEMORY_STORE_UNAVAILABLE"), res
+        assert _is_error(res, "STORE_UNAVAILABLE"), res
         assert "degraded" not in res
     finally:
         repo.dispose()

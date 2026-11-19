@@ -1,4 +1,4 @@
-"""DSN-down gate: an unreachable store yields MEMORY_STORE_UNAVAILABLE envelopes (moved from test_server.py)."""
+"""DSN-down gate: an unreachable store yields STORE_UNAVAILABLE envelopes (moved from test_server.py)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ _DEAD_URL = "postgresql+psycopg://am_app:nopass@127.0.0.1:1/postgres"
 
 # --------------------------------------------------------------------------
 # CRITICAL (dsn-down gate): an unreachable store surfaces a STRUCTURED tool
-# error envelope (MEMORY_STORE_UNAVAILABLE) — never a crash, never a silent /
+# error envelope (STORE_UNAVAILABLE) — never a crash, never a silent /
 # empty success. These need no live DB: the dead DSN refuses on connect, so the
 # tools fail-closed at the auth lookup (which reads api_keys through the repo's
 # own connection) and nothing is ever written.
@@ -70,7 +70,7 @@ def _wellformed_key() -> str:
     ],
 )
 def test_dsn_down_surfaces_structured_envelope_per_tool(dead_tools, call):
-    """Every memory tool returns the closed MEMORY_STORE_UNAVAILABLE envelope.
+    """Every memory tool returns the closed STORE_UNAVAILABLE envelope.
 
     Skepticism baked in: the result must be a dict carrying an ``error`` (never a
     silent ``{}`` / ``[]`` / partial success), the code must be the specific
@@ -81,10 +81,10 @@ def test_dsn_down_surfaces_structured_envelope_per_tool(dead_tools, call):
     res = call(dead_tools, _wellformed_key())
     assert isinstance(res, dict), f"tool returned non-dict on DSN-down: {res!r}"
     assert "error" in res, f"DSN-down produced a silent/empty success: {res!r}"
-    assert res["error"]["code"] == "MEMORY_STORE_UNAVAILABLE", res["error"]
+    assert res["error"]["code"] == "STORE_UNAVAILABLE", res["error"]
     # The details carry the underlying cause for operators, not a key/secret.
     assert res["error"]["details"].get("cause") in {"OperationalError", "TimeoutError"}
-    assert "request_id" in res["error"] and "timestamp" in res["error"]
+    assert "request_id" in res["error"] and res["error"]["message_zh"]
 
 
 def test_dsn_down_search_corpus_fails_closed_not_canned(dead_tools):
@@ -92,12 +92,12 @@ def test_dsn_down_search_corpus_fails_closed_not_canned(dead_tools):
 
     search_corpus never touches the store in its body, but auth resolution does;
     an unverifiable identity (DB down) must collapse to the structured
-    MEMORY_STORE_UNAVAILABLE envelope, never leak mock results to an
+    STORE_UNAVAILABLE envelope, never leak mock results to an
     unauthenticated caller.
     """
     res = dead_tools["search_corpus"](query="flange", top_k=3, api_key=_wellformed_key())
     assert isinstance(res, dict)
-    assert _is_error(res, "MEMORY_STORE_UNAVAILABLE"), res
+    assert _is_error(res, "STORE_UNAVAILABLE"), res
     assert "results" not in res and "mock" not in res
 
 

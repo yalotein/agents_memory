@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory.web_api import create_router
 
 WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
@@ -42,6 +43,7 @@ class Server:
 def client():
     server = Server()
     app = FastAPI()
+    add_error_handlers(app)
     app.include_router(create_router(lambda: server))
     return TestClient(app), server
 

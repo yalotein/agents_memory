@@ -1,4 +1,4 @@
-"""Removed-member gate: every tool fails closed with NOT_FOUND after membership removal."""
+"""Removed-member gate: every tool fails closed with WORKSPACE_NOT_AVAILABLE after membership removal."""
 
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def test_removed_member_gate_has_a_call_for_every_tool():
 @requires_db
 def test_removed_member_not_found_envelope_on_every_tool(tools, conn, tool_name):
     """Deleting the membership row kills the team key on the NEXT request for
-    EVERY api_key tool (T4): the closed ``{'error': {'code': 'NOT_FOUND'}}``
+    EVERY api_key tool (T4): the closed ``{'error': {'code': 'WORKSPACE_NOT_AVAILABLE'}}``
     shape — never UNAUTHORIZED, never a silent success."""
     team = _new_team_tenant()
     member = f"u_{uuid.uuid4().hex[:12]}"
@@ -47,12 +47,12 @@ def test_removed_member_not_found_envelope_on_every_tool(tools, conn, tool_name)
     res = _removed_member_call(tools, tool_name, team_key)
     assert isinstance(res, dict), f"{tool_name} raised instead of failing closed"
     assert "error" in res, f"{tool_name} returned a silent success: {res!r}"
-    assert res["error"]["code"] == "NOT_FOUND", res
+    assert res["error"]["code"] == "WORKSPACE_NOT_AVAILABLE", res
 
 
 # --------------------------------------------------------------------------
 # Workspace selection gate: a personal key that names a team it was removed
-# from gets the same closed NOT_FOUND on every workspace-aware tool.
+# from gets the same closed WORKSPACE_NOT_AVAILABLE on every workspace-aware tool.
 # --------------------------------------------------------------------------
 
 _WORKSPACE_AWARE = [
@@ -84,6 +84,6 @@ def test_removed_member_personal_key_cannot_select_team(tools, conn, tool_name):
     res = _removed_member_call(selected, tool_name, personal_key)
     assert res["error"] == {
         **res["error"],
-        "code": "NOT_FOUND",
-        "message": "no memory scope for this identity",
+        "code": "WORKSPACE_NOT_AVAILABLE",
+        "message": "This workspace is not available to this credential.",
     }

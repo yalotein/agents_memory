@@ -2,17 +2,12 @@
 
 from __future__ import annotations
 
-import logging
-
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from extensions.memory import teams
 
-from .app_routes_keys import _TEAM_NOT_FOUND_DETAIL
-from .app_routes_teams import _team_owner_or_404
-
-logger = logging.getLogger("langchain_agent.app")
+from .app_routes_teams import _team_owner_or_404, role_error
 
 
 class CreateInviteRequest(BaseModel):
@@ -44,26 +39,16 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         Repeating the recorded decision returns 200 with ``already_responded``.
         Every failure — missing invite, wrong responder, reversed decision,
         membership collision — collapses to the ONE closed teams.
-        :class:`~extensions.memory.teams.InviteNotFoundError`, mapped to the
-        team-not-found 404 envelope (T2: an invite id is never an oracle).
+        :class:`~extensions.memory.teams.InviteNotFoundError`, rendered as
+        ``NOT_FOUND`` ``{object: "invite"}`` (T2: an invite id is never an oracle).
         """
         principal, _claims = auth
         sub = principal.user_id
-        try:
-            with _db_engine().connect() as conn:
-                result = teams.respond_invite(
-                    conn, invite_id=invite_id, responder_sub=sub, accept=accept
-                )
-                conn.commit()
-        except teams.InviteNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
-        except RuntimeError as exc:
-            logger.error("respond-invite: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("respond-invite: failed to respond to invite")
-            raise HTTPException(status_code=500, detail="failed to respond to invite") from exc
-
+        with _db_engine().connect() as conn:
+            result = teams.respond_invite(
+                conn, invite_id=invite_id, responder_sub=sub, accept=accept
+            )
+            conn.commit()
         return {
             "invite_id": result["invite_id"],
             "team": result["tenant"],
@@ -78,9 +63,9 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         """Open a team invite — owner-only (M2).
 
         An unknown team, a non-membership, and a non-owner caller are
-        indistinguishable (404 via :func:`_team_owner_or_404`, T2). An
-        already-member invitee and a duplicate open invite are 409s; a bad
-        role value is a 400.
+        indistinguishable (``WORKSPACE_NOT_AVAILABLE`` via :func:`_team_owner_or_404`,
+        T2). An already-member invitee is ``MEMBER_EXISTS``, a duplicate open
+        invite ``INVITE_EXISTS``; a bad role value is ``VALIDATION_ERROR``.
         """
         principal, _claims = auth
         sub = principal.user_id
@@ -95,23 +80,8 @@ def create_router(*, engine, personal_identity) -> APIRouter:
                     invited_by=sub,
                 )
                 conn.commit()
-        except HTTPException:
-            raise
-        except teams.MembershipExistsError as exc:
-            raise HTTPException(status_code=409, detail="user is already a member") from exc
-        except teams.InviteExistsError as exc:
-            raise HTTPException(
-                status_code=409, detail="an open invite already exists for this user"
-            ) from exc
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except RuntimeError as exc:
-            logger.error("create-invite: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("create-invite: failed to create invite")
-            raise HTTPException(status_code=500, detail="failed to create invite") from exc
-
+            raise role_error() from exc
         return {
             "invite_id": invite["invite_id"],
             "team": invite["tenant"],

@@ -6,7 +6,9 @@ import asyncio
 import hashlib
 import time
 
-from fastapi import HTTPException, Request
+from fastapi import Request
+
+from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 WORKSPACE_COOKIE = "am_workspace_session"
 WORKSPACE_SESSION_TTL = 8 * 60 * 60
@@ -39,6 +41,10 @@ class InMemorySessionStore:
         return len(expired)
 
 
+def _store_down(reason: str) -> MemoryError:
+    return MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": reason})
+
+
 async def call_memory_tool(state, name: str, api_key: str, arguments: dict):
     response = await state.client.post(
         f"{state.platform}/memory/tools/{name}",
@@ -46,16 +52,16 @@ async def call_memory_tool(state, name: str, api_key: str, arguments: dict):
         json=arguments,
     )
     if response.status_code == 429:
-        raise HTTPException(status_code=429, detail="Workspace authorization is rate limited; retry shortly")
+        raise MemoryError(code=MemoryErrorCode.RATE_LIMITED)
     if response.status_code >= 500:
-        raise HTTPException(status_code=503, detail="Workspace authorization service is unavailable")
+        raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE)
     if response.status_code == 401:
-        raise HTTPException(status_code=401, detail="The agents-memory key is invalid or expired")
+        raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED)
     if response.status_code != 200:
-        raise HTTPException(status_code=502, detail="Could not verify the selected workspace")
+        raise _store_down("workspace_check_failed")
     payload = response.json()
     if payload.get("error"):
-        raise HTTPException(status_code=403, detail="The selected workspace is not accessible")
+        raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
     return payload
 
 
@@ -89,13 +95,13 @@ async def account_id_for_key(state, api_key: str) -> str:
         f"{state.platform}/tenant", headers={"Authorization": f"Bearer {api_key}"}
     )
     if response.status_code == 401:
-        raise HTTPException(status_code=401, detail="The agents-memory key is invalid or expired")
+        raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED)
     if response.status_code != 200:
-        raise HTTPException(status_code=503, detail="Could not verify the agents-memory account")
+        raise _store_down("account_check_failed")
     payload = response.json()
     account_id = payload.get("tenant_id") or payload.get("sub")
     if not isinstance(account_id, str) or not account_id:
-        raise HTTPException(status_code=503, detail="The agents-memory account response is incomplete")
+        raise _store_down("account_check_failed")
     return account_id
 
 
@@ -113,7 +119,7 @@ async def current_workspace_session(state, request: Request) -> dict:
     session = state.sessions.get(session_id)
     if not session or session["expires_at"] <= time.time():
         state.sessions.delete(session_id)
-        raise HTTPException(status_code=401, detail="Choose a workspace from agents-memory to continue")
+        raise MemoryError(code=MemoryErrorCode.NO_SESSION)
     directory = await workspace_directory(state, session["api_key"])
     workspace = next(
         (item for item in directory.get("workspaces", []) if item.get("workspace_id") == session["workspace_id"]),
@@ -121,7 +127,7 @@ async def current_workspace_session(state, request: Request) -> dict:
     )
     if not workspace or workspace.get("dataset_id") != session["dataset_id"]:
         state.sessions.delete(session_id)
-        raise HTTPException(status_code=403, detail="Workspace membership or dataset binding changed")
+        raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
     return {
         **session,
         "workspace_name": workspace.get("name") or session["workspace_id"],

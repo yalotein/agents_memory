@@ -315,13 +315,13 @@ def test_assert_membership_raises_not_found_for_outsider_and_unknown_team(
     unknown = _team_id()
 
     # T2: "no such team" and "team exists, you are not in it" are
-    # indistinguishable — both collapse to the resolver's NOT_FOUND shape.
+    # indistinguishable — both collapse to the resolver's WORKSPACE_NOT_AVAILABLE shape.
     for team_id in (team["tenant"], unknown):
         with pytest.raises(MemoryError) as excinfo:
             teams.assert_membership(conn, team=team_id, user_id=outsider)
         detail = excinfo.value.detail.to_dict()
-        assert detail["code"] == MemoryErrorCode.NOT_FOUND.value
-        assert detail["message"] == "no memory scope for this identity"
+        assert detail["code"] == MemoryErrorCode.WORKSPACE_NOT_AVAILABLE.value
+        assert detail["message"] == "This workspace is not available to this credential."
         assert detail["details"] == {}
 
 

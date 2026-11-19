@@ -129,7 +129,7 @@ def test_removed_members_team_key_is_not_found_on_every_http_route(removed_alice
     r = removed_alice.client.request(
         method, path.format(team=removed_alice.team), json=body, headers=removed_alice.team_key_headers
     )
-    assert r.status_code == 404 and "no memory scope for this identity" in r.text
+    assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
 
 
 @requires_db

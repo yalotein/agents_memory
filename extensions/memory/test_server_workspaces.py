@@ -37,7 +37,7 @@ def test_blank_or_current_workspace_returns_same_identity():
 def test_team_key_cannot_leave_its_team(target):
     with pytest.raises(MemoryError) as exc:
         KeyResolver(None).resolve_workspace(Identity("team_a", "u_ws"), target)
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    assert exc.value.code is MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
 
 
 @requires_db
@@ -55,7 +55,7 @@ def test_personal_key_non_member_team_is_not_found(repo, conn):
     _seed_team(conn, team)
     with pytest.raises(MemoryError) as exc:
         KeyResolver(repo).resolve_workspace(Identity(user, user), team)
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    assert exc.value.code is MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
 
 
 @requires_db
@@ -66,7 +66,7 @@ def test_personal_key_removed_member_team_is_not_found(repo, conn):
     _remove_membership(conn, team, user)
     with pytest.raises(MemoryError) as exc:
         KeyResolver(repo).resolve_workspace(Identity(user, user), team)
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    assert exc.value.code is MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
 
 
 @requires_db

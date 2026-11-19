@@ -1,16 +1,11 @@
 """Structured errors for the memory store — closed envelope, transport-agnostic.
 
-This reuses the *shape* of the langchain_agent error envelope
-(``extensions/custom_services/langchain_agent/error_handlers.py``): an
-``ErrorCode`` enum plus an ``ErrorDetail``-style payload
-(``code``/``message``/``details``/``timestamp``/``request_id``). It does NOT
-import that module, because that module is FastAPI-coupled (``JSONResponse``)
-and its handler lazily imports siblings absent from this snapshot. The repo
-layer must stay free of any web framework, so the codes/shape are mirrored here
-and the MCP server (T4) maps these exceptions onto the HTTP/JSON envelope.
+Codes, HTTP statuses, CLI exits and the EN/ZH text all come from the one
+catalog, :mod:`extensions.memory.error_catalog`. The repo layer stays free of
+any web framework; HTTP, MCP and the CLI render :meth:`MemoryError.to_envelope`.
 
 Design invariant: a DSN that is unreachable MUST surface a *structured* error
-(``MemoryStoreUnavailable`` / ``MEMORY_STORE_UNAVAILABLE``) — never a silent
+(``MemoryStoreUnavailable`` / ``STORE_UNAVAILABLE``) — never a silent
 empty result. Every public ``repo`` method that touches Postgres raises one of
 these on failure.
 """
@@ -23,23 +18,11 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
+from .error_catalog import CATALOG, Lang, error_body
 
-class MemoryErrorCode(str, Enum):
-    """Closed set of memory-store error codes.
-
-    Names/values are aligned with the langchain_agent ``ErrorCode`` enum where
-    they overlap (``NOT_FOUND``, ``CONFLICT``, ``UNAUTHORIZED``,
-    ``VALIDATION_ERROR``, ``INTERNAL_ERROR``) so the MCP layer can map them onto
-    the existing envelope without translation. ``MEMORY_STORE_UNAVAILABLE`` is
-    the net-new code for the DSN-unreachable invariant.
-    """
-
-    MEMORY_STORE_UNAVAILABLE = "MEMORY_STORE_UNAVAILABLE"  # DSN down / cannot reach Postgres
-    NOT_FOUND = "NOT_FOUND"  # ownership-404: scope has no such investigation/claim
-    CONFLICT = "CONFLICT"  # idempotency / unique violation
-    VALIDATION_ERROR = "VALIDATION_ERROR"  # bad arguments to a repo method
-    UNAUTHORIZED = "UNAUTHORIZED"  # reserved for the MCP auth seam (T1/T4)
-    INTERNAL_ERROR = "INTERNAL_ERROR"  # unexpected store failure
+# The closed code set is exactly the catalog's (P4-2); text, statuses and exits live there.
+MemoryErrorCode = Enum("MemoryErrorCode", {code: code for code in CATALOG}, type=str)
+MemoryErrorCode.__doc__ = "Closed set of error codes: exactly ``error_catalog.CATALOG``."
 
 
 @dataclass
@@ -70,24 +53,26 @@ class MemoryError(Exception):
 
     def __init__(
         self,
-        message: str,
+        message: str | None = None,
         *,
         details: dict[str, Any] | None = None,
         code: MemoryErrorCode | None = None,
     ) -> None:
-        super().__init__(message)
-        self.message = message
         if code is not None:
             self.code = code
+        # The message is for logs and str(); the wire text always comes from the catalog.
+        message = message or CATALOG[self.code.value]["en"]
+        super().__init__(message)
+        self.message = message
         self.detail = MemoryErrorDetail(
             code=self.code,
             message=message,
             details=details or {},
         )
 
-    def to_envelope(self) -> dict[str, Any]:
-        """Return ``{"error": {...}}`` — the same closed shape as upstream."""
-        return {"error": self.detail.to_dict()}
+    def to_envelope(self, lang: Lang = "en", request_id: str | None = None) -> dict[str, Any]:
+        """Return the catalog envelope ``{"error": {code, message, message_zh, request_id, details}}``."""
+        return error_body(self.code.value, lang, self.detail.details, request_id)
 
 
 class MemoryStoreUnavailable(MemoryError):
@@ -97,7 +82,7 @@ class MemoryStoreUnavailable(MemoryError):
     result so the caller never mistakes "store is down" for "no memory yet".
     """
 
-    code = MemoryErrorCode.MEMORY_STORE_UNAVAILABLE
+    code = MemoryErrorCode.STORE_UNAVAILABLE
 
 
 class InvestigationNotFound(MemoryError):
@@ -114,3 +99,11 @@ class ValidationError(MemoryError):
     """A repo method was called with invalid arguments."""
 
     code = MemoryErrorCode.VALIDATION_ERROR
+
+
+def invalid_field(field: str, reason: str, **extra: Any) -> MemoryError:
+    """``VALIDATION_ERROR`` naming one field and why; the rejected value is never echoed."""
+    return MemoryError(
+        code=MemoryErrorCode.VALIDATION_ERROR,
+        details={"fields": [{"field": field, "reason": reason, **extra}]},
+    )

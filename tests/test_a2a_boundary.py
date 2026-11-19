@@ -260,7 +260,7 @@ def _assert_never_resolves(resp, presented: str) -> None:
     body = resp.json()
     # Generic auth-failure envelope only — a resolved identity would carry
     # tenant_id/sub/principal_id (see test_auth_app.py::test_agent_with_valid_bearer).
-    assert set(body) == {"detail"}
+    assert set(body) == {"error"}
     for identity_field in ("tenant_id", "sub", "principal_id", "provisioned", "email"):
         assert identity_field not in body
     # The presented credential never appears in the response.

@@ -12,12 +12,15 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 
 from .datasets import authorize_dataset, authorize_owned_doc, authorize_retrieval
 from .ownership import authorize_owned_chat, authorize_owned_search
-from .policy import DENY_MESSAGE, ScopeResult, api_path_for, classify, ragflow_error
+from .policy import ScopeResult, api_path_for, classify, gateway_error
 from .proxy import HOP_HEADERS, LANGUAGE_COOKIE, PLATFORM_PATHS, _ragflow_language_code, forward
 from .sessions import (
     WORKSPACE_COOKIE,
@@ -32,7 +35,6 @@ from .sessions import (
 )
 
 ROOT = Path(__file__).resolve().parents[4]
-GATEWAY_ERROR_CODES = {401: "NO_SESSION", 403: "OUTSIDE_WORKSPACE"}
 LANGUAGE_CODES = {"en": "en", "zh": "zh", "zh-Hans": "zh"}
 
 
@@ -78,9 +80,7 @@ def same_origin(request: Request) -> bool:
 
 
 def cross_origin_refusal(request: Request) -> JSONResponse:
-    if _is_ragflow_path(request.url.path):
-        return ragflow_error(request, 403, "ROUTE_NOT_ALLOWED", "Cross-origin request refused")
-    return JSONResponse({"detail": "Cross-origin request refused"}, status_code=403)
+    return gateway_error(request, "ROUTE_NOT_ALLOWED", {"reason": "cross_origin"})
 
 
 AUTHORIZERS = {
@@ -116,14 +116,16 @@ def create_app() -> FastAPI:
     state.ragflow = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
     state.ragflow_api_key = os.environ.get("RAGFLOW_API_KEY", "").strip()
 
-    @app.exception_handler(HTTPException)
-    async def workspace_error_response(request: Request, exc: HTTPException):
-        # RAGFlow's axios layer reads `message`; FastAPI's default `detail`
-        # shape produces the confusing “Request error … undefined” toast.
-        if _is_ragflow_path(request.url.path):
-            code = GATEWAY_ERROR_CODES.get(exc.status_code, f"HTTP_{exc.status_code}")
-            return ragflow_error(request, exc.status_code, code, str(exc.detail), headers=exc.headers)
-        return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
+    @app.exception_handler(MemoryError)
+    async def workspace_error_response(request: Request, exc: MemoryError):
+        return gateway_error(request, exc.code.value, exc.detail.details)
+
+    @app.exception_handler(StarletteHTTPException)
+    async def framework_error_response(request: Request, exc: StarletteHTTPException):
+        if exc.status_code == 405:
+            return gateway_error(request, "METHOD_NOT_ALLOWED")
+        return gateway_error(request, "NOT_FOUND" if exc.status_code == 404 else "INTERNAL_ERROR",
+                             {"object": "route"} if exc.status_code == 404 else None)
 
     @app.post("/workbench/language")
     async def set_workbench_language(request: Request):
@@ -132,10 +134,10 @@ def create_app() -> FastAPI:
         try:
             body = await request.json()
         except (ValueError, UnicodeDecodeError) as exc:
-            raise HTTPException(status_code=400, detail="Expected a language") from exc
+            raise invalid_field("language", "json_invalid") from exc
         language = body.get("language") if isinstance(body, dict) else None
         if language not in {"zh", "en"}:
-            raise HTTPException(status_code=400, detail="Language must be 'zh' or 'en'")
+            raise invalid_field("language", "enum", allowed=["zh", "en"])
         response = JSONResponse({"language": language}, headers={"Cache-Control": "no-store"})
         set_language_cookie(response, request, language)
         return response
@@ -144,14 +146,14 @@ def create_app() -> FastAPI:
     async def current_session_directory(request: Request):
         session = await session_from_cookie(state, request)
         if not session:
-            raise HTTPException(status_code=401, detail="No active workspace session")
+            raise MemoryError(code=MemoryErrorCode.NO_SESSION)
         directory = await workspace_directory(state, session["api_key"])
         selected = next(
             (item for item in directory.get("workspaces", []) if item.get("workspace_id") == session["workspace_id"]),
             None,
         )
         if not selected or selected.get("dataset_id") != session["dataset_id"]:
-            raise HTTPException(status_code=403, detail="Workspace membership or dataset binding changed")
+            raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
         return JSONResponse(directory, headers={"Cache-Control": "no-store"})
 
     @app.post("/workbench/session")
@@ -159,28 +161,30 @@ def create_app() -> FastAPI:
         if not same_origin(request):
             return cross_origin_refusal(request)
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-            raise HTTPException(status_code=415, detail="Expected application/json")
+            raise invalid_field("content-type", "expected_application_json")
         if not state.ragflow_api_key:
-            raise HTTPException(status_code=503, detail="RAGFlow workspace access is not configured")
+            raise MemoryError(
+                code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "ragflow_not_configured"}
+            )
         authorization = request.headers.get("authorization", "")
         scheme, _, api_key = authorization.partition(" ")
         if scheme.lower() != "bearer" or not api_key.strip():
             prior_session = await session_from_cookie(state, request)
             api_key = prior_session["api_key"] if prior_session else ""
         if not api_key:
-            raise HTTPException(status_code=401, detail="A personal agents-memory key is required")
+            raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "missing"})
         try:
             body = await request.json()
         except (ValueError, UnicodeDecodeError) as exc:
-            raise HTTPException(status_code=400, detail="Expected a workspace_id") from exc
+            raise invalid_field("workspace_id", "json_invalid") from exc
         workspace_id = body.get("workspace_id") if isinstance(body, dict) else None
         if not isinstance(workspace_id, str) or not workspace_id:
-            raise HTTPException(status_code=400, detail="Expected a workspace_id")
+            raise invalid_field("workspace_id", "missing")
 
         api_key = api_key.strip()
         workspace = await accessible_workspace(state, api_key, workspace_id)
         if not workspace:
-            raise HTTPException(status_code=403, detail="The selected workspace is not accessible")
+            raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
         account_id = await account_id_for_key(state, api_key)
 
         # This is an explicit enter action, so using the existing corpus tool
@@ -191,17 +195,10 @@ def create_app() -> FastAPI:
         dataset_id = corpus.get("dataset_id")
         if corpus.get("degraded") or not dataset_id:
             reason = corpus.get("reason", "")
-            if "ragflow_not_configured" in reason:
-                detail = "RAGFlow document service is not configured. Ask an administrator to connect it."
-            elif "ragflow_dataset_unavailable" in reason:
-                detail = (
-                    "RAGFlow could not find or create this workspace's dataset. "
-                    "No manual dataset registration is needed; an administrator should check "
-                    "the server-side RAGFlow connection and service credential."
-                )
-            else:
-                detail = "Could not prepare this workspace's RAGFlow dataset."
-            raise HTTPException(status_code=503, detail=detail)
+            known = ("ragflow_not_configured", "ragflow_dataset_unavailable")
+            # The operator-facing reason travels in details; the UI shows only catalog text.
+            reason = next((k for k in known if k in reason), "dataset_prepare_failed")
+            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": reason})
 
         state.sessions.delete(request.cookies.get(WORKSPACE_COOKIE, ""))
         session_id = secrets.token_urlsafe(32)
@@ -280,7 +277,7 @@ def create_app() -> FastAPI:
         api_path = api_path_for(url_path)
         rule = classify(request.method, api_path)
         if rule.scope == "deny":
-            return ragflow_error(request, 403, "ROUTE_NOT_ALLOWED", DENY_MESSAGE)
+            return gateway_error(request, "ROUTE_NOT_ALLOWED")
         url = state.ragflow + url_path
         headers = {
             k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS | {"authorization", "cookie"}
@@ -293,7 +290,7 @@ def create_app() -> FastAPI:
                 del response.headers["set-cookie"]
             return response
         if not request.cookies.get(WORKSPACE_COOKIE):
-            raise HTTPException(status_code=401, detail="Choose a workspace in agents-memory before using RAGFlow")
+            raise MemoryError(code=MemoryErrorCode.NO_SESSION)
         workspace_session = await current_workspace_session(state, request)
         if request.method == "PATCH" and api_path == "/users/me":
             return await local_language_patch(request)
@@ -310,7 +307,7 @@ def create_app() -> FastAPI:
         if result.response is not None:
             return result.response
         if not result.allowed:
-            raise HTTPException(status_code=403, detail="This RAGFlow operation is outside the selected workspace")
+            raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
         headers["authorization"] = f"Bearer {state.ragflow_api_key}"
         if result.query is not None:
             url += "?" + urlencode(result.query)
@@ -330,7 +327,7 @@ def create_app() -> FastAPI:
         except (ValueError, UnicodeDecodeError):
             body = None
         if not isinstance(body, dict) or set(body) != {"language"}:
-            return ragflow_error(request, 403, "ROUTE_NOT_ALLOWED", DENY_MESSAGE)
+            return gateway_error(request, "ROUTE_NOT_ALLOWED")
         language = body["language"]
         response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
         set_language_cookie(response, request, LANGUAGE_CODES.get(language) if isinstance(language, str) else None)
@@ -338,7 +335,7 @@ def create_app() -> FastAPI:
 
     def static(path: str, request: Request):
         if request.method not in {"GET", "HEAD"}:
-            raise HTTPException(status_code=405)
+            raise MemoryError(code=MemoryErrorCode.METHOD_NOT_ALLOWED)
         if path in {"login", "login-next"}:
             return RedirectResponse("/workbench", status_code=307, headers={"Cache-Control": "no-store"})
         if (
@@ -360,11 +357,11 @@ def create_app() -> FastAPI:
                     return JSONResponse(config, headers={"Cache-Control": "no-store"})
         target = (web / path).resolve()
         if not target.is_relative_to(web):
-            raise HTTPException(status_code=404)
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
         if target.is_file():
             return FileResponse(target)
         if path and Path(path).suffix:
-            raise HTTPException(status_code=404)
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
         index_html = (web / "index.html").read_text()
         language = _ragflow_language_code(request.cookies.get(LANGUAGE_COOKIE))
         if language:

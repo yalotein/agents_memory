@@ -108,7 +108,7 @@ A foreign or unknown `dataset_id` is **not** degraded — it is the closed
 `NOT_FOUND` ownership-404 envelope, and the RAGFlow seam is never touched with it.
 
 A dead `agents_memory` store fails closed before any of this: the key lookup raises, so
-the tool returns the closed `MEMORY_STORE_UNAVAILABLE` envelope and never touches RAGFlow
+the tool returns the closed `STORE_UNAVAILABLE` envelope and never touches RAGFlow
 under an unverified identity.
 
 ## Exercising the live path (lead integration run)

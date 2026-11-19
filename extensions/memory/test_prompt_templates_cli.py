@@ -60,4 +60,4 @@ def test_prompt_template_cli_rejects_non_uuid_before_http(monkeypatch, capsys):
     )
 
     assert cli.main(["prompts", "delete", "bad-id"]) != 0
-    assert "template_id must be a UUID" in capsys.readouterr().err
+    assert '"field": "template_id"' in capsys.readouterr().err

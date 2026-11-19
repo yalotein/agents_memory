@@ -5,16 +5,12 @@ Also home of the team-key mint helpers shared with the team routes.
 
 from __future__ import annotations
 
-import logging
-
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
 from pydantic import BaseModel, Field
 
-from extensions.memory import accounts, keymint, teams
+from extensions.memory import keymint, teams
 from extensions.memory.errors import MemoryError, MemoryErrorCode
-
-logger = logging.getLogger("langchain_agent.app")
 
 
 class ProvisionKeyRequest(BaseModel):
@@ -45,11 +41,6 @@ class ProvisionKeyRequest(BaseModel):
 # --------------------------------------------------------------------------- #
 # Team-key minting helpers (design §4.3, threat T2)                           #
 # --------------------------------------------------------------------------- #
-
-# ONE failure envelope for every team-scope mint refusal: an unknown team, a
-# non-membership, and the SQL trigger's backstop violation are deliberately
-# indistinguishable — team existence is never observable to outsiders.
-_TEAM_NOT_FOUND_DETAIL = "team not found"
 
 # Both messages raised by migration 0005's api_keys_shared_scope_check trigger
 # (kept verbatim so the route can recognize the backstop violation).
@@ -88,9 +79,10 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         ``Identity(tenant=team, user=sub)`` and every verb under it operates
         on the team namespace (design §4.3). Minting asserts the caller's
         membership first; an unknown team, a non-membership, and the SQL
-        trigger's backstop violation all return the SAME 404-shaped envelope
-        (never a 500-with-detail, never distinguishable — T2). Team keys never
-        mint here (403 gate in :func:`~.auth.live_principal.require_personal_identity`).
+        trigger's backstop violation all return the SAME closed
+        ``WORKSPACE_NOT_AVAILABLE`` envelope (never distinguishable — T2). Team
+        keys never mint here (``PINNED_KEY_NOT_ALLOWED`` in
+        :func:`~.auth.live_principal.require_personal_identity`).
         """
         principal, _claims = auth
         sub = principal.user_id
@@ -120,28 +112,11 @@ def create_router(*, engine, personal_identity) -> APIRouter:
                     )
                     tenant_id = sub
                 conn.commit()
-        except MemoryError as exc:
-            if exc.code is not MemoryErrorCode.NOT_FOUND:
-                raise
-            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL)
-        except keymint.KeyLimitExceeded as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except accounts.AccountDisabled as exc:
-            raise HTTPException(status_code=403, detail="account disabled") from exc
-        except RuntimeError as exc:
-            # DSN misconfiguration surfaced as a clean 500 envelope.
-            logger.error("provision-key: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
         except sa.exc.DBAPIError as exc:
-            if _is_shared_scope_trigger_error(exc):
-                # Backstop mapped to the identical 404 shape — never a
-                # 500-with-detail that would distinguish or leak (T2).
-                raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
-            logger.exception("provision-key: failed to mint key")
-            raise HTTPException(status_code=500, detail="failed to provision key") from exc
-        except Exception as exc:
-            logger.exception("provision-key: failed to mint key")
-            raise HTTPException(status_code=500, detail="failed to provision key") from exc
+            if not _is_shared_scope_trigger_error(exc):
+                raise
+            # Backstop mapped to the identical closed envelope (T2).
+            raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE) from exc
 
         return {
             "api_key": plaintext,
@@ -165,16 +140,8 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         """
         principal, _claims = auth
         sub = principal.user_id
-        try:
-            with _db_engine().connect() as conn:
-                keys = keymint.list_keys(conn, sub, include_revoked=include_revoked)
-        except RuntimeError as exc:
-            logger.error("list-keys: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("list-keys: failed to list keys")
-            raise HTTPException(status_code=500, detail="failed to list keys") from exc
-
+        with _db_engine().connect() as conn:
+            keys = keymint.list_keys(conn, sub, include_revoked=include_revoked)
         return {"keys": keys}
 
     @router.delete("/keys/{key_id}")
@@ -185,19 +152,11 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         """Revoke a provisioned key owned by the authenticated identity."""
         principal, _claims = auth
         sub = principal.user_id
-        try:
-            with _db_engine().connect() as conn:
-                revoked = keymint.revoke_key(conn, key_id, sub)
-                conn.commit()
-        except RuntimeError as exc:
-            logger.error("revoke-key: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("revoke-key: failed to revoke key")
-            raise HTTPException(status_code=500, detail="failed to revoke key") from exc
-
+        with _db_engine().connect() as conn:
+            revoked = keymint.revoke_key(conn, key_id, sub)
+            conn.commit()
         if not revoked:
-            raise HTTPException(status_code=404, detail="key not found")
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key"})
         return {"revoked": True}
 
     return router

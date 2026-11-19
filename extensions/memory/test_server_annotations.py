@@ -117,7 +117,7 @@ def test_personal_key_cannot_select_foreign_team(conn, team, ann_tools):
         ann_tools["list_annotations"](document_id="doc-1", **sel),
         ann_tools["delete_annotation"](annotation_id=str(uuid.uuid4()), **sel),
     ]
-    assert all(_is_error(r, "NOT_FOUND") for r in results), results
+    assert all(_is_error(r, "WORKSPACE_NOT_AVAILABLE") for r in results), results
 
 
 @requires_db

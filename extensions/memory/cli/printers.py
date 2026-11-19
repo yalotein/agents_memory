@@ -106,11 +106,12 @@ def _emit_error(envelope: dict[str, Any]) -> int:
         return _EXIT_AUTH
     if code in {
         MemoryErrorCode.NOT_FOUND.value,
+        MemoryErrorCode.WORKSPACE_NOT_AVAILABLE.value,  # was NOT_FOUND in 0.1.x; P4-8 moves exits to the catalog
         MemoryErrorCode.VALIDATION_ERROR.value,
         MemoryErrorCode.CONFLICT.value,
     }:
         return _EXIT_BAD_REQUEST
-    if code == MemoryErrorCode.MEMORY_STORE_UNAVAILABLE.value:
+    if code == MemoryErrorCode.STORE_UNAVAILABLE.value:
         return _EXIT_STORE_UNAVAILABLE
     return _EXIT_UNEXPECTED
 

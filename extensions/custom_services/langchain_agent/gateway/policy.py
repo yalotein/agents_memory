@@ -15,9 +15,10 @@ from uuid import uuid4
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from extensions.memory.error_catalog import error_body, http_status, pick_lang
+
 Scope = Literal["public", "session", "dataset", "owned_doc", "owned_chat", "owned_search", "retrieval", "deny"]
 ID = r"[^/]+"
-DENY_MESSAGE = "This RAGFlow feature is not available inside an agents-memory workspace"
 # Retrieval body field pinned to `[session dataset]`, by route.
 RETRIEVAL_PIN_FIELDS = {"/retrieval": "dataset_ids", "/datasets/search": "dataset_ids", "/chat/mindmap": "kb_ids"}
 
@@ -80,19 +81,21 @@ def api_path_for(url_path: str) -> str:
     return url_path
 
 
-def ragflow_error(request: Request, status: int, code: str, message: str, headers=None) -> JSONResponse:
-    """RAGFlow's axios layer reads `code`/`message`; `error` carries the stable gateway code."""
-    details = {"method": request.method, "path": api_path_for(request.url.path)}
-    return JSONResponse(
-        {
-            "code": status,
-            "message": message,
-            "data": False,
-            "error": {"code": code, "message": message, "details": details, "request_id": uuid4().hex},
-        },
-        status_code=status,
-        headers=headers,
-    )
+def gateway_error(
+    request: Request, code: str, details: dict | None = None, headers=None
+) -> JSONResponse:
+    """The catalog envelope in the ``am_ui_language`` cookie's language.
+
+    On ``/api`` and ``/v1`` paths RAGFlow's axios layer reads ``code``/``message``,
+    so those bodies keep RAGFlow's ``{code, message, data}`` plus the ``error`` object.
+    """
+    lang = pick_lang(None, request.cookies.get("am_ui_language"))
+    body = error_body(code, lang, details, uuid4().hex)
+    status = http_status(body["error"]["code"])
+    if request.url.path.lstrip("/").startswith(("api/", "v1/")):
+        body["error"]["details"].update(method=request.method, path=api_path_for(request.url.path))
+        body = {"code": status, "message": body["error"]["message"], "data": False, **body}
+    return JSONResponse(body, status_code=status, headers=headers)
 
 
 def _non_canonical(api_path: str) -> bool:

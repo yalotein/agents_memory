@@ -468,7 +468,7 @@ def test_removed_member_alias_hits_membership_exchange(
 
     res = tools["remember"](text="after removal", key_alias="crew")
     assert set(res.keys()) == {"error"}
-    assert _is_error(res, "NOT_FOUND")
+    assert _is_error(res, "WORKSPACE_NOT_AVAILABLE")
 
 
 @requires_db

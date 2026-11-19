@@ -11,10 +11,12 @@ import asyncio
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from .error_catalog import error_body, http_status, pick_lang
+from .errors import MemoryError, MemoryErrorCode, invalid_field
 from .keyring import Keyring
 from .server import build_server
 from .verbs import CREDENTIAL_ARGS, TOOL_ORDER, tool_result
@@ -33,17 +35,19 @@ def _bearer(request: Request) -> str:
     authorization = request.headers.get("authorization", "")
     scheme, _, key = authorization.partition(" ")
     if scheme.lower() != "bearer" or not key.strip():
-        raise HTTPException(status_code=401, detail="A bearer API key is required")
+        raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "missing"})
     return key.strip()
 
 
-def _response(payload: dict) -> JSONResponse:
-    code = payload.get("error", {}).get("code")
-    if code == "INTERNAL_ERROR":
-        payload = {"error": {"code": code, "message": "Memory operation failed"}}
-    status = {"UNAUTHORIZED": 401, "NOT_FOUND": 404, "CONFLICT": 409, "VALIDATION_ERROR": 400,
-              "MEMORY_STORE_UNAVAILABLE": 503, "INTERNAL_ERROR": 500}.get(code, 200)
-    return JSONResponse(payload, status_code=status, headers=PRIVATE_HEADERS)
+def _response(payload: dict, request: Request) -> JSONResponse:
+    """A tool result, or its catalog envelope re-rendered in the caller's language."""
+    error = payload.get("error")
+    if not isinstance(error, dict):
+        return JSONResponse(payload, headers=PRIVATE_HEADERS)
+    code = str(error.get("code"))
+    lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
+    body = error_body(code, lang, error.get("details"), getattr(request.state, "request_id", None))
+    return JSONResponse(body, status_code=http_status(body["error"]["code"]), headers=PRIVATE_HEADERS)
 
 
 def create_router(server_factory=None) -> APIRouter:
@@ -66,10 +70,10 @@ def create_router(server_factory=None) -> APIRouter:
             result = await run_in_threadpool(lambda: asyncio.run(mcp.call_tool(name, arguments)))
             return tool_result(result)
         except RuntimeError as exc:
-            raise HTTPException(status_code=503, detail="Memory service is unavailable") from exc
+            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
         except Exception as exc:
             # Do not echo keys, raw SQL, DSNs, or invalid argument values.
-            raise HTTPException(status_code=400, detail="Invalid memory operation") from exc
+            raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"tool": name}) from exc
 
     @router.get("/workbench", include_in_schema=False)
     def workbench():
@@ -78,7 +82,7 @@ def create_router(server_factory=None) -> APIRouter:
     @router.get("/workbench/{asset}", include_in_schema=False)
     def asset(asset: str):
         if asset not in {"app.js", "style.css", "favicon.svg", "guide.html"}:
-            raise HTTPException(status_code=404)
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
         return FileResponse(WEB / asset, headers=PRIVATE_HEADERS)
 
     @router.get("/memory/tools")
@@ -86,7 +90,7 @@ def create_router(server_factory=None) -> APIRouter:
         key = _bearer(request)
         authenticated = await call("index_projection_stats", {"api_key": key})
         if "error" in authenticated:
-            return _response(authenticated)
+            return _response(authenticated, request)
         catalog = []
         for tool in await server().list_tools():
             schema = dict(tool.inputSchema)
@@ -101,21 +105,26 @@ def create_router(server_factory=None) -> APIRouter:
     async def execute(name: str, request: Request):
         key = _bearer(request)
         if name not in TOOL_ORDER:
-            raise HTTPException(status_code=404, detail="Unknown memory operation")
+            raise MemoryError(code=MemoryErrorCode.UNKNOWN_TOOL, details={"tool": name})
         chunks = []
         size = 0
         async for chunk in request.stream():
             size += len(chunk)
             if size > MAX_BODY_BYTES:
-                raise HTTPException(status_code=413, detail="Request exceeds 16 MiB")
+                raise MemoryError(code=MemoryErrorCode.PAYLOAD_TOO_LARGE)
             chunks.append(chunk)
         try:
             arguments = json.loads(b"".join(chunks))
         except (ValueError, UnicodeDecodeError) as exc:
-            raise HTTPException(status_code=400, detail="Expected a JSON object") from exc
-        if not isinstance(arguments, dict) or CREDENTIAL_ARGS.intersection(arguments):
-            raise HTTPException(status_code=400, detail="Credentials belong in the Authorization header")
+            raise invalid_field("body", "json_object") from exc
+        if not isinstance(arguments, dict):
+            raise invalid_field("body", "json_object")
+        if CREDENTIAL_ARGS.intersection(arguments):
+            # Credentials belong in the Authorization header; values are never echoed.
+            fields = [{"field": k, "reason": "credential_in_body"}
+                      for k in sorted(CREDENTIAL_ARGS.intersection(arguments))]
+            raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"fields": fields})
         arguments["api_key"] = key
-        return _response(await call(name, arguments))
+        return _response(await call(name, arguments), request)
 
     return router

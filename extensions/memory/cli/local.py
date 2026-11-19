@@ -64,7 +64,7 @@ def _local_store() -> Iterator[sa.Connection]:
 
     The Postgres-native bootstrap path: same DSN the repo uses, no orchestrator
     and no Supabase. A missing DSN or an unreachable store surfaces as the
-    structured ``MEMORY_STORE_UNAVAILABLE`` envelope (never a silent failure).
+    structured ``STORE_UNAVAILABLE`` envelope (never a silent failure).
     """
     with _local_engine() as engine:
         try:

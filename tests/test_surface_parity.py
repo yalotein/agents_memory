@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import AuthError, Identity
+from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory import server as server_mod
 from extensions.memory.keyring import Keyring
 from extensions.memory.verbs import TOOL_ORDER, arg_specs
@@ -37,6 +38,7 @@ def rpc_client(monkeypatch):
     # The catalog route authenticates through index_projection_stats; nothing else touches the repo.
     repo = SimpleNamespace(index_projection_stats=lambda: {"status": "idle"})
     app = FastAPI()
+    add_error_handlers(app)
     app.include_router(create_router(lambda: server_mod.build_server(repo=repo, keyring=Keyring())))
     return TestClient(app)
 

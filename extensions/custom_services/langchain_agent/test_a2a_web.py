@@ -156,4 +156,5 @@ def test_call_rejects_oversized_params_and_invalid_peer_url(client, monkeypatch)
 
     for base_url in ("http://peer.example.com", "http://[::1"):
         monkeypatch.setenv("A2A_WEB_PEERS_JSON", json.dumps([_peer(base_url=base_url)]))
-        assert client.get("/a2a/peers").status_code == 503
+        response = client.get("/a2a/peers")
+        assert response.status_code == 502 and response.json()["error"]["code"] == "PEER_UNAVAILABLE"

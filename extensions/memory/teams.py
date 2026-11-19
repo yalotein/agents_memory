@@ -374,8 +374,8 @@ def remove_member(
 
 
 def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
-    """Assert ``memberships(team, user_id)`` exists; raise the resolver's
-    closed ``NOT_FOUND`` envelope otherwise (design §4.3, T2).
+    """Assert ``memberships(team, user_id)`` exists; raise the closed
+    ``WORKSPACE_NOT_AVAILABLE`` envelope otherwise (design §4.3, T2).
 
     Deliberately carries no distinguishing detail: an unknown team and a
     known-team non-member produce byte-identical failures, so the mint path
@@ -397,10 +397,7 @@ def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
         {"team": team, "user_id": user_id},
     ).first()
     if row is None:
-        raise MemoryError(
-            "no memory scope for this identity",
-            code=MemoryErrorCode.NOT_FOUND,
-        )
+        raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
 
 
 def list_teams_for_user(conn: sa.Connection, user_id: str) -> list[dict[str, Any]]:

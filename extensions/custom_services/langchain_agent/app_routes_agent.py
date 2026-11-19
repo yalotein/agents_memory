@@ -2,20 +2,18 @@
 
 from __future__ import annotations
 
-import logging
 import os
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from extensions.auth import apikey as sk_auth
 from extensions.auth import principal as auth_principal
 from extensions.memory import prompt_templates
 from extensions.memory.errors import MemoryError as MemoryDomainError
+from extensions.memory.errors import MemoryErrorCode, invalid_field
 
 from . import orchestrator
-
-logger = logging.getLogger("langchain_agent.app")
 
 
 class AgentRequest(BaseModel):
@@ -72,40 +70,31 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
         try:
             thread_id = auth_principal.resolve_thread_id(session_id=session_id)
         except auth_principal.AuthError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise invalid_field("session_id", "missing") from exc
 
-        try:
-            repo = _memory_repo()
-        except RuntimeError as exc:
-            logger.error("agent: memory store not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        repo = _memory_repo()
 
         from .agent_graph import AgentUnavailable
 
+        prompt_text = None
+        if prompt_template_id:
+            with _db_engine().connect() as conn:
+                template = prompt_templates.get_template(
+                    conn,
+                    sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
+                    prompt_template_id,
+                )
+            if os.environ.get("AGENTS_MEMORY_AGENT_MODE", "memory") != "llm":
+                # Contract section 7: prompt templates outside model-backed mode are a CONFLICT.
+                mode = {"reason": "agent_mode"}
+                raise MemoryDomainError(code=MemoryErrorCode.CONFLICT, details=mode)
+            prompt_text = template["prompt"]
         try:
-            prompt_text = None
-            if prompt_template_id:
-                with _db_engine().connect() as conn:
-                    try:
-                        template = prompt_templates.get_template(
-                            conn,
-                            sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
-                            prompt_template_id,
-                        )
-                    except MemoryDomainError as exc:
-                        status = 404 if exc.code.value == "NOT_FOUND" else 400
-                        raise HTTPException(status_code=status, detail=exc.message) from exc
-                if os.environ.get("AGENTS_MEMORY_AGENT_MODE", "memory") != "llm":
-                    raise HTTPException(
-                        status_code=400,
-                        detail="prompt templates require model-backed agent mode",
-                    )
-                prompt_text = template["prompt"]
             step = orchestrator.run_agent_step(
                 principal, thread_id, message, repo, prompt_template=prompt_text
             )
         except AgentUnavailable as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+            raise MemoryDomainError(code=MemoryErrorCode.MODEL_UNAVAILABLE) from exc
         return {
             "tenant_id": tenant["tenant_id"],
             "sub": claims["sub"],
@@ -151,77 +140,52 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
     @router.get("/prompt-templates")
     def list_prompt_templates(auth=Depends(require_live_principal)) -> dict:
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                return prompt_templates.list_templates(
-                    conn, sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
-                )
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        with _db_engine().connect() as conn:
+            return prompt_templates.list_templates(
+                conn, sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
+            )
 
     @router.post("/prompt-templates")
     def create_prompt_template(
         body: PromptTemplateRequest, auth=Depends(require_live_principal)
     ) -> dict:
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                result = prompt_templates.create_template(
-                    conn,
-                    sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
-                    body.name,
-                    body.prompt,
-                )
-                conn.commit()
-                return result
-        except MemoryDomainError as exc:
-            status = 409 if exc.code.value == "CONFLICT" else 400
-            raise HTTPException(status_code=status, detail=exc.message) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        with _db_engine().connect() as conn:
+            result = prompt_templates.create_template(
+                conn,
+                sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
+                body.name,
+                body.prompt,
+            )
+            conn.commit()
+            return result
 
     @router.put("/prompt-templates/{template_id}")
     def update_prompt_template(
         template_id: str, body: PromptTemplateRequest, auth=Depends(require_live_principal)
     ) -> dict:
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                result = prompt_templates.update_template(
-                    conn,
-                    sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
-                    template_id,
-                    name=body.name,
-                    prompt=body.prompt,
-                )
-                conn.commit()
-                return result
-        except MemoryDomainError as exc:
-            status = (
-                404
-                if exc.code.value == "NOT_FOUND"
-                else (409 if exc.code.value == "CONFLICT" else 400)
+        with _db_engine().connect() as conn:
+            result = prompt_templates.update_template(
+                conn,
+                sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
+                template_id,
+                name=body.name,
+                prompt=body.prompt,
             )
-            raise HTTPException(status_code=status, detail=exc.message) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+            conn.commit()
+            return result
 
     @router.delete("/prompt-templates/{template_id}")
     def delete_prompt_template(template_id: str, auth=Depends(require_live_principal)) -> dict:
         principal, _claims = auth
-        try:
-            with _db_engine().connect() as conn:
-                result = prompt_templates.delete_template(
-                    conn,
-                    sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
-                    template_id,
-                )
-                conn.commit()
-                return result
-        except MemoryDomainError as exc:
-            status = 404 if exc.code.value == "NOT_FOUND" else 400
-            raise HTTPException(status_code=status, detail=exc.message) from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
+        with _db_engine().connect() as conn:
+            result = prompt_templates.delete_template(
+                conn,
+                sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
+                template_id,
+            )
+            conn.commit()
+            return result
 
     return router

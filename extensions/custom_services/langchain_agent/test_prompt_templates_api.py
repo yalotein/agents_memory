@@ -170,8 +170,10 @@ def test_agent_rejects_template_when_default_memory_mode_is_selected(monkeypatch
             "prompt_template_id": "8719c87d-80e2-4ced-86ca-f81f33c4ba6a",
         },
     )
-    assert response.status_code == 400
-    assert response.json()["detail"] == "prompt templates require model-backed agent mode"
+    # Contract section 7: prompt templates outside model-backed mode are a CONFLICT.
+    assert response.status_code == 409
+    assert response.json()["error"] == {
+        **response.json()["error"], "code": "CONFLICT", "details": {"reason": "agent_mode"}}
 
 
 @requires_db
