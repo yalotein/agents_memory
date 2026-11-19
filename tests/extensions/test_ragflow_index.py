@@ -171,7 +171,7 @@ class TestUpsertMemoryHttpx:
             )
         )
         idx = _make_httpx_index(fake)
-        idx._datasets[("t-1", "documents")] = "ds-1"  # bound scope (binding: test_ragflow_dataset_binding)
+        idx._datasets[("t-1", "memory")] = "ds-1"  # bound memory dataset (binding: test_ragflow_dataset_binding)
 
         assert idx.upsert_memory(tenant="t-1", event_id="evt-1", text="hello memory") is True
 
@@ -257,7 +257,7 @@ class TestCorpusSearchHttpx:
             )
         )
         idx = _make_httpx_index(fake)
-        idx._datasets[("t-1", "documents")] = "ds-1"  # bound scope (binding: test_ragflow_dataset_binding)
+        idx._datasets[("t-1", "memory")] = "ds-1"  # bound memory dataset (binding: test_ragflow_dataset_binding)
 
         assert idx.upsert_memory(tenant="t-1", event_id="evt-1", text="hello memory") is False
 
@@ -287,7 +287,7 @@ def test_search_corpus_uses_instance_client():
 
 def test_search_raises_on_transport_error():
     idx = ragflow_index.RagflowIndex("k", "http://rf")
-    idx._datasets[("team-1", "documents")] = "ds-1"
+    idx._datasets[("team-1", "memory")] = "ds-1"
     idx._client = FakeHttpClient().script("POST", "/retrieval", [FakeResponse({}, 503)])
     with pytest.raises(RuntimeError):
         idx.search("team-1", "q")

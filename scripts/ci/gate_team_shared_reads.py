@@ -6,9 +6,10 @@ under A's team key is fully readable by B under B's own team key (shared team
 scope), A's personal scope is invisible from the team scope (scoped and
 cross_scope), a plain member's `forget` of a teammate's memory is rejected
 NOT_FOUND, the owner override forget succeeds and lands the audited
-`memory_forgotten_owner_override` verb, the team corpus dataset
-`agent-memory::<team>` exists in RAGFlow with every write projected
-(run=DONE), `forget`/`redact_quote` purge the semantic index, redacted quotes
+`memory_forgotten_owner_override` verb, the hidden team memory dataset bound
+to `(<team>, 'memory')` in `scope_datasets` holds every projection (run=DONE)
+and the documents dataset holds none, `forget`/`redact_quote` purge the
+semantic index, redacted quotes
 are suppressed for teammate reads, and a removed member's team key dies with a
 closed NOT_FOUND envelope. A green run leaves ZERO residue: every seeded row
 (team tables, keys, events, and the RAGFlow datasets) is wiped in FK-safe
@@ -61,6 +62,7 @@ if str(REPO) not in sys.path:
 
 from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
 from scripts.ci.ragflow_live_preflight import dataset_list_error
+from scripts.ci.scope_dataset_cleanup import drop_scope_datasets, scope_dataset_residue
 
 PY = sys.executable
 RF_BASE = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
@@ -231,16 +233,25 @@ try:
     check("audit verb memory_forgotten_owner_override in event log",
           len(audit) == 1)
 
-    # 6) Live RAGFlow: team dataset, semantic round trip, forget/redact purge
+    # 6) Live RAGFlow: hidden team memory dataset, semantic round trip, forget/redact purge
     if RF_KEY:
-        ds = httpx.get(f"{RF_BASE}/api/v1/datasets",
-                       headers={"Authorization": f"Bearer {RF_KEY}"},
-                       params={"name": f"agent-memory::{team_id}"},
-                       timeout=30).json()
-        found = [d["id"] for d in ds.get("data") or []]
-        check("team dataset exists in RAGFlow (agent-memory::<team>)", len(found) == 1,
-              str(found))
-        ds_id = found[0] if found else None
+        def bound(deadline_s: float = 60.0) -> dict:
+            # Projection runs on a worker pool; poll until the memory binding lands.
+            deadline = time.time() + deadline_s
+            while True:
+                with engine.connect() as c:
+                    rows = dict(c.execute(sa.text(
+                        "SELECT purpose, dataset_id FROM agents_memory.scope_datasets "
+                        "WHERE scope_id = :t"), {"t": team_id}).all())
+                if "memory" in rows or time.time() >= deadline:
+                    return rows
+                time.sleep(1.0)
+
+        bindings = bound()
+        ds_id = bindings.get("memory")
+        doc_ds = bindings.get("documents")
+        check("team memory dataset bound in scope_datasets (team, 'memory')",
+              ds_id is not None, str(sorted(bindings)))
 
         def wait_doc_done(event_id: str, deadline_s: float = 150.0) -> bool:
             # Deterministic projection gate: poll the documents API until the
@@ -273,6 +284,14 @@ try:
             return False
 
         check("team note doc parsed (run=DONE)", wait_doc_done(mem.get("event_id")))
+        leaked = []
+        if doc_ds:
+            r = httpx.get(f"{RF_BASE}/api/v1/datasets/{doc_ds}/documents",
+                          headers={"Authorization": f"Bearer {RF_KEY}"},
+                          params={"name": f"{mem.get('event_id')}.txt"}, timeout=30).json()
+            leaked = (r.get("data") or {}).get("docs") or [] if r.get("code") == 0 else []
+        check("projection absent from the team documents dataset", not leaked,
+              f"documents_bound={doc_ds is not None}")
         check("search_memory finds team note (team dataset)",
               wait_search("m2 gate shared note", True))
         r = tools["forget"](mem_a, api_key=team_key_a)
@@ -299,7 +318,9 @@ try:
           isinstance(r, dict) and r.get("error", {}).get("code") == "NOT_FOUND")
 
 finally:
+    bound_ids: list[str] = []
     with engine.begin() as c:
+        bound_ids = drop_scope_datasets(c, [t for t in (team_id, a, b) if t])
         # FK order: memories and claim_provenance both reference claim_content,
         # so rows must go before the claim_content orphan sweep.
         c.execute(sa.text(
@@ -329,17 +350,6 @@ finally:
             _wipe_team_glue(c, team_id)
             c.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"),
                       {"t": team_id})
-    if RF_KEY:
-        for name in (f"agent-memory::{team_id}", f"agent-memory::{a}"):
-            ds = httpx.get(f"{RF_BASE}/api/v1/datasets",
-                           headers={"Authorization": f"Bearer {RF_KEY}"},
-                           params={"name": name}, timeout=30).json()
-            ids = [d["id"] for d in ds.get("data") or []]
-            if ids:
-                httpx.request("DELETE", f"{RF_BASE}/api/v1/datasets",
-                              headers={"Authorization": f"Bearer {RF_KEY}",
-                                       "Content-Type": "application/json"},
-                              json={"ids": ids}, timeout=30)
     with engine.connect() as c:
         n = c.execute(sa.text(
             "SELECT count(*) FROM agents_memory.teams WHERE tenant = :t"),
@@ -355,19 +365,11 @@ finally:
                 "SELECT count(*) FROM agents_memory.membership_events "
                 "WHERE tenant = :t"),
                 {"t": team_id or ""}).scalar_one()
-    ds_left = []
-    if RF_KEY:
-        ds = httpx.get(f"{RF_BASE}/api/v1/datasets",
-                       headers={"Authorization": f"Bearer {RF_KEY}"},
-                       params={"name": f"agent-memory::{team_id}"},
-                       timeout=30).json()
-        ds_left = ds.get("data") or []
-    residue = {"teams": n, "keys": k, "membership_events": e,
-               "ragflow_datasets_left": len(ds_left)}
+        bound_left = scope_dataset_residue(c, [t for t in (team_id, a, b) if t], bound_ids)
+    residue = {"teams": n, "keys": k, "membership_events": e, **bound_left}
     print(f"{GATE} RESIDUE: " + json.dumps(residue, sort_keys=True))
-    check("cleanup residue = 0 (db + ragflow dataset)",
-          n == 0 and k == 0 and e == 0 and not ds_left,
-          f"teams={n} keys={k} events={e} datasets_left={len(ds_left)}")
+    check("cleanup residue = 0 (db + bound ragflow datasets)",
+          all(v == 0 for v in residue.values()), json.dumps(residue, sort_keys=True))
 
 bad = [r for r in results if not r[1]]
 print(f"\n{GATE}: {len(results) - len(bad)}/{len(results)} passed")

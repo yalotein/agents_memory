@@ -51,6 +51,7 @@ from scripts.ci.ragflow_live_preflight import dataset_list_error
 
 # Real-file builders live in builders.py; re-exported for scenarios (H.build_*).
 from scripts.ci.realuser.builders import build_docx, build_pdf, build_pptx  # noqa: F401
+from scripts.ci.scope_dataset_cleanup import drop_scope_datasets, scope_dataset_residue
 
 BASE = os.environ.get("AM_ORCHESTRATOR_URL", "http://127.0.0.1:8009")
 RF_BASE = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
@@ -81,6 +82,7 @@ class Ctx:
     personas: dict[str, str] = field(default_factory=dict)  # label -> plaintext key
     narrative: str = "either"  # AM_GATE_NARRATIVE: heuristic | llm | either (see narrative.py)
     narrative_path: str = "heuristic"  # the path that will actually run: heuristic | llm
+    bound_dataset_ids: list[str] = field(default_factory=list)  # deleted by final_cleanup
 
 
 # --------------------------------------------------------------------------- #
@@ -288,38 +290,13 @@ def _tenants(ctx: Ctx) -> list[str]:
     return [*ctx.subs, *ctx.team_ids]
 
 
-def _delete_ragflow_datasets(tenants: list[str]) -> None:
-    """gate_team_corpus idiom: list datasets by name, delete via the HTTP API."""
-    import httpx
-
-    key = os.environ.get("RAGFLOW_API_KEY", "")
-    if not key:
-        return
-    for tenant in tenants:
-        name = f"agent-memory::{tenant}"
-        ds = httpx.get(
-            f"{RF_BASE}/api/v1/datasets",
-            headers={"Authorization": f"Bearer {key}"},
-            params={"name": name},
-            timeout=30,
-        ).json()
-        ids = [d["id"] for d in ds.get("data") or []]
-        if ids:
-            httpx.request(
-                "DELETE",
-                f"{RF_BASE}/api/v1/datasets",
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                json={"ids": ids},
-                timeout=30,
-            )
-
-
 def final_cleanup(ctx: Ctx) -> None:
-    """Committed FK-safe sweep of every registered tenant + its RAGFlow dataset."""
+    """Committed FK-safe sweep of every registered tenant + its bound RAGFlow datasets."""
     tenants = _tenants(ctx)
     if not tenants:
         return
     with ctx.engine.begin() as conn:
+        ctx.bound_dataset_ids = drop_scope_datasets(conn, tenants)
         for tenant in tenants:
             content_ids = [
                 row[0]
@@ -377,7 +354,6 @@ def final_cleanup(ctx: Ctx) -> None:
         conn.execute(
             sa.text("DELETE FROM agents_memory.teams WHERE tenant = ANY(:t)"), {"t": tenants}
         )
-    _delete_ragflow_datasets(tenants)
 
 
 def residue_report(ctx: Ctx) -> bool:
@@ -400,20 +376,7 @@ def residue_report(ctx: Ctx) -> bool:
                 ),
                 {"t": tenants},
             ).scalar()
-    import httpx
-
-    key = os.environ.get("RAGFLOW_API_KEY", "")
-    ds_left = 0
-    if key:
-        for tenant in tenants:
-            ds = httpx.get(
-                f"{RF_BASE}/api/v1/datasets",
-                headers={"Authorization": f"Bearer {key}"},
-                params={"name": f"agent-memory::{tenant}"},
-                timeout=30,
-            ).json()
-            ds_left += len(ds.get("data") or [])
-    residue["ragflow_datasets_left"] = ds_left
+            residue.update(scope_dataset_residue(conn, tenants, ctx.bound_dataset_ids))
     print("RESIDUE: " + json.dumps(residue, sort_keys=True))
     ok = all(v == 0 for v in residue.values())
     if not ok:

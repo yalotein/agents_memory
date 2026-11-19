@@ -24,8 +24,8 @@ class DocumentOps:
     def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict[str, Any]:
         """Retrieve tenant corpus passages without the memory-only metadata filter.
 
-        Corpus files and memory projections share the tenant-bound dataset, but
-        only memory documents carry ``wedge_tenant`` chunk metadata. This method
+        Memory projections live in the hidden memory dataset; only memory
+        documents carry ``wedge_tenant`` chunk metadata. This method
         is deliberately scoped by the server-resolved tenant dataset ID and
         never accepts a caller-provided dataset ID.
         """
@@ -81,6 +81,7 @@ class DocumentOps:
                         "score": chunk.get("similarity", 0.0),
                     }
                     for chunk in chunks
+                    # Legacy projections stay in document datasets until move_projections runs.
                     if not (chunk.get("document_metadata") or {}).get("wedge_tenant")
                     and not (chunk.get("document_metadata") or {}).get("event_id")
                 ][: max(1, min(int(top_k), 20))],
@@ -239,7 +240,9 @@ class DocumentOps:
             "progress_msg": doc.get("progress_msg") or None,
         }
 
-    def list_corpus_documents(self, tenant: str, *, page_size: int = 100) -> dict[str, Any] | None:
+    def list_corpus_documents(
+        self, tenant: str, *, page_size: int = 100, bind: bool = True
+    ) -> dict[str, Any] | None:
         """List ALL documents of the tenant's corpus dataset, including age.
 
         Read-only: returns ``None`` (never creates anything) when the tenant
@@ -250,9 +253,10 @@ class DocumentOps:
         is compared against Python timestamps, plus its ``meta_fields``.
         ``complete`` is ``False`` when fewer documents than RAGFlow's total
         were listed, so a caller never treats a partial page as the corpus.
+        ``bind=False`` (a dry run) never writes a legacy binding.
         """
         try:
-            ds_id = self.find_dataset(tenant)
+            ds_id = self.find_dataset(tenant, bind=bind)
             if ds_id is None:
                 return None
             documents: list[dict[str, Any]] = []
@@ -300,6 +304,21 @@ class DocumentOps:
             }
         except Exception as exc:
             logger.warning("list_corpus_documents(%r) failed: %s", tenant, exc)
+            return None
+
+    def download_document(self, dataset_id: str, document_id: str) -> bytes | None:
+        """Return one document's raw file bytes; ``None`` on a non-200 or an error.
+
+        RAGFlow reports a download error as an HTTP 200 JSON envelope, so a JSON
+        body is an error too (projections are ``text/plain``).
+        """
+        try:
+            resp = self._client.get(f"/datasets/{dataset_id}/documents/{document_id}")
+            if resp.status_code != 200 or "json" in resp.headers.get("content-type", ""):
+                return None
+            return resp.content
+        except Exception as exc:
+            logger.warning("download_document(%r, %r) failed: %s", dataset_id, document_id, exc)
             return None
 
     def delete_corpus_document(self, dataset_id: str, document_id: str) -> bool:

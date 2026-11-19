@@ -68,6 +68,7 @@ if str(REPO) not in sys.path:
 
 from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
 from scripts.ci.ragflow_live_preflight import dataset_list_error
+from scripts.ci.scope_dataset_cleanup import drop_scope_datasets, scope_dataset_residue
 
 PY = sys.executable
 RF_BASE = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
@@ -165,7 +166,6 @@ token = f"m4gate{uuid.uuid4().hex[:10]}"
 team_id = None
 personal_a = personal_x = demo_key = team_a = None
 agent_proc = None
-created_datasets: list[str] = []
 fd, keyring_path = tempfile.mkstemp(prefix="m4_gate_keyring_", suffix=".json")
 os.close(fd)
 fd, agent_log = tempfile.mkstemp(prefix="m4_agent_", suffix=".log")
@@ -240,11 +240,6 @@ try:
             rec = tools["recall"](cross_scope=True, api_key=team_a)
             check("API-minted team key writes+reads the team scope",
                   bool(mem.get("memory_id")) and token in json.dumps(rec))
-            created = httpx.get(f"{RF_BASE}/api/v1/datasets",
-                                headers={"Authorization": f"Bearer {RF_KEY}"},
-                                params={"name": f"agent-memory::{team_id}"},
-                                timeout=30).json()
-            created_datasets.extend(d["id"] for d in created.get("data") or [])
 
     # -- 2) MCP leg: real stdio two-key smoke --------------------------------
     env = dict(os.environ)
@@ -323,8 +318,10 @@ finally:
     for path in (keyring_path, agent_log):
         if os.path.exists(path):
             os.unlink(path)
+    bound_ids: list[str] = []
     with engine.begin() as c:
         tenants = [t for t in (team_id, a, x, demo) if t]
+        bound_ids = drop_scope_datasets(c, tenants)
         c.execute(sa.text(
             "DELETE FROM agents_memory.memories WHERE tenant = ANY(:t)"),
             {"t": tenants})
@@ -348,18 +345,6 @@ finally:
             _wipe_team_glue(c, team_id)
             c.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"),
                       {"t": team_id})
-    if RF_KEY:
-        for name in (f"agent-memory::{team_id}", f"agent-memory::{a}",
-                     f"agent-memory::{x}", f"agent-memory::{demo}"):
-            ds = httpx.get(f"{RF_BASE}/api/v1/datasets",
-                           headers={"Authorization": f"Bearer {RF_KEY}"},
-                           params={"name": name}, timeout=30).json()
-            ids = [d["id"] for d in ds.get("data") or []]
-            if ids:
-                httpx.request("DELETE", f"{RF_BASE}/api/v1/datasets",
-                              headers={"Authorization": f"Bearer {RF_KEY}",
-                                       "Content-Type": "application/json"},
-                              json={"ids": ids}, timeout=30)
     with engine.connect() as c:
         n = c.execute(sa.text(
             "SELECT count(*) FROM agents_memory.teams WHERE tenant = :t"),
@@ -375,10 +360,11 @@ finally:
                 "SELECT count(*) FROM agents_memory.membership_events "
                 "WHERE tenant = :t"),
                 {"t": team_id or ""}).scalar_one()
-    residue = {"teams": n, "keys": k, "membership_events": e}
+        bound_left = scope_dataset_residue(c, tenants, bound_ids)
+    residue = {"teams": n, "keys": k, "membership_events": e, **bound_left}
     print(f"{GATE} RESIDUE: " + json.dumps(residue, sort_keys=True))
-    check("cleanup residue = 0 (db)", n == 0 and k == 0 and e == 0,
-          f"teams={n} keys={k} events={e}")
+    check("cleanup residue = 0 (db + bound ragflow datasets)",
+          all(v == 0 for v in residue.values()), json.dumps(residue, sort_keys=True))
 
 bad = [r for r in results if not r[1]]
 print(f"\n{GATE}: {len(results) - len(bad)}/{len(results)} passed")

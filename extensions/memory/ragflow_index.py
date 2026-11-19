@@ -118,14 +118,22 @@ class RagflowIndex(DocumentOps):
         return self._resolve_dataset(tenant, create=False, bind=bind)
 
     def _resolve_dataset(
-        self, scope_id: str, *, purpose: str = "documents", create: bool, bind: bool = True
+        self,
+        scope_id: str,
+        *,
+        purpose: str = "documents",
+        create: bool,
+        bind: bool = True,
+        strict: bool = False,
     ) -> str | None:
         """Resolve ``(scope_id, purpose)`` to a dataset id by the stored binding.
 
         The legacy ``<prefix>::<scope>`` name is read once to backfill a scope
         that predates 0012; a name already bound to another scope (squatted) is
         never reused. Any error logs and returns ``None``; nothing is created
-        unless the lookup itself succeeded.
+        unless the lookup itself succeeded. ``strict=True`` raises instead, so
+        a caller can tell "no dataset" from "unknown". The memory purpose never
+        had a legacy name, so it skips the legacy lookup.
         """
         if not scope_id:
             return None
@@ -135,6 +143,8 @@ class RagflowIndex(DocumentOps):
             return cached
         store = self._bindings
         if store is None:
+            if strict:
+                raise RuntimeError("no binding store attached")
             logger.warning("dataset resolution for %r refused: no binding store attached", scope_id)
             return None
         try:
@@ -166,6 +176,8 @@ class RagflowIndex(DocumentOps):
                     self._datasets[key] = ds_id
                 return ds_id
         except Exception as exc:
+            if strict:
+                raise
             logger.warning("dataset resolution for %r failed: %s", scope_id, exc)
             return None
 
@@ -220,15 +232,17 @@ class RagflowIndex(DocumentOps):
         the investigation id.  Hits for documents without metadata carry
         ``metadata: {}``.
 
-        Raises ``RuntimeError`` or ``httpx.HTTPError`` when the dataset cannot
-        be resolved or retrieval fails, so an outage is never an empty result.
+        Searches the scope's hidden memory dataset; a scope with none returns
+        ``[]`` without a call (a search never creates one). Raises
+        ``RuntimeError`` or ``httpx.HTTPError`` when retrieval fails, so an
+        outage is never an empty result.
         """
         if not tenant:
             raise ValueError("tenant is required")
 
-        ds_id = self.ensure_dataset(tenant)
+        ds_id = self._resolve_dataset(tenant, purpose="memory", create=False)
         if ds_id is None:
-            raise RuntimeError("RAGFlow dataset unavailable")
+            return []
 
         # Merge mandatory wedge_tenant filter; reject caller override.
         merged_meta: dict[str, Any] = {"wedge_tenant": tenant}
@@ -297,7 +311,7 @@ class RagflowIndex(DocumentOps):
 
         Returns ``True`` on apparent success, ``False`` on degradation.
         """
-        ds_id = self.ensure_dataset(tenant)
+        ds_id = self._resolve_dataset(tenant, purpose="memory", create=True)
         if ds_id is None:
             logger.debug("upsert_memory(%r, %r): no dataset — degrading", tenant, event_id)
             return False
@@ -371,15 +385,16 @@ class RagflowIndex(DocumentOps):
     def delete_memory(self, tenant: str, event_id: str) -> bool:
         """Remove the embedded copy of a memory document.
 
-        Returns ``True`` on apparent success, ``False`` on degradation.
+        Purges ``<event_id>.txt`` from the memory dataset and from the
+        documents dataset, where projections lived before 0.1.3. ``True`` only
+        when both deletes succeed or find nothing; ``False`` on degradation.
         """
-        ds_id = self.ensure_dataset(tenant)
-        if ds_id is None:
-            logger.debug("delete_memory(%r, %r): no dataset — degrading", tenant, event_id)
-            return False
-
         try:
-            return self._delete_memory_httpx(ds_id, event_id)
+            for purpose in ("memory", "documents"):
+                ds_id = self._resolve_dataset(tenant, purpose=purpose, create=False, strict=True)
+                if ds_id is not None:
+                    self._delete_memory_httpx(ds_id, event_id)
+            return True
         except Exception as exc:
             logger.warning("delete_memory(%r, %r) failed: %s", tenant, event_id, exc)
             return False

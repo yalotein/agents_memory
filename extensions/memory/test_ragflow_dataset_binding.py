@@ -168,3 +168,74 @@ def test_corpus_listing_reports_complete(repo):
     result = _index(repo, fake).list_corpus_documents(T)
     assert result["dataset_id"] == "ds-1" and result["complete"] is True
     assert [d["meta_fields"] for d in result["documents"]] == [{}, {}, {}]
+
+
+# -- P3-3: memory projections live in a hidden per-workspace dataset ----------
+
+
+def _ok(data=None):
+    return FakeResponse({"code": 0, "data": data if data is not None else {}})
+
+
+def test_upsert_memory_targets_memory_dataset(repo):
+    repo.bind_dataset(T, "ds-doc")
+    fake = (
+        FakeHttpClient()
+        .script("POST", "/datasets", [_created("ds-mem")])
+        .script("GET", "/datasets/ds-mem/documents", [_ok({"docs": []}), _ok({"docs": [{"run": "DONE"}]})])
+        .script("POST", "/datasets/ds-mem/documents", [_ok([{"id": "doc-1"}])])
+        .script("PUT", "/datasets/ds-mem/documents/doc-1", [_ok()])
+        .script("POST", "/datasets/ds-mem/documents/parse", [_ok()])
+    )
+    idx = _index(repo, fake)
+    assert idx.upsert_memory(T, "e1", "hello") is True
+    assert all("ds-doc" not in path for _, path, _ in fake.calls)
+    assert _posts(fake)[0][2]["json"]["name"] == f"agent-memory::{T}::memory"
+    assert repo.bound_dataset_id(T, "memory") == "ds-mem"
+
+
+def test_search_never_creates_memory_dataset(repo):
+    fake = FakeHttpClient()
+    assert _index(repo, fake).search(T, "q") == [] and fake.calls == []
+
+
+def test_delete_memory_purges_legacy_copy(repo):
+    repo.bind_dataset(T, "ds-doc")
+    repo.bind_dataset(T, "ds-mem", purpose="memory")
+    fake = (
+        FakeHttpClient()
+        .script("GET", "/datasets/ds-mem/documents", [_ok({"docs": []})])
+        .script("GET", "/datasets/ds-doc/documents", [_ok({"docs": [{"id": "d9"}]})])
+        .script("DELETE", "/datasets/ds-doc/documents", [_ok()])
+    )
+    assert _index(repo, fake).delete_memory(T, "e1") is True
+    assert ("DELETE", "/datasets/ds-doc/documents", {"json": {"ids": ["d9"]}}) in fake.calls
+
+
+def test_delete_memory_fails_when_legacy_lookup_fails(repo):
+    """An unknown legacy location is never reported as purged."""
+    repo.bind_dataset(T, "ds-mem", purpose="memory")
+    fake = (
+        FakeHttpClient()
+        .script("GET", "/datasets/ds-mem/documents", [_ok({"docs": []})])
+        .script("GET", "/datasets", [FakeResponse({}, 500)])
+    )
+    assert _index(repo, fake).delete_memory(T, "e1") is False
+
+
+def test_delete_memory_with_no_dataset_is_a_noop_success(repo):
+    fake = FakeHttpClient().script("GET", "/datasets", [MISS])
+    assert _index(repo, fake).delete_memory(T, "e1") is True
+
+
+def test_download_document_returns_bytes_or_none(repo):
+    fake = (
+        FakeHttpClient()
+        .script("GET", "/datasets/ds-1/documents/d1", [FakeResponse({}, 200, b"text")])
+        .script("GET", "/datasets/ds-1/documents/d2", [FakeResponse({}, 404)])
+        .script("GET", "/datasets/ds-1/documents/d3", [FakeResponse({}, 200, b"{}", {"content-type": "application/json"})])
+    )
+    idx = _index(repo, fake)
+    assert idx.download_document("ds-1", "d1") == b"text"
+    assert idx.download_document("ds-1", "d2") is None
+    assert idx.download_document("ds-1", "d3") is None  # RAGFlow's 200 error envelope

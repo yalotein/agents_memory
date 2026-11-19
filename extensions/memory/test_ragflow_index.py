@@ -48,7 +48,7 @@ class _RecordingClient:
 def _make_index(client: _RecordingClient) -> RagflowIndex:
     index = RagflowIndex.__new__(RagflowIndex)
     index._client = client
-    index._datasets = {(TENANT, "documents"): "ds-1"}
+    index._datasets = {(TENANT, "memory"): "ds-1"}
     index._datasets_lock = threading.Lock()
     index._dataset_prefix = "agent-memory"
     return index

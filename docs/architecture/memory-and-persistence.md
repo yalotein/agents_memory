@@ -53,7 +53,15 @@ Since rescue P3-2 (migration 0012) each workspace is bound to its RAGFlow datase
 writer wins), so renaming the dataset in RAGFlow never moves the binding. The name
 `agent-memory::<scope>` is read once, as a legacy backfill for a scope that predates 0012; a
 name whose dataset is already bound to another scope (squatted) is never reused, and a fresh
-dataset is created instead. An index with no binding store attached fails closed. Corpus
+dataset is created instead. An index with no binding store attached fails closed. Since rescue
+P3-3, **Memory ≠ Artifact is enforced**: memory projections (`<event_id>.txt`) live in a hidden
+per-workspace dataset bound as `(<scope>, 'memory')` and named `agent-memory::<scope>::memory`
+(nothing reads that name back; there is no legacy lookup for it). The gateway never pins it and
+`list_workspaces` never returns it. `search` reads only that dataset and returns `[]` without a
+call when it does not exist; `delete_memory` purges the memory dataset and the documents dataset
+(where projections lived before 0.1.3). The one-shot
+[`move_projections`](../../extensions/memory/move_projections.py) moves the legacy copies
+([`operations.md`](../usage/operations.md#upgrading-to-013)). Corpus
 search and listing never create a dataset; foreign `dataset_id` → NOT_FOUND. Team keys are wedge/CLI-only credentials — the HTTP front door rejects shared-scope
 identities (403) in v1.
 

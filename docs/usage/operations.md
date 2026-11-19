@@ -1,4 +1,4 @@
-# Operations — scheduled retention and secrets rotation
+# Operations — scheduled retention, upgrades and secrets rotation
 
 Day-2 operator runbook for the memory platform. Ruled 2026-10-03 (Wave 4, SEC-04/REL-12):
 retention runs as an **operator-scheduled job**, not an in-app scheduler; secret rotation is a
@@ -30,6 +30,29 @@ team ids (`am teams list --local --json`).
 
 Evidence that the mechanism works end-to-end:
 [`ragflow-live-tests.md#team-corpus-retention-live-gate`](ragflow-live-tests.md#team-corpus-retention-live-gate).
+
+## Upgrading to 0.1.3
+
+0.1.3 binds each workspace to its RAGFlow datasets by id (migration 0012) and moves memory
+projections (`<event_id>.txt`) out of the workspace documents dataset into a hidden
+per-workspace memory dataset (`agent-memory::<scope>::memory`) that the gateway never pins and
+`list_workspaces` never returns. Until the move runs, old projections stay visible in the
+documents dataset. Run once per deployment, with `secrets.env` loaded:
+
+1. Migrate: `AGENTS_MEMORY_MIGRATE_DSN=<migrate dsn> .venv/bin/python -m extensions.memory.migrate`.
+2. Dry run: `.venv/bin/python -m extensions.memory.move_projections --json`. It writes nothing
+   (no `scope_datasets` rows, no RAGFlow calls that change data) and prints the counts it would
+   apply: `scopes`, `bound`, `moved`, `deleted_stale`, `failures` and
+   `unbound_with_annotations` (workspaces with annotations but no legacy dataset).
+3. Apply: `.venv/bin/python -m extensions.memory.move_projections --apply --json`. Expect
+   `"failures": 0`. A live projection is copied to the memory dataset before its documents copy
+   is deleted; a projection of a forgotten or redacted event is deleted; user files are never
+   touched. The exit code is 1 when `failures > 0` or `RAGFLOW_API_KEY` is not set.
+4. Restart the platform and the gateway, so no process holds a cached pre-move dataset.
+5. Rerun `--apply --json` and expect `"moved": 0` and `"deleted_stale": 0`.
+
+A legacy dataset name already bound to another workspace (squatted) is never bound or touched;
+that workspace gets a fresh dataset on its next write.
 
 ## Secrets rotation runbook
 
