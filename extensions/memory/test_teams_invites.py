@@ -28,7 +28,7 @@ import uuid
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import teams
+from extensions.memory import team_invites, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 try:
@@ -315,7 +315,7 @@ def test_accept_membership_collision_maps_to_the_closed_error(conn: sa.Connectio
 
 
 @requires_db
-def test_double_accept_accept_after_decline_and_non_invitee_all_fail_identically(
+def test_reversal_non_invitee_and_unknown_id_all_fail_identically(
     conn: sa.Connection,
 ) -> None:
     team_id, owner = _team_id(), _sub()
@@ -339,10 +339,10 @@ def test_double_accept_accept_after_decline_and_non_invitee_all_fail_identically
     )
 
     failures: list[teams.InviteNotFoundError] = []
-    # Double-accept.
+    # Decline-after-accept (a repeated accept is idempotent, see below).
     with pytest.raises(teams.InviteNotFoundError) as exc:
         teams.respond_invite(
-            conn, invite_id=accepted["invite_id"], responder_sub=invitee_accepted, accept=True
+            conn, invite_id=accepted["invite_id"], responder_sub=invitee_accepted, accept=False
         )
     failures.append(exc.value)
     # Accept-after-decline.
@@ -423,3 +423,58 @@ def test_revoke_by_non_owner_is_rejected_closed(conn: sa.Connection) -> None:
 
     row = _invite_row(conn, invite_id=invite["invite_id"])
     assert row.status == "pending"
+
+
+# --------------------------------------------------------------------------- #
+# list invites; idempotent respond (P3-9)                                      #
+# --------------------------------------------------------------------------- #
+
+
+@pytest.fixture
+def invited(conn: sa.Connection) -> dict[str, str]:
+    t1, owner, member, b, c = _team_id(), _sub(), _sub(), _sub(), _sub()
+    _seed_team(conn, team_id=t1, creator=owner)
+    teams.add_member(conn, team=t1, user_id=owner, role="owner", created_by=owner)
+    teams.add_member(conn, team=t1, user_id=member, role="member", created_by=owner)
+    ib = teams.create_invite(conn, team=t1, invitee_sub=b, role="member", invited_by=owner)
+    teams.create_invite(conn, team=t1, invitee_sub=c, role="member", invited_by=owner)
+    return {"t1": t1, "A": owner, "M": member, "B": b, "C": c, "ib": ib["invite_id"]}
+
+
+@requires_db
+def test_invitee_lists_only_own_pending_unexpired(conn: sa.Connection, invited) -> None:
+    rows = team_invites.list_invites_for_user(conn, user_id=invited["B"])
+    assert [(r["team_id"], r["role"], r["invited_by"]) for r in rows] == [
+        (invited["t1"], "member", invited["A"])
+    ]
+    assert rows[0]["team_name"] == "teams-invites test team"
+    conn.execute(
+        sa.text("UPDATE agents_memory.team_invites SET expires_at = now() WHERE id = :id"),
+        {"id": invited["ib"]},
+    )
+    assert team_invites.list_invites_for_user(conn, user_id=invited["B"]) == []
+
+
+@requires_db
+def test_owner_lists_team_invites_member_is_refused(conn: sa.Connection, invited) -> None:
+    t1 = invited["t1"]
+    assert len(team_invites.list_team_invites(conn, team_id=t1, actor=invited["A"])) == 2
+    with pytest.raises(teams.OwnerRequiredError):
+        team_invites.list_team_invites(conn, team_id=t1, actor=invited["M"])
+    with pytest.raises(teams.TeamNotFoundError):
+        team_invites.list_team_invites(conn, team_id=t1, actor=_sub())
+    teams.respond_invite(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=False)
+    assert len(team_invites.list_team_invites(conn, team_id=t1, actor=invited["A"])) == 1
+    closed = team_invites.list_team_invites(conn, team_id=t1, actor=invited["A"], include_closed=True)
+    assert sorted(r["status"] for r in closed) == ["declined", "pending"]
+
+
+@requires_db
+def test_accept_twice_is_idempotent(conn: sa.Connection, invited) -> None:
+    first = teams.respond_invite(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=True)
+    assert first["already_responded"] is False
+    again = teams.respond_invite(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=True)
+    assert again["already_responded"] is True
+    assert {k: again[k] for k in ("invite_id", "tenant", "status")} == {
+        k: first[k] for k in ("invite_id", "tenant", "status")
+    }

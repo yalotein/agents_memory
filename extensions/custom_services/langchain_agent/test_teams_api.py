@@ -431,7 +431,7 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
 @requires_db
 def test_invite_failures_share_one_404_envelope(client: TestClient, engine: Any) -> None:
     """Unknown team, non-member caller, non-owner caller, non-invitee accept,
-    unknown invite id, double-accept, accept-after-decline — every one is the
+    unknown invite id, decline-after-accept, accept-after-decline — every one is the
     byte-identical team-not-found envelope (T2: no existence oracle)."""
     import sqlalchemy as sa
 
@@ -499,9 +499,12 @@ def test_invite_failures_share_one_404_envelope(client: TestClient, engine: Any)
         assert client.post(f"/invites/{invite_d}/decline", headers=_headers(TOKEN_D)).status_code == 200
         failures.append(client.post(f"/invites/{invite_d}/accept", headers=_headers(TOKEN_D)))
 
-        # Double-accept: C accepts, then accepts again.
-        assert client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_C)).status_code == 200
-        failures.append(client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_C)))
+        # Double-accept is idempotent (P3-9); decline-after-accept is closed.
+        first = client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
+        assert first.status_code == 200 and first.json()["already_responded"] is False
+        again = client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
+        assert again.status_code == 200 and again.json()["already_responded"] is True
+        failures.append(client.post(f"/invites/{invite_c}/decline", headers=_headers(TOKEN_C)))
 
         for resp in failures:
             assert resp.status_code == 404

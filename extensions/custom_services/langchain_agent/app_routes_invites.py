@@ -41,7 +41,8 @@ def create_router(*, engine, personal_identity) -> APIRouter:
 
         The caller IS the responder: the membership (on accept) is created with
         the caller's sub, so no third party can respond to someone else's invite.
-        Every failure — missing invite, wrong responder, already responded,
+        Repeating the recorded decision returns 200 with ``already_responded``.
+        Every failure — missing invite, wrong responder, reversed decision,
         membership collision — collapses to the ONE closed teams.
         :class:`~extensions.memory.teams.InviteNotFoundError`, mapped to the
         team-not-found 404 envelope (T2: an invite id is never an oracle).
@@ -67,6 +68,7 @@ def create_router(*, engine, personal_identity) -> APIRouter:
             "invite_id": result["invite_id"],
             "team": result["tenant"],
             "status": result["status"],
+            "already_responded": result["already_responded"],
         }
 
     @router.post("/teams/{tenant}/invites")
