@@ -9,7 +9,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import FastAPI, HTTPException, Request
@@ -52,16 +52,35 @@ def _cookie_secure(request: Request) -> bool:
 def set_language_cookie(response, request: Request, language: str | None) -> None:
     """Set the Workbench/RAGFlow UI language cookie; ``None`` deletes it."""
     if language is None:
-        response.delete_cookie(LANGUAGE_COOKIE, path="/", samesite="lax")
+        response.delete_cookie(LANGUAGE_COOKIE, path="/", samesite="strict")
         return
     response.set_cookie(
         LANGUAGE_COOKIE,
         language,
         max_age=365 * 24 * 60 * 60,
         secure=_cookie_secure(request),
-        samesite="lax",
+        samesite="strict",
         path="/",
     )
+
+
+def same_origin(request: Request) -> bool:
+    """Browser-origin check for state-changing requests; non-browser clients send neither header."""
+    if request.method in {"GET", "HEAD"}:
+        return True
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site == "same-origin"
+    origin = request.headers.get("origin")
+    if origin is not None:
+        return urlsplit(origin).netloc == request.headers.get("host", "")
+    return True
+
+
+def cross_origin_refusal(request: Request) -> JSONResponse:
+    if _is_ragflow_path(request.url.path):
+        return ragflow_error(request, 403, "ROUTE_NOT_ALLOWED", "Cross-origin request refused")
+    return JSONResponse({"detail": "Cross-origin request refused"}, status_code=403)
 
 
 AUTHORIZERS = {
@@ -108,6 +127,8 @@ def create_app() -> FastAPI:
 
     @app.post("/workbench/language")
     async def set_workbench_language(request: Request):
+        if not same_origin(request):
+            return cross_origin_refusal(request)
         try:
             body = await request.json()
         except (ValueError, UnicodeDecodeError) as exc:
@@ -135,6 +156,10 @@ def create_app() -> FastAPI:
 
     @app.post("/workbench/session")
     async def enter_workspace(request: Request):
+        if not same_origin(request):
+            return cross_origin_refusal(request)
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+            raise HTTPException(status_code=415, detail="Expected application/json")
         if not state.ragflow_api_key:
             raise HTTPException(status_code=503, detail="RAGFlow workspace access is not configured")
         authorization = request.headers.get("authorization", "")
@@ -195,16 +220,18 @@ def create_app() -> FastAPI:
             max_age=WORKSPACE_SESSION_TTL,
             httponly=True,
             secure=_cookie_secure(request),
-            samesite="lax",
+            samesite="strict",
             path="/",
         )
         return response
 
     @app.delete("/workbench/session")
     async def leave_workspace(request: Request):
+        if not same_origin(request):
+            return cross_origin_refusal(request)
         state.sessions.delete(request.cookies.get(WORKSPACE_COOKIE, ""))
         response = JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
-        response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="lax")
+        response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
         return response
 
     @app.api_route(
@@ -212,6 +239,8 @@ def create_app() -> FastAPI:
     )
     async def route(path: str, request: Request):
         url_path = "/" + path
+        if request.cookies.get(WORKSPACE_COOKIE) and not same_origin(request):
+            return cross_origin_refusal(request)
         is_platform = (
             (
                 url_path in PLATFORM_PATHS
@@ -239,7 +268,8 @@ def create_app() -> FastAPI:
         # charge of each operation.
         if url_path.startswith(("/teams", "/invites/", "/memory/")):
             identity_session = await session_from_cookie(state, request)
-            if identity_session:
+            # A caller-supplied Authorization header always wins over the cookie session.
+            if identity_session and "authorization" not in request.headers:
                 headers["authorization"] = f"Bearer {identity_session['api_key']}"
         if request.url.query:
             url += "?" + request.url.query
@@ -270,7 +300,7 @@ def create_app() -> FastAPI:
         if request.method == "POST" and api_path == "/auth/logout":
             state.sessions.delete(request.cookies.get(WORKSPACE_COOKIE, ""))
             response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
-            response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="lax")
+            response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
             return response
         result = (
             ScopeResult(True)
