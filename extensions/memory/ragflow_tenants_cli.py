@@ -1,7 +1,10 @@
 """Operator CLI for the per-workspace RAGFlow tenants (P10-5).
 
 ``python -m extensions.memory.ragflow_tenants_cli status [--json] | reconcile [--limit N]
-| rotate-token (--scope S | --all) [--grace 60] | rekey | retire --scope S [--delete-user]``
+| rotate-token (--scope S | --all) [--grace 60] | rekey | retire --scope S [--delete-user]
+| migrate (--scope S | --all) [--apply] [--json] [--settle-s 10] | rollback --scope S [--apply]
+| purge-legacy (--scope S | --all) [--apply]`` (P10-9; every migration command is a dry run
+without ``--apply``).
 
 Exit codes: 0 ok, 1 a scope failed, 2 usage or configuration, 4 the admin server or
 RAGFlow is unavailable. Output carries counts and statuses only, never a token.
@@ -15,7 +18,9 @@ import sys
 
 import httpx
 
+from . import ragflow_migrate as mig
 from .ragflow_admin import RagflowAdminError
+from .ragflow_index import RagflowIndex
 from .ragflow_tenants import RagflowTenants, status_counts, unavailable
 from .repo import MemoryRepo
 
@@ -38,7 +43,53 @@ def _parser() -> argparse.ArgumentParser:
     ret = sub.add_parser("retire")
     ret.add_argument("--scope", required=True)
     ret.add_argument("--delete-user", action="store_true")
+    for name in ("migrate", "rollback", "purge-legacy"):
+        cmd = sub.add_parser(name)
+        if name == "rollback":
+            cmd.add_argument("--scope", required=True)
+        else:
+            which = cmd.add_mutually_exclusive_group(required=True)
+            which.add_argument("--scope")
+            which.add_argument("--all", action="store_true")
+        cmd.add_argument("--apply", action="store_true")
+        cmd.add_argument("--json", action="store_true")
+        cmd.add_argument("--settle-s", type=float, default=10.0)
     return p
+
+
+def _migration(args: argparse.Namespace, store: MemoryRepo, tenants: RagflowTenants) -> int:
+    """Run migrate / rollback / purge-legacy per scope; prints counts and ids, never a token."""
+    index = RagflowIndex.from_env()
+    if index.is_noop:
+        print("RAGFLOW_API_KEY must be set", file=sys.stderr)
+        return 2
+    index.attach_bindings(store)
+    index.attach_tenants(tenants)
+    ctx = mig.MigrateCtx(store, index, tenants)
+    if args.scope:
+        scopes = [args.scope]
+    else:
+        scopes = mig.legacy_scopes(store) if args.cmd == "migrate" else mig.migrated_scopes(store)
+    results = []
+    for scope in scopes:
+        try:
+            if args.cmd == "migrate":
+                results.append(mig.migrate_scope(ctx, scope, apply=args.apply, settle_s=args.settle_s))
+            elif args.cmd == "rollback":
+                results.append(mig.rollback_scope(ctx, scope, apply=args.apply, settle_s=args.settle_s))
+            else:
+                results.append(mig.purge_legacy(ctx, scope, apply=args.apply))
+        except (LookupError, RuntimeError, httpx.HTTPError) as exc:  # one broken scope never stops --all
+            results.append({"scope_id": scope, "error": type(exc).__name__})
+    for r in results:  # stranded names are user content: the operator sees kind and id only
+        if r.get("stranded"):
+            r["stranded"] = [{"kind": s["kind"], "id": s["id"]} for s in r["stranded"]]
+    if args.json:
+        print(json.dumps({"apply": args.apply, "scopes": results}))
+    else:
+        for r in results:
+            print(" ".join(f"{k}={json.dumps(v)}" for k, v in r.items()))
+    return 1 if any(r.get("error") or r.get("action") == "refused" for r in results) else 0
 
 
 def _run(args: argparse.Namespace, store: MemoryRepo) -> int:
@@ -54,6 +105,8 @@ def _run(args: argparse.Namespace, store: MemoryRepo) -> int:
         out = tenants.reconcile(limit=args.limit)
         print(json.dumps(out))
         return 4 if out["unavailable"] else 1 if out["failed"] else 0
+    if args.cmd in ("migrate", "rollback", "purge-legacy"):
+        return _migration(args, store, tenants)
     if args.cmd == "rekey":
         print(json.dumps({"resealed": tenants.rekey()}))
         return 0

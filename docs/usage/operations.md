@@ -233,6 +233,48 @@ RAGFlow never drops a deleted tenant's chunk index. `retire` prints an index-dro
 `curl -X DELETE "$ES_URL/ragflow_<ragflow user id>"`; run it against the RAGFlow
 Elasticsearch (or the matching OpenSearch/Infinity table) to reclaim the space.
 
+## Migrating workspaces to their own tenants
+
+Workspaces created before 0.3.0 keep their documents in a legacy dataset of the shared
+service tenant (`ready` status, counted by `status --json | jq .legacy`). The migration
+(`extensions/memory/ragflow_migrate.py`) copies each one into the workspace's own tenant.
+Every command is a dry run until `--apply` is given, and prints counts and ids only.
+
+1. **Deploy order.** Deploy 0.3.0 with `AM_RAGFLOW_TOKEN_KEYS`, `AM_RAGFLOW_TENANT_SALT`,
+   the provisioner and the model profile set, then start the loopback admin server
+   (see [RAGFlow provisioner](#ragflow-provisioner)). New workspaces become `active` at once;
+   legacy ones stay `ready` and keep working on the shared tenant.
+2. **Dry run first.** `python -m extensions.memory.ragflow_tenants_cli migrate --all --json`
+   prints, per workspace, the documents and bytes to copy, the memory projections skipped
+   (they live in the hidden memory datasets) and the chats and searches that read the legacy
+   dataset. Publish these counts in the 0.3.0 changelog before the window (owner decision 11).
+3. **Apply inside the announced window** (owner decision 13):
+   `migrate --all --apply --json [--settle-s 10]`. Per workspace: the tenant is provisioned,
+   the target dataset is created with the legacy name, chunk method and parser config
+   (`tag_kb_ids` remapped or dropped), and pass 1 copies every document (meta fields, parser
+   config and the enabled flag included) while traffic stays on the legacy dataset. Then the
+   **write freeze** starts: the status becomes `migrating`, document writes answer
+   `WORKSPACE_PREPARING` (reads continue), and after `--settle-s` seconds pass 2 copies what
+   was added and deletes what was removed meanwhile. One transaction then re-binds the
+   workspace to the new dataset, remaps annotations to the new document ids and sets
+   `active`. A document whose parse fails or takes longer than 10 minutes is a `failed`
+   item: the workspace stays `migrating` (writes frozen) and `migrate --scope S --apply`
+   resumes it, redoing only the unfinished documents. Progress lives in
+   `agents_memory.ragflow_migration_items`; `status` reports `items_failed` and
+   `stuck_migrating`.
+4. **Rollback.** `rollback --scope S [--apply]` freezes writes again, copies documents
+   created in the new tenant after cutover back to the legacy dataset, re-binds the legacy
+   dataset, reverses the annotation remap and sets `ready`. Agents, memories, files, chats,
+   searches and extra datasets created in the new tenant are listed as `stranded` (kind and
+   id) and never deleted. A later `migrate` reuses the same target dataset.
+5. **Purge only after acceptance.** `purge-legacy (--scope S | --all) [--apply]` deletes a
+   legacy dataset only when the workspace is `active` and every document item is copied,
+   skipped or deleted; the dry run lists what would go. Run it after the release acceptance
+   passes, since a rollback needs the legacy dataset.
+
+Exit codes are as above; a workspace that ends with an `error` (or a refused purge) makes
+the command exit 1 without stopping the other workspaces of an `--all` run.
+
 ## Backup and restore
 
 Postgres and RAGFlow hold one logical state, so back them up in the same maintenance window:
