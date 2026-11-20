@@ -291,7 +291,9 @@ Every command is a dry run until `--apply` is given, and prints counts and ids o
    created in the new tenant after cutover back to the legacy dataset, re-binds the legacy
    dataset, reverses the annotation remap and sets `ready`. Agents, memories, files, chats,
    searches and extra datasets created in the new tenant are listed as `stranded` (kind and
-   id) and never deleted. A later `migrate` reuses the same target dataset.
+   id) and never deleted. A later `migrate` reuses the same target dataset. A rollback that
+   ends with `items_failed` stays `migrating` on the new dataset; re-run `rollback` to finish
+   it. After `purge-legacy` a rollback is refused with `legacy_purged`.
 6. **Purge only after acceptance.** `purge-legacy (--scope S | --all) [--apply]` deletes a
    legacy dataset only when the workspace is `active` and every document item is copied,
    skipped or deleted; the dry run lists what would go. Run it after the release acceptance

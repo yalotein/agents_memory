@@ -337,12 +337,14 @@ def rollback_scope(ctx: MigrateCtx, scope_id: str, *, apply: bool, settle_s: flo
         docs = _items(conn, scope_id, "document")
     bound = ctx.store.bound_dataset_id(scope_id)
     legacy = next((k for k, v in datasets.items() if v["target_id"] == bound), None)
-    if row.status == "migrating":  # cutover never happened: the binding is still legacy
+    if row.status == "migrating" and legacy is None:  # cutover never happened: the binding is still legacy
         if apply:
             _set_status(ctx, scope_id, "migrating", "ready")
         return {"scope_id": scope_id, "status": "ready" if apply else "migrating", "copied_back": 0, "stranded": []}
     if legacy is None:
         return {"scope_id": scope_id, "status": "active", "error": "binding_changed"}
+    if datasets[legacy]["detail"].get("purged"):  # nothing to copy back into or re-bind
+        return {"scope_id": scope_id, "status": row.status, "error": "legacy_purged"}
     tv, svc = _tenant_view(ctx, scope_id), ctx.index
     mapped = {i["target_id"] for i in docs.values() if not i["detail"].get("direction") and i["status"] in _DONE}
     mapped |= {s for s, i in docs.items() if i["detail"].get("direction") == "back" and i["status"] == "copied"}
@@ -351,7 +353,7 @@ def rollback_scope(ctx: MigrateCtx, scope_id: str, *, apply: bool, settle_s: flo
     if not apply:
         native = [d for d in _docs(tv, bound) if d["id"] not in mapped]
         return {**out, "status": "active", "copied_back": len(native)}
-    _set_status(ctx, scope_id, "active", "migrating")
+    _set_status(ctx, scope_id, "active", "migrating")  # a no-op when resuming a failed rollback
     ctx.sleep(settle_s)
     back = {"direction": "back"}
     for doc in _docs(tv, bound):

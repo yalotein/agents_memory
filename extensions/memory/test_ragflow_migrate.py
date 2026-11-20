@@ -25,7 +25,8 @@ from extensions.memory.ragflow_migrate import (
 )
 from extensions.memory.test_ragflow_tenants import _make, _seed
 
-pytestmark = requires_db
+# The migration commands run over the owner DSN (decision 16), so the rolled-back conn is the owner too.
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]
 SCOPE = "team_m"
 
 
@@ -294,3 +295,28 @@ def test_purge_legacy_requires_active_and_clean_items(mig, conn):
     assert "ds-legacy" in mig.svc.datasets
     assert purge_legacy(mig.ctx, SCOPE, apply=True)["action"] == "deleted" and "ds-legacy" not in mig.svc.datasets
     assert purge_legacy(mig.ctx, SCOPE, apply=True)["action"] == "already_purged"
+
+
+def test_failed_rollback_resumes_instead_of_flipping_ready(mig):
+    mig.legacy_docs(["a.pdf"])
+    migrate_scope(mig.ctx, SCOPE, apply=True, settle_s=0)
+    mig.native.add_doc("ds-native", "native.pdf")
+    mig.svc.running.add("native.pdf")
+    mig.ctx.parse_timeout_s = 0
+    out = rollback_scope(mig.ctx, SCOPE, apply=True, settle_s=0)
+    assert out["error"] == "items_failed" and mig.status() == "migrating"
+    assert mig.repo.bound_dataset_id(SCOPE) == "ds-native"  # cutover not reversed yet
+    mig.svc.running.clear()
+    out = rollback_scope(mig.ctx, SCOPE, apply=True, settle_s=0)  # the re-run finishes the rollback
+    assert out["status"] == "ready" and out["copied_back"] == 1 and mig.status() == "ready"
+    assert mig.repo.bound_dataset_id(SCOPE) == "ds-legacy" and "native.pdf" in mig.svc.names("ds-legacy")
+
+
+def test_rollback_refused_after_purge(mig):
+    mig.legacy_docs(["a.pdf"])
+    migrate_scope(mig.ctx, SCOPE, apply=True, settle_s=0)
+    assert purge_legacy(mig.ctx, SCOPE, apply=True)["action"] == "deleted"
+    mig.native.calls.clear()
+    out = rollback_scope(mig.ctx, SCOPE, apply=True, settle_s=0)
+    assert out["error"] == "legacy_purged" and mig.status() == "active" and _writes(mig.native) == []
+    assert mig.repo.bound_dataset_id(SCOPE) == "ds-native"
