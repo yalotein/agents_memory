@@ -9,7 +9,7 @@ import os
 import re
 import secrets
 import time
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -30,6 +30,8 @@ from .proxy import (
     WORKBENCH_HEADER,
     _ragflow_language_code,
     forward,
+    log_session,
+    logged_dispatch,
     may_inject_identity,
 )
 from .sessions import (
@@ -123,10 +125,11 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app):
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(180, connect=5), follow_redirects=False
-        ) as client:
-            app.state.client = client
+        async with AsyncExitStack() as stack:
+            # Short pool for membership/directory/ownership/platform calls; long pool for forwarded streams.
+            limits = httpx.Limits(max_connections=200, max_keepalive_connections=50)
+            app.state.client, app.state.stream_client = [await stack.enter_async_context(httpx.AsyncClient(
+                timeout=httpx.Timeout(read_s, connect=5), limits=limits, follow_redirects=False)) for read_s in (10, 180)]
             store = session_store if session_store is not None else PgSessionStore.from_env()
             app.state.sessions = store
             app.state.dataset_document_cache = {}
@@ -276,6 +279,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         if prior_id:  # first: the per-account cap must not count the row this one replaces
             await store_call(state, "delete", prior_id)
         await store_call(state, "put", session_id, session)
+        log_session("session_open", request, session, 200)
         response = JSONResponse(session_body(request, session), headers=NO_STORE)
         response.set_cookie(
             WORKSPACE_COOKIE,
@@ -314,6 +318,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
                     logger.warning("platform session revoke answered %s", revoked.status_code)
             except httpx.HTTPError as exc:  # the cookie is cleared regardless
                 logger.warning("platform session revoke failed (%s)", type(exc).__name__)
+        log_session("session_close", request, session, 204)
         response = Response(status_code=204, headers=NO_STORE)
         response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
         return response
@@ -345,10 +350,10 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
     )
     async def route(path: str, request: Request):
         url_path = "/" + path
+        if _is_ragflow_path(url_path):  # never a platform path; every final decision is logged
+            return await logged_dispatch(state, request, api_path_for(url_path), lambda: dispatch_ragflow(url_path, request))
         if request.cookies.get(WORKSPACE_COOKIE) and not same_origin(request):
             return cross_origin_refusal(request)
-        if request.cookies.get(WORKSPACE_COOKIE) and _is_ragflow_path(url_path):
-            require_store(state)
         is_platform = (
             (
                 url_path in ROOT_PLATFORM_PATHS
@@ -362,8 +367,6 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         )
         if is_platform:
             return await dispatch_platform(url_path, request)
-        if _is_ragflow_path(url_path):
-            return await dispatch_ragflow(url_path, request)
         return await static(path, request)
 
     async def dispatch_platform(url_path: str, request: Request):
@@ -388,6 +391,10 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
 
     async def dispatch_ragflow(url_path: str, request: Request):
         """Deny by default: only `policy.RULES` routes reach RAGFlow, each under its scope."""
+        if request.cookies.get(WORKSPACE_COOKIE):
+            if not same_origin(request):
+                return cross_origin_refusal(request)
+            require_store(state)
         api_path = api_path_for(url_path)
         rule = classify(request.method, api_path)
         if rule.scope == "deny":
@@ -408,7 +415,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return await local_language_patch(request)
         if not request.cookies.get(WORKSPACE_COOKIE):
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
-        workspace_session = await current_workspace_session(state, request)
+        workspace_session = request.state.workspace_session = await current_workspace_session(state, request)
         if request.method == "POST" and api_path == "/auth/logout":
             await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
             response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})

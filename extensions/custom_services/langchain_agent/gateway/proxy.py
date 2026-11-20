@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import re
-from collections.abc import Mapping
+import sys
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Literal
 
 import httpx
 from fastapi import Request
@@ -20,6 +24,13 @@ from .ownership import (
     strip_search_owner,
     workspace_owner_marker,
 )
+from .policy import classify, gateway_error
+from .sessions import WORKSPACE_COOKIE, store_call
+
+decision_log = logging.getLogger("agents_memory.gateway")
+if not decision_log.handlers:  # uvicorn configures only its own loggers; decisions must reach stdout
+    decision_log.addHandler(logging.StreamHandler(sys.stdout))
+    decision_log.setLevel(logging.INFO)
 
 LANGUAGE_COOKIE = "am_ui_language"
 HOP_HEADERS = {
@@ -67,6 +78,68 @@ def _profile_nickname(workspace_session: dict, language: str | None) -> str:
     return f"{workspace_session['account_label']} · {name}"
 
 
+def log_decision(
+    *,
+    decision: Literal["allow", "deny", "session_open", "session_close"],
+    code: str | None,
+    scope: str,
+    method: str,
+    api_path: str,
+    workspace_id: str | None,
+    account_id: str | None,
+    status: int,
+    request_id: str,
+) -> None:
+    """One INFO line per final decision: never a query string, header, body, cookie or key."""
+    account = hashlib.sha256(account_id.encode()).hexdigest()[:12] if account_id else "-"
+    decision_log.info(
+        "gateway decision=%s code=%s scope=%s method=%s path=%s workspace=%s account=%s status=%s request_id=%s",
+        decision, code or "-", scope, method, api_path.encode("unicode_escape").decode(),  # no log-line injection
+        workspace_id or "-", account, status, request_id,
+    )
+
+
+def log_session(decision: Literal["session_open", "session_close"], request: Request, session, status: int) -> None:
+    log_decision(decision=decision, code=None, scope="session", method=request.method, api_path=request.url.path,
+                 workspace_id=session["workspace_id"] if session else None,
+                 account_id=session["account_id"] if session else None, status=status, request_id="-")
+
+
+async def logged_dispatch(state, request: Request, api_path: str, dispatch: Callable[[], Awaitable[Response]]) -> Response:
+    """Run one ``/api`` or ``/v1`` dispatch and log its final decision (errors become the envelope here)."""
+    try:
+        response = await dispatch()
+    except MemoryError as exc:
+        response = gateway_error(request, exc.code.value, exc.detail.details)
+    error: dict = {}
+    if response.status_code >= 400 and isinstance(response, JSONResponse):
+        try:
+            body = json.loads(response.body)
+        except ValueError:
+            body = None
+        error = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else {}
+    session = getattr(request.state, "workspace_session", None)
+    cookie = request.cookies.get(WORKSPACE_COOKIE)
+    if session is None and cookie and state.sessions is not None:  # denied before the session was read
+        try:
+            session = await store_call(state, "get", cookie)
+        except MemoryError:
+            session = None
+    forwarded = getattr(request.state, "forwarded", False)
+    log_decision(
+        decision="deny" if error.get("code") and not forwarded else "allow",
+        code=error.get("code"),
+        scope=classify(request.method, api_path).scope,
+        method=request.method,
+        api_path=api_path,
+        workspace_id=session["workspace_id"] if session else None,
+        account_id=session["account_id"] if session else None,
+        status=response.status_code,
+        request_id=error.get("request_id") or "-",
+    )
+    return response
+
+
 async def forward(
     state,
     request: Request,
@@ -84,14 +157,15 @@ async def forward(
         headers.pop("content-length", None)
         headers.pop("content-encoding", None)
         headers["content-type"] = "application/json"
-    outgoing = state.client.build_request(
+    request.state.forwarded = True  # the policy allowed it; a failure from here on is the upstream's
+    outgoing = state.stream_client.build_request(
         request.method,
         url,
         headers=headers,
         content=body if body is not None else request.stream(),
     )
     try:
-        upstream = await state.client.send(outgoing, stream=True)
+        upstream = await state.stream_client.send(outgoing, stream=True)
     except httpx.RequestError as exc:
         # The platform being down means the memory store is out of reach for this user.
         ragflow = url.startswith(state.ragflow)
