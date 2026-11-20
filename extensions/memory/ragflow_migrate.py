@@ -417,7 +417,7 @@ def legacy_scopes(store: Any) -> list[str]:
         return list(conn.execute(sa.text(
             "SELECT d.scope_id FROM agents_memory.scope_datasets d"
             " LEFT JOIN agents_memory.ragflow_tenants t USING (scope_id)"
-            " WHERE d.purpose = 'documents' AND (t.status IS NULL OR t.status <> 'active')"
+            " WHERE d.is_default AND (t.status IS NULL OR t.status <> 'active')"
             " ORDER BY d.scope_id")).scalars())
 
 

@@ -20,13 +20,20 @@ from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory.ragflow_admin import RagflowAdmin
+from extensions.memory.ragflow_migrate import legacy_scopes
 from extensions.memory.ragflow_models import ModelProfile, profile_sha
-from extensions.memory.ragflow_tenants import RagflowTenants, scope_lock, tenant_email
+from extensions.memory.ragflow_tenants import (
+    RagflowTenants,
+    scope_lock,
+    status_counts,
+    tenant_email,
+)
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.retention_documents import purge_archived_team
 from extensions.memory.token_vault import TokenVault
 
-pytestmark = requires_db
+# RagflowTenants runs from the CLI over the owner DSN (decision 16); the am_app member path is test_rls_paths.py.
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]
 SALT = b"test-salt"
 PROFILE = ModelProfile(embedding={"provider": "Tongyi-Qianwen", "instance": "dashscope", "base_url": "https://d.example",
                                   "api_key": "sk-e", "model": "embed-1"}, chat=None)
@@ -175,8 +182,8 @@ def test_admin_down_marks_failed_then_reconcile_activates(tenants_admin_down, re
 
 @pytest.mark.skipif(_MIGRATE_URL is None, reason="cleanup of committed tenant rows needs the migrate DSN")
 @pytest.mark.parametrize("backfill_first", [False, True])
-def test_binding_race(engine, backfill_first):
-    store, sid = MemoryRepo(engine), f"team_race_{uuid.uuid4().hex[:10]}"
+def test_binding_race(owner_engine, backfill_first):
+    store, sid = MemoryRepo(owner_engine), f"team_race_{uuid.uuid4().hex[:10]}"
     t = _make(store)
 
     def backfill() -> None:  # P10-6's legacy-name backfill: under scope_lock, only without a tenant row
@@ -275,3 +282,13 @@ def test_cli_status_json(capsys, tenants, conn, repo):
                           "legacy", "items_failed", "stuck_migrating"}
     assert after["active"] == before["active"] + 1 and after["failed"] == before["failed"]
     assert ragflow_tenants_cli.main(["rotate-token"], store=repo) == 2  # usage: --scope or --all
+
+
+def test_named_dataset_of_active_workspace_is_not_legacy(tenants, conn, repo):
+    before = status_counts(repo)["legacy"]
+    _seed(tenants, conn, "u_nd", "active", token=True)
+    conn.execute(sa.text("INSERT INTO agents_memory.scope_datasets (scope_id, purpose, dataset_id)"
+                         " VALUES ('u_nd', 'documents', 'ds-nd'), ('u_nd::ds::0123456789ab', 'documents', 'ds-nd2')"))
+    assert status_counts(repo)["legacy"] == before and "u_nd::ds::0123456789ab" not in legacy_scopes(repo)
+    conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'ready' WHERE scope_id = 'u_nd'"))
+    assert status_counts(repo)["legacy"] == before + 1 and "u_nd" in legacy_scopes(repo)  # the default binding only

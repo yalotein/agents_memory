@@ -90,9 +90,10 @@ def status_counts(store: Any) -> dict[str, int]:
     with store._connect(tenant=None, user=None) as conn:
         out = {s: 0 for s in STATUSES}
         out.update(dict(conn.execute(sa.text(f"SELECT status, count(*) FROM {_T} GROUP BY status")).all()))
+        # Only a default binding can be in the shared tenant; named datasets live in the workspace's own.
         out["legacy"] = conn.execute(sa.text(
             "SELECT count(*) FROM agents_memory.scope_datasets d LEFT JOIN " + _T + " t USING (scope_id)"
-            " WHERE d.purpose = 'documents' AND (t.status IS NULL OR t.status <> 'active')")).scalar_one()
+            " WHERE d.is_default AND (t.status IS NULL OR t.status <> 'active')")).scalar_one()
         out["items_failed"] = conn.execute(sa.text(
             "SELECT count(*) FROM agents_memory.ragflow_migration_items WHERE status = 'failed'")).scalar_one()
         out["stuck_migrating"] = conn.execute(sa.text(
