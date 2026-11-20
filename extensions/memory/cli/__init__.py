@@ -21,9 +21,17 @@ from ..envelope import auth_envelope as _auth_envelope
 from ..error_catalog import error_body, exit_code
 from ..verbs import Verb
 from . import admin_users, auth, local, remote
-from .printers import CliError, Ctx, print_error, print_result
+from .messages import Refused, pick_cli_lang
+from .printers import COLUMNS, CliError, Ctx, print_error, print_result
 from .remote import CREDENTIALS_PATH_ENV, ORCHESTRATOR_URL_ENV
-from .tree import build_parser, check_args, rewrite_legacy, tool_arguments, version_line
+from .tree import (
+    build_parser,
+    check_args,
+    confirm_destructive,
+    rewrite_legacy,
+    tool_arguments,
+    version_line,
+)
 
 __all__ = ["CREDENTIALS_PATH_ENV", "ORCHESTRATOR_URL_ENV", "build_parser", "main"]
 
@@ -46,7 +54,7 @@ def _ctx(args: argparse.Namespace) -> Ctx:
     if args.as_user and profile.mode == "api":
         raise UsageError("--as needs the local profile (--profile local)")
     cred = auth.resolve_credential(args, env, profile) if profile.mode == "api" else None
-    return Ctx(json=args.json, lang=args.lang or "en", yes=args.yes, verbose=args.verbose, mode=profile.mode,
+    return Ctx(json=args.json, lang=pick_cli_lang(args.lang, env), yes=args.yes, verbose=args.verbose, mode=profile.mode,
                workspace=auth.chosen_workspace(args, env, profile), as_user=args.as_user or profile.identity,
                api_key=cred.secret if cred else None, url=profile.url, profile=profile.name)
 
@@ -76,7 +84,7 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
         result = remote.control(verb.id, args, ctx)
     if verb.id == "keys.list" and not ctx.json:
         result = auth.with_scope(result, ctx)
-    print_result(result, None, ctx)
+    print_result(result, COLUMNS.get(verb.id), ctx)
     return 0
 
 
@@ -84,6 +92,8 @@ def _envelope(exc: Exception) -> dict:
     """Any failure as its catalog envelope (domain exceptions map as on HTTP)."""
     if isinstance(exc, CliError):
         return exc.envelope
+    if isinstance(exc, Refused):
+        return error_body("CONFIRMATION_REQUIRED")
     if isinstance(exc, AuthError):
         return _auth_envelope(exc)
     from extensions.custom_services.langchain_agent.error_handlers import classify
@@ -114,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         check_args(parser, args._verb, args)
         ctx = _ctx(args)
+        confirm_destructive(args._verb, args, ctx)
         return _run(args._verb, args, ctx)
     except SystemExit as exc:  # argparse usage errors and --help
         return exc.code if isinstance(exc.code, int) else 2

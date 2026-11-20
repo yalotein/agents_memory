@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any
 
 from ..verbs import VERBS, ArgSpec, Verb, arg_specs
-from . import admin_users
+from . import admin_users, auth
+from .messages import Refused, confirm
 
 GLOBAL_FLAGS = ("--profile", "--workspace", "--json", "--lang", "--yes/-y", "--api-key-stdin",
                 "--as", "--verbose", "--version")
@@ -186,6 +187,38 @@ def check_args(parser: argparse.ArgumentParser, verb: Verb, args: argparse.Names
     """Cross-field usage rules argparse cannot express (exit 2 before any I/O)."""
     if verb.id == "keys.revoke" and bool(args.key_id) == bool(args.all):
         args._node.error("give key ids or --all, not both or neither")
+
+
+# verb id -> (impact message key, message values from the parsed args).
+_IMPACT: dict[str, Any] = {
+    "teams.delete": lambda a: ("impact.teams.delete", {"team": a.team_id}),
+    "members.leave": lambda a: ("impact.teams.leave", {"team": a.team_id}),
+    "teams.transfer": lambda a: ("impact.teams.transfer", {"team": a.team_id, "user": a.user_id}),
+    "members.remove": lambda a: ("impact.members.remove", {"team": a.team_id, "user": a.user_id}),
+    "retention.run": lambda a: ("impact.retention.run", {"team": a.team_id}),
+    "memory.forget": lambda a: ("impact.memory.forget", {"id": a.memory_id}),
+    "provenance.redact": lambda a: ("impact.provenance.redact", {"id": a.provenance_id}),
+    "annotations.delete": lambda a: ("impact.annotations.delete", {"id": a.annotation_id}),
+    "prompts.delete": lambda a: ("impact.prompts.delete", {"id": a.template_id}),
+    "admin.users.disable": lambda a: ("impact.users.disable", {"user": a.email or a.user_id}),
+}
+
+
+def confirm_destructive(verb: Verb, args: argparse.Namespace, ctx: Any) -> None:
+    """Ask before any request of a destructive command; raise ``Refused`` unless confirmed."""
+    if not verb.destructive or (verb.id == "retention.run" and args.dry_run):
+        return
+    if verb.id == "keys.revoke":
+        key, kw = ("impact.keys.revoke_all", {}) if args.all else ("impact.keys.revoke", {"ids": ", ".join(args.key_id)})
+    elif verb.id == "auth.logout":
+        key, kw = "impact.auth.logout", {"id": auth.saved_key_id(ctx.profile) or "-"}
+    else:
+        key, kw = _IMPACT[verb.id](args)
+    if ctx.json:  # stderr stays one JSON envelope: no impact line, no prompt; scripts pass --yes
+        if not ctx.yes:
+            raise Refused(key)
+        return
+    confirm(key, ctx.lang, yes=ctx.yes, tty=sys.stdin.isatty(), **kw)
 
 
 def tool_arguments(verb: Verb, args: argparse.Namespace, ctx: Any) -> dict:

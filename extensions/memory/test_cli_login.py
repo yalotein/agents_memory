@@ -122,7 +122,7 @@ def test_logout_revokes_the_key_and_clears_the_profile(cli_platform, stdin, caps
     stdin(f"{PW}\n")
     assert main(["auth", "login", "--email", email, "--profile", "work"]) == 0
     assert load_profile("work").mode == "api" and "work" in _saved(tmp_config)
-    assert main(["--profile", "work", "auth", "logout"]) == 0
+    assert main(["--profile", "work", "auth", "logout", "--yes"]) == 0
     assert cli_platform.key_count(email) == 0
     assert not (tmp_config / "credentials.json").exists()
 
@@ -132,7 +132,7 @@ def test_logout_keep_key_leaves_the_key_valid(cli_platform, stdin, tmp_config):
     email = cli_platform.account("cli-keep").email
     stdin(f"{PW}\n")
     assert main(["auth", "login", "--email", email]) == 0
-    assert main(["auth", "logout", "--keep-key"]) == 0
+    assert main(["auth", "logout", "--keep-key", "--yes"]) == 0
     assert cli_platform.key_count(email) == 1
 
 
@@ -149,7 +149,7 @@ def test_workspaces_use_saves_the_profile_workspace(cli_platform, stdin, capsys,
 
 
 def test_logout_without_credentials_is_unauthorized(no_network, capsys):
-    assert main(["--json", "auth", "logout"]) == 5
+    assert main(["--json", "auth", "logout", "--yes"]) == 5
     assert json.loads(capsys.readouterr().err)["error"]["code"] == "UNAUTHORIZED"
 
 

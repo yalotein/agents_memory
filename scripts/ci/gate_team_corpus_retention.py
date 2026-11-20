@@ -386,7 +386,7 @@ def main() -> int:
         # --- enforce run 2: REAL CLOCK via the production CLI ----------------
         rc, out, err = H.cli(
             "teams", "retention", "enforce", team_id,
-            "--by", owner_sub, "--local", "--json",
+            "--by", owner_sub, "--local", "--json", "--yes",
         )
         H.check(
             ctx, "CLI rerun (real clock) purges 0 — fresh document survives",
@@ -419,7 +419,7 @@ def main() -> int:
         # --- no-policy team: pure no-op, no corpus enumeration ---------------
         rc, out, err = H.cli(
             "teams", "retention", "enforce", team_nopolicy,
-            "--by", owner_sub, "--local", "--json",
+            "--by", owner_sub, "--local", "--json", "--yes",
         )
         H.check(
             ctx, "no-policy enforce via CLI is a pure no-op summary",

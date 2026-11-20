@@ -34,6 +34,7 @@ from ..keyring import KEY_ALIAS_ENV, Keyring, keyring_path
 from ..server import API_KEY_ENV
 from . import remote
 from .admin_users import _read_password
+from .messages import t
 from .printers import CliError, Ctx, print_result
 
 BUILTIN_MODES = {"default": "api", "local": "local"}
@@ -117,6 +118,11 @@ def _load_store() -> dict:
     if isinstance(data.get("key_id"), str):  # the 0.1 single-login file: its key now belongs to "default"
         return {"default": {k: data[k] for k in ("api_key", "key_id", "email", "user_id") if data.get(k)}}
     return data
+
+
+def saved_key_id(profile: str) -> str | None:
+    """The key id saved for ``profile`` (for the logout confirmation), or ``None``."""
+    return (_load_store().get(profile) or {}).get("key_id")
 
 
 def _save_store(store: dict) -> None:
@@ -306,7 +312,8 @@ def with_scope(result: dict, ctx: Ctx) -> dict:
     rows = []
     for key in keys:
         pin = key.pop("pinned_workspace_id", None)
-        rows.append({**key, "scope": f"pinned · {names.get(pin) or pin}" if pin else "personal"})
+        pinned = f"{t('value.pinned', ctx.lang)} · {names.get(pin) or pin}"
+        rows.append({**key, "scope": pinned if pin else t("value.personal", ctx.lang)})
     return {**result, "keys": rows}
 
 

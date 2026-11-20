@@ -1,8 +1,9 @@
 """The one printer for ``am``: results on stdout, error envelopes on stderr.
 
 ``--json`` prints the tool result or the ``/am/v1`` body as is
-(``ensure_ascii=False``) and the error envelope on stderr. Human output is a
-padded table for a result with one list of rows, otherwise ``key: value`` lines.
+(``ensure_ascii=False``) and the error envelope on stderr, never localized.
+Human output is a padded table (CJK-aware widths, localized headers and empty
+state) for a result with one list of rows, otherwise ``key: value`` lines.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..error_catalog import hint
+from .messages import MESSAGES, display_width, t
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,13 @@ class Ctx:
     api_key: str | None = None  # the resolved credential secret (api mode)
     url: str | None = None  # the profile's platform URL (api mode)
     profile: str = "default"
+
+
+# verb id -> table columns (field, header or message key); other verbs show their own fields.
+COLUMNS: dict[str, list[tuple[str, str]]] = {
+    "workspaces.list": [("workspace_id", "workspace_id"), ("name", "header.workspace"), ("kind", "kind"),
+                        ("role", "header.role"), ("dataset_id", "header.dataset"), ("is_default", "is_default")],
+}
 
 
 class CliError(Exception):
@@ -52,7 +61,7 @@ def _cell(value: Any) -> str:
 
 
 def print_result(obj: dict, columns: list[tuple[str, str]] | None, ctx: Ctx) -> None:
-    """Print one command result; ``columns`` are ``(field, header)`` pairs for the table."""
+    """Print one command result; ``columns`` are ``(field, header or message key)`` pairs for the table."""
     if ctx.json:
         _print_json(obj)
         return
@@ -66,13 +75,14 @@ def print_result(obj: dict, columns: list[tuple[str, str]] | None, ctx: Ctx) -> 
             print(f"{key}: {_cell(value)}")
         return
     if not rows:
-        print("Nothing here yet.")
+        print(t("empty.list", ctx.lang))
         return
     cols = columns or [(k, k) for k, v in rows[0].items() if not isinstance(v, (dict, list))]
-    table = [[header for _, header in cols]] + [[_cell(r.get(k)) for k, _ in cols] for r in rows]
-    widths = [max(len(line[i]) for line in table) for i in range(len(cols))]
+    headers = [t(h, ctx.lang) if h in MESSAGES else h for _, h in cols]
+    table = [headers] + [[_cell(r.get(k)) for k, _ in cols] for r in rows]
+    widths = [max(display_width(line[i]) for line in table) for i in range(len(cols))]
     for line in table:
-        print("  ".join(cell.ljust(width) for cell, width in zip(line, widths)).rstrip())
+        print("  ".join(c + " " * (w - display_width(c)) for c, w in zip(line, widths)).rstrip())
 
 
 def print_error(error: dict, ctx: Ctx) -> None:
@@ -82,11 +92,12 @@ def print_error(error: dict, ctx: Ctx) -> None:
         return
     body = error.get("error") or {}
     code = body.get("code") or "INTERNAL_ERROR"
-    message = body.get("message_zh") if ctx.lang == "zh" else body.get("message")
-    print(f"error: {message} [{code}]", file=sys.stderr)
-    print(f"hint: {hint(code, 'zh' if ctx.lang == 'zh' else 'en')}", file=sys.stderr)
+    lang = "zh" if ctx.lang == "zh" else "en"
+    message = (body.get("message_zh") if lang == "zh" else None) or body.get("message")
+    print(f"{t('label.error', lang)}{message} [{code}]", file=sys.stderr)
+    print(f"{t('label.hint', lang)}{hint(code, lang)}", file=sys.stderr)
     if ctx.verbose:
         if body.get("request_id"):
-            print(f"request id: {body['request_id']}", file=sys.stderr)
+            print(f"{t('label.request_id', lang)}{body['request_id']}", file=sys.stderr)
         if body.get("details"):
             print(f"details: {_cell(body['details'])}", file=sys.stderr)

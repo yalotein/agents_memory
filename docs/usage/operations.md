@@ -38,6 +38,18 @@ expired session is not refreshed: sign in again. `am auth logout` revokes the sa
 `--json` (`am --profile local --as <name> keys create --json`, then read `api_key`); without
 it, a non-terminal run exits 3 (`VALIDATION_ERROR`) before any request.
 
+**Destructive commands ask first.** `keys revoke`, `auth logout`, `teams delete`, `teams
+leave`, `teams transfer`, `teams members remove`, `teams retention run` (not with
+`--dry-run`), `memory forget`, `provenance redact`, `annotations delete`, `prompts delete`
+and `admin users disable` print a one-line impact before any request. On a terminal they ask
+`Continue? [y/N]` (default No); without a terminal, or with `--json`, they need `--yes`, or
+they exit 3 with `CONFIRMATION_REQUIRED`. Scripts and cron jobs always pass `--yes`.
+
+**Language.** Human output (impact lines, prompts, table headers, empty states, `error:` and
+`hint:` lines) is English or Chinese: `--lang en|zh`, then `$AM_LANG`, then `$LANG` (any
+value starting with `zh` means Chinese, anything else English). `--json` output is never
+localized: the result as is, and the error envelope with both `message` and `message_zh`.
+
 0.1 spellings still work in 0.2.x and print a deprecation line on stderr: argv
 `--api-key` (use `--api-key-stdin`), `--local` (use `--profile local`), `--identity`,
 `--created-by`, `--removed-by` and `--by` (use `--as`), `--team T` (use `--workspace T`; it
@@ -56,7 +68,7 @@ per team:
 ```cron
 # /etc/cron.d/agents-memory-retention — purge expired memories + team corpus docs, daily 03:17
 17 3 * * * root cd /opt/agents_memory && set -a && . secrets.env && set +a && \
-  .venv/bin/am --profile local --as ops-retention --yes --json teams retention run <team-id> \
+  .venv/bin/am --profile local --as ops-retention --json teams retention run <team-id> --yes \
   >> /var/log/agents-memory-retention.log 2>&1
 ```
 

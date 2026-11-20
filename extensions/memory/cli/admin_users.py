@@ -68,10 +68,7 @@ def _cmd_create(args: argparse.Namespace) -> int:
     return 0
 
 
-def _cmd_disable(args: argparse.Namespace) -> int:
-    if not args.yes:
-        print("error: disabling revokes every session and API key; re-run with --yes", file=sys.stderr)
-        return 3
+def _cmd_disable(args: argparse.Namespace) -> int:  # confirmed by tree.confirm_destructive
     try:
         with _local_store() as conn:
             user_id = _resolve(conn, args)

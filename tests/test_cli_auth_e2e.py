@@ -126,7 +126,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
             member_sub,
         }
         assert cli.main(
-            ["teams", "remove-member", team_id, "--user", member_sub, "--json"]
+            ["teams", "remove-member", team_id, "--user", member_sub, "--json", "--yes"]
         ) == 0
         assert json.loads(capsys.readouterr().out) == {
             "tenant": team_id,
@@ -165,7 +165,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
             "team": team_id, "retention_days": 30, "document_retention_days": None, "set_by": sub
         }
 
-        assert cli.main(["teams", "retention", "enforce", team_id, "--json"]) == 0
+        assert cli.main(["teams", "retention", "enforce", team_id, "--json", "--yes"]) == 0
         enforced = json.loads(capsys.readouterr().out)
         assert enforced["team"] == team_id
         assert enforced["actor"] == sub
@@ -182,7 +182,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
             ).one()
         assert tuple(row) == ("active", sub, sub, sub, "qa-loopback")
 
-        assert cli.main(["logout"]) == 0
+        assert cli.main(["logout", "--yes"]) == 0
         assert not credentials_path.exists()
         with engine.connect() as conn:
             status = conn.execute(

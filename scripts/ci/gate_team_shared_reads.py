@@ -315,7 +315,7 @@ try:
               "alpha quote text" not in json.dumps(r))
 
     # 7) Removed member: remove_member revokes their team keys (0011) -> UNAUTHORIZED
-    cli("teams", "remove-member", team_id, "--user", b, "--removed-by", a, "--local")
+    cli("teams", "remove-member", team_id, "--user", b, "--removed-by", a, "--local", "--yes")
     r = tools["recall_investigation"](inv_id, api_key=team_key_b)
     check("removed member recall_investigation -> UNAUTHORIZED (key revoked)",
           isinstance(r, dict) and r.get("error", {}).get("code") == "UNAUTHORIZED")
