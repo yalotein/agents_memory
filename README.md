@@ -47,8 +47,8 @@ Think of it as:
 
 Demo screenshots and videos are captured manually — the runbook:
 [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md).
-Watch the [English walkthrough](docs/assets/demo-video/agents-memory-workspace.en.mp4) or
-[Chinese walkthrough](docs/assets/demo-video/agents-memory-workspace.zh.mp4); captions,
+Watch the [English walkthrough](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace.en.mp4) or
+[Chinese walkthrough](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace.zh.mp4); captions,
 screenshots, and exact coverage notes are in the
 [demo index](docs/assets/demo-video/README.md). The walkthrough covers team entry and
 sharing, document upload, retrieval, cited chat, Search Apps, a configured Agent retrieval

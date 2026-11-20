@@ -44,8 +44,8 @@
 
 演示截图与演示视频为手动录制 —— 操作手册见
 [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md)。
-可观看[中文端到端视频](docs/assets/demo-video/agents-memory-workspace.zh.mp4)或
-[英文端到端视频](docs/assets/demo-video/agents-memory-workspace.en.mp4)；字幕、截图和
+可观看[中文端到端视频](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace.zh.mp4)或
+[英文端到端视频](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace.en.mp4)；字幕、截图和
 [覆盖范围说明](docs/assets/demo-video/README.md)均已提供。
 
 ## ✨ 为什么选 agents_memory？

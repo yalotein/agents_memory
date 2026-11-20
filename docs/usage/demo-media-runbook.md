@@ -1,7 +1,8 @@
 # Demo media runbook
 
 The current end-to-end workspace walkthrough is available as a Chinese-captioned
-video in [`../assets/demo-video/README.md`](../assets/demo-video/README.md). It was
+video in [`../assets/demo-video/README.md`](../assets/demo-video/README.md); the media files
+are GitHub Release assets (`demo-2026-11-17`). It was
 recorded against the running local agents-memory Workbench at
 `http://localhost:18082/workbench` and its integrated RAGFlow UI.
 
