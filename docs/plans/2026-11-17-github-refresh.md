@@ -234,6 +234,22 @@ Why it failed (both outside the product code):
   stack build then needs buildx 0.17 or newer, or `COMPOSE_BAKE=false DOCKER_BUILDKIT=0`, with
   which it passed.
 
+### 0.2.0
+
+Upgrade notes: [upgrading to 0.2.0](../usage/upgrading-to-0.2.md). Changelog:
+[interface contract 0.2.0](../changelogs/2026-11-20-interface-contract-0.2.0.md). The dev
+worker pastes the evidence below; only the owner ticks the boxes.
+
+- [ ] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged
+- [ ] Phase 6 exit checks 1 to 9 are recorded with redacted output
+- [ ] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean
+- [ ] `gh repo view --json visibility -q .visibility` reports `PRIVATE`
+- [ ] The `demo-2026-11-17` release exists, and squash merge is confirmed
+- [ ] The upgrade notes are reviewed
+- [ ] Owner approval: name, date
+
+After the ticks, the owner creates the annotated tag `v0.2.0` on that commit and pushes it.
+
 ## Execution log
 
 - 2026-11-17: Scanned repository status, remotes, tracked/untracked inventory, top-level docs,
