@@ -41,6 +41,9 @@ CHILD_KINDS: dict[str, frozenset[str]] = {
 LLM_PREFIXES = ("OPENAI_", "RAGFLOW_LLM_", "DASHSCOPE_")
 LLM_NAMES = frozenset({"AGENTS_MEMORY_RECALL_MODEL"})
 READY_TIMEOUT_S = 30
+# Every suite request comes from one loopback address: the platform's default 50/min per-IP
+# limit would throttle the suite itself (parse polling). Sign-in throttling is separate.
+SUITE_RATE_LIMITS = {"RATE_LIMIT_PER_MINUTE": "6000", "RATE_LIMIT_IP_PER_MINUTE": "6000"}
 
 
 def read_secrets(path: Path) -> dict[str, str]:
@@ -186,7 +189,8 @@ def _boot(ctx: Ctx, name: str, argv: list[str], env: dict[str, str], port: int,
 def boot_platform(ctx: Ctx, env: Mapping[str, str], *, llm: bool = False) -> tuple[subprocess.Popen, str]:
     """Start the platform on a free loopback port; waits up to 30 s for /ready."""
     port = free_port()
-    child = child_env("platform", {"AGENT_PORT": str(port), "AGENT_HOST": "127.0.0.1"}, base=env, llm=llm)
+    child = child_env("platform", {"AGENT_PORT": str(port), "AGENT_HOST": "127.0.0.1", **SUITE_RATE_LIMITS},
+                      base=env, llm=llm)
     return _boot(ctx, "platform", [sys.executable, "-m", "extensions.custom_services.langchain_agent"],
                  child, port, "/ready")
 

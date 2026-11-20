@@ -101,86 +101,24 @@ file self-skips (3 skipped) and the rest of the suite still passes — that is t
   `agents_memory` transaction, a minted `sk_am_` key, and `build_server()` — with
   `RAGFLOW_API_KEY` set and a seeded `dataset_id`.
 
-## Team-shared-memory live lead gates (M2/M3/M4)
+## Team, corpus and retention live checks
 
-Three standalone lead gates under `scripts/ci/` prove the team shared memory
-milestones against the **live** stack (real Postgres store + real RAGFlow).
-They are the CI-committed form of the ad-hoc gates the M2–M4 milestones were
-accepted with; the stdio smoke (`scripts/ci/smoke_live_stdio.py`, two-key
-section) remains the fourth, transport-level proof and is *driven* by the M4
-gate.
+The live acceptance suite, `scripts/acceptance/run.sh`, is the only live gate since 0.2.2
+(see [acceptance.md](acceptance.md)). It replaced the team-shared-memory lead gates (M2, M3,
+M4), the real-user scenario gate with its `scripts/ci` kit, the team corpus retention gate and
+the stdio smoke. Each old proof now lives in a scenario:
 
-| Gate | Proves |
-|------|--------|
-| `scripts/ci/gate_team_shared_reads.py` (M2) | Two-member shared reads: B recalls A's team investigation/provenance/memory under B's own team key; personal scope invisible from team scope (scoped + cross_scope); member `forget` of a teammate's row -> NOT_FOUND; owner override forget -> audited `memory_forgotten_owner_override` verb; team dataset `agent-memory::<team>` live in RAGFlow with projection to run=DONE; `forget`/`redact_quote` purge the semantic index; redacted quote suppressed for teammate reads; removed member -> NOT_FOUND. |
-| `scripts/ci/gate_team_corpus.py` (M3) | `list_workspaces` roles per membership (owner/member), empty for outsiders, resolving under a team key; team corpus upload -> parse DONE -> cross-member search/list; foreign `dataset_id` -> NOT_FOUND from both a team key and an outsider key; CLI `--team <id>` keyring selection driving repo verbs live; removed member's corpus access dies with NOT_FOUND. |
-| `scripts/ci/gate_four_surface_matrix.py` (M4) | The four-surface matrix: API (live HTTP `/provision-key` member-200 / non-member+unknown-team 404 / team-key 403, HTTP-minted key works end to end), MCP (the real stdio two-key smoke pass), CLI (`teams list`, `remember --team`, `recall --cross-scope --team`, personal-key isolation), Skill (SKILL.md documents the two-key pattern). |
-
-Run each (from anywhere — the gates derive the repo root from their own path):
+| Old proof | Scenario |
+|---|---|
+| Two-member shared reads and the removed member (M2) | `investigations` (the member reads the owner's finding), `personas` (removal bites on the first request) |
+| Team corpus upload, parse and member search (M3) | `documents` |
+| Four-surface matrix, stdio MCP transport (M4) | `personas` (`/am/v1`, remote and stdio MCP, the CLI, the Skill, the gateway) |
+| Real-user personas and real `.docx`/`.pdf` artifacts | `personas`, `documents`, `investigations` |
+| Team corpus retention | `retention` (memories, documents, annotations and projections) |
 
 ```bash
-source scripts/secrets.sh
-export RAGFLOW_API_KEY=<token>   # mint per the bootstrap above, or keep it in secrets.env
-.venv/bin/python scripts/ci/gate_team_shared_reads.py
-.venv/bin/python scripts/ci/gate_team_corpus.py
-.venv/bin/python scripts/ci/gate_four_surface_matrix.py
+bash scripts/acceptance/run.sh --only documents,retention   # needs RAGFlow; personas always runs
 ```
-
-Requirements and SKIP semantics: every gate needs `AGENTS_MEMORY_DSN`
-(seeding/cleanup seam) and `RAGFLOW_API_KEY` (the live index/corpus legs and
-dataset cleanup), plus reachable loopback services — RAGFlow at
-`RAGFLOW_BASE_URL` (default `http://127.0.0.1:9380`) and, for the M4 gate, a
-free `:8009` (it launches the agent itself). When any requirement is missing
-the gate prints one `SKIP: <reason>` line and exits 0 — CI without the live
-stack stays green. Any failed check exits 1.
-
-Residue convention: a green run leaves **zero residue**. Every gate wipes its
-nonce-tenant fixtures in FK-safe order — projections first, then keys, then
-the team glue (memberships -> membership_events -> the existence-tolerant
-0007/0008 tables -> teams; the memberships DELETE fires the 0006 audit
-trigger, so the events sweep must come after it) — and the run's RAGFlow
-datasets are deleted via exact-name match. Each gate prints a
-`<gate> RESIDUE: {json}` line either way, and its final check asserts the
-counts are all zero. A final `GATE REPORT: {json}` line carries the full
-per-check results for machine consumption.
-
-## Real-user scenario acceptance gate
-
-`scripts/ci/gate_real_user_scenarios.py` (kit: `scripts/ci/realuser/`) is the
-M9 acceptance gate: real users minted only through the documented flows, real
-stdlib-built `.docx`/`.pptx`/`.pdf` artifacts through the corpus, and all four
-surfaces (HTTP `:8009`, MCP stdio, CLI, Claude-Code skill client) asserted per
-scenario. Personas: `alex.dev.<nonce>` (developer), `maria.office.<nonce>`
-(office), `wei.pharma.<nonce>` (pharma), and the two-real-user team share
-`sam.lead.<nonce>` + `alex.dev.<nonce>`. Lead-verified 2026-09-29: **86/86
-checks PASS, run twice live, residue 0 both runs** — evidence and recorded
-observations in
-[`../changelogs/2026-09-29-real-user-acceptance.md`](../changelogs/2026-09-29-real-user-acceptance.md);
-plan + execution log in
-[`../plans/2026-09-29-real-user-scenario-acceptance.md`](../plans/2026-09-29-real-user-scenario-acceptance.md).
-
-Run it (from anywhere — the gate derives the repo root from its own path):
-
-```bash
-source scripts/secrets.sh
-export RAGFLOW_API_KEY=$(PGPASSWORD="$RAGFLOW_PG_PASSWORD" psql \
-  -h "$RAGFLOW_PG_HOST" -p "$RAGFLOW_PG_PORT" -U "$RAGFLOW_PG_USER" \
-  -d "$RAGFLOW_PG_DATABASE" -tA \
-  -c "SELECT token FROM api_token ORDER BY create_time DESC LIMIT 1")
-.venv/bin/python scripts/ci/gate_real_user_scenarios.py
-```
-
-Requirements and SKIP semantics: same as the lead gates above —
-`AGENTS_MEMORY_DSN`, `RAGFLOW_API_KEY`, reachable RAGFlow at
-`RAGFLOW_BASE_URL` (default `http://127.0.0.1:9380`), and a free `:8009` (the
-runner launches the agent itself and terminates it in a `finally`). A missing
-requirement prints one `SKIP: <reason>` line and exits 0; any failed check or
-nonzero residue exits 1. Overrides for parallel runs: point
-`AM_ORCHESTRATOR_URL` at the parallel HTTP service (full base URL, e.g.
-`http://127.0.0.1:8010` — the gate reads this, **not** `AGENT_PORT`) and set
-`RAGFLOW_BASE_URL` if the parallel stack uses a different RAGFlow. The residue
-contract is identical (DB tables + `agent-memory::<tenant>` datasets via
-exact-name delete), printed as `RESIDUE: {json}` with a zero assertion.
 
 Hazard note for future corpus scenarios: with RAGFlow `one`-chunk datasets,
 `search_documents` snippets carry only the chunk's first ~400 chars and vendored
@@ -188,41 +126,7 @@ deepdoc glues/drops spaces in PDF extraction — keep asserted phrases on one
 source line near the top of the document, and keep PDF asserted phrases short
 and space-tolerant. Also, `parse_document`'s own poll is bounded (~30s); poll
 `list_documents` to a terminal `run` instead of expecting `parse_document` to
-block (the scenario modules carry a working idiom).
-
-## Team corpus retention live gate
-
-`scripts/ci/gate_team_corpus_retention.py` proves that a team retention
-policy now covers the **team corpus**, not just the `memories` projection:
-an owner sets a 30-day window; the corpus document that outlives it is
-REST-deleted from the team dataset BEFORE its audit event lands; one
-`corpus_retention_purged` ledger event is appended per purged document
-(idempotency key `retention:<dataset_id>:<document_id>`); the
-`memory_retention_enforced` summary carries `corpus_purged` /
-`corpus_failures`; the dataset itself always survives; a fresh document
-survives a real-clock CLI enforce; a rerun is a no-op (no duplicate audit
-events); and a team without a policy is a pure no-op that never even
-enumerates the corpus. Lead-verified 2026-09-29: **25/25 checks ×2 live
-runs, residue 0** (incl. `ragflow_datasets_left` 0). Design + TDD evidence:
-[`../changelogs/2026-09-29-gap-closure-skill-teams-corpus-retention.md`](../changelogs/2026-09-29-gap-closure-skill-teams-corpus-retention.md).
-
-Run it (same requirements as the other gates):
-
-```bash
-source scripts/secrets.sh
-export RAGFLOW_API_KEY=<token>   # mint per the bootstrap above, or keep it in secrets.env
-.venv/bin/python scripts/ci/gate_team_corpus_retention.py
-```
-
-Since 0.1.3 the gate also needs the platform and the Web gateway running
-(`GATEWAY_BASE_URL`, default `http://127.0.0.1:18081`): after the purge it
-enters a workbench session with the owner's personal key and checks that the
-team dataset listing no longer holds the purged document. This replaces the
-old Workbench browser leg, whose tool console was removed.
-
-SKIP semantics and the residue contract are identical to the gates above:
-missing `AGENTS_MEMORY_DSN` / `RAGFLOW_API_KEY` / unreachable RAGFlow → one
-`SKIP:` line, exit 0; any failed check or nonzero residue → exit 1.
+block (`scripts/acceptance/scenarios/documents.py` carries a working idiom).
 
 **Retention age basis.** Corpus age is RAGFlow document `create_time` — the
 wedge holds no corpus-document table, so RAGFlow's ingest timestamp is the
@@ -236,8 +140,8 @@ an operator must not be able to backdate the comparison.
 
 ## Agent app behind a reverse proxy — `AGENT_TRUSTED_PROXIES`
 
-The gates above launch the agent app on `:8009`, whose rate-limit middleware
-(`extensions/custom_services/langchain_agent/rate_limit.py`) throttles per
+The agent app (`:8009` by default) has a rate-limit middleware
+(`extensions/custom_services/langchain_agent/rate_limit.py`) that throttles per
 client IP. The client IP is the **transport peer** (`request.client.host`)
 unless that peer is in the trusted-proxies allowlist — only a listed proxy's
 `X-Forwarded-For` / `X-Real-IP` headers are honored. With an empty list any

@@ -73,12 +73,11 @@ measured size as a ceiling: the test fails if one grows (split it) or drops to 5
 
 | Path | Ceiling (lines) |
 |---|---|
-| `scripts/ci/smoke_live_stdio.py` | 1227 |
 | `scripts/ci/run_ragflow_deterministic_operator_e2e.py` | 585 |
 | `scripts/ci/run_ragflow_mock_model_operator_e2e.py` | 509 |
 
-`scripts/ci/gate_team_corpus_retention.py` (508 at 0e8de3a) is now 484 lines and needs no entry;
-`scripts/ci/run_workbench_browser_e2e.py` was deleted in P5-5.
+`scripts/ci/smoke_live_stdio.py` (1227) and `scripts/ci/gate_team_corpus_retention.py` were deleted in P8-13
+(the acceptance suite replaced them); `scripts/ci/run_workbench_browser_e2e.py` was deleted in P5-5.
 
 ## Carve-out: auth envelope and engine factory (CQ-01, CQ-02)
 

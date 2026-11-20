@@ -12,7 +12,6 @@ MODULARITY_ISSUE = ROOT / "docs/issues/2026-10-03-modularity-target-structures.m
 
 # CI harnesses still over the limit, each capped at its measured size (P7-1).
 KNOWN_EXCEPTIONS: dict[str, int] = {
-    "scripts/ci/smoke_live_stdio.py": 1227,
     "scripts/ci/run_ragflow_deterministic_operator_e2e.py": 585,
     "scripts/ci/run_ragflow_mock_model_operator_e2e.py": 509,
 }

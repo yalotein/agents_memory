@@ -102,3 +102,11 @@ def test_assistant_reserve_refuses_when_budget_low(tmp_path):
 
 def test_assistant_worst_case_fits_default_budget():
     assert sum(main.WORST_CASE[s]["model_calls"] for s in main.SCENARIOS) <= 20
+
+
+def test_suite_platform_lifts_the_per_ip_limit(monkeypatch):
+    """Every suite request comes from one loopback address; the default 50/min would throttle the suite itself."""
+    seen = {}
+    monkeypatch.setattr(stack, "_boot", lambda ctx, kind, argv, child, port, path: seen.update(child) or (None, ""))
+    stack.boot_platform(None, {"AGENTS_MEMORY_DSN": "d"})
+    assert int(seen["RATE_LIMIT_IP_PER_MINUTE"]) >= 1000 and int(seen["RATE_LIMIT_PER_MINUTE"]) >= 1000

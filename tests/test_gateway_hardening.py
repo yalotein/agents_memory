@@ -109,3 +109,19 @@ def test_platform_calls_carry_the_browser_address_not_a_spoofed_one(entered):
     entered.client.get("/api/v1/datasets/ds-a/documents")  # short-pool membership check
     sent = entered.platform_calls[n:]
     assert sent and {r.headers.get("x-forwarded-for") for r in sent} == {"testclient"}
+
+
+async def test_unreachable_platform_is_store_unavailable(free_port):
+    """A dead platform answers 503 STORE_UNAVAILABLE, never a 500 (live repro ``dead_platform_503``)."""
+    from types import SimpleNamespace
+
+    import httpx
+
+    from extensions.custom_services.langchain_agent.gateway.sessions import platform_json
+    from extensions.memory.errors import MemoryError, MemoryErrorCode
+
+    async with httpx.AsyncClient() as client:
+        state = SimpleNamespace(client=client, platform=f"http://127.0.0.1:{free_port}")
+        with pytest.raises(MemoryError) as raised:
+            await platform_json(state, "GET", "/am/v1/workspaces", "credential")
+    assert raised.value.code is MemoryErrorCode.STORE_UNAVAILABLE

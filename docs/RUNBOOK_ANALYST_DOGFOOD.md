@@ -88,12 +88,13 @@ tool descriptions are written so the agent *proposes* records as a by-product �
 5. **(later session, fresh connection)** **`recall_investigation`** — reload the compressed state.
 6. **`provenance_for(claim)`** — produce the citation-backed defense of any conclusion.
 
-A scripted version of exactly this flow (two separate stdio sessions, proving cross-process
-persistence) is `scripts/ci/smoke_live_stdio.py` — run it to self-check the install:
+A scripted version of this flow (record, recall in a new session, provenance, on every
+surface) is the `investigations` scenario of the
+[live acceptance suite](usage/acceptance.md). It needs only Postgres; run it to self-check the
+install (scenarios that need RAGFlow, a model or the A2A fleet report `not_configured`):
 
 ```bash
-set -a; . secrets.env; set +a
-python scripts/ci/smoke_live_stdio.py     # exit 0 = end-to-end OK; prints the recall + provenance
+bash scripts/acceptance/run.sh --only investigations   # last line: ACCEPTANCE PASS ... residue=0
 ```
 
 ## 4. Expected recall / provenance checks

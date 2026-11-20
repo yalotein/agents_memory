@@ -191,7 +191,7 @@ def test_team_key_drives_agent_step_and_recalls_teammate_row(
         )
     finally:
         with engine.begin() as conn:
-            # FK-safe projection order (mirrors scripts/ci/smoke_live_stdio.py):
+            # FK-safe projection order (mirrors scripts/acceptance/cleanup.py):
             # every projection references investigation_events(id);
             # claim_provenance also references sources(id) and claim_content(id);
             # memories references claim_content(id). Projections first, the

@@ -22,7 +22,36 @@ from extensions.memory import server as server_mod
 from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.keyring import Keyring
 from extensions.memory.server import TOOL_ORDER, KeyResolver, KeyResolverProtocol, build_server
-from scripts.ci.smoke_live_stdio import EXPECTED_TOOL_ORDER
+
+# The canonical tool surface, pinned literally so drift in TOOL_ORDER fails loudly.
+EXPECTED_TOOL_ORDER = (
+    "start_investigation",
+    "record_finding",
+    "record_ruled_out",
+    "record_claim_provenance",
+    "recall_investigation",
+    "list_ruled_out",
+    "get_provenance",
+    "redact_quote",
+    "list_investigations",
+    "remember",
+    "recall_memory",
+    "forget",
+    "list_memory_threads",
+    "search_memory",
+    "upload_document",
+    "parse_document",
+    "list_documents",
+    "search_documents",
+    "create_annotation",
+    "list_annotations",
+    "delete_annotation",
+    "list_workspaces",
+    "list_prompt_templates",
+    "create_prompt_template",
+    "update_prompt_template",
+    "delete_prompt_template",
+)
 
 _COUNTERS = {
     "status": "degraded",

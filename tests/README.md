@@ -8,7 +8,7 @@ Tests for the memory wedge, extensions, and security checks.
 | [test_agent_graph.py](test_agent_graph.py) | Optional graph scope ownership, citation boundaries and provider failures without paid calls |
 | [test_memory_web_api.py](test_memory_web_api.py) | Browser transport authentication, no operator-key substitution, body limits and static asset boundary |
 | [test_platform_deploy.py](test_platform_deploy.py) | Bootstrap preserves existing secrets, is repeatable and rejects weak/symlinked configuration |
-| [test_strict_live_gate.py](test_strict_live_gate.py) | Zero-exit SKIP and incomplete executions cannot pass a release gate |
+| [acceptance/](acceptance/) | Hermetic tests of the live acceptance suite kit (`scripts/acceptance/`) and the guard that keeps the retired live gates out of the tree |
 | [_support/](_support/) | Import-path helpers shared by tests; on the pytest `pythonpath` |
 | [test_repository_layout.py](test_repository_layout.py) | Folder hygiene and the 500-line product-file guard |
 | [test_docs_cli_examples.py](test_docs_cli_examples.py) | Every documented `am` command parses and every tool name in the docs is a registry name (old names only as deprecated aliases) |

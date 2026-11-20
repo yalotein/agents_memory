@@ -18,8 +18,8 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from scripts.acceptance import kit, personas, surfaces
+from scripts.acceptance.builders import build_docx, build_pdf
 from scripts.acceptance.kit import Ctx, check, envelope_problems
-from scripts.ci.realuser.builders import build_docx, build_pdf  # moves with P8-13
 
 REQUIRES = ("RAGFLOW_API_KEY", "RAGFLOW_BASE_URL")
 LABELS = ("owner", "member", "outsider")

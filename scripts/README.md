@@ -32,6 +32,7 @@ Start, stop, secret, and client helpers for this app — grouped by who uses the
 
 | Path | What it is |
 | --- | --- |
+| [acceptance/](acceptance/run.sh) | The live acceptance suite, the release oracle from 0.2.2: `bash scripts/acceptance/run.sh` (see [usage](../docs/usage/acceptance.md)). |
 | [ci/](ci/) | Gate and harness helpers (invoked from `scripts/gate_local.sh` or run by hand). |
 
 ## Security (single-secret-file model)
