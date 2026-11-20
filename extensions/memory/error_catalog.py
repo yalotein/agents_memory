@@ -61,6 +61,8 @@ _ROWS = (
      "No action needed.", "无需操作。"),
     ("INVITE_EXISTS", 409, 7, "This account already has an open invite.", "该账户已有待处理的邀请。",
      "Revoke the open invite first.", "请先撤销待处理的邀请。"),
+    ("DATASET_LIMIT_REACHED", 409, 7, "This workspace already has 20 datasets.", "此空间的知识库数量已达上限（20 个）。",
+     "Delete a dataset you no longer need, then retry.", "请先删除一个不再使用的知识库，然后重试。"),
     ("KEY_LIMIT_REACHED", 409, 7, "You have reached the access key limit.", "访问密钥数量已达上限。",
      "Revoke an unused key first.", "请先撤销一个不再使用的密钥。"),
     ("PAYLOAD_TOO_LARGE", 413, 3, "The request is larger than 16 MiB.", "请求内容超过 16 MiB。",
@@ -115,7 +117,9 @@ WARNINGS: dict[str, tuple[str, str]] = {
 # UI labels the platform writes into RAGFlow (EN, ZH); P10-10 names the history export folder with both.
 LABELS: dict[str, tuple[str, str]] = {
     "MIGRATED_CHAT_HISTORY": ("Chat history (migrated)", "聊天记录（已迁移）"),
+    "DEFAULT_DATASET": ("General", "通用"),  # the unnamed default documents dataset (P11-3)
 }
+DEFAULT_DATASET_NAME: dict[Lang, str] = dict(zip(("en", "zh"), LABELS["DEFAULT_DATASET"], strict=True))
 
 # New code -> 0.1.x code, sent as details.legacy_code during 0.2.x; deleted in 0.3.0.
 LEGACY_CODE: dict[str, str] = {
