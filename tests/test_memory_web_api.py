@@ -86,15 +86,19 @@ def test_missing_header_does_not_fall_back_to_operator_env(monkeypatch):
 
 
 def test_http_body_cannot_select_an_operator_key_or_alias():
-    c, server = client()
-    for body in [{"key_alias": "owner"}, {"api_key": "operator-key"}]:
-        r = c.post(
+    from extensions.memory.server import build_server
+
+    app = FastAPI()
+    add_error_handlers(app)
+    mount(app, lambda: build_server(repo=object()), Resolver())  # rejected before any tool runs
+    for arg, value in [("key_alias", "owner"), ("api_key", "operator-key")]:
+        r = TestClient(app).post(
             "/am/v1/tools/start_investigation",
-            json=body,
+            json={"title": "t", arg: value},
             headers={"Authorization": "Bearer caller-key"},
         )
-        assert r.status_code == 400
-    assert server.calls == []
+        assert r.status_code == 400 and value not in r.text
+        assert r.json()["error"]["details"] == {"field": arg, "reason": "unknown_argument"}
 
 
 def test_guard_maps_invalid_key_and_keeps_credentials_out_of_schema():
@@ -256,7 +260,7 @@ def test_http_transport_never_uses_env_key(monkeypatch, real_server_client):
                                    headers={"Authorization": "Bearer sk_am_other"}).status_code == 401
     real_server_client.get("/am/v1/tools", headers={"Authorization": "Bearer sk_am_operator"})  # builds the server
     (server,) = real_server_client.built
-    out = tool_result(asyncio.run(server.call_tool("recall_latest", {})))
+    out = tool_result(asyncio.run(server.call_tool("recall_memory", {})))
     assert out["error"]["code"] == "UNAUTHORIZED"
 
 

@@ -32,17 +32,16 @@ db_conn = _provision_key_support.db_conn
 
 def test_provision_key_returns_plaintext_once(client: TestClient) -> None:
     resp = client.post(
-        "/provision-key",
+        "/am/v1/keys",
         json={"label": "claude-code", "host": "host-a"},
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
 
-    assert resp.status_code == 200
+    assert resp.status_code == 201
     body = resp.json()
     assert body["api_key"] == "sk_am_test_plaintext_key"
     assert body["key_id"] == "key-id-1"
-    assert body["tenant_id"] == SUB
-    assert body["user_id"] == SUB
+    assert body["pinned_workspace_id"] is None
 
     # Mint was called with the right identity and metadata.
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
@@ -59,13 +58,13 @@ def test_provision_key_returns_plaintext_once(client: TestClient) -> None:
 
 
 def test_provision_key_requires_auth(client: TestClient) -> None:
-    resp = client.post("/provision-key", json={})
+    resp = client.post("/am/v1/keys", json={})
     assert resp.status_code == 401
 
 
 def test_provision_key_rejects_invalid_token(client: TestClient) -> None:
     resp = client.post(
-        "/provision-key",
+        "/am/v1/keys",
         json={},
         headers={"Authorization": "Bearer bad-token"},
     )
@@ -82,7 +81,7 @@ def test_provision_key_returns_409_when_per_user_cap_hit(
     )
     try:
         resp = client.post(
-            "/provision-key",
+            "/am/v1/keys",
             json={},
             headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
         )
@@ -95,8 +94,8 @@ def test_provision_key_returns_409_when_per_user_cap_hit(
 
 # --------------------------------------------------------------------------- #
 # Front door: shared-scope (team) identities — the M3 two-dependency split     #
-# require_personal_identity rejects team keys with 403 at /tenant, /keys and #
-# /provision-key; /agent binds require_live_principal and admits them (a     #
+# require_personal_identity rejects team keys with 403 at /am/v1/keys;        #
+# /am/v1/agent/messages binds require_live_principal and admits them (a      #
 # shared-scope step over the team namespace).                                 #
 # --------------------------------------------------------------------------- #
 
@@ -142,7 +141,7 @@ def test_team_key_rejected_with_403_at_provision_key(
     team_key_client: TestClient,
 ) -> None:
     resp = team_key_client.post(
-        "/provision-key",
+        "/am/v1/keys",
         json={},
         headers={"Authorization": "Bearer sk_am_team_key"},
     )
@@ -152,28 +151,24 @@ def test_team_key_rejected_with_403_at_provision_key(
 def test_team_key_admitted_at_agent_with_team_principal(
     team_key_client: TestClient,
 ) -> None:
-    """M3: /agent binds require_live_principal — a team
-    key is admitted and runs a shared-scope step; the response echoes the
-    diverging dimensions: tenant_id is the team, sub/principal_id the member."""
+    """M3: /am/v1/agent/messages binds require_live_principal — a team key is
+    admitted and runs a shared-scope step in the team workspace."""
     resp = team_key_client.post(
-        "/agent",
-        json={"message": "hi", "session_id": str(uuid.uuid4())},
+        "/am/v1/agent/messages",
+        json={"message": "hi", "thread_id": str(uuid.uuid4())},
         headers={"Authorization": "Bearer sk_am_team_key"},
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["tenant_id"] == TEAM_KEY
-    assert body["sub"] == SUB
-    assert body["principal_id"] == SUB
-    assert body["recorded_memory_id"]
+    assert body["workspace_id"] == TEAM_KEY
+    assert body["memory_id"]
 
 
-def test_team_key_rejected_with_403_at_keys_and_tenant(
+def test_team_key_rejected_with_403_at_keys(
     team_key_client: TestClient,
 ) -> None:
     headers = {"Authorization": "Bearer sk_am_team_key"}
-    assert team_key_client.get("/keys", headers=headers).status_code == 403
-    assert team_key_client.get("/tenant", headers=headers).status_code == 403
+    assert team_key_client.get("/am/v1/keys", headers=headers).status_code == 403
 
 
 def test_personal_key_still_authenticates_at_provision_key(
@@ -181,20 +176,20 @@ def test_personal_key_still_authenticates_at_provision_key(
 ) -> None:
     """The 403 gate is scoped to shared identities: personal keys mint as before."""
     resp = client.post(
-        "/provision-key",
+        "/am/v1/keys",
         json={"label": "personal"},
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 201
 
 
 # --------------------------------------------------------------------------- #
-# /keys
+# /am/v1/keys
 # --------------------------------------------------------------------------- #
 
 
 def test_list_keys_returns_callers_keys(client: TestClient) -> None:
-    resp = client.get("/keys", headers={"Authorization": f"Bearer {ACCESS_TOKEN}"})
+    resp = client.get("/am/v1/keys", headers={"Authorization": f"Bearer {ACCESS_TOKEN}"})
 
     assert resp.status_code == 200
     body = resp.json()
@@ -211,7 +206,7 @@ def test_list_keys_returns_callers_keys(client: TestClient) -> None:
 
 def test_list_keys_can_include_revoked(client: TestClient) -> None:
     resp = client.get(
-        "/keys?include_revoked=true",
+        "/am/v1/keys?include_revoked=true",
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
 
@@ -222,23 +217,22 @@ def test_list_keys_can_include_revoked(client: TestClient) -> None:
 
 
 def test_list_keys_requires_auth(client: TestClient) -> None:
-    resp = client.get("/keys")
+    resp = client.get("/am/v1/keys")
     assert resp.status_code == 401
 
 
 # --------------------------------------------------------------------------- #
-# DELETE /keys/{key_id}
+# DELETE /am/v1/keys/{key_id}
 # --------------------------------------------------------------------------- #
 
 
 def test_revoke_key_returns_success_when_revoked(client: TestClient) -> None:
     resp = client.delete(
-        "/keys/key-id-1",
+        "/am/v1/keys/key-id-1",
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
 
-    assert resp.status_code == 200
-    assert resp.json() == {"revoked": True}
+    assert resp.status_code == 204
 
     revoke_mock: Mock = client.app.state.revoke_mock  # type: ignore[attr-defined]
     assert revoke_mock.call_count == 1
@@ -250,7 +244,7 @@ def test_revoke_key_returns_success_when_revoked(client: TestClient) -> None:
 
 def test_revoke_key_returns_404_when_not_owned_or_missing(client: TestClient) -> None:
     resp = client.delete(
-        "/keys/key-id-other",
+        "/am/v1/keys/key-id-other",
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
 
@@ -258,21 +252,19 @@ def test_revoke_key_returns_404_when_not_owned_or_missing(client: TestClient) ->
 
 
 def test_revoke_key_requires_auth(client: TestClient) -> None:
-    resp = client.delete("/keys/key-id-1")
+    resp = client.delete("/am/v1/keys/key-id-1")
     assert resp.status_code == 401
 
 
 # --------------------------------------------------------------------------- #
-# /magic-link
+# /am/v1/auth/magic-link
 # --------------------------------------------------------------------------- #
 
 
-def test_magic_link_alias_is_native_and_deprecated(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Since P4-5 root /magic-link aliases the native /am/v1/auth/magic-link (native).
+def test_magic_link_without_mail_backend_is_503(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("MAIL_BACKEND", "none")
-    resp = client.post("/magic-link", json={"email": "user@example.com"})
+    resp = client.post("/am/v1/auth/magic-link", json={"email": "user@example.com"})
     assert resp.status_code == 503 and resp.json()["error"]["code"] == "MAIL_NOT_CONFIGURED"
-    assert resp.headers["deprecation"] == "true"
 
 
 # --------------------------------------------------------------------------- #
@@ -295,7 +287,7 @@ def test_provision_key_returns_500_when_dsn_is_unset(
     )
 
     resp = client.post(
-        "/provision-key",
+        "/am/v1/keys",
         json={},
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
@@ -316,7 +308,7 @@ def test_list_keys_returns_500_when_dsn_is_unset(
         lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("DSN unset")),
     )
 
-    resp = client.get("/keys", headers={"Authorization": f"Bearer {ACCESS_TOKEN}"})
+    resp = client.get("/am/v1/keys", headers={"Authorization": f"Bearer {ACCESS_TOKEN}"})
 
     assert resp.status_code == 503
     assert resp.json()["error"]["code"] == "STORE_UNAVAILABLE"

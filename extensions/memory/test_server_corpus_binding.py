@@ -1,11 +1,10 @@
 """Tests for the corpus tenant<->dataset binding (gap 3 of the wedge audit).
 
-``search_corpus`` and the ``corpus_*`` trio must resolve the target dataset
-**server-side from the authenticated identity**, following the wedge write-through
-convention (``RagflowIndex.ensure_dataset(tenant)``) — the same resolution path
-``upsert_memory`` uses.  ``dataset_id`` is no longer a tool argument (P4-3): a
-stray one is stripped with an ``IGNORED_ARGUMENT`` warning, so a foreign id never
-reaches RAGFlow and the call acts on the identity's own dataset.
+``search_documents`` and the upload/parse/list document tools must resolve the
+target dataset **server-side from the authenticated identity**, following the wedge
+write-through convention (``RagflowIndex.ensure_dataset(tenant)``) — the same
+resolution path ``upsert_memory`` uses.  A client ``dataset_id`` only selects among
+the identity's visible datasets (P11-5), so a foreign id never reaches RAGFlow.
 
 These tests inject a recording stub index (tenant -> dataset map) and drive the
 tools through real (rolled-back) ``api_keys`` rows, exactly like
@@ -203,7 +202,7 @@ def _is_error(result: dict, code: str | None = None) -> bool:
 @requires_db
 def test_upload_same_tenant_dataset_accepted(bound_tools, api_key):
     tools, stub = bound_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="notes.txt", content="hello", dataset_id=DS_A, api_key=api_key
     )
     assert not _is_error(res), res
@@ -217,7 +216,7 @@ def test_upload_same_tenant_dataset_accepted(bound_tools, api_key):
 def test_upload_foreign_dataset_is_not_found(bound_tools, api_key, foreign):
     """A foreign id is ignored: the upload lands in the identity's own dataset."""
     tools, stub = bound_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="notes.txt", content="hello", dataset_id=foreign, api_key=api_key
     )
     assert res["dataset_id"] == DS_A, res
@@ -229,7 +228,7 @@ def test_upload_foreign_dataset_is_not_found(bound_tools, api_key, foreign):
 @requires_db
 def test_upload_no_dataset_resolves_to_tenant_dataset(bound_tools, api_key):
     tools, stub = bound_tools
-    res = tools["corpus_upload"](filename="notes.txt", content="hello", api_key=api_key)
+    res = tools["upload_document"](filename="notes.txt", content="hello", api_key=api_key)
     assert not _is_error(res), res
     assert stub.ensure_calls == [TENANT_A]
     assert res["dataset_id"] == DS_A
@@ -239,7 +238,7 @@ def test_upload_no_dataset_resolves_to_tenant_dataset(bound_tools, api_key):
 @requires_db
 def test_upload_whitespace_dataset_counts_as_absent(bound_tools, api_key):
     tools, _stub = bound_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="notes.txt", content="hello", dataset_id="   ", api_key=api_key
     )
     assert not _is_error(res), res
@@ -250,7 +249,7 @@ def test_upload_whitespace_dataset_counts_as_absent(bound_tools, api_key):
 def test_two_tenants_are_isolated(bound_tools, api_key, api_key_b):
     """Tenant B cannot address tenant A's dataset by id: B always gets B's own."""
     tools, stub = bound_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="n.txt", content="x", dataset_id=DS_A, api_key=api_key_b
     )
     assert res["dataset_id"] == DS_B, res
@@ -266,11 +265,11 @@ def test_two_tenants_are_isolated(bound_tools, api_key, api_key_b):
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["corpus_upload"](filename="a.txt", content="x", dataset_id=DS_B, api_key=k),
-        lambda t, k: t["corpus_parse"](document_id="doc-1", dataset_id=DS_B, api_key=k),
-        lambda t, k: t["corpus_documents"](dataset_id=DS_B, api_key=k),
+        lambda t, k: t["upload_document"](filename="a.txt", content="x", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["list_documents"](dataset_id=DS_B, api_key=k),
     ],
-    ids=["corpus_upload", "corpus_parse", "corpus_documents"],
+    ids=["upload_document", "corpus_parse", "corpus_documents"],
 )
 def test_binding_applies_to_corpus_trio(bound_tools, api_key, call):
     tools, stub = bound_tools
@@ -284,7 +283,7 @@ def test_binding_applies_to_corpus_trio(bound_tools, api_key, call):
 def test_binding_applies_to_search_corpus(bound_tools, api_key):
     """search_corpus binds too: a foreign id never reaches the retrieval call."""
     tools, stub = bound_tools
-    res = tools["search_corpus"](query="flange", dataset_id=DS_B, api_key=api_key)
+    res = tools["search_documents"](query="flange", dataset_id=DS_B, api_key=api_key)
     assert not _is_error(res), res
     assert stub.ensure_calls == [TENANT_A]
     assert all(h["dataset_id"] == DS_A for h in res["results"])
@@ -293,20 +292,20 @@ def test_binding_applies_to_search_corpus(bound_tools, api_key):
 @requires_db
 def test_search_corpus_same_tenant_dataset_retrieves(bound_tools, api_key):
     tools, stub = bound_tools
-    res = tools["search_corpus"](query="flange", dataset_id=DS_A, api_key=api_key)
+    res = tools["search_documents"](query="flange", dataset_id=DS_A, api_key=api_key)
     assert not _is_error(res), res
     assert res["source"] == "ragflow_corpus"
     assert len(res["results"]) == 1
-    assert stub.search_calls == [(TENANT_A, "flange", 3)]
+    assert stub.search_calls == [(TENANT_A, "flange", 5)]
     assert stub.ensure_calls == [TENANT_A]
 
 
 @requires_db
 def test_search_corpus_no_dataset_resolves_to_tenant(bound_tools, api_key):
     tools, stub = bound_tools
-    res = tools["search_corpus"](query="flange", api_key=api_key)
+    res = tools["search_documents"](query="flange", api_key=api_key)
     assert not _is_error(res), res
-    assert stub.search_calls == [(TENANT_A, "flange", 3)]
+    assert stub.search_calls == [(TENANT_A, "flange", 5)]
     assert res["results"][0]["source_ref"] == "notes.txt"
     assert res["results"][0]["dataset_id"] == DS_A
 
@@ -338,7 +337,7 @@ def test_search_corpus_hits_carry_document_and_dataset_refs(bound_tools, api_key
             },
         ],
     }
-    res = tools["search_corpus"](query="flange", api_key=api_key)
+    res = tools["search_documents"](query="flange", api_key=api_key)
     assert not _is_error(res), res
     assert [r["rank"] for r in res["results"]] == [1, 2]
     first, second = res["results"]
@@ -361,12 +360,12 @@ def test_search_corpus_hits_carry_document_and_dataset_refs(bound_tools, api_key
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["corpus_upload"](filename="a.txt", content="x", dataset_id=DS_B, api_key=k),
-        lambda t, k: t["corpus_parse"](document_id="doc-1", dataset_id=DS_B, api_key=k),
-        lambda t, k: t["corpus_documents"](dataset_id=DS_B, api_key=k),
-        lambda t, k: t["search_corpus"](query="flange", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["upload_document"](filename="a.txt", content="x", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["list_documents"](dataset_id=DS_B, api_key=k),
+        lambda t, k: t["search_documents"](query="flange", dataset_id=DS_B, api_key=k),
     ],
-    ids=["corpus_upload", "corpus_parse", "corpus_documents", "search_corpus"],
+    ids=["upload_document", "corpus_parse", "corpus_documents", "search_corpus"],
 )
 def test_unconfigured_index_degrades_all_four(repo, api_key, call):
     """No-op index -> honest degraded envelope for all four tools, even with a
@@ -375,19 +374,18 @@ def test_unconfigured_index_degrades_all_four(repo, api_key, call):
     tools = _tool_fns(mcp)
     res = call(tools, api_key)
     assert not _is_error(res), res
-    assert res["degraded"] is True
-    assert "ragflow_not_configured" in res["reason"]
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNCONFIGURED"
 
 
 @requires_db
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["corpus_upload"](filename="a.txt", content="x", api_key=k),
-        lambda t, k: t["corpus_parse"](document_id="doc-1", api_key=k),
-        lambda t, k: t["corpus_documents"](api_key=k),
+        lambda t, k: t["upload_document"](filename="a.txt", content="x", api_key=k),
+        lambda t, k: t["parse_document"](document_id="doc-1", api_key=k),
+        lambda t, k: t["list_documents"](api_key=k),
     ],
-    ids=["corpus_upload", "corpus_parse", "corpus_documents"],
+    ids=["upload_document", "corpus_parse", "corpus_documents"],
 )
 def test_unresolvable_tenant_dataset_degrades_all_four(bound_tools, api_key, call):
     """Resolution failure (index alive but tenant dataset unresolvable) is an
@@ -396,8 +394,7 @@ def test_unresolvable_tenant_dataset_degrades_all_four(bound_tools, api_key, cal
     stub._tenant_datasets = {}  # every resolution now degrades to None
     res = call(tools, api_key)
     assert not _is_error(res), res
-    assert res["degraded"] is True
-    assert "ragflow_dataset_unavailable" in res["reason"]
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "DATASET_UNAVAILABLE"
     assert stub.upload_calls == []
     assert stub.parse_calls == []
     assert stub.list_calls == []
@@ -408,7 +405,7 @@ def test_search_without_any_dataset_is_empty_not_created(bound_tools, api_key):
     """P11-5: a search never creates; no dataset means no results, not a degraded retrieval."""
     tools, stub = bound_tools
     stub._tenant_datasets = {}
-    res = tools["search_corpus"](query="flange", api_key=api_key)
+    res = tools["search_documents"](query="flange", api_key=api_key)
     assert res["results"] == [] and "degraded" not in res and stub.search_calls == []
 
 
@@ -421,10 +418,9 @@ def test_search_corpus_retrieval_failure_still_degrades(bound_tools, api_key):
         "reason": "ragflow_corpus_retrieval_failed",
         "results": [],
     }
-    res = tools["search_corpus"](query="flange", api_key=api_key)
+    res = tools["search_documents"](query="flange", api_key=api_key)
     assert not _is_error(res), res
-    assert res["degraded"] is True
-    assert res["reason"] == "ragflow_corpus_retrieval_failed"
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE"
     assert res["source"] == "ragflow_corpus"
     assert res["results"] == []
 
@@ -438,12 +434,12 @@ def test_search_corpus_retrieval_failure_still_degrades(bound_tools, api_key):
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["corpus_upload"](filename="a.txt", content="x", dataset_id=DS_A, api_key=k),
-        lambda t, k: t["corpus_parse"](document_id="doc-1", dataset_id=DS_A, api_key=k),
-        lambda t, k: t["corpus_documents"](dataset_id=DS_A, api_key=k),
-        lambda t, k: t["search_corpus"](query="flange", dataset_id=DS_A, api_key=k),
+        lambda t, k: t["upload_document"](filename="a.txt", content="x", dataset_id=DS_A, api_key=k),
+        lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_A, api_key=k),
+        lambda t, k: t["list_documents"](dataset_id=DS_A, api_key=k),
+        lambda t, k: t["search_documents"](query="flange", dataset_id=DS_A, api_key=k),
     ],
-    ids=["corpus_upload", "corpus_parse", "corpus_documents", "search_corpus"],
+    ids=["upload_document", "corpus_parse", "corpus_documents", "search_corpus"],
 )
 def test_bad_key_is_unauthorized_before_any_index_call(bound_tools, call):
     tools, stub = bound_tools

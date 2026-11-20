@@ -49,12 +49,12 @@ def test_provision_key_integration_creates_verifiable_key(
     test_client = TestClient(app)
 
     resp = test_client.post(
-        "/provision-key",
+        "/am/v1/keys",
         json={"label": "integration", "host": "test-host"},
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
 
-    assert resp.status_code == 200
+    assert resp.status_code == 201
     body = resp.json()
     plaintext = body["api_key"]
     key_id = body["key_id"]
@@ -102,16 +102,16 @@ def test_key_http_lifecycle_uses_real_database(
     key_id: str | None = None
     try:
         minted = test_client.post(
-            "/provision-key",
+            "/am/v1/keys",
             json={"label": "http-lifecycle"},
             headers=headers,
         )
-        assert minted.status_code == 200
+        assert minted.status_code == 201
         body = minted.json()
         plaintext = body["api_key"]
         key_id = body["key_id"]
 
-        listed = test_client.get("/keys", headers=headers)
+        listed = test_client.get("/am/v1/keys", headers=headers)
         assert listed.status_code == 200
         active_keys = listed.json()["keys"]
         key_record = next(item for item in active_keys if item["key_id"] == key_id)
@@ -119,15 +119,14 @@ def test_key_http_lifecycle_uses_real_database(
         assert "api_key" not in key_record
         assert plaintext not in listed.text
 
-        revoked = test_client.delete(f"/keys/{key_id}", headers=headers)
-        assert revoked.status_code == 200
-        assert revoked.json() == {"revoked": True}
+        revoked = test_client.delete(f"/am/v1/keys/{key_id}", headers=headers)
+        assert revoked.status_code == 204
 
-        active_after = test_client.get("/keys", headers=headers)
+        active_after = test_client.get("/am/v1/keys", headers=headers)
         assert active_after.status_code == 200
         assert all(item["key_id"] != key_id for item in active_after.json()["keys"])
 
-        history = test_client.get("/keys?include_revoked=true", headers=headers)
+        history = test_client.get("/am/v1/keys?include_revoked=true", headers=headers)
         assert history.status_code == 200
         revoked_record = next(
             item for item in history.json()["keys"] if item["key_id"] == key_id
@@ -286,9 +285,9 @@ def test_provision_key_team_non_member_gets_same_404_as_unknown_team(
     _seed_team(engine, team, members=[])  # team exists; SUB is NOT a member
     try:
         unknown_team = _unique_team()  # never seeded
-        member_resp = client.post("/provision-key", json={"team": team}, headers=_SESSION_HEADERS)
+        member_resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_SESSION_HEADERS)
         unknown_resp = client.post(
-            "/provision-key", json={"team": unknown_team}, headers=_SESSION_HEADERS
+            "/am/v1/keys", json={"workspace_id": unknown_team}, headers=_SESSION_HEADERS
         )
 
         assert member_resp.status_code == 404
@@ -314,15 +313,13 @@ def test_provision_key_team_member_mints_team_key(
     _seed_team(engine, team, members=[SUB])
     try:
         resp = client.post(
-            "/provision-key",
-            json={"team": team, "label": "team-key"},
+            "/am/v1/keys",
+            json={"workspace_id": team, "label": "team-key"},
             headers=_SESSION_HEADERS,
         )
 
-        assert resp.status_code == 200
-        body = resp.json()
-        assert body["tenant_id"] == team
-        assert body["user_id"] == SUB
+        assert resp.status_code == 201
+        assert resp.json()["pinned_workspace_id"] == team
 
         mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
         _args, kwargs = mint_mock.call_args
@@ -347,9 +344,9 @@ def test_provision_key_team_trigger_violation_maps_to_same_404(
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     mint_mock.side_effect = _trigger_dbapi_error()
     try:
-        member_resp = client.post("/provision-key", json={"team": team}, headers=_SESSION_HEADERS)
+        member_resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_SESSION_HEADERS)
         unknown_resp = client.post(
-            "/provision-key", json={"team": _unique_team()}, headers=_SESSION_HEADERS
+            "/am/v1/keys", json={"workspace_id": _unique_team()}, headers=_SESSION_HEADERS
         )
 
         assert member_resp.status_code == 404
@@ -373,7 +370,7 @@ def test_provision_key_unrelated_db_error_stays_500(
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     mint_mock.side_effect = sa.exc.OperationalError("INSERT ...", {}, Exception("connection reset"))
     try:
-        resp = client.post("/provision-key", json={"team": team}, headers=_SESSION_HEADERS)
+        resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_SESSION_HEADERS)
         # Any other database error is the store being unavailable (no SQL text leaks).
         assert resp.status_code == 503
         assert resp.json()["error"]["code"] == "STORE_UNAVAILABLE"
@@ -402,8 +399,8 @@ def test_provision_key_team_integration_mints_resolvable_team_key(
     key_id = None
     try:
         test_client = TestClient(create_app())
-        resp = test_client.post("/provision-key", json={"team": team}, headers=_SESSION_HEADERS)
-        assert resp.status_code == 200
+        resp = test_client.post("/am/v1/keys", json={"workspace_id": team}, headers=_SESSION_HEADERS)
+        assert resp.status_code == 201
         body = resp.json()
         plaintext = body["api_key"]
         key_id = body["key_id"]

@@ -67,7 +67,7 @@ def _upload(ctx: Ctx, platform: str, key: str, name: str, blob: str, workspace: 
     body = personas._ok(f"upload {name}", surfaces.rpc(ctx, platform, key, "upload_document", args), 200)
     doc = body.get("document") or {}
     if not doc.get("document_id"):
-        raise personas.SetupFailed(f"upload {name}: degraded={bool(body.get('degraded'))}")
+        raise personas.SetupFailed(f"upload {name}: warnings={[w.get('code') for w in body.get('warnings', [])]}")
     ctx.registry.add_document(body["dataset_id"], doc["document_id"])
     return doc["document_id"]
 

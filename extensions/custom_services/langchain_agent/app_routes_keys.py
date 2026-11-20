@@ -1,6 +1,4 @@
 """API-key routes under ``/am/v1``: ``/keys``, ``/keys/{key_id}`` and ``/keys/{key_id}/rotate``.
-
-Root ``/provision-key`` and ``/keys*`` are aliases in :mod:`.app_aliases`.
 """
 
 from __future__ import annotations

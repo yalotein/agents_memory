@@ -78,18 +78,15 @@ def test_agent_with_sk_am_key_works(pg_client):
     key = _mint_db_key(engine, tenant)
     try:
         resp = pg_client.post(
-            "/agent",
+            "/am/v1/agent/messages",
             headers={"Authorization": f"Bearer {key}"},
-            json={"message": "hello over api key", "session_id": "s-1"},
+            json={"message": "hello over api key", "thread_id": "s-1"},
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        # Same response contract the JWT path returns.
-        assert body["status"] == "accepted"
-        assert body["tenant_id"] == tenant
-        assert body["sub"] == tenant
-        assert body["principal_id"] == tenant
-        assert body["recorded_memory_id"]
+        # Same response contract the session path returns.
+        assert body["workspace_id"] == tenant
+        assert body["memory_id"]
     finally:
         with engine.begin() as conn:
             conn.execute(
@@ -109,9 +106,9 @@ def test_agent_with_revoked_sk_am_key_is_401(pg_client):
         )
     try:
         resp = pg_client.post(
-            "/agent",
+            "/am/v1/agent/messages",
             headers={"Authorization": f"Bearer {key}"},
-            json={"message": "hi", "session_id": "s-1"},
+            json={"message": "hi", "thread_id": "s-1"},
         )
         assert resp.status_code == 401
     finally:
@@ -125,9 +122,9 @@ def test_agent_with_revoked_sk_am_key_is_401(pg_client):
 def test_agent_with_unknown_sk_am_key_is_401(pg_client):
     plaintext, _ = generate_key()  # well-formed, never inserted
     resp = pg_client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {plaintext}"},
-        json={"message": "hi", "session_id": "s-1"},
+        json={"message": "hi", "thread_id": "s-1"},
     )
     assert resp.status_code == 401
 
@@ -136,7 +133,7 @@ def test_agent_with_unknown_sk_am_key_is_401(pg_client):
 def test_jwt_shaped_bearer_is_clean_401(pg_client):
     """A bearer that is neither ``sk_am_`` nor ``ams_`` → clean closed error, not a crash;
     the sk_am_ path keeps working in the same process."""
-    resp = pg_client.get("/tenant", headers={"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.fake"})
+    resp = pg_client.get("/am/v1/me", headers={"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.fake"})
     assert resp.status_code == 401
     assert resp.json()["error"]["code"] == "UNAUTHORIZED"
 
@@ -145,9 +142,9 @@ def test_jwt_shaped_bearer_is_clean_401(pg_client):
     key = _mint_db_key(engine, tenant)
     try:
         ok = pg_client.post(
-            "/agent",
+            "/am/v1/agent/messages",
             headers={"Authorization": f"Bearer {key}"},
-            json={"message": "hi", "session_id": "s-1"},
+            json={"message": "hi", "thread_id": "s-1"},
         )
         assert ok.status_code == 200
     finally:
@@ -158,18 +155,16 @@ def test_jwt_shaped_bearer_is_clean_401(pg_client):
 
 
 @requires_db
-def test_tenant_with_sk_am_key(pg_client):
+def test_me_with_sk_am_key(pg_client):
     engine = _engine()
     tenant = f"t-skam-{_uuid.uuid4().hex[:8]}"
     key = _mint_db_key(engine, tenant)
     try:
-        resp = pg_client.get("/tenant", headers={"Authorization": f"Bearer {key}"})
+        resp = pg_client.get("/am/v1/me", headers={"Authorization": f"Bearer {key}"})
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert body["sub"] == tenant
-        assert body["tenant_id"] == tenant
-        # A provisioned API key IS the provisioned credential for its identity.
-        assert body["provisioned"] is True
+        assert body["user_id"] == tenant
+        assert (body["auth_method"], body["key_kind"]) == ("key", "personal")
     finally:
         with engine.begin() as conn:
             conn.execute(
@@ -179,18 +174,18 @@ def test_tenant_with_sk_am_key(pg_client):
 
 @requires_db
 def test_keys_family_accepts_sk_am_key(pg_client):
-    """/provision-key + /keys work for a key-authenticated identity (own sub only)."""
+    """POST and GET /am/v1/keys work for a key-authenticated identity (own sub only)."""
     engine = _engine()
     tenant = f"t-skam-{_uuid.uuid4().hex[:8]}"
     key = _mint_db_key(engine, tenant)
     headers = {"Authorization": f"Bearer {key}"}
     try:
-        prov = pg_client.post("/provision-key", json={"label": "sibling"}, headers=headers)
-        assert prov.status_code == 200, prov.text
+        prov = pg_client.post("/am/v1/keys", json={"label": "sibling"}, headers=headers)
+        assert prov.status_code == 201, prov.text
         assert prov.json()["api_key"].startswith("sk_am_")
-        assert prov.json()["tenant_id"] == tenant
+        assert prov.json()["pinned_workspace_id"] is None
 
-        listed = pg_client.get("/keys", headers=headers)
+        listed = pg_client.get("/am/v1/keys", headers=headers)
         assert listed.status_code == 200
         labels = {k["label"] for k in listed.json()["keys"]}
         assert "sibling" in labels
@@ -211,9 +206,9 @@ def test_sk_am_path_dsn_unset_is_clean_503(pg_client, monkeypatch):
     monkeypatch.setattr(app_module, "_db_engine", lambda: _boom())
     plaintext, _ = generate_key()
     resp = pg_client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {plaintext}"},
-        json={"message": "hi", "session_id": "s-1"},
+        json={"message": "hi", "thread_id": "s-1"},
     )
     assert resp.status_code == 503
     assert resp.json()["error"]["code"] == "STORE_UNAVAILABLE"
@@ -245,41 +240,38 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
 
     monkeypatch.setattr(app_module, "RagflowIndex", _FakeRagflowIndexFactory)
     try:
-        set_response = pg_client.post(
-            f"/teams/{team}/retention", json={"days": 30}, headers=owner_headers
+        set_response = pg_client.put(
+            f"/am/v1/teams/{team}/retention", json={"retention_days": 30}, headers=owner_headers
         )
         assert set_response.status_code == 200, set_response.text
         assert set_response.json() == {
             "team_id": team,
-            "team": team,
             "retention_days": 30,
             "document_retention_days": None,
-            "set_by": owner,
         }
 
-        denied_set = pg_client.post(
-            f"/teams/{team}/retention", json={"days": 1}, headers=member_headers
+        denied_set = pg_client.put(
+            f"/am/v1/teams/{team}/retention", json={"retention_days": 1}, headers=member_headers
         )
-        unknown_set = pg_client.post(
-            f"/teams/team_{'0' * 32}/retention", json={"days": 1}, headers=owner_headers
+        unknown_set = pg_client.put(
+            f"/am/v1/teams/team_{'0' * 32}/retention", json={"retention_days": 1}, headers=owner_headers
         )
         assert denied_set.status_code == 403 and denied_set.json()["error"]["code"] == "OWNER_REQUIRED"
         assert unknown_set.status_code == 404
-        assert pg_client.post(f"/teams/{team}/retention", json={"days": 1}).status_code == 401
+        assert pg_client.put(f"/am/v1/teams/{team}/retention", json={"retention_days": 1}).status_code == 401
 
         enforce_response = pg_client.post(
-            f"/teams/{team}/retention/enforce", headers=owner_headers
+            f"/am/v1/teams/{team}/retention/runs", json={}, headers=owner_headers
         )
         assert enforce_response.status_code == 200, enforce_response.text
-        assert enforce_response.json()["dry_run"] is True  # the root alias is a dry run from 0.2.0
-        assert enforce_response.json()["retention_days"] == 30
+        assert enforce_response.json()["dry_run"] is True  # a run is a dry run unless confirmed
         assert enforce_response.json()["failures"] == 0
 
         denied = pg_client.post(
-            f"/teams/{team}/retention/enforce", headers=member_headers
+            f"/am/v1/teams/{team}/retention/runs", json={}, headers=member_headers
         )
         unknown = pg_client.post(
-            f"/teams/team_{'0' * 32}/retention/enforce", headers=owner_headers
+            f"/am/v1/teams/team_{'0' * 32}/retention/runs", json={}, headers=owner_headers
         )
         assert denied.status_code == 403 and unknown.status_code == 404
     finally:
@@ -302,61 +294,60 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
     outsider_headers = {"Authorization": f"Bearer {outsider_key}"}
     team = None
     try:
-        unauthenticated = pg_client.get("/teams")
+        unauthenticated = pg_client.get("/am/v1/teams")
         assert unauthenticated.status_code == 401
 
-        created = pg_client.post("/teams", json={"display_name": "remote team admin QA"}, headers=owner_headers)
-        assert created.status_code == 200, created.text
-        team = created.json()["team"]
+        created = pg_client.post("/am/v1/teams", json={"name": "remote team admin QA"}, headers=owner_headers)
+        assert created.status_code == 201, created.text
+        team = created.json()["team_id"]
         assert created.json()["created_by"] == owner
 
-        owner_teams = pg_client.get("/teams", headers=owner_headers)
-        member_teams = pg_client.get("/teams", headers=member_headers)
+        owner_teams = pg_client.get("/am/v1/teams", headers=owner_headers)
+        member_teams = pg_client.get("/am/v1/teams", headers=member_headers)
         assert owner_teams.status_code == member_teams.status_code == 200
         assert [row["team_id"] for row in owner_teams.json()["teams"]] == [team]
         assert member_teams.json()["teams"] == []
 
         added = pg_client.post(
-            f"/teams/{team}/members",
+            f"/am/v1/teams/{team}/members",
             json={"user_id": member, "role": "member"},
             headers=owner_headers,
         )
-        assert added.status_code == 200, added.text
-        assert {k: added.json()[k] for k in ("team", "user_id", "role")} == {
-            "team": team, "user_id": member, "role": "member"}
+        assert added.status_code == 201, added.text
+        assert {k: added.json()[k] for k in ("user_id", "role")} == {"user_id": member, "role": "member"}
         duplicate = pg_client.post(
-            f"/teams/{team}/members",
+            f"/am/v1/teams/{team}/members",
             json={"user_id": member, "role": "member"},
             headers=owner_headers,
         )
         assert duplicate.status_code == 409
         assert pg_client.post(
-            f"/teams/{team}/members", json={"user_id": "   ", "role": "member"}, headers=owner_headers
+            f"/am/v1/teams/{team}/members", json={"user_id": "   ", "role": "member"}, headers=owner_headers
         ).status_code == 400
         assert pg_client.post(
-            f"/teams/{team}/members", json={"user_id": "invalid/sub", "role": "member"}, headers=owner_headers
+            f"/am/v1/teams/{team}/members", json={"user_id": "invalid/sub", "role": "member"}, headers=owner_headers
         ).status_code == 400
         assert pg_client.post(
-            f"/teams/{team}/members", json={"user_id": outsider, "role": "admin"}, headers=owner_headers
+            f"/am/v1/teams/{team}/members", json={"user_id": outsider, "role": "admin"}, headers=owner_headers
         ).status_code == 400
-        assert pg_client.get("/teams", headers=member_headers).json()["teams"][0]["team_id"] == team
+        assert pg_client.get("/am/v1/teams", headers=member_headers).json()["teams"][0]["team_id"] == team
 
-        members = pg_client.get(f"/teams/{team}/members", headers=member_headers)
+        members = pg_client.get(f"/am/v1/teams/{team}/members", headers=member_headers)
         assert members.status_code == 200, members.text
         assert {row["user_id"] for row in members.json()["members"]} == {owner, member}
         denied_add = pg_client.post(
-            f"/teams/{team}/members", json={"user_id": outsider, "role": "member"}, headers=member_headers
+            f"/am/v1/teams/{team}/members", json={"user_id": outsider, "role": "member"}, headers=member_headers
         )
-        hidden_list = pg_client.get(f"/teams/{team}/members", headers=outsider_headers)
-        unknown_list = pg_client.get(f"/teams/team_{'0' * 32}/members", headers=owner_headers)
+        hidden_list = pg_client.get(f"/am/v1/teams/{team}/members", headers=outsider_headers)
+        unknown_list = pg_client.get(f"/am/v1/teams/team_{'0' * 32}/members", headers=owner_headers)
         assert denied_add.status_code == 403
         assert hidden_list.status_code == unknown_list.status_code == 404
         assert _closed(hidden_list) == _closed(unknown_list)
-        assert pg_client.get(f"/teams/{team}/members").status_code == 401
+        assert pg_client.get(f"/am/v1/teams/{team}/members").status_code == 401
 
-        removed = pg_client.delete(f"/teams/{team}/members/{member}", headers=owner_headers)
-        assert removed.status_code == 200, removed.text
-        assert pg_client.get(f"/teams/{team}/members", headers=member_headers).status_code == 404
+        removed = pg_client.delete(f"/am/v1/teams/{team}/members/{member}", headers=owner_headers)
+        assert removed.status_code == 204, removed.text
+        assert pg_client.get(f"/am/v1/teams/{team}/members", headers=member_headers).status_code == 404
     finally:
         if team is not None:
             _cleanup_retention_api_fixture(engine, team, [owner, member, outsider])

@@ -27,32 +27,6 @@ SESSION = "sess-live-principal"
 TID, KID, IID = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
 
 REMOVED_MEMBER_ROUTES = [
-    ("GET", "/tenant", None),
-    ("POST", "/agent", {"message": "hi", "session_id": SESSION}),
-    ("GET", "/prompt-templates", None),
-    ("POST", "/prompt-templates", {"name": "n", "prompt": "p"}),
-    ("PUT", "/prompt-templates/" + TID, {"name": "n", "prompt": "p"}),
-    ("DELETE", "/prompt-templates/" + TID, None),
-    ("POST", "/provision-key", {}),
-    ("GET", "/keys", None),
-    ("DELETE", "/keys/" + KID, None),
-    ("POST", "/teams", {}),
-    ("GET", "/teams", None),
-    ("GET", "/teams/{team}/members", None),
-    ("POST", "/teams/{team}/members", {"user_id": "sub-lp-x"}),
-    ("POST", "/teams/{team}/invites", {"invitee_sub": "sub-lp-x", "role": "member"}),
-    ("POST", "/invites/" + IID + "/accept", None),
-    ("POST", "/invites/" + IID + "/decline", None),
-    ("POST", "/teams/{team}/members/sub-lp-owner/role", {"role": "member"}),
-    ("DELETE", "/teams/{team}/members/sub-lp-owner", None),
-    ("GET", "/teams/{team}/retention", None),
-    ("POST", "/teams/{team}/retention", {"days": 30}),
-    ("POST", "/teams/{team}/retention/enforce", None),
-    ("GET", "/a2a/peers", None),
-    ("GET", "/a2a/peers/p1/skills", None),
-    ("POST", "/a2a/call", {"peer_id": "p1", "action": "a"}),
-    ("GET", "/memory/tools", None),
-    ("POST", "/memory/tools/list_workspaces", {}),
     ("DELETE", "/am/v1/auth/session", None),
     ("GET", "/am/v1/me", None),
     ("GET", "/am/v1/keys", None),
@@ -172,17 +146,19 @@ def test_removed_members_team_key_is_not_found_on_every_http_route(removed_alice
 
 @requires_db
 def test_removed_members_personal_key_still_works(seeded, app):
-    r = TestClient(app).get("/tenant", headers=_bearer(seeded.alice_personal))
-    assert r.status_code == 200 and r.json()["tenant_id"] == ALICE
+    r = TestClient(app).get("/am/v1/me", headers=_bearer(seeded.alice_personal))
+    assert r.status_code == 200 and r.json()["user_id"] == ALICE
 
 
 @requires_db
 def test_current_member_team_key_runs_agent_and_templates(member_bob):  # positive control
-    assert member_bob.post("/agent", json={"message": "hi", "session_id": SESSION}).json()["tenant_id"] == member_bob.team
-    assert member_bob.post("/prompt-templates", json={"name": "t1", "prompt": "p"}).json()["scope"] == "team"
+    reply = member_bob.post("/am/v1/agent/messages", json={"thread_id": SESSION, "message": "hi"}).json()
+    assert reply["workspace_id"] == member_bob.team
+    made = member_bob.post("/am/v1/tools/create_prompt_template", json={"name": "t1", "prompt": "p"}).json()
+    assert made["scope"] == "team"
 
 
 @requires_db
 def test_current_member_team_key_forbidden_on_management(member_bob):
-    for m, p in [("GET", "/tenant"), ("GET", "/keys"), ("POST", "/teams")]:
-        assert member_bob.request(m, p, json={} if m == "POST" else None).status_code == 403
+    for m, p in [("GET", "/am/v1/keys"), ("POST", "/am/v1/teams")]:
+        assert member_bob.request(m, p, json={"name": "n"} if m == "POST" else None).status_code == 403

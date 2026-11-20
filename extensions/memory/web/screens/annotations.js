@@ -14,6 +14,10 @@ async function rerender() {
   (await import('../app.js')).navigate(location.hash);
 }
 
+// A document-service outage arrives as a success with one of these warnings (0.3.0: no degraded flag).
+const UNAVAILABLE = new Set(['RAGFLOW_UNAVAILABLE', 'RAGFLOW_UNCONFIGURED', 'DATASET_UNAVAILABLE', 'WORKSPACE_PREPARING']);
+const unavailable = (result) => (result?.warnings || []).some((w) => UNAVAILABLE.has(w.code));
+
 const toInt = (value) => (value === undefined || value === null || String(value).trim() === ''
   ? null : Number.parseInt(String(value), 10));
 
@@ -63,7 +67,7 @@ function newAnnotationDialog(documents, team) {
       locator: locator || undefined,
       visibility: values.visibility || undefined,
     });
-    if (saved && saved.degraded) throw localError('error.unavailable');
+    if (unavailable(saved)) throw localError('error.unavailable');
     selected = values.document;
     dialog.close();
     rerender();
@@ -111,7 +115,7 @@ export async function render(main) {
     el('h1', { text: t('annotations.title') }), el('div', { className: 'actions start' }, [workspaceSelect(rerender), datasetPicker]),
   ]);
   main.append(head);
-  if (listed.degraded) return void main.append(el('p', { className: 'note', text: t('error.unavailable') }));
+  if (unavailable(listed)) return void main.append(el('p', { className: 'note', text: t('error.unavailable') }));
   if (!documents.length) return void main.append(emptyState(t('annotations.noDocuments')));
   if (!documents.some((d) => d.document_id === selected)) selected = documents[0].document_id;
 

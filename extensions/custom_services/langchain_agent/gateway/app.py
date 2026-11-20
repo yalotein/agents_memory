@@ -57,13 +57,11 @@ from .tenant_tokens import TenantTokens
 
 logger = logging.getLogger(__name__)
 NO_STORE = {"Cache-Control": "no-store"}
-SESSION_SUCCESSOR = {"Deprecation": "true", "Link": '</workbench/session>; rel="successor-version"'}
 
 ROOT = Path(__file__).resolve().parents[4]
 LANGUAGE_CODES = {"en": "en", "zh": "zh", "zh-Hans": "zh"}
-# Root platform routes still proxied during the 0.2.x alias window (removed with the aliases in 0.3.0);
-# everything under /am/ goes to the platform.
-ROOT_PLATFORM_PATHS = {"/tenant", "/keys", "/teams", "/provision-key", "/login", "/magic-link", "/health", "/ready"}
+# The platform's unversioned routes; everything under /am/ and /workbench goes to the platform too.
+ROOT_PLATFORM_PATHS = {"/health", "/ready"}
 HEALTH_TIMEOUT_S = 3
 
 
@@ -172,7 +170,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         return gateway_error(request, "NOT_FOUND" if exc.status_code == 404 else "INTERNAL_ERROR",
                              {"object": "route"} if exc.status_code == 404 else None)
 
-    @app.api_route("/workbench/language", methods=["PUT", "POST"])
+    @app.put("/workbench/language")
     async def set_workbench_language(request: Request):
         if not same_origin(request):
             return cross_origin_refusal(request)
@@ -184,9 +182,6 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         if language not in {"zh", "en"}:
             raise invalid_field("language", "enum", allowed=["zh", "en"])
         response = Response(status_code=204, headers={"Cache-Control": "no-store"})
-        if request.method == "POST":  # deprecated alias of PUT
-            response.headers["Deprecation"] = "true"
-            response.headers["Link"] = '</workbench/language>; rel="successor-version"'
         set_language_cookie(response, request, language)
         return response
 
@@ -295,16 +290,6 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         )
         return response
 
-    @app.post("/workbench/session")
-    async def open_session_alias(request: Request):
-        """Deprecated alias of PUT (removed in 0.3.0)."""
-        try:
-            response = await open_session(request)
-        except MemoryError as exc:
-            response = gateway_error(request, exc.code.value, exc.detail.details)
-        response.headers.update(SESSION_SUCCESSOR)
-        return response
-
     @app.delete("/workbench/session")
     async def leave_workspace(request: Request):
         if not same_origin(request):
@@ -348,11 +333,10 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return await logged_dispatch(state, request, api_path_for(url_path), lambda: dispatch_ragflow(url_path, request))
         if request.cookies.get(WORKSPACE_COOKIE) and not same_origin(request):
             return cross_origin_refusal(request)
-        is_platform = (
-            (url_path in ROOT_PLATFORM_PATHS and (url_path not in {"/login", "/magic-link"} or request.method == "POST"))
-            or url_path.startswith(("/am/", "/workbench", "/memory/", "/teams/", "/keys/", "/invites/", "/a2a/"))
-            or (url_path == "/agent" and request.method == "POST"))
-        if is_platform:
+        if url_path.startswith("/workbench") and request.method not in {"GET", "HEAD"}:
+            # The 0.2 POST aliases are gone; the Workbench page and assets are GET/HEAD only.
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
+        if url_path in ROOT_PLATFORM_PATHS or url_path.startswith(("/am/", "/workbench")):
             return await dispatch_platform(url_path, request)
         return await static(path, request)
 

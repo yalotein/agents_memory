@@ -18,7 +18,6 @@ from extensions.memory.error_catalog import hint
 from extensions.memory.errors import MemoryError
 from extensions.memory.server import TOOL_ORDER
 from extensions.memory.server_auth import acting_as
-from extensions.memory.verbs import ALIASES
 
 __all__ = ["TOOL_ORDER", "requires_db"]
 
@@ -39,8 +38,8 @@ class _FakeRepo:
 
 
 def _tool_names(mcp) -> list[str]:
-    """Registered canonical names in registration order (hidden aliases excluded)."""
-    return [t.name for t in mcp._tool_manager.list_tools() if t.name not in ALIASES]
+    """Registered tool names in registration order."""
+    return [t.name for t in mcp._tool_manager.list_tools()]
 
 
 def _tool_fns(mcp) -> dict[str, Callable]:

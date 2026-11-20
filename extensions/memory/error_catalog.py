@@ -105,9 +105,6 @@ WARNINGS: dict[str, tuple[str, str]] = {
     "INDEX_PURGE_SKIPPED": ("The search index copy was not purged.", "未清除检索索引中的副本。"),
     "INDEX_PURGE_FAILED": ("Purging the search index copy failed.", "清除检索索引副本失败。"),
     "NEAR_MATCHES": ("No exact match; see details.candidates.", "无精确匹配，请查看 details.candidates。"),
-    "DEPRECATED_NAME": ("This name is deprecated; see details.use.", "此名称已弃用，请查看 details.use。"),
-    "IGNORED_ARGUMENT": ("This argument is ignored; credentials come from the environment.",
-                         "已忽略此参数；凭据来自环境变量。"),
     "NARRATIVE_FALLBACK": ("The model summary was unavailable; showing the structured summary.",
                            "模型摘要不可用，显示结构化摘要。"),
     "MIXED_EMBEDDINGS": (("Some datasets use different embedding models; each was searched separately and the scores "
@@ -120,15 +117,6 @@ LABELS: dict[str, tuple[str, str]] = {
     "DEFAULT_DATASET": ("General", "通用"),  # the unnamed default documents dataset (P11-3)
 }
 DEFAULT_DATASET_NAME: dict[Lang, str] = dict(zip(("en", "zh"), LABELS["DEFAULT_DATASET"], strict=True))
-
-# New code -> 0.1.x code, sent as details.legacy_code during 0.2.x; deleted in 0.3.0.
-LEGACY_CODE: dict[str, str] = {
-    "STORE_UNAVAILABLE": "MEMORY_STORE_UNAVAILABLE",
-    "WORKSPACE_NOT_AVAILABLE": "TEAM_NOT_FOUND",
-    "PINNED_KEY_NOT_ALLOWED": "TEAM_KEY_NOT_ALLOWED",
-    "RATE_LIMITED": "RATE_LIMIT_EXCEEDED",
-}
-
 
 def _lang_of(tag: str) -> Lang | None:
     primary = tag.strip().split("-", 1)[0].split("_", 1)[0].lower()
@@ -166,8 +154,6 @@ def error_body(
         code = "INTERNAL_ERROR"
     row = CATALOG[code]
     details = dict(details or {})
-    if code in LEGACY_CODE:
-        details.setdefault("legacy_code", LEGACY_CODE[code])
     return {"error": {
         "code": code,
         "message": row["zh"] if lang == "zh" else row["en"],

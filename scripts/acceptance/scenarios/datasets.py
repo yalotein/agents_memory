@@ -78,7 +78,7 @@ def _upload_and_parse(ctx: Ctx, platform: str, key: str, team: str, named: str) 
         up = personas._ok(f"upload {label}", surfaces.mcp_remote(ctx, platform, key, "upload_document", args), 200)
         doc = (up.get("document") or {}).get("document_id")
         if not doc or (selector and up.get("dataset_id") != selector):
-            raise personas.SetupFailed(f"upload {label}: degraded={bool(up.get('degraded'))}")
+            raise personas.SetupFailed(f"upload {label}: warnings={[w.get('code') for w in up.get('warnings', [])]}")
         ctx.registry.add_document(up["dataset_id"], doc)
         default = default or up["dataset_id"]
         docs[label] = {"document_id": doc, "workspace_id": team, **({"dataset_id": selector} if selector else {})}

@@ -1,8 +1,8 @@
 """P11-5: the optional dataset_id selector on six MCP tools, and search across visible datasets.
 
 Real QA Postgres (rolled back): teams, memberships and ``scope_datasets`` rows are real. Only
-RAGFlow is a recording stub. Calls go through ``AmFastMCP.call_tool``, so argument stripping
-(``IGNORED_ARGS`` / ``DATASET_TOOLS``) is exercised too.
+RAGFlow is a recording stub. Calls go through ``AmFastMCP.call_tool``, so argument validation
+(the unknown-argument rule and ``DATASET_TOOLS``) is exercised too.
 """
 
 from __future__ import annotations
@@ -165,7 +165,7 @@ def test_create_annotation_missing_everywhere_and_unknown(tools, team):
     out = tools.call("create_annotation", document_id="d0", body="b", workspace_id=team.id)
     assert out["error"]["code"] == "NOT_FOUND" and out["error"]["details"]["object"] == "document"
     tools.index.exists = {("ds-def", "d0"): None}
-    assert tools.call("create_annotation", document_id="d0", body="b", workspace_id=team.id)["degraded"] is True
+    assert tools.call("create_annotation", document_id="d0", body="b", workspace_id=team.id)["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE"
 
 
 def test_parse_document_locates_named_dataset(tools, team):
@@ -194,6 +194,6 @@ def test_list_workspaces_has_datasets(tools, team):
     assert [d["is_default"] for d in ws["datasets"]] == [True, False] and ws["datasets"][1]["name"] == "Named"
 
 
-def test_other_tools_still_ignore_dataset_id(tools, team):
+def test_other_tools_reject_dataset_id(tools, team):
     out = tools.call("recall_memory", dataset_id="x", workspace_id=team.id)
-    assert out["warnings"][0]["code"] == "IGNORED_ARGUMENT" and out["warnings"][0]["details"]["argument"] == "dataset_id"
+    assert out["error"]["code"] == "VALIDATION_ERROR" and out["error"]["details"]["field"] == "dataset_id"

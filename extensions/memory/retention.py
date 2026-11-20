@@ -277,10 +277,11 @@ def enforce_team_retention(
 
     Summary keys: ``team, actor, dry_run, cutoff, retention_days,
     document_retention_days, datasets, memories, documents, annotations_purged,
-    failures, archived, rows_purged, datasets_deleted`` plus ``purged,
-    index_failures, batches, index_noop, corpus_purged, corpus_failures``
-    (0 in a dry run). ``reference_time`` is a clock seam for live gates
-    only; a naive value is read as UTC.
+    failures, archived, rows_purged, datasets_deleted`` (0 in a dry run).
+    The internal counters (``purged``, ``index_failures``, ``batches``,
+    ``corpus_purged``, ``corpus_failures``) go to the ledger event only.
+    ``reference_time`` is a clock seam for live gates only; a naive value
+    is read as UTC.
     """
     _validate_team(team)
     if batch_size <= 0:
@@ -317,7 +318,7 @@ def enforce_team_retention(
         "datasets_deleted": 0,
     }
     if policy_days is None:
-        return summary
+        return _public(summary)
 
     if reference_time is not None and reference_time.tzinfo is None:
         reference_time = reference_time.replace(tzinfo=UTC)
@@ -363,7 +364,7 @@ def enforce_team_retention(
             failures=summary["failures"], dry_run=dry_run, actor=actor,
         ))
     if dry_run:
-        return summary
+        return _public(summary)
 
     # ONE summary event per run, under the fresh per-run investigation id.
     # The user_id is the operator (the CLI's --by); a system run records the
@@ -388,7 +389,15 @@ def enforce_team_retention(
             },
             idempotency_key=None,
         )
-    return summary
+    return _public(summary)
+
+
+# Counters the 0.2 root retention alias returned; 0.3.0 keeps them internal (ledger payload only).
+_INTERNAL_KEYS = frozenset({"purged", "index_failures", "batches", "index_noop", "corpus_purged", "corpus_failures"})
+
+
+def _public(summary: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in summary.items() if k not in _INTERNAL_KEYS}
 
 
 def _purge_memories(

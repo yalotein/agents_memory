@@ -357,7 +357,9 @@ def test_default_is_dry_run_no_writes(conn: sa.Connection) -> None:
 
     s = retention.enforce_team_retention(conn, index, team=team, actor=OWNER)
 
-    assert s["dry_run"] is True and s["memories"] == 1 and s["purged"] == 0
+    assert s["dry_run"] is True and s["memories"] == 1
+    # 0.3.0: the summary keys kept for the root retention alias are gone (P13-1).
+    assert {"purged", "corpus_purged", "corpus_failures", "index_noop", "batches", "index_failures"}.isdisjoint(s)
     assert s["cutoff"] is not None
     assert index.delete_calls == []
     assert len(_memory_rows(conn, tenant=team)) == 1
@@ -375,7 +377,7 @@ def test_pre_0013_policy_keeps_documents(conn: sa.Connection) -> None:
 
     s = retention.enforce_team_retention(conn, index, team=team, actor=OWNER, dry_run=False)
 
-    assert s["documents"] == 0 and s["corpus_purged"] == 0
+    assert s["documents"] == 0 and s["failures"] == 0
     assert s["document_retention_days"] is None
     assert index.delete_calls == []
 

@@ -1,4 +1,4 @@
-"""MCP team scope: membership exchange, team isolation, owner override, list_my_teams (moved from test_server.py)."""
+"""MCP team scope: membership exchange, team isolation, owner override, team rows of list_workspaces (moved from test_server.py)."""
 
 from __future__ import annotations
 
@@ -111,12 +111,12 @@ def test_team_members_recall_each_others_memory(tools, conn):
     )
 
     # Same namespace/thread: B sees A's memory under the team key.
-    res = tools["recall"](namespace="team-ns", thread_id="t1", api_key=key_b)
+    res = tools["recall_memory"](namespace="team-ns", thread_id="t1", api_key=key_b)
     assert not _is_error(res), res
     assert [m["content"] for m in res["memories"]] == ["A's team note"]
 
     # cross_scope=true spans ALL members' memories across all team namespaces.
-    res = tools["recall"](cross_scope=True, api_key=key_b)
+    res = tools["recall_memory"](all_threads=True, api_key=key_b)
     assert not _is_error(res), res
     assert {m["content"] for m in res["memories"]} == {
         "A's team note",
@@ -153,12 +153,12 @@ def test_team_members_share_investigation_and_provenance(tools, conn):
     assert any("claim 1 anticipated" in s for s in res["decided"])
     assert "US1111" in res["why"] and "the team receipt" in res["why"]
 
-    res = tools["what_have_we_ruled_out"](investigation_id=inv, api_key=key_b)
+    res = tools["list_ruled_out"](investigation_id=inv, api_key=key_b)
     assert not _is_error(res), res
     assert [r["direction"] for r in res["ruled_out"]] == ["material swap"]
 
     # Provenance recall crosses members with the quote intact.
-    res = tools["provenance_for"](investigation_id=inv, claim="claim 1 anticipated", api_key=key_b)
+    res = tools["get_provenance"](investigation_id=inv, claim="claim 1 anticipated", api_key=key_b)
     assert not _is_error(res), res
     assert res["provenance"][0]["quote"] == "the team receipt"
 
@@ -186,7 +186,7 @@ def test_team_key_never_leaks_personal_memory(tools, conn):
 
     # The team key cannot see the member's personal memory — not even with
     # cross_scope, which now spans team members, not the member's person.
-    res = tools["recall"](cross_scope=True, api_key=team_key)
+    res = tools["recall_memory"](all_threads=True, api_key=team_key)
     assert not _is_error(res), res
     assert all("personal secret" not in m["content"] for m in res["memories"])
 
@@ -195,7 +195,7 @@ def test_team_key_never_leaks_personal_memory(tools, conn):
     )
 
     # The personal key cannot see the team memory either direction.
-    res = tools["recall"](cross_scope=True, api_key=personal_key)
+    res = tools["recall_memory"](all_threads=True, api_key=personal_key)
     assert not _is_error(res), res
     assert all(m["content"] != "team shared note" for m in res["memories"])
 
@@ -265,23 +265,27 @@ def test_forget_non_owner_teammate_is_not_found(tools, conn):
 
 
 # --------------------------------------------------------------------------
-# list_my_teams (M3, design §6): a personal key lists the caller's own
-# memberships (team id, display name, role); a team key resolves the
+# list_workspaces team rows (M3, design §6): a personal key lists the caller's own
+# memberships (team id, name, role); a team key resolves the
 # underlying user's teams; outsiders and removed members learn nothing (T2).
 # The removed-member team key case rides the TOOL_ORDER-parametrized
 # envelope test above.
 # --------------------------------------------------------------------------
 
 
+def _teams(res: dict) -> list[dict]:
+    return [w for w in res["workspaces"] if w["kind"] == "team"]
+
+
 @requires_db
-def test_list_my_teams_empty_for_user_without_memberships(tools, api_key):
-    res = tools["list_my_teams"](api_key=api_key)
+def test_list_workspaces_teams_empty_for_user_without_memberships(tools, api_key):
+    res = tools["list_workspaces"](api_key=api_key)
     assert not _is_error(res), res
-    assert res["teams"] == []
+    assert _teams(res) == []
 
 
 @requires_db
-def test_list_my_teams_returns_team_id_name_and_role(tools, conn, api_key):
+def test_list_workspaces_teams_returns_team_id_name_and_role(tools, conn, api_key):
     """Only the caller's own memberships appear, each with role and name;
     a team the caller is not in is invisible (T2 — no team-existence leak)."""
     team_a = _new_team_tenant()
@@ -295,27 +299,26 @@ def test_list_my_teams_returns_team_id_name_and_role(tools, conn, api_key):
     _seed_membership(conn, team_b, USER, role="member")
     _seed_membership(conn, hidden, outsider, role="owner")
 
-    res = tools["list_my_teams"](api_key=api_key)
+    res = tools["list_workspaces"](api_key=api_key)
     assert not _is_error(res), res
-    by_team = {t["team_id"]: t for t in res["teams"]}
+    by_team = {t["workspace_id"]: t for t in _teams(res)}
     assert set(by_team) == {team_a, team_b}
     assert by_team[team_a]["role"] == "owner"
-    assert by_team[team_a]["display_name"] == "Alpha"
+    assert by_team[team_a]["name"] == "Alpha"
     assert by_team[team_b]["role"] == "member"
-    assert by_team[team_b]["display_name"] == "Beta"
+    assert by_team[team_b]["name"] == "Beta"
 
     # The outsider's personal key sees only their own team — USER's rows
     # never leak across identities.
     outsider_key = _seed_team_key(conn, outsider, outsider)  # personal key
-    res = tools["list_my_teams"](api_key=outsider_key)
+    res = tools["list_workspaces"](api_key=outsider_key)
     assert not _is_error(res), res
-    assert [t["team_id"] for t in res["teams"]] == [hidden]
+    assert [t["workspace_id"] for t in _teams(res)] == [hidden]
 
 
 @requires_db
-def test_list_my_teams_under_team_key_resolves_underlying_user(tools, conn):
-    """The list_my_teams alias derives from list_workspaces (P4-4): a team
-    key is pinned to its team, so only that team is listed."""
+def test_list_workspaces_teams_under_team_key_resolves_underlying_user(tools, conn):
+    """A team key is pinned to its team, so only that team is listed."""
     team = _new_team_tenant()
     other_team = _new_team_tenant()
     _seed_team(conn, team, display_name="Mine")
@@ -324,13 +327,13 @@ def test_list_my_teams_under_team_key_resolves_underlying_user(tools, conn):
     _seed_membership(conn, other_team, USER)
     team_key = _seed_team_key(conn, team, USER)
 
-    res = tools["list_my_teams"](api_key=team_key)
+    res = tools["list_workspaces"](api_key=team_key)
     assert not _is_error(res), res
-    assert {t["team_id"] for t in res["teams"]} == {team}
+    assert {t["workspace_id"] for t in _teams(res)} == {team}
 
 
 @requires_db
-def test_list_my_teams_bad_key_is_unauthorized(tools):
+def test_list_workspaces_teams_bad_key_is_unauthorized(tools):
     bogus, _ = generate_key()
-    res = tools["list_my_teams"](api_key=bogus)
+    res = tools["list_workspaces"](api_key=bogus)
     assert _is_error(res, "UNAUTHORIZED")

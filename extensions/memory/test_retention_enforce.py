@@ -59,10 +59,7 @@ def test_enforce_purges_expired_memories_and_index_copies(
     assert summary["team"] == team
     assert summary["actor"] == ACTOR
     assert summary["retention_days"] == 30
-    assert summary["purged"] == 2
-    assert summary["index_failures"] == 0
-    assert summary["batches"] == 1
-    assert summary["index_noop"] is False
+    assert summary["memories"] == 2 and summary["failures"] == 0
 
     # Store: expired gone, fresh kept.
     remaining = {str(r.id) for r in _memory_rows(conn, tenant=team)}
@@ -91,9 +88,10 @@ def test_enforce_batches_are_bounded(conn: sa.Connection) -> None:
         conn, index, team=team, actor=ACTOR, batch_size=2, dry_run=False
     )
 
-    assert summary["purged"] == 5
-    assert summary["batches"] == 3  # 2 + 2 + 1
-    assert summary["index_failures"] == 0
+    assert summary["memories"] == 5 and summary["failures"] == 0
+    # The batch count lives in the run's ledger event only (0.3.0).
+    (event,) = _audit_rows(conn, tenant=team, verb="memory_retention_enforced")
+    assert event.payload["batches"] == 3  # 2 + 2 + 1
     assert len(index.delete_calls) == 5
     assert _memory_rows(conn, tenant=team) == []
 
@@ -292,8 +290,7 @@ def test_enforce_index_failure_keeps_row_and_next_run_retries(
     flaky = FlakyRetentionIndex({failing["event_id"]}, raise_instead=raise_instead)
 
     first = retention.enforce_team_retention(conn, flaky, team=team, actor=ACTOR, dry_run=False)
-    assert first["purged"] == 1
-    assert first["index_failures"] == 1
+    assert first["memories"] == 2 and first["failures"] == 1  # one purged, one index failure
     # The failed row KEEPS its store row (no permanent orphans) and gets no
     # purge audit row; the successful one is gone with its audit row.
     remaining = {str(r.id) for r in _memory_rows(conn, tenant=team)}
@@ -308,8 +305,7 @@ def test_enforce_index_failure_keeps_row_and_next_run_retries(
     # Next run retries with a healthy index: the survivor purges cleanly.
     healthy = StubRetentionIndex()
     second = retention.enforce_team_retention(conn, healthy, team=team, actor=ACTOR, dry_run=False)
-    assert second["purged"] == 1
-    assert second["index_failures"] == 0
+    assert second["memories"] == 1 and second["failures"] == 0
     assert _memory_rows(conn, tenant=team) == []
     assert healthy.delete_calls == [
         {"tenant": team, "event_id": failing["event_id"]}
@@ -335,9 +331,7 @@ def test_enforce_noop_index_counts_every_row_as_index_failure(
 
     summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
-    assert summary["purged"] == 0
-    assert summary["index_failures"] == 1
-    assert summary["index_noop"] is True
+    assert summary["memories"] == 1 and summary["failures"] == 1  # skipped, not purged
     assert [str(r.id) for r in _memory_rows(conn, tenant=team)] == [
         seeded["memory_id"]
     ]
@@ -358,13 +352,11 @@ def test_enforce_immediate_rerun_purges_zero(conn: sa.Connection) -> None:
     index = StubRetentionIndex()
 
     first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
-    assert first["purged"] == 1
+    assert first["memories"] == 1 and first["failures"] == 0
 
     calls_after_first = len(index.delete_calls)
     second = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
-    assert second["purged"] == 0
-    assert second["index_failures"] == 0
-    assert second["batches"] == 0
+    assert second["memories"] == 0 and second["failures"] == 0
     # Nothing left to purge: the index is not even consulted again.
     assert len(index.delete_calls) == calls_after_first
 
@@ -397,12 +389,6 @@ def test_enforce_without_policy_is_pure_noop(conn: sa.Connection) -> None:
         "documents": 0,
         "annotations_purged": 0,
         "failures": 0,
-        "purged": 0,
-        "index_failures": 0,
-        "batches": 0,
-        "index_noop": False,
-        "corpus_purged": 0,
-        "corpus_failures": 0,
         "archived": False,
         "rows_purged": 0,
         "datasets_deleted": 0,
@@ -450,7 +436,7 @@ def test_enforce_leaves_personal_and_other_team_memories_untouched(
 
     summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
-    assert summary["purged"] == 1
+    assert summary["memories"] == 1 and summary["failures"] == 0
     assert _memory_rows(conn, tenant=team) == []
     assert [r.id for r in _memory_rows(conn, tenant=PERSONAL)] == [
         personal["memory_id"]

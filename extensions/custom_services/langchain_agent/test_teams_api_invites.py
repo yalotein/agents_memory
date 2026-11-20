@@ -6,6 +6,7 @@ import uuid
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from extensions.custom_services.langchain_agent import _teams_api_support
@@ -54,22 +55,22 @@ def test_invite_failures_share_one_404_envelope(client: TestClient, engine: Any)
         # Invite creation against an unknown team / as a non-owner / as a non-member.
         failures.append(
             client.post(
-                f"/teams/{_unique_team()}/invites",
-                json={"invitee_sub": SUB_C, "role": "member"},
+                f"/am/v1/teams/{_unique_team()}/invites",
+                json={"user_id": SUB_C, "role": "member"},
                 headers=_headers(TOKEN_A),
             )
         )
         # A member (not owner) is told so: 403 OWNER_REQUIRED (P4-6), not the closed 404.
         denied = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_C, "role": "member"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_C, "role": "member"},
             headers=_headers(TOKEN_A),
         )
         assert denied.status_code == 403 and denied.json()["error"]["code"] == "OWNER_REQUIRED"
         failures.append(
             client.post(
-                f"/teams/{team}/invites",
-                json={"invitee_sub": SUB_C, "role": "member"},
+                f"/am/v1/teams/{team}/invites",
+                json={"user_id": SUB_C, "role": "member"},
                 headers=_headers(TOKEN_B),
             )
         )
@@ -85,35 +86,35 @@ def test_invite_failures_share_one_404_envelope(client: TestClient, engine: Any)
             )
 
         resp = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_C, "role": "member"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_C, "role": "member"},
             headers=_headers(TOKEN_A),
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 201
         invite_c = resp.json()["invite_id"]
 
         # Accept by a non-invitee, and of an unknown invite.
-        failures.append(client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_B)))
+        failures.append(client.post(f"/am/v1/invites/{invite_c}/accept", headers=_headers(TOKEN_B)))
         failures.append(
-            client.post(f"/invites/{uuid.uuid4()}/accept", headers=_headers(TOKEN_C))
+            client.post(f"/am/v1/invites/{uuid.uuid4()}/accept", headers=_headers(TOKEN_C))
         )
-        failures.append(client.post(f"/invites/{invite_c}/decline", headers=_headers(TOKEN_B)))
+        failures.append(client.post(f"/am/v1/invites/{invite_c}/decline", headers=_headers(TOKEN_B)))
 
         # Accept-after-decline: D declines, then tries to accept — the invitee's own conflict (P4-6).
         resp = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_D, "role": "member"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_D, "role": "member"},
             headers=_headers(TOKEN_A),
         )
         invite_d = resp.json()["invite_id"]
-        assert client.post(f"/invites/{invite_d}/decline", headers=_headers(TOKEN_D)).status_code == 200
-        conflicts = [client.post(f"/invites/{invite_d}/accept", headers=_headers(TOKEN_D))]
+        assert client.post(f"/am/v1/invites/{invite_d}/decline", headers=_headers(TOKEN_D)).status_code == 200
+        conflicts = [client.post(f"/am/v1/invites/{invite_d}/accept", headers=_headers(TOKEN_D))]
 
         # Double-accept is idempotent (P3-9) with the same body; decline-after-accept conflicts.
-        first = client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
-        again = client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
+        first = client.post(f"/am/v1/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
+        again = client.post(f"/am/v1/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
         assert first.status_code == again.status_code == 200 and first.json() == again.json()
-        conflicts.append(client.post(f"/invites/{invite_c}/decline", headers=_headers(TOKEN_C)))
+        conflicts.append(client.post(f"/am/v1/invites/{invite_c}/decline", headers=_headers(TOKEN_C)))
         assert [(r.status_code, r.json()["error"]["code"]) for r in conflicts] == [(409, "CONFLICT")] * 2
 
         assert all(resp.status_code == 404 for resp in failures)
@@ -134,8 +135,8 @@ def test_inviting_an_existing_member_is_a_409(client: TestClient, engine: Any) -
         _seed_team(engine, team, [(SUB_A, "owner"), (SUB_B, "member")])
 
         resp = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_B, "role": "member"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_B, "role": "member"},
             headers=_headers(TOKEN_A),
         )
         assert resp.status_code == 409
@@ -150,19 +151,19 @@ def test_last_owner_guards_over_http(client: TestClient, engine: Any) -> None:
     from the 404 existence envelope."""
     team: str | None = None
     try:
-        resp = client.post("/teams", json={}, headers=_headers(TOKEN_A))
-        assert resp.status_code == 200
-        team = resp.json()["team"]
+        resp = client.post("/am/v1/teams", json={"name": "QA"}, headers=_headers(TOKEN_A))
+        assert resp.status_code == 201
+        team = resp.json()["team_id"]
 
-        resp = client.post(
-            f"/teams/{team}/members/{SUB_A}/role",
+        resp = client.patch(
+            f"/am/v1/teams/{team}/members/{SUB_A}",
             json={"role": "member"},
             headers=_headers(TOKEN_A),
         )
         assert resp.status_code == 409
         assert resp.json()["error"]["code"] == "LAST_OWNER"
 
-        resp = client.delete(f"/teams/{team}/members/{SUB_A}", headers=_headers(TOKEN_A))
+        resp = client.delete(f"/am/v1/teams/{team}/members/{SUB_A}", headers=_headers(TOKEN_A))
         assert resp.status_code == 409
         assert resp.json()["error"]["code"] == "LAST_OWNER"
     finally:
@@ -181,15 +182,15 @@ def test_non_member_target_gets_member_not_found(
         team = _unique_team()
         _seed_team(engine, team, [(SUB_A, "owner")])
 
-        resp = client.post(
-            f"/teams/{team}/members/{SUB_B}/role",
+        resp = client.patch(
+            f"/am/v1/teams/{team}/members/{SUB_B}",
             json={"role": "owner"},
             headers=_headers(TOKEN_A),
         )
         assert resp.status_code == 404
         assert _closed(resp)["details"] == {"object": "member"}
 
-        resp = client.delete(f"/teams/{team}/members/{SUB_B}", headers=_headers(TOKEN_A))
+        resp = client.delete(f"/am/v1/teams/{team}/members/{SUB_B}", headers=_headers(TOKEN_A))
         assert resp.status_code == 404
         assert _closed(resp)["details"] == {"object": "member"}
     finally:
@@ -205,14 +206,14 @@ def test_bad_role_value_returns_400(client: TestClient, engine: Any) -> None:
         _seed_team(engine, team, [(SUB_A, "owner")])
 
         resp = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_B, "role": "admin"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_B, "role": "admin"},
             headers=_headers(TOKEN_A),
         )
         assert resp.status_code == 400
 
-        resp = client.post(
-            f"/teams/{team}/members/{SUB_A}/role",
+        resp = client.patch(
+            f"/am/v1/teams/{team}/members/{SUB_A}",
             json={"role": "admin"},
             headers=_headers(TOKEN_A),
         )
@@ -227,7 +228,7 @@ def test_unaccepted_invite_grants_no_team_key(
     monkeypatch: pytest.MonkeyPatch, engine: Any
 ) -> None:
     """The 0005 mint-time backstop end-to-end: before accept the invitee's
-    /provision-key?team= is the same 404 as an unknown team; after accept it
+    POST /am/v1/keys pinned to the team is the same 404 as an unknown team; after accept it
     mints a resolvable team key."""
     # Restore the real keymint/app seam for this integration test.
     monkeypatch.undo()
@@ -237,31 +238,30 @@ def test_unaccepted_invite_grants_no_team_key(
     team: str | None = None
     key_id: str | None = None
     try:
-        resp = client.post("/teams", json={}, headers=_headers(TOKEN_A))
-        assert resp.status_code == 200
-        team = resp.json()["team"]
+        resp = client.post("/am/v1/teams", json={"name": "QA"}, headers=_headers(TOKEN_A))
+        assert resp.status_code == 201
+        team = resp.json()["team_id"]
 
         resp = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_B, "role": "member"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_B, "role": "member"},
             headers=_headers(TOKEN_A),
         )
         invite_id = resp.json()["invite_id"]
 
         # Not a member yet: the mint refusal is the closed team-not-found 404.
-        resp = client.post("/provision-key", json={"team": team}, headers=_headers(TOKEN_B))
+        resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_headers(TOKEN_B))
         assert resp.status_code == 404
         assert _closed(resp) == _NOT_FOUND_BODY
 
-        resp = client.post(f"/invites/{invite_id}/accept", headers=_headers(TOKEN_B))
+        resp = client.post(f"/am/v1/invites/{invite_id}/accept", headers=_headers(TOKEN_B))
         assert resp.status_code == 200
 
         # After accept the membership exists and the team key mints.
-        resp = client.post("/provision-key", json={"team": team}, headers=_headers(TOKEN_B))
-        assert resp.status_code == 200
+        resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_headers(TOKEN_B))
+        assert resp.status_code == 201
         body = resp.json()
-        assert body["tenant_id"] == team
-        assert body["user_id"] == SUB_B
+        assert body["pinned_workspace_id"] == team
         key_id = body["key_id"]
     finally:
         if key_id is not None:
@@ -284,17 +284,21 @@ def test_web_roster_and_retention_preserve_membership_and_owner_boundaries(clien
         owner = _headers(TOKEN_A)
         member = _headers(TOKEN_B)
         outsider = _headers(TOKEN_C)
-        roster = client.get(f"/teams/{team}/members", headers=member)
+        roster = client.get(f"/am/v1/teams/{team}/members", headers=member)
         assert roster.status_code == 200
         assert {row["user_id"] for row in roster.json()["members"]} == {SUB_A, SUB_B}
-        assert client.get(f"/teams/{team}/members", headers=outsider).status_code == 404
-        assert client.get(f"/teams/{team}/retention", headers=outsider).status_code == 404
-        assert client.post(f"/teams/{team}/retention", headers=member, json={"days": 30}).status_code == 403
-        changed = client.post(f"/teams/{team}/retention", headers=owner,
-                             json={"days": 30, "actor": SUB_C})
+        assert client.get(f"/am/v1/teams/{team}/members", headers=outsider).status_code == 404
+        assert client.get(f"/am/v1/teams/{team}/retention", headers=outsider).status_code == 404
+        assert client.put(f"/am/v1/teams/{team}/retention", headers=member,
+                          json={"retention_days": 30}).status_code == 403
+        changed = client.put(f"/am/v1/teams/{team}/retention", headers=owner,
+                             json={"retention_days": 30, "actor": SUB_C})
         assert changed.status_code == 200
-        assert changed.json()["set_by"] == SUB_A
-        policy = client.get(f"/teams/{team}/retention", headers=member)
+        with engine.connect() as conn:  # a body "actor" is ignored: the caller is recorded
+            set_by = conn.execute(sa.text("SELECT set_by FROM agents_memory.team_policies WHERE tenant = :t"),
+                                  {"t": team}).scalar_one()
+        assert set_by == SUB_A
+        policy = client.get(f"/am/v1/teams/{team}/retention", headers=member)
         assert policy.status_code == 200
         assert policy.json()["retention_days"] == 30
     finally:

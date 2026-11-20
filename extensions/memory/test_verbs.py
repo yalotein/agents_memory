@@ -16,13 +16,9 @@ def test_tool_order_matches_tools_list():
     assert names == list(TOOL_ORDER) and len(names) == 26
 
 
-def test_every_alias_is_registered_but_hidden():
-    from extensions.memory.verbs import ALIASES
-
+def test_only_canonical_tools_are_registered():
     mcp = build_server(repo=object())
-    registered = [t.name for t in mcp._tool_manager.list_tools()]
-    assert sorted(registered) == sorted([*TOOL_ORDER, *ALIASES])
-    assert ALIASES["index_projection_stats"] == "am admin index-stats"
+    assert sorted(t.name for t in mcp._tool_manager.list_tools()) == sorted(TOOL_ORDER)
 
 
 def test_every_verb_has_cli_path():
@@ -37,12 +33,13 @@ def test_aliases_unique():
 
 def test_by_mcp_resolves_known_and_rejects_unknown():
     assert by_mcp("record_finding").id == "findings.record"
-    try:
-        by_mcp("nope")
-    except KeyError:
-        pass
-    else:
-        raise AssertionError("unknown MCP name resolved")
+    for name in ("nope", "list_my_teams", "index_projection_stats"):  # retired names are unknown
+        try:
+            by_mcp(name)
+        except KeyError:
+            pass
+        else:
+            raise AssertionError(f"{name} resolved")
 
 
 def test_arg_specs_follow_live_schema():

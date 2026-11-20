@@ -192,7 +192,7 @@ def test_create_ragflow_unreachable_writes_nothing(conn, repo, team):
     _user, team_key, _ = _member(conn, team)
     idx = _RecIndex({team: "ds-team"}, exists=None)
     res = _tools(repo, idx)["create_annotation"](document_id="doc-1", body="x", api_key=team_key)
-    assert res["degraded"] is True and "ragflow_unavailable" in res["reason"], res
+    assert res["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE" and "reason" not in res, res
     assert _count(conn, team) == 0
 
 

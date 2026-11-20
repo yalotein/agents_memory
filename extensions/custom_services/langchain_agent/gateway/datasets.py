@@ -99,10 +99,10 @@ async def prepare_dataset(state, lender: str | None, credential: str, workspace_
             raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "dataset"}) from exc
         raise
     opened = corpus.get("dataset_id")
-    if corpus.get("degraded") or corpus.get("warnings") or not opened:
-        reason = corpus.get("reason", "")
-        known = ("ragflow_not_configured", "ragflow_dataset_unavailable")
+    if corpus.get("warnings") or not opened:
+        codes = {w.get("code") for w in corpus.get("warnings", ())}
+        known = {"RAGFLOW_UNCONFIGURED": "ragflow_not_configured", "DATASET_UNAVAILABLE": "ragflow_dataset_unavailable"}
         # The operator-facing reason travels in details; the UI shows only catalog text.
-        reason = next((k for k in known if k in reason), "dataset_prepare_failed")
+        reason = next((r for code, r in known.items() if code in codes), "dataset_prepare_failed")
         raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": reason})
     return opened

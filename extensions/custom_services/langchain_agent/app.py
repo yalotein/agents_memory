@@ -42,10 +42,8 @@ the OpenAPI ``bearerAuth`` scheme. Routes live in route modules:
   :mod:`.app_routes_teams` (teams, members, transfer, retention),
   :mod:`.app_routes_datasets` (``/workspaces/{id}/datasets*``),
   :mod:`.app_routes_invites`, :mod:`.app_routes_agent` (``/agent/messages``) and
-  :mod:`.a2a_web` (``/a2a/peers*``); every route declares ``x-am-credentials``;
-* :mod:`.app_aliases` — the deprecated root aliases (``/login``, ``/tenant``,
-  ``/provision-key``, ``/keys*``, ``/memory/tools*``, ``/prompt-templates*``,
-  ``/teams*``, ``/invites*``, ``/agent``, ``/a2a/*``).
+  :mod:`.a2a_web` (``/a2a/peers*``); every route declares ``x-am-credentials``.
+  The 0.2 root aliases were removed in 0.3.0.
 """
 
 from __future__ import annotations
@@ -278,7 +276,6 @@ def create_app() -> FastAPI:
 
     from . import (
         a2a_web,
-        app_aliases,
         app_routes_agent,
         app_routes_auth,
         app_routes_datasets,
@@ -312,9 +309,6 @@ def create_app() -> FastAPI:
     for module in modules:
         v1.include_router(module)
     app.include_router(v1)
-    endpoints = {route.name: route.endpoint for module in modules for route in module.routes}
-    app.include_router(app_aliases.create_alias_router(endpoints))
-    app_aliases.add_deprecation_headers(app)
     _add_bearer_auth(app)
 
     return app

@@ -13,7 +13,6 @@ from .server_auth import (
     _index_purge_result,
     _ns_scope,
     _sanitize_tags,
-    register_alias,
 )
 
 if TYPE_CHECKING:
@@ -105,27 +104,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         return deps.guard(_work, workspace_id)
 
-    def recall(
-        query: str | None = None,
-        namespace: str = "default",
-        thread_id: str = "default",
-        kind: Kind | None = None,
-        top_k: int = 10,
-        since: str | None = None,
-        until: str | None = None,
-        cross_scope: bool = False,
-        workspace_id: str | None = None,
-    ) -> dict[str, Any]:
-        return recall_memory(namespace=namespace, thread_id=thread_id, contains=query, kind=kind,
-                             since=since, until=until, all_threads=cross_scope, limit=top_k,
-                             workspace_id=workspace_id)
-
-    def recall_latest(workspace_id: str | None = None) -> dict[str, Any]:
-        return recall_memory(workspace_id=workspace_id)
-
-    register_alias(mcp, "recall", recall)
-    register_alias(mcp, "recall_latest", recall_latest)
-
     # -- 12. forget ---------------------------------------------------------
     @mcp.tool(
         name="forget",
@@ -176,8 +154,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             },
             workspace_id=workspace_id,
         )
-
-    register_alias(mcp, "list_my_memory", list_memory_threads)
 
     # -- 15. search_memory --------------------------------------------------
     @mcp.tool(

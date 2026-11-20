@@ -108,7 +108,7 @@ def test_documents_purged_in_every_dataset(conn, team):
     t, ds_def, ds_n = team
     idx = DatasetsStubIndex({ds_def: [_d("d1", old=True)], ds_n: [_d("d2", old=True), _d("d3")]})
     s = retention.enforce_team_retention(conn, idx, team=t, actor=OWNER, dry_run=False)
-    assert (s["datasets"], s["documents"], s["corpus_purged"]) == (2, 2, 2)
+    assert (s["datasets"], s["documents"], s["failures"]) == (2, 2, 0)
     assert idx.deleted == {(ds_def, "d1"), (ds_n, "d2")}
 
 
@@ -145,7 +145,7 @@ def test_deleted_named_dataset_is_skipped(conn, team):
     t, ds_def, ds_n = team
     idx = DatasetsStubIndex({ds_def: [_d("d1", old=True)], ds_n: None})
     s = retention.enforce_team_retention(conn, idx, team=t, actor=OWNER, dry_run=False)
-    assert s["failures"] == 0 and s["corpus_purged"] == 1 and idx.deleted == {(ds_def, "d1")}
+    assert s["failures"] == 0 and s["documents"] == 1 and idx.deleted == {(ds_def, "d1")}
 
 
 def test_archived_purge_deletes_and_unbinds_named_rows(conn, archived_team):  # the job runs as the owner

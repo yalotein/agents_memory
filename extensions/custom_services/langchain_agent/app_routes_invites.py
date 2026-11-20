@@ -1,6 +1,4 @@
 """Invite routes under ``/am/v1``: create, list, revoke, accept and decline (P4-6).
-
-Root ``/teams/{t}/invites`` and ``/invites/{id}/accept|decline`` are aliases in :mod:`.app_aliases`.
 """
 
 from __future__ import annotations

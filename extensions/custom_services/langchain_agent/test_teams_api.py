@@ -59,43 +59,44 @@ def test_team_key_rejected_with_403_at_every_team_route(
     headers = {"Authorization": "Bearer sk_am_team_key"}
     invite_id = str(uuid.uuid4())
     responses = [
-        team_key_client.post("/teams", json={}, headers=headers),
+        team_key_client.post("/am/v1/teams", json={"name": "n"}, headers=headers),
         team_key_client.post(
-            f"/teams/{TEAM_KEY}/invites",
-            json={"invitee_sub": SUB_B, "role": "member"},
+            f"/am/v1/teams/{TEAM_KEY}/invites",
+            json={"user_id": SUB_B, "role": "member"},
             headers=headers,
         ),
-        team_key_client.post(f"/invites/{invite_id}/accept", headers=headers),
-        team_key_client.post(f"/invites/{invite_id}/decline", headers=headers),
-        team_key_client.post(
-            f"/teams/{TEAM_KEY}/members/{SUB_B}/role",
+        team_key_client.post(f"/am/v1/invites/{invite_id}/accept", headers=headers),
+        team_key_client.post(f"/am/v1/invites/{invite_id}/decline", headers=headers),
+        team_key_client.patch(
+            f"/am/v1/teams/{TEAM_KEY}/members/{SUB_B}",
             json={"role": "member"},
             headers=headers,
         ),
-        team_key_client.delete(f"/teams/{TEAM_KEY}/members/{SUB_B}", headers=headers),
+        team_key_client.delete(f"/am/v1/teams/{TEAM_KEY}/members/{SUB_B}", headers=headers),
     ]
     for resp in responses:
         assert resp.status_code == 403
 
-    assert team_key_client.get(f"/teams/{TEAM_KEY}/members", headers=headers).status_code == 403
-    assert team_key_client.get(f"/teams/{TEAM_KEY}/retention", headers=headers).status_code == 403
-    assert team_key_client.post(f"/teams/{TEAM_KEY}/retention", json={"days": 30}, headers=headers).status_code == 403
+    assert team_key_client.get(f"/am/v1/teams/{TEAM_KEY}/members", headers=headers).status_code == 403
+    assert team_key_client.get(f"/am/v1/teams/{TEAM_KEY}/retention", headers=headers).status_code == 403
+    assert team_key_client.put(
+        f"/am/v1/teams/{TEAM_KEY}/retention", json={"retention_days": 30}, headers=headers).status_code == 403
 
 
 def test_team_routes_require_auth(client: TestClient) -> None:
-    assert client.post("/teams", json={}).status_code == 401
-    assert client.post(f"/teams/{TEAM_KEY}/invites", json={}).status_code == 401
-    assert client.post(f"/invites/{uuid.uuid4()}/accept").status_code == 401
-    assert client.post(f"/invites/{uuid.uuid4()}/decline").status_code == 401
-    assert client.post(f"/teams/{TEAM_KEY}/members/{SUB_B}/role", json={}).status_code == 401
-    assert client.delete(f"/teams/{TEAM_KEY}/members/{SUB_B}").status_code == 401
-    assert client.get(f"/teams/{TEAM_KEY}/members").status_code == 401
-    assert client.get(f"/teams/{TEAM_KEY}/retention").status_code == 401
-    assert client.post(f"/teams/{TEAM_KEY}/retention", json={"days": 30}).status_code == 401
+    assert client.post("/am/v1/teams", json={"name": "n"}).status_code == 401
+    assert client.post(f"/am/v1/teams/{TEAM_KEY}/invites", json={"user_id": SUB_B}).status_code == 401
+    assert client.post(f"/am/v1/invites/{uuid.uuid4()}/accept").status_code == 401
+    assert client.post(f"/am/v1/invites/{uuid.uuid4()}/decline").status_code == 401
+    assert client.patch(f"/am/v1/teams/{TEAM_KEY}/members/{SUB_B}", json={"role": "member"}).status_code == 401
+    assert client.delete(f"/am/v1/teams/{TEAM_KEY}/members/{SUB_B}").status_code == 401
+    assert client.get(f"/am/v1/teams/{TEAM_KEY}/members").status_code == 401
+    assert client.get(f"/am/v1/teams/{TEAM_KEY}/retention").status_code == 401
+    assert client.put(f"/am/v1/teams/{TEAM_KEY}/retention", json={"retention_days": 30}).status_code == 401
 
 
 def test_invalid_retention_window_rejected_before_db(client: TestClient):
-    assert client.post(f"/teams/{TEAM_KEY}/retention", json={"days": 0},
+    assert client.put(f"/am/v1/teams/{TEAM_KEY}/retention", json={"retention_days": 0},
                       headers=_headers(TOKEN_A)).status_code == 400
 
 
@@ -106,43 +107,41 @@ def test_full_team_lifecycle_over_http(client: TestClient, engine: Any) -> None:
     team: str | None = None
     try:
         resp = client.post(
-            "/teams", json={"display_name": "M2 Crew"}, headers=_headers(TOKEN_A)
+            "/am/v1/teams", json={"name": "M2 Crew"}, headers=_headers(TOKEN_A)
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 201
         body = resp.json()
-        assert _TEAM_ID_RE.match(body["team"])
-        assert body["display_name"] == "M2 Crew"
+        assert _TEAM_ID_RE.match(body["team_id"])
+        assert body["name"] == "M2 Crew"
         assert body["created_by"] == SUB_A
-        team = body["team"]
+        team = body["team_id"]
 
         resp = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_B, "role": "member"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_B, "role": "member"},
             headers=_headers(TOKEN_A),
         )
-        assert resp.status_code == 200
+        assert resp.status_code == 201
         invite = resp.json()
-        assert invite["team"] == team
-        assert invite["invitee_sub"] == SUB_B
+        assert invite["team_id"] == team
+        assert invite["user_id"] == SUB_B
         assert invite["role"] == "member"
-        assert invite["invited_by"] == SUB_A
         invite_id = invite["invite_id"]
 
-        resp = client.post(f"/invites/{invite_id}/accept", headers=_headers(TOKEN_B))
+        resp = client.post(f"/am/v1/invites/{invite_id}/accept", headers=_headers(TOKEN_B))
         assert resp.status_code == 200
         assert resp.json()["status"] == "accepted"
 
-        resp = client.post(
-            f"/teams/{team}/members/{SUB_B}/role",
+        resp = client.patch(
+            f"/am/v1/teams/{team}/members/{SUB_B}",
             json={"role": "owner"},
             headers=_headers(TOKEN_A),
         )
         assert resp.status_code == 200
-        assert resp.json() == {"team": team, "user_id": SUB_B, "role": "owner"}
+        assert resp.json() == {"user_id": SUB_B, "role": "owner"}
 
-        resp = client.delete(f"/teams/{team}/members/{SUB_B}", headers=_headers(TOKEN_A))
-        assert resp.status_code == 200
-        assert resp.json() == {"removed": True}
+        resp = client.delete(f"/am/v1/teams/{team}/members/{SUB_B}", headers=_headers(TOKEN_A))
+        assert resp.status_code == 204
     finally:
         if team is not None:
             _unseed_team(engine, team)
@@ -159,13 +158,13 @@ def test_decline_over_http_writes_no_membership(
         team = _unique_team()
         _seed_team(engine, team, [(SUB_A, "owner")])
         resp = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_B, "role": "member"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_B, "role": "member"},
             headers=_headers(TOKEN_A),
         )
         invite_id = resp.json()["invite_id"]
 
-        resp = client.post(f"/invites/{invite_id}/decline", headers=_headers(TOKEN_B))
+        resp = client.post(f"/am/v1/invites/{invite_id}/decline", headers=_headers(TOKEN_B))
         assert resp.status_code == 200
         assert resp.json()["status"] == "declined"
 
@@ -194,12 +193,12 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
         team = _unique_team()
         _seed_team(engine, team, [(SUB_A, "owner")])
         resp = client.post(
-            f"/teams/{team}/invites",
-            json={"invitee_sub": SUB_B, "role": "member"},
+            f"/am/v1/teams/{team}/invites",
+            json={"user_id": SUB_B, "role": "member"},
             headers=_headers(TOKEN_A),
         )
         invite_id = resp.json()["invite_id"]
-        client.post(f"/invites/{invite_id}/accept", headers=_headers(TOKEN_B))
+        client.post(f"/am/v1/invites/{invite_id}/accept", headers=_headers(TOKEN_B))
 
         def events(action: str) -> list[Any]:
             with engine.connect() as conn:
@@ -229,8 +228,8 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
             ).one()
         assert membership.created_by == SUB_A
 
-        client.post(
-            f"/teams/{team}/members/{SUB_B}/role",
+        client.patch(
+            f"/am/v1/teams/{team}/members/{SUB_B}",
             json={"role": "owner"},
             headers=_headers(TOKEN_A),
         )
@@ -240,7 +239,7 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
         assert changes[0].role == "owner"
         assert changes[0].old_role == "member"
 
-        client.delete(f"/teams/{team}/members/{SUB_B}", headers=_headers(TOKEN_A))
+        client.delete(f"/am/v1/teams/{team}/members/{SUB_B}", headers=_headers(TOKEN_A))
         revokes = events("revoke")
         assert len(revokes) == 1
         assert revokes[0].actor_sub == SUB_A
@@ -253,7 +252,7 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
 
 
 # --------------------------------------------------------------------------- #
-# /am/v1/teams (P4-6): create, Idempotency-Key, list and the dry-run alias      #
+# /am/v1/teams (P4-6): create, Idempotency-Key and list                       #
 # --------------------------------------------------------------------------- #
 
 v1_app = _teams_api_support.v1_app
@@ -274,18 +273,3 @@ def test_create_team_201_and_idempotency_key(world) -> None:
     assert other.status_code == 201 and other.json()["team_id"] != a.json()["team_id"]
     listed = personal.get("/am/v1/teams").json()
     assert listed == {"teams": [{"team_id": a.json()["team_id"], "name": "QA", "role": "owner"}], "next_cursor": None}
-
-
-@requires_db
-def test_root_enforce_alias_is_dry_run(world) -> None:
-    from extensions.memory.test_retention import _seed_memory, _seed_policy
-
-    owner = world.client("alias-owner")
-    team = world.team(owner)
-    with world.engine.begin() as conn:  # the owner engine: seeds bypass row-level security
-        _seed_policy(conn, team=team, days=30)
-        _seed_memory(conn, tenant=team, user_id=owner.user_id, age_days=90)
-    r = owner.post(f"/teams/{team}/retention/enforce")
-    assert r.status_code == 200 and r.headers["deprecation"] == "true"
-    assert r.json()["dry_run"] is True and r.json()["memories"] == 1 and r.json()["retention_days"] == 30
-    assert r.headers["link"] == f'</am/v1/teams/{team}/retention/runs>; rel="successor-version"'

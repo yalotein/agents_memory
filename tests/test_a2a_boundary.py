@@ -228,14 +228,14 @@ def _assert_never_resolves(resp, presented: str) -> None:
 )
 def test_agent_never_accepts_a_non_sk_am_bearer(client, presented):
     resp = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {presented}"},
-        json={"message": "hello from the fleet", "session_id": "s-1"},
+        json={"message": "hello from the fleet", "thread_id": "s-1"},
     )
     _assert_never_resolves(resp, presented)
 
 
 @pytest.mark.parametrize("presented", [A2A_KEY, "sk_live_" + "cd" * 16])
-def test_tenant_never_accepts_a_non_sk_am_bearer(client, presented):
-    resp = client.get("/tenant", headers={"Authorization": f"Bearer {presented}"})
+def test_me_never_accepts_a_non_sk_am_bearer(client, presented):
+    resp = client.get("/am/v1/me", headers={"Authorization": f"Bearer {presented}"})
     _assert_never_resolves(resp, presented)

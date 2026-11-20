@@ -12,10 +12,11 @@ def test_caller_authorization_wins_over_cookie_session(entered):
 
 
 def test_cookie_key_injected_only_without_header(entered):
-    entered.client.post("/am/v1/tools/recall", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
+    entered.client.post("/am/v1/tools/recall_memory", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
     assert entered.platform_calls[-1].headers["authorization"] == f"Bearer {entered.bearer}"
+    n = len(entered.platform_calls)
     entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
-    assert "authorization" not in entered.platform_calls[-1].headers  # root aliases never get the session
+    assert len(entered.platform_calls) == n  # the 0.2 root alias is not even forwarded
 
 
 @pytest.mark.parametrize("hdrs", [{"Origin": "http://evil.test"}, {"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site"}])
@@ -28,7 +29,7 @@ def test_cross_origin_cookie_mutation_rejected(entered, hdrs):
 
 def test_cross_origin_platform_cookie_mutation_rejected(entered):
     n = len(entered.platform_calls)
-    r = entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://evil.test"})
+    r = entered.client.post("/am/v1/tools/recall_memory", json={}, headers={"Origin": "http://evil.test"})
     assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
     assert r.json()["error"]["details"] == {"reason": "cross_origin"}
     assert len(entered.platform_calls) == n
@@ -53,7 +54,7 @@ def test_workbench_language_and_leave_require_same_origin(entered):
 
 def test_cookies_are_strict(entered):
     assert "samesite=strict" in entered.entry_response.headers["set-cookie"].lower()
-    r = entered.client.post("/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"})
+    r = entered.client.put("/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"})
     assert "samesite=strict" in r.headers["set-cookie"].lower()
 
 

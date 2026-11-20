@@ -1,6 +1,6 @@
 """Team administration under ``/am/v1``: teams, members, transfer and retention (P4-6).
 
-Root ``/teams*`` aliases live in :mod:`.app_aliases`; invites in :mod:`.app_routes_invites`.
+Invites live in :mod:`.app_routes_invites`.
 Every route takes a personal credential. Owner-only handlers call :func:`require_owner` on
 the connection (and transaction) that performs the write; domain errors render through
 :mod:`.error_handlers`.

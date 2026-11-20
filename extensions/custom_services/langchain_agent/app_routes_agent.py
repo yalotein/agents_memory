@@ -1,4 +1,4 @@
-"""``POST /am/v1/agent/messages`` (the root ``/agent`` alias lives in :mod:`.app_aliases`)."""
+"""``POST /am/v1/agent/messages``."""
 
 from __future__ import annotations
 

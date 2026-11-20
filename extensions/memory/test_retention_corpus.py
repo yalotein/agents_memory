@@ -249,12 +249,8 @@ def test_enforce_purges_expired_corpus_document_and_audits(
 
     summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
-    # Summary: corpus counts alongside the unchanged memory keys.
-    assert summary["corpus_purged"] == 1
-    assert summary["corpus_failures"] == 0
-    assert summary["purged"] == 0  # no memory rows seeded
-    assert summary["index_failures"] == 0
-    assert summary["batches"] == 0
+    # Summary: one expired document purged, no memory rows seeded, no failures.
+    assert (summary["documents"], summary["memories"], summary["failures"]) == (1, 0, 0)
 
     # Index: REST delete called exactly once, for the expired document only.
     assert index.delete_calls == [(DATASET, "doc_expired")]
@@ -306,14 +302,14 @@ def test_enforce_reference_time_drives_corpus_age(conn: sa.Connection) -> None:
     index = CorpusStubIndex([uploaded])
 
     real = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
-    assert real["corpus_purged"] == 0
+    assert (real["documents"], real["failures"]) == (0, 0)
     assert [d["document_id"] for d in index.documents] == ["doc_a"]
 
     future = datetime.now(UTC) + timedelta(days=DAYS + 10)
     advanced = retention.enforce_team_retention(
         conn, index, team=team, actor=ACTOR, reference_time=future, dry_run=False
     )
-    assert advanced["corpus_purged"] == 1
+    assert (advanced["documents"], advanced["failures"]) == (1, 0)
     assert index.delete_calls == [(DATASET, "doc_a")]
     assert index.documents == []
 
@@ -340,8 +336,7 @@ def test_enforce_corpus_failure_skips_and_next_run_retries(
     )
 
     first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
-    assert first["corpus_purged"] == 1
-    assert first["corpus_failures"] == 1
+    assert (first["documents"], first["failures"]) == (2, 1)
     # The failed document survives in the store and gets no audit row.
     assert [d["document_id"] for d in index.documents] == ["doc_failing"]
     events = _audit_rows(conn, tenant=team, verb="corpus_retention_purged")
@@ -350,8 +345,7 @@ def test_enforce_corpus_failure_skips_and_next_run_retries(
     # Next run with a healthy client retries the survivor exactly once.
     healthy = CorpusStubIndex(list(index.documents))
     second = retention.enforce_team_retention(conn, healthy, team=team, actor=ACTOR, dry_run=False)
-    assert second["corpus_purged"] == 1
-    assert second["corpus_failures"] == 0
+    assert (second["documents"], second["failures"]) == (1, 0)
     assert healthy.delete_calls == [(DATASET, "doc_failing")]
     events = _audit_rows(conn, tenant=team, verb="corpus_retention_purged")
     assert sorted(e.payload["document_id"] for e in events) == ["doc_failing", "doc_ok"]
@@ -377,8 +371,7 @@ def test_enforce_corpus_document_without_create_time_is_kept(
     )
 
     # An undated document can never be shown older than the window: keep it.
-    assert summary["corpus_purged"] == 0
-    assert summary["corpus_failures"] == 0
+    assert (summary["documents"], summary["failures"]) == (0, 0)
     assert index.delete_calls == []
     assert index.documents == [undated]
 
@@ -399,8 +392,7 @@ def test_enforce_without_policy_makes_no_corpus_enumeration(
     summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     assert summary["retention_days"] is None
-    assert summary["corpus_purged"] == 0
-    assert summary["corpus_failures"] == 0
+    assert (summary["documents"], summary["failures"]) == (0, 0)
     assert index.list_calls == 0  # NO corpus enumeration without a policy
     assert index.delete_calls == []
     assert _audit_rows(conn, tenant=team, verb="corpus_retention_purged") == []
@@ -417,12 +409,11 @@ def test_enforce_immediate_rerun_adds_no_corpus_audit(
     index = CorpusStubIndex([_doc("doc_a", name="a.txt", create_time=_expired_epoch())])
 
     first = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
-    assert first["corpus_purged"] == 1
+    assert (first["documents"], first["failures"]) == (1, 0)
     assert len(index.delete_calls) == 1
 
     second = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
-    assert second["corpus_purged"] == 0
-    assert second["corpus_failures"] == 0
+    assert (second["documents"], second["failures"]) == (0, 0)
     assert len(index.delete_calls) == 1  # the store is empty: not consulted again
 
     events = _audit_rows(conn, tenant=team, verb="corpus_retention_purged")
@@ -442,8 +433,6 @@ def test_enforce_noop_index_skips_corpus_purge(conn: sa.Connection) -> None:
 
     summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
-    assert summary["index_noop"] is True
-    assert summary["corpus_purged"] == 0
-    assert summary["corpus_failures"] == 0
+    assert (summary["documents"], summary["failures"]) == (0, 0)
     assert index.list_calls == 0
     assert _audit_rows(conn, tenant=team, verb="corpus_retention_purged") == []

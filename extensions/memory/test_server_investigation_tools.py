@@ -151,7 +151,7 @@ def test_what_have_we_ruled_out_happy_path(tools, api_key):
     tools["record_ruled_out"](
         investigation_id=inv, direction="path A", reason="r1", api_key=api_key
     )
-    res = tools["what_have_we_ruled_out"](investigation_id=inv, api_key=api_key)
+    res = tools["list_ruled_out"](investigation_id=inv, api_key=api_key)
     assert not _is_error(res)
     assert res["investigation_id"] == inv
     assert [r["direction"] for r in res["ruled_out"]] == ["path A"]
@@ -170,7 +170,7 @@ def test_provenance_for_happy_path(tools, api_key):
         stance="support",
         api_key=api_key,
     )
-    res = tools["provenance_for"](investigation_id=inv, claim="claim Q", api_key=api_key)
+    res = tools["get_provenance"](investigation_id=inv, claim="claim Q", api_key=api_key)
     assert not _is_error(res)
     assert res["claim"] == "claim Q"
     assert len(res["provenance"]) == 1
@@ -202,7 +202,7 @@ def test_redact_quote_hides_quote_from_all_read_paths(tools, api_key):
     assert not _is_error(res), res
     assert res["redacted"] is True
 
-    res = tools["provenance_for"](
+    res = tools["get_provenance"](
         investigation_id=inv, claim="claim 1 is anticipated", api_key=api_key
     )
     row = res["provenance"][0]
@@ -249,7 +249,7 @@ def test_redact_quote_cross_user_is_not_found(tools, conn, api_key):
     res = tools["redact_quote"](investigation_id=inv, provenance_id=pid, api_key=other_plain)
     assert _is_error(res, "NOT_FOUND")
     # A's quote survives the cross-user attempt.
-    res = tools["provenance_for"](investigation_id=inv, claim="c", api_key=api_key)
+    res = tools["get_provenance"](investigation_id=inv, claim="c", api_key=api_key)
     assert res["provenance"][0]["quote"] == "A quote"
 
 

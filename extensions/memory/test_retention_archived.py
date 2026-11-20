@@ -95,7 +95,7 @@ def test_archived_team_purged_completely(conn: sa.Connection) -> None:
     team, index, datasets = _archived_team(conn)
     s = retention.enforce_team_retention(conn, index, team=team, actor="ops", dry_run=False)
     assert s["archived"] and s["datasets_deleted"] == 2 and s["failures"] == 0
-    assert s["memories"] == 1 and s["corpus_purged"] == 1 and s["rows_purged"] == 3
+    assert s["memories"] == 1 and s["documents"] == 1 and s["failures"] == 0 and s["rows_purged"] == 3
     assert _tenant_rows(conn, team) == 0 and scope_datasets.bound_datasets(conn, team) == {}
     assert index.deleted_datasets == datasets
     ledger = conn.execute(

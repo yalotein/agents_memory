@@ -19,7 +19,7 @@ class Verb:
     mcp: str | None
     cli_path: str | None
     positionals: tuple[str, ...] = ()  # "x?" optional, "x..." variadic
-    aliases: tuple[str, ...] = ()  # retired MCP names, hidden but callable
+    aliases: tuple[str, ...] = ()  # MCP names retired in 0.3.0; documentation data only
     destructive: bool = False
 
     @property
@@ -73,7 +73,7 @@ VERBS: tuple[Verb, ...] = (
     _v("annotations.delete", "delete_annotation", "annotations delete", "annotation_id", True),
     _v("workspaces.list", "list_workspaces", "workspaces list",
        aliases=("list_accessible_workspaces", "list_my_teams")),
-    # Operator stats left MCP; the old tool name stays as a hidden alias for one release.
+    # Operator stats left MCP in 0.2.0; its old tool name was retired in 0.3.0.
     _v("admin.index_stats", None, "admin index-stats", aliases=("index_projection_stats",)),
     _v("prompts.list", "list_prompt_templates", "prompts list"),
     _v("prompts.create", "create_prompt_template", "prompts create", "name"),
@@ -118,14 +118,12 @@ VERBS: tuple[Verb, ...] = (
 )
 
 TOOL_ORDER: tuple[str, ...] = tuple(v.mcp for v in VERBS if v.mcp)
-# Hidden MCP name -> what to use instead: the canonical tool, or the CLI command when the verb left MCP.
-ALIASES: dict[str, str] = {a: v.mcp or f"am {v.cli_path}" for v in VERBS for a in v.aliases}
 CREDENTIAL_ARGS = frozenset({"api_key", "key_alias"})
-_BY_MCP = {n: v for v in VERBS for n in (v.mcp, *v.aliases) if n}
+_BY_MCP = {v.mcp: v for v in VERBS if v.mcp}
 
 
 def by_mcp(name: str) -> Verb:
-    """Return the verb for a canonical or alias MCP name; KeyError otherwise."""
+    """Return the verb for a canonical MCP name; KeyError otherwise (retired names included)."""
     return _BY_MCP[name]
 
 

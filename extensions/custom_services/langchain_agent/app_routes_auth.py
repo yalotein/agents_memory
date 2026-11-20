@@ -1,7 +1,6 @@
 """Identity routes under ``/am/v1`` (native accounts, 0014): session, password, links, ``me``.
 
-The root ``/login``, ``/auth/password``, ``/magic-link`` and ``/tenant`` are aliases in
-:mod:`.app_aliases`. Sessions have no refresh: sign in again after 8 hours.
+Sessions have no refresh: sign in again after 8 hours.
 """
 
 from __future__ import annotations

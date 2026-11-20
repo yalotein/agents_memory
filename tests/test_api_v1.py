@@ -318,31 +318,6 @@ def test_reset_confirm_sets_password_then_session_login_works(client, account, m
 
 
 @requires_db
-def test_old_root_route_has_deprecation_header(personal):
-    r = personal.get("/keys")
-    assert r.status_code == 200 and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</am/v1/keys>; rel="successor-version"' and "tenant" in r.json()["keys"][0]
-
-
-@requires_db
-def test_root_aliases_keep_old_shapes(app, client, personal, account, team_id):
-    login = client.post("/login", json={"email": account.email, "password": account.password})
-    assert login.status_code == 200 and login.headers["deprecation"] == "true"
-    assert login.json()["refresh_token"] is None and login.json()["user"]["id"] == account.user_id
-    minted = personal.post("/provision-key", json={"team": team_id})
-    assert minted.status_code == 200 and minted.json()["tenant_id"] == team_id
-    assert minted.headers["link"] == '</am/v1/keys>; rel="successor-version"'
-    gone = personal.delete(f"/keys/{minted.json()['key_id']}")
-    assert gone.json() == {"revoked": True} and gone.headers["deprecation"] == "true"
-    tenant = personal.get("/tenant").json()
-    assert tenant["tenant_id"] == tenant["sub"] == account.user_id and tenant["provisioned"] is True
-    tools = personal.get("/memory/tools")
-    assert tools.headers["link"] == '</am/v1/tools>; rel="successor-version"' and "schema" in tools.json()["tools"][0]
-    denied = _as(app, "sk_am_not-a-key").get("/keys")
-    assert denied.status_code == 401 and denied.headers["deprecation"] == "true"
-
-
-@requires_db
 def test_keys_pagination(personal_with_three_keys):
     p1 = personal_with_three_keys.get("/am/v1/keys", params={"limit": 2}).json()
     p2 = personal_with_three_keys.get("/am/v1/keys", params={"limit": 2, "cursor": p1["next_cursor"]}).json()

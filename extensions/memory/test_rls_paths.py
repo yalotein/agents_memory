@@ -137,7 +137,7 @@ def test_retention_run_under_rls_touches_only_its_team(rls_conn):
     owner = _uid()
     team, other = _two_expired_teams(rls_conn, owner)
     summary = retention.enforce_team_retention(rls_conn, _PurgingIndex(), team=team, actor=owner, dry_run=False)
-    assert summary["memories"] == 1 and summary["purged"] == 1 and summary["failures"] == 0
+    assert summary["memories"] == 1 and summary["failures"] == 0
     with as_owner(rls_conn):
         left = dict(rls_conn.execute(sa.text(
             "SELECT tenant, count(*) FROM agents_memory.memories WHERE tenant IN (:a, :b) GROUP BY tenant"),

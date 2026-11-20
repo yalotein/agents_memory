@@ -78,11 +78,11 @@ def test_purges_annotations_of_expired_document(conn: sa.Connection) -> None:
 
     dry = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
     assert dry["dry_run"] is True and dry["documents"] == 1
-    assert dry["annotations_purged"] == 1 and dry["corpus_purged"] == 0
+    assert dry["annotations_purged"] == 1 and dry["failures"] == 0
     assert index.delete_calls == [] and len(_annotation_docs(conn, team)) == 2
 
     s = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
-    assert s["annotations_purged"] == 1 and s["documents"] == 1 and s["corpus_purged"] == 1
+    assert s["annotations_purged"] == 1 and s["documents"] == 1 and s["failures"] == 0
     assert _annotation_docs(conn, team) == ["doc-new"]
 
 

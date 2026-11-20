@@ -94,8 +94,9 @@ def test_login_navigation_returns_to_workbench_but_submission_is_platform(gatewa
     navigation = client.get("/login", follow_redirects=False)
     assert navigation.status_code == 307
     assert navigation.headers["location"] == "/workbench"
-    client.post("/login", json={"email": "example"})
+    client.post("/am/v1/auth/session", json={"email": "example"})
     assert requests[-1].url.host == "platform.test"
+    assert client.post("/login", json={"email": "example"}).status_code == 405  # the 0.2 root alias is gone
 
 
 def test_agent_navigation_and_submission_use_correct_backends(gateway):
@@ -103,7 +104,7 @@ def test_agent_navigation_and_submission_use_correct_backends(gateway):
     navigation = client.get("/agent", follow_redirects=False)
     assert navigation.status_code == 307
     assert navigation.headers["location"] == "/workbench"
-    client.post("/agent", json={"message": "question"})
+    client.post("/am/v1/agent/messages", json={"message": "question"})
     assert requests[-1].url.host == "platform.test"
     forwarded_count = len(requests)
     unauthenticated = client.get("/api/v1/datasets?page=2")
@@ -113,9 +114,9 @@ def test_agent_navigation_and_submission_use_correct_backends(gateway):
 
 def test_a2a_workbench_calls_are_routed_to_the_authenticated_platform(gateway):
     client, requests = gateway
-    client.get("/a2a/peers")
+    client.get("/am/v1/a2a/peers")
     assert requests[-1].url.host == "platform.test"
-    client.post("/a2a/call", json={"peer_id": "alpha", "action": "health_check", "params": {}})
+    client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "health_check", "params": {}})
     assert requests[-1].url.host == "platform.test"
 
 
@@ -123,14 +124,14 @@ def test_gateway_forwards_only_callers_credentials_and_preserves_cookies(gateway
     client, requests = gateway
     monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "operator-credential")
     response = client.post(
-        "/memory/tools/recall", json={}, headers={"Authorization": "Bearer caller-credential"}
+        "/am/v1/tools/recall_memory", json={}, headers={"Authorization": "Bearer caller-credential"}
     )
     assert requests[-1].headers["authorization"] == "Bearer caller-credential"
     assert response.headers.get_list("set-cookie") == [
         "first=1; HttpOnly",
         "second=2; HttpOnly",
     ]
-    client.get("/keys")
+    client.get("/am/v1/keys")
     assert "authorization" not in requests[-1].headers
 
 
@@ -204,14 +205,11 @@ def test_healthz_pings_ragflow_and_platform(gateway_factory):
     assert {("ragflow.test", "/api/v1/system/ping"), ("platform.test", "/ready")} <= paths
 
 
-def test_put_language_sets_cookie_and_post_is_a_deprecated_alias(gateway):
+def test_put_language_sets_cookie(gateway):
     client, _ = gateway
     r = client.put("/workbench/language", json={"language": "zh"})
     assert r.status_code == 204 and "am_ui_language=zh" in r.headers["set-cookie"]
     assert "deprecation" not in r.headers
-    r = client.post("/workbench/language", json={"language": "en"})
-    assert r.status_code == 204 and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</workbench/language>; rel="successor-version"'
     r = client.put("/workbench/language", json={"language": "ja"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
 

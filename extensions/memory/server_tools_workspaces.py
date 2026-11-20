@@ -1,4 +1,4 @@
-"""MCP tools 22-26: workspace discovery and prompt templates (plus the index-stats alias)."""
+"""MCP tools 22-26: workspace discovery and prompt templates."""
 
 from __future__ import annotations
 
@@ -7,11 +7,7 @@ from typing import TYPE_CHECKING, Any
 from extensions.auth.apikey import Identity
 
 from . import prompt_templates
-from .server_auth import (
-    SCOPE_SENTENCE,
-    ToolDeps,
-    register_alias,
-)
+from .server_auth import SCOPE_SENTENCE, ToolDeps
 from .teams import list_teams_for_user
 
 if TYPE_CHECKING:
@@ -74,29 +70,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             return {"current_workspace_id": ident.tenant, "workspaces": workspaces}
 
         return deps.guard(_work, scoped=False)
-
-    def list_my_teams() -> dict[str, Any]:
-        out = list_workspaces()
-        if "error" in out:
-            return out
-        teams = [{"team_id": w["workspace_id"], "workspace_id": w["workspace_id"],
-                  "display_name": w["name"], "role": w["role"]}
-                 for w in out["workspaces"] if w["kind"] == "team"]
-        return {"teams": teams, **({"warnings": out["warnings"]} if "warnings" in out else {})}
-
-    register_alias(mcp, "list_accessible_workspaces", list_workspaces)
-    register_alias(mcp, "list_my_teams", list_my_teams)
-
-    # Operator stats left MCP (`am admin index-stats`); the old name answers for one release.
-    def index_projection_stats(
-    ) -> dict[str, Any]:
-        # The identity gates ACCESS; the counters are process-global backpressure state.
-        return deps.guard(
-            lambda ident: deps.repo.index_projection_stats(),
-            scoped=False,
-        )
-
-    register_alias(mcp, "index_projection_stats", index_projection_stats)
 
     # -- 23-26. prompt template library ------------------------------------
     @mcp.tool(

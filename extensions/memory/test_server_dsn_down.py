@@ -57,8 +57,8 @@ def _wellformed_key() -> str:
             investigation_id="i", claim="c", source="S", quote="q", stance="support", api_key=k
         ),
         lambda t, k: t["recall_investigation"](investigation_id="i", api_key=k),
-        lambda t, k: t["what_have_we_ruled_out"](investigation_id="i", api_key=k),
-        lambda t, k: t["provenance_for"](investigation_id="i", claim="c", api_key=k),
+        lambda t, k: t["list_ruled_out"](investigation_id="i", api_key=k),
+        lambda t, k: t["get_provenance"](investigation_id="i", claim="c", api_key=k),
     ],
     ids=[
         "start_investigation",
@@ -96,7 +96,7 @@ def test_dsn_down_search_corpus_fails_closed_not_canned(dead_tools):
     STORE_UNAVAILABLE envelope, never leak mock results to an
     unauthenticated caller.
     """
-    res = dead_tools["search_corpus"](query="flange", top_k=3, api_key=_wellformed_key())
+    res = dead_tools["search_documents"](query="flange", top_k=3, api_key=_wellformed_key())
     assert isinstance(res, dict)
     assert _is_error(res, "STORE_UNAVAILABLE"), res
     assert "results" not in res and "mock" not in res

@@ -31,7 +31,7 @@ _NOT_FOUND_BODY = {  # the closed team-not-found envelope, minus its per-request
     "code": "WORKSPACE_NOT_AVAILABLE",
     "message": "This workspace is not available to this credential.",
     "message_zh": "此凭据无法访问该空间。",
-    "details": {"legacy_code": "TEAM_NOT_FOUND"},
+    "details": {},
 }
 
 

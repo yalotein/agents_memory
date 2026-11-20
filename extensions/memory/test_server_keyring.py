@@ -322,7 +322,7 @@ def test_alias_used_when_env_key_unset(tools, api_key, tmp_path, monkeypatch):
 
     res = tools["remember"](text="via alias")
     assert not _is_error(res), res
-    res = tools["recall"](namespace="default", thread_id="default")
+    res = tools["recall_memory"](namespace="default", thread_id="default")
     assert [m["content"] for m in res["memories"]] == ["via alias"]
 
 
@@ -342,7 +342,7 @@ def test_unknown_alias_returns_closed_not_found_envelope(
 def test_alias_without_keyring_env_is_validation_error(monkeypatch):
     monkeypatch.delenv(KEYRING_PATH_ENV, raising=False)
     _use_alias(monkeypatch, "alice")
-    res = _tool_fns(build_server(repo=_FakeRepo()))["recall_latest"]()
+    res = _tool_fns(build_server(repo=_FakeRepo()))["recall_memory"]()
     assert _is_error(res, "VALIDATION_ERROR")
 
 
@@ -407,7 +407,7 @@ def test_team_key_alias_works_end_to_end(tools, conn, tmp_path, monkeypatch):
     assert not _is_error(res), res
     assert res["tenant"] == team
 
-    res = tools["recall"](namespace="team-ns", thread_id="t1")
+    res = tools["recall_memory"](namespace="team-ns", thread_id="t1")
     assert not _is_error(res), res
     assert [m["content"] for m in res["memories"]] == ["team note via alias"]
 

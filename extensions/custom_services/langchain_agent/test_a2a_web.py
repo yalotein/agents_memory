@@ -55,7 +55,7 @@ def client(monkeypatch):
 
 
 def test_peer_catalog_is_principal_scoped_and_never_returns_credentials(client):
-    response = client.get("/a2a/peers")
+    response = client.get("/am/v1/a2a/peers")
     assert response.status_code == 200
     assert response.json() == {
         "peers": [{"id": "alpha", "name": "Alpha", "allowed_actions": ["health_check", "ask_peer"]}]
@@ -71,8 +71,8 @@ def test_peer_catalog_hides_peers_from_other_tenants(monkeypatch, client):
         CanonicalPrincipal("other-user", "other-tenant", "other-user", "api_key"),
         {"sub": "other-user"},
     )
-    assert client.get("/a2a/peers").json() == {"peers": []}
-    assert client.get("/a2a/peers/alpha/skills").status_code == 404
+    assert client.get("/am/v1/a2a/peers").json() == {"peers": []}
+    assert client.get("/am/v1/a2a/peers/alpha/skills").status_code == 404
 
 
 def test_skill_list_is_fetched_from_peer_and_exposes_only_skill_contract(client, monkeypatch):
@@ -84,7 +84,7 @@ def test_skill_list_is_fetched_from_peer_and_exposes_only_skill_contract(client,
         )
 
     monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
-    response = client.get("/a2a/peers/alpha/skills")
+    response = client.get("/am/v1/a2a/peers/alpha/skills")
     assert response.status_code == 200
     assert response.json()["skills"] == [{"name": "health_check", "description": "health", "parameters": {}}]
     assert "must-not-leak" not in response.text
@@ -112,7 +112,7 @@ def test_successful_call_returns_correlated_peer_chain_without_server_key(client
 
     monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
     params = {"target": "agent_beta", "action": "health_check"}
-    response = client.post("/a2a/call", json={"peer_id": "alpha", "action": "ask_peer", "params": params})
+    response = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "ask_peer", "params": params})
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "success"
@@ -125,23 +125,18 @@ def test_successful_call_returns_correlated_peer_chain_without_server_key(client
     assert "secret-peer-key" not in response.text
 
 
-@pytest.mark.parametrize(
-    ("peer_status", "error_code"),
-    [(401, "peer_auth_denied"), (403, "peer_acl_denied")],
-)
-def test_peer_wrong_key_and_acl_denials_are_visible_and_traceable(client, monkeypatch, peer_status, error_code):
+@pytest.mark.parametrize("peer_status", [401, 403])
+def test_peer_wrong_key_and_acl_denials_are_visible_and_traceable(client, monkeypatch, peer_status):
     async def send(self, request, **kwargs):
         return httpx.Response(peer_status, json={"detail": "credential/ACL rejected"}, request=request)
 
     monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
-    response = client.post("/a2a/call", json={"peer_id": "alpha", "action": "health_check", "params": {}})
-    body = response.json()
-    assert response.status_code == 200
-    assert body["status"] == "failed"
-    assert body["error_code"] == error_code
-    assert body["peer_http_status"] == peer_status
-    assert body["trace_id"]
-    assert body["call_chain"]
+    response = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "health_check", "params": {}})
+    error = response.json()["error"]
+    assert response.status_code == 403 and error["code"] == "PEER_ACL_DENIED"
+    assert error["details"]["peer_http_status"] == peer_status
+    assert error["details"]["trace_id"]
+    assert error["details"]["call_chain"]
     assert "credential/ACL rejected" not in response.text
 
 
@@ -154,18 +149,18 @@ def test_local_action_acl_rejects_before_peer_call(client, monkeypatch):
         return httpx.Response(200, json={})
 
     monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
-    response = client.post("/a2a/call", json={"peer_id": "alpha", "action": "ask_opinion", "params": {}})
+    response = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "ask_opinion", "params": {}})
     assert response.status_code == 403
     assert called is False
 
 
 def test_call_rejects_oversized_params_and_invalid_peer_url(client, monkeypatch):
-    response = client.post("/a2a/call", json={"peer_id": "alpha", "action": "health_check", "params": {"x": "a" * 17000}})
+    response = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "health_check", "params": {"x": "a" * 17000}})
     assert response.status_code == 413
 
     for base_url in ("http://peer.example.com", "http://[::1"):
         monkeypatch.setenv("A2A_WEB_PEERS_JSON", json.dumps([_peer(base_url=base_url)]))
-        response = client.get("/a2a/peers")
+        response = client.get("/am/v1/a2a/peers")
         assert response.status_code == 502 and response.json()["error"]["code"] == "PEER_UNAVAILABLE"
 
 
@@ -220,12 +215,6 @@ def test_peer_trace_mismatch_is_502(client, mismatching_peer):
 def test_peer_skills_unreachable_is_502(client, unreachable_peer):
     r = client.get("/am/v1/a2a/peers/beta/skills")
     assert r.status_code == 502 and r.json()["error"]["code"] == "PEER_UNAVAILABLE"
-
-
-def test_root_call_alias_keeps_200_body(client, unreachable_peer):
-    r = client.post("/a2a/call", json={"peer_id": "beta", "action": "echo", "params": {}})
-    assert r.status_code == 200 and r.json()["error_code"] == "peer_unavailable" and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</am/v1/a2a/peers/beta/calls>; rel="successor-version"'
 
 
 def test_v1_peer_catalog(client):

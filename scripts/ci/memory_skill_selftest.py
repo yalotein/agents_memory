@@ -64,10 +64,10 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             )
 
         obj = await _call_step(
-            steps, "list-my-teams", session, "list_my_teams", {}
+            steps, "list-my-teams", session, "list_workspaces", {}
         )
         if obj is not None:
-            rows = obj.get("teams") or []
+            rows = [w for w in obj.get("workspaces") or [] if w.get("kind") == "team"]
             _record(
                 steps,
                 "list-my-teams",
@@ -137,7 +137,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             {
                 **args,
                 "claim": SELFTEST_CLAIM,
-                "source": "Y19-manual",
+                "source_ref": "Y19-manual",
                 "quote": SELFTEST_QUOTE,
                 "stance": "support",
                 "locator": {"page": 12},
@@ -215,7 +215,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             steps,
             "provenance",
             session,
-            "provenance_for",
+            "get_provenance",
             {**base, "claim": SELFTEST_CLAIM},
         )
         rows = (obj or {}).get("provenance") or []
@@ -248,7 +248,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             steps,
             "provenance-after-redact",
             session,
-            "provenance_for",
+            "get_provenance",
             {**base, "claim": SELFTEST_CLAIM},
         )
         rows = (obj or {}).get("provenance") or []
@@ -264,7 +264,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             steps,
             "ruled-out",
             session,
-            "what_have_we_ruled_out",
+            "list_ruled_out",
             dict(base),
         )
         rows = (obj or {}).get("ruled_out") or []
@@ -303,7 +303,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             "thread_id": SELFTEST_NOTE_THREAD,
         }
 
-        obj = await _call_step(steps, "recall-memories", session, "recall", dict(note_scope))
+        obj = await _call_step(steps, "recall-memories", session, "recall_memory", dict(note_scope))
         rows = (obj or {}).get("memories") or []
         _record(
             steps,
@@ -318,8 +318,8 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             steps,
             "recall-cross-scope",
             session,
-            "recall",
-            {**note_scope, "cross_scope": True, "query": "pytest"},
+            "recall_memory",
+            {**note_scope, "all_threads": True, "contains": "pytest"},
         )
         rows = (obj or {}).get("memories") or []
         _record(
@@ -332,7 +332,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
         )
 
         obj = await _call_step(
-            steps, "list-my-memory", session, "list_my_memory", {}
+            steps, "list-my-memory", session, "list_memory_threads", {}
         )
         rows = (obj or {}).get("summaries") or []
         mine = next((r for r in rows if r.get("namespace") == SELFTEST_NOTE_NS), None)
@@ -346,7 +346,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
         )
 
         obj = await _call_step(
-            steps, "recall-latest", session, "recall_latest", {}
+            steps, "recall-latest", session, "recall_memory", {}
         )
         if obj is not None:
             latest_rows = obj.get("memories") or []
@@ -375,7 +375,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             steps,
             "search-corpus",
             session,
-            "search_corpus",
+            "search_documents",
             {"query": "coupling"},
         )
         if obj is not None:
@@ -387,7 +387,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             "forget",
             session,
             "forget",
-            {**note_scope, "memory_id": memory_id or ""},
+            {"memory_id": memory_id or ""},
         )
         if obj is not None:
             _record(
@@ -397,7 +397,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
                 f"status={obj.get('status')!r}",
             )
 
-        obj = await _call_step(steps, "recall-after-forget", session, "recall", dict(note_scope))
+        obj = await _call_step(steps, "recall-after-forget", session, "recall_memory", dict(note_scope))
         rows = (obj or {}).get("memories") or []
         _record(
             steps,

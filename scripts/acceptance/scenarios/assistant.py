@@ -216,7 +216,7 @@ def _ragflow_down_leg(ctx: Ctx, env: Mapping[str, str], keys: Mapping[str, str],
     # The team dataset is bound by the seeded note; confirm it through the live RAGFlow first:
     # without a binding the outage reads as DATASET_UNAVAILABLE.
     bound = surfaces.rpc(ctx, live_url, keys["member"], "list_documents", {"workspace_id": team})
-    if personas._ok("bind team dataset", bound, 200).get("degraded"):
+    if personas._ok("bind team dataset", bound, 200).get("warnings"):  # a degraded answer warns (0.3.0)
         raise personas.SetupFailed("bind team dataset: degraded")
     closed = f"http://127.0.0.1:{stack.free_port()}"  # nothing listens: a real closed port
     with _platform(ctx, env, {"AGENTS_MEMORY_AGENT_MODE": "llm", "RAGFLOW_BASE_URL": closed}, llm=True) as url:

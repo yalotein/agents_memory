@@ -121,11 +121,7 @@ def test_switch_reuses_the_sealed_credential_and_rotates_the_cookie(entered):
 
 
 @requires_db
-def test_delete_is_204_and_post_alias_is_deprecated(entered):
-    r = entered.client.post("/workbench/session", json={"workspace_id": "team_a"},
-                            headers={"X-AM-Workbench": "1", **SO})
-    assert r.status_code == 200 and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</workbench/session>; rel="successor-version"'
+def test_delete_is_204(entered):
     bad = entered.client.put("/workbench/session", content="{}", headers={"Content-Type": "text/plain", **SO})
     assert bad.status_code == 415
     assert entered.client.delete("/workbench/session", headers=SO).status_code == 204

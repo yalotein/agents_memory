@@ -134,19 +134,19 @@ def rate_limited_client(monkeypatch):
 
 @requires_db
 def test_validation_is_400_with_fields_and_no_values(client, account):
-    r = client.post("/teams", json={"display_name": {"k": "SECRET-123"}}, headers=account.headers)
+    r = client.post("/am/v1/teams", json={"name": {"k": "SECRET-123"}}, headers=account.headers)
     assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert r.json()["error"]["details"]["fields"][0]["field"] == "display_name" and "SECRET-123" not in r.text
+    assert r.json()["error"]["details"]["fields"][0]["field"] == "name" and "SECRET-123" not in r.text
 
 
 @requires_db
 def test_wrong_password_is_401_invalid_credentials(client, account):
-    r = client.post("/login", json={"email": account.email, "password": "wrong-password-1"})
+    r = client.post("/am/v1/auth/session", json={"email": account.email, "password": "wrong-password-1"})
     assert r.status_code == 401 and r.json()["error"]["code"] == "INVALID_CREDENTIALS" and account.email not in r.text
 
 
 def test_zh_accept_language_401(client):
-    r = client.get("/teams/team_x/members", headers={"Accept-Language": "zh"})
+    r = client.get("/am/v1/teams/team_x/members", headers={"Accept-Language": "zh"})
     body = r.json()["error"]
     assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
     assert body["message"] == body["message_zh"] == "需要登录，或访问密钥无效。"
@@ -157,7 +157,7 @@ def test_rate_limited_code(rate_limited_client):  # ip limit 1/min
     rate_limited_client.get("/health")
     r = rate_limited_client.get("/health")
     assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
-    assert r.json()["error"]["details"]["legacy_code"] == "RATE_LIMIT_EXCEEDED"
+    assert "legacy_code" not in r.json()["error"]["details"]
     assert r.json()["error"]["request_id"] == r.headers["x-request-id"]
 
 

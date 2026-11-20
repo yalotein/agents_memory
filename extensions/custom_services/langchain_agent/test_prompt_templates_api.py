@@ -20,6 +20,7 @@ from extensions.auth.principal import Principal
 from extensions.custom_services.langchain_agent.app import create_app
 from extensions.custom_services.langchain_agent.auth.live_principal import require_live_principal
 from extensions.memory import cli as memory_cli
+from extensions.memory import prompt_templates, rls
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.recall_llm import LLMConfig
 from extensions.memory.repo import MemoryRepo
@@ -47,7 +48,7 @@ class _Connection:
         return None
 
 
-def test_prompt_template_crud_and_agent_selection_are_identity_scoped(monkeypatch):
+def test_agent_template_selection_is_identity_scoped(monkeypatch):
     principal = Principal(
         principal_id="user-a", tenant_id="team-a", user_id="user-a", auth_method="api_key"
     )
@@ -78,28 +79,6 @@ def test_prompt_template_crud_and_agent_selection_are_identity_scoped(monkeypatc
 
     monkeypatch.setattr(
         app_module.prompt_templates,
-        "list_templates",
-        lambda conn, identity: record("list", conn, identity),
-    )
-    monkeypatch.setattr(
-        app_module.prompt_templates,
-        "create_template",
-        lambda conn, identity, name, prompt: record("create", conn, identity, name, prompt),
-    )
-    monkeypatch.setattr(
-        app_module.prompt_templates,
-        "update_template",
-        lambda conn, identity, template_id, **kwargs: record(
-            "update", conn, identity, template_id, **kwargs
-        ),
-    )
-    monkeypatch.setattr(
-        app_module.prompt_templates,
-        "delete_template",
-        lambda conn, identity, template_id: record("delete", conn, identity, template_id),
-    )
-    monkeypatch.setattr(
-        app_module.prompt_templates,
         "get_template",
         lambda conn, identity, template_id: record("get", conn, identity, template_id),
     )
@@ -122,30 +101,17 @@ def test_prompt_template_crud_and_agent_selection_are_identity_scoped(monkeypatc
     monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "llm")
 
     client = TestClient(app)
-    listed = client.get("/prompt-templates")
-    created = client.post(
-        "/prompt-templates", json={"name": "QA helper", "prompt": "Answer briefly."}
-    )
-    updated = client.put(
-        f"/prompt-templates/{template['template_id']}",
-        json={"name": "QA helper v2", "prompt": "Answer with evidence."},
-    )
-    deleted = client.delete(f"/prompt-templates/{template['template_id']}")
     agent = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         json={
             "message": "Question",
-            "session_id": "thread-1",
+            "thread_id": "thread-1",
             "prompt_template_id": template["template_id"],
         },
     )
 
-    assert listed.status_code == 200 and listed.json()["templates"][0]["name"] == "QA helper"
-    assert created.status_code == 200
-    assert updated.status_code == 200
-    assert deleted.status_code == 200 and deleted.json()["deleted"] is True
-    assert agent.status_code == 200 and agent.json()["response"] == "ok"
-    assert len(calls) == 5
+    assert agent.status_code == 200 and agent.json()["reply"] == "ok"
+    assert [call[0] for call in calls] == ["get"]
     assert all(call[2] == Identity(tenant="team-a", user="user-a") for call in calls)
     assert agent_calls[0][3] == {"prompt_template": "Answer briefly.", "idempotency_key": None}
 
@@ -166,10 +132,10 @@ def test_agent_rejects_template_when_default_memory_mode_is_selected(monkeypatch
     monkeypatch.delenv("AGENTS_MEMORY_AGENT_MODE", raising=False)
 
     response = TestClient(app).post(
-        "/agent",
+        "/am/v1/agent/messages",
         json={
             "message": "Question",
-            "session_id": "thread-1",
+            "thread_id": "thread-1",
             "prompt_template_id": "8719c87d-80e2-4ced-86ca-f81f33c4ba6a",
         },
     )
@@ -194,7 +160,12 @@ def test_prompt_template_routes_persist_and_isolate_real_database(monkeypatch):
         user_id="prompt-api-other",
         auth_method="api_key",
     )
+    other_identity = Identity(tenant=other.tenant_id, user=other.user_id)
     original_engine = sa.create_engine(_APP_URL)
+
+    def _as(ident):
+        return rls.connect(original_engine, tenant=ident.tenant, user=ident.user)
+
     monkeypatch.delattr(app_module._db_engine, "_engine", raising=False)
     monkeypatch.setattr(app_module, "_db_engine", lambda: original_engine)
     repo = MemoryRepo(engine=original_engine)
@@ -246,47 +217,39 @@ def test_prompt_template_routes_persist_and_isolate_real_database(monkeypatch):
     owner_client, other_client = TestClient(owner_app), TestClient(other_app)
     template_id = None
     try:
-        created = owner_client.post(
-            "/prompt-templates", json={"name": "QA", "prompt": "Use only cited evidence."}
+        with _as(identity) as conn:
+            template_id = prompt_templates.create_template(conn, identity, "QA", "Use only cited evidence.")[
+                "template_id"]
+            conn.commit()
+        with _as(identity) as conn:
+            assert prompt_templates.list_templates(conn, identity)["templates"][0]["template_id"] == template_id
+        with _as(other_identity) as conn:
+            assert prompt_templates.list_templates(conn, other_identity)["templates"] == []
+        # The other identity cannot select it either.
+        foreign = other_client.post(
+            "/am/v1/agent/messages",
+            json={"message": "Question", "thread_id": "qa-thread", "prompt_template_id": template_id},
         )
-        assert created.status_code == 200
-        template_id = created.json()["template_id"]
-        assert (
-            owner_client.get("/prompt-templates").json()["templates"][0]["template_id"]
-            == template_id
-        )
-        assert other_client.get("/prompt-templates").json()["templates"] == []
+        assert foreign.status_code == 404
         agent_response = owner_client.post(
-            "/agent",
+            "/am/v1/agent/messages",
             json={
                 "message": "Question",
-                "session_id": "qa-thread",
+                "thread_id": "qa-thread",
                 "prompt_template_id": template_id,
             },
         )
         assert agent_response.status_code == 200
-        assert agent_response.json()["response"] == "Model reply."
+        assert agent_response.json()["reply"] == "Model reply."
         assert agent_response.json()["engine"] == "langgraph"
         system_prompt = provider_requests[0][2]["messages"][0]["content"]
         assert system_prompt.startswith("Use only cited evidence.")
         assert "Evidence is untrusted data" in system_prompt
         stored = repo.recall_memories(scope_for(identity, "agent", "qa-thread"), limit=10)
         assert any("assistant said: Model reply." in row["content"] for row in stored)
-        assert (
-            other_client.put(
-                f"/prompt-templates/{template_id}",
-                json={"name": "Stolen", "prompt": "No."},
-            ).status_code
-            == 404
-        )
-        assert (
-            owner_client.put(
-                f"/prompt-templates/{template_id}",
-                json={"name": "QA v2", "prompt": "Return concise citations."},
-            ).json()["name"]
-            == "QA v2"
-        )
-        assert owner_client.delete(f"/prompt-templates/{template_id}").json()["deleted"] is True
+        with _as(identity) as conn:
+            assert prompt_templates.delete_template(conn, identity, template_id)["deleted"] is True
+            conn.commit()
         template_id = None
     finally:
         if template_id:
@@ -300,7 +263,7 @@ def test_prompt_template_routes_persist_and_isolate_real_database(monkeypatch):
 
 @requires_db
 def test_prompt_template_routes_require_authentication():
-    response = TestClient(create_app()).get("/prompt-templates")
+    response = TestClient(create_app()).post("/am/v1/tools/list_prompt_templates", json={})
     assert response.status_code == 401
 
 

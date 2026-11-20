@@ -14,7 +14,6 @@ from .server_auth import (
     _index_purge_result,
     _ns_scope,
     _scope,
-    register_alias,
 )
 
 if TYPE_CHECKING:
@@ -210,8 +209,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             workspace_id=workspace_id,
         )
 
-    register_alias(mcp, "what_have_we_ruled_out", list_ruled_out)
-
     # -- 7. get_provenance -------------------------------------------------
     @mcp.tool(
         name="get_provenance",
@@ -237,8 +234,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             },
             workspace_id=workspace_id,
         )
-
-    register_alias(mcp, "provenance_for", get_provenance)
 
     # -- 8. redact_quote -----------------------------------------------------
     @mcp.tool(

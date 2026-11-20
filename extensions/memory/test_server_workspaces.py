@@ -82,7 +82,7 @@ def test_selected_team_write_is_visible_to_teammate(tools, conn):
         api_key=writer_personal, workspace_id=team,
     )
     assert not _is_error(res), res
-    res = tools["recall"](namespace="ws", thread_id="t1", api_key=reader_team)
+    res = tools["recall_memory"](namespace="ws", thread_id="t1", api_key=reader_team)
     assert [m["content"] for m in res["memories"]] == ["selected team note"]
 
 
@@ -96,7 +96,7 @@ def test_list_accessible_workspaces_personal_key(repo, conn):
     _seed_team(conn, team_a)
     _seed_membership(conn, team_a, user, role="owner")
     key = _seed_team_key(conn, user, user)
-    res = _ws_tools(repo, {team_a: "ds-a"})["list_accessible_workspaces"](api_key=key)
+    res = _ws_tools(repo, {team_a: "ds-a"})["list_workspaces"](api_key=key)
     assert res == {"current_workspace_id": user, "workspaces": [
         {"workspace_id": user, "name": None, "kind": "personal", "role": "owner", "dataset_id": None,
          "ragflow_status": "preparing", "is_default": True, "datasets": []},
@@ -112,7 +112,7 @@ def test_list_accessible_workspaces_team_key_sees_only_its_team(repo, conn):
         _seed_team(conn, team)
         _seed_membership(conn, team, user)
     key = _seed_team_key(conn, team_a, user)
-    res = _ws_tools(repo, {team_a: "ds-a", team_b: "ds-b"})["list_accessible_workspaces"](api_key=key)
+    res = _ws_tools(repo, {team_a: "ds-a", team_b: "ds-b"})["list_workspaces"](api_key=key)
     assert res["current_workspace_id"] == team_a
     assert [(w["workspace_id"], w["kind"], w["dataset_id"]) for w in res["workspaces"]] == [
         (team_a, "team", "ds-a")
@@ -125,5 +125,5 @@ def test_outsider_sees_only_personal(repo, conn):
     _seed_team(conn, team)
     _seed_membership(conn, team, member)
     key = _seed_team_key(conn, outsider, outsider)
-    res = _ws_tools(repo, {team: "ds-t"})["list_accessible_workspaces"](api_key=key)
+    res = _ws_tools(repo, {team: "ds-t"})["list_workspaces"](api_key=key)
     assert [w["workspace_id"] for w in res["workspaces"]] == [outsider]

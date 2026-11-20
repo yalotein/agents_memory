@@ -68,9 +68,14 @@ def test_call_runs_as_the_bearer_not_an_argument(platform):
     call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
             "params": {"name": "list_workspaces", "arguments": {"api_key": bob}}}
     out = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(alice)).json()
-    workspaces = {w["workspace_id"] for w in out["result"]["structuredContent"]["workspaces"]}
-    assert platform.alice.user_id in workspaces
+    # 0.3.0: a credential argument is rejected outright (no longer ignored), never used.
+    error = out["result"]["structuredContent"]["error"]
+    assert error["code"] == "VALIDATION_ERROR" and error["details"] == {"field": "api_key", "reason": "unknown_argument"}
     assert platform.bob.user_id not in str(out) and bob not in str(out)
+    call["params"]["arguments"] = {}
+    out = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(alice)).json()
+    workspaces = {w["workspace_id"] for w in out["result"]["structuredContent"]["workspaces"]}
+    assert platform.alice.user_id in workspaces and platform.bob.user_id not in workspaces
 
 
 @requires_db

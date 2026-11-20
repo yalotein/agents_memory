@@ -118,14 +118,3 @@ def test_template_requires_model_mode(member_bob, team_template_id, monkeypatch)
 def test_missing_thread_id_is_400(member_bob):
     r = member_bob.personal.post("/am/v1/agent/messages", json={"message": "hi"})
     assert r.status_code == 400 and r.json()["error"]["details"]["fields"][0]["field"] == "thread_id"
-
-
-@requires_db
-def test_root_agent_alias_keeps_legacy_body(member_bob):
-    r = member_bob.pinned.post("/agent", json={"message": "hi", "session_id": SESSION})
-    body = r.json()
-    assert r.status_code == 200 and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</am/v1/agent/messages>; rel="successor-version"'
-    assert body["tenant_id"] == body["workspace_id"] == member_bob.team and body["status"] == "accepted"
-    assert body["session_id"] == SESSION and body["response"] == body["reply"]
-    assert body["recorded_memory_id"] == body["memory_id"]

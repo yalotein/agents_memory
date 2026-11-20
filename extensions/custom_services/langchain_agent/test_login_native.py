@@ -59,22 +59,22 @@ def pending_account_with_invite(engine):
 
 @requires_db
 def test_login_returns_session_shape_and_bearer_works(client, account):
-    r = client.post("/login", json={"email": account.email.upper(), "password": account.password})
+    r = client.post("/am/v1/auth/session", json={"email": account.email.upper(), "password": account.password})
     body = r.json()
-    assert r.status_code == 200 and body["refresh_token"] is None and body["access_token"].startswith("ams_")
-    assert body["token_type"] == "bearer" and body["expires_in"] == 8 * 3600
-    assert body["user"] == {"id": account.user_id, "email": account.email}
+    assert r.status_code == 200 and "refresh_token" not in body and body["access_token"].startswith("ams_")
+    assert body["token_type"] == "bearer" and body["expires_at"]
+    assert (body["user_id"], body["email"]) == (account.user_id, account.email)
     headers = {"Authorization": f"Bearer {body['access_token']}"}
-    tenant = client.get("/tenant", headers=headers)
-    assert tenant.status_code == 200 and tenant.json()["tenant_id"] == account.user_id
-    assert tenant.json()["email"] == account.email
-    assert client.get("/tenant", headers={"Authorization": "Bearer ams_not-a-session"}).status_code == 401
+    me = client.get("/am/v1/me", headers=headers)
+    assert me.status_code == 200 and me.json()["user_id"] == account.user_id
+    assert me.json()["email"] == account.email
+    assert client.get("/am/v1/me", headers={"Authorization": "Bearer ams_not-a-session"}).status_code == 401
 
 
 @requires_db
 def test_wrong_password_401_without_detail_leak(client, account, pending_account_with_invite):
     for email in (account.email, pending_account_with_invite.email, "nobody-x@example.com"):
-        r = client.post("/login", json={"email": email, "password": "wrong-password-1"})
+        r = client.post("/am/v1/auth/session", json={"email": email, "password": "wrong-password-1"})
         assert r.status_code == 401
         assert email not in r.text and "pending" not in r.text
         assert r.json()["error"]["code"] == "INVALID_CREDENTIALS"
@@ -83,28 +83,28 @@ def test_wrong_password_401_without_detail_leak(client, account, pending_account
 @requires_db
 def test_eleventh_failure_is_429_with_retry_after(client, account):
     for _ in range(10):
-        assert client.post("/login", json={"email": account.email, "password": "wrong-password-1"}).status_code == 401
-    r = client.post("/login", json={"email": account.email, "password": account.password})
+        assert client.post("/am/v1/auth/session", json={"email": account.email, "password": "wrong-password-1"}).status_code == 401
+    r = client.post("/am/v1/auth/session", json={"email": account.email, "password": account.password})
     assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
 
 
 @requires_db
 def test_disabled_account_is_403_and_its_session_401(client, account, engine):
-    token = client.post("/login", json={"email": account.email, "password": account.password}).json()["access_token"]
+    token = client.post("/am/v1/auth/session", json={"email": account.email, "password": account.password}).json()["access_token"]
     with engine.begin() as c:
         accounts.disable(c, account.user_id)
-    assert client.get("/tenant", headers={"Authorization": f"Bearer {token}"}).status_code == 401
-    r = client.post("/login", json={"email": account.email, "password": account.password})
+    assert client.get("/am/v1/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    r = client.post("/am/v1/auth/session", json={"email": account.email, "password": account.password})
     assert r.status_code == 403 and r.json()["error"]["code"] == "ACCOUNT_DISABLED"
 
 
 @requires_db
 def test_set_password_route(client, pending_account_with_invite):
     body = {"token": pending_account_with_invite.token, "password": "short"}
-    assert client.post("/auth/password", json=body).status_code == 400  # weak: the link survives
+    assert client.post("/am/v1/auth/password", json=body).status_code == 400  # weak: the link survives
     body["password"] = PW
-    assert client.post("/auth/password", json=body).status_code == 204
-    reuse = client.post("/auth/password", json=body)
+    assert client.post("/am/v1/auth/password", json=body).status_code == 204
+    reuse = client.post("/am/v1/auth/password", json=body)
     assert reuse.status_code == 400 and reuse.json()["error"]["code"] == "TOKEN_INVALID"
-    login = client.post("/login", json={"email": pending_account_with_invite.email, "password": PW})
+    login = client.post("/am/v1/auth/session", json={"email": pending_account_with_invite.email, "password": PW})
     assert login.status_code == 200

@@ -10,11 +10,7 @@ from extensions.auth.apikey import Identity
 
 from .errors import MemoryError, MemoryErrorCode, ValidationError
 from .ragflow_index import scoped
-from .server_auth import (
-    SCOPE_SENTENCE,
-    ToolDeps,
-    register_alias,
-)
+from .server_auth import SCOPE_SENTENCE, ToolDeps
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -212,8 +208,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         return deps.guard(_work, workspace_id)
 
-    register_alias(mcp, "corpus_upload", upload_document)
-
     # -- 16. parse_document (trigger parse + bounded poll) -------------------
     @mcp.tool(
         name="parse_document",
@@ -255,8 +249,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
 
         return deps.guard(_work, workspace_id)
 
-    register_alias(mcp, "corpus_parse", parse_document)
-
     # -- 17. list_documents (list + parse status) ----------------------------
     @mcp.tool(
         name="list_documents",
@@ -297,12 +289,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             return {"dataset_id": ds_id, **result}
 
         return deps.guard(_work, workspace_id)
-
-    def corpus_documents(page: int = 1, page_size: int = 30, workspace_id: str | None = None) -> dict[str, Any]:
-        # page < 1 or page_size < 1 maps to a negative offset or zero limit, which list_documents rejects.
-        return list_documents(offset=(page - 1) * page_size, limit=page_size, workspace_id=workspace_id)
-
-    register_alias(mcp, "corpus_documents", corpus_documents)
 
     # -- 18. search_documents (thin proxy to RAGFlow artifact retrieval) -----
     @mcp.tool(
@@ -376,8 +362,3 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             }
 
         return deps.guard(_work, workspace_id)
-
-    def search_corpus(query: str, top_k: int = 3, workspace_id: str | None = None) -> dict[str, Any]:
-        return search_documents(query=query, top_k=top_k, workspace_id=workspace_id)
-
-    register_alias(mcp, "search_corpus", search_corpus)
