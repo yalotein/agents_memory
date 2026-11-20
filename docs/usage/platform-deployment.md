@@ -193,6 +193,22 @@ AM_PLATFORM_RAGFLOW_MCP_URL=http://ragflow-cpu:9382/mcp
 stores (MySQL, MinIO, Elasticsearch, Redis) on every interface; set it only behind
 a firewall.
 
+### RAGFlow admin server (required from 0.3.0)
+
+The platform provisions one RAGFlow tenant per workspace through the RAGFlow admin
+server on port `9381`, signed in as the dedicated provisioner superuser from
+`RAGFLOW_PROVISIONER_EMAIL` and `RAGFLOW_PROVISIONER_PASSWORD` (create it once:
+[operations, "RAGFlow provisioner"](operations.md#ragflow-provisioner)).
+
+- Native RAGFlow: start it next to the API server with
+  `cd ragflow && $RAGFLOW_PYTHON admin/server/admin_server.py`; it binds
+  `ADMIN_SVR_HOST` (default `127.0.0.1`).
+- Platform containers: set `RAGFLOW_ADMIN_URL=http://host.docker.internal:9381` in
+  `secrets.env` (host runs keep the default `http://127.0.0.1:9381`).
+- On a Linux docker host, `host.docker.internal` reaches the host through the docker
+  bridge, so a loopback bind is unreachable: set `ADMIN_SVR_HOST` to the docker bridge
+  address (for example `172.17.0.1`), never `0.0.0.0` on a public interface.
+
 ## First owner and team
 
 Sign-up is invite or operator only. After `up`, `python scripts/platform_deploy.py create-user

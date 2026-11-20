@@ -103,6 +103,10 @@ Rescue tasks (2026-11-20):
   token of one tenant could read another tenant's objects by id, and the admin server listened
   on every interface (P10-1). Detail: "2026-11-20 cross-tenant guards and admin bind host
   (P10-1)" below.
+- `ragflow/admin/server/services.py` — `UserMgr.get_user_details` (admin `GET /users/<email>`)
+  also returns the user `id`; why: the provisioner client (P10-3) must recover the RAGFlow
+  user id of a tenant user that already exists (create answered 409), and no admin route
+  returned it.
 
 ### 2026-10-13 deployment verification corrections
 

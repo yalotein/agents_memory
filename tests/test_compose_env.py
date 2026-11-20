@@ -72,6 +72,13 @@ def test_tenancy_secrets_are_templated_and_generated():
     assert [n for n in TENANCY_SECRETS if f"_maybe_set {n} " not in gen] == []
 
 
+def test_provisioner_names_are_templated_in_section_3():
+    section3 = _section(ROOT / "secrets.env.example", 3)
+    assert re.search(r"^RAGFLOW_ADMIN_URL=http://127\.0\.0\.1:9381$", section3, re.MULTILINE)
+    blank = ("RAGFLOW_PROVISIONER_EMAIL", "RAGFLOW_PROVISIONER_PASSWORD")
+    assert [n for n in blank if not re.search(rf"^{n}=$", section3, re.MULTILINE)] == []
+
+
 def test_fleet_has_no_env_file_and_only_a2a_keys():
     c = yaml.safe_load((ROOT / "docker-compose.test.yml").read_text())
     assert all("env_file" not in s for s in c["services"].values())

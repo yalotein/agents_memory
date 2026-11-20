@@ -156,6 +156,36 @@ PY
 
 The real run is `am --profile local --as ops --yes --json teams retention run <team-id>`.
 
+## RAGFlow provisioner
+
+From 0.3.0 every workspace gets its own RAGFlow tenant. The platform creates those tenant
+users, mints and deletes their API keys and retires them through the RAGFlow admin server
+(`ragflow/admin/server`, port `9381`), signed in as a dedicated provisioner superuser
+(`extensions/memory/ragflow_admin.py`). The admin server listens on loopback only
+(`ADMIN_SVR_HOST`, default `127.0.0.1`); never publish it.
+
+Create the provisioner once per deployment with the vendored admin CLI. Never reuse the
+bootstrap admin (`admin@ragflow.io`): every admin login rotates that account's session, so
+sharing it would sign the operator out of the admin UI on every provisioning call.
+
+1. Generate a password, for example `python -c 'import secrets; print(secrets.token_urlsafe(24))'`,
+   and write it with the email to `secrets.env`:
+   `RAGFLOW_PROVISIONER_EMAIL=am-provisioner@<your-domain>` and `RAGFLOW_PROVISIONER_PASSWORD=<password>`.
+2. Start the CLI against the admin server and sign in as the bootstrap admin when prompted
+   (its first password is in `ragflow/logs/admin_bootstrap_password.txt` unless
+   `ADMIN_DEFAULT_PASSWORD` was set):
+   `cd ragflow && $RAGFLOW_PYTHON admin/client/ragflow_cli.py -h 127.0.0.1 -p 9381`
+3. In the CLI run `CREATE USER '<provisioner email>' '<password>';` and then
+   `GRANT ADMIN '<provisioner email>';`, then `\q`.
+4. Check the sign-in without printing secrets:
+   `(source scripts/secrets.sh; .venv/bin/python -c 'import os; from extensions.memory.ragflow_admin import RagflowAdmin; print(bool(RagflowAdmin.from_env().user_id(os.environ["RAGFLOW_PROVISIONER_EMAIL"])))')`
+   prints `True`.
+
+`RAGFLOW_ADMIN_URL` defaults to `http://127.0.0.1:9381` for host runs; compose runs use
+`http://host.docker.internal:9381` (see [platform deployment](platform-deployment.md)).
+With either provisioner value empty the client is disabled; it never falls back to the
+bootstrap admin.
+
 ## Backup and restore
 
 Postgres and RAGFlow hold one logical state, so back them up in the same maintenance window:
