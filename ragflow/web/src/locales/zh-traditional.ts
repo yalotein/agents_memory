@@ -78,7 +78,12 @@ export default {
       flow: '智能體',
       search: '搜尋',
       welcome: '歡迎來到',
-      workbench: '調查工作台',
+      workspaceTeam: '團隊',
+      workspacePersonal: '個人空間',
+      workspaceSwitch: '切換空間',
+      workspaceAnnotations: '批註',
+      workspaceMemory: '記憶',
+      workspaceManage: '管理空間',
     },
     knowledgeList: {
       welcome: '歡迎回來',
@@ -868,6 +873,9 @@ export default {
       destinationFolder: '目標資料夾',
     },
     flow: {
+      conversationalModeShort: '人與 Agent 對話',
+      taskModeShort: '一次性輸入與輸出',
+      webhookModeShort: '應用透過 HTTP 呼叫',
       line: '單行文本',
       paragraph: '段落文字',
       options: '選項',

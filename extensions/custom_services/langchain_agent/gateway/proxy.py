@@ -59,6 +59,14 @@ def _ragflow_language_code(language: str | None) -> str | None:
     return None
 
 
+def _profile_nickname(workspace_session: dict, language: str | None) -> str:
+    """``<account_label> · <workspace name>``; a personal workspace is named in the UI language."""
+    name = workspace_session["workspace_name"]
+    if workspace_session["workspace_kind"] == "personal":
+        name = "个人空间" if language == "zh" else "Personal workspace"
+    return f"{workspace_session['account_label']} · {name}"
+
+
 async def forward(
     state,
     request: Request,
@@ -126,7 +134,7 @@ async def forward(
                 data.update(
                     {
                         "id": workspace_session["workspace_id"],
-                        "nickname": workspace_session["workspace_name"],
+                        "nickname": _profile_nickname(workspace_session, request.cookies.get(LANGUAGE_COOKIE)),
                         "email": "",
                         "access_token": "",
                         "password": "",

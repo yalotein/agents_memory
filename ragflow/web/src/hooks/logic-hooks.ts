@@ -245,6 +245,8 @@ export const useGetPagination = (options?: { pageSize?: number }) => {
 export interface AppConf {
   appName: string;
   workbenchUrl?: string;
+  workspaceName?: string;
+  workspaceKind?: 'personal' | 'team';
 }
 
 export const useFetchAppConf = () => {
