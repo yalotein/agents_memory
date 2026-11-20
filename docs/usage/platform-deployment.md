@@ -283,16 +283,39 @@ loopback test agents. Peer credentials stay server-side. For example, the privat
     "agent_id": "agent_research",
     "api_key": "<caller key issued to agent_web>",
     "allowed_actions": ["health_check", "ask_peer"],
+    "allowed_targets": ["agent_beta"],
     "allowed_tenants": ["<tenant UUID>"],
     "allowed_users": []
   }
 ]
 ```
 
+`allowed_tenants` is checked against the selected workspace: the A2A routes
+(`GET /am/v1/a2a/peers`, `GET .../peers/{peer_id}/skills`, `POST .../peers/{peer_id}/calls`)
+take an optional `workspace_id` (query parameter on the GETs, body field on the call),
+resolved with live team membership like `/am/v1/agent/messages`; without it the
+credential's own workspace is used. `allowed_users` is checked against the user.
+An `ask_peer` call is relayed only when its nested `action` is in `allowed_actions`
+(and is not `ask_peer`) and its nested `target` is in `allowed_targets` (optional,
+default empty, so `ask_peer` relays nothing until targets are listed); otherwise it is
+403 `PEER_ACL_DENIED` before any peer request. A peer response body larger than
+256 KiB is 502 `PEER_CALL_FAILED` with `details.reason` `response_too_large`.
+
 The A2A peer must recognize the configured `A2A_WEB_CALLER_ID` (default
 `agent_web`) and permit its key and actions in its own inbound ACL. Calls that
 the peer rejects as unauthorized or forbidden are shown as failed results with
 their peer HTTP status and trace ID; peer credentials are never returned.
+
+For the demo fleet (`docker-compose.test.yml`), `agent_web` is listed under
+`external_callers` in `config/test_agents.yaml` (a key-only caller, never a call
+target) and is allowed to call `agent_alpha`. Its key is `A2A_WEB_KEY` in
+`secrets.env` (`./scripts/gen_secrets.sh` creates it); put the same value in the
+peer's `api_key`. Every key comes from the environment: the yaml holds no keys and
+there is no default key or `sk_a2a_` prefix fallback, so an unregistered caller is
+always 401. The fleet containers receive an explicit environment list with no
+`env_file`: `A2A_ALPHA_KEY`, `A2A_BETA_KEY`, `A2A_GAMMA_KEY`, `A2A_WEB_KEY` and the fleet
+database password only, never RAGFlow, LLM or platform secrets. Start it with
+`docker compose --env-file secrets.env -f docker-compose.test.yml up -d --build`.
 
 A private same-origin gateway serves the built RAGFlow frontend and the workbench;
 complete account UX, cross-plane identity/ACL integration and release tests remain

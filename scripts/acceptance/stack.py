@@ -20,7 +20,8 @@ import httpx
 
 from scripts.acceptance.kit import ROOT, Ctx, assert_loopback_qa
 
-ALWAYS = frozenset({"PATH", "HOME", "LANG"})
+# NO_PROXY keeps loopback calls direct: without it httpx on macOS uses the system proxy.
+ALWAYS = frozenset({"PATH", "HOME", "LANG", "NO_PROXY", "no_proxy"})
 CHILD_KINDS: dict[str, frozenset[str]] = {
     "platform": frozenset({"AGENTS_MEMORY_DSN", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY",
                            "AGENTS_MEMORY_AGENT_MODE", "AGENTS_MEMORY_AGENT_DEADLINE_S",
@@ -31,10 +32,11 @@ CHILD_KINDS: dict[str, frozenset[str]] = {
     "cli": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_ORCHESTRATOR_URL",
                       "AM_PROFILE", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
     "skill": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
-    # Docker client knobs (not secrets) let the old host Compose build through a shim.
+    # Docker client knobs (not secrets) let the old host Compose build through a shim;
+    # USER is needed by the Docker Desktop credential helper.
     "fleet": frozenset({"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY",
                         "A2A_FLEET_PG_PASSWORD", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_BUILDKIT",
-                        "COMPOSE_BAKE"}),
+                        "COMPOSE_BAKE", "USER"}),
 }
 LLM_PREFIXES = ("OPENAI_", "RAGFLOW_LLM_", "DASHSCOPE_")
 LLM_NAMES = frozenset({"AGENTS_MEMORY_RECALL_MODEL"})
@@ -208,15 +210,20 @@ def stop(proc: subprocess.Popen) -> None:
             proc.wait()
 
 
+def fleet_preexisting(env: Mapping[str, str]) -> bool:
+    """True when any ``test_*`` container exists (or the container list is unreadable)."""
+    names = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], env=child_env("fleet", {}, base=env),
+                           capture_output=True, text=True, check=False)
+    return names.returncode != 0 or any(re.match(r"test_", n) for n in names.stdout.split())
+
+
 def fleet(action: Literal["up", "down"], env: Mapping[str, str]) -> bool:
     """Bring the A2A test fleet up (refused while any ``test_*`` container exists) or down."""
     compose = ["docker", "compose", "--env-file", str(ROOT / "secrets.env"), "-f",
                str(ROOT / "docker-compose.test.yml")]
     child = child_env("fleet", {}, base=env)
     if action == "up":
-        names = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], env=child,
-                               capture_output=True, text=True, check=False)
-        if names.returncode != 0 or any(re.match(r"test_", n) for n in names.stdout.split()):
+        if fleet_preexisting(env):
             return False
         argv = [*compose, "up", "-d", "--build"]
     else:

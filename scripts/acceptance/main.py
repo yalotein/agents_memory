@@ -160,8 +160,13 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
         return booted
 
     try:
+        env["AM_ACCEPT_FLEET"] = args.fleet  # scenarios read the fleet mode (not a secret, not passed to children)
         if args.fleet == "up" and any(n in FLEET_SCENARIOS for n in names):
-            fleet_started = stack.fleet("up", env)
+            preexisting = stack.fleet_preexisting(env)
+            fleet_started = not preexisting and stack.fleet("up", env)
+            for name in FLEET_SCENARIOS & set(names):
+                if preexisting:  # refused before any change; the running fleet is untouched
+                    kit.check(ctx, f"{name}.fleet_preexisting", False)
         for name in names:
             missing = _missing(name, env, args.fleet)
             if missing:

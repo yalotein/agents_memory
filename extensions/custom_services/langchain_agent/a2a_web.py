@@ -6,9 +6,11 @@ only an allowlisted peer/action and never receives the peer API key.
 
 from __future__ import annotations
 
+import dataclasses
 import ipaddress
 import json
 import os
+from collections.abc import Mapping
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -16,10 +18,18 @@ import httpx
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
+from extensions.auth import apikey as sk_auth
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
+from .auth import live_principal as live
+
 MAX_PARAMS_BYTES = 16 * 1024
+MAX_PEER_BODY_BYTES = 262_144
 PEER_TIMEOUT_SECONDS = 15
+
+
+class _PeerBodyTooLarge(Exception):
+    pass
 
 
 def _bad_peer_config() -> MemoryError:
@@ -30,6 +40,7 @@ def _bad_peer_config() -> MemoryError:
 class A2ACallRequest(BaseModel):
     action: str = Field(..., min_length=1, max_length=80)
     params: dict = Field(default_factory=dict)
+    workspace_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 BOTH: dict = {"x-am-credentials": ["personal", "pinned"]}
@@ -87,6 +98,7 @@ def _load_peers() -> list[dict]:
         actions = peer.get("allowed_actions")
         tenants = peer.get("allowed_tenants", [])
         users = peer.get("allowed_users", [])
+        targets = peer.get("allowed_targets", [])
         if (
             not isinstance(peer_id, str)
             or not peer_id
@@ -105,7 +117,8 @@ def _load_peers() -> list[dict]:
             or not isinstance(tenants, list)
             or not isinstance(users, list)
             or not tenants and not users
-            or any(not isinstance(item, str) or not item for item in [*tenants, *users])
+            or not isinstance(targets, list)
+            or any(not isinstance(item, str) or not item for item in [*tenants, *users, *targets])
         ):
             raise _bad_peer_config()
         seen.add(peer_id)
@@ -119,6 +132,7 @@ def _load_peers() -> list[dict]:
                 "allowed_actions": list(dict.fromkeys(actions)),
                 "allowed_tenants": tenants,
                 "allowed_users": users,
+                "allowed_targets": targets,
             }
         )
     return result
@@ -133,6 +147,39 @@ def _peer_for_principal(peer_id: str, principal) -> dict:
     return peer
 
 
+def _in_workspace(principal, workspace_id: str | None):
+    """The principal acting in ``workspace_id`` (live membership; pinned keys stay put)."""
+    identity = sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
+    identity = live.resolve_workspace_for(identity, workspace_id)
+    return dataclasses.replace(principal, tenant_id=identity.tenant)
+
+
+def nested_allowed(peer: Mapping, action: str, params: Mapping) -> bool:
+    """An ``ask_peer`` call may relay only an allowed, non-relay action to an allowed target."""
+    if action != "ask_peer":
+        return True
+    nested = params.get("action")
+    return (
+        nested in peer["allowed_actions"]
+        and nested != "ask_peer"
+        and params.get("target") in peer.get("allowed_targets", [])
+    )
+
+
+async def _peer_request(method: str, url: str, **kwargs) -> tuple[httpx.Response, bytes]:
+    """One peer request whose body is read up to :data:`MAX_PEER_BODY_BYTES` (else raises)."""
+    async with (
+        httpx.AsyncClient(timeout=PEER_TIMEOUT_SECONDS, follow_redirects=False) as client,
+        client.stream(method, url, **kwargs) as response,
+    ):
+        body = bytearray()
+        async for chunk in response.aiter_bytes():
+            body += chunk
+            if len(body) > MAX_PEER_BODY_BYTES:
+                raise _PeerBodyTooLarge
+        return response, bytes(body)
+
+
 def _public_peer(peer: dict) -> dict:
     return {"id": peer["id"], "name": peer["name"], "allowed_actions": peer["allowed_actions"]}
 
@@ -143,7 +190,7 @@ async def peer_call(peer_id: str, action: str, params: dict, principal) -> dict:
     Local refusals (unknown peer, action not allowed, oversized params) raise.
     """
     peer = _peer_for_principal(peer_id, principal)
-    if action not in peer["allowed_actions"]:
+    if action not in peer["allowed_actions"] or not nested_allowed(peer, action, params):
         raise MemoryError(code=MemoryErrorCode.PEER_ACL_DENIED)
     if len(json.dumps(params, ensure_ascii=False).encode("utf-8")) > MAX_PARAMS_BYTES:
         limit = {"limit_bytes": MAX_PARAMS_BYTES}
@@ -165,9 +212,21 @@ async def peer_call(peer_id: str, action: str, params: dict, principal) -> dict:
         "request_id": request_id,
     }
     try:
-        async with httpx.AsyncClient(timeout=PEER_TIMEOUT_SECONDS, follow_redirects=False) as client:
-            response = await client.post(f"{peer['base_url']}/a2a/call", json=payload, headers=headers)
-        peer_body = response.json() if response.headers.get("content-type", "").startswith("application/json") else {}
+        response, raw = await _peer_request("POST", f"{peer['base_url']}/a2a/call", json=payload, headers=headers)
+        is_json = response.headers.get("content-type", "").startswith("application/json")
+        peer_body = json.loads(raw) if is_json else {}
+    except _PeerBodyTooLarge:
+        return {
+            "status": "failed",
+            "error_code": "peer_call_failed",
+            "error": "A2A peer response is too large",
+            "reason": "response_too_large",
+            "peer_id": peer["id"],
+            "action": action,
+            "request_id": request_id,
+            "trace_id": trace_id,
+            "call_chain": [{"caller": caller_id, "peer": peer["agent_id"], "action": action}],
+        }
     except (httpx.HTTPError, ValueError):
         return {
             "status": "failed",
@@ -231,8 +290,8 @@ def create_router(principal) -> APIRouter:
     router = APIRouter()
 
     @router.get("/a2a/peers", openapi_extra=BOTH)
-    def list_peers(auth=Depends(principal)) -> dict:
-        principal, _claims = auth
+    def list_peers(auth=Depends(principal), workspace_id: str | None = None) -> dict:
+        principal = _in_workspace(auth[0], workspace_id)
         peers = [
             _public_peer(peer)
             for peer in _load_peers()
@@ -241,14 +300,12 @@ def create_router(principal) -> APIRouter:
         return {"peers": peers}
 
     @router.get("/a2a/peers/{peer_id}/skills", openapi_extra=BOTH)
-    async def list_peer_skills(peer_id: str, auth=Depends(principal)) -> dict:
-        principal, _claims = auth
-        peer = _peer_for_principal(peer_id, principal)
+    async def list_peer_skills(peer_id: str, auth=Depends(principal), workspace_id: str | None = None) -> dict:
+        peer = _peer_for_principal(peer_id, _in_workspace(auth[0], workspace_id))
         try:
-            async with httpx.AsyncClient(timeout=PEER_TIMEOUT_SECONDS, follow_redirects=False) as client:
-                response = await client.get(f"{peer['base_url']}/a2a/skills")
+            response, raw = await _peer_request("GET", f"{peer['base_url']}/a2a/skills")
             response.raise_for_status()
-            payload = response.json()
+            payload = json.loads(raw)
             skills = payload.get("skills") if isinstance(payload, dict) else None
             if not isinstance(skills, list):
                 raise TypeError("invalid skills response")
@@ -264,16 +321,19 @@ def create_router(principal) -> APIRouter:
             return {"peer": _public_peer(peer), "skills": public_skills}
         except httpx.TransportError:
             raise MemoryError(code=MemoryErrorCode.PEER_UNAVAILABLE) from None
+        except _PeerBodyTooLarge:
+            too_large = {"reason": "response_too_large"}
+            raise MemoryError(code=MemoryErrorCode.PEER_CALL_FAILED, details=too_large) from None
         except (httpx.HTTPError, TypeError, ValueError):
             raise MemoryError(code=MemoryErrorCode.PEER_CALL_FAILED) from None
 
     @router.post("/a2a/peers/{peer_id}/calls", openapi_extra=BOTH)
     async def call_peer(peer_id: str, body: A2ACallRequest, auth=Depends(principal)) -> dict:
         """Call a peer action; peer failures use real statuses with ``PEER_*`` codes."""
-        result = await peer_call(peer_id, body.action, body.params, auth[0])
+        result = await peer_call(peer_id, body.action, body.params, _in_workspace(auth[0], body.workspace_id))
         if result["status"] == "success":
             return result
-        keys = ("request_id", "trace_id", "call_chain", "peer_http_status")
+        keys = ("request_id", "trace_id", "call_chain", "peer_http_status", "reason")
         details = {key: result[key] for key in keys if key in result}
         raise MemoryError(code=PEER_CODES[result["error_code"]], details=details)
 
