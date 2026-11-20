@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from extensions.auth.apikey import Identity
 
-from .errors import ValidationError
+from .errors import MemoryError, MemoryErrorCode, ValidationError
 from .server_auth import (
     SCOPE_SENTENCE,
     ToolDeps,
@@ -17,6 +17,10 @@ from .server_auth import (
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+# search_documents input bounds (O5-F1): top_k is an exception to D-8's 200 maximum.
+SEARCH_TOP_K_MAX = 20
+SEARCH_QUERY_MAX = 2000
 
 # Corpus tools resolve their dataset server-side from the authenticated
 # identity (``index.ensure_dataset(tenant)``); there is deliberately no
@@ -211,6 +215,13 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
+            # Bounds first, before any index call; rejected values are never echoed.
+            q = query.strip()
+            bad = [f for f, ok in (("query", 1 <= len(q) <= SEARCH_QUERY_MAX),
+                                   ("top_k", 1 <= top_k <= SEARCH_TOP_K_MAX)) if not ok]
+            if bad:
+                raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR,
+                                  details={"fields": [{"field": f, "reason": "out_of_range"} for f in bad]})
             # Unconfigured: the honest degraded envelope — the same contract as
             # search_memory — never fabricated MOCK-DOC results. A caller must
             # be able to trust that a non-empty results list is real retrieval.
@@ -224,7 +235,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             if ds_id is None:
                 return {"query": query, **_corpus_dataset_unavailable(), "results": []}
             narrow = {"document_ids": document_ids} if document_ids else {}
-            found = deps.index.search_corpus(ident.tenant, query, top_k=top_k, **narrow)
+            found = deps.index.search_corpus(ident.tenant, q, top_k=top_k, **narrow)
             if found.get("degraded"):
                 return {
                     "query": query,
