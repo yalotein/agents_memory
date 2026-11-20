@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -218,3 +219,103 @@ def _unseed_team(engine: Any, team: str) -> None:
             sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team}
         )
 
+
+
+# --------------------------------------------------------------------------- #
+# /am/v1 team administration (P4-6): native accounts with personal keys       #
+# --------------------------------------------------------------------------- #
+
+PW = "pw-0123456789"
+
+
+@pytest.fixture
+def v1_app(monkeypatch: pytest.MonkeyPatch):
+    """A fresh app over the QA Postgres; the lifespan disposes the engine at exit."""
+    from extensions.custom_services.langchain_agent import app as app_module
+
+    monkeypatch.delattr(app_module._db_engine, "_engine", raising=False)
+    monkeypatch.delattr(app_module._memory_repo, "_repo", raising=False)
+    application = create_app()
+    with TestClient(application):
+        yield application
+
+
+class World:
+    """Accounts, personal-key clients and teams made by one test; removed at teardown."""
+
+    def __init__(self, app: Any, engine: Any) -> None:
+        self.app, self.engine = app, engine
+        self.users: list[str] = []
+        self.teams: list[str] = []
+        self.emails: list[str] = []
+
+    def email(self, label: str) -> str:
+        email = f"{label}-{uuid.uuid4().hex[:10]}@example.com"
+        self.emails.append(email)
+        return email
+
+    def account(self, label: str, *, status: str = "active") -> SimpleNamespace:
+        from extensions.memory import accounts
+
+        email = self.email(label)
+        with self.engine.begin() as conn:
+            user = accounts.create_account(conn, email=email, password=PW if status != "pending" else None)
+            if status == "disabled":
+                accounts.disable(conn, user["user_id"])
+        self.users.append(user["user_id"])
+        return SimpleNamespace(user_id=user["user_id"], email=email)
+
+    def client(self, label: str) -> TestClient:
+        """A client presenting a fresh personal key of a new active account."""
+        from extensions.memory import keymint
+
+        acct = self.account(label)
+        with self.engine.begin() as conn:
+            key, _ = keymint.mint_key(conn, sub=acct.user_id, tenant=acct.user_id, user=acct.user_id)
+        client = TestClient(self.app, headers={"Authorization": f"Bearer {key}"})
+        client.user_id, client.email = acct.user_id, acct.email
+        return client
+
+    def team(self, owner: Any, name: str = "Acme Pilot", members: tuple = ()) -> str:
+        from extensions.memory import teams
+
+        with self.engine.begin() as conn:
+            team = teams.create_team(conn, display_name=name, created_by=owner.user_id)["tenant"]
+            for member in members:
+                teams.add_member(conn, team=team, user_id=member.user_id, role="member",
+                                 created_by=owner.user_id)
+        self.teams.append(team)
+        return team
+
+    def cleanup(self) -> None:
+        import sqlalchemy as sa
+
+        for team in self.teams:
+            _unseed_team(self.engine, team)
+        with self.engine.begin() as conn:
+            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE sub = ANY(:u)"), {"u": self.users})
+            conn.execute(sa.text("DELETE FROM agents_memory.team_invites WHERE invited_by = ANY(:u)"),
+                         {"u": self.users})
+            conn.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:u) OR email = ANY(:e)"),
+                         {"u": self.users, "e": self.emails})
+            conn.execute(sa.text("DELETE FROM agents_memory.auth_mail_log WHERE email_norm = ANY(:e)"),
+                         {"e": self.emails})
+
+
+@pytest.fixture
+def world(v1_app: Any, engine: Any):
+    made = World(v1_app, engine)
+    yield made
+    made.cleanup()
+
+
+@pytest.fixture
+def mail_recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """The recording mail backend: ``messages()`` lists ``(to, body)`` of every message sent."""
+    from extensions.memory import mail
+
+    raw: list = []
+    monkeypatch.setitem(mail.BACKENDS, "record", raw.append)
+    monkeypatch.setenv("MAIL_BACKEND", "record")
+    monkeypatch.setenv("MAIL_FROM", "am <no-reply@example.com>")
+    return SimpleNamespace(raw=raw, messages=lambda: [SimpleNamespace(to=m["To"], body=m.get_content()) for m in raw])

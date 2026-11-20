@@ -250,3 +250,42 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
             _unseed_team(engine, team)
 
 
+
+
+# --------------------------------------------------------------------------- #
+# /am/v1/teams (P4-6): create, Idempotency-Key, list and the dry-run alias      #
+# --------------------------------------------------------------------------- #
+
+v1_app = _teams_api_support.v1_app
+world = _teams_api_support.world
+
+
+@requires_db
+def test_create_team_201_and_idempotency_key(world) -> None:
+    personal = world.client("create")
+    a = personal.post("/am/v1/teams", json={"name": "QA"}, headers={"Idempotency-Key": "k-1"})
+    b = personal.post("/am/v1/teams", json={"name": "QA"}, headers={"Idempotency-Key": "k-1"})
+    world.teams.append(a.json()["team_id"])
+    assert (a.status_code, b.status_code) == (201, 200) and a.json() == b.json()
+    assert a.json() == {"team_id": a.json()["team_id"], "name": "QA", "role": "owner", "created_by": personal.user_id}
+    assert a.headers["location"] == f"/am/v1/teams/{a.json()['team_id']}"
+    other = world.client("create-other").post("/am/v1/teams", json={"name": "QA"}, headers={"Idempotency-Key": "k-1"})
+    world.teams.append(other.json()["team_id"])
+    assert other.status_code == 201 and other.json()["team_id"] != a.json()["team_id"]
+    listed = personal.get("/am/v1/teams").json()
+    assert listed == {"teams": [{"team_id": a.json()["team_id"], "name": "QA", "role": "owner"}], "next_cursor": None}
+
+
+@requires_db
+def test_root_enforce_alias_is_dry_run(world, engine) -> None:
+    from extensions.memory.test_retention import _seed_memory, _seed_policy
+
+    owner = world.client("alias-owner")
+    team = world.team(owner)
+    with engine.begin() as conn:
+        _seed_policy(conn, team=team, days=30)
+        _seed_memory(conn, tenant=team, user_id=owner.user_id, age_days=90)
+    r = owner.post(f"/teams/{team}/retention/enforce")
+    assert r.status_code == 200 and r.headers["deprecation"] == "true"
+    assert r.json()["dry_run"] is True and r.json()["memories"] == 1 and r.json()["retention_days"] == 30
+    assert r.headers["link"] == f'</am/v1/teams/{team}/retention/runs>; rel="successor-version"'

@@ -132,15 +132,18 @@ def _assert_team_exists(conn: sa.Connection, team: str) -> None:
 
 
 def create_team(
-    conn: sa.Connection, *, display_name: str | None, created_by: str
+    conn: sa.Connection, *, display_name: str | None, created_by: str, tenant: str | None = None
 ) -> dict[str, Any]:
     """Insert a team plus the creator's owner membership — one transaction.
 
     The team id is ``'team_' + uuid4().hex`` (the 0005 CHECK shape), which
     keeps team ids unguessable, non-colliding with GoTrue UUID subs, and
-    self-describing (design §4.1).
+    self-describing (design §4.1). ``tenant`` supplies a precomputed id of the
+    same shape (the HTTP ``Idempotency-Key`` derivation).
     """
-    team = f"team_{uuid.uuid4().hex}"
+    if tenant is not None and not TEAM_ID_RE.match(tenant):
+        raise ValueError("tenant must look like 'team_' + 32 lowercase hex chars")
+    team = tenant or f"team_{uuid.uuid4().hex}"
     conn.execute(
         text(
             f"""

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -23,6 +24,14 @@ from extensions.memory.web_api import PRIVATE_HEADERS
 from .app import Page
 from .app_routes_auth import EmailRequest, LoginRequest, SetPasswordRequest
 from .app_routes_keys import CreateKeyRequest
+from .app_routes_teams import (
+    USER_ID_PATTERN,
+    AccountRef,
+    CreateTeamRequest,
+    RetentionRequest,
+    RetentionRunRequest,
+    RoleRequest,
+)
 from .auth import live_principal
 
 
@@ -32,6 +41,26 @@ class ProvisionKeyRequest(BaseModel):
     label: str | None = Field(default=None, max_length=256)
     host: str | None = Field(default=None, max_length=256)
     team: str | None = Field(default=None, max_length=64)
+
+
+class LegacyCreateTeamRequest(BaseModel):
+    """The 0.1.x team request: ``display_name`` is the v1 ``name``."""
+
+    display_name: str | None = Field(default=None, max_length=256)
+
+
+class LegacyInviteRequest(BaseModel):
+    """The 0.1.x invite request: ``invitee_sub`` is the v1 ``user_id``."""
+
+    invitee_sub: str = Field(..., min_length=1, max_length=256, pattern=USER_ID_PATTERN)
+    role: Literal["owner", "member"]
+
+
+class LegacyRetentionRequest(BaseModel):
+    """The 0.1.x retention request: ``days`` / ``document_days``."""
+
+    days: int = Field(..., ge=1)
+    document_days: int | None = Field(None, ge=1)
 
 
 class PromptTemplateRequest(BaseModel):
@@ -125,6 +154,8 @@ def create_alias_router(v1: dict[str, Callable]) -> APIRouter:
     async def memory_tool(name: str, request: Request, identity=Depends(live_principal.require_identity)):
         return await v1["call_tool"](mcp=name, request=request, identity=identity)
 
+    _add_team_aliases(router, v1, personal)
+
     # The B-5 prompt-template REST handlers, moved unchanged from app_routes_agent.
     @router.get("/prompt-templates", dependencies=_successor("/am/v1/tools/list_prompt_templates"))
     def list_prompt_templates(auth=Depends(live)) -> dict:
@@ -159,3 +190,70 @@ def create_alias_router(v1: dict[str, Callable]) -> APIRouter:
             return result
 
     return router
+
+
+def _add_team_aliases(router: APIRouter, v1: dict[str, Callable], personal: Callable) -> None:
+    """Root ``/teams*`` and ``/invites*``: 200 where the 0.1.x route said 200, legacy keys added."""
+    teams_v1 = "/am/v1/teams/{tenant}"
+
+    @router.post("/teams", dependencies=_successor("/am/v1/teams"))
+    def create_team(body: LegacyCreateTeamRequest, auth=Depends(personal)) -> dict:
+        # model_construct: the 0.1.x route allowed a team without a name.
+        made = v1["create_team"](body=CreateTeamRequest.model_construct(name=body.display_name),
+                                 response=Response(), auth=auth, idempotency_key=None)
+        return {**made, "team": made["team_id"], "display_name": made["name"]}
+
+    @router.get("/teams", dependencies=_successor("/am/v1/teams"))
+    def list_teams(auth=Depends(personal)) -> dict:
+        return v1["list_teams"](auth=auth, page=Page(limit=500, offset=0))
+
+    @router.get("/teams/{tenant}/members", dependencies=_successor(teams_v1 + "/members"))
+    def list_members(tenant: str, auth=Depends(personal)) -> dict:
+        return v1["list_members"](team_id=tenant, auth=auth, page=Page(limit=500, offset=0))
+
+    @router.post("/teams/{tenant}/members", dependencies=_successor(teams_v1 + "/members"))
+    def add_member(tenant: str, body: AccountRef, request: Request, auth=Depends(personal)) -> dict:
+        added = v1["add_member"](team_id=tenant, body=body, request=request, response=Response(), auth=auth)
+        return {**added, "team": tenant}
+
+    @router.post("/teams/{tenant}/invites", dependencies=_successor(teams_v1 + "/invites"))
+    def create_invite(tenant: str, body: LegacyInviteRequest, request: Request, auth=Depends(personal)) -> dict:
+        ref = AccountRef(user_id=body.invitee_sub, role=body.role)
+        made = v1["create_invite"](team_id=tenant, body=ref, request=request, response=Response(), auth=auth)
+        return {**made, "team": tenant, "invitee_sub": made["user_id"], "invited_by": auth[0].user_id}
+
+    @router.post("/invites/{invite_id}/accept", dependencies=_successor("/am/v1/invites/{invite_id}/accept"))
+    def accept_invite(invite_id: str, auth=Depends(personal)) -> dict:
+        body = v1["accept_invite"](invite_id=invite_id, auth=auth)
+        return {**body, "team": body["team_id"]}
+
+    @router.post("/invites/{invite_id}/decline", dependencies=_successor("/am/v1/invites/{invite_id}/decline"))
+    def decline_invite(invite_id: str, auth=Depends(personal)) -> dict:
+        body = v1["decline_invite"](invite_id=invite_id, auth=auth)
+        return {**body, "team": body["team_id"]}
+
+    @router.post("/teams/{tenant}/members/{sub}/role", dependencies=_successor(teams_v1 + "/members/{sub}"))
+    def change_member_role(tenant: str, sub: str, body: RoleRequest, auth=Depends(personal)) -> dict:
+        changed = v1["change_member_role"](team_id=tenant, user_id=sub, body=body, auth=auth)
+        return {**changed, "team": tenant}
+
+    @router.delete("/teams/{tenant}/members/{sub}", dependencies=_successor(teams_v1 + "/members/{sub}"))
+    def remove_member(tenant: str, sub: str, auth=Depends(personal)) -> dict:
+        v1["remove_member"](team_id=tenant, user_id=sub, auth=auth)
+        return {"removed": True}
+
+    @router.get("/teams/{tenant}/retention", dependencies=_successor(teams_v1 + "/retention"))
+    def get_retention(tenant: str, auth=Depends(personal)) -> dict:
+        return {**v1["get_retention"](team_id=tenant, auth=auth), "team": tenant}
+
+    @router.post("/teams/{tenant}/retention", dependencies=_successor(teams_v1 + "/retention"))
+    def set_retention(tenant: str, body: LegacyRetentionRequest, auth=Depends(personal)) -> dict:
+        policy = RetentionRequest(retention_days=body.days, document_retention_days=body.document_days)
+        saved = v1["set_retention"](team_id=tenant, body=policy, auth=auth)
+        return {**saved, "team": tenant, "set_by": auth[0].user_id}
+
+    @router.post("/teams/{tenant}/retention/enforce", dependencies=_successor(teams_v1 + "/retention/runs"))
+    def enforce_retention(tenant: str, auth=Depends(personal)) -> dict:
+        # From 0.2.0 the root alias is a dry run too; a real purge needs the v1 confirm_team_id.
+        run = v1["run_retention"](team_id=tenant, body=RetentionRunRequest(), auth=auth)
+        return {**run, "retention_days": v1["get_retention"](team_id=tenant, auth=auth)["retention_days"]}

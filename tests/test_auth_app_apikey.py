@@ -260,6 +260,7 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
         )
         assert set_response.status_code == 200, set_response.text
         assert set_response.json() == {
+            "team_id": team,
             "team": team,
             "retention_days": 30,
             "document_retention_days": None,
@@ -272,17 +273,17 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
         unknown_set = pg_client.post(
             f"/teams/team_{'0' * 32}/retention", json={"days": 1}, headers=owner_headers
         )
-        assert denied_set.status_code == unknown_set.status_code == 404
-        assert _closed(denied_set) == _closed(unknown_set)
+        assert denied_set.status_code == 403 and denied_set.json()["error"]["code"] == "OWNER_REQUIRED"
+        assert unknown_set.status_code == 404
         assert pg_client.post(f"/teams/{team}/retention", json={"days": 1}).status_code == 401
 
         enforce_response = pg_client.post(
             f"/teams/{team}/retention/enforce", headers=owner_headers
         )
         assert enforce_response.status_code == 200, enforce_response.text
-        assert enforce_response.json()["actor"] == owner
+        assert enforce_response.json()["dry_run"] is True  # the root alias is a dry run from 0.2.0
         assert enforce_response.json()["retention_days"] == 30
-        assert enforce_response.json()["corpus_purged"] == 0
+        assert enforce_response.json()["failures"] == 0
 
         denied = pg_client.post(
             f"/teams/{team}/retention/enforce", headers=member_headers
@@ -290,8 +291,7 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
         unknown = pg_client.post(
             f"/teams/team_{'0' * 32}/retention/enforce", headers=owner_headers
         )
-        assert denied.status_code == unknown.status_code == 404
-        assert _closed(denied) == _closed(unknown)
+        assert denied.status_code == 403 and unknown.status_code == 404
     finally:
         _cleanup_retention_api_fixture(engine, team, [owner, member])
 
@@ -332,7 +332,8 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
             headers=owner_headers,
         )
         assert added.status_code == 200, added.text
-        assert added.json() == {"team": team, "user_id": member, "role": "member"}
+        assert {k: added.json()[k] for k in ("team", "user_id", "role")} == {
+            "team": team, "user_id": member, "role": "member"}
         duplicate = pg_client.post(
             f"/teams/{team}/members",
             json={"user_id": member, "role": "member"},
@@ -358,7 +359,7 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
         )
         hidden_list = pg_client.get(f"/teams/{team}/members", headers=outsider_headers)
         unknown_list = pg_client.get(f"/teams/team_{'0' * 32}/members", headers=owner_headers)
-        assert denied_add.status_code == 404
+        assert denied_add.status_code == 403
         assert hidden_list.status_code == unknown_list.status_code == 404
         assert _closed(hidden_list) == _closed(unknown_list)
         assert pg_client.get(f"/teams/{team}/members").status_code == 401

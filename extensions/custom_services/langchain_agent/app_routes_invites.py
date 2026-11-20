@@ -1,103 +1,105 @@
-"""Invite routes moved from :mod:`app`: create, accept, and decline team invites."""
+"""Invite routes under ``/am/v1``: create, list, revoke, accept and decline (P4-6).
+
+Root ``/teams/{t}/invites`` and ``/invites/{id}/accept|decline`` are aliases in :mod:`.app_aliases`.
+"""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+import uuid
 
-from extensions.memory import teams
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, Request, Response
 
-from .app_routes_teams import _team_owner_or_404, role_error
+from extensions.memory import db, team_invites, teams
+from extensions.memory.errors import MemoryError, MemoryErrorCode
+
+from .app_routes_keys import PERSONAL
+from .app_routes_teams import AccountRef, require_owner, resolve_account, send_invite_mail
 
 
-class CreateInviteRequest(BaseModel):
-    """One team invite (M2): who is invited, and with which membership role."""
-
-    invitee_sub: str = Field(
-        ...,
-        min_length=1,
-        max_length=256,
-        description="The invited user's sub (GoTrue id).",
-    )
-    role: str = Field(
-        ...,
-        description="Membership role offered: 'owner' or 'member'.",
-    )
+def _decided_otherwise(conn: sa.Connection, invite_id: str, user_id: str, accept: bool) -> bool:
+    """True when the caller's own invite already holds the opposite decision."""
+    try:
+        invite_uuid = uuid.UUID(invite_id)
+    except ValueError:
+        return False
+    return conn.execute(
+        sa.text(f"SELECT 1 FROM {db.SCHEMA}.team_invites WHERE id = :id AND invitee_sub = :u AND status = :s"),
+        {"id": invite_uuid, "u": user_id, "s": "declined" if accept else "accepted"},
+    ).first() is not None
 
 
 def create_router(*, engine, personal_identity) -> APIRouter:
     """Build the invite router over the injected engine factory and auth dependency."""
-    _db_engine = engine
-    require_personal_identity = personal_identity
     router = APIRouter()
 
-    def _respond_invite(invite_id: str, *, accept: bool, auth: tuple) -> dict:
-        """Shared body of ``POST /invites/{invite_id}/accept`` and ``/decline``.
-
-        The caller IS the responder: the membership (on accept) is created with
-        the caller's sub, so no third party can respond to someone else's invite.
-        Repeating the recorded decision returns 200 with ``already_responded``.
-        Every failure — missing invite, wrong responder, reversed decision,
-        membership collision — collapses to the ONE closed teams.
-        :class:`~extensions.memory.teams.InviteNotFoundError`, rendered as
-        ``NOT_FOUND`` ``{object: "invite"}`` (T2: an invite id is never an oracle).
-        """
-        principal, _claims = auth
-        sub = principal.user_id
-        with _db_engine().connect() as conn:
-            result = teams.respond_invite(
-                conn, invite_id=invite_id, responder_sub=sub, accept=accept
-            )
-            conn.commit()
-        return {
-            "invite_id": result["invite_id"],
-            "team": result["tenant"],
-            "status": result["status"],
-            "already_responded": result["already_responded"],
-        }
-
-    @router.post("/teams/{tenant}/invites")
+    @router.post("/teams/{team_id}/invites", status_code=201, openapi_extra=PERSONAL)
     def create_invite(
-        tenant: str, body: CreateInviteRequest, auth=Depends(require_personal_identity)
+        team_id: str, body: AccountRef, request: Request, response: Response, auth=Depends(personal_identity)
     ) -> dict:
-        """Open a team invite — owner-only (M2).
+        """Invite an account by email or id (owner); mails the invitee when mail is configured.
 
-        An unknown team, a non-membership, and a non-owner caller are
-        indistinguishable (``WORKSPACE_NOT_AVAILABLE`` via :func:`_team_owner_or_404`,
-        T2). An already-member invitee is ``MEMBER_EXISTS``, a duplicate open
-        invite ``INVITE_EXISTS``; a bad role value is ``VALIDATION_ERROR``.
+        The mail rate limit is checked before the invite commits, so a 429 leaves no invite.
         """
-        principal, _claims = auth
-        sub = principal.user_id
+        owner = auth[0].user_id
+        with engine().connect() as conn:
+            require_owner(conn, team_id, owner)
+            user_id, email, _created = resolve_account(conn, body)
+            invite = teams.create_invite(conn, team=team_id, invitee_sub=user_id, role=body.role, invited_by=owner)
+            expires_at = conn.execute(
+                sa.text(f"SELECT expires_at FROM {db.SCHEMA}.team_invites WHERE id = :id"),
+                {"id": uuid.UUID(invite["invite_id"])},
+            ).scalar_one()
+            mail_sent = send_invite_mail(conn, request, email=email, team_id=team_id, owner=owner)
+            conn.commit()
+        response.headers["Location"] = f"/am/v1/invites/{invite['invite_id']}"
+        return {"invite_id": invite["invite_id"], "team_id": team_id, "user_id": user_id, "role": body.role,
+                "expires_at": expires_at.isoformat(), "mail_sent": mail_sent}
+
+    @router.get("/teams/{team_id}/invites", openapi_extra=PERSONAL)
+    def list_team_invites(team_id: str, auth=Depends(personal_identity)) -> dict:
+        """The team's open invites (owner)."""
+        with engine().connect() as conn:
+            require_owner(conn, team_id, auth[0].user_id)
+            return {"invites": team_invites.list_team_invites(conn, team_id=team_id, actor=auth[0].user_id)}
+
+    @router.get("/invites", openapi_extra=PERSONAL)
+    def list_my_invites(auth=Depends(personal_identity)) -> dict:
+        """The caller's pending, unexpired invites."""
+        with engine().connect() as conn:
+            rows = team_invites.list_invites_for_user(conn, user_id=auth[0].user_id)
+        keys = ("invite_id", "team_id", "team_name", "role", "invited_by", "expires_at")
+        return {"invites": [{k: row[k] for k in keys} for row in rows]}
+
+    @router.delete("/teams/{team_id}/invites/{invite_id}", status_code=204, openapi_extra=PERSONAL)
+    def revoke_invite(team_id: str, invite_id: str, auth=Depends(personal_identity)):
+        """Revoke an open invite (owner)."""
+        with engine().begin() as conn:
+            require_owner(conn, team_id, auth[0].user_id)
+            teams.revoke_invite(conn, invite_id=invite_id, actor_sub=auth[0].user_id, team=team_id)
+        return Response(status_code=204)
+
+    def _respond(invite_id: str, accept: bool, auth: tuple) -> dict:
+        """Same decision again: 200 and the same body; the opposite decision: 409 ``CONFLICT``."""
+        user_id = auth[0].user_id
         try:
-            with _db_engine().connect() as conn:
-                _team_owner_or_404(conn, team=tenant, sub=sub)
-                invite = teams.create_invite(
-                    conn,
-                    team=tenant,
-                    invitee_sub=body.invitee_sub,
-                    role=body.role,
-                    invited_by=sub,
-                )
-                conn.commit()
-        except ValueError as exc:
-            raise role_error() from exc
-        return {
-            "invite_id": invite["invite_id"],
-            "team": invite["tenant"],
-            "invitee_sub": invite["invitee_sub"],
-            "role": invite["role"],
-            "invited_by": invite["invited_by"],
-        }
+            with engine().begin() as conn:
+                result = teams.respond_invite(conn, invite_id=invite_id, responder_sub=user_id, accept=accept)
+        except team_invites.InviteNotFoundError:
+            with engine().connect() as conn:
+                if _decided_otherwise(conn, invite_id, user_id, accept):
+                    raise MemoryError(code=MemoryErrorCode.CONFLICT) from None
+            raise
+        return {"invite_id": result["invite_id"], "team_id": result["tenant"], "status": result["status"]}
 
-    @router.post("/invites/{invite_id}/accept")
-    def accept_invite(invite_id: str, auth=Depends(require_personal_identity)) -> dict:
-        """Accept one invite — the invitee only (M2)."""
-        return _respond_invite(invite_id, accept=True, auth=auth)
+    @router.post("/invites/{invite_id}/accept", openapi_extra=PERSONAL)
+    def accept_invite(invite_id: str, auth=Depends(personal_identity)) -> dict:
+        """Accept an invite (the invitee only)."""
+        return _respond(invite_id, True, auth)
 
-    @router.post("/invites/{invite_id}/decline")
-    def decline_invite(invite_id: str, auth=Depends(require_personal_identity)) -> dict:
-        """Decline one invite — the invitee only (M2)."""
-        return _respond_invite(invite_id, accept=False, auth=auth)
+    @router.post("/invites/{invite_id}/decline", openapi_extra=PERSONAL)
+    def decline_invite(invite_id: str, auth=Depends(personal_identity)) -> dict:
+        """Decline an invite (the invitee only)."""
+        return _respond(invite_id, False, auth)
 
     return router

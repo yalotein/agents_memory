@@ -22,7 +22,7 @@ requires_db = pytest.mark.skipif(
 class _EmptyRetentionIndex:
     is_noop = False
 
-    def list_corpus_documents(self, _team: str) -> dict:
+    def list_corpus_documents(self, _team: str, bind: bool = True) -> dict:
         return {"dataset_id": "qa-empty-dataset", "documents": []}
 
     def delete_memory(self, _team: str, _event_id: str) -> bool:

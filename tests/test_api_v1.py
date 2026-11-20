@@ -34,6 +34,15 @@ V1_ROUTES = {("POST", "/am/v1/auth/session"), ("DELETE", "/am/v1/auth/session"),
              ("GET", "/am/v1/me"), ("GET", "/am/v1/keys"),
              ("POST", "/am/v1/keys"), ("DELETE", "/am/v1/keys/{key_id}"), ("POST", "/am/v1/keys/{key_id}/rotate"),
              ("GET", "/am/v1/workspaces"), ("GET", "/am/v1/tools"), ("POST", "/am/v1/tools/{mcp}")}
+TEAM_ROUTES = {("POST", "/am/v1/teams"), ("GET", "/am/v1/teams"), ("GET", "/am/v1/teams/{team_id}"),
+               ("DELETE", "/am/v1/teams/{team_id}"), ("GET", "/am/v1/teams/{team_id}/members"),
+               ("POST", "/am/v1/teams/{team_id}/members"), ("PATCH", "/am/v1/teams/{team_id}/members/{user_id}"),
+               ("DELETE", "/am/v1/teams/{team_id}/members/me"), ("DELETE", "/am/v1/teams/{team_id}/members/{user_id}"),
+               ("POST", "/am/v1/teams/{team_id}/transfer"), ("POST", "/am/v1/teams/{team_id}/invites"),
+               ("GET", "/am/v1/teams/{team_id}/invites"), ("GET", "/am/v1/invites"),
+               ("DELETE", "/am/v1/teams/{team_id}/invites/{invite_id}"), ("POST", "/am/v1/invites/{invite_id}/accept"),
+               ("POST", "/am/v1/invites/{invite_id}/decline"), ("GET", "/am/v1/teams/{team_id}/retention"),
+               ("PUT", "/am/v1/teams/{team_id}/retention"), ("POST", "/am/v1/teams/{team_id}/retention/runs")}
 
 
 def _routes(app) -> set[tuple[str, str]]:
@@ -169,6 +178,12 @@ class _Recorder:
 
 def test_routes_table_contains_core(app):
     assert V1_ROUTES <= _routes(app)
+
+
+def test_routes_table_contains_team_admin(app):
+    assert TEAM_ROUTES <= _routes(app)
+    paths = list(app.openapi()["paths"])
+    assert paths.index("/am/v1/teams/{team_id}/members/me") < paths.index("/am/v1/teams/{team_id}/members/{user_id}")
 
 
 @requires_db

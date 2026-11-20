@@ -39,8 +39,8 @@ engine = _teams_api_support.engine
 
 @requires_db
 def test_invite_failures_share_one_404_envelope(client: TestClient, engine: Any) -> None:
-    """Unknown team, non-member caller, non-owner caller, non-invitee accept,
-    unknown invite id, decline-after-accept, accept-after-decline — each group is one
+    """Unknown team, non-member caller, non-invitee accept,
+    unknown invite id — each group is one
     byte-identical envelope (T2: no existence oracle): the team-level refusals are the
     closed WORKSPACE_NOT_AVAILABLE, the invite-level ones NOT_FOUND ``{object: invite}``."""
     import sqlalchemy as sa
@@ -59,13 +59,13 @@ def test_invite_failures_share_one_404_envelope(client: TestClient, engine: Any)
                 headers=_headers(TOKEN_A),
             )
         )
-        failures.append(
-            client.post(
-                f"/teams/{team}/invites",
-                json={"invitee_sub": SUB_C, "role": "member"},
-                headers=_headers(TOKEN_A),
-            )
+        # A member (not owner) is told so: 403 OWNER_REQUIRED (P4-6), not the closed 404.
+        denied = client.post(
+            f"/teams/{team}/invites",
+            json={"invitee_sub": SUB_C, "role": "member"},
+            headers=_headers(TOKEN_A),
         )
+        assert denied.status_code == 403 and denied.json()["error"]["code"] == "OWNER_REQUIRED"
         failures.append(
             client.post(
                 f"/teams/{team}/invites",
@@ -99,7 +99,7 @@ def test_invite_failures_share_one_404_envelope(client: TestClient, engine: Any)
         )
         failures.append(client.post(f"/invites/{invite_c}/decline", headers=_headers(TOKEN_B)))
 
-        # Accept-after-decline: D declines, then tries to accept.
+        # Accept-after-decline: D declines, then tries to accept — the invitee's own conflict (P4-6).
         resp = client.post(
             f"/teams/{team}/invites",
             json={"invitee_sub": SUB_D, "role": "member"},
@@ -107,18 +107,18 @@ def test_invite_failures_share_one_404_envelope(client: TestClient, engine: Any)
         )
         invite_d = resp.json()["invite_id"]
         assert client.post(f"/invites/{invite_d}/decline", headers=_headers(TOKEN_D)).status_code == 200
-        failures.append(client.post(f"/invites/{invite_d}/accept", headers=_headers(TOKEN_D)))
+        conflicts = [client.post(f"/invites/{invite_d}/accept", headers=_headers(TOKEN_D))]
 
-        # Double-accept is idempotent (P3-9); decline-after-accept is closed.
+        # Double-accept is idempotent (P3-9) with the same body; decline-after-accept conflicts.
         first = client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
-        assert first.status_code == 200 and first.json()["already_responded"] is False
         again = client.post(f"/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
-        assert again.status_code == 200 and again.json()["already_responded"] is True
-        failures.append(client.post(f"/invites/{invite_c}/decline", headers=_headers(TOKEN_C)))
+        assert first.status_code == again.status_code == 200 and first.json() == again.json()
+        conflicts.append(client.post(f"/invites/{invite_c}/decline", headers=_headers(TOKEN_C)))
+        assert [(r.status_code, r.json()["error"]["code"]) for r in conflicts] == [(409, "CONFLICT")] * 2
 
         assert all(resp.status_code == 404 for resp in failures)
-        assert [_closed(resp) for resp in failures[:3]] == [_NOT_FOUND_BODY] * 3
-        assert {str(_closed(resp)) for resp in failures[3:]} == {str({
+        assert [_closed(resp) for resp in failures[:2]] == [_NOT_FOUND_BODY] * 2
+        assert {str(_closed(resp)) for resp in failures[2:]} == {str({
             "code": "NOT_FOUND", "message": "Not found.", "message_zh": "未找到。",
             "details": {"object": "invite"}})}
     finally:
@@ -289,7 +289,7 @@ def test_web_roster_and_retention_preserve_membership_and_owner_boundaries(clien
         assert {row["user_id"] for row in roster.json()["members"]} == {SUB_A, SUB_B}
         assert client.get(f"/teams/{team}/members", headers=outsider).status_code == 404
         assert client.get(f"/teams/{team}/retention", headers=outsider).status_code == 404
-        assert client.post(f"/teams/{team}/retention", headers=member, json={"days": 30}).status_code == 404
+        assert client.post(f"/teams/{team}/retention", headers=member, json={"days": 30}).status_code == 403
         changed = client.post(f"/teams/{team}/retention", headers=owner,
                              json={"days": 30, "actor": SUB_C})
         assert changed.status_code == 200

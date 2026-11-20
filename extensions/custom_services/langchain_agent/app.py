@@ -40,12 +40,14 @@ the OpenAPI ``bearerAuth`` scheme. Routes live in route modules:
 
 * ``/am/v1`` (interface contract section 6): :mod:`.app_routes_auth` (session,
   password, magic-link and reset links, ``me``), :mod:`.app_routes_keys` (keys,
-  rotate) and ``web_api.create_tools_router`` (``/tools`` RPC, ``/workspaces``);
-  every route declares ``x-am-credentials``;
+  rotate), ``web_api.create_tools_router`` (``/tools`` RPC, ``/workspaces``),
+  :mod:`.app_routes_teams` (teams, members, transfer, retention) and
+  :mod:`.app_routes_invites`; every route declares ``x-am-credentials``;
 * :mod:`.app_aliases` — the deprecated root aliases (``/login``, ``/tenant``,
-  ``/provision-key``, ``/keys*``, ``/memory/tools*``, ``/prompt-templates*``);
-* still at the root until P4-6/P4-7 move them: :mod:`.app_routes_agent` (``/agent``),
-  :mod:`.app_routes_teams`, :mod:`.app_routes_invites`, ``/a2a/*`` and GoTrue ``/refresh``.
+  ``/provision-key``, ``/keys*``, ``/memory/tools*``, ``/prompt-templates*``,
+  ``/teams*``, ``/invites*``);
+* still at the root until P4-7 moves them: :mod:`.app_routes_agent` (``/agent``),
+  ``/a2a/*`` and GoTrue ``/refresh``.
 """
 
 from __future__ import annotations
@@ -275,6 +277,10 @@ def create_app() -> FastAPI:
         app_routes_auth.create_router(personal_identity=personal),
         app_routes_keys.create_router(engine=engine, personal_identity=personal),
         create_tools_router(live_principal.require_identity),
+        app_routes_teams.create_router(
+            engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
+        ),
+        app_routes_invites.create_router(engine=engine, personal_identity=personal),
     ]
     v1 = APIRouter(prefix="/am/v1")
     for module in modules:
@@ -289,12 +295,6 @@ def create_app() -> FastAPI:
             engine=engine, repo=lambda: _memory_repo(), live_principal=live_principal.require_live_principal
         )
     )
-    app.include_router(
-        app_routes_teams.create_router(
-            engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
-        )
-    )
-    app.include_router(app_routes_invites.create_router(engine=engine, personal_identity=personal))
     _add_bearer_auth(app)
 
     return app
