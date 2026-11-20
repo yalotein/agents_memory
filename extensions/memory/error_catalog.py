@@ -110,6 +110,11 @@ WARNINGS: dict[str, tuple[str, str]] = {
                            "模型摘要不可用，显示结构化摘要。"),
 }
 
+# UI labels the platform writes into RAGFlow (EN, ZH); P10-10 names the history export folder with both.
+LABELS: dict[str, tuple[str, str]] = {
+    "MIGRATED_CHAT_HISTORY": ("Chat history (migrated)", "聊天记录（已迁移）"),
+}
+
 # New code -> 0.1.x code, sent as details.legacy_code during 0.2.x; deleted in 0.3.0.
 LEGACY_CODE: dict[str, str] = {
     "STORE_UNAVAILABLE": "MEMORY_STORE_UNAVAILABLE",

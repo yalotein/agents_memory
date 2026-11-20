@@ -262,12 +262,39 @@ Every command is a dry run until `--apply` is given, and prints counts and ids o
    resumes it, redoing only the unfinished documents. Progress lives in
    `agents_memory.ragflow_migration_items`; `status` reports `items_failed` and
    `stuck_migrating`.
-4. **Rollback.** `rollback --scope S [--apply]` freezes writes again, copies documents
+4. **Chats, searches and history** (`extensions/memory/ragflow_migrate_chats.py`). Once a
+   workspace is `active`, the same `migrate` run moves the shared-tenant chats and saved
+   searches that read its legacy dataset; a re-run on an `active` workspace (and `--all`,
+   which also revisits migrated workspaces) runs only this step. What migrates:
+   - Only objects whose owner marker belongs to a **current** member (`memberships`; past
+     members in `membership_events` never count). In a personal workspace that is its owner.
+   - Each such chat is recreated in the workspace tenant over the new dataset with the same
+     prompt and settings. Team chats keep the owner marker, so they stay private per account;
+     personal chats lose it. The chat model and rerank model fall back to the tenant default
+     (the service tenant's model rows do not exist there).
+   - Each such search is recreated with `kb_ids` pointing at the new dataset, `doc_ids`
+     remapped through the document items (unmapped ids dropped) and its chat model reset to
+     the tenant default.
+   - RAGFlow cannot recreate messages, so each chat's conversations are exported as one
+     Markdown file into the owner's **personal** Files, folder
+     `Chat history (migrated) 聊天记录（已迁移）`. A chat without conversations exports nothing.
+
+   What does not migrate: objects whose marker matches no current member are
+   **unattributed** (neither recreated nor exported; a removed member gets nothing), and a
+   chat or search that also reads another workspace's dataset is skipped. Legacy objects
+   stay in the shared tenant until P10-12 retires it. Report fields, merged into the
+   workspace's result: `chats` and `searches` (recreated in this run), `exported` (history
+   files uploaded), `unattributed`, and `skipped: [{id, reason}]` with reason
+   `spans_workspaces`, `personal_tenant_not_active` (the owner's personal tenant is not
+   `active` yet; a later re-run exports it once) or `ragflow_error` (RAGFlow refused the
+   create; the run exits 1 and a re-run retries). Progress lives in the `chat`, `search` and
+   `chat_history` items, so a re-run reports zeros once everything is done.
+5. **Rollback.** `rollback --scope S [--apply]` freezes writes again, copies documents
    created in the new tenant after cutover back to the legacy dataset, re-binds the legacy
    dataset, reverses the annotation remap and sets `ready`. Agents, memories, files, chats,
    searches and extra datasets created in the new tenant are listed as `stranded` (kind and
    id) and never deleted. A later `migrate` reuses the same target dataset.
-5. **Purge only after acceptance.** `purge-legacy (--scope S | --all) [--apply]` deletes a
+6. **Purge only after acceptance.** `purge-legacy (--scope S | --all) [--apply]` deletes a
    legacy dataset only when the workspace is `active` and every document item is copied,
    skipped or deleted; the dry run lists what would go. Run it after the release acceptance
    passes, since a rollback needs the legacy dataset.

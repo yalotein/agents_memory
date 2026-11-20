@@ -4,7 +4,8 @@
 | rotate-token (--scope S | --all) [--grace 60] | rekey | retire --scope S [--delete-user]
 | migrate (--scope S | --all) [--apply] [--json] [--settle-s 10] | rollback --scope S [--apply]
 | purge-legacy (--scope S | --all) [--apply]`` (P10-9; every migration command is a dry run
-without ``--apply``).
+without ``--apply``). ``migrate`` runs the chats step (P10-10) after the documents cutover; a
+re-run on an ``active`` scope runs only the chats step, and ``--all`` also revisits migrated scopes.
 
 Exit codes: 0 ok, 1 a scope failed, 2 usage or configuration, 4 the admin server or
 RAGFlow is unavailable. Output carries counts and statuses only, never a token.
@@ -19,6 +20,7 @@ import sys
 import httpx
 
 from . import ragflow_migrate as mig
+from . import ragflow_migrate_chats as mig_chats
 from .ragflow_admin import RagflowAdminError
 from .ragflow_index import RagflowIndex
 from .ragflow_tenants import RagflowTenants, status_counts, unavailable
@@ -69,18 +71,29 @@ def _migration(args: argparse.Namespace, store: MemoryRepo, tenants: RagflowTena
     if args.scope:
         scopes = [args.scope]
     else:
-        scopes = mig.legacy_scopes(store) if args.cmd == "migrate" else mig.migrated_scopes(store)
+        scopes = mig.migrated_scopes(store)
+        if args.cmd == "migrate":  # migrated scopes rerun only the chats step (deferred exports)
+            scopes = sorted(set(scopes) | set(mig.legacy_scopes(store)))
     results = []
     for scope in scopes:
         try:
             if args.cmd == "migrate":
-                results.append(mig.migrate_scope(ctx, scope, apply=args.apply, settle_s=args.settle_s))
+                r = mig.migrate_scope(ctx, scope, apply=args.apply, settle_s=args.settle_s)
+                results.append(r)
+                pair = mig_chats.cutover_pair(ctx, scope) if r.get("status") == "active" else None
+                if pair:
+                    r.update(mig_chats.migrate_chats(ctx, scope, *pair, apply=args.apply))
+                    if any(s["reason"] == "ragflow_error" for s in r["skipped"]):
+                        r["error"] = "chats_failed"
             elif args.cmd == "rollback":
                 results.append(mig.rollback_scope(ctx, scope, apply=args.apply, settle_s=args.settle_s))
             else:
                 results.append(mig.purge_legacy(ctx, scope, apply=args.apply))
         except (LookupError, RuntimeError, httpx.HTTPError) as exc:  # one broken scope never stops --all
-            results.append({"scope_id": scope, "error": type(exc).__name__})
+            if results and results[-1].get("scope_id") == scope:  # the chats step failed after the cutover
+                results[-1]["error"] = f"chats:{type(exc).__name__}"
+            else:
+                results.append({"scope_id": scope, "error": type(exc).__name__})
     for r in results:  # stranded names are user content: the operator sees kind and id only
         if r.get("stranded"):
             r["stranded"] = [{"kind": s["kind"], "id": s["id"]} for s in r["stranded"]]
