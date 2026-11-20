@@ -53,6 +53,8 @@ services:
       # Shared secret used to authenticate towards sandbox-executor-manager.
       # Must match SANDBOX_EXECUTOR_MANAGER_API_TOKEN on that service.
       - SANDBOX_EXECUTOR_MANAGER_API_TOKEN=${SANDBOX_EXECUTOR_MANAGER_API_TOKEN:-}
+      # agents-memory: the admin server listens on all container interfaces; the host port stays loopback-bound.
+      - ADMIN_SVR_HOST=0.0.0.0
     volumes:
       - ./ragflow-logs:/ragflow/logs
       # - ./nginx/ragflow.conf:/etc/nginx/conf.d/ragflow.conf
@@ -127,6 +129,8 @@ services:
       # Shared secret used to authenticate towards sandbox-executor-manager.
       # Must match SANDBOX_EXECUTOR_MANAGER_API_TOKEN on that service.
       - SANDBOX_EXECUTOR_MANAGER_API_TOKEN=${SANDBOX_EXECUTOR_MANAGER_API_TOKEN:-}
+      # agents-memory: the admin server listens on all container interfaces; the host port stays loopback-bound.
+      - ADMIN_SVR_HOST=0.0.0.0
     env_file: .env
     networks:
       - ragflow

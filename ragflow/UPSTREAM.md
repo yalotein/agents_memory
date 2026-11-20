@@ -95,6 +95,14 @@ Rescue tasks (2026-11-20):
   2026-10 code files (`ragflow/common/constants.py`, `ragflow/rag/llm/embedding_model.py`,
   `ragflow/rag/llm/ocr_model.py`, `ragflow/rag/llm/rerank_model.py`,
   `ragflow/deepdoc/parser/mineru_parser.py`); why: Apache-2.0 section 4(b) (P6-5).
+- `ragflow/agent/tools/retrieval.py`, `ragflow/agent/component/message.py`,
+  `ragflow/api/apps/restful_apis/document_api.py`, `ragflow/api/apps/restful_apis/chat_api.py`,
+  `ragflow/admin/server/admin_server.py`, and again `ragflow/docker/docker-compose.yml` —
+  tenant checks on agent dataset and memory ids, thumbnails, document images, mindmap and
+  recommendation; admin server bind host from `ADMIN_SVR_HOST` (default `127.0.0.1`); why: a
+  token of one tenant could read another tenant's objects by id, and the admin server listened
+  on every interface (P10-1). Detail: "2026-11-20 cross-tenant guards and admin bind host
+  (P10-1)" below.
 
 ### 2026-10-13 deployment verification corrections
 
@@ -142,6 +150,30 @@ Rescue tasks (2026-11-20):
 | `ragflow/web/src/components/am-annotations/text-annotations.test.tsx` | P9-5 | 2026-11-20 | added; Jest tests for the text and Markdown wrapper. |
 | `ragflow/web/src/components/document-preview/txt-preview.tsx` | P9-5 | 2026-11-20 | four lines: notice, import, and `<AmTextAnnotations url={url}>` around the `{!loading && <pre>}` line, outside the conditional so the panel lists notes even when the file fails to load; upstream behavior unchanged without `workbenchUrl`. |
 | `ragflow/web/src/components/document-preview/md/index.tsx` | P9-5 | 2026-11-20 | four lines: notice, import, and `<AmTextAnnotations url={url}>` around the `<article>` inside `{!loading && (...)}`; the error early return keeps the panel hidden when the file fails (documented limit); upstream behavior unchanged without `workbenchUrl`. |
+
+### 2026-11-20 cross-tenant guards and admin bind host (P10-1)
+
+Upstream checks ownership on most routes, but these paths accept any id. Each guard reuses an
+upstream check (`KnowledgebaseService.accessible`, `DocumentService.accessible`,
+`SearchService.query(tenant_id=..., id=...)`) and answers with the error the handler already
+returns.
+
+- `agent/tools/retrieval.py` — `_retrieve_kb` keeps only datasets that pass
+  `KnowledgebaseService.accessible(kb.id, canvas tenant)`; an all-foreign list raises the
+  existing "No dataset is selected.". `_retrieve_memory` keeps only memories of the canvas tenant.
+- `agent/component/message.py` — memory saves go only to the canvas tenant's memories; none left
+  skips the save.
+- `api/apps/restful_apis/document_api.py` — `/thumbnails` drops `doc_ids` the caller cannot
+  access; `/documents/images/<bucket>-<key>` answers "Image not found." unless the bucket is a
+  dataset the caller can access (so Files-folder and sandbox buckets are refused).
+- `api/apps/restful_apis/chat_api.py` — `/chat/mindmap` and `/chat/recommendation` refuse a
+  `search_id` of another tenant, mindmap refuses inaccessible `kb_ids` and runs as the caller's
+  tenant (`RetCode.ARGUMENT_ERROR`, "No authorization.").
+- `admin/server/admin_server.py` — binds `ADMIN_SVR_HOST` (default `127.0.0.1`, was `0.0.0.0`).
+- `docker/docker-compose.yml` — `ADMIN_SVR_HOST=0.0.0.0` in the `ragflow-cpu` and `ragflow-gpu`
+  environment, because a loopback bind inside the container is unreachable through the published
+  port; that port is bound to `${RAGFLOW_BIND_HOST:-127.0.0.1}` (P6-3).
+- Tests: `tests/test_vendored_ragflow.py`, `tests/extensions/test_ragflow_cross_tenant_live.py`.
 
 ### 2026-11-20 native start creates the RSA key (P6-4)
 

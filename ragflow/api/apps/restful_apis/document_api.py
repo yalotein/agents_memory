@@ -13,6 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+# Modified by agents-memory; see ragflow/UPSTREAM.md
 from io import BytesIO
 from datetime import datetime
 import logging
@@ -1324,7 +1325,9 @@ def list_thumbnails():
         return get_error_argument_result(str(e))
 
     try:
-        docs = DocumentService.get_thumbnails(doc_ids)
+        # agents-memory: only documents the caller can access (no cross-tenant thumbnails).
+        doc_ids = [doc_id for doc_id in doc_ids if DocumentService.accessible(doc_id, current_user.id)]
+        docs = DocumentService.get_thumbnails(doc_ids) if doc_ids else []
         for doc_item in docs:
             if doc_item["thumbnail"] and not doc_item["thumbnail"].startswith(IMG_BASE64_PREFIX):
                 doc_item["thumbnail"] = f"/api/v1/documents/images/{doc_item['kb_id']}-{doc_item['thumbnail']}"
@@ -1857,6 +1860,9 @@ async def get_document_image(image_id):
         if not parsed:
             return get_data_error_result(message="Image not found.")
         bkt, nm = parsed
+        # agents-memory: the bucket must be a dataset the caller can access (refuses Files and sandbox buckets).
+        if not KnowledgebaseService.accessible(bkt, current_user.id):
+            return get_data_error_result(message="Image not found.")
         data = await thread_pool_exec(settings.STORAGE_IMPL.get, bkt, nm)
         if not data:
             return get_data_error_result(message="Image not found.")

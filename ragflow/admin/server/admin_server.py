@@ -13,6 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+# Modified by agents-memory; see ragflow/UPSTREAM.md
 
 import time
 
@@ -81,7 +82,7 @@ if __name__ == "__main__":
     try:
         logging.info(f"RAGFlow admin is ready after {time.time() - start_ts}s initialization.")
         run_simple(
-            hostname="0.0.0.0",
+            hostname=os.environ.get("ADMIN_SVR_HOST", "127.0.0.1"),
             port=9381,
             application=app,
             threaded=True,
