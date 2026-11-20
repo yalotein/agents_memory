@@ -89,14 +89,17 @@ def test_graph_rejects_citation_to_missing_corpus_passage():
     assert repo.writes == []
 
 
-def test_degraded_corpus_retrieval_is_a_warning_and_a_memory_only_answer():
+def test_degraded_corpus_retrieval_is_a_warning_and_a_memory_only_answer(monkeypatch):
+    from extensions.custom_services.langchain_agent import agent_graph
+
     repo = Repo()
     repo.search_corpus = lambda *args, **kwargs: {
         "degraded": True,
         "reason": "ragflow_corpus_retrieval_failed",
         "results": [],
     }
-    repo.corpus_dataset_id = lambda tenant: pytest.fail("no tool path after an outage")
+    monkeypatch.setattr(agent_graph, "_reply_with_ragflow_tools",
+                        lambda *a, **k: pytest.fail("no tool path after an outage"))
     result = run_graph_step(
         principal(), "thread", "Question", repo, reply=lambda *args: "Memory-only answer"
     )
@@ -257,7 +260,6 @@ def test_model_can_call_tenant_bound_ragflow_retrieval_and_cite_new_result(monke
                 "content": "Overview evidence",
             }
         ],
-        "tenant-dataset",
         retrieve=retrieve,
     )
 
@@ -318,73 +320,7 @@ def test_model_rejects_malformed_tool_call_responses(monkeypatch, payload, error
 
     with pytest.raises(AgentUnavailable, match=error):
         agent_graph._reply_with_ragflow_tools(
-            "Question", [], [], "tenant-dataset", retrieve=lambda _question: pytest.fail()
-        )
-
-
-def test_model_rejects_ragflow_result_from_another_dataset(monkeypatch):
-    from extensions.custom_services.langchain_agent import agent_graph
-    from extensions.memory.recall_llm import LLMConfig
-
-    class Response:
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return {
-                "choices": [
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "tool_calls": [
-                                {
-                                    "id": "call-1",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "ragflow_retrieval",
-                                        "arguments": '{"question":"Search"}',
-                                    },
-                                }
-                            ],
-                        }
-                    }
-                ]
-            }
-
-    class Client:
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *args):
-            return None
-
-        def post(self, *args, **kwargs):
-            return Response()
-
-    monkeypatch.setattr(
-        agent_graph,
-        "load_llm_config",
-        lambda: LLMConfig(
-            base_url="https://model.invalid/v1", api_key="test-key", model="test-model"
-        ),
-    )
-    monkeypatch.setattr(agent_graph.httpx, "Client", lambda **kwargs: Client())
-
-    with pytest.raises(AgentUnavailable, match="outside the tenant dataset"):
-        agent_graph._reply_with_ragflow_tools(
-            "Question",
-            [],
-            [],
-            "tenant-dataset",
-            retrieve=lambda question: {
-                "chunks": [
-                    {
-                        "document_id": "foreign-doc",
-                        "dataset_id": "foreign-dataset",
-                        "content": "must not enter model context",
-                    }
-                ]
-            },
+            "Question", [], [], retrieve=lambda _question: pytest.fail()
         )
 
 
@@ -441,7 +377,6 @@ def test_model_rejects_ragflow_result_without_dataset_identity(monkeypatch):
             "Question",
             [],
             [],
-            "tenant-dataset",
             retrieve=lambda question: {
                 "chunks": [
                     {
@@ -453,34 +388,21 @@ def test_model_rejects_ragflow_result_without_dataset_identity(monkeypatch):
         )
 
 
-def test_graph_uses_repo_bound_dataset_and_returns_tool_citation(monkeypatch):
+def test_graph_binds_tool_retrieval_to_the_workspace_index(monkeypatch):
     from extensions.custom_services.langchain_agent import agent_graph
 
-    class TenantRepo(Repo):
-        def corpus_dataset_id(self, tenant):
-            self.resolved_dataset_tenant = tenant
-            return "tenant-bound-dataset"
-
-    repo = TenantRepo()
+    repo = Repo()
     captured = {}
 
-    def reply_with_tools(message, memories, corpus, dataset_id, **_budget):
-        captured["dataset_id"] = dataset_id
-        result_corpus = corpus + [
-            {
-                "source_ref": "approval.pdf",
-                "document_id": "doc-2",
-                "dataset_id": dataset_id,
-                "content": "Approval policy evidence",
-            }
-        ]
-        return "Policy answer [C2]", result_corpus
+    def reply_with_tools(message, memories, corpus, *, retrieve, **_budget):
+        captured["chunks"] = retrieve("Find approvals")["chunks"]
+        return "Policy answer [C1]", corpus
 
     monkeypatch.setattr(agent_graph, "_reply_with_ragflow_tools", reply_with_tools)
 
     result = run_graph_step(principal("team", "member"), "thread", "Question", repo)
 
-    assert repo.resolved_dataset_tenant == "team"
-    assert captured["dataset_id"] == "tenant-bound-dataset"
-    assert result["citations"][0]["reference"] == "C2"
-    assert result["citations"][0]["dataset_id"] == "tenant-bound-dataset"
+    assert repo.corpus_tenant == "team"
+    assert captured["chunks"][0]["dataset_id"] == "dataset-team"
+    assert result["citations"][0]["reference"] == "C1"
+    assert result["citations"][0]["dataset_id"] == "dataset-team"

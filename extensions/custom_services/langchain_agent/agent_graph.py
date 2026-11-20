@@ -74,7 +74,7 @@ def _provider_failure(exc: Exception) -> AgentUnavailable:
         return AgentUnavailable("Model provider timed out", reason="timeout")
     if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 429:
         return AgentUnavailable("Model provider rate limited the call", reason="rate_limited")
-    return AgentUnavailable("Model or RAGFlow MCP did not return a usable answer")
+    return AgentUnavailable("Model or RAGFlow retrieval did not return a usable answer")
 
 
 def _not_configured() -> AgentUnavailable:
@@ -85,7 +85,7 @@ class State(TypedDict, total=False):
     message: str
     recalled: list[dict]
     corpus: list[dict]
-    corpus_dataset_id: str
+    corpus_degraded: bool
     response: str
     citations: list[dict]
     recorded_memory_id: str
@@ -175,22 +175,21 @@ def _reply_with_ragflow_tools(
     message: str,
     memories: list[dict],
     corpus: list[dict],
-    dataset_id: str,
     *,
-    retrieve: Callable[[str], dict] | None = None,
+    retrieve: Callable[[str], dict],
     system_prompt: str | None = None,
     deadline: Deadline | None = None,
     usage: dict[str, int] | None = None,
 ) -> tuple[str, list[dict]]:
-    """Let the model request additional read-only retrieval from its own corpus."""
-    from .ragflow_mcp import RagflowMCPError, retrieve_for_dataset
+    """Let the model request additional read-only retrieval from its own corpus.
 
+    ``retrieve`` is bound server-side to the workspace index; the model supplies only a question.
+    """
     cfg = load_llm_config()
     if not cfg.usable:
         raise _not_configured()
     deadline = deadline or Deadline(deadline_seconds(os.environ))
     usage = usage if usage is not None else new_usage()
-    retrieve = retrieve or (lambda question: retrieve_for_dataset(dataset_id, question))
     model = os.environ.get("AGENTS_MEMORY_AGENT_MODEL") or cfg.model
     messages: list[dict] = [
         {
@@ -303,7 +302,7 @@ def _reply_with_ragflow_tools(
                     deadline.call_timeout()  # an expired step makes no further retrieval
                     result = retrieve(question.strip())
                     if not isinstance(result, dict) or not isinstance(result.get("chunks"), list):
-                        raise RagflowMCPError("RAGFlow MCP returned an invalid retrieval result")
+                        raise AgentUnavailable("RAGFlow returned an invalid retrieval result")
                     cited_rows = []
                     for chunk in result["chunks"][:5]:
                         if not isinstance(chunk, dict):
@@ -311,12 +310,7 @@ def _reply_with_ragflow_tools(
                         found_dataset = chunk.get("dataset_id") or chunk.get("kb_id")
                         if not isinstance(found_dataset, str) or not found_dataset.strip():
                             raise AgentUnavailable(
-                                "RAGFlow MCP returned a passage without a dataset identifier"
-                            )
-                        found_dataset = found_dataset.strip()
-                        if found_dataset != dataset_id:
-                            raise AgentUnavailable(
-                                "RAGFlow MCP returned a passage outside the tenant dataset"
+                                "RAGFlow returned a passage without a dataset identifier"
                             )
                         document_id = str(chunk.get("document_id") or chunk.get("doc_id") or "")
                         content = str(chunk.get("content") or "")[:3000]
@@ -324,13 +318,14 @@ def _reply_with_ragflow_tools(
                             continue
                         row = {
                             "source_ref": str(
-                                chunk.get("document_name")
+                                chunk.get("source_ref")
+                                or chunk.get("document_name")
                                 or chunk.get("document_keyword")
                                 or chunk.get("docnm_kwd")
                                 or ""
                             ),
                             "document_id": document_id,
-                            "dataset_id": dataset_id,
+                            "dataset_id": found_dataset.strip(),
                             "content": content,
                             "score": chunk.get("similarity", chunk.get("score", 0.0)),
                         }
@@ -346,7 +341,7 @@ def _reply_with_ragflow_tools(
                     )
     except AgentUnavailable:
         raise
-    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, RagflowMCPError) as exc:
+    except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as exc:
         raise _provider_failure(exc) from exc
     if not isinstance(answer, str) or not answer.strip():
         raise AgentUnavailable("Model provider returned an empty answer")
@@ -389,7 +384,7 @@ def run_graph_step(
         result = repo.search_corpus(principal.tenant_id, state["message"], top_k=5)
         if result.get("degraded"):
             # A RAGFlow outage degrades to a memory-only answer: no corpus, no tool path.
-            return {"recalled": memories, "corpus": [], "corpus_dataset_id": "",
+            return {"recalled": memories, "corpus": [], "corpus_degraded": True,
                     "warnings": [_degraded_warning(result)]}
         corpus = [
             {
@@ -399,27 +394,21 @@ def run_graph_step(
             for row in result.get("results", [])
             if row.get("content") and row.get("document_id") and row.get("dataset_id")
         ]
-        resolve_dataset = getattr(repo, "corpus_dataset_id", None)
-        dataset_id = resolve_dataset(principal.tenant_id) if callable(resolve_dataset) else None
-        if not dataset_id and corpus:
-            dataset_id = corpus[0].get("dataset_id")
-        return {"recalled": memories, "corpus": corpus, "corpus_dataset_id": dataset_id or "",
-                "warnings": []}
+        return {"recalled": memories, "corpus": corpus, "corpus_degraded": False, "warnings": []}
 
     def respond(state: State) -> dict:
         corpus = state["corpus"]
-        if reply is None and state.get("corpus_dataset_id"):
-            args = (
-                state["message"],
-                state["recalled"],
-                state["corpus"],
-                state["corpus_dataset_id"],
-            )
+        if reply is None and not state.get("corpus_degraded"):
+            # The workspace is fixed here; the model's tool call carries only a question.
+            def retrieve(question: str) -> dict:
+                return {"chunks": repo.search_corpus(principal.tenant_id, question, top_k=5)["results"]}
+
+            args = (state["message"], state["recalled"], state["corpus"])
             if system_prompt is None:
-                answer, corpus = _reply_with_ragflow_tools(*args, **budget)
+                answer, corpus = _reply_with_ragflow_tools(*args, retrieve=retrieve, **budget)
             else:
                 answer, corpus = _reply_with_ragflow_tools(
-                    *args, system_prompt=system_prompt, **budget
+                    *args, retrieve=retrieve, system_prompt=system_prompt, **budget
                 )
         else:
             if reply is None:

@@ -186,7 +186,6 @@ To reach this RAGFlow from the platform containers, set in `secrets.env`:
 ```bash
 AM_RAGFLOW_DOCKER_NETWORK=docker_ragflow
 AM_PLATFORM_RAGFLOW_URL=http://ragflow-cpu:9380
-AM_PLATFORM_RAGFLOW_MCP_URL=http://ragflow-cpu:9382/mcp
 ```
 
 `RAGFLOW_BIND_HOST=0.0.0.0` in `ragflow/docker/.env` re-exposes RAGFlow and its
@@ -345,14 +344,12 @@ Unconfigured corpus operations report degradation
 rather than fabricated retrieval. The private foundation database is distinct
 from pre-existing operator databases.
 
-The optional LangGraph agent also uses RAGFlow MCP for model-directed follow-up
-retrieval. `AM_PLATFORM_RAGFLOW_MCP_URL` overrides its default
-`http://host.docker.internal:9382/mcp` endpoint. The model only receives a
-read-only retrieval tool; the server resolves the authenticated tenant's bound
-dataset and fixes page/result limits, so the model cannot choose dataset IDs or
-invoke dataset/chat mutations. The platform uses the existing server-side
-`RAGFLOW_API_KEY`. Keep the MCP endpoint private and reachable only from the
-platform service. Live MCP/model acceptance remains pending.
+The optional LangGraph agent runs model-directed follow-up retrieval through the
+same workspace index as `search_documents` (routed to the workspace's RAGFlow
+tenant). The model only receives a read-only retrieval tool
+whose only argument is the question; the server fixes the workspace and the
+result limit, so the model cannot choose dataset IDs or invoke dataset/chat
+mutations. The platform does not call RAGFlow MCP, which stays operator-only.
 
 ## Rotate the RAGFlow service key
 

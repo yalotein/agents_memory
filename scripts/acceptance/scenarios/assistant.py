@@ -8,6 +8,9 @@ short-lived platform, so memory-mode and closed-port platforms never hold model 
   removal is 404 ``WORKSPACE_NOT_AVAILABLE`` (authorization before replay, O5-F3).
 - ``llm.cite``, ``llm.replay``, ``llm.template`` share one ``llm`` platform: citations are
   grounded, replay makes no model call, an outsider's template id is 404 before any model call.
+  The owner first uploads and parses one note in the team, so ``llm.retrieval`` checks that the
+  reply cites at least one corpus passage and every one comes from the team's own dataset
+  (agent retrieval runs through the workspace index, P10-7).
 - ``llm.deadline``: a 1 s deadline is 503 ``MODEL_UNAVAILABLE`` reason ``timeout`` and writes
   nothing (O5-F5).
 - ``llm.ragflow_down``: with the team dataset bound, RAGFlow at a closed port is a warning and a
@@ -20,6 +23,7 @@ or at its worst case when ``usage`` is missing. Check ids are ``assistant.<leg>`
 
 from __future__ import annotations
 
+import base64
 import re
 import uuid
 from collections.abc import Iterator, Mapping
@@ -27,6 +31,7 @@ from contextlib import contextmanager
 
 from scripts.acceptance import kit, personas, stack, surfaces
 from scripts.acceptance.kit import Ctx, check, envelope_problems
+from scripts.acceptance.scenarios.documents import _parse_all, _upload
 
 REQUIRES = ("AM_ACCEPT_LLM_MODEL", "OPENAI_API_KEY|RAGFLOW_LLM_API_KEY")
 TOKENS_PER_CALL = 4_000  # worst case charged per reserved call when a response reports no usage
@@ -65,6 +70,19 @@ def _setup(ctx: Ctx, env: Mapping[str, str], platform: str) -> tuple[dict[str, s
     return {**keys, "removed_id": users["removed"]}, team
 
 
+def _seed_corpus(ctx: Ctx, platform: str, key: str, team: str) -> str:
+    """Upload and parse one note in ``team``; return the id of the team dataset it landed in."""
+    note = f"Facilities note {ctx.nonce}: the loading dock reopens in March.".encode()
+    doc_id = _upload(ctx, platform, key, f"acc-{ctx.nonce}-facilities.txt", base64.b64encode(note).decode(), team)
+    if _parse_all(ctx, platform, key, team, [doc_id]) != 1:
+        raise personas.SetupFailed("parse note: not DONE")
+    listed = personas._ok("list team documents", surfaces.rpc(
+        ctx, platform, key, "list_documents", {"workspace_id": team}), 200)
+    if not listed.get("dataset_id"):
+        raise personas.SetupFailed("list team documents: no dataset_id")
+    return listed["dataset_id"]
+
+
 @contextmanager
 def _platform(ctx: Ctx, env: Mapping[str, str], overrides: Mapping[str, str], *, llm: bool) -> Iterator[str]:
     base = {**env, **overrides}
@@ -91,6 +109,9 @@ def _ask(ctx: Ctx, url: str, key: str, body: Mapping, idem: str | None, *, held:
 
 def _facts(answer: Mapping) -> dict:
     facts = {k: answer[k] for k in ("status", "code") if answer[k] is not None}
+    reason = ((answer["body"].get("error") or {}).get("details") or {}).get("reason")
+    if reason:
+        facts["reason"] = str(reason)
     usage = answer["body"].get("usage")
     if isinstance(usage, Mapping):
         facts["model_calls"] = int(usage.get("model_calls", 0))
@@ -123,10 +144,11 @@ def _memory_leg(ctx: Ctx, env: Mapping[str, str], keys: Mapping[str, str], team:
     return True
 
 
-def _llm_legs(ctx: Ctx, env: Mapping[str, str], keys: Mapping[str, str], team: str) -> bool:
+def _llm_legs(ctx: Ctx, env: Mapping[str, str], keys: Mapping[str, str], team: str, dataset: str) -> bool:
     thread = f"acc-{ctx.nonce}-llm"
     msg = {"thread_id": thread, "workspace_id": team,
-           "message": "In two sentences, what do you remember about this acceptance thread?"}
+           "message": "According to the team document, when does the loading dock reopen? "
+                      "Answer in one sentence and cite the passage."}
     with _platform(ctx, env, {"AGENTS_MEMORY_AGENT_MODE": "llm"}, llm=True) as url:
         if not reserve_or_fail(ctx, "assistant.llm.cite", 4):
             return False
@@ -137,6 +159,12 @@ def _llm_legs(ctx: Ctx, env: Mapping[str, str], keys: Mapping[str, str], team: s
         calls = int((body.get("usage") or {}).get("model_calls", 0))
         check(ctx, "assistant.llm.cite", cite["status"] == 200 and body.get("engine") == "langgraph"
               and refs <= cited and 1 <= calls <= 4, corpus_refs=len(refs), **_facts(cite))
+        # Agent retrieval runs through the workspace index: every corpus citation is the team's dataset.
+        passages = [c for c in body.get("citations") or [] if isinstance(c, Mapping)
+                    and str(c.get("reference", "")).startswith("C")]
+        own = sum(c.get("dataset_id") == dataset for c in passages)
+        check(ctx, "assistant.llm.retrieval", cite["status"] == 200 and bool(passages) and own == len(passages),
+              corpus_citations=len(passages), own_dataset=own, dataset_id=dataset)
 
         if not reserve_or_fail(ctx, "assistant.llm.replay", 0):
             return False
@@ -177,7 +205,7 @@ def _deadline_leg(ctx: Ctx, env: Mapping[str, str], keys: Mapping[str, str], tea
     check(ctx, "assistant.llm.deadline",
           not envelope_problems(late["status"], late["body"], code="MODEL_UNAVAILABLE", status_expected=503)
           and reason == "timeout" and rows["status"] == 200 and written == 0,
-          reason=str(reason), memories=written, **_facts(late))
+          memories=written, **_facts(late))
     return True
 
 
@@ -185,8 +213,8 @@ def _ragflow_down_leg(ctx: Ctx, env: Mapping[str, str], keys: Mapping[str, str],
                       live_url: str) -> bool:
     if not reserve_or_fail(ctx, "assistant.llm.ragflow_down", 1):
         return False
-    # Bind the team's (empty) dataset through the live RAGFlow first: without a binding the
-    # outage reads as DATASET_UNAVAILABLE. Bound after the cite legs, so they never take the tool path.
+    # The team dataset is bound by the seeded note; confirm it through the live RAGFlow first:
+    # without a binding the outage reads as DATASET_UNAVAILABLE.
     bound = surfaces.rpc(ctx, live_url, keys["member"], "list_documents", {"workspace_id": team})
     if personas._ok("bind team dataset", bound, 200).get("degraded"):
         raise personas.SetupFailed("bind team dataset: degraded")
@@ -205,8 +233,9 @@ def _ragflow_down_leg(ctx: Ctx, env: Mapping[str, str], keys: Mapping[str, str],
 
 def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
     keys, team = _setup(ctx, env, urls["platform"])
+    dataset = _seed_corpus(ctx, urls["platform"], keys["owner"], team)
     legs = (lambda: _memory_leg(ctx, env, keys, team, urls["platform"]),
-            lambda: _llm_legs(ctx, env, keys, team),
+            lambda: _llm_legs(ctx, env, keys, team, dataset),
             lambda: _deadline_leg(ctx, env, keys, team),
             lambda: _ragflow_down_leg(ctx, env, keys, team, urls["platform"]))
     ran = 0

@@ -162,11 +162,13 @@ permissions. Team-shared memory *through RAGFlow* would require building that br
 
 Designed seam: Layer 2 (the orchestrator) calls RAGFlow through MCP and feeds bounded results
 to the agent — it does **not** re-wrap RAGFlow REST.
-**Reality in this checkout:** the optional LangGraph mode now performs server-bound corpus
-retrieval and can call only the read-only `ragflow_retrieval` MCP tool for follow-up searches.
-Dataset ids are resolved from the authenticated tenant binding; the model cannot list datasets
-or chats, or invoke mutations. Hermetic contract tests pass, but no live MCP/RAGFlow/model
-acceptance has run, and the full Agent workflow remains partial. The default `POST /agent` path
+**Reality in this checkout:** the optional LangGraph mode performs server-bound corpus
+retrieval and can call only a read-only `ragflow_retrieval` tool for follow-up searches. Since
+rescue P10-7 both go through `repo.search_corpus` on the workspace index with the workspace
+token (`for_scope`), not through RAGFlow MCP, which stays operator-only (P4-12). The model
+supplies only a question; it cannot choose datasets, list datasets or chats, or invoke
+mutations. The acceptance `assistant` scenario is the live check, and the full Agent workflow
+remains partial. The default `POST /agent` path
 still recalls/persists agent memory directly via Postgres. Artifacts produced by agents are
 designed to be pushed **back** into RAGFlow datasets (`artifacts/<tenant_id>/<user_id>`),
 referenced from `interaction_events.artifact_ref`. See

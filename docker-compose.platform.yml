@@ -56,7 +56,6 @@ services:
       RAGFLOW_LLM_API_KEY: ${AM_AGENT_API_KEY:-}
       RAGFLOW_LLM_BASE_URL: ${AM_AGENT_BASE_URL:-}
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
-      AGENTS_MEMORY_RAGFLOW_MCP_URL: ${AM_PLATFORM_RAGFLOW_MCP_URL:-http://host.docker.internal:9382/mcp}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
       # Optional A2A Workbench peers. Store the JSON in the private env file;
       # it contains server-side peer credentials and is never returned to UI.
