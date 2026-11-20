@@ -115,9 +115,12 @@ _gen_hex() {
 }
 
 # --- A2A keys (sk_a2a_<hex>) -------------------------------------------------
-for _ak in A2A_ALPHA_KEY A2A_BETA_KEY A2A_GAMMA_KEY A2A_API_KEY; do
+for _ak in A2A_ALPHA_KEY A2A_BETA_KEY A2A_GAMMA_KEY A2A_WEB_KEY A2A_API_KEY; do
     _maybe_set "${_ak}" "sk_a2a_$(_gen_hex 24)"
 done
+
+# --- Acceptance suite: RAGFlow service-user password -------------------------
+_maybe_set AM_RAGFLOW_SERVICE_PASSWORD "$(_gen_token)"
 
 # --- A2A test-fleet Postgres password -----------------------------------------
 # Consumed by docker-compose.test.yml (POSTGRES_PASSWORD + each agent's
@@ -140,7 +143,7 @@ for _v in ${SET_LIST}; do echo "  + ${_v}"; done
 
 echo ""
 echo "Left untouched (already set, or you must supply):"
-echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY OPENAI_API_KEY"
+echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY OPENAI_API_KEY AM_RAGFLOW_SERVICE_EMAIL"
 for _v in ${SKIP_LIST}; do echo "  . ${_v} (already set)"; done
 
 echo ""

@@ -17,7 +17,22 @@ is absent (the CI behavior) — this is the recipe for a live, unskipped run.
 
 ### One-time tenant bootstrap (RAGFlow REST only, no restarts)
 
-Run with `source scripts/secrets.sh` (provides `DASHSCOPE_*`). Never print or commit
+**Step 0 (automated).** Set `AM_RAGFLOW_SERVICE_EMAIL` in `secrets.env` (`./scripts/gen_secrets.sh`
+fills `AM_RAGFLOW_SERVICE_PASSWORD`), set `RAGFLOW_REDIS_*` for RAGFlow's Redis, then:
+
+```bash
+.venv/bin/python -m scripts.acceptance.ragflow_bootstrap --write-secrets   # {"ready": true, "token_created": true, ...}
+.venv/bin/python -m scripts.acceptance.ragflow_bootstrap --check           # reads only; rc 0 when ready
+```
+
+It sets the mailbox proof, registers (or reuses) the service user, mints one token into the
+empty `RAGFLOW_API_KEY=` line, adds the `Tongyi-Qianwen` instance and sets the default
+embedding from `DASHSCOPE_*`. A working `RAGFLOW_API_KEY` is never replaced: a rerun only
+repairs the provider instance and the embedding default with it. A set key that fails stops
+with `"reason": "existing_key_unusable"` and changes nothing. Exit codes: 0 ready, 1 failed,
+2 missing input or registration disabled. Output is booleans and reason codes only.
+
+**Manual fallback.** The recipe below is what the script automates. Run it with `source scripts/secrets.sh` (provides `DASHSCOPE_*`). Never print or commit
 the keys. The password payload for register/login is base64(RSA) — build it with the
 vendored helper:
 

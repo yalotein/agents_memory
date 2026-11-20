@@ -49,3 +49,14 @@ def test_mail_vars_reach_platform_only_and_are_in_section_6():
     section6 = _section(ROOT / "secrets.env.example", 6)
     assert [n for n in MAIL_VARS if n not in platform or n in gateway] == []
     assert [n for n in MAIL_VARS if not re.search(rf"^#?\s*{n}=", section6, re.MULTILINE)] == []
+
+
+ACCEPTANCE_NAMES = {"A2A_WEB_KEY", "AM_RAGFLOW_SERVICE_EMAIL", "AM_RAGFLOW_SERVICE_PASSWORD", "RAGFLOW_REDIS_HOST",
+                    "RAGFLOW_REDIS_PORT", "RAGFLOW_REDIS_DB", "RAGFLOW_REDIS_PASSWORD", "AM_ACCEPT_LLM_MODEL"}
+
+
+def test_acceptance_names_documented_and_secrets_generated():
+    example = (ROOT / "secrets.env.example").read_text()
+    assert {n for n in ACCEPTANCE_NAMES if not re.search(rf"^#?\s*{n}=", example, re.MULTILINE)} == set()
+    gen = (ROOT / "scripts/gen_secrets.sh").read_text()
+    assert "AM_RAGFLOW_SERVICE_PASSWORD" in gen and "A2A_WEB_KEY" in gen
