@@ -61,7 +61,8 @@ run() {
     local step=$1; shift
     local log="$logdir/$step.log" last
     echo "==> $step"
-    if "$@" 2>&1 | tee "$log"; then
+    # pytest-cov can print its coverage FAIL line yet exit 0; that is a failed step too.
+    if "$@" 2>&1 | tee "$log" && ! grep -q "^FAIL Required test coverage" "$log"; then
         last=""; has "$step" "$LASTLINE_STEPS" && last=$(tail -n 1 "$log")
         set_res "$step" PASS "$last"
     else
