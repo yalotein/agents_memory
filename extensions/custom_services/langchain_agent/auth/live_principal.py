@@ -14,6 +14,8 @@ Supabase JWT verified remotely by :mod:`.jwt_verify` (until P5-2).
   ``PINNED_KEY_NOT_ALLOWED`` (``/am/v1/keys*``, ``/tenant``, ``/provision-key``, ``/teams*``, ``/invites*``).
 * :func:`require_identity` is the live principal as a memory-server ``Identity``
   (the ``/am/v1/tools`` RPC and ``/am/v1/workspaces``); a native session is personal.
+* :func:`resolve_workspace_for` applies a ``workspace_id`` selector to that identity
+  (``/am/v1/agent/messages``).
 
 The presented key is never echoed into an error.
 """
@@ -125,3 +127,12 @@ def require_identity(
     """The live principal as the ``Identity`` the memory tools act as."""
     principal, _claims = auth
     return sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
+
+
+def resolve_workspace_for(identity: sk_auth.Identity, workspace_id: str | None) -> sk_auth.Identity:
+    """Select ``workspace_id`` for ``identity``: a personal key may pick a team it is a live
+    member of (else ``WORKSPACE_NOT_AVAILABLE``); a pinned key stays in its team
+    (``PINNED_KEY_NOT_ALLOWED``). No selector keeps the credential's own workspace."""
+    if not workspace_id:
+        return identity
+    return KeyResolver(MemoryRepo(engine=engine())).resolve_workspace(identity, workspace_id)

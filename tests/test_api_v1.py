@@ -43,6 +43,8 @@ TEAM_ROUTES = {("POST", "/am/v1/teams"), ("GET", "/am/v1/teams"), ("GET", "/am/v
                ("DELETE", "/am/v1/teams/{team_id}/invites/{invite_id}"), ("POST", "/am/v1/invites/{invite_id}/accept"),
                ("POST", "/am/v1/invites/{invite_id}/decline"), ("GET", "/am/v1/teams/{team_id}/retention"),
                ("PUT", "/am/v1/teams/{team_id}/retention"), ("POST", "/am/v1/teams/{team_id}/retention/runs")}
+AGENT_ROUTES = {("POST", "/am/v1/agent/messages"), ("GET", "/am/v1/a2a/peers"),
+                ("GET", "/am/v1/a2a/peers/{peer_id}/skills"), ("POST", "/am/v1/a2a/peers/{peer_id}/calls")}
 
 
 def _routes(app) -> set[tuple[str, str]]:
@@ -178,6 +180,10 @@ class _Recorder:
 
 def test_routes_table_contains_core(app):
     assert V1_ROUTES <= _routes(app)
+
+
+def test_routes_table_contains_agent_and_a2a(app):
+    assert AGENT_ROUTES <= _routes(app)
 
 
 def test_routes_table_contains_team_admin(app):

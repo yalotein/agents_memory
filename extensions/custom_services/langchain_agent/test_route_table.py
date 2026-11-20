@@ -82,6 +82,10 @@ EXPECTED_ROUTES = sorted(
         ("GET", "/am/v1/teams/{team_id}/retention"),
         ("PUT", "/am/v1/teams/{team_id}/retention"),
         ("POST", "/am/v1/teams/{team_id}/retention/runs"),
+        ("POST", "/am/v1/agent/messages"),
+        ("GET", "/am/v1/a2a/peers"),
+        ("GET", "/am/v1/a2a/peers/{peer_id}/skills"),
+        ("POST", "/am/v1/a2a/peers/{peer_id}/calls"),
     ]
 )
 

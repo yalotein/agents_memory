@@ -121,7 +121,7 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 - **Multi-tenancy + team collaboration**: member management, scoped permissions
 - **Workspace entry**: choose an accessible personal or team workspace; team members share its dataset files, while chat history is account-private
 - **Model management**: OpenAI-compatible endpoints and vendor factories, organized by chat / embedding / rerank / TTS
-- **Prompt template management**: personal/team-scoped templates are available through the authenticated `/prompt-templates` API, `am prompts`, MCP, and the Memory Skill. Pass `prompt_template_id` to model-backed `POST /agent` to apply it to a turn.
+- **Prompt template management**: personal/team-scoped templates are available through the authenticated `/am/v1/tools` RPC, `am prompts`, MCP, and the Memory Skill. Templates need model-backed agent mode (`AGENTS_MEMORY_AGENT_MODE=llm`): pass `prompt_template_id` to `POST /am/v1/agent/messages` to apply one to a turn. That route is an API for agents; people chat with their documents in RAGFlow Chats.
 - **RAGFlow Admin console**: engine-level service and user management; enterprise extensions vary by deployment
 - **HTTP API + Python SDK**: agents-memory memory operations use its API/MCP/Skill surfaces; the vendored engine also provides the [RAGFlow Python SDK](ragflow/sdk/python/README.md)
 

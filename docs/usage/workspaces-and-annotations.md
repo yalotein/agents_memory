@@ -55,8 +55,11 @@ to choose among personal and joined-team workspaces.
 
 The Workbench is the entry point and workspace chooser. The RAGFlow UI is the document work
 surface. Agents-memory remains authoritative for membership and persistent annotations; the
-RAGFlow dataset is the document-processing tool layer. The legacy `/agent` assistant route still
-follows the connected key's scope.
+RAGFlow dataset is the document-processing tool layer.
+
+`POST /am/v1/agent/messages` takes the same selector: a personal key plus `workspace_id` runs the
+turn in that team (live membership checked), and a pinned key always runs in its own team (any
+other `workspace_id` is 403 `PINNED_KEY_NOT_ALLOWED`). The response echoes `workspace_id`.
 
 ## Save and retrieve annotations
 

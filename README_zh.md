@@ -113,7 +113,7 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 - **多租户 + 团队协作**：成员管理、权限作用域
 - **工作空间入口**：选择有权访问的个人或团队空间；团队成员共享空间内的文档集文件，对话记录按账号隔离
 - **模型管理**：接入 OpenAI 兼容 API / 各家模型厂商，chat / embedding / rerank / TTS 分类管理
-- **提示词模板管理**：个人/团队模板可通过认证后的 `/prompt-templates` API、`am prompts`、MCP 和 Memory Skill 管理；向模型模式的 `POST /agent` 传入 `prompt_template_id`，即可将其用于本轮对话。
+- **提示词模板管理**：个人/团队模板可通过认证后的 `/am/v1/tools` RPC、`am prompts`、MCP 和 Memory Skill 管理。模板需要模型模式（`AGENTS_MEMORY_AGENT_MODE=llm`）：向 `POST /am/v1/agent/messages` 传入 `prompt_template_id`，即可将其用于本轮对话。该接口供智能体调用；用户与文档对话请使用 RAGFlow 的聊天（Chats）。
 - **RAGFlow 管理后台**：引擎级服务和用户管理；企业扩展因部署而异
 - **HTTP API + Python SDK**：agents-memory 记忆操作通过其 API/MCP/Skill 提供；内置引擎另提供 [RAGFlow Python SDK](ragflow/sdk/python/README.md)
 

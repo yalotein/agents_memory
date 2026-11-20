@@ -275,6 +275,12 @@ Notes:
   (`/provision-key` presented with a team key would otherwise mint a
   `tenant == user == team_id` sibling that short-circuits every membership check) and
   the removed-member `/tenant` oracle.
+- **Workspace selection for agent messages (2026-11-20, P4-7).** `POST
+  /am/v1/agent/messages` runs in the workspace chosen by a personal key plus
+  `workspace_id` (`live_principal.resolve_workspace_for`, the same
+  `KeyResolver.resolve_workspace` as the MCP `_guard`), or by a pinned key's own
+  team. The selected workspace drives the template lookup, `run_agent_step` and the
+  echoed `workspace_id`. The root `/agent` alias keeps the key's own scope.
 - **`verify_key` / `Identity` are unchanged.** A team key resolves to
   `Identity(tenant=team_id, user=member_sub)` like any other key. Authentication knows
   nothing about teams.

@@ -81,6 +81,10 @@ REMOVED_MEMBER_ROUTES = [
     ("GET", "/am/v1/teams/{team}/retention", None),
     ("PUT", "/am/v1/teams/{team}/retention", {"retention_days": 30}),
     ("POST", "/am/v1/teams/{team}/retention/runs", {}),
+    ("POST", "/am/v1/agent/messages", {"thread_id": SESSION, "message": "hi"}),
+    ("GET", "/am/v1/a2a/peers", None),
+    ("GET", "/am/v1/a2a/peers/p1/skills", None),
+    ("POST", "/am/v1/a2a/peers/p1/calls", {"action": "a"}),
 ]
 
 try:

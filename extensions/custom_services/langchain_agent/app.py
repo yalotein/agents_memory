@@ -41,13 +41,13 @@ the OpenAPI ``bearerAuth`` scheme. Routes live in route modules:
 * ``/am/v1`` (interface contract section 6): :mod:`.app_routes_auth` (session,
   password, magic-link and reset links, ``me``), :mod:`.app_routes_keys` (keys,
   rotate), ``web_api.create_tools_router`` (``/tools`` RPC, ``/workspaces``),
-  :mod:`.app_routes_teams` (teams, members, transfer, retention) and
-  :mod:`.app_routes_invites`; every route declares ``x-am-credentials``;
+  :mod:`.app_routes_teams` (teams, members, transfer, retention),
+  :mod:`.app_routes_invites`, :mod:`.app_routes_agent` (``/agent/messages``) and
+  :mod:`.a2a_web` (``/a2a/peers*``); every route declares ``x-am-credentials``;
 * :mod:`.app_aliases` — the deprecated root aliases (``/login``, ``/tenant``,
   ``/provision-key``, ``/keys*``, ``/memory/tools*``, ``/prompt-templates*``,
-  ``/teams*``, ``/invites*``);
-* still at the root until P4-7 moves them: :mod:`.app_routes_agent` (``/agent``),
-  ``/a2a/*`` and GoTrue ``/refresh``.
+  ``/teams*``, ``/invites*``, ``/agent``, ``/a2a/*``);
+* still at the root: GoTrue ``/refresh``.
 """
 
 from __future__ import annotations
@@ -237,10 +237,6 @@ def create_app() -> FastAPI:
 
     app.include_router(create_assets_router())
 
-    from .a2a_web import create_router as create_a2a_web_router
-
-    app.include_router(create_a2a_web_router(live_principal.require_live_principal))
-
     @app.get("/health")
     def health() -> dict:
         """Liveness probe. Never touches auth or config."""
@@ -262,6 +258,7 @@ def create_app() -> FastAPI:
     from extensions.memory.web_api import create_tools_router
 
     from . import (
+        a2a_web,
         app_aliases,
         app_routes_agent,
         app_routes_auth,
@@ -281,6 +278,10 @@ def create_app() -> FastAPI:
             engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
         ),
         app_routes_invites.create_router(engine=engine, personal_identity=personal),
+        app_routes_agent.create_router(
+            engine=engine, repo=lambda: _memory_repo(), live_principal=live_principal.require_live_principal
+        ),
+        a2a_web.create_router(live_principal.require_live_principal),
     ]
     v1 = APIRouter(prefix="/am/v1")
     for module in modules:
@@ -290,11 +291,6 @@ def create_app() -> FastAPI:
     app.include_router(app_aliases.create_alias_router(endpoints))
     app_aliases.add_deprecation_headers(app)
     app.include_router(app_routes_auth.create_refresh_router())
-    app.include_router(
-        app_routes_agent.create_router(
-            engine=engine, repo=lambda: _memory_repo(), live_principal=live_principal.require_live_principal
-        )
-    )
     _add_bearer_auth(app)
 
     return app

@@ -19,9 +19,12 @@ from pydantic import BaseModel, Field
 
 from extensions.auth import apikey as sk_auth
 from extensions.memory import accounts, prompt_templates
+from extensions.memory.errors import invalid_field
 from extensions.memory.web_api import PRIVATE_HEADERS
 
+from . import a2a_web
 from .app import Page
+from .app_routes_agent import AgentMessageRequest
 from .app_routes_auth import EmailRequest, LoginRequest, SetPasswordRequest
 from .app_routes_keys import CreateKeyRequest
 from .app_routes_teams import (
@@ -61,6 +64,20 @@ class LegacyRetentionRequest(BaseModel):
 
     days: int = Field(..., ge=1)
     document_days: int | None = Field(None, ge=1)
+
+
+class LegacyAgentRequest(BaseModel):
+    """The 0.1.x agent request: ``session_id`` is the v1 ``thread_id``."""
+
+    message: str = Field(..., min_length=1, max_length=8192)
+    session_id: str | None = Field(default=None, max_length=128)
+    prompt_template_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
+class LegacyA2ACallRequest(a2a_web.A2ACallRequest):
+    """The 0.1.x call request: ``peer_id`` moved into the v1 path."""
+
+    peer_id: str = Field(..., min_length=1, max_length=80)
 
 
 class PromptTemplateRequest(BaseModel):
@@ -155,6 +172,7 @@ def create_alias_router(v1: dict[str, Callable]) -> APIRouter:
         return await v1["call_tool"](mcp=name, request=request, identity=identity)
 
     _add_team_aliases(router, v1, personal)
+    _add_agent_aliases(router, v1, live)
 
     # The B-5 prompt-template REST handlers, moved unchanged from app_routes_agent.
     @router.get("/prompt-templates", dependencies=_successor("/am/v1/tools/list_prompt_templates"))
@@ -257,3 +275,35 @@ def _add_team_aliases(router: APIRouter, v1: dict[str, Callable], personal: Call
         # From 0.2.0 the root alias is a dry run too; a real purge needs the v1 confirm_team_id.
         run = v1["run_retention"](team_id=tenant, body=RetentionRunRequest(), auth=auth)
         return {**run, "retention_days": v1["get_retention"](team_id=tenant, auth=auth)["retention_days"]}
+
+
+def _add_agent_aliases(router: APIRouter, v1: dict[str, Callable], live: Callable) -> None:
+    """Root ``/agent`` and ``/a2a/*``: the key's own workspace, 0.1 bodies (peer failures stay 200)."""
+
+    @router.post("/agent", dependencies=_successor("/am/v1/agent/messages"))
+    def agent(body: LegacyAgentRequest, auth=Depends(live)) -> dict:
+        principal, claims = auth
+        if not (body.session_id or "").strip():
+            raise invalid_field("session_id", "missing")
+        request = AgentMessageRequest(thread_id=body.session_id, message=body.message,
+                                      prompt_template_id=body.prompt_template_id)
+        reply = v1["agent_message"](body=request, auth=auth)
+        return {**reply, "tenant_id": reply["workspace_id"], "sub": claims["sub"],
+                "principal_id": principal.principal_id, "session_id": body.session_id,
+                "status": "accepted", "response": reply["reply"], "recorded_memory_id": reply["memory_id"]}
+
+    @router.get("/a2a/peers", dependencies=_successor("/am/v1/a2a/peers"))
+    def list_peers(auth=Depends(live)) -> dict:
+        return v1["list_peers"](auth=auth)
+
+    @router.get("/a2a/peers/{peer_id}/skills", dependencies=_successor("/am/v1/a2a/peers/{peer_id}/skills"))
+    async def list_peer_skills(peer_id: str, auth=Depends(live)) -> dict:
+        return await v1["list_peer_skills"](peer_id=peer_id, auth=auth)
+
+    def _call_successor(request: Request, body: LegacyA2ACallRequest) -> None:
+        request.state.successor = f"/am/v1/a2a/peers/{body.peer_id}/calls"
+
+    @router.post("/a2a/call", dependencies=[Depends(_call_successor)])
+    async def call_peer(body: LegacyA2ACallRequest, auth=Depends(live)) -> dict:
+        # 0.2.x keeps the 0.1 200-with-status-failed body for peer failures.
+        return await a2a_web.peer_call(body.peer_id, body.action, body.params, auth[0])
