@@ -74,7 +74,8 @@ plan:
 - step: 'P11 several datasets per workspace (0.3.0-rc2): phase-11-workspace-datasets.md'
   owner: dev worker
   status: done
-  evidence: 'P11 shipped inside 0.3.0 (decision 23, no rc2): 418f3d9, 827d351, 901ac93, 5aa02cc, 0362d2a, 3496578, 7d85e9f, 614c467, 6d12a9e, 0228874; migration 0017_workspace_datasets'
+  evidence: 'P11 shipped inside 0.3.0 (decision 23, no rc2): 418f3d9, 827d351, 901ac93, 5aa02cc, 0362d2a, 3496578, 7d85e9f, 614c467, 6d12a9e, 0228874; migration 0017_workspace_datasets; exit run 2026-11-21 on the main QA database: test fixes under RLS f6b433c (phase suites) and f04c728 (live second-dataset test, owner DSN); phase suites 240 passed 0 skipped, ruff clean, layout 9 passed, live second_dataset 1 passed, Workbench datasets UI 6 passed, acceptance --only datasets 20261120T230609Z-43683eae4952 PASS 2/2 residue 0 redaction ok, product files over 500 lines 0, vendored files in P11 commits 0; live :8009/:18081: member create 403, owner create/delete 201/204, outsider 404, selector across teams NOT_FOUND, named-dataset search hit, agent (llm mode) cites the named dataset, cli delete exit 3 then 0, gateway names General,P11 gw, native DELETE/POST 403; record docs/changelogs/2026-11-20-rescue-p11.md'
+  open: 'full pytest (54 failed 50 errors) and memory gates (29 failed 3 errors) fail on RLS test debt outside P11 files (0.3.0 release exit); issue rls-index-projection-context (memory projections and index purges without an RLS context); no rc2 version, tag, two-pass acceptance or gate block (decision 23); retention run CLI/HTTP result has no datasets key (contract 5)'
 - step: 'P12 row-level security as defense in depth (0.3.0-rc3): phase-12-rls.md'
   owner: dev worker
   status: done
