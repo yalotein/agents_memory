@@ -129,10 +129,12 @@ def test_password_change_revokes_sessions(conn):
     u = accounts.create_account(conn, email="c@example.com", password=PW)
     old = accounts.login(conn, "c@example.com", PW)["access_token"]
     reset = accounts.issue_token(conn, u["user_id"], "reset")
+    magic = accounts.issue_token(conn, u["user_id"], "magic")
     accounts.set_password(conn, u["user_id"], "pw-new-0123456789")
     assert accounts.verify_session(conn, old) is None
-    with pytest.raises(accounts.InvalidToken):  # open reset links die with the old password
-        accounts.consume_token(conn, reset, ("reset",))
+    for token, purpose in ((reset, "reset"), (magic, "magic")):  # open links die with the old password
+        with pytest.raises(accounts.InvalidToken):
+            accounts.consume_token(conn, token, (purpose,))
     assert accounts.login(conn, "c@example.com", "pw-new-0123456789")["user_id"] == u["user_id"]
 
 
@@ -162,3 +164,18 @@ def test_session_cap_keeps_newest_ten(conn):
     rest = [accounts.open_session(conn, u["user_id"])[0] for _ in range(accounts.MAX_SESSIONS_PER_ACCOUNT)]
     assert accounts.verify_session(conn, first) is None
     assert all(accounts.verify_session(conn, t) for t in rest)
+
+
+@requires_db
+def test_invite_link_lives_14_days_in_both_issuers(conn):
+    from extensions.memory import auth_links
+
+    u = accounts.create_account(conn, email="ttl@example.com")
+    accounts.issue_token(conn, u["user_id"], "invite")
+    auth_links.issue_token(conn, user_id=u["user_id"], purpose="invite")
+    days = conn.execute(
+        sa.text("SELECT extract(epoch FROM expires_at - created_at) / 86400 FROM agents_memory.auth_tokens"
+                " WHERE user_id = :u AND purpose = 'invite'"),
+        {"u": u["user_id"]},
+    ).scalars().all()
+    assert len(days) == 2 and all(round(float(d)) == 14 for d in days)

@@ -9,7 +9,7 @@ Postgres-backed memory wedge: schema, repository, and CLI.
 | [__init__.py](__init__.py) | File |
 | [__main__.py](__main__.py) | File |
 | [_dsn.py](_dsn.py) | File |
-| [cli.py](cli.py) | File |
+| [cli/](cli/) | Folder |
 | [conftest.py](conftest.py) | File |
 | [errors.py](errors.py) | File |
 | [keymint.py](keymint.py) | File |

@@ -27,7 +27,7 @@ from . import accounts, mail
 logger = logging.getLogger(__name__)
 
 SCHEMA = accounts.SCHEMA
-TTL_MINUTES = {"magic": 15, "reset": 60, "invite": 14 * 24 * 60}  # invite matches the P3-6 invite expiry
+TTL_MINUTES = {k: v // 60 for k, v in accounts._TTL.items()}  # one source: accounts.*_TTL_S
 PER_ADDRESS_PER_HOUR, PER_IP_PER_HOUR = 5, 20
 
 
