@@ -128,8 +128,12 @@ class MiddlewareConfig:
 
     # 限流配置
     rate_limit_enabled: bool = True
-    rate_limit_per_second: float = 10.0
-    rate_limit_per_minute: int = 100
+    rate_limit_per_second: float = field(
+        default_factory=lambda: _env_float("RATE_LIMIT_PER_SECOND", DEFAULT_RATE_LIMIT_PER_SECOND)
+    )
+    rate_limit_per_minute: int = field(
+        default_factory=lambda: _env_int("RATE_LIMIT_PER_MINUTE", DEFAULT_RATE_LIMIT_PER_MINUTE)
+    )
 
     # 熔断器配置
     circuit_breaker_enabled: bool = True
@@ -138,7 +142,7 @@ class MiddlewareConfig:
 
     # IP 限流
     ip_limit_enabled: bool = True
-    ip_limit_per_minute: int = 50
+    ip_limit_per_minute: int = field(default_factory=lambda: _env_int("RATE_LIMIT_IP_PER_MINUTE", 50))
 
     # 可信代理名单（IP 或 CIDR，逗号分隔，经 AGENT_TRUSTED_PROXIES 配置）：
     # 仅当直连对端（request.client.host）位于名单内时才采信 X-Forwarded-For /
