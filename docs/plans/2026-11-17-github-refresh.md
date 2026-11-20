@@ -290,6 +290,54 @@ logs: $TMPDIR/gate_local.1ed13e4a7762
 == end gate_local summary ==
 ```
 
+### 0.2.2
+
+Changelog: [live acceptance suite 0.2.2](../changelogs/2026-11-20-live-acceptance-0.2.2.md). The
+dev worker pastes the evidence below; only the owner ticks the boxes (owner decisions 4, 18, 19).
+
+- [ ] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged
+- [ ] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean
+- [ ] `gh repo view --json visibility -q .visibility` reports `PRIVATE`
+- [ ] `RUN --fleet up --require all` run 1: run id, `scenarios=8/8 not_configured=0 residue=0`, model calls and tokens
+- [ ] run 2 (consecutive): the same fields
+- [ ] `$PY -m scripts.acceptance.kit --scan` on both runs: `redaction ok`
+- [ ] no `test_*` containers left
+- [ ] Owner approval: name, date
+
+After the ticks, the owner creates the annotated tag `v0.2.2` on that commit and pushes it.
+
+Evidence pasted by the dev worker (2026-11-20, on `814dd34`, QA database slot 2, native RAGFlow
+`:9380`; the records commit after it is docs-only):
+
+| Check | Output |
+|---|---|
+| run 1 | `ACCEPTANCE PASS run=20261120T094225Z-08c922192382 scenarios=8/8 not_configured=0 checks=118 model_calls=8/20 tokens=21750/80000 residue=0` |
+| run 2 (consecutive) | `ACCEPTANCE PASS run=20261120T094605Z-19d613308dad scenarios=8/8 not_configured=0 checks=118 model_calls=8/20 tokens=21719/80000 residue=0` |
+| `kit --scan` on both runs | `redaction ok`, `redaction ok` |
+| `docker ps -a --format '{{.Names}}' \| grep -c '^test_'` | `0` |
+| budget bite: `run.sh --only assistant --max-model-calls 2` | `ACCEPTANCE FAIL ... model_calls=0/2 ... residue=0`, `budget_exhausted`, rc 1 |
+
+The run before the pair on the same commit, `20261120T093943Z-68b0134d6e96`, was 7/8: the real
+model's narrative fell back once (`investigations.narrative`, one `NARRATIVE_FALLBACK`).
+
+```text
+== gate_local summary ==
+commit: 814dd34369cad0743d2ccfe07cda142d0d49a16e dirty=no
+mode: full
+ruff: PASS
+secrets: PASS
+collect: PASS
+unit: PASS 856 passed, 885 skipped, 24 deselected, 17 warnings in 33.19s
+memory-gates: PASS 846 passed, 17 warnings in 43.13s
+platform-db: PASS 859 passed, 17 skipped, 24 deselected, 17 warnings in 105.90s (0:01:45)
+e2e: PASS 11 passed, 3 skipped, 1751 deselected, 17 warnings in 3.66s
+js: PASS 13 files
+image: PASS
+result: PASS
+logs: $TMPDIR/gate_local.814dd34369ca
+== end gate_local summary ==
+```
+
 ## Execution log
 
 - 2026-11-17: Scanned repository status, remotes, tracked/untracked inventory, top-level docs,
