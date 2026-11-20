@@ -72,9 +72,7 @@ absence — never one exact reason string.
 Run requirements (source scripts/secrets.sh first):
 - Always: AGENTS_MEMORY_DSN + a personal `sk_am_` key exported as
   AGENTS_MEMORY_API_KEY (nothing seeds one — mint it with
-  `am keys mint --local --identity <name>`, README tier b). The legacy
-  AGENTS_MEMORY_DEMO_KEY is still honored as a fallback because the M4 gate
-  seeds the smoke that way (scripts/ci/gate_four_surface_matrix.py).
+  `am --profile local --as <name> keys create --json`, README tier b).
 - Degraded mode: ensure RAGFLOW_API_KEY is NOT exported.
 - Live mode: SMOKE_LIVE_CORPUS=1 and RAGFLOW_API_KEY exported. No dataset env
   — the binding resolves (and, on first use, auto-creates) the demo tenant's
@@ -1178,9 +1176,7 @@ async def two_key_scenario(personal_api_key: str) -> dict:
 
 
 async def main() -> None:
-    # API_KEY is the documented variable (README tier b); DEMO_KEY is kept as a
-    # legacy fallback solely for the M4 gate's seeding (gate_four_surface_matrix.py).
-    api_key = os.environ.get("AGENTS_MEMORY_API_KEY") or os.environ.get("AGENTS_MEMORY_DEMO_KEY")
+    api_key = os.environ.get("AGENTS_MEMORY_API_KEY")
     if not api_key:
         # SystemExit text goes to stderr — stdout stays reserved for the JSON report.
         raise SystemExit(
@@ -1188,7 +1184,7 @@ async def main() -> None:
             "directly over AGENTS_MEMORY_DSN and export the plaintext as "
             "AGENTS_MEMORY_API_KEY:\n"
             "    set -a; . secrets.env; set +a\n"
-            "    am keys mint --local --identity <name>   # plaintext prints once; "
+            "    am --profile local --as <name> keys create --json   # plaintext prints once; "
             "paste it into secrets.env"
         )
     if not os.environ.get("AGENTS_MEMORY_DSN"):

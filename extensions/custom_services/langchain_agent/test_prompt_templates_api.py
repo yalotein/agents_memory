@@ -326,11 +326,9 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
     )
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    credentials_path = tmp_path / "cli-credentials.json"
-    credentials_path.write_text(
-        json.dumps({"access_token": plaintext, "orchestrator_url": f"http://127.0.0.1:{port}"})
-    )
-    monkeypatch.setenv(memory_cli.CREDENTIALS_PATH_ENV, str(credentials_path))
+    monkeypatch.setenv(memory_cli.CREDENTIALS_PATH_ENV, str(tmp_path / "cli-credentials.json"))
+    monkeypatch.setenv(memory_cli.ORCHESTRATOR_URL_ENV, f"http://127.0.0.1:{port}")
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", plaintext)
     template_id = None
     try:
         deadline = time.monotonic() + 5

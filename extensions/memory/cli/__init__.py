@@ -32,15 +32,23 @@ class UsageError(Exception):
     """A command that cannot run with these flags (exit 2)."""
 
 
+# Hidden 0.1 global flags: (dest, flag, replacement) for the stderr deprecation line.
+_DEPRECATED_GLOBALS = (("local", "--local", "--profile local"), ("api_key", "--api-key", "--api-key-stdin"),
+                       ("team", "--team", "--workspace (and AGENTS_MEMORY_KEY_ALIAS for its key)"))
+
+
 def _ctx(args: argparse.Namespace) -> Ctx:
-    profile = args.profile or os.environ.get("AM_PROFILE") or "default"
-    mode = "local" if args.local or profile == "local" else "api"
-    if args.as_user and mode == "api":
+    for dest, flag, new in _DEPRECATED_GLOBALS:
+        if getattr(args, dest, None):
+            print(f"am: '{flag}' is deprecated; use {new}", file=sys.stderr)
+    env = os.environ
+    profile = auth.active_profile(args, env)
+    if args.as_user and profile.mode == "api":
         raise UsageError("--as needs the local profile (--profile local)")
-    api_key = sys.stdin.readline().strip() if args.api_key_stdin else args.api_key
-    return Ctx(json=args.json, lang=args.lang or "en", yes=args.yes, verbose=args.verbose, mode=mode,
-               workspace=args.workspace or os.environ.get("AM_WORKSPACE") or None, as_user=args.as_user,
-               api_key=api_key or None)
+    cred = auth.resolve_credential(args, env, profile) if profile.mode == "api" else None
+    return Ctx(json=args.json, lang=args.lang or "en", yes=args.yes, verbose=args.verbose, mode=profile.mode,
+               workspace=auth.chosen_workspace(args, env, profile), as_user=args.as_user or profile.identity,
+               api_key=cred.secret if cred else None, url=profile.url, profile=profile.name)
 
 
 def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
@@ -51,8 +59,10 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
         return 0
     if verb.id in admin_users.HANDLERS:  # operator commands: always local
         return int(admin_users.HANDLERS[verb.id](args))
-    if verb.id in ("auth.login", "auth.logout"):
-        return int((auth._cmd_login if verb.id == "auth.login" else auth._cmd_logout)(args))
+    if verb.id in auth.HANDLERS and ctx.mode == "api":
+        return auth.HANDLERS[verb.id](args, ctx)
+    if verb.id in ("keys.create", "keys.rotate"):
+        auth.require_tty_for_plaintext(ctx)
     if verb.id == "admin.index_stats":
         result = local.index_stats(args, ctx)
     elif verb.mcp:
@@ -64,6 +74,8 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
         result = local.CONTROL[verb.id](args, ctx)
     else:
         result = remote.control(verb.id, args, ctx)
+    if verb.id == "keys.list" and not ctx.json:
+        result = auth.with_scope(result, ctx)
     print_result(result, None, ctx)
     return 0
 

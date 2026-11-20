@@ -1,29 +1,20 @@
 """API mode for ``am``: the control plane over ``/am/v1`` and the data plane over ``/am/v1/tools``.
 
 ``http_client`` is the test seam (tests return ``TestClient(create_app())``).
-The bearer is ``--api-key-stdin`` (or the hidden argv ``--api-key``), then
-``AGENTS_MEMORY_API_KEY``, then the saved login credentials. A request without
-a credential is still sent, so the platform answers its own 401.
-The legacy login helpers (``_http_*``, saved credentials) serve ``auth login``
-and ``auth logout`` until P4-9 moves them to ``/am/v1/auth/session``.
+The base URL is the profile's and the bearer is the credential
+:func:`.auth.resolve_credential` picked (``Ctx.url``, ``Ctx.api_key``). A
+request without a credential is still sent, so the platform answers its own 401.
 """
 
 from __future__ import annotations
 
-import json
 import os
-import stat
-from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
 
 import httpx
 
-from extensions.auth.apikey import AuthError
-
 from ..error_catalog import error_body
-from ..errors import MemoryError, MemoryErrorCode
-from ..server import API_KEY_ENV
 from .printers import CliError, Ctx
 
 ORCHESTRATOR_URL_ENV = "AGENTS_MEMORY_ORCHESTRATOR_URL"
@@ -38,18 +29,13 @@ def http_client() -> httpx.Client:
     return httpx.Client(timeout=30.0)
 
 
-def _target(ctx: Ctx) -> tuple[str, str | None]:
-    """``(base URL, bearer)`` from the flags, the environment and the saved login."""
-    path = _credentials_path()
-    saved = json.loads(path.read_text()) if path.is_file() else {}
-    base = (saved.get("orchestrator_url") or _orchestrator_url()).rstrip("/")
-    token = ctx.api_key or os.environ.get(API_KEY_ENV) or saved.get("api_key") or saved.get("access_token")
-    return base, token
+def _orchestrator_url() -> str:
+    return os.environ.get(ORCHESTRATOR_URL_ENV, ORCHESTRATOR_URL_DEFAULT).rstrip("/")
 
 
-def call_api(method: str, path: str, ctx: Ctx, json: dict | None = None) -> dict:
+def call_api(method: str, path: str, ctx: Ctx, json: dict | None = None, *, bearer: str | None = None) -> dict:
     """One ``/am/v1`` request; an error status raises :class:`CliError` with the catalog envelope."""
-    base, token = _target(ctx)
+    base, token = (ctx.url or _orchestrator_url()).rstrip("/"), bearer or ctx.api_key
     headers = {"Accept-Language": "en" if ctx.json else ctx.lang}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -137,93 +123,6 @@ def control(verb_id: str, args: Any, ctx: Ctx) -> dict:
         match = next((w for w in spaces if w.get("workspace_id") == args.workspace_id), None)
         if match is None:
             raise CliError(error_body("WORKSPACE_NOT_AVAILABLE"))
-        return {"workspace_id": match["workspace_id"], "name": match.get("name"), "role": match.get("role"),
-                "use": f"--workspace {match['workspace_id']} (or AM_WORKSPACE)"}
+        return {"workspace_id": match["workspace_id"], "name": match.get("name"), "role": match.get("role")}
     method, path, body = ROUTES[verb_id](args, ctx)
     return call_api(method, path, ctx, body)
-
-
-# --------------------------------------------------------------------------- #
-# Legacy login plane (root aliases), kept for ``auth login`` / ``auth logout``  #
-# --------------------------------------------------------------------------- #
-
-
-def _orchestrator_url() -> str:
-    return os.environ.get(ORCHESTRATOR_URL_ENV, ORCHESTRATOR_URL_DEFAULT).rstrip("/")
-
-
-def _credentials_path() -> Path:
-    override = os.environ.get(CREDENTIALS_PATH_ENV)
-    if override:
-        return Path(override)
-    return Path.home() / ".config" / "agents_memory" / "credentials.json"
-
-
-def _http_post(url: str, body: dict, *, bearer: str | None = None) -> dict:
-    headers = {"Content-Type": "application/json"}
-    if bearer:
-        headers["Authorization"] = f"Bearer {bearer}"
-    return _raise_or_json(httpx.post(url, json=body, headers=headers, timeout=15.0))
-
-
-def _http_delete(url: str, *, bearer: str | None = None) -> dict:
-    headers = {"Authorization": f"Bearer {bearer}"} if bearer else {}
-    return _raise_or_json(httpx.delete(url, headers=headers, timeout=15.0))
-
-
-def _raise_or_json(resp: httpx.Response) -> dict:
-    if resp.status_code >= 400:
-        detail = _extract_error(resp)
-        if resp.status_code in (401, 403):
-            raise AuthError(detail, reason="unknown")
-        raise MemoryError(
-            message=detail,
-            code=MemoryErrorCode.STORE_UNAVAILABLE if resp.status_code >= 500 else MemoryErrorCode.VALIDATION_ERROR,
-        )
-    if not resp.content:
-        return {}
-    return resp.json()
-
-
-def _extract_error(resp: httpx.Response) -> str:
-    try:
-        data: Any = resp.json()
-    except Exception:
-        return f"http {resp.status_code}"
-    if isinstance(data, dict):
-        err = data.get("error")
-        if isinstance(err, dict):
-            msg = err.get("message") or err.get("detail")
-            if msg:
-                return str(msg)
-        detail = data.get("detail")
-        if detail:
-            return str(detail)
-    return f"http {resp.status_code}"
-
-
-def _save_credentials(creds: dict) -> Path:
-    path = _credentials_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Atomic write: stage to a sibling .tmp, fsync, then os.replace(); a crash
-    # mid-write leaves the previous file intact, never a half-written blob.
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
-    with os.fdopen(fd, "w") as fh:
-        fh.write(json.dumps(creds, indent=2, sort_keys=True))
-        fh.flush()
-        try:
-            os.fsync(fh.fileno())
-        except OSError:
-            pass  # best-effort on filesystems without fsync; the rename is still atomic
-    os.replace(tmp, path)
-    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
-    return path
-
-
-def _load_credentials() -> dict:
-    path = _credentials_path()
-    if not path.is_file():
-        raise MemoryError(message="no saved credentials — run `am auth login` first",
-                          code=MemoryErrorCode.UNAUTHORIZED)
-    return json.loads(path.read_text())

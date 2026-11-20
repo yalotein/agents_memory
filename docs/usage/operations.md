@@ -1,9 +1,48 @@
-# Operations — scheduled retention, team deletion, backups, upgrades and secrets rotation
+# Operations — CLI profiles, scheduled retention, team deletion, backups, upgrades and secrets rotation
 
 Day-2 operator runbook for the memory platform. Ruled 2026-10-03 (Wave 4, SEC-04/REL-12):
 retention runs as an **operator-scheduled job**, not an in-app scheduler; secret rotation is a
 documented procedure, not a feature. Prerequisites: `secrets.env` is populated
 (`./scripts/gen_secrets.sh` on first setup) and loaded (`set -a; . secrets.env; set +a`).
+
+## CLI profiles and credentials
+
+`am` reads its profiles from `~/.config/agents_memory/config.toml`. Each profile is a
+`[profiles.<name>]` table of strings: `mode` (`api` or `local`), `url` (api mode),
+`workspace` and `identity` (the local-mode default for `--as`). Two profiles are built in:
+`default` (api, `$AGENTS_MEMORY_ORCHESTRATOR_URL` or `http://127.0.0.1:8009`) and `local`
+(in process over `AGENTS_MEMORY_DSN`). Any other name is a new api profile until something
+saves it. The config file never holds a secret.
+
+- **Profile:** `--profile`, then `$AM_PROFILE`, then `default`.
+- **Workspace:** `--workspace`, then `$AM_WORKSPACE`, then the profile's `workspace`, then
+  `personal`. `am workspaces use <id>` checks the id against `workspaces list` and saves it
+  as the profile's workspace.
+- **Key precedence (api mode):** `--api-key-stdin` (the first stdin line), then
+  `$AGENTS_MEMORY_API_KEY`, then the keyring entry named by `$AGENTS_MEMORY_KEY_ALIAS` (the ring
+  file is `$AGENTS_MEMORY_KEYRING`), then the profile key, then the profile session.
+- **Saved credentials:** `~/.config/agents_memory/credentials.json` (mode 0600, keyed by
+  profile; `$AGENTS_MEMORY_CREDENTIALS` overrides the path). A 0.1 single-login file is read
+  as the `default` profile's key. Its saved `orchestrator_url` is ignored, so set
+  `$AGENTS_MEMORY_ORCHESTRATOR_URL` or sign in again.
+
+`am auth login [--email <email>] [--profile <name>]` asks for the password (or reads the
+first stdin line when stdin is not a terminal) and opens an 8-hour session through
+`POST /am/v1/auth/session`. It reuses the profile's saved key when `GET /am/v1/me` still
+answers for the same account, and otherwise creates one (`label: am-cli`). It prints
+`Signed in as <email>. Access key <key_id> saved to profile <name>.` and never the key. An
+expired session is not refreshed: sign in again. `am auth logout` revokes the saved key
+(keep it with `--keep-key`) and the session, then deletes the profile's credentials.
+
+`am keys create` prints the plaintext key once, and only to a terminal. In scripts, use
+`--json` (`am --profile local --as <name> keys create --json`, then read `api_key`); without
+it, a non-terminal run exits 3 (`VALIDATION_ERROR`) before any request.
+
+0.1 spellings still work in 0.2.x and print a deprecation line on stderr: argv
+`--api-key` (use `--api-key-stdin`), `--local` (use `--profile local`), `--identity`,
+`--created-by`, `--removed-by` and `--by` (use `--as`), `--team T` (use `--workspace T`; it
+also picks the keyring entry `T`), and `$AGENTS_MEMORY_TEAM_KEYRING` (use
+`$AGENTS_MEMORY_KEYRING`). `$AGENTS_MEMORY_DEMO_KEY` is no longer read.
 
 ## Scheduled retention enforcement
 

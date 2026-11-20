@@ -245,7 +245,7 @@ try:
 
     # -- 2) MCP leg: real stdio two-key smoke --------------------------------
     env = dict(os.environ)
-    env["AGENTS_MEMORY_DEMO_KEY"] = demo_key
+    env["AGENTS_MEMORY_API_KEY"] = demo_key
     env["SMOKE_LIVE_CORPUS"] = "1"
     p = subprocess.run([PY, str(REPO / "scripts/ci/smoke_live_stdio.py")],
                        capture_output=True, text=True, cwd=REPO, env=env,

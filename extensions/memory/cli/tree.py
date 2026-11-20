@@ -53,6 +53,7 @@ def _globals(suppress: bool) -> argparse.ArgumentParser:
     # Hidden 0.1 spellings, still accepted.
     p.add_argument("--api-key", default=d(None), help=argparse.SUPPRESS)
     p.add_argument("--local", action="store_true", default=d(False), help=argparse.SUPPRESS)
+    p.add_argument("--team", default=d(None), help=argparse.SUPPRESS)
     return p
 
 
@@ -235,7 +236,8 @@ LEGACY_ARGV: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
     (("teams", "members"), ("teams", "members", "list")),
     (("teams", "retention", "enforce"), ("teams", "retention", "run")),
 )
-_VALUE_FLAGS = {"--profile", "--workspace", "--lang", "--as", "--api-key"}
+_VALUE_FLAGS = {"--profile", "--workspace", "--lang", "--as", "--api-key", "--team"}
+_ACTOR_FLAGS = ("--identity", "--created-by", "--removed-by", "--by")  # 0.1 spellings of --as
 
 
 def _children(prefix: tuple[str, ...]) -> set[str]:
@@ -250,6 +252,10 @@ def rewrite_legacy(argv: list[str]) -> tuple[list[str], list[str]]:
         if token in ("--thread",) or token.startswith("--thread="):
             argv[i] = token.replace("--thread", "--thread-id", 1)
             warnings.append("am: '--thread' is deprecated; use '--thread-id'")
+        flag = token.split("=", 1)[0]
+        if flag in _ACTOR_FLAGS:
+            argv[i] = token.replace(flag, "--as", 1)
+            warnings.append(f"am: '{flag}' is deprecated; use '--as'")
     start = 0
     while start < len(argv) and argv[start].startswith("-"):
         start += 2 if argv[start] in _VALUE_FLAGS else 1

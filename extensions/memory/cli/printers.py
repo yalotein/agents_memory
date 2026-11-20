@@ -26,7 +26,9 @@ class Ctx:
     mode: str = "api"  # "api" (platform HTTP) or "local" (AGENTS_MEMORY_DSN in process)
     workspace: str | None = None
     as_user: str | None = None
-    api_key: str | None = None
+    api_key: str | None = None  # the resolved credential secret (api mode)
+    url: str | None = None  # the profile's platform URL (api mode)
+    profile: str = "default"
 
 
 class CliError(Exception):
