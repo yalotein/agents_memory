@@ -254,3 +254,35 @@ def test_http_transport_never_uses_env_key(monkeypatch, real_server_client):
     (server,) = real_server_client.built
     out = tool_result(asyncio.run(server.call_tool("recall_latest", {})))
     assert out["error"]["code"] == "UNAUTHORIZED"
+
+
+def _call_with(exc: Exception):
+    """One tool call whose server raises ``exc`` (the server is a stub; no DB is involved)."""
+
+    class Raising(Server):
+        async def call_tool(self, name, args):
+            raise exc
+
+    app = FastAPI()
+    add_error_handlers(app)
+    mount(app, Raising, Resolver())
+    return TestClient(app).post("/am/v1/tools/start_investigation", json={"title": "t"},
+                                headers={"Authorization": "Bearer caller-key"})
+
+
+def test_tool_error_is_400_validation_error():
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    r = _call_with(ToolError("bad"))
+    assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_runtime_error_is_503_store_unavailable():
+    r = _call_with(RuntimeError("AGENTS_MEMORY_DSN is not set"))
+    assert r.status_code == 503 and r.json()["error"]["code"] == "STORE_UNAVAILABLE"
+
+
+def test_unexpected_failure_is_500_and_logged(caplog):
+    r = _call_with(KeyError("x"))
+    assert r.status_code == 500 and r.json()["error"]["code"] == "INTERNAL_ERROR"
+    assert "memory tool" in caplog.text and r.json()["error"]["request_id"] in caplog.text

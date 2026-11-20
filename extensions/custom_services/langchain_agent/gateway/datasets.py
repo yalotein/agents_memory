@@ -13,6 +13,7 @@ from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 from .policy import RETRIEVAL_PIN_FIELDS, ScopeResult, gateway_error
 
 DATASET_ID_KEYS = frozenset({"kb_ids", "dataset_ids", "kb_id", "dataset_id"})
+DOCUMENT_CACHE_LIMIT = 256
 
 
 def _workspace_dataset_query_params(query_params, dataset_id: str) -> dict[str, str]:
@@ -82,11 +83,14 @@ async def dataset_document_ids(state, dataset_id: str):
         if len(document_ids) >= total or len(docs) < page_size:
             break
         page += 1
-    state.dataset_document_cache[dataset_id] = {
+    cache = state.dataset_document_cache
+    cache[dataset_id] = {
         "document_ids": document_ids,
         "image_ids": image_ids,
         "expires_at": time.time() + 60,
     }
+    while len(cache) > DOCUMENT_CACHE_LIMIT:
+        del cache[min(cache, key=lambda key: cache[key]["expires_at"])]
     return document_ids, image_ids
 
 

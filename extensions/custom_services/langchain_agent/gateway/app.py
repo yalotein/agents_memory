@@ -24,14 +24,18 @@ from .ownership import authorize_owned_chat, authorize_owned_search
 from .policy import ScopeResult, api_path_for, classify, gateway_error
 from .proxy import HOP_HEADERS, LANGUAGE_COOKIE, _ragflow_language_code, forward
 from .sessions import (
+    SESSION_TTL_S,
     WORKSPACE_COOKIE,
-    WORKSPACE_SESSION_TTL,
-    InMemorySessionStore,
+    PgSessionStore,
+    WorkspaceSession,
     accessible_workspace,
-    account_id_for_key,
+    account_for_key,
     call_memory_tool,
     current_workspace_session,
+    require_store,
     session_from_cookie,
+    store_call,
+    sweep_loop,
     workspace_directory,
 )
 
@@ -98,7 +102,8 @@ AUTHORIZERS = {
 }
 
 
-def create_app() -> FastAPI:
+def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
+    """``session_store=None`` means ``PgSessionStore.from_env()``; with neither, sessions answer 503."""
     web = Path(os.environ.get("AM_RAGFLOW_WEB_DIST", ROOT / "ragflow/web/dist")).resolve()
     if not (web / "index.html").is_file():
         raise RuntimeError("Build the RAGFlow frontend before starting the Web gateway")
@@ -109,12 +114,18 @@ def create_app() -> FastAPI:
             timeout=httpx.Timeout(180, connect=5), follow_redirects=False
         ) as client:
             app.state.client = client
-            # Opaque browser cookies resolve to server-side credentials. They
-            # are intentionally process-local and expire on restart.
-            app.state.sessions = InMemorySessionStore()
+            store = session_store if session_store is not None else PgSessionStore.from_env()
+            app.state.sessions = store
             app.state.dataset_document_cache = {}
             app.state.workspace_directory_inflight = {}
-            yield
+            sweeper = asyncio.create_task(sweep_loop(store)) if store is not None else None
+            try:
+                yield
+            finally:
+                if sweeper is not None:
+                    sweeper.cancel()
+                    await asyncio.gather(sweeper, return_exceptions=True)
+                    store.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     state = app.state
@@ -153,7 +164,7 @@ def create_app() -> FastAPI:
         session = await session_from_cookie(state, request)
         if not session:
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
-        directory = await workspace_directory(state, session["api_key"])
+        directory = await workspace_directory(state, session["credential"])
         selected = next(
             (item for item in directory.get("workspaces", []) if item.get("workspace_id") == session["workspace_id"]),
             None,
@@ -166,6 +177,7 @@ def create_app() -> FastAPI:
     async def enter_workspace(request: Request):
         if not same_origin(request):
             return cross_origin_refusal(request)
+        require_store(state)
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             raise invalid_field("content-type", "expected_application_json")
         if not state.ragflow_api_key:
@@ -176,7 +188,7 @@ def create_app() -> FastAPI:
         scheme, _, api_key = authorization.partition(" ")
         if scheme.lower() != "bearer" or not api_key.strip():
             prior_session = await session_from_cookie(state, request)
-            api_key = prior_session["api_key"] if prior_session else ""
+            api_key = prior_session["credential"] if prior_session else ""
         if not api_key:
             raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "missing"})
         try:
@@ -191,7 +203,7 @@ def create_app() -> FastAPI:
         workspace = await accessible_workspace(state, api_key, workspace_id)
         if not workspace:
             raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
-        account_id = await account_id_for_key(state, api_key)
+        account_id, account_label = await account_for_key(state, api_key)
 
         # This is an explicit enter action, so using the existing corpus tool
         # may lazily create the workspace's deterministic, server-bound dataset.
@@ -206,21 +218,24 @@ def create_app() -> FastAPI:
             reason = next((k for k in known if k in reason), "dataset_prepare_failed")
             raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": reason})
 
-        state.sessions.delete(request.cookies.get(WORKSPACE_COOKIE, ""))
+        await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
         session_id = secrets.token_urlsafe(32)
-        state.sessions.put(session_id, {
-            "api_key": api_key,
-            "workspace_id": workspace_id,
-            "workspace_name": workspace.get("name") or workspace_id,
-            "dataset_id": dataset_id,
-            "account_id": account_id,
-            "expires_at": time.time() + WORKSPACE_SESSION_TTL,
-        })
+        await store_call(state, "put", session_id, WorkspaceSession(
+            account_id=account_id,
+            account_label=account_label,
+            workspace_id=workspace_id,
+            workspace_name=workspace.get("name") or workspace_id,
+            workspace_kind="personal" if workspace.get("kind") == "personal" else "team",
+            dataset_id=dataset_id,
+            credential_kind="session" if api_key.startswith("ams_") else "personal_key",
+            credential=api_key,
+            expires_at=time.time() + SESSION_TTL_S,
+        ))
         response = JSONResponse({"redirect": f"/dataset/files/{dataset_id}"}, headers={"Cache-Control": "no-store"})
         response.set_cookie(
             WORKSPACE_COOKIE,
             session_id,
-            max_age=WORKSPACE_SESSION_TTL,
+            max_age=SESSION_TTL_S,
             httponly=True,
             secure=_cookie_secure(request),
             samesite="strict",
@@ -232,7 +247,7 @@ def create_app() -> FastAPI:
     async def leave_workspace(request: Request):
         if not same_origin(request):
             return cross_origin_refusal(request)
-        state.sessions.delete(request.cookies.get(WORKSPACE_COOKIE, ""))
+        await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
         response = JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
         response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
         return response
@@ -266,6 +281,8 @@ def create_app() -> FastAPI:
         url_path = "/" + path
         if request.cookies.get(WORKSPACE_COOKIE) and not same_origin(request):
             return cross_origin_refusal(request)
+        if request.cookies.get(WORKSPACE_COOKIE) and _is_ragflow_path(url_path):
+            require_store(state)
         is_platform = (
             (
                 url_path in ROOT_PLATFORM_PATHS
@@ -291,11 +308,12 @@ def create_app() -> FastAPI:
         # in-memory key is gone; recover it only from the HttpOnly server
         # session and leave the platform's existing owner/member checks in
         # charge of each operation.
-        if url_path.startswith(("/teams", "/invites/", "/memory/", "/am/v1/tools", "/am/v1/workspaces")):
+        # A caller-supplied Authorization header always wins over the cookie session.
+        if (url_path.startswith(("/teams", "/invites/", "/memory/", "/am/v1/tools", "/am/v1/workspaces"))
+                and "authorization" not in request.headers and request.cookies.get(WORKSPACE_COOKIE)):
             identity_session = await session_from_cookie(state, request)
-            # A caller-supplied Authorization header always wins over the cookie session.
-            if identity_session and "authorization" not in request.headers:
-                headers["authorization"] = f"Bearer {identity_session['api_key']}"
+            if identity_session:
+                headers["authorization"] = f"Bearer {identity_session['credential']}"
         if request.url.query:
             url += "?" + request.url.query
         return await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
@@ -323,7 +341,7 @@ def create_app() -> FastAPI:
         if request.method == "PATCH" and api_path == "/users/me":
             return await local_language_patch(request)
         if request.method == "POST" and api_path == "/auth/logout":
-            state.sessions.delete(request.cookies.get(WORKSPACE_COOKIE, ""))
+            await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
             response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
             return response

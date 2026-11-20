@@ -13,6 +13,7 @@ name = "agents-memory"
 version = "0.2.0rc1"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "mcp" },
@@ -40,6 +41,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "agents-memory", extras = ["agent"], marker = "extra == 'dev'" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "langgraph", marker = "extra == 'agent'", specifier = ">=1.2,<2" },

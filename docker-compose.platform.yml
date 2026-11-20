@@ -88,11 +88,15 @@ services:
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
       AM_COOKIE_SECURE: ${AM_COOKIE_SECURE:-}
+      # Browser sessions live in Postgres (0015): they survive restarts and any worker count.
+      AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:
       - "${AM_GATEWAY_BIND:-127.0.0.1}:${AM_GATEWAY_PORT:-18081}:8010"
     depends_on:
+      postgres:
+        condition: service_healthy
       platform:
         condition: service_healthy
     healthcheck:

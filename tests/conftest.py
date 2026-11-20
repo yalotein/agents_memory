@@ -1,9 +1,14 @@
-"""Gateway fixtures: one recording MockTransport serves platform.test and ragflow.test."""
+"""Gateway fixtures: one recording MockTransport serves platform.test and ragflow.test.
+
+Sessions live in the real QA Postgres (``PgSessionStore``), so every fixture that
+builds a gateway with a store skips without ``AGENTS_MEMORY_TEST_QA_DSN``.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import httpx
@@ -11,6 +16,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from extensions.custom_services.langchain_agent.gateway import app as gateway_app
+from extensions.custom_services.langchain_agent.gateway.sessions import PgSessionStore
+from extensions.memory import _repo_test_support as _support
+from extensions.memory._dsn import APP_DSN_ENV
+from extensions.memory.db import create_engine
 
 ACCOUNT_ID = "u_a"
 CHAT_MARKER = f"[agents-memory-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"
@@ -32,15 +41,24 @@ def _json(payload) -> httpx.Response:
     return httpx.Response(200, headers={"content-type": "application/json"}, stream=_Body(json.dumps(payload).encode()))
 
 
+@pytest.fixture(scope="session")
+def qa_engine():
+    if _support._APP_URL is None:  # the reason text marks this as a DB-gated skip
+        pytest.skip("requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)")
+    engine = create_engine(_support._APP_URL)
+    yield engine
+    engine.dispose()
+
+
 @pytest.fixture
-def gateway(tmp_path, monkeypatch):
+def fake_upstream(tmp_path, monkeypatch):
     (tmp_path / "index.html").write_text("<html><head></head><body>application shell</body></html>")
     (tmp_path / "conf.json").write_text('{"appName":"RAGFlow"}')
     monkeypatch.setenv("AM_RAGFLOW_WEB_DIST", str(tmp_path))
     monkeypatch.setenv("AM_PLATFORM_URL", "http://platform.test")
     monkeypatch.setenv("RAGFLOW_BASE_URL", "http://ragflow.test")
     monkeypatch.setenv("RAGFLOW_API_KEY", "ragflow-service-key")
-    directory = [{"workspace_id": "team_a", "name": "Team A", "dataset_id": "ds-a"}]
+    directory = [{"workspace_id": "team_a", "name": "Team A", "kind": "team", "dataset_id": "ds-a"}]
     platform_calls: list[httpx.Request] = []
     ragflow_calls: list[httpx.Request] = []
     searches: dict[str, dict] = {}
@@ -79,25 +97,55 @@ def gateway(tmp_path, monkeypatch):
         "AsyncClient",
         lambda **kwargs: original_client(transport=httpx.MockTransport(upstream), **kwargs),
     )
+    return SimpleNamespace(
+        platform_calls=platform_calls, ragflow_calls=ragflow_calls, directory=directory, searches=searches
+    )
+
+
+def _enter(client: TestClient, workspace_id: str = "team_a"):
+    return client.post(
+        "/workbench/session",
+        json={"workspace_id": workspace_id},
+        headers={"Authorization": "Bearer am-key-a", "Origin": "http://testserver"},
+    )
+
+
+@pytest.fixture
+def make_gateway(fake_upstream, qa_engine):
+    """``with make_gateway() as g``: one gateway process; a second one models a restart."""
+
+    @contextmanager
+    def build():
+        with TestClient(gateway_app.create_app(session_store=PgSessionStore(qa_engine))) as client:
+            yield SimpleNamespace(
+                **vars(fake_upstream),
+                client=client,
+                state=client.app.state,
+                run=lambda coro: client.portal.call(lambda: coro),
+                enter=lambda workspace_id="team_a": _enter(client, workspace_id),
+                entry_response=None,
+                cookie_value=None,
+            )
+
+    return build
+
+
+@pytest.fixture
+def gateway(make_gateway):
+    with make_gateway() as built:
+        yield built
+
+
+@pytest.fixture
+def gateway_without_store(fake_upstream, monkeypatch):
+    monkeypatch.delenv(APP_DSN_ENV, raising=False)
     with TestClient(gateway_app.create_app()) as client:
-        yield SimpleNamespace(
-            client=client,
-            platform_calls=platform_calls,
-            ragflow_calls=ragflow_calls,
-            directory=directory,
-            searches=searches,
-            entry_response=None,
-            cookie_value=None,
-        )
+        yield client
 
 
 @pytest.fixture
 def entered(gateway):
-    response = gateway.client.post(
-        "/workbench/session",
-        json={"workspace_id": "team_a"},
-        headers={"Authorization": "Bearer am-key-a", "Origin": "http://testserver"},
-    )
+    response = gateway.enter("team_a")
     assert response.status_code == 200, response.text
     gateway.entry_response = response
     gateway.cookie_value = gateway.client.cookies.get("am_workspace_session")
