@@ -216,7 +216,7 @@ def test_refresh_returns_session(client, monkeypatch):
 
 
 def test_auth_routes_broker_to_real_loopback_gotrue_http(client, monkeypatch):
-    """Exercise the GoTrue routes left until P3-11/P5-2 (refresh, magic link) without Supabase."""
+    """Exercise the GoTrue route left until P5-2 (refresh) without Supabase."""
     observed = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -261,23 +261,16 @@ def test_auth_routes_broker_to_real_loopback_gotrue_http(client, monkeypatch):
     monkeypatch.setenv("SUPABASE_ANON_KEY", "loopback-anon-fixture")
     try:
         refresh = client.post("/refresh", json={"refresh_token": "old-loopback-refresh"})
-        magic = client.post("/magic-link", json={"email": "loopback@example.test"})
 
-        assert refresh.status_code == magic.status_code == 200
+        assert refresh.status_code == 200
         assert refresh.json()["refresh_token"] == "loopback-refresh-token"
-        assert magic.json() == {"sent": True}
+        # /magic-link is the native /am/v1/auth/magic-link alias since P4-5; only /refresh brokers GoTrue.
         assert observed == [
             (
                 "/auth/v1/token",
                 {"grant_type": ["refresh_token"]},
                 "loopback-anon-fixture",
                 {"refresh_token": "old-loopback-refresh"},
-            ),
-            (
-                "/auth/v1/otp",
-                {},
-                "loopback-anon-fixture",
-                {"email": "loopback@example.test"},
             ),
         ]
     finally:

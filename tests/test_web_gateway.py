@@ -1,5 +1,7 @@
 """Same-origin routing and credential forwarding at the private Web boundary."""
 
+from types import SimpleNamespace
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -187,3 +189,45 @@ def test_gateway_deny_keeps_ragflow_shape_and_localizes(gateway):
         "code": 401, "message": "agents-memory 会话已结束。", "data": False}
     # Contract section 7: the RAGFlow shape plus the catalog `error` object.
     assert body["error"]["code"] == "NO_SESSION" and body["error"]["message_zh"] == body["message"]
+
+
+def test_gateway_proxies_am_prefix(gateway):
+    from extensions.custom_services.langchain_agent.gateway import proxy as gateway_proxy
+
+    client, requests = gateway
+    client.get("/am/v1/me", headers={"Authorization": "Bearer caller-credential"})
+    assert requests[-1].url.host == "platform.test" and requests[-1].url.path == "/am/v1/me"
+    assert requests[-1].headers["authorization"] == "Bearer caller-credential"
+    client.post("/am/v1/auth/session", json={"email": "a@example.com"})
+    assert requests[-1].url.path == "/am/v1/auth/session"
+    assert not hasattr(gateway_proxy, "PLATFORM_PATHS")
+
+
+@pytest.fixture
+def gateway_factory(gateway, monkeypatch):
+    """A fresh gateway app over the same recording upstream, with one setting changed."""
+    _client, requests = gateway
+    opened = []
+
+    def build(*, ragflow_api_key: str = "ragflow-service-key"):
+        monkeypatch.setenv("RAGFLOW_API_KEY", ragflow_api_key)
+        opened.append(TestClient(gateway_app.create_app()))
+        return SimpleNamespace(client=opened[-1].__enter__(), requests=requests)
+
+    yield build
+    for client in opened:
+        client.__exit__(None, None, None)
+
+
+def test_healthz_is_local_and_names_failures(gateway_factory):
+    r = gateway_factory(ragflow_api_key="").client.get("/healthz")
+    assert r.status_code == 503 and r.json()["error"]["details"]["failed"] == ["ragflow_api_key"]
+    assert r.json()["error"]["code"] == "RAGFLOW_UNAVAILABLE"
+
+
+def test_healthz_pings_ragflow_and_platform(gateway_factory):
+    built = gateway_factory()
+    r = built.client.get("/healthz")
+    assert r.status_code == 200 and r.json() == {"status": "ok"}
+    paths = {(q.url.host, q.url.path) for q in built.requests}
+    assert {("ragflow.test", "/api/v1/system/ping"), ("platform.test", "/ready")} <= paths

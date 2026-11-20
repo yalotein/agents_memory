@@ -280,7 +280,7 @@ def test_team_key_counts_against_active_key_cap(conn: sa.Connection) -> None:
 def test_team_key_appears_in_members_key_list(
     conn: sa.Connection, team: tuple[str, str]
 ) -> None:
-    """Team keys are listed for the member with the team tenant visible."""
+    """Team keys are listed for the member with their pinned workspace visible."""
     team_id, member = team
     personal_id = mint_key(conn, sub=member, tenant=member, user=member)[1]
     team_key_id = mint_key(
@@ -296,8 +296,8 @@ def test_team_key_appears_in_members_key_list(
     ids = {r["key_id"] for r in rows}
     assert {personal_id, team_key_id} <= ids
     team_row = next(r for r in rows if r["key_id"] == team_key_id)
-    assert team_row["tenant"] == team_id
-    assert team_row["user_id"] == member
+    assert team_row["pinned_workspace_id"] == team_id
+    assert next(r for r in rows if r["key_id"] == personal_id)["pinned_workspace_id"] is None
     assert team_row["label"] == "team-a"
 
 

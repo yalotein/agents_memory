@@ -42,13 +42,13 @@ def app(monkeypatch: pytest.MonkeyPatch):
         return_value=[
             {
                 "key_id": "key-id-1",
-                "tenant": SUB,
-                "user_id": SUB,
                 "label": "test",
                 "host": None,
                 "status": "active",
                 "created_at": "2026-06-23T00:00:00+00:00",
                 "revoked_at": None,
+                "revoked_reason": None,
+                "pinned_workspace_id": None,
             }
         ],
     )

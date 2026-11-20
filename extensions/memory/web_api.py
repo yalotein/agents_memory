@@ -1,6 +1,6 @@
 """Authenticated browser transport for the existing memory tools.
 
-An HTTP caller supplies its own bearer key. Operator aliases and environment
+An HTTP caller supplies its own bearer credential. Operator aliases and environment
 fallback keys are never exposed through this transport. All business operations
 still pass through the same MCP guard and scoped repository.
 """
@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from extensions.auth.apikey import AuthError
+from extensions.auth.apikey import Identity
 
 from .error_catalog import error_body, http_status, pick_lang
 from .errors import MemoryError, MemoryErrorCode, invalid_field
@@ -34,14 +36,6 @@ PRIVATE_HEADERS = {
 }
 
 
-def _bearer(request: Request) -> str:
-    authorization = request.headers.get("authorization", "")
-    scheme, _, key = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not key.strip():
-        raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "missing"})
-    return key.strip()
-
-
 def _response(payload: dict, request: Request) -> JSONResponse:
     """A tool result, or its catalog envelope re-rendered in the caller's language."""
     error = payload.get("error")
@@ -53,10 +47,36 @@ def _response(payload: dict, request: Request) -> JSONResponse:
     return JSONResponse(body, status_code=http_status(body["error"]["code"]), headers=PRIVATE_HEADERS)
 
 
-def create_router(server_factory=None) -> APIRouter:
-    """Create a lazily configured router; no database access during imports."""
+def create_assets_router() -> APIRouter:
+    """The Workbench page and its assets (``/workbench*``), same-origin and unversioned."""
+    router = APIRouter()
+
+    @router.get("/workbench", include_in_schema=False)
+    def workbench():
+        return FileResponse(WEB / "index.html", headers=PRIVATE_HEADERS)
+
+    @router.get("/workbench/{asset}", include_in_schema=False)
+    def asset(asset: str):
+        if asset not in {"app.js", "style.css", "favicon.svg", "guide.html"}:
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
+        return FileResponse(WEB / asset, headers=PRIVATE_HEADERS)
+
+    return router
+
+
+def create_tools_router(
+    require_identity: Callable[..., Identity | Awaitable[Identity]],
+    server_factory: Callable[[], Any] | None = None,
+) -> APIRouter:
+    """``/tools``, ``/tools/{mcp}`` and ``/workspaces``; mounted under ``/am/v1``.
+
+    ``require_identity`` is the FastAPI dependency that authenticates the
+    bearer (live membership included). The server is built lazily, so imports
+    never touch the database.
+    """
     router = APIRouter()
     instance = None
+    both = {"x-am-credentials": ["personal", "pinned"]}
 
     def server():
         nonlocal instance
@@ -66,18 +86,7 @@ def create_router(server_factory=None) -> APIRouter:
                 keyring=Keyring(), env_credentials=False)
         return instance
 
-    async def caller(key: str):
-        """Resolve the bearer to an identity; failures raise the catalog error."""
-        try:
-            resolver = server().resolver
-        except RuntimeError as exc:  # e.g. AGENTS_MEMORY_DSN unset
-            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
-        try:
-            return await run_in_threadpool(resolver.resolve, key)
-        except AuthError as exc:
-            raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": exc.reason}) from exc
-
-    async def call(name: str, arguments: dict, identity) -> dict:
+    async def call(name: str, arguments: dict, identity: Identity) -> dict:
         def run():
             with acting_as(identity):
                 return asyncio.run(mcp.call_tool(name, arguments))
@@ -93,29 +102,22 @@ def create_router(server_factory=None) -> APIRouter:
             # Do not echo keys, raw SQL, DSNs, or invalid argument values.
             raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"tool": name}) from exc
 
-    @router.get("/workbench", include_in_schema=False)
-    def workbench():
-        return FileResponse(WEB / "index.html", headers=PRIVATE_HEADERS)
-
-    @router.get("/workbench/{asset}", include_in_schema=False)
-    def asset(asset: str):
-        if asset not in {"app.js", "style.css", "favicon.svg", "guide.html"}:
-            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
-        return FileResponse(WEB / asset, headers=PRIVATE_HEADERS)
-
-    @router.get("/memory/tools")
-    async def tools(request: Request):
-        await caller(_bearer(request))
-        catalog = []
-        for tool in await server().list_tools():
-            catalog.append({"name": tool.name, "description": tool.description or "", "schema": tool.inputSchema})
+    @router.get("/tools", openapi_extra=both)
+    async def list_tools(identity: Identity = Depends(require_identity)):
+        """The canonical tool catalog; authenticates the caller, runs no tool."""
+        try:
+            listed = await server().list_tools()
+        except RuntimeError as exc:  # e.g. AGENTS_MEMORY_DSN unset
+            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
+        catalog = [{"name": t.name, "description": t.description or "", "input_schema": t.inputSchema}
+                   for t in listed]
         return JSONResponse({"tools": catalog}, headers=PRIVATE_HEADERS)
 
-    @router.post("/memory/tools/{name}")
-    async def execute(name: str, request: Request):
-        key = _bearer(request)
-        if name not in TOOL_ORDER and name not in ALIASES:  # aliases answer DEPRECATED_NAME
-            raise MemoryError(code=MemoryErrorCode.UNKNOWN_TOOL, details={"tool": name})
+    @router.post("/tools/{mcp}", openapi_extra=both)
+    async def call_tool(mcp: str, request: Request, identity: Identity = Depends(require_identity)):
+        """Run one tool with the JSON body as its arguments (16 MiB max)."""
+        if mcp not in TOOL_ORDER and mcp not in ALIASES:  # aliases answer DEPRECATED_NAME
+            raise MemoryError(code=MemoryErrorCode.UNKNOWN_TOOL, details={"tool": mcp})
         chunks = []
         size = 0
         async for chunk in request.stream():
@@ -134,6 +136,11 @@ def create_router(server_factory=None) -> APIRouter:
             fields = [{"field": k, "reason": "credential_in_body"}
                       for k in sorted(CREDENTIAL_ARGS.intersection(arguments))]
             raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"fields": fields})
-        return _response(await call(name, arguments, await caller(key)), request)
+        return _response(await call(mcp, arguments, identity), request)
+
+    @router.get("/workspaces", openapi_extra=both)
+    async def list_workspaces(request: Request, identity: Identity = Depends(require_identity)):
+        """The ``list_workspaces`` tool result (one implementation, run as the caller)."""
+        return _response(await call("list_workspaces", {}, identity), request)
 
     return router

@@ -51,6 +51,17 @@ REMOVED_MEMBER_ROUTES = [
     ("GET", "/a2a/peers", None),
     ("GET", "/a2a/peers/p1/skills", None),
     ("POST", "/a2a/call", {"peer_id": "p1", "action": "a"}),
+    ("GET", "/memory/tools", None),
+    ("POST", "/memory/tools/list_workspaces", {}),
+    ("DELETE", "/am/v1/auth/session", None),
+    ("GET", "/am/v1/me", None),
+    ("GET", "/am/v1/keys", None),
+    ("POST", "/am/v1/keys", {}),
+    ("DELETE", "/am/v1/keys/" + KID, None),
+    ("POST", "/am/v1/keys/" + KID + "/rotate", None),
+    ("GET", "/am/v1/workspaces", None),
+    ("GET", "/am/v1/tools", None),
+    ("POST", "/am/v1/tools/list_workspaces", {}),
 ]
 
 try:

@@ -112,31 +112,3 @@ def refresh(refresh_token: str) -> dict:
     """
     return _token_request("refresh_token", {"refresh_token": refresh_token})
 
-
-def magic_link(email: str) -> dict:
-    """Request a Supabase magic-link/OTP email for the given address.
-
-    POSTs to ``/auth/v1/otp``. On success GoTrue queues the email and returns a
-    lightweight acknowledgement; we surface ``{"sent": True}``. Failures are
-    surfaced as :class:`AuthError` with the upstream status/detail.
-    """
-    url = f"{_supabase_url()}/auth/v1/otp"
-    headers = {
-        "apikey": _anon_key(),
-        "Content-Type": "application/json",
-    }
-
-    try:
-        resp = _post(url, headers=headers, json={"email": email})
-    except httpx.HTTPError as exc:
-        raise AuthError(f"auth upstream unreachable: {exc}", status_code=502) from exc
-
-    if resp.status_code != 200:
-        detail = _error_detail(resp)
-        status = resp.status_code if resp.status_code >= 500 else 401
-        raise AuthError(detail, status_code=status)
-
-    try:
-        return resp.json()
-    except ValueError as exc:
-        raise AuthError("auth upstream returned non-JSON", status_code=502) from exc

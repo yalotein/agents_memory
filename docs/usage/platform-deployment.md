@@ -77,7 +77,7 @@ The commands below assume the default gateway port, 18081. If
 
 ```bash
 gateway_port=${AM_GATEWAY_PORT:-18081}
-curl -fsS "http://127.0.0.1:$gateway_port/ready" >/dev/null
+curl -fsS "http://127.0.0.1:$gateway_port/healthz" >/dev/null
 ```
 
 Then, on the server, create the private ingress and inspect its assigned URL:
@@ -122,13 +122,44 @@ Keep the same `AM_COMPOSE_PROJECT_NAME` and port settings for `status` and
 returns successfully.
 
 `/health` is process liveness. `/ready` verifies the necessary database tables
-using the runtime role. Neither claims RAGFlow/model/parser readiness.
+using the runtime role. Neither claims RAGFlow/model/parser readiness. Both stay
+at the platform root, unversioned.
+
+The gateway answers `GET /healthz` itself: within 3 seconds per check, run
+concurrently, it confirms the RAGFlow web build (`dist`), the RAGFlow service key
+(`ragflow_api_key`), RAGFlow `GET /api/v1/system/ping` (`ragflow`) and platform
+`GET /ready` (`platform`). Any failure is `503` `RAGFLOW_UNAVAILABLE` with the
+failing names in `error.details.failed`. The Compose gateway health check uses
+`/healthz`, so a stopped RAGFlow marks the gateway `unhealthy`; platform `/ready`
+alone does not cover RAGFlow.
+
+## HTTP API base: `/am/v1`
+
+The platform API lives under `/am/v1` (interface contract, section 6): identity
+(`POST|DELETE /am/v1/auth/session`, `/am/v1/auth/password`, magic-link and
+password-reset links, `GET /am/v1/me`), keys (`/am/v1/keys`, `DELETE
+/am/v1/keys/{key_id}`, `POST /am/v1/keys/{key_id}/rotate`), `GET
+/am/v1/workspaces`, and the tool RPC (`GET /am/v1/tools`, `POST
+/am/v1/tools/{name}`). The OpenAPI document declares `bearerAuth`, and each
+route lists the credentials it accepts in `x-am-credentials`. A native session
+token counts as a personal credential. Pinned keys get `403
+PINNED_KEY_NOT_ALLOWED` on key management. The gateway proxies the whole `/am/`
+prefix to the platform.
+
+The 0.1.x root routes keep working through the 0.2.x releases as aliases and
+are removed in 0.3.0: `/tenant`, `/login`, `/auth/password`, `/magic-link`,
+`/provision-key`, `/keys*`, `/memory/tools*` and `/prompt-templates*`. Each
+alias answers with `Deprecation: true` and `Link: </am/v1/...>;
+rel="successor-version"`, keeps its old status code and adds its old fields.
+`/magic-link` now sends the native link (or answers `503 MAIL_NOT_CONFIGURED`).
+GoTrue `/refresh` stays at the root without an alias until the GoTrue removal.
+Team, invite, agent and A2A routes are still at the root in this candidate.
 
 ## Workbench
 
 The platform serves `/workbench`, with personal/team API-key authentication.
-The browser transport exposes `/memory/tools` and `/memory/tools/{name}` over
-the same guarded tools as stdio MCP. A request must use its own bearer key;
+The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` (and the
+deprecated `/memory/tools*` aliases) over the same guarded tools as stdio MCP. A request must use its own bearer key;
 operator aliases and body-supplied credentials are rejected. Keys remain in tab
 memory, not localStorage. JSON request size is bounded to 16 MiB, and the
 browser file chooser accepts at most 10 MiB.
@@ -325,7 +356,7 @@ docker compose --project-name "$project" --env-file secrets.env \
 platform_port=${AM_PLATFORM_PORT:-18080}
 gateway_port=${AM_GATEWAY_PORT:-18081}
 curl -fsS "http://127.0.0.1:$platform_port/ready" >/dev/null
-curl -fsS "http://127.0.0.1:$gateway_port/ready" >/dev/null
+curl -fsS "http://127.0.0.1:$gateway_port/healthz" >/dev/null
 docker compose --project-name "$project" --env-file secrets.env \
   -f docker-compose.platform.yml ps
 ```

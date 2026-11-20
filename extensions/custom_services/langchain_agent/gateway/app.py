@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -21,7 +22,7 @@ from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 from .datasets import authorize_dataset, authorize_owned_doc, authorize_retrieval
 from .ownership import authorize_owned_chat, authorize_owned_search
 from .policy import ScopeResult, api_path_for, classify, gateway_error
-from .proxy import HOP_HEADERS, LANGUAGE_COOKIE, PLATFORM_PATHS, _ragflow_language_code, forward
+from .proxy import HOP_HEADERS, LANGUAGE_COOKIE, _ragflow_language_code, forward
 from .sessions import (
     WORKSPACE_COOKIE,
     WORKSPACE_SESSION_TTL,
@@ -36,6 +37,11 @@ from .sessions import (
 
 ROOT = Path(__file__).resolve().parents[4]
 LANGUAGE_CODES = {"en": "en", "zh": "zh", "zh-Hans": "zh"}
+# Root platform routes still proxied during the 0.2.x alias window (removed with the aliases in 0.3.0);
+# everything under /am/ goes to the platform.
+ROOT_PLATFORM_PATHS = {"/tenant", "/keys", "/teams", "/provision-key", "/login", "/refresh", "/magic-link",
+                       "/health", "/ready"}
+HEALTH_TIMEOUT_S = 3
 
 
 def _is_ragflow_path(url_path: str) -> bool:
@@ -231,6 +237,28 @@ def create_app() -> FastAPI:
         response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
         return response
 
+    @app.get("/healthz")
+    async def healthz():
+        """Gateway health: dist, the RAGFlow service key, RAGFlow ping and platform ``/ready``, 3 s each."""
+
+        async def answers(url: str) -> bool:
+            try:
+                response = await state.client.get(url, timeout=HEALTH_TIMEOUT_S)
+                await response.aclose()
+            except httpx.HTTPError:
+                return False
+            return response.status_code == 200
+
+        ragflow_ok, platform_ok = await asyncio.gather(
+            answers(f"{state.ragflow}/api/v1/system/ping"), answers(f"{state.platform}/ready")
+        )
+        checks = {"dist": (web / "index.html").is_file(), "ragflow_api_key": bool(state.ragflow_api_key),
+                  "ragflow": ragflow_ok, "platform": platform_ok}
+        failed = [name for name, ok in checks.items() if not ok]
+        if failed:
+            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"failed": failed})
+        return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
+
     @app.api_route(
         "/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
     )
@@ -240,13 +268,13 @@ def create_app() -> FastAPI:
             return cross_origin_refusal(request)
         is_platform = (
             (
-                url_path in PLATFORM_PATHS
+                url_path in ROOT_PLATFORM_PATHS
                 and (
                     url_path not in {"/login", "/refresh", "/magic-link"}
                     or request.method == "POST"
                 )
             )
-            or url_path.startswith(("/workbench", "/memory/", "/teams/", "/keys/", "/invites/", "/a2a/"))
+            or url_path.startswith(("/am/", "/workbench", "/memory/", "/teams/", "/keys/", "/invites/", "/a2a/"))
             or (url_path == "/agent" and request.method == "POST")
         )
         if is_platform:
@@ -263,7 +291,7 @@ def create_app() -> FastAPI:
         # in-memory key is gone; recover it only from the HttpOnly server
         # session and leave the platform's existing owner/member checks in
         # charge of each operation.
-        if url_path.startswith(("/teams", "/invites/", "/memory/")):
+        if url_path.startswith(("/teams", "/invites/", "/memory/", "/am/v1/tools", "/am/v1/workspaces")):
             identity_session = await session_from_cookie(state, request)
             # A caller-supplied Authorization header always wins over the cookie session.
             if identity_session and "authorization" not in request.headers:

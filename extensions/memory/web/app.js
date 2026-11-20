@@ -58,7 +58,7 @@ applyLanguage();
 void fetch('/workbench/language', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: activeLanguage }) }).catch(() => {});
 async function connectWithKey(value) {
   key = value.trim();
-  const directory = await api('/memory/tools/list_workspaces', {});
+  const directory = await api('/am/v1/workspaces');
   accessibleWorkspaces = directory.workspaces || [];
   byId('access-key').value = '';
   byId('connect-panel').hidden = true;
@@ -92,7 +92,7 @@ byId('create-key-form').onsubmit = async (event) => {
   const credentials = { email: byId('account-email').value.trim(), password: passwordInput.value };
   passwordInput.value = '';
   try {
-    const loginResponse = await fetch('/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials) });
+    const loginResponse = await fetch('/am/v1/auth/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials) });
     const session = await loginResponse.json();
     if (!loginResponse.ok) {
       const message = loginResponse.status === 401
@@ -102,7 +102,7 @@ byId('create-key-form').onsubmit = async (event) => {
           : errorText(session, loginResponse.status);
       throw new Error(message);
     }
-    const mintResponse = await fetch('/provision-key', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'Workbench' }) });
+    const mintResponse = await fetch('/am/v1/keys', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'Workbench' }) });
     const minted = await mintResponse.json();
     if (!mintResponse.ok) throw new Error(errorText(minted, mintResponse.status));
     const mintedKey = minted.api_key || minted.key;
@@ -154,7 +154,7 @@ function renderWorkspaceList() {
 async function refreshWorkspaceDirectory() {
   if (byId('workspace').hidden) return;
   try {
-    const directory = await api('/memory/tools/list_workspaces', {});
+    const directory = await api('/am/v1/workspaces');
     const next = directory.workspaces || [];
     if (JSON.stringify(next) !== JSON.stringify(accessibleWorkspaces)) {
       accessibleWorkspaces = next;
@@ -182,7 +182,7 @@ async function loadTeamMembers(workspace, panel) {
           try {
             await api(`/teams/${team}/members/${encodeURIComponent(member.user_id)}`, undefined, 'DELETE');
             await loadTeamMembers(workspace, panel);
-            const directory = await api('/memory/tools/list_workspaces', {});
+            const directory = await api('/am/v1/workspaces');
             accessibleWorkspaces = directory.workspaces || [];
             renderWorkspaceList();
             status(t('已移除团队成员。', 'Team member removed.'));
@@ -229,7 +229,7 @@ byId('create-workspace-form').onsubmit = async (event) => {
   status(activeLanguage === 'en' ? `Creating “${name}”…` : `正在创建「${name}」…`);
   try {
     await api('/teams', { display_name: name });
-    const directory = await api('/memory/tools/list_workspaces', {});
+    const directory = await api('/am/v1/workspaces');
     accessibleWorkspaces = directory.workspaces || [];
     renderWorkspaceList();
     byId('new-team-name').value = '';

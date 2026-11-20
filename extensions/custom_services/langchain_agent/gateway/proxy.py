@@ -32,17 +32,6 @@ HOP_HEADERS = {
     "upgrade",
     "host",
 }
-PLATFORM_PATHS = {
-    "/tenant",
-    "/keys",
-    "/teams",
-    "/provision-key",
-    "/login",
-    "/refresh",
-    "/magic-link",
-    "/health",
-    "/ready",
-}
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 

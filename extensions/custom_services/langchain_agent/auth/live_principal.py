@@ -10,8 +10,10 @@ Supabase JWT verified remotely by :mod:`.jwt_verify` (until P5-2).
 
 * :func:`require_live_principal` admits personal and team keys (``/agent``,
   ``/prompt-templates*``, ``/a2a/*``).
-* :func:`require_personal_identity` additionally rejects team keys with
-  ``PINNED_KEY_NOT_ALLOWED`` (``/tenant``, ``/keys*``, ``/provision-key``, ``/teams*``, ``/invites*``).
+* :func:`require_personal_identity` additionally rejects team (pinned) keys with
+  ``PINNED_KEY_NOT_ALLOWED`` (``/am/v1/keys*``, ``/tenant``, ``/provision-key``, ``/teams*``, ``/invites*``).
+* :func:`require_identity` is the live principal as a memory-server ``Identity``
+  (the ``/am/v1/tools`` RPC and ``/am/v1/workspaces``); a native session is personal.
 
 The presented key is never echoed into an error.
 """
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from typing import Literal
 
 import sqlalchemy as sa
 from fastapi import Depends, Header
@@ -106,3 +109,19 @@ def require_personal_identity(
     if principal.tenant_id != principal.user_id:
         raise MemoryDomainError(code=MemoryErrorCode.PINNED_KEY_NOT_ALLOWED)
     return auth
+
+
+def key_kind(auth: tuple[auth_principal.Principal, dict]) -> Literal["personal", "pinned"] | None:
+    """``personal`` or ``pinned`` for an ``sk_am_`` key; ``None`` for a session or JWT."""
+    principal, claims = auth
+    if not claims.get("am_api_key"):
+        return None
+    return "pinned" if principal.tenant_id != principal.user_id else "personal"
+
+
+def require_identity(
+    auth: tuple[auth_principal.Principal, dict] = Depends(require_live_principal),
+) -> sk_auth.Identity:
+    """The live principal as the ``Identity`` the memory tools act as."""
+    principal, _claims = auth
+    return sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)

@@ -19,7 +19,6 @@ from extensions.custom_services.langchain_agent._provision_key_support import (
     TEAM_KEY,
 )
 from extensions.custom_services.langchain_agent.auth import live_principal
-from extensions.custom_services.langchain_agent.auth.jwt_verify import AuthError
 from extensions.memory import keymint
 
 # Shared fixtures, re-bound so pytest collects them in this module.
@@ -55,8 +54,8 @@ def test_provision_key_returns_plaintext_once(client: TestClient) -> None:
     assert kwargs["user"] == SUB
     assert kwargs["label"] == "claude-code"
     assert kwargs["host"] == "host-a"
-    # Personal mints keep the keymint default origin ('provisioned').
-    assert "tenant_origin" not in kwargs
+    # Personal mints use the 'provisioned' origin.
+    assert kwargs["tenant_origin"] == "provisioned"
 
 
 def test_provision_key_requires_auth(client: TestClient) -> None:
@@ -268,39 +267,12 @@ def test_revoke_key_requires_auth(client: TestClient) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_magic_link_returns_sent_ack(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    from extensions.custom_services.langchain_agent.auth import gotrue
-
-    calls: list[str] = []
-
-    def _fake_magic_link(email: str) -> dict:
-        calls.append(email)
-        return {"message": "ok"}
-
-    monkeypatch.setattr(gotrue, "magic_link", _fake_magic_link)
-
+def test_magic_link_alias_is_native_and_deprecated(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Since P4-5 root /magic-link aliases the native /am/v1/auth/magic-link (no GoTrue call).
+    monkeypatch.setenv("MAIL_BACKEND", "none")
     resp = client.post("/magic-link", json={"email": "user@example.com"})
-
-    assert resp.status_code == 200
-    assert resp.json() == {"sent": True}
-    assert calls == ["user@example.com"]
-
-
-def test_magic_link_returns_error_on_auth_failure(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from extensions.custom_services.langchain_agent.auth import gotrue
-
-    def _fake_magic_link(email: str) -> dict:
-        raise AuthError("invalid email", status_code=400)
-
-    monkeypatch.setattr(gotrue, "magic_link", _fake_magic_link)
-
-    resp = client.post("/magic-link", json={"email": "bad"})
-
-    # Every GoTrue AuthError renders as UNAUTHORIZED whatever its status (until P5-2).
-    assert resp.status_code == 401
-    assert resp.json()["error"]["code"] == "UNAUTHORIZED"
+    assert resp.status_code == 503 and resp.json()["error"]["code"] == "MAIL_NOT_CONFIGURED"
+    assert resp.headers["deprecation"] == "true"
 
 
 # --------------------------------------------------------------------------- #

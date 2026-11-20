@@ -1,4 +1,4 @@
-"""Agent routes moved from :mod:`app`: ``/agent`` and ``/prompt-templates*``."""
+"""Agent route moved from :mod:`app`: ``/agent`` (``/prompt-templates*`` are aliases in :mod:`.app_aliases`)."""
 
 from __future__ import annotations
 
@@ -39,11 +39,6 @@ class AgentRequest(BaseModel):
         max_length=64,
         description="Optional authenticated-scope prompt template for model-backed mode.",
     )
-
-
-class PromptTemplateRequest(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
-    prompt: str = Field(..., min_length=1, max_length=16000)
 
 
 def create_router(*, engine, repo, live_principal) -> APIRouter:
@@ -136,56 +131,5 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
             principal,
             body.prompt_template_id,
         )
-
-    @router.get("/prompt-templates")
-    def list_prompt_templates(auth=Depends(require_live_principal)) -> dict:
-        principal, _claims = auth
-        with _db_engine().connect() as conn:
-            return prompt_templates.list_templates(
-                conn, sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
-            )
-
-    @router.post("/prompt-templates")
-    def create_prompt_template(
-        body: PromptTemplateRequest, auth=Depends(require_live_principal)
-    ) -> dict:
-        principal, _claims = auth
-        with _db_engine().connect() as conn:
-            result = prompt_templates.create_template(
-                conn,
-                sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
-                body.name,
-                body.prompt,
-            )
-            conn.commit()
-            return result
-
-    @router.put("/prompt-templates/{template_id}")
-    def update_prompt_template(
-        template_id: str, body: PromptTemplateRequest, auth=Depends(require_live_principal)
-    ) -> dict:
-        principal, _claims = auth
-        with _db_engine().connect() as conn:
-            result = prompt_templates.update_template(
-                conn,
-                sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
-                template_id,
-                name=body.name,
-                prompt=body.prompt,
-            )
-            conn.commit()
-            return result
-
-    @router.delete("/prompt-templates/{template_id}")
-    def delete_prompt_template(template_id: str, auth=Depends(require_live_principal)) -> dict:
-        principal, _claims = auth
-        with _db_engine().connect() as conn:
-            result = prompt_templates.delete_template(
-                conn,
-                sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id),
-                template_id,
-            )
-            conn.commit()
-            return result
 
     return router
