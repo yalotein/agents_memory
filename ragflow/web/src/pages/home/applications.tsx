@@ -1,9 +1,7 @@
-// Modified by agents-memory; see ragflow/UPSTREAM.md
 import { CardSineLineContainer } from '@/components/card-singleline-container';
 import { EmptyCardType } from '@/components/empty/constant';
 import { EmptyAppCard } from '@/components/empty/empty';
 import { HomeIcon } from '@/components/svg-icon';
-import { useFetchAppConf } from '@/hooks/logic-hooks';
 import { Segmented, SegmentedValue } from '@/components/ui/segmented';
 import { Routes } from '@/routes';
 import { useCallback, useMemo, useState } from 'react';
@@ -33,7 +31,6 @@ export function Applications() {
   const [val, setVal] = useState(Routes.Chats);
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const appConf = useFetchAppConf();
   const [listLength, setListLength] = useState(0);
   const [loading, setLoading] = useState(false);
 
@@ -49,19 +46,13 @@ export function Applications() {
   );
 
   const options = useMemo(
-    () =>
-      [
-        { value: Routes.Chats, label: t('header.chat') },
-        { value: Routes.Searches, label: t('header.search') },
-        { value: Routes.Agents, label: t('header.flow') },
-        { value: Routes.Memories, label: t('header.memories') },
-      ].filter(
-        // Member mode: Agents and Memories are workspace-denied.
-        ({ value }) =>
-          !appConf.workbenchUrl ||
-          ![Routes.Agents, Routes.Memories].includes(value),
-      ),
-    [t, appConf.workbenchUrl],
+    () => [
+      { value: Routes.Chats, label: t('header.chat') },
+      { value: Routes.Searches, label: t('header.search') },
+      { value: Routes.Agents, label: t('header.flow') },
+      { value: Routes.Memories, label: t('header.memories') },
+    ],
+    [t],
   );
 
   const handleChange = (path: SegmentedValue) => {

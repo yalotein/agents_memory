@@ -83,14 +83,6 @@ const menuItems = [
   },
 ];
 
-// Workspace member mode (gateway conf.json sets workbenchUrl): hide families
-// the gateway denies, so no navigation lands on a 403 page.
-const memberHidden: string[] = [Routes.Agents, Routes.Memories, Routes.Files];
-const visibleMenuItems = (workbenchUrl?: string) =>
-  workbenchUrl
-    ? menuItems.filter(({ path }) => !memberHidden.includes(path))
-    : menuItems;
-
 const workspaceItem = (path: string, workbenchUrl?: string) =>
   path === Routes.Root && workbenchUrl ? (
     <li key="workspace">
@@ -117,7 +109,7 @@ const DesktopNavbarWithAnchor = () => {
   const activePath = useActivePath();
   const appConf = useFetchAppConf();
   const navbarAnchorNamePrefix = useId().replace(/:/g, '');
-  const navItems = visibleMenuItems(appConf.workbenchUrl);
+  const navItems = menuItems;
 
   const activePathAnchorName = `--${navbarAnchorNamePrefix}${activePath === Routes.Root ? '-root' : activePath.replace('/', '-')}`;
 
@@ -185,7 +177,7 @@ const DesktopNavbarFallback = () => {
   const { t } = useTranslation();
   const activePath = useActivePath();
   const appConf = useFetchAppConf();
-  const navItems = visibleMenuItems(appConf.workbenchUrl);
+  const navItems = menuItems;
 
   return (
     <nav>
@@ -276,7 +268,7 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
   const activePath = useActivePath();
   const appConf = useFetchAppConf();
   const [open, setOpen] = useState(false);
-  const navItems = visibleMenuItems(appConf.workbenchUrl);
+  const navItems = menuItems;
 
   const close = () => setOpen(false);
 

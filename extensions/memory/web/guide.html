@@ -40,7 +40,7 @@
           <li><strong>Search:</strong> open Search, create a search app on the current dataset and ask a question to see matching passages and sources.</li>
           <li><strong>Chat:</strong> open Chats, create a chat on the current dataset and send a question. Chats are private to your account.</li>
         </ol>
-        <p>Agents, Memories and Files are hidden in a workspace. They and other deployment-wide pages (API tokens, connectors, model providers, tenant settings) would run under the shared RAGFlow service identity, so the gateway refuses them with HTTP 403. Such a message does not mean your dataset or documents are broken.</p>
+        <p>Inside a workspace, Agents, Memories and Files belong to that workspace only. Agents, Memories and Files in a team workspace are shared by all members. Agents created by former members keep running until an owner deletes them. Deployment-wide pages (API tokens, embedding into a site, connectors, model providers, tenant settings) stay closed, so the gateway refuses them with HTTP 403. Such a message does not mean your dataset or documents are broken.</p>
         <p>For RAGFlow itself, read <a href="https://ragflow.io/docs/dev/category/user-guides" rel="noreferrer">RAGFlow's user guides</a>.</p>
       </section>
       <section class="card" id="guide-en-annotations">
@@ -92,7 +92,7 @@
           <li><strong>检索：</strong>打开 Search，在当前知识库上创建搜索应用，输入问题查看匹配片段和来源。</li>
           <li><strong>聊天：</strong>打开 Chats，在当前知识库上新建聊天并提问。聊天记录只对你的账户可见。</li>
         </ol>
-        <p>在空间内，Agents、Memories 和 Files 已隐藏。这些页面以及其他部署级页面（API 令牌、连接器、模型供应商、租户设置）会以共享的 RAGFlow 服务身份运行，因此网关会拒绝访问（HTTP 403）。出现这类提示不代表你的知识库或文档损坏。</p>
+        <p>在空间内，智能体、记忆和文件只属于该空间。团队空间中的智能体、记忆和文件由所有成员共享。前成员创建的智能体会继续运行，直到所有者将其删除。部署级页面（API 令牌、嵌入网站、连接器、模型供应商、租户设置）保持关闭，网关会拒绝访问（HTTP 403）。出现这类提示不代表你的知识库或文档损坏。</p>
         <p>RAGFlow 本身的用法请阅读 <a href="https://ragflow.io/docs/dev/category/user-guides" rel="noreferrer">RAGFlow 用户指南</a>。</p>
       </section>
       <section class="card" id="guide-zh-annotations">

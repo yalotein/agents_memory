@@ -60,6 +60,7 @@
   "workspaces.created": "已创建 {name}",
   "workspaces.gatewayRequired": "在 RAGFlow 中打开空间需要通过 Web 网关（端口 18081）。",
   "team.members": "成员",
+  "team.sharedRagflowNote": "团队空间中的智能体、记忆和文件由所有成员共享。前成员创建的智能体会继续运行，直到所有者将其删除。",
   "team.account": "账户",
   "team.role": "角色",
   "team.added": "加入时间",

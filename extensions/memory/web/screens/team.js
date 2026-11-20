@@ -151,6 +151,7 @@ export async function render(main, [rawId]) {
       el('h1', { text: team.name }),
       el('span', { className: 'muted', text: t('workspaces.kindRole', { kind: t('workspace.team'), role: t(`role.${team.role}`) }) }),
     ]),
+    el('p', { className: 'muted', text: t('team.sharedRagflowNote') }),
     roster(ctx, members),
     ctx.owner ? addMember(ctx) : null,
     retention(ctx),

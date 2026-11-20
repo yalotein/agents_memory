@@ -37,3 +37,67 @@ shipped is in the [0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
   failed when `AM_RAGFLOW_TOKEN_KEYS` is missing or does not parse; platform `/ready` answers 503
   `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) without the key ring and salt. See
   [platform deployment](platform-deployment.md).
+
+## Per-workspace RAGFlow tenants (Phase 10)
+
+Every personal and team workspace gets its own RAGFlow tenant with a sealed API token, and the
+gateway forwards each member request with that token. Commands and statuses:
+[RAGFlow provisioner](operations.md#ragflow-provisioner),
+[RAGFlow tenants](operations.md#ragflow-tenants) and
+[Migrating workspaces to their own tenants](operations.md#migrating-workspaces-to-their-own-tenants).
+
+**Owner decisions behind this phase** (the
+[release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md#owner-answers-2026-11-19)):
+
+- **11, tenancy costs.** About 4 Elasticsearch shards per tenant (roughly 250 tenants per ES
+  node); every document is re-embedded once during migration; the losses listed below.
+- **12, provisioner and secrets.** The RAGFlow admin server listens on `127.0.0.1:9381` only; a
+  dedicated provisioner superuser (never the bootstrap admin) creates tenants; `gen_secrets.sh`
+  generates `AM_RAGFLOW_TOKEN_KEYS` and `AM_RAGFLOW_TENANT_SALT`. The salt can never be
+  rotated, because tenant emails are derived from it.
+- **13, windows.** One announced maintenance window: a per-workspace write freeze while its
+  documents migrate, and short table locks while the new migrations apply.
+- **14, Agents, Memories and Files reopen to members.** See "What members see" below.
+
+**Deploy order:**
+
+1. Back up with `pg_dump -n agents_memory "<owner dsn>" > agents_memory.sql`, snapshot RAGFlow
+   in the same window ([Backup and restore](operations.md#backup-and-restore)), and store
+   `AM_RAGFLOW_TENANT_SALT` together with the backup. A restore without the salt cannot find
+   any tenant again.
+2. Set the provisioner (`RAGFLOW_PROVISIONER_EMAIL`, `RAGFLOW_PROVISIONER_PASSWORD`), the key
+   ring `AM_RAGFLOW_TOKEN_KEYS` and the salt in `secrets.env` (`./scripts/gen_secrets.sh` fills
+   the secrets), create the provisioner superuser and start the loopback admin server.
+3. `python scripts/platform_deploy.py up` applies the new migrations (`0016_ragflow_tenants`
+   and the later 0.3.0 migrations) and starts the stack.
+4. `python -m extensions.memory.ragflow_tenants_cli reconcile` provisions every workspace.
+5. Dry run: `python -m extensions.memory.ragflow_tenants_cli migrate --all --json`. Publish
+   the per-workspace counts (documents, bytes, chats, searches) before the window.
+6. Inside the window: `migrate --all --apply --json`. Writes to a workspace are frozen only
+   while its own documents move.
+7. `ragflow_tenants_cli status --json` must show `legacy` 0 (and `failed` 0, `migrating` 0)
+   before the shared tenant is retired.
+8. Deploy 0.3.0 for members and run the acceptance suite.
+9. Only after acceptance passes: `ragflow_tenants_cli purge-legacy --all --apply`. A rollback
+   needs the legacy datasets, so never purge earlier.
+
+**What is lost in the migration:**
+
+- Manual chunk edits and disabled-chunk flags. Documents are re-parsed and re-embedded in the
+  new tenant; the document-level enabled flag survives, per-chunk changes do not.
+- Chat messages. RAGFlow cannot recreate them, so each chat's history becomes one Markdown
+  file in the owner's personal Files, for current members only. Chats of past members stay
+  unattributed and are not exported; a removed member's private chats stay invisible.
+- Chat and search embedding (beta) tokens stay off.
+
+**Elasticsearch cost and index drop.** Each tenant adds about 4 ES shards. RAGFlow never drops
+a deleted tenant's chunk index: after `ragflow_tenants_cli retire --scope S --delete-user`, run
+the index-drop line it prints (`curl -X DELETE "$ES_URL/ragflow_<ragflow user id>"`) against
+the RAGFlow Elasticsearch to reclaim the space.
+
+**What members see.** Inside a workspace the RAGFlow navbar and home page show Agents,
+Memories and Files again, scoped to that workspace's tenant. All members of a team share its
+agents, memories and files, and an agent built by a member who later left keeps running until
+an owner deletes it. The API-token dialog and the agent page's "Embed into site" item stay
+hidden, and provider settings, connectors and MCP servers stay closed (HTTP 403). Rebuild the
+RAGFlow web bundle (`Dockerfile.platform --target web`) so the navbar change is served.

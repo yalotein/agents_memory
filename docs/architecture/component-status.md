@@ -12,6 +12,13 @@ records of their time and are not current acceptance results.
 
 ## Status matrix
 
+**2026-11-20 member mode reopened (0.3.0, rescue P10-13):** each workspace has its own RAGFlow
+tenant, so the RAGFlow navbar and home page show Agents, Memories and Files to members again
+(owner decision 14). Members of a team share its tenant's agents, memories and files; an agent
+built by a removed member keeps running until an owner deletes it. The API-token and
+"Embed into site" dialogs, provider settings, connectors and MCP servers stay closed; the Workbench
+team screen and the guide say so in EN and ZH. [0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
+
 **2026-11-20 structure and docs truth update (0.2.1, rescue Phase 7):** every product file is
 500 lines or fewer, enforced by `tests/test_repository_layout.py` (three CI harnesses listed as
 exceptions); the `extensions/a2a/` placeholder is gone;

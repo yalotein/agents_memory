@@ -21,7 +21,9 @@ chat and saved Search records are private to the signed-in agents-memory account
 | **Backing stores** | Postgres stores agents-memory identity, membership, events, and annotations; RAGFlow's configured stores hold datasets, parsed files, and indexes | `extensions/memory/migrations/`, RAGFlow deployment configuration |
 
 The gateway keeps agents-memory as the membership authority. Dataset operations are bound to the
-selected workspace; native RAGFlow operations use the configured service identity. The bilingual
+selected workspace; since 0.3.0 each personal and team workspace has its own RAGFlow tenant and
+the gateway forwards every native RAGFlow call with that tenant's token, so members of a workspace
+share its Agents, Memories and Files and see no other workspace's. The bilingual
 walkthrough demonstrates team membership, shared-document upload and parsing, retrieval, cited
 chat, Search, and native Agent retrieval. The optional agents-memory `POST /agent` orchestration
 endpoint is separate from RAGFlow's native Agent interface.

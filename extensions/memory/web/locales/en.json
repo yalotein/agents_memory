@@ -60,6 +60,7 @@
   "workspaces.created": "Created {name}",
   "workspaces.gatewayRequired": "Opening a workspace in RAGFlow needs the web gateway (port 18081).",
   "team.members": "Members",
+  "team.sharedRagflowNote": "Agents, Memories and Files in a team workspace are shared by all members. Agents created by former members keep running until an owner deletes them.",
   "team.account": "Account",
   "team.role": "Role",
   "team.added": "Added",

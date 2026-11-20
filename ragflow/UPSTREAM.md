@@ -107,6 +107,14 @@ Rescue tasks (2026-11-20):
   also returns the user `id`; why: the provisioner client (P10-3) must recover the RAGFlow
   user id of a tenant user that already exists (create answered 409), and no admin route
   returned it.
+- `ragflow/web/src/pages/agent/index.tsx`, and again
+  `ragflow/web/src/layouts/components/global-navbar.tsx`,
+  `ragflow/web/src/layouts/components/__tests__/global-navbar.test.tsx` — member mode shows
+  Agents, Memories and Files again; the agent page's "Embed into site" item is hidden in
+  member mode; `ragflow/web/src/pages/home/applications.tsx` is restored to upstream; why:
+  each workspace has its own RAGFlow tenant, so these families are workspace-owned (owner
+  decision 14), while embedding needs the denied `/system/tokens` (P10-13). Detail: "2026-11-20
+  member mode reopens Agents, Memories and Files (P10-13)" below.
 
 ### 2026-10-13 deployment verification corrections
 
@@ -179,6 +187,21 @@ returns.
   port; that port is bound to `${RAGFLOW_BIND_HOST:-127.0.0.1}` (P6-3).
 - Tests: `tests/test_vendored_ragflow.py`, `tests/extensions/test_ragflow_cross_tenant_live.py`.
 
+### 2026-11-20 member mode reopens Agents, Memories and Files (P10-13)
+
+The gateway forwards member requests with the workspace tenant's own token (P10-8), so the
+Agents, Memories and Files families no longer run under a shared identity.
+
+- `web/src/layouts/components/global-navbar.tsx` — P0-6's `visibleMenuItems` filter is
+  deleted; all three renderers show every upstream item. The workspace chip stays.
+  Test: `web/src/layouts/components/__tests__/global-navbar.test.tsx` (member mode now
+  expects `nav-agent`, `nav-memory` and `nav-files`).
+- `web/src/pages/home/applications.tsx` — P0-6's removal of the Agents and Memories tabs is
+  reverted; the file is byte-identical to upstream again.
+- `web/src/pages/agent/index.tsx` — the "Embed into site" menu item renders only when
+  `appConf.workbenchUrl` is unset, so the embed dialog (which mints a `/system/tokens` API
+  token the gateway denies) stays unreachable in member mode.
+
 ### 2026-11-20 native start creates the RSA key (P6-4)
 
 - `api/ragflow_server.py` — `run_server()` calls `api.utils.crypt.ensure_private_key()` before
@@ -248,7 +271,8 @@ always sets it, native `:9380` never does. Every edit below is gated by
 `appConf.workbenchUrl`; upstream behaviour is unchanged without it.
 
 - `web/src/layouts/components/global-navbar.tsx` — the three navbar renderers
-  hide Agents, Memories and Files; adds test ids `nav-memory` and `nav-files`.
+  hide Agents, Memories and Files (shown again since P10-13); adds test ids
+  `nav-memory` and `nav-files`.
   Test: `web/src/layouts/components/__tests__/global-navbar.test.tsx`.
 - `web/src/pages/user-setting/sidebar/index.tsx` — the settings sidebar lists
   Profile only.
@@ -256,7 +280,8 @@ always sets it, native `:9380` never does. Every edit below is gated by
   points the avatar link at Profile.
 - `web/src/hooks/use-user-setting-request.tsx` — `useListTenant(enabled = true)`;
   no `GET /tenants` (and no 403 toast) when disabled.
-- `web/src/pages/home/applications.tsx` — drops the Agents and Memories tabs.
+- `web/src/pages/home/applications.tsx` — drops the Agents and Memories tabs
+  (reverted in P10-13).
 
 Earlier release edits ledgered here for the first time:
 
