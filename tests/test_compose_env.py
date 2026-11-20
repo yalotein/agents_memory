@@ -86,3 +86,21 @@ def test_fleet_has_no_env_file_and_only_a2a_keys():
     names = {e.split("=", 1)[0] for e in env} if isinstance(env, list) else set(env)
     assert not {n for n in names if re.search(r"RAGFLOW|OPENAI|DASHSCOPE|AGENTS_MEMORY_DSN", n)}
     assert {"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY"} <= names
+
+
+TENANT_ENV = ("AM_RAGFLOW_TOKEN_KEYS", "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_PROVISIONER_EMAIL",
+              "RAGFLOW_PROVISIONER_PASSWORD", "RAGFLOW_ADMIN_URL")
+
+
+def test_ragflow_tenants_service_and_tenancy_env():
+    compose = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())
+    svc = compose["services"]["ragflow-tenants"]
+    assert svc["profiles"] == ["ops"] and svc["restart"] == "no"
+    assert svc["command"] == ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
+    assert svc["build"] == compose["services"]["retention"]["build"] and "migrate" in svc["depends_on"]
+    for name in ("platform", "ragflow-tenants"):
+        env = _service_env(name)
+        assert [n for n in TENANT_ENV if n not in env] == []
+        assert env["RAGFLOW_ADMIN_URL"] == "${AM_PLATFORM_RAGFLOW_ADMIN_URL:-http://host.docker.internal:9381}"
+    gateway = _service_env("gateway")
+    assert [n for n in TENANT_ENV if n in gateway] == ["AM_RAGFLOW_TOKEN_KEYS"]

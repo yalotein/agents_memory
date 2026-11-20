@@ -217,6 +217,9 @@ def purge_archived_team(
             if content_ids:
                 conn.execute(text(_ret._CLAIM_CONTENT_ORPHAN_SWEEP), {"ids": list(content_ids)})
         bound = scope_datasets.bound_datasets(conn, team)
+    tenants = getattr(index, "tenants", None)
+    if tenants is not None and not dry_run:  # the team's own RAGFlow tenant: retiring, keys deleted
+        tenants.on_purge(team)
     if failures or not complete_listing:
         return out
     if dry_run:

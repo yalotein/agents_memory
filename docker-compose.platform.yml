@@ -73,6 +73,15 @@ services:
       AM_PUBLIC_URL: ${AM_PUBLIC_URL:-http://127.0.0.1:18081}
       # Per-browser rate limits: trust X-Forwarded-For only from the gateway service.
       AGENT_TRUSTED_PROXIES: ${AGENT_TRUSTED_PROXIES:-gateway}
+      # Per-workspace RAGFlow tenants (0.3.0): key ring, email salt, provisioner, admin server, embedding profile.
+      AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
+      AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
+      RAGFLOW_PROVISIONER_EMAIL: ${RAGFLOW_PROVISIONER_EMAIL:-}
+      RAGFLOW_PROVISIONER_PASSWORD: ${RAGFLOW_PROVISIONER_PASSWORD:-}
+      RAGFLOW_ADMIN_URL: ${AM_PLATFORM_RAGFLOW_ADMIN_URL:-http://host.docker.internal:9381}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-}
+      DASHSCOPE_EMBED_MODEL: ${DASHSCOPE_EMBED_MODEL:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:
@@ -97,6 +106,8 @@ services:
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
       AM_COOKIE_SECURE: ${AM_COOKIE_SECURE:-}
+      # Opens workspace tokens from P10-8 on; never the salt or the provisioner.
+      AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       # Browser sessions live in Postgres (0015): they survive restarts and any worker count.
       AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
     extra_hosts:
@@ -126,6 +137,31 @@ services:
       AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+  # Ops one-shot (profile "ops"): provision pending workspace tenants, finish retirements,
+  # probe tokens and model profiles. Run from cron (docs/usage/operations.md); never started by `up`.
+  ragflow-tenants:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    profiles: ["ops"]
+    command: ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
+    environment:
+      AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
+      RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+      AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
+      AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
+      RAGFLOW_PROVISIONER_EMAIL: ${RAGFLOW_PROVISIONER_EMAIL:-}
+      RAGFLOW_PROVISIONER_PASSWORD: ${RAGFLOW_PROVISIONER_PASSWORD:-}
+      RAGFLOW_ADMIN_URL: ${AM_PLATFORM_RAGFLOW_ADMIN_URL:-http://host.docker.internal:9381}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-}
+      DASHSCOPE_EMBED_MODEL: ${DASHSCOPE_EMBED_MODEL:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     depends_on:

@@ -186,6 +186,53 @@ sharing it would sign the operator out of the admin UI on every provisioning cal
 With either provisioner value empty the client is disabled; it never falls back to the
 bootstrap admin.
 
+## RAGFlow tenants
+
+Each workspace's tenant is one row of `agents_memory.ragflow_tenants`
+(`extensions/memory/ragflow_tenants.py`). The tenant email is derived from the workspace id
+and `AM_RAGFLOW_TENANT_SALT`; the API token is sealed with the first key of
+`AM_RAGFLOW_TOKEN_KEYS`. Without both values tenancy is off. Statuses:
+
+| Status | Meaning |
+|---|---|
+| `pending` | requested, not provisioned yet |
+| `ready` | provisioned; the workspace still has a legacy shared-tenant dataset to migrate |
+| `migrating` | document migration in progress; writes are frozen |
+| `active` | the workspace uses its own tenant |
+| `failed` | the last provisioning attempt failed (`attempts`, `last_error` = error type and HTTP status) |
+| `retiring` | purged or retired; every key is deleted, the RAGFlow user still exists |
+| `retired` | the RAGFlow user and its data are deleted |
+
+Commands (`python -m extensions.memory.ragflow_tenants_cli`; exit 0 ok, 1 a scope failed,
+2 usage or missing configuration, 4 the admin server or RAGFlow is unavailable):
+
+- `status [--json]`: counts per status, plus `legacy` (workspaces with a shared-tenant
+  documents dataset and no `active` tenant), `items_failed` (failed migration items) and
+  `stuck_migrating` (migrating for more than 15 minutes). Needs only the database.
+- `reconcile [--limit N]`: provisions `pending` and `failed` workspaces, finishes `retiring`
+  ones, and probes `active` tokens (a revoked token is re-minted) and model profiles (a
+  changed embedding profile is re-applied). Prints one JSON line of counts. Run it every
+  few minutes; the compose `ragflow-tenants` service (profile `ops`, never started by `up`)
+  runs it:
+
+  ```cron
+  # /etc/cron.d/agents-memory-ragflow-tenants: provision and check workspace tenants every 5 minutes
+  */5 * * * * root cd /opt/agents_memory && docker compose -f docker-compose.platform.yml --env-file secrets.env --profile ops run --rm ragflow-tenants >> /var/log/agents-memory-ragflow-tenants.log 2>&1
+  ```
+
+- `rotate-token (--scope S | --all) [--grace 60]`: mints a new key, stores it, waits the
+  grace seconds so in-flight calls finish, then deletes the old key.
+- `rekey`: after prepending a new key id to `AM_RAGFLOW_TOKEN_KEYS`, reseals every token
+  under it and prints `{"resealed": N}`. Drop the old key id only after this.
+- `retire --scope S [--delete-user]`: retires a personal workspace's tenant (team tenants
+  retire through the archived-team purge). Without `--delete-user` the keys are deleted and
+  the row stays `retiring` for the next `reconcile`; with it the RAGFlow user and its
+  datasets, agents, chats and searches are deleted and the row becomes `retired`.
+
+RAGFlow never drops a deleted tenant's chunk index. `retire` prints an index-drop line,
+`curl -X DELETE "$ES_URL/ragflow_<ragflow user id>"`; run it against the RAGFlow
+Elasticsearch (or the matching OpenSearch/Infinity table) to reclaim the space.
+
 ## Backup and restore
 
 Postgres and RAGFlow hold one logical state, so back them up in the same maintenance window:
