@@ -54,9 +54,11 @@ def _json(payload) -> httpx.Response:
 
 @pytest.fixture(scope="session")
 def qa_engine():
-    if _support._APP_URL is None:  # the reason text marks this as a DB-gated skip
+    if _support._APP_URL is None or _support._OWNER_URL is None:  # the reason text marks this as a DB-gated skip
         pytest.skip("requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)")
-    engine = create_engine(_support._APP_URL)
+    # The owner: the platform directory is faked, so its fake workspaces have no membership rows for the
+    # gateway's checked RLS context; the member check itself is test_rls_platform.py.
+    engine = create_engine(_support._OWNER_URL)
     yield engine
     engine.dispose()
 

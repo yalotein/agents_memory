@@ -25,7 +25,8 @@ from extensions.platform.gateway.ownership import (
     workspace_owner_marker,
 )
 
-pytestmark = requires_db
+# migrate_chats runs over the owner DSN (decision 16), so the rolled-back conn is the owner too.
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]
 TEAM = "team_" + "c" * 32
 FOLDER = "Chat history (migrated) 聊天记录（已迁移）"
 
