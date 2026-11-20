@@ -167,6 +167,42 @@ The `workspace_id` and `dataset_id` are selectors/confirmations, not grants. The
 the authenticated user's access and the dataset binding. An explicitly supplied dataset id must
 match the bound dataset.
 
+## Annotating in the document viewer
+
+The RAGFlow PDF, text and Markdown previewers show the same annotations, when you reach RAGFlow
+through the Web Gateway with a workspace selected. The viewer reads the workspace once, when it
+opens, and calls the annotation tools through the gateway session.
+
+- **Create.** Select text in the document and choose **Annotate**. Write a **Comment** and pick
+  the visibility: **Team members** is the default in a team workspace; personal workspaces are
+  always **Only me**, so the choice is not shown there. Save stores the quote and its position.
+- **Browse.** The **Annotations** button opens a panel with the notes on this document. Each row
+  shows the author as **You** or **Teammate**, the visibility, the quote and the comment; PDF rows
+  also show the page. **Show in document** scrolls to the passage.
+- **Delete.** **Delete…** appears on your own notes, and for workspace owners also on
+  team-visible notes by others. Deletes are **irreversible**. Every delete is audited by verb,
+  actor and ids; the audit row keeps no annotation content.
+- **Refresh.** The list refreshes every 15 seconds while the tab is visible, and right after
+  your own create or delete.
+- **Keyboard.** Tab to **Annotations** and press Enter, then **New annotation**, type the
+  comment, and press Enter on **Save**. A draft from a selection you clicked away from is
+  restored in that form.
+- **Re-parsing.** Re-parsing a document keeps its notes: the preview serves the stored file,
+  and text notes re-anchor by their quote (the nearest match to the stored offset wins).
+- **Stale tabs.** A tab cannot post into another workspace: the workspace is fixed when the
+  viewer opens, and create checks that the document belongs to that workspace.
+
+Known limits:
+
+- No area selection and no selection across PDF pages; select text on one page at a time.
+- PDF notes without rectangles (for example ones written by an agent) list as "Page N" with
+  no inline highlight.
+- Text and Markdown highlights use the CSS Custom Highlight API: Chrome 105+, Safari 17.2+ or
+  Firefox 140+. Older browsers still list the notes in the panel.
+- When a `.md` file fails to load, the viewer shows no panel.
+- Authors show as **You** or **Teammate**, not by name.
+- Server messages in Traditional Chinese use the Simplified Chinese `message_zh` text.
+
 ## Locator format
 
 `locator` is a JSON object. The `quote` is authoritative: the viewer anchors a note by its

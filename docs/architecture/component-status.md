@@ -74,7 +74,7 @@ one for scope-bound MCP-backed memory, corpus, prompt, and annotation operations
 checked on each request. For corpus access, the backend uses its configured RAGFlow service
 credential after that authorization; members do not log in to RAGFlow separately. Migration 0010
 adds persistent document annotations with private/team visibility. The Workbench is six task screens: Sign in, Workspaces, Team, Annotations, Memory and Access keys (rescue P5-4, P5-5); it has no tool console and no agent, A2A or prompt screens.
-Annotations are not yet wired to selection or overlay rendering in the RAGFlow PDF viewer. See [`tool-surface-parity.md`](tool-surface-parity.md)
+Since rescue P9 (0.3.0) annotations render and are created inside the RAGFlow PDF, text and Markdown viewers: select text, Annotate, and the panel lists, creates and deletes notes through the gateway's `/am/v1/tools/*` identity injection ([`../changelogs/2026-11-20-release-0.3.0.md`](../changelogs/2026-11-20-release-0.3.0.md), [`../usage/workspaces-and-annotations.md#annotating-in-the-document-viewer`](../usage/workspaces-and-annotations.md#annotating-in-the-document-viewer)). See [`tool-surface-parity.md`](tool-surface-parity.md)
 and [`../plans/2026-11-13-team-dataset-workbench-annotations.md`](../plans/2026-11-13-team-dataset-workbench-annotations.md).
 
 Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) · 🔌 vendored

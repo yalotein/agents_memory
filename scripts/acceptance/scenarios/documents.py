@@ -85,6 +85,40 @@ def _parse_all(ctx: Ctx, platform: str, key: str, team: str, doc_ids: list[str])
         time.sleep(3)
 
 
+def _viewer_outsider(ctx: Ctx, urls: Mapping[str, str], keys: Mapping[str, str], team: str, doc_id: str) -> None:
+    """The viewer's three doors stay shut to a non-member: the tool RPC, create, and the gateway preview."""
+    from extensions.custom_services.langchain_agent.gateway.sessions import WORKSPACE_COOKIE
+
+    platform, gateway, outsider = urls["platform"], urls["gateway"], keys["outsider"]
+    args = {"workspace_id": team, "document_id": doc_id}
+    listed = surfaces.rpc(ctx, platform, outsider, "list_annotations", args)
+    check(ctx, "documents.viewer_outsider_list",
+          not envelope_problems(listed["status"], listed["body"], code="WORKSPACE_NOT_AVAILABLE", status_expected=404)
+          and "annotations" not in listed["body"], status=listed["status"], code=listed["code"] or "")
+
+    def owner_count() -> int:
+        return len(surfaces.rpc(ctx, platform, keys["owner"], "list_annotations", args)["body"].get("annotations") or [])
+
+    before = owner_count()
+    made = surfaces.rpc(ctx, platform, outsider, "create_annotation", {**args, "body": "outsider note"})
+    after = owner_count()
+    check(ctx, "documents.viewer_outsider_create",
+          not envelope_problems(made["status"], made["body"], code="WORKSPACE_NOT_AVAILABLE", status_expected=404)
+          and after == before, status=made["status"], code=made["code"] or "", before=before, after=after)
+
+    opened = surfaces.gateway(ctx, gateway, "PUT", "/workbench/session", bearer=outsider, json={})
+    cookie = opened["cookie"] and personas._secret(ctx, opened["cookie"])
+    jar = {WORKSPACE_COOKIE: cookie} if cookie else None
+    preview = kit.http(ctx, "GET", f"{gateway}/api/v1/documents/{doc_id}/preview", cookies=jar)
+    lent = surfaces.from_response(kit.http(ctx, "POST", f"{gateway}/am/v1/tools/list_annotations", cookies=jar,
+                                           json=args, headers={"X-AM-Workbench": "1"}))
+    check(ctx, "documents.viewer_outsider_preview",
+          opened["status"] == 200 and bool(cookie) and preview.status_code == 403
+          and "json" in preview.headers.get("content-type", "")  # an error envelope, never file bytes
+          and not envelope_problems(lent["status"], lent["body"], code="WORKSPACE_NOT_AVAILABLE", status_expected=404),
+          session=opened["status"], preview=preview.status_code, lent=lent["status"], code=lent["code"] or "")
+
+
 def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
     platform = urls["platform"]
     keys, team = _setup(ctx, env, platform)
@@ -130,6 +164,8 @@ def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
     obj = ((missing["body"].get("error") or {}).get("details") or {}).get("object")
     check(ctx, "documents.member.annotate_unknown", missing["code"] == "NOT_FOUND" and obj == "document",
           status=missing["status"], code=missing["code"] or "")
+
+    _viewer_outsider(ctx, urls, keys, team, doc_ids[0])  # it carries the member's note
 
     denied = surfaces.rpc(ctx, platform, outsider, "search_documents", {"query": QUERY, "workspace_id": team})
     check(ctx, "documents.outsider.search",
