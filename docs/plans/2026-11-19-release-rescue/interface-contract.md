@@ -489,7 +489,7 @@ Each row changes a 0.2.0 rule in §1-§8. The phase task that implements it fill
 | `search_documents` `top_k` is 1..20 and the query length is capped; out of range is VALIDATION_ERROR | exception to D-8's maximum of 200 | P8-4 |
 | `Idempotency-Key` reuse with a different request is CONFLICT, `details.object='idempotency_key'` | §7 CONFLICT | P8-5 |
 | `POST /am/v1/agent/messages` replays only after `resolve_workspace_for` and returns `memory_id`; a RAGFlow failure gives a `RAGFLOW_UNAVAILABLE` warning and a memory-only reply; `AGENTS_MEMORY_AGENT_DEADLINE_S` bounds the graph | §5 agent.message | P8-6 |
-| recall narrative bounded (`max_tokens` 800); fallback warning `NARRATIVE_FALLBACK` | §7 warnings | P8-7 |
+| Recall narrative bounded (`max_tokens` 800, prompt at most 24,000 characters, each string field at most 2,000); when a configured model errors, answers non-JSON or cites outside the citation set, `recall_investigation` returns the structured summary with warning `NARRATIVE_FALLBACK`; no configured model is not a fallback | §7 warnings | P8-7 |
 | Sign-in failures are throttled per email (429 RATE_LIMITED with Retry-After); a store outage at sign-in is STORE_UNAVAILABLE; responses never echo the email or account state | §7 | P8-11 |
 | Mail adapter (MAIL_BACKEND=resend\|smtp\|none) sends invites, password reset and magic links; new rows auth.password_reset and auth.magic_link redeem; codes MAIL_NOT_CONFIGURED and LINK_INVALID; RATE_LIMITED covers mail sends | §5 auth.magic_link, auth.password_reset, invites.create; §6 Sign in; §7 | P3-11, P4-2, P4-5, P4-6, P5-4 |
 | `list_annotations` rows gain `mine` and `can_delete` (output fields only) | §5 annotations.list | P9-1 |

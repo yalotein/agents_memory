@@ -14,11 +14,13 @@ preserved verbatim regardless of which narrative path runs.
 
 from __future__ import annotations
 
+import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from .error_catalog import warning
 from .recall_select import (
     _CITATION_MARKER_RE,
     SalientSlice,
@@ -27,6 +29,23 @@ from .recall_select import (
 
 # A chat callable takes (slice_payload) and returns the four-axis dict, or raises.
 LLMClient = Callable[[dict[str, Any]], dict[str, str]]
+
+NARRATIVE_MAX_TOKENS = 800
+PROMPT_MAX_CHARS = 24_000  # serialized slice payload sent as the user message
+_FIELD_MAX_CHARS = 2_000  # each string field is truncated to this first
+
+_SYSTEM_PROMPT = (
+    "You are a research-memory summarizer. You are given a pre-selected, "
+    "ranked slice of an investigation's state with four axes. Rewrite each "
+    "axis as a concise analyst brief. Do NOT invent facts beyond the slice. "
+    "Keep what_matters_now (priorities), decided (settled facts + ruled-out "
+    "doors), and still_open (evidence gaps) as DISTINCT lists, and write "
+    "'why' as a short rationale grounded in the provided citations. "
+    "Reference a citation ONLY as [n] using the numbers from the provided "
+    "citations list — never invent a reference. Reply "
+    "with strict JSON: {\"what_matters_now\":[...],\"decided\":[...],"
+    "\"still_open\":[...],\"why\":\"...\"}."
+)
 
 
 @dataclass(frozen=True)
@@ -109,7 +128,10 @@ def narrate(
     and the deterministic heuristic rendering is used instead.
 
     Always returns ``{investigation_id, what_matters_now, decided, still_open,
-    why}`` — the contract shape — regardless of path.
+    why}`` — the contract shape — regardless of path. When a client existed but
+    the heuristic ran (error, non-JSON answer, invalid citations) the envelope
+    also carries ``warnings: [NARRATIVE_FALLBACK]``; no configured model is not
+    a fallback.
     """
     cfg = config or load_llm_config()
 
@@ -121,10 +143,10 @@ def narrate(
             out = client(_slice_payload(slice_))
             envelope = _coerce_envelope(slice_.investigation_id, out)
         except Exception:
-            return heuristic_narrative(slice_)
-        if not _narrative_citations_valid(envelope["why"], slice_):
-            return heuristic_narrative(slice_)
-        return envelope
+            envelope = None
+        if envelope is not None and _narrative_citations_valid(envelope["why"], slice_):
+            return envelope
+        return {**heuristic_narrative(slice_), "warnings": [warning("NARRATIVE_FALLBACK")]}
 
     return heuristic_narrative(slice_)
 
@@ -204,6 +226,45 @@ def _render_why(why_items: list[tuple[str, list[Any]]]) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _truncate_strings(value: Any) -> Any:
+    if isinstance(value, str):
+        return value[:_FIELD_MAX_CHARS]
+    if isinstance(value, Mapping):
+        return {k: _truncate_strings(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_truncate_strings(v) for v in value]
+    return value
+
+
+def _bounded_prompt(payload: Mapping[str, Any]) -> str:
+    """Serialize ``payload`` within PROMPT_MAX_CHARS, dropping the tail of the longest list first."""
+    data = _truncate_strings(payload)
+    text = json.dumps(data, ensure_ascii=False)
+    while len(text) > PROMPT_MAX_CHARS:
+        lists = [v for v in data.values() if isinstance(v, list) and v]
+        if not lists:
+            return text[:PROMPT_MAX_CHARS]
+        max(lists, key=len).pop()  # lists are salience-ordered: drop the least salient
+        text = json.dumps(data, ensure_ascii=False)
+    return text
+
+
+def _narrate_body(cfg: LLMConfig, payload: Mapping[str, Any]) -> dict:
+    """The /chat/completions JSON body: bounded prompt and capped output tokens."""
+    return {
+        "model": cfg.model,
+        # No explicit temperature: the GPT-5 family rejects non-default
+        # temperature (400). `response_format: json_object` keeps output
+        # structured without it; other models use their default temp.
+        "messages": [
+            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "user", "content": _bounded_prompt(payload)},
+        ],
+        "response_format": {"type": "json_object"},
+        "max_tokens": NARRATIVE_MAX_TOKENS,
+    }
+
+
 def _build_httpx_client(cfg: LLMConfig, *, timeout: float = 20.0) -> LLMClient:
     """Build a chat callable hitting an OpenAI-compatible /chat/completions.
 
@@ -211,39 +272,14 @@ def _build_httpx_client(cfg: LLMConfig, *, timeout: float = 20.0) -> LLMClient:
     payload and returns the four-axis dict parsed from the model's JSON. Any
     network/parse error propagates so :func:`narrate` can fall back.
     """
-    import json
-
     import httpx
 
     base = cfg.base_url.rstrip("/")  # type: ignore[union-attr]
     url = base + "/chat/completions"
     headers = {"Authorization": f"Bearer {cfg.api_key}", "Content-Type": "application/json"}
 
-    system = (
-        "You are a research-memory summarizer. You are given a pre-selected, "
-        "ranked slice of an investigation's state with four axes. Rewrite each "
-        "axis as a concise analyst brief. Do NOT invent facts beyond the slice. "
-        "Keep what_matters_now (priorities), decided (settled facts + ruled-out "
-        "doors), and still_open (evidence gaps) as DISTINCT lists, and write "
-        "'why' as a short rationale grounded in the provided citations. "
-        "Reference a citation ONLY as [n] using the numbers from the provided "
-        "citations list — never invent a reference. Reply "
-        "with strict JSON: {\"what_matters_now\":[...],\"decided\":[...],"
-        "\"still_open\":[...],\"why\":\"...\"}."
-    )
-
     def _call(payload: dict[str, Any]) -> dict[str, str]:
-        body = {
-            "model": cfg.model,
-            # No explicit temperature: the GPT-5 family rejects non-default
-            # temperature (400). `response_format: json_object` keeps output
-            # structured without it; other models use their default temp.
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-            ],
-            "response_format": {"type": "json_object"},
-        }
+        body = _narrate_body(cfg, payload)
         resp = httpx.post(url, headers=headers, json=body, timeout=timeout)
         resp.raise_for_status()
         content = resp.json()["choices"][0]["message"]["content"]

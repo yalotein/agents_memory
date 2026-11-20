@@ -100,6 +100,8 @@ WARNINGS: dict[str, tuple[str, str]] = {
     "DEPRECATED_NAME": ("This name is deprecated; see details.use.", "此名称已弃用，请查看 details.use。"),
     "IGNORED_ARGUMENT": ("This argument is ignored; credentials come from the environment.",
                          "已忽略此参数；凭据来自环境变量。"),
+    "NARRATIVE_FALLBACK": ("The model summary was unavailable; showing the structured summary.",
+                           "模型摘要不可用，显示结构化摘要。"),
 }
 
 # New code -> 0.1.x code, sent as details.legacy_code during 0.2.x; deleted in 0.3.0.

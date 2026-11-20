@@ -352,6 +352,7 @@ class _Reads:
             still_open=envelope["still_open"],
             why=envelope["why"],
             budget=budget,
+            warnings=envelope.get("warnings", []),
         )
 
     def what_have_we_ruled_out(self, scope: Scope) -> list[dict[str, Any]]:

@@ -213,6 +213,7 @@ class Recall:
     still_open: list[str] = field(default_factory=list)
     why: str = ""
     budget: dict[str, Any] | None = None
+    warnings: list[dict[str, Any]] = field(default_factory=list)  # e.g. NARRATIVE_FALLBACK
 
     def to_dict(self) -> dict[str, Any]:
         d = {
@@ -224,6 +225,8 @@ class Recall:
         }
         if self.budget is not None:
             d["budget"] = self.budget
+        if self.warnings:
+            d["warnings"] = self.warnings
         return d
 
 
