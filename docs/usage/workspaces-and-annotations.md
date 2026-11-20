@@ -169,11 +169,17 @@ match the bound dataset.
 
 ## Locator format
 
-`locator` is a JSON object. `page` is a 1-based page number. `start_offset` and `end_offset`
-must be supplied together and are zero-based, half-open character offsets into extracted
-document text. Optional `rects` is a list of up to 50 page-relative rectangles; each rectangle
-has `x`, `y`, `width`, and `height`, normalized to the 0..1 page range, and requires `page`.
-An empty locator is allowed for a document-level note.
+`locator` is a JSON object. The `quote` is authoritative: the viewer anchors a note by its
+quote first and treats the locator as a hint. `page` is a 1-based page number. `start_offset`
+and `end_offset` must be supplied together and are zero-based, half-open offsets into the text
+as the viewer renders it, counted in UTF-16 code units (as the browser counts them). Optional
+`rects` is a list of up to 50 page-relative rectangles; each rectangle has `x`, `y`, `width`,
+and `height`, normalized to the 0..1 page range, and requires `page`. PDF notes keep only
+`page` and `rects`. An empty locator is allowed for a document-level note.
+
+Each `list_annotations` row carries two booleans: `mine` (the caller wrote it) and
+`can_delete` (the caller is its author, or a team owner and the row is team-visible). The
+viewer uses `can_delete` to show the delete control; the server enforces the same rule.
 
 ## Using RAGFlow from a Workspace
 

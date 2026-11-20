@@ -26,9 +26,10 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         name="create_annotation",
         description=(
             "Use when the analyst highlights or comments on a document: pass document_id, the "
-            "verbatim quote and/or a body, and an optional locator (1-based page, zero-based "
-            "half-open character offsets, normalized page rectangles). visibility defaults to "
-            "team in a team workspace, else private. Nothing is written unless the document is "
+            "verbatim quote and/or a body. locator: optional; a 1-based page, normalized page "
+            "rectangles, or zero-based text offsets used as hints. Always pass the verbatim "
+            "quote; the viewer anchors by quote first. visibility defaults to "
+            "team in a team workspace, else private. Writes only after the document is "
             "confirmed. "
             + SCOPE_SENTENCE
         ),
