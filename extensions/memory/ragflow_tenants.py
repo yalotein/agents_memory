@@ -73,7 +73,7 @@ def _error(exc: Exception) -> str:
     if isinstance(exc, RagflowAdminError):
         return f"{type(exc).__name__}:{exc.status}"
     if isinstance(exc, MemoryError):
-        return f"{type(exc).__name__}:{(exc.details or {}).get('reason', exc.code)}"
+        return f"{type(exc).__name__}:{exc.detail.details.get('reason', exc.code.value)}"
     return type(exc).__name__
 
 

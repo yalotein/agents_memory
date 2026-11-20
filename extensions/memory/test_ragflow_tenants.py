@@ -294,3 +294,11 @@ def test_named_dataset_of_active_workspace_is_not_legacy(tenants, conn, repo):
     assert status_counts(repo)["legacy"] == before and "u_nd::ds::0123456789ab" not in legacy_scopes(repo)
     conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'ready' WHERE scope_id = 'u_nd'"))
     assert status_counts(repo)["legacy"] == before + 1 and "u_nd" in legacy_scopes(repo)  # the default binding only
+
+
+def test_model_profile_failure_parks_failed(tenants):
+    fake = FakeHttpClient()
+    fake.script("PUT", "/providers", [FakeResponse({"code": 101, "message": "rejected"})])
+    tenants._client = lambda token: fake
+    row = tenants.request_tenant("u_mp")
+    assert (row.status, row.last_error) == ("failed", "MemoryError:provider_rejected")
