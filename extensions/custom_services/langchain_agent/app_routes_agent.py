@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import dataclasses
 import os
+import re
+from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field
 
 from extensions.auth import apikey as sk_auth
@@ -17,6 +19,7 @@ from . import orchestrator
 from .auth import live_principal as live
 
 BOTH: dict = {"x-am-credentials": ["personal", "pinned"]}
+_KEY_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 
 
 class AgentMessageRequest(BaseModel):
@@ -48,14 +51,22 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
     router = APIRouter()
 
     @router.post("/agent/messages", openapi_extra=BOTH)
-    def agent_message(body: AgentMessageRequest, auth=Depends(live_principal)) -> dict:
+    def agent_message(
+        body: AgentMessageRequest,
+        auth=Depends(live_principal),
+        idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
+    ) -> dict:
         """Run one agent step in the selected workspace.
 
         The selector resolves first (live membership; pinned keys stay put), and the selected
         workspace drives the template lookup, the agent step and the response. The default
         ``memory`` mode runs the deterministic slice; ``llm`` mode runs the LangGraph
-        recall/respond/persist graph with tenant-bound RAGFlow retrieval.
+        recall/respond/persist graph with tenant-bound RAGFlow retrieval. An
+        ``Idempotency-Key`` replays the stored step only after the workspace resolves.
         """
+        if idempotency_key is not None and not _KEY_RE.fullmatch(idempotency_key):
+            raise MemoryDomainError(code=MemoryErrorCode.VALIDATION_ERROR, details={
+                "fields": [{"field": "idempotency_key", "reason": "invalid_format"}]})
         principal, _claims = auth
         identity = sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
         identity = live.resolve_workspace_for(identity, body.workspace_id)
@@ -73,10 +84,13 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
             prompt_text = template["prompt"]
         try:
             step = orchestrator.run_agent_step(
-                principal, body.thread_id, body.message, repo(), prompt_template=prompt_text
+                principal, body.thread_id, body.message, repo(), prompt_template=prompt_text,
+                idempotency_key=f"agent:{idempotency_key}" if idempotency_key else None,
             )
         except AgentUnavailable as exc:
-            raise MemoryDomainError(code=MemoryErrorCode.MODEL_UNAVAILABLE) from exc
+            raise MemoryDomainError(
+                code=MemoryErrorCode.MODEL_UNAVAILABLE, details={"reason": exc.reason}
+            ) from exc
         return {
             "thread_id": step["thread_id"],
             "reply": step["response"],
@@ -85,6 +99,9 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
             "memory_id": step["recorded_memory_id"],
             "engine": step.get("engine", "memory-slice"),
             "workspace_id": identity.tenant,
+            "usage": step.get("usage", {"model_calls": 0, "prompt_tokens": 0, "completion_tokens": 0}),
+            "warnings": step.get("warnings", []),
+            "replayed": step.get("replayed", False),
         }
 
     return router

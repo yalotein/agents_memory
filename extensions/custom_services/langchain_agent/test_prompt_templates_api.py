@@ -144,7 +144,7 @@ def test_prompt_template_crud_and_agent_selection_are_identity_scoped(monkeypatc
     assert agent.status_code == 200 and agent.json()["response"] == "ok"
     assert len(calls) == 5
     assert all(call[2] == Identity(tenant="team-a", user="user-a") for call in calls)
-    assert agent_calls[0][3] == {"prompt_template": "Answer briefly."}
+    assert agent_calls[0][3] == {"prompt_template": "Answer briefly.", "idempotency_key": None}
 
 
 def test_agent_rejects_template_when_default_memory_mode_is_selected(monkeypatch):

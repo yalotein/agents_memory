@@ -32,6 +32,7 @@ from typing import Any
 
 from extensions.auth.apikey import Identity
 from extensions.auth.principal import Principal
+from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.scopes import scope_for
 
@@ -53,6 +54,20 @@ def _compose_response(message: str, evidence: list[str]) -> str:
     return f"{message}\n\nRecalled from memory:\n{lines}"
 
 
+def stored_reply(content: str, message: str) -> str | None:
+    """The assistant reply of a stored LLM-mode episode for exactly ``message``, else None."""
+    prefix = f"user said: {message}\nassistant said: "
+    return content[len(prefix):] if content and content.startswith(prefix) else None
+
+
+def _key_conflict() -> MemoryError:
+    return MemoryError(code=MemoryErrorCode.CONFLICT, details={"object": "idempotency_key"})
+
+
+def _no_usage() -> dict[str, int]:
+    return {"model_calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+
+
 def run_agent_step(
     principal: Principal,
     thread_id: str,
@@ -60,6 +75,7 @@ def run_agent_step(
     repo: MemoryRepo,
     *,
     prompt_template: str | None = None,
+    idempotency_key: str | None = None,
 ) -> dict[str, Any]:
     """Run one deterministic agent step: recall → respond → persist.
 
@@ -73,34 +89,49 @@ def run_agent_step(
     (team, namespace, thread) maps to ONE event-log group (M3).
     """
     mode = os.environ.get("AGENTS_MEMORY_AGENT_MODE", "memory")
-    if mode == "llm":
-        from .agent_graph import run_graph_step
-
-        return run_graph_step(principal, thread_id, message, repo, system_prompt=prompt_template)
-    if prompt_template is not None:
-        from .agent_graph import AgentUnavailable
-
-        raise AgentUnavailable("Prompt templates require model-backed agent mode")
-    if mode != "memory":
-        from .agent_graph import AgentUnavailable
-
-        raise AgentUnavailable("Unknown agent mode; choose memory or llm")
     # scope_for is the ONE shared-aware builder: shared = tenant != user.
     scope = scope_for(
         Identity(tenant=principal.tenant_id, user=principal.user_id),
         AGENT_MEMORY_NAMESPACE,
         thread_id,
     )
+    # Replay is looked up before any recall or model call; the caller has already authorized.
+    prior = repo.memory_for_key(scope, idempotency_key) if idempotency_key else None
+    if mode == "llm":
+        if prior is not None:
+            reply = stored_reply(prior["content"] or "", message)
+            if reply is None:
+                raise _key_conflict()
+            return {"thread_id": thread_id, "namespace": AGENT_MEMORY_NAMESPACE, "response": reply,
+                    "recalled": [], "citations": [], "recorded_memory_id": prior["memory_id"],
+                    "status": "ok", "engine": "langgraph", "usage": _no_usage(), "warnings": [],
+                    "replayed": True}
+        from .agent_graph import run_graph_step
+
+        step = run_graph_step(principal, thread_id, message, repo, system_prompt=prompt_template,
+                              idempotency_key=idempotency_key)
+        return {**step, "replayed": False}
+    if prompt_template is not None:
+        from .agent_graph import AgentUnavailable
+
+        raise AgentUnavailable("Prompt templates require model-backed agent mode", reason="not_configured")
+    if mode != "memory":
+        from .agent_graph import AgentUnavailable
+
+        raise AgentUnavailable("Unknown agent mode; choose memory or llm", reason="not_configured")
+    if prior is not None and prior["content"] != f"user said: {message}".strip():
+        raise _key_conflict()
 
     recalled = repo.recall_memories(scope, limit=RECALL_LIMIT)
     evidence = [m["content"] for m in recalled if m.get("content")]
     response = _compose_response(message, evidence)
 
-    recorded = repo.record_memory(
+    recorded = prior or repo.record_memory(
         scope,
         content=f"user said: {message}",
         kind="episode",
         tags={"via": "orchestrator", "thread_id": thread_id},
+        idempotency_key=idempotency_key,
     )
 
     return {
@@ -117,7 +148,10 @@ def run_agent_step(
         ],
         "recorded_memory_id": recorded["memory_id"],
         "status": "ok",
+        "usage": _no_usage(),
+        "warnings": [],
+        "replayed": prior is not None,
     }
 
 
-__all__ = ["AGENT_MEMORY_NAMESPACE", "RECALL_LIMIT", "run_agent_step"]
+__all__ = ["AGENT_MEMORY_NAMESPACE", "RECALL_LIMIT", "run_agent_step", "stored_reply"]
