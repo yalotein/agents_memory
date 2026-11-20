@@ -59,3 +59,15 @@ def test_language_resolution_order():
     cases = [({"cookie": "am_ui_language=en", "lng": "zh-Hans"}, "en"), ({"cookie": "", "lng": "zh-Hant"}, "zh"),
              ({"cookie": "", "lng": "ja", "navigatorLanguage": "zh-CN"}, "zh"), ({"cookie": "", "lng": None, "navigatorLanguage": "fr"}, "en")]
     assert _node_eval("i18n.js", "resolveLanguage", [c for c, _ in cases]) == [want for _, want in cases]
+
+
+SECTIONS = ["signin", "workspaces", "team", "ragflow", "annotations", "memory", "keys", "language"]
+
+
+def test_guide_is_csp_safe_bilingual_and_matches_the_screens():
+    html = (WEB / "guide.html").read_text()
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html)
+    assert '<script type="module" src="/workbench/guide.js"></script>' in html
+    for lang in ("en", "zh"):
+        assert re.findall(rf'id="guide-{lang}-([a-z]+)"', html) == SECTIONS
+    assert not re.search(r"MCP tools|更多 MCP|console|控制台|[Ii]nvite|邀请|工作空间|工作区|文档集|Workbench", html)

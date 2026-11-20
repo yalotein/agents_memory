@@ -1,96 +1,119 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>agents_memory · 使用指南</title>
+  <title>agents-memory · Guide</title>
+  <link rel="icon" type="image/svg+xml" href="/workbench/favicon.svg">
   <link rel="stylesheet" href="/workbench/style.css">
+  <script type="module" src="/workbench/guide.js"></script>
 </head>
 <body>
-  <header><strong>agents_memory</strong><span>新手使用指南</span><a href="/workbench">返回工作台</a></header>
   <main class="guide">
-    <div id="guide-zh">
-    <section class="card">
-      <h1>从哪里开始</h1>
-      <p>先在 agents-memory 选择一个 Workspace（个人空间或团队空间），再使用 RAGFlow。agents-memory 管理团队成员和访问权限；普通成员不需要单独登录 RAGFlow。</p>
-      <p>调查、记忆和批注请通过 MCP 客户端、<code>am</code> 命令行或 Skill 使用。</p>
-    </section>
-    <section class="card">
-      <h2>在 RAGFlow 里完成常见任务</h2>
-      <ol>
-        <li><strong>添加文件：</strong>进入当前 Workspace 的 Dataset，打开 Files，上传文件并开始解析。解析完成后检查状态和分块。</li>
-        <li><strong>检索文档：</strong>打开 Search，创建搜索应用并选择当前 Workspace 的 Dataset；输入问题查看匹配片段和来源。</li>
-        <li><strong>和文档聊天：</strong>打开 Chats，新建聊天并选择当前 Workspace 的 Dataset，然后发送问题。聊天记录只对你的 agents-memory 账户可见。</li>
-      </ol>
-      <p>团队 Dataset 中的文件由团队成员共享；个人空间的文件只属于个人。Search 应用和聊天记录属于个人账户。切换 Workspace 后，RAGFlow 会跟随当前选择的文档集。</p>
-      <p>Agents、RAGFlow Memories、全局 Files、API 令牌、连接器、模型供应商设置和租户级设置不属于空间功能。这些接口会以本部署共享的 RAGFlow 服务身份运行，因此网关会拒绝访问（HTTP 403）。出现权限提示不代表所选知识库或其中的文档损坏。在空间内，这些导航入口（Agents、Memories、Files）已隐藏。</p>
-    </section>
-    <section class="card">
-      <h2>访问密钥在哪里创建？</h2>
-      <p>如果还没有密钥，在 Workbench 连接页展开“我还没有访问密钥：登录并创建一个”，用已有账户登录即可创建个人密钥。密钥只在创建时显示一次。</p>
-      <p>“创建密钥”是创建一张访问凭证，不是创建账户、记忆或数据库。请把密钥保存在安全位置；不要发到聊天或代码仓库。</p>
-    </section>
-    <section class="card">
-      <h2>RAGFlow 管理能力</h2>
-      <p>RAGFlow 自带聊天助手和 Agent 工作流画布，但它们目前不是 agents-memory 团队成员的共享主流程，也没有接入上方 workspace 选择器。需要这些管理能力时由管理员进入 RAGFlow 运维界面配置；不要把它误认为普通成员必须再登录一次或已继承 agents-memory 团队权限。</p>
-    </section>
-    <section class="card">
-      <h2>让多个账户共享记忆和文档</h2>
-      <p>所有账户连接同一套 PostgreSQL 服务，但个人空间默认隔离。团队共享使用单独的 team scope；个人密钥可以在通过成员校验后切换到已加入的团队空间。</p>
-      <ol>
-        <li>在空间选择页创建团队。创建者自动成为 owner；这会建立团队身份和成员权限，不会创建另一套数据库。</li>
-        <li>让其他人先拥有 agents-memory 账户。owner 在成员面板中填写对方的账户 ID 并直接添加。</li>
-        <li>被添加的人使用自己的个人密钥连接 agents-memory；团队会自动出现在 Workspace 列表中，不需要再接受邀请。</li>
-        <li>团队成员都可以查看成员名单；只有 owner 可以添加或移除成员。</li>
-      </ol>
-      <p>移除成员后，该成员的团队密钥在所有接口上立即失效并被撤销；重新加入的成员需要创建新的团队密钥。不要把团队密钥发给非成员。</p>
-    </section>
-    <section class="card">
-      <h2>几个常见词</h2>
-      <ul>
-        <li><strong>模型（LLM）</strong>：负责理解输入并生成文字；需要先在模型设置里配置。</li>
-        <li><strong>嵌入模型</strong>：把文档转换成可供检索的向量，和聊天模型用途不同。</li>
-        <li><strong>MCP</strong>：让 Claude Code、Cursor 等客户端以标准工具方式调用记忆、调查和检索功能。</li>
-        <li><strong>个人密钥 / 团队密钥</strong>：决定操作落在个人空间还是团队共享空间。密钥只在创建时展示一次。</li>
-      </ul>
-    </section>
+    <div id="guide-en" data-guide="en" data-title="agents-memory · Guide">
+      <header class="topbar"><strong>agents-memory</strong><span>Guide</span><a href="/workbench">Back to agents-memory</a></header>
+      <section class="card" id="guide-en-signin">
+        <h1>Sign in</h1>
+        <p>Sign in with your email and password. “Email me a sign-in link” signs you in from your inbox; “Forgot password” emails a link to set a new password.</p>
+        <p>Signing in creates no access key. It starts a browser session that lasts up to 8 hours and survives a restart of the service. An account can hold up to 5 sessions at a time. “Sign out” ends the session in this browser.</p>
+        <p>Under “Use an access key instead” you can continue with an existing access key; people normally sign in with email.</p>
+      </section>
+      <section class="card" id="guide-en-workspaces">
+        <h2>Workspaces</h2>
+        <p>Every account has a Personal workspace. A Team workspace is shared by its members. Each card shows the kind, your role and, for a team, the member count.</p>
+        <p>“Open” enters the workspace in RAGFlow, at the files of the workspace dataset; the dataset is created the first time you open it. “Create team” makes a Team workspace with you as its Owner.</p>
+      </section>
+      <section class="card" id="guide-en-team">
+        <h2>Team</h2>
+        <p>“Manage team” lists the members. Every member can see the list; only an Owner can add or remove members, change roles or transfer ownership.</p>
+        <ol>
+          <li>Add a member by email. If no account uses that email yet, the person is added as Pending and receives a set-password link. Under “Details” you can add an existing account by its Account ID instead.</li>
+          <li>Removing a member takes effect at once, and their pinned keys for this workspace are revoked.</li>
+          <li>A member can leave a team. The Owner can set data retention, run a cleanup and delete the team; cleanup and deletion are irreversible.</li>
+        </ol>
+      </section>
+      <section class="card" id="guide-en-ragflow">
+        <h2>Working in RAGFlow</h2>
+        <p>Inside a workspace, the workspace chip at the top of RAGFlow shows which workspace you are in. Open its menu to switch to another workspace; RAGFlow then shows that workspace's dataset. Members need no separate RAGFlow login.</p>
+        <ol>
+          <li><strong>Add documents:</strong> open the dataset's Files, upload a document and start parsing. Team members share the documents of the team dataset.</li>
+          <li><strong>Search:</strong> open Search, create a search app on the current dataset and ask a question to see matching passages and sources.</li>
+          <li><strong>Chat:</strong> open Chats, create a chat on the current dataset and send a question. Chats are private to your account.</li>
+        </ol>
+        <p>Agents, Memories and Files are hidden in a workspace. They and other deployment-wide pages (API tokens, connectors, model providers, tenant settings) would run under the shared RAGFlow service identity, so the gateway refuses them with HTTP 403. Such a message does not mean your dataset or documents are broken.</p>
+        <p>For RAGFlow itself, read <a href="https://ragflow.io/docs/dev/category/user-guides" rel="noreferrer">RAGFlow's user guides</a>.</p>
+      </section>
+      <section class="card" id="guide-en-annotations">
+        <h2>Annotations</h2>
+        <p>Pick a document from the workspace dataset and write an annotation: the quoted text, your comment and, optionally, a page or a start and end character. Choose who can see it: only you, or the team members. Deleting an annotation is irreversible.</p>
+      </section>
+      <section class="card" id="guide-en-memory">
+        <h2>Memory</h2>
+        <p>Notes are the memory of the current workspace. Search them, add a note with a kind (preference, fact, episode, decision, note or summary), or delete one; deletion removes the content and keeps an audit record.</p>
+        <p>Investigations are recorded by agents. Here you can read their findings, what was ruled out and their sources; the view is read-only.</p>
+      </section>
+      <section class="card" id="guide-en-keys">
+        <h2>Access keys</h2>
+        <p>Access keys let agents, the MCP server and the <code>am</code> CLI act as you. A key can be a Pinned key, fixed to one Team workspace. A new key is shown only once: copy it and keep it out of chats and code repositories.</p>
+        <p>“Rotate” replaces a key and the old one stops working at once. “Revoke” stops a key at once. The screen also shows your Account ID, which an Owner needs to add you to a team.</p>
+      </section>
+      <section class="card" id="guide-en-language">
+        <h2>Language and theme</h2>
+        <p>Choose English or 中文 and a light, dark or system theme at the top of agents-memory. The choice is remembered in this browser, and this guide follows it when you reload it.</p>
+      </section>
     </div>
-    <div id="guide-en" hidden>
-      <section class="card">
-        <h1>Start with a Workspace</h1>
-        <p>Choose Personal or a team in agents-memory, then use the native RAGFlow interface. agents-memory controls membership and access; team members do not need a separate RAGFlow login.</p>
-        <p>Use an MCP client, the <code>am</code> CLI or the Skill for investigations, memory and annotations.</p>
+    <div id="guide-zh" data-guide="zh" data-title="agents-memory · 使用指南" hidden>
+      <header class="topbar"><strong>agents-memory</strong><span>使用指南</span><a href="/workbench">返回 agents-memory</a></header>
+      <section class="card" id="guide-zh-signin">
+        <h1>登录</h1>
+        <p>使用邮箱和密码登录。“通过邮件发送登录链接”让你从邮箱中的链接直接登录；“忘记密码”会发送设置新密码的链接。</p>
+        <p>登录不会创建访问密钥。登录会在浏览器中建立一个最长 8 小时的会话，服务重启后会话仍然有效。每个账户最多同时保留 5 个会话。“退出登录”结束当前浏览器中的会话。</p>
+        <p>在“改用访问密钥”中可以用已有的访问密钥继续；一般用户使用邮箱登录即可。</p>
       </section>
-      <section class="card">
-        <h2>Common tasks</h2>
-        <ol>
-          <li><strong>Upload shared files:</strong> open Dataset → Files, upload a document, and start parsing. Check the document status and chunks when parsing finishes.</li>
-          <li><strong>Search documents:</strong> open Search, create a saved search, select the current Workspace dataset, and ask a question to inspect matching passages and sources.</li>
-          <li><strong>Chat with documents:</strong> open Chats, create a chat, select the current Workspace dataset, and send a question. Chat history is private to your agents-memory account.</li>
-        </ol>
-        <p>Team members share files in the team's dataset. Saved Search apps and chat history are personal. Switch Workspace in agents-memory to work with another dataset.</p>
+      <section class="card" id="guide-zh-workspaces">
+        <h2>空间</h2>
+        <p>每个账户都有一个个人空间。团队空间由团队成员共享。每张卡片显示空间类型、你的角色，团队空间还会显示成员人数。</p>
+        <p>“打开”会在 RAGFlow 中进入该空间，并打开该空间知识库的文件页；知识库在第一次打开时创建。“创建团队”会创建一个团队空间，你是它的所有者。</p>
       </section>
-      <section class="card">
-        <h2>Teams and access</h2>
+      <section class="card" id="guide-zh-team">
+        <h2>团队</h2>
+        <p>“管理团队”列出全部成员。每位成员都能查看名单；只有所有者可以添加或移除成员、修改角色或转让所有权。</p>
         <ol>
-          <li>Create a team in the Workspace chooser. The creator becomes its owner.</li>
-          <li>Ask the other person for their existing agents-memory account ID. Only an owner can add or remove members; every member can view the roster.</li>
-          <li>The added person connects with their own personal key. The team appears in their Workspace list automatically.</li>
-          <li>Removing a member revokes their team keys immediately; a re-added member must create new team keys.</li>
+          <li>按邮箱添加成员。如果该邮箱还没有账户，对方会以“待激活”状态加入，并收到设置密码的链接。也可以在“详情”中按账户 ID 添加已有账户。</li>
+          <li>移除成员立即生效，该成员在此空间的固定空间密钥会被撤销。</li>
+          <li>成员可以退出团队。所有者可以设置数据保留期限、执行清理和删除团队；清理和删除都不可恢复。</li>
         </ol>
       </section>
-      <section class="card">
-        <h2>Pages outside the member workspace</h2>
-        <p>RAGFlow Agents, its internal Memories, global Files, API tokens, connectors, model-provider settings and tenant-wide settings are not part of a workspace. They would run under this deployment's shared RAGFlow service identity, so the gateway refuses them (HTTP 403). A permission message on one of these pages does not mean the selected dataset or its documents are broken. Inside a workspace these navigation items (Agents, Memories, Files) are hidden.</p>
+      <section class="card" id="guide-zh-ragflow">
+        <h2>在 RAGFlow 中工作</h2>
+        <p>进入空间后，RAGFlow 顶部的空间标签会显示当前所在的空间。打开它的菜单可以切换到其他空间，RAGFlow 随即显示该空间的知识库。成员不需要单独登录 RAGFlow。</p>
+        <ol>
+          <li><strong>添加文档：</strong>打开知识库的文件页，上传文档并开始解析。团队成员共享团队知识库中的文档。</li>
+          <li><strong>检索：</strong>打开 Search，在当前知识库上创建搜索应用，输入问题查看匹配片段和来源。</li>
+          <li><strong>聊天：</strong>打开 Chats，在当前知识库上新建聊天并提问。聊天记录只对你的账户可见。</li>
+        </ol>
+        <p>在空间内，Agents、Memories 和 Files 已隐藏。这些页面以及其他部署级页面（API 令牌、连接器、模型供应商、租户设置）会以共享的 RAGFlow 服务身份运行，因此网关会拒绝访问（HTTP 403）。出现这类提示不代表你的知识库或文档损坏。</p>
+        <p>RAGFlow 本身的用法请阅读 <a href="https://ragflow.io/docs/dev/category/user-guides" rel="noreferrer">RAGFlow 用户指南</a>。</p>
+      </section>
+      <section class="card" id="guide-zh-annotations">
+        <h2>批注</h2>
+        <p>从空间知识库中选择一个文档并写批注：引用的文字、你的评论，以及可选的页码或起止字符位置。选择可见范围：仅自己，或团队成员。删除批注不可恢复。</p>
+      </section>
+      <section class="card" id="guide-zh-memory">
+        <h2>记忆</h2>
+        <p>笔记就是当前空间的记忆。可以搜索笔记、添加带类型（偏好、事实、经历、决定、笔记或摘要）的笔记，或删除笔记；删除会移除内容并保留审计记录。</p>
+        <p>调查由智能体记录。这里可以阅读调查的发现、已排除的可能和来源；此页面只读。</p>
+      </section>
+      <section class="card" id="guide-zh-keys">
+        <h2>访问密钥</h2>
+        <p>访问密钥让智能体、MCP 服务和 <code>am</code> 命令行以你的身份操作。密钥可以是固定空间密钥，绑定到一个团队空间。新密钥只显示一次：请立即复制，不要发到聊天或代码仓库中。</p>
+        <p>“轮换”会替换密钥，旧密钥立即失效。“撤销”会让密钥立即停止工作。此页面还显示你的账户 ID，所有者把你加入团队时需要它。</p>
+      </section>
+      <section class="card" id="guide-zh-language">
+        <h2>语言和主题</h2>
+        <p>在 agents-memory 顶部选择 English 或中文，以及浅色、深色或跟随系统的主题。选择会保存在当前浏览器中，重新加载本指南时也会使用该语言。</p>
       </section>
     </div>
   </main>
-  <script>
-    const language = localStorage.getItem('amUiLanguage') || 'zh';
-    document.getElementById('guide-zh').hidden = language !== 'zh';
-    document.getElementById('guide-en').hidden = language !== 'en';
-    document.documentElement.lang = language === 'en' ? 'en' : 'zh-CN';
-    document.title = language === 'en' ? 'agents_memory · Workspace guide' : 'agents_memory · 使用指南';
-  </script>
 </body>
 </html>

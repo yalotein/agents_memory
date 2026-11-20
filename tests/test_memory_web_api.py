@@ -145,7 +145,7 @@ def test_workbench_assets_do_not_allow_path_traversal():
     assert c.get("/workbench/secrets.env").status_code == 404
     guide = c.get("/workbench/guide.html")
     assert guide.status_code == 200
-    assert "多个账户共享记忆和文档" in guide.text
+    assert 'id="guide-zh-team"' in guide.text and 'id="guide-en-team"' in guide.text
 
 
 def test_workbench_assets_are_exactly_the_shipped_files():
