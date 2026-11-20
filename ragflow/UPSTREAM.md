@@ -80,6 +80,11 @@ Rescue tasks (2026-11-20):
   `ragflow/web/src/locales/__tests__/agents-memory-keys.test.ts` — viewer annotation client,
   panel and static `amAnnotations` keys; why: members annotate inside the document viewer
   (P9-3). Detail: "2026-11 agents-memory viewer annotations (P9)" below.
+- `ragflow/web/src/components/am-annotations/use-pdf-annotations.tsx`,
+  `use-pdf-annotations.test.tsx` (added) and `ragflow/web/src/components/document-preview/pdf-preview.tsx`
+  — PDF previewer hook: annotation highlights, Annotate on a selection, the panel; five gated
+  lines, upstream behavior unchanged without `workbenchUrl` (P9-4). Detail: "2026-11
+  agents-memory viewer annotations (P9)" below.
 - `ragflow/UPSTREAM.md` — this ledger; the notice lines in all files above and in the five
   2026-10 code files (`ragflow/common/constants.py`, `ragflow/rag/llm/embedding_model.py`,
   `ragflow/rag/llm/ocr_model.py`, `ragflow/rag/llm/rerank_model.py`,
@@ -124,6 +129,9 @@ Rescue tasks (2026-11-20):
 | `ragflow/web/src/locales/zh.ts` | P9-3 | 2026-11-20 | static `amAnnotations` keys for the viewer annotation panel; upstream behavior unchanged. |
 | `ragflow/web/src/locales/zh-traditional.ts` | P9-3 | 2026-11-20 | static `amAnnotations` keys for the viewer annotation panel; upstream behavior unchanged. |
 | `ragflow/web/src/locales/__tests__/agents-memory-keys.test.ts` | P9-3 | 2026-11-20 | `KEYS` gains the 29 `amAnnotations.*` keys. |
+| `ragflow/web/src/components/am-annotations/use-pdf-annotations.tsx` | P9-4 | 2026-11-20 | added; `useAmPdfAnnotations(url, base)`: appends `am:`-prefixed highlights for rows with rects after the base highlights (body as the popup comment), returns the Annotate popover for a one-page text selection (guidance for multi-page or over-long selections, `null` for area/image selections), keeps the draft in hook state so a click-away leaves it for the panel form, and renders the panel (Show in document scrolls to the page). Disabled without `workbenchUrl`: returns `base` itself, a no-op selection handler and no panel. |
+| `ragflow/web/src/components/am-annotations/use-pdf-annotations.test.tsx` | P9-4 | 2026-11-20 | added; Jest tests for the PDF hook. |
+| `ragflow/web/src/components/document-preview/pdf-preview.tsx` | P9-4 | 2026-11-20 | five gated lines: the hook import, `const am = useAmPdfAnnotations(url, state)`, `onSelectionFinished={am.onSelectionFinished}`, `highlights={am.highlights}`, `{am.panel}` after `</Loader>` (so the panel lists notes even when the PDF fails to load); upstream behavior unchanged without `workbenchUrl`. |
 
 ### 2026-11-20 native start creates the RSA key (P6-4)
 
