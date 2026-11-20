@@ -38,19 +38,10 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory import retention, scope_datasets
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
+from extensions.memory._repo_test_support import owner_seed, requires_db
 
 OWNER = "u_retc_owner"
-ACTOR = "u_retc_operator"
+ACTOR = OWNER  # the owner route enforces; a non-member gets no RLS context
 DAYS = 30
 DATASET = "ds_retc_stub"
 
@@ -180,29 +171,6 @@ def _doc(document_id: str, *, name: str, create_time: float | None) -> dict:
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
 # --------------------------------------------------------------------------
 # Seed helpers.
 # --------------------------------------------------------------------------
@@ -212,6 +180,7 @@ def _team_id() -> str:
     return f"team_{uuid.uuid4().hex}"
 
 
+@owner_seed
 def _seed_team(conn: sa.Connection, *, team: str, owner: str = OWNER) -> None:
     conn.execute(
         sa.text(
@@ -229,6 +198,7 @@ def _seed_team(conn: sa.Connection, *, team: str, owner: str = OWNER) -> None:
     )
 
 
+@owner_seed
 def _seed_policy(
     conn: sa.Connection, *, team: str, days: int = DAYS, document_days: int | None = DAYS,
     dataset: str | None = DATASET,
@@ -246,6 +216,7 @@ def _seed_policy(
     )
 
 
+@owner_seed
 def _audit_rows(conn: sa.Connection, *, tenant: str, verb: str) -> list[sa.Row]:
     return conn.execute(
         sa.text(

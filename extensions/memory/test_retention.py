@@ -45,8 +45,8 @@ from __future__ import annotations
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import retention
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory import retention, rls
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory._retention_test_support import (
     OWNER,
     _seed_memory,
@@ -56,17 +56,8 @@ from extensions.memory._retention_test_support import (
 )
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
-
 MEMBER = "u_ret_member"
-ACTOR = "u_ret_operator"
+ACTOR = OWNER  # the owner route enforces; a non-member gets no RLS context
 PERSONAL = "u_ret_personal"  # self-consistent personal identity
 
 
@@ -140,34 +131,12 @@ class NoopRetentionIndex:
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
 # --------------------------------------------------------------------------
 # Seed helpers live in _retention_test_support.py.
 # --------------------------------------------------------------------------
 
 
+@owner_seed
 def _memory_rows(conn: sa.Connection, *, tenant: str) -> list[sa.Row]:
     return conn.execute(
         sa.text(
@@ -178,6 +147,7 @@ def _memory_rows(conn: sa.Connection, *, tenant: str) -> list[sa.Row]:
     ).all()
 
 
+@owner_seed
 def _audit_rows(conn: sa.Connection, *, tenant: str, verb: str) -> list[sa.Row]:
     return conn.execute(
         sa.text(
@@ -203,36 +173,37 @@ def test_set_team_retention_owner_inserts_and_upserts(conn: sa.Connection) -> No
     team = _team_id()
     _seed_team(conn, team=team, owner=OWNER)
     second_owner = "u_ret_second_owner"
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.memberships
-                (tenant, user_id, role, created_by)
-            VALUES (:tenant, :user_id, 'owner', :owner)
-            """
-        ),
-        {"tenant": team, "user_id": second_owner, "owner": OWNER},
-    )
+    with rls.context(conn, tenant=team, user=OWNER):
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.memberships
+                    (tenant, user_id, role, created_by)
+                VALUES (:tenant, :user_id, 'owner', :owner)
+                """
+            ),
+            {"tenant": team, "user_id": second_owner, "owner": OWNER},
+        )
 
-    first = retention.set_team_retention(conn, team=team, days=30, actor=OWNER)
-    assert first == {"team": team, "retention_days": 30,
-                     "document_retention_days": None, "set_by": OWNER}
+        first = retention.set_team_retention(conn, team=team, days=30, actor=OWNER)
+        assert first == {"team": team, "retention_days": 30,
+                         "document_retention_days": None, "set_by": OWNER}
 
-    second = retention.set_team_retention(conn, team=team, days=7, actor=second_owner)
-    assert second == {"team": team, "retention_days": 7,
-                      "document_retention_days": None, "set_by": second_owner}
+        second = retention.set_team_retention(conn, team=team, days=7, actor=second_owner)
+        assert second == {"team": team, "retention_days": 7,
+                          "document_retention_days": None, "set_by": second_owner}
 
-    row = conn.execute(
-        sa.text(
-            """
-            SELECT retention_days, set_by
-            FROM agents_memory.team_policies WHERE tenant = :t
-            """
-        ),
-        {"t": team},
-    ).one()
-    assert row.retention_days == 7  # upsert, not a second row
-    assert row.set_by == second_owner
+        row = conn.execute(
+            sa.text(
+                """
+                SELECT retention_days, set_by
+                FROM agents_memory.team_policies WHERE tenant = :t
+                """
+            ),
+            {"t": team},
+        ).one()
+        assert row.retention_days == 7  # upsert, not a second row
+        assert row.set_by == second_owner
 
 
 @requires_db
@@ -247,37 +218,38 @@ def test_set_team_retention_update_bumps_updated_at(conn: sa.Connection) -> None
     """
     team = _team_id()
     _seed_team(conn, team=team, owner=OWNER)
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.team_policies
-                (tenant, retention_days, set_by, updated_at)
-            VALUES (:tenant, 30, :owner, now() - interval '10 days')
-            """
-        ),
-        {"tenant": team, "owner": OWNER},
-    )
-    stale = conn.execute(
-        sa.text(
-            "SELECT updated_at FROM agents_memory.team_policies WHERE tenant = :t"
-        ),
-        {"t": team},
-    ).scalar_one()
+    with rls.context(conn, tenant=team, user=OWNER):
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.team_policies
+                    (tenant, retention_days, set_by, updated_at)
+                VALUES (:tenant, 30, :owner, now() - interval '10 days')
+                """
+            ),
+            {"tenant": team, "owner": OWNER},
+        )
+        stale = conn.execute(
+            sa.text(
+                "SELECT updated_at FROM agents_memory.team_policies WHERE tenant = :t"
+            ),
+            {"t": team},
+        ).scalar_one()
 
-    retention.set_team_retention(conn, team=team, days=45, actor=OWNER)
+        retention.set_team_retention(conn, team=team, days=45, actor=OWNER)
 
-    row = conn.execute(
-        sa.text(
-            """
-            SELECT retention_days, set_by, updated_at
-            FROM agents_memory.team_policies WHERE tenant = :t
-            """
-        ),
-        {"t": team},
-    ).one()
-    assert row.retention_days == 45
-    assert row.set_by == OWNER
-    assert row.updated_at > stale
+        row = conn.execute(
+            sa.text(
+                """
+                SELECT retention_days, set_by, updated_at
+                FROM agents_memory.team_policies WHERE tenant = :t
+                """
+            ),
+            {"t": team},
+        ).one()
+        assert row.retention_days == 45
+        assert row.set_by == OWNER
+        assert row.updated_at > stale
 
 
 @requires_db
@@ -364,6 +336,7 @@ def test_set_team_retention_rejects_non_team_tenant(conn: sa.Connection) -> None
 _RETENTION_VERBS = ("memory_retention_purged", "memory_retention_enforced", "corpus_retention_purged")
 
 
+@owner_seed
 def _retention_ledger(conn: sa.Connection, team: str) -> list[sa.Row]:
     return conn.execute(
         sa.text(
@@ -411,9 +384,10 @@ def test_pre_0013_policy_keeps_documents(conn: sa.Connection) -> None:
 def test_set_document_days(conn: sa.Connection) -> None:
     team = _team_id()
     _seed_team(conn, team=team)
-    out = retention.set_team_retention(conn, team=team, days=30, actor=OWNER, document_days=90)
-    assert out["document_retention_days"] == 90
-    got = retention.get_team_retention(conn, team=team, actor=OWNER)
-    assert got["document_retention_days"] == 90
-    with pytest.raises(MemoryError):
-        retention.set_team_retention(conn, team=team, days=30, actor=OWNER, document_days=0)
+    with rls.context(conn, tenant=team, user=OWNER):
+        out = retention.set_team_retention(conn, team=team, days=30, actor=OWNER, document_days=90)
+        assert out["document_retention_days"] == 90
+        got = retention.get_team_retention(conn, team=team, actor=OWNER)
+        assert got["document_retention_days"] == 90
+        with pytest.raises(MemoryError):
+            retention.set_team_retention(conn, team=team, days=30, actor=OWNER, document_days=0)

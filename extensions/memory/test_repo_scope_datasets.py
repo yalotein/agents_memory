@@ -9,7 +9,7 @@ from extensions.memory.errors import ValidationError
 
 pytestmark = requires_db
 
-T = "team_" + "a" * 32
+T = "u_scope_datasets"  # a personal workspace: its own user passes the RLS context check
 
 
 def test_first_writer_wins(repo):
@@ -31,7 +31,7 @@ def test_purposes_are_independent(repo):
 
 
 def test_unbound_scope_reads_none(repo):
-    assert repo.bound_dataset_id("team_" + "f" * 32) is None
+    assert repo.bound_dataset_id("u_unbound") is None
 
 
 def test_validates(repo):

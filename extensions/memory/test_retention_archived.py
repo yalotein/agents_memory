@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 import sqlalchemy as sa
 
 from extensions.memory import retention, scope_datasets, team_lifecycle
@@ -31,6 +32,10 @@ _TABLES = (
     "memories", "claim_provenance", "sources", "findings", "ruled_out",
     "prompt_templates", "document_annotations",
 )
+
+
+# Archived teams are purged by the retention job over the owner DSN (decision 16).
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
 
 
 def _tenant_rows(conn: sa.Connection, team: str) -> int:

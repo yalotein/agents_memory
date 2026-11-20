@@ -277,12 +277,12 @@ def test_create_team_201_and_idempotency_key(world) -> None:
 
 
 @requires_db
-def test_root_enforce_alias_is_dry_run(world, engine) -> None:
+def test_root_enforce_alias_is_dry_run(world) -> None:
     from extensions.memory.test_retention import _seed_memory, _seed_policy
 
     owner = world.client("alias-owner")
     team = world.team(owner)
-    with engine.begin() as conn:
+    with world.engine.begin() as conn:  # the owner engine: seeds bypass row-level security
         _seed_policy(conn, team=team, days=30)
         _seed_memory(conn, tenant=team, user_id=owner.user_id, age_days=90)
     r = owner.post(f"/teams/{team}/retention/enforce")

@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from extensions.auth.apikey import Identity
 from extensions.memory import scope_datasets as sd
 from extensions.memory import workspace_datasets as wd
-from extensions.memory._repo_test_support import _seed_team, requires_db
+from extensions.memory._repo_test_support import _seed_team, owner_seed, requires_db
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 pytestmark = requires_db
@@ -75,6 +75,7 @@ def _ns(team_id, owner, member):
 
 
 @pytest.fixture
+@owner_seed
 def team(conn):
     owner, member = f"u-own-{uuid.uuid4().hex[:8]}", f"u-mem-{uuid.uuid4().hex[:8]}"
     team_id = _seed_team(conn, {owner: "owner", member: "member"})
@@ -83,6 +84,7 @@ def team(conn):
 
 
 @pytest.fixture
+@owner_seed
 def other_team(conn):
     owner = f"u-own-{uuid.uuid4().hex[:8]}"
     team_id = _seed_team(conn, {owner: "owner"})
@@ -97,6 +99,7 @@ def personal():
     return Identity(user, user)
 
 
+@owner_seed
 def _events(conn, ws):
     return conn.execute(sa.text(
         "SELECT verb, payload FROM agents_memory.investigation_events WHERE tenant = :t ORDER BY id"),
@@ -111,6 +114,7 @@ def _payloads(conn, ws):
     return [e.payload for e in _events(conn, ws)]
 
 
+@owner_seed
 def _seed_named(conn, ws, n):
     for _ in range(n):
         key = uuid.uuid4().hex[:12]
@@ -118,6 +122,7 @@ def _seed_named(conn, ws, n):
                                            name=f"seed {key}", created_by="u")
 
 
+@owner_seed
 def _annotation(conn, tenant, dataset_id, document_id):
     conn.execute(sa.text(
         "INSERT INTO agents_memory.document_annotations"

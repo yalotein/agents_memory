@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from extensions.custom_services.langchain_agent import app as app_module
 from extensions.custom_services.langchain_agent.app import create_app
+from extensions.memory import _repo_test_support as _support
 from extensions.memory import accounts, keymint, mail, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
@@ -80,7 +81,8 @@ def _as(app, credential: str) -> TestClient:
 
 @pytest.fixture
 def engine():
-    eng = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
+    """Seeds and cleanup run as the owner (row-level security); the app under test uses am_app."""
+    eng = sa.create_engine(_support._OWNER_URL, connect_args={"connect_timeout": 5})
     made = SimpleNamespace(users=[], teams=[], emails=[])
     eng.made = made  # type: ignore[attr-defined]
     yield eng

@@ -15,6 +15,7 @@ import pytest
 from extensions.auth.apikey import Identity
 from extensions.memory import annotations as document_annotations
 from extensions.memory import scope_datasets as sd
+from extensions.memory._repo_test_support import owner_seed
 from extensions.memory._server_test_support import (
     USER,
     _new_team_tenant,
@@ -79,6 +80,7 @@ class Tools:
             return tool_result(asyncio.run(self.server.call_tool(name, arguments)))
 
 
+@owner_seed
 def _team(conn, default: str, named: str | None = None):
     team = _new_team_tenant()
     _seed_team(conn, team)

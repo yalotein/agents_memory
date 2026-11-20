@@ -98,6 +98,18 @@ def rls_conn(owner_engine: sa.Engine):
 
 
 @pytest.fixture
+def conn_as_owner(request: pytest.FixtureRequest):
+    """Opt-in (``pytest.mark.usefixtures("conn_as_owner")``): tests on ``conn`` run as the owner.
+
+    For schema checks, where row-level security would mask CHECK, trigger and index
+    behaviour (grant tests switch to am_app themselves), and for code the owner DSN runs.
+    """
+    if "conn" in request.fixturenames:
+        request.getfixturevalue("conn").execute(sa.text("RESET ROLE"))  # the rollback ends it
+    yield
+
+
+@pytest.fixture
 def repo(conn: sa.Connection) -> MemoryRepo:
     return MemoryRepo.bound(conn)
 
@@ -115,15 +127,16 @@ def api_key(conn: sa.Connection) -> str:
     mirroring production; the row vanishes on rollback.
     """
     plaintext, key_hash = generate_key()  # sk_am_ prefix by default
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": key_hash, "t": TENANT, "u": USER},
-    )
+    with _support.as_owner(conn):
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": key_hash, "t": TENANT, "u": USER},
+        )
     return plaintext
 
 
@@ -135,15 +148,16 @@ def personal_tenant() -> str:
 @pytest.fixture
 def revoked_key(conn: sa.Connection) -> str:
     plaintext, key_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'revoked')
-            """
-        ),
-        {"h": key_hash, "t": TENANT, "u": USER},
-    )
+    with _support.as_owner(conn):
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'revoked')
+                """
+            ),
+            {"h": key_hash, "t": TENANT, "u": USER},
+        )
     return plaintext
 
 

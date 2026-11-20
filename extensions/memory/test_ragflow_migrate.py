@@ -14,7 +14,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
-from extensions.memory._repo_test_support import requires_db
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.ragflow_migrate import (
     MigrateCtx,
@@ -127,6 +127,7 @@ def mig(repo, conn):
     return ns
 
 
+@owner_seed
 def _annotate(conn, ds: str, doc: str) -> str:
     aid = str(uuid.uuid4())
     conn.execute(sa.text(
@@ -136,6 +137,7 @@ def _annotate(conn, ds: str, doc: str) -> str:
     return aid
 
 
+@owner_seed
 def _annotation(conn, aid: str) -> tuple:
     return tuple(conn.execute(sa.text(
         "SELECT dataset_id, document_id FROM agents_memory.document_annotations WHERE annotation_id = :a"),

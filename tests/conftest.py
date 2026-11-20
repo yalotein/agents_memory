@@ -188,20 +188,23 @@ def gateway_without_store(fake_upstream, monkeypatch):
 
 
 @pytest.fixture
-def tenant_rows(qa_engine):
-    """``seed(scope, status, token)`` upserts a ``ragflow_tenants`` row; rows are parked after the test."""
+def tenant_rows(qa_engine):  # qa_engine: skips without a QA DSN
+    """``seed(scope, status, token)`` upserts a ``ragflow_tenants`` row as the owner (row-level
+    security); rows are parked after the test."""
     seeded: list[str] = []
+    owner = create_engine(_support._OWNER_URL)
 
     def seed(scope: str, status: str, token: str | None = None) -> None:
         seeded.append(scope)
-        with qa_engine.begin() as conn:
+        with owner.begin() as conn:
             conn.execute(_UPSERT, {"s": scope, "e": tenant_email(scope, b"gateway-test"), "st": status,
                                    "t": VAULT.seal(scope, token) if token else None})
 
     yield seed
-    with qa_engine.begin() as conn:  # app role has no DELETE here: park the rows (`pending`, no token)
+    with owner.begin() as conn:  # park the rows (`pending`, no token), as before
         conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'pending', token_sealed = NULL"
                              " WHERE scope_id = ANY(:s)"), {"s": seeded})
+    owner.dispose()
 
 
 @pytest.fixture

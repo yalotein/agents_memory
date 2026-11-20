@@ -30,20 +30,10 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
-
-# Skip DB-backed tests cleanly when the runtime DSN is absent.
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
 
 # Two self-consistent identities (tenant == user each — the 0005 api_keys
 # trigger rejects any other non-team key). A and B stay DISTINCT identities,
@@ -163,34 +153,7 @@ class NoopBoundIndex:
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
-@pytest.fixture
-def repo(conn: sa.Connection) -> MemoryRepo:
-    return MemoryRepo.bound(conn)
-
-
+@owner_seed
 def _insert_key(conn: sa.Connection, tenant: str, user: str) -> str:
     plaintext, key_hash = generate_key()
     conn.execute(

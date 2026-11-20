@@ -304,9 +304,18 @@ class World:
 
 @pytest.fixture
 def world(v1_app: Any, engine: Any):
-    made = World(v1_app, engine)
+    """Seeds and cleanup commit as the owner (row-level security); the app under test uses am_app."""
+    import sqlalchemy as sa
+
+    from extensions.memory._repo_test_support import _OWNER_URL
+
+    assert _OWNER_URL is not None
+    owner = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory",
+                                                       "connect_timeout": 5})
+    made = World(v1_app, owner)
     yield made
     made.cleanup()
+    owner.dispose()
 
 
 @pytest.fixture

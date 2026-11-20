@@ -21,6 +21,8 @@ from extensions.memory._repo_test_support import (
     _insert_finding_at,
     _insert_memory_at,
     _scope,
+    _seed_team,
+    as_owner,
     requires_db,
 )
 from extensions.memory.errors import InvestigationNotFound, ValidationError
@@ -83,12 +85,13 @@ def test_recall_returns_compression_shape_not_timeline(repo: MemoryRepo):
 
 
 @requires_db
-def test_cross_user_isolation_recall_is_not_found(repo: MemoryRepo):
+def test_cross_user_isolation_recall_is_not_found(repo: MemoryRepo, conn: sa.Connection):
     """User B must NOT be able to recall user A's investigation."""
     inv = str(uuid.uuid4())
-    a = Scope(tenant="t_test", user_id="u_a", namespace="investigation", thread_id=inv)
+    team = _seed_team(conn, {"u_a": "member", "u_b": "member"})
+    a = Scope(tenant=team, user_id="u_a", namespace="investigation", thread_id=inv)
     # Same tenant + same investigation_id, different user.
-    b = Scope(tenant="t_test", user_id="u_b", namespace="investigation", thread_id=inv)
+    b = Scope(tenant=team, user_id="u_b", namespace="investigation", thread_id=inv)
 
     repo.start_investigation(a, title="A's secret FTO")
     repo.record_finding(a, summary="A's confidential conclusion", status="decided")
@@ -109,11 +112,12 @@ def test_cross_user_isolation_recall_is_not_found(repo: MemoryRepo):
 
 
 @requires_db
-def test_cross_tenant_isolation_recall_is_not_found(repo: MemoryRepo):
+def test_cross_tenant_isolation_recall_is_not_found(repo: MemoryRepo, conn: sa.Connection):
     """Tenant Y must NOT be able to recall tenant X's investigation."""
     inv = str(uuid.uuid4())
-    x = Scope(tenant="tenant_x", user_id="u", namespace="investigation", thread_id=inv)
-    y = Scope(tenant="tenant_y", user_id="u", namespace="investigation", thread_id=inv)
+    tenant_x, tenant_y = _seed_team(conn, {"u": "member"}), _seed_team(conn, {"u": "member"})
+    x = Scope(tenant=tenant_x, user_id="u", namespace="investigation", thread_id=inv)
+    y = Scope(tenant=tenant_y, user_id="u", namespace="investigation", thread_id=inv)
 
     repo.start_investigation(x)
     repo.record_finding(x, summary="X tenant finding", status="open")
@@ -162,7 +166,7 @@ def test_recall_memories_window_rejects_bad_bounds(repo: MemoryRepo, kwargs):
 @requires_db
 def test_recall_memories_cross_scope_unions_namespaces(repo: MemoryRepo, conn: sa.Connection):
     """cross_scope=True unions all of the caller's namespaces/threads."""
-    base = {"tenant": "t_test", "user_id": "u_a"}
+    base = {"tenant": "u_a", "user_id": "u_a"}
     _insert_memory_at(conn, Scope(**base, namespace="default", thread_id="t1"),
                       content="personal", created_at=_T1)
     _insert_memory_at(conn, Scope(**base, namespace="agent", thread_id="s1"),
@@ -181,12 +185,13 @@ def test_recall_memories_cross_scope_still_isolates_users(
     repo: MemoryRepo, conn: sa.Connection
 ):
     """Cross-scope unions namespaces but NEVER crosses (tenant, user)."""
-    a = {"tenant": "t_test", "user_id": "u_a"}
+    team = _seed_team(conn, {"u_a": "member", "u_b": "member"})
+    a = {"tenant": team, "user_id": "u_a"}
     _insert_memory_at(conn, Scope(**a, namespace="default", thread_id="t1"),
                       content="A personal", created_at=_T1)
     _insert_memory_at(conn, Scope(**a, namespace="agent", thread_id="s1"),
                       content="A episode", created_at=_T1)
-    b_scope = Scope(tenant="t_test", user_id="u_b", namespace="default", thread_id="t1")
+    b_scope = Scope(tenant=team, user_id="u_b", namespace="default", thread_id="t1")
 
     assert repo.recall_memories(b_scope, cross_scope=True) == []
 
@@ -214,21 +219,22 @@ def test_recall_investigation_since_window_filters_compression_inputs(
 @requires_db
 def test_list_investigations_since_window(repo: MemoryRepo, conn: sa.Connection):
     inv_old, inv_new = str(uuid.uuid4()), str(uuid.uuid4())
-    for inv, ts in ((inv_old, _T0), (inv_new, _T3)):
-        conn.execute(
-            sa.text(
-                """
-                INSERT INTO agents_memory.investigation_events
-                    (investigation_id, tenant, user_id, verb, event_version,
-                     payload, created_at)
-                VALUES (:g, 't_test', 'u_a', 'investigation_started', 1,
-                        '{}'::jsonb, :ts)
-                """
-            ),
-            {"g": inv, "ts": ts},
-        )
+    with as_owner(conn):
+        for inv, ts in ((inv_old, _T0), (inv_new, _T3)):
+            conn.execute(
+                sa.text(
+                    """
+                    INSERT INTO agents_memory.investigation_events
+                        (investigation_id, tenant, user_id, verb, event_version,
+                         payload, created_at)
+                    VALUES (:g, 'u_a', 'u_a', 'investigation_started', 1,
+                            '{}'::jsonb, :ts)
+                    """
+                ),
+                {"g": inv, "ts": ts},
+            )
 
-    listing = Scope(tenant="t_test", user_id="u_a", namespace="default", thread_id="listing")
+    listing = Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="listing")
     all_ids = {r["id"] for r in repo.list_investigations(listing)}
     assert all_ids == {inv_old, inv_new}
     windowed = {
@@ -245,16 +251,16 @@ def test_list_investigations_namespace_filter(repo: MemoryRepo):
     groups declare their namespace in the ``memory_recorded`` payload."""
     inv = str(uuid.uuid4())
     repo.start_investigation(
-        Scope(tenant="t_test", user_id="u_a", namespace="investigation", thread_id=inv),
+        Scope(tenant="u_a", user_id="u_a", namespace="investigation", thread_id=inv),
         title="FTO widget X",
     )
     repo.record_memory(
-        Scope(tenant="t_test", user_id="u_a", namespace="default", thread_id="thread-1"),
+        Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="thread-1"),
         content="always use pytest",
         kind="preference",
     )
 
-    listing = Scope(tenant="t_test", user_id="u_a", namespace="default", thread_id="listing")
+    listing = Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="listing")
 
     everything = {r["id"] for r in repo.list_investigations(listing)}
     assert inv in everything
@@ -274,14 +280,14 @@ def test_list_investigations_namespace_filter(repo: MemoryRepo):
 
 @requires_db
 def test_list_investigations_blank_namespace_is_validation_error(repo: MemoryRepo):
-    listing = Scope(tenant="t_test", user_id="u_a", namespace="default", thread_id="listing")
+    listing = Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="listing")
     with pytest.raises(ValidationError):
         repo.list_investigations(listing, namespace="   ")
 
 
 @requires_db
 def test_list_memories_window(repo: MemoryRepo, conn: sa.Connection):
-    base = {"tenant": "t_test", "user_id": "u_a"}
+    base = {"tenant": "u_a", "user_id": "u_a"}
     scope = Scope(**base, namespace="default", thread_id="t1")
     _insert_memory_at(conn, scope, content="old", created_at=_T0)
     _insert_memory_at(conn, scope, content="new", created_at=_T1)

@@ -21,6 +21,9 @@ from extensions.memory._retention_test_support import (
 )
 from extensions.memory.retention_job import enforce_all, exit_code, main
 
+# The job runs over the owner DSN (decision 16): its tests on ``conn`` run as the owner.
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
+
 
 class _FailingIndex:
     """A live-looking index whose memory deletes fail and whose corpus listing raises."""

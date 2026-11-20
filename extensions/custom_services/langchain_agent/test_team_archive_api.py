@@ -24,8 +24,8 @@ def team_id(world, owner):
 
 
 @pytest.fixture
-def seeded_team(team_id, owner, engine):
-    with engine.begin() as conn:
+def seeded_team(team_id, owner, world):
+    with world.engine.begin() as conn:  # the owner engine: seeds bypass row-level security
         _seed_policy(conn, team=team_id, days=30)
         _seed_memory(conn, tenant=team_id, user_id=owner.user_id, age_days=90)
     return team_id

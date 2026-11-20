@@ -1,7 +1,7 @@
 """Seed helpers shared by the retention test modules.
 
 ``test_retention.py`` and ``test_retention_job.py`` seed teams, policies and
-memories through these direct inserts on the rolled-back ``conn`` fixture.
+memories through these direct inserts (as the owner) on the rolled-back ``conn`` fixture.
 Nothing here is collected as a test.
 """
 
@@ -12,6 +12,8 @@ from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
 
+from extensions.memory._repo_test_support import owner_seed
+
 OWNER = "u_ret_owner"
 
 
@@ -19,6 +21,7 @@ def _team_id() -> str:
     return f"team_{uuid.uuid4().hex}"
 
 
+@owner_seed
 def _seed_team(
     conn: sa.Connection, *, team: str, owner: str = OWNER, members: tuple[str, ...] = ()
 ) -> None:
@@ -54,6 +57,7 @@ def _seed_team(
         )
 
 
+@owner_seed
 def _seed_policy(conn: sa.Connection, *, team: str, days: int = 30) -> None:
     """Insert a policy row directly (set_team_retention has its own tests)."""
     conn.execute(
@@ -67,6 +71,7 @@ def _seed_policy(conn: sa.Connection, *, team: str, days: int = 30) -> None:
     )
 
 
+@owner_seed
 def _seed_memory(
     conn: sa.Connection,
     *,
@@ -108,10 +113,10 @@ def _seed_memory(
     if content is not None:
         content_id = conn.execute(
             sa.text(
-                "INSERT INTO agents_memory.claim_content (content) "
-                "VALUES (:content) RETURNING id"
+                "INSERT INTO agents_memory.claim_content (content, tenant) "
+                "VALUES (:content, :tenant) RETURNING id"
             ),
-            {"content": content},
+            {"content": content, "tenant": tenant},  # writers stamp the owning tenant (0018)
         ).scalar_one()
     conn.execute(
         sa.text(

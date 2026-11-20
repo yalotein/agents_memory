@@ -54,6 +54,9 @@ except RuntimeError:
 requires_db = pytest.mark.skipif(
     _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
+
+# Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
 requires_migrate_db = pytest.mark.skipif(
     _MIGRATE_URL is None,
     reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)",
@@ -100,33 +103,6 @@ def _insert_api_key(
             "tenant_origin": tenant_origin,
         },
     )
-
-
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    """A connection wrapped in an outer transaction that is rolled back.
-
-    Nothing this test writes is ever committed to the live schema.
-    """
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
 
 
 def _seed_team_with_member(
@@ -210,6 +186,7 @@ def test_update_personal_key_tenant_to_team_without_membership_raises(
 @requires_db
 def test_app_role_cannot_update_key_tenant(conn: sa.Connection) -> None:
     key_id = _personal_key_id(conn)
+    conn.execute(sa.text("SET LOCAL ROLE am_app"))  # a grant check: the module runs as the owner
     with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
         conn.execute(
             sa.text("UPDATE agents_memory.api_keys SET tenant = :team WHERE id = :id"),

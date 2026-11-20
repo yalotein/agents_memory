@@ -13,6 +13,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory import retention
+from extensions.memory._repo_test_support import as_owner
 from extensions.memory._retention_test_support import (
     OWNER,
     _seed_memory,
@@ -161,13 +162,14 @@ def test_enforce_writes_exact_audit_rows_and_keeps_ledger(
         expired_a["investigation_id"],
         expired_b["investigation_id"],
     }
-    total = conn.execute(
-        sa.text(
-            "SELECT COUNT(*) FROM agents_memory.investigation_events "
-            "WHERE tenant = :tenant"
-        ),
-        {"tenant": team},
-    ).scalar_one()
+    with as_owner(conn):
+        total = conn.execute(
+            sa.text(
+                "SELECT COUNT(*) FROM agents_memory.investigation_events "
+                "WHERE tenant = :tenant"
+            ),
+            {"tenant": team},
+        ).scalar_one()
     assert total == 5
 
 
@@ -192,57 +194,58 @@ def test_enforce_sweeps_only_unreferenced_claim_content(conn: sa.Connection) -> 
     )
     prov_event_id = uuid.uuid4()
     prov_investigation_id = uuid.uuid4()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.investigation_events
-                (id, investigation_id, tenant, user_id, verb, event_version, payload)
-            VALUES (:event_id, :investigation_id, :tenant, :user_id,
-                    'claim_provenance_recorded', 1, '{}'::jsonb)
-            """
-        ),
-        {
-            "event_id": str(prov_event_id),
-            "investigation_id": str(prov_investigation_id),
-            "tenant": team,
-            "user_id": OWNER,
-        },
-    )
-    source_id = conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.sources
-                (investigation_id, tenant, user_id, event_id, source_ref)
-            VALUES (:investigation_id, :tenant, :user_id, :event_id, 'SRC-1')
-            RETURNING id
-            """
-        ),
-        {
-            "investigation_id": str(prov_investigation_id),
-            "tenant": team,
-            "user_id": OWNER,
-            "event_id": str(prov_event_id),
-        },
-    ).scalar_one()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.claim_provenance
-                (investigation_id, tenant, user_id, event_id, claim,
-                 source_id, content_id)
-            VALUES (:investigation_id, :tenant, :user_id, :event_id,
-                    'the claim', :source_id, :content_id)
-            """
-        ),
-        {
-            "investigation_id": str(prov_investigation_id),
-            "tenant": team,
-            "user_id": OWNER,
-            "event_id": str(prov_event_id),
-            "source_id": str(source_id),
-            "content_id": memory_b["content_id"],
-        },
-    )
+    with as_owner(conn):
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.investigation_events
+                    (id, investigation_id, tenant, user_id, verb, event_version, payload)
+                VALUES (:event_id, :investigation_id, :tenant, :user_id,
+                        'claim_provenance_recorded', 1, '{}'::jsonb)
+                """
+            ),
+            {
+                "event_id": str(prov_event_id),
+                "investigation_id": str(prov_investigation_id),
+                "tenant": team,
+                "user_id": OWNER,
+            },
+        )
+        source_id = conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.sources
+                    (investigation_id, tenant, user_id, event_id, source_ref)
+                VALUES (:investigation_id, :tenant, :user_id, :event_id, 'SRC-1')
+                RETURNING id
+                """
+            ),
+            {
+                "investigation_id": str(prov_investigation_id),
+                "tenant": team,
+                "user_id": OWNER,
+                "event_id": str(prov_event_id),
+            },
+        ).scalar_one()
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.claim_provenance
+                    (investigation_id, tenant, user_id, event_id, claim,
+                     source_id, content_id)
+                VALUES (:investigation_id, :tenant, :user_id, :event_id,
+                        'the claim', :source_id, :content_id)
+                """
+            ),
+            {
+                "investigation_id": str(prov_investigation_id),
+                "tenant": team,
+                "user_id": OWNER,
+                "event_id": str(prov_event_id),
+                "source_id": str(source_id),
+                "content_id": memory_b["content_id"],
+            },
+        )
     index = StubRetentionIndex()
 
     retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
@@ -250,24 +253,25 @@ def test_enforce_sweeps_only_unreferenced_claim_content(conn: sa.Connection) -> 
     # Memory A's content is gone (orphan); memory B's survives (referenced);
     # both memories themselves are purged.
     assert _memory_rows(conn, tenant=team) == []
-    assert (
-        conn.execute(
-            sa.text(
-                "SELECT 1 FROM agents_memory.claim_content WHERE id = :id"
-            ),
-            {"id": memory_a["content_id"]},
-        ).first()
-        is None
-    )
-    assert (
-        conn.execute(
-            sa.text(
-                "SELECT 1 FROM agents_memory.claim_content WHERE id = :id"
-            ),
-            {"id": memory_b["content_id"]},
-        ).first()
-        is not None
-    )
+    with as_owner(conn):
+        assert (
+            conn.execute(
+                sa.text(
+                    "SELECT 1 FROM agents_memory.claim_content WHERE id = :id"
+                ),
+                {"id": memory_a["content_id"]},
+            ).first()
+            is None
+        )
+        assert (
+            conn.execute(
+                sa.text(
+                    "SELECT 1 FROM agents_memory.claim_content WHERE id = :id"
+                ),
+                {"id": memory_b["content_id"]},
+            ).first()
+            is not None
+        )
 
 
 # --------------------------------------------------------------------------
@@ -408,16 +412,17 @@ def test_enforce_without_policy_is_pure_noop(conn: sa.Connection) -> None:
         seeded["memory_id"]
     ]
     # Nothing written to the ledger at all.
-    assert (
-        conn.execute(
-            sa.text(
-                "SELECT COUNT(*) FROM agents_memory.investigation_events "
-                "WHERE tenant = :tenant"
-            ),
-            {"tenant": team},
-        ).scalar_one()
-        == 1  # only the seeded memory_recorded row
-    )
+    with as_owner(conn):
+        assert (
+            conn.execute(
+                sa.text(
+                    "SELECT COUNT(*) FROM agents_memory.investigation_events "
+                    "WHERE tenant = :tenant"
+                ),
+                {"tenant": team},
+            ).scalar_one()
+            == 1  # only the seeded memory_recorded row
+        )
 
 
 # --------------------------------------------------------------------------

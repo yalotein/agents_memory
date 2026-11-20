@@ -14,50 +14,13 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import as_owner, requires_db
 from extensions.memory.errors import ValidationError
 from extensions.memory.recall import DEFAULT_ENVELOPE_CHAR_BUDGET, recall_fetch_limits
 from extensions.memory.repo import MemoryRepo, Scope
 
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
 
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
-
-
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
-@pytest.fixture
-def repo(conn: sa.Connection) -> MemoryRepo:
-    return MemoryRepo.bound(conn)
-
-
-def _scope(tenant: str = "t_test", user: str = "u_a") -> Scope:
+def _scope(tenant: str = "u_a", user: str = "u_a") -> Scope:
     return Scope(
         tenant=tenant,
         user_id=user,
@@ -67,16 +30,17 @@ def _scope(tenant: str = "t_test", user: str = "u_a") -> Scope:
 
 
 def _count_sources(conn: sa.Connection, scope: Scope) -> int:
-    return conn.execute(
-        text(
-            """
-            SELECT count(*) FROM agents_memory.sources
-            WHERE tenant = :tenant AND user_id = :user_id
-              AND investigation_id = :investigation_id
-            """
-        ),
-        scope.as_params(),
-    ).scalar_one()
+    with as_owner(conn):
+        return conn.execute(
+            text(
+                """
+                SELECT count(*) FROM agents_memory.sources
+                WHERE tenant = :tenant AND user_id = :user_id
+                  AND investigation_id = :investigation_id
+                """
+            ),
+            scope.as_params(),
+        ).scalar_one()
 
 
 # ---------------------------------------------------------------------------
@@ -110,10 +74,11 @@ def test_sources_upserted_by_ref_and_version(repo: MemoryRepo, conn: sa.Connecti
     )
     assert r1["source_id"] is not None
     assert r2["source_id"] == r1["source_id"]
-    row = conn.execute(
-        text("SELECT title, metadata FROM agents_memory.sources WHERE id = :id"),
-        {"id": r1["source_id"]},
-    ).first()
+    with as_owner(conn):
+        row = conn.execute(
+            text("SELECT title, metadata FROM agents_memory.sources WHERE id = :id"),
+            {"id": r1["source_id"]},
+        ).first()
     assert row.title == "Refreshed title"
     assert dict(row.metadata) == {"kind": "patent", "jurisdiction": "US"}
     assert _count_sources(conn, scope) == 1

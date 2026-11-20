@@ -10,9 +10,11 @@ live in ``conftest.py``). Nothing here is collected as a test.
 
 from __future__ import annotations
 
+import functools
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from typing import TypeVar
 
 import pytest
 import sqlalchemy as sa
@@ -21,6 +23,8 @@ from extensions.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory.recall import SalientSlice, select_salient
 from extensions.memory.repo import Scope
 from extensions.memory.rls import RLS_EXEMPT_TABLES
+
+T = TypeVar("T")
 
 # Skip the whole module cleanly unless the root pytest policy supplied an explicit
 # loopback QA DSN; never infer a writable test target from secrets.env.
@@ -42,12 +46,28 @@ requires_db = pytest.mark.skipif(
 
 @contextmanager
 def as_owner(conn: sa.Connection) -> Iterator[sa.Connection]:
-    """Run a block as the owner inside an am_app test transaction, then switch back."""
+    """Run a block as the owner (bypassing RLS), then switch back to the caller's role.
+
+    Works on an am_app test transaction (``conn``, ``rls_conn``) and is a no-op on an
+    owner connection. A failed statement keeps its own error: the restore is skipped,
+    and the rolled-back savepoint or transaction already reverts the role.
+    """
+    role, login = conn.execute(sa.text("SELECT current_user, session_user")).one()
     conn.execute(sa.text("RESET ROLE"))
-    try:
-        yield conn
-    finally:
-        conn.execute(sa.text("SET LOCAL ROLE am_app"))
+    yield conn
+    if role != login:
+        conn.execute(sa.text(f'SET LOCAL ROLE "{role}"'))
+
+
+def owner_seed(fn: Callable[..., T]) -> Callable[..., T]:
+    """Decorator: a seed or check helper whose first argument is the connection runs as the owner."""
+
+    @functools.wraps(fn)
+    def run(conn: sa.Connection, *args, **kwargs) -> T:
+        with as_owner(conn):
+            return fn(conn, *args, **kwargs)
+
+    return run
 
 
 def set_rls_tables(conn: sa.Connection, *, enabled: bool) -> list[str]:
@@ -62,9 +82,10 @@ def set_rls_tables(conn: sa.Connection, *, enabled: bool) -> list[str]:
     return names
 
 
-def _scope(tenant: str = "t_test", user: str = "u_a", namespace: str = "investigation", thread_id: str | None = None) -> Scope:
+def _scope(tenant: str | None = None, user: str = "u_a", namespace: str = "investigation", thread_id: str | None = None) -> Scope:
+    # A personal tenant is its user (the only identity am_set_context accepts outside a team).
     return Scope(
-        tenant=tenant,
+        tenant=tenant or user,
         user_id=user,
         namespace=namespace,
         thread_id=thread_id or str(uuid.uuid4()),
@@ -96,6 +117,7 @@ _T2 = "2026-09-22T00:00:00+00:00"  # == until (EXCLUDED)
 _T3 = "2026-09-23T12:00:00+00:00"  # after the window
 
 
+@owner_seed
 def _insert_memory_at(
     conn: sa.Connection,
     scope: Scope,
@@ -142,6 +164,7 @@ def _insert_memory_at(
     )
 
 
+@owner_seed
 def _insert_finding_at(
     conn: sa.Connection,
     scope: Scope,
@@ -184,6 +207,7 @@ VERB_FORGET_OWNER_OVERRIDE = "memory_forgotten_owner_override"
 VERB_REDACT_OWNER_OVERRIDE = "claim_content_redacted_owner_override"
 
 
+@owner_seed
 def _seed_team(conn: sa.Connection, members: dict[str, str]) -> str:
     """Insert one teams row plus one memberships row per member.
 
@@ -222,6 +246,7 @@ def _team_scope(team: str, user: str, namespace: str, thread_id: str) -> Scope:
     )
 
 
+@owner_seed
 def _event_log(conn: sa.Connection, tenant: str, verb: str) -> list:
     return conn.execute(
         sa.text(

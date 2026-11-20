@@ -10,6 +10,9 @@ import sqlalchemy as sa
 from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory._repo_test_support import requires_db
 
+# Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
+
 try:
     _MIGRATE_URL = resolve_dsn(MIGRATE_DSN_ENV)
 except RuntimeError:

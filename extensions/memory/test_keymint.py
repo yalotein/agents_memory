@@ -8,23 +8,14 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import DEFAULT_PREFIX, hash_key
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory import rls
+from extensions.memory._repo_test_support import as_owner, owner_seed, requires_db
 from extensions.memory.keymint import (
     MAX_ACTIVE_KEYS_PER_SUB,
     KeyLimitExceeded,
     list_keys,
     mint_key,
     revoke_key,
-)
-from extensions.memory.repo import MemoryRepo
-
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
 
 # Fixture alignment for migration 0005 (design §4.2 fallout): the
@@ -33,38 +24,19 @@ requires_db = pytest.mark.skipif(
 # fixtures below must keep tenant == user_id.
 TENANT = "u_keymint_test"
 USER = TENANT
-SUB = "sub_keymint_test"
-OTHER_SUB = "sub_other_test"
+# The product mints with sub == user, and RLS lists a key to its holder by ``sub = am.user``.
+SUB = USER
+OTHER_SUB = "u_other_keymint_test"
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
+@pytest.fixture(autouse=True)
+def _caller_context(conn: sa.Connection):
+    """Key routes run in the caller's personal context; so do these calls."""
+    with rls.context(conn, tenant=USER, user=USER):
+        yield
 
 
-@pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
-@pytest.fixture
-def repo(conn: sa.Connection) -> MemoryRepo:
-    return MemoryRepo.bound(conn)
-
-
+@owner_seed
 def _seed_team(conn: sa.Connection, team_id: str, member_sub: str) -> None:
     """Insert a team + owner membership so team-key mints pass the 0005 trigger."""
     conn.execute(
@@ -197,7 +169,8 @@ def test_revoke_key_returns_false_for_legacy_or_missing(conn: sa.Connection) -> 
 def test_list_keys_isolates_by_sub(conn: sa.Connection) -> None:
     a_id = mint_key(conn, sub=SUB, tenant=TENANT, user=USER, host="a1")[1]
     b_id = mint_key(conn, sub=SUB, tenant=TENANT, user=USER, host="a2")[1]
-    other_id = mint_key(conn, sub=OTHER_SUB, tenant="other_u", user="other_u", host="other")[1]
+    with rls.context(conn, tenant=OTHER_SUB, user=OTHER_SUB):
+        other_id = mint_key(conn, sub=OTHER_SUB, tenant=OTHER_SUB, user=OTHER_SUB, host="other")[1]
 
     rows = list_keys(conn, SUB)
     ids = {r["key_id"] for r in rows}
@@ -261,19 +234,20 @@ def test_team_key_counts_against_active_key_cap(conn: sa.Connection) -> None:
     team_id = f"team_{uuid.uuid4().hex}"
     _seed_team(conn, team_id, cap_sub)
 
-    # Fill all but one cap slot with personal keys.
-    for _ in range(MAX_ACTIVE_KEYS_PER_SUB - 1):
-        mint_key(conn, sub=cap_sub, tenant=cap_sub, user=cap_sub)
-    # The team key occupies the last slot, so the next personal mint is capped.
-    team_key_id = mint_key(
-        conn, sub=cap_sub, tenant=team_id, user=cap_sub, tenant_origin="team"
-    )[1]
-    with pytest.raises(KeyLimitExceeded):
-        mint_key(conn, sub=cap_sub, tenant=cap_sub, user=cap_sub)
+    with rls.context(conn, tenant=cap_sub, user=cap_sub):
+        # Fill all but one cap slot with personal keys.
+        for _ in range(MAX_ACTIVE_KEYS_PER_SUB - 1):
+            mint_key(conn, sub=cap_sub, tenant=cap_sub, user=cap_sub)
+        # The team key occupies the last slot, so the next personal mint is capped.
+        team_key_id = mint_key(
+            conn, sub=cap_sub, tenant=team_id, user=cap_sub, tenant_origin="team"
+        )[1]
+        with pytest.raises(KeyLimitExceeded):
+            mint_key(conn, sub=cap_sub, tenant=cap_sub, user=cap_sub)
 
-    # Revoking the team key frees a slot just like a personal key.
-    assert revoke_key(conn, team_key_id, cap_sub) is True
-    mint_key(conn, sub=cap_sub, tenant=cap_sub, user=cap_sub)
+        # Revoking the team key frees a slot just like a personal key.
+        assert revoke_key(conn, team_key_id, cap_sub) is True
+        mint_key(conn, sub=cap_sub, tenant=cap_sub, user=cap_sub)
 
 
 @requires_db
@@ -307,18 +281,20 @@ def test_team_key_listing_is_scoped_to_owner_sub(
 ) -> None:
     """A teammate's team key never shows up in another member's list."""
     team_id, member = team
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)
-            VALUES (:t, :u, 'member', :c)
-            """
-        ),
-        {"t": team_id, "u": OTHER_SUB, "c": member},
-    )
-    other_team_key = mint_key(
-        conn, sub=OTHER_SUB, tenant=team_id, user=OTHER_SUB, tenant_origin="team"
-    )[1]
+    with as_owner(conn):
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)
+                VALUES (:t, :u, 'member', :c)
+                """
+            ),
+            {"t": team_id, "u": OTHER_SUB, "c": member},
+        )
+    with rls.context(conn, tenant=team_id, user=OTHER_SUB):
+        other_team_key = mint_key(
+            conn, sub=OTHER_SUB, tenant=team_id, user=OTHER_SUB, tenant_origin="team"
+        )[1]
 
     rows = list_keys(conn, member)
     assert other_team_key not in {r["key_id"] for r in rows}

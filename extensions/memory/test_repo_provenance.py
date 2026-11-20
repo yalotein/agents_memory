@@ -9,8 +9,11 @@ from __future__ import annotations
 
 import uuid
 
+import sqlalchemy as sa
+
 from extensions.memory._repo_test_support import (
     _scope,
+    _seed_team,
     _select,
     requires_db,
 )
@@ -51,11 +54,12 @@ def test_provenance_for_returns_quote_and_locator(repo: MemoryRepo):
 
 
 @requires_db
-def test_provenance_for_does_not_leak_other_scopes_claim(repo: MemoryRepo):
+def test_provenance_for_does_not_leak_other_scopes_claim(repo: MemoryRepo, conn: sa.Connection):
     """Same claim text under two users stays partitioned by scope."""
     inv = str(uuid.uuid4())
-    a = Scope(tenant="t_test", user_id="u_a", namespace="investigation", thread_id=inv)
-    b = Scope(tenant="t_test", user_id="u_b", namespace="investigation", thread_id=inv)
+    team = _seed_team(conn, {"u_a": "member", "u_b": "member"})
+    a = Scope(tenant=team, user_id="u_a", namespace="investigation", thread_id=inv)
+    b = Scope(tenant=team, user_id="u_b", namespace="investigation", thread_id=inv)
     repo.start_investigation(a)
     repo.start_investigation(b)
     repo.record_claim_provenance(

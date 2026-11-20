@@ -12,6 +12,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory import retention
+from extensions.memory._repo_test_support import owner_seed
 from extensions.memory.test_retention_corpus import (
     ACTOR,
     DATASET,
@@ -33,6 +34,7 @@ from extensions.memory.test_retention_corpus import (
 # --------------------------------------------------------------------------
 
 
+@owner_seed
 def _annotation(
     conn: sa.Connection, team: str, document_id: str, *, dataset_id: str = DATASET, age_days: int = 0
 ) -> None:
@@ -48,6 +50,7 @@ def _annotation(
     )
 
 
+@owner_seed
 def _annotation_docs(conn: sa.Connection, team: str) -> list[str]:
     return [
         r[0]

@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import Identity
 from extensions.memory import annotations, prompt_templates
-from extensions.memory._repo_test_support import _team_scope
+from extensions.memory._repo_test_support import _team_scope, owner_seed
 from extensions.memory._server_test_support import (
     _new_team_tenant,
     _seed_membership,
@@ -47,6 +47,7 @@ def _create(conn, ident, visibility):
     )
 
 
+@owner_seed
 def _verbs(conn, tenant) -> list[str]:
     return list(
         conn.execute(

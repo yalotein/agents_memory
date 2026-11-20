@@ -54,6 +54,9 @@ except RuntimeError:
 requires_db = pytest.mark.skipif(
     _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
+
+# Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
 requires_migrate_db = pytest.mark.skipif(
     _MIGRATE_URL is None,
     reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)",
@@ -70,33 +73,6 @@ def _team_id() -> str:
 
 def _sub() -> str:
     return f"u_{uuid.uuid4().hex}"
-
-
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    """A connection wrapped in an outer transaction that is rolled back.
-
-    Nothing this test writes is ever committed to the live schema.
-    """
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
 
 
 def _seed_team(conn: sa.Connection, *, team_id: str, creator: str) -> None:

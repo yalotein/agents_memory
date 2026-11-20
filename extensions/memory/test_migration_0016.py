@@ -12,6 +12,9 @@ from sqlalchemy.exc import IntegrityError
 from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory._repo_test_support import requires_db
 
+# Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
+
 try:
     _MIGRATE_URL = resolve_dsn(MIGRATE_DSN_ENV)
 except RuntimeError:
@@ -96,6 +99,7 @@ def test_items_accept_deleted_status(conn):
 @requires_db
 def test_am_app_cannot_delete_tenants(conn):
     _insert_tenant(conn, "u_del")
+    conn.execute(sa.text("SET LOCAL ROLE am_app"))  # a grant check: the module runs as the owner
     conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'retired' WHERE scope_id = 'u_del'"))
     with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
         conn.execute(sa.text("DELETE FROM agents_memory.ragflow_tenants WHERE scope_id = 'u_del'"))

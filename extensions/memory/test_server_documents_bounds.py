@@ -7,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
-from extensions.memory._repo_test_support import requires_db
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.ragflow_tenants import RagflowTenants, tenant_email
 from extensions.memory.server import build_server
@@ -33,6 +33,7 @@ def _index(repo, base="http://rf", client=None):
     return idx
 
 
+@owner_seed
 def _active(conn, idx, scope):
     """P10-12: documents are served only from the workspace's own ``active`` tenant."""
     idx.attach_tenants(RagflowTenants(idx._bindings, admin=None, vault=VAULT, salt=b"s", api_url=idx._base_url,

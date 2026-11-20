@@ -17,6 +17,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory import retention, scope_datasets, team_lifecycle
+from extensions.memory._repo_test_support import as_owner, owner_seed
 from extensions.memory.test_retention_annotations import _annotation, _annotation_docs
 from extensions.memory.test_retention_corpus import (
     DAYS,
@@ -64,12 +65,14 @@ def _d(document_id: str, *, old: bool = False) -> dict:
     return _doc(document_id, name=document_id, create_time=_expired_epoch() if old else _fresh_epoch())
 
 
+@owner_seed
 def _rows_for_workspace(conn: sa.Connection, team: str) -> int:
     return conn.execute(
         sa.text("SELECT count(*) FROM agents_memory.scope_datasets WHERE workspace_id = :t"), {"t": team}
     ).scalar_one()
 
 
+@owner_seed
 def _bind_two(conn: sa.Connection, team: str) -> tuple[str, str]:
     """Bind the default dataset and one named dataset; returns their ids."""
     tag = uuid.uuid4().hex[:12]
@@ -95,8 +98,9 @@ def archived_team(conn: sa.Connection) -> tuple[str, str, str, str]:
     _seed_team(conn, team=t)
     ds_def, ds_n = _bind_two(conn, t)
     ds_mem = f"ds-mem-{uuid.uuid4().hex[:12]}"
-    scope_datasets.bind_dataset(conn, t, ds_mem, "memory")
-    team_lifecycle.archive_team(conn, team_id=t, confirm_name=t, by=OWNER)
+    with as_owner(conn):
+        scope_datasets.bind_dataset(conn, t, ds_mem, "memory")
+        team_lifecycle.archive_team(conn, team_id=t, confirm_name=t, by=OWNER)
     return t, ds_def, ds_n, ds_mem
 
 
@@ -144,19 +148,21 @@ def test_deleted_named_dataset_is_skipped(conn, team):
     assert s["failures"] == 0 and s["corpus_purged"] == 1 and idx.deleted == {(ds_def, "d1")}
 
 
-def test_archived_purge_deletes_and_unbinds_named_rows(conn, archived_team):
+def test_archived_purge_deletes_and_unbinds_named_rows(conn, archived_team):  # the job runs as the owner
     t, ds_def, ds_n, ds_mem = archived_team
     idx = DatasetsStubIndex({ds_def: [_d("d1")], ds_n: [_d("d2")]})
-    s = retention.enforce_team_retention(conn, idx, team=t, actor="ops", dry_run=False)
-    assert s["datasets_deleted"] == 3 and _rows_for_workspace(conn, t) == 0  # default, named, memory
-    assert sorted(idx.deleted_datasets) == sorted([ds_def, ds_n, ds_mem])
-    assert idx.on_purge_calls == [t]
+    with as_owner(conn):
+        s = retention.enforce_team_retention(conn, idx, team=t, actor="ops", dry_run=False)
+        assert s["datasets_deleted"] == 3 and _rows_for_workspace(conn, t) == 0  # default, named, memory
+        assert sorted(idx.deleted_datasets) == sorted([ds_def, ds_n, ds_mem])
+        assert idx.on_purge_calls == [t]
 
 
 def test_archived_purge_keeps_rows_when_a_delete_fails(conn, archived_team):
     t, ds_def, ds_n, _ = archived_team
     idx = DatasetsStubIndex({ds_def: [_d("d1")], ds_n: [_d("d2")]})
     idx.fail_datasets = {ds_n}
-    s = retention.enforce_team_retention(conn, idx, team=t, actor="ops", dry_run=False)
-    assert s["datasets_deleted"] == 2 and idx.on_purge_calls == []
-    assert scope_datasets.get_workspace_dataset(conn, t, ds_n) is not None and _rows_for_workspace(conn, t) == 1
+    with as_owner(conn):
+        s = retention.enforce_team_retention(conn, idx, team=t, actor="ops", dry_run=False)
+        assert s["datasets_deleted"] == 2 and idx.on_purge_calls == []
+        assert scope_datasets.get_workspace_dataset(conn, t, ds_n) is not None and _rows_for_workspace(conn, t) == 1

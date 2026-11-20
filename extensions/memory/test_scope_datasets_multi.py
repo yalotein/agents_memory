@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory import scope_datasets as sd
-from extensions.memory._repo_test_support import requires_db
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.errors import MemoryError, ValidationError
 
 pytestmark = requires_db
@@ -17,6 +17,7 @@ T = "team_" + "b" * 32
 OTHER = "team_" + "c" * 32
 
 
+@owner_seed
 def _seed(conn):
     sd.bind_dataset(conn, T, "ds-def")
     sd.bind_dataset(conn, T, "ds-mem", purpose="memory")
@@ -24,6 +25,7 @@ def _seed(conn):
     assert sd.insert_workspace_dataset(conn, workspace_id=T, key="0000000000aa", dataset_id="ds-a", name="Alpha", created_by="u")
 
 
+@owner_seed
 def _annotation(conn, tenant, dataset_id, document_id):
     conn.execute(
         sa.text(
@@ -35,6 +37,7 @@ def _annotation(conn, tenant, dataset_id, document_id):
     )
 
 
+@owner_seed
 def _annotation_datasets(conn, tenant):
     return set(
         conn.execute(

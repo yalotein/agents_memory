@@ -20,7 +20,7 @@ import sqlalchemy as sa
 
 from extensions.custom_services.langchain_agent._teams_api_support import _unseed_team
 from extensions.memory import scope_datasets as sd
-from extensions.memory._repo_test_support import _APP_URL, requires_db
+from extensions.memory._repo_test_support import _OWNER_URL, requires_db
 from extensions.memory.cli import build_parser, local, main, remote
 
 ME = "qa-cli"
@@ -34,8 +34,8 @@ def local_profile(tmp_path, monkeypatch):
     monkeypatch.setenv("AM_PROFILE", "local")
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))
     yield
-    if _APP_URL is not None:
-        eng = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
+    if _OWNER_URL is not None:  # rows are removed as the owner (row-level security)
+        eng = sa.create_engine(_OWNER_URL, connect_args={"connect_timeout": 5})
         try:
             _unseed_team(eng, ME)  # a personal scope is tenant == user; the team row DELETE is a no-op
             with eng.begin() as conn:
@@ -125,7 +125,7 @@ def named_ds(monkeypatch):
     """A named dataset of ``ME``'s personal workspace and a recording index in local mode."""
     monkeypatch.setattr(local, "RagflowIndex", SimpleNamespace(from_env=lambda **_kw: _RecIndex()))
     _RecIndex.searches = []
-    eng = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
+    eng = sa.create_engine(_OWNER_URL, connect_args={"connect_timeout": 5})
     ds = f"ds-n-{uuid.uuid4().hex[:12]}"
     with eng.begin() as conn:
         assert sd.insert_workspace_dataset(conn, workspace_id=ME, key=uuid.uuid4().hex[:12], dataset_id=ds,

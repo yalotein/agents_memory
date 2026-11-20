@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from starlette.requests import Request
 
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
-from extensions.memory._repo_test_support import requires_db
+from extensions.memory._repo_test_support import as_owner, requires_db
 from extensions.memory._server_test_support import (
     USER,
     _new_team_tenant,
@@ -65,11 +65,12 @@ class Srv:
         return team
 
     def seed_tenant(self, scope: str, status: str, token: str | None = None) -> None:
-        self.conn.execute(sa.text(
-            "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
-            " VALUES (:s, :e, :t, :st)"),
-            {"s": scope, "e": tenant_email(scope, SALT), "st": status,
-             "t": self.tenants.vault.seal(scope, token) if token else None})
+        with as_owner(self.conn):
+            self.conn.execute(sa.text(
+                "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
+                " VALUES (:s, :e, :t, :st)"),
+                {"s": scope, "e": tenant_email(scope, SALT), "st": status,
+                 "t": self.tenants.vault.seal(scope, token) if token else None})
 
     def call(self, name: str, **kwargs) -> dict:
         return self.tools[name](api_key=self.key, **kwargs)
@@ -105,7 +106,7 @@ def test_active_scope_uses_workspace_token(srv):
     out = srv.call("upload_document", workspace_id=team, **DOC)
     assert out["dataset_id"] == "ds-a" and out["document"]["document_id"] == "doc-1"
     assert srv.tenant_fake("tok-a").calls and srv.tenant_fake("tok-a").token == "tok-a"
-    assert srv.service_fake.calls == [] and srv.repo.bound_dataset_id(team) == "ds-a"
+    assert srv.service_fake.calls == [] and srv.repo.bound_dataset_id(team, user=USER) == "ds-a"
 
 
 @requires_db
@@ -121,13 +122,13 @@ def test_memory_purpose_stays_on_service_key(srv):
     f.script("POST", "/datasets/ds-mem/documents/parse", [OK])
     assert srv.index.upsert_memory(team, str(uuid.uuid4()), "x") is True
     assert any(p.startswith("/datasets") for _, p, _ in f.calls) and srv.fakes == {}
-    assert srv.repo.bound_dataset_id(team, "memory") == "ds-mem"
+    assert srv.repo.bound_dataset_id(team, "memory", user=USER) == "ds-mem"
 
 
 @requires_db
 def test_migrating_reads_and_writes_preparing(srv):
     team = srv.team()
-    srv.repo.bind_dataset(team, "ds-legacy")
+    srv.repo.bind_dataset(team, "ds-legacy", user=USER)
     srv.seed_tenant(team, "migrating", token="tok-m")
     assert srv.call("list_documents", workspace_id=team)["warnings"][0]["code"] == "WORKSPACE_PREPARING"
     assert srv.call_error("upload_document", workspace_id=team, **DOC)["code"] == "WORKSPACE_PREPARING"
@@ -151,8 +152,9 @@ def test_status_not_cached(srv, conn):
     srv.seed_tenant(team, "active", token="tok-s")
     _script_native(srv.tenant_fake("tok-s"), "ds-s")
     assert srv.call("upload_document", workspace_id=team, **DOC)["dataset_id"] == "ds-s"
-    conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'migrating' WHERE scope_id = :s"),
-                 {"s": team})
+    with as_owner(conn):
+        conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'migrating' WHERE scope_id = :s"),
+                     {"s": team})
     assert srv.call_error("upload_document", workspace_id=team, **DOC)["code"] == "WORKSPACE_PREPARING"
 
 
@@ -171,9 +173,9 @@ def test_native_default_dataset_keeps_legacy_name(srv):
 def test_list_workspaces_reports_ragflow_status(srv):
     active, legacy, migrating, retired = (srv.team() for _ in range(4))
     srv.seed_tenant(active, "active", token="tok-l")
-    srv.repo.bind_dataset(active, "ds-native")
-    srv.repo.bind_dataset(legacy, "ds-legacy")
-    srv.repo.bind_dataset(migrating, "ds-mig")
+    srv.repo.bind_dataset(active, "ds-native", user=USER)
+    srv.repo.bind_dataset(legacy, "ds-legacy", user=USER)
+    srv.repo.bind_dataset(migrating, "ds-mig", user=USER)
     srv.seed_tenant(migrating, "migrating", token="tok-m")
     srv.seed_tenant(retired, "retired")
     rows = {w["workspace_id"]: w for w in srv.call("list_workspaces")["workspaces"]}
@@ -187,8 +189,8 @@ def test_list_workspaces_reports_ragflow_status(srv):
 def test_retention_purge_uses_workspace_token(srv, conn):
     team = srv.team()
     srv.seed_tenant(team, "active", token="tok-t")
-    srv.repo.bind_dataset(team, "ds-doc")
-    srv.repo.bind_dataset(team, "ds-mem", "memory")
+    srv.repo.bind_dataset(team, "ds-doc", user=USER)
+    srv.repo.bind_dataset(team, "ds-mem", "memory", user=USER)
     srv.service_fake.script("DELETE", "/datasets", [OK])
     srv.tenant_fake("tok-t").script("DELETE", "/datasets", [OK])
     out = purge_archived_team(conn, srv.index, team=team, complete_listing=True, failures=0, dry_run=False)
@@ -202,8 +204,9 @@ def test_retention_purge_uses_workspace_token(srv, conn):
 def test_move_projections_skips_active_scopes(srv, conn):
     team = srv.team()
     srv.seed_tenant(team, "active", token="tok-p")
-    srv.repo.bind_dataset(team, "ds-p")
-    summary = move_projections(conn, srv.index, apply=False)
+    srv.repo.bind_dataset(team, "ds-p", user=USER)
+    with as_owner(conn):  # the maintenance job runs over the owner DSN
+        summary = move_projections(conn, srv.index, apply=False)
     assert summary["skipped_active"] >= 1  # other committed QA scopes may be active too
     assert not any(team in str(call) or "ds-p" in str(call) for call in srv.service_fake.calls)
     assert srv.fakes == {}
@@ -222,7 +225,7 @@ def test_http_preparing_has_retry_after():
 @requires_db
 def test_legacy_scope_no_longer_served(srv):
     team = srv.team()
-    srv.repo.bind_dataset(team, "ds-legacy")
+    srv.repo.bind_dataset(team, "ds-legacy", user=USER)
     srv.seed_tenant(team, "ready", token="tok-r")
     out = srv.call("list_documents", workspace_id=team)
     assert out["warnings"][0]["code"] == "WORKSPACE_PREPARING"

@@ -38,22 +38,12 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
 from extensions.memory import server as server_mod
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.keyring import KEY_ALIAS_ENV, KEYRING_PATH_ENV, Keyring
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import API_KEY_ENV, TOOL_ORDER, build_server
-
-# Skip DB-backed tests cleanly when the runtime DSN is absent.
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
 
 # Self-consistent identity (tenant == user), same convention as test_server.py.
 TENANT = "u_keyring_test"
@@ -217,35 +207,8 @@ def test_main_empty_env_key_disables_fallback_message(monkeypatch, capsys):
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
 @pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
-@pytest.fixture
-def repo(conn: sa.Connection) -> MemoryRepo:
-    return MemoryRepo.bound(conn)
-
-
-@pytest.fixture
+@owner_seed
 def api_key(conn: sa.Connection) -> str:
     """Mint an sk_am_ key for TENANT and return the plaintext (rolled back)."""
     plaintext, key_hash = generate_key()
@@ -269,6 +232,7 @@ def tools(repo: MemoryRepo) -> dict:
 
 
 # Team seeding mirrors test_server.py lines 945-996 (the 0005 trigger-safe shape).
+@owner_seed
 def _seed_team(conn: sa.Connection, tenant: str, display_name: str = "Team Test") -> None:
     conn.execute(
         sa.text(
@@ -281,6 +245,7 @@ def _seed_team(conn: sa.Connection, tenant: str, display_name: str = "Team Test"
     )
 
 
+@owner_seed
 def _seed_membership(
     conn: sa.Connection, tenant: str, user: str, role: str = "member"
 ) -> None:
@@ -295,6 +260,7 @@ def _seed_membership(
     )
 
 
+@owner_seed
 def _seed_team_key(conn: sa.Connection, tenant: str, user: str) -> str:
     plaintext, key_hash = generate_key()
     conn.execute(
@@ -309,6 +275,7 @@ def _seed_team_key(conn: sa.Connection, tenant: str, user: str) -> str:
     return plaintext
 
 
+@owner_seed
 def _remove_membership(conn: sa.Connection, tenant: str, user: str) -> None:
     conn.execute(
         sa.text(
