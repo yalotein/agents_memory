@@ -1,6 +1,10 @@
 # Modularity target structures — six product files over 870 lines (CQ-03)
 
-## Status: OPEN — executing (rescue plan)
+## Status: RESOLVED 2026-11-20 (rescue plan; P4-11 closed the last target)
+
+Every file in the table below is now 500 lines or fewer, split or deleted by its rescue task.
+Over-limit `scripts/ci` harnesses (`smoke_live_stdio.py`, `gate_four_surface_matrix.py`) are
+`KNOWN_EXCEPTIONS` owned by rescue task P7-1, not by this record.
 
 Filed by the [2026-10-03 multirole review](../review/2026-10-03-multirole-review/README.md);
 register ID **CQ-03**, severity **Medium** (code-quality dimension; evidence:

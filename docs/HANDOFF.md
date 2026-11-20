@@ -41,6 +41,15 @@ pilot-ready.
   [Phase 3 closed](changelogs/2026-11-20-rescue-p3.md); operator notes:
   [0.1.3 changelog](changelogs/2026-11-20-0.1.3-domain-data.md) and
   [upgrading to 0.1.3](usage/operations.md#upgrading-to-013).
+- **Phase 4 (0.2.0-rc1 interface v1 with aliases): done 2026-11-20**, tagged `v0.2.0-rc1`
+  locally (not pushed). One verb registry and one bilingual error catalog drive MCP (26 tools, no
+  credential arguments, 12 retired names as warned aliases), HTTP `/am/v1` (old root routes are
+  aliases with `Deprecation` and `Link` headers), the `am` noun-verb CLI with profiles and
+  confirmation, and the Skill, now `extensions/claude-code-skills/agents-memory/`. Full
+  `scripts/gate_local.sh` PASS on `e1d92b1`. Evidence:
+  [Phase 4 closed](changelogs/2026-11-20-rescue-p4.md); operator notes:
+  [0.2.0-rc1 changelog](changelogs/2026-11-20-interface-v1-rc1.md) and
+  [upgrading to 0.2.0-rc1](usage/operations.md#upgrading-to-020-rc1).
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
@@ -58,8 +67,8 @@ tagged and tag `v0.1.2`.
 
 ## Next action
 
-The first unchecked task in Phase 4:
-[P4-1, single verb registry with schema-derived arguments and parity tests](plans/2026-11-19-release-rescue/phase-4-interface-v1.md#task-p4-1-single-verb-registry-with-schema-derived-arguments-and-parity-tests).
+The first unchecked task in Phase 5:
+[P5-1, Postgres gateway session store with sealed credentials](plans/2026-11-19-release-rescue/phase-5-human-ui.md#task-p5-1-postgres-gateway-session-store-with-sealed-credentials-0015).
 Open low issues:
 [member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md),
 [gateway `/workbench/` redirect](issues/2026-11-20-workbench-trailing-slash-redirect.md).

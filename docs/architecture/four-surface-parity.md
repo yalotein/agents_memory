@@ -119,7 +119,7 @@ surface deltas beyond the matrix:
 | Team-key mint (`--team <id>`) | — (key presented per call) | — (same) | ✅ `am keys mint --team` — `cli.py:327` | ✅ `POST /provision-key?team=` — `app.py:474` |
 | `--team <id>` key selection on the 7 repo verbs | n/a | n/a | ✅ client-side key pick, not a wire feature — `cli.py:106-115`, `:795-817` | n/a |
 | `/teams*` self-serve team API (six routes) | n/a | n/a | n/a | ✅ `POST /teams`, `/teams/{t}/invites`, `/invites/{id}/accept`, `/invites/{id}/decline`, `/teams/{t}/members/{sub}/role`, `DELETE …/members/{sub}` (followups M2, 2026-09-29) — personal principals only; team keys 403 at every management route |
-| `key_alias` param (all 20 MCP tools) | ✅ optional, `_guard`-internal resolution over `AGENTS_MEMORY_KEYRING` (followups M5) | — INTENTIONAL (per-call key mechanism unchanged) | n/a (CLI uses its own keyrings) | n/a |
+| `key_alias` param (all 20 MCP tools; **removed in 0.2.0-rc1**, the alias now comes from `AGENTS_MEMORY_KEY_ALIAS`) | ✅ optional, `_guard`-internal resolution over `AGENTS_MEMORY_KEYRING` (followups M5) | — INTENTIONAL (per-call key mechanism unchanged) | n/a (CLI uses its own keyrings) | n/a |
 | `am teams retention set\|enforce --local --by` | n/a | n/a | ✅ owner-only policy + enforce, local-DSN admin (followups M6) | — INTENTIONAL (admin plane is CLI-local) |
 | `/agent` under a team key | n/a | n/a | n/a | 🟡 ADMITTED via `require_agent_principal` (followups M3): team recall + team-namespace writes; response echoes `tenant_id`/`sub` (they diverge) — management routes still 403 |
 

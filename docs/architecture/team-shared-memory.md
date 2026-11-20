@@ -594,7 +594,8 @@ follow-ups") was the trigger of record for each.
 - **Multi-key MCP hosting** — *RESOLVED (M5, 2026-09-29).* One MCP server
   process serves every configured key: `keyring.py` + `AGENTS_MEMORY_KEYRING`
   aliases, resolved inside `_guard` (`api_key` → `key_alias` → env), optional
-  `key_alias` param on all 20 tools. Trust note: a single-operator
+  `key_alias` param on all 20 tools (0.2.0-rc1 replaced the per-call param with
+  `AGENTS_MEMORY_KEY_ALIAS`; schemas carry no credentials). Trust note: a single-operator
   convenience, NOT a multi-tenant boundary (any local stdio caller may use
   every alias). Evidence: 132 targeted green + live stdio gate.
 - **Per-team retention/redaction policies** (pharma) — *RESOLVED (M6,

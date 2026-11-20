@@ -193,6 +193,28 @@ documents dataset. Run once per deployment, with `secrets.env` loaded:
 A legacy dataset name already bound to another workspace (squatted) is never bound or touched;
 that workspace gets a fresh dataset on its next write.
 
+## Upgrading to 0.2.0-rc1
+
+0.2.0-rc1 has no migration. It renames the interface; every old name keeps working until 0.3.0
+and signals its deprecation (HTTP `Deprecation` and `Link` headers, MCP `DEPRECATED_NAME`
+warning, CLI and Skill stderr line). Change these before 0.3.0:
+
+1. **MCP client configs:** `python -m extensions.memory` becomes
+   `python -m extensions.memory mcp serve` (or `am mcp serve`). Tool schemas no longer take
+   `api_key` or `key_alias`; the key comes from `AGENTS_MEMORY_API_KEY`, or
+   `AGENTS_MEMORY_KEY_ALIAS` over `AGENTS_MEMORY_KEYRING`. `tools/list` shows 26 tools; the 12
+   retired names stay callable.
+2. **Retention:** `POST /teams/{t}/retention/enforce` is now a dry run. Apply with
+   `POST /am/v1/teams/{t}/retention/runs` with `{"dry_run": false, "confirm_team_id": "<team-id>"}`, or
+   `am teams retention run <team> --yes`.
+3. **HTTP clients:** move to `/am/v1/...` (the `Link` header on each old route names its
+   successor). Errors are one envelope, `{"error": {"code", "message", "message_zh",
+   "request_id", "details"}}`; the old code is in `details.legacy_code` for 0.2.x.
+4. **Skill:** the folder moved from `extensions/claude-code-skills/memory/` to
+   `extensions/claude-code-skills/agents-memory/`; reinstall it.
+5. **CLI scripts:** use the noun-verb tree (`am --help`), profiles (above) and `--yes` on
+   destructive commands in non-interactive runs.
+
 ## Secrets rotation runbook
 
 Two classes, different procedures. The golden rule stands: secrets live only in the
