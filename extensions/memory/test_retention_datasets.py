@@ -47,7 +47,7 @@ class DatasetsStubIndex(CorpusStubIndex):
         self.incomplete = set(incomplete)
         self.deleted: set[tuple[str, str]] = set()
         self.on_purge_calls: list[str] = []
-        self.tenants = SimpleNamespace(on_purge=self.on_purge_calls.append)
+        self.tenants = SimpleNamespace(on_purge=lambda scope, user=None: self.on_purge_calls.append(scope))
 
     def list_corpus_documents(self, tenant: str, *, dataset_id: str, **_kw) -> dict | None:
         docs = self.per_dataset.get(dataset_id)

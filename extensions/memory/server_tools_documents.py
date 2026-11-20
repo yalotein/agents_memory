@@ -135,11 +135,11 @@ def _list_range(index: Any, ids: list[str], offset: int, limit: int) -> dict[str
     return {"total": pos, "documents": docs}
 
 
-def _view(index: Any, workspace_id: str, *, write: bool) -> Any:
+def _view(index: Any, workspace_id: str, *, write: bool, user: str) -> Any:
     """The workspace's own index view; ``None`` for a read while the workspace is preparing
     (a write raises ``WORKSPACE_PREPARING``)."""
     try:
-        return scoped(index, workspace_id, write=write)
+        return scoped(index, workspace_id, write=write, user=user)
     except MemoryError as exc:
         if write or exc.code != MemoryErrorCode.WORKSPACE_PREPARING:
             raise
@@ -192,7 +192,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"filename": filename, "degraded": True, "reason": degraded}
-            index = _view(deps.index, ident.tenant, write=True)
+            index = _view(deps.index, ident.tenant, write=True, user=ident.user)
             ds_id = _target_dataset(deps, ident, dataset_id, create=True, index=index)
             if ds_id is None:
                 return {"filename": filename, **_corpus_dataset_unavailable()}
@@ -230,7 +230,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"document_id": document_id, "degraded": True, "reason": degraded}
-            index = _view(deps.index, ident.tenant, write=True)
+            index = _view(deps.index, ident.tenant, write=True, user=ident.user)
             ids = [dataset_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant, user=ident.user)
             if len(ids) > 1:  # several candidates are probed; one is parsed directly (RAGFlow rejects a stranger)
                 ds_id = _locate_document(index, ids, document_id.strip())
@@ -271,7 +271,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"degraded": True, "reason": degraded}
-            index = _view(deps.index, ident.tenant, write=False)
+            index = _view(deps.index, ident.tenant, write=False, user=ident.user)
             if index is None:
                 return dict(_PREPARING)
             # Listing binds the default lazily (the gateway relies on it); the top-level id stays it.
@@ -325,7 +325,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 return {"query": query, "degraded": True, "reason": degraded, "results": []}
             # Datasets resolve server-side from the workspace's own rows; a dataset_id that
             # is not one of them is NOT_FOUND (above). A search never creates a dataset.
-            index = _view(deps.index, ident.tenant, write=False)
+            index = _view(deps.index, ident.tenant, write=False, user=ident.user)
             if index is None:
                 return {"query": query, **_PREPARING, "results": []}
             ids = _search_dataset_ids(deps, ident, dataset_id, index=index)

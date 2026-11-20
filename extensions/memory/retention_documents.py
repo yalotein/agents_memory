@@ -287,5 +287,5 @@ def purge_archived_team(
             out["datasets_deleted"] += 1
     tenants = getattr(index, "tenants", None)
     if tenants is not None and deletable and out["datasets_deleted"] == len(bound):
-        tenants.on_purge(team)  # after every row is unbound: retiring drops the token and its keys
+        tenants.on_purge(team, user=actor)  # after every row is unbound: retiring drops the token and its keys
     return out

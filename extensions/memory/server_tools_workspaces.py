@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from extensions.auth.apikey import Identity
 
 from . import prompt_templates
+from .ragflow_index import acting
 from .server_auth import SCOPE_SENTENCE, ToolDeps
 from .teams import list_teams_for_user
 
@@ -20,11 +21,11 @@ def _ragflow(deps: ToolDeps, ws: str, user: str) -> tuple[str | None, str]:
     if index is None or getattr(index, "is_noop", False):
         return None, "unavailable"
     tenants = getattr(index, "tenants", None)
-    row = tenants.status_of(ws) if tenants is not None else None
+    row = tenants.status_of(ws, user=user) if tenants is not None else None
     status = row.status if row else None
     if status == "active":  # the binding names the tenant's own dataset
         return deps.repo.bound_dataset_id(ws, user=user), "ready"
-    find_dataset = getattr(index, "find_dataset", None)
+    find_dataset = getattr(acting(index, user), "find_dataset", None)
     ds = find_dataset(ws) if callable(find_dataset) else None
     if status in ("retiring", "retired"):
         return ds, "unavailable"

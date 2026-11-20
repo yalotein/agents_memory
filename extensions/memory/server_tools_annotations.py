@@ -52,7 +52,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"degraded": True, "reason": degraded}
-            index = _view(deps.index, ident.tenant, write=True)
+            index = _view(deps.index, ident.tenant, write=True, user=ident.user)
             # Read-only: never creates a dataset; the document must be confirmed before the write.
             ds = _locate_document(index, _search_dataset_ids(deps, ident, dataset_id, index=index), document_id)
             if ds is None:

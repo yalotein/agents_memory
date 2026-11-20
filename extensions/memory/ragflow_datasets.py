@@ -52,7 +52,7 @@ class DatasetOps:
         """
         if not isinstance(dataset_id, str) or not dataset_id:
             raise ValueError("dataset_id must be a non-empty string")
-        row = self._bindings.workspace_dataset(workspace_id, dataset_id) if self._bindings is not None else None
+        row = self._bindings.workspace_dataset(workspace_id, dataset_id, user=self._user) if self._bindings is not None else None
         if not (row and not row["is_default"]) and not (
                 created_key is not None
                 and self._dataset_name_of(dataset_id) == self.opaque_dataset_name(workspace_id, created_key)):

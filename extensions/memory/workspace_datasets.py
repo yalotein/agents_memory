@@ -25,6 +25,7 @@ from extensions.auth.apikey import Identity
 from . import scope_datasets as sd
 from .error_catalog import DEFAULT_DATASET_NAME, Lang
 from .errors import MemoryError, MemoryErrorCode, invalid_field
+from .ragflow_index import acting
 from .retention import _append_audit, _batch_scope
 from .team_lifecycle import normalize_confirm_name
 
@@ -138,7 +139,7 @@ def create_dataset(bind: sa.Engine | sa.Connection, index: Any, identity: Identi
     with _tx(bind, identity) as conn:
         _check_room(conn, identity, name)
     key = secrets.token_hex(6)
-    scoped = index.for_scope(ws, write=True)  # WORKSPACE_PREPARING propagates; nothing written yet
+    scoped = acting(index, identity.user).for_scope(ws, write=True)  # WORKSPACE_PREPARING propagates; nothing written yet
     try:
         if scoped.ensure_dataset(ws) is None:  # the default exists first, so it stays first
             raise RuntimeError("default_dataset_unavailable")
@@ -191,7 +192,7 @@ def delete_dataset(
             raise _err("CONFLICT", reason="default_dataset")
         if normalize_confirm_name(confirm_name) != normalize_confirm_name(row["name"] or ""):
             raise invalid_field("confirm_name", "mismatch")
-    scoped = index.for_scope(ws, write=True)
+    scoped = acting(index, identity.user).for_scope(ws, write=True)
     try:
         ok = scoped.delete_named_dataset(ws, row["dataset_id"])
     except MemoryError:

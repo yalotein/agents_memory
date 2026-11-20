@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from extensions.auth.apikey import Identity
 
+from .ragflow_index import acting
 from .recall import DEFAULT_ENVELOPE_CHAR_BUDGET
 from .server_auth import (
     SCOPE_SENTENCE,
@@ -260,7 +261,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             )
             # T6: the quote's index copy is keyed by the provenance record
             # event — purge it exactly like forget reports its purge.
-            result.update(_index_purge_result(deps.index, ident.tenant, result.get("event_id")))
+            result.update(_index_purge_result(acting(deps.index, ident.user), ident.tenant, result.get("event_id")))
             return result
 
         return deps.guard(_work, workspace_id)

@@ -42,6 +42,7 @@ class RagflowIndex(DocumentOps):
     is_noop = False
     tenants: RagflowTenants | None = None
     _mode = "service"  # "tenant" on a for_scope view holding a workspace token
+    _user: str | None = None  # the acting member: team-scope binding and tenant reads need one under RLS
 
     def __init__(
         self,
@@ -121,6 +122,12 @@ class RagflowIndex(DocumentOps):
     def attach_tenants(self, tenants: RagflowTenants | None) -> None:
         self.tenants = tenants  # None keeps every document call on the service key
 
+    def as_user(self, user: str | None) -> RagflowIndex:
+        """A view whose binding and tenant reads run as ``user`` (see :func:`acting`)."""
+        view = copy.copy(self)
+        view._user = user
+        return view
+
     def for_scope(self, scope_id: str, *, write: bool) -> RagflowIndex:
         """The index view for one workspace's documents, by its tenant status (read every call).
 
@@ -133,18 +140,18 @@ class RagflowIndex(DocumentOps):
         tenants = self.tenants
         if tenants is None:
             raise _preparing()
-        row = tenants.status_of(scope_id)
+        row = tenants.status_of(scope_id, user=self._user)
         status = row.status if row else None
         if status == "active":
             return self._tenant_view(scope_id)
-        legacy = self._bindings is not None and self._bindings.bound_dataset_id(scope_id) is not None
+        legacy = self._bindings is not None and self._bindings.bound_dataset_id(scope_id, user=self._user) is not None
         if status in (None, "pending", "failed") and not legacy \
-                and tenants.request_tenant(scope_id).status == "active":
+                and tenants.request_tenant(scope_id, user=self._user).status == "active":
             return self._tenant_view(scope_id)
         raise _preparing()
 
     def _tenant_view(self, scope_id: str) -> RagflowIndex:
-        token = self.tenants.token_for(scope_id)
+        token = self.tenants.token_for(scope_id, user=self._user)
         if token is None:  # the status moved on since it was read
             raise _preparing()
         view = copy.copy(self)  # shares bindings, tenants, the dataset cache and its lock
@@ -206,11 +213,11 @@ class RagflowIndex(DocumentOps):
                 cached = self._datasets.get(key)
                 if cached:  # another worker resolved it while we waited
                     return cached
-                ds_id = store.bound_dataset_id(scope_id, purpose)
+                ds_id = store.bound_dataset_id(scope_id, purpose, user=self._user)
                 if ds_id is None and create:
                     fresh = self._create_dataset(self._dataset_name(scope_id, purpose))
-                    store.bind_dataset(scope_id, fresh, purpose)
-                    ds_id = store.bound_dataset_id(scope_id, purpose)
+                    store.bind_dataset(scope_id, fresh, purpose, user=self._user)
+                    ds_id = store.bound_dataset_id(scope_id, purpose, user=self._user)
                     if ds_id != fresh:  # another process bound first: drop ours
                         self.delete_dataset(fresh)
                 if ds_id:
@@ -472,7 +479,15 @@ def _preparing() -> MemoryError:
     return MemoryError(code=MemoryErrorCode.WORKSPACE_PREPARING)
 
 
-def scoped(index: Any, scope_id: str, *, write: bool) -> Any:
+def acting(index: Any, user: str | None) -> Any:
+    """``index`` acting for ``user``: a team scope's binding and tenant rows are readable under
+    RLS only in a member's checked context. Indexes without ``as_user`` (fakes, no-op) as is."""
+    as_user = getattr(index, "as_user", None)
+    return as_user(user) if callable(as_user) and user else index
+
+
+def scoped(index: Any, scope_id: str, *, write: bool, user: str | None = None) -> Any:
     """``index.for_scope(...)`` when the index routes by tenant; any other index as is."""
+    index = acting(index, user)
     for_scope = getattr(index, "for_scope", None)
     return for_scope(scope_id, write=write) if callable(for_scope) else index

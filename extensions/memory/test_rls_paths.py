@@ -253,3 +253,33 @@ def test_idempotent_replay_under_rls(rls_conn):
     assert repo.record_memory(s, "same body", idempotency_key="rls-k")["memory_id"] == first["memory_id"]
     o = Scope(tenant=other, user_id=other, namespace="general", thread_id="th")
     assert repo.record_memory(o, "another body", idempotency_key="rls-k")["memory_id"] != first["memory_id"]
+
+
+def test_team_index_view_runs_as_the_member_under_rls(rls_conn):
+    """The real index (no fake ``for_scope``): a team's tenant row, token and documents binding
+    are read in the acting member's context; without a member the lookups fail closed."""
+    from extensions.memory.ragflow_index import RagflowIndex, acting, scoped
+    from extensions.memory.token_vault import TokenVault
+
+    owner, outsider, team = _uid(), _uid(), _team_id()
+    vault = TokenVault({"k1": b"k" * 32}, "k1")
+    with as_owner(rls_conn):
+        _seed_team(rls_conn, team=team, owner=owner)
+        rls_conn.execute(sa.text(
+            "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, status, token_sealed)"
+            " VALUES (:s, :e, 'active', :t)"), {"s": team, "e": tenant_email(team, b"s"), "t": vault.seal(team, "tok")})
+        rls_conn.execute(sa.text(
+            "INSERT INTO agents_memory.scope_datasets (scope_id, purpose, dataset_id)"
+            " VALUES (:s, 'documents', :d)"), {"s": team, "d": f"ds-{team}"})
+    index = RagflowIndex("svc", "http://127.0.0.1:1")
+    repo = MemoryRepo.bound(rls_conn, index=index)
+    index.attach_tenants(RagflowTenants(repo, admin=None, vault=vault, salt=b"s",
+                                        api_url="http://127.0.0.1:1", profile=None))
+
+    view = scoped(index, team, write=False, user=owner)
+    assert view._mode == "tenant"
+    assert view.find_dataset(team) == f"ds-{team}"
+    for actor in (None, outsider):  # no member, or a non-member: refused by the context gate
+        with pytest.raises(MemoryError) as e:
+            acting(index, actor).for_scope(team, write=False)
+        assert e.value.code == MemoryErrorCode.NOT_FOUND

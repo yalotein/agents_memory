@@ -25,7 +25,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from . import retention_documents, rls, teams
+from . import ragflow_index, retention_documents, rls, teams
 from .errors import MemoryError, MemoryErrorCode, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -293,7 +293,7 @@ def enforce_team_retention(
     # A non-member actor is refused by the context gate (NOT_FOUND) once RLS is enabled.
     with rls.connect(bind, tenant=team, user=actor) as conn:
         policy_days, document_days, archived = _fetch_policy(conn, team)
-
+    index = ragflow_index.acting(index, actor)  # the team's binding reads run as the (member) actor
     index_noop = index is None or bool(getattr(index, "is_noop", False))
     summary: dict[str, Any] = {
         "team": team,

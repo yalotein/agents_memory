@@ -211,28 +211,28 @@ class RagflowTenants:
             self.admin.delete_key(email, key)
         return len(keys)
 
-    def _mark_retiring(self, scope_id: str) -> TenantRow | None:
+    def _mark_retiring(self, scope_id: str, user: str | None = None) -> TenantRow | None:
         """Drop the sealed token and move to ``retiring`` (busy lock or not: a purge always wins)."""
         with scope_lock(self.store, scope_id):
-            row = self.status_of(scope_id)
+            row = self.status_of(scope_id, user=user)
             if row is not None and row.status != "retired":
                 self._exec(f"UPDATE {_T} SET status = 'retiring', token_sealed = NULL,"
                            " status_changed_at = CASE WHEN status = 'retiring' THEN status_changed_at ELSE now() END"
-                           " WHERE scope_id = :s", s=scope_id)
+                           " WHERE scope_id = :s", user=user, s=scope_id)
         return row
 
-    def on_purge(self, scope_id: str) -> None:
+    def on_purge(self, scope_id: str, *, user: str | None = None) -> None:
         """Any status but ``retired`` -> ``retiring``; the token is dropped first, then every key."""
-        row = self._mark_retiring(scope_id)
+        row = self._mark_retiring(scope_id, user)
         if row is not None and row.status != "retired" and self.admin is not None:
             try:
                 self._delete_keys(row.ragflow_email)
             except RagflowAdminError as exc:  # reconcile's retire deletes them again
-                self._record(scope_id, exc)
+                self._record(scope_id, exc, user)
 
-    def _record(self, scope_id: str, exc: Exception) -> None:
+    def _record(self, scope_id: str, exc: Exception, user: str | None = None) -> None:
         self._exec(f"UPDATE {_T} SET attempts = attempts + 1, last_error = :err WHERE scope_id = :s",
-                   s=scope_id, err=_error(exc))
+                   user=user, s=scope_id, err=_error(exc))
 
     def retire(self, scope_id: str, *, delete_user: bool) -> dict:
         row = self._mark_retiring(scope_id)

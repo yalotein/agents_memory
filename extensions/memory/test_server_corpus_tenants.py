@@ -120,7 +120,7 @@ def test_memory_purpose_stays_on_service_key(srv):
     f.script("POST", "/datasets/ds-mem/documents", [FakeResponse({"code": 0, "data": [{"id": "m1"}]})])
     f.script("PUT", "/datasets/ds-mem/documents/m1", [OK])
     f.script("POST", "/datasets/ds-mem/documents/parse", [OK])
-    assert srv.index.upsert_memory(team, str(uuid.uuid4()), "x") is True
+    assert srv.index.as_user(USER).upsert_memory(team, str(uuid.uuid4()), "x") is True
     assert any(p.startswith("/datasets") for _, p, _ in f.calls) and srv.fakes == {}
     assert srv.repo.bound_dataset_id(team, "memory", user=USER) == "ds-mem"
 
@@ -141,7 +141,7 @@ def test_unbound_inactive_scope_never_uses_service_key(srv_admin_down):
     out = srv_admin_down.call("search_documents", workspace_id=team, query="q")
     assert out["results"] == [] and out["warnings"][0]["code"] == "WORKSPACE_PREPARING"
     assert srv_admin_down.service_fake.calls == []
-    assert srv_admin_down.tenants.status_of(team).status == "failed"
+    assert srv_admin_down.tenants.status_of(team, user=USER).status == "failed"
     err = srv_admin_down.call_error("upload_document", workspace_id=team, **DOC)
     assert err["code"] == "WORKSPACE_PREPARING" and srv_admin_down.service_fake.calls == []
 
@@ -193,11 +193,12 @@ def test_retention_purge_uses_workspace_token(srv, conn):
     srv.repo.bind_dataset(team, "ds-mem", "memory", user=USER)
     srv.service_fake.script("DELETE", "/datasets", [OK])
     srv.tenant_fake("tok-t").script("DELETE", "/datasets", [OK])
-    out = purge_archived_team(conn, srv.index, team=team, complete_listing=True, failures=0, dry_run=False)
+    out = purge_archived_team(conn, srv.index.as_user(USER), team=team, complete_listing=True, failures=0,
+                              dry_run=False, actor=USER)
     assert out["datasets_deleted"] == 2
     assert [kw["json"]["ids"] for _, _, kw in srv.tenant_fake("tok-t").calls] == [["ds-doc"]]
     assert [kw["json"]["ids"] for _, _, kw in srv.service_fake.calls] == [["ds-mem"]]
-    assert srv.tenants.status_of(team).status == "retiring"
+    assert srv.tenants.status_of(team, user=USER).status == "retiring"
 
 
 @requires_db

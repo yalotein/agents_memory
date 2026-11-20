@@ -48,8 +48,8 @@ def recording_repo(conn):
     repo = MemoryRepo.bound(conn)
     repo.search_calls = []
 
-    def search_corpus(tenant, question, *, top_k=5, dataset_ids=None, document_ids=None):
-        repo.search_calls.append({"tenant": tenant, "dataset_ids": dataset_ids})
+    def search_corpus(tenant, question, *, top_k=5, dataset_ids=None, document_ids=None, user=None):
+        repo.search_calls.append({"tenant": tenant, "dataset_ids": dataset_ids, "user": user})
         return {"degraded": False, "results": [{"source_ref": "o2.txt", "document_id": "d1",
                                                 "dataset_id": "ds-n", "content": "named", "score": 0.9}]}
 
@@ -60,4 +60,5 @@ def recording_repo(conn):
 def test_agent_recall_searches_visible_set(recording_repo, principal):
     out = run_graph_step(principal, "t-ds", "question", recording_repo, reply=lambda m, mem, corpus: "answer [C1]")
     assert recording_repo.search_calls[0]["dataset_ids"] == ["ds-def", "ds-n"]
+    assert recording_repo.search_calls[0]["user"] == "u-agent-ds"  # a team's rows need the member's RLS context
     assert out["citations"][0]["dataset_id"] == "ds-n"

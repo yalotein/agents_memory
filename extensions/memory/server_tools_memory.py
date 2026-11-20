@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from extensions.auth.apikey import Identity
 
 from .errors import ValidationError
+from .ragflow_index import acting
 from .server_auth import (
     SCOPE_SENTENCE,
     ToolDeps,
@@ -124,7 +125,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             # event (see RagflowIndex.upsert_memory); the repo's row lookup
             # returns it (no recall pre-scan), and under a team scope the
             # tenant is the team — so the purge targets the team dataset.
-            result.update(_index_purge_result(deps.index, ident.tenant, result.get("event_id")))
+            result.update(_index_purge_result(acting(deps.index, ident.user), ident.tenant, result.get("event_id")))
             return result
 
         return deps.guard(_work, workspace_id)
@@ -178,6 +179,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 query,
                 top_k=top_k,
                 threshold=min_score,
+                user=ident.user,
             ),
             workspace_id=workspace_id,
         )

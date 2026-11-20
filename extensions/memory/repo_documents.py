@@ -8,7 +8,7 @@ from typing import Any
 
 from . import scope_datasets
 from .errors import MemoryErrorCode
-from .ragflow_index import scoped
+from .ragflow_index import acting, scoped
 
 # Keeps the original logger name so caplog filters and log routing are unchanged.
 logger = logging.getLogger("extensions.memory.repo")
@@ -24,6 +24,7 @@ class _Documents:
         *,
         top_k: int = 3,
         threshold: float = 0.0,
+        user: str | None = None,
     ) -> dict[str, Any]:
         """Search the derived RAGFlow memory index for *tenant*.
 
@@ -34,7 +35,7 @@ class _Documents:
         if self._index is None or getattr(self._index, "is_noop", False):
             return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
         try:
-            results = self._index.search(tenant, question, top_k=top_k, threshold=threshold)
+            results = acting(self._index, user).search(tenant, question, top_k=top_k, threshold=threshold)
             return {"degraded": False, "results": results}
         except Exception as exc:
             logger.warning("search_index failed for tenant %r: %s", tenant, exc)
@@ -48,6 +49,7 @@ class _Documents:
         top_k: int = 5,
         dataset_ids: list[str] | None = None,
         document_ids: list[str] | None = None,
+        user: str | None = None,
     ) -> dict[str, Any]:
         """Retrieve document passages from the tenant's RAGFlow datasets.
 
@@ -60,7 +62,7 @@ class _Documents:
             return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
         narrow = {k: v for k, v in (("dataset_ids", dataset_ids), ("document_ids", document_ids)) if v is not None}
         try:
-            return scoped(self._index, tenant, write=False).search_corpus(tenant, question, top_k=top_k, **narrow)
+            return scoped(self._index, tenant, write=False, user=user).search_corpus(tenant, question, top_k=top_k, **narrow)
         except Exception as exc:
             if getattr(exc, "code", None) == MemoryErrorCode.WORKSPACE_PREPARING:
                 return {"degraded": True, "reason": "workspace_preparing", "results": []}
