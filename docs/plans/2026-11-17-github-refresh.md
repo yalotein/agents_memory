@@ -368,6 +368,23 @@ logs: $TMPDIR/gate_local.6287e79f4886
 == end gate_local summary ==
 ```
 
+### 0.3.0
+
+Phases 9-13 of the rescue ship as this one release (owner decision 23): there were no 0.2.3 or
+0.3.0-rc tags. Upgrade notes: [upgrading to 0.3.0](../usage/upgrading-to-0.3.md). Changelog:
+[release 0.3.0](../changelogs/2026-11-20-release-0.3.0.md). The dev worker pastes the evidence
+below; only the owner ticks the boxes (owner decisions 4, 18, 23).
+
+- [ ] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged
+- [ ] Two consecutive runs of `run.sh --fleet up --require all` pass 10/10 with residue 0, and both run ids are recorded
+- [ ] The spend of each run is within 20 LLM calls and 80k tokens
+- [ ] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean
+- [ ] `ragflow_tenants_cli status --json` reports `legacy 0` on every deployment
+- [ ] The upgrade notes are reviewed
+- [ ] Owner approval: name, date
+
+After the ticks, the owner creates the annotated tag `v0.3.0` on that commit and pushes it.
+
 ## Execution log
 
 - 2026-11-17: Scanned repository status, remotes, tracked/untracked inventory, top-level docs,

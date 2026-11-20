@@ -5,48 +5,20 @@ Pickup brief for a reader with **no conversation context**. Status history lives
 [`changelogs/`](changelogs/README.md); this file answers: what are we finishing,
 where are we now, what is next, and what does done look like.
 
-## What we are finishing
+## Finishing
 
-The 0.3.0 overhaul: phases 8-13 of the
+None: 0.3.0 is shipped. The
 [release rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
-([plan folder](plans/2026-11-19-release-rescue/): one file per phase, 14 phases, 0.1.1 to
-0.3.0), executed on branch `rescue/2026-11-19` (worktree `../am-rescue`). The rescue fixes the
-2026-11-17 release candidate (`0e8de3a`), which the
-[2026-11-19 review](review/2026-11-19-release-candidate-review/README.md) found not
-pilot-ready. Phases 0-7 shipped 0.1.1 to 0.2.1; what is left carries the ids that were once
-deferred, so no deferral issues are filed:
-
-| Phase | Release | Scope |
-|---|---|---|
-| [P8](plans/2026-11-19-release-rescue/phase-8-live-acceptance.md) | 0.2.2 | one live acceptance suite (`scripts/acceptance/run.sh`) as the release oracle; the O5 defects fixed; superseded live gates retired |
-| [P9](plans/2026-11-19-release-rescue/phase-9-viewer-annotations.md) | 0.2.3 | annotations inside the RAGFlow document viewer (FEAT-07 remainder) |
-| [P10](plans/2026-11-19-release-rescue/phase-10-workspace-tenants.md) | 0.3.0-rc1 | one RAGFlow tenant per workspace (ARCH-02) |
-| [P11](plans/2026-11-19-release-rescue/phase-11-workspace-datasets.md) | 0.3.0-rc2 | several datasets per workspace (ARCH-09) |
-| [P12](plans/2026-11-19-release-rescue/phase-12-rls.md) | 0.3.0-rc3 | row-level security as defense in depth (SECU-10) |
-| [P13](plans/2026-11-19-release-rescue/phase-13-release-0.3.0.md) | 0.3.0 | remove the 0.2 aliases ([ticket](issues/2026-11-20-remove-0.2-aliases.md)), rename the platform package (CODE-10), ship 0.3.0 |
-
-From 0.2.2 on, every tag also needs two consecutive acceptance passes with residue 0
-(owner decision 18).
+([plan folder](plans/2026-11-19-release-rescue/): 14 phases, 0.1.1 to 0.3.0) is Done on branch
+`rescue/2026-11-19` (worktree `../am-rescue`). It fixed the 2026-11-17 release candidate
+(`0e8de3a`) that the [2026-11-19 review](review/2026-11-19-release-candidate-review/README.md)
+found not pilot-ready: 204 of 204 findings mapped, 0 deferred.
 
 ## Where things stand
 
-**0.2.2 (Phase 8, live acceptance): done 2026-11-20** on `rescue/2026-11-19`, `v0.2.2` tagged
-locally. The acceptance suite `scripts/acceptance/run.sh` is the release oracle and the
-superseded live gates are retired. Evidence and the acceptance run ids:
-[Phase 8 closed](changelogs/2026-11-20-rescue-p8.md) and
-[live acceptance 0.2.2](changelogs/2026-11-20-live-acceptance-0.2.2.md). The owner ticks the
-`### 0.2.2` block of the [release gate record](plans/2026-11-17-github-refresh.md#022) and fills
-`A2A_WEB_KEY`, `AM_ACCEPT_LLM_MODEL`, a loopback `RAGFLOW_BASE_URL` and the OpenRouter
-`OPENAI_BASE_URL` in `secrets.env` before the next suite run.
-
-**0.2.1 (Phase 7, remaining structure and docs truth): done 2026-11-20** on
-`rescue/2026-11-19`, `v0.2.1` tagged locally. Evidence:
-[Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) and the
-[0.2.1 closure](changelogs/2026-11-20-release-rescue-closure.md).
-Phase 7 deleted the `extensions/a2a/` placeholder and `auto_commit.py`, moved the RAGFlow QA
-support module under `tests/`, added a 500-line size guard enforced by
-`tests/test_repository_layout.py`, closed the modularity record, generated the tool-surface
-parity matrix from the verb registry and doc-tested every documented `am` example and tool name.
+**0.3.0** (`pyproject.toml` 0.3.0): Phases 9-13 shipped as one release (owner decision 23), with
+no 0.2.3 or 0.3.0-rc tags. Record: [release 0.3.0](changelogs/2026-11-20-release-0.3.0.md);
+operator steps: [upgrading to 0.3.0](usage/upgrading-to-0.3.md).
 
 | Phase | Release | Result | Evidence |
 |---|---|---|---|
@@ -59,55 +31,53 @@ parity matrix from the verb registry and doc-tested every documented `am` exampl
 | 6 | 0.2.0 | done, `v0.2.0` tagged locally | [Phase 6 closed](changelogs/2026-11-20-rescue-p6.md) |
 | 7 | 0.2.1 | done, `v0.2.1` tagged locally | [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) |
 | 8 | 0.2.2 | done, `v0.2.2` tagged locally | [Phase 8 closed](changelogs/2026-11-20-rescue-p8.md) |
+| 9-13 | 0.3.0 | done; the owner tags `v0.3.0` | [release 0.3.0](changelogs/2026-11-20-release-0.3.0.md) |
 
-- **Gate:** there is no hosted CI (owner decision 4); `bash scripts/gate_local.sh` is the gate
-  ([how it works](architecture/testing-and-development.md#local-gate)). Its full run on
-  `2bf7366`, the Phase 7 head, printed `result: PASS` (mode full, dirty=no): unit 811,
-  memory-gates 828, platform-db 805, e2e 11, js 13 files, image PASS. The summary block is in the
-  [closure changelog](changelogs/2026-11-20-release-rescue-closure.md#open-items) and
-  [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md#gate).
-- **Gates run for 0.2.1:** ruff, the tracked secret scan, collection, the unit run with the
-  coverage floor, the real-Postgres memory gates, the platform DB and e2e suites, `node --check`
-  on the Workbench JS and the image build on a clean clone (all inside the gate), plus the
-  Phase 7 targeted tests (`test_repository_layout.py`, `test_docs_cli_examples.py`,
-  `test_surface_parity.py`).
+- **Gate:** there is no hosted CI (owner decision 4); `bash scripts/gate_local.sh` (full mode)
+  is the gate ([how it works](architecture/testing-and-development.md#local-gate)), and every
+  tag also needs two consecutive passes of `bash scripts/acceptance/run.sh --fleet up --require
+  all` with residue 0 ([how](usage/acceptance.md)). The 0.3.0 gate summary and both acceptance
+  run ids are in the `### 0.3.0` block of the
+  [release gate record](plans/2026-11-17-github-refresh.md#030).
 - **Owner actions that remain:**
+  - Tick the `### 0.1.2` to `### 0.3.0` blocks of the
+    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record), create the
+    annotated tag `v0.3.0` and push the local tags.
   - Rotate the RAGFlow service API key (P0-10, owner decision 2) on every host that ran
-    `0e8de3a`, before deploying any rescue release there
-    ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)). Not completed or
-    waived yet; record the result in the
-    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record) or a waiver in
-    [`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md).
-  - Tick the `### 0.1.2` and `### 0.2.0` blocks of the
-    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record) and push the
-    local tags (`v0.1.1` to `v0.2.1`).
+    `0e8de3a` before deploying there
+    ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)), or record a waiver
+    in [`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md).
   - Publish the `demo-2026-11-17` release with the six media files before the squash merge.
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
 
-## Next action
+## Next
 
-Phase 9, annotations inside the RAGFlow document viewer (0.2.3). Start with the first task of
-[the Phase 9 file](plans/2026-11-19-release-rescue/phase-9-viewer-annotations.md). Every tag from
-0.2.2 on needs two consecutive passes of `bash scripts/acceptance/run.sh --fleet up --require all`
-with residue 0 ([how](usage/acceptance.md)).
-Open low issues:
-[member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md).
+Open issues ([index](issues/README.md)):
 
-## Done means
+- [`rls-maint-role`](issues/2026-11-21-rls-maint-role.md) (low, from P12-8): a dedicated
+  `BYPASSRLS` maintenance role with DML only, instead of the owner DSN.
+- [Member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md)
+  (low).
+- [Secrets reachable in git history](issues/2026-09-04-git-history-secrets.md) (owner-gated
+  rotation or waiver).
+- [Multirole review umbrella](issues/2026-10-03-multirole-review-followups.md) (small
+  non-blocking residuals).
 
-Phase 9 is done when its
-[exit check](plans/2026-11-19-release-rescue/phase-9-viewer-annotations.md) passes:
+## Done looks like
 
-- the viewer annotation jest suites, `oxlint` and `tsc` are clean, and the built web bundle holds
-  the annotation panel;
-- the gateway identity, viewer flag and vendored-ledger tests pass with no skips, and the three
-  vendored previewers change by 24 lines or fewer;
-- the browser e2e covers PDF create and reload, text re-anchor, the delete rules and the zh path;
-- **two consecutive full acceptance passes** (`scripts/acceptance/run.sh --fleet up --require
-  all`): 8/8 scenarios, residue 0;
-- the owner ticks the `### 0.2.3` gate block and tags `v0.2.3`.
+The [Phase 13 exit check](plans/2026-11-19-release-rescue/phase-13-release-0.3.0.md) passes:
+
+- every alias is gone (`grep` for `Deprecation`, `DEPRECATED_NAME` and `IGNORED_ARGUMENT` under
+  `extensions/` prints nothing; `tests/test_aliases_removed.py` passes);
+- the package moved with no facade (no live reference to the old package path outside historical
+  records) and the node ids, route tables, 26 MCP tools and `am --help` are unchanged by the move;
+- `am --version` prints `am 0.3.0 (<short sha>)`;
+- ruff, `pytest -m "not e2e"` and `scripts/ci/run_memory_gates.sh` are green, and
+  `scripts/gate_local.sh` prints `result: PASS` (mode full, dirty=no) on the tagged commit;
+- two consecutive `run.sh --fleet up --require all` passes: 10/10 scenarios, residue 0;
+- the owner has ticked the `### 0.3.0` block and tagged `v0.3.0`.
 
 ## History up to 2026-10-03
 

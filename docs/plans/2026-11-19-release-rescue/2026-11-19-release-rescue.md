@@ -304,8 +304,8 @@ P5-5 still ships the Workbench part of FEAT-07 and P7-1 the folder hygiene of CO
 7. **Acceptance gate.** From 0.2.2 on (P8-13), every tag also needs two consecutive passes of `scripts/acceptance/run.sh --fleet up --require all` on the exact commit: every scenario PASS, residue 0, and spend within 20 LLM calls and 80k tokens. Record both run ids in the tag's `### <version>` block in `docs/plans/2026-11-17-github-refresh.md` (owner decision 18). Evidence holds HTTP codes, counts and run ids only.
 
 ## Status
-
-In progress on branch `rescue/2026-11-19`.
+Done 2026-11-21: release 0.3.0 (tag `v0.3.0`, cut by the owner after the gate ticks) on branch
+`rescue/2026-11-19`. Record: [release 0.3.0](../../changelogs/2026-11-20-release-0.3.0.md).
 
 - **Phase 0 (0.1.1): done 2026-11-20.** All ten tasks plus one review fix (`36158e9`); exit check
   passed and `v0.1.1` is tagged locally. Evidence:
@@ -375,4 +375,9 @@ In progress on branch `rescue/2026-11-19`.
   [live acceptance 0.2.2](../../changelogs/2026-11-20-live-acceptance-0.2.2.md). Open: owner
   ticks the `### 0.2.2` gate block, fills the acceptance values in `secrets.env`, rotates host
   keys before deploy; the narrative check is model-dependent.
-- **Next:** Phase 9, annotations inside the RAGFlow document viewer (0.2.3), starting with P9-1.
+- **Phases 9-13 (0.3.0): done 2026-11-21** as one release (owner decision 23): viewer
+  annotations, per-workspace RAGFlow tenants, named datasets, row-level security, alias removal
+  and the `extensions/platform/` rename. Evidence:
+  [release 0.3.0](../../changelogs/2026-11-20-release-0.3.0.md); gate block `### 0.3.0` in the
+  [release gate record](../2026-11-17-github-refresh.md#030). Open: owner gate ticks, the
+  `v0.3.0` tag, host key rotation before deploy and pushing the tags.

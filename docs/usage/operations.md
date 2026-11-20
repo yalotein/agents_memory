@@ -51,7 +51,7 @@ value starting with `zh` means Chinese, anything else English). `--json` output 
 localized: the result as is, and the error envelope with both `message` and `message_zh`.
 
 The 0.1 spellings were removed in 0.3.0 and now fail with a usage error (exit 2); the old to
-new table is in [upgrading to 0.3.0](upgrading-to-0.3.md#02-aliases-removed-phase-13).
+new table is in [upgrading to 0.3.0](upgrading-to-0.3.md#removed-aliases-phase-13).
 `$AGENTS_MEMORY_DEMO_KEY` is no longer read.
 
 ## Scheduled retention enforcement
@@ -423,7 +423,7 @@ that workspace gets a fresh dataset on its next write.
 ## Upgrading to 0.2.0-rc1
 
 0.2.0-rc1 has no migration. It renames the interface; every old name kept working until 0.3.0,
-which removed them ([upgrading to 0.3.0](upgrading-to-0.3.md#02-aliases-removed-phase-13)), and
+which removed them ([upgrading to 0.3.0](upgrading-to-0.3.md#removed-aliases-phase-13)), and
 signalled its deprecation (HTTP `Deprecation` and `Link` headers, MCP `DEPRECATED_NAME`
 warning, CLI and Skill stderr line). Change these before 0.3.0:
 

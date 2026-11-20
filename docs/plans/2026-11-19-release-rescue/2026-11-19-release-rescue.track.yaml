@@ -10,11 +10,11 @@ main:
     shipped from rescue/2026-11-19 with a green full-mode scripts/gate_local.sh summary on each tagged commit, and from 0.2.2
     two acceptance passes per tag; every product file <= 500 lines; EN/ZH human surfaces
   owner: dev worker
-  status: in_progress
-  next_evidence: Phase 9 (annotations inside the RAGFlow document viewer, 0.2.3); Phase 8 exit passed 2026-11-20 with a
-    full-mode scripts/gate_local.sh PASS on 6287e79, two acceptance passes and local tag v0.2.2; owner ticks pending for v0.1.2 through v0.2.2
+  status: done
+  next_evidence: Done 2026-11-21 with release 0.3.0 (Phases 9-13 as one release, owner decision 23); evidence in
+    docs/changelogs/2026-11-20-release-0.3.0.md and the ### 0.3.0 gate block; owner ticks and the v0.3.0 tag pending
 side_tracks: []
-updated_at: '2026-11-20T10:22:45Z'
+updated_at: '2026-11-21T04:30:00Z'
 plan:
 - step: 'P0 isolation hotfix on current names (0.1.1): phase-0-isolation.md'
   owner: dev worker
@@ -63,16 +63,21 @@ plan:
   open: 'owner: tick the ### 0.2.2 gate block, fill A2A_WEB_KEY, AM_ACCEPT_LLM_MODEL, loopback RAGFLOW_BASE_URL and the OpenRouter OPENAI_BASE_URL in secrets.env, rotate host RAGFlow keys before deploy, push tags; investigations.narrative is model-dependent (one 7/8 run on 814dd34); login mail path not exercised live (no MAIL_* in the suite platform allowlist); kill -9 of a run leaves its booted processes'
 - step: 'P9 annotations inside the RAGFlow document viewer (0.2.3): phase-9-viewer-annotations.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P9 shipped inside 0.3.0 (decision 23): 2a9ce11, da9bd20, 5e494df, 7160d67, 4d85605, a77dd54; record docs/changelogs/2026-11-20-release-0.3.0.md#phase-9-annotations-inside-the-ragflow-document-viewer-feat-07'
 - step: 'P10 per-workspace RAGFlow tenants (0.3.0-rc1): phase-10-workspace-tenants.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P10 shipped inside 0.3.0 (decision 23, no rc1): 8a3dcbf, 45ca26f, 339b444, 34cf237, 3f5ee47, fec593e, 50ae78c, f16a3f0, 03da995, e02cc68, 2d00c64, 0b18db8, c8d9261, fd9d84a; migration 0016_ragflow_tenants'
 - step: 'P11 several datasets per workspace (0.3.0-rc2): phase-11-workspace-datasets.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P11 shipped inside 0.3.0 (decision 23, no rc2): 418f3d9, 827d351, 901ac93, 5aa02cc, 0362d2a, 3496578, 7d85e9f, 614c467, 6d12a9e, 0228874; migration 0017_workspace_datasets'
 - step: 'P12 row-level security as defense in depth (0.3.0-rc3): phase-12-rls.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P12 shipped inside 0.3.0 (decision 23, no rc3): ae92c6e, 394dc99, dd51994, 4200d82, b58885d, ad644ec, 41ce5c1, 1c9a8d8; migrations 0018_rls_prepare, 0019_rls_enable'
 - step: 'P13 alias removal, platform rename and 0.3.0: phase-13-release-0.3.0.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P13-1 a8a43e8, P13-2 d07e500, P13-3 4110da0, P13-4 release 0.3.0 (version bump, upgrade notes, changelog, ### 0.3.0 gate block, plan closure)'

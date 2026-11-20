@@ -1,8 +1,30 @@
 # Upgrading to 0.3.0
 
 For operators moving a deployment from 0.2.x to 0.3.0. Phases 9 to 13 of the release rescue ship
-together as this one release (owner decision 23); each phase adds its section below. What
-shipped is in the [0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
+together as this one release (owner decision 23), so there is no 0.2.3 or 0.3.0 release
+candidate to pass through: every section below applies to one upgrade. What shipped is in the
+[0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
+
+## Deploy order
+
+1. Back up: `pg_dump -n agents_memory "<owner dsn>" > agents_memory.sql`, a RAGFlow snapshot in
+   the same window, and `AM_RAGFLOW_TENANT_SALT` stored with the backup. Run the pre-flight
+   queries of [Datasets](#datasets-phase-11) and
+   [Row-level security kill switch](#row-level-security-kill-switch-phase-12) (both must print
+   `0`), and set the tenancy settings of [Tenants and migration](#tenants-and-migration-phase-10).
+2. `python scripts/platform_deploy.py up` applies the migrations through `0019_rls_enable` and
+   starts the stack. Update custom unit files first ([Module path](#module-path-phase-13)).
+3. Move every workspace to its own tenant (the
+   [tenant migration steps](#tenants-and-migration-phase-10)), then
+   `python -m extensions.memory.ragflow_tenants_cli status --json` must report `legacy 0` and
+   `failed 0` before members use 0.3.0.
+4. Two consecutive acceptance passes:
+   `bash scripts/acceptance/run.sh --fleet up --require all`, each with every scenario PASS and
+   `residue=0` ([acceptance](acceptance.md)). Only after that,
+   `ragflow_tenants_cli purge-legacy --all --apply`.
+
+Clients move off the 0.2 names ([Removed aliases](#removed-aliases-phase-13)) before step 2:
+from 0.3.0 the old names fail instead of warning.
 
 ## Viewer annotations (Phase 9)
 
@@ -20,25 +42,7 @@ shipped is in the [0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
   for the rules and the known limits (one PDF page per selection, CSS Highlight API browser
   versions).
 
-## Shared RAGFlow tenant retired (Phase 10, P10-12)
-
-- **Migrate first.** Run `python -m extensions.memory.ragflow_tenants_cli status --json` and
-  upgrade only when `legacy` is `0`. From 0.3.0 a workspace whose RAGFlow tenant is not `active`
-  (a legacy binding, a migration in progress, or a scope rolled back with
-  `ragflow_tenants_cli rollback`) answers 503 `WORKSPACE_PREPARING` until it is migrated; the
-  service key never serves its documents again.
-- **The gateway holds no RAGFlow service key.** `docker-compose.platform.yml` no longer passes
-  `RAGFLOW_API_KEY` to the gateway; a native gateway ignores it. Keep `RAGFLOW_API_KEY` for the
-  platform, which uses it only for the hidden memory datasets.
-- **New required settings.** `python scripts/platform_deploy.py check` now fails when
-  `AM_RAGFLOW_TOKEN_KEYS`, `AM_RAGFLOW_TENANT_SALT`, `RAGFLOW_PROVISIONER_EMAIL` or
-  `RAGFLOW_PROVISIONER_PASSWORD` is empty.
-- **Health checks.** Gateway `/healthz` reports `token_keys` (instead of `ragflow_api_key`) as
-  failed when `AM_RAGFLOW_TOKEN_KEYS` is missing or does not parse; platform `/ready` answers 503
-  `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) without the key ring and salt. See
-  [platform deployment](platform-deployment.md).
-
-## Per-workspace RAGFlow tenants (Phase 10)
+## Tenants and migration (Phase 10)
 
 Every personal and team workspace gets its own RAGFlow tenant with a sealed API token, and the
 gateway forwards each member request with that token. Commands and statuses:
@@ -59,7 +63,7 @@ gateway forwards each member request with that token. Commands and statuses:
   documents migrate, and short table locks while the new migrations apply.
 - **14, Agents, Memories and Files reopen to members.** See "What members see" below.
 
-**Deploy order:**
+**Tenant migration steps:**
 
 1. Back up with `pg_dump -n agents_memory "<owner dsn>" > agents_memory.sql`, snapshot RAGFlow
    in the same window ([Backup and restore](operations.md#backup-and-restore)), and store
@@ -102,7 +106,25 @@ an owner deletes it. The API-token dialog and the agent page's "Embed into site"
 hidden, and provider settings, connectors and MCP servers stay closed (HTTP 403). Rebuild the
 RAGFlow web bundle (`Dockerfile.platform --target web`) so the navbar change is served.
 
-## Several datasets per workspace (Phase 11)
+### Shared RAGFlow tenant retired (P10-12)
+
+- **Migrate first.** Run `python -m extensions.memory.ragflow_tenants_cli status --json` and
+  upgrade only when `legacy` is `0`. From 0.3.0 a workspace whose RAGFlow tenant is not `active`
+  (a legacy binding, a migration in progress, or a scope rolled back with
+  `ragflow_tenants_cli rollback`) answers 503 `WORKSPACE_PREPARING` until it is migrated; the
+  service key never serves its documents again.
+- **The gateway holds no RAGFlow service key.** `docker-compose.platform.yml` no longer passes
+  `RAGFLOW_API_KEY` to the gateway; a native gateway ignores it. Keep `RAGFLOW_API_KEY` for the
+  platform, which uses it only for the hidden memory datasets.
+- **New required settings.** `python scripts/platform_deploy.py check` now fails when
+  `AM_RAGFLOW_TOKEN_KEYS`, `AM_RAGFLOW_TENANT_SALT`, `RAGFLOW_PROVISIONER_EMAIL` or
+  `RAGFLOW_PROVISIONER_PASSWORD` is empty.
+- **Health checks.** Gateway `/healthz` reports `token_keys` (instead of `ragflow_api_key`) as
+  failed when `AM_RAGFLOW_TOKEN_KEYS` is missing or does not parse; platform `/ready` answers 503
+  `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) without the key ring and salt. See
+  [platform deployment](platform-deployment.md).
+
+## Datasets (Phase 11)
 
 A workspace now holds its default document dataset plus named ones, managed by owners. What
 users see: [Datasets](workspaces-and-annotations.md#datasets).
@@ -111,7 +133,10 @@ users see: [Datasets](workspaces-and-annotations.md#datasets).
 [release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md#owner-answers-2026-11-19)):
 at most 20 document datasets per workspace (the default included); create, rename and delete
 are owner-only; names are stored in Postgres only, with no RAGFlow rename sync; there is no
-per-dataset retention override (retention and team purges cover every dataset).
+per-dataset retention override (the team's `document_retention_days` and team purges cover every
+dataset). `dataset_id` is an optional selector on the six document and annotation tools
+(`upload_document`, `parse_document`, `list_documents`, `search_documents`,
+`create_annotation`, `list_annotations`); omitted, list and search cover every visible dataset.
 
 **Pre-flight.** Migration `0017_workspace_datasets` adds generated `workspace_id` and
 `is_default` columns, name and creator columns to `agents_memory.scope_datasets`, and a key-shape
@@ -143,7 +168,7 @@ SELECT count(*) FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') >
 3. Run `extensions/memory/migrations/rollback/0017_workspace_datasets.down.sql` with the owner
    DSN. A renamed default dataset loses its name.
 
-## Row-level security (Phase 12)
+## Row-level security kill switch (Phase 12)
 
 Postgres now enforces workspace isolation for the application role (SECU-10): migrations
 `0018_rls_prepare` (inert policies, the checked context and definer lookups) and
@@ -159,8 +184,11 @@ Postgres now enforces workspace isolation for the application role (SECU-10): mi
   service applies 0018 and 0019 before the platform starts, with no re-provisioning.
 - The maintenance jobs (retention, projections, tenant reconcile and migration, acceptance
   cleanup) run over the owner DSN, which RLS does not bind.
-- Kill switch: `rollback/0019_rls_enable.down.sql` over the owner DSN turns RLS off without a
-  restart; `python -m extensions.memory.migrate` turns it back on.
+- Kill switch: run `extensions/memory/migrations/rollback/0019_rls_enable.down.sql` by hand
+  with `psql "$AGENTS_MEMORY_MIGRATE_DSN"` (the owner DSN) to turn RLS off without a restart;
+  `python -m extensions.memory.migrate` turns it back on. Both migrations apply forward only.
+- A missing workspace context shows up as empty results (or a 404), never as another
+  workspace's rows. A `500 INTERNAL_ERROR` with SQLSTATE `42501` in the log is a bug to report.
 - The acceptance preflight stops with exit 1 unless RLS binds `AGENTS_MEMORY_DSN` (no
   `BYPASSRLS`) and does not bind the owner DSN.
 
@@ -171,22 +199,26 @@ deploy this build, `python -m extensions.memory.migrate`, smoke. Details in the 
 pre-RLS build, run `rollback/0018_rls_prepare.down.sql`
 ([migrations README](../../extensions/memory/migrations/README.md#0018-rollback)).
 
-## 0.2 aliases removed (Phase 13)
+## Removed aliases (Phase 13)
 
 0.3.0 ends the one-release alias window of 0.2.x (decision D-10). Every old name now fails
 instead of printing a deprecation notice, so move scripts and client configs to the 0.2 names
 first; the full rename table is in [upgrading to 0.2.0](upgrading-to-0.2.md#old-names-keep-working-through-02x).
+Built from section 8 of the interface contract:
 
-- **HTTP (P13-1).** The 0.1 root routes (`/tenant`, `/login`, `/provision-key`, `/keys*`,
-  `/teams*`, `/invites*`, `/prompt-templates*`, `/agent`, `/a2a/*`, `/memory/tools*`) answer
-  404; use `/am/v1/...`. The gateway's `POST /workbench/session` and `POST /workbench/language`
-  answer 404; use `PUT`. Error bodies no longer carry `details.legacy_code`.
-- **MCP (P13-1).** The 12 retired tool names (`recall`, `recall_latest`, `list_my_memory`,
-  `corpus_upload`, `corpus_parse`, `corpus_documents`, `search_corpus`,
-  `list_accessible_workspaces`, `list_my_teams`, `what_have_we_ruled_out`, `provenance_for`,
-  `index_projection_stats`) are unknown tools. Any argument outside a tool's schema (`api_key`,
-  `key_alias`, `source`, `threshold`, a `dataset_id` outside the six document and annotation
-  tools) is `VALIDATION_ERROR`. The `DEPRECATED_NAME` and `IGNORED_ARGUMENT` warnings are gone.
+| Old | New | A 0.3.0 caller gets |
+|---|---|---|
+| Root routes `/login`, `/magic-link`, `/auth/password`, `/tenant`, `/provision-key`, `/keys*`, `/teams*`, `/invites*`, `/prompt-templates*`, `/agent`, `/a2a/*`, `/memory/tools*` (P13-1) | `/am/v1/...`: `/auth/session`, `GET /me`, `POST /keys`, `PATCH /teams/{team_id}/members/{user_id}`, `PUT .../retention`, `POST .../retention/runs`, the `*_prompt_template` tools, `POST /agent/messages`, `POST /a2a/peers/{id}/calls`, `/tools...` | 404, no `Deprecation` or `Link` header |
+| Gateway `POST /workbench/session`, `POST /workbench/language`; the directory in `GET /workbench/session` | `PUT` of the same paths; `GET /am/v1/workspaces` | 404 with no cookie; the session body has no directory |
+| Fields `tenant`, `tenant_id`, `team`, `sub`, `invitee_sub`, `display_name`, `response`, `recorded_memory_id` | `team_id`/`workspace_id`, `user_id`, `name`, `reply`, `memory_id` | only the root routes took them, and they answer 404 |
+| MCP tools `recall`, `recall_latest`, `list_my_memory`, `corpus_upload`, `corpus_parse`, `corpus_documents`, `search_corpus`, `list_accessible_workspaces`, `list_my_teams`, `what_have_we_ruled_out`, `provenance_for` | `recall_memory`, `list_memory_threads`, `upload_document`, `parse_document`, `list_documents`, `search_documents`, `list_workspaces`, `list_ruled_out`, `get_provenance` | unknown tool |
+| MCP `index_projection_stats` | `am admin index-stats` | unknown tool |
+| Arguments `api_key`, `key_alias`, `source`, `threshold`, `namespace`/`thread_id` on `forget`, `dataset_id` outside the six document and annotation tools | request identity, env or keyring; `source_ref`; `forget(memory_id)` | `VALIDATION_ERROR` with `details.field` |
+| `degraded: true` and `reason` in tool results | `warnings[]` | the flags are gone |
+| Codes `MEMORY_STORE_UNAVAILABLE`, `TEAM_NOT_FOUND`, `TEAM_KEY_NOT_ALLOWED`, `RATE_LIMIT_EXCEEDED` and `details.legacy_code` | `STORE_UNAVAILABLE`, `WORKSPACE_NOT_AVAILABLE`, `PINNED_KEY_NOT_ALLOWED`, `RATE_LIMITED` | only the new code; no `legacy_code` |
+| Warnings `DEPRECATED_NAME`, `IGNORED_ARGUMENT` | none | never emitted |
+| Old CLI spellings and Skill verbs (below) | the registry names | exit 2 with a usage line |
+
 - **CLI (P13-2).** The 0.1 commands exit 2 with a usage line:
 
   | Removed | Use |
@@ -211,11 +243,13 @@ first; the full rename table is in [upgrading to 0.2.0](upgrading-to-0.2.md#old-
   `AGENTS_MEMORY_API_KEY`), and `--dataset-id` exists only on the six document and annotation
   verbs.
 
-## Platform package moved to `extensions/platform` (Phase 13, P13-3)
+## Module path (Phase 13)
 
 The platform package (the :8009 API, the workspace gateway and A2A) moved from the old
 `langchain_agent` folder under `extensions/` to `extensions/platform/`. There is no
-compatibility shim, so update anything that names the old module path:
+compatibility shim or re-export (decision 20): the old dotted module path (ending in
+`.langchain_agent`) is now `extensions.platform`. Custom unit files, cron lines and imports that
+name the old path must change:
 
 - Start the platform with `python -m extensions.platform` (the `Dockerfile.platform` `CMD`,
   `scripts/start_all.sh` and `scripts/stop_all.sh` already do).

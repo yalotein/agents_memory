@@ -237,7 +237,7 @@ prefix to the platform.
 The 0.1.x root routes (`/tenant`, `/login`, `/auth/password`, `/magic-link`,
 `/provision-key`, `/keys*`, `/memory/tools*`, `/prompt-templates*` and the
 rest) were removed in 0.3.0 and answer 404; see
-[upgrading to 0.3.0](upgrading-to-0.3.md#02-aliases-removed-phase-13).
+[upgrading to 0.3.0](upgrading-to-0.3.md#removed-aliases-phase-13).
 There is no `/refresh`: a session lasts 8 hours, then the user signs in again.
 Team, invite, retention, agent-message and A2A routes are under `/am/v1` too.
 
