@@ -246,15 +246,19 @@ class TestDeleteMemory:
 
 @pytest.fixture
 def live_repo():
-    """A ``MemoryRepo`` on the QA database inside one rolled-back transaction."""
+    """A ``MemoryRepo`` on the QA database inside one rolled-back transaction, as the owner.
+
+    The throwaway team id has no membership rows, so am_app is refused under RLS (0019);
+    the member path under RLS is covered by test_rls_paths.py (same recipe as test_ragflow_migrate_live.py).
+    """
     import sqlalchemy as sa
 
-    from extensions.memory._repo_test_support import _APP_URL
+    from extensions.memory._repo_test_support import _OWNER_URL
     from extensions.memory.repo import MemoryRepo
 
-    if not _APP_URL:
-        pytest.skip("requires AGENTS_MEMORY_TEST_QA_DSN")
-    engine = sa.create_engine(_APP_URL, connect_args={"options": "-csearch_path=agents_memory"})
+    if not _OWNER_URL:
+        pytest.skip("requires AGENTS_MEMORY_MIGRATE_DSN")
+    engine = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"})
     conn = engine.connect()
     outer = conn.begin()
     try:
