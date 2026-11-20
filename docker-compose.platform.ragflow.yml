@@ -9,6 +9,10 @@ services:
     networks:
       - default
       - ragflow
+  retention:
+    networks:
+      - default
+      - ragflow
 networks:
   ragflow:
     external: true

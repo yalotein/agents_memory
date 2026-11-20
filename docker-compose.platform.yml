@@ -112,5 +112,23 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+  # Ops one-shot (profile "ops"): all-teams retention enforcement, run from cron via
+  # `python scripts/platform_deploy.py retention`; never started by `up`.
+  retention:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    profiles: ["ops"]
+    command: ["python", "-m", "extensions.memory.retention_job", "--by", "ops-retention"]
+    environment:
+      AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
+      RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
 volumes:
   platform_data:

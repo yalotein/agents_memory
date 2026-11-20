@@ -57,7 +57,7 @@ def initialize(root: Path = ROOT) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["init", "check", "up", "status", "down"])
+    parser.add_argument("action", choices=["init", "check", "up", "status", "down", "retention"])
     args = parser.parse_args()
     if args.action == "init":
         initialize()
@@ -76,7 +76,8 @@ def main() -> int:
         command += ["-f", str(ROOT / "docker-compose.platform.ragflow.yml")]
     actions = {"check": ["config", "--quiet"],
                "up": ["up", "-d", "--build", "--wait", "--wait-timeout", "180"],
-               "status": ["ps"], "down": ["down"]}
+               "status": ["ps"], "down": ["down"],
+               "retention": ["run", "--rm", "retention"]}
     return subprocess.run(command + actions[args.action], cwd=ROOT, check=False).returncode
 
 

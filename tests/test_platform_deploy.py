@@ -101,3 +101,19 @@ def test_platform_docker_context_ships_web_sources_not_build_output():
     assert not [r for r in rules if r.startswith("!ragflow/web/dist")]
     assert "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist" in (platform_deploy.ROOT / "Dockerfile.platform").read_text()
     assert (platform_deploy.ROOT / "ragflow" / "LICENSE").is_file()
+
+
+def test_retention_runs_the_profiled_service(tmp_path, monkeypatch):
+    (tmp_path / "secrets.env").write_text("QA_ONLY=true\n")
+    monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "retention"])
+    monkeypatch.delenv(PROJECT_NAME_ENV, raising=False)
+    observed = {}
+
+    def fake_run(command, cwd, check):
+        observed.update(command=command, cwd=cwd, check=check)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
+    assert platform_deploy.main() == 0
+    assert observed["command"][-3:] == ["run", "--rm", "retention"]
