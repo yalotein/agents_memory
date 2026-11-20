@@ -196,7 +196,7 @@ a firewall.
 ## First owner and team
 
 Sign-up is invite or operator only. After `up`, `python scripts/platform_deploy.py create-user
---email owner@example.com` runs `am admin users create` in the `platform` container and prints
+--email owner@example.com` runs `am admin users create --email <email>` in the `platform` container and prints
 a one-time set-password link (`#/password?token=`, valid 7 days) to the terminal only; nothing
 stores or logs it. A malformed email exits 2 before any Compose call. The owner signs in at
 `http://127.0.0.1:18081/workbench`, creates a team and adds members by email under "Manage
