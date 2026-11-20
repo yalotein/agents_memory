@@ -254,3 +254,60 @@ def test_render_ragflow_env_requires_passwords_and_never_overwrites(tmp_path):
     with pytest.raises(RuntimeError, match="ragflow/docker/.env exists"):
         render_ragflow_env(tmp_path)
     assert not (tmp_path / "elsewhere").exists()
+
+
+# --- P6-9 first owner --------------------------------------------------------
+
+
+def _fake_run_recorder(observed):
+    def fake_run(command, cwd, check):  # capture_output/stdout would raise TypeError: output stays on the terminal
+        observed.update(command=command, cwd=cwd, check=check)
+        return subprocess.CompletedProcess(command, 0)
+
+    return fake_run
+
+
+def test_create_user_runs_cli_in_container_without_shell_or_capture(tmp_path, monkeypatch):
+    (tmp_path / "secrets.env").write_text("QA_ONLY=true\n")
+    monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "create-user", "--email", "owner@example.com"])
+    monkeypatch.delenv(PROJECT_NAME_ENV, raising=False)
+    observed = {}
+    monkeypatch.setattr(platform_deploy.subprocess, "run", _fake_run_recorder(observed))
+    assert platform_deploy.main() == 0
+    assert observed["command"][:2] == ["docker", "compose"]
+    assert observed["command"][-9:] == ["exec", "-T", "platform", "am", "admin", "users",
+                                        "create", "--email", "owner@example.com"]
+
+
+@pytest.mark.parametrize("bad", ["", "a b", "x;rm", "no-at", "a@b@c", "@example.com", "x" * 250 + "@a.bc"])
+def test_create_user_rejects_bad_email(bad, tmp_path, monkeypatch):
+    (tmp_path / "secrets.env").write_text("QA_ONLY=true\n")
+    monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "create-user", "--email", bad])
+    observed = {}
+    monkeypatch.setattr(platform_deploy.subprocess, "run", _fake_run_recorder(observed))
+    with pytest.raises(SystemExit) as exc:
+        platform_deploy.main()
+    assert exc.value.code == 2 and observed == {}
+
+
+def test_create_user_needs_email_and_email_needs_create_user(monkeypatch):
+    for argv in (["create-user"], ["up", "--email", "owner@example.com"]):
+        monkeypatch.setattr(sys, "argv", ["platform_deploy.py", *argv])
+        with pytest.raises(SystemExit) as exc:
+            platform_deploy.main()
+        assert exc.value.code == 2
+
+
+@pytest.mark.parametrize("email", ["", "a b", "no-at", "a@b@c", "@x", "x@", " Owner@Example.COM ", "é@x.y",
+                                   "x" * 250 + "@a.bc"])
+def test_email_check_matches_accounts_normalize_email(email):
+    from extensions.memory import accounts
+
+    try:
+        accounts.normalize_email(email)
+        expected = True
+    except ValueError:
+        expected = False
+    assert platform_deploy.valid_email(email) is expected

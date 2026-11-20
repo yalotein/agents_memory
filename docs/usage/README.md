@@ -8,7 +8,7 @@ the relevant file here in the same change.
 
 | Topic | Doc | Audience |
 |---|---|---|
-| Platform foundation deployment and browser workbench (full release acceptance pending) | [platform-deployment.md](platform-deployment.md) | developers / operators |
+| Platform foundation deployment, first owner and team onboarding, and browser workbench (full release acceptance pending) | [platform-deployment.md](platform-deployment.md) | developers / operators |
 | RAGFlow Python SDK install, authentication, and cost boundaries | [`../../ragflow/sdk/python/README.md`](../../ragflow/sdk/python/README.md) | developers / Python integrators |
 | Dev setup, lint, test, ports | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) | developers |
 | A2A demo fleet (compose + scripted suite) — runnable today (README tier a) | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § A2A fleet | developers |

@@ -12,6 +12,7 @@ import re
 import secrets
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -41,6 +42,18 @@ def parse_env(text: str) -> dict[str, str]:
         if match:
             values[match[1]] = match[2].strip().strip("'\"")
     return values
+
+
+def valid_email(email: str) -> bool:
+    """The ``extensions.memory.accounts.normalize_email`` rules, stdlib-only so a fresh host can run this."""
+    value = unicodedata.normalize("NFC", email.strip().casefold())
+    local, at, domain = value.partition("@")
+    return bool(at and local and domain and "@" not in domain and len(value) <= 254)
+
+
+def create_user_command(email: str) -> list[str]:
+    """Compose argv suffix that creates an account and prints its one-time set-password link."""
+    return ["exec", "-T", "platform", "am", "admin", "users", "create", "--email", email]
 
 
 def compose_version() -> tuple[int, int, int] | None:
@@ -139,9 +152,11 @@ def render_ragflow_env(root: Path = ROOT) -> Path:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["init", "check", "up", "status", "down", "retention",
-                                           "ragflow-env"])
+                                           "ragflow-env", "create-user"])
     parser.add_argument("--native", action="store_true",
                         help="check: preflight a native (non-Compose) gateway; needs no secrets.env")
+    parser.add_argument("--email", metavar="ADDRESS",
+                        help="create-user: the account's email; prints its set-password link once")
     return parser
 
 
@@ -160,6 +175,10 @@ def main() -> int:
     args = parser.parse_args()
     if args.native and args.action != "check":
         parser.error("--native applies to check only")
+    if (args.action == "create-user") != (args.email is not None):
+        parser.error("--email is required by create-user and applies to it only")
+    if args.email is not None and not valid_email(args.email):
+        parser.error("--email: invalid email address")
     if args.action == "init":
         initialize()
         return 0
@@ -191,7 +210,9 @@ def main() -> int:
                "up": ["up", "-d", "--build", "--wait", "--wait-timeout", "180"],
                "status": ["ps"], "down": ["down"],
                "retention": ["run", "--rm", "retention"]}
-    return subprocess.run(command + actions[args.action], cwd=ROOT, check=False).returncode
+    suffix = create_user_command(args.email) if args.action == "create-user" else actions[args.action]
+    # stdout is inherited, never captured: the one-time link reaches the terminal only.
+    return subprocess.run(command + suffix, cwd=ROOT, check=False).returncode
 
 
 if __name__ == "__main__":

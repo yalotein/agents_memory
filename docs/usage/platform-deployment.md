@@ -193,6 +193,17 @@ AM_PLATFORM_RAGFLOW_MCP_URL=http://ragflow-cpu:9382/mcp
 stores (MySQL, MinIO, Elasticsearch, Redis) on every interface; set it only behind
 a firewall.
 
+## First owner and team
+
+Sign-up is invite or operator only. After `up`, `python scripts/platform_deploy.py create-user
+--email owner@example.com` runs `am admin users create` in the `platform` container and prints
+a one-time set-password link (`#/password?token=`, valid 7 days) to the terminal only; nothing
+stores or logs it. A malformed email exits 2 before any Compose call. The owner signs in at
+`http://127.0.0.1:18081/workbench`, creates a team and adds members by email under "Manage
+team". Without mail (`MAIL_BACKEND=none`) run `create-user` for a member before the add, or
+later `am accounts link <email> --purpose invite` in the `platform` container. README
+[tier (d)](../../README.md#d-team-workspace-in-the-browser) walks the whole path.
+
 ## HTTP API base: `/am/v1`
 
 The platform API lives under `/am/v1` (interface contract, section 6): identity
@@ -253,7 +264,7 @@ memory, not localStorage. JSON request size is bounded to 16 MiB, and the
 browser file chooser accepts at most 10 MiB.
 
 The Workbench is the workspace chooser: it lists workspaces, shows team members
-(owners add by account ID or remove) and creates teams. It has no tool console;
+(owners add by email or account ID, or remove) and creates teams. It has no tool console;
 task screens arrive in 0.2.0. Investigations, memory, corpus and annotations are
 used through MCP, the `am` CLI or the Skill.
 

@@ -121,8 +121,8 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 
 ## 🚀 快速开始
 
-当前仓库是一个**部分快照**：部分组件仍是设计稿。因此快速开始分为三个层级 ——
-两个今天即可完整运行，一个明确标注暂不可运行。完整的"真实 vs 设计"对照见
+当前仓库是一个**部分快照**：部分组件仍是设计稿。因此快速开始分为四个层级 ——
+三个今天即可运行，一个明确标注尚未通过发布验收。完整的"真实 vs 设计"对照见
 [`docs/architecture/component-status.md`](docs/architecture/component-status.md)。
 
 ### 前置要求
@@ -131,6 +131,7 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 - **层级 b：** Python ≥ 3.13 与 **Postgres 13+**
   （原生 Postgres、[Pigsty](https://pigsty.cc) 或作为普通 Postgres 使用的托管服务均可）
 - **层级 c：** 以上全部，外加部分 LangGraph RAG Agent；需要配置 RAGFlow 和模型凭据，尚未通过发布验收（见 component-status.md）
+- **层级 d：** Docker Compose ≥ 2.20 与 Python 3.13（主机无需 Node.js），外加一个运行中的 RAGFlow
 
 ### （a）A2A 演示舰队 —— 可完整运行
 
@@ -140,9 +141,11 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 git clone https://github.com/yalotein/agents_memory.git
 cd agents_memory
 pip install -e .[dev]                                 # 测试依赖
-docker compose -f docker-compose.test.yml up -d --build
+./scripts/gen_secrets.sh                              # 生成 git 忽略的 secrets.env（含舰队密钥）
+docker compose --env-file secrets.env -f docker-compose.test.yml up -d --build
+source scripts/secrets.sh                             # 导出套件使用的 A2A 密钥
 python tests/test_real_a2a.py                         # 端到端 A2A 套件
-docker compose -f docker-compose.test.yml down        # 清理
+docker compose --env-file secrets.env -f docker-compose.test.yml down   # 清理
 ```
 
 ### （b）记忆 + 证据链功能 —— 可运行 ⭐
@@ -199,6 +202,40 @@ am --profile local --as you keys create  # 创建个人 sk_am_ key；明文只�
 :8009 认证/编排器应用；它不会自行启动这两个服务。`bash scripts/stop_all.sh` 停止该
 应用进程。Workbench 通过工作空间网关衔接 agents-memory 登录、空间选择与原生 RAGFlow UI。演示覆盖团队空间、共享文档上传与解析、检索、带引用聊天、Search 和 Agent 检索。团队成员共享空间内的文档，聊天记录按 agents-memory 账号隔离。
 实现状态与缺口见：[`docs/architecture/component-status.md`](docs/architecture/component-status.md)。
+
+### （d）浏览器中的团队空间
+
+在 Docker Compose 中运行平台栈（API、Postgres 与 Workbench 网关），团队在 RAGFlow 中共享文档。
+镜像内构建 UI，主机无需 Node.js 工具链。详见：[首位所有者与团队（英文）](docs/usage/platform-deployment.md#first-owner-and-team)。
+
+#### 首位所有者与团队
+
+```bash
+git clone https://github.com/yalotein/agents_memory.git
+cd agents_memory
+./scripts/gen_secrets.sh                      # 从模板生成 git 忽略的 secrets.env
+python scripts/platform_deploy.py init        # 平台密码（不打印取值）
+```
+
+编辑 `secrets.env`：设置 `RAGFLOW_API_KEY` 和 RAGFlow 网络配置。Docker 中的 RAGFlow 见
+[Self-hosted RAGFlow in Docker](docs/usage/platform-deployment.md#self-hosted-ragflow-in-docker)；
+无需 SMTP 注册服务用户并生成密钥，见
+[RAGFlow 租户初始化](docs/usage/ragflow-live-tests.md#one-time-tenant-bootstrap-ragflow-rest-only-no-restarts)。
+
+```bash
+python scripts/platform_deploy.py check       # 预检；修复每一行 error
+python scripts/platform_deploy.py up
+python scripts/platform_deploy.py create-user --email owner@example.com
+```
+
+1. `create-user` 打印一次性的设置密码链接。打开它、设置密码，然后在
+   `http://127.0.0.1:18081/workbench` 登录。
+2. 点击“创建团队”。
+3. 打开“管理团队”，按邮箱添加 `bob@example.com`；Bob 会收到邀请邮件。若 `MAIL_BACKEND=none`，
+   在添加前运行 `python scripts/platform_deploy.py create-user --email bob@example.com`：
+   它打印 Bob 的链接，随后的添加会找到他的账号。
+4. “打开”团队空间，在其 RAGFlow 数据集中上传并解析文档，然后在 RAGFlow 聊天（Chats）中提问。
+   Bob 能看到同一个空间卡片和文档。
 
 ## 🧠 工作原理
 

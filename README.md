@@ -134,8 +134,8 @@ configured RAGFlow service identity for native RAGFlow operations.
 ## 🚀 Quick start
 
 This snapshot is a **partial checkout**: some components are design-only. The quick
-start is therefore three honest tiers — two fully runnable today, one clearly marked
-as not. Read [`docs/architecture/component-status.md`](docs/architecture/component-status.md)
+start is therefore four honest tiers — three runnable today, one clearly marked
+as not release-accepted. Read [`docs/architecture/component-status.md`](docs/architecture/component-status.md)
 for the full real-vs-design matrix.
 
 ### Prerequisites
@@ -145,6 +145,8 @@ for the full real-vs-design matrix.
   managed Postgres used as plain Postgres all work)
 - **Tier c:** everything above, plus the partial LangGraph RAG agent; requires configured
   RAGFlow and model credentials, and is not release-accepted yet (see component-status.md)
+- **Tier d:** Docker Compose ≥ 2.20 and Python 3.13 (no host Node.js), plus a running
+  RAGFlow
 
 ### (a) A2A demo fleet — fully runnable
 
@@ -154,9 +156,11 @@ Three demo agents + infra in Docker, driven end-to-end over HTTP:
 git clone https://github.com/yalotein/agents_memory.git
 cd agents_memory
 pip install -e .[dev]                                 # test dependencies
-docker compose -f docker-compose.test.yml up -d --build
+./scripts/gen_secrets.sh                              # git-ignored secrets.env with the fleet keys
+docker compose --env-file secrets.env -f docker-compose.test.yml up -d --build
+source scripts/secrets.sh                             # exports the A2A keys the suite sends
 python tests/test_real_a2a.py                         # end-to-end A2A suite
-docker compose -f docker-compose.test.yml down        # teardown
+docker compose --env-file secrets.env -f docker-compose.test.yml down   # teardown
 ```
 
 ### (b) Memory + provenance wedge — fully runnable ⭐
@@ -241,6 +245,41 @@ authorized workspace selection. The walkthrough demonstrates shared documents,
 retrieval, cited chat, Search, and native Agent retrieval. The optional agents-memory
 `/agent` endpoint is a separate model-orchestration path. Implementation overview:
 [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
+
+### (d) Team workspace in the browser
+
+The platform stack (API, Postgres and the Workbench gateway) in Docker Compose, with a
+team that shares documents in RAGFlow. The image builds the UI, so the host needs no
+Node.js toolchain. Details: [First owner and team](docs/usage/platform-deployment.md#first-owner-and-team).
+
+#### First owner and team
+
+```bash
+git clone https://github.com/yalotein/agents_memory.git
+cd agents_memory
+./scripts/gen_secrets.sh                      # git-ignored secrets.env from the template
+python scripts/platform_deploy.py init        # platform passwords (values never printed)
+```
+
+Edit `secrets.env`: set `RAGFLOW_API_KEY` and the RAGFlow network values. For a RAGFlow in
+Docker see [Self-hosted RAGFlow in Docker](docs/usage/platform-deployment.md#self-hosted-ragflow-in-docker);
+to register its service user and mint the key without SMTP see the
+[RAGFlow tenant bootstrap](docs/usage/ragflow-live-tests.md#one-time-tenant-bootstrap-ragflow-rest-only-no-restarts).
+
+```bash
+python scripts/platform_deploy.py check       # preflight; fix every error line
+python scripts/platform_deploy.py up
+python scripts/platform_deploy.py create-user --email owner@example.com
+```
+
+1. `create-user` prints a one-time set-password link. Open it, set a password, and sign in
+   at `http://127.0.0.1:18081/workbench`.
+2. Click "Create team".
+3. Open "Manage team" and add `bob@example.com` by email; Bob gets an invite mail. With
+   `MAIL_BACKEND=none`, run `python scripts/platform_deploy.py create-user --email bob@example.com`
+   before adding him: it prints his link, and the add then finds his account.
+4. "Open" the team workspace, upload and parse a document in its RAGFlow dataset, and ask
+   about it in RAGFlow Chats. Bob sees the same workspace card and documents.
 
 ## 🧠 How it works
 
