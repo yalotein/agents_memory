@@ -8,6 +8,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
+from extensions.memory._repo_test_support import as_owner
 from extensions.memory._server_test_support import (
     USER,
     _is_error,
@@ -229,13 +230,14 @@ def test_forget_owner_override_via_mcp_surfaces_and_audits(tools, conn):
     assert res["status"] == "forgotten"
     assert res.get("owner_override") is True
 
-    verbs = [
-        r.verb
-        for r in conn.execute(
-            sa.text("SELECT verb FROM agents_memory.investigation_events WHERE tenant = :t"),
-            {"t": team},
-        ).all()
-    ]
+    with as_owner(conn):  # seeds bypass RLS
+        verbs = [
+            r.verb
+            for r in conn.execute(
+                sa.text("SELECT verb FROM agents_memory.investigation_events WHERE tenant = :t"),
+                {"t": team},
+            ).all()
+        ]
     assert "memory_forgotten_owner_override" in verbs
 
 

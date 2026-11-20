@@ -120,11 +120,15 @@ def use_explicit_qa_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(scope="module")
 def engine() -> Any:
-    assert _APP_URL is not None
+    """The owner DSN: these tests seed, inspect and clean up committed rows past row-level
+    security; the routes under test connect as am_app through ``use_explicit_qa_dsn``."""
+    from extensions.memory._repo_test_support import _OWNER_URL
+
+    assert _APP_URL is not None and _OWNER_URL is not None
     import sqlalchemy as sa
 
     eng = sa.create_engine(
-        _APP_URL,
+        _OWNER_URL,
         future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )

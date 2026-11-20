@@ -46,6 +46,7 @@ app = _teams_api_support.app
 client = _teams_api_support.client
 team_key_client = _teams_api_support.team_key_client
 engine = _teams_api_support.engine
+owner_engine = _teams_api_support.owner_engine
 
 
 # --------------------------------------------------------------------------- #
@@ -101,7 +102,7 @@ def test_invalid_retention_window_rejected_before_db(client: TestClient):
 
 
 @requires_db
-def test_full_team_lifecycle_over_http(client: TestClient, engine: Any) -> None:
+def test_full_team_lifecycle_over_http(client: TestClient, owner_engine: Any) -> None:
     """create → invite → accept → role change → remove, asserting the shape
     of every success response."""
     team: str | None = None
@@ -144,19 +145,19 @@ def test_full_team_lifecycle_over_http(client: TestClient, engine: Any) -> None:
         assert resp.status_code == 204
     finally:
         if team is not None:
-            _unseed_team(engine, team)
+            _unseed_team(owner_engine, team)
 
 
 @requires_db
 def test_decline_over_http_writes_no_membership(
-    client: TestClient, engine: Any
+    client: TestClient, owner_engine: Any
 ) -> None:
     team: str | None = None
     import sqlalchemy as sa
 
     try:
         team = _unique_team()
-        _seed_team(engine, team, [(SUB_A, "owner")])
+        _seed_team(owner_engine, team, [(SUB_A, "owner")])
         resp = client.post(
             f"/am/v1/teams/{team}/invites",
             json={"user_id": SUB_B, "role": "member"},
@@ -168,7 +169,7 @@ def test_decline_over_http_writes_no_membership(
         assert resp.status_code == 200
         assert resp.json()["status"] == "declined"
 
-        with engine.connect() as conn:
+        with owner_engine.connect() as conn:
             membership = conn.execute(
                 sa.text(
                     "SELECT 1 FROM agents_memory.memberships "
@@ -179,11 +180,11 @@ def test_decline_over_http_writes_no_membership(
         assert membership is None
     finally:
         if team is not None:
-            _unseed_team(engine, team)
+            _unseed_team(owner_engine, team)
 
 
 @requires_db
-def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> None:
+def test_audit_rows_carry_http_actor_subs(client: TestClient, owner_engine: Any) -> None:
     """grant records the accepting invitee as actor; role_change and revoke
     record the acting owner — the GUC stamping lands through HTTP."""
     import sqlalchemy as sa
@@ -191,7 +192,7 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
     team: str | None = None
     try:
         team = _unique_team()
-        _seed_team(engine, team, [(SUB_A, "owner")])
+        _seed_team(owner_engine, team, [(SUB_A, "owner")])
         resp = client.post(
             f"/am/v1/teams/{team}/invites",
             json={"user_id": SUB_B, "role": "member"},
@@ -201,7 +202,7 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
         client.post(f"/am/v1/invites/{invite_id}/accept", headers=_headers(TOKEN_B))
 
         def events(action: str) -> list[Any]:
-            with engine.connect() as conn:
+            with owner_engine.connect() as conn:
                 return conn.execute(
                     sa.text(
                         "SELECT actor_sub, role, old_role "
@@ -218,7 +219,7 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
         assert grants[0].old_role is None
 
         # The membership itself names the inviter as its creator.
-        with engine.connect() as conn:
+        with owner_engine.connect() as conn:
             membership = conn.execute(
                 sa.text(
                     "SELECT created_by FROM agents_memory.memberships "
@@ -246,7 +247,7 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, engine: Any) -> No
         assert revokes[0].role == "owner"
     finally:
         if team is not None:
-            _unseed_team(engine, team)
+            _unseed_team(owner_engine, team)
 
 
 

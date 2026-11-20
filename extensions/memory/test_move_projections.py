@@ -18,7 +18,7 @@ from extensions.memory._repo_test_support import _scope, owner_seed, requires_db
 from extensions.memory.move_projections import main, move_projections
 from extensions.memory.repo import MemoryRepo
 
-pytestmark = requires_db
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]  # the mover runs over the owner DSN
 
 TEAM = "team_" + uuid.uuid4().hex
 TEAM2 = "team_" + uuid.uuid4().hex

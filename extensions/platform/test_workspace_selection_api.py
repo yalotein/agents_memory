@@ -17,6 +17,7 @@ import extensions.platform.app as app_module
 from extensions.auth.apikey import Identity
 from extensions.memory import accounts, db, keymint, prompt_templates, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import _OWNER_URL
 from extensions.memory.repo import MemoryRepo
 
 from ._teams_api_support import _unseed_team
@@ -35,8 +36,9 @@ requires_db = pytest.mark.skipif(_APP_URL is None, reason="requires explicit loo
 def seeded():
     """Bob owns ``team`` (with a team template); ``other`` is a team bob is not in."""
     engine = db.create_engine(_APP_URL, pool_pre_ping=True)
+    seeder = db.create_engine(_OWNER_URL, pool_pre_ping=True)  # seeds and cleanup bypass RLS
     bob, owner = f"sub-ws-bob-{uuid.uuid4().hex[:8]}", f"sub-ws-owner-{uuid.uuid4().hex[:8]}"
-    with engine.begin() as conn:
+    with seeder.begin() as conn:
         for sub in (bob, owner):
             accounts.ensure_pending(conn, sub)
         team = teams.create_team(conn, display_name="ws-select", created_by=bob)["tenant"]
@@ -53,15 +55,16 @@ def seeded():
                               template=template["template_id"])
     finally:
         mp.undo()
-        with engine.begin() as conn:
+        with seeder.begin() as conn:
             conn.execute(sa.text(f"DELETE FROM {db.SCHEMA}.prompt_templates WHERE tenant = ANY(:t)"),
                          {"t": [team, other]})
         for tenant in (team, other):
-            _unseed_team(engine, tenant)
-        with engine.begin() as conn:
+            _unseed_team(seeder, tenant)
+        with seeder.begin() as conn:
             conn.execute(sa.text(f"DELETE FROM {db.SCHEMA}.api_keys WHERE sub = ANY(:u)"), {"u": [bob, owner]})
             conn.execute(sa.text(f"DELETE FROM {db.SCHEMA}.accounts WHERE user_id = ANY(:u)"), {"u": [bob, owner]})
         engine.dispose()
+        seeder.dispose()
 
 
 @pytest.fixture

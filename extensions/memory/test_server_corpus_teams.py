@@ -23,7 +23,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
-from extensions.memory._repo_test_support import owner_seed, requires_db
+from extensions.memory._repo_test_support import as_owner, owner_seed, requires_db
 from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
@@ -296,34 +296,37 @@ def test_cross_team_dataset_isolation(team_tools, conn):
     resolves B's own dataset — team corpora are isolated like personal ones."""
     tools, stub = team_tools
     member_b = f"u_{uuid.uuid4().hex[:12]}"
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.teams (tenant, display_name, created_by)
-            VALUES (:t, :n, :c)
-            """
-        ),
-        {"t": OTHER_TEAM, "n": "Other Team", "c": member_b},
-    )
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)
-            VALUES (:t, :u, 'owner', :c)
-            """
-        ),
-        {"t": OTHER_TEAM, "u": member_b, "c": member_b},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.teams (tenant, display_name, created_by)
+                VALUES (:t, :n, :c)
+                """
+            ),
+            {"t": OTHER_TEAM, "n": "Other Team", "c": member_b},
+        )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)
+                VALUES (:t, :u, 'owner', :c)
+                """
+            ),
+            {"t": OTHER_TEAM, "u": member_b, "c": member_b},
+        )
     plaintext, key_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": key_hash, "t": OTHER_TEAM, "u": member_b},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": key_hash, "t": OTHER_TEAM, "u": member_b},
+        )
 
     res = tools["upload_document"](
         filename="n.txt", content="x", dataset_id=TEAM_DS, api_key=plaintext
@@ -342,16 +345,18 @@ def test_removed_member_team_key_corpus_call_is_not_found(team_tools, conn, team
     """Deleting the membership row kills the team key on the next corpus
     call too (T4): NOT_FOUND from resolution, the stub never touched."""
     tools, stub = team_tools
-    member = conn.execute(
-        sa.text("SELECT user_id FROM agents_memory.memberships WHERE tenant = :t"),
-        {"t": TEAM},
-    ).scalar_one()
-    conn.execute(
-        sa.text(
-            "DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"
-        ),
-        {"t": TEAM, "u": member},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        member = conn.execute(
+            sa.text("SELECT user_id FROM agents_memory.memberships WHERE tenant = :t"),
+            {"t": TEAM},
+        ).scalar_one()
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                "DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"
+            ),
+            {"t": TEAM, "u": member},
+        )
 
     res = tools["upload_document"](filename="n.txt", content="x", api_key=team_key)
     assert _is_error(res, "WORKSPACE_NOT_AVAILABLE"), res

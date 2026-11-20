@@ -9,7 +9,6 @@ from unittest.mock import Mock
 import pytest
 import sqlalchemy as sa
 from _auth_app_support import (
-    _APP_URL,
     _cleanup_retention_api_fixture,
     _EmptyRetentionIndex,
     _fake_repo_factory,
@@ -19,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import generate_key
 from extensions.memory import accounts, teams
+from extensions.memory._repo_test_support import _OWNER_URL
 
 app_module = importlib.import_module("extensions.platform.app")
 
@@ -33,8 +33,9 @@ def _closed(resp) -> dict:
 
 
 def _engine() -> sa.Engine:
+    """The owner DSN: seeds and cleanup bypass row-level security; the app connects as am_app."""
     return sa.create_engine(
-        _APP_URL,
+        _OWNER_URL,
         future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )

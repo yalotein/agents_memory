@@ -34,11 +34,11 @@ def platform(world: Any) -> SimpleNamespace:
 
 
 @pytest.fixture
-def removed_member_pinned_key(world: Any, engine: Any) -> str:
+def removed_member_pinned_key(world: Any) -> str:
     """A team key whose member was removed out of band (the key itself stays active)."""
     owner, member = world.client("mcp-owner"), world.client("mcp-member")
     team = world.team(owner, members=(member,))
-    with engine.begin() as conn:
+    with world.engine.begin() as conn:  # the owner: seeds bypass RLS
         key, _ = keymint.mint_key(conn, sub=member.user_id, tenant=team, user=member.user_id,
                                   tenant_origin="team")
         conn.execute(sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),

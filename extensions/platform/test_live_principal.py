@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 import extensions.platform.app as app_module
 from extensions.memory import accounts, db, keymint, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import _OWNER_URL
 from extensions.memory.repo import MemoryRepo
 
 from .test_teams_api import _unseed_team
@@ -79,7 +80,8 @@ requires_db = pytest.mark.skipif(
 def seeded():
     """Team (owner, alice, bob) with real keys; alice's membership deleted out of band."""
     engine = db.create_engine(_APP_URL, pool_pre_ping=True)
-    with engine.begin() as conn:
+    owner = db.create_engine(_OWNER_URL, pool_pre_ping=True)  # seeds and cleanup bypass RLS
+    with owner.begin() as conn:
         team = teams.create_team(conn, display_name="live-principal", created_by=OWNER)["tenant"]
         for sub in (ALICE, BOB):
             accounts.ensure_pending(conn, sub)  # members need an account (0014)
@@ -87,7 +89,7 @@ def seeded():
         alice_team, _ = keymint.mint_key(conn, sub=ALICE, tenant=team, user=ALICE, tenant_origin="team")
         alice_personal, _ = keymint.mint_key(conn, sub=ALICE, tenant=ALICE, user=ALICE)
         bob_team, _ = keymint.mint_key(conn, sub=BOB, tenant=team, user=BOB, tenant_origin="team")
-    with engine.begin() as conn:
+    with owner.begin() as conn:
         conn.execute(
             sa.text(f"DELETE FROM {db.SCHEMA}.memberships WHERE tenant = :t AND user_id = :u"),
             {"t": team, "u": ALICE},
@@ -103,12 +105,13 @@ def seeded():
         )
     finally:
         mp.undo()
-        _unseed_team(engine, team)
-        with engine.begin() as conn:
+        _unseed_team(owner, team)
+        with owner.begin() as conn:
             conn.execute(
                 sa.text(f"DELETE FROM {db.SCHEMA}.api_keys WHERE tenant = :t"), {"t": ALICE}
             )
         engine.dispose()
+        owner.dispose()
 
 
 def _bearer(key: str) -> dict[str, str]:

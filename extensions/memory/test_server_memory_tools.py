@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
+from extensions.memory._repo_test_support import as_owner
 from extensions.memory._server_test_support import (
     _is_error,
     _new_investigation_id,
@@ -145,15 +146,16 @@ def test_recall_tool_cross_scope_unions_and_isolates(tools, conn, api_key):
     }
 
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
     res = tools["recall_memory"](all_threads=True, api_key=other_plain)
     assert not _is_error(res)
     assert res["memories"] == []

@@ -34,7 +34,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
-from extensions.memory._repo_test_support import owner_seed, requires_db
+from extensions.memory._repo_test_support import as_owner, owner_seed, requires_db
 from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
@@ -280,15 +280,16 @@ def test_forget_cross_user_is_not_found_and_never_touches_index(
     remembered = _remember(tools, api_key, text="A's private memory")
 
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
 
     res = _forget(tools, other_plain, remembered["memory_id"])
 
@@ -416,15 +417,16 @@ def test_redact_quote_cross_user_is_not_found_and_never_touches_index(
     inv, prov = _record_provenance(tools, api_key)
 
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
 
     res = _redact(tools, other_plain, inv, prov["provenance_id"])
 

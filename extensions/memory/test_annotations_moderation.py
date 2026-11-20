@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import Identity
 from extensions.memory import annotations, prompt_templates
-from extensions.memory._repo_test_support import _team_scope, owner_seed
+from extensions.memory._repo_test_support import _team_scope, as_owner, in_context, owner_seed
 from extensions.memory._server_test_support import (
     _new_team_tenant,
     _seed_membership,
@@ -21,6 +21,9 @@ from extensions.memory._server_test_support import (
 )
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.repo import MemoryRepo
+
+_ann = in_context(annotations)  # product calls run in the caller's RLS context
+_pro = in_context(prompt_templates)  # product calls run in the caller's RLS context
 
 
 @pytest.fixture
@@ -42,7 +45,7 @@ def _member(team):
 
 
 def _create(conn, ident, visibility):
-    return annotations.create_annotation(
+    return _ann.create_annotation(
         conn, ident, dataset_id="ds", document_id="d", body="x", visibility=visibility
     )
 
@@ -69,7 +72,7 @@ def _not_found(fn, *args, **kwargs):
 @requires_db
 def test_owner_deletes_member_team_annotation_audited(conn, team):
     a = _create(conn, _member(team), "team")
-    r = annotations.delete_annotation(conn, _owner(team), annotation_id=a["annotation_id"])
+    r = _ann.delete_annotation(conn, _owner(team), annotation_id=a["annotation_id"])
     assert r == {
         "annotation_id": a["annotation_id"],
         "deleted": True,
@@ -82,16 +85,16 @@ def test_owner_deletes_member_team_annotation_audited(conn, team):
 @requires_db
 def test_owner_cannot_see_private_annotation(conn, team):
     a = _create(conn, _member(team), "private")
-    _not_found(annotations.delete_annotation, conn, _owner(team), annotation_id=a["annotation_id"])
+    _not_found(_ann.delete_annotation, conn, _owner(team), annotation_id=a["annotation_id"])
     assert _verbs(conn, team) == []
 
 
 @requires_db
 def test_delete_idempotent_already_deleted(conn, team):
     a = _create(conn, _member(team), "team")
-    first = annotations.delete_annotation(conn, _member(team), annotation_id=a["annotation_id"])
+    first = _ann.delete_annotation(conn, _member(team), annotation_id=a["annotation_id"])
     assert first["deleted"] is True and first["owner_override"] is False
-    again = annotations.delete_annotation(conn, _member(team), annotation_id=a["annotation_id"])
+    again = _ann.delete_annotation(conn, _member(team), annotation_id=a["annotation_id"])
     assert again == {
         "annotation_id": a["annotation_id"],
         "deleted": False,
@@ -100,58 +103,59 @@ def test_delete_idempotent_already_deleted(conn, team):
     }
     # A peer could see the team annotation, so the repeat is not NOT_FOUND.
     peer = Identity(team, "u_mod_p")
-    assert annotations.delete_annotation(conn, peer, annotation_id=a["annotation_id"])["already_deleted"]
+    assert _ann.delete_annotation(conn, peer, annotation_id=a["annotation_id"])["already_deleted"]
     assert _verbs(conn, team) == ["annotation_deleted"]
 
 
 @requires_db
 def test_deleted_private_annotation_stays_hidden_from_others(conn, team):
     a = _create(conn, _member(team), "private")
-    annotations.delete_annotation(conn, _member(team), annotation_id=a["annotation_id"])
-    _not_found(annotations.delete_annotation, conn, _owner(team), annotation_id=a["annotation_id"])
-    again = annotations.delete_annotation(conn, _member(team), annotation_id=a["annotation_id"])
+    _ann.delete_annotation(conn, _member(team), annotation_id=a["annotation_id"])
+    _not_found(_ann.delete_annotation, conn, _owner(team), annotation_id=a["annotation_id"])
+    again = _ann.delete_annotation(conn, _member(team), annotation_id=a["annotation_id"])
     assert again["already_deleted"] is True
 
 
 @requires_db
 def test_demoted_owner_is_refused(conn, team):
     a = _create(conn, _member(team), "team")
-    conn.execute(
-        sa.text(
-            "UPDATE agents_memory.memberships SET role = 'member' "
-            "WHERE tenant = :t AND user_id = 'u_mod_o'"
-        ),
-        {"t": team},
-    )
-    _not_found(annotations.delete_annotation, conn, _owner(team), annotation_id=a["annotation_id"])
-    listed = annotations.list_annotations(conn, _member(team), document_id="d")
+    with as_owner(conn):
+        conn.execute(
+            sa.text(
+                "UPDATE agents_memory.memberships SET role = 'member' "
+                "WHERE tenant = :t AND user_id = 'u_mod_o'"
+            ),
+            {"t": team},
+        )
+    _not_found(_ann.delete_annotation, conn, _owner(team), annotation_id=a["annotation_id"])
+    listed = _ann.list_annotations(conn, _member(team), document_id="d")
     assert [x["annotation_id"] for x in listed["annotations"]] == [a["annotation_id"]]
 
 
 @requires_db
 def test_template_owner_override_audited(conn, team):
-    t = prompt_templates.create_template(conn, _member(team), "Mine", "Use evidence.")
+    t = _pro.create_template(conn, _member(team), "Mine", "Use evidence.")
     tid = t["template_id"]
-    updated = prompt_templates.update_template(conn, _owner(team), tid, name="Mine", prompt="Cite.")
+    updated = _pro.update_template(conn, _owner(team), tid, name="Mine", prompt="Cite.")
     assert updated["prompt"] == "Cite."
-    r = prompt_templates.delete_template(conn, _owner(team), tid)
+    r = _pro.delete_template(conn, _owner(team), tid)
     assert r == {"template_id": tid, "deleted": True, "already_deleted": False, "owner_override": True}
     # One test transaction: created_at ties, so compare as a sorted list.
     assert sorted(_verbs(conn, team)) == [
         "prompt_template_deleted_owner_override",
         "prompt_template_updated_owner_override",
     ]
-    again = prompt_templates.delete_template(conn, _member(team), tid)
+    again = _pro.delete_template(conn, _member(team), tid)
     assert again == {"template_id": tid, "deleted": False, "already_deleted": True, "owner_override": False}
 
 
 @requires_db
 def test_personal_template_already_deleted_only_for_its_owner(conn):
     me, other = Identity("u_mod_solo", "u_mod_solo"), Identity("u_mod_x", "u_mod_x")
-    t = prompt_templates.create_template(conn, me, "Solo", "Prompt.")
-    assert prompt_templates.delete_template(conn, me, t["template_id"])["deleted"] is True
-    assert prompt_templates.delete_template(conn, me, t["template_id"])["already_deleted"] is True
-    _not_found(prompt_templates.delete_template, conn, other, t["template_id"])
+    t = _pro.create_template(conn, me, "Solo", "Prompt.")
+    assert _pro.delete_template(conn, me, t["template_id"])["deleted"] is True
+    assert _pro.delete_template(conn, me, t["template_id"])["already_deleted"] is True
+    _not_found(_pro.delete_template, conn, other, t["template_id"])
 
 
 @requires_db

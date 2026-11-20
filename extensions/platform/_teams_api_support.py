@@ -115,6 +115,20 @@ def engine() -> Any:
     eng.dispose()
 
 
+@pytest.fixture(scope="module")
+def owner_engine() -> Any:
+    """The owner DSN: committed seeds, checks and cleanup bypass row-level security."""
+    import sqlalchemy as sa
+
+    from extensions.memory._repo_test_support import _OWNER_URL
+
+    assert _OWNER_URL is not None
+    eng = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory",
+                                                     "connect_timeout": 5})
+    yield eng
+    eng.dispose()
+
+
 def _unique_team() -> str:
     return f"team_{uuid.uuid4().hex}"
 

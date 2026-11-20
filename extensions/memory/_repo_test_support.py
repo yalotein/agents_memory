@@ -19,6 +19,7 @@ from typing import TypeVar
 import pytest
 import sqlalchemy as sa
 
+from extensions.memory import rls
 from extensions.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory.recall import SalientSlice, select_salient
 from extensions.memory.repo import Scope
@@ -68,6 +69,23 @@ def owner_seed(fn: Callable[..., T]) -> Callable[..., T]:
             return fn(conn, *args, **kwargs)
 
     return run
+
+
+class in_context:
+    """``in_context(module).fn(conn, ident, ...)`` runs ``fn`` in ``ident``'s checked RLS context,
+    as the routes do (migration 0019); for product functions that take the caller's connection."""
+
+    def __init__(self, module) -> None:
+        self._module = module
+
+    def __getattr__(self, name: str) -> Callable:
+        fn = getattr(self._module, name)
+
+        def run(conn: sa.Connection, ident, *args, **kwargs):
+            with rls.context(conn, tenant=ident.tenant, user=ident.user):
+                return fn(conn, ident, *args, **kwargs)
+
+        return run
 
 
 def set_rls_tables(conn: sa.Connection, *, enabled: bool) -> list[str]:

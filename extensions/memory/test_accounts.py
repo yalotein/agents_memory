@@ -8,8 +8,8 @@ from __future__ import annotations
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import accounts, keymint
-from extensions.memory._repo_test_support import requires_db
+from extensions.memory import accounts, keymint, rls
+from extensions.memory._repo_test_support import owner_seed, requires_db
 
 PW = "pw-0123456789"
 
@@ -84,9 +84,12 @@ def test_unknown_pending_and_wrong_password_are_one_error(conn):
 def test_disable_revokes_sessions_and_keys(conn):
     u = accounts.create_account(conn, email="d@example.com", password=PW)
     tok = accounts.login(conn, "d@example.com", PW)["access_token"]
-    _, key = keymint.mint_key(conn, sub=u["user_id"], tenant=u["user_id"], user=u["user_id"])
-    assert accounts.disable(conn, u["user_id"]) == {"user_id": u["user_id"], "sessions_revoked": 1, "keys_revoked": 1}
-    assert accounts.verify_session(conn, tok) is None and _key(conn, key) == ("revoked", "account_disabled")
+    with rls.context(conn, tenant=u["user_id"], user=u["user_id"]):  # the caller's context, as the routes set it
+        _, key = keymint.mint_key(conn, sub=u["user_id"], tenant=u["user_id"], user=u["user_id"])
+    with rls.context(conn, tenant=None, user=u["user_id"]):  # what `am admin users disable` sets
+        assert accounts.disable(conn, u["user_id"]) == {"user_id": u["user_id"], "sessions_revoked": 1,
+                                                        "keys_revoked": 1}
+    assert accounts.verify_session(conn, tok) is None and owner_seed(_key)(conn, key) == ("revoked", "account_disabled")
     with pytest.raises(accounts.AccountDisabled):
         accounts.authenticate(conn, "d@example.com", PW)
     assert accounts.exists(conn, u["user_id"]) is False

@@ -35,6 +35,7 @@ def migrate_engine():
 def migrate_conn(migrate_engine):
     connection = migrate_engine.connect()
     transaction = connection.begin()
+    connection.exec_driver_sql(DOWN_0019.read_text())  # the 0018 state: RLS off (no-op before 0019)
     try:
         yield connection
     finally:
@@ -142,10 +143,6 @@ def test_reapply_is_noop(migrate_conn):
 
 
 def test_rollback_then_reapply(migrate_conn):
-    applied_0019 = migrate_conn.execute(sa.text(
-        "SELECT 1 FROM agents_memory.schema_migrations WHERE filename = '0019_rls_enable.sql'")).first()
-    if applied_0019:
-        migrate_conn.exec_driver_sql(DOWN_0019.read_text())
     migrate_conn.exec_driver_sql(DOWN.read_text())
     assert migrate_conn.execute(sa.text("SELECT to_regprocedure('agents_memory.am_key_lookup(text)')")).scalar() is None
     assert migrate_conn.execute(sa.text(

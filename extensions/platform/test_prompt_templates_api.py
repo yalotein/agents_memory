@@ -20,6 +20,7 @@ from extensions.auth.principal import Principal
 from extensions.memory import cli as memory_cli
 from extensions.memory import prompt_templates, rls
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import _OWNER_URL
 from extensions.memory.recall_llm import LLMConfig
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.scopes import scope_for
@@ -272,7 +273,8 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
     user_id = "prompt-cli-" + uuid.uuid4().hex
     plaintext, key_hash = generate_key()
     engine = sa.create_engine(_APP_URL)
-    with engine.begin() as conn:
+    owner = sa.create_engine(_OWNER_URL)  # the key seed and cleanup bypass RLS
+    with owner.begin() as conn:
         conn.execute(
             sa.text(
                 "INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status) "
@@ -335,14 +337,15 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
         server.should_exit = True
         thread.join(timeout=5)
         if template_id:
-            with engine.begin() as conn:
+            with owner.begin() as conn:
                 conn.execute(
                     sa.text("DELETE FROM agents_memory.prompt_templates WHERE id=:id"),
                     {"id": template_id},
                 )
-        with engine.begin() as conn:
+        with owner.begin() as conn:
             conn.execute(
                 sa.text("DELETE FROM agents_memory.api_keys WHERE key_hash=:hash"),
                 {"hash": key_hash},
             )
         engine.dispose()
+        owner.dispose()

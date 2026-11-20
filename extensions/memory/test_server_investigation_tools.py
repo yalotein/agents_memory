@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
+from extensions.memory._repo_test_support import as_owner
 from extensions.memory._server_test_support import (
     TENANT,
     USER,
@@ -89,10 +90,11 @@ def test_record_claim_provenance_passes_source_title_and_metadata(tools, api_key
         api_key=api_key,
     )
     assert not _is_error(res)
-    row = conn.execute(
-        sa.text("SELECT title, metadata FROM agents_memory.sources WHERE id = :id"),
-        {"id": res["source_id"]},
-    ).first()
+    with as_owner(conn):  # seeds bypass RLS
+        row = conn.execute(
+            sa.text("SELECT title, metadata FROM agents_memory.sources WHERE id = :id"),
+            {"id": res["source_id"]},
+        ).first()
     assert row.title == "Flange patent"
     assert dict(row.metadata) == {"kind": "patent"}
 
@@ -236,15 +238,16 @@ def test_redact_quote_cross_user_is_not_found(tools, conn, api_key):
     )["provenance_id"]
 
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
 
     res = tools["redact_quote"](investigation_id=inv, provenance_id=pid, api_key=other_plain)
     assert _is_error(res, "NOT_FOUND")

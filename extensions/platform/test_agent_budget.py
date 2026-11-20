@@ -6,7 +6,6 @@ Real QA Postgres (rolled back); RAGFlow is reached at a real closed port.
 from __future__ import annotations
 
 import time
-import uuid
 
 import pytest
 import sqlalchemy as sa
@@ -52,9 +51,11 @@ def test_llm_reply_recovered_by_exact_prefix():
 
 @pytest.fixture
 def conn():
-    engine = sa.create_engine(_support._APP_URL, connect_args={"options": "-csearch_path=agents_memory"})
+    """An owner transaction switched to am_app (row-level security applies), rolled back."""
+    engine = sa.create_engine(_support._OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"})
     connection = engine.connect()
     trans = connection.begin()
+    connection.execute(sa.text("SET LOCAL ROLE am_app"))
     try:
         yield connection
     finally:
@@ -69,11 +70,12 @@ def repo(conn):
 
 
 @pytest.fixture
-def team_principal():
-    team = f"team_{uuid.uuid4().hex}"
+def team_principal(conn):
+    team = _support._seed_team(conn, {"sub-budget": "owner"})  # a real member: the context gate admits it
     return Principal(principal_id="sub-budget", tenant_id=team, user_id="sub-budget", auth_method="api_key")
 
 
+@_support.owner_seed
 def _memory_count(conn, principal) -> int:
     return conn.execute(sa.text("SELECT count(*) FROM agents_memory.memories WHERE tenant = :t"),
                         {"t": principal.tenant_id}).scalar()
@@ -114,14 +116,16 @@ def test_llm_mode_replay_returns_stored_reply_without_model_call(repo, team_prin
 def test_llm_mode_ragflow_down_is_warning(conn, team_principal, free_port):
     index = RagflowIndex(api_key="closed-port", base_url=f"http://127.0.0.1:{free_port}")
     down = MemoryRepo.bound(conn, index=index)
-    down.bind_dataset(team_principal.tenant_id, "ds-behind-closed-port")  # resolution succeeds, retrieval fails
+    with _support.as_owner(conn):  # seeds bypass RLS
+        down.bind_dataset(team_principal.tenant_id, "ds-behind-closed-port")  # resolution succeeds, retrieval fails
     # P10-12: documents are served only from the workspace's own active tenant (same closed port).
     vault = TokenVault({"k1": b"k" * 32}, "k1")
     index.attach_tenants(RagflowTenants(down, admin=None, vault=vault, salt=b"s", api_url=index._base_url, profile=None))
     scope = team_principal.tenant_id
-    conn.execute(sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
-                         " VALUES (:s, :e, :t, 'active')"),
-                 {"s": scope, "e": tenant_email(scope, b"s"), "t": vault.seal(scope, "tok")})
+    with _support.as_owner(conn):
+        conn.execute(sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
+                             " VALUES (:s, :e, :t, 'active')"),
+                     {"s": scope, "e": tenant_email(scope, b"s"), "t": vault.seal(scope, "tok")})
     out = g.run_graph_step(team_principal, "t3", "q", down, reply=lambda m, mem, corpus: "memory only answer")
     assert out["corpus"] == [] and [w["code"] for w in out["warnings"]] == ["RAGFLOW_UNAVAILABLE"]
     assert out["response"] == "memory only answer" and out["usage"]["model_calls"] == 0

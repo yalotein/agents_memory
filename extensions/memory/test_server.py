@@ -37,6 +37,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import Identity, generate_key
 from extensions.memory import server as server_mod
+from extensions.memory._repo_test_support import as_owner
 from extensions.memory._server_test_support import (
     TENANT,
     USER,
@@ -295,15 +296,16 @@ def test_cross_user_isolation_via_distinct_keys(tools, conn, api_key):
     # Mint a second key for a DIFFERENT self-consistent identity (rolled back):
     # the 0005 trigger forbids tenant != user keys, so B is its own tenant.
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
 
     # Same investigation_id, but the other user's key -> ownership-404, not A's data.
     res = tools["recall_investigation"](investigation_id=inv, api_key=other_plain)
@@ -320,15 +322,16 @@ def test_list_investigations_cross_user_isolation(tools, conn, api_key):
     )
 
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
 
     # A sees their own investigation...
     res = tools["list_investigations"](api_key=api_key)

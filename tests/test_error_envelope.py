@@ -96,6 +96,7 @@ import sqlalchemy as sa
 
 from extensions.memory import accounts, keymint
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import _OWNER_URL
 
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
@@ -112,7 +113,7 @@ def client(monkeypatch):
 
 @pytest.fixture
 def account():
-    engine = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
+    engine = sa.create_engine(_OWNER_URL, connect_args={"connect_timeout": 5})  # seeds bypass RLS
     with engine.begin() as conn:
         email = f"envelope-{_uuid.uuid4().hex[:10]}@example.com"
         user = accounts.create_account(conn, email=email, password="pw-0123456789")
