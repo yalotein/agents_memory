@@ -71,6 +71,7 @@ from extensions.memory.repo import MemoryRepo
 from . import orchestrator  # noqa: F401 - tests patch app.orchestrator
 from .auth import live_principal
 from .error_handlers import add_error_handlers
+from .mcp_http import McpHttpTransport
 
 logger = logging.getLogger("langchain_agent.app")
 
@@ -151,9 +152,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     caches are popped (not just disposed) so a later ``create_app()`` /
     TestClient in the same process rebuilds them cleanly. Disposal is
     idempotent — the repo is built over the shared engine, so whichever
-    disposes first wins and the second is a no-op.
+    disposes first wins and the second is a no-op. The remote MCP transport
+    (``/am/v1/mcp/``) serves only while the lifespan is entered.
     """
-    yield
+    async with app.state.mcp_http.running():
+        yield
     repo = vars(_memory_repo).pop("_repo", None)
     if repo is not None:
         repo.dispose()
@@ -233,6 +236,9 @@ def create_app() -> FastAPI:
     from extensions.memory.web_api import create_assets_router
 
     app.include_router(create_assets_router())
+    # Remote MCP over bearer-authenticated streamable HTTP; mounted before any catch-all route.
+    app.state.mcp_http = McpHttpTransport()
+    app.mount("/am/v1/mcp", app.state.mcp_http)
 
     @app.get("/health")
     def health() -> dict:

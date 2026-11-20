@@ -215,6 +215,34 @@ rel="successor-version"`, keeps its old status code and adds its old fields.
 There is no `/refresh`: a session lasts 8 hours, then the user signs in again.
 Team, invite, agent and A2A routes are still at the root in this candidate.
 
+## Connect an agent
+
+The platform serves the memory MCP tools over streamable HTTP at `/am/v1/mcp/`
+(stateless JSON responses; the trailing slash matters). Teammates connect with
+only a personal or pinned key and need no DSN or RAGFlow key:
+
+```bash
+claude mcp add --transport http agents-memory https://<platform-host>/am/v1/mcp/ \
+  --header "Authorization: Bearer $AGENTS_MEMORY_API_KEY"
+```
+
+Every request needs `Authorization: Bearer <personal-key>` (or a pinned key or
+`ams_` session token); cookies are ignored and the gateway never injects the
+Workbench session into this path. A missing bearer is `401 UNAUTHORIZED` with
+`WWW-Authenticate: Bearer`; a removed member's pinned key gets the same `404
+WORKSPACE_NOT_AVAILABLE` as `/am/v1/me`. Tool calls run as the bearer, and a
+credential sent as a tool argument is stripped with an `IGNORED_ARGUMENT`
+warning. Without a configured store the endpoint answers `503
+STORE_UNAVAILABLE`. A quick check (26 tools):
+
+```bash
+curl -s http://127.0.0.1:8009/am/v1/mcp/ -H "Authorization: Bearer $AM_KEY" \
+  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | jq '.result.tools|length'
+```
+
+Single-user local work keeps the stdio server (`am mcp serve`).
+
 ## Workbench
 
 The platform serves `/workbench`, with personal/team API-key authentication.
