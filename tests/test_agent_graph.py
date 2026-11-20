@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from extensions.custom_services.langchain_agent.agent_graph import AgentUnavailable, run_graph_step
+from extensions.platform.agent_graph import AgentUnavailable, run_graph_step
 
 
 class Repo:
@@ -93,7 +93,7 @@ def test_graph_rejects_citation_to_missing_corpus_passage():
 
 
 def test_degraded_corpus_retrieval_is_a_warning_and_a_memory_only_answer(monkeypatch):
-    from extensions.custom_services.langchain_agent import agent_graph
+    from extensions.platform import agent_graph
 
     repo = Repo()
     repo.search_corpus = lambda *args, **kwargs: {
@@ -111,8 +111,8 @@ def test_degraded_corpus_retrieval_is_a_warning_and_a_memory_only_answer(monkeyp
 
 
 def test_http_agent_repo_receives_environment_configured_ragflow_index(monkeypatch):
-    from extensions.custom_services.langchain_agent import app
     from extensions.memory.ragflow_index import RagflowIndex
+    from extensions.platform import app
 
     index = object()
     monkeypatch.delattr(app._memory_repo, "_repo", raising=False)
@@ -125,8 +125,8 @@ def test_http_agent_repo_receives_environment_configured_ragflow_index(monkeypat
 
 
 def test_model_reply_sends_bounded_memory_and_corpus_evidence(monkeypatch):
-    from extensions.custom_services.langchain_agent import agent_graph
     from extensions.memory.recall_llm import LLMConfig
+    from extensions.platform import agent_graph
 
     calls = []
 
@@ -186,8 +186,8 @@ def test_model_reply_sends_bounded_memory_and_corpus_evidence(monkeypatch):
 def test_model_can_call_tenant_bound_ragflow_retrieval_and_cite_new_result(monkeypatch):
     import json
 
-    from extensions.custom_services.langchain_agent import agent_graph
     from extensions.memory.recall_llm import LLMConfig
+    from extensions.platform import agent_graph
 
     calls = []
 
@@ -292,8 +292,8 @@ def test_model_can_call_tenant_bound_ragflow_retrieval_and_cite_new_result(monke
     ],
 )
 def test_model_rejects_malformed_tool_call_responses(monkeypatch, payload, error):
-    from extensions.custom_services.langchain_agent import agent_graph
     from extensions.memory.recall_llm import LLMConfig
+    from extensions.platform import agent_graph
 
     class Response:
         def raise_for_status(self):
@@ -328,8 +328,8 @@ def test_model_rejects_malformed_tool_call_responses(monkeypatch, payload, error
 
 
 def test_model_rejects_ragflow_result_without_dataset_identity(monkeypatch):
-    from extensions.custom_services.langchain_agent import agent_graph
     from extensions.memory.recall_llm import LLMConfig
+    from extensions.platform import agent_graph
 
     class Response:
         def raise_for_status(self):
@@ -392,7 +392,7 @@ def test_model_rejects_ragflow_result_without_dataset_identity(monkeypatch):
 
 
 def test_graph_binds_tool_retrieval_to_the_workspace_index(monkeypatch):
-    from extensions.custom_services.langchain_agent import agent_graph
+    from extensions.platform import agent_graph
 
     repo = Repo()
     captured = {}

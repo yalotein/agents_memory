@@ -18,13 +18,13 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.custom_services.langchain_agent.gateway import app as gateway_app
-from extensions.custom_services.langchain_agent.gateway.sessions import PgSessionStore
 from extensions.memory import _repo_test_support as _support
 from extensions.memory._dsn import APP_DSN_ENV
 from extensions.memory.db import create_engine
 from extensions.memory.ragflow_tenants import tenant_email
 from extensions.memory.token_vault import TokenVault
+from extensions.platform.gateway import app as gateway_app
+from extensions.platform.gateway.sessions import PgSessionStore
 
 ACCOUNT_ID = "u_a"
 CHAT_MARKER = f"[agents-memory-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"

@@ -6,7 +6,7 @@ recalls it — through the real app (``create_app()`` + ``TestClient``), the M4
 principal seam, and the real :class:`~extensions.memory.repo.MemoryRepo` /
 Postgres store. No mocks on the memory path; auth is the real app seam with
 the native session lookup monkeypatched (same technique as
-``extensions/custom_services/langchain_agent/test_provision_key.py``).
+``extensions/platform/test_provision_key.py``).
 
 Runs FOR REAL when ``AGENTS_MEMORY_DSN`` is set (the CI ``memory-gates`` job's
 provisioned Postgres; locally, point it at a throwaway database — never the
@@ -76,9 +76,9 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Exercise real auth/HTTP/PG path with only the provider network seams replaced."""
-    from extensions.custom_services.langchain_agent import agent_graph
     from extensions.memory.ragflow_index import RagflowIndex
     from extensions.memory.recall_llm import LLMConfig
+    from extensions.platform import agent_graph
 
     tenant = f"sub-agent-rag-{uuid.uuid4().hex[:10]}"
     thread_id = str(uuid.uuid4())
@@ -239,8 +239,8 @@ def test_llm_agent_failures_return_503_without_persisting_false_success(
     expected_detail: str,
 ) -> None:
     """W29: provider/empty/citation failures stay errors and write no episode."""
-    from extensions.custom_services.langchain_agent import agent_graph
     from extensions.memory.ragflow_index import RagflowIndex
+    from extensions.platform import agent_graph
 
     tenant = f"sub-agent-failure-{uuid.uuid4().hex[:10]}"
     thread_id = str(uuid.uuid4())
@@ -376,8 +376,8 @@ def _principal(tenant: str):
 @pytest.fixture()
 def llm_tool_call_once(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """A fake model: one ``ragflow_retrieval`` call, then an answer citing the new passage."""
-    from extensions.custom_services.langchain_agent import agent_graph
     from extensions.memory.recall_llm import LLMConfig
+    from extensions.platform import agent_graph
 
     requests: list[dict[str, Any]] = []
 
@@ -415,7 +415,7 @@ def llm_tool_call_once(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def test_tool_retrieval_uses_workspace_search(llm_tool_call_once) -> None:
-    from extensions.custom_services.langchain_agent.agent_graph import run_graph_step
+    from extensions.platform.agent_graph import run_graph_step
 
     calls: list[tuple[str, str, int]] = []
     repo = StubRepo(lambda t, q, top_k=5: calls.append((t, q, top_k)) or (
@@ -427,7 +427,7 @@ def test_tool_retrieval_uses_workspace_search(llm_tool_call_once) -> None:
 
 
 def test_degraded_retrieval_is_a_warning_not_a_failure(llm_tool_call_once) -> None:
-    from extensions.custom_services.langchain_agent.agent_graph import run_graph_step
+    from extensions.platform.agent_graph import run_graph_step
 
     repo = StubRepo(lambda t, q, top_k=5: {
         "degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": []})
@@ -441,7 +441,7 @@ def test_ragflow_mcp_module_is_gone() -> None:
     import importlib.util
     from pathlib import Path
 
-    from extensions.custom_services.langchain_agent import error_handlers
+    from extensions.platform import error_handlers
 
-    assert importlib.util.find_spec("extensions.custom_services.langchain_agent.ragflow_mcp") is None
+    assert importlib.util.find_spec("extensions.platform.ragflow_mcp") is None
     assert "ragflow_mcp" not in Path(error_handlers.__file__).read_text()

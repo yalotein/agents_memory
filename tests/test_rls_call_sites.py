@@ -15,7 +15,7 @@ ALLOW = {  # owner DSN (P12-5), the exempt gateway_sessions table, or the helper
     "extensions/memory/retention_job.py", "extensions/memory/move_projections.py",
     "extensions/memory/ragflow_tenants_cli.py", "extensions/memory/ragflow_migrate.py",
     "extensions/memory/ragflow_migrate_chats.py",
-    "extensions/custom_services/langchain_agent/gateway/sessions.py",
+    "extensions/platform/gateway/sessions.py",
 }
 
 

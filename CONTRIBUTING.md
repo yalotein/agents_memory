@@ -84,7 +84,7 @@ export AGENTS_MEMORY_MIGRATE_DSN=postgresql://am_migrate:ci_am_migrate_pw@127.0.
 export AGENTS_MEMORY_DSN=postgresql://am_app:ci_am_app_pw@127.0.0.1:55432/agents_memory_qa
 export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN AGENTS_MEMORY_REQUIRE_DB=1
 PATH="$WT/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                 # memory-gates step 1
-$PY -m pytest -q -m 'not e2e and not ragflow' tests extensions/custom_services/langchain_agent extensions/testing
+$PY -m pytest -q -m 'not e2e and not ragflow' tests extensions/platform extensions/testing
 $PY -m pytest -q -m e2e
 env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN -u AGENTS_MEMORY_REQUIRE_DB sh -c '
   .venv/bin/ruff check . && .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&

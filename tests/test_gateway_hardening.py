@@ -118,8 +118,8 @@ async def test_unreachable_platform_is_store_unavailable(free_port):
 
     import httpx
 
-    from extensions.custom_services.langchain_agent.gateway.sessions import platform_json
     from extensions.memory.errors import MemoryError, MemoryErrorCode
+    from extensions.platform.gateway.sessions import platform_json
 
     async with httpx.AsyncClient() as client:
         state = SimpleNamespace(client=client, platform=f"http://127.0.0.1:{free_port}")

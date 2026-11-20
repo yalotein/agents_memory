@@ -87,7 +87,7 @@ def _parse_all(ctx: Ctx, platform: str, key: str, team: str, doc_ids: list[str])
 
 def _viewer_outsider(ctx: Ctx, urls: Mapping[str, str], keys: Mapping[str, str], team: str, doc_id: str) -> None:
     """The viewer's three doors stay shut to a non-member: the tool RPC, create, and the gateway preview."""
-    from extensions.custom_services.langchain_agent.gateway.sessions import WORKSPACE_COOKIE
+    from extensions.platform.gateway.sessions import WORKSPACE_COOKIE
 
     platform, gateway, outsider = urls["platform"], urls["gateway"], keys["outsider"]
     args = {"workspace_id": team, "document_id": doc_id}

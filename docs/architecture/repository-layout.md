@@ -26,7 +26,7 @@ agents_memory/
 │   │                         repo + migrations, `am` CLI, teams / retention / corpus verbs
 │   ├── auth/                 shared sk_am_ API-key seam (apikey.py, principal.py)
 │   ├── claude-code-skills/   memory/ skill (SKILL.md + MCP-stdio client)
-│   ├── custom_services/langchain_agent/    the :8009 FastAPI app: auth seam + /agent slice + hardening
+│   ├── platform/             the :8009 FastAPI app: auth seam + /agent slice + hardening
 │   └── testing/              demo_agent/ (FastAPI reference A2A agent), a2a_skills_contract.py, test fleet
 │
 ├── scripts/                  ✅ ops: start_all/stop_all, gen_secrets.sh + secrets.sh, seed_demo_data.py,
@@ -77,7 +77,7 @@ local checkout:
   `[tool.ruff.lint] select` enumerates that release's default rule set explicitly so upgrades
   become a deliberate, reviewed diff. `ragflow/` is excluded from both ruff and pytest.
 - **Tests**: `.venv/bin/python -m pytest` — configured `testpaths` are `tests`,
-  `extensions/testing`, `extensions/custom_services/langchain_agent`; `asyncio_mode = "auto"`;
+  `extensions/testing`, `extensions/platform`; `asyncio_mode = "auto"`;
   the unit-only selection is `-m "not e2e"` (the `e2e` marker requires a live fleet/network).
   CI also ratchets coverage over `extensions/` (`--cov-fail-under=27`).
 - **Node**: The vendored RAGFlow frontend in `ragflow/web/` uses **pnpm** and React/UmiJS.
@@ -101,9 +101,9 @@ agent HTTP front door runs on **8009**.
 | RAGFlow MCP server (`/mcp/`) | **9382** | `ragflow/mcp/server/server.py` | streamable-http + SSE; upstream **3-tool** server; `--mode self-host --api-key …` |
 | **Platform MCP server** (memory wedge) | **stdio** (no TCP port) | `extensions/memory/server.py` | FastMCP, **29 tools**; run via `am mcp serve` (`python -m extensions.memory mcp serve`); auth via `sk_am_` keys / keyring |
 | RAGFlow frontend (dev) | 9222 | `ragflow/web/` | React + UmiJS in this checkout; `ragflow/how_to_start.md` contains upstream guidance for a different Vue/Vite frontend |
-| Agent HTTP front door (`/login`, `/agent`, `/health`, keys/teams) | **8009** | `extensions/custom_services/langchain_agent/app.py`, `scripts/start_all.sh` | REAL auth-seam app; `/health` → `{"status": "ok", …}`; the LLM/LangGraph agent body behind `/agent` is still a minimal deterministic slice |
+| Agent HTTP front door (`/login`, `/agent`, `/health`, keys/teams) | **8009** | `extensions/platform/app.py`, `scripts/start_all.sh` | REAL auth-seam app; `/health` → `{"status": "ok", …}`; the LLM/LangGraph agent body behind `/agent` is still a minimal deterministic slice |
 | Qdrant (Phase-3 vector cache) | 6333 | proposal | optional; in-memory fallback otherwise |
-| Web gateway (Workbench + RAGFlow member mode) | **18081** | `extensions/custom_services/langchain_agent/gateway/` | sessions in `agents_memory.gateway_sessions` |
+| Web gateway (Workbench + RAGFlow member mode) | **18081** | `extensions/platform/gateway/` | sessions in `agents_memory.gateway_sessions` |
 | **A2A test** agent-alpha/beta/gamma | 8010 / 8011 / 8012 → 8000 (loopback `127.0.0.1` only) | `docker-compose.test.yml` | FastAPI demo agents (`python:3.11-slim`) |
 | A2A test postgres (pgvector) | not published (compose network only) | docker-compose.test.yml | `pgvector/pgvector:pg16` |
 | A2A test redis | not published (compose network only) | docker-compose.test.yml | declared, unused by demo code |

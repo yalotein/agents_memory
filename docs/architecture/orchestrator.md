@@ -101,7 +101,7 @@ Router → Ingestion → Retrieval → Writer → Verifier
 > verifies identity; a client just talks to the backend. Identity is native (owner decision 7,
 > rescue P5-2): no external identity provider, no JWT plane.
 
-**Where:** `extensions/custom_services/langchain_agent/`
+**Where:** `extensions/platform/`
 - `auth/live_principal.py` — the one bearer resolver for every route. `Bearer sk_am_…` → the
   hashed `api_keys` lookup plus a live membership check for team keys (a removed member gets
   404 at once); `Bearer ams_…` → a native session (migration 0014) checked in Postgres on every
@@ -159,7 +159,7 @@ LangGraph runner (still design-stage, see the rest of this doc) later replaces t
 composition behind the same recall/persist contract; the seam already gives it
 `claims`/`tenant_id`/`principal`. Verified end-to-end by `tests/test_orchestrator_slice_e2e.py`.
 
-**Run it:** `python -m extensions.custom_services.langchain_agent` serves on `:8009` (uvicorn;
+**Run it:** `python -m extensions.platform` serves on `:8009` (uvicorn;
 `AGENT_PORT` overrides). Config from env: **`AGENTS_MEMORY_DSN` is the only required variable** —
 it backs the `sk_am_` key plane, the M6 recall/persist step, and the key-management routes.
 Emailed links need the mail settings (`MAIL_BACKEND`). Target Postgres: **18.x** (verified on 18.4).

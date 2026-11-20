@@ -14,7 +14,7 @@ CLOSED on every A2A-shaped credential at both auth seams:
 * ``verify_key`` direct — the same prefix gate, with a lookup that must never
   be called for a foreign prefix.
 * HTTP seam — ``require_principal``
-  (``extensions/custom_services/langchain_agent/app.py``) dispatches on the
+  (``extensions/platform/app.py``) dispatches on the
   credential shape: only ``sk_am_`` reaches the Postgres api-key plane and only
   ``ams_`` the native session lookup. Any other Bearer — including
   ``sk_a2a_…`` — is 401 with no lookup at all. An ``sk_a2a_`` Bearer therefore
@@ -43,7 +43,7 @@ from extensions.auth.apikey import (
 from extensions.memory.errors import MemoryErrorCode
 from extensions.memory.server import KeyResolver, _guard
 
-app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
+app_module = importlib.import_module("extensions.platform.app")
 
 # Fail-closed membership for the HTTP seam: 401 (credential refused) or 403
 # (shared-scope refusal — unreachable for a non-sk_am_ bearer, kept in the set

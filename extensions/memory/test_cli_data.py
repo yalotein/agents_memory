@@ -18,10 +18,10 @@ from typing import ClassVar
 import pytest
 import sqlalchemy as sa
 
-from extensions.custom_services.langchain_agent._teams_api_support import _unseed_team
 from extensions.memory import scope_datasets as sd
 from extensions.memory._repo_test_support import _OWNER_URL, requires_db
 from extensions.memory.cli import build_parser, local, main, remote
+from extensions.platform._teams_api_support import _unseed_team
 
 ME = "qa-cli"
 

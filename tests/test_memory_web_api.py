@@ -13,10 +13,10 @@ from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import AuthError, Identity
-from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.server_auth import CALLER_IDENTITY
 from extensions.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
+from extensions.platform.error_handlers import add_error_handlers
 
 WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
 WEB = WORKBENCH_APP.parent

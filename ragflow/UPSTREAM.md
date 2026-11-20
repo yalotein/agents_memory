@@ -5,7 +5,7 @@ This directory is a vendored copy of [infiniflow/ragflow](https://github.com/inf
 Files kept from this project and not present upstream:
 
 - `environment.yml`
-- `how_to_start.md`
+- `how_to_start.md` (its platform links point at `extensions/platform/` since 0.3.0)
 - `memory.md`
 - `todo.md`
 - `LEGACY_NEXT.md`

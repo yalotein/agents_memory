@@ -2,10 +2,10 @@
 
 **Reviewed:** 2026-11-19 (release rescue, tasks P0-3 and P0-4); native mode 2026-11-20 (P10-8); shared tenant retired 2026-11-20 (P10-12). The gateway forwards only the RAGFlow
 routes listed in its route table,
-[`extensions/custom_services/langchain_agent/gateway/policy.py`](../../extensions/custom_services/langchain_agent/gateway/policy.py)
+[`extensions/platform/gateway/policy.py`](../../extensions/platform/gateway/policy.py)
 (`RULES`). Every other RAGFlow route returns 403 `ROUTE_NOT_ALLOWED` without an upstream call.
 Dispatch lives in
-[`gateway/app.py`](../../extensions/custom_services/langchain_agent/gateway/app.py).
+[`gateway/app.py`](../../extensions/platform/gateway/app.py).
 
 ## Why deny by default
 

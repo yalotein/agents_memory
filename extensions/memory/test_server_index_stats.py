@@ -14,8 +14,8 @@ from unittest.mock import Mock
 import pytest
 
 from extensions.auth.apikey import AuthError, Identity
-from extensions.custom_services.langchain_agent import app_routes_keys
 from extensions.memory.server import TOOL_ORDER, KeyResolver, KeyResolverProtocol, build_server
+from extensions.platform import app_routes_keys
 
 # The canonical tool surface, pinned literally so drift in TOOL_ORDER fails loudly.
 EXPECTED_TOOL_ORDER = (

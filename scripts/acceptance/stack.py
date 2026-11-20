@@ -287,14 +287,14 @@ def boot_platform(ctx: Ctx, env: Mapping[str, str], *, llm: bool = False) -> tup
     port = free_port()
     child = child_env("platform", {"AGENT_PORT": str(port), "AGENT_HOST": "127.0.0.1", **SUITE_RATE_LIMITS},
                       base=env, llm=llm)
-    return _boot(ctx, "platform", [sys.executable, "-m", "extensions.custom_services.langchain_agent"],
+    return _boot(ctx, "platform", [sys.executable, "-m", "extensions.platform"],
                  child, port, "/ready")
 
 
 def boot_gateway(ctx: Ctx, platform_url: str, env: Mapping[str, str]) -> tuple[subprocess.Popen, str]:
     """Start the gateway on a free loopback port in front of ``platform_url``; waits for /healthz."""
     port = free_port()
-    argv = [sys.executable, "-m", "uvicorn", "extensions.custom_services.langchain_agent.web_gateway_app:app",
+    argv = [sys.executable, "-m", "uvicorn", "--factory", "extensions.platform.gateway.app:create_app",
             "--host", "127.0.0.1", "--port", str(port)]
     return _boot(ctx, "gateway", argv, child_env("gateway", {"AM_PLATFORM_URL": platform_url}, base=env),
                  port, "/healthz")

@@ -14,11 +14,11 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 
-from extensions.custom_services.langchain_agent.gateway import app as gateway_app
 from extensions.memory._dsn import APP_DSN_ENV
+from extensions.platform.gateway import app as gateway_app
 
 ROOT = Path(__file__).resolve().parents[1]
-GW = ROOT / "extensions/custom_services/langchain_agent/gateway"
+GW = ROOT / "extensions/platform/gateway"
 ORIGIN = {"Origin": "http://testserver"}
 KEYS = "k1:" + base64.b64encode(b"k" * 32).decode()  # the same ring as conftest.VAULT
 

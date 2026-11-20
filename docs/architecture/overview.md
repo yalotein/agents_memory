@@ -15,7 +15,7 @@ chat and saved Search records are private to the signed-in agents-memory account
 
 | Layer | Role | Where in the repo |
 |-------|------|------------------|
-| **Agents-memory entry and authorization** | Login, accessible workspace list, team membership, selected workspace session, and native RAGFlow gateway | `extensions/memory/web/`, `extensions/custom_services/langchain_agent/web_gateway.py`, `extensions/custom_services/langchain_agent/app.py` |
+| **Agents-memory entry and authorization** | Login, accessible workspace list, team membership, selected workspace session, and native RAGFlow gateway | `extensions/memory/web/`, `extensions/platform/gateway/`, `extensions/platform/app.py` |
 | **Agents-memory memory service** | Durable personal/team memory, provenance, corpus tools, workspace discovery, and persistent annotations through API, MCP, CLI, and Skill | `extensions/memory/`, `extensions/claude-code-skills/agents-memory/` |
 | **RAGFlow tool layer** | Native dataset/files, parsing, retrieval, Chat, Search, Agent workflows, and settings through the preserved RAGFlow UI and APIs | `ragflow/` (vendored) |
 | **Backing stores** | Postgres stores agents-memory identity, membership, events, and annotations; RAGFlow's configured stores hold datasets, parsed files, and indexes | `extensions/memory/migrations/`, RAGFlow deployment configuration |

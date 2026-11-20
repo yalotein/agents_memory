@@ -13,10 +13,6 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
-from extensions.custom_services.langchain_agent.gateway.ownership import (
-    chat_owner_marker,
-    workspace_owner_marker,
-)
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory.ragflow_index import RagflowIndex
@@ -24,6 +20,10 @@ from extensions.memory.ragflow_migrate import MigrateCtx
 from extensions.memory.ragflow_migrate_chats import migrate_chats
 from extensions.memory.ragflow_tenants import tenant_email
 from extensions.memory.test_ragflow_tenants import SALT, _make
+from extensions.platform.gateway.ownership import (
+    chat_owner_marker,
+    workspace_owner_marker,
+)
 
 pytestmark = requires_db
 TEAM = "team_" + "c" * 32

@@ -165,7 +165,7 @@ for step in $STEPS; do
             --cov=extensions --cov-report=term --cov-fail-under="$COV_FLOOR" ;;
         memory-gates) run memory-gates env AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh ;;
         platform-db) run platform-db env AGENTS_MEMORY_REQUIRE_DB=1 "$PY" -m pytest -p no:cacheprovider -q \
-            -m "not e2e and not ragflow" tests extensions/custom_services/langchain_agent extensions/testing ;;
+            -m "not e2e and not ragflow" tests extensions/platform extensions/testing ;;
         e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "$PY" -m pytest -p no:cacheprovider -q -m e2e ;;
         js) run js js_check ;;
         image) run image image_check ;;

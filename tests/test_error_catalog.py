@@ -44,7 +44,7 @@ def test_memory_error_codes_equal_catalog():
 
 
 def test_no_raw_http_exception_raise_sites():
-    roots = [ROOT / "extensions/memory", ROOT / "extensions/custom_services/langchain_agent"]
+    roots = [ROOT / "extensions/memory", ROOT / "extensions/platform"]
     hits = [f"{p}:{n.lineno}" for p in _product_py(roots) for n in ast.walk(ast.parse(p.read_text()))
             if isinstance(n, ast.Raise) and "HTTPException" in ast.unparse(n.exc or ast.Constant(None))]
     assert hits == []

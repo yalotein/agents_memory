@@ -39,7 +39,7 @@ carriers, and context compression?*
 - **Three real surfaces.** A 16-tool FastMCP server (`extensions/memory/server.py`,
   `TOOL_ORDER`; 14 at audit time, +`redact_quote`/`list_investigations` later that day), the `am` CLI (`extensions/memory/cli.py`), and the `POST /agent`
   orchestrator slice — deterministic recall → compose → persist
-  (`extensions/custom_services/langchain_agent/orchestrator.py:48-96`, recall capped at
+  (`extensions/platform/orchestrator.py:48-96`, recall capped at
   `RECALL_LIMIT = 10` `:37`).
 - **Provenance with redaction.** Claims carry citations whose quotes live in the separately
   redactable `claim_content` table, so *forget* removes the PII while the structural
@@ -50,10 +50,10 @@ carriers, and context compression?*
 ## 2. Team / shared memory — ABSENT
 
 - **Identity = tenant = user everywhere.** Verified pins:
-  `extensions/custom_services/langchain_agent/auth/provisioning.py:30-35`
+  `extensions/platform/auth/provisioning.py:30-35`
   (`tenant_id == sub`), `extensions/auth/principal.py:87-92`
   (`principal_from_claims` sets `tenant_id == user_id == sub`), and
-  `extensions/custom_services/langchain_agent/app.py:343-353` (`/provision-key` mints keys
+  `extensions/platform/app.py:343-353` (`/provision-key` mints keys
   with `tenant == user == sub`). "Shared memory" in the git history means *one account used
   across hosts*, never *many accounts in one memory space*.
 - **No membership or ACL layer.** A case-insensitive grep for `team|group|shared|membership`

@@ -6,16 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from extensions.custom_services.langchain_agent.gateway.policy import DENIED_FAMILIES
+from extensions.platform.gateway.policy import DENIED_FAMILIES
 
-GW = Path(__file__).resolve().parents[1] / "extensions/custom_services/langchain_agent"
+GW = Path(__file__).resolve().parents[1] / "extensions/platform"
 GATEWAY_DIR = GW / "gateway"
-WEB_GATEWAY = GW / "web_gateway.py"
 
 
 def test_gateway_modules_stay_small():
     assert all(len(f.read_text().splitlines()) <= 500 for f in GATEWAY_DIR.glob("*.py"))
-    assert len(WEB_GATEWAY.read_text().splitlines()) <= 10
 
 
 def test_entry_names_the_workspace_dataset(entered):

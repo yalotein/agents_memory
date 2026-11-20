@@ -46,7 +46,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
     password = "local-only-password"
     monkeypatch.setenv("AGENTS_MEMORY_CREDENTIALS", str(tmp_path / "credentials.json"))
 
-    from extensions.custom_services.langchain_agent.app import create_app
+    from extensions.platform.app import create_app
 
     api_port = _free_loopback_port()
     api_server = uvicorn.Server(
@@ -118,7 +118,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
                 return _EmptyIndex()
 
         app_module = __import__(
-            "extensions.custom_services.langchain_agent.app", fromlist=["app"]
+            "extensions.platform.app", fromlist=["app"]
         )
         monkeypatch.setattr(app_module, "RagflowIndex", _IndexFactory)
 

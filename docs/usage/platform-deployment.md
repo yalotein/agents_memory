@@ -49,7 +49,7 @@ workspace membership, and calls RAGFlow with the configured service key
 (`RAGFLOW_API_KEY`); the browser never receives that key. Only the routes the
 dataset, chat and search pages need are forwarded, each scoped to the selected
 workspace; every other RAGFlow route returns 403. The route table is
-`extensions/custom_services/langchain_agent/gateway/policy.py`; the
+`extensions/platform/gateway/policy.py`; the
 page-by-page audit is
 [ragflow-workspace-route-audit.md](../architecture/ragflow-workspace-route-audit.md).
 Deployments that ran the 2026-11-17 pass-through gateway (`0e8de3a`) must rotate

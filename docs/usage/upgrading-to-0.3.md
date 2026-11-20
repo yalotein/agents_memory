@@ -210,3 +210,19 @@ first; the full rename table is in [upgrading to 0.2.0](upgrading-to-0.2.md#old-
   `list-prompt-templates`, ...). The hidden `--api-key` flag is gone (set
   `AGENTS_MEMORY_API_KEY`), and `--dataset-id` exists only on the six document and annotation
   verbs.
+
+## Platform package moved to `extensions/platform` (Phase 13, P13-3)
+
+The platform package (the :8009 API, the workspace gateway and A2A) moved from the old
+`langchain_agent` folder under `extensions/` to `extensions/platform/`. There is no
+compatibility shim, so update anything that names the old module path:
+
+- Start the platform with `python -m extensions.platform` (the `Dockerfile.platform` `CMD`,
+  `scripts/start_all.sh` and `scripts/stop_all.sh` already do).
+- Start the gateway with
+  `python -m uvicorn --factory extensions.platform.gateway.app:create_app`; the
+  `web_gateway_app:app` module and the `web_gateway.py` re-export are gone. A customized
+  `docker-compose.platform.yml` needs the new `gateway` command.
+- Imports become `extensions.platform...`. Logger names (`langchain_agent`) are unchanged, so
+  log filters keep working.
+- Reinstall an editable checkout (`pip install -e .[dev]`) so it sees the new path.

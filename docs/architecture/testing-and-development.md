@@ -2,7 +2,7 @@
 
 > How to actually bring the system up and exercise it. Current as of the 2026-09-04
 > review-and-fix branch: the run scripts are truthful (`start_all.sh` derives `REPO_ROOT`,
-> launches `python -m extensions.custom_services.langchain_agent` on **8009**, and treats
+> launches `python -m extensions.platform` on **8009**, and treats
 > RAGFlow/MCP as optional warnings), and `POST /agent` runs the real memory slice (M6).
 > Older plan docs (2024-12-20) still carry a previous developer's machine-specific paths
 > and port 8008 — treat them as historical context.
@@ -20,7 +20,7 @@ pytest                       # testpaths: see pyproject.toml; ragflow/ excluded
 The full pre-push command list lives in [CONTRIBUTING "Before you push"](../../CONTRIBUTING.md#before-you-push).
 
 Installing the package makes the hardening modules importable as
-`extensions.custom_services.langchain_agent.*`.
+`extensions.platform.*`.
 
 ## Test roots
 
@@ -31,7 +31,7 @@ Installing the package makes the hardening modules importable as
 | `tests/` (including `tests/extensions/` and `tests/security/`) | platform, gateway, deployment, RAGFlow index and secret-scanner tests |
 | `extensions/memory` | the memory wedge: repo, MCP server, CLI, migrations, Workbench API |
 | `extensions/auth` | key-auth library (no test modules today; kept as a root so new ones are collected) |
-| `extensions/custom_services/langchain_agent` | platform app routes, credential endpoints, gateway sessions |
+| `extensions/platform` | platform app routes, credential endpoints, gateway sessions |
 | `extensions/testing` | A2A demo-agent contract and benchmarks |
 
 `extensions/claude-code-skills/agents-memory` (the Skill driver) is also a test root; its live
@@ -58,7 +58,7 @@ There is no hosted CI (owner decision 4 of the
 | `collect` | `pytest --collect-only -q` |
 | `unit` | `pytest -m "not e2e and not ragflow" --cov=extensions --cov-fail-under=$COV_FLOOR`, with the QA DSNs and `AGENTS_MEMORY_REQUIRE_DB` unset |
 | `memory-gates` | `scripts/ci/run_memory_gates.sh` (provision, migrate, `pytest extensions/memory extensions/auth`) |
-| `platform-db` | `pytest -m "not e2e and not ragflow" tests extensions/custom_services/langchain_agent extensions/testing` |
+| `platform-db` | `pytest -m "not e2e and not ragflow" tests extensions/platform extensions/testing` |
 | `e2e` | `pytest -m e2e` |
 | `js` | `node --input-type=module --check` on every `extensions/memory/web/*.js` |
 | `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f docker-compose.test.yml build` |

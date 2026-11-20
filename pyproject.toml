@@ -10,7 +10,7 @@ license = "MPL-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
 # Core deps = third-party imports executed at module load by the importable
-# package (extensions/custom_services/langchain_agent/*.py). error_handlers,
+# package (extensions/platform/*.py). error_handlers,
 # tracing, and rate_limit import fastapi at module top-level; error_handlers
 # also imports pydantic. The Web gateway imports httpx for its upstream calls.
 #
@@ -187,8 +187,8 @@ testpaths = [
     "tests",
     "extensions/testing",
     # Credential-endpoint tests (provision-key / keys / magic-link) live next to
-    # the app they test, inside the langchain_agent package.
-    "extensions/custom_services/langchain_agent",
+    # the app they test, inside the extensions/platform package.
+    "extensions/platform",
     "extensions/memory",
     "extensions/auth",
     "extensions/claude-code-skills/agents-memory",

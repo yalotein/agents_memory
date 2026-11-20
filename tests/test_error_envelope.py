@@ -22,9 +22,9 @@ from fastapi.testclient import TestClient
 
 from extensions.memory.errors import MemoryError
 
-app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
+app_module = importlib.import_module("extensions.platform.app")
 error_handlers = importlib.import_module(
-    "extensions.custom_services.langchain_agent.error_handlers"
+    "extensions.platform.error_handlers"
 )
 create_app = app_module.create_app
 
@@ -76,7 +76,7 @@ def test_error_handlers_source_has_no_cjk_text() -> None:
 
 def test_unified_cache_is_deleted_and_hardening_is_wired() -> None:
     assert (
-        importlib.util.find_spec("extensions.custom_services.langchain_agent.unified_cache")
+        importlib.util.find_spec("extensions.platform.unified_cache")
         is None
     )
     app = create_app()
@@ -106,7 +106,7 @@ requires_db = pytest.mark.skipif(_APP_URL is None, reason="requires explicit loo
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.delattr("extensions.custom_services.langchain_agent.app._db_engine._engine", raising=False)
+    monkeypatch.delattr("extensions.platform.app._db_engine._engine", raising=False)
     return TestClient(create_app())
 
 
@@ -126,7 +126,7 @@ def account():
 
 @pytest.fixture
 def rate_limited_client(monkeypatch):
-    rate_limit = importlib.import_module("extensions.custom_services.langchain_agent.rate_limit")
+    rate_limit = importlib.import_module("extensions.platform.rate_limit")
     original = rate_limit.MiddlewareConfig
     monkeypatch.setattr(rate_limit, "MiddlewareConfig", lambda: original(ip_limit_per_minute=1))
     return TestClient(create_app())
@@ -170,7 +170,7 @@ def test_unknown_route_and_method_keep_404_and_405(client):
 def test_only_connectivity_db_errors_are_store_unavailable():
     import sqlalchemy as sa
 
-    from extensions.custom_services.langchain_agent.error_handlers import classify
+    from extensions.platform.error_handlers import classify
 
     dead = sa.exc.OperationalError("SELECT 1", {}, Exception("connection refused"))
     bad = sa.exc.DataError("SELECT 1", {}, Exception("invalid input syntax for type uuid"))

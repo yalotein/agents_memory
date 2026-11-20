@@ -51,7 +51,7 @@ def _mint(*, sub: str = "user-123") -> str:
 def _fake_session(credential: str) -> tuple:
     """``live_principal._resolve_session`` without Postgres: ``ams_tok-<sub>`` is ``sub``."""
     from extensions.auth.principal import principal_from_account
-    from extensions.custom_services.langchain_agent.auth import live_principal
+    from extensions.platform.auth import live_principal
 
     if not credential.startswith("ams_tok-"):
         raise live_principal._unauthorized("session")

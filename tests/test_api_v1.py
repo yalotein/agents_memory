@@ -15,11 +15,11 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.custom_services.langchain_agent import app as app_module
-from extensions.custom_services.langchain_agent.app import create_app
 from extensions.memory import _repo_test_support as _support
 from extensions.memory import accounts, keymint, mail, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.platform import app as app_module
+from extensions.platform.app import create_app
 
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
@@ -326,7 +326,7 @@ def test_keys_pagination(personal_with_three_keys):
 
 
 def test_bad_cursor_is_400(client):
-    from extensions.custom_services.langchain_agent.app import Page, page_params
+    from extensions.platform.app import Page, page_params
 
     assert page_params(limit=2, cursor=None) == Page(limit=2, offset=0)
     assert Page(limit=2, offset=0).wrap([{"a": 1}, {"a": 2}, {"a": 3}], "items")["items"] == [{"a": 1}, {"a": 2}]

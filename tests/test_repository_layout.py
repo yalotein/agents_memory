@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.util
 import subprocess
+import sysconfig
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,3 +94,29 @@ def test_test_named_files_hold_tests():
         if path.name.endswith("_test.py"):
             assert "def test_" in path.read_text(encoding="utf-8"), path.relative_to(ROOT)
     assert not _is_test_file(ROOT / "scripts/interactive_client.py")
+
+
+OLD = "custom" + "_services"  # split so this file is not a git-grep hit
+HISTORICAL = [":!docs/changelogs", ":!docs/review", ":!docs/plans", ":!docs/issues", ":!docs/learning", ":!docs/usage/20*"]
+
+
+def test_platform_package_moved_without_facade():
+    assert (ROOT / "extensions/platform/app.py").is_file() and (ROOT / "extensions/platform/gateway/app.py").is_file()
+    assert not (ROOT / "extensions" / OLD).exists()
+    assert not list((ROOT / "extensions/platform").glob("web_gateway*.py"))
+    assert importlib.util.find_spec(f"extensions.{OLD}") is None
+
+
+def test_no_live_reference_to_the_old_package():
+    out = subprocess.run(
+        ["git", "grep", "-l", OLD, "--", ".", *HISTORICAL], cwd=ROOT, capture_output=True, text=True, check=False
+    ).stdout
+    assert out == ""
+
+
+def test_stdlib_platform_is_not_shadowed():
+    import platform
+
+    import extensions.platform  # noqa: F401
+
+    assert Path(platform.__file__).parent == Path(sysconfig.get_paths()["stdlib"])

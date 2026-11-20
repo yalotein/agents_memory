@@ -12,13 +12,13 @@ from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import AuthError, Identity
-from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory import server as server_mod
 from extensions.memory.cli.tree import GLOBAL_DESTS, build_parser
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.keyring import Keyring
 from extensions.memory.verbs import TOOL_ORDER, VERBS, arg_specs
 from extensions.memory.web_api import create_tools_router
+from extensions.platform.error_handlers import add_error_handlers
 
 ROOT = Path(__file__).parents[1]
 PARITY_DOC = ROOT / "docs/architecture/tool-surface-parity.md"

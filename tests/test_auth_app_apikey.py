@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from extensions.auth.apikey import generate_key
 from extensions.memory import accounts, teams
 
-app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
+app_module = importlib.import_module("extensions.platform.app")
 
 # --------------------------------------------------------------------------- #
 # Postgres-native sk_am_ Bearer auth (A1) — real api_keys store              #
@@ -400,10 +400,10 @@ def test_lifespan_shutdown_disposes_lazy_singletons(seeded_singletons) -> None:
 def test_lifespan_shutdown_is_noop_when_nothing_cached(monkeypatch) -> None:
     """Shutdown with no DB touch since boot: nothing to dispose, no error."""
     monkeypatch.delattr(
-        "extensions.custom_services.langchain_agent.app._db_engine._engine", raising=False
+        "extensions.platform.app._db_engine._engine", raising=False
     )
     monkeypatch.delattr(
-        "extensions.custom_services.langchain_agent.app._memory_repo._repo", raising=False
+        "extensions.platform.app._memory_repo._repo", raising=False
     )
 
     with TestClient(app_module.create_app()) as client:

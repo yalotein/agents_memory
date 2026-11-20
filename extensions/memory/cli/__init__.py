@@ -89,7 +89,7 @@ def _envelope(exc: Exception) -> dict:
         return error_body("CONFIRMATION_REQUIRED")
     if isinstance(exc, AuthError):
         return _auth_envelope(exc)
-    from extensions.custom_services.langchain_agent.error_handlers import classify
+    from extensions.platform.error_handlers import classify
 
     code, details = classify(exc)
     if code == "INTERNAL_ERROR":

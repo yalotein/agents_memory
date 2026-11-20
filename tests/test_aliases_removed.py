@@ -18,13 +18,13 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from test_surface_parity import render_parity_matrix
 
-from extensions.custom_services.langchain_agent import app as app_module
-from extensions.custom_services.langchain_agent.app import create_app
 from extensions.memory import cli, error_catalog
 from extensions.memory.cli import auth as cli_auth
 from extensions.memory.cli import remote
 from extensions.memory.errors import MemoryError
 from extensions.memory.verbs import Verb
+from extensions.platform import app as app_module
+from extensions.platform.app import create_app
 
 SKILL_DIR = Path(__file__).parents[1] / "extensions/claude-code-skills/agents-memory"
 SKILL_MD = SKILL_DIR / "SKILL.md"

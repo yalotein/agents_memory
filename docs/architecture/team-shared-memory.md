@@ -43,9 +43,9 @@ otherwise ready:
 
 | Seam | Location | Today |
 |---|---|---|
-| JWT → tenant | `extensions/custom_services/langchain_agent/auth/provisioning.py:17-35` | `tenant_id := sub` |
+| JWT → tenant | `extensions/platform/auth/provisioning.py:17-35` | `tenant_id := sub` |
 | JWT → principal | `extensions/auth/principal.py:75-92` | `principal_id == tenant_id == user_id == sub` |
-| Key mint route | `extensions/custom_services/langchain_agent/app.py:474-512` (`/provision-key`) | `mint_key(sub=tenant=user=sub)`, with `sub := principal.tenant_id` |
+| Key mint route | `extensions/platform/app.py:474-512` (`/provision-key`) | `mint_key(sub=tenant=user=sub)`, with `sub := principal.tenant_id` |
 | HTTP key→identity | `app.py:115-140` (`_api_key_identity` via `require_principal`) | any active `sk_am_` key passes; synthesized claims use `principal.tenant_id` (`app.py:196`) |
 | Wedge key→identity | `extensions/auth/apikey.py:152-200` (`verify_key`) + `server.py:115-142` (`KeyResolver`) | returns `Identity(tenant, user)` — **no equality constraint**; key status re-read per request (no cache) |
 | Key → principal | `extensions/auth/principal.py:95-113` | already preserves `tenant != user` |

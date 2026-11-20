@@ -98,7 +98,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.platform
-    command: ["python", "-m", "uvicorn", "extensions.custom_services.langchain_agent.web_gateway_app:app", "--host", "0.0.0.0", "--port", "8010"]
+    command: ["python", "-m", "uvicorn", "--factory", "extensions.platform.gateway.app:create_app", "--host", "0.0.0.0", "--port", "8010"]
     environment:
       AM_PLATFORM_URL: http://platform:8009
       AM_RAGFLOW_WEB_DIST: /app/ragflow/web/dist

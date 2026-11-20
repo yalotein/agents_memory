@@ -121,7 +121,7 @@ def skill(ctx: kit.Ctx, env: Mapping[str, str], key: str, *argv: str) -> dict:
 def gateway(ctx: kit.Ctx, gateway_url: str, method: str, path: str, *, cookie: str | None = None,
             json: Any = None, bearer: str | None = None) -> dict:
     """One gateway request with the workspace-session cookie and/or a bearer key."""
-    from extensions.custom_services.langchain_agent.gateway.sessions import WORKSPACE_COOKIE
+    from extensions.platform.gateway.sessions import WORKSPACE_COOKIE
 
     resp = kit.http(ctx, method, gateway_url + path, bearer=bearer, json=json,
                     cookies={WORKSPACE_COOKIE: cookie} if cookie else None)

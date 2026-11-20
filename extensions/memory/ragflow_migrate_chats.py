@@ -24,7 +24,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-from extensions.custom_services.langchain_agent.gateway.ownership import (
+from extensions.platform.gateway.ownership import (
     chat_owner_marker,
     strip_chat_owner,
     strip_search_owner_from_record,

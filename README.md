@@ -315,7 +315,7 @@ independently. Full architecture in
 ## 🧪 Tests
 
 The default `pytest` selection comes from `testpaths` in `pyproject.toml` —
-`tests/`, `extensions/testing/`, `extensions/custom_services/langchain_agent/`
+`tests/`, `extensions/testing/`, `extensions/platform/`
 (`ragflow/` excluded). The memory wedge is **not** in `testpaths`; run it explicitly.
 Pass counts in dated changelogs are historical snapshots, not results for the current checkout.
 

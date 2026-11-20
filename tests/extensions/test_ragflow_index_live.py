@@ -18,7 +18,6 @@ import time
 import uuid
 
 import pytest
-
 from ragflow_qa_support import disposable_ragflow_qa_target
 
 ragflow_index = pytest.importorskip(

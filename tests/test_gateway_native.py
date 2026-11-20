@@ -9,7 +9,7 @@ import json
 import pytest
 import sqlalchemy as sa
 
-from extensions.custom_services.langchain_agent.gateway import policy
+from extensions.platform.gateway import policy
 
 ORIGIN = {"Origin": "http://testserver"}
 FILE = {"file": ("a.txt", b"hello", "text/plain")}

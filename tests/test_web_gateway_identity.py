@@ -3,8 +3,8 @@
 import httpx
 import pytest
 
-from extensions.custom_services.langchain_agent.gateway.proxy import may_inject_identity
 from extensions.memory._repo_test_support import requires_db
+from extensions.platform.gateway.proxy import may_inject_identity
 
 SO = {"Origin": "http://testserver"}
 

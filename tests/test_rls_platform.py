@@ -15,9 +15,6 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.custom_services.langchain_agent import _teams_api_support
-from extensions.custom_services.langchain_agent._teams_api_support import World
-from extensions.custom_services.langchain_agent.gateway.tenant_tokens import TenantTokens
 from extensions.memory import keymint
 from extensions.memory import scope_datasets as sd
 from extensions.memory._repo_test_support import _OWNER_URL, requires_db, set_rls_tables
@@ -25,6 +22,9 @@ from extensions.memory.cli import main
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.ragflow_tenants import tenant_email
 from extensions.memory.token_vault import TokenVault
+from extensions.platform import _teams_api_support
+from extensions.platform._teams_api_support import World
+from extensions.platform.gateway.tenant_tokens import TenantTokens
 
 pytestmark = requires_db
 engine = _teams_api_support.engine  # am_app: what the platform itself connects as

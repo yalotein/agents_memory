@@ -24,8 +24,8 @@ requires_db = pytest.mark.skipif(
     ),
 )
 
-app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
-live_principal = importlib.import_module("extensions.custom_services.langchain_agent.auth.live_principal")
+app_module = importlib.import_module("extensions.platform.app")
+live_principal = importlib.import_module("extensions.platform.auth.live_principal")
 
 SUB = "sub-m6-orchestrator-e2e"
 ACCESS_TOKEN = "ams_m6-e2e-valid-token"  # a native session token for SUB
@@ -44,7 +44,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(live_principal, "_resolve_session", _session)
     # Drop any cached repo so this client binds to the current DSN.
     monkeypatch.delattr(
-        "extensions.custom_services.langchain_agent.app._memory_repo._repo",
+        "extensions.platform.app._memory_repo._repo",
         raising=False,
     )
     return TestClient(app_module.create_app())
