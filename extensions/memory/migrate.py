@@ -17,6 +17,7 @@ Usage::
 
     python -m extensions.memory.migrate            # apply pending migrations
     python -m extensions.memory.migrate --status   # list applied/pending only
+    python -m extensions.memory.migrate --to 0018_rls_prepare.sql   # stop after this file
 
 The DSN is read from ``AGENTS_MEMORY_MIGRATE_DSN`` in the environment, falling
 back to the ``secrets.env`` file at the repo root. The raw ``postgresql://`` DSN
@@ -25,6 +26,7 @@ is rewritten to the ``postgresql+psycopg://`` SQLAlchemy/psycopg-3 scheme.
 
 from __future__ import annotations
 
+import argparse
 import sys
 from importlib.resources import files
 from importlib.resources.abc import Traversable
@@ -90,18 +92,26 @@ def _applied(conn) -> set[str]:
     return {r[0] for r in rows}
 
 
-def apply_migrations(echo: bool = True) -> list[str]:
-    """Apply all pending migrations. Returns the filenames that were applied."""
-    pending = _discover()  # hard-fail on empty discovery BEFORE touching the DB
+def select_pending(names: list[str], applied: set[str], to: str | None) -> list[str]:
+    """Names still to apply, in discovery order, up to and including ``to``."""
+    if to is not None:
+        if to not in names:
+            raise ValueError(f"unknown migration: {to}")
+        names = names[: names.index(to) + 1]
+    return [n for n in names if n not in applied]
+
+
+def apply_migrations(echo: bool = True, to: str | None = None) -> list[str]:
+    """Apply pending migrations (up to ``to``). Returns the filenames that were applied."""
+    found = {r.name: r for r in _discover()}  # hard-fail on empty discovery BEFORE touching the DB
+    select_pending(list(found), set(), to)  # unknown ``to`` fails before touching the DB
     engine = create_engine(_resolve_migrate_dsn(), future=True)
     newly_applied: list[str] = []
     try:
         with engine.begin() as conn:
             _ensure_tracking_table(conn)
-            already = _applied(conn)
-            for resource in pending:
-                if resource.name in already:
-                    continue
+            for name in select_pending(list(found), _applied(conn), to):
+                resource = found[name]
                 sql = resource.read_text()
                 # exec_driver_sql sends the whole file as one multi-statement
                 # script to psycopg (supports multiple ';'-separated DDL stmts).
@@ -136,12 +146,18 @@ def status() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    parser = argparse.ArgumentParser(prog="migrate")
+    parser.add_argument("--status", action="store_true", help="list applied/pending only")
+    parser.add_argument("--to", metavar="FILENAME", help="apply pending files up to and including FILENAME")
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        if "--status" in argv:
+        if args.status:
             status()
         else:
-            apply_migrations()
+            apply_migrations(to=args.to)
+    except ValueError as exc:
+        print(f"migrate: error: {exc}", file=sys.stderr)
+        return 2
     except RuntimeError as exc:
         print(f"migrate: error: {exc}", file=sys.stderr)
         return 1

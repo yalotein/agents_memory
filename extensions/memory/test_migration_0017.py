@@ -142,8 +142,15 @@ def test_down_refuses_while_named_rows_exist(migrate_conn):
 
 @requires_migrate_db
 def test_down_is_rerunnable_and_reapplies(migrate_conn):
+    # 0018's scope_datasets policy depends on workspace_id: roll 0018 back first when applied.
+    has_0018 = migrate_conn.execute(sa.text(
+        "SELECT 1 FROM agents_memory.schema_migrations WHERE filename = '0018_rls_prepare.sql'")).first()
+    if has_0018:
+        migrate_conn.exec_driver_sql((_DIR / "rollback" / "0018_rls_prepare.down.sql").read_text())
     migrate_conn.exec_driver_sql(DOWN)
     migrate_conn.exec_driver_sql(DOWN)
     assert not _has_column(migrate_conn, "workspace_id")
     migrate_conn.exec_driver_sql(UP)
     assert _has_column(migrate_conn, "workspace_id")
+    if has_0018:
+        migrate_conn.exec_driver_sql((_DIR / "0018_rls_prepare.sql").read_text())

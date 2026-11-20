@@ -21,6 +21,7 @@ Ordered SQL migrations applied by the memory CLI.
 | [0015_gateway_sessions.sql](0015_gateway_sessions.sql) | Gateway browser sessions: cookie hash, workspace binding and the sealed credential |
 | [0016_ragflow_tenants.sql](0016_ragflow_tenants.sql) | Per-workspace RAGFlow tenant state and sealed tokens; migration items. Rollback: rollback/0016_ragflow_tenants.down.sql (refuses while any token is sealed) |
 | [0017_workspace_datasets.sql](0017_workspace_datasets.sql) | Named document datasets per workspace: generated workspace_id and is_default, name, created_by; key CHECK |
+| [0018_rls_prepare.sql](0018_rls_prepare.sql) | RLS helpers, definer lookups, context gate, column grants, policies (not enabled); claim_content.tenant |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
 Every migration from 0011 on has a hand-run `rollback/<name>.down.sql`. Run it with the owner
@@ -41,3 +42,23 @@ Rollback order: delete every named dataset through
 (they ignore the extra columns), then run `rollback/0017_workspace_datasets.down.sql`. The down
 file refuses while any named dataset row exists. A renamed default dataset loses its name on
 rollback.
+
+## 0018 rollback
+
+0018 is inert for the previous build: it creates the RLS policies but enables none, so the
+platform keeps working after `python -m extensions.memory.migrate --to 0018_rls_prepare.sql`.
+`am_app` loses UPDATE on every column of `api_keys`, `team_invites` and `memberships` except the
+lifecycle columns (`status`, `revoked_at`, `revoked_reason`; `status`, `responded_at`; `role`).
+`auth_mail_log` joins the exempt tables listed in `extensions/memory/rls.py` (sign-in throttle,
+no workspace column).
+
+Roll back only after the application is back on a pre-RLS build and 0019 is rolled back:
+
+```bash
+psql "$AGENTS_MEMORY_MIGRATE_DSN" -v ON_ERROR_STOP=1 -1 -f extensions/memory/migrations/rollback/0018_rls_prepare.down.sql
+```
+
+The down file refuses while any `agents_memory` table has RLS enabled, drops every `am_*` policy,
+restores the 0005 trigger body, drops the helper functions, restores the table-level UPDATE
+grants, drops `team_invites_invitee_idx` and `claim_content.tenant`, and deletes the 0018
+`schema_migrations` row.

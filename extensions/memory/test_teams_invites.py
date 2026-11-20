@@ -454,11 +454,14 @@ def test_invitee_lists_only_own_pending_unexpired(conn: sa.Connection, invited) 
         (invited["t1"], "member", invited["A"])
     ]
     assert rows[0]["team_name"] == "teams-invites test team"
+    # am_app may not UPDATE expires_at (0018 column grants): write an already-expired invite.
+    d = _sub()
     conn.execute(
-        sa.text("UPDATE agents_memory.team_invites SET expires_at = now() WHERE id = :id"),
-        {"id": invited["ib"]},
+        sa.text("INSERT INTO agents_memory.team_invites (tenant, invitee_sub, role, invited_by, expires_at)"
+                " VALUES (:t, :d, 'member', :by, now())"),
+        {"t": invited["t1"], "d": d, "by": invited["A"]},
     )
-    assert team_invites.list_invites_for_user(conn, user_id=invited["B"]) == []
+    assert team_invites.list_invites_for_user(conn, user_id=d) == []
 
 
 @requires_db

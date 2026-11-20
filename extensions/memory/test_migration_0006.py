@@ -231,8 +231,25 @@ def test_out_of_band_delete_writes_revoke_with_null_actor(
     assert rows[0].old_role == "owner"
 
 
-@requires_db
-def test_update_of_non_role_column_writes_no_event(conn: sa.Connection) -> None:
+@pytest.fixture
+def owner_conn():
+    """Owner (am_migrate) connection in a rolled-back transaction: since 0018, am_app may
+    update only memberships.role, so the created_by update runs as owner."""
+    assert _MIGRATE_URL is not None
+    eng = sa.create_engine(_MIGRATE_URL, future=True, connect_args={"connect_timeout": 5})
+    connection = eng.connect()
+    trans = connection.begin()
+    try:
+        yield connection
+    finally:
+        trans.rollback()
+        connection.close()
+        eng.dispose()
+
+
+@requires_migrate_db
+def test_update_of_non_role_column_writes_no_event(owner_conn: sa.Connection) -> None:
+    conn = owner_conn
     # The trigger is UPDATE OF role only. created_by is mutable per the schema
     # (immutability is a teams.py convention, not a constraint), so this proves
     # the column granularity holds.

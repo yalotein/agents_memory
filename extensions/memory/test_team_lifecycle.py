@@ -200,11 +200,12 @@ def test_transfer_guards(conn: sa.Connection, crew) -> None:
 def test_expired_invite_is_not_found_and_can_be_reissued(conn: sa.Connection, crew) -> None:
     team, owner, _ = crew
     invitee = f"sub-c-{uuid.uuid4().hex[:12]}"
-    inv = teams.create_invite(conn, team=team, invitee_sub=invitee, role="member", invited_by=owner)
-    conn.execute(
-        text("UPDATE agents_memory.team_invites SET expires_at = now() - interval '1 second' WHERE id = :i"),
-        {"i": inv["invite_id"]},
-    )
+    # am_app may not UPDATE expires_at (0018 column grants), so the invite is written already expired.
+    inv = {"invite_id": str(conn.execute(
+        text("INSERT INTO agents_memory.team_invites (tenant, invitee_sub, role, invited_by, expires_at)"
+             " VALUES (:t, :s, 'member', :by, now() - interval '1 second') RETURNING id"),
+        {"t": team, "s": invitee, "by": owner},
+    ).scalar_one())}
     with pytest.raises(teams.InviteNotFoundError):
         teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=invitee, accept=True)
     with pytest.raises(teams.InviteNotFoundError):

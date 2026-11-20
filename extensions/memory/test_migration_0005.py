@@ -168,22 +168,51 @@ def test_insert_team_tenant_without_membership_raises(conn: sa.Connection) -> No
         )
 
 
-@requires_db
-def test_update_personal_key_tenant_to_team_without_membership_raises(
-    conn: sa.Connection,
-) -> None:
+@pytest.fixture
+def migrate_conn():
+    """Owner (am_migrate) connection in a rolled-back transaction: since 0018, am_app
+    holds no UPDATE on api_keys.tenant, so the re-scope trigger arm is reached as owner."""
+    assert _MIGRATE_URL is not None
+    eng = sa.create_engine(_MIGRATE_URL, future=True, connect_args={"connect_timeout": 5})
+    connection = eng.connect()
+    trans = connection.begin()
+    try:
+        yield connection
+    finally:
+        trans.rollback()
+        connection.close()
+        eng.dispose()
+
+
+def _personal_key_id(conn: sa.Connection) -> str:
     personal_tenant = f"u_{uuid.uuid4().hex}"
     _insert_api_key(conn, tenant=personal_tenant, user_id=personal_tenant)
-    key_id = conn.execute(
+    return conn.execute(
         sa.text("SELECT id FROM agents_memory.api_keys WHERE tenant = :t"),
         {"t": personal_tenant},
     ).scalar_one()
 
+
+@requires_migrate_db
+def test_update_personal_key_tenant_to_team_without_membership_raises(
+    migrate_conn: sa.Connection,
+) -> None:
+    key_id = _personal_key_id(migrate_conn)
     with pytest.raises(sa.exc.DBAPIError, match=TRIGGER_MESSAGE):
-        conn.execute(
+        migrate_conn.execute(
             sa.text(
                 "UPDATE agents_memory.api_keys SET tenant = :team WHERE id = :id"
             ),
+            {"team": _team_id(), "id": key_id},
+        )
+
+
+@requires_db
+def test_app_role_cannot_update_key_tenant(conn: sa.Connection) -> None:
+    key_id = _personal_key_id(conn)
+    with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
+        conn.execute(
+            sa.text("UPDATE agents_memory.api_keys SET tenant = :team WHERE id = :id"),
             {"team": _team_id(), "id": key_id},
         )
 

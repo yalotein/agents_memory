@@ -40,6 +40,9 @@ AM_PG_OWNER_DSN="$SUPERUSER_DSN" AM_APP_PASSWORD="$AM_APP_PW" AM_MIGRATE_PASSWOR
     python -m extensions.memory.provision --reset-passwords \
     --database "$(python -c 'import os,sqlalchemy as sa; print(sa.engine.make_url(os.environ["AGENTS_MEMORY_DSN"]).database)')"
 export AGENTS_MEMORY_TEST_OWNER_DSN="$SUPERUSER_DSN"
+# Test provisioning only (production roles are unchanged): owner-session fixtures switch to
+# am_app with SET LOCAL ROLE to exercise RLS policies inside a rolled-back transaction.
+python -c 'import os, psycopg; psycopg.connect(os.environ["SUPERUSER_DSN"], autocommit=True).execute("GRANT am_app TO am_migrate")'
 
 echo "==> applying migrations as am_migrate"
 python -m extensions.memory.migrate
