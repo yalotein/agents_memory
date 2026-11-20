@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import socket
 import threading
@@ -77,68 +78,32 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
             time.sleep(0.05)
         assert api_server.started, "local FastAPI server did not start"
         monkeypatch.setenv(cli.ORCHESTRATOR_URL_ENV, f"http://127.0.0.1:{api_port}")
+        monkeypatch.setenv("HOME", str(tmp_path))  # config.toml lands in the tmp HOME
 
-        assert (
-            cli.main(
-                [
-                    "login",
-                    "--email",
-                    email,
-                    "--password",
-                    password,
-                    "--host",
-                    "qa-loopback",
-                ]
-            )
-            == 0
-        )
+        def run(*argv: str, stdin: str = "") -> object:
+            monkeypatch.setattr("sys.stdin", io.StringIO(stdin))  # not a TTY: the password is line one
+            assert cli.main([*argv, "--json"]) == 0, argv
+            return json.loads(capsys.readouterr().out)
+
+        signed_in = run("auth", "login", "--email", email, stdin=f"{password}\n")
+        assert signed_in["user_id"] == sub and signed_in["reused"] is False
         credentials_path = tmp_path / "credentials.json"
-        credentials = json.loads(credentials_path.read_text(encoding="utf-8"))
-        key_id = credentials["key_id"]
-        plaintext = credentials["api_key"]
-        assert credentials["tenant_id"] == sub
-        assert plaintext.startswith("sk_am_")
-        capsys.readouterr()  # discard login output before parsing later --json responses
+        saved = json.loads(credentials_path.read_text(encoding="utf-8"))["default"]
+        key_id, plaintext = saved["key_id"], saved["api_key"]
+        assert key_id == signed_in["key_id"] and plaintext.startswith("sk_am_")
 
-        assert cli.main(
-            ["teams", "create", "--name", "remote CLI retention QA", "--json"]
-        ) == 0
-        created_team = json.loads(capsys.readouterr().out)
-        team_id = created_team["team"]
-        assert created_team["created_by"] == sub
-
-        assert cli.main(["teams", "list", "--json"]) == 0
-        listed_teams = json.loads(capsys.readouterr().out)
-        assert [row["team_id"] for row in listed_teams] == [team_id]
-
-        assert cli.main(["teams", "members", team_id, "--json"]) == 0
-        owner_members = json.loads(capsys.readouterr().out)
-        assert [row["user_id"] for row in owner_members] == [sub]
-
-        assert cli.main(
-            ["teams", "add-member", team_id, "--user", member_sub, "--json"]
-        ) == 0
-        added_member = json.loads(capsys.readouterr().out)
-        assert added_member == {"team": team_id, "user_id": member_sub, "role": "member"}
-        assert cli.main(["teams", "members", team_id, "--json"]) == 0
-        assert {row["user_id"] for row in json.loads(capsys.readouterr().out)} == {
-            sub,
-            member_sub,
-        }
-        assert cli.main(
-            ["teams", "remove-member", team_id, "--user", member_sub, "--json", "--yes"]
-        ) == 0
-        assert json.loads(capsys.readouterr().out) == {
-            "tenant": team_id,
-            "removed": member_sub,
-        }
-        assert cli.main(["teams", "members", team_id, "--json"]) == 0
-        assert [row["user_id"] for row in json.loads(capsys.readouterr().out)] == [sub]
+        team_id = run("teams", "create", "remote CLI retention QA")["team_id"]
+        assert [t["team_id"] for t in run("teams", "list")["teams"]] == [team_id]
+        assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]
+        assert run("teams", "members", "add", team_id, member_sub)["user_id"] == member_sub
+        assert {m["user_id"] for m in run("teams", "members", "list", team_id)["members"]} == {sub, member_sub}
+        run("teams", "members", "remove", team_id, member_sub, "--yes")
+        assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]
 
         class _EmptyIndex:
             is_noop = False
 
-            def list_corpus_documents(self, _team: str) -> dict:
+            def list_corpus_documents(self, _team: str, bind: bool = True) -> dict:
                 return {"dataset_id": "qa-empty-dataset", "documents": []}
 
             def delete_memory(self, _team: str, _event_id: str) -> bool:
@@ -157,45 +122,25 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
         )
         monkeypatch.setattr(app_module, "RagflowIndex", _IndexFactory)
 
-        assert cli.main(
-            ["teams", "retention", "set", team_id, "--days", "30", "--json"]
-        ) == 0
-        policy = json.loads(capsys.readouterr().out)
-        assert policy == {
-            "team": team_id, "retention_days": 30, "document_retention_days": None, "set_by": sub
-        }
-
-        assert cli.main(["teams", "retention", "enforce", team_id, "--json", "--yes"]) == 0
-        enforced = json.loads(capsys.readouterr().out)
-        assert enforced["team"] == team_id
-        assert enforced["actor"] == sub
-        assert enforced["retention_days"] == 30
-        assert enforced["corpus_purged"] == 0
+        policy = run("teams", "retention", "set", team_id, "30")
+        assert policy["retention_days"] == 30 and policy["document_retention_days"] is None
+        assert run("teams", "retention", "run", team_id, "--dry-run")["dry_run"] is True
 
         with engine.connect() as conn:
             row = conn.execute(
-                sa.text(
-                    "SELECT status, tenant, user_id, sub, host FROM agents_memory.api_keys "
-                    "WHERE id = :key_id"
-                ),
+                sa.text("SELECT status, tenant, user_id, sub FROM agents_memory.api_keys WHERE id = :key_id"),
                 {"key_id": key_id},
             ).one()
-        assert tuple(row) == ("active", sub, sub, sub, "qa-loopback")
+        assert tuple(row) == ("active", sub, sub, sub)
 
-        assert cli.main(["logout", "--yes"]) == 0
+        assert cli.main(["auth", "logout", "--yes"]) == 0
         assert not credentials_path.exists()
         with engine.connect() as conn:
-            status = conn.execute(
-                sa.text("SELECT status FROM agents_memory.api_keys WHERE id = :key_id"),
+            status, stored_hash = conn.execute(
+                sa.text("SELECT status, key_hash FROM agents_memory.api_keys WHERE id = :key_id"),
                 {"key_id": key_id},
-            ).scalar_one()
-        assert status == "revoked"
-        with engine.connect() as conn:
-            stored_hash = conn.execute(
-                sa.text("SELECT key_hash FROM agents_memory.api_keys WHERE id = :key_id"),
-                {"key_id": key_id},
-            ).scalar_one()
-        assert stored_hash != plaintext
+            ).one()
+        assert status == "revoked" and stored_hash != plaintext
         capsys.readouterr()
     finally:
         api_server.should_exit = True

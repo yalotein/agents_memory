@@ -166,3 +166,13 @@ def test_unknown_route_and_method_keep_404_and_405(client):
     assert client.get("/no-such-route").json()["error"]["details"] == {"object": "route"}
     r = client.delete("/health")
     assert r.status_code == 405 and r.json()["error"]["code"] == "METHOD_NOT_ALLOWED"
+
+
+def test_only_connectivity_db_errors_are_store_unavailable():
+    import sqlalchemy as sa
+
+    from extensions.custom_services.langchain_agent.error_handlers import classify
+
+    dead = sa.exc.OperationalError("SELECT 1", {}, Exception("connection refused"))
+    bad = sa.exc.DataError("SELECT 1", {}, Exception("invalid input syntax for type uuid"))
+    assert classify(dead)[0] == "STORE_UNAVAILABLE" and classify(bad)[0] == "INTERNAL_ERROR"

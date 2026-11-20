@@ -106,6 +106,14 @@ def mint_key(
     return plaintext, key_id
 
 
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(str(value))
+    except ValueError:
+        return False
+    return True
+
+
 def revoke_key(conn: sa.Connection, key_id: str, sub: str, *, reason: str = "user") -> bool:
     """Revoke a provisioned or team key, scoping the UPDATE to the owner's ``sub``.
 
@@ -113,6 +121,8 @@ def revoke_key(conn: sa.Connection, key_id: str, sub: str, *, reason: str = "use
     are ignored because they have no ``sub`` to scope against; revoke them by
     direct admin SQL instead. ``reason`` is one of the 0014 ``revoked_reason`` values.
     """
+    if not _is_uuid(key_id):  # api_keys.id is uuid; a malformed id is simply not the caller's key
+        return False
     result = conn.execute(
         text(
             f"""
@@ -137,6 +147,8 @@ def rotate_key(conn: sa.Connection, *, key_id: str, sub: str) -> tuple[dict, str
     plaintext)``; a key that is unknown, not the caller's or not active is
     ``NOT_FOUND``. A pinned key whose membership is gone fails in the 0005 trigger.
     """
+    if not _is_uuid(key_id):
+        raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key"})
     old = conn.execute(
         text(
             f"""

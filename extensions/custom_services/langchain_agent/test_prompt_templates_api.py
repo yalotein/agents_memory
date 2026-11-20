@@ -362,7 +362,7 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
             == 0
         )
         assert json.loads(capsys.readouterr().out)["name"] == "CLI QA v2"
-        assert memory_cli.main(["prompts", "delete", template_id, "--json"]) == 0
+        assert memory_cli.main(["prompts", "delete", template_id, "--json", "--yes"]) == 0
         assert json.loads(capsys.readouterr().out)["deleted"] is True
         template_id = None
     finally:

@@ -63,9 +63,12 @@ def test_rpc_catalog_matches_registry_arguments(rpc_client):
 
 
 def test_every_verb_has_an_rpc_route(rpc_client):
+    # Authenticated, so the handler's route check runs; a known tool may still fail on its arguments.
     for mcp in TOOL_ORDER:
-        assert rpc_client.post(f"/am/v1/tools/{mcp}", json={}, headers=BAD).status_code != 404, mcp
-    assert rpc_client.post("/am/v1/tools/nope", json={}, headers=VALID).status_code == 404
+        r = rpc_client.post(f"/am/v1/tools/{mcp}", json={}, headers=VALID)
+        assert (r.json().get("error") or {}).get("code") != "UNKNOWN_TOOL", mcp
+    r = rpc_client.post("/am/v1/tools/nope", json={}, headers=VALID)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "UNKNOWN_TOOL"
 
 
 def test_workbench_is_absent_by_design():

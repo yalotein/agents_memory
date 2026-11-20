@@ -217,6 +217,12 @@ def test_delete_204_and_rotate_marks_reason(personal, key_id):
 
 
 @requires_db
+def test_malformed_key_id_is_not_found(personal):
+    for r in (personal.delete("/am/v1/keys/not-a-uuid"), personal.post("/am/v1/keys/not-a-uuid/rotate")):
+        assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_FOUND"
+
+
+@requires_db
 def test_pinned_key_on_keys_is_403(pinned):
     r = pinned.get("/am/v1/keys")
     assert r.status_code == 403 and r.json()["error"]["code"] == "PINNED_KEY_NOT_ALLOWED"

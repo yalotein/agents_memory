@@ -375,7 +375,7 @@ def test_provision_key_unrelated_db_error_stays_500(
     import sqlalchemy as sa
 
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
-    mint_mock.side_effect = sa.exc.DBAPIError("INSERT ...", {}, Exception("connection reset"))
+    mint_mock.side_effect = sa.exc.OperationalError("INSERT ...", {}, Exception("connection reset"))
     try:
         resp = client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
         # Any other database error is the store being unavailable (no SQL text leaks).

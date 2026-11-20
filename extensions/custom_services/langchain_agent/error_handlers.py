@@ -47,7 +47,8 @@ _DOMAIN_ERRORS = (
     (teams.OwnerRequiredError, "OWNER_REQUIRED", None),
     (teams.UserNotFoundError, "USER_NOT_FOUND", None),
     (keymint.KeyLimitExceeded, "KEY_LIMIT_REACHED", None),
-    (sa.exc.SQLAlchemyError, "STORE_UNAVAILABLE", None),
+    # Only connectivity failures are retryable 503s; a DataError/IntegrityError is a bug (500).
+    ((sa.exc.OperationalError, sa.exc.InterfaceError, sa.exc.TimeoutError), "STORE_UNAVAILABLE", None),
 )
 
 
@@ -115,7 +116,7 @@ async def _handle(request: Request, exc: Exception) -> JSONResponse:
 def add_error_handlers(app: FastAPI) -> None:
     """Register the one handler set and the request-id middleware on ``app``."""
     handled = {MemoryError, RequestValidationError, StarletteHTTPException, RuntimeError, Exception}
-    handled.update(cls for cls, _, _ in _DOMAIN_ERRORS)
+    handled.update(c for cls, _, _ in _DOMAIN_ERRORS for c in (cls if isinstance(cls, tuple) else (cls,)))
     for cls in handled:
         app.add_exception_handler(cls, _handle)
 
