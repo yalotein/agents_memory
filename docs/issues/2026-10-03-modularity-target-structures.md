@@ -31,7 +31,7 @@ executes these splits. `wc -l` re-measured 2026-11-20 on `rescue/2026-11-19` (Ph
 | `extensions/custom_services/langchain_agent/rate_limit.py` | — | **382** (889 at 0e8de3a) | done: the dead `rate_limit`/`circuit_breaker` decorators and the demo `main` deleted; buckets moved to `rate_limit_buckets.py` (245), the breaker to `circuit_breaker.py` (187), both re-exported | P2-4 |
 | `extensions/custom_services/langchain_agent/tracing.py` | — | **411** (674 at 0e8de3a) | done: the dead `traced`/`span`/`async_span` helpers and the demo `main` deleted; `SpanKind`, `Span` and `TraceContext` moved to `tracing_models.py` (90), re-exported | P2-4 |
 | `extensions/memory/ragflow_index.py` | — | **427** (975 at 0e8de3a) | done: SDK path deleted; documents ops in `ragflow_documents.py` (382), the no-op index in `ragflow_noop.py` (90) | P3-1 |
-| `extensions/claude-code-skills/memory/memory_client.py` | 1039 | **1126** | open | P4-11 |
+| `extensions/claude-code-skills/agents-memory/memory_client.py` (was `…/memory/`) | 1039 | **302** (1126 at 0e8de3a) | done: driver generated from the verb registry; the live selftest moved to `scripts/ci/memory_skill_selftest.py` (455) and `scripts/ci/memory_skill_selftest_support.py` (230) | P4-11 |
 
 `extensions/memory/recall.py` (880 on 2026-10-03) is 217 lines now and no longer needs a split.
 The target structures below are the 2026-10-03 design; where a rescue task names a different
@@ -150,7 +150,9 @@ delegating to repo / RAGFlow index.
 4. `_auth_envelope` comes from lane Q's shared envelope module (CQ-01) — import, don't copy.
 5. Verify: `.venv/bin/python -m pytest extensions/memory tests -q -m "not e2e"` then `.venv/bin/ruff check extensions/memory`.
 
-### 4. `extensions/claude-code-skills/memory/memory_client.py` (1039) — skill CLI driver + live selftest
+### 4. `extensions/claude-code-skills/agents-memory/memory_client.py` (1039, was `…/memory/`) — skill CLI driver + live selftest
+
+**Done in P4-11** with a different layout (the task wins): see the table above.
 
 **(a) Responsibility:** executable half of the `memory` skill — a stdio MCP subprocess
 client (`MemorySession`), the argparse verb surface, and the live selftest (mint key →
@@ -171,7 +173,7 @@ write/read roundtrip → direct-SQL cleanup).
 1. HARD CONSTRAINT: the file is loaded BY FILE PATH (hyphenated parent dir — `test_memory_skill.py:30`, `scripts/ci/realuser/harness.py:196`), so keep that contract working.
 2. Split into the three siblings; `memory_client.py` prepends its own dir to `sys.path` (lazy, idempotent) then re-exports the public names.
 3. No behavior change to the subprocess/stdio protocol or the selftest SQL.
-4. Verify: `.venv/bin/python -m pytest extensions/claude-code-skills/memory -q -m "not e2e"` plus the memory suite, then `.venv/bin/ruff check extensions/claude-code-skills/memory`.
+4. Verify: `.venv/bin/python -m pytest extensions/claude-code-skills/agents-memory -q -m "not e2e"` plus the memory suite, then `.venv/bin/ruff check extensions/claude-code-skills/agents-memory`.
 
 ### 5. `extensions/custom_services/langchain_agent/app.py` (1031) — orchestrator front door (FastAPI)
 

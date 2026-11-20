@@ -6,7 +6,8 @@
 ## Status: RESOLVED 2026-09-29 (lane A of [`../plans/2026-09-29-close-2026-09-29-gaps.md`](../plans/2026-09-29-close-2026-09-29-gaps.md))
 
 **RESOLVED 2026-09-29.** `list-my-teams` landed in
-`extensions/claude-code-skills/memory/memory_client.py` (`_VERBS` entry +
+the Skill's `memory_client.py` (then in the old `memory/` skill folder, now
+`extensions/claude-code-skills/agents-memory/`) (`_VERBS` entry +
 argparse subparser, last position mirroring the MCP server's tool-#20
 ordering) with SKILL.md documenting it under the two-key pattern and a
 `selftest` step (live **SELFTEST: PASS, 23/23 steps**);
@@ -19,7 +20,7 @@ Body below kept for the record.
 
 ## What is wrong
 
-The Claude-Code skill client (`extensions/claude-code-skills/memory/memory_client.py`)
+The Claude-Code skill client (`memory_client.py`, then in the old `memory/` skill folder)
 wraps all 16 personal-memory MCP tools but has **no verb for team discovery**:
 the MCP tool `list_my_teams` (registered last, tool #20, since 2026-09-28) is not
 in the `_VERBS` table (`memory_client.py:226-262`) and has no SKILL.md section.

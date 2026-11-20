@@ -34,8 +34,8 @@ Installing the package makes the hardening modules importable as
 | `extensions/custom_services/langchain_agent` | platform app routes, credential endpoints, gateway sessions |
 | `extensions/testing` | A2A demo-agent contract and benchmarks |
 
-Run explicitly (not in `testpaths`): `pytest extensions/claude-code-skills/memory` (the memory
-Skill client). `ragflow/` is excluded.
+`extensions/claude-code-skills/agents-memory` (the Skill driver) is also a test root; its live
+selftest tests are in `tests/test_memory_skill_selftest.py`. `ragflow/` is excluded.
 
 DB-backed tests run only when `AGENTS_MEMORY_TEST_QA_DSN` points at a loopback QA database;
 without it they skip and the run prints `agents_memory: N DB-backed test(s) skipped`. With

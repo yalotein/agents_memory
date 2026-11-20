@@ -240,7 +240,7 @@ Notes:
 - **Fixture fallout is expected and budgeted in M1.** Roughly 15 existing test fixtures
   plus the Skill selftest mint keys with `tenant != user_id`
   (`test_cli.py:81,137`, several `test_server*.py` cases, `test_keymint.py:116-166`,
-  `extensions/claude-code-skills/memory/memory_client.py:432-445`). They must move to
+  the Skill selftest mint, now `scripts/ci/memory_skill_selftest_support.py`). They must move to
   `tenant == user` fixtures or seed memberships; the acceptance test "direct INSERT of a
   `tenant != user_id` key fails" covers the trigger itself.
 - **Membership removal is a DELETE** (request-time enforcement makes revocation

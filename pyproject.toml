@@ -193,6 +193,7 @@ testpaths = [
     "extensions/custom_services/langchain_agent",
     "extensions/memory",
     "extensions/auth",
+    "extensions/claude-code-skills/agents-memory",
 ]
 norecursedirs = ["ragflow", ".git"]
 asyncio_mode = "auto"

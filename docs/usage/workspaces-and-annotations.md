@@ -82,18 +82,18 @@ Postgres owns annotations, so availability differs by operation:
   document returns `NOT_FOUND`; when RAGFlow cannot be reached the call returns `degraded: true`
   and writes nothing. A workspace with no documents dataset returns `NOT_FOUND`; create never
   creates a dataset.
-- The Skill keeps `--document-id` required on `annotation-list` for now.
+- The Skill's `list-annotations` takes `--document-id` as optional, like the MCP tool.
 
 The common MCP operations are `create_annotation`, `list_annotations`, and `delete_annotation`.
 The Skill commands are:
 
 ```sh
-python extensions/claude-code-skills/memory/memory_client.py workspaces
-python extensions/claude-code-skills/memory/memory_client.py annotation-create \
+python extensions/claude-code-skills/agents-memory/memory_client.py list-workspaces
+python extensions/claude-code-skills/agents-memory/memory_client.py create-annotation \
   --workspace-id team_<id> --document-id <document-id> \
   --quote "selected text" --body "why this matters" \
   --locator '{"page": 2, "start_offset": 15, "end_offset": 28}'
-python extensions/claude-code-skills/memory/memory_client.py annotation-list \
+python extensions/claude-code-skills/agents-memory/memory_client.py list-annotations \
   --workspace-id team_<id> --document-id <document-id>
 ```
 

@@ -303,12 +303,11 @@ try:
                  env_extra={"AGENTS_MEMORY_API_KEY": personal_a})
     check("CLI: personal key never sees team note", token not in json.dumps(out))
 
-    # -- 4) Skill leg: two-key pattern documented ----------------------------
-    with open(REPO / "extensions/claude-code-skills/memory/SKILL.md") as f:
+    # -- 4) Skill leg: workspace selection documented ------------------------
+    with open(REPO / "extensions/claude-code-skills/agents-memory/SKILL.md") as f:
         skill = f.read()
-    check("Skill: SKILL.md documents the two-key pattern (keyring + list_my_teams)",
-          "AGENTS_MEMORY_TEAM_KEYRING" in skill and "list_my_teams" in skill
-          and "two-key" in skill.lower())
+    check("Skill: SKILL.md documents workspace selection (list_workspaces + workspace_id)",
+          "list_workspaces" in skill and "workspace_id" in skill)
 
 finally:
     if agent_proc is not None:
