@@ -6,10 +6,13 @@ RAGFlow is absent (``None``) or a tiny recording fake.
 
 from __future__ import annotations
 
+import importlib
+
+import pytest
 import sqlalchemy as sa
 
 from extensions.memory import scope_datasets
-from extensions.memory._repo_test_support import requires_db
+from extensions.memory._repo_test_support import as_owner, requires_db, set_rls_tables
 from extensions.memory._retention_test_support import (
     _seed_memory,
     _seed_policy,
@@ -72,3 +75,52 @@ def test_a_summary_with_failures_is_reported(conn: sa.Connection) -> None:
 
 def test_bad_actor_is_a_usage_error() -> None:
     assert main(["--by", "bad id"]) == 2
+
+
+MAINT = ["retention_job", "move_projections", "ragflow_tenants_cli", "ragflow_migrate", "ragflow_migrate_chats"]
+
+
+def _seed_policy_team(conn: sa.Connection, *, days: int) -> str:
+    team = _team_id()
+    _seed_team(conn, team=team, owner="u_o")
+    _seed_policy(conn, team=team, days=days)
+    return team
+
+
+@pytest.fixture
+def owner_conn_with_rls(owner_engine: sa.Engine):
+    """An owner transaction with RLS enabled inside it, rolled back."""
+    connection = owner_engine.connect()
+    trans = connection.begin()
+    try:
+        set_rls_tables(connection, enabled=True)
+        yield connection
+    finally:
+        trans.rollback()
+        connection.close()
+
+
+@requires_db
+@pytest.mark.parametrize("name", MAINT)
+def test_maintenance_engine_is_the_owner(name: str) -> None:
+    eng = importlib.import_module(f"extensions.memory.{name}")._engine()
+    try:
+        with eng.connect() as c:
+            assert c.execute(sa.text("SELECT current_user")).scalar() == "am_migrate"
+    finally:
+        eng.dispose()
+
+
+@requires_db
+def test_enforce_all_over_app_role_fails_closed(rls_conn: sa.Connection) -> None:
+    with as_owner(rls_conn):
+        _seed_policy_team(rls_conn, days=30)
+    assert enforce_all(rls_conn, None, actor="ops-retention")["teams"] == []
+
+
+@requires_db
+def test_enforce_all_over_owner_covers_policy_teams(owner_conn_with_rls: sa.Connection) -> None:
+    a = _seed_policy_team(owner_conn_with_rls, days=30)
+    b = _seed_policy_team(owner_conn_with_rls, days=30)
+    out = enforce_all(owner_conn_with_rls, None, actor="ops-retention")
+    assert {a, b} <= {s["team"] for s in out["teams"]}

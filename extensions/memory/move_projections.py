@@ -137,6 +137,14 @@ def move_projections(bind: sa.Engine | sa.Connection, index: Any, *, apply: bool
     return s
 
 
+def _engine() -> sa.Engine:
+    """The owner (am_migrate) engine: the move walks every scope, which RLS hides from am_app."""
+    from . import db
+    from ._dsn import MIGRATE_DSN_ENV, resolve_dsn
+
+    return db.create_engine(resolve_dsn(MIGRATE_DSN_ENV))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m extensions.memory.move_projections",
@@ -146,8 +154,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the summary as JSON")
     args = parser.parse_args(argv)
 
-    from . import db
-    from ._dsn import APP_DSN_ENV, resolve_dsn
     from .ragflow_index import RagflowIndex
     from .repo import MemoryRepo
 
@@ -155,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     if index.is_noop:
         print("RAGFLOW_API_KEY is not set", file=sys.stderr)
         return 1
-    engine = db.create_engine(resolve_dsn(APP_DSN_ENV))
+    engine = _engine()
     try:
         index.attach_bindings(MemoryRepo(engine))
         summary = move_projections(engine, index, apply=args.apply)

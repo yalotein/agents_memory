@@ -132,7 +132,8 @@ services:
     profiles: ["ops"]
     command: ["python", "-m", "extensions.memory.retention_job", "--by", "ops-retention"]
     environment:
-      AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
+      # Cross-tenant maintenance runs as the table owner, which RLS does not filter (decision 16).
+      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
     extra_hosts:
@@ -150,7 +151,8 @@ services:
     profiles: ["ops"]
     command: ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
     environment:
-      AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
+      # Cross-tenant maintenance runs as the table owner, which RLS does not filter (decision 16).
+      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}

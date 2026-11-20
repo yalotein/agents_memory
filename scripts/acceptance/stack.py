@@ -36,7 +36,9 @@ CHILD_KINDS: dict[str, frozenset[str]] = {
     "stdio": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
     "cli": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_ORCHESTRATOR_URL",
                       "AM_PROFILE", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
-    "skill": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
+    # The selftest mints and removes its throwaway key over the owner DSN (P12-5).
+    "skill": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_MIGRATE_DSN", "AGENTS_MEMORY_API_KEY",
+                        "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
     # Docker client knobs (not secrets) let the old host Compose build through a shim;
     # USER is needed by the Docker Desktop credential helper.
     "fleet": frozenset({"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY",

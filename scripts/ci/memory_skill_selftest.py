@@ -26,6 +26,7 @@ from scripts.ci.memory_skill_selftest_support import (
     _recall_text,
     _record,
     _resolve_app_dsn,
+    _resolve_owner_dsn,
     _run_cleanup,
     _session_env,
 )
@@ -414,6 +415,7 @@ def cmd_selftest() -> int:
     """Run the live round-trip; print PASS/FAIL per step; exit 0 only if all pass."""
     try:
         _resolve_app_dsn()
+        _resolve_owner_dsn()
     except RuntimeError as exc:
         print(f"selftest cannot run: {exc}", file=sys.stderr)
         return 2

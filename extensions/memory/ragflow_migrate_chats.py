@@ -32,7 +32,16 @@ from extensions.custom_services.langchain_agent.gateway.ownership import (
 )
 
 from .error_catalog import LABELS
-from .ragflow_migrate import MigrateCtx, _items, _legacy_refs, _list, _ok, _put_item, _tenant_view
+from .ragflow_migrate import (
+    MigrateCtx,
+    _engine,  # noqa: F401 -- the chats step shares the migrators' owner engine
+    _items,
+    _legacy_refs,
+    _list,
+    _ok,
+    _put_item,
+    _tenant_view,
+)
 
 _FOLDER = " ".join(LABELS["MIGRATED_CHAT_HISTORY"])
 # Service-tenant ids and model rows mean nothing in the workspace tenant; RAGFlow fills its defaults.

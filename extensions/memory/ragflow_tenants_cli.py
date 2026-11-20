@@ -23,12 +23,14 @@ from . import ragflow_migrate as mig
 from . import ragflow_migrate_chats as mig_chats
 from .ragflow_admin import RagflowAdminError
 from .ragflow_index import RagflowIndex
+from .ragflow_migrate import _engine
 from .ragflow_tenants import RagflowTenants, status_counts, unavailable
 from .repo import MemoryRepo
 
 
 def _store() -> MemoryRepo:
-    return MemoryRepo.from_env()
+    """Status, the reconciler and the migrators read every scope, so they run as the owner."""
+    return MemoryRepo(_engine())
 
 
 def _parser() -> argparse.ArgumentParser:

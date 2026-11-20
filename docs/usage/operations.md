@@ -77,7 +77,7 @@ documents over all teams) and `failed` (`[{"team", "error"}]`, the error being a
 type or `failures`; messages are never echoed). It exits 0 when `failed` is empty and 1
 otherwise. Without `RAGFLOW_API_KEY` it warns `RAGFLOW_UNCONFIGURED` on stderr, and every
 expired memory stays for the next run as an index failure. Outside compose, run
-`python -m extensions.memory.retention_job --by <actor>` with `AGENTS_MEMORY_DSN` set. For one
+`python -m extensions.memory.retention_job --by <actor>` with the owner DSN `AGENTS_MEMORY_MIGRATE_DSN` set. For one
 team, run `am teams retention run <team-id> --yes` (`--dry-run` previews).
 
 Semantics (0.1.3):

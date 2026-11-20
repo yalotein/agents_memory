@@ -105,3 +105,10 @@ def test_ragflow_tenants_service_and_tenancy_env():
         assert env["RAGFLOW_ADMIN_URL"] == "${AM_PLATFORM_RAGFLOW_ADMIN_URL:-http://host.docker.internal:9381}"
     gateway = _service_env("gateway")
     assert [n for n in TENANT_ENV if n in gateway] == ["AM_RAGFLOW_TOKEN_KEYS"]
+
+
+def test_maintenance_services_use_the_owner_dsn():
+    """Cross-tenant ops jobs run as the table owner, which RLS does not filter (decision 16)."""
+    for name in ("retention", "ragflow-tenants"):
+        env = _service_env(name)
+        assert env["AGENTS_MEMORY_MIGRATE_DSN"].startswith("postgresql://am_migrate:") and "AGENTS_MEMORY_DSN" not in env
