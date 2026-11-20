@@ -52,7 +52,8 @@ def test_mail_vars_reach_platform_only_and_are_in_section_6():
 
 
 ACCEPTANCE_NAMES = {"A2A_WEB_KEY", "AM_RAGFLOW_SERVICE_EMAIL", "AM_RAGFLOW_SERVICE_PASSWORD", "RAGFLOW_REDIS_HOST",
-                    "RAGFLOW_REDIS_PORT", "RAGFLOW_REDIS_DB", "RAGFLOW_REDIS_PASSWORD", "AM_ACCEPT_LLM_MODEL"}
+                    "RAGFLOW_REDIS_PORT", "RAGFLOW_REDIS_DB", "RAGFLOW_REDIS_PASSWORD", "AM_ACCEPT_LLM_MODEL",
+                    "AM_ACCEPT_ES_URL"}
 
 
 def test_acceptance_names_documented_and_secrets_generated():

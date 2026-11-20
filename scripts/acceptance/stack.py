@@ -22,12 +22,17 @@ from scripts.acceptance.kit import ROOT, Ctx, assert_loopback_qa
 
 # NO_PROXY keeps loopback calls direct: without it httpx on macOS uses the system proxy.
 ALWAYS = frozenset({"PATH", "HOME", "LANG", "NO_PROXY", "no_proxy"})
+# The platform provisions workspace tenants (P10-5) with the operator's embedding profile. The
+# DashScope embedding names are allowlisted here; chat-model names still need ``llm=True``.
+TENANT_NAMES = frozenset({"AM_RAGFLOW_TOKEN_KEYS", "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_PROVISIONER_EMAIL",
+                          "RAGFLOW_PROVISIONER_PASSWORD", "RAGFLOW_ADMIN_URL", "RAGFLOW_EMBED_PROVIDER",
+                          "DASHSCOPE_BASE_URL", "DASHSCOPE_API_KEY", "DASHSCOPE_EMBED_MODEL"})
 CHILD_KINDS: dict[str, frozenset[str]] = {
     "platform": frozenset({"AGENTS_MEMORY_DSN", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY",
                            "AGENTS_MEMORY_AGENT_MODE", "AGENTS_MEMORY_AGENT_DEADLINE_S",
-                           "A2A_WEB_PEERS_JSON", "A2A_WEB_CALLER_ID", "AGENT_PORT", "AGENT_HOST"}),
+                           "A2A_WEB_PEERS_JSON", "A2A_WEB_CALLER_ID", "AGENT_PORT", "AGENT_HOST"}) | TENANT_NAMES,
     "gateway": frozenset({"AGENTS_MEMORY_DSN", "AM_PLATFORM_URL", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY",
-                          "AM_RAGFLOW_WEB_DIST", "AM_COOKIE_SECURE"}),
+                          "AM_RAGFLOW_WEB_DIST", "AM_COOKIE_SECURE", "AM_RAGFLOW_TOKEN_KEYS"}),
     "stdio": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
     "cli": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_ORCHESTRATOR_URL",
                       "AM_PROFILE", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
@@ -86,9 +91,20 @@ def child_env(kind: str, overrides: Mapping[str, str], *, base: Mapping[str, str
 
 
 def preflight_problems(*, applied: set[str], files: set[str], projections: Mapping[str, int],
-                       ragflow: Mapping[str, Any], env: Mapping[str, str]) -> list[str]:
-    """One line per gap between the stack and a runnable suite; never includes a value."""
+                       ragflow: Mapping[str, Any], env: Mapping[str, str],
+                       tenancy: Mapping[str, Any] | None = None) -> list[str]:
+    """One line per gap between the stack and a runnable suite; never includes a value.
+
+    ``tenancy`` (the facts of :func:`_tenancy`) is ``None`` when the tenancy names are unset.
+    """
     problems = []
+    if tenancy is not None:
+        if tenancy.get("admin_ping") != 0:
+            problems.append("RAGFlow admin server GET /api/v1/admin/ping on RAGFLOW_ADMIN_URL did not answer code 0")
+        if not tenancy.get("configured"):
+            problems.append("RagflowTenants.from_env is None (AM_RAGFLOW_TOKEN_KEYS or AM_RAGFLOW_TENANT_SALT)")
+        if tenancy.get("migrating") != 0:
+            problems.append("ragflow_tenants_cli status --json does not report migrating == 0")
     if applied != files:
         problems.append(f"applied migrations differ from the shipped set (missing {len(files - applied)},"
                         f" unexpected {len(applied - files)})")
@@ -141,6 +157,33 @@ def _projections(env: Mapping[str, str]) -> dict[str, int] | None:
         return None
 
 
+def _tenancy(env: Mapping[str, str]) -> dict[str, Any] | None:
+    """Admin ping code, whether tenants are configured and the ``migrating`` count; ``None`` when unused."""
+    from extensions.memory.ragflow_admin import DEFAULT_ADMIN_URL
+    from extensions.memory.token_vault import TokenVault
+
+    if not any(env.get(n) for n in ("RAGFLOW_PROVISIONER_EMAIL", "AM_RAGFLOW_TOKEN_KEYS")):
+        return None
+    facts: dict[str, Any] = {"admin_ping": None, "configured": False, "migrating": None}
+    admin = (env.get("RAGFLOW_ADMIN_URL") or DEFAULT_ADMIN_URL).rstrip("/")
+    try:
+        facts["admin_ping"] = httpx.get(f"{admin}/api/v1/admin/ping", timeout=10).json().get("code")
+    except (httpx.HTTPError, ValueError, AttributeError):
+        pass
+    try:
+        facts["configured"] = TokenVault.from_env(env) is not None and bool(env.get("AM_RAGFLOW_TENANT_SALT"))
+    except ValueError:  # a malformed key ring
+        pass
+    try:
+        proc = subprocess.run([sys.executable, "-m", "extensions.memory.ragflow_tenants_cli", "status", "--json"],
+                              cwd=ROOT, env=child_env("stdio", {}, base=env), capture_output=True, text=True,
+                              timeout=60, check=False)
+        facts["migrating"] = json.loads(proc.stdout.strip().splitlines()[-1]).get("migrating")
+    except (subprocess.TimeoutExpired, IndexError, ValueError, AttributeError):
+        pass
+    return facts
+
+
 def _ragflow(env: Mapping[str, str]) -> dict[str, Any]:
     base = env.get("RAGFLOW_BASE_URL", "").rstrip("/")
     auth = {"Authorization": f"Bearer {env.get('RAGFLOW_API_KEY', '')}"}
@@ -174,7 +217,7 @@ def preflight(env: Mapping[str, str]) -> dict:
         problems.append("move_projections --json did not report a summary")
         projections = {}
     problems += preflight_problems(applied=applied, files=files, projections=projections,
-                                   ragflow=_ragflow(env), env=env)
+                                   ragflow=_ragflow(env), env=env, tenancy=_tenancy(env))
     errors, _warnings = check_prerequisites(ROOT, env, None, native=True)
     problems += [f"prerequisite: {e}" for e in errors]
     return {"ok": not problems, "problems": problems}

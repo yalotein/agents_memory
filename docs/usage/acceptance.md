@@ -7,9 +7,38 @@ consecutive passes of `run.sh --fleet up --require all` with residue 0 (owner de
 ## What it proves
 
 Four throwaway personas (`owner`, `member`, `removed`, `outsider`) per run, exercised on every
-surface (`/am/v1`, remote MCP, stdio MCP, the CLI, the Skill and the gateway) across eight
+surface (`/am/v1`, remote MCP, stdio MCP, the CLI, the Skill and the gateway) across nine
 scenarios, run in this order: `personas`, `repros`, `documents`, `investigations`, `assistant`,
-`a2a`, `retention`, `login`. `personas` always runs first, even under `--only`.
+`a2a`, `retention`, `login`, `tenancy`. `personas` always runs first, even under `--only`.
+
+## The tenancy scenario
+
+`tenancy` (0.3.0) proves that every workspace reads and writes through its own RAGFlow tenant
+([P10-11](../plans/2026-11-19-release-rescue/phase-10-workspace-tenants.md)). It creates team A
+(with `member` and `removed`) and team B (owner only), opens gateway sessions in team A, and
+records, in order:
+
+| Check | Expects |
+|---|---|
+| `tenancy.provision` | the first document call in team A provisions its tenant: row `active`, `list_workspaces` shows `ragflow_status: ready` |
+| `tenancy.cross_tenant` | a team A member's `GET /api/v1/datasets` lists team A's dataset and not team B's; `POST /api/v1/chat/mindmap` with team B's dataset id answers `code != 0` |
+| `tenancy.denied` | `POST /api/v1/system/tokens`, `POST /api/v1/datasets`, `PATCH /api/v1/users/me/models` answer 403 |
+| `tenancy.families` | `GET /api/v1/agents`, `/memories` and `/files` answer `code 0` |
+| `tenancy.migrating_503` | with team A's row set to `migrating` (owner DSN), a GET answers 200 and a document POST answers 503 `WORKSPACE_PREPARING`; the row is restored |
+| `tenancy.removal` | after the owner removes `removed`, its first gateway request answers 403 `OUTSIDE_WORKSPACE`, the next 401 `NO_SESSION` |
+| `tenancy.migrate_legacy` | a team seeded on the shared service tenant (a document and an annotation) migrates with `migrate_scope(apply=True)`, the annotation lists against the native document, and the legacy dataset is purged |
+
+It needs the provisioner superuser, the token key ring and salt, and the service key (see the
+table at the end), plus a running admin server on `RAGFLOW_ADMIN_URL` (loopback `:9381`). The
+booted platform receives the tenancy names and the DashScope embedding names (the tenants'
+model profile) but no chat-model name; the gateway receives `AM_RAGFLOW_TOKEN_KEYS`.
+
+Cleanup retires every registered scope's tenant before the sweep (`on_purge`, then
+`retire(delete_user=True)`, then the row is deleted through the owner DSN), so residue includes
+`ragflow_tenants` and `ragflow_migration_items`. The sweep never deletes a tenant row that is not
+`retired`. RAGFlow keeps a retired tenant's Elasticsearch index `ragflow_<user id>`; set
+`AM_ACCEPT_ES_URL` (credentials in the URL) and cleanup drops it too, otherwise drop it by hand
+with the command `ragflow_tenants_cli retire` prints.
 
 A scenario module that is not in the tree yet is reported `not_built` and fails the run.
 
@@ -38,7 +67,7 @@ RAGFlow, and stops them before it exits.
 | `--fleet up\|existing\|off` | `off` | `up` starts the A2A test fleet (refused while any `test_*` container exists) and tears it down after; `existing` uses a running fleet; `off` marks `a2a` not configured |
 | `--max-model-calls` | 20 | hard cap: a leg reserves its calls first and fails with `budget_exhausted` when the reservation does not fit |
 | `--max-tokens` | 80000 | soft cap: charged from reported usage, or the leg's worst case when usage is missing |
-| `--max-documents` | 3 | documents the suite may parse |
+| `--max-documents` | 4 | documents the suite may parse |
 | `--max-emails` | 1 | emails the suite may send |
 | `--evidence-dir` | `.acceptance` | where run directories go |
 
@@ -68,7 +97,11 @@ Each problem is one line naming a variable or check, never a value:
 - `AGENTS_MEMORY_MIGRATE_DSN` or `AGENTS_MEMORY_DSN` is unset, not loopback, or not a database named with `qa`/`test`;
 - RAGFlow `/api/v1/system/ping` is not `pong`, `GET /api/v1/datasets?page_size=1` has `code != 0`, or `/api/v1/models/default` has no embedding model;
 - `A2A_AGENT_LLM` is set and not `0`;
-- `platform_deploy.check_prerequisites(..., native=True)` errors (for example a missing `ragflow/web/dist`).
+- `platform_deploy.check_prerequisites(..., native=True)` errors (for example a missing `ragflow/web/dist`);
+- when `RAGFLOW_PROVISIONER_EMAIL` or `AM_RAGFLOW_TOKEN_KEYS` is set: the admin server does not answer
+  `GET /api/v1/admin/ping` with `code 0` on `RAGFLOW_ADMIN_URL`, the token key ring or salt is
+  missing or malformed (`RagflowTenants.from_env` would be `None`), or
+  `ragflow_tenants_cli status --json` does not report `migrating == 0`.
 
 The suite runs from `secrets.env` alone. Set variables override `secrets.env`, then the runner
 applies the same defaults as `scripts/secrets.sh`: `RAGFLOW_BASE_URL` defaults to the loopback
@@ -96,7 +129,8 @@ Worst-case spend per scenario (`--dry-run` prints the totals for the selection):
 | a2a | 0 | 0 | 0 | 0 |
 | retention | 0 | 0 | 1 | 0 |
 | login | 0 | 0 | 0 | 1 |
-| **total** | 15 | 75000 | 3 | 1 |
+| tenancy | 0 | 0 | 1 | 0 |
+| **total** | 15 | 75000 | 4 | 1 |
 
 ## Evidence
 
@@ -123,7 +157,8 @@ secret-named variable; any hit fails the run. Re-scan a run by hand:
 The registry is written before every create, so a killed run can be swept afterwards with the
 cleanup entry point (added with the personas scenario). The registry also lists every platform and
 gateway the run started (pid and start time); `--resume` stops those still running before the
-sweep and reports the count as `stopped`. A pid whose start time differs was reused by another
+sweep and reports the count as `stopped`, and retires the run's RAGFlow tenants before the sweep
+(`tenants_retired`). A pid whose start time differs was reused by another
 process and is left alone.
 
 ```bash
@@ -142,6 +177,7 @@ process and is left alone.
 | a2a | `A2A_ALPHA_KEY`, `A2A_BETA_KEY`, `A2A_GAMMA_KEY`, `A2A_WEB_KEY`, plus `--fleet up` or `--fleet existing` |
 | retention | `RAGFLOW_API_KEY`, `RAGFLOW_BASE_URL` |
 | login | `AGENTS_MEMORY_DSN` |
+| tenancy | `RAGFLOW_PROVISIONER_EMAIL`, `RAGFLOW_PROVISIONER_PASSWORD`, `AM_RAGFLOW_TOKEN_KEYS`, `AM_RAGFLOW_TENANT_SALT`, `RAGFLOW_API_KEY` (optional: `AM_ACCEPT_ES_URL`) |
 
 Both DSNs must be loopback and name a `qa`/`test` database; the suite never runs against a
 production store.

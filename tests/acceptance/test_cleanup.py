@@ -103,3 +103,102 @@ def test_resume_stops_children_of_a_killed_runner(monkeypatch, tmp_path):
     assert cleanup.main(["--resume", run_id, "--evidence-dir", str(tmp_path)]) == 0
     with pytest.raises(ProcessLookupError):
         os.kill(proc["pid"], 0)
+
+
+# -- P10-11: workspace tenants -------------------------------------------------------------
+
+NONCE = "0123456789ab"
+TEAM = "team_" + "ac" * 16
+
+
+@pytest.fixture
+def owner_engine():
+    import os
+
+    from extensions.memory import db
+    from extensions.memory._dsn import to_sqlalchemy_url
+    dsn = os.environ.get("AGENTS_MEMORY_TEST_OWNER_DSN") or os.environ["AGENTS_MEMORY_MIGRATE_DSN"]
+    engine = db.create_engine(to_sqlalchemy_url(dsn))
+    yield engine
+    with engine.begin() as c:
+        c.exec_driver_sql("DELETE FROM agents_memory.ragflow_tenants WHERE scope_id = %s", (TEAM,))
+    engine.dispose()
+
+
+@pytest.fixture
+def registry(tmp_path):
+    return kit.Registry.open(tmp_path, nonce=NONCE)
+
+
+def _insert_tenant(engine, scope, status):
+    with engine.begin() as c:
+        c.exec_driver_sql("INSERT INTO agents_memory.ragflow_tenants(scope_id, ragflow_email, ragflow_user_id, status)"
+                          " VALUES (%s, %s, %s, %s)", (scope, f"am-{'0' * 32}@agents-memory.invalid", "u" * 32, status))
+
+
+class _RecordingTenants:
+    def __init__(self, engine):
+        self.engine, self.purged, self.retired = engine, [], []
+
+    def on_purge(self, scope):
+        self.purged.append(scope)
+
+    def retire(self, scope, *, delete_user):
+        assert delete_user and scope in self.purged
+        self.retired.append(scope)
+        with self.engine.begin() as c:
+            c.exec_driver_sql("UPDATE agents_memory.ragflow_tenants SET status = 'retired' WHERE scope_id = %s",
+                              (scope,))
+        return {"user_deleted": True}
+
+
+@pytest.fixture
+def recording_tenants(owner_engine, monkeypatch):
+    rec = _RecordingTenants(owner_engine)
+    rec.es_calls = []
+    monkeypatch.setattr(cleanup, "tenants_from_env", lambda engine, env: rec)
+    monkeypatch.setattr(cleanup, "_drop_es_index", lambda url, user_id: rec.es_calls.append(user_id))
+    return rec
+
+
+@requires_db
+def test_residue_counts_ragflow_tenants(owner_engine, registry):
+    registry.add_team(TEAM)
+    _insert_tenant(owner_engine, TEAM, "active")
+    assert cleanup.residue(owner_engine, registry)["ragflow_tenants"] == 1
+    # A live tenant is never deleted by the sweep: only retire_tenants retires and removes it.
+    assert cleanup.sweep(owner_engine, registry, index=None)["ragflow_tenants"] == 0
+
+
+@requires_db
+def test_retire_tenants_deletes_rows_and_skips_es_without_url(owner_engine, registry, recording_tenants, monkeypatch):
+    registry.add_team(TEAM)
+    _insert_tenant(owner_engine, TEAM, "active")
+    monkeypatch.delenv("AM_ACCEPT_ES_URL", raising=False)
+    assert cleanup.retire_tenants(owner_engine, registry) == 1 and recording_tenants.retired == [TEAM]
+    assert cleanup.residue(owner_engine, registry)["ragflow_tenants"] == 0 and recording_tenants.es_calls == []
+
+
+@requires_db
+def test_retire_tenants_drops_es_index_with_url(owner_engine, registry, recording_tenants):
+    registry.add_team(TEAM)
+    _insert_tenant(owner_engine, TEAM, "active")
+    assert cleanup.retire_tenants(owner_engine, registry, {"AM_ACCEPT_ES_URL": "http://127.0.0.1:1"}) == 1
+    assert recording_tenants.es_calls == ["u" * 32]
+
+
+@requires_db
+def test_retire_tenants_refuses_a_team_with_a_foreign_member(owner_engine, registry, recording_tenants, seed_team):
+    registry.add_user(f"acc.{NONCE}.owner")
+    team = seed_team(owner=f"acc.{NONCE}.owner", members=["bob"])
+    registry.add_team(team)
+    with pytest.raises(kit.ForeignTenant):
+        cleanup.retire_tenants(owner_engine, registry)
+    assert recording_tenants.purged == []
+
+
+def test_tenancy_scenario_listed():
+    import subprocess
+    out = subprocess.run(["bash", "scripts/acceptance/run.sh", "--dry-run"], cwd=kit.ROOT, capture_output=True,
+                         text=True, check=True).stdout
+    assert [s["name"] for s in json.loads(out)["scenarios"]][-1] == "tenancy"

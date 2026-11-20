@@ -1,9 +1,10 @@
 """Guarded cleanup of everything an acceptance run registered.
 
-``sweep`` deletes, one owner-DSN transaction per registered scope (teams first, then
-the persona accounts), every row in :data:`SWEEP_ORDER` that belongs to the scope.
-A team is swept only when its creator and every member are personas of this run;
-anything else raises :class:`kit.ForeignTenant` before a DELETE.
+``retire_tenants`` first retires each registered scope's RAGFlow tenant (P10-5) and
+deletes its row; ``sweep`` then deletes, one owner-DSN transaction per registered scope
+(teams first, then the persona accounts), every row in :data:`SWEEP_ORDER` that belongs
+to the scope. A team is swept only when its creator and every member are personas of
+this run; anything else raises :class:`kit.ForeignTenant` before a DELETE or a retire.
 
     $PY -m scripts.acceptance.cleanup --resume <run_id>    # sweep a killed run, then measure
     $PY -m scripts.acceptance.cleanup --residue <run_id>   # measure only
@@ -18,9 +19,11 @@ import os
 import signal
 import sys
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+import httpx
 import sqlalchemy as sa
 
 from extensions.memory.retention import _CLAIM_CONTENT_ORPHAN_SWEEP
@@ -55,6 +58,8 @@ _ROWS: dict[str, str] = {
     "membership_events": "tenant = {s} OR subject_sub = {s}",
     "team_policies": "tenant = {s}",
     "scope_datasets": "scope_id = {s}",
+    "ragflow_migration_items": "scope_id = {s}",
+    "ragflow_tenants": "scope_id = {s}",  # the sweep deletes only retired rows, see _sweep_scope
     "teams": "tenant = {s}",
 }
 SWEEP_ORDER: tuple[str, ...] = tuple(_ROWS)
@@ -90,6 +95,12 @@ def _sweep_scope(conn: sa.Connection, scope: str, registry: Registry, index: Any
                                         {"d": ds}).rowcount
             counts[table] = deleted
             continue
+        if table == "ragflow_tenants":  # a live tenant stays (residue) until retire_tenants retires it
+            retired = conn.execute(sa.text(f"SELECT scope_id FROM {S}.ragflow_tenants WHERE {where}"
+                                           " AND status = 'retired'"), {"s": scope}).scalars().all()
+            counts[table] = conn.execute(sa.text(f"DELETE FROM {S}.ragflow_tenants WHERE {where}"),
+                                         {"s": scope}).rowcount if retired else 0
+            continue
         returning = " RETURNING content_id" if table in _CONTENT_REFS else ""
         result = conn.execute(sa.text(f"DELETE FROM {S}.{table} WHERE {where}{returning}"), {"s": scope})
         if returning:
@@ -115,14 +126,19 @@ def _personas(registry: Registry) -> set[str]:
     return users
 
 
-def sweep(engine: sa.Engine, registry: Registry, index: Any) -> dict[str, int]:
-    """Delete every registered scope's rows in :data:`SWEEP_ORDER`; returns rows deleted per table."""
+def _guard_all(engine: sa.Engine, registry: Registry) -> set[str]:
     _check_engine(engine)
     personas = _personas(registry)
     with engine.connect() as conn:  # refuse before any DELETE
         for team in registry.teams():
             _guard_team(conn, team, personas)
         conn.rollback()
+    return personas
+
+
+def sweep(engine: sa.Engine, registry: Registry, index: Any) -> dict[str, int]:
+    """Delete every registered scope's rows in :data:`SWEEP_ORDER`; returns rows deleted per table."""
+    personas = _guard_all(engine, registry)
     totals = dict.fromkeys(SWEEP_ORDER, 0)
     for scope in [*registry.teams(), *registry.tenants()]:
         with engine.begin() as conn:
@@ -131,6 +147,62 @@ def sweep(engine: sa.Engine, registry: Registry, index: Any) -> dict[str, int]:
             for table, n in _sweep_scope(conn, scope, registry, index).items():
                 totals[table] += n
     return totals
+
+
+def tenants_from_env(engine: sa.Engine, env: Mapping[str, str]) -> Any:
+    """``RagflowTenants`` over ``engine`` from ``env``; ``None`` without the token keys or the salt."""
+    from extensions.memory.ragflow_admin import DEFAULT_ADMIN_URL, DEFAULT_API_URL, RagflowAdmin
+    from extensions.memory.ragflow_models import model_profile_from_env
+    from extensions.memory.ragflow_tenants import SALT_ENV, RagflowTenants
+    from extensions.memory.repo import MemoryRepo
+    from extensions.memory.token_vault import TokenVault
+
+    vault, salt = TokenVault.from_env(env), (env.get(SALT_ENV) or "").strip()
+    if vault is None or not salt:
+        return None
+    api = env.get("RAGFLOW_BASE_URL") or DEFAULT_API_URL
+    email, password = (env.get("RAGFLOW_PROVISIONER_EMAIL") or "").strip(), env.get("RAGFLOW_PROVISIONER_PASSWORD")
+    admin = RagflowAdmin(env.get("RAGFLOW_ADMIN_URL") or DEFAULT_ADMIN_URL, api, email, password) \
+        if email and password else None
+    return RagflowTenants(MemoryRepo(engine=engine), admin=admin, vault=vault, salt=salt.encode(), api_url=api,
+                          profile=model_profile_from_env(env))
+
+
+def _drop_es_index(es_url: str, user_id: str) -> None:
+    """Drop the tenant's ``ragflow_<user id>`` index; an index that is already gone is fine."""
+    resp = httpx.delete(f"{es_url.rstrip('/')}/ragflow_{user_id}", timeout=30)
+    if resp.status_code not in (200, 404):
+        raise RuntimeError(f"Elasticsearch index drop answered {resp.status_code}")
+
+
+def retire_tenants(engine: sa.Engine, registry: Registry, env: Mapping[str, str] | None = None) -> int:
+    """Retire (``on_purge`` then ``retire(delete_user=True)``) every registered scope's RAGFlow tenant
+    and delete its row; drops its Elasticsearch index only when ``AM_ACCEPT_ES_URL`` is set.
+
+    ``engine`` is the owner DSN (the app role may not delete tenant rows). Returns rows deleted.
+    """
+    env = os.environ if env is None else env
+    _guard_all(engine, registry)
+    with engine.connect() as conn:
+        rows = conn.execute(sa.text(f"SELECT scope_id, ragflow_user_id FROM {S}.ragflow_tenants"
+                                    " WHERE scope_id = ANY(:ids)"),
+                            {"ids": [*registry.teams(), *registry.tenants()]}).all()
+    if not rows:
+        return 0
+    tenants = tenants_from_env(engine, env)
+    if tenants is None:
+        raise RuntimeError("AM_RAGFLOW_TOKEN_KEYS and AM_RAGFLOW_TENANT_SALT are needed to retire tenants")
+    es_url = env.get("AM_ACCEPT_ES_URL") or ""
+    deleted = 0
+    for scope, user_id in rows:
+        tenants.on_purge(scope)
+        tenants.retire(scope, delete_user=True)  # raises unless the RAGFlow user is gone
+        if es_url and user_id:
+            _drop_es_index(es_url, user_id)
+        with engine.begin() as conn:
+            deleted += conn.execute(sa.text(f"DELETE FROM {S}.ragflow_tenants WHERE scope_id = :s"),
+                                    {"s": scope}).rowcount
+    return deleted
 
 
 def _listed(index: Any, dataset_id: str) -> bool:
@@ -234,10 +306,14 @@ def main(argv: list[str] | None = None) -> int:
     index = index_from_env(env)
     try:
         if args.resume:
+            out["tenants_retired"] = retire_tenants(engine, registry, env)
             out["swept"] = sweep(engine, registry, index)
         out["residue"] = residue(engine, registry, index)
     except ForeignTenant as exc:
         print(json.dumps({"error": f"ForeignTenant: {exc}"}))
+        return 1
+    except (RuntimeError, httpx.HTTPError) as exc:  # a tenant that could not be retired: the type only
+        print(json.dumps({"error": type(exc).__name__}))
         return 1
     finally:
         engine.dispose()
