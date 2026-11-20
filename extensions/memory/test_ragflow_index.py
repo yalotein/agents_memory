@@ -151,7 +151,7 @@ def test_empty_dataset_is_a_successful_empty_corpus():
 
     result = index.search_corpus(TENANT, "question")
 
-    assert result == {"degraded": False, "results": []}
+    assert result == {"degraded": False, "results": [], "warnings": []}
     get_calls = [c for c in client.calls if c[0] == "GET"]
     assert len(get_calls) == 1
     assert get_calls[0][1] == "/datasets/ds-1/documents"

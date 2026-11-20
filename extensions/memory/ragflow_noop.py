@@ -41,10 +41,17 @@ class _NoOpRagflowIndex:
         logger.debug("NoOpRagflowIndex.search(%r, %r) — skipped", tenant, question)
         return []
 
-    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict[str, Any]:
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5, **kwargs: Any) -> dict[str, Any]:
         if not tenant:
             raise ValueError("tenant is required")
-        return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
+        return {"degraded": True, "reason": "ragflow_index_not_configured", "results": [], "warnings": []}
+
+    def create_documents_dataset(self, workspace_id: str, key: str) -> None:
+        logger.debug("NoOpRagflowIndex.create_documents_dataset(%r) — skipped", workspace_id)
+
+    def delete_named_dataset(self, workspace_id: str, dataset_id: str, **kwargs: Any) -> bool:
+        logger.debug("NoOpRagflowIndex.delete_named_dataset(%r) — skipped", workspace_id)
+        return False
 
     def upsert_memory(
         self,
@@ -79,7 +86,7 @@ class _NoOpRagflowIndex:
     def document_exists(self, dataset_id: str, document_id: str) -> None:
         logger.debug("NoOpRagflowIndex.document_exists(%r, %r) — skipped", dataset_id, document_id)
 
-    def list_corpus_documents(self, tenant: str) -> dict[str, Any] | None:
+    def list_corpus_documents(self, tenant: str, **kwargs: Any) -> dict[str, Any] | None:
         logger.debug("NoOpRagflowIndex.list_corpus_documents(%r) — skipped", tenant)
         return None
 

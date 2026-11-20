@@ -108,6 +108,8 @@ WARNINGS: dict[str, tuple[str, str]] = {
                          "已忽略此参数；凭据来自环境变量。"),
     "NARRATIVE_FALLBACK": ("The model summary was unavailable; showing the structured summary.",
                            "模型摘要不可用，显示结构化摘要。"),
+    "MIXED_EMBEDDINGS": (("Some datasets use different embedding models; each was searched separately and the scores "
+                          "are approximate."), "部分知识库使用不同的嵌入模型；已分别检索后合并，分数仅供参考。"),
 }
 
 # UI labels the platform writes into RAGFlow (EN, ZH); P10-10 names the history export folder with both.

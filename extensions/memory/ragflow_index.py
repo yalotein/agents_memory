@@ -24,6 +24,7 @@ from .errors import MemoryError, MemoryErrorCode
 from .ragflow_documents import DocumentOps
 from .ragflow_noop import _NoOpRagflowIndex
 from .ragflow_tenants import RagflowTenants
+from .scope_datasets import named_scope_id
 
 __all__ = ["RagflowIndex", "_NoOpRagflowIndex", "scoped"]
 
@@ -103,6 +104,10 @@ class RagflowIndex(DocumentOps):
     def _dataset_name(self, scope_id: str, purpose: str = "documents") -> str:
         name = f"{self._dataset_prefix}::{scope_id}"
         return name if purpose == "documents" else f"{name}::{purpose}"
+
+    def opaque_dataset_name(self, workspace_id: str, key: str) -> str:
+        """RAGFlow name of a named dataset (never shown to people): ``<prefix>::<ws>::ds::<key>``."""
+        return self._dataset_name(named_scope_id(workspace_id, key))
 
     # -- dataset binding (agents_memory.scope_datasets, 0012) -----------------
 
