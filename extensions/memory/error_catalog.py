@@ -80,8 +80,11 @@ _ROWS = (
     ("RAGFLOW_UNAVAILABLE", 503, 4, "The document service is unavailable.", "文档服务暂不可用。",
      "Retry shortly.", "请稍后重试。"),
     # P8-6 row (P10-4 reuses it): details.reason is one of agent_graph.REASONS.
-    ("MODEL_UNAVAILABLE", 503, 4, "The model did not return a usable answer.", "模型未返回可用的回答。",
-     "See details.reason, then retry later.", "请查看 details.reason，稍后重试。"),
+    # details.reason: assistant (P8-6) timeout|rate_limited|bad_response|tool_limit|citation_invalid;
+    # tenant model profile (P10-4) provider_rejected|ragflow_unavailable; both not_configured.
+    ("MODEL_UNAVAILABLE", 503, 4, "The model service is unavailable.", "模型服务暂不可用。",
+     "See details.reason; retry later, or ask the operator to check the model settings.",
+     "请查看 details.reason；稍后重试，或请运维人员检查模型配置。"),
 )
 
 CATALOG: dict[str, dict] = {
