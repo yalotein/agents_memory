@@ -16,8 +16,10 @@ from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
+from extensions.memory.error_catalog import pick_lang
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
+from .datasets import dataset_names, rewrite_dataset_names
 from .ownership import (
     _is_chat_path,
     chat_owner_marker,
@@ -255,21 +257,17 @@ async def forward(
                 )
             await upstream.aclose()
             return JSONResponse(payload, status_code=upstream.status_code, headers=_NO_STORE)
-        dataset_detail = re.fullmatch(
-            rf"/datasets/{re.escape(workspace_session['dataset_id'] or '')}", api_path
-        )
-        if request.method == "GET" and (api_path == "/datasets" or dataset_detail):
+        if (request.method == "GET" and upstream.status_code == 200
+                and (api_path == "/datasets" or re.fullmatch(r"/datasets/[^/]+", api_path))):
             try:
                 payload = json.loads(await upstream.aread())
             except (ValueError, UnicodeDecodeError):
                 payload = None
             if isinstance(payload, dict):
-                data = payload.get("data")
-                datasets = data if isinstance(data, list) else [data]
-                for dataset in datasets:
-                    if isinstance(dataset, dict) and dataset.get("id") == workspace_session["dataset_id"]:
-                        dataset["name"] = workspace_session["workspace_name"]
                 await upstream.aclose()
+                if payload.get("code") == 0:  # names come from Postgres; RAGFlow's are opaque keys
+                    lang = pick_lang(None, request.cookies.get(LANGUAGE_COOKIE))
+                    rewrite_dataset_names(payload, await dataset_names(state, request, workspace_session), lang)
                 return JSONResponse(payload, status_code=upstream.status_code, headers=_NO_STORE)
     response = StreamingResponse(
         upstream.aiter_raw(),

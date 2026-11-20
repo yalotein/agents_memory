@@ -94,6 +94,17 @@ row is enforced before any RAGFlow call and covered in `tests/test_gateway_scope
 | chat and search records, team sessions | path and body ids must carry the caller's owner marker; lists are filtered by it | 403 |
 | `PUT /datasets/ID` | a body that is not a JSON object is refused; `name`, `permission` and `connectors` are removed before forwarding, so the `agent-memory::<team-id>` binding name and dataset sharing cannot change | 400 for a non-object |
 | `POST /datasets/ID/documents?type=web` | any `type` value equal to `web` (case-insensitive) is refused: RAGFlow would fetch an arbitrary URL server-side (SSRF, `ragflow/api/apps/restful_apis/document_api.py:521`) | 403 `ROUTE_NOT_ALLOWED` |
+| `GET /datasets`, `GET /datasets/ID` (P11-8) | on a 200 reply with `code` 0, each dataset whose id is a visible dataset of the workspace gets its Postgres name (`GET /am/v1/workspaces/{workspace_id}/datasets`, fetched live per reply with the session credential); the default dataset shows `General` / `通用` in the `am_ui_language` language; other ids keep RAGFlow's name | a platform error is 503 in RAGFlow's `{code, message, data}` shape; RAGFlow's opaque names are never shown |
+| `POST /datasets`, `DELETE /datasets`, `DELETE /datasets/ID` | still denied with workspace datasets (P11-8): named datasets are created and deleted only through `/am/v1/workspaces/{workspace_id}/datasets` | 403 `ROUTE_NOT_ALLOWED`, no upstream call |
+
+### Opening a named dataset
+
+`PUT /workbench/session` takes `{workspace_id?, dataset_id?}` (P11-8). With `dataset_id`, the
+dataset preparation call is `list_documents {workspace_id, dataset_id, limit: 1}`, so an id outside
+the workspace's visible datasets answers 404 `NOT_FOUND` (`details.object = "dataset"`) and no
+session is stored. The 200 reply and the stored session carry the opened `dataset_id`; the
+Workbench redirects there. A `dataset_id` without `workspace_id`, or one that is not a non-empty
+string, is 400 `VALIDATION_ERROR`. Probes: `tests/test_gateway_datasets.py`.
 
 ## Identity injection
 

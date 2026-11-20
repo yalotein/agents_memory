@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -74,7 +75,7 @@ def fake_upstream(tmp_path, monkeypatch):
         {"workspace_id": "team_a", "name": "Team A", "kind": "team", "dataset_id": "ds-a"},
     ]
     platform_calls: list[httpx.Request] = []
-    overrides: dict = {}  # path -> handler(request); set through ``g.on(path, fn)``
+    overrides: dict = {}  # path -> handler(request), platform or RAGFlow; set through ``g.on(path, fn)``
     ragflow_calls: list[httpx.Request] = []
     searches: dict[str, dict] = {}
 
@@ -91,6 +92,11 @@ def fake_upstream(tmp_path, monkeypatch):
                           "pinned_workspace_id": "team_a" if bearer == "sk_am_pinned" else None})
         if route == ("GET", "/am/v1/workspaces"):
             return _json({"workspaces": directory})
+        if request.method == "GET" and re.fullmatch(r"/am/v1/workspaces/[^/]+/datasets", request.url.path):
+            ws = request.url.path.split("/")[4]  # the default dataset only, as the directory binds it
+            bound = [w["dataset_id"] for w in directory if w["workspace_id"] == ws and w["dataset_id"]]
+            return _json({"workspace_id": ws, "datasets": [{"dataset_id": d, "name": None, "is_default": True}
+                                                           for d in bound]})
         if route == ("POST", "/am/v1/tools/list_documents"):
             return _json({"workspace_id": json.loads(request.content)["workspace_id"], "dataset_id": "ds-a"})
         if route == ("DELETE", "/am/v1/auth/session"):
@@ -99,6 +105,8 @@ def fake_upstream(tmp_path, monkeypatch):
 
     def ragflow(request: httpx.Request) -> httpx.Response:
         ragflow_calls.append(request)
+        if request.url.path in overrides:
+            return overrides[request.url.path](request)
         route = (request.method, request.url.path)
         if route == ("GET", "/api/v1/datasets/ds-a/documents"):
             docs = [{"id": "doc-a", "thumbnail": "/api/v1/documents/images/img-a"}]
@@ -141,7 +149,7 @@ def _put_session(client: TestClient, bearer: str = PERSONAL_KEY, body: dict | No
 def make_gateway(fake_upstream, qa_engine):
     """``with make_gateway() as g``: one gateway process; a second one models a restart.
 
-    ``g.on(path, fn)`` answers platform ``path`` with ``fn(g, request)``.
+    ``g.on(path, fn)`` answers platform or RAGFlow ``path`` with ``fn(g, request)``.
     """
 
     @contextmanager

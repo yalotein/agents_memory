@@ -1,15 +1,25 @@
-"""The `dataset` scope: the dataset PUT strip and the web-crawl upload deny."""
+"""The `dataset` scope: the dataset PUT strip, the web-crawl upload deny, Postgres dataset names
+shown inside RAGFlow, and the dataset preparation that opens a workspace (or one of its datasets)."""
 
 from __future__ import annotations
 
 import json
 import re
+from urllib.parse import quote
 
 from fastapi import Request
 
-from extensions.memory.errors import invalid_field
+from extensions.memory.error_catalog import DEFAULT_DATASET_NAME, Lang
+from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 
 from .policy import ScopeResult, gateway_error
+from .sessions import (
+    WORKSPACE_COOKIE,
+    WorkspaceSession,
+    credential_for,
+    ends_session_on_401,
+    platform_json,
+)
 
 
 def ragflow_auth(session: dict) -> dict[str, str]:
@@ -50,3 +60,49 @@ async def authorize_dataset(state, request: Request, session: dict, match: re.Ma
         # `type=web` makes RAGFlow fetch an arbitrary URL server-side (SSRF).
         return ScopeResult(False, response=gateway_error(request, "ROUTE_NOT_ALLOWED"))
     return ScopeResult(True)
+
+
+async def dataset_names(state, request: Request, session: WorkspaceSession) -> dict[str, str | None]:
+    """``dataset_id -> Postgres name`` (``None`` for the default) of the session's workspace.
+
+    Fetched live for every rewritten response; a platform error raises (503 in RAGFlow's shape)."""
+    session_id = request.cookies.get(WORKSPACE_COOKIE, "")
+    path = f"/am/v1/workspaces/{quote(session['workspace_id'], safe='')}/datasets"
+    listing = await ends_session_on_401(
+        state, session_id, platform_json(state, "GET", path, credential_for(state, session_id, session)))
+    datasets = listing.get("datasets") if isinstance(listing, dict) else None
+    if not isinstance(datasets, list):
+        raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "dataset_names_failed"})
+    return {d["dataset_id"]: d.get("name") for d in datasets if isinstance(d, dict) and d.get("dataset_id")}
+
+
+def rewrite_dataset_names(payload: dict, names: dict[str, str | None], lang: Lang) -> dict:
+    """Set ``name`` of every dataset in ``data`` (list or one object) whose id is known; others stay."""
+    data = payload.get("data")
+    for dataset in data if isinstance(data, list) else [data]:
+        if isinstance(dataset, dict) and dataset.get("id") in names:
+            dataset["name"] = names[dataset["id"]] or DEFAULT_DATASET_NAME[lang]
+    return payload
+
+
+async def prepare_dataset(state, lender: str | None, credential: str, workspace_id: str,
+                          dataset_id: str | None) -> str:
+    """Entering a workspace prepares its dataset (``list_documents`` binds it lazily); returns the opened id.
+
+    With ``dataset_id`` only a visible dataset of the workspace opens; any other id is 404 ``NOT_FOUND``."""
+    args = {"workspace_id": workspace_id, **({"dataset_id": dataset_id} if dataset_id else {}), "limit": 1}
+    try:
+        corpus = await ends_session_on_401(
+            state, lender, platform_json(state, "POST", "/am/v1/tools/list_documents", credential, args))
+    except MemoryError as exc:
+        if dataset_id and exc.code is MemoryErrorCode.NOT_FOUND:
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "dataset"}) from exc
+        raise
+    opened = corpus.get("dataset_id")
+    if corpus.get("degraded") or corpus.get("warnings") or not opened:
+        reason = corpus.get("reason", "")
+        known = ("ragflow_not_configured", "ragflow_dataset_unavailable")
+        # The operator-facing reason travels in details; the UI shows only catalog text.
+        reason = next((k for k in known if k in reason), "dataset_prepare_failed")
+        raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": reason})
+    return opened

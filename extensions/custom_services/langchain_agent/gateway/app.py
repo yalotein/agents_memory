@@ -21,7 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 from extensions.memory.token_vault import TokenVault
 
-from .datasets import authorize_dataset
+from .datasets import authorize_dataset, prepare_dataset
 from .ownership import authorize_owned_chat, authorize_owned_search, authorize_tenant
 from .policy import ScopeResult, api_path_for, classify, gateway_error
 from .proxy import (
@@ -234,6 +234,9 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         workspace_id = body.get("workspace_id")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id):
             raise invalid_field("workspace_id", "invalid")
+        wanted = body.get("dataset_id")  # open one named dataset; it must be visible in the workspace
+        if wanted is not None and (workspace_id is None or not isinstance(wanted, str) or not wanted):
+            raise invalid_field("dataset_id", "invalid")
 
         prior_id = request.cookies.get(WORKSPACE_COOKIE, "")
         scheme, _, credential = request.headers.get("authorization", "").partition(" ")
@@ -262,16 +265,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
         dataset_id = workspace.get("dataset_id")
         if workspace_id is not None:
-            # Entering a workspace prepares its dataset (list_documents binds it lazily).
-            corpus = await ends_session_on_401(state, lender, platform_json(
-                state, "POST", "/am/v1/tools/list_documents", credential, {"workspace_id": workspace_id, "limit": 1}))
-            dataset_id = corpus.get("dataset_id")
-            if corpus.get("degraded") or corpus.get("warnings") or not dataset_id:
-                reason = corpus.get("reason", "")
-                known = ("ragflow_not_configured", "ragflow_dataset_unavailable")
-                # The operator-facing reason travels in details; the UI shows only catalog text.
-                reason = next((k for k in known if k in reason), "dataset_prepare_failed")
-                raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": reason})
+            dataset_id = await prepare_dataset(state, lender, credential, workspace_id, wanted)
 
         session = WorkspaceSession(
             account_id=account_id,
