@@ -1,3 +1,4 @@
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 import { Fragment, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';

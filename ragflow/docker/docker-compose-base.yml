@@ -1,3 +1,4 @@
+# Modified by agents-memory; see ragflow/UPSTREAM.md
 services:
   es01:
     profiles:

@@ -1,3 +1,4 @@
+// Added by agents-memory; see ragflow/UPSTREAM.md
 import message from '@/components/ui/message';
 import {
   DropdownMenu,

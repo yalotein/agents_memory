@@ -16,6 +16,64 @@ Files kept from this project and not present upstream:
 
 ## Local modifications to the vendored tree
 
+### 2026-11 agents-memory release modifications
+
+Authoritative per-file ledger of every vendored path changed since the `1fc9fa9` baseline (one
+bullet per full repo path; the dated sections below give the detail). Each modified code file
+carries a one-line `Modified by agents-memory; see ragflow/UPSTREAM.md` notice, and each file
+agents-memory created carries `Added by agents-memory; see ragflow/UPSTREAM.md` (Apache-2.0
+section 4(b)); JSON and Markdown files are ledgered only. Re-verify after any sync or vendored
+edit: every path printed by `git diff --name-only 1fc9fa9...HEAD -- ragflow/` must appear
+here (`tests/test_vendored_ragflow.py` enforces both rules).
+
+Release candidate (`d4170cd`, 2026-11-17, before the rescue task ids):
+
+- `ragflow/web/src/layouts/components/global-navbar.tsx` — Workbench and Guide links (+34) shown
+  only when `workbenchUrl` is set; why: link the RAGFlow UI back to the Workbench. Later
+  reworked by P0-6 and P5-8.
+- `ragflow/web/src/locales/en.ts`, `ragflow/web/src/locales/zh.ts` — strings for those links and
+  the Begin-node mode labels; why: no raw keys in the UI. Later reworked by P5-8.
+- `ragflow/web/src/pages/agent/form/begin-form/index.tsx` — a short description next to each mode
+  name; why: the bare mode names were ambiguous. Later reworked by P5-8.
+- `ragflow/docker/docker-compose.yml` — `mem_limit: 6g` on the RAGFlow service; why: a runaway worker
+  cannot exhaust host memory. Later edited by P6-3.
+- `ragflow/docs/references/http_api_reference.md`, `ragflow/docs/release_notes.md` (docs only) —
+  broken relative links repointed to existing pages; why: the links were dead.
+- `ragflow/internal/harness/README.md` (docs only) — LICENSE link path fixed; why: the link was
+  dead.
+
+Rescue tasks (2026-11-20):
+
+- `ragflow/web/src/layouts/components/header.tsx`,
+  `ragflow/web/src/hooks/use-user-setting-request.tsx`,
+  `ragflow/web/src/pages/user-setting/sidebar/index.tsx`,
+  `ragflow/web/src/pages/home/applications.tsx`,
+  `ragflow/web/src/layouts/components/__tests__/global-navbar.test.tsx` (added) — member mode hides
+  Agents, Memories, Files and the tenant list; why: members must not reach workspace-denied
+  families (P0-6). Detail: "2026-11-19 workspace member mode" below.
+- `ragflow/mcp/server/server.py` — static tool descriptions, trimmed `ragflow_retrieval` schema,
+  plain-text errors; why: no dataset names leak to a client that only lists tools (P4-12).
+  Detail: "2026-11-20 RAGFlow MCP trimmed and operator-only" below.
+- `ragflow/web/src/layouts/components/workspace-chip.tsx` (added),
+  `ragflow/web/src/layouts/components/__tests__/workspace-chip.test.tsx` (added),
+  `ragflow/web/src/locales/__tests__/agents-memory-keys.test.ts` (added),
+  `ragflow/web/src/hooks/logic-hooks.ts`, `ragflow/web/src/locales/zh-traditional.ts`, and again
+  `global-navbar.tsx`, `header.tsx`, `begin-form/index.tsx`, `en.ts`, `zh.ts` — workspace chip,
+  help-button guide, locale-following Begin-node labels; why: one switcher replaces six pills
+  (P5-8). Detail: "agents-memory member mode: workspace chip (P5-8)" below.
+- `ragflow/docker/.env.example` (new, derived from upstream `docker/.env`),
+  `ragflow/docker/docker-compose-base.yml`, and again `ragflow/docker/docker-compose.yml` —
+  tracked env template with blank passwords; every published port bound to
+  `${RAGFLOW_BIND_HOST:-127.0.0.1}`; why: boot from a clone without network-exposed services
+  (P6-3). Detail: "2026-11-20 Docker stack bound to loopback" below.
+- `ragflow/api/ragflow_server.py` — `run_server()` calls `ensure_private_key()` before
+  `init_web_db()`; why: a native start failed on the first login (P6-4). Detail: "2026-11-20
+  native start creates the RSA key" below.
+- `ragflow/UPSTREAM.md` — this ledger; the notice lines in all files above and in the five
+  2026-10 code files (`ragflow/common/constants.py`, `ragflow/rag/llm/embedding_model.py`,
+  `ragflow/rag/llm/ocr_model.py`, `ragflow/rag/llm/rerank_model.py`,
+  `ragflow/deepdoc/parser/mineru_parser.py`); why: Apache-2.0 section 4(b) (P6-5).
+
 ### 2026-10-13 deployment verification corrections
 
 - `web/src/**/lib/` sources were omitted or stale because the parent repository

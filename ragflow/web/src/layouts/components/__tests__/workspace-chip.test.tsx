@@ -1,3 +1,4 @@
+// Added by agents-memory; see ragflow/UPSTREAM.md
 import type { AppConf } from '@/hooks/logic-hooks';
 import i18n from '@/locales/config';
 import zh from '@/locales/zh';
