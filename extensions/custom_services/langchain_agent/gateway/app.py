@@ -273,9 +273,9 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             expires_at=time.time() + SESSION_TTL_S,
         )
         session_id = secrets.token_urlsafe(32)
-        await store_call(state, "put", session_id, session)
-        if prior_id:
+        if prior_id:  # first: the per-account cap must not count the row this one replaces
             await store_call(state, "delete", prior_id)
+        await store_call(state, "put", session_id, session)
         response = JSONResponse(session_body(request, session), headers=NO_STORE)
         response.set_cookie(
             WORKSPACE_COOKIE,

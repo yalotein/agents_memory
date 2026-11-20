@@ -141,3 +141,18 @@ def test_delete_is_204_and_post_alias_is_deprecated(entered):
     assert bad.status_code == 415
     assert entered.client.delete("/workbench/session", headers=SO).status_code == 204
     assert entered.client.get("/workbench/session").json()["error"]["code"] == "NO_SESSION"
+
+
+@requires_db
+def test_switching_workspace_does_not_evict_another_browser(make_gateway):  # cap 5 per account
+    with make_gateway() as g:
+        others = []
+        for _ in range(4):
+            g.client.cookies.clear()
+            assert g.put_session().status_code == 200
+            others.append(g.client.cookies["am_workspace_session"])
+        g.client.cookies.clear()
+        assert g.put_session().status_code == 200  # the fifth browser, then it switches workspace
+        r = g.client.put("/workbench/session", json={"workspace_id": "team_a"}, headers={"X-AM-Workbench": "1", **SO})
+        assert r.status_code == 200
+        assert all(g.store.get(sid) is not None for sid in others)
