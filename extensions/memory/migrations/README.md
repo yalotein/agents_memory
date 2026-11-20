@@ -22,6 +22,7 @@ Ordered SQL migrations applied by the memory CLI.
 | [0016_ragflow_tenants.sql](0016_ragflow_tenants.sql) | Per-workspace RAGFlow tenant state and sealed tokens; migration items. Rollback: rollback/0016_ragflow_tenants.down.sql (refuses while any token is sealed) |
 | [0017_workspace_datasets.sql](0017_workspace_datasets.sql) | Named document datasets per workspace: generated workspace_id and is_default, name, created_by; key CHECK |
 | [0018_rls_prepare.sql](0018_rls_prepare.sql) | RLS helpers, definer lookups, context gate, column grants, policies (not enabled); claim_content.tenant |
+| [0019_rls_enable.sql](0019_rls_enable.sql) | Enables row-level security on every table outside the exempt set after a policy and legacy-key preflight; repeats the claim_content tenant backfill. Kill switch: rollback/0019_rls_enable.down.sql |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
 Every migration from 0011 on has a hand-run `rollback/<name>.down.sql`. Run it with the owner
@@ -62,3 +63,26 @@ The down file refuses while any `agents_memory` table has RLS enabled, drops eve
 restores the 0005 trigger body, drops the helper functions, restores the table-level UPDATE
 grants, drops `team_invites_invitee_idx` and `claim_content.tenant`, and deletes the 0018
 `schema_migrations` row.
+
+## 0019 enable and kill switch
+
+0019 enables row-level security on every `agents_memory` table except `schema_migrations`,
+`gateway_sessions`, `accounts`, `auth_tokens` and `auth_mail_log` (sign-in, session-token,
+link-token and mail-throttle checks run before any workspace context exists). No table is
+`FORCE`d: the definer lookups and the owner DSN rely on owner bypass. The migration refuses when
+a non-exempt table has no `am_app` policy or when this query is above 0 (re-mint those keys
+first, owner decision 16):
+
+```sql
+SELECT count(*) FROM agents_memory.api_keys WHERE status = 'active' AND tenant <> user_id AND tenant !~ '^team_';
+```
+
+The kill switch turns enforcement off without a redeploy; the application checks stay:
+
+```bash
+psql "$AGENTS_MEMORY_MIGRATE_DSN" -v ON_ERROR_STOP=1 -1 -f extensions/memory/migrations/rollback/0019_rls_enable.down.sql
+python -m extensions.memory.migrate   # re-applies 0019 (and its claim_content backfill)
+```
+
+The down file disables RLS on every table that has it and deletes the 0019 `schema_migrations`
+row. With RLS off, `am_set_context` also stops checking membership.
