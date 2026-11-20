@@ -1,10 +1,12 @@
 # Modularity target structures — six product files over 870 lines (CQ-03)
 
-## Status: RESOLVED 2026-11-20 (rescue plan; P4-11 closed the last target)
+## Status: RESOLVED 2026-11-20 (rescue plan; P7-1 closed the record)
 
-Every file in the table below is now 500 lines or fewer, split or deleted by its rescue task.
-Over-limit `scripts/ci` harnesses (`smoke_live_stdio.py`, `gate_four_surface_matrix.py`) are
-`KNOWN_EXCEPTIONS` owned by rescue task P7-1, not by this record.
+Every file in the [Final sizes](#final-sizes) table is now 500 lines or fewer, split or deleted
+by its rescue task. [`tests/test_repository_layout.py`](../../tests/test_repository_layout.py)
+enforces the 500-line limit on every tracked product file under `extensions/` and `scripts/`
+(plus root `*.py`); the only over-limit files are the `scripts/ci` harnesses listed under
+[Accepted exceptions](#accepted-exceptions-ci-harnesses), each capped at its measured size.
 
 Filed by the [2026-10-03 multirole review](../review/2026-10-03-multirole-review/README.md);
 register ID **CQ-03**, severity **Medium** (code-quality dimension; evidence:
@@ -41,16 +43,63 @@ executes these splits. `wc -l` re-measured 2026-11-20 on `rescue/2026-11-19` (Ph
 The target structures below are the 2026-10-03 design; where a rescue task names a different
 layout, the task wins.
 
-## Carve-out: Wave-3 lane Q already owns CQ-01 + CQ-02
+## Final sizes
 
-**The auth-envelope and engine-factory duplications are NOT part of the target structures
-below.** Wave-3 lane Q extracted them (CQ-01: the verbatim `_auth_envelope` duplicate;
-CQ-02: the hand-built engine triple into one `make_engine` in
-`extensions/memory/_dsn.py`). Every fix prompt below says *import* those shared pieces,
-never re-home them. Date-stamped observation: as of this writing the working tree still
-shows both duplicates in place (`cli.py:1655` vs `server.py:216`; engine builders at
-`app.py:70`, `cli.py:1199`/`_local_store`/`_local_engine`) — lane Q lands concurrently;
-re-verify after it does and adjust import paths only, not these structures.
+`wc -l` measured 2026-11-20 on `rescue/2026-11-19` (P7-1), against the release candidate `0e8de3a`.
+
+| Path | Lines at 0e8de3a | Lines now | Resolving task |
+|---|---|---|---|
+| `extensions/memory/repo.py` | 2014 | 66 | P2-2 |
+| `extensions/memory/cli.py` | 1863 | deleted (the `cli/` package; largest module `tree.py`, 343) | P2-3 |
+| `extensions/memory/server.py` | 1757 | 284 | P2-1 |
+| `extensions/custom_services/langchain_agent/app.py` | 1308 | 315 | P0-7 |
+| `extensions/memory/recall.py` | 217 | 217 | done 2026-10-03 |
+| `extensions/claude-code-skills/agents-memory/memory_client.py` (was `…/memory/`) | 1126 | 302 | P4-11 |
+| `extensions/custom_services/langchain_agent/web_gateway.py` | 1049 | 5 (shim over the `gateway/` package; largest module `gateway/app.py`, 496) | P0-2 |
+| `extensions/memory/ragflow_index.py` | 976 | 427 | P3-1 |
+| `extensions/custom_services/langchain_agent/rate_limit.py` | 889 | 406 | P2-4 |
+| `extensions/custom_services/langchain_agent/tracing.py` | 674 | 411 | P2-4 |
+| `extensions/custom_services/langchain_agent/unified_cache.py` | 763 | deleted | P1-5 |
+| `extensions/memory/teams.py` | 581 | 447 | P0-9 |
+| `extensions/memory/retention.py` | 546 | 498 | P3-7 |
+| `scripts/security/scan_secrets.py` | 749 | 416 (catalogue and scope rules in `scan_secrets_rules.py`, 366) | P7-1 |
+
+## Accepted exceptions (CI harnesses)
+
+These `scripts/ci` harnesses are still over 500 lines. They are `KNOWN_EXCEPTIONS` in
+[`tests/test_repository_layout.py`](../../tests/test_repository_layout.py), each with its
+measured size as a ceiling: the test fails if one grows (split it) or drops to 500 or fewer
+(delete its entry). Product code gets no exceptions.
+
+| Path | Ceiling (lines) |
+|---|---|
+| `scripts/ci/smoke_live_stdio.py` | 1227 |
+| `scripts/ci/run_ragflow_deterministic_operator_e2e.py` | 585 |
+| `scripts/ci/run_ragflow_mock_model_operator_e2e.py` | 509 |
+
+`scripts/ci/gate_team_corpus_retention.py` (508 at 0e8de3a) is now 484 lines and needs no entry;
+`scripts/ci/run_workbench_browser_e2e.py` was deleted in P5-5.
+
+## Carve-out: auth envelope and engine factory (CQ-01, CQ-02)
+
+The 2026-10-03 record kept these two duplications out of the target structures. The facts
+measured 2026-11-20 (P7-1):
+
+- **CQ-01 is closed.** `auth_envelope` has one definition, in `extensions/memory/envelope.py`;
+  `server.py` and `server_auth.py` import it.
+- **`make_engine` never landed** in `extensions/memory/_dsn.py`. The shared store-engine
+  builder is `extensions/memory/db.py::create_engine` (pins `search_path` to `agents_memory`).
+- `grep -rn "create_engine(" extensions` finds 62 lines. The product call sites are:
+  - through `db.create_engine`: `repo_base.py:84`, `retention_job.py:71`,
+    `move_projections.py:154`, `cli/local.py:67`, `langchain_agent/app.py:95` and
+    `langchain_agent/gateway/sessions.py:103`;
+  - the definition itself, `db.py:21` and its `sa.create_engine` call at `db.py:48`;
+  - `migrate.py:96` and `migrate.py:125`, which build their own engine from the migration DSN.
+  - The rest are test fixtures: `extensions/memory/conftest.py:48`,
+    `langchain_agent/_teams_api_support.py:109`, `langchain_agent/_provision_key_support.py:126`
+    and 49 lines in `test_*` files.
+- **Decision: not pursued.** Each site builds its own process-local pool in under 10 lines,
+  which affects neither file size nor correctness, so a further engine factory adds nothing.
 
 ## Target structures
 

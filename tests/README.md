@@ -9,11 +9,12 @@ Tests for the memory wedge, extensions, and security checks.
 | [test_memory_web_api.py](test_memory_web_api.py) | Browser transport authentication, no operator-key substitution, body limits and static asset boundary |
 | [test_platform_deploy.py](test_platform_deploy.py) | Bootstrap preserves existing secrets, is repeatable and rejects weak/symlinked configuration |
 | [test_strict_live_gate.py](test_strict_live_gate.py) | Zero-exit SKIP and incomplete executions cannot pass a release gate |
+| [_support/](_support/) | Import-path helpers shared by tests; on the pytest `pythonpath` |
+| [test_repository_layout.py](test_repository_layout.py) | Folder hygiene and the 500-line product-file guard |
 | [extensions/](extensions/) | Folder |
 | [security/](security/) | Folder |
 | [test_auth_app.py](test_auth_app.py) | File |
 | [test_auth_lib.py](test_auth_lib.py) | File |
-| [test_auto_commit_porcelain.py](test_auto_commit_porcelain.py) | File |
 | [test_error_envelope.py](test_error_envelope.py) | File |
 | [test_migrate_packaging.py](test_migrate_packaging.py) | File |
 | [test_orchestrator_slice_e2e.py](test_orchestrator_slice_e2e.py) | File |
