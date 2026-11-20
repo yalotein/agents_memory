@@ -64,7 +64,8 @@ plan:
 - step: 'P9 annotations inside the RAGFlow document viewer (0.2.3): phase-9-viewer-annotations.md'
   owner: dev worker
   status: done
-  evidence: 'P9 shipped inside 0.3.0 (decision 23): 2a9ce11, da9bd20, 5e494df, 7160d67, 4d85605, a77dd54; record docs/changelogs/2026-11-20-release-0.3.0.md#phase-9-annotations-inside-the-ragflow-document-viewer-feat-07'
+  evidence: 'P9 shipped inside 0.3.0 (decision 23): 2a9ce11, da9bd20, 5e494df, 7160d67, 4d85605, a77dd54; record docs/changelogs/2026-11-20-release-0.3.0.md#phase-9-annotations-inside-the-ragflow-document-viewer-feat-07; exit run 2026-11-21 on the main QA database (migrated 0016-0019): Jest 42 passed, oxlint/tsc clean, web-stage amAnnotations in 4 JS files, targeted pytest 37 passed 0 skipped, previewer diff 17, conf.json /workbench, viewer UI 4 passed; exit fixes 47adf29 (viewer-flag tests under RLS, how_to_start ledger row), 9d07b36 (chunk page File error: PDF highlights wait for the viewer; highlight layer above text); live chunk page and search preview list notes, removed member sees loadFailed; record docs/changelogs/2026-11-20-rescue-p9.md'
+  open: 'no 0.2.3 version, tag, two-pass acceptance or gate block (decision 23); full pytest and memory gates fail on DB tests under RLS (0.3.0 gate record, release exit); chunk-click scroll not verifiable (parse gave positions []); one UI fixture upload over the 30 s client timeout logged as 500 ClientDisconnect; member 403 on another member search app in a team (outside P9)'
 - step: 'P10 per-workspace RAGFlow tenants (0.3.0-rc1): phase-10-workspace-tenants.md'
   owner: dev worker
   status: done

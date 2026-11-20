@@ -207,7 +207,9 @@ match the bound dataset.
 
 The RAGFlow PDF, text and Markdown previewers show the same annotations, when you reach RAGFlow
 through the Web Gateway with a workspace selected. The viewer reads the workspace once, when it
-opens, and calls the annotation tools through the gateway session.
+opens, and calls the annotation tools through the gateway session. The panel appears wherever
+RAGFlow previews a document: the document view, a dataset's chunk page, the dataflow result
+page and the Search result preview.
 
 - **Create.** Select text in the document and choose **Annotate**. Write a **Comment** and pick
   the visibility: **Team members** is the default in a team workspace; personal workspaces are
