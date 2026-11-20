@@ -131,6 +131,16 @@ def _annotation(conn, tenant, dataset_id, document_id):
         {"i": uuid.uuid4(), "t": tenant, "d": dataset_id, "doc": document_id})
 
 
+# Test-side reads and edits run as the owner: the code under test sets its own RLS context.
+_count, _get = owner_seed(sd.count_workspace_datasets), owner_seed(sd.get_workspace_dataset)
+_list, _bound = owner_seed(sd.list_workspace_datasets), owner_seed(sd.bound_dataset_id)
+
+
+@owner_seed
+def _sql(conn, statement, params):
+    return conn.execute(sa.text(statement), params)
+
+
 def _code(exc_info):
     return exc_info.value.code
 
@@ -159,12 +169,12 @@ def test_non_member_is_closed(conn, team, fake_index):
                  lambda: wd.list_datasets(conn, team.outsider)):
         with pytest.raises(MemoryError) as e:
             call()
-        assert _code(e) == "WORKSPACE_NOT_AVAILABLE"
+        assert _code(e) == "NOT_FOUND"  # the RLS context gate refuses first (P12); HTTP answers WORKSPACE_NOT_AVAILABLE
     assert fake_index.calls == []
 
 
 def test_archived_team_is_closed(conn, team, fake_index):
-    conn.execute(sa.text("UPDATE agents_memory.teams SET archived_at = now() WHERE tenant = :t"), {"t": team.id})
+    _sql(conn, "UPDATE agents_memory.teams SET archived_at = now() WHERE tenant = :t", {"t": team.id})
     with pytest.raises(MemoryError) as e:
         wd.list_datasets(conn, team.owner)
     assert _code(e) == "WORKSPACE_NOT_AVAILABLE"
@@ -220,20 +230,20 @@ def test_limit_rechecked_under_lock(conn, team, fake_index):
 
 
 def test_owner_demoted_mid_create_is_refused_and_cleaned(conn, team, fake_index):
-    fake_index.on_create = lambda: conn.execute(sa.text(
-        "UPDATE agents_memory.memberships SET role = 'member' WHERE tenant = :t AND user_id = :u"),
+    fake_index.on_create = lambda: _sql(
+        conn, "UPDATE agents_memory.memberships SET role = 'member' WHERE tenant = :t AND user_id = :u",
         {"t": team.id, "u": team.owner.user})
     with pytest.raises(MemoryError) as e:
         wd.create_dataset(conn, fake_index, team.owner, name="Late")
     assert _code(e) == "OWNER_REQUIRED" and fake_index.deleted == [(team.id, "ds-new-1", ANY_HEX12)]
-    assert sd.count_workspace_datasets(conn, team.id) == 1 and _verbs(conn, team.id) == []
+    assert _count(conn, team.id) == 1 and _verbs(conn, team.id) == []
 
 
 def test_create_ragflow_failure_is_unavailable(conn, team, fake_index):
     fake_index.create_error = RuntimeError("dataset_create_failed")
     with pytest.raises(MemoryError) as e:
         wd.create_dataset(conn, fake_index, team.owner, name="Down")
-    assert _code(e) == "RAGFLOW_UNAVAILABLE" and sd.count_workspace_datasets(conn, team.id) == 1
+    assert _code(e) == "RAGFLOW_UNAVAILABLE" and _count(conn, team.id) == 1
 
 
 def test_rename_is_postgres_only(conn, team, fake_index):
@@ -241,7 +251,7 @@ def test_rename_is_postgres_only(conn, team, fake_index):
     fake_index.calls.clear()
     for name in ("New", "Newer"):
         out = wd.rename_dataset(conn, team.owner, ds, name=name)
-    assert out["name"] == "Newer" and sd.get_workspace_dataset(conn, team.id, ds)["name"] == "Newer"
+    assert out["name"] == "Newer" and _get(conn, team.id, ds)["name"] == "Newer"
     assert fake_index.calls == []
     assert _verbs(conn, team.id) == ["dataset_created", "dataset_renamed", "dataset_renamed"]  # sorted
     assert "New" not in json.dumps(_payloads(conn, team.id))
@@ -259,14 +269,14 @@ def test_delete_needs_matching_name_and_cleans_up(conn, team, fake_index):
     assert fake_index.deleted == []
     out = wd.delete_dataset(conn, fake_index, team.owner, ds, confirm_name="Café")  # NFD input matches
     assert out == {"dataset_id": ds, "deleted": True, "annotations_deleted": 1}
-    assert sd.get_workspace_dataset(conn, team.id, ds) is None
+    assert _get(conn, team.id, ds) is None
     assert fake_index.deleted == [(team.id, ds, None)]
     assert {e.verb: e.payload for e in _events(conn, team.id)}["dataset_deleted"] == {
         "dataset_id": ds, "annotations_deleted": 1}
 
 
 def test_delete_default_is_conflict(conn, team, fake_index):
-    default = sd.bound_dataset_id(conn, team.id)
+    default = _bound(conn, team.id)
     with pytest.raises(MemoryError) as e:
         wd.delete_dataset(conn, fake_index, team.owner, default, confirm_name="General")
     assert _code(e) == "CONFLICT" and _details(e)["reason"] == "default_dataset" and fake_index.calls == []
@@ -276,7 +286,7 @@ def test_delete_foreign_id_is_not_found_without_ragflow(conn, team, other_team, 
     with pytest.raises(MemoryError) as e:
         wd.delete_dataset(conn, fake_index, team.owner, other_team.dataset_id, confirm_name="Foreign")
     assert _code(e) == "NOT_FOUND" and _details(e)["object"] == "dataset" and fake_index.calls == []
-    assert sd.get_workspace_dataset(conn, other_team.id, other_team.dataset_id) is not None
+    assert _get(conn, other_team.id, other_team.dataset_id) is not None
 
 
 def test_ragflow_failure_changes_nothing(conn, team, fake_index):
@@ -286,22 +296,22 @@ def test_ragflow_failure_changes_nothing(conn, team, fake_index):
     with pytest.raises(MemoryError) as e:
         wd.delete_dataset(conn, fake_index, team.owner, ds, confirm_name="Keep")
     assert _code(e) == "RAGFLOW_UNAVAILABLE"
-    assert sd.get_workspace_dataset(conn, team.id, ds) is not None
-    assert conn.execute(sa.text("SELECT count(*) FROM agents_memory.document_annotations WHERE dataset_id = :d"),
-                        {"d": ds}).scalar_one() == 1
+    assert _get(conn, team.id, ds) is not None
+    assert _sql(conn, "SELECT count(*) FROM agents_memory.document_annotations WHERE dataset_id = :d",
+                {"d": ds}).scalar_one() == 1
 
 
 def test_retry_after_crash_window_completes(conn, team, fake_index):
     # RAGFlow already deleted the dataset, the row survived; delete_named_dataset answers True.
     _seed_named(conn, team.id, 1)
-    row = sd.list_workspace_datasets(conn, [team.id])[1]
+    row = _list(conn, [team.id])[1]
     out = wd.delete_dataset(conn, fake_index, team.owner, row["dataset_id"], confirm_name=row["name"])
-    assert out["deleted"] is True and sd.count_workspace_datasets(conn, team.id) == 1
+    assert out["deleted"] is True and _count(conn, team.id) == 1
 
 
 def test_preparing_tenant_is_503(conn, team, fake_index):
     fake_index.preparing = True
     with pytest.raises(MemoryError) as e:
         wd.create_dataset(conn, fake_index, team.owner, name="Soon")
-    assert _code(e) == "WORKSPACE_PREPARING" and sd.count_workspace_datasets(conn, team.id) == 1
+    assert _code(e) == "WORKSPACE_PREPARING" and _count(conn, team.id) == 1
     assert _verbs(conn, team.id) == []

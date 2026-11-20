@@ -135,7 +135,7 @@ def test_foreign_dataset_is_not_found_without_ragflow(tools, team, other_team, t
 
 
 def test_memory_dataset_id_is_not_visible(conn, tools, team):
-    sd.bind_dataset(conn, team.id, "ds-mem", "memory")
+    owner_seed(sd.bind_dataset)(conn, team.id, "ds-mem", "memory")
     out = tools.call("search_documents", query="q", dataset_id="ds-mem", workspace_id=team.id)
     assert out["error"]["code"] == "NOT_FOUND" and tools.index.calls == []
 
@@ -182,7 +182,7 @@ def test_upload_document_targets_selector_or_default(tools, team):
 def test_list_annotations_filters_by_dataset(conn, tools, team):
     ident = Identity(team.id, USER)
     for ds in ("ds-def", "ds-n"):
-        document_annotations.create_annotation(conn, ident, dataset_id=ds, document_id="d1", body=ds)
+        owner_seed(document_annotations.create_annotation)(conn, ident, dataset_id=ds, document_id="d1", body=ds)
     out = tools.call("list_annotations", dataset_id="ds-n", workspace_id=team.id)
     assert [a["body"] for a in out["annotations"]] == ["ds-n"]
     assert len(tools.call("list_annotations", workspace_id=team.id)["annotations"]) == 2

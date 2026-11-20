@@ -153,6 +153,8 @@ def test_down_is_rerunnable_and_reapplies(migrate_conn):
         migrate_conn.exec_driver_sql((_DIR / "rollback" / "0019_rls_enable.down.sql").read_text())
     if has_0018:
         migrate_conn.exec_driver_sql((_DIR / "rollback" / "0018_rls_prepare.down.sql").read_text())
+    # A live QA database holds committed named datasets; drop them inside this rolled-back transaction.
+    migrate_conn.execute(sa.text("DELETE FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') > 0"))
     migrate_conn.exec_driver_sql(DOWN)
     migrate_conn.exec_driver_sql(DOWN)
     assert not _has_column(migrate_conn, "workspace_id")

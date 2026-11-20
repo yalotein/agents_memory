@@ -11,7 +11,8 @@ from extensions.memory import scope_datasets as sd
 from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.errors import MemoryError, ValidationError
 
-pytestmark = requires_db
+# SQL-only helpers, run as the owner; the policy on scope_datasets is test_rls_isolation.py / test_rls_paths.py.
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]
 
 T = "team_" + "b" * 32
 OTHER = "team_" + "c" * 32

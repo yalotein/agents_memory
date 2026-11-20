@@ -69,11 +69,11 @@ def _cleanup(engine, workspaces):
 
 
 @pytest.fixture
-def team_api(world, engine, fake_index):
+def team_api(world, fake_index):  # seeds and cleanup on world.engine (the owner, RLS)
     owner, member, outsider = world.client("ds-owner"), world.client("ds-member"), world.client("ds-out")
     team = world.team(owner, name="Dataset Team", members=(member,))
     named = f"ds-named-{uuid.uuid4().hex[:12]}"
-    with engine.begin() as conn:
+    with world.engine.begin() as conn:
         sd.bind_dataset(conn, team, f"ds-def-{uuid.uuid4().hex[:12]}")
         assert sd.insert_workspace_dataset(conn, workspace_id=team, key=uuid.uuid4().hex[:12], dataset_id=named,
                                            name="Named", created_by=owner.user_id)
@@ -82,14 +82,14 @@ def team_api(world, engine, fake_index):
     pinned = TestClient(world.app, headers={"Authorization": f"Bearer {pinned_key}"})
     yield SimpleNamespace(owner=owner, member=member, outsider=outsider, pinned=pinned, team_id=team,
                           named=named, fmt=_fmt({"{t}": team, "{ds}": named}), index=fake_index)
-    _cleanup(engine, [team])
+    _cleanup(world.engine, [team])
 
 
 @pytest.fixture
-def personal_api(world, engine, fake_index):
+def personal_api(world, fake_index):
     client = world.client("ds-personal")
     yield client
-    _cleanup(engine, [client.user_id])
+    _cleanup(world.engine, [client.user_id])
 
 
 @requires_db
@@ -142,13 +142,13 @@ def test_pinned_key_reads_but_cannot_write(team_api):
 
 
 @requires_db
-def test_reserved_name_and_limit(team_api, engine):
+def test_reserved_name_and_limit(team_api, world):
     t = team_api
     r = t.owner.post(t.fmt("/am/v1/workspaces/{t}/datasets"), json={"name": "General"})
     assert r.status_code == 409 and r.json()["error"]["details"]["reason"] == "reserved_name"
     r = t.owner.post(t.fmt("/am/v1/workspaces/{t}/datasets"), json={"name": "named"})
     assert r.status_code == 409 and r.json()["error"]["details"]["dataset_id"] == t.named
-    with engine.begin() as conn:
+    with world.engine.begin() as conn:
         for i in range(18):  # default + Named + 18 = 20
             key = uuid.uuid4().hex[:12]
             sd.insert_workspace_dataset(conn, workspace_id=t.team_id, key=key, dataset_id=f"ds-seed-{key}",
@@ -159,9 +159,9 @@ def test_reserved_name_and_limit(team_api, engine):
 
 
 @requires_db
-def test_delete_default_and_wrong_confirm(team_api, engine):
+def test_delete_default_and_wrong_confirm(team_api, world):
     t = team_api
-    with engine.connect() as conn:
+    with world.engine.connect() as conn:
         default = sd.bound_dataset_id(conn, t.team_id)
     r = t.owner.request("DELETE", t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{default}"),
                         json={"confirm_name": "General"})

@@ -16,7 +16,9 @@ from extensions.memory.ragflow_index import RagflowIndex, _NoOpRagflowIndex
 from extensions.memory.ragflow_tenants import RagflowTenants, tenant_email
 from extensions.memory.token_vault import TokenVault
 
-pytestmark = requires_db
+# Fake team ids have no membership rows: run as the owner like test_ragflow_dataset_binding.py;
+# the member path under RLS is test_rls_paths.py.
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]
 
 T, K = "team_" + "a" * 32, "0123456789ab"
 OTHER = "team_" + "d" * 32

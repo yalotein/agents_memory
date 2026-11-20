@@ -153,16 +153,16 @@ class _Tty(io.StringIO):
 
 
 @pytest.fixture
-def ds_team(cli_as, world, engine, monkeypatch):
+def ds_team(cli_as, world, monkeypatch):
     """``(team_id, owner, member)``: the CLI acts as the owner; the team's default dataset is bound."""
     monkeypatch.setattr(app_module, "RagflowIndex", SimpleNamespace(from_env=lambda **_kw: _FakeIndex()))
     member = world.account("ds-cli-member")
     owner = cli_as("ds-cli-owner")
     team = world.team(owner, name="CLI Datasets", members=(member,))
-    with engine.begin() as conn:
+    with world.engine.begin() as conn:
         sd.bind_dataset(conn, team, f"ds-def-{uuid.uuid4().hex[:12]}")
     yield team, owner, member
-    with engine.begin() as conn:
+    with world.engine.begin() as conn:
         conn.execute(sa.text("DELETE FROM agents_memory.scope_datasets WHERE workspace_id = :w"), {"w": team})
         conn.execute(sa.text("DELETE FROM agents_memory.investigation_events WHERE tenant = :w"), {"w": team})
 
@@ -198,9 +198,9 @@ def test_datasets_delete_typed_name_on_tty(ds_team, capsys, monkeypatch):
 
 
 @requires_db
-def test_member_create_exits_5(ds_team, engine, capsys, monkeypatch):
+def test_member_create_exits_5(ds_team, world, capsys, monkeypatch):
     team, _, member = ds_team
-    with engine.begin() as conn:
+    with world.engine.begin() as conn:
         key, _ = keymint.mint_key(conn, sub=member.user_id, tenant=member.user_id, user=member.user_id)
     monkeypatch.setenv("AGENTS_MEMORY_API_KEY", key)
     assert main(["--workspace", team, "datasets", "create", "Nope"]) == 5
@@ -208,9 +208,9 @@ def test_member_create_exits_5(ds_team, engine, capsys, monkeypatch):
 
 
 @requires_db
-def test_limit_exits_7(ds_team, engine, capsys):
+def test_limit_exits_7(ds_team, world, capsys):
     team, owner, _ = ds_team
-    with engine.begin() as conn:
+    with world.engine.begin() as conn:
         for i in range(19):  # default + 19 named = 20
             key = uuid.uuid4().hex[:12]
             sd.insert_workspace_dataset(conn, workspace_id=team, key=key, dataset_id=f"ds-seed-{key}",

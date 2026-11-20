@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 from extensions.memory import _repo_test_support as _support
 from extensions.memory import scope_datasets as sd
-from extensions.memory._repo_test_support import _seed_team, requires_db
+from extensions.memory._repo_test_support import _seed_team, owner_seed, requires_db
 from extensions.memory.repo import MemoryRepo
 from extensions.platform.agent_graph import run_graph_step
 
@@ -23,10 +23,12 @@ pytestmark = requires_db
 
 @pytest.fixture
 def conn():
-    engine = sa.create_engine(_support._APP_URL, connect_args={"options": "-csearch_path=agents_memory"})
+    # The owner opens the rolled-back transaction so seeds can bypass RLS; the code under test runs as am_app.
+    engine = sa.create_engine(_support._OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"})
     connection = engine.connect()
     trans = connection.begin()
     try:
+        connection.execute(sa.text("SET LOCAL ROLE am_app"))
         yield connection
     finally:
         trans.rollback()
@@ -37,8 +39,8 @@ def conn():
 @pytest.fixture
 def principal(conn):
     team = _seed_team(conn, {"u-agent-ds": "owner"})
-    sd.bind_dataset(conn, team, "ds-def")
-    sd.insert_workspace_dataset(conn, workspace_id=team, key=uuid.uuid4().hex[:12], dataset_id="ds-n",
+    owner_seed(sd.bind_dataset)(conn, team, "ds-def")
+    owner_seed(sd.insert_workspace_dataset)(conn, workspace_id=team, key=uuid.uuid4().hex[:12], dataset_id="ds-n",
                                 name="Named", created_by="u-agent-ds")
     return SimpleNamespace(tenant_id=team, user_id="u-agent-ds")
 
