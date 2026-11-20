@@ -83,6 +83,11 @@ def _query(**params: Any) -> str:
     return f"?{urlencode(kept)}" if kept else ""
 
 
+def _ds(c: Ctx, dataset_id: str | None = None) -> str:
+    path = f"/workspaces/{_seg(c.workspace or 'personal')}/datasets"
+    return f"{path}/{_seg(dataset_id)}" if dataset_id else path
+
+
 # verb id -> (method, path, body) from the parsed args and the context.
 ROUTES: dict[str, Any] = {
     "auth.whoami": lambda a, c: ("GET", "/me", None),
@@ -91,6 +96,10 @@ ROUTES: dict[str, Any] = {
     "keys.create": lambda a, c: ("POST", "/keys", {"label": a.label, "host": a.host,
                                                     "workspace_id": None if c.workspace in (None, "personal") else c.workspace}),
     "keys.rotate": lambda a, c: ("POST", f"/keys/{_seg(a.key_id)}/rotate", None),
+    "datasets.list": lambda a, c: ("GET", _ds(c), None),
+    "datasets.create": lambda a, c: ("POST", _ds(c), {"name": a.name}),
+    "datasets.update": lambda a, c: ("PATCH", _ds(c, a.dataset_id), {"name": a.name}),
+    "datasets.delete": lambda a, c: ("DELETE", _ds(c, a.dataset_id), {"confirm_name": a.confirm_name}),
     "teams.create": lambda a, c: ("POST", "/teams", {"name": a.name}),
     "teams.list": lambda a, c: ("GET", "/teams", None),
     "teams.show": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}", None),

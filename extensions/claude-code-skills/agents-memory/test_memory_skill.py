@@ -137,10 +137,23 @@ def test_api_key_flag_hidden_and_sent_by_env(recording_session, capsys):
     assert recording_session.env["AGENTS_MEMORY_API_KEY"] == "sk_am_test" and "api_key" not in recording_session.args
 
 
-def test_dataset_id_dropped_with_warning(recording_session, capsys):
+def test_dataset_id_sent_on_dataset_verbs(recording_session, capsys):
     assert memory_client.main(["list-documents", "--dataset-id", "ds1"]) == 0
+    assert recording_session.args["dataset_id"] == "ds1"
+    assert "--dataset-id" not in capsys.readouterr().err
+
+
+def test_dataset_id_dropped_with_warning_elsewhere(recording_session, capsys):
+    assert memory_client.main(["recall-memory", "--dataset-id", "ds1"]) == 0
     assert "dataset_id" not in recording_session.args
     assert "--dataset-id" in capsys.readouterr().err
+
+
+def test_dataset_id_visible_on_six_verbs():
+    subs = _subparsers(memory_client.build_parser())
+    shown = {name for name, sub in subs.items() if "--dataset-id" in sub.format_help()}
+    assert shown == {"upload-document", "parse-document", "list-documents", "search-documents",
+                     "create-annotation", "list-annotations"}
 
 
 def test_old_verb_alias_warns(recording_session, capsys):
@@ -241,6 +254,10 @@ def test_skill_md_budget_and_generated_table():
         (HERE / "SKILL.md").write_text(text)
     assert len(text.split()) <= 900 and "apps/agents_memory" not in text
     assert text.split("<!-- verbs:begin -->")[1].split("<!-- verbs:end -->")[0].strip() == memory_client.render_verb_table()
+
+
+def test_skill_word_budget():
+    assert len((HERE / "SKILL.md").read_text().split()) <= 900
 
 
 def test_driver_size():

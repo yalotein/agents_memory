@@ -19,9 +19,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from ..error_catalog import error_body
 from ..verbs import VERBS, ArgSpec, Verb, arg_specs
-from . import admin_users, auth
-from .messages import Refused, confirm
+from . import admin_users, auth, local, remote
+from .messages import Refused, confirm, confirm_typed
+from .printers import CliError
 
 GLOBAL_FLAGS = ("--profile", "--workspace", "--json", "--lang", "--yes/-y", "--api-key-stdin",
                 "--as", "--verbose", "--version")
@@ -105,6 +107,8 @@ CONTROL_HELP = {
     "invites.accept": "Accept an invite.", "invites.decline": "Decline an invite.",
     "retention.show": "Show a team's retention policy.", "retention.set": "Set a team's retention policy.",
     "retention.run": "Run retention (purges; --dry-run only counts).", "mcp.serve": "Serve MCP over stdio.",
+    "datasets.list": "List the workspace's datasets.", "datasets.create": "Create a named dataset (owner).",
+    "datasets.update": "Rename a dataset (owner).", "datasets.delete": "Delete a dataset and its annotations (owner).",
     "accounts.link": "Operator: mail or print a one-time sign-in, invite or reset link.",
 }
 
@@ -208,6 +212,15 @@ def confirm_destructive(verb: Verb, args: argparse.Namespace, ctx: Any) -> None:
     """Ask before any request of a destructive command; raise ``Refused`` unless confirmed."""
     if not verb.destructive or (verb.id == "retention.run" and args.dry_run):
         return
+    if verb.id == "datasets.delete":
+        tty = not ctx.json and sys.stdin.isatty()
+        if not (ctx.yes or tty):  # refuse before the name lookup: no request without a confirmation path
+            raise Refused("impact.datasets.delete")
+        args.confirm_name = _dataset_name(args, ctx)
+        if not ctx.json:
+            confirm_typed("impact.datasets.delete", args.confirm_name, ctx.lang, yes=ctx.yes, tty=tty,
+                          name=args.confirm_name)
+        return
     if verb.id == "keys.revoke":
         key, kw = ("impact.keys.revoke_all", {}) if args.all else ("impact.keys.revoke", {"ids": ", ".join(args.key_id)})
     elif verb.id == "auth.logout":
@@ -219,6 +232,20 @@ def confirm_destructive(verb: Verb, args: argparse.Namespace, ctx: Any) -> None:
             raise Refused(key)
         return
     confirm(key, ctx.lang, yes=ctx.yes, tty=sys.stdin.isatty(), **kw)
+
+
+def _dataset_name(args: argparse.Namespace, ctx: Any) -> str:
+    """``datasets delete``: the name to confirm, read from ``datasets list``."""
+    if ctx.mode == "local":
+        rows = local.CONTROL["datasets.list"](args, ctx)["datasets"]
+    else:
+        rows = remote.control("datasets.list", args, ctx)["datasets"]
+    row = next((r for r in rows if r["dataset_id"] == args.dataset_id), None)
+    if row is None:
+        raise CliError(error_body("NOT_FOUND", details={"object": "dataset"}))
+    if row["is_default"]:
+        raise CliError(error_body("CONFLICT", details={"reason": "default_dataset"}))
+    return row["name"]
 
 
 def tool_arguments(verb: Verb, args: argparse.Namespace, ctx: Any) -> dict:

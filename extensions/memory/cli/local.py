@@ -21,6 +21,7 @@ from sqlalchemy.exc import TimeoutError as SATimeoutError
 from extensions.auth.apikey import Identity
 
 from .. import db, keymint, retention, teams
+from .. import workspace_datasets as wd
 from .._dsn import APP_DSN_ENV, resolve_dsn
 from ..errors import MemoryError, MemoryErrorCode, MemoryStoreUnavailable
 from ..ragflow_index import RagflowIndex
@@ -203,7 +204,43 @@ def _retention_run(a: Any, ctx: Ctx) -> dict:
     return {key: summary[key] for key in RUN_KEYS}
 
 
+def _workspace(ctx: Ctx) -> Identity:
+    """``--as`` acting in the ``--workspace`` (personal when absent)."""
+    user = _validate_local_identity(ctx.as_user)
+    team = None if ctx.workspace in (None, "personal") else _validate_team_id(ctx.workspace)
+    return Identity(tenant=team or user, user=user)
+
+
+def _datasets_list(a: Any, ctx: Ctx) -> dict:
+    ident = _workspace(ctx)
+    with _local_engine() as engine:
+        return {"workspace_id": ident.tenant, "datasets": wd.list_datasets(engine, ident)}
+
+
+def _datasets_create(a: Any, ctx: Ctx) -> dict:
+    ident = _workspace(ctx)
+    with _local_engine() as engine:
+        return wd.create_dataset(engine, RagflowIndex.from_env(bindings=MemoryRepo(engine)), ident, name=a.name)
+
+
+def _datasets_update(a: Any, ctx: Ctx) -> dict:
+    ident = _workspace(ctx)
+    with _local_engine() as engine:
+        return wd.rename_dataset(engine, ident, a.dataset_id, name=a.name)
+
+
+def _datasets_delete(a: Any, ctx: Ctx) -> dict:
+    ident = _workspace(ctx)
+    with _local_engine() as engine:
+        index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
+        return wd.delete_dataset(engine, index, ident, a.dataset_id, confirm_name=a.confirm_name)
+
+
 CONTROL: dict[str, Any] = {
+    "datasets.list": _datasets_list,
+    "datasets.create": _datasets_create,
+    "datasets.update": _datasets_update,
+    "datasets.delete": _datasets_delete,
     "keys.list": _keys_list,
     "keys.create": _keys_create,
     "keys.revoke": _keys_revoke,

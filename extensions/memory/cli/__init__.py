@@ -18,7 +18,7 @@ import sys
 from extensions.auth.apikey import AuthError
 
 from ..envelope import auth_envelope as _auth_envelope
-from ..error_catalog import error_body, exit_code
+from ..error_catalog import DEFAULT_DATASET_NAME, error_body, exit_code
 from ..verbs import Verb
 from . import admin_users, auth, local, remote
 from .messages import Refused, pick_cli_lang
@@ -84,6 +84,9 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
         result = remote.control(verb.id, args, ctx)
     if verb.id == "keys.list" and not ctx.json:
         result = auth.with_scope(result, ctx)
+    if verb.id == "datasets.list" and not ctx.json:  # the default dataset has no stored name
+        result = {**result, "datasets": [{**d, "name": d["name"] or DEFAULT_DATASET_NAME[ctx.lang]}
+                                         for d in result["datasets"]]}
     print_result(result, COLUMNS.get(verb.id), ctx)
     return 0
 

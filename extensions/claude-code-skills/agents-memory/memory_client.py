@@ -246,9 +246,11 @@ def build_parser() -> argparse.ArgumentParser:
             _add_arg(p, spec)
         if verb.destructive:
             p.add_argument("--yes", action="store_true", help="confirm this destructive action")
-        # Hidden for 0.2.x compatibility: the key moves into the server env; the dataset is dropped.
+        # Hidden for 0.2.x compatibility: the key moves into the server env; a dataset is dropped
+        # outside the six dataset tools, which carry --dataset-id from their schema.
         p.add_argument("--api-key", help=argparse.SUPPRESS)
-        p.add_argument("--dataset-id", help=argparse.SUPPRESS)
+        if not any(s.name == "dataset_id" for s in arg_specs(verb.mcp)):
+            p.add_argument("--dataset-id", help=argparse.SUPPRESS)
     return parser
 
 
@@ -281,9 +283,9 @@ def main(argv: list[str] | None = None) -> int:
     verb = _SKILL_VERBS[ns.verb]
     if verb.destructive and not ns.yes:
         return _fail(error_body("CONFIRMATION_REQUIRED", details={"verb": ns.verb})["error"])
-    if ns.dataset_id is not None:
-        print("memory_client: --dataset-id is ignored; the workspace selects the dataset", file=sys.stderr)
     specs = arg_specs(verb.mcp)
+    if ns.dataset_id is not None and not any(s.name == "dataset_id" for s in specs):
+        print(f"memory_client: --dataset-id is ignored by {ns.verb}", file=sys.stderr)
     args = {s.name: getattr(ns, s.name) for s in specs if getattr(ns, s.name) is not None}
     if any(s.name == "workspace_id" for s in specs) and "workspace_id" not in args:
         if os.environ.get(WORKSPACE_ENV):

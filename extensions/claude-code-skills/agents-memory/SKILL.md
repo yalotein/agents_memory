@@ -40,7 +40,9 @@ stdio (Setup above) stays the single-user local mode.
 ## Workflow
 
 0. `list_workspaces`: pick the personal or team workspace; pass its
-   `workspace_id` on every later call.
+   `workspace_id` on every later call. `list-workspaces` shows each
+   workspace's datasets; pass `--dataset-id` to narrow documents and
+   annotations, or omit it to cover all.
 1. `list_investigations`, then `recall_investigation` to resume one; or
    `start_investigation` with a `title` (the server returns the new id).
 2. As you work, record without being asked: `record_finding` (status `open`
@@ -83,12 +85,12 @@ takes `workspace_id`.
 | `forget` (destructive) | memory_id* |
 | `list_memory_threads` | since, until |
 | `search_memory` | query*, top_k, min_score |
-| `upload_document` | filename*, content, content_base64 |
-| `parse_document` | document_id* |
-| `list_documents` | offset, limit |
-| `search_documents` | query*, top_k, document_ids |
-| `create_annotation` | document_id*, quote, body, locator, visibility=private\|team |
-| `list_annotations` | document_id, limit |
+| `upload_document` | filename*, content, content_base64, dataset_id |
+| `parse_document` | document_id*, dataset_id |
+| `list_documents` | offset, limit, dataset_id |
+| `search_documents` | query*, top_k, document_ids, dataset_id |
+| `create_annotation` | document_id*, quote, body, locator, visibility=private\|team, dataset_id |
+| `list_annotations` | document_id, dataset_id, limit |
 | `delete_annotation` (destructive) | annotation_id* |
 | `list_workspaces` | - |
 | `list_prompt_templates` | - |

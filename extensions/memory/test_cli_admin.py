@@ -7,14 +7,21 @@ native account's personal key from ``AGENTS_MEMORY_API_KEY``.
 
 from __future__ import annotations
 
+import io
 import json
+import sys
+import uuid
+from types import SimpleNamespace
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from extensions.custom_services.langchain_agent import _teams_api_support
+from extensions.custom_services.langchain_agent import app as app_module
 from extensions.custom_services.langchain_agent._teams_api_support import requires_db
 from extensions.memory import keymint
+from extensions.memory import scope_datasets as sd
 from extensions.memory.cli import main, remote
 
 engine = _teams_api_support.engine
@@ -119,3 +126,94 @@ def test_unknown_key_is_exit5(cli_as, monkeypatch, capsys):
     monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "sk_am_not_a_real_key")
     assert main(["teams", "list"]) == 5
     assert "[UNAUTHORIZED]" in capsys.readouterr().err
+
+
+# --- datasets (P11-6) ---------------------------------------------------------------------------------
+
+
+class _FakeIndex:
+    """RAGFlow stand-in for the dataset routes: unique ids, every delete succeeds."""
+
+    def for_scope(self, scope_id, *, write):
+        return self
+
+    def ensure_dataset(self, ws):
+        return "ds-default"
+
+    def create_documents_dataset(self, ws, key):
+        return f"ds-cli-{uuid.uuid4().hex[:16]}"
+
+    def delete_named_dataset(self, ws, dataset_id, *, created_key=None):
+        return True
+
+
+class _Tty(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+@pytest.fixture
+def ds_team(cli_as, world, engine, monkeypatch):
+    """``(team_id, owner, member)``: the CLI acts as the owner; the team's default dataset is bound."""
+    monkeypatch.setattr(app_module, "RagflowIndex", SimpleNamespace(from_env=lambda **_kw: _FakeIndex()))
+    member = world.account("ds-cli-member")
+    owner = cli_as("ds-cli-owner")
+    team = world.team(owner, name="CLI Datasets", members=(member,))
+    with engine.begin() as conn:
+        sd.bind_dataset(conn, team, f"ds-def-{uuid.uuid4().hex[:12]}")
+    yield team, owner, member
+    with engine.begin() as conn:
+        conn.execute(sa.text("DELETE FROM agents_memory.scope_datasets WHERE workspace_id = :w"), {"w": team})
+        conn.execute(sa.text("DELETE FROM agents_memory.investigation_events WHERE tenant = :w"), {"w": team})
+
+
+@requires_db
+def test_datasets_create_list_rename_delete(ds_team, capsys, monkeypatch):
+    team, _, _ = ds_team
+    ds = _json(capsys, ["--workspace", team, "datasets", "create", "Contracts"])["dataset_id"]
+    capsys.readouterr()
+    assert main(["--lang", "zh", "--workspace", team, "datasets", "list"]) == 0
+    out = capsys.readouterr().out
+    assert "通用" in out and "Contracts" in out and "名称" in out
+    assert out.index("通用") < out.index("Contracts")  # the default row first
+    assert main(["--workspace", team, "datasets", "rename", ds, "Deals"]) == 0
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))  # not a terminal
+    capsys.readouterr()
+    assert main(["--workspace", team, "datasets", "delete", ds]) == 3
+    assert "CONFIRMATION_REQUIRED" in capsys.readouterr().err
+    assert main(["--workspace", team, "--yes", "datasets", "delete", ds]) == 0
+    assert ds not in {d["dataset_id"] for d in _json(capsys, ["--workspace", team, "datasets", "list"])["datasets"]}
+
+
+@requires_db
+def test_datasets_delete_typed_name_on_tty(ds_team, capsys, monkeypatch):
+    team, _, _ = ds_team
+    ds = _json(capsys, ["--workspace", team, "datasets", "create", "Deals"])["dataset_id"]
+    monkeypatch.setattr(sys, "stdin", _Tty("x\n"))
+    assert main(["--workspace", team, "datasets", "delete", ds]) == 3
+    monkeypatch.setattr(sys, "stdin", _Tty("Deals\n"))
+    capsys.readouterr()
+    assert main(["--workspace", team, "datasets", "delete", ds]) == 0
+    assert "Deals" in capsys.readouterr().err  # the impact line names the dataset
+
+
+@requires_db
+def test_member_create_exits_5(ds_team, engine, capsys, monkeypatch):
+    team, _, member = ds_team
+    with engine.begin() as conn:
+        key, _ = keymint.mint_key(conn, sub=member.user_id, tenant=member.user_id, user=member.user_id)
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", key)
+    assert main(["--workspace", team, "datasets", "create", "Nope"]) == 5
+    assert "[OWNER_REQUIRED]" in capsys.readouterr().err
+
+
+@requires_db
+def test_limit_exits_7(ds_team, engine, capsys):
+    team, owner, _ = ds_team
+    with engine.begin() as conn:
+        for i in range(19):  # default + 19 named = 20
+            key = uuid.uuid4().hex[:12]
+            sd.insert_workspace_dataset(conn, workspace_id=team, key=key, dataset_id=f"ds-seed-{key}",
+                                        name=f"seed {i}", created_by=owner.user_id)
+    assert main(["--workspace", team, "datasets", "create", "Twenty-one"]) == 7
+    assert "[DATASET_LIMIT_REACHED]" in capsys.readouterr().err

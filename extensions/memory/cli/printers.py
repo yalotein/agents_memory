@@ -37,6 +37,7 @@ class Ctx:
 COLUMNS: dict[str, list[tuple[str, str]]] = {
     "workspaces.list": [("workspace_id", "workspace_id"), ("name", "header.workspace"), ("kind", "kind"),
                         ("role", "header.role"), ("dataset_id", "header.dataset"), ("is_default", "is_default")],
+    "datasets.list": [("dataset_id", "header.dataset"), ("name", "header.name"), ("is_default", "header.default")],
 }
 
 
