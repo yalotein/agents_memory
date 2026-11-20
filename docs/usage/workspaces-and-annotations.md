@@ -190,6 +190,14 @@ RAGFlow service identity for native operations. The 2026-11-17 walkthrough demon
 Search, and Agent retrieval through the workspace entry. See the [RAGFlow Workspace route
 audit](../architecture/ragflow-workspace-route-audit.md) for the implemented gateway behavior.
 
+**Language.** The language follows the last choice made in either UI. Choosing English or Chinese
+in the Workbench (`PUT /workbench/language`, 204) sets the `am_ui_language` cookie, and RAGFlow
+loads in that language. Choosing English or Simplified Chinese in RAGFlow sets the same cookie, so
+the Workbench follows on its next load. Any other RAGFlow language (for example Traditional
+Chinese or Japanese) clears the cookie: RAGFlow keeps it, and the Workbench reads Traditional
+Chinese as Chinese and otherwise falls back to the browser language. Open Workbench tabs switch
+together without a reload. `POST /workbench/language` is a deprecated alias of the PUT.
+
 The MCP server and Skill expose annotation create/list/delete operations. Supply a quote
 and document locator when creating an annotation; choose private or team visibility for the saved
 record.

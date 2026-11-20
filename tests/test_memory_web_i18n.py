@@ -71,3 +71,13 @@ def test_guide_is_csp_safe_bilingual_and_matches_the_screens():
     for lang in ("en", "zh"):
         assert re.findall(rf'id="guide-{lang}-([a-z]+)"', html) == SECTIONS
     assert not re.search(r"MCP tools|更多 MCP|console|控制台|[Ii]nvite|邀请|工作空间|工作区|文档集|Workbench", html)
+
+
+def test_ragflow_choice_survives_a_workbench_reload():
+    # RAGFlow picked English: the cookie says en, and the Workbench never overwrites it at boot
+    assert _node_eval("i18n.js", "resolveLanguage", [{"cookie": "am_ui_language=en", "lng": "en"}]) == ["en"]
+    # after the cookie is deleted: zh-Hant reads as zh; ja falls through to the browser language
+    assert _node_eval("i18n.js", "resolveLanguage", [{"cookie": "", "lng": "zh-Hant", "navigatorLanguage": "en-US"},
+                                                     {"cookie": "", "lng": "ja", "navigatorLanguage": "en-US"}]) == ["zh", "en"]
+    src = (WEB / "app.js").read_text() + (WEB / "i18n.js").read_text()
+    assert "method: 'PUT'" in src and "method: 'POST'" not in src and "addEventListener('storage'" in src

@@ -231,3 +231,23 @@ def test_healthz_pings_ragflow_and_platform(gateway_factory):
     assert r.status_code == 200 and r.json() == {"status": "ok"}
     paths = {(q.url.host, q.url.path) for q in built.requests}
     assert {("ragflow.test", "/api/v1/system/ping"), ("platform.test", "/ready")} <= paths
+
+
+def test_put_language_sets_cookie_and_post_is_a_deprecated_alias(gateway):
+    client, _ = gateway
+    r = client.put("/workbench/language", json={"language": "zh"})
+    assert r.status_code == 204 and "am_ui_language=zh" in r.headers["set-cookie"]
+    assert "deprecation" not in r.headers
+    r = client.post("/workbench/language", json={"language": "en"})
+    assert r.status_code == 204 and r.headers["deprecation"] == "true"
+    assert r.headers["link"] == '</workbench/language>; rel="successor-version"'
+    r = client.put("/workbench/language", json={"language": "ja"})
+    assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize("language", ["ja", "zh-Hant"])
+def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_through(gateway, language):
+    client, requests = gateway
+    client.cookies.set("am_ui_language", "zh")
+    r = client.patch("/api/v1/users/me", json={"language": language})
+    assert "Max-Age=0" in r.headers["set-cookie"] and requests == []

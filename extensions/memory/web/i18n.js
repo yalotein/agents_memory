@@ -27,13 +27,29 @@ async function load(lang) {
   }
 }
 
-export async function initI18n() {
-  await load(resolveLanguage({
+function resolveHere() {
+  return resolveLanguage({
     cookie: document.cookie,
     lng: localStorage.getItem('lng'),
     navigatorLanguage: navigator.language,
-  }));
+  });
+}
+
+async function switchTo(next) {
+  await load(next);
   applyI18n();
+  document.dispatchEvent(new CustomEvent('am:languagechange', { detail: { language: next } }));
+}
+
+export async function initI18n() {
+  await load(resolveHere());
+  applyI18n();
+  // Another tab (Workbench or RAGFlow) changed `lng`: follow it without a reload.
+  window.addEventListener('storage', (event) => {
+    if (event.key !== 'lng') return;
+    const next = resolveHere();
+    if (next !== language) switchTo(next);
+  });
 }
 
 export function t(key, params = {}) {
@@ -55,16 +71,15 @@ export function applyI18n(root = document) {
 
 export async function setLanguage(lang) {
   const next = lang === 'zh' ? 'zh' : 'en';
-  localStorage.setItem('lng', next === 'zh' ? 'zh-Hans' : 'en');
   // The gateway sets the am_ui_language cookie; without a gateway the call fails and is ignored.
   await fetch('/workbench/language', {
-    method: 'POST',
+    method: 'PUT',
     headers: { 'Content-Type': 'application/json', 'X-AM-Workbench': '1' },
     body: JSON.stringify({ language: next }),
   }).catch(() => null);
-  await load(next);
-  applyI18n();
-  document.dispatchEvent(new CustomEvent('am:languagechange', { detail: { language: next } }));
+  // Written after the cookie, so other tabs re-resolving on this storage event read the new cookie.
+  localStorage.setItem('lng', next === 'zh' ? 'zh-Hans' : 'en');
+  await switchTo(next);
 }
 
 export function errorText(error) {

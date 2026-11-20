@@ -157,7 +157,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         return gateway_error(request, "NOT_FOUND" if exc.status_code == 404 else "INTERNAL_ERROR",
                              {"object": "route"} if exc.status_code == 404 else None)
 
-    @app.post("/workbench/language")
+    @app.api_route("/workbench/language", methods=["PUT", "POST"])
     async def set_workbench_language(request: Request):
         if not same_origin(request):
             return cross_origin_refusal(request)
@@ -168,7 +168,10 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         language = body.get("language") if isinstance(body, dict) else None
         if language not in {"zh", "en"}:
             raise invalid_field("language", "enum", allowed=["zh", "en"])
-        response = JSONResponse({"language": language}, headers={"Cache-Control": "no-store"})
+        response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+        if request.method == "POST":  # deprecated alias of PUT
+            response.headers["Deprecation"] = "true"
+            response.headers["Link"] = '</workbench/language>; rel="successor-version"'
         set_language_cookie(response, request, language)
         return response
 
@@ -400,11 +403,12 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             if "set-cookie" in response.headers:
                 del response.headers["set-cookie"]
             return response
+        if request.method == "PATCH" and api_path == "/users/me":
+            # Answered locally and needs no session: it only sets this browser's language cookie.
+            return await local_language_patch(request)
         if not request.cookies.get(WORKSPACE_COOKIE):
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
         workspace_session = await current_workspace_session(state, request)
-        if request.method == "PATCH" and api_path == "/users/me":
-            return await local_language_patch(request)
         if request.method == "POST" and api_path == "/auth/logout":
             await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
             response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
@@ -433,6 +437,8 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
 
     async def local_language_patch(request: Request):
         """`PATCH /users/me` is never forwarded: only a language change is answered, locally."""
+        if not same_origin(request):
+            return cross_origin_refusal(request)
         try:
             body = await request.json()
         except (ValueError, UnicodeDecodeError):
