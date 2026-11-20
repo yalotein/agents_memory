@@ -353,4 +353,11 @@ In progress on branch `rescue/2026-11-19`.
   [2026-11-20 Rescue Phase 6 closed](../../changelogs/2026-11-20-rescue-p6.md). Open: the owner
   publishes the `demo-2026-11-17` release before the squash merge, ticks the `### 0.2.0` gate
   block and rotates host keys before deploy; dockerized RAGFlow `up` and `claude mcp add` not run.
-- **Next:** Phase 7, remaining structure and docs truth (0.2.1).
+- **Phase 7 (0.2.1): tasks done 2026-11-20.** P7-1 (`519d8d6`) folder hygiene, the 500-line
+  size guard and the closed modularity record; P7-2 (`71c0bb3`) the parity matrix generated from
+  the verb registry and every documented `am` example doc-tested; P7-3 the
+  [0.3.0 alias-removal ticket](../../issues/2026-11-20-remove-0.2-aliases.md) and the 0.2.1
+  closure. Full `scripts/gate_local.sh` PASS on `71c0bb3`. Evidence:
+  [0.2.1 closure](../../changelogs/2026-11-20-release-rescue-closure.md). The phase exit run
+  records its own result there. Status stays in progress until P13-4.
+- **Next:** Phase 8, live acceptance (0.2.2), starting with P8-1.

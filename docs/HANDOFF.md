@@ -7,102 +7,92 @@ where are we now, what is next, and what does done look like.
 
 ## What we are finishing
 
-The [release rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
+The 0.3.0 overhaul: phases 8-13 of the
+[release rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
 ([plan folder](plans/2026-11-19-release-rescue/): one file per phase, 14 phases, 0.1.1 to
-0.3.0), executed on branch `rescue/2026-11-19` (worktree `../am-rescue`). It fixes the
+0.3.0), executed on branch `rescue/2026-11-19` (worktree `../am-rescue`). The rescue fixes the
 2026-11-17 release candidate (`0e8de3a`), which the
 [2026-11-19 review](review/2026-11-19-release-candidate-review/README.md) found not
-pilot-ready.
+pilot-ready. Phases 0-7 shipped 0.1.1 to 0.2.1; what is left carries the ids that were once
+deferred, so no deferral issues are filed:
 
-- **Phase 0 (0.1.1 security hotfix): done 2026-11-20**, tagged `v0.1.1` locally (not pushed).
-  The gateway denies every RAGFlow route outside its allowlist, membership is checked live on
-  every gateway and platform HTTP request, and removing a member revokes their team keys
-  (migration 0011). Evidence: [Phase 0 closed](changelogs/2026-11-20-rescue-p0.md); operator
-  notes: [hotfix changelog](changelogs/2026-11-19-gateway-deny-by-default.md). Before deploying
-  0.1.1 to any host that ran `0e8de3a`, the owner rotates the RAGFlow service API key
-  ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)) and applies 0011.
-- **Phase 1 (0.1.2): exit passed 2026-11-20**, tagged `v0.1.2` locally on the records commit `e23c955` with the owner's release-record ticks still pending. There is no hosted CI any more
-  (owner decision 4): `bash scripts/gate_local.sh` is the gate
-  ([how it works](architecture/testing-and-development.md#local-gate)); its full run on
-  `f4535eb` printed `result: PASS` (mode full, dirty=no). Records:
-  [Phase 1 changelog](changelogs/2026-11-19-ci-green-and-test-honesty.md),
-  [exit record](changelogs/2026-11-20-rescue-p1.md).
-- **Phase 2 (internal structure splits): done 2026-11-20.** `server.py`, `repo.py`, `cli.py`
-  (now the `extensions/memory/cli/` package), `rate_limit.py` and `tracing.py` were split under
-  500 lines as pure moves, with one membership check and the repo engine built by
-  `db.create_engine`; tools/list and `am --help` are identical. Full `scripts/gate_local.sh` PASS
-  on `d8aae43`. Evidence: [Phase 2 closed](changelogs/2026-11-20-rescue-p2.md).
-- **Phase 3 (0.1.3 domain and data model): done 2026-11-20**, tagged `v0.1.3` locally (not
-  pushed). Workspaces resolve RAGFlow datasets by stored id (0012), memory projections live in a
-  hidden memory dataset (run `move_projections` on upgrade), annotations are owned by Postgres,
-  one moderation rule, leave/transfer/invite expiry (0013), safe retention defaults, archive then
-  purge, native accounts with invite-only sign-up (0014), a mail adapter and one provisioning
-  script. Full `scripts/gate_local.sh` PASS on `c13faf3`. Evidence:
-  [Phase 3 closed](changelogs/2026-11-20-rescue-p3.md); operator notes:
-  [0.1.3 changelog](changelogs/2026-11-20-0.1.3-domain-data.md) and
-  [upgrading to 0.1.3](usage/operations.md#upgrading-to-013).
-- **Phase 4 (0.2.0-rc1 interface v1 with aliases): done 2026-11-20**, tagged `v0.2.0-rc1`
-  locally (not pushed). One verb registry and one bilingual error catalog drive MCP (26 tools, no
-  credential arguments, 12 retired names as warned aliases), HTTP `/am/v1` (old root routes are
-  aliases with `Deprecation` and `Link` headers), the `am` noun-verb CLI with profiles and
-  confirmation, and the Skill, now `extensions/claude-code-skills/agents-memory/`. Full
-  `scripts/gate_local.sh` PASS on `e1d92b1`. Evidence:
-  [Phase 4 closed](changelogs/2026-11-20-rescue-p4.md); operator notes:
-  [0.2.0-rc1 changelog](changelogs/2026-11-20-interface-v1-rc1.md) and
-  [upgrading to 0.2.0-rc1](usage/operations.md#upgrading-to-020-rc1).
-- **Phase 5 (0.2.0-rc2 human surfaces): done 2026-11-20**, tagged `v0.2.0-rc2` locally (not
-  pushed). Gateway sessions live in Postgres (migration 0015) with sealed credentials and never
-  mint a key; the external identity provider is gone; the Workbench is six bilingual task screens with
-  one guide, two-way language sync and a RAGFlow workspace chip. Platform rate limits follow
-  `RATE_LIMIT_*` env (all Workbench traffic shares the gateway's address). Full
-  `scripts/gate_local.sh` PASS on `4ca71fa`. Evidence:
-  [Phase 5 closed](changelogs/2026-11-20-rescue-p5.md); operator notes:
-  [0.2.0-rc2 changelog](changelogs/2026-11-20-human-surfaces.md) and
-  [upgrading to 0.2.0-rc2](usage/operations.md#upgrading-to-020-rc2).
-- **Phase 6 (0.2.0 ops and release): done 2026-11-20**, tagged `v0.2.0` locally (not
-  pushed). Deploy preflight and `create-user`, loopback-bound vendored RAGFlow with a tracked
-  `.env.example`, a complete vendored ledger with per-file notices, an all-teams compose
-  retention job, MCP over authenticated streamable HTTP at `/am/v1/mcp/`, credential-free gateway
-  decision logs and per-browser rate limits, demo media out of git. Exit checks 1-9 passed on a
-  compose stack from a fresh clone; full `scripts/gate_local.sh` PASS on `1ed13e4`. Evidence:
-  [Phase 6 closed](changelogs/2026-11-20-rescue-p6.md); operator notes:
-  [0.2.0 changelog](changelogs/2026-11-20-interface-contract-0.2.0.md) and
-  [upgrading to 0.2.0](usage/upgrading-to-0.2.md). Owner: publish the `demo-2026-11-17`
-  release before the squash merge, and tick the `### 0.2.0` gate block.
+| Phase | Release | Scope |
+|---|---|---|
+| [P8](plans/2026-11-19-release-rescue/phase-8-live-acceptance.md) | 0.2.2 | one live acceptance suite (`scripts/acceptance/run.sh`) as the release oracle; the O5 defects fixed; superseded live gates retired |
+| [P9](plans/2026-11-19-release-rescue/phase-9-viewer-annotations.md) | 0.2.3 | annotations inside the RAGFlow document viewer (FEAT-07 remainder) |
+| [P10](plans/2026-11-19-release-rescue/phase-10-workspace-tenants.md) | 0.3.0-rc1 | one RAGFlow tenant per workspace (ARCH-02) |
+| [P11](plans/2026-11-19-release-rescue/phase-11-workspace-datasets.md) | 0.3.0-rc2 | several datasets per workspace (ARCH-09) |
+| [P12](plans/2026-11-19-release-rescue/phase-12-rls.md) | 0.3.0-rc3 | row-level security as defense in depth (SECU-10) |
+| [P13](plans/2026-11-19-release-rescue/phase-13-release-0.3.0.md) | 0.3.0 | remove the 0.2 aliases ([ticket](issues/2026-11-20-remove-0.2-aliases.md)), rename the platform package (CODE-10), ship 0.3.0 |
+
+From 0.2.2 on, every tag also needs two consecutive acceptance passes with residue 0
+(owner decision 18).
+
+## Where things stand
+
+**0.2.1 (Phase 7, remaining structure and docs truth): tasks done 2026-11-20** on
+`rescue/2026-11-19`. Evidence: [0.2.1 closure](changelogs/2026-11-20-release-rescue-closure.md).
+Phase 7 deleted the `extensions/a2a/` placeholder and `auto_commit.py`, moved the RAGFlow QA
+support module under `tests/`, added a 500-line size guard enforced by
+`tests/test_repository_layout.py`, closed the modularity record, generated the tool-surface
+parity matrix from the verb registry and doc-tested every documented `am` example and tool name.
+
+| Phase | Release | Result | Evidence |
+|---|---|---|---|
+| 0 | 0.1.1 | done, `v0.1.1` tagged locally | [Phase 0 closed](changelogs/2026-11-20-rescue-p0.md) |
+| 1 | 0.1.2 | exit passed, `v0.1.2` tagged locally | [Phase 1 closed](changelogs/2026-11-20-rescue-p1.md) |
+| 2 | internal | done | [Phase 2 closed](changelogs/2026-11-20-rescue-p2.md) |
+| 3 | 0.1.3 | done, `v0.1.3` tagged locally | [Phase 3 closed](changelogs/2026-11-20-rescue-p3.md) |
+| 4 | 0.2.0-rc1 | done, `v0.2.0-rc1` tagged locally | [Phase 4 closed](changelogs/2026-11-20-rescue-p4.md) |
+| 5 | 0.2.0-rc2 | done, `v0.2.0-rc2` tagged locally | [Phase 5 closed](changelogs/2026-11-20-rescue-p5.md) |
+| 6 | 0.2.0 | done, `v0.2.0` tagged locally | [Phase 6 closed](changelogs/2026-11-20-rescue-p6.md) |
+| 7 | 0.2.1 | tasks done; phase exit pending | [0.2.1 closure](changelogs/2026-11-20-release-rescue-closure.md) |
+
+- **Gate:** there is no hosted CI (owner decision 4); `bash scripts/gate_local.sh` is the gate
+  ([how it works](architecture/testing-and-development.md#local-gate)). Its full run on
+  `71c0bb3`, the Phase 7 code head, printed `result: PASS` (mode full, dirty=no); the summary block is in the
+  [closure changelog](changelogs/2026-11-20-release-rescue-closure.md#evidence).
+- **Gates run for 0.2.1:** ruff, the tracked secret scan, collection, the unit run with the
+  coverage floor, the real-Postgres memory gates, the platform DB and e2e suites, `node --check`
+  on the Workbench JS and the image build on a clean clone (all inside the gate), plus the
+  Phase 7 targeted tests (`test_repository_layout.py`, `test_docs_cli_examples.py`,
+  `test_surface_parity.py`).
+- **Owner actions that remain:**
+  - Rotate the RAGFlow service API key (P0-10, owner decision 2) on every host that ran
+    `0e8de3a`, before deploying any rescue release there
+    ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)). Not completed or
+    waived yet; record the result in the
+    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record) or a waiver in
+    [`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md).
+  - Tick the `### 0.1.2` and `### 0.2.0` blocks of the
+    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record) and push the
+    local tags.
+  - Publish the `demo-2026-11-17` release with the six media files before the squash merge.
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
 
-## Open gate
-
-The 0.1.2 release gate: the
-[release gate record](plans/2026-11-17-github-refresh.md#release-gate-record). It needs a full
-`bash scripts/gate_local.sh` run with `mode: full`, `dirty=no`, `result: PASS` and
-`commit` equal to the tagged sha, plus the owner's ticks for key rotation (or a waiver in
-[`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)),
-repository visibility, `.github/workflows/` absent, and approval. The last full run (on
-`f4535eb`, the Phase 1 code head) passed; after the owner ticks, rerun it on the sha to be
-tagged and tag `v0.1.2`.
-
-The 0.2.0 gate is the `### 0.2.0` block of the same record: the dev worker pasted the exit
-checks and the gate summary; the owner ticks it, publishes the `demo-2026-11-17` release and
-pushes `v0.2.0`.
-
 ## Next action
 
-The first unchecked task in Phase 7:
-[P7-1, folder hygiene, size guard and modularity record closed](plans/2026-11-19-release-rescue/phase-7-structure-docs.md#task-p7-1-folder-hygiene-size-guard-and-modularity-record-closed).
+Phase 8, live acceptance (0.2.2). Start with
+[P8-1, the acceptance kit](plans/2026-11-19-release-rescue/phase-8-live-acceptance.md#task-p8-1-acceptance-kit-entry-point-preflight-dry-run-evidence-budget-redaction-per-kind-child-env).
 Open low issues:
 [member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md).
 
 ## Done means
 
-- Reproductions 1-4 of the
-  [review](review/2026-11-19-release-candidate-review/README.md#bugs-reproduced-by-running-the-code)
-  fail live (403 or 401/404, never `code 0` or 200).
-- The full local gate is green: `bash scripts/gate_local.sh` prints `result: PASS` with
-  `mode: full` and `dirty=no` on the release commit.
-- The [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record) is complete.
+Phase 8 is done when its
+[exit check](plans/2026-11-19-release-rescue/phase-8-live-acceptance.md) passes:
+
+- lint, the targeted suites and the full suite with the memory gates: 0 failed, no DB skips;
+- `scripts/acceptance/run.sh --dry-run` lists 8 scenarios and writes nothing;
+- the RAGFlow service tenant check reports ready;
+- **two consecutive full acceptance passes** (`scripts/acceptance/run.sh --fleet up --require
+  all`): 8/8 scenarios, every model and token count within budget, residue 0;
+- the budget test fails closed and still cleans up; the evidence is private and redacted;
+- the superseded live gates are gone;
+- `am --version` prints 0.2.2, the `### 0.2.2` gate block exists, and the owner has ticked it
+  and tagged `v0.2.2`.
 
 ## History up to 2026-10-03
 
