@@ -161,5 +161,18 @@
   "keys.revokeTitle": "Revoke {name}?",
   "keys.revokeBody": "Agents using this key stop working at once.",
   "keys.accountId": "Account ID",
-  "keys.empty": "No access keys yet."
+  "keys.empty": "No access keys yet.",
+  "datasets.title": "Datasets",
+  "datasets.button": "Datasets…",
+  "datasets.count": "{n} datasets",
+  "datasets.default": "General",
+  "datasets.create": "Create dataset",
+  "datasets.name": "Name",
+  "datasets.rename": "Rename",
+  "datasets.delete": "Delete dataset…",
+  "datasets.deleteTitle": "Delete {name}?",
+  "datasets.deleteBody": "Irreversible. Its documents and annotations are deleted.",
+  "datasets.deleteType": "Type the dataset name to confirm",
+  "annotations.dataset": "Dataset",
+  "annotations.allDatasets": "All datasets"
 }

@@ -92,3 +92,13 @@ def test_shared_ragflow_note_in_both_locales():
 def test_guide_no_longer_says_hidden():
     g = (WEB / "guide.html").read_text()
     assert "are hidden" not in g and "已隐藏" not in g
+
+
+def test_dataset_keys_in_both_locales():
+    from extensions.memory.error_catalog import DEFAULT_DATASET_NAME
+
+    for k in ["datasets.title", "datasets.button", "datasets.count", "datasets.default", "datasets.create",
+              "datasets.name", "datasets.rename", "datasets.delete", "datasets.deleteTitle", "datasets.deleteBody",
+              "datasets.deleteType", "annotations.dataset", "annotations.allDatasets"]:
+        assert k in _d("en") and k in _d("zh"), k
+    assert (_d("en")["datasets.default"], _d("zh")["datasets.default"]) == (DEFAULT_DATASET_NAME["en"], DEFAULT_DATASET_NAME["zh"])

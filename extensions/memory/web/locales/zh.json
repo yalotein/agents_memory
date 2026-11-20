@@ -161,5 +161,18 @@
   "keys.revokeTitle": "撤销 {name}？",
   "keys.revokeBody": "使用此密钥的智能体将立即停止工作。",
   "keys.accountId": "账户 ID",
-  "keys.empty": "暂无访问密钥。"
+  "keys.empty": "暂无访问密钥。",
+  "datasets.title": "知识库",
+  "datasets.button": "知识库…",
+  "datasets.count": "{n} 个知识库",
+  "datasets.default": "通用",
+  "datasets.create": "新建知识库",
+  "datasets.name": "名称",
+  "datasets.rename": "重命名",
+  "datasets.delete": "删除知识库…",
+  "datasets.deleteTitle": "删除 {name}？",
+  "datasets.deleteBody": "不可撤销。其文档和批注将被删除。",
+  "datasets.deleteType": "输入知识库名称以确认",
+  "annotations.dataset": "知识库",
+  "annotations.allDatasets": "全部知识库"
 }

@@ -4,8 +4,10 @@ import { t } from '../i18n.js';
 import {
   confirmDialog, el, emptyState, field, formCard, localError, setTitle, showAlert, submitButton, table, toast, workspaceSelect,
 } from '../ui.js';
+import { displayName } from './datasets.js';
 
 let selected = null; // the chosen document_id, kept across re-renders
+let datasetId = ''; // the chosen dataset_id; '' means all datasets
 
 // Imported lazily: app.js boots the page on import, and buildLocator must stay importable under node.
 async function rerender() {
@@ -55,6 +57,7 @@ function newAnnotationDialog(documents, team) {
     }
     const saved = await callTool('create_annotation', {
       document_id: values.document,
+      dataset_id: datasetId || undefined,
       quote: values.quote.trim() || undefined,
       body: values.comment.trim() || undefined,
       locator: locator || undefined,
@@ -94,9 +97,19 @@ export async function render(main) {
   const team = workspace ? workspace.kind === 'team' : false;
   const owner = Boolean(workspace && workspace.role === 'owner');
   const me = state.me && state.me.user_id;
-  const listed = await callTool('list_documents', { limit: 100 }); // RAGFlow caps page_size at 100
+  const datasets = (workspace && workspace.datasets) || [];
+  if (!datasets.some((d) => d.dataset_id === datasetId)) datasetId = '';
+  const scope = { dataset_id: datasetId || undefined };
+  const listed = await callTool('list_documents', { limit: 100, ...scope }); // RAGFlow caps page_size at 100
   const documents = listed.documents || [];
-  const head = el('div', { className: 'screen-head' }, [el('h1', { text: t('annotations.title') }), workspaceSelect(rerender)]);
+  const datasetPicker = el('select', { attrs: { 'aria-label': t('annotations.dataset') } }, [
+    el('option', { text: t('annotations.allDatasets'), attrs: { value: '' } }),
+    ...datasets.map((d) => el('option', { text: displayName(d), attrs: { value: d.dataset_id, selected: d.dataset_id === datasetId } })),
+  ]);
+  datasetPicker.addEventListener('change', () => { datasetId = datasetPicker.value; rerender(); });
+  const head = el('div', { className: 'screen-head' }, [
+    el('h1', { text: t('annotations.title') }), el('div', { className: 'actions start' }, [workspaceSelect(rerender), datasetPicker]),
+  ]);
   main.append(head);
   if (listed.degraded) return void main.append(el('p', { className: 'note', text: t('error.unavailable') }));
   if (!documents.length) return void main.append(emptyState(t('annotations.noDocuments')));
@@ -111,7 +124,7 @@ export async function render(main) {
     el('button', { text: t('annotations.new'), className: 'primary', attrs: { type: 'button' }, on: { click: () => newAnnotationDialog(documents, team) } }),
   ]));
 
-  const { annotations } = await callTool('list_annotations', { document_id: selected, limit: 50 });
+  const { annotations } = await callTool('list_annotations', { document_id: selected, limit: 50, ...scope });
   const section = el('section', { className: 'card stack' });
   const deletable = (a) => a.author_user_id === me || (a.visibility === 'team' && owner);
   section.append(annotations.length ? table([

@@ -319,3 +319,14 @@ def test_old_browser_e2e_is_gone():
 def test_content_screens_ship():
     names = ("annotations.js", "memory.js", "keys.js")
     assert {f"screens/{n}" for n in names} <= WORKBENCH_ASSETS
+
+
+def test_datasets_screen_is_served():
+    c, _ = client()
+    assert "screens/datasets.js" in WORKBENCH_ASSETS
+    assert c.get("/workbench/screens/datasets.js").status_code == 200
+    subprocess.run(["node", "--check", str(WEB / "screens" / "datasets.js")], check=True)
+    src = (WEB / "screens" / "datasets.js").read_text()
+    assert "export async function openDatasetsDialog(" in src and "export function displayName(" in src
+    assert "openDatasetsDialog" in (WEB / "screens" / "workspaces.js").read_text()
+    assert "dataset_id" in (WEB / "screens" / "annotations.js").read_text()
