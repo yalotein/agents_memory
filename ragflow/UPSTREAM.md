@@ -45,6 +45,21 @@ Files kept from this project and not present upstream:
   creates `conf/private.pem` (mode 600) instead of failing on the first login.
   Test: `tests/test_vendored_ragflow.py`.
 
+### 2026-11-20 Docker stack bound to loopback, tracked env template (P6-3)
+
+- `ragflow/docker/.env.example` (new) — upstream `v0.27.2` `docker/.env`
+  (sha256 `888ae305ce4da5ad4fb7cd78c8401298605b499e9cce722e733d556d8cda2fdb`) with every
+  `*_PASSWORD` value blanked, `OB_SYS_PASSWORD`/`OB_TENANT_PASSWORD` reduced to
+  `${OCEANBASE_PASSWORD}` (no default), and `RAGFLOW_BIND_HOST=127.0.0.1` appended. Reason:
+  `.env` is git-ignored, so the stack could not boot from a clone, and upstream ships known
+  default passwords. `scripts/platform_deploy.py ragflow-env` renders `.env` from it.
+- `ragflow/docker/docker-compose.yml` — every published port of `ragflow-cpu` and `ragflow-gpu`
+  is prefixed with `${RAGFLOW_BIND_HOST:-127.0.0.1}:`. Reason: upstream binds 0.0.0.0.
+- `ragflow/docker/docker-compose-base.yml` — the same prefix on every published port (the
+  sandbox executor was already `127.0.0.1:`). Reason: MySQL, MinIO, Elasticsearch and Redis
+  were reachable from the network.
+- Test: `tests/test_vendored_ragflow.py`, `tests/test_platform_deploy.py`.
+
 ### 2026-11-20 RAGFlow MCP trimmed and operator-only
 
 - `mcp/server/server.py` — three changes, so the server leaks no tenant data to a client that

@@ -16,6 +16,7 @@ from scripts.platform_deploy import (
     compose_version,
     initialize,
     parse_env,
+    render_ragflow_env,
 )
 
 
@@ -220,3 +221,36 @@ def test_check_native_needs_no_secrets_and_runs_no_compose(tmp_path, monkeypatch
     (tmp_path / "ragflow/web/dist").mkdir(parents=True)
     (tmp_path / "ragflow/web/dist/index.html").write_text("<html></html>")
     assert platform_deploy.main() == 0
+
+
+def test_render_ragflow_env_requires_passwords_and_never_overwrites(tmp_path):
+    docker = tmp_path / "ragflow/docker"
+    docker.mkdir(parents=True)
+    (docker / ".env.example").write_text(
+        (platform_deploy.ROOT / "ragflow/docker/.env.example").read_text())
+    secrets_env = tmp_path / "secrets.env"
+    full = "ELASTIC_PASSWORD=e1\nMYSQL_PASSWORD=m1\nMINIO_PASSWORD=n1\nOPENSEARCH_PASSWORD=o1\n"
+    secrets_env.write_text(full)
+    with pytest.raises(RuntimeError, match="REDIS_PASSWORD"):
+        render_ragflow_env(tmp_path)
+    secrets_env.write_text(full + "REDIS_PASSWORD=CHANGEME-x\n")
+    with pytest.raises(RuntimeError, match="REDIS_PASSWORD"):
+        render_ragflow_env(tmp_path)
+    secrets_env.write_text(full + "REDIS_PASSWORD=bad#value\n")
+    with pytest.raises(RuntimeError, match="REDIS_PASSWORD"):
+        render_ragflow_env(tmp_path)
+    assert not (docker / ".env").exists()
+    secrets_env.write_text(full + "REDIS_PASSWORD=r1\n")
+    path = render_ragflow_env(tmp_path)
+    assert path == docker / ".env"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    env = parse_env(path.read_text())
+    assert (env["MYSQL_PASSWORD"], env["REDIS_PASSWORD"], env["OPENSEARCH_PASSWORD"]) == ("m1", "r1", "o1")
+    assert env["RAGFLOW_BIND_HOST"] == "127.0.0.1"
+    with pytest.raises(RuntimeError, match="ragflow/docker/.env exists"):
+        render_ragflow_env(tmp_path)
+    path.unlink()
+    (docker / ".env").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(RuntimeError, match="ragflow/docker/.env exists"):
+        render_ragflow_env(tmp_path)
+    assert not (tmp_path / "elsewhere").exists()

@@ -159,6 +159,40 @@ failing names in `error.details.failed`. The Compose gateway health check uses
 `/healthz`, so a stopped RAGFlow marks the gateway `unhealthy`; platform `/ready`
 alone does not cover RAGFlow.
 
+## Self-hosted RAGFlow in Docker
+
+`ragflow/docker/docker-compose.yml` is the only supported entry; the `-go`, `-macos`
+and `-CN-oc9` variants are upstream files left unmodified. Every published port in
+it and in `docker-compose-base.yml` binds to `${RAGFLOW_BIND_HOST:-127.0.0.1}`.
+
+```bash
+./scripts/gen_secrets.sh                      # fills ELASTIC/MYSQL/MINIO/REDIS_PASSWORD
+python scripts/platform_deploy.py ragflow-env # writes ragflow/docker/.env, mode 0600
+docker compose -f ragflow/docker/docker-compose.yml --profile cpu up -d
+```
+
+`ragflow-env` copies the tracked `ragflow/docker/.env.example` (upstream `v0.27.2`
+with every password blanked) and fills the blank `*_PASSWORD` lines from
+`secrets.env`. It exits 1 with the variable name when `ELASTIC_PASSWORD`,
+`MYSQL_PASSWORD`, `MINIO_PASSWORD` or `REDIS_PASSWORD` is missing, empty or still
+`CHANGEME...`, or when a value holds whitespace, quotes, `#`, `$` or a backslash.
+It never overwrites an existing `ragflow/docker/.env` (or a symlink there) and
+never prints values. `ADMIN_DEFAULT_PASSWORD` stays blank unless `secrets.env`
+sets it, so the admin server writes a random first password to
+`logs/admin_bootstrap_password.txt`.
+
+To reach this RAGFlow from the platform containers, set in `secrets.env`:
+
+```bash
+AM_RAGFLOW_DOCKER_NETWORK=docker_ragflow
+AM_PLATFORM_RAGFLOW_URL=http://ragflow-cpu:9380
+AM_PLATFORM_RAGFLOW_MCP_URL=http://ragflow-cpu:9382/mcp
+```
+
+`RAGFLOW_BIND_HOST=0.0.0.0` in `ragflow/docker/.env` re-exposes RAGFlow and its
+stores (MySQL, MinIO, Elasticsearch, Redis) on every interface; set it only behind
+a firewall.
+
 ## HTTP API base: `/am/v1`
 
 The platform API lives under `/am/v1` (interface contract, section 6): identity

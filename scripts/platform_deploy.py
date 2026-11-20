@@ -20,6 +20,9 @@ PASSWORDS = ("AM_POSTGRES_PASSWORD", "AM_APP_PASSWORD", "AM_MIGRATE_PASSWORD")
 PROJECT_NAME_ENV = "AM_COMPOSE_PROJECT_NAME"
 DEFAULT_PROJECT_NAME = "agents-memory-platform"
 MIN_COMPOSE: tuple[int, int, int] = (2, 20, 0)
+RAGFLOW_DOCKER_REQUIRED = ("ELASTIC_PASSWORD", "MYSQL_PASSWORD", "MINIO_PASSWORD", "REDIS_PASSWORD")
+# Values the compose .env parser reads literally: no spaces, quotes, comments or interpolation.
+SAFE_COMPOSE_VALUE = re.compile(r"[^\s'\"#$\\]+")
 
 
 def compose_project_name(value: str | None = None) -> str:
@@ -108,9 +111,35 @@ def initialize(root: Path = ROOT) -> None:
     print(f"Platform credentials initialized ({len(missing)} new fields; values not printed).")
 
 
+def render_ragflow_env(root: Path = ROOT) -> Path:
+    """Write ragflow/docker/.env (mode 0600) from .env.example plus secrets.env passwords."""
+    path = root / "ragflow/docker/.env"
+    if path.exists() or path.is_symlink():
+        raise RuntimeError("ragflow/docker/.env exists; move it away to render a new one")
+    source = root / "secrets.env"
+    env = parse_env(source.read_text()) if source.is_file() else {}
+    usable = {k: v for k, v in env.items() if v and not v.startswith("CHANGEME")}
+    missing = [name for name in RAGFLOW_DOCKER_REQUIRED if name not in usable]
+    if missing:
+        raise RuntimeError(f"secrets.env must set {', '.join(missing)} (run scripts/gen_secrets.sh)")
+    lines = []
+    for line in (path.parent / ".env.example").read_text().splitlines():
+        match = re.fullmatch(r"([A-Z][A-Z0-9_]*_PASSWORD)=", line)
+        if match and match[1] in usable:
+            if not SAFE_COMPOSE_VALUE.fullmatch(usable[match[1]]):
+                raise RuntimeError(f"{match[1]} must not contain whitespace, quotes, #, $ or backslash")
+            line += usable[match[1]]
+        lines.append(line)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as output:
+        output.write("\n".join(lines) + "\n")
+    return path
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["init", "check", "up", "status", "down", "retention"])
+    parser.add_argument("action", choices=["init", "check", "up", "status", "down", "retention",
+                                           "ragflow-env"])
     parser.add_argument("--native", action="store_true",
                         help="check: preflight a native (non-Compose) gateway; needs no secrets.env")
     return parser
@@ -133,6 +162,13 @@ def main() -> int:
         parser.error("--native applies to check only")
     if args.action == "init":
         initialize()
+        return 0
+    if args.action == "ragflow-env":
+        try:
+            print(f"Wrote {render_ragflow_env().relative_to(ROOT)} (mode 0600; values not printed).")
+        except RuntimeError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
         return 0
     if args.native:
         path = ROOT / "secrets.env"
