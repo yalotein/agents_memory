@@ -50,6 +50,15 @@ pilot-ready.
   [Phase 4 closed](changelogs/2026-11-20-rescue-p4.md); operator notes:
   [0.2.0-rc1 changelog](changelogs/2026-11-20-interface-v1-rc1.md) and
   [upgrading to 0.2.0-rc1](usage/operations.md#upgrading-to-020-rc1).
+- **Phase 5 (0.2.0-rc2 human surfaces): done 2026-11-20**, tagged `v0.2.0-rc2` locally (not
+  pushed). Gateway sessions live in Postgres (migration 0015) with sealed credentials and never
+  mint a key; the external identity provider is gone; the Workbench is six bilingual task screens with
+  one guide, two-way language sync and a RAGFlow workspace chip. Platform rate limits follow
+  `RATE_LIMIT_*` env (all Workbench traffic shares the gateway's address). Full
+  `scripts/gate_local.sh` PASS on `4ca71fa`. Evidence:
+  [Phase 5 closed](changelogs/2026-11-20-rescue-p5.md); operator notes:
+  [0.2.0-rc2 changelog](changelogs/2026-11-20-human-surfaces.md) and
+  [upgrading to 0.2.0-rc2](usage/operations.md#upgrading-to-020-rc2).
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
@@ -67,11 +76,10 @@ tagged and tag `v0.1.2`.
 
 ## Next action
 
-The first unchecked task in Phase 5:
-[P5-1, Postgres gateway session store with sealed credentials](plans/2026-11-19-release-rescue/phase-5-human-ui.md#task-p5-1-postgres-gateway-session-store-with-sealed-credentials-0015).
+The first unchecked task in Phase 6:
+[P6-1, one env vocabulary for compose and secrets.env.example](plans/2026-11-19-release-rescue/phase-6-ops-release.md#task-p6-1-one-env-vocabulary-for-compose-and-secretsenvexample).
 Open low issues:
-[member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md),
-[gateway `/workbench/` redirect](issues/2026-11-20-workbench-trailing-slash-redirect.md).
+[member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md).
 
 ## Done means
 

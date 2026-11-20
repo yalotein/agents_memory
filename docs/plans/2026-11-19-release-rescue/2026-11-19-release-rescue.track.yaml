@@ -11,10 +11,10 @@ main:
     two acceptance passes per tag; every product file <= 500 lines; EN/ZH human surfaces
   owner: dev worker
   status: in_progress
-  next_evidence: Phase 5 (human surfaces, sessions, bilingual UI, 0.2.0-rc2); Phase 4 exit passed 2026-11-20 with a
-    full-mode scripts/gate_local.sh PASS on e1d92b1 and local tag v0.2.0-rc1; owner ticks pending for v0.1.2, v0.1.3 and v0.2.0-rc1
+  next_evidence: Phase 6 (ops and release, 0.2.0); Phase 5 exit passed 2026-11-20 with a
+    full-mode scripts/gate_local.sh PASS on 4ca71fa and local tag v0.2.0-rc2; owner ticks pending for v0.1.2, v0.1.3, v0.2.0-rc1 and v0.2.0-rc2
 side_tracks: []
-updated_at: '2026-11-20T02:39:08Z'
+updated_at: '2026-11-20T05:32:03Z'
 plan:
 - step: 'P0 isolation hotfix on current names (0.1.1): phase-0-isolation.md'
   owner: dev worker
@@ -43,7 +43,9 @@ plan:
   open: 'owner release-record ticks and host RAGFlow key rotation before deploy; Compose gateway healthcheck ps not run; zh workspaces table keeps 3 English headers; ragflow_mcp.py client top_k=32; realuser scenarios and the skill selftest use old names (break at 0.3.0)'
 - step: 'P5 human surfaces, sessions, bilingual UI (0.2.0-rc2): phase-5-human-ui.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P5-1 6fb78cf, P5-2 738afff, P5-3 94f9b34, P5-4 1af0b84, P5-5 1389cab, P5-6 2be53f6, P5-7 6f56f0f, P5-8 d75b393 done; review fixes 0f17dee, 9ece9c3, 9953445; exit fixes fbee48a (rate limits follow RATE_LIMIT_* env), d23dacb (version 0.2.0rc2), 85535d9 (/workbench/ trailing slash), 4ca71fa (DB-free gateway helper tests, unit coverage 62.34%); exit checks 1-7 pass on the main QA database + local stack; full gate_local.sh PASS on 4ca71fa (mode full, dirty=no); tag v0.2.0-rc2 (local); docs/changelogs/2026-11-20-rescue-p5.md'
+  open: 'owner release-record ticks and host RAGFlow key rotation before deploy; Resend forgot-password delivery skipped (no mail backend); gateway does not forward the browser address (per-IP budget shared, env-tunable); RAGFlow zh-Hant clears am_ui_language'
 - step: 'P6 ops and release (0.2.0): phase-6-ops-release.md'
   owner: dev worker
   status: pending

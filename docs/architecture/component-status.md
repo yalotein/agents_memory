@@ -1,6 +1,6 @@
 # Component Status & Reality Check
 
-**Current repository implementation status, updated 2026-11-17.**
+**Current repository implementation status, updated 2026-11-20.**
 
 This matrix summarizes the code and user-facing paths present in this checkout. The architecture
 and vendor design documents describe intended or upstream behavior; component-specific rows below
@@ -11,6 +11,15 @@ records of their time and are not current acceptance results.
 > is a historical review record; consult its findings and later remediation records together.
 
 ## Status matrix
+
+**2026-11-20 human surfaces update (0.2.0-rc2, rescue Phase 5):** gateway sessions live in
+Postgres (`agents_memory.gateway_sessions`, migration 0015) with sealed credentials and survive a
+gateway restart; a Workbench sign-in never mints a key. The Workbench is six bilingual task
+screens with a shared light/dark theme, one CSP-safe guide and two-way language sync with RAGFlow;
+RAGFlow member mode shows a workspace chip. The platform rate limits follow `RATE_LIMIT_*` env
+(`RATE_LIMIT_IP_PER_MINUTE` is new), because all Workbench traffic shares the gateway's address.
+Browser suite 16/16 in EN and ZH, light and dark. Evidence:
+[Phase 5 closed](../changelogs/2026-11-20-rescue-p5.md).
 
 **2026-11-20 interface v1 update (0.2.0-rc1, rescue Phase 4):** one verb registry
 (`extensions/memory/verbs.py`) and one bilingual error catalog (`extensions/memory/error_catalog.py`)

@@ -141,7 +141,7 @@ Migration table (binding; idempotent, no GRANTs because `ALTER DEFAULT PRIVILEGE
 | `expires_at` | `timestamptz NOT NULL` |
 | indexes | `(account_id, created_at)`, `(expires_at)` |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # extensions/custom_services/langchain_agent/gateway/test_sessions.py
@@ -206,10 +206,10 @@ def test_unexpected_failure_is_500_and_logged(caplog):   # fake server raises Ke
     assert "memory tool" in caplog.text and r.json()["error"]["request_id"] in caplog.text
 ```
 
-- [ ] **Step 2: Run it to verify it fails.**
+- [x] **Step 2: Run it to verify it fails.**
   `AGENTS_MEMORY_REQUIRE_DB=1 AGENTS_MEMORY_TEST_QA_DSN=<qa dsn> pytest -q extensions/custom_services/langchain_agent/gateway/test_sessions.py tests/test_web_gateway_sessions.py tests/test_memory_web_api.py -k "seal or survives or cap or expired or fail_closed or bounded or tool_error or unexpected"`.
   Expected: ImportError for `PgSessionStore`/`seal`, and the 500 test receives 400.
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - `0015_gateway_sessions.sql` creates the table above with `CREATE TABLE IF NOT EXISTS` and
     `CREATE INDEX IF NOT EXISTS`.
   - `seal` derives the key with
@@ -232,10 +232,10 @@ def test_unexpected_failure_is_500_and_logged(caplog):   # fake server raises Ke
     3. Any other `Exception` runs `logger.exception("memory tool %s failed request_id=%s", name, rid)`
        and returns 500 `INTERNAL_ERROR` carrying the same `request_id`.
   - No gate edit: `bash scripts/gate_local.sh --only platform-db` runs `extensions/custom_services/langchain_agent/gateway`, `tests/test_web_gateway.py`, `tests/test_web_gateway_sessions.py`, `tests/test_gateway_scopes.py` and `tests/test_gateway_hardening.py` against the QA Postgres, including the P0-3 warm-cache removal test (`test_gateway_scopes.py::test_first_request_after_removal_is_denied_even_when_warm`).
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command without `-k`, plus
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command without `-k`, plus
   `tests/test_gateway_scopes.py tests/test_web_gateway.py`, and then `bash scripts/ci/run_memory_gates.sh`.
   Expected: all pass, 0 skipped, and the gates apply 0015.
-- [ ] **Step 5: Live check.**
+- [x] **Step 5: Live check.**
   - `python -m extensions.memory.migrate` lists `0015_gateway_sessions.sql` as applied on the
     platform DB.
   - Start the gateway on :18081 with `AGENTS_MEMORY_DSN` set. Enter a workspace in the browser
@@ -245,7 +245,7 @@ def test_unexpected_failure_is_500_and_logged(caplog):   # fake server raises Ke
   - `psql "$AGENTS_MEMORY_DSN" -tc "select count(*) from agents_memory.gateway_sessions where position(convert_to('sk_am_','UTF8') in sealed_credential) > 0"`
     prints `0`.
   - Start the gateway without `AGENTS_MEMORY_DSN`. The same curl prints `503`.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
   `git add extensions/memory/migrations/0015_gateway_sessions.sql extensions/memory/migrations/rollback/0015_gateway_sessions.down.sql tests/test_migrate_packaging.py extensions/memory/migrations/README.md extensions/custom_services/langchain_agent/gateway extensions/memory/web_api.py tests/conftest.py tests/test_web_gateway_sessions.py tests/test_memory_web_api.py pyproject.toml uv.lock docker-compose.platform.yml docs/usage/platform-deployment.md docs/architecture/component-status.md`
   then `git commit -m "feat(gateway): Postgres session store with sealed credentials (0015)"`.
 
@@ -350,7 +350,7 @@ IDENTITY_PATH_RE = re.compile(
 # and the caller sent no Authorization header (a caller's own header always wins).
 ```
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_web_gateway_sessions.py
@@ -448,11 +448,11 @@ def test_no_supabase_reference_outside_history():
     assert out.stdout == ""
 ```
 
-- [ ] **Step 2: Run it to verify it fails.**
+- [x] **Step 2: Run it to verify it fails.**
   `AGENTS_MEMORY_REQUIRE_DB=1 AGENTS_MEMORY_TEST_QA_DSN=<qa dsn> pytest -q tests/test_web_gateway_sessions.py tests/test_web_gateway_identity.py tests/test_no_supabase.py`.
   Expected: PUT is 405, `may_inject_identity` raises ImportError, conf.json has no `workspaceName`,
   and `tests/test_no_supabase.py` finds the GoTrue modules and Supabase references.
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - The PUT handler, in `gateway/app.py`:
     1. The credential kind is `personal_key` when the token starts with `sk_am_`, `session`
        when it starts with `ams_`; anything else is 401 `UNAUTHORIZED` before any platform call.
@@ -479,10 +479,10 @@ def test_no_supabase_reference_outside_history():
     when the cookie is valid. It adds nothing otherwise.
   - The Workbench-side per-login key mint (`app.js:255-282`) is deleted by P5-3's rewrite;
     this task removes nothing client-side.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus
   `tests/test_web_gateway.py tests/test_gateway_scopes.py tests/test_gateway_hardening.py`.
   Expected: all pass, 0 skipped.
-- [ ] **Step 5: Live check.**
+- [x] **Step 5: Live check.**
   - Run `curl -s -H "Authorization: Bearer $AM_KEY" http://127.0.0.1:8009/am/v1/keys | jq '.keys | length'`
     and note N.
   - `POST /am/v1/auth/session` with a native account gives `<session-token>`, then
@@ -496,7 +496,7 @@ def test_no_supabase_reference_outside_history():
   - With the cookie and no `X-AM-Workbench` header,
     `curl -s -b "am_workspace_session=$C" -X POST http://127.0.0.1:18081/am/v1/teams -H 'Content-Type: application/json' -d '{"name":"csrf"}' | jq .error.code`
     prints `"UNAUTHORIZED"`.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
   `git add -A extensions/custom_services/langchain_agent extensions/auth extensions/memory/test_cli_login.py tests scripts docker-compose.platform.yml secrets.env.example pyproject.toml uv.lock CLAUDE.md AGENTS.md README.md README_zh.md SECRETS.md docs/index.md docs/README.md docs/SUPABASE_PIGSTY_INTEGRATION.md docs/usage docs/architecture`
   then `git commit -m "feat(gateway): native session or personal-key sessions without key minting; remove GoTrue and Supabase (D7)"`.
 
@@ -615,7 +615,7 @@ CSS rules:
 - `dialog::backdrop` is styled.
 - No duplicated selectors.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_memory_web_i18n.py
@@ -669,11 +669,11 @@ def test_workbench_never_mints_keys_and_marks_its_calls():
     assert "'X-AM-Workbench': '1'" in (WEB / "api.js").read_text()
 ```
 
-- [ ] **Step 2: Run it to verify it fails.**
+- [x] **Step 2: Run it to verify it fails.**
   `pytest -q tests/test_memory_web_i18n.py tests/test_memory_web_api.py`. Expected:
   FileNotFoundError for `locales/en.json`, a CJK match in `app.js`, and `WORKBENCH_ASSETS`
   missing.
-- [ ] **Step 3: Implement** the modules and signatures above.
+- [x] **Step 3: Implement** the modules and signatures above.
   - The header holds, in order: the brand, the four nav links, the identity chip
     (`me.email || me.user_id`), a language `<select>` (English / 中文), a theme `<select>`,
     Guide and Sign out.
@@ -683,9 +683,9 @@ def test_workbench_never_mints_keys_and_marks_its_calls():
   - Boot order: `initTheme()`, `initI18n()`, `probeGateway()`, then `GET /workbench/session`
     (gateway mode) to set `state.session`/`state.workspaceId`, then `GET /am/v1/me`, then
     `render()`.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command (all pass), then the
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command (all pass), then the
   phase exit-check `node --check` loop (exit 0).
-- [ ] **Step 5: Live check.** Restart the platform on :8009 and open
+- [x] **Step 5: Live check.** Restart the platform on :8009 and open
   `http://127.0.0.1:18081/workbench` in en-US Chrome.
   - The header is English, `<html lang="en">`, and the console shows no CSP or module error.
   - Pick 中文: `document.documentElement.lang === 'zh-CN'` and `localStorage.lng === 'zh-Hans'`.
@@ -693,7 +693,7 @@ def test_workbench_never_mints_keys_and_marks_its_calls():
     because both share `ragflow-ui-theme`.
   - `curl -sI http://127.0.0.1:8009/workbench/locales/zh.json | grep -i content-security-policy`
     prints the CSP line.
-- [ ] **Step 6: Commit.** `git add extensions/memory/web extensions/memory/web_api.py tests/test_memory_web_api.py tests/test_memory_web_i18n.py`
+- [x] **Step 6: Commit.** `git add extensions/memory/web extensions/memory/web_api.py tests/test_memory_web_api.py tests/test_memory_web_i18n.py`
   then `git commit -m "feat(workbench): module shell with EN/ZH dictionaries, shared theme and UI pieces"`.
 
 ### Task P5-4: Sign in, Workspaces and Team screens
@@ -838,7 +838,7 @@ Destructive confirmations:
 Every success shows a toast that names the object. Errors render inline under the submitting
 form through `showAlert`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_memory_web_api.py (browser-free)
@@ -881,16 +881,16 @@ def test_reset_link_sets_password_en_zh(ui_page, operator_link, lang):   # MAIL_
     page.wait_for_url("**#/workspaces")
 ```
 
-- [ ] **Step 2: Run it to verify it fails.** `pytest -q tests/test_memory_web_api.py -k team_screens`
+- [x] **Step 2: Run it to verify it fails.** `pytest -q tests/test_memory_web_api.py -k team_screens`
   fails with FileNotFoundError on `screens/signin.js`. With the live stack up,
   `AM_UI_E2E=1 pytest -m e2e tests/ui/test_workbench_team.py` fails because the
   `#/workspaces` route cannot load its module.
-- [ ] **Step 3: Implement** the three screens, the behavior list and the copy tables above.
+- [x] **Step 3: Implement** the three screens, the behavior list and the copy tables above.
   `app.js` gains only the refresh timer and its guard.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   `pytest -q tests/test_memory_web_api.py tests/test_memory_web_i18n.py` passes, and so does
   `AM_UI_E2E=1 pytest -m e2e tests/ui/test_workbench_team.py`.
-- [ ] **Step 5: Live check.** Use two browser profiles on :18081 (alice and bob, signed in by email).
+- [x] **Step 5: Live check.** Use two browser profiles on :18081 (alice and bob, signed in by email).
   - Alice creates "Review Team" and adds bob by email. Bob's Workspaces screen shows the team
     within 20 s.
   - Alice adds `bob@example.test` by email; bob appears with Pending until he opens the
@@ -906,7 +906,7 @@ def test_reset_link_sets_password_en_zh(ui_page, operator_link, lang):   # MAIL_
     card within 20 s.
   - Open :8009/workbench (no gateway), sign in with `<personal-key>`. The cards show no Open
     button and show the gateway note.
-- [ ] **Step 6: Commit.** `git add extensions/memory/web extensions/memory/web_api.py tests/test_memory_web_api.py tests/ui docs/usage/workspaces-and-annotations.md`
+- [x] **Step 6: Commit.** `git add extensions/memory/web extensions/memory/web_api.py tests/test_memory_web_api.py tests/ui docs/usage/workspaces-and-annotations.md`
   then `git commit -m "feat(workbench): sign in, workspaces and team screens"`.
 
 ### Task P5-5: Annotations, Memory and Access keys screens; replace the old browser e2e
@@ -999,7 +999,7 @@ Behavior (binding):
 | `keys.revoke` / `keys.revokeTitle` / `keys.revokeBody` | Revoke… / Revoke {name}? / Agents using this key stop working at once. | 撤销… / 撤销 {name}？ / 使用此密钥的智能体将立即停止工作。 |
 | `keys.accountId` / `keys.empty` | Account ID / No access keys yet. | 账户 ID / 暂无访问密钥。 |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_memory_web_api.py (browser-free)
@@ -1062,14 +1062,14 @@ def test_empty_states_are_localized(ui_page, shot, lang, theme):   # a fresh per
     shot(page, f"memory-empty-{lang}-{theme}")
 ```
 
-- [ ] **Step 2: Run it to verify it fails.** `pytest -q tests/test_memory_web_api.py -k "locator or old_browser"`.
+- [x] **Step 2: Run it to verify it fails.** `pytest -q tests/test_memory_web_api.py -k "locator or old_browser"`.
   Expected: node exits with a "Cannot find module" error, and the e2e file still exists.
-- [ ] **Step 3: Implement** the screens, rules and copy above. Delete the two e2e scripts.
+- [x] **Step 3: Implement** the screens, rules and copy above. Delete the two e2e scripts.
   `buildLocator` is pure, and only `render` touches the DOM.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   `pytest -q tests/test_memory_web_api.py tests/test_memory_web_i18n.py` and
   `AM_UI_E2E=1 pytest -m e2e tests/ui/test_workbench_content.py`. Expected: all pass.
-- [ ] **Step 5: Live check.** RAGFlow on :9380, with a document uploaded to Review Team.
+- [x] **Step 5: Live check.** RAGFlow on :9380, with a document uploaded to Review Team.
   - An agent runs `create_annotation` over MCP with `visibility=team`. Bob's Annotations screen
     shows it under the file name.
   - Alice, the owner, deletes it. The toast names the annotation.
@@ -1077,7 +1077,7 @@ def test_empty_states_are_localized(ui_page, shot, lang, theme):   # a fresh per
     drops by one.
   - Create a key on Access keys, then `curl` `/am/v1/me` with it: 200. Revoke it: the same
     curl returns 401.
-- [ ] **Step 6: Commit.** `git add extensions/memory/web extensions/memory/web_api.py tests/test_memory_web_api.py tests/ui docs/architecture/component-status.md docs/architecture/tool-surface-parity.md docs/usage/workspaces-and-annotations.md`
+- [x] **Step 6: Commit.** `git add extensions/memory/web extensions/memory/web_api.py tests/test_memory_web_api.py tests/ui docs/architecture/component-status.md docs/architecture/tool-surface-parity.md docs/usage/workspaces-and-annotations.md`
   and `git rm scripts/ci/run_workbench_browser_e2e.py scripts/ci/run_workbench_model_session_e2e.py`,
   then `git commit -m "feat(workbench): annotations, memory and access-key screens; retire the console e2e"`.
 
@@ -1102,7 +1102,7 @@ def test_empty_states_are_localized(ui_page, shot, lang, theme):   # a fresh per
   links to RAGFlow's user guides (`https://ragflow.io/docs/dev/category/user-guides`), because
   the `?` button now opens this guide (P5-8).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 SECTIONS = ["signin", "workspaces", "team", "ragflow", "annotations", "memory", "keys", "language"]
@@ -1115,18 +1115,18 @@ def test_guide_is_csp_safe_bilingual_and_matches_the_screens():
     assert not re.search(r"MCP tools|更多 MCP|console|控制台|[Ii]nvite|邀请|工作空间|工作区|文档集|Workbench", html)
 ```
 
-- [ ] **Step 2: Run it to verify it fails.** `pytest -q tests/test_memory_web_i18n.py -k guide`
+- [x] **Step 2: Run it to verify it fails.** `pytest -q tests/test_memory_web_i18n.py -k guide`
   fails on the inline `<script>`.
-- [ ] **Step 3: Implement.** Write the eight sections in both languages from the shipped
+- [x] **Step 3: Implement.** Write the eight sections in both languages from the shipped
   screens and the glossary. Every claim must match P5-2 to P5-5: sign-in creates no key,
   sessions survive restarts, and RAGFlow chats are private to the account.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   `pytest -q tests/test_memory_web_i18n.py tests/test_memory_web_api.py` passes.
-- [ ] **Step 5: Live check.** With `am_ui_language=en`, open `http://127.0.0.1:18081/workbench/guide.html`:
+- [x] **Step 5: Live check.** With `am_ui_language=en`, open `http://127.0.0.1:18081/workbench/guide.html`:
   the English guide shows and the console reports no CSP violation. Switch to 中文 in the
   Workbench and reload the guide: Chinese shows, with `<html lang="zh-CN">`.
   `curl -s http://127.0.0.1:18081/workbench/guide.html | grep -c '<script>'` prints `0`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/web/guide.html extensions/memory/web/guide.js extensions/memory/web_api.py tests/test_memory_web_api.py tests/test_memory_web_i18n.py`
+- [x] **Step 6: Commit.** `git add extensions/memory/web/guide.html extensions/memory/web/guide.js extensions/memory/web_api.py tests/test_memory_web_api.py tests/test_memory_web_i18n.py`
   then `git commit -m "fix(guide): one CSP-safe bilingual guide matching the task screens"`.
 
 ### Task P5-7: Two-way language sync between Workbench and RAGFlow
@@ -1155,7 +1155,7 @@ def test_guide_is_csp_safe_bilingual_and_matches_the_screens():
     `am:languagechange` when the result changes.
   - The gateway index bootstrap (`web_gateway.py:1041-1047` at 0e8de3a) stays.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/test_web_gateway.py
@@ -1186,15 +1186,15 @@ def test_ragflow_choice_survives_a_workbench_reload():
     assert "method: 'PUT'" in src and "method: 'POST'" not in src and "addEventListener('storage'" in src
 ```
 
-- [ ] **Step 2: Run it to verify it fails.**
+- [x] **Step 2: Run it to verify it fails.**
   `pytest -q tests/test_web_gateway.py tests/test_memory_web_i18n.py -k "language or reload"`.
   Expected: PUT is 405, and i18n.js still POSTs.
-- [ ] **Step 3: Implement.** Register one handler for PUT and POST that sets the cookie and
+- [x] **Step 3: Implement.** Register one handler for PUT and POST that sets the cookie and
   returns 204; only POST adds the deprecation headers. In i18n.js, switch the fetch to PUT and
   add the `storage` listener.
-- [ ] **Step 4: Run to verify it passes.** Run the full `tests/test_web_gateway.py` and
+- [x] **Step 4: Run to verify it passes.** Run the full `tests/test_web_gateway.py` and
   `tests/test_memory_web_i18n.py`: all pass.
-- [ ] **Step 5: Live check** on :18081.
+- [x] **Step 5: Live check** on :18081.
   1. Pick English in the Workbench. Enter a workspace: RAGFlow is English.
   2. In RAGFlow, pick 简体中文. Reload `/workbench`: it is Chinese, with `<html lang="zh-CN">`.
   3. Pick 繁體中文 in RAGFlow: the Workbench shows zh.
@@ -1202,7 +1202,7 @@ def test_ragflow_choice_survives_a_workbench_reload():
      browser language.
   5. With two Workbench tabs open, switching language in one switches the other without a
      reload.
-- [ ] **Step 6: Commit.** `git add extensions/memory/web/i18n.js extensions/custom_services/langchain_agent/gateway/app.py tests/test_web_gateway.py tests/test_memory_web_i18n.py docs/usage/workspaces-and-annotations.md`
+- [x] **Step 6: Commit.** `git add extensions/memory/web/i18n.js extensions/custom_services/langchain_agent/gateway/app.py tests/test_web_gateway.py tests/test_memory_web_i18n.py docs/usage/workspaces-and-annotations.md`
   then `git commit -m "fix(i18n): two-way language sync between the Workbench and RAGFlow"`.
 
 ### Task P5-8: RAGFlow member mode: workspace chip, menu, Begin-node labels
@@ -1275,7 +1275,7 @@ def test_ragflow_choice_survives_a_workbench_reload():
 | `flow.taskModeShort` | one-time input/output | 一次性输入与输出 | 一次性輸入與輸出 |
 | `flow.webhookModeShort` | HTTP request from an app | 应用通过 HTTP 调用 | 應用透過 HTTP 呼叫 |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 // src/locales/__tests__/agents-memory-keys.test.ts
@@ -1309,18 +1309,18 @@ def test_profile_names_the_account_and_the_workspace(entered):     # account_lab
     assert data["nickname"] == "alice@example.invalid · Team A" and data["email"] == ""
 ```
 
-- [ ] **Step 2: Run it to verify it fails.**
+- [x] **Step 2: Run it to verify it fails.**
   `cd ragflow/web && npx jest src/layouts/components/__tests__ src/locales/__tests__` fails
   because the module is not found and the flow keys are undefined.
   `AGENTS_MEMORY_REQUIRE_DB=1 AGENTS_MEMORY_TEST_QA_DSN=<qa dsn> pytest -q tests/test_web_gateway_workbench.py`
   fails with the nickname `Team A`.
-- [ ] **Step 3: Implement** the edits listed above. The chip is one component of about 80
+- [x] **Step 3: Implement** the edits listed above. The chip is one component of about 80
   lines; no other component changes. Ledger every vendored file in `ragflow/UPSTREAM.md` in this
   commit.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   `cd ragflow/web && npx jest src/layouts/components/__tests__ src/locales/__tests__ && npm run build`
   passes, and so does the pytest command.
-- [ ] **Step 5: Live check.** Rebuild the dist through the Docker web stage
+- [x] **Step 5: Live check.** Rebuild the dist through the Docker web stage
   (`python scripts/platform_deploy.py up`), or locally with `npm run build` and a gateway
   restart.
   - Open Review Team. The navbar reads "Home · 团队 · Review Team ▾" in ZH, and shows no
@@ -1333,26 +1333,29 @@ def test_profile_names_the_account_and_the_workspace(entered):     # account_lab
   - The avatar nickname reads "<email> · Review Team".
   - Run the phase exit check, `AM_UI_E2E=1 pytest -m e2e tests/ui`, to produce the screenshot
     set.
-- [ ] **Step 6: Commit.** `git add ragflow/web/src/layouts/components ragflow/web/src/hooks/logic-hooks.ts ragflow/web/src/locales ragflow/web/src/pages/agent/form/begin-form/index.tsx ragflow/UPSTREAM.md extensions/custom_services/langchain_agent/gateway tests/test_web_gateway_workbench.py docs/changelogs docs/review`
+- [x] **Step 6: Commit.** `git add ragflow/web/src/layouts/components ragflow/web/src/hooks/logic-hooks.ts ragflow/web/src/locales ragflow/web/src/pages/agent/form/begin-form/index.tsx ragflow/UPSTREAM.md extensions/custom_services/langchain_agent/gateway tests/test_web_gateway_workbench.py docs/changelogs docs/review`
   (PNG files stay untracked; see the deviations) then
   `git commit -m "feat(ragflow-ui): workspace chip in member mode, guide in the help button, Begin-node labels"`.
 
 ## Phase exit
 
-- [ ] Exit check 1 (the pytest set, `AGENTS_MEMORY_REQUIRE_DB=1`) passes with 0 skipped.
-- [ ] Exit check 2 (`node --check` loop) exits 0, and every file under `extensions/memory/web/` is
+Exit record: [Rescue Phase 5 closed](../../changelogs/2026-11-20-rescue-p5.md) (all items pass;
+full gate PASS on `4ca71fa`).
+
+- [x] Exit check 1 (the pytest set, `AGENTS_MEMORY_REQUIRE_DB=1`) passes with 0 skipped.
+- [x] Exit check 2 (`node --check` loop) exits 0, and every file under `extensions/memory/web/` is
       500 lines or fewer (P5-3 test).
-- [ ] Exit check 3 (`jest` plus `npm run build` in `ragflow/web`) passes.
-- [ ] Live 4: signing in by email leaves the `GET /am/v1/keys` count unchanged.
-- [ ] Live 5: after a gateway restart, the old cookie gets 200 on `GET /workbench/session`.
-- [ ] Exit check 6 (`sk_am_` inside `sealed_credential`) prints 0.
-- [ ] Exit check 7 (`AM_UI_E2E=1 pytest -m e2e tests/ui`) passes for EN and ZH, light and dark.
+- [x] Exit check 3 (`jest` plus `npm run build` in `ragflow/web`) passes.
+- [x] Live 4: signing in by email leaves the `GET /am/v1/keys` count unchanged.
+- [x] Live 5: after a gateway restart, the old cookie gets 200 on `GET /workbench/session`.
+- [x] Exit check 6 (`sk_am_` inside `sealed_credential`) prints 0.
+- [x] Exit check 7 (`AM_UI_E2E=1 pytest -m e2e tests/ui`) passes for EN and ZH, light and dark.
       Screenshots are in `docs/review/<date>-ui-rescue/`, and its `README.md` is committed.
-- [ ] `bash scripts/gate_local.sh` prints `result: PASS` (mode full), and its `platform-db` log includes the gateway session suites.
-- [ ] `docs/architecture/component-status.md` and `docs/usage/workspaces-and-annotations.md`
+- [x] `bash scripts/gate_local.sh` prints `result: PASS` (mode full), and its `platform-db` log includes the gateway session suites.
+- [x] `docs/architecture/component-status.md` and `docs/usage/workspaces-and-annotations.md`
       describe sessions, task screens, sync and the chip. The phase changelog row is in
       `docs/changelogs/README.md`.
-- [ ] No human-facing file contains a retired word (P5-3 and P5-6 tests). `ragflow/UPSTREAM.md`
+- [x] No human-facing file contains a retired word (P5-3 and P5-6 tests). `ragflow/UPSTREAM.md`
       lists every vendored file this phase changed.
 
 ## Deviations from skeleton

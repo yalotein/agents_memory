@@ -35,6 +35,18 @@ Plan: [phase 5](../plans/2026-11-19-release-rescue/phase-5-human-ui.md) of the
   policy suites on the QA database: 127 passed.
 - `npx jest src/layouts/components/__tests__ src/locales/__tests__`: 9 passed; `npm run build`
   exits 0.
-- Pending for the phase exit: the P5-8 live check (chip, switch, guide, Begin node and nickname
-  on the running gateway) and the `AM_UI_E2E=1 pytest -m e2e tests/ui` screenshot run, with
-  its index under `docs/review/`.
+- Phase exit: the P5-8 live check and the `AM_UI_E2E=1 pytest -m e2e tests/ui` screenshot run
+  (16 passed) are done; see [Rescue Phase 5 closed](2026-11-20-rescue-p5.md) and the
+  [screenshot index](../review/2026-11-20-ui-rescue/README.md).
+
+## Operator notes (0.2.0-rc2)
+
+- Apply migration 0015 (`python -m extensions.memory.migrate`). The gateway needs
+  `AGENTS_MEMORY_DSN`; without it every `/workbench/session` route answers 503
+  `STORE_UNAVAILABLE`.
+- Remove `SUPABASE_*` and GoTrue settings; sign-in is native.
+- Every Workbench request reaches the platform from the gateway's address. For more than one
+  or two users, raise `RATE_LIMIT_IP_PER_MINUTE` and `RATE_LIMIT_PER_MINUTE` (defaults 50 and
+  100); `RATE_LIMIT_PER_SECOND` and `RATE_LIMIT_BURST_SIZE` also apply. Details:
+  [upgrading to 0.2.0-rc2](../usage/operations.md#upgrading-to-020-rc2).
+- `/workbench/` (trailing slash) serves the Workbench.
