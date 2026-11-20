@@ -15,7 +15,8 @@ from extensions.memory._dsn import to_sqlalchemy_url
 
 @pytest.fixture(scope="module")
 def qa_engine() -> Iterator[sa.Engine]:
-    engine = db.create_engine(to_sqlalchemy_url(os.environ["AGENTS_MEMORY_TEST_QA_DSN"]))
+    # The owner, as the suite's cleanup uses (cleanup.owner_engine): the sweep crosses tenants under RLS.
+    engine = db.create_engine(to_sqlalchemy_url(os.environ["AGENTS_MEMORY_MIGRATE_DSN"]))
     yield engine
     engine.dispose()
 
