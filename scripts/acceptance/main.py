@@ -20,7 +20,7 @@ from pathlib import Path
 from scripts.acceptance import cleanup, kit, stack
 
 SCENARIOS = ("personas", "repros", "documents", "investigations", "assistant", "a2a", "retention", "login",
-             "tenancy")
+             "tenancy", "datasets")
 # An entry "A|B" is satisfied by either name.
 REQUIRES: dict[str, tuple[str, ...]] = {
     "personas": ("AGENTS_MEMORY_DSN", "AGENTS_MEMORY_MIGRATE_DSN"),
@@ -33,6 +33,8 @@ REQUIRES: dict[str, tuple[str, ...]] = {
     "login": ("AGENTS_MEMORY_DSN",),
     "tenancy": ("RAGFLOW_PROVISIONER_EMAIL", "RAGFLOW_PROVISIONER_PASSWORD", "AM_RAGFLOW_TOKEN_KEYS",
                 "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_API_KEY"),
+    "datasets": ("RAGFLOW_PROVISIONER_EMAIL", "RAGFLOW_PROVISIONER_PASSWORD", "AM_RAGFLOW_TOKEN_KEYS",
+                 "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_API_KEY"),
 }
 _TOKENS_PER_CALL = 5_000  # worst-case tokens charged for a call that reports no usage
 WORST_CASE: dict[str, dict[str, int]] = {
@@ -40,7 +42,7 @@ WORST_CASE: dict[str, dict[str, int]] = {
     for name, calls, docs, mails in (
         ("personas", 0, 0, 0), ("repros", 0, 0, 0), ("documents", 0, 2, 0), ("investigations", 2, 0, 0),
         ("assistant", 13, 0, 0), ("a2a", 0, 0, 0), ("retention", 0, 1, 0), ("login", 0, 0, 1),
-        ("tenancy", 0, 1, 0),
+        ("tenancy", 0, 1, 0), ("datasets", 0, 2, 0),
     )
 }
 FLEET_SCENARIOS = frozenset({"a2a"})  # need --fleet up or --fleet existing
@@ -55,7 +57,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--fleet", choices=["up", "existing", "off"], default="off")
     p.add_argument("--max-model-calls", type=int, default=20)
     p.add_argument("--max-tokens", type=int, default=80_000)
-    p.add_argument("--max-documents", type=int, default=4)
+    p.add_argument("--max-documents", type=int, default=6)
     p.add_argument("--max-emails", type=int, default=1)
     p.add_argument("--evidence-dir", type=Path, default=kit.ROOT / ".acceptance")
     return p

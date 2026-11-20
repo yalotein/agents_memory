@@ -130,6 +130,42 @@ RAGFlow dataset is the document-processing tool layer.
 turn in that team (live membership checked), and a pinned key always runs in its own team (any
 other `workspace_id` is 403 `PINNED_KEY_NOT_ALLOWED`). The response echoes `workspace_id`.
 
+## Datasets
+
+From 0.3.0 a workspace holds one **default** document dataset plus up to 19 **named** ones: at
+most 20 document datasets per workspace, the default included (owner decision 15).
+
+- **Default and named.** The default dataset is created on the workspace's first document call
+  and shows as "General" ("通用" in Chinese) until an owner renames it. It cannot be deleted
+  (409 `CONFLICT`). Named datasets are created by an owner; "General" is a reserved name.
+- **Owner-only writes.** Creating, renaming and deleting a named dataset are owner-only (403
+  `OWNER_REQUIRED` for a member; a pinned key gets 403 `PINNED_KEY_NOT_ALLOWED`). The 21st
+  dataset is 409 `DATASET_LIMIT_REACHED`. A delete asks for the dataset name, removes the RAGFlow
+  dataset first and then its annotations; it is irreversible and audited. Every member can list
+  and open every dataset of the workspace.
+- **Names live in agents-memory only.** Names (1 to 64 characters, unique per workspace,
+  case-insensitive) are stored in Postgres; RAGFlow keeps an opaque name, and the gateway shows
+  the Postgres name inside RAGFlow. Renaming in RAGFlow is not synced back. There is no
+  per-dataset retention: retention and team purges cover every dataset of the workspace.
+- **Routes and CLI.** `GET|POST /am/v1/workspaces/{workspace_id}/datasets`,
+  `PATCH|DELETE /am/v1/workspaces/{workspace_id}/datasets/{dataset_id}` (delete takes
+  `{"confirm_name": "<name>"}`). CLI: `am --workspace <team-id> datasets list`, and
+  `datasets create <name>`, `datasets rename <dataset-id> <name>` and
+  `datasets delete <dataset-id>` (it asks for the name; `--yes` skips the prompt).
+- **Selecting a dataset.** `upload_document`, `parse_document`, `list_documents`,
+  `search_documents`, `create_annotation` and `list_annotations` take an optional `dataset_id`
+  (CLI and Skill flag `--dataset-id`). It must be a dataset of the selected workspace (otherwise
+  `NOT_FOUND` with `details.object="dataset"`); `list_workspaces` returns each workspace's
+  `datasets[]`. Without it, uploads go to the default, listing and search cover every dataset of
+  the workspace, and parse and annotate find the document wherever it is. The agent's retrieval
+  searches every dataset too. When datasets use different embedding models, each is searched
+  separately and the result carries the `MIXED_EMBEDDINGS` warning.
+- **Workbench.** Each workspace card shows the dataset count and a **Datasets…** button. The dialog
+  lists the datasets with **Open** (enters the workspace with that dataset in RAGFlow); owners
+  also get **Create dataset**, **Rename** and **Delete dataset…** (type the name to confirm). On
+  the **Annotations** screen a dataset select ("All datasets" or one dataset) scopes the document
+  list, the annotations and new annotations.
+
 ## Save and retrieve annotations
 
 Annotations are attached to the selected workspace's server-bound dataset and a document id.

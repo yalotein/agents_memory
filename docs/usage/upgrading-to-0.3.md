@@ -101,3 +101,44 @@ agents, memories and files, and an agent built by a member who later left keeps 
 an owner deletes it. The API-token dialog and the agent page's "Embed into site" item stay
 hidden, and provider settings, connectors and MCP servers stay closed (HTTP 403). Rebuild the
 RAGFlow web bundle (`Dockerfile.platform --target web`) so the navbar change is served.
+
+## Several datasets per workspace (Phase 11)
+
+A workspace now holds its default document dataset plus named ones, managed by owners. What
+users see: [Datasets](workspaces-and-annotations.md#datasets).
+
+**Owner decision 15** (the
+[release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md#owner-answers-2026-11-19)):
+at most 20 document datasets per workspace (the default included); create, rename and delete
+are owner-only; names are stored in Postgres only, with no RAGFlow rename sync; there is no
+per-dataset retention override (retention and team purges cover every dataset).
+
+**Pre-flight.** Migration `0017_workspace_datasets` adds generated `workspace_id` and
+`is_default` columns, name and creator columns to `agents_memory.scope_datasets`, and a key-shape
+check. Before upgrading, this query must return 0, otherwise the check fails and the whole
+migration run rolls back:
+
+```sql
+SELECT count(*) FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') > 0;
+```
+
+**Deploy order:**
+
+1. Migrate: `python scripts/platform_deploy.py up` (or `python -m extensions.memory.migrate`
+   with the owner DSN) applies `0017_workspace_datasets.sql`. It is additive, so a running
+   older platform keeps working while it applies.
+2. Platform: the dataset routes, the `dataset_id` selector on the six document and annotation
+   tools, and search across every dataset.
+3. Gateway: Postgres dataset names inside RAGFlow and `PUT /workbench/session` with an optional
+   `dataset_id`.
+4. Workbench assets: the **Datasets…** dialog and the Annotations dataset select ship with the
+   platform package (`extensions/memory/web/`); reload open Workbench tabs.
+
+**Rollback order:**
+
+1. Delete every named dataset through
+   `DELETE /am/v1/workspaces/{workspace_id}/datasets/{dataset_id}` (or `am datasets delete <dataset-id>`).
+   The down file refuses while any named row exists.
+2. Redeploy the previous platform and gateway; they ignore the extra columns.
+3. Run `extensions/memory/migrations/rollback/0017_workspace_datasets.down.sql` with the owner
+   DSN. A renamed default dataset loses its name.

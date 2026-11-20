@@ -7,9 +7,9 @@ consecutive passes of `run.sh --fleet up --require all` with residue 0 (owner de
 ## What it proves
 
 Four throwaway personas (`owner`, `member`, `removed`, `outsider`) per run, exercised on every
-surface (`/am/v1`, remote MCP, stdio MCP, the CLI, the Skill and the gateway) across nine
+surface (`/am/v1`, remote MCP, stdio MCP, the CLI, the Skill and the gateway) across ten
 scenarios, run in this order: `personas`, `repros`, `documents`, `investigations`, `assistant`,
-`a2a`, `retention`, `login`, `tenancy`. `personas` always runs first, even under `--only`.
+`a2a`, `retention`, `login`, `tenancy`, `datasets`. `personas` always runs first, even under `--only`.
 
 ## The tenancy scenario
 
@@ -40,6 +40,26 @@ Cleanup retires every registered scope's tenant before the sweep (`on_purge`, th
 `AM_ACCEPT_ES_URL` (credentials in the URL) and cleanup drops it too, otherwise drop it by hand
 with the command `ragflow_tenants_cli retire` prints.
 
+## The datasets scenario
+
+`datasets` (0.3.0) proves one default plus named document datasets in a team workspace. It needs
+the same names as `tenancy`. Check ids:
+
+| Check | Proves |
+|---|---|
+| `datasets.owner_create` | the owner's `POST /am/v1/workspaces/{team}/datasets` "Acceptance B" answers 201 |
+| `datasets.member_upload` | the member uploads and parses one document into "Acceptance B" (`dataset_id`) and one into the default over remote MCP; both reach `DONE` (a `FAIL` is re-parsed once) |
+| `datasets.search_all` | `search_documents` without `dataset_id` returns hits from both datasets |
+| `datasets.search_selected` | with `dataset_id` = "Acceptance B" every hit carries that id |
+| `datasets.foreign_dataset` | the outsider's own default `dataset_id` is `NOT_FOUND`, `details.object='dataset'` |
+| `datasets.limit` | rows seeded through the owner DSN (registry kind `dataset_row`, never RAGFlow) bring the workspace to 20; the next create is 409 `DATASET_LIMIT_REACHED`; the seeded rows are deleted |
+| `datasets.member_gateway_delete` | the member's gateway `DELETE /api/v1/datasets/<id>` answers 403 `ROUTE_NOT_ALLOWED` |
+| `datasets.owner_delete` | the owner's `DELETE` with `confirm_name` answers 204, the dataset's one annotation is gone, and a gateway `GET /api/v1/datasets/<id>` answers a non-zero code |
+
+Cleanup sweeps `scope_datasets` by `workspace_id`, so named rows of a registered workspace are
+removed and counted in the residue; `dataset_row` entries are deleted through the owner DSN
+without a RAGFlow call. The named RAGFlow dataset goes with the retired team tenant.
+
 A scenario module that is not in the tree yet is reported `not_built` and fails the run.
 
 ## Running it
@@ -67,7 +87,7 @@ RAGFlow, and stops them before it exits.
 | `--fleet up\|existing\|off` | `off` | `up` starts the A2A test fleet (refused while any `test_*` container exists) and tears it down after; `existing` uses a running fleet; `off` marks `a2a` not configured |
 | `--max-model-calls` | 20 | hard cap: a leg reserves its calls first and fails with `budget_exhausted` when the reservation does not fit |
 | `--max-tokens` | 80000 | soft cap: charged from reported usage, or the leg's worst case when usage is missing |
-| `--max-documents` | 4 | documents the suite may parse |
+| `--max-documents` | 6 | documents the suite may parse |
 | `--max-emails` | 1 | emails the suite may send |
 | `--evidence-dir` | `.acceptance` | where run directories go |
 
@@ -130,7 +150,8 @@ Worst-case spend per scenario (`--dry-run` prints the totals for the selection):
 | retention | 0 | 0 | 1 | 0 |
 | login | 0 | 0 | 0 | 1 |
 | tenancy | 0 | 0 | 1 | 0 |
-| **total** | 15 | 75000 | 4 | 1 |
+| datasets | 0 | 0 | 2 | 0 |
+| **total** | 15 | 75000 | 6 | 1 |
 
 ## Evidence
 
@@ -178,6 +199,7 @@ process and is left alone.
 | retention | `RAGFLOW_API_KEY`, `RAGFLOW_BASE_URL` |
 | login | `AGENTS_MEMORY_DSN` |
 | tenancy | `RAGFLOW_PROVISIONER_EMAIL`, `RAGFLOW_PROVISIONER_PASSWORD`, `AM_RAGFLOW_TOKEN_KEYS`, `AM_RAGFLOW_TENANT_SALT`, `RAGFLOW_API_KEY` (optional: `AM_ACCEPT_ES_URL`) |
+| datasets | the same names as `tenancy` |
 
 Both DSNs must be loopback and name a `qa`/`test` database; the suite never runs against a
 production store.

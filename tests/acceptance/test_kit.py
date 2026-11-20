@@ -51,7 +51,7 @@ def test_dry_run_lists_every_scenario_without_network(monkeypatch):
     out = main.plan(["--dry-run"], env={})
     assert [s["name"] for s in out["scenarios"]] == list(main.SCENARIOS) and out["writes"] is False
     assert out["worst_case"]["model_calls"] <= 20 and out["worst_case"]["tokens"] <= 80_000
-    assert out["worst_case"]["documents"] <= 4 and out["worst_case"]["emails"] <= 1
+    assert out["worst_case"]["documents"] <= 6 and out["worst_case"]["emails"] <= 1
 
 def test_exit_codes():
     ok = {"personas": {"status": "pass"}}

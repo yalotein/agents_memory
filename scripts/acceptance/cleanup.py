@@ -3,7 +3,9 @@
 ``retire_tenants`` first retires each registered scope's RAGFlow tenant (P10-5) and
 deletes its row; ``sweep`` then deletes, one owner-DSN transaction per registered scope
 (teams first, then the persona accounts), every row in :data:`SWEEP_ORDER` that belongs
-to the scope. A team is swept only when its creator and every member are personas of
+to the scope (``scope_datasets`` by ``workspace_id``, so named datasets too; rows the
+registry lists as ``dataset_rows`` were seeded in Postgres only and never reach RAGFlow).
+A team is swept only when its creator and every member are personas of
 this run; anything else raises :class:`kit.ForeignTenant` before a DELETE or a retire.
 
     $PY -m scripts.acceptance.cleanup --resume <run_id>    # sweep a killed run, then measure
@@ -57,7 +59,7 @@ _ROWS: dict[str, str] = {
     "memberships": "tenant = {s} OR user_id = {s}",  # its DELETE trigger writes membership_events
     "membership_events": "tenant = {s} OR subject_sub = {s}",
     "team_policies": "tenant = {s}",
-    "scope_datasets": "scope_id = {s}",
+    "scope_datasets": "workspace_id = {s}",  # the default and every named dataset (0017)
     "ragflow_migration_items": "scope_id = {s}",
     "ragflow_tenants": "scope_id = {s}",  # the sweep deletes only retired rows, see _sweep_scope
     "teams": "tenant = {s}",
@@ -86,7 +88,9 @@ def _sweep_scope(conn: sa.Connection, scope: str, registry: Registry, index: Any
             counts[table] = conn.execute(sa.text(_CLAIM_CONTENT_ORPHAN_SWEEP), {"ids": ids}).rowcount if ids else 0
             continue
         if table == "scope_datasets":
-            deleted = 0
+            # Seeded rows hold no RAGFlow dataset: removed through the owner DSN only.
+            deleted = conn.execute(sa.text(f"DELETE FROM {S}.scope_datasets WHERE {where} AND scope_id = ANY(:rows)"),
+                                   {"s": scope, "rows": registry.dataset_rows()}).rowcount
             for ds in conn.execute(sa.text(f"SELECT dataset_id FROM {S}.scope_datasets WHERE {where}"),
                                    {"s": scope}).scalars():
                 if index is not None and not index.delete_dataset(ds):

@@ -197,8 +197,49 @@ def test_retire_tenants_refuses_a_team_with_a_foreign_member(owner_engine, regis
     assert recording_tenants.purged == []
 
 
-def test_tenancy_scenario_listed():
+def test_tenancy_and_datasets_scenarios_listed():
     import subprocess
     out = subprocess.run(["bash", "scripts/acceptance/run.sh", "--dry-run"], cwd=kit.ROOT, capture_output=True,
                          text=True, check=True).stdout
-    assert [s["name"] for s in json.loads(out)["scenarios"]][-1] == "tenancy"
+    assert [s["name"] for s in json.loads(out)["scenarios"]][-2:] == ["tenancy", "datasets"]
+
+
+# -- P11-10: named datasets ----------------------------------------------------------------
+
+NAMED = f"{TEAM}::ds::{'a1' * 6}"
+SEEDED = f"{TEAM}::ds::{'b2' * 6}"
+
+
+class _RecordingIndex:
+    def __init__(self):
+        self.deleted = []
+
+    def delete_dataset(self, dataset_id):
+        self.deleted.append(dataset_id)
+        return True
+
+
+def test_dataset_row_must_belong_to_a_registered_team(registry):
+    with pytest.raises(kit.ForeignTenant):
+        registry.add_dataset_row(SEEDED)            # team not registered
+    registry.add_team(TEAM)
+    for bad in (TEAM, f"{TEAM}::ds::XYZ", f"team_{'0' * 32}::ds::{'b2' * 6}"):
+        with pytest.raises(kit.ForeignTenant):
+            registry.add_dataset_row(bad)
+    registry.add_dataset_row(SEEDED)
+    assert registry.dataset_rows() == [SEEDED]
+
+
+@requires_db
+def test_named_dataset_rows_are_swept_and_counted(owner_engine, registry):
+    registry.add_team(TEAM)
+    registry.add_dataset_row(SEEDED)
+    with owner_engine.begin() as c:
+        for scope, ds in ((TEAM, "acc-default"), (NAMED, "acc-named"), (SEEDED, "acc-seeded")):
+            c.exec_driver_sql("INSERT INTO agents_memory.scope_datasets(scope_id, purpose, dataset_id)"
+                              " VALUES (%s, 'documents', %s)", (scope, ds))
+    assert cleanup.residue(owner_engine, registry)["scope_datasets"] == 3
+    index = _RecordingIndex()
+    assert cleanup.sweep(owner_engine, registry, index)["scope_datasets"] == 3
+    assert sorted(index.deleted) == ["acc-default", "acc-named"]    # a seeded row never reaches RAGFlow
+    assert cleanup.residue(owner_engine, registry)["scope_datasets"] == 0
