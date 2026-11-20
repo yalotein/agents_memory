@@ -30,8 +30,10 @@ From 0.2.2 on, every tag also needs two consecutive acceptance passes with resid
 
 ## Where things stand
 
-**0.2.1 (Phase 7, remaining structure and docs truth): tasks done 2026-11-20** on
-`rescue/2026-11-19`. Evidence: [0.2.1 closure](changelogs/2026-11-20-release-rescue-closure.md).
+**0.2.1 (Phase 7, remaining structure and docs truth): done 2026-11-20** on
+`rescue/2026-11-19`, `v0.2.1` tagged locally. Evidence:
+[Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) and the
+[0.2.1 closure](changelogs/2026-11-20-release-rescue-closure.md).
 Phase 7 deleted the `extensions/a2a/` placeholder and `auto_commit.py`, moved the RAGFlow QA
 support module under `tests/`, added a 500-line size guard enforced by
 `tests/test_repository_layout.py`, closed the modularity record, generated the tool-surface
@@ -46,12 +48,14 @@ parity matrix from the verb registry and doc-tested every documented `am` exampl
 | 4 | 0.2.0-rc1 | done, `v0.2.0-rc1` tagged locally | [Phase 4 closed](changelogs/2026-11-20-rescue-p4.md) |
 | 5 | 0.2.0-rc2 | done, `v0.2.0-rc2` tagged locally | [Phase 5 closed](changelogs/2026-11-20-rescue-p5.md) |
 | 6 | 0.2.0 | done, `v0.2.0` tagged locally | [Phase 6 closed](changelogs/2026-11-20-rescue-p6.md) |
-| 7 | 0.2.1 | tasks done; phase exit pending | [0.2.1 closure](changelogs/2026-11-20-release-rescue-closure.md) |
+| 7 | 0.2.1 | done, `v0.2.1` tagged locally | [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) |
 
 - **Gate:** there is no hosted CI (owner decision 4); `bash scripts/gate_local.sh` is the gate
   ([how it works](architecture/testing-and-development.md#local-gate)). Its full run on
-  `71c0bb3`, the Phase 7 code head, printed `result: PASS` (mode full, dirty=no); the summary block is in the
-  [closure changelog](changelogs/2026-11-20-release-rescue-closure.md#evidence).
+  `2bf7366`, the Phase 7 head, printed `result: PASS` (mode full, dirty=no): unit 811,
+  memory-gates 828, platform-db 805, e2e 11, js 13 files, image PASS. The summary block is in the
+  [closure changelog](changelogs/2026-11-20-release-rescue-closure.md#open-items) and
+  [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md#gate).
 - **Gates run for 0.2.1:** ruff, the tracked secret scan, collection, the unit run with the
   coverage floor, the real-Postgres memory gates, the platform DB and e2e suites, `node --check`
   on the Workbench JS and the image build on a clean clone (all inside the gate), plus the
@@ -66,7 +70,7 @@ parity matrix from the verb registry and doc-tested every documented `am` exampl
     [`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md).
   - Tick the `### 0.1.2` and `### 0.2.0` blocks of the
     [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record) and push the
-    local tags.
+    local tags (`v0.1.1` to `v0.2.1`).
   - Publish the `demo-2026-11-17` release with the six media files before the squash merge.
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,

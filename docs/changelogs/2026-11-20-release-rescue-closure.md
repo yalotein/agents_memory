@@ -92,5 +92,24 @@ result: PASS
 - **Owner:** tick the `### 0.1.2` and `### 0.2.0` blocks of the
   [release gate record](../plans/2026-11-17-github-refresh.md#release-gate-record), publish the
   `demo-2026-11-17` release and push the local tags.
-- **Phase exit:** the Phase 7 exit run (exit checks, SUITE and the gate on the phase head) is
-  recorded by the exit agent; the numbers above are from the P7-3 run.
+- **Phase exit:** done. The exit run re-ran exit checks 1-5 and SUITE on the main QA database,
+  added review fixes `e74c869` and `d98ad4c` and the version bump `2bf7366`, and ran the full
+  gate on the phase head; `v0.2.1` is tagged locally. Evidence:
+  [Rescue Phase 7 closed](2026-11-20-rescue-p7.md).
+
+**Full gate on the phase head** (`2bf7366`):
+
+```text
+commit: 2bf7366bd668e45c60591e76c213555c4ba14c7a dirty=no
+mode: full
+ruff: PASS
+secrets: PASS
+collect: PASS
+unit: PASS 811 passed, 858 skipped, 24 deselected, 17 warnings in 30.53s
+memory-gates: PASS 828 passed, 17 warnings in 34.61s
+platform-db: PASS 805 passed, 17 skipped, 24 deselected, 17 warnings in 87.33s (0:01:27)
+e2e: PASS 11 passed, 3 skipped, 1679 deselected, 17 warnings in 3.21s
+js: PASS 13 files
+image: PASS
+result: PASS
+```

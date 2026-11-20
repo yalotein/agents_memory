@@ -12,6 +12,13 @@ records of their time and are not current acceptance results.
 
 ## Status matrix
 
+**2026-11-20 structure and docs truth update (0.2.1, rescue Phase 7):** every product file is
+500 lines or fewer, enforced by `tests/test_repository_layout.py` (three CI harnesses listed as
+exceptions); the `extensions/a2a/` placeholder is gone;
+[`tool-surface-parity.md`](tool-surface-parity.md) is generated from the verb registry; and a
+RAGFlow logout through the gateway revokes the `ams_` session token even after the member was
+removed from the workspace. [Phase 7 record](../changelogs/2026-11-20-rescue-p7.md).
+
 **2026-11-20 ops and release update (0.2.0, rescue Phase 6):** `scripts/platform_deploy.py`
 has a preflight (`check`, `check --native`: Compose 2.20 or newer, required env, built UI),
 `create-user` for the first owner, `ragflow-env` for a loopback-bound dockerized RAGFlow and
