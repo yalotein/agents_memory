@@ -53,6 +53,25 @@ def read_secrets(path: Path) -> dict[str, str]:
     return parse_env(path.read_text()) if path.is_file() else {}
 
 
+def _placeholder(value: str | None) -> bool:
+    """Empty or a template marker; the same markers as ``scripts/secrets.sh``."""
+    v = (value or "").lower()
+    return not v or any(m in v for m in ("changeme", "your-", "<", "example", "placeholder"))
+
+
+def derive(env: Mapping[str, str]) -> dict[str, str]:
+    """``env`` plus the defaults ``scripts/secrets.sh`` derives, so the suite runs from secrets.env alone."""
+    out = dict(env)
+    if _placeholder(out.get("OPENAI_API_KEY")) and not _placeholder(out.get("RAGFLOW_LLM_API_KEY")):
+        out["OPENAI_API_KEY"] = out["RAGFLOW_LLM_API_KEY"]
+        if out.get("RAGFLOW_LLM_BASE_URL"):  # the key and its base URL travel as a pair
+            out["OPENAI_BASE_URL"] = out["RAGFLOW_LLM_BASE_URL"]
+    if not out.get("AM_ACCEPT_LLM_MODEL") and not _placeholder(out.get("OPENROUTER_CHAT_MODEL")):
+        out["AM_ACCEPT_LLM_MODEL"] = out["OPENROUTER_CHAT_MODEL"]
+    out["RAGFLOW_BASE_URL"] = out.get("RAGFLOW_BASE_URL") or "http://127.0.0.1:9380"
+    return out
+
+
 def _is_llm(name: str) -> bool:
     return name in LLM_NAMES or name.startswith(LLM_PREFIXES)
 
@@ -174,6 +193,7 @@ def _boot(ctx: Ctx, name: str, argv: list[str], env: dict[str, str], port: int,
     log.touch(mode=0o600)
     with log.open("ab") as out:
         proc = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)
+    ctx.registry.add_process(name, proc.pid, started_at(proc.pid))  # cleanup --resume stops it after a kill -9
     deadline = time.monotonic() + READY_TIMEOUT_S
     while time.monotonic() < deadline and proc.poll() is None:
         try:
@@ -202,6 +222,12 @@ def boot_gateway(ctx: Ctx, platform_url: str, env: Mapping[str, str]) -> tuple[s
             "--host", "127.0.0.1", "--port", str(port)]
     return _boot(ctx, "gateway", argv, child_env("gateway", {"AM_PLATFORM_URL": platform_url}, base=env),
                  port, "/healthz")
+
+
+def started_at(pid: int) -> str:
+    """The process start time as ``ps`` prints it; empty when the pid is gone."""
+    out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False)
+    return out.stdout.strip()
 
 
 def stop(proc: subprocess.Popen) -> None:

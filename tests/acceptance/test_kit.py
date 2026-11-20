@@ -110,3 +110,35 @@ def test_suite_platform_lifts_the_per_ip_limit(monkeypatch):
     monkeypatch.setattr(stack, "_boot", lambda ctx, kind, argv, child, port, path: seen.update(child) or (None, ""))
     stack.boot_platform(None, {"AGENTS_MEMORY_DSN": "d"})
     assert int(seen["RATE_LIMIT_IP_PER_MINUTE"]) >= 1000 and int(seen["RATE_LIMIT_PER_MINUTE"]) >= 1000
+
+def test_derive_pairs_the_key_with_its_base_url_and_fills_defaults():
+    env = {"RAGFLOW_LLM_API_KEY": "sk-or-1", "RAGFLOW_LLM_BASE_URL": "https://openrouter.ai/api/v1",
+           "OPENAI_API_KEY": "your-openai-api-key-here", "OPENAI_BASE_URL": "https://api.openai.com/v1",
+           "OPENROUTER_CHAT_MODEL": "m/x"}
+    out = stack.derive(env)
+    assert (out["OPENAI_API_KEY"], out["OPENAI_BASE_URL"]) == ("sk-or-1", "https://openrouter.ai/api/v1")
+    assert out["AM_ACCEPT_LLM_MODEL"] == "m/x" and out["RAGFLOW_BASE_URL"] == "http://127.0.0.1:9380"
+    real = stack.derive({**env, "OPENAI_API_KEY": "sk-real", "AM_ACCEPT_LLM_MODEL": "cheap", "RAGFLOW_BASE_URL": "u"})
+    assert (real["OPENAI_BASE_URL"], real["AM_ACCEPT_LLM_MODEL"], real["RAGFLOW_BASE_URL"]) == (
+        "https://api.openai.com/v1", "cheap", "u")
+
+
+@pytest.mark.parametrize("bodies,ok,retries,calls", [
+    ([{"what_matters_now": "x"}], True, 0, 1),
+    ([{"what_matters_now": "x", "warnings": [{"code": "NARRATIVE_FALLBACK"}]}, {"what_matters_now": "y"}], True, 1, 2),
+    ([{"what_matters_now": "x", "warnings": [{"code": "NARRATIVE_FALLBACK"}]}] * 2, False, 1, 2),
+    ([{"warnings": []}], False, 0, 1),
+])
+def test_narrative_gets_one_retry(monkeypatch, tmp_path, bodies, ok, retries, calls):
+    from scripts.acceptance.scenarios import investigations
+    answers = iter(bodies)
+
+    async def fake_stdio(child, tool, args, errlog):
+        return next(answers)
+    monkeypatch.setattr(investigations.surfaces, "_stdio_call", fake_stdio)
+    ctx = kit.Ctx.new(evidence_dir=tmp_path, budget=kit.Budget(5, 80_000))
+    investigations._narrative(ctx, {"AM_ACCEPT_LLM_MODEL": "m", "OPENAI_API_KEY": "k"}, "key", {})
+    assert ctx.checks == [{"id": "investigations.narrative", "ok": ok,
+                           "warnings": int("warnings" in bodies[-1] and bool(bodies[-1]["warnings"])),
+                           "retries": retries}]
+    assert ctx.budget.used["model_calls"] == calls

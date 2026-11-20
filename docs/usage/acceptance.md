@@ -70,11 +70,17 @@ Each problem is one line naming a variable or check, never a value:
 - `A2A_AGENT_LLM` is set and not `0`;
 - `platform_deploy.check_prerequisites(..., native=True)` errors (for example a missing `ragflow/web/dist`).
 
-`RAGFLOW_BASE_URL` is passed explicitly; set it in `secrets.env` or export it for the run.
-Set variables override `secrets.env`. For a local release run, point `RAGFLOW_BASE_URL` at the
-loopback RAGFlow (for example `http://127.0.0.1:9380`), and make `OPENAI_BASE_URL` match the
-provider of `OPENAI_API_KEY`: an OpenRouter key against the OpenAI URL answers 401, and the
-assistant and narrative checks then fail.
+The suite runs from `secrets.env` alone. Set variables override `secrets.env`, then the runner
+applies the same defaults as `scripts/secrets.sh`: `RAGFLOW_BASE_URL` defaults to the loopback
+`http://127.0.0.1:9380`, `AM_ACCEPT_LLM_MODEL` defaults to `OPENROUTER_CHAT_MODEL`, and when
+`OPENAI_API_KEY` is unset or a placeholder it is derived from `RAGFLOW_LLM_API_KEY` together with
+`OPENAI_BASE_URL` from `RAGFLOW_LLM_BASE_URL` (an OpenRouter key against the OpenAI URL answers
+401). `A2A_WEB_KEY` comes from `./scripts/gen_secrets.sh`, which appends missing generated keys to
+an existing `secrets.env` without touching other lines.
+
+The narrative check accepts a run when the structured summary is present and the model narrative
+cites valid sources. Model output is non-deterministic, so a `NARRATIVE_FALLBACK` gets one retry;
+the check records `retries` in the evidence.
 
 ## Cost guards
 
@@ -85,12 +91,12 @@ Worst-case spend per scenario (`--dry-run` prints the totals for the selection):
 | personas | 0 | 0 | 0 | 0 |
 | repros | 0 | 0 | 0 | 0 |
 | documents | 0 | 0 | 2 | 0 |
-| investigations | 1 | 5000 | 0 | 0 |
+| investigations | 2 | 10000 | 0 | 0 |
 | assistant | 13 | 65000 | 0 | 0 |
 | a2a | 0 | 0 | 0 | 0 |
 | retention | 0 | 0 | 1 | 0 |
 | login | 0 | 0 | 0 | 1 |
-| **total** | 14 | 70000 | 3 | 1 |
+| **total** | 15 | 75000 | 3 | 1 |
 
 ## Evidence
 
@@ -115,7 +121,10 @@ secret-named variable; any hit fails the run. Re-scan a run by hand:
 ## Resuming a killed run
 
 The registry is written before every create, so a killed run can be swept afterwards with the
-cleanup entry point (added with the personas scenario):
+cleanup entry point (added with the personas scenario). The registry also lists every platform and
+gateway the run started (pid and start time); `--resume` stops those still running before the
+sweep and reports the count as `stopped`. A pid whose start time differs was reused by another
+process and is left alone.
 
 ```bash
 .venv/bin/python -m scripts.acceptance.cleanup --resume <run_id>

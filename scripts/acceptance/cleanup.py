@@ -12,9 +12,12 @@ anything else raises :class:`kit.ForeignTenant` before a DELETE.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
+import signal
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -158,6 +161,28 @@ def residue(engine: sa.Engine, registry: Registry, index: Any = None) -> dict[st
     return out
 
 
+def stop_processes(registry: Registry, timeout_s: float = 10) -> int:
+    """SIGTERM (then SIGKILL) each registered child still running with its recorded start time.
+
+    A pid whose start time differs was reused by another process and is left alone.
+    Returns the number of processes signalled.
+    """
+    from scripts.acceptance.stack import started_at
+
+    live = [p["pid"] for p in registry.processes() if p.get("started") and started_at(p["pid"]) == p["started"]]
+    for pid in live:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline and any(started_at(pid) for pid in live):
+        time.sleep(0.2)
+    for pid in live:
+        if started_at(pid):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
+    return len(live)
+
+
 def index_from_env(env: dict[str, str]) -> Any:
     """A RAGFlow client for dataset deletes, or ``None`` when RAGFlow is not configured."""
     from extensions.memory.ragflow_index import RagflowIndex
@@ -185,23 +210,29 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--residue", metavar="RUN_ID", help="report residue only")
     parser.add_argument("--evidence-dir", type=Path, default=ROOT / ".acceptance")
     args = parser.parse_args(argv)
-    from scripts.acceptance.stack import read_secrets
+    from scripts.acceptance.stack import derive, read_secrets
 
-    env = {**read_secrets(ROOT / "secrets.env"), **os.environ}
-    try:
-        engine = owner_engine(env)
-    except RuntimeError as exc:
-        print(json.dumps({"error": str(exc)}))
-        return 1
+    env = derive({**read_secrets(ROOT / "secrets.env"), **os.environ})
     run_id = args.resume or args.residue
     run_dir = args.evidence_dir / run_id
     if not (run_dir / "registry.json").is_file():
         print(json.dumps({"error": "no registry.json for this run"}))
         return 1
-    index = index_from_env(env)
     try:
         registry = Registry.open(run_dir, nonce=run_id.rsplit("-", 1)[-1])
-        out: dict[str, Any] = {}
+    except ForeignTenant as exc:
+        print(json.dumps({"error": f"ForeignTenant: {exc}"}))
+        return 1
+    out: dict[str, Any] = {}
+    if args.resume:  # stop the killed run's platform/gateway before sweeping their rows
+        out["stopped"] = stop_processes(registry)
+    try:
+        engine = owner_engine(env)
+    except RuntimeError as exc:
+        print(json.dumps({"error": str(exc)}))
+        return 1
+    index = index_from_env(env)
+    try:
         if args.resume:
             out["swept"] = sweep(engine, registry, index)
         out["residue"] = residue(engine, registry, index)

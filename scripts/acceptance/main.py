@@ -35,7 +35,7 @@ _TOKENS_PER_CALL = 5_000  # worst-case tokens charged for a call that reports no
 WORST_CASE: dict[str, dict[str, int]] = {
     name: {"model_calls": calls, "tokens": calls * _TOKENS_PER_CALL, "documents": docs, "emails": mails}
     for name, calls, docs, mails in (
-        ("personas", 0, 0, 0), ("repros", 0, 0, 0), ("documents", 0, 2, 0), ("investigations", 1, 0, 0),
+        ("personas", 0, 0, 0), ("repros", 0, 0, 0), ("documents", 0, 2, 0), ("investigations", 2, 0, 0),
         ("assistant", 13, 0, 0), ("a2a", 0, 0, 0), ("retention", 0, 1, 0), ("login", 0, 0, 1),
     )
 }
@@ -100,7 +100,7 @@ def exit_code(results: dict[str, dict], *, require_all: bool, residue: dict[str,
 
 def _load_env() -> dict[str, str]:
     # The shell overrides secrets.env, so a QA DSN exported for this run wins.
-    return {**stack.read_secrets(kit.ROOT / "secrets.env"), **os.environ}
+    return stack.derive({**stack.read_secrets(kit.ROOT / "secrets.env"), **os.environ})
 
 
 def _run_scenario(ctx: kit.Ctx, name: str, env: Mapping[str, str], urls: Callable[[], dict]) -> dict:

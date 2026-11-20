@@ -16,7 +16,9 @@
 # Plus one derivation: OPENAI_API_KEY falls back to RAGFLOW_LLM_API_KEY when it
 # is unset or still a placeholder, so hosts without their own OpenAI key do not
 # need a duplicate line in secrets.env (rotate them together). A real
-# OPENAI_API_KEY always wins.
+# OPENAI_API_KEY always wins. A derived key also takes RAGFLOW_LLM_BASE_URL as
+# OPENAI_BASE_URL. AM_ACCEPT_LLM_MODEL defaults to OPENROUTER_CHAT_MODEL and
+# RAGFLOW_BASE_URL to the loopback http://127.0.0.1:9380.
 #
 # Idempotent: safe to re-source. Safe under both bash and sh. On error it
 # `return`s a nonzero status (it never `exit`s, so it won't kill your shell).
@@ -89,9 +91,25 @@ _secrets_render_ragflow() {
 # --- derive OPENAI_API_KEY from RAGFLOW_LLM_API_KEY when unset/placeholder --
 # Hosts without a dedicated OpenAI key share the OpenRouter key instead of
 # duplicating the line. A real OPENAI_API_KEY always wins.
+# The key and its base URL travel as a pair: a derived key also takes
+# RAGFLOW_LLM_BASE_URL (an OpenRouter key against the OpenAI URL answers 401).
 if _secrets_is_placeholder "${OPENAI_API_KEY:-}" && ! _secrets_is_placeholder "${RAGFLOW_LLM_API_KEY:-}"; then
     OPENAI_API_KEY="${RAGFLOW_LLM_API_KEY}"
     export OPENAI_API_KEY
+    if [ -n "${RAGFLOW_LLM_BASE_URL:-}" ]; then
+        OPENAI_BASE_URL="${RAGFLOW_LLM_BASE_URL}"
+        export OPENAI_BASE_URL
+    fi
+fi
+
+# --- acceptance-suite defaults (scripts/acceptance/stack.py:derive mirrors these)
+if [ -z "${AM_ACCEPT_LLM_MODEL:-}" ] && ! _secrets_is_placeholder "${OPENROUTER_CHAT_MODEL:-}"; then
+    AM_ACCEPT_LLM_MODEL="${OPENROUTER_CHAT_MODEL}"
+    export AM_ACCEPT_LLM_MODEL
+fi
+if [ -z "${RAGFLOW_BASE_URL:-}" ]; then
+    RAGFLOW_BASE_URL="http://127.0.0.1:9380"
+    export RAGFLOW_BASE_URL
 fi
 
 # --- agents_debate flow-control model (moderator early-stop + judge summary) --

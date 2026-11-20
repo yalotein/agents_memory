@@ -6,7 +6,8 @@ RPC, records a finding over remote MCP, a ruled-out direction over the CLI and a
 provenance through the Skill, each with its own idempotency key, and replays each.
 Reusing the finding's key with a different summary is CONFLICT on the Skill (exit 7)
 and HTTP RPC (409). ``member`` then reads the owner's finding. The narrative leg asks a
-real model through a stdio child, charged to the budget. Check ids are
+real model through a stdio child, charged to the budget; a NARRATIVE_FALLBACK gets one
+retry (``retries`` in the evidence). Check ids are
 ``investigations.<row>``; facts are statuses, exit codes, codes and counts.
 """
 
@@ -59,24 +60,40 @@ def _replayed(ctx: Ctx, row: str, call: Callable[[], dict], id_field: str) -> No
     check(ctx, f"investigations.{row}.replay", ok and bool(ids[0]) and ids[0] == ids[1], **_facts(again))
 
 
-def _narrative(ctx: Ctx, env: Mapping[str, str], key: str, args: Mapping) -> None:
-    model = env.get("AM_ACCEPT_LLM_MODEL")
-    if not model or not any(env.get(k) for k in LLM_KEYS):
-        check(ctx, "investigations.narrative", True, not_configured=True)
-        return
+def _narrate_once(ctx: Ctx, env: Mapping[str, str], key: str, args: Mapping, model: str) -> dict | None:
+    """One stdio ``recall_investigation`` with a real model; ``None`` when the budget refuses the call."""
     if not ctx.budget.reserve(1):
-        check(ctx, "investigations.narrative.budget_exhausted", False)
-        return
+        return None
     child = stack.child_env("stdio", {"AGENTS_MEMORY_RECALL_MODEL": model, "AGENTS_MEMORY_API_KEY": key,
                                       "PYTHONPATH": str(kit.ROOT)}, base=env, llm=True)
     try:
         with (ctx.run_dir / "stdio.log").open("a") as errlog:  # scanned by the redaction pass
-            body = asyncio.run(surfaces._stdio_call(child, "recall_investigation", args, errlog))
+            return asyncio.run(surfaces._stdio_call(child, "recall_investigation", args, errlog))
     finally:
         ctx.budget.charge({"model_calls": 1}, held=1, missing_tokens=TOKENS_PER_CALL)
-    codes = [w.get("code") for w in (body.get("warnings") or []) if isinstance(w, dict)]
-    check(ctx, "investigations.narrative", bool(body.get("what_matters_now")) and "NARRATIVE_FALLBACK" not in codes,
-          warnings=len(codes))
+
+
+def _narrative(ctx: Ctx, env: Mapping[str, str], key: str, args: Mapping) -> None:
+    """The structured summary must be present; the model narrative must cite valid sources.
+
+    Model output is non-deterministic, so a NARRATIVE_FALLBACK (invalid citations or an
+    unparseable answer) gets exactly one retry; ``retries`` records it in the evidence.
+    """
+    model = env.get("AM_ACCEPT_LLM_MODEL")
+    if not model or not any(env.get(k) for k in LLM_KEYS):
+        check(ctx, "investigations.narrative", True, not_configured=True)
+        return
+    for attempt in (0, 1):
+        body = _narrate_once(ctx, env, key, args, model)
+        if body is None:
+            check(ctx, "investigations.narrative.budget_exhausted", False, retries=attempt)
+            return
+        codes = [w.get("code") for w in (body.get("warnings") or []) if isinstance(w, dict)]
+        summary = bool(body.get("what_matters_now"))
+        if not summary or "NARRATIVE_FALLBACK" not in codes:
+            break
+    check(ctx, "investigations.narrative", summary and "NARRATIVE_FALLBACK" not in codes,
+          warnings=len(codes), retries=attempt)
 
 
 def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:

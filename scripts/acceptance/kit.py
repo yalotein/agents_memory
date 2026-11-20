@@ -101,7 +101,8 @@ class Registry:
             if data.get("nonce") != nonce:
                 raise ForeignTenant("registry.json belongs to another run")
             return cls(path, data)
-        reg = cls(path, {"nonce": nonce, "users": [], "teams": [], "documents": [], "content_ids": []})
+        reg = cls(path, {"nonce": nonce, "users": [], "teams": [], "documents": [], "content_ids": [],
+                         "processes": []})
         reg._save()
         return reg
 
@@ -125,6 +126,14 @@ class Registry:
 
     def add_document(self, dataset_id: str, document_id: str) -> None:
         self._add("documents", [dataset_id, document_id])
+
+    def add_process(self, name: str, pid: int, started: str) -> None:
+        """A child this run started; ``started`` (``ps -o lstart``) guards against pid reuse."""
+        self._data.setdefault("processes", []).append({"name": name, "pid": pid, "started": started})
+        self._save()
+
+    def processes(self) -> list[dict]:
+        return list(self._data.get("processes", []))
 
     def add_content_ids(self, ids: Iterable[str]) -> None:
         new = [i for i in ids if i not in self._data["content_ids"]]

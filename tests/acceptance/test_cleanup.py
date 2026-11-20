@@ -69,4 +69,37 @@ def test_sweep_zero_residue_and_foreign_orphan_untouched(qa_engine, tmp_path):
 
 def test_non_qa_owner_dsn_is_refused(monkeypatch, tmp_path):
     monkeypatch.setenv("AGENTS_MEMORY_MIGRATE_DSN", "postgresql://o:p@db.internal:5432/agents_memory")
-    assert cleanup.main(["--resume", "missing-run", "--evidence-dir", str(tmp_path)]) == 1
+    (tmp_path / "r-0123456789ab").mkdir()
+    kit.Registry.open(tmp_path / "r-0123456789ab", nonce="0123456789ab")
+    assert cleanup.main(["--resume", "r-0123456789ab", "--evidence-dir", str(tmp_path)]) == 1
+
+
+_RUNNER = """
+import subprocess, sys, time
+from pathlib import Path
+from scripts.acceptance import kit, stack
+ctx = kit.Ctx.new(evidence_dir=Path(sys.argv[1]), budget=kit.Budget(0, 0))
+port = stack.free_port()
+stack._boot(ctx, "platform", [sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], {}, port, "/")
+print(ctx.run_id, flush=True)
+time.sleep(120)
+"""
+
+
+@requires_db
+def test_resume_stops_children_of_a_killed_runner(monkeypatch, tmp_path):
+    import os
+    import signal
+    import subprocess
+    import sys
+    runner = subprocess.Popen([sys.executable, "-c", _RUNNER, str(tmp_path)], cwd=kit.ROOT, stdout=subprocess.PIPE,
+                              text=True)
+    run_id = runner.stdout.readline().strip()
+    runner.send_signal(signal.SIGKILL)
+    runner.wait()
+    [proc] = json.loads((tmp_path / run_id / "registry.json").read_text())["processes"]
+    os.kill(proc["pid"], 0)  # the child outlived its runner
+    monkeypatch.setenv("AGENTS_MEMORY_MIGRATE_DSN", os.environ["AGENTS_MEMORY_TEST_QA_DSN"])
+    assert cleanup.main(["--resume", run_id, "--evidence-dir", str(tmp_path)]) == 0
+    with pytest.raises(ProcessLookupError):
+        os.kill(proc["pid"], 0)
