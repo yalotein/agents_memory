@@ -21,7 +21,7 @@ doc is the **analyst's** path and the **expected checks**.
 
   ```bash
   set -a; . secrets.env; set +a
-  am keys mint --local --identity <analyst-name>
+  am --profile local --as <analyst-name> keys create
   ```
 
   The plaintext prints exactly once, so paste it into `secrets.env` immediately (only the
@@ -41,7 +41,7 @@ Register the server in your client's `mcpServers` config (Claude Code / Cursor).
   "mcpServers": {
     "agents_memory": {
       "command": "bash",
-      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory"],
+      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory mcp serve"],
       "cwd": "/absolute/path/to/agents_memory"
     }
   }

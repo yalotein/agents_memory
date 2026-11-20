@@ -53,6 +53,10 @@ annotation calls. The server checks team membership on each request. Omitting `w
 keeps the key's existing scope. A team key remains restricted to its own team; use a personal key
 to choose among personal and joined-team workspaces.
 
+From the CLI, `am workspaces list` shows the same directory, and the global `--workspace <id>`
+flag (or `AM_WORKSPACE`) fills `workspace_id` on every data command, for example
+`am --workspace <team-id> documents search coupling` or `am annotations list --workspace <team-id>`.
+
 The Workbench is the entry point and workspace chooser. The RAGFlow UI is the document work
 surface. Agents-memory remains authoritative for membership and persistent annotations; the
 RAGFlow dataset is the document-processing tool layer.

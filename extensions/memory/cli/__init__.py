@@ -1,123 +1,116 @@
-"""``am`` CLI — thin owner/integrator wrapper over the memory core (T5) + login (T4).
+"""``am``: the agents-memory CLI, one noun-verb tree generated from the verb registry (P4-8).
 
-The repo-backed verbs resolve the same ``sk_am_`` API-key identity as the MCP
-server and delegate to the same :class:`~extensions.memory.repo.MemoryRepo`
-methods, so the CLI carries the MCP contract verbatim: the
-``--since``/``--until`` window flags are the repo's half-open ``[since, until)``
-UTC contract (the CLI never parses time itself — it delegates to
-:func:`extensions.memory.repo._parse_time_window`), and ``recall --cross-scope``
-mirrors the MCP ``recall(cross_scope=true)`` opt-in. Every memory verb the CLI
-exposes (``start`` / ``ruled-out`` / ``recall`` / ``investigations`` /
-``redact-quote`` / ``remember`` / ``forget``) is a thin delegation to the repo —
-no transport of its own.
-
-The auth verbs have two planes:
-
-* ``login`` / ``logout`` / ``keys list|revoke`` (without ``--local``) talk to the
-  orchestrator over HTTP (Phase 4 one-tap login), and
-* ``keys mint --local`` / ``keys list --local`` / ``keys revoke --local`` are the
-  Postgres-native bootstrap (2026-09-27): they manage ``sk_am_`` keys **directly
-  over** ``AGENTS_MEMORY_DSN`` through :mod:`extensions.memory.keymint` — no
-  orchestrator, no Supabase. The ``--identity`` string becomes ``sub`` (with
-  ``tenant = user = sub``, the same identity semantics provisioned keys carry).
-
-Team administration supports authenticated HTTP and direct local-DSN paths.
-``teams retention set|enforce`` (M6) use authenticated HTTP by default and
-``--local`` for direct ``AGENTS_MEMORY_DSN`` access through
-:mod:`extensions.memory.retention`: the owner-gated 0008 ``team_policies``
-upsert and bounded-batch purge of expired team memories and derived RAGFlow
-data with a surviving audit trail. The team admin API is owner-authenticated
-per design §5 T12, so removing a team's last owner is rejected. ``keys mint --team <id>`` mints a team key
-(``tenant=team, user=identity, tenant_origin='team'``) for an identity with
-a live membership; a missing membership collapses to the same closed
-``NOT_FOUND`` envelope the ``KeyResolver`` membership exchange raises, never
-a team-existence signal (T2).
-
-The repo verbs also accept ``--team <id>`` (M3): client-side key selection,
-not a wire change (design §3/§6). The CLI reads the local team-key keyring
-(``~/.config/agents_memory/team_keys.json``, override
-``$AGENTS_MEMORY_TEAM_KEYRING`` — a JSON map of team id to ``sk_am_`` key)
-and presents the key stored for the given team id; the server sees an
-ordinary key presentation and the resolver exchange applies as usual.
-Without ``--team`` the default resolution (``--api-key``, then
-``$AGENTS_MEMORY_API_KEY``, then ``$AGENTS_MEMORY_DEMO_KEY``) is unchanged.
-A team id with no keyring entry collapses to a closed ``NOT_FOUND`` envelope.
+Two modes share one tree. API mode (the default profile) sends data-plane verbs
+to ``POST /am/v1/tools/{mcp}`` and control-plane verbs to the ``/am/v1`` REST
+routes. Local mode (``--profile local``, or the hidden ``--local``) runs the
+same MCP tools in process under ``acting_as(--as)`` and the control plane over
+``AGENTS_MEMORY_DSN``. Exit codes: 0 OK, the catalog ``exit`` of any error
+envelope, 2 for usage errors, 130 on Ctrl-C.
 """
 
 from __future__ import annotations
 
+import argparse
+import logging
+import os
+import sys
+
 from extensions.auth.apikey import AuthError
 
 from ..envelope import auth_envelope as _auth_envelope
-from ..error_catalog import error_body
-from ..errors import MemoryError, MemoryStoreUnavailable
-from ..repo import MemoryRepo, _parse_time_window
-from ..server import API_KEY_ENV, KeyResolver
-from .auth import DEMO_KEY_ENV, TEAM_KEYRING_PATH_ENV
-from .printers import _EXIT_BAD_REQUEST, _emit_error
+from ..error_catalog import error_body, exit_code
+from ..verbs import Verb
+from . import admin_users, auth, local, remote
+from .printers import CliError, Ctx, print_error, print_result
 from .remote import CREDENTIALS_PATH_ENV, ORCHESTRATOR_URL_ENV
-from .repo_verbs import _repo_from_env
-from .tree import _parser
+from .tree import build_parser, check_args, rewrite_legacy, tool_arguments, version_line
 
-__all__ = [
-    "API_KEY_ENV",
-    "CREDENTIALS_PATH_ENV",
-    "DEMO_KEY_ENV",
-    "ORCHESTRATOR_URL_ENV",
-    "TEAM_KEYRING_PATH_ENV",
-    "KeyResolver",
-    "_auth_envelope",
-    "_parse_time_window",
-    "_parser",
-    "_repo_from_env",
-    "main",
-]
+__all__ = ["CREDENTIALS_PATH_ENV", "ORCHESTRATOR_URL_ENV", "build_parser", "main"]
 
 
-def _internal(exc: Exception) -> dict:
-    # The type only, as on MCP: exception text can carry SQL or DSNs.
-    return error_body("INTERNAL_ERROR", details={"exception": type(exc).__name__})
+class UsageError(Exception):
+    """A command that cannot run with these flags (exit 2)."""
+
+
+def _ctx(args: argparse.Namespace) -> Ctx:
+    profile = args.profile or os.environ.get("AM_PROFILE") or "default"
+    mode = "local" if args.local or profile == "local" else "api"
+    if args.as_user and mode == "api":
+        raise UsageError("--as needs the local profile (--profile local)")
+    api_key = sys.stdin.readline().strip() if args.api_key_stdin else args.api_key
+    return Ctx(json=args.json, lang=args.lang or "en", yes=args.yes, verbose=args.verbose, mode=mode,
+               workspace=args.workspace or os.environ.get("AM_WORKSPACE") or None, as_user=args.as_user,
+               api_key=api_key or None)
+
+
+def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
+    if verb.id == "mcp.serve":
+        from ..server import main as serve
+
+        serve()
+        return 0
+    if verb.id in admin_users.HANDLERS:  # operator commands: always local
+        return int(admin_users.HANDLERS[verb.id](args))
+    if verb.id in ("auth.login", "auth.logout"):
+        return int((auth._cmd_login if verb.id == "auth.login" else auth._cmd_logout)(args))
+    if verb.id == "admin.index_stats":
+        result = local.index_stats(args, ctx)
+    elif verb.mcp:
+        call = local.call_tool if ctx.mode == "local" else remote.call_tool
+        result = call(verb.mcp, tool_arguments(verb, args, ctx), ctx)
+    elif ctx.mode == "local":
+        if verb.id not in local.CONTROL:
+            raise UsageError(f"'am {verb.cli_path}' needs an api profile (it is not available in local mode)")
+        result = local.CONTROL[verb.id](args, ctx)
+    else:
+        result = remote.control(verb.id, args, ctx)
+    print_result(result, None, ctx)
+    return 0
+
+
+def _envelope(exc: Exception) -> dict:
+    """Any failure as its catalog envelope (domain exceptions map as on HTTP)."""
+    if isinstance(exc, CliError):
+        return exc.envelope
+    if isinstance(exc, AuthError):
+        return _auth_envelope(exc)
+    from extensions.custom_services.langchain_agent.error_handlers import classify
+
+    code, details = classify(exc)
+    if code == "INTERNAL_ERROR":
+        # The type only, as on MCP: exception text can carry SQL or DSNs.
+        details = {"exception": type(exc).__name__}
+    return error_body(code, details=details)
 
 
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
-    parser = _parser()
+    argv, warnings = rewrite_legacy(sys.argv[1:] if argv is None else argv)
+    for line in warnings:
+        print(line, file=sys.stderr)
+    parser = build_parser()
+    # Building the tree builds a FastMCP server, which turns on INFO logging (one line per HTTP call).
+    logging.getLogger().setLevel(logging.WARNING)
+    ctx = Ctx()
     try:
         args = parser.parse_args(argv)
-    except SystemExit as exc:
-        return int(exc.code) if isinstance(exc.code, int) else _EXIT_BAD_REQUEST
-
-    if not getattr(args, "command", None):
-        parser.print_help()
-        return 0
-
-    # login/logout/keys/teams do NOT build a repo: login/logout talk to the
-    # orchestrator over HTTP, and keys --local / teams * open their own
-    # committing connection over AGENTS_MEMORY_DSN. Branch early so a missing
-    # AGENTS_MEMORY_DSN doesn't block login.
-    if args.command in {"login", "logout", "keys", "teams", "prompts", "admin", "accounts"}:
-        try:
-            return int(args.func(args))
-        except MemoryError as exc:
-            return _emit_error(exc.to_envelope())
-        except AuthError as exc:
-            return _emit_error(_auth_envelope(exc))
-        except Exception as exc:
-            return _emit_error(_internal(exc))
-
-    repo: MemoryRepo | None = None
-    try:
-        repo = _repo_from_env()
-        resolver = KeyResolver(repo)
-        return int(args.func(args, repo, resolver))
-    except RuntimeError as exc:
-        return _emit_error(MemoryStoreUnavailable(str(exc)).to_envelope())
-    except AuthError as exc:
-        return _emit_error(_auth_envelope(exc))
-    except MemoryError as exc:
-        return _emit_error(exc.to_envelope())
+        if args.version:
+            print(version_line())
+            return 0
+        if args._verb is None:
+            args._node.print_help()
+            return 0
+        check_args(parser, args._verb, args)
+        ctx = _ctx(args)
+        return _run(args._verb, args, ctx)
+    except SystemExit as exc:  # argparse usage errors and --help
+        return exc.code if isinstance(exc.code, int) else 2
+    except KeyboardInterrupt:
+        return 130
+    except UsageError as exc:
+        print(f"am: error: {exc}", file=sys.stderr)
+        return 2
     except Exception as exc:
-        return _emit_error(_internal(exc))
-    finally:
-        if repo is not None:
-            repo.dispose()
+        envelope = _envelope(exc)
+        print_error(envelope, ctx)
+        return exit_code(envelope["error"]["code"])

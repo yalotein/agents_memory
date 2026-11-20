@@ -1,24 +1,151 @@
-"""Orchestrator HTTP plane for ``am``: credentials, HTTP helpers, prompt verbs."""
+"""API mode for ``am``: the control plane over ``/am/v1`` and the data plane over ``/am/v1/tools``.
+
+``http_client`` is the test seam (tests return ``TestClient(create_app())``).
+The bearer is ``--api-key-stdin`` (or the hidden argv ``--api-key``), then
+``AGENTS_MEMORY_API_KEY``, then the saved login credentials. A request without
+a credential is still sent, so the platform answers its own 401.
+The legacy login helpers (``_http_*``, saved credentials) serve ``auth login``
+and ``auth logout`` until P4-9 moves them to ``/am/v1/auth/session``.
+"""
 
 from __future__ import annotations
 
-import argparse
 import json
 import os
 import stat
-import uuid
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlencode
 
 import httpx
 
 from extensions.auth.apikey import AuthError
 
+from ..error_catalog import error_body
 from ..errors import MemoryError, MemoryErrorCode
+from ..server import API_KEY_ENV
+from .printers import CliError, Ctx
 
 ORCHESTRATOR_URL_ENV = "AGENTS_MEMORY_ORCHESTRATOR_URL"
 ORCHESTRATOR_URL_DEFAULT = "http://127.0.0.1:8009"
 CREDENTIALS_PATH_ENV = "AGENTS_MEMORY_CREDENTIALS"
+_STATUS_CODES = {401: "UNAUTHORIZED", 403: "OWNER_REQUIRED", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED",
+                 409: "CONFLICT", 413: "PAYLOAD_TOO_LARGE", 429: "RATE_LIMITED"}
+
+
+def http_client() -> httpx.Client:
+    """The HTTP client every platform call uses (replaced in tests)."""
+    return httpx.Client(timeout=30.0)
+
+
+def _target(ctx: Ctx) -> tuple[str, str | None]:
+    """``(base URL, bearer)`` from the flags, the environment and the saved login."""
+    path = _credentials_path()
+    saved = json.loads(path.read_text()) if path.is_file() else {}
+    base = (saved.get("orchestrator_url") or _orchestrator_url()).rstrip("/")
+    token = ctx.api_key or os.environ.get(API_KEY_ENV) or saved.get("api_key") or saved.get("access_token")
+    return base, token
+
+
+def call_api(method: str, path: str, ctx: Ctx, json: dict | None = None) -> dict:
+    """One ``/am/v1`` request; an error status raises :class:`CliError` with the catalog envelope."""
+    base, token = _target(ctx)
+    headers = {"Accept-Language": "en" if ctx.json else ctx.lang}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        resp = http_client().request(method, f"{base}/am/v1{path}", json=json, headers=headers)
+    except httpx.TransportError as exc:
+        raise CliError(error_body("STORE_UNAVAILABLE", details={"reason": "platform_unreachable",
+                                                                "url": base})) from exc
+    try:
+        body = resp.json() if resp.content else {}
+    except ValueError:
+        body = {}
+    if resp.status_code >= 400:
+        if not (isinstance(body, dict) and isinstance(body.get("error"), dict) and body["error"].get("code")):
+            fallback = "STORE_UNAVAILABLE" if resp.status_code >= 500 else "VALIDATION_ERROR"
+            body = error_body(_STATUS_CODES.get(resp.status_code, fallback), details={"status": resp.status_code})
+        raise CliError(body)
+    return body or {"ok": True}
+
+
+def call_tool(mcp: str, arguments: dict, ctx: Ctx) -> dict:
+    """Run one MCP tool through ``POST /am/v1/tools/{mcp}``."""
+    result = call_api("POST", f"/tools/{mcp}", ctx, arguments)
+    if isinstance(result.get("error"), dict):
+        raise CliError(result)
+    return result
+
+
+def _seg(value: str) -> str:
+    return quote(str(value), safe="")
+
+
+def _account(user: str, role: str | None) -> dict:
+    """``members add`` and ``invites create`` take an email or an account id."""
+    return {"email" if "@" in user else "user_id": user, "role": role or "member"}
+
+
+def _query(**params: Any) -> str:
+    kept = {k: str(v).lower() if isinstance(v, bool) else v for k, v in params.items() if v not in (None, False)}
+    return f"?{urlencode(kept)}" if kept else ""
+
+
+# verb id -> (method, path, body) from the parsed args and the context.
+ROUTES: dict[str, Any] = {
+    "auth.whoami": lambda a, c: ("GET", "/me", None),
+    "keys.list": lambda a, c: ("GET", "/keys" + _query(include_revoked=a.include_revoked, limit=a.limit,
+                                                       cursor=a.cursor), None),
+    "keys.create": lambda a, c: ("POST", "/keys", {"label": a.label, "host": a.host,
+                                                    "workspace_id": None if c.workspace in (None, "personal") else c.workspace}),
+    "keys.rotate": lambda a, c: ("POST", f"/keys/{_seg(a.key_id)}/rotate", None),
+    "teams.create": lambda a, c: ("POST", "/teams", {"name": a.name}),
+    "teams.list": lambda a, c: ("GET", "/teams", None),
+    "teams.show": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}", None),
+    "teams.delete": lambda a, c: ("DELETE", f"/teams/{_seg(a.team_id)}", {"confirm_name": a.team_id}),
+    "members.leave": lambda a, c: ("DELETE", f"/teams/{_seg(a.team_id)}/members/me", None),
+    "teams.transfer": lambda a, c: ("POST", f"/teams/{_seg(a.team_id)}/transfer", {"user_id": a.user_id}),
+    "members.list": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}/members", None),
+    "members.add": lambda a, c: ("POST", f"/teams/{_seg(a.team_id)}/members", _account(a.user, a.role)),
+    "members.update_role": lambda a, c: ("PATCH", f"/teams/{_seg(a.team_id)}/members/{_seg(a.user_id)}",
+                                         {"role": a.role}),
+    "members.remove": lambda a, c: ("DELETE", f"/teams/{_seg(a.team_id)}/members/{_seg(a.user_id)}", None),
+    "invites.create": lambda a, c: ("POST", f"/teams/{_seg(a.team_id)}/invites", _account(a.user_id, a.role)),
+    "invites.list": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}/invites" if a.team_id else "/invites", None),
+    "invites.revoke": lambda a, c: ("DELETE", f"/teams/{_seg(a.team_id)}/invites/{_seg(a.invite_id)}", None),
+    "invites.accept": lambda a, c: ("POST", f"/invites/{_seg(a.invite_id)}/accept", None),
+    "invites.decline": lambda a, c: ("POST", f"/invites/{_seg(a.invite_id)}/decline", None),
+    "retention.show": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}/retention", None),
+    "retention.set": lambda a, c: ("PUT", f"/teams/{_seg(a.team_id)}/retention",
+                                   {"retention_days": a.days, "document_retention_days": a.document_days}),
+    "retention.run": lambda a, c: ("POST", f"/teams/{_seg(a.team_id)}/retention/runs",
+                                   {"dry_run": a.dry_run, "confirm_team_id": None if a.dry_run else a.team_id}),
+}
+
+
+def control(verb_id: str, args: Any, ctx: Ctx) -> dict:
+    """Run one control-plane command over ``/am/v1``."""
+    if verb_id == "keys.revoke":
+        ids = args.key_id or [k["key_id"] for k in call_api("GET", "/keys?limit=200", ctx).get("keys", [])
+                              if k.get("status") == "active"]
+        for key_id in ids:
+            call_api("DELETE", f"/keys/{_seg(key_id)}", ctx)
+        return {"revoked": ids}
+    if verb_id == "workspaces.use":
+        spaces = call_tool("list_workspaces", {}, ctx).get("workspaces", [])
+        match = next((w for w in spaces if w.get("workspace_id") == args.workspace_id), None)
+        if match is None:
+            raise CliError(error_body("WORKSPACE_NOT_AVAILABLE"))
+        return {"workspace_id": match["workspace_id"], "name": match.get("name"), "role": match.get("role"),
+                "use": f"--workspace {match['workspace_id']} (or AM_WORKSPACE)"}
+    method, path, body = ROUTES[verb_id](args, ctx)
+    return call_api(method, path, ctx, body)
+
+
+# --------------------------------------------------------------------------- #
+# Legacy login plane (root aliases), kept for ``auth login`` / ``auth logout``  #
+# --------------------------------------------------------------------------- #
 
 
 def _orchestrator_url() -> str:
@@ -36,90 +163,12 @@ def _http_post(url: str, body: dict, *, bearer: str | None = None) -> dict:
     headers = {"Content-Type": "application/json"}
     if bearer:
         headers["Authorization"] = f"Bearer {bearer}"
-    resp = httpx.post(url, json=body, headers=headers, timeout=15.0)
-    return _raise_or_json(resp)
-
-
-def _http_get(url: str, *, bearer: str | None = None) -> dict:
-    headers = {}
-    if bearer:
-        headers["Authorization"] = f"Bearer {bearer}"
-    resp = httpx.get(url, headers=headers, timeout=15.0)
-    return _raise_or_json(resp)
+    return _raise_or_json(httpx.post(url, json=body, headers=headers, timeout=15.0))
 
 
 def _http_delete(url: str, *, bearer: str | None = None) -> dict:
-    headers = {}
-    if bearer:
-        headers["Authorization"] = f"Bearer {bearer}"
-    resp = httpx.delete(url, headers=headers, timeout=15.0)
-    return _raise_or_json(resp)
-
-
-def _http_put(url: str, body: dict, *, bearer: str | None = None) -> dict:
-    headers = {"Content-Type": "application/json"}
-    if bearer:
-        headers["Authorization"] = f"Bearer {bearer}"
-    resp = httpx.put(url, json=body, headers=headers, timeout=15.0)
-    return _raise_or_json(resp)
-
-
-def _prompt_template_id(value: str) -> str:
-    try:
-        return str(uuid.UUID(value))
-    except (ValueError, TypeError, AttributeError) as exc:
-        raise MemoryError(
-            message="template_id must be a UUID",
-            code=MemoryErrorCode.VALIDATION_ERROR,
-            details={"field": "template_id"},
-        ) from exc
-
-
-def _print_prompt_result(result: dict, *, as_json: bool) -> None:
-    if as_json:
-        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
-    elif "templates" in result:
-        for row in result["templates"]:
-            print(f"{row['template_id']}\t{row['scope']}\t{row['name']}")
-        if not result["templates"]:
-            print("No prompt templates.")
-    else:
-        print(f"{result.get('template_id', '')} {result.get('name', '')}".strip())
-
-
-def _cmd_prompts_list(args: argparse.Namespace) -> int:
-    base, bearer = _remote_team_admin_context(args, "prompts list", actor_fields=())
-    _print_prompt_result(_http_get(f"{base}/prompt-templates", bearer=bearer), as_json=args.json)
-    return 0
-
-
-def _cmd_prompts_create(args: argparse.Namespace) -> int:
-    base, bearer = _remote_team_admin_context(args, "prompts create", actor_fields=())
-    result = _http_post(
-        f"{base}/prompt-templates", {"name": args.name, "prompt": args.prompt}, bearer=bearer
-    )
-    _print_prompt_result(result, as_json=args.json)
-    return 0
-
-
-def _cmd_prompts_update(args: argparse.Namespace) -> int:
-    base, bearer = _remote_team_admin_context(args, "prompts update", actor_fields=())
-    template_id = _prompt_template_id(args.template_id)
-    result = _http_put(
-        f"{base}/prompt-templates/{template_id}",
-        {"name": args.name, "prompt": args.prompt},
-        bearer=bearer,
-    )
-    _print_prompt_result(result, as_json=args.json)
-    return 0
-
-
-def _cmd_prompts_delete(args: argparse.Namespace) -> int:
-    base, bearer = _remote_team_admin_context(args, "prompts delete", actor_fields=())
-    template_id = _prompt_template_id(args.template_id)
-    result = _http_delete(f"{base}/prompt-templates/{template_id}", bearer=bearer)
-    _print_prompt_result(result, as_json=args.json)
-    return 0
+    headers = {"Authorization": f"Bearer {bearer}"} if bearer else {}
+    return _raise_or_json(httpx.delete(url, headers=headers, timeout=15.0))
 
 
 def _raise_or_json(resp: httpx.Response) -> dict:
@@ -129,11 +178,7 @@ def _raise_or_json(resp: httpx.Response) -> dict:
             raise AuthError(detail, reason="unknown")
         raise MemoryError(
             message=detail,
-            code=(
-                MemoryErrorCode.STORE_UNAVAILABLE
-                if resp.status_code >= 500
-                else MemoryErrorCode.VALIDATION_ERROR
-            ),
+            code=MemoryErrorCode.STORE_UNAVAILABLE if resp.status_code >= 500 else MemoryErrorCode.VALIDATION_ERROR,
         )
     if not resp.content:
         return {}
@@ -160,23 +205,18 @@ def _extract_error(resp: httpx.Response) -> str:
 def _save_credentials(creds: dict) -> Path:
     path = _credentials_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Atomic write: stage to a sibling .tmp, fsync, then os.replace(). A crash
-    # mid-write leaves the previous file (if any) intact, never a half-written
-    # credentials blob.
+    # Atomic write: stage to a sibling .tmp, fsync, then os.replace(); a crash
+    # mid-write leaves the previous file intact, never a half-written blob.
     tmp = path.with_suffix(path.suffix + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
-    # os.fdopen takes ownership of fd and closes it when the `with` exits.
     with os.fdopen(fd, "w") as fh:
         fh.write(json.dumps(creds, indent=2, sort_keys=True))
         fh.flush()
         try:
             os.fsync(fh.fileno())
         except OSError:
-            # fsync is best-effort — some filesystems (tmpfs, some CI runners)
-            # don't support it. The rename below is still atomic.
-            pass
+            pass  # best-effort on filesystems without fsync; the rename is still atomic
     os.replace(tmp, path)
-    # replace() preserves the source file's mode; belt-and-braces.
     os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
     return path
 
@@ -184,33 +224,6 @@ def _save_credentials(creds: dict) -> Path:
 def _load_credentials() -> dict:
     path = _credentials_path()
     if not path.is_file():
-        raise MemoryError(
-            message="no saved credentials — run `am login` first",
-            code=MemoryErrorCode.UNAUTHORIZED,
-        )
+        raise MemoryError(message="no saved credentials — run `am auth login` first",
+                          code=MemoryErrorCode.UNAUTHORIZED)
     return json.loads(path.read_text())
-
-
-def _remote_team_admin_context(
-    args: argparse.Namespace,
-    verb: str,
-    *,
-    actor_fields: tuple[str, ...] = ("by",),
-) -> tuple[str, str]:
-    """Return the configured API URL and logged-in bearer for remote admin."""
-    for field in actor_fields:
-        if getattr(args, field, None) is not None:
-            flag = "--" + field.replace("_", "-")
-            raise MemoryError(
-                message=f"{flag} is only accepted with `am {verb} --local`; remote actor comes from login",
-                code=MemoryErrorCode.VALIDATION_ERROR,
-                details={"field": field},
-            )
-    credentials = _load_credentials()
-    access_token = credentials.get("access_token")
-    if not access_token:
-        raise MemoryError(
-            message="no access_token in credentials — run `am login`",
-            code=MemoryErrorCode.UNAUTHORIZED,
-        )
-    return credentials.get("orchestrator_url") or _orchestrator_url(), access_token

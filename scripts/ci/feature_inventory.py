@@ -154,7 +154,7 @@ def source_inventory(root: Path = ROOT) -> list[dict]:
 
 
 def cli_inventory() -> list[dict]:
-    from extensions.memory.cli import _parser
+    from extensions.memory.cli import build_parser as _parser
 
     result = []
 

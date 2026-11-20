@@ -48,7 +48,7 @@ terminal), never from a flag. A password is 12 to 256 characters.
 
 Sign in with `POST /login {email, password}`. The answer keeps the 0.1.x session shape
 (`access_token`, `refresh_token` = `null`, `token_type`, `expires_in`, `user`), so the
-Workbench and `am login` work unchanged. Wrong password, unknown email and a pending account
+Workbench and `am auth login` work unchanged. Wrong password, unknown email and a pending account
 all get the same 401 `invalid email or password`; a disabled account gets 403; 10 failed
 logins for one email within 15 minutes get 429 with `Retry-After`, even with the right password.
 
@@ -117,7 +117,7 @@ accepted as bearers until P5-2 removes GoTrue.
 
 ## Team membership
 
-Adding a member (`POST /teams/{team}/members`, `am teams add-member`) needs an existing
+Adding a member (`POST /am/v1/teams/{team_id}/members`, `am teams members add <team-id> <email>`) needs an existing
 `active` or `pending` account; an unknown or disabled id answers 404 `account not found`
-(CLI: `error: account not found`, exit 1). See
+(CLI: `[USER_NOT_FOUND]`, exit 6). See
 [team-shared-memory.md § Membership flow (0.1.3)](../architecture/team-shared-memory.md#membership-flow-013).

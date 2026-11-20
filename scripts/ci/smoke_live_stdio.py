@@ -1,4 +1,4 @@
-"""Live end-to-end smoke: drive the real `python -m extensions.memory` MCP
+"""Live end-to-end smoke: drive the real `python -m extensions.memory mcp serve` MCP
 server over genuine STDIO transport with the official mcp SDK client.
 
 This deliberately does NOT import build_server in-process — it launches the
@@ -199,7 +199,7 @@ def _server_params(api_key: str) -> StdioServerParameters:
     env.pop("AGENTS_MEMORY_KEY_ALIAS", None)
     return StdioServerParameters(
         command=sys.executable,
-        args=["-m", "extensions.memory"],
+        args=["-m", "extensions.memory", "mcp", "serve"],
         env=env,
     )
 

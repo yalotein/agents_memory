@@ -1,7 +1,7 @@
 """Thin CLI driver for the agents_memory MCP server — the executable half of
 the ``memory`` skill (see SKILL.md next to this file).
 
-The driver launches the real server (``python -m extensions.memory``) as a
+The driver launches the real server (``python -m extensions.memory mcp serve``) as a
 subprocess and speaks MCP over stdio with the official ``mcp`` client — the
 exact transport any MCP host (Claude Code included) uses, so what the skill
 drives is what production serves. The server owns authentication (the
@@ -113,7 +113,7 @@ def _check_result(tool: str, obj: dict[str, Any] | None) -> dict[str, Any]:
 
 
 class MemorySession:
-    """One stdio session against the real ``python -m extensions.memory`` server.
+    """One stdio session against the real ``python -m extensions.memory mcp serve`` server.
 
     Each session is a fresh server subprocess, so any sequence of sessions
     proves cross-session persistence through Postgres rather than in-process
@@ -148,7 +148,7 @@ class MemorySession:
 
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "extensions.memory"],
+            args=["-m", "extensions.memory", "mcp", "serve"],
             env=self._server_env(),
         )
         # mcp pipes the server's stderr into ``errlog`` (default: sys.stderr,

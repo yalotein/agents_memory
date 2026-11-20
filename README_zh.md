@@ -161,13 +161,13 @@ AM_PG_OWNER_DSN=<owner dsn> AM_APP_PASSWORD=<app password> \
 
 python -m extensions.memory.migrate   # 以 am_migrate 身份应用表结构迁移
 set -a; . secrets.env; set +a        # 导出 AGENTS_MEMORY_DSN
-am keys mint --local --identity you  # 创建个人 sk_am_ key；明文只显示一次
+am --profile local --as you keys create  # 创建个人 sk_am_ key；明文只显示一次
 ```
 
 `scripts/provision_postgres.py` 负责初始化数据库、schema、角色和默认权限；迁移命令只创建表。
-`am keys mint --local --identity <name>` 直接通过 Postgres 创建 key（不需要编排器或 Supabase），
+`am --profile local --as <name> keys create` 直接通过 Postgres 创建 key（不需要编排器或 Supabase），
 数据库只保存 key 的哈希。将明文设置为 `AGENTS_MEMORY_API_KEY`，即可供 CLI 和 MCP 服务器使用。
-`am login` 是另一条可选路径：在第 c 层配置 GoTrue 后，通过 :8009 登录并经 HTTP 创建 key。
+`am auth login` 是另一条可选路径：在第 c 层配置 GoTrue 后，通过 :8009 登录并经 HTTP 创建 key。
 
 然后把 MCP 服务器接入你的 AI 客户端：
 
@@ -177,16 +177,16 @@ am keys mint --local --identity you  # 创建个人 sk_am_ key；明文只显示
   "mcpServers": {
     "agents_memory": {
       "command": "bash",
-      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory"],
+      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory mcp serve"],
       "cwd": "/absolute/path/to/agents_memory"
     }
   }
 }
 ```
 
-或者使用 CLI（`am investigations` / `am recall`，用上面创建的密钥认证）。
-管理可复用提示词时，先执行一次 `am login`，然后使用 `am prompts list`、
-`am prompts create --name "研究" --prompt "为每个事实提供引用。"`、
+或者使用 CLI（`am investigations list` / `am investigations recall <id>`，用上面创建的密钥认证；`am --help` 列出完整的“名词 动词”命令树）。
+管理可复用提示词时，先执行一次 `am auth login`，然后使用 `am prompts list`、
+`am prompts create "研究" --prompt "为每个事实提供引用。"`、
 `am prompts update <template-id> --name ... --prompt ...` 和
 `am prompts delete <template-id>`。API 客户端可在模型模式的 `/agent` 请求中传入已保存模板的 `prompt_template_id`。
 分析师完整上手手册：[`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md)。

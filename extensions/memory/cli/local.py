@@ -1,91 +1,65 @@
-"""Local-DSN plane for ``am``: identity validation, store/engine, teams verbs."""
+"""Local mode for ``am`` (``--profile local``): everything in process over ``AGENTS_MEMORY_DSN``.
+
+The data plane runs the real MCP tools under ``acting_as(--as)``, so workspace
+selection checks live membership exactly as remote calls do. The control plane
+calls :mod:`teams`, :mod:`keymint` and :mod:`retention` directly. Domain
+exceptions propagate; ``main`` maps them to the same catalog codes as HTTP.
+"""
 
 from __future__ import annotations
 
-import argparse
+import asyncio
 import re
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 
-from .. import db, retention, teams
+from extensions.auth.apikey import Identity
+
+from .. import db, keymint, retention, teams
 from .._dsn import APP_DSN_ENV, resolve_dsn
 from ..errors import MemoryError, MemoryErrorCode, MemoryStoreUnavailable
 from ..ragflow_index import RagflowIndex
 from ..repo import MemoryRepo
-from . import remote
-from .printers import _print_json, _print_members_table, _print_my_teams_table, _print_teams_table
+from .printers import CliError, Ctx
 
-# Local-key identity contract (keys * --local): enough for emails, GoTrue-style
-# UUID subs, and agent names, while staying safe in SQL params, JSON envelopes,
-# and logs.
+# Local identity contract (--as): enough for emails, UUID subs and agent names,
+# while staying safe in SQL params, JSON envelopes and logs.
 _IDENTITY_MAX_LEN = 128
 _IDENTITY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]*$")
+RUN_KEYS = ("dry_run", "cutoff", "memories", "documents", "annotations_purged", "failures")
 
 
-def _validate_local_identity(identity: str | None, *, field: str = "identity") -> str:
-    """Validate a local identity/sub flag value (tenant=user=sub shape).
-
-    ``field`` names the flag for the error envelope (``identity`` for
-    ``--identity``, ``user`` for ``--user``, ``created_by`` for
-    ``--created-by``). Non-empty after stripping, at most
-    :data:`_IDENTITY_MAX_LEN` chars, charset ``[A-Za-z0-9._@-]`` with a leading
-    alphanumeric — enough for emails, GoTrue UUID subs, and agent names, while
-    keeping the value safe in SQL params, JSON envelopes, and logs.
-    """
+def _validate_local_identity(identity: str | None, *, field: str = "as") -> str:
+    """Validate a local identity (``--as``): 1-128 chars of ``[A-Za-z0-9._@-]``, alphanumeric first."""
     flag = "--" + field.replace("_", "-")
     if identity is None or not identity.strip():
-        raise MemoryError(
-            message=f"{field} is required ({flag} <name>)",
-            code=MemoryErrorCode.VALIDATION_ERROR,
-            details={"field": field},
-        )
+        raise MemoryError(message=f"{field} is required in local mode ({flag} <name>)",
+                          code=MemoryErrorCode.VALIDATION_ERROR, details={"field": field})
     value = identity.strip()
     if len(value) > _IDENTITY_MAX_LEN or not _IDENTITY_RE.match(value):
         raise MemoryError(
-            message=(
-                f"{field} must be 1-"
-                f"{_IDENTITY_MAX_LEN} chars of [A-Za-z0-9._@-] "
-                "starting with an alphanumeric"
-            ),
-            code=MemoryErrorCode.VALIDATION_ERROR,
-            details={"field": field},
+            message=f"{field} must be 1-{_IDENTITY_MAX_LEN} chars of [A-Za-z0-9._@-] starting with an alphanumeric",
+            code=MemoryErrorCode.VALIDATION_ERROR, details={"field": field},
         )
     return value
 
 
-@contextmanager
-def _local_store() -> Iterator[sa.Connection]:
-    """Open a committing connection over ``AGENTS_MEMORY_DSN`` for local key work.
-
-    The Postgres-native bootstrap path: same DSN the repo uses, no orchestrator
-    and no Supabase. A missing DSN or an unreachable store surfaces as the
-    structured ``STORE_UNAVAILABLE`` envelope (never a silent failure).
-    """
-    with _local_engine() as engine:
-        try:
-            with engine.connect() as conn:
-                yield conn
-                conn.commit()
-        except (OperationalError, SATimeoutError) as exc:
-            raise MemoryStoreUnavailable(
-                "memory store is unreachable",
-                details={"cause": type(exc).__name__},
-            ) from exc
+def _validate_team_id(team: str) -> str:
+    """Validate a team id against the 0005 CHECK shape."""
+    if not team or not teams.TEAM_ID_RE.match(team):
+        raise MemoryError(message="team must look like 'team_' + 32 lowercase hex chars",
+                          code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "team_id"})
+    return team
 
 
 @contextmanager
 def _local_engine() -> Iterator[sa.Engine]:
-    """A dispose-wrapped Engine over ``AGENTS_MEMORY_DSN`` for multi-transaction verbs.
-
-    ``_local_store`` yields ONE committing connection; enforcement needs the
-    opposite — MANY bounded committing transactions, one per batch — so it
-    takes an engine and owns each transaction itself.
-    """
+    """A dispose-wrapped engine over ``AGENTS_MEMORY_DSN`` (unset DSN -> ``STORE_UNAVAILABLE``)."""
     try:
         url = resolve_dsn(APP_DSN_ENV)
     except RuntimeError as exc:
@@ -97,273 +71,148 @@ def _local_engine() -> Iterator[sa.Engine]:
         engine.dispose()
 
 
-# --------------------------------------------------------------------------- #
-# Team admin commands (teams * — local DSN, design §4.2/§5 T12)               #
-# --------------------------------------------------------------------------- #
+@contextmanager
+def _local_store() -> Iterator[sa.Connection]:
+    """One committing connection; an unreachable store is ``STORE_UNAVAILABLE``, never silent."""
+    with _local_engine() as engine:
+        try:
+            with engine.connect() as conn:
+                yield conn
+                conn.commit()
+        except (OperationalError, SATimeoutError) as exc:
+            raise MemoryStoreUnavailable("memory store is unreachable",
+                                         details={"cause": type(exc).__name__}) from exc
 
 
-def _require_local_flag(args: argparse.Namespace, verb: str) -> None:
-    """The teams verbs are local-DSN admin only, like ``keys mint --local``."""
-    if not args.local:
-        raise MemoryError(
-            message=(
-                f"`am {verb}` supports only --local (directly over "
-                f"{APP_DSN_ENV}, no orchestrator/Supabase)"
-            ),
-            code=MemoryErrorCode.VALIDATION_ERROR,
-            details={"field": "local"},
-        )
+def call_tool(mcp: str, arguments: dict, ctx: Ctx) -> dict:
+    """Run one MCP tool in process as ``--as``; an error envelope raises :class:`CliError`."""
+    from ..server import _dispose_server_resources, build_server
+    from ..server_auth import acting_as
+    from ..verbs import tool_result
+
+    user = _validate_local_identity(ctx.as_user)
+    index = RagflowIndex.from_env()
+    repo = MemoryRepo.from_env(index=index)
+    try:
+        server = build_server(repo=repo, index=index)
+        with acting_as(Identity(tenant=user, user=user)):
+            result = tool_result(asyncio.run(server.call_tool(mcp, arguments)))
+    finally:
+        _dispose_server_resources(repo, index)
+    if isinstance(result.get("error"), dict):
+        raise CliError(result)
+    return result
 
 
-def _validate_team_id(team: str) -> str:
-    """Validate a positional team id against the 0005 CHECK shape."""
-    if not team or not teams.TEAM_ID_RE.match(team):
-        raise MemoryError(
-            message="team must look like 'team_' + 32 lowercase hex chars",
-            code=MemoryErrorCode.VALIDATION_ERROR,
-            details={"field": "team"},
-        )
-    return team
+def index_stats(args: Any, ctx: Ctx) -> dict:
+    """``am admin index-stats``: the projection index counters (operator)."""
+    repo = MemoryRepo.from_env()
+    try:
+        return repo.index_projection_stats()
+    finally:
+        repo.dispose()
 
 
-def _raise_team_error(exc: Exception) -> None:
-    """Map :mod:`extensions.memory.teams` domain exceptions onto closed
-    CLI envelopes (NOT_FOUND for missing rows, CONFLICT for state guards)."""
-    if isinstance(exc, (teams.LastOwnerError, teams.MembershipExistsError)):
-        raise MemoryError(
-            message=str(exc),
-            code=MemoryErrorCode.CONFLICT,
-            details={"team": exc.team, "user_id": exc.user_id},
-        ) from exc
-    if isinstance(exc, teams.MembershipNotFoundError):
-        raise MemoryError(
-            message=str(exc),
-            code=MemoryErrorCode.NOT_FOUND,
-            details={"team": exc.team, "user_id": exc.user_id},
-        ) from exc
-    if isinstance(exc, teams.TeamNotFoundError):
-        raise MemoryError(
-            message=str(exc),
-            code=MemoryErrorCode.NOT_FOUND,
-            details={"team": exc.team},
-        ) from exc
-    raise exc
+def _keys_list(a: Any, ctx: Ctx) -> dict:
+    with _local_store() as conn:
+        rows = keymint.list_keys(conn, _validate_local_identity(ctx.as_user), include_revoked=a.include_revoked,
+                                 limit=a.limit or 50)
+    return {"keys": rows, "next_cursor": None}
 
 
-_TEAM_DOMAIN_ERRORS = (
-    teams.TeamNotFoundError,
-    teams.MembershipNotFoundError,
-    teams.MembershipExistsError,
-    teams.LastOwnerError,
-)
+def _keys_create(a: Any, ctx: Ctx) -> dict:
+    user = _validate_local_identity(ctx.as_user)
+    team = None if ctx.workspace in (None, "personal") else _validate_team_id(ctx.workspace)
+    with _local_store() as conn:
+        if team is not None:
+            teams.assert_membership(conn, team=team, user_id=user)
+        plaintext, key_id = keymint.mint_key(conn, sub=user, tenant=team or user, user=user, label=a.label,
+                                             host=a.host, tenant_origin="team" if team else "provisioned")
+    return {"key_id": key_id, "api_key": plaintext, "label": a.label, "pinned_workspace_id": team}
 
 
-def _cmd_teams_create(args: argparse.Namespace) -> int:
-    if not args.name or not args.name.strip():
-        raise MemoryError(
-            message="team name is required (--name <display>)",
-            code=MemoryErrorCode.VALIDATION_ERROR,
-            details={"field": "name"},
-        )
-    if args.local:
-        created_by = _validate_local_identity(args.created_by, field="created_by")
-        with _local_store() as conn:
-            result = teams.create_team(conn, display_name=args.name.strip(), created_by=created_by)
-        team_id = result["tenant"]
-        creator = result["created_by"]
-    else:
-        base, access_token = remote._remote_team_admin_context(
-            args, "teams create", actor_fields=("created_by",)
-        )
-        result = remote._http_post(
-            f"{base}/teams", {"display_name": args.name.strip()}, bearer=access_token
-        )
-        team_id = result["team"]
-        creator = result["created_by"]
-    if args.json:
-        _print_json(
-            {
-                "team": team_id,
-                "display_name": result["display_name"],
-                "created_by": creator,
-            }
-        )
-    else:
-        name = f" ({result['display_name']})" if result["display_name"] else ""
-        print(f"Created team {team_id}{name}.")
-        print(f"First owner: {creator} (membership created in the same transaction).")
-    return 0
+def _keys_revoke(a: Any, ctx: Ctx) -> dict:
+    user = _validate_local_identity(ctx.as_user)
+    with _local_store() as conn:
+        ids = a.key_id or [k["key_id"] for k in keymint.list_keys(conn, user)]
+        for key_id in ids:
+            if not keymint.revoke_key(conn, key_id, user):
+                raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key", "key_id": key_id})
+    return {"revoked": ids}
 
 
-def _cmd_teams_list(args: argparse.Namespace) -> int:
-    if args.local:
-        with _local_store() as conn:
-            rows = teams.list_teams(conn)
-        if args.json:
-            _print_json(rows)
-        else:
-            _print_teams_table(rows)
-        return 0
-    base, access_token = remote._remote_team_admin_context(args, "teams list", actor_fields=())
-    rows = remote._http_get(f"{base}/teams", bearer=access_token).get("teams", [])
-    if args.json:
-        _print_json(rows)
-    else:
-        _print_my_teams_table(rows)
-    return 0
+def _keys_rotate(a: Any, ctx: Ctx) -> dict:
+    with _local_store() as conn:
+        row, plaintext = keymint.rotate_key(conn, key_id=a.key_id, sub=_validate_local_identity(ctx.as_user))
+    return {**row, "api_key": plaintext}
 
 
-def _cmd_teams_members(args: argparse.Namespace) -> int:
-    team = _validate_team_id(args.team)
-    if args.local:
-        with _local_store() as conn:
-            try:
-                rows = teams.list_members(conn, team)
-            except _TEAM_DOMAIN_ERRORS as exc:
-                _raise_team_error(exc)
-    else:
-        base, access_token = remote._remote_team_admin_context(
-            args, "teams members", actor_fields=()
-        )
-        rows = remote._http_get(f"{base}/teams/{team}/members", bearer=access_token).get(
-            "members", []
-        )
-    if args.json:
-        _print_json(rows)
-    else:
-        _print_members_table(rows)
-    return 0
+def _teams_create(a: Any, ctx: Ctx) -> dict:
+    user = _validate_local_identity(ctx.as_user)
+    if not a.name.strip():
+        raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "name"})
+    with _local_store() as conn:
+        made = teams.create_team(conn, display_name=a.name.strip(), created_by=user)
+    return {"team_id": made["tenant"], "name": made["display_name"], "role": "owner", "created_by": user}
 
 
-def _cmd_teams_add_member(args: argparse.Namespace) -> int:
-    team = _validate_team_id(args.team)
-    user = _validate_local_identity(args.user, field="user")
-    if args.local:
-        created_by = _validate_local_identity(args.created_by, field="created_by")
-        with _local_store() as conn:
-            try:
-                result = teams.add_member(
-                    conn,
-                    team=team,
-                    user_id=user,
-                    role=args.role,
-                    created_by=created_by,
-                )
-            except teams.UserNotFoundError:
-                print("error: account not found", file=sys.stderr)
-                return 1
-            except _TEAM_DOMAIN_ERRORS as exc:
-                _raise_team_error(exc)
-        role = result["role"]
-    else:
-        base, access_token = remote._remote_team_admin_context(
-            args, "teams add-member", actor_fields=("created_by",)
-        )
-        result = remote._http_post(
-            f"{base}/teams/{team}/members",
-            {"user_id": user, "role": args.role},
-            bearer=access_token,
-        )
-        role = result["role"]
-    if args.json:
-        _print_json(
-            {
-                "team": result.get("team", result.get("tenant")),
-                "user_id": result["user_id"],
-                "role": result["role"],
-            }
-        )
-    else:
-        print(f"Added {user} to {team} as {role}.")
-    return 0
+def _teams_list(a: Any, ctx: Ctx) -> dict:
+    """Every live team (operator view, so a cron loop can cover all teams)."""
+    with _local_store() as conn:
+        rows = teams.list_teams(conn)
+    return {"teams": [{"team_id": r["tenant"], "name": r["display_name"], "members": r["member_count"],
+                       "created_by": r["created_by"], "created_at": r["created_at"]} for r in rows],
+            "next_cursor": None}
 
 
-def _cmd_teams_remove_member(args: argparse.Namespace) -> int:
-    team = _validate_team_id(args.team)
-    user = _validate_local_identity(args.user, field="user")
-    if args.local:
-        removed_by = _validate_local_identity(args.removed_by, field="removed_by")
-        with _local_store() as conn:
-            try:
-                teams.remove_member(conn, team=team, user_id=user, actor=removed_by)
-            except _TEAM_DOMAIN_ERRORS as exc:
-                _raise_team_error(exc)
-    else:
-        base, access_token = remote._remote_team_admin_context(
-            args, "teams remove-member", actor_fields=("removed_by",)
-        )
-        remote._http_delete(f"{base}/teams/{team}/members/{user}", bearer=access_token)
-    if args.json:
-        _print_json({"tenant": team, "removed": user})
-    else:
-        print(f"Removed {user} from {team}.")
-    return 0
+def _members_list(a: Any, ctx: Ctx) -> dict:
+    with _local_store() as conn:
+        rows = teams.list_members(conn, _validate_team_id(a.team_id))
+    return {"members": [{"user_id": r["user_id"], "role": r["role"], "added_at": r["created_at"]} for r in rows],
+            "next_cursor": None}
 
 
-def _cmd_teams_retention_set(args: argparse.Namespace) -> int:
-    team = _validate_team_id(args.team)
-    if args.local:
-        by = _validate_local_identity(args.by, field="by")
-        with _local_store() as conn:
-            # Owner and input failures propagate as structured envelopes; the
-            # context manager commits only after a successful policy upsert.
-            policy = retention.set_team_retention(
-                conn, team=team, days=args.days, actor=by, document_days=args.document_days
-            )
-    else:
-        base, access_token = remote._remote_team_admin_context(args, "teams retention set")
-        body = {"days": args.days}
-        if args.document_days is not None:
-            body["document_days"] = args.document_days
-        policy = remote._http_post(f"{base}/teams/{team}/retention", body, bearer=access_token)
-    if args.json:
-        _print_json(policy)
-    else:
-        print(
-            f"Set retention for team {policy['team']}: "
-            f"{policy['retention_days']} days (set_by {policy['set_by']})."
-        )
-        print(
-            f"Memories older than {policy['retention_days']} days purge on "
-            "`am teams retention enforce`."
-        )
-    return 0
+def _members_add(a: Any, ctx: Ctx) -> dict:
+    by, user = _validate_local_identity(ctx.as_user), _validate_local_identity(a.user, field="user")
+    with _local_store() as conn:
+        made = teams.add_member(conn, team=_validate_team_id(a.team_id), user_id=user, role=a.role, created_by=by)
+    return {"user_id": made["user_id"], "role": made["role"]}
 
 
-def _cmd_teams_retention_enforce(args: argparse.Namespace) -> int:
-    team = _validate_team_id(args.team)
-    if args.local:
-        by = _validate_local_identity(args.by, field="by")
-        with _local_engine() as engine:
-            index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
-            summary = retention.enforce_team_retention(
-                engine, index, team=team, actor=by, dry_run=False
-            )
-    else:
-        base, access_token = remote._remote_team_admin_context(args, "teams retention enforce")
-        summary = remote._http_post(
-            f"{base}/teams/{team}/retention/enforce", {}, bearer=access_token
-        )
-    if args.json:
-        _print_json(summary)
-    else:
-        print(
-            f"Enforced retention for team {team} "
-            f"({summary['retention_days']} days): purged {summary['purged']}, "
-            f"index_failures {summary['index_failures']} "
-            f"in {summary['batches']} batch(es); "
-            f"corpus purged {summary['corpus_purged']}, "
-            f"corpus_failures {summary['corpus_failures']}; "
-            f"documents {summary.get('documents', 0)}, "
-            f"annotations purged {summary.get('annotations_purged', 0)}."
-        )
-        if summary["index_noop"]:
-            # Honest degradation, mirroring the forget verb's index purge:
-            # never a silent all-good when the derived index was not purged.
-            print(
-                "warning: ragflow_not_configured: set RAGFLOW_API_KEY so "
-                "the derived RAGFlow semantic index copy is purged too "
-                "(expired store rows are kept and retried on the next run) "
-                "and expired team corpus documents are purged with it"
-            )
-    return 0
+def _members_remove(a: Any, ctx: Ctx) -> dict:
+    by = _validate_local_identity(ctx.as_user)
+    with _local_store() as conn:
+        teams.remove_member(conn, team=_validate_team_id(a.team_id), user_id=a.user_id, actor=by)
+    return {"ok": True}
+
+
+def _retention_set(a: Any, ctx: Ctx) -> dict:
+    by = _validate_local_identity(ctx.as_user)
+    with _local_store() as conn:
+        policy = retention.set_team_retention(conn, team=_validate_team_id(a.team_id), days=a.days, actor=by,
+                                              document_days=a.document_days)
+    return {"team_id": policy["team"], "retention_days": policy["retention_days"],
+            "document_retention_days": policy["document_retention_days"]}
+
+
+def _retention_run(a: Any, ctx: Ctx) -> dict:
+    by, team = _validate_local_identity(ctx.as_user), _validate_team_id(a.team_id)
+    with _local_engine() as engine:
+        index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
+        summary = retention.enforce_team_retention(engine, index, team=team, actor=by, dry_run=a.dry_run)
+    return {key: summary[key] for key in RUN_KEYS}
+
+
+CONTROL: dict[str, Any] = {
+    "keys.list": _keys_list,
+    "keys.create": _keys_create,
+    "keys.revoke": _keys_revoke,
+    "keys.rotate": _keys_rotate,
+    "teams.create": _teams_create,
+    "teams.list": _teams_list,
+    "members.list": _members_list,
+    "members.add": _members_add,
+    "members.remove": _members_remove,
+    "retention.set": _retention_set,
+    "retention.run": _retention_run,
+}

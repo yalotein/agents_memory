@@ -340,7 +340,7 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
 
         assert (
             memory_cli.main(
-                ["prompts", "create", "--name", "CLI QA", "--prompt", "Use evidence.", "--json"]
+                ["prompts", "create", "CLI QA", "--prompt", "Use evidence.", "--json"]
             )
             == 0
         )

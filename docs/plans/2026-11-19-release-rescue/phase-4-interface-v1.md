@@ -1117,7 +1117,7 @@ Grammar: `am <noun> <verb> [<positionals>] [options]`. Data-plane commands come 
 
 Global flags are defined on the root parser and on a shared parent attached to every leaf with `default=argparse.SUPPRESS`, so they work before or after the verb. A group without a verb prints its help and exits 0. Exit codes: 0 OK; the catalog `exit` for any error envelope; argparse usage errors 2; `KeyboardInterrupt` 130. `--json` prints the tool result or v1 body with `ensure_ascii=False` on stdout, and the error envelope on stderr. `--version` prints `am <importlib.metadata.version("agents-memory")> (<git rev-parse --short HEAD, or "unknown">)`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # extensions/memory/test_cli.py
@@ -1181,15 +1181,15 @@ def test_docs_am_lines_parse():
         build_parser().parse_args(rewrite_legacy(shlex.split(line)[1:])[0])   # raises SystemExit on drift
 ```
 
-- [ ] **Step 2: Run it to verify it fails.** `$PY extensions/memory/test_cli.py extensions/memory/test_cli_data.py tests/test_surface_parity.py` → `ImportError: cannot import name 'build_parser'`.
-- [ ] **Step 3: Implement** the tree, dispatch and launcher edits. Keep the local-mode handlers' validation (`_IDENTITY_RE`, `0e8de3a` cli.py:93-94). Old tests that pinned repo-direct internals are deleted; their behaviors are covered by the round trips above.
-- [ ] **Step 4: Run to verify it passes.** `$PY extensions/memory/test_cli*.py tests/test_surface_parity.py extensions/memory/test_server*.py` → 0 failed; `wc -l extensions/memory/cli/*.py extensions/memory/test_cli*.py` → each 500 or fewer.
-- [ ] **Step 5: Live check.**
+- [x] **Step 2: Run it to verify it fails.** `$PY extensions/memory/test_cli.py extensions/memory/test_cli_data.py tests/test_surface_parity.py` → `ImportError: cannot import name 'build_parser'`.
+- [x] **Step 3: Implement** the tree, dispatch and launcher edits. Keep the local-mode handlers' validation (`_IDENTITY_RE`, `0e8de3a` cli.py:93-94). Old tests that pinned repo-direct internals are deleted; their behaviors are covered by the round trips above.
+- [x] **Step 4: Run to verify it passes.** `$PY extensions/memory/test_cli*.py tests/test_surface_parity.py extensions/memory/test_server*.py` → 0 failed; `wc -l extensions/memory/cli/*.py extensions/memory/test_cli*.py` → each 500 or fewer.
+- [x] **Step 5: Live check.**
   - `.venv/bin/am teams; echo $?` → help, `0`.
   - `.venv/bin/am --json workspaces list --profile default` with `AGENTS_MEMORY_API_KEY=$AM_KEY` → JSON with `workspaces`.
   - `AGENTS_MEMORY_API_KEY=$AM_KEY .venv/bin/am --workspace <team-id> documents search coupling; echo $?` → `0`.
   - `.venv/bin/am investigations 2>&1 >/dev/null | head -1` → the deprecation line.
-- [ ] **Step 6: Commit.** `git add -A extensions/memory/cli extensions/memory/__main__.py extensions/memory/test_cli.py extensions/memory/test_cli_data.py extensions/memory/test_cli_admin.py tests/test_surface_parity.py extensions/claude-code-skills/memory/memory_client.py scripts/ci/smoke_live_stdio.py README.md README_zh.md docs/RUNBOOK_ANALYST_DOGFOOD.md docs/usage && git commit -m "feat(cli): am noun-verb tree generated from the verb registry; global flags and catalog exit codes"`
+- [x] **Step 6: Commit.** `git add -A extensions/memory/cli extensions/memory/__main__.py extensions/memory/test_cli.py extensions/memory/test_cli_data.py extensions/memory/test_cli_admin.py tests/test_surface_parity.py extensions/claude-code-skills/memory/memory_client.py scripts/ci/smoke_live_stdio.py README.md README_zh.md docs/RUNBOOK_ANALYST_DOGFOOD.md docs/usage && git commit -m "feat(cli): am noun-verb tree generated from the verb registry; global flags and catalog exit codes"`
 
 ### Task P4-9: CLI credential chain, profiles, login without printing secrets
 

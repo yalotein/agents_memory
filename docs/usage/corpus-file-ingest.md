@@ -6,7 +6,7 @@ verbs. Decision (option (b),
 [`../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md`](../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md)):
 keep upstream's 3-tool server untouched and add a thin local layer over RAGFlow's
 `/api/v1/datasets/{id}/documents` REST surface on the platform's **own** MCP server
-(`extensions/memory/server.py`, served by `python -m extensions.memory` over stdio; the
+(`extensions/memory/server.py`, served by `am mcp serve` (`python -m extensions.memory mcp serve`) over stdio; the
 corpus tools register from `extensions/memory/server_tools_documents.py`).
 
 These tools live next to the memory verbs — they are **not** part of the vendored RAGFlow
@@ -121,7 +121,7 @@ Once the embedding-bind fix (stream A of the umbrella plan) is green, the live r
 1. `source scripts/secrets.sh` and export a working `RAGFLOW_API_KEY`. No corpus
    dataset env var is needed — each identity's dataset is resolved (and created
    on first use) as `<RAGFLOW_DATASET_PREFIX>::<tenant>` server-side.
-2. Start the server: `python -m extensions.memory` (stdio MCP), with
+2. Start the server: `am mcp serve` (stdio MCP), with
    `AGENTS_MEMORY_DSN` set.
 3. `corpus_upload` the fixture `what_is_agents_memory.md` (as `content`, utf-8) → expect a
    document with `run: "UNSTART"` and `dataset_id` equal to the caller's bound tenant dataset.

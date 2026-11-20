@@ -1,0 +1,119 @@
+"""``am`` control plane and RPC data plane against the real app (P4-8).
+
+``remote.http_client`` is the test seam: it returns ``TestClient(create_app())``
+over the QA Postgres, so every command runs the real ``/am/v1`` routes with a
+native account's personal key from ``AGENTS_MEMORY_API_KEY``.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from extensions.custom_services.langchain_agent import _teams_api_support
+from extensions.custom_services.langchain_agent._teams_api_support import requires_db
+from extensions.memory import keymint
+from extensions.memory.cli import main, remote
+
+engine = _teams_api_support.engine
+v1_app = _teams_api_support.v1_app
+world = _teams_api_support.world
+
+
+@pytest.fixture
+def cli_as(world, v1_app, tmp_path, monkeypatch):
+    """Point the CLI at the app and return ``login(label) -> account`` that sets the env key."""
+    for name in ("AM_PROFILE", "AM_WORKSPACE", "AM_LANG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))
+    client = TestClient(v1_app)
+    monkeypatch.setattr(remote, "http_client", lambda: client)
+
+    def login(label: str):
+        acct = world.account(label)
+        with world.engine.begin() as conn:
+            key, _ = keymint.mint_key(conn, sub=acct.user_id, tenant=acct.user_id, user=acct.user_id)
+        monkeypatch.setenv("AGENTS_MEMORY_API_KEY", key)
+        return acct
+
+    return login
+
+
+def _json(capsys, argv: list[str]) -> dict:
+    capsys.readouterr()  # drop output of earlier commands
+    assert main(["--json", *argv]) == 0, capsys.readouterr().err
+    return json.loads(capsys.readouterr().out)
+
+
+@requires_db
+def test_team_lifecycle_over_v1(cli_as, world, capsys):
+    other = world.account("cli-member")
+    me = cli_as("cli-owner")
+    assert _json(capsys, ["auth", "whoami"])["user_id"] == me.user_id
+    team = _json(capsys, ["teams", "create", "CLI Team"])["team_id"]
+    world.teams.append(team)
+    assert [t["team_id"] for t in _json(capsys, ["teams", "list"])["teams"]] == [team]
+    assert _json(capsys, ["teams", "show", team])["role"] == "owner"
+    assert _json(capsys, ["teams", "members", "add", team, other.email])["user_id"] == other.user_id
+    assert {m["user_id"] for m in _json(capsys, ["teams", "members", "list", team])["members"]} == {
+        me.user_id, other.user_id}
+    assert _json(capsys, ["teams", "members", "role", team, other.user_id, "owner"])["role"] == "owner"
+    assert _json(capsys, ["teams", "retention", "set", team, "30", "--document-days", "7"]) == {
+        "team_id": team, "retention_days": 30, "document_retention_days": 7}
+    assert _json(capsys, ["teams", "retention", "show", team])["retention_days"] == 30
+    assert _json(capsys, ["teams", "retention", "run", team, "--dry-run"])["dry_run"] is True
+    assert _json(capsys, ["--yes", "teams", "members", "remove", team, other.user_id]) == {"ok": True}
+    assert main(["--yes", "teams", "leave", team]) == 7               # LAST_OWNER
+    assert "[LAST_OWNER]" in capsys.readouterr().err
+    assert main(["--yes", "teams", "delete", team]) == 0
+    assert main(["teams", "show", team]) == 6                         # archived: WORKSPACE_NOT_AVAILABLE
+
+
+@requires_db
+def test_invites_over_v1(cli_as, world, capsys):
+    invitee = world.account("cli-invitee")
+    cli_as("cli-inviter")
+    team = _json(capsys, ["teams", "create", "Invite Team"])["team_id"]
+    world.teams.append(team)
+    invite = _json(capsys, ["teams", "invites", "create", team, invitee.user_id])
+    assert invite["user_id"] == invitee.user_id and invite["role"] == "member"
+    assert [i["invite_id"] for i in _json(capsys, ["teams", "invites", "list", team])["invites"]] == [
+        invite["invite_id"]]
+    assert main(["teams", "invites", "revoke", team, invite["invite_id"]]) == 0
+
+
+@requires_db
+def test_keys_and_workspaces_over_v1(cli_as, world, capsys):
+    me = cli_as("cli-keys")
+    made = _json(capsys, ["keys", "create", "--label", "p4-8"])
+    assert made["api_key"].startswith("sk_am_") and made["label"] == "p4-8"
+    rotated = _json(capsys, ["keys", "rotate", made["key_id"]])
+    listed = {k["key_id"] for k in _json(capsys, ["keys", "list"])["keys"]}
+    assert rotated["key_id"] in listed and made["key_id"] not in listed
+    assert _json(capsys, ["--yes", "keys", "revoke", rotated["key_id"]]) == {"revoked": [rotated["key_id"]]}
+    spaces = _json(capsys, ["workspaces", "list"])["workspaces"]
+    assert [w["workspace_id"] for w in spaces if w["kind"] == "personal"] == [me.user_id]
+    assert main(["workspaces", "use", "team_" + "f" * 32]) == 6
+
+
+@requires_db
+def test_data_plane_rpc_round_trip(cli_as, capsys):
+    me = cli_as("cli-rpc")
+    inv = _json(capsys, ["investigations", "start", "--title", "RPC"])["investigation_id"]
+    assert _json(capsys, ["ruled-out", "add", inv, "--direction", "prior art X", "--reason", "too late"])
+    rows = _json(capsys, ["ruled-out", "list", inv])["ruled_out"]
+    assert [r["direction"] for r in rows] == ["prior art X"]
+    listed = _json(capsys, ["--workspace", "personal", "investigations", "list"])
+    assert listed["workspace_id"] == me.user_id and inv in {i["id"] for i in listed["investigations"]}
+    assert main(["investigations", "recall", "not-a-uuid"]) == 3
+    assert "[VALIDATION_ERROR]" in capsys.readouterr().err
+
+
+@requires_db
+def test_unknown_key_is_exit5(cli_as, monkeypatch, capsys):
+    cli_as("cli-bad")
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "sk_am_not_a_real_key")
+    assert main(["teams", "list"]) == 5
+    assert "[UNAUTHORIZED]" in capsys.readouterr().err

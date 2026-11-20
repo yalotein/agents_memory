@@ -8,7 +8,8 @@ documented procedure, not a feature. Prerequisites: `secrets.env` is populated
 ## Scheduled retention enforcement
 
 Retention windows are set per team by a team owner
-(`am teams retention set <team-id> --days <days> [--document-days <days>] --by <owner> --local`). **Enforcement is manual/scheduled** — the
+(`am teams retention set <team-id> <days> [--document-days <days>]`; on the host,
+`am --profile local --as <owner> teams retention set <team-id> <days>`). **Enforcement is manual/scheduled** — the
 platform deliberately ships no in-process scheduler (pilot ruling; revisit if multi-operator
 scheduling becomes a requirement). Run enforcement daily from cron or a systemd timer, once
 per team:
@@ -16,8 +17,8 @@ per team:
 ```cron
 # /etc/cron.d/agents-memory-retention — purge expired memories + team corpus docs, daily 03:17
 17 3 * * * root cd /opt/agents_memory && set -a && . secrets.env && set +a && \
-  .venv/bin/python -m extensions.memory.cli teams retention enforce <team-id> --local \
-  --by ops-retention --json >> /var/log/agents-memory-retention.log 2>&1
+  .venv/bin/am --profile local --as ops-retention --yes --json teams retention run <team-id> \
+  >> /var/log/agents-memory-retention.log 2>&1
 ```
 
 Semantics (0.1.3):
@@ -34,13 +35,13 @@ Semantics (0.1.3):
 - The summary reports `memories`, `documents` and `annotations_purged` (matches) next to the
   deletion counters `purged`, `corpus_purged`, `index_failures` and `corpus_failures`.
 
-Bounded committing batches; **idempotent — safe to rerun**. The `--by` value is recorded as
+Bounded committing batches; **idempotent — safe to rerun**. The `--as` user is recorded as
 the actor in the run's audit summary. Teams with no policy are a no-op, so the job is safe
 even before every team sets a window. To cover all teams, loop the team ids
-(`am teams list --local --json`). The library entry point
+(`am --profile local --json teams list`; local mode lists every live team). The library entry point
 `retention.enforce_team_retention` is a dry run by default (it only counts and writes
-nothing); `am teams retention enforce` and `POST /teams/{tenant}/retention/enforce` run for
-real.
+nothing); `am teams retention run <team-id>` and `POST /am/v1/teams/{team_id}/retention/runs`
+with `confirm_team_id` run for real (`--dry-run` and the HTTP default only count).
 
 Evidence that the mechanism works end-to-end:
 [`ragflow-live-tests.md#team-corpus-retention-live-gate`](ragflow-live-tests.md#team-corpus-retention-live-gate).
@@ -80,9 +81,9 @@ team both retention windows are zero, so everything goes:
 The `investigation_events` ledger survives by design (its payloads hold structure, not
 content). The summary adds `archived`, `rows_purged` and `datasets_deleted`.
 
-Preview first. Until the P4-8/P4-10 CLI lands
-(`am --profile local --as ops teams retention run <team-id> --dry-run --json`), use the library
-call, which is a dry run by default and reports would-be counts without writing anything:
+Preview first with `am --profile local --as ops teams retention run <team-id> --dry-run --json`,
+or the library call, which is a dry run by default and reports would-be counts without
+writing anything:
 
 ```bash
 .venv/bin/python - <<'PY'
@@ -95,7 +96,7 @@ print(retention.enforce_team_retention(repo._engine, RagflowIndex.from_env(bindi
 PY
 ```
 
-The real run is `am teams retention enforce <team-id> --local --by ops --json`.
+The real run is `am --profile local --as ops --yes --json teams retention run <team-id>`.
 
 ## Backup and restore
 

@@ -1,5 +1,8 @@
-"""HTTP RPC surface parity with the verb registry (no database needed)."""
+"""HTTP RPC and CLI surface parity with the verb registry (no database needed)."""
 
+import argparse
+import re
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,9 +13,10 @@ from fastapi.testclient import TestClient
 from extensions.auth.apikey import AuthError, Identity
 from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory import server as server_mod
+from extensions.memory.cli.tree import GLOBAL_DESTS, build_parser, rewrite_legacy
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.keyring import Keyring
-from extensions.memory.verbs import TOOL_ORDER, arg_specs
+from extensions.memory.verbs import TOOL_ORDER, VERBS, arg_specs
 from extensions.memory.web_api import create_tools_router
 
 ROOT = Path(__file__).parents[1]
@@ -67,3 +71,48 @@ def test_every_verb_has_an_rpc_route(rpc_client):
 def test_workbench_is_absent_by_design():
     js = "".join(p.read_text() for p in (ROOT / "extensions/memory/web").rglob("*.js"))
     assert "renderOperation" not in js and "const groups" not in js
+
+
+# --- CLI half (P4-8) --------------------------------------------------------
+
+def _leaf_parsers(parser, path=()):
+    """``{"noun verb": leaf parser}`` for every command of the ``am`` tree."""
+    sub = next((a for a in parser._actions if isinstance(a, argparse._SubParsersAction)), None)
+    if sub is None:
+        return {" ".join(path): parser}
+    leaves = {}
+    for word, child in sub.choices.items():
+        leaves.update(_leaf_parsers(child, (*path, word)))
+    return leaves
+
+
+def _dests(parser):
+    return {a.dest for a in parser._actions if not isinstance(a, argparse._HelpAction)}
+
+
+def _am_lines(*roots):
+    """Every ``am …`` command in fenced lines and inline code of the given docs."""
+    for root in roots:
+        for path in [root] if root.is_file() else sorted(root.rglob("*.md")):
+            text = path.read_text()
+            spans = re.findall(r"`(am [^`\n]+)`", text)
+            spans += [line.strip() for line in text.splitlines() if line.strip().startswith("am ")]
+            for span in spans:
+                span = re.sub(r"<[^>]+>", "1", span.split(" #")[0]).replace("[", "").replace("]", "")
+                yield path, span
+
+
+def test_every_verb_has_a_cli_command_with_matching_flags():
+    leaves = _leaf_parsers(build_parser())
+    for v in VERBS:
+        assert v.cli_path in leaves, v.id
+        if v.mcp:
+            assert _dests(leaves[v.cli_path]) - GLOBAL_DESTS == {a.name for a in arg_specs(v.mcp)} - {"workspace_id"}, v.id
+
+
+def test_docs_am_lines_parse():
+    for path, line in _am_lines(ROOT / "docs/usage", ROOT / "README.md", ROOT / "README_zh.md"):
+        try:
+            build_parser().parse_args(rewrite_legacy(shlex.split(line)[1:])[0])   # raises SystemExit on drift
+        except SystemExit as exc:
+            assert exc.code == 0, f"{path.name}: {line}"   # --help exits 0
