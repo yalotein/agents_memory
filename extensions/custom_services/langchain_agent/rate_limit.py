@@ -24,6 +24,9 @@ API 限流和熔断机制
 
 import ipaddress
 import logging
+import re
+import socket
+import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
@@ -76,26 +79,59 @@ def _limited(request: Request, details: dict, headers: dict[str, str]) -> Respon
     return response
 
 
+# Unset or blank AGENT_TRUSTED_PROXIES trusts only loopback (the native gateway); compose passes "gateway".
+DEFAULT_TRUSTED_PROXIES = ("127.0.0.1", "::1")
+_HOSTNAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
+_HOST_TTL_S = 30.0
+_host_cache: dict[str, tuple[float, frozenset]] = {}
+
+
+def _trusted_proxies_env() -> tuple[str, ...]:
+    return _env_str_list("AGENT_TRUSTED_PROXIES") or DEFAULT_TRUSTED_PROXIES
+
+
 def _proxy_nets(entries) -> list:
-    """可信代理名单解析为 ipaddress 网络对象；无法解析的条目记警告后跳过"""
-    nets = []
+    """可信代理名单解析为 ipaddress 网络对象；主机名（如 compose 的 ``gateway``）保留为字符串，
+    比对时解析；无法解析的条目记警告后跳过"""
+    nets: list = []
     for entry in entries:
         try:
             nets.append(ipaddress.ip_network(entry, strict=False))
         except ValueError:
-            logger.warning("Ignoring unparsable trusted proxy entry: %r", entry)
+            if _HOSTNAME_RE.fullmatch(entry):
+                nets.append(entry)
+            else:
+                logger.warning("Ignoring unparsable trusted proxy entry: %r", entry)
     return nets
+
+
+def _host_addresses(host: str) -> frozenset:
+    """A hostname's current addresses, cached 30 s (a recreated container gets a new address).
+
+    shortcut: blocking getaddrinfo at most once per host per 30 s; move off the loop if DNS gets slow.
+    """
+    now = time.monotonic()
+    hit = _host_cache.get(host)
+    if hit and now - hit[0] < _HOST_TTL_S:
+        return hit[1]
+    try:
+        infos = socket.getaddrinfo(host, None)
+        addresses = frozenset(ipaddress.ip_address(info[4][0].split("%")[0]) for info in infos)
+    except (OSError, ValueError):
+        addresses = frozenset()
+    _host_cache[host] = (now, addresses)
+    return addresses
 
 
 def client_ip(request: Request, trusted_nets: list | None = None) -> str:
     """获取客户端 IP
 
     仅当直连对端（transport peer）位于可信代理名单内时才采信
-    ``X-Forwarded-For`` / ``X-Real-IP``；名单为空（默认）时一律使用
+    ``X-Forwarded-For`` / ``X-Real-IP``，否则一律使用
     传输层对端 IP，防止客户端伪造代理头绕过限流。``trusted_nets`` 缺省时
     读取 ``AGENT_TRUSTED_PROXIES``（路由按 IP 计数邮件请求时使用）。
     """
-    nets = _proxy_nets(_env_str_list("AGENT_TRUSTED_PROXIES")) if trusted_nets is None else trusted_nets
+    nets = _proxy_nets(_trusted_proxies_env()) if trusted_nets is None else trusted_nets
     peer = request.client.host if request.client else None
 
     if peer is not None and _is_trusted(peer, nets):
@@ -119,7 +155,7 @@ def _is_trusted(host: str, nets: list) -> bool:
         addr = ipaddress.ip_address(host)
     except ValueError:
         return False
-    return any(addr in net for net in nets)
+    return any(addr in (_host_addresses(net) if isinstance(net, str) else net) for net in nets)
 
 
 @dataclass
@@ -146,10 +182,8 @@ class MiddlewareConfig:
 
     # 可信代理名单（IP 或 CIDR，逗号分隔，经 AGENT_TRUSTED_PROXIES 配置）：
     # 仅当直连对端（request.client.host）位于名单内时才采信 X-Forwarded-For /
-    # X-Real-IP。默认为空 = 不信任任何代理头，直接使用传输层对端 IP。
-    trusted_proxies: tuple[str, ...] = field(
-        default_factory=lambda: _env_str_list("AGENT_TRUSTED_PROXIES")
-    )
+    # X-Real-IP。未设置或为空时仅信任回环地址（本机网关）；compose 传入 ``gateway``。
+    trusted_proxies: tuple[str, ...] = field(default_factory=_trusted_proxies_env)
 
 
 class RateLimitMiddleware:

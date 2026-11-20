@@ -101,3 +101,11 @@ def test_forwards_use_stream_pool_and_policy_calls_short_pool(entered):
     assert ("ragflow.test", 180) in timeouts and ("platform.test", 10) in timeouts
     st = entered.client.app.state
     assert st.client._transport is not st.stream_client._transport
+
+
+def test_platform_calls_carry_the_browser_address_not_a_spoofed_one(entered):
+    n = len(entered.platform_calls)
+    entered.client.get("/am/v1/me", headers={"X-Forwarded-For": "203.0.113.66"})
+    entered.client.get("/api/v1/datasets/ds-a/documents")  # short-pool membership check
+    sent = entered.platform_calls[n:]
+    assert sent and {r.headers.get("x-forwarded-for") for r in sent} == {"testclient"}

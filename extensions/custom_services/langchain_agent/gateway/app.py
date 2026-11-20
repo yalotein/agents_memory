@@ -28,8 +28,10 @@ from .proxy import (
     HOP_HEADERS,
     LANGUAGE_COOKIE,
     WORKBENCH_HEADER,
+    ClientAddress,
     _ragflow_language_code,
     forward,
+    forward_client_address,
     log_session,
     logged_dispatch,
     may_inject_identity,
@@ -130,7 +132,8 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             # Short pool for membership/directory/ownership/platform calls; long pool for forwarded streams.
             limits = httpx.Limits(max_connections=200, max_keepalive_connections=50)
             app.state.client, app.state.stream_client = [await stack.enter_async_context(httpx.AsyncClient(
-                timeout=httpx.Timeout(read_s, connect=5), limits=limits, follow_redirects=False)) for read_s in (10, 180)]
+                timeout=httpx.Timeout(read_s, connect=5), limits=limits, follow_redirects=False,
+                event_hooks={"request": [forward_client_address]})) for read_s in (10, 180)]
             store = session_store if session_store is not None else PgSessionStore.from_env()
             app.state.sessions = store
             app.state.dataset_document_cache = {}
@@ -145,6 +148,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
                     store.dispose()
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(ClientAddress)
     state = app.state
     state.platform = os.environ.get("AM_PLATFORM_URL", "http://127.0.0.1:18080").rstrip("/")
     state.ragflow = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")

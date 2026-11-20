@@ -8,6 +8,7 @@ import logging
 import re
 import sys
 from collections.abc import Awaitable, Callable, Mapping
+from contextvars import ContextVar
 from typing import Literal
 
 import httpx
@@ -61,6 +62,34 @@ def may_inject_identity(method: str, url_path: str, headers: Mapping[str, str]) 
     set a custom header, so it never acts as the user."""
     return (headers.get(WORKBENCH_HEADER) == "1" and "authorization" not in headers
             and IDENTITY_PATH_RE.fullmatch(url_path) is not None)
+
+
+# The browser's transport address, sent upstream as X-Forwarded-For so the platform keys its
+# per-IP rate limit per user (it trusts the header only from AGENT_TRUSTED_PROXIES).
+# shortcut: the gateway is the edge; behind a TLS proxy every user shares that proxy's address.
+CLIENT_ADDRESS: ContextVar[str | None] = ContextVar("am_client_address", default=None)
+
+
+class ClientAddress:
+    """ASGI middleware: record the request's transport peer for ``forward_client_address``."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        token = CLIENT_ADDRESS.set((scope.get("client") or (None,))[0] if scope["type"] == "http" else None)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            CLIENT_ADDRESS.reset(token)
+
+
+async def forward_client_address(outgoing: httpx.Request) -> None:
+    """httpx request hook: replace any caller-sent X-Forwarded-For with the recorded peer."""
+    address = CLIENT_ADDRESS.get()
+    outgoing.headers.pop("x-forwarded-for", None)
+    if address:
+        outgoing.headers["x-forwarded-for"] = address
 
 
 def _ragflow_language_code(language: str | None) -> str | None:

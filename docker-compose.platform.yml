@@ -71,6 +71,8 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       AM_PUBLIC_URL: ${AM_PUBLIC_URL:-http://127.0.0.1:18081}
+      # Per-browser rate limits: trust X-Forwarded-For only from the gateway service.
+      AGENT_TRUSTED_PROXIES: ${AGENT_TRUSTED_PROXIES:-gateway}
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:

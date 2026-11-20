@@ -233,9 +233,11 @@ limit by spoofing a proxy header.
   to a comma-separated list of IPs/CIDRs you control — e.g. `127.0.0.1,10.0.0.0/8`
   for a loopback nginx. A plain IP means /32 (/128); whitespace is trimmed;
   unparsable entries are skipped with a logged warning.
-- The shipped default is **empty** = trust no proxy headers, always key off the
-  transport peer. That is the safe setting for direct or loopback exposure;
-  leave it empty unless the app really sits behind your own proxy.
+- Unset or empty trusts **loopback only** (`127.0.0.1`, `::1`): the native Workbench
+  gateway on the same host sets `X-Forwarded-For` to each browser's address, so
+  users get separate budgets. The compose `platform` service defaults to
+  `gateway` (a hostname, resolved and cached 30 s). Any other peer's proxy headers
+  are ignored. A value replaces the default, so keep `127.0.0.1` or `gateway` in it.
 - The list is read once when the middleware is constructed, and limiter state
   stays per-process regardless (see
   [`../architecture/agent-services.md`](../architecture/agent-services.md)).
