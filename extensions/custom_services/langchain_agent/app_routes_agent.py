@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field
 
 from extensions.auth import apikey as sk_auth
-from extensions.memory import prompt_templates
+from extensions.memory import prompt_templates, rls
 from extensions.memory.errors import MemoryError as MemoryDomainError
 from extensions.memory.errors import MemoryErrorCode
 
@@ -76,7 +76,7 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
 
         prompt_text = None
         if body.prompt_template_id:
-            with engine().connect() as conn:
+            with rls.connect(engine(), tenant=identity.tenant, user=identity.user) as conn:
                 template = prompt_templates.get_template(conn, identity, body.prompt_template_id)
             if os.environ.get("AGENTS_MEMORY_AGENT_MODE", "memory") != "llm":
                 # Contract section 7: prompt templates outside model-backed mode are a CONFLICT.

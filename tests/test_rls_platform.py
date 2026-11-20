@@ -1,0 +1,197 @@
+"""Platform, CLI and gateway connection paths under row-level security (P12-4).
+
+Real QA Postgres. RLS is switched on for the module (before 0019; after it nothing changes) and
+every seed is committed through the owner engine, which bypasses the policies. The app runs as
+``am_app``, so a route that opens a connection without a checked context sees nothing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+
+import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
+
+from extensions.custom_services.langchain_agent import _teams_api_support
+from extensions.custom_services.langchain_agent._teams_api_support import World
+from extensions.custom_services.langchain_agent.gateway.tenant_tokens import TenantTokens
+from extensions.memory import keymint
+from extensions.memory import scope_datasets as sd
+from extensions.memory._repo_test_support import _OWNER_URL, requires_db, set_rls_tables
+from extensions.memory.cli import main
+from extensions.memory.errors import MemoryError, MemoryErrorCode
+from extensions.memory.ragflow_tenants import tenant_email
+from extensions.memory.token_vault import TokenVault
+
+pytestmark = requires_db
+engine = _teams_api_support.engine  # am_app: what the platform itself connects as
+v1_app = _teams_api_support.v1_app
+VAULT = TokenVault({"k1": b"k" * 32}, "k1")
+MCP_HDR = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
+
+
+@pytest.fixture(scope="module")
+def owner_engine():
+    eng = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory",
+                                                     "connect_timeout": 5})
+    yield eng
+    eng.dispose()
+
+
+@pytest.fixture(scope="module")
+def rls_on(owner_engine):  # before 0019 it switches RLS on for the module; after 0019 it changes nothing
+    with owner_engine.begin() as c:
+        already = c.execute(sa.text(
+            "SELECT relrowsecurity FROM pg_class WHERE oid = 'agents_memory.memories'::regclass")).scalar()
+        if not already:
+            set_rls_tables(c, enabled=True)
+    yield
+    if not already:
+        with owner_engine.begin() as c:
+            set_rls_tables(c, enabled=False)
+
+
+@pytest.fixture
+def world(v1_app, owner_engine):
+    made = World(v1_app, owner_engine)
+    yield made
+    with owner_engine.begin() as conn:
+        for table, col in (("scope_datasets", "workspace_id"), ("ragflow_tenants", "scope_id"),
+                           ("memories", "tenant"), ("investigation_events", "tenant")):
+            conn.execute(sa.text(f"DELETE FROM agents_memory.{table} WHERE {col} = ANY(:w)"),
+                         {"w": made.teams + made.users})
+    made.cleanup()
+
+
+def _key(world, acct, tenant=None) -> str:
+    with world.engine.begin() as conn:
+        key, _ = keymint.mint_key(conn, sub=acct.user_id, tenant=tenant or acct.user_id, user=acct.user_id,
+                                  tenant_origin="team" if tenant else "provisioned")
+    return key
+
+
+@pytest.fixture
+def personas(world):
+    """A owns T (with a default dataset), B is unrelated, C is a member of T with a pinned key."""
+    a, b, c = world.account("rls-a"), world.account("rls-b"), world.account("rls-c")
+    team = world.team(a, name="RLS Team", members=(c,))
+    with world.engine.begin() as conn:
+        sd.bind_dataset(conn, team, f"ds-rls-{uuid.uuid4().hex[:12]}")
+
+    def client(acct, tenant=None):
+        return TestClient(world.app, headers={"Authorization": f"Bearer {_key(world, acct, tenant)}"})
+
+    return a, b, c, team, client
+
+
+def _call(client, tool: str, **args):
+    return client.post(f"/am/v1/tools/{tool}", json=args)
+
+
+def test_personal_routes(rls_on, personas, world):
+    a, _b, _c, team, client = personas
+    ca = client(a)
+    assert ca.get("/ready").status_code in (200, 503)  # 503 only for the RAGFlow tenancy half
+    assert ca.get("/ready").json().get("error", {}).get("details", {}).get("reason") != "schema_not_ready"
+    assert ca.get("/am/v1/me").json()["email"] == a.email
+    assert len(ca.get("/am/v1/keys").json()["keys"]) == 1
+    assert team in {t["team_id"] for t in ca.get("/am/v1/teams").json()["teams"]}
+    made = ca.post("/am/v1/teams", json={"name": "RLS Made"})
+    assert made.status_code == 201, made.text
+    world.teams.append(made.json()["team_id"])
+    assert ca.get(f"/am/v1/teams/{world.teams[-1]}").status_code == 200
+    assert ca.request("DELETE", f"/am/v1/teams/{world.teams[-1]}",
+                      json={"confirm_name": "RLS Made"}).status_code == 204
+
+
+def test_personal_remember_and_recall(rls_on, personas):
+    a, b, _c, _team, client = personas
+    ca, cb = client(a), client(b)
+    thread = f"t-{uuid.uuid4().hex[:8]}"
+    assert _call(ca, "remember", text="rls note", thread_id=thread).status_code == 200
+    got = _call(ca, "recall_memory", thread_id=thread).json()
+    assert [m["content"] for m in got["memories"]] == ["rls note"]
+    assert _call(cb, "recall_memory", thread_id=thread).json()["memories"] == []
+
+
+def test_owner_team_routes(rls_on, personas):
+    a, b, _c, team, client = personas
+    ca, cb = client(a), client(b)
+    assert ca.get(f"/am/v1/teams/{team}").status_code == 200
+    assert len(ca.get(f"/am/v1/teams/{team}/members").json()["members"]) == 2
+    put = ca.put(f"/am/v1/teams/{team}/retention", json={"retention_days": 30})
+    assert put.status_code == 200, put.text
+    assert ca.get(f"/am/v1/teams/{team}/retention").json()["retention_days"] == 30
+    invite = ca.post(f"/am/v1/teams/{team}/invites", json={"user_id": b.user_id})
+    assert invite.status_code == 201, invite.text
+    assert len(ca.get(f"/am/v1/teams/{team}/invites").json()["invites"]) == 1
+    assert [i["team_id"] for i in cb.get("/am/v1/invites").json()["invites"]] == [team]
+    accepted = cb.post(f"/am/v1/invites/{invite.json()['invite_id']}/accept")
+    assert accepted.status_code == 200, accepted.text
+    assert team in {t["team_id"] for t in cb.get("/am/v1/teams").json()["teams"]}
+    datasets = ca.get(f"/am/v1/workspaces/{team}/datasets")
+    assert datasets.status_code == 200 and [d["is_default"] for d in datasets.json()["datasets"]] == [True]
+    pinned = cb.post("/am/v1/keys", json={"workspace_id": team})
+    assert pinned.status_code == 201, pinned.text
+
+
+def test_non_member_path_team_404(rls_on, personas):
+    _a, b, _c, team, client = personas
+    r = client(b).get(f"/am/v1/teams/{team}/members")
+    assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
+
+
+def test_removed_member_pinned_key_404(rls_on, personas, owner_engine):
+    _a, _b, c, team, client = personas
+    cc = client(c, team)
+    with owner_engine.begin() as conn:
+        conn.execute(sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),
+                     {"t": team, "u": c.user_id})
+    r = cc.post("/am/v1/agent/messages", json={"message": "hi"})
+    assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
+    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "list_workspaces", "arguments": {}}}
+    r = cc.post("/am/v1/mcp/", json=call, headers=MCP_HDR)
+    assert r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
+
+
+@pytest.fixture
+def two_teams(world):
+    a = world.account("rls-cli")
+    return [world.team(a, name=f"RLS CLI {n}") for n in (1, 2)]
+
+
+def test_cli_teams_list_local_uses_owner(rls_on, two_teams, capsys, monkeypatch):
+    monkeypatch.setenv("AM_PROFILE", "local")
+    capsys.readouterr()
+    assert main(["--profile", "local", "--json", "teams", "list"]) == 0, capsys.readouterr().err
+    listed = {t["team_id"] for t in json.loads(capsys.readouterr().out)["teams"]}
+    assert set(two_teams) <= listed
+
+
+def test_gateway_tenant_read_refuses_non_member(rls_on, personas, engine, owner_engine):
+    a, _b, _c, team, _client = personas
+    with owner_engine.begin() as conn:
+        conn.execute(sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed,"
+                             " status) VALUES (:s, :e, :t, 'active')"),
+                     {"s": team, "e": tenant_email(team, b"rls-test"), "t": VAULT.seal(team, "tok-t")})
+    tokens = TenantTokens(engine, VAULT)
+    route = asyncio.run(tokens.route_for(team, a.user_id))
+    assert route.mode == "native" and route.token == "tok-t"
+    with pytest.raises(MemoryError) as refused:
+        asyncio.run(tokens.route_for(team, "u_x"))
+    assert refused.value.code == MemoryErrorCode.NOT_FOUND
+
+
+def test_cli_disable_revokes_keys_under_rls(rls_on, personas, owner_engine, capsys, monkeypatch):
+    _a, b, _c, _team, client = personas
+    client(b)  # mints B's personal key
+    monkeypatch.setenv("AM_PROFILE", "local")
+    assert main(["admin", "users", "disable", "--email", b.email, "--yes", "--json"]) == 0, capsys.readouterr().err
+    assert json.loads(capsys.readouterr().out)["keys_revoked"] == 1
+    with owner_engine.connect() as conn:
+        assert conn.execute(sa.text("SELECT count(*) FROM agents_memory.api_keys WHERE sub = :u AND status = 'active'"),
+                            {"u": b.user_id}).scalar() == 0

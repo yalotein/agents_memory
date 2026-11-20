@@ -1,6 +1,7 @@
 """Per-request workspace route: native (the workspace's own RAGFlow token) or preparing (no upstream call).
 
-One primary-key read of ``ragflow_tenants`` per request, never cached, so a status flip is seen by the
+One primary-key read of ``ragflow_tenants`` per request in the account's checked RLS context (a non-member
+is refused by the database as well as by the platform lookup), never cached, so a status flip is seen by the
 next request. Only decrypted tokens are cached, keyed by a digest of the sealed value. Tokens are never logged.
 """
 
@@ -14,6 +15,7 @@ from typing import Literal
 import sqlalchemy as sa
 from starlette.concurrency import run_in_threadpool
 
+from extensions.memory import rls
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.token_vault import TokenVault
 
@@ -40,8 +42,8 @@ class TenantTokens:
         self._vault = vault
         self._tokens: dict[str, str] = {}
 
-    def _row(self, workspace_id: str):
-        with self._engine.connect() as conn:
+    def _row(self, workspace_id: str, account_id: str):
+        with rls.connect(self._engine, tenant=workspace_id, user=account_id) as conn:
             return conn.execute(_SELECT, {"s": workspace_id}).one_or_none()
 
     def _open(self, workspace_id: str, sealed: str) -> str:
@@ -55,10 +57,10 @@ class TenantTokens:
             self._tokens[key] = token
         return token
 
-    async def route_for(self, workspace_id: str) -> WorkspaceRoute:
+    async def route_for(self, workspace_id: str, account_id: str) -> WorkspaceRoute:
         """Only an ``active`` tenant is served; every other status (legacy and rolled back included) is preparing."""
         try:
-            row = await run_in_threadpool(self._row, workspace_id)
+            row = await run_in_threadpool(self._row, workspace_id, account_id)
         except sa.exc.DBAPIError as exc:  # the type only: the message can carry the DSN
             logger.error("gateway tenant lookup failed (%s)", type(exc.orig).__name__)
             raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "tenant_lookup_failed"}) from exc

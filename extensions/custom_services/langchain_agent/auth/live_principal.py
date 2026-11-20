@@ -31,7 +31,7 @@ from fastapi import Depends, Header
 
 from extensions.auth import apikey as sk_auth
 from extensions.auth import principal as auth_principal
-from extensions.memory import accounts
+from extensions.memory import accounts, rls
 from extensions.memory.errors import MemoryError as MemoryDomainError
 from extensions.memory.errors import MemoryErrorCode
 from extensions.memory.repo import MemoryRepo
@@ -65,7 +65,7 @@ def _unauthorized(reason: str) -> MemoryDomainError:
 
 def _resolve_session(credential: str) -> tuple[auth_principal.Principal, dict]:
     # A dead or unset store propagates (STORE_UNAVAILABLE via the error handlers).
-    with engine().connect() as conn:
+    with rls.connect(engine(), tenant=None, user=None) as conn:  # accounts and auth_tokens are RLS-exempt
         who = accounts.verify_session(conn, credential)
     if who is None:
         raise _unauthorized("session")

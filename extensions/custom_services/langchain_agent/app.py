@@ -64,6 +64,7 @@ from fastapi import APIRouter, FastAPI, Query
 from extensions.memory import (
     db,
     prompt_templates,  # noqa: F401 - tests patch app.prompt_templates
+    rls,
 )
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
@@ -251,7 +252,7 @@ def create_app() -> FastAPI:
     def ready() -> dict:
         """Readiness verifies the memory schema using the runtime role."""
         try:
-            with _db_engine().connect() as conn:
+            with rls.connect(_db_engine(), tenant=None, user=None) as conn:
                 conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.api_keys WHERE false"))
                 conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.teams WHERE false"))
         except Exception as exc:

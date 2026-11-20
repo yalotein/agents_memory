@@ -409,7 +409,8 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
             return response
         workspace_session = request.state.workspace_session = await current_workspace_session(state, request)
-        route = workspace_session["route"] = await state.tenant_tokens.route_for(workspace_session["workspace_id"])
+        route = workspace_session["route"] = await state.tenant_tokens.route_for(
+            workspace_session["workspace_id"], workspace_session["account_id"])
         if route.mode == "preparing":  # no upstream call for a scope that is not on its own tenant
             return gateway_error(request, "WORKSPACE_PREPARING", headers={"Retry-After": "5"})
         result = (

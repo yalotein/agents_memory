@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, Field
 
 from extensions.auth import apikey as sk_auth
+from extensions.memory import rls
 from extensions.memory import workspace_datasets as wd
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
@@ -50,7 +51,8 @@ def create_router(*, engine, index, principal) -> APIRouter:
             raise MemoryError(code=MemoryErrorCode.PINNED_KEY_NOT_ALLOWED)
         identity = _selected(auth, workspace_id)
         if identity.tenant != identity.user:
-            with engine().connect() as conn:
+            # The selector already checked membership, so the team context is admitted.
+            with rls.connect(engine(), tenant=identity.tenant, user=identity.user) as conn:
                 require_owner(conn, identity.tenant, identity.user)
         return identity
 

@@ -11,7 +11,7 @@ import ipaddress
 from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, Field
 
-from extensions.memory import accounts, auth_links, mail
+from extensions.memory import accounts, auth_links, mail, rls
 from extensions.memory.error_catalog import pick_lang
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 
@@ -75,6 +75,11 @@ def _mail_ip(request: Request) -> str | None:
         return None
 
 
+def _no_context():
+    """Sign-in, session and link routes touch only the RLS-exempt account tables."""
+    return rls.connect(live_principal.engine(), tenant=None, user=None)
+
+
 def _request_link(request: Request, email: str, purpose: str) -> Response:
     # Checked before any connection or lookup: an unconfigured host says so for every email.
     if not mail.mail_configured():
@@ -84,7 +89,7 @@ def _request_link(request: Request, email: str, purpose: str) -> Response:
     except ValueError as exc:
         raise invalid_field("email", "invalid") from exc
     lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
-    with live_principal.engine().connect() as conn:
+    with _no_context() as conn:  # request_link commits itself
         auth_links.request_link(conn, email=email, purpose=purpose, ip=_mail_ip(request), lang=lang)
     return Response(content="{}", status_code=202, media_type="application/json")
 
@@ -111,8 +116,9 @@ def create_router(*, personal_identity) -> APIRouter:
             raise MemoryError(code=MemoryErrorCode.RATE_LIMITED, details={"retry_after": wait})
         # InvalidCredentials, AccountDisabled and a dead store render through the error handlers.
         try:
-            with live_principal.engine().begin() as conn:
+            with _no_context() as conn:
                 session = accounts.login(conn, body.email, body.password)
+                conn.commit()
         except accounts.InvalidCredentials:
             failures.record_failure(key)
             raise
@@ -127,16 +133,18 @@ def create_router(*, personal_identity) -> APIRouter:
         credential = (authorization or "").partition(" ")[2].strip()
         if not credential.startswith(accounts.SESSION_PREFIX):
             raise invalid_field("authorization", "not_a_session")
-        with live_principal.engine().begin() as conn:
+        with _no_context() as conn:
             accounts.revoke_session(conn, credential)
+            conn.commit()
         return Response(status_code=204)
 
     @router.post("/auth/password", status_code=204, openapi_extra=NONE)
     def set_password(body: SetPasswordRequest):
         """Redeem a one-time invite or reset link: set the password, activate the account."""
         try:
-            with live_principal.engine().begin() as conn:
+            with _no_context() as conn:
                 accounts.set_password_with_token(conn, body.token, body.password)
+                conn.commit()
         except accounts.AccountNotFound as exc:
             raise MemoryError(code=MemoryErrorCode.TOKEN_INVALID) from exc
         return Response(status_code=204)
@@ -149,9 +157,11 @@ def create_router(*, personal_identity) -> APIRouter:
     @router.post("/auth/magic-link/redeem", openapi_extra=NONE)
     def redeem_magic_link(body: TokenRequest) -> dict:
         """Exchange a one-time sign-in link for a session (the same body as sign-in)."""
-        with live_principal.engine().begin() as conn:
+        with _no_context() as conn:
             user_id = auth_links.consume_token(conn, token=body.token, purposes=("magic",))["user_id"]
-            return _open_session(conn, user_id)
+            session = _open_session(conn, user_id)
+            conn.commit()
+        return session
 
     @router.post("/auth/password-reset", status_code=202, openapi_extra=NONE)
     def password_reset(body: EmailRequest, request: Request):
@@ -164,13 +174,15 @@ def create_router(*, personal_identity) -> APIRouter:
 
         A weak password rolls the transaction back, so the link stays usable.
         """
-        with live_principal.engine().begin() as conn:
+        with _no_context() as conn:
             user_id = auth_links.consume_token(conn, token=body.token, purposes=("reset", "invite"))["user_id"]
             try:
                 accounts.set_password(conn, user_id, body.password)
             except accounts.AccountNotFound as exc:  # disabled since the link was sent
                 raise auth_links.LinkInvalid() from exc
-            return _open_session(conn, user_id)
+            session = _open_session(conn, user_id)
+            conn.commit()
+        return session
 
     @router.get("/me", openapi_extra=BOTH)
     def me(auth=Depends(live_principal.require_live_principal)) -> dict:
@@ -179,7 +191,7 @@ def create_router(*, personal_identity) -> APIRouter:
         kind = live_principal.key_kind(auth)
         email = claims.get("email")
         if email is None and kind is not None:
-            with live_principal.engine().connect() as conn:
+            with _no_context() as conn:
                 email = accounts.lookup(conn, [principal.user_id]).get(principal.user_id, {}).get("email")
         method = {"api_key": "key"}.get(principal.auth_method, principal.auth_method)
         return {

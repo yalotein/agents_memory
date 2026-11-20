@@ -9,7 +9,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import BaseModel, Field
 
-from extensions.memory import keymint, teams
+from extensions.memory import keymint, rls, teams
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 from .app import Page, page_params
@@ -68,7 +68,7 @@ def create_router(*, engine, personal_identity) -> APIRouter:
     ) -> dict:
         """The caller's keys, newest first (metadata only; plaintext is shown once at creation)."""
         principal, _claims = auth
-        with _db_engine().connect() as conn:
+        with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:
             rows = keymint.list_keys(conn, principal.user_id, include_revoked=include_revoked,
                                      limit=page.limit + 1, offset=page.offset)
         return page.wrap(rows, "keys")
@@ -83,13 +83,14 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         principal, _claims = auth
         user_id, team = principal.user_id, body.workspace_id
         try:
-            with _db_engine().begin() as conn:
+            with rls.connect(_db_engine(), tenant=principal.tenant_id, user=user_id) as conn:
                 if team:
                     teams.assert_membership(conn, team=team, user_id=user_id)
                 plaintext, key_id = keymint.mint_key(
                     conn, sub=user_id, tenant=team or user_id, user=user_id, label=body.label,
                     host=body.host, tenant_origin="team" if team else "provisioned",
                 )
+                conn.commit()
         except sa.exc.DBAPIError as exc:
             raise _closed_on_trigger(exc) from exc
         response.headers["Location"] = f"/am/v1/keys/{key_id}"
@@ -99,8 +100,9 @@ def create_router(*, engine, personal_identity) -> APIRouter:
     def revoke_key(key_id: str = Path(..., description="The key id."), auth=Depends(personal_identity)):
         """Revoke one of the caller's keys."""
         principal, _claims = auth
-        with _db_engine().begin() as conn:
+        with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:
             revoked = keymint.revoke_key(conn, key_id, principal.user_id)
+            conn.commit()
         if not revoked:
             raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key"})
         return Response(status_code=204)
@@ -112,8 +114,9 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         """Replace a key with a new one (same label, host and pin); the old one is revoked as ``rotated``."""
         principal, _claims = auth
         try:
-            with _db_engine().begin() as conn:
+            with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:
                 row, plaintext = keymint.rotate_key(conn, key_id=key_id, sub=principal.user_id)
+                conn.commit()
         except sa.exc.DBAPIError as exc:
             raise _closed_on_trigger(exc) from exc
         response.headers["Location"] = f"/am/v1/keys/{row['key_id']}"

@@ -40,6 +40,9 @@ class _Engine:
 
 
 class _Connection:
+    def execute(self, *_args, **_kwargs):  # rls.set_context's am_set_context call (P12-4)
+        return None
+
     def commit(self):
         return None
 

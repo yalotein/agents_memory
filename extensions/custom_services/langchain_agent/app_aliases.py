@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from extensions.auth import apikey as sk_auth
-from extensions.memory import accounts, prompt_templates
+from extensions.memory import accounts, prompt_templates, rls
 from extensions.memory.errors import invalid_field
 from extensions.memory.web_api import PRIVATE_HEADERS
 
@@ -107,6 +107,11 @@ def add_deprecation_headers(app: FastAPI) -> None:
         return response
 
 
+def _connect(principal):
+    """The credential's checked RLS context (the live principal already checked membership)."""
+    return rls.connect(live_principal.engine(), tenant=principal.tenant_id, user=principal.user_id)
+
+
 def _identity(principal) -> sk_auth.Identity:
     return sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
 
@@ -177,13 +182,13 @@ def create_alias_router(v1: dict[str, Callable]) -> APIRouter:
     @router.get("/prompt-templates", dependencies=_successor("/am/v1/tools/list_prompt_templates"))
     def list_prompt_templates(auth=Depends(live)) -> dict:
         principal, _claims = auth
-        with live_principal.engine().connect() as conn:
+        with _connect(principal) as conn:
             return prompt_templates.list_templates(conn, _identity(principal))
 
     @router.post("/prompt-templates", dependencies=_successor("/am/v1/tools/create_prompt_template"))
     def create_prompt_template(body: PromptTemplateRequest, auth=Depends(live)) -> dict:
         principal, _claims = auth
-        with live_principal.engine().connect() as conn:
+        with _connect(principal) as conn:
             result = prompt_templates.create_template(conn, _identity(principal), body.name, body.prompt)
             conn.commit()
             return result
@@ -191,7 +196,7 @@ def create_alias_router(v1: dict[str, Callable]) -> APIRouter:
     @router.put("/prompt-templates/{template_id}", dependencies=_successor("/am/v1/tools/update_prompt_template"))
     def update_prompt_template(template_id: str, body: PromptTemplateRequest, auth=Depends(live)) -> dict:
         principal, _claims = auth
-        with live_principal.engine().connect() as conn:
+        with _connect(principal) as conn:
             result = prompt_templates.update_template(
                 conn, _identity(principal), template_id, name=body.name, prompt=body.prompt
             )
@@ -201,7 +206,7 @@ def create_alias_router(v1: dict[str, Callable]) -> APIRouter:
     @router.delete("/prompt-templates/{template_id}", dependencies=_successor("/am/v1/tools/delete_prompt_template"))
     def delete_prompt_template(template_id: str, auth=Depends(live)) -> dict:
         principal, _claims = auth
-        with live_principal.engine().connect() as conn:
+        with _connect(principal) as conn:
             result = prompt_templates.delete_template(conn, _identity(principal), template_id)
             conn.commit()
             return result

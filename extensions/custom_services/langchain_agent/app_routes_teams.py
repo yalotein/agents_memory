@@ -9,6 +9,8 @@ the connection (and transaction) that performs the write; domain errors render t
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
 
 import sqlalchemy as sa
@@ -20,6 +22,7 @@ from extensions.memory import (
     auth_links,
     db,
     retention,
+    rls,
     scope_datasets,
     team_lifecycle,
     teams,
@@ -98,6 +101,16 @@ def require_owner(conn: sa.Connection, team_id: str, user_id: str) -> None:
         raise teams.OwnerRequiredError(team_id, user_id)
 
 
+@contextmanager
+def team_connect(bind: sa.Engine, team_id: str, user_id: str) -> Iterator[sa.Connection]:
+    """The team's checked RLS context, entered after the app membership check, so a non-member
+    gets ``WORKSPACE_NOT_AVAILABLE`` (not the context gate's ``NOT_FOUND``). Commit explicitly."""
+    with rls.connect(bind, tenant=None, user=user_id) as conn:
+        teams.assert_membership(conn, team=team_id, user_id=user_id)
+        rls.set_context(conn, tenant=team_id, user=user_id)
+        yield conn
+
+
 def resolve_account(conn: sa.Connection, body: AccountRef) -> tuple[str, str | None, bool]:
     """``(user_id, email, created)``; an unknown email becomes a pending account."""
     if (body.email is None) == (body.user_id is None):
@@ -138,7 +151,7 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         user_id = auth[0].user_id
         team_id = f"team_{uuid.uuid5(uuid.NAMESPACE_URL, f'{user_id}:{idempotency_key}').hex}" \
             if idempotency_key else None
-        with engine().begin() as conn:
+        with rls.connect(engine(), tenant=user_id, user=user_id) as conn:
             prior = team_id and conn.execute(
                 sa.text(f"SELECT display_name, created_by FROM {db.SCHEMA}.teams WHERE tenant = :t"), {"t": team_id}
             ).first()
@@ -150,13 +163,14 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
             else:
                 made = teams.create_team(conn, display_name=body.name, created_by=user_id, tenant=team_id)
                 team_id, name = made["tenant"], made["display_name"]
+            conn.commit()
         response.headers["Location"] = f"/am/v1/teams/{team_id}"
         return {"team_id": team_id, "name": name, "role": "owner", "created_by": user_id}
 
     @router.get("/teams", openapi_extra=PERSONAL)
     def list_teams(auth=Depends(personal_identity), page: Page = Depends(page_params)) -> dict:
         """The caller's live teams with their role."""
-        with engine().connect() as conn:
+        with rls.connect(engine(), tenant=auth[0].tenant_id, user=auth[0].user_id) as conn:
             rows = teams.list_teams_for_user(conn, auth[0].user_id)
         # shortcut: pages the caller's full team list in Python; move to SQL if users join hundreds of teams.
         rows = rows[page.offset: page.offset + page.limit + 1]
@@ -166,7 +180,7 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     @router.get("/teams/{team_id}", openapi_extra=PERSONAL)
     def get_team(team_id: str, auth=Depends(personal_identity)) -> dict:
         """One team the caller belongs to, with its dataset and retention policy."""
-        with engine().connect() as conn:
+        with team_connect(engine(), team_id, auth[0].user_id) as conn:
             row = conn.execute(
                 sa.text(
                     f"""SELECT t.display_name, t.created_at, m.role, p.retention_days, p.document_retention_days
@@ -188,9 +202,10 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     def delete_team(team_id: str, body: DeleteTeamRequest, auth=Depends(personal_identity)):
         """Archive the team now (owner); the next retention run purges its data."""
         try:
-            with engine().begin() as conn:
+            with team_connect(engine(), team_id, auth[0].user_id) as conn:
                 team_lifecycle.archive_team(conn, team_id=team_id, confirm_name=body.confirm_name,
                                             by=auth[0].user_id)
+                conn.commit()
         except ValidationError as exc:  # the only one archive_team raises: the name does not match
             raise invalid_field("confirm_name", "mismatch") from exc
         return Response(status_code=204)
@@ -198,8 +213,7 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     @router.get("/teams/{team_id}/members", openapi_extra=PERSONAL)
     def list_members(team_id: str, auth=Depends(personal_identity), page: Page = Depends(page_params)) -> dict:
         """The roster with email and account status (one accounts query per page)."""
-        with engine().connect() as conn:
-            teams.assert_membership(conn, team=team_id, user_id=auth[0].user_id)
+        with team_connect(engine(), team_id, auth[0].user_id) as conn:
             # shortcut: pages the full roster in Python; move to SQL for teams of thousands.
             rows = teams.list_members(conn, team_id)[page.offset: page.offset + page.limit + 1]
             known = accounts.lookup(conn, [r["user_id"] for r in rows])
@@ -214,7 +228,7 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     ) -> dict:
         """Add an account by email or id (owner); an unknown email gets a pending account and an invite mail."""
         owner = auth[0].user_id
-        with engine().connect() as conn:
+        with team_connect(engine(), team_id, owner) as conn:
             require_owner(conn, team_id, owner)
             user_id, email, created = resolve_account(conn, body)
             teams.add_member(conn, team=team_id, user_id=user_id, role=body.role, created_by=owner)
@@ -228,40 +242,45 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     @router.delete("/teams/{team_id}/members/me", status_code=204, openapi_extra=PERSONAL)
     def leave_team(team_id: str, auth=Depends(personal_identity)):
         """Leave the team; the last owner gets 409 ``LAST_OWNER``. Declared before ``{user_id}``."""
-        with engine().begin() as conn:
+        with team_connect(engine(), team_id, auth[0].user_id) as conn:
             team_lifecycle.leave_team(conn, team=team_id, user_id=auth[0].user_id)
+            conn.commit()
         return Response(status_code=204)
 
     @router.patch("/teams/{team_id}/members/{user_id}", openapi_extra=PERSONAL)
     def change_member_role(team_id: str, user_id: str, body: RoleRequest, auth=Depends(personal_identity)) -> dict:
         """Change a member's role (owner); demoting the last owner is 409 ``LAST_OWNER``."""
         caller = auth[0].user_id
-        with engine().begin() as conn:
+        with team_connect(engine(), team_id, caller) as conn:
             require_owner(conn, team_id, caller)
             teams.change_role(conn, team=team_id, user_id=user_id, role=body.role, actor=caller)
+            conn.commit()
         return {"user_id": user_id, "role": body.role}
 
     @router.delete("/teams/{team_id}/members/{user_id}", status_code=204, openapi_extra=PERSONAL)
     def remove_member(team_id: str, user_id: str, auth=Depends(personal_identity)):
         """Remove a member (owner); their pinned keys are revoked in the same transaction."""
         caller = auth[0].user_id
-        with engine().begin() as conn:
+        with team_connect(engine(), team_id, caller) as conn:
             require_owner(conn, team_id, caller)
             teams.remove_member(conn, team=team_id, user_id=user_id, actor=caller)
+            conn.commit()
         return Response(status_code=204)
 
     @router.post("/teams/{team_id}/transfer", openapi_extra=PERSONAL)
     def transfer_team(team_id: str, body: TransferRequest, auth=Depends(personal_identity)) -> dict:
         """Make another member the owner and demote the caller, in one transaction."""
         caller = auth[0].user_id
-        with engine().begin() as conn:
+        with team_connect(engine(), team_id, caller) as conn:
             require_owner(conn, team_id, caller)
-            return team_lifecycle.transfer_ownership(conn, team=team_id, from_user=caller, to_user=body.user_id)
+            result = team_lifecycle.transfer_ownership(conn, team=team_id, from_user=caller, to_user=body.user_id)
+            conn.commit()
+        return result
 
     @router.get("/teams/{team_id}/retention", openapi_extra=PERSONAL)
     def get_retention(team_id: str, auth=Depends(personal_identity)) -> dict:
         """The team's retention policy (any member)."""
-        with engine().connect() as conn:
+        with team_connect(engine(), team_id, auth[0].user_id) as conn:
             policy = retention.get_team_retention(conn, team=team_id, actor=auth[0].user_id)
         return {"team_id": team_id, "retention_days": policy["retention_days"],
                 "document_retention_days": policy["document_retention_days"]}
@@ -270,10 +289,11 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     def set_retention(team_id: str, body: RetentionRequest, auth=Depends(personal_identity)) -> dict:
         """Set the retention policy (owner)."""
         caller = auth[0].user_id
-        with engine().begin() as conn:
+        with team_connect(engine(), team_id, caller) as conn:
             require_owner(conn, team_id, caller)
             policy = retention.set_team_retention(conn, team=team_id, days=body.retention_days, actor=caller,
                                                   document_days=body.document_retention_days)
+            conn.commit()
         return {"team_id": team_id, "retention_days": policy["retention_days"],
                 "document_retention_days": policy["document_retention_days"]}
 
@@ -282,7 +302,7 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         """Run retention (owner): a dry run by default; a real run needs ``confirm_team_id == team_id``."""
         body = body or RetentionRunRequest()
         caller = auth[0].user_id
-        with engine().connect() as conn:
+        with team_connect(engine(), team_id, caller) as conn:
             require_owner(conn, team_id, caller)
         if not body.dry_run and body.confirm_team_id != team_id:
             raise MemoryError(code=MemoryErrorCode.CONFIRMATION_REQUIRED)
