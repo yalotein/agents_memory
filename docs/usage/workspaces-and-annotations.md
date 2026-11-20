@@ -15,7 +15,7 @@ The app calls `POST /am/v1/auth/session`, hands the returned session token to
 - **Forgot password** and **Email me a sign-in link** swap the password field for one email field.
   The answer is always the same neutral "we sent a link" text, whether or not the account exists.
   Without mail configured the server answers 503 `MAIL_NOT_CONFIGURED`; an operator can print a
-  link instead with `am --profile local accounts link <email> --purpose reset|magic`.
+  link instead with `am --profile local accounts link <email> --purpose reset` (or `--purpose magic`).
 - A link opens `#/auth/magic`, `#/auth/reset` or `#/auth/invite`. The app removes the token from
   the address bar before any call. A reset or invite link asks for a new password (12 to 256
   characters, typed twice). A used or expired link shows `LINK_INVALID` with a way back to Sign in.

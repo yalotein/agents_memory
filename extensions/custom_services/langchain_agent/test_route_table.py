@@ -46,7 +46,9 @@ EXPECTED_ROUTES = sorted(
         ("GET", "/memory/tools"),
         ("POST", "/memory/tools/{name}"),
         ("GET", "/workbench"),
-        ("GET", "/workbench/{asset}"),
+        ("HEAD", "/workbench"),
+        ("GET", "/workbench/{asset:path}"),
+        ("HEAD", "/workbench/{asset:path}"),
         ("POST", "/am/v1/auth/session"),
         ("DELETE", "/am/v1/auth/session"),
         ("POST", "/am/v1/auth/password"),
@@ -119,7 +121,7 @@ def test_app_module_is_under_500_lines():
 
 EXEMPT = {
     "/health", "/ready", "/login", "/auth/password", "/magic-link",
-    "/workbench", "/workbench/{asset}", "/am/v1/auth/password", "/am/v1/auth/magic-link",
+    "/workbench", "/workbench/{asset:path}", "/am/v1/auth/password", "/am/v1/auth/magic-link",
     "/am/v1/auth/magic-link/redeem", "/am/v1/auth/password-reset", "/am/v1/auth/password-reset/confirm",
 }
 # Signing in is unauthenticated; signing out (DELETE on the same path) is not.
