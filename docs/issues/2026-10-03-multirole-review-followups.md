@@ -71,8 +71,10 @@ Ruled by the owner and recorded in
 - `repo.py` still builds its own engine inside `from_url` (already parameterizes `SCHEMA`;
   parity pinned by `test_db.py::test_schema_is_single_sourced`) — a future repo-owner lane can
   adopt `db.create_engine`.
-- `gate_four_surface_matrix.py:242` still seeds the smoke subprocess with
-  `AGENTS_MEMORY_DEMO_KEY`; rekey it to `AGENTS_MEMORY_API_KEY` when the gate is next touched.
+- ~~`gate_four_surface_matrix.py:242` still seeds the smoke subprocess with
+  `AGENTS_MEMORY_DEMO_KEY`; rekey it to `AGENTS_MEMORY_API_KEY` when the gate is next touched.~~
+  **Closed 2026-11-20:** the gate was deleted in 0.2.2 (rescue P8-13, `814dd34`); its proofs live
+  in `scripts/acceptance/`.
 - Fleet bind-mounted config (`./config:/app/config:ro`) must be world-readable for uid 10001
   after the non-root Dockerfile change (default umasks satisfy this).
 - Pre-existing `RuntimeWarning: coroutine never awaited` in

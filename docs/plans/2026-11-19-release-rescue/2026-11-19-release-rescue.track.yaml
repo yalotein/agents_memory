@@ -11,10 +11,10 @@ main:
     two acceptance passes per tag; every product file <= 500 lines; EN/ZH human surfaces
   owner: dev worker
   status: in_progress
-  next_evidence: Phase 7 (remaining structure, docs truth, alias-removal ticket, 0.2.1); Phase 6 exit passed 2026-11-20 with a
-    full-mode scripts/gate_local.sh PASS on 1ed13e4 and local tag v0.2.0; owner ticks pending for v0.1.2, v0.1.3, v0.2.0-rc1, v0.2.0-rc2 and v0.2.0
+  next_evidence: Phase 9 (annotations inside the RAGFlow document viewer, 0.2.3); Phase 8 exit passed 2026-11-20 with a
+    full-mode scripts/gate_local.sh PASS on 6287e79, two acceptance passes and local tag v0.2.2; owner ticks pending for v0.1.2 through v0.2.2
 side_tracks: []
-updated_at: '2026-11-20T06:53:55Z'
+updated_at: '2026-11-20T10:22:45Z'
 plan:
 - step: 'P0 isolation hotfix on current names (0.1.1): phase-0-isolation.md'
   owner: dev worker
@@ -58,7 +58,9 @@ plan:
   open: 'owner release-record ticks, host RAGFlow key rotation before deploy, push tags; README tiers (a) and (d) not re-run (no quick-start command changed since the P6 fresh-clone run), tier (c) not run (partial, needs RAGFlow MCP :9382); size guard skips *_test.py, so scripts/interactive_test.py (563 lines) is unchecked; realuser harness mints with deprecated am keys mint (breaks at 0.3.0)'
 - step: 'P8 live acceptance suite and hardening (0.2.2): phase-8-live-acceptance.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P8-1 1b0c436, P8-2 682a100, P8-3 29f6111, P8-4 7cc0587, P8-5 100e26f, P8-6 8864b3d, P8-7 c3dacc4, P8-8 6a3d37b, P8-9 f65cb7b, P8-10 137eca2, P8-11 fd95ee5, P8-12 937c8f0, P8-13 814dd34 56dc9b4 done; review fixes 1e9970d (cleanup refuses non-team ids before any delete; interactive client under the size guard), 6287e79 (workspaces list shape in contract and P7 text); exit items 1-7 pass on the main QA database: targeted 110 passed 0 skipped, dry run [8,false], bootstrap ready token_created false, two consecutive acceptance passes 20261120T100938Z-1ca4bd29fe6f and 20261120T101200Z-1088f354b0c5 (8/8, 118 checks, 8/20 calls, residue 0), 0 test_ containers, budget bite rc 1 budget_exhausted, redaction ok, evidence 600/700, stale gates gone; item 8 am 0.2.2 and the 0.2.2 gate block (gh run list replaced by gate_local, decision 4); live :8009/:18081 search bounds 400, key reuse 409, recall NARRATIVE_FALLBACK over RPC and remote MCP, agent bad Idempotency-Key 400, gateway deny 403; SUITE ruff clean, pytest 1726 passed 30 env skips 0 failed, memory gates 846; full gate_local.sh PASS on 6287e79 (mode full, dirty=no); tag v0.2.2 (local); docs/changelogs/2026-11-20-rescue-p8.md'
+  open: 'owner: tick the ### 0.2.2 gate block, fill A2A_WEB_KEY, AM_ACCEPT_LLM_MODEL, loopback RAGFLOW_BASE_URL and the OpenRouter OPENAI_BASE_URL in secrets.env, rotate host RAGFlow keys before deploy, push tags; investigations.narrative is model-dependent (one 7/8 run on 814dd34); login mail path not exercised live (no MAIL_* in the suite platform allowlist); kill -9 of a run leaves its booted processes'
 - step: 'P9 annotations inside the RAGFlow document viewer (0.2.3): phase-9-viewer-annotations.md'
   owner: dev worker
   status: pending

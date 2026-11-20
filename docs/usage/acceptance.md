@@ -71,6 +71,10 @@ Each problem is one line naming a variable or check, never a value:
 - `platform_deploy.check_prerequisites(..., native=True)` errors (for example a missing `ragflow/web/dist`).
 
 `RAGFLOW_BASE_URL` is passed explicitly; set it in `secrets.env` or export it for the run.
+Set variables override `secrets.env`. For a local release run, point `RAGFLOW_BASE_URL` at the
+loopback RAGFlow (for example `http://127.0.0.1:9380`), and make `OPENAI_BASE_URL` match the
+provider of `OPENAI_API_KEY`: an OpenRouter key against the OpenAI URL answers 401, and the
+assistant and narrative checks then fail.
 
 ## Cost guards
 

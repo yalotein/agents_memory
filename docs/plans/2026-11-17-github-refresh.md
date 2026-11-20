@@ -338,6 +338,36 @@ logs: $TMPDIR/gate_local.814dd34369ca
 == end gate_local summary ==
 ```
 
+Phase 8 exit re-run (2026-11-20, on `6287e79`, the main QA database, native RAGFlow `:9380`;
+the records commit after it, which carries the local `v0.2.2` tag, is docs-only). Evidence:
+[Rescue Phase 8 closed](../changelogs/2026-11-20-rescue-p8.md).
+
+| Check | Output |
+|---|---|
+| run 1 | `ACCEPTANCE PASS run=20261120T100938Z-1ca4bd29fe6f scenarios=8/8 not_configured=0 checks=118 model_calls=8/20 tokens=21745/80000 residue=0` |
+| run 2 (consecutive) | `ACCEPTANCE PASS run=20261120T101200Z-1088f354b0c5 scenarios=8/8 not_configured=0 checks=118 model_calls=8/20 tokens=21767/80000 residue=0` |
+| `kit --scan` on both runs | `redaction ok`, `redaction ok` |
+| `docker ps -a --format '{{.Names}}' \| grep -c '^test_'` | `0` |
+| budget bite: `run.sh --only assistant --max-model-calls 2` | `ACCEPTANCE FAIL ... model_calls=0/2 ... residue=0`, `budget_exhausted`, rc 1 |
+
+```text
+== gate_local summary ==
+commit: 6287e79f4886906ef5d258e8f8932823d81b96f1 dirty=no
+mode: full
+ruff: PASS
+secrets: PASS
+collect: PASS
+unit: PASS 857 passed, 886 skipped, 24 deselected, 17 warnings in 40.20s
+memory-gates: PASS 846 passed, 17 warnings in 40.02s
+platform-db: PASS 861 passed, 17 skipped, 24 deselected, 17 warnings in 120.13s (0:02:00)
+e2e: PASS 11 passed, 3 skipped, 1753 deselected, 17 warnings in 3.58s
+js: PASS 13 files
+image: PASS
+result: PASS
+logs: $TMPDIR/gate_local.6287e79f4886
+== end gate_local summary ==
+```
+
 ## Execution log
 
 - 2026-11-17: Scanned repository status, remotes, tracked/untracked inventory, top-level docs,

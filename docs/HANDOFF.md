@@ -30,12 +30,14 @@ From 0.2.2 on, every tag also needs two consecutive acceptance passes with resid
 
 ## Where things stand
 
-**0.2.2 (Phase 8, live acceptance): code done 2026-11-20** on `rescue/2026-11-19`; the
-acceptance suite `scripts/acceptance/run.sh` is the release oracle and the superseded live gates
-are retired. Evidence and both acceptance run ids:
+**0.2.2 (Phase 8, live acceptance): done 2026-11-20** on `rescue/2026-11-19`, `v0.2.2` tagged
+locally. The acceptance suite `scripts/acceptance/run.sh` is the release oracle and the
+superseded live gates are retired. Evidence and the acceptance run ids:
+[Phase 8 closed](changelogs/2026-11-20-rescue-p8.md) and
 [live acceptance 0.2.2](changelogs/2026-11-20-live-acceptance-0.2.2.md). The owner ticks the
-`### 0.2.2` block of the [release gate record](plans/2026-11-17-github-refresh.md#022) and
-tags `v0.2.2`.
+`### 0.2.2` block of the [release gate record](plans/2026-11-17-github-refresh.md#022) and fills
+`A2A_WEB_KEY`, `AM_ACCEPT_LLM_MODEL`, a loopback `RAGFLOW_BASE_URL` and the OpenRouter
+`OPENAI_BASE_URL` in `secrets.env` before the next suite run.
 
 **0.2.1 (Phase 7, remaining structure and docs truth): done 2026-11-20** on
 `rescue/2026-11-19`, `v0.2.1` tagged locally. Evidence:
@@ -56,6 +58,7 @@ parity matrix from the verb registry and doc-tested every documented `am` exampl
 | 5 | 0.2.0-rc2 | done, `v0.2.0-rc2` tagged locally | [Phase 5 closed](changelogs/2026-11-20-rescue-p5.md) |
 | 6 | 0.2.0 | done, `v0.2.0` tagged locally | [Phase 6 closed](changelogs/2026-11-20-rescue-p6.md) |
 | 7 | 0.2.1 | done, `v0.2.1` tagged locally | [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) |
+| 8 | 0.2.2 | done, `v0.2.2` tagged locally | [Phase 8 closed](changelogs/2026-11-20-rescue-p8.md) |
 
 - **Gate:** there is no hosted CI (owner decision 4); `bash scripts/gate_local.sh` is the gate
   ([how it works](architecture/testing-and-development.md#local-gate)). Its full run on

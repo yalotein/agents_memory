@@ -363,4 +363,15 @@ In progress on branch `rescue/2026-11-19`.
   [Rescue Phase 7 closed](../../changelogs/2026-11-20-rescue-p7.md),
   [0.2.1 closure](../../changelogs/2026-11-20-release-rescue-closure.md). Open: owner
   release-record ticks and host key rotation before deploy. Status stays in progress until P13-4.
-- **Next:** Phase 8, live acceptance (0.2.2), starting with P8-1.
+- **Phase 8 (0.2.2): done 2026-11-20.** All thirteen tasks (`1b0c436`, `682a100`, `29f6111`,
+  `7cc0587`, `100e26f`, `8864b3d`, `c3dacc4`, `6a3d37b`, `f65cb7b`, `137eca2`, `fd95ee5`,
+  `937c8f0`, `814dd34`, `56dc9b4`) and two review fixes (`1e9970d` cleanup refuses non-team ids,
+  `6287e79`); `scripts/acceptance/run.sh` is the release oracle and the superseded live gates
+  are retired. Exit items 1-7 pass on the main QA database, with two consecutive 8/8 acceptance
+  passes at residue 0; full `scripts/gate_local.sh` PASS on `6287e79` (mode full, dirty=no);
+  `v0.2.2` tagged locally. Evidence:
+  [Rescue Phase 8 closed](../../changelogs/2026-11-20-rescue-p8.md),
+  [live acceptance 0.2.2](../../changelogs/2026-11-20-live-acceptance-0.2.2.md). Open: owner
+  ticks the `### 0.2.2` gate block, fills the acceptance values in `secrets.env`, rotates host
+  keys before deploy; the narrative check is model-dependent.
+- **Next:** Phase 9, annotations inside the RAGFlow document viewer (0.2.3), starting with P9-1.
