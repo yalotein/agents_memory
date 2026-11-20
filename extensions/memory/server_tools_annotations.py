@@ -12,7 +12,7 @@ from .server_auth import (
     SCOPE_SENTENCE,
     ToolDeps,
 )
-from .server_tools_documents import _corpus_gate
+from .server_tools_documents import _corpus_gate, _view
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -46,14 +46,15 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"degraded": True, "reason": degraded}
-            ds = deps.index.find_dataset(ident.tenant)  # read-only: never creates a dataset
+            index = _view(deps.index, ident.tenant, write=True)
+            ds = index.find_dataset(ident.tenant)  # read-only: never creates a dataset
             if ds is None:
                 raise MemoryError(
                     "workspace has no documents",
                     code=MemoryErrorCode.NOT_FOUND,
                     details={"reason": "workspace has no documents"},
                 )
-            exists = deps.index.document_exists(ds, document_id)
+            exists = index.document_exists(ds, document_id)
             if exists is None:
                 return {
                     "degraded": True,

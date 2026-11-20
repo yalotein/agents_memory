@@ -22,6 +22,8 @@ from sqlalchemy import text
 
 from . import retention as _ret
 from . import scope_datasets
+from .errors import MemoryError
+from .ragflow_index import scoped
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +85,10 @@ def enforce_documents(
         "live_document_ids": None,
         "dataset_id": None,
     }
+    try:  # documents live in the team's own tenant once it is active
+        index = scoped(index, team, write=not dry_run)
+    except MemoryError:  # preparing: retried next run
+        return out
     # A dry run must not write a legacy dataset binding either.
     corpus = index.list_corpus_documents(team, bind=False) if dry_run else index.list_corpus_documents(team)
     if not corpus:
@@ -217,21 +223,21 @@ def purge_archived_team(
             if content_ids:
                 conn.execute(text(_ret._CLAIM_CONTENT_ORPHAN_SWEEP), {"ids": list(content_ids)})
         bound = scope_datasets.bound_datasets(conn, team)
-    tenants = getattr(index, "tenants", None)
-    if tenants is not None and not dry_run:  # the team's own RAGFlow tenant: retiring, keys deleted
-        tenants.on_purge(team)
-    if failures or not complete_listing:
-        return out
+    deletable = not failures and complete_listing
     if dry_run:
-        out["datasets_deleted"] = len(bound)
+        out["datasets_deleted"] = len(bound) if deletable else 0
         return out
-    for purpose, dataset_id in bound.items():
-        try:
-            gone = bool(index.delete_dataset(dataset_id))
+    for purpose, dataset_id in bound.items() if deletable else ():
+        try:  # documents through the team's own tenant token; memory on the service key
+            view = scoped(index, team, write=True) if purpose == "documents" else index
+            gone = bool(view.delete_dataset(dataset_id))
         except Exception:
             gone = False
         if gone:
             with _ret._batch_scope(bind) as conn:
                 scope_datasets.unbind_dataset(conn, team, purpose)
             out["datasets_deleted"] += 1
+    tenants = getattr(index, "tenants", None)
+    if tenants is not None:  # after the deletes: retiring drops the token and its keys
+        tenants.on_purge(team)
     return out

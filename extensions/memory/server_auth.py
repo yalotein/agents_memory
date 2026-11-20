@@ -232,6 +232,8 @@ def _degraded_warning(result: dict[str, Any]) -> dict[str, Any] | None:
             return warning("RAGFLOW_UNCONFIGURED")
         if reason.startswith("ragflow_dataset_unavailable"):
             return warning("DATASET_UNAVAILABLE")
+        if reason.startswith("workspace_preparing"):
+            return warning("WORKSPACE_PREPARING")
         return warning("RAGFLOW_UNAVAILABLE")
     if result.get("index_purged") is False:
         failed = str(result.get("index_warning") or "").startswith("ragflow_delete_failed")

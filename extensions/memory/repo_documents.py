@@ -6,6 +6,8 @@ import logging
 from typing import Any
 
 from . import scope_datasets
+from .errors import MemoryErrorCode
+from .ragflow_index import scoped
 
 # Keeps the original logger name so caplog filters and log routing are unchanged.
 logger = logging.getLogger("extensions.memory.repo")
@@ -47,8 +49,10 @@ class _Documents:
         if self._index is None or getattr(self._index, "is_noop", False):
             return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
         try:
-            return self._index.search_corpus(tenant, question, top_k=top_k)
+            return scoped(self._index, tenant, write=False).search_corpus(tenant, question, top_k=top_k)
         except Exception as exc:
+            if getattr(exc, "code", None) == MemoryErrorCode.WORKSPACE_PREPARING:
+                return {"degraded": True, "reason": "workspace_preparing", "results": []}
             logger.warning("search_corpus failed for tenant %r: %s", tenant, type(exc).__name__)
             return {"degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": []}
 
@@ -63,7 +67,7 @@ class _Documents:
         if self._index is None or getattr(self._index, "is_noop", False):
             return None
         try:
-            return self._index.ensure_dataset(tenant)
+            return scoped(self._index, tenant, write=False).ensure_dataset(tenant)
         except Exception as exc:
             logger.warning("corpus dataset resolution failed: %s", type(exc).__name__)
             return None

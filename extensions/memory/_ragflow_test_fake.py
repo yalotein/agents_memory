@@ -35,10 +35,12 @@ class FakeHttpClient:
     ``script()`` queues responses for one endpoint; each matching call pops
     the next response. ``on_call()`` registers a hook that runs before the
     scripted response is returned. Unscripted calls and exhausted scripts fail
-    the test loudly instead of silently returning wrong data.
+    the test loudly instead of silently returning wrong data. ``token`` is the
+    bearer token the client stands for (a per-workspace tenant client).
     """
 
-    def __init__(self) -> None:
+    def __init__(self, token: str | None = None) -> None:
+        self.token = token
         self.calls: list[tuple[str, str, dict]] = []
         self._scripts: dict[tuple[str, str], list[FakeResponse]] = {}
         self._hooks: dict[tuple[str, str], Callable[[], object]] = {}

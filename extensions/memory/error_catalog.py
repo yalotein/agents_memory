@@ -79,6 +79,8 @@ _ROWS = (
      "Retry shortly.", "请稍后重试。"),
     ("RAGFLOW_UNAVAILABLE", 503, 4, "The document service is unavailable.", "文档服务暂不可用。",
      "Retry shortly.", "请稍后重试。"),
+    ("WORKSPACE_PREPARING", 503, 4, "This workspace is being prepared.", "此空间正在准备中。",
+     "Wait Retry-After seconds, then retry.", "请等待 Retry-After 指定的秒数后重试。"),
     # P8-6 row (P10-4 reuses it): details.reason is one of agent_graph.REASONS.
     # details.reason: assistant (P8-6) timeout|rate_limited|bad_response|tool_limit|citation_invalid;
     # tenant model profile (P10-4) provider_rejected|ragflow_unavailable; both not_configured.
@@ -96,6 +98,8 @@ WARNINGS: dict[str, tuple[str, str]] = {
     "RAGFLOW_UNCONFIGURED": ("Document search is not configured; results are empty.", "未配置文档检索，结果为空。"),
     "RAGFLOW_UNAVAILABLE": ("The document service did not answer; results are empty.", "文档服务无响应，结果为空。"),
     "DATASET_UNAVAILABLE": ("This workspace has no dataset yet.", "此空间尚无知识库。"),
+    "WORKSPACE_PREPARING": ("This workspace is being prepared; document results are empty.",
+                            "此空间正在准备中，文档结果为空。"),
     "INDEX_PURGE_SKIPPED": ("The search index copy was not purged.", "未清除检索索引中的副本。"),
     "INDEX_PURGE_FAILED": ("Purging the search index copy failed.", "清除检索索引副本失败。"),
     "NEAR_MATCHES": ("No exact match; see details.candidates.", "无精确匹配，请查看 details.candidates。"),

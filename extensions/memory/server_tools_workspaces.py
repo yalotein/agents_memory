@@ -18,6 +18,23 @@ if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
 
 
+def _ragflow(deps: ToolDeps, ws: str) -> tuple[str | None, str]:
+    """``(dataset_id, ragflow_status)`` of one workspace (contract §9, P10-6)."""
+    index = deps.index
+    if index is None or getattr(index, "is_noop", False):
+        return None, "unavailable"
+    tenants = getattr(index, "tenants", None)
+    row = tenants.status_of(ws) if tenants is not None else None
+    status = row.status if row else None
+    if status == "active":  # the binding names the tenant's own dataset
+        return deps.repo.bound_dataset_id(ws), "ready"
+    find_dataset = getattr(index, "find_dataset", None)
+    ds = find_dataset(ws) if callable(find_dataset) else None
+    if status in ("retiring", "retired"):
+        return ds, "unavailable"
+    return ds, "ready" if ds and status != "migrating" else "preparing"
+
+
 def register(mcp: FastMCP, deps: ToolDeps) -> None:
     """Register the workspaces tools on ``mcp`` (order is load-bearing)."""
 
@@ -36,7 +53,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         def _work(ident: Identity) -> dict[str, Any]:
             with deps.repo._connect() as conn:
                 teams = list_teams_for_user(conn, ident.user)
-            find_dataset = getattr(deps.index, "find_dataset", None)
             personal_key = ident.tenant == ident.user
             rows = [(ident.user, None, "personal", "owner")] if personal_key else []
             rows += [(t["team_id"], t.get("display_name") or t["team_id"], "team", t["role"])
@@ -46,9 +62,10 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 "name": name,
                 "kind": kind,
                 "role": role,
-                "dataset_id": find_dataset(ws) if callable(find_dataset) else None,
+                "dataset_id": ds,
+                "ragflow_status": status,
                 "is_default": ws == ident.tenant,
-            } for ws, name, kind, role in rows]
+            } for ws, name, kind, role in rows for ds, status in [_ragflow(deps, ws)]]
             return {"current_workspace_id": ident.tenant, "workspaces": workspaces}
 
         return deps.guard(_work, scoped=False)

@@ -99,9 +99,9 @@ def test_list_accessible_workspaces_personal_key(repo, conn):
     res = _ws_tools(repo, {team_a: "ds-a"})["list_accessible_workspaces"](api_key=key)
     assert res == {"current_workspace_id": user, "workspaces": [
         {"workspace_id": user, "name": None, "kind": "personal", "role": "owner", "dataset_id": None,
-         "is_default": True},
+         "ragflow_status": "preparing", "is_default": True},
         {"workspace_id": team_a, "name": "Team Test", "kind": "team", "role": "owner", "dataset_id": "ds-a",
-         "is_default": False},
+         "ragflow_status": "ready", "is_default": False},
     ]}
 
 

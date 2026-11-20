@@ -51,7 +51,8 @@ def _response(payload: dict, request: Request) -> JSONResponse:
     code = str(error.get("code"))
     lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
     body = error_body(code, lang, error.get("details"), getattr(request.state, "request_id", None))
-    return JSONResponse(body, status_code=http_status(body["error"]["code"]), headers=PRIVATE_HEADERS)
+    headers = {**PRIVATE_HEADERS, **({"Retry-After": "5"} if code == "WORKSPACE_PREPARING" else {})}
+    return JSONResponse(body, status_code=http_status(body["error"]["code"]), headers=headers)
 
 
 def create_assets_router() -> APIRouter:

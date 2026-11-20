@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from extensions.auth.apikey import Identity
 
 from .errors import MemoryError, MemoryErrorCode, ValidationError
+from .ragflow_index import scoped
 from .server_auth import (
     SCOPE_SENTENCE,
     ToolDeps,
@@ -23,7 +24,7 @@ SEARCH_TOP_K_MAX = 20
 SEARCH_QUERY_MAX = 2000
 
 # Corpus tools resolve their dataset server-side from the authenticated
-# identity (``index.ensure_dataset(tenant)``); there is deliberately no
+# identity (``scoped(index, tenant).ensure_dataset(tenant)``); there is deliberately no
 # env-configured corpus dataset — a fixed default would bypass per-tenant
 # binding under the server's RAGFLOW_API_KEY.
 
@@ -53,6 +54,20 @@ def _corpus_dataset_unavailable() -> dict[str, Any]:
             "be resolved (see server logs)"
         ),
     }
+
+
+_PREPARING = {"degraded": True, "reason": "workspace_preparing"}
+
+
+def _view(index: Any, workspace_id: str, *, write: bool) -> Any:
+    """The workspace's own index view; ``None`` for a read while the workspace is preparing
+    (a write raises ``WORKSPACE_PREPARING``)."""
+    try:
+        return scoped(index, workspace_id, write=write)
+    except MemoryError as exc:
+        if write or exc.code != MemoryErrorCode.WORKSPACE_PREPARING:
+            raise
+        return None
 
 
 def _decode_file_content(*, content: str | None, content_base64: str | None) -> bytes:
@@ -99,11 +114,12 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"filename": filename, "degraded": True, "reason": degraded}
-            ds_id = deps.index.ensure_dataset(ident.tenant)
+            index = _view(deps.index, ident.tenant, write=True)
+            ds_id = index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return {"filename": filename, **_corpus_dataset_unavailable()}
             blob = _decode_file_content(content=content, content_base64=content_base64)
-            doc = deps.index.upload_document(ds_id, filename.strip(), blob)
+            doc = index.upload_document(ds_id, filename.strip(), blob)
             if doc is None:
                 return {
                     "filename": filename,
@@ -136,10 +152,11 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"document_id": document_id, "degraded": True, "reason": degraded}
-            ds_id = deps.index.ensure_dataset(ident.tenant)
+            index = _view(deps.index, ident.tenant, write=True)
+            ds_id = index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return {"document_id": document_id, **_corpus_dataset_unavailable()}
-            result = deps.index.parse_document(ds_id, document_id.strip())
+            result = index.parse_document(ds_id, document_id.strip())
             if result is None:
                 return {
                     "document_id": document_id,
@@ -172,12 +189,15 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"degraded": True, "reason": degraded}
-            ds_id = deps.index.ensure_dataset(ident.tenant)
+            index = _view(deps.index, ident.tenant, write=False)
+            if index is None:
+                return dict(_PREPARING)
+            ds_id = index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return dict(_corpus_dataset_unavailable())
             # RAGFlow pages by number: an aligned offset is one page; otherwise read up to it and slice.
             aligned = offset % limit == 0
-            result = deps.index.list_documents(
+            result = index.list_documents(
                 ds_id, page=offset // limit + 1 if aligned else 1, page_size=limit if aligned else offset + limit)
             if result is not None and not aligned:
                 result = {**result, "documents": result["documents"][offset:]}
@@ -231,11 +251,14 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             # The dataset is bound server-side to the authenticated identity
             # (tenant convention, same path as the wedge write-through index);
             # a caller-supplied id that does not match collapses to NOT_FOUND.
-            ds_id = deps.index.ensure_dataset(ident.tenant)
+            index = _view(deps.index, ident.tenant, write=False)
+            if index is None:
+                return {"query": query, **_PREPARING, "results": []}
+            ds_id = index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return {"query": query, **_corpus_dataset_unavailable(), "results": []}
             narrow = {"document_ids": document_ids} if document_ids else {}
-            found = deps.index.search_corpus(ident.tenant, q, top_k=top_k, **narrow)
+            found = index.search_corpus(ident.tenant, q, top_k=top_k, **narrow)
             if found.get("degraded"):
                 return {
                     "query": query,

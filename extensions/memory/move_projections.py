@@ -111,7 +111,7 @@ def move_projections(bind: sa.Engine | sa.Connection, index: Any, *, apply: bool
             return move_projections(conn, index, apply=apply)
     conn = bind
     s: dict[str, Any] = {
-        "scopes": 0, "bound": 0, "moved": 0, "deleted_stale": 0, "failures": 0,
+        "scopes": 0, "bound": 0, "moved": 0, "deleted_stale": 0, "failures": 0, "skipped_active": 0,
         "unbound_with_annotations": [],
     }
     scopes = sorted(r[0] for r in conn.execute(sa.text(_SCOPES_SQL)) if r[0])
@@ -123,6 +123,10 @@ def move_projections(bind: sa.Engine | sa.Connection, index: Any, *, apply: bool
     }
     for scope in scopes:
         s["scopes"] += 1
+        row = index.tenants.status_of(scope) if getattr(index, "tenants", None) else None
+        if row is not None and row.status == "active":  # its documents left the shared tenant
+            s["skipped_active"] += 1
+            continue
         # A legacy name already bound to another scope (squatted) resolves to None.
         if index.find_dataset(scope, bind=apply) is None:
             if scope in annotated:
@@ -164,7 +168,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{mode}: scopes={summary['scopes']} bound={summary['bound']}"
             f" moved={summary['moved']} deleted_stale={summary['deleted_stale']}"
-            f" failures={summary['failures']}"
+            f" failures={summary['failures']} skipped_active={summary['skipped_active']}"
             f" unbound_with_annotations={len(summary['unbound_with_annotations'])}"
         )
     return 1 if summary["failures"] else 0
