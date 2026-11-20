@@ -203,6 +203,35 @@ def _ragflow(env: Mapping[str, str]) -> dict[str, Any]:
     return facts
 
 
+RLS_ROLES_SQL = ("SELECT row_security_active('agents_memory.memories'), "
+                 "(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)")
+
+
+def check_rls_roles(app_dsn: str, owner_dsn: str) -> list[str]:
+    """Empty when RLS binds the app role and not the owner (0019 applied, kill switch not pulled)."""
+    from extensions.memory import db
+
+    facts: dict[str, tuple[bool, bool] | None] = {}
+    for name, dsn in (("app", app_dsn), ("owner", owner_dsn)):
+        try:
+            engine = db.create_engine(dsn)
+            try:
+                with engine.connect() as conn:
+                    facts[name] = tuple(conn.exec_driver_sql(RLS_ROLES_SQL).one())
+            finally:
+                engine.dispose()
+        except Exception:  # one problem line; the detail could carry a DSN
+            facts[name] = None
+    problems = [f"RLS role check could not query the {n} DSN" for n, f in facts.items() if f is None]
+    if facts["app"] and not facts["app"][0]:
+        problems.append("row-level security is not active for AGENTS_MEMORY_DSN on agents_memory.memories")
+    if facts["app"] and facts["app"][1]:
+        problems.append("the AGENTS_MEMORY_DSN role has BYPASSRLS")
+    if facts["owner"] and facts["owner"][0]:
+        problems.append("row-level security is active for AGENTS_MEMORY_MIGRATE_DSN (owner) on agents_memory.memories")
+    return problems
+
+
 def preflight(env: Mapping[str, str]) -> dict:
     """Read-only checks of the database, projections, RAGFlow and deploy prerequisites."""
     from extensions.memory.migrate import _discover
@@ -220,6 +249,8 @@ def preflight(env: Mapping[str, str]) -> dict:
         projections = {}
     problems += preflight_problems(applied=applied, files=files, projections=projections,
                                    ragflow=_ragflow(env), env=env, tenancy=_tenancy(env))
+    if env.get("AGENTS_MEMORY_DSN") and env.get("AGENTS_MEMORY_MIGRATE_DSN"):
+        problems += check_rls_roles(env["AGENTS_MEMORY_DSN"], env["AGENTS_MEMORY_MIGRATE_DSN"])
     errors, _warnings = check_prerequisites(ROOT, env, None, native=True)
     problems += [f"prerequisite: {e}" for e in errors]
     return {"ok": not problems, "problems": problems}

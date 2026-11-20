@@ -5,6 +5,7 @@ import stat
 
 import pytest
 
+from extensions.memory._repo_test_support import requires_db
 from scripts.acceptance import kit, main, stack
 
 
@@ -142,3 +143,8 @@ def test_narrative_gets_one_retry(monkeypatch, tmp_path, bodies, ok, retries, ca
                            "warnings": int("warnings" in bodies[-1] and bool(bodies[-1]["warnings"])),
                            "retries": retries}]
     assert ctx.budget.used["model_calls"] == calls
+
+@requires_db
+def test_rls_role_preflight():
+    assert stack.check_rls_roles(os.environ["AGENTS_MEMORY_TEST_QA_DSN"], os.environ["AGENTS_MEMORY_MIGRATE_DSN"]) == []
+    assert stack.check_rls_roles(os.environ["AGENTS_MEMORY_MIGRATE_DSN"], os.environ["AGENTS_MEMORY_MIGRATE_DSN"]) != []

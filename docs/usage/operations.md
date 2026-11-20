@@ -1,4 +1,4 @@
-# Operations — CLI profiles, scheduled retention, team deletion, backups, upgrades and secrets rotation
+# Operations — CLI profiles, scheduled retention, team deletion, row-level security, backups, upgrades and secrets rotation
 
 Day-2 operator runbook for the memory platform. Ruled 2026-10-03 (Wave 4, SEC-04/REL-12):
 retention runs as an **operator-scheduled job**, not an in-app scheduler; secret rotation is a
@@ -301,6 +301,82 @@ Every command is a dry run until `--apply` is given, and prints counts and ids o
 
 Exit codes are as above; a workspace that ends with an `error` (or a refused purge) makes
 the command exit 1 without stopping the other workspaces of an `--all` run.
+
+## Row-level security
+
+From 0.3.0, Postgres enforces workspace isolation for the application role `am_app`
+(SECU-10). Migration `0018_rls_prepare` adds the policies, the checked context function
+`am_set_context` and the definer lookups without enabling anything; `0019_rls_enable` turns
+row-level security on for every `agents_memory` table except `schema_migrations`,
+`gateway_sessions`, `accounts`, `auth_tokens` and `auth_mail_log`. The table owner
+(`am_migrate`, the owner DSN) is not bound by the policies, so the maintenance jobs run over
+it. What the policies cover and what they do not:
+[Isolation enforcement](../architecture/team-shared-memory.md#isolation-enforcement).
+Migration details: [migrations README](../../extensions/memory/migrations/README.md#0019-enable-and-kill-switch).
+
+**Preflight: legacy keys.** An active personal key whose tenant is not its own user is refused
+by the database once RLS is on, and `0019` refuses to apply while any exist. This query, run
+over the owner DSN, must print `0`:
+
+```bash
+psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "select count(*) from agents_memory.api_keys where status='active' and tenant<>user_id and tenant !~ '^team_'"
+```
+
+Otherwise re-mint those keys inside the maintenance window (owner decision 16): create a
+replacement key for each holder (`am --profile local --as <user> keys create --json`), hand it
+over, and revoke the old one.
+
+**Bare-metal order** (one maintenance window, owner decision 13):
+
+1. Run the preflight above; it must print `0`.
+2. `python -m extensions.memory.migrate --to 0018_rls_prepare.sql` with the owner DSN. 0018 is
+   inert, so the running build keeps working.
+3. Deploy this build and restart the platform and gateway.
+4. `python -m extensions.memory.migrate` applies `0019_rls_enable.sql`.
+5. Smoke: user A's `recall_memory` returns A's note, user B's returns `[]`, and A opens a
+   workspace dataset through the gateway. `psql "$AGENTS_MEMORY_DSN" -Atc "select count(*) from agents_memory.memories"`
+   prints `0` (the app role without a context sees nothing).
+
+**Compose order:**
+
+1. Run the preflight above.
+2. `docker compose -f docker-compose.platform.yml stop platform gateway`
+3. `docker compose -f docker-compose.platform.yml up -d --build`. The `migrate` service applies
+   0018 and 0019 before the platform starts. There is no re-provisioning: the existing
+   volume, roles and keys are reused.
+
+**Kill switch.** Turning RLS off is a hand-run rollback of 0019 over the owner DSN, with no
+restart and no redeploy:
+
+```bash
+psql "$AGENTS_MEMORY_MIGRATE_DSN" -v ON_ERROR_STOP=1 -1 -f extensions/memory/migrations/rollback/0019_rls_enable.down.sql
+```
+
+It disables row-level security on every table and deletes the 0019 `schema_migrations` row.
+`am_set_context` stops checking membership, while the application checks (the live principal
+and `KeyResolver` membership on every request) keep working. `python -m extensions.memory.migrate`
+turns RLS back on. `scripts/ci/run_memory_gates.sh` rehearses this round trip on every gate run.
+
+**Symptom of a missing context.** A code path that reaches the database without a context gets
+empty results, or a `404` (`NOT_FOUND`, or `WORKSPACE_NOT_AVAILABLE` on HTTP and MCP), never
+another workspace's rows. A write that a policy refuses is a code defect: it surfaces as
+`500 INTERNAL_ERROR` and the log carries SQLSTATE `42501`. Report it; pulling the kill switch
+is the stopgap.
+
+**Orphan report.** A `claim_content` row with no tenant is invisible to every workspace, so
+`forget` cannot redact it. 0019 backfills these from their memories and provenance; the count
+left over must be `0`:
+
+```bash
+psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "select count(*) from agents_memory.claim_content where tenant is null"
+```
+
+**Operator inventory.** The local CLI sets a checked context per identity, so a cross-team view
+runs over the owner DSN:
+`AGENTS_MEMORY_DSN="$AGENTS_MEMORY_MIGRATE_DSN" am --profile local --as <owner> teams list`.
+The acceptance preflight (`scripts/acceptance/run.sh --preflight`) also stops with exit 1 when
+RLS is inactive for `AGENTS_MEMORY_DSN`, when that role has `BYPASSRLS`, or when RLS binds the
+owner DSN.
 
 ## Backup and restore
 

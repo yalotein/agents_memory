@@ -142,3 +142,31 @@ SELECT count(*) FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') >
 2. Redeploy the previous platform and gateway; they ignore the extra columns.
 3. Run `extensions/memory/migrations/rollback/0017_workspace_datasets.down.sql` with the owner
    DSN. A renamed default dataset loses its name.
+
+## Row-level security (Phase 12)
+
+Postgres now enforces workspace isolation for the application role (SECU-10): migrations
+`0018_rls_prepare` (inert policies, the checked context and definer lookups) and
+`0019_rls_enable` (enforcement). Runbook, kill switch and symptoms:
+[Row-level security](operations.md#row-level-security).
+
+**Behavior changes:**
+
+- A removed member's unrevoked team key and any active legacy key (a personal key whose tenant
+  is not its user) are refused by the database as well as by the platform's membership check.
+  `0019` refuses to apply while active legacy keys exist; re-mint them first (owner decision 16).
+- Compose deployments stop `platform` and `gateway`, then `up -d --build`; the `migrate`
+  service applies 0018 and 0019 before the platform starts, with no re-provisioning.
+- The maintenance jobs (retention, projections, tenant reconcile and migration, acceptance
+  cleanup) run over the owner DSN, which RLS does not bind.
+- Kill switch: `rollback/0019_rls_enable.down.sql` over the owner DSN turns RLS off without a
+  restart; `python -m extensions.memory.migrate` turns it back on.
+- The acceptance preflight stops with exit 1 unless RLS binds `AGENTS_MEMORY_DSN` (no
+  `BYPASSRLS`) and does not bind the owner DSN.
+
+**Deploy order:** preflight query `0`, `python -m extensions.memory.migrate --to 0018_rls_prepare.sql`,
+deploy this build, `python -m extensions.memory.migrate`, smoke. Details in the runbook.
+
+**Rollback order:** run the 0019 kill switch first. Only after the application is back on a
+pre-RLS build, run `rollback/0018_rls_prepare.down.sql`
+([migrations README](../../extensions/memory/migrations/README.md#0018-rollback)).
