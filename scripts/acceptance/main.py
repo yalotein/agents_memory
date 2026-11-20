@@ -17,7 +17,7 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from scripts.acceptance import kit, stack
+from scripts.acceptance import cleanup, kit, stack
 
 SCENARIOS = ("personas", "repros", "documents", "investigations", "assistant", "a2a", "retention", "login")
 # An entry "A|B" is satisfied by either name.
@@ -121,6 +121,21 @@ def _run_scenario(ctx: kit.Ctx, name: str, env: Mapping[str, str], urls: Callabl
             "failed": [c["id"] for c in mine if not c["ok"]]}
 
 
+def _cleanup(ctx: kit.Ctx, env: Mapping[str, str]) -> dict[str, int]:
+    """Sweep the run's registry through the owner DSN, then measure residue; never raises."""
+    try:
+        engine = cleanup.owner_engine(env)
+        try:
+            index = cleanup.index_from_env(env)
+            cleanup.sweep(engine, ctx.registry, index)
+            return cleanup.residue(engine, ctx.registry, index)
+        finally:
+            engine.dispose()
+    except Exception as exc:  # recorded by type only; residue stays nonzero so the run fails
+        kit.check(ctx, "cleanup.sweep", False, error=type(exc).__name__)
+        return {"cleanup_failed": 1}
+
+
 def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
     pre = stack.preflight(env)
     if not pre["ok"]:
@@ -160,6 +175,7 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
             stack.stop(proc)
         if fleet_started:
             stack.fleet("down", env)
+        residue = _cleanup(ctx, env)
         path = kit.write_evidence(ctx, residue=residue, scenarios=results)
         hits = kit.redaction_hits(ctx.run_dir, ctx.secrets)
     code = exit_code(results, require_all=args.require == "all", residue=residue, redaction=hits,
