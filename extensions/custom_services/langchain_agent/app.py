@@ -40,6 +40,7 @@ the OpenAPI ``bearerAuth`` scheme. Routes live in route modules:
   password, magic-link and reset links, ``me``), :mod:`.app_routes_keys` (keys,
   rotate), ``web_api.create_tools_router`` (``/tools`` RPC, ``/workspaces``),
   :mod:`.app_routes_teams` (teams, members, transfer, retention),
+  :mod:`.app_routes_datasets` (``/workspaces/{id}/datasets*``),
   :mod:`.app_routes_invites`, :mod:`.app_routes_agent` (``/agent/messages``) and
   :mod:`.a2a_web` (``/a2a/peers*``); every route declares ``x-am-credentials``;
 * :mod:`.app_aliases` — the deprecated root aliases (``/login``, ``/tenant``,
@@ -279,6 +280,7 @@ def create_app() -> FastAPI:
         app_aliases,
         app_routes_agent,
         app_routes_auth,
+        app_routes_datasets,
         app_routes_invites,
         app_routes_keys,
         app_routes_teams,
@@ -295,6 +297,11 @@ def create_app() -> FastAPI:
             engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
         ),
         app_routes_invites.create_router(engine=engine, personal_identity=personal),
+        # shortcut: one RagflowIndex per write request (as the retention run); share one if creates get hot.
+        app_routes_datasets.create_router(
+            engine=engine, index=lambda: RagflowIndex.from_env(bindings=MemoryRepo(engine=_db_engine())),
+            principal=live_principal.require_live_principal,
+        ),
         app_routes_agent.create_router(
             engine=engine, repo=lambda: _memory_repo(), live_principal=live_principal.require_live_principal
         ),

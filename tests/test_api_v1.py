@@ -33,7 +33,10 @@ V1_ROUTES = {("POST", "/am/v1/auth/session"), ("DELETE", "/am/v1/auth/session"),
              ("POST", "/am/v1/auth/password-reset"), ("POST", "/am/v1/auth/password-reset/confirm"),
              ("GET", "/am/v1/me"), ("GET", "/am/v1/keys"),
              ("POST", "/am/v1/keys"), ("DELETE", "/am/v1/keys/{key_id}"), ("POST", "/am/v1/keys/{key_id}/rotate"),
-             ("GET", "/am/v1/workspaces"), ("GET", "/am/v1/tools"), ("POST", "/am/v1/tools/{mcp}")}
+             ("GET", "/am/v1/workspaces"), ("GET", "/am/v1/tools"), ("POST", "/am/v1/tools/{mcp}"),
+             ("GET", "/am/v1/workspaces/{workspace_id}/datasets"), ("POST", "/am/v1/workspaces/{workspace_id}/datasets"),
+             ("PATCH", "/am/v1/workspaces/{workspace_id}/datasets/{dataset_id}"),
+             ("DELETE", "/am/v1/workspaces/{workspace_id}/datasets/{dataset_id}")}
 TEAM_ROUTES = {("POST", "/am/v1/teams"), ("GET", "/am/v1/teams"), ("GET", "/am/v1/teams/{team_id}"),
                ("DELETE", "/am/v1/teams/{team_id}"), ("GET", "/am/v1/teams/{team_id}/members"),
                ("POST", "/am/v1/teams/{team_id}/members"), ("PATCH", "/am/v1/teams/{team_id}/members/{user_id}"),

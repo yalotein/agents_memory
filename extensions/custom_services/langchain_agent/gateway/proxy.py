@@ -50,7 +50,7 @@ _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 # Identity injection allowlist: nothing else ever receives the session credential (root aliases included).
 WORKBENCH_HEADER = "x-am-workbench"
 IDENTITY_PATH_RE = re.compile(
-    r"^/am/v1/(me|workspaces|keys(/[^/]+(/rotate)?)?"
+    r"^/am/v1/(me|workspaces(/[^/]+/datasets(/[^/]+)?)?|keys(/[^/]+(/rotate)?)?"
     r"|teams(/[^/]+(/(members(/[^/]+)?|transfer|retention(/runs)?))?)?"
     r"|tools/[a-z_]+)$"
 )

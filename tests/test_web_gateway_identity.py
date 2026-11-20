@@ -18,6 +18,10 @@ SO = {"Origin": "http://testserver"}
     ("/am/v1/auth/session", {"x-am-workbench": "1"}, False),
     ("/am/v1/tools/../keys", {"x-am-workbench": "1"}, False),
     ("/teams", {"x-am-workbench": "1"}, False),                    # root aliases never get the session
+    ("/am/v1/workspaces/team_a/datasets", {"x-am-workbench": "1"}, True),
+    ("/am/v1/workspaces/team_a/datasets/ds-n", {"x-am-workbench": "1"}, True),
+    ("/am/v1/workspaces/team_a/datasets/ds-n/documents", {"x-am-workbench": "1"}, False),
+    ("/am/v1/workspaces/team_a", {"x-am-workbench": "1"}, False),
 ])
 def test_may_inject_identity(path, hdr, expected):
     assert may_inject_identity("POST", path, hdr) is expected
