@@ -1,4 +1,4 @@
-"""P10-8: the native-mode (`tenant`) rows against the vendored RAGFlow route inventory and the route audit."""
+"""P10-8/P10-12: the `tenant` rows against the vendored RAGFlow route inventory and the route audit."""
 
 from pathlib import Path
 
@@ -8,7 +8,8 @@ from extensions.custom_services.langchain_agent.gateway import policy
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Reviewed by hand: forwarded only in native sessions, with the workspace's own token.
+# Reviewed by hand: the families reopened in P10-8 (Agents, Memories, Messages, Files); every allowed
+# row is forwarded with the workspace's own token since P10-12.
 EXPECTED_TENANT = {tuple(line.split(" ", 1)) for line in """
 GET /agents
 POST /agents
@@ -65,7 +66,7 @@ def test_every_vendored_route_classified():
     pairs = inventory()
     rules = {pair: policy.classify(*pair) for pair in pairs}
     assert all(rule in policy.RULES or rule is policy.DENY_RULE for rule in rules.values())
-    assert {pair for pair, rule in rules.items() if rule.scope == "tenant"} == EXPECTED_TENANT
+    assert EXPECTED_TENANT <= {pair for pair, rule in rules.items() if rule.scope == "tenant"}
     # Webhooks (anonymous triggers) and the DB-connection probe (server-side connect) stay denied.
     for method, path in pairs:
         if "/webhook" in path or path == "/agents/test_db_connection":
@@ -80,8 +81,8 @@ def test_tenant_rows_have_audit_evidence():
             assert f"`{rule.path_regex.pattern}`" in native, rule.path_regex.pattern
 
 
-def test_denied_families_denied_in_both_modes():
+def test_denied_families_denied():
     for method, path in policy.DENIED_FAMILIES:
         assert policy.classify(method, policy.api_path_for(path)).scope == "deny", (method, path)
-    for method, path in policy.TENANT_FAMILIES:
-        assert policy.classify(method, policy.api_path_for(path)).scope == "tenant", (method, path)
+    for method, path in EXPECTED_TENANT:
+        assert policy.classify(method, path).scope == "tenant", (method, path)

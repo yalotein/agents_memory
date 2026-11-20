@@ -19,3 +19,21 @@ shipped is in the [0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
   [Annotating in the document viewer](workspaces-and-annotations.md#annotating-in-the-document-viewer)
   for the rules and the known limits (one PDF page per selection, CSS Highlight API browser
   versions).
+
+## Shared RAGFlow tenant retired (Phase 10, P10-12)
+
+- **Migrate first.** Run `python -m extensions.memory.ragflow_tenants_cli status --json` and
+  upgrade only when `legacy` is `0`. From 0.3.0 a workspace whose RAGFlow tenant is not `active`
+  (a legacy binding, a migration in progress, or a scope rolled back with
+  `ragflow_tenants_cli rollback`) answers 503 `WORKSPACE_PREPARING` until it is migrated; the
+  service key never serves its documents again.
+- **The gateway holds no RAGFlow service key.** `docker-compose.platform.yml` no longer passes
+  `RAGFLOW_API_KEY` to the gateway; a native gateway ignores it. Keep `RAGFLOW_API_KEY` for the
+  platform, which uses it only for the hidden memory datasets.
+- **New required settings.** `python scripts/platform_deploy.py check` now fails when
+  `AM_RAGFLOW_TOKEN_KEYS`, `AM_RAGFLOW_TENANT_SALT`, `RAGFLOW_PROVISIONER_EMAIL` or
+  `RAGFLOW_PROVISIONER_PASSWORD` is empty.
+- **Health checks.** Gateway `/healthz` reports `token_keys` (instead of `ragflow_api_key`) as
+  failed when `AM_RAGFLOW_TOKEN_KEYS` is missing or does not parse; platform `/ready` answers 503
+  `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) without the key ring and salt. See
+  [platform deployment](platform-deployment.md).

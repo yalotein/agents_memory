@@ -67,6 +67,10 @@ def compose_version() -> tuple[int, int, int] | None:
     return (int(match[1]), int(match[2]), int(match[3])) if out.returncode == 0 and match else None
 
 
+TENANCY_VARS = ("AM_RAGFLOW_TOKEN_KEYS", "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_PROVISIONER_EMAIL",
+                "RAGFLOW_PROVISIONER_PASSWORD")
+
+
 def check_prerequisites(root: Path, env: Mapping[str, str], compose: tuple[int, int, int] | None,
                         *, native: bool = False) -> tuple[list[str], list[str]]:
     """Return (errors, warnings) for a deploy; native mode skips the Compose checks."""
@@ -88,6 +92,10 @@ def check_prerequisites(root: Path, env: Mapping[str, str], compose: tuple[int, 
         empty = [name for name in needed if not env.get(name)]
         if mail == backend and empty:
             errors.append(f"MAIL_BACKEND: {backend} needs {' and '.join(empty)} set")
+    # Per-workspace RAGFlow tenants (ARCH-02): without these no workspace can open its documents.
+    for name in TENANCY_VARS:
+        if not env.get(name):
+            errors.append(f"{name}: empty, workspaces cannot open their RAGFlow tenants")
     if not env.get("RAGFLOW_API_KEY"):
         warnings.append("RAGFLOW_API_KEY: empty, workspaces cannot open RAGFlow")
     url = env.get("AM_PLATFORM_RAGFLOW_URL", "")

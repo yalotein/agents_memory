@@ -148,12 +148,14 @@ Keep the same `AM_COMPOSE_PROJECT_NAME` and port settings for `status` and
 returns successfully.
 
 `/health` is process liveness. `/ready` verifies the necessary database tables
-using the runtime role. Neither claims RAGFlow/model/parser readiness. Both stay
+using the runtime role, and answers `503` `RAGFLOW_UNAVAILABLE`
+(`tenancy_not_configured`) when `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is missing. Neither claims RAGFlow/model/parser readiness. Both stay
 at the platform root, unversioned.
 
 The gateway answers `GET /healthz` itself: within 3 seconds per check, run
-concurrently, it confirms the RAGFlow web build (`dist`), the RAGFlow service key
-(`ragflow_api_key`), RAGFlow `GET /api/v1/system/ping` (`ragflow`) and platform
+concurrently, it confirms the RAGFlow web build (`dist`), the workspace-token key ring
+(`token_keys`: `AM_RAGFLOW_TOKEN_KEYS` set and parseable; the gateway holds no RAGFlow service
+key since 0.3.0), RAGFlow `GET /api/v1/system/ping` (`ragflow`) and platform
 `GET /ready` (`platform`). Any failure is `503` `RAGFLOW_UNAVAILABLE` with the
 failing names in `error.details.failed`. The Compose gateway health check uses
 `/healthz`, so a stopped RAGFlow marks the gateway `unhealthy`; platform `/ready`
@@ -353,7 +355,9 @@ mutations. The platform does not call RAGFlow MCP, which stays operator-only.
 
 ## Rotate the RAGFlow service key
 
-The gateway calls RAGFlow with one service key, `RAGFLOW_API_KEY`. The
+The platform calls RAGFlow with one service key, `RAGFLOW_API_KEY`, for the
+hidden memory datasets only; since 0.3.0 the gateway does not receive it and
+forwards with each workspace's own tenant token. The
 2026-11-17 pass-through gateway (`0e8de3a`) let any signed-in member read and
 mint tokens on the service tenant, so every host that ran it must rotate the
 key. Rotate it again whenever the key may have been exposed.
@@ -362,9 +366,9 @@ key. Rotate it again whenever the key may have been exposed.
    token.
 2. Set `RAGFLOW_API_KEY` in `secrets.env` to the new value. Edit the file
    directly; do not paste the value into a shell history, a ticket or a log.
-3. Restart the gateway and the platform:
-   `docker compose -f docker-compose.platform.yml up -d gateway platform`, or
-   restart the native processes.
+3. Restart the platform:
+   `docker compose -f docker-compose.platform.yml up -d platform`, or
+   restart the native process.
 4. Delete every other token on the service tenant, including the old one.
 
 Check the result without printing either key: a request to

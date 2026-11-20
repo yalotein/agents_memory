@@ -3,7 +3,6 @@ and the platform are the recording MockTransport from ``conftest.py``. Rows are 
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 
@@ -11,50 +10,17 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.custom_services.langchain_agent.gateway import policy
-from extensions.memory.ragflow_tenants import tenant_email
-from extensions.memory.token_vault import TokenVault
 
 ORIGIN = {"Origin": "http://testserver"}
 FILE = {"file": ("a.txt", b"hello", "text/plain")}
-VAULT = TokenVault({"k1": b"k" * 32}, "k1")
-KEYS = "k1:" + base64.b64encode(b"k" * 32).decode()
 TEAM_MARKER = f"[agents-memory-owner:{hashlib.sha256(b'u_teammate').hexdigest()[:24]}]"
 TEAM_SEARCH_MARKER = f"[agents-memory-search-owner:{hashlib.sha256(b'u_teammate').hexdigest()[:24]}]"
-_UPSERT = sa.text(
-    "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
-    " VALUES (:s, :e, :t, :st) ON CONFLICT (scope_id) DO UPDATE SET"
-    " token_sealed = EXCLUDED.token_sealed, status = EXCLUDED.status")
-
-
-def _seed(engine, scope: str, status: str, token: str | None = None) -> None:
-    with engine.begin() as conn:
-        conn.execute(_UPSERT, {"s": scope, "e": tenant_email(scope, b"gateway-test"), "st": status,
-                               "t": VAULT.seal(scope, token) if token else None})
 
 
 def _set_status(engine, scope: str, status: str) -> None:
     with engine.begin() as conn:
         conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = :st WHERE scope_id = :s"),
                      {"s": scope, "st": status})
-
-
-@pytest.fixture
-def tenant_rows(qa_engine):
-    seeded: list[str] = []
-
-    def seed(scope: str, status: str, token: str | None = None) -> None:
-        seeded.append(scope)
-        _seed(qa_engine, scope, status, token)
-
-    yield seed
-    with qa_engine.begin() as conn:  # app role has no DELETE here: park the rows as legacy (`pending`, no token)
-        conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'pending', token_sealed = NULL"
-                             " WHERE scope_id = ANY(:s)"), {"s": seeded})
-
-
-@pytest.fixture
-def keyring(monkeypatch):
-    monkeypatch.setenv("AM_RAGFLOW_TOKEN_KEYS", KEYS)
 
 
 def _enter(g, workspace_id: str):
@@ -65,7 +31,7 @@ def _enter(g, workspace_id: str):
 
 
 @pytest.fixture
-def native(keyring, tenant_rows, make_gateway, qa_engine):
+def native(tenant_rows, make_gateway, qa_engine):
     """Team A entered; its tenant is ``active`` with token ``tok-a``."""
     tenant_rows("team_a", "active", "tok-a")
     with make_gateway() as g:
@@ -74,14 +40,14 @@ def native(keyring, tenant_rows, make_gateway, qa_engine):
 
 
 @pytest.fixture
-def native_personal(keyring, tenant_rows, make_gateway):
+def native_personal(tenant_rows, make_gateway):
     tenant_rows("u_a", "active", "tok-p")
     with make_gateway() as g:
         yield _enter(g, "u_a")
 
 
 @pytest.fixture
-def entered_unbound(keyring, tenant_rows, make_gateway):
+def entered_unbound(tenant_rows, make_gateway):
     with make_gateway() as g:
         _enter(g, "team_a")
         g.directory[1]["dataset_id"] = None  # the directory no longer names a dataset; no tenant row
@@ -98,17 +64,21 @@ def test_active_forwards_workspace_token(native):
     assert native.ragflow_calls[-1].url.params.get("id") is None  # no shared-tenant pin
 
 
-def test_tenant_families_native_only(native):
-    _set_status(native.engine, "team_a", "ready")  # not active: a legacy session on the shared tenant
-    n = len(native.ragflow_calls)
-    for method, path in policy.TENANT_FAMILIES:
-        r = native.client.request(method, path, headers=ORIGIN)
-        assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
-    assert len(native.ragflow_calls) == n
-    _set_status(native.engine, "team_a", "active")
+def test_reopened_families_forwarded_with_workspace_token(native):
     for path in ("/api/v1/agents", "/api/v1/memories", "/api/v1/files", "/api/v1/workspace-files/f1/versions"):
         assert native.client.get(path).status_code == 200 and native.ragflow_calls[-1].url.path == path
         assert _bearer(native) == "Bearer tok-a"
+
+
+@pytest.mark.parametrize("status", ["ready", "migrating", "pending", "failed"])
+def test_not_active_is_preparing_for_reads_and_writes(native, status):
+    _set_status(native.engine, "team_a", status)  # a legacy or rolled-back scope is never served
+    n = len(native.ragflow_calls)
+    for method, path in (("GET", "/api/v1/agents"), ("GET", "/api/v1/datasets/ds-a/documents"),
+                         ("POST", "/api/v1/datasets/ds-a/documents")):
+        r = native.client.request(method, path, headers=ORIGIN)
+        assert r.status_code == 503 and r.json()["error"]["code"] == "WORKSPACE_PREPARING" and r.headers["retry-after"] == "5"
+    assert len(native.ragflow_calls) == n
 
 
 @pytest.mark.parametrize("method,path", list(policy.DENIED_FAMILIES) + [
@@ -162,16 +132,6 @@ def test_personal_native_needs_no_marker(native_personal):
     assert c.post("/api/v1/chat/completions", json={"chat_id": "chat-x", "question": "q"}, headers=ORIGIN).status_code == 200
     assert native_personal.ragflow_calls[-1].url.path == "/api/v1/chat/completions" and _bearer(native_personal) == "Bearer tok-p"
     assert json.loads(native_personal.ragflow_calls[-1].content)["chat_id"] == "chat-x"
-
-
-def test_migrating_get_legacy_post_503(native):
-    _set_status(native.engine, "team_a", "migrating")
-    assert native.client.get("/api/v1/datasets/ds-a/documents").status_code == 200
-    assert _bearer(native) == "Bearer ragflow-service-key"
-    n = len(native.ragflow_calls)
-    r = native.client.post("/api/v1/datasets/ds-a/documents", files=FILE, headers=ORIGIN)
-    assert r.status_code == 503 and r.json()["error"]["code"] == "WORKSPACE_PREPARING" and r.headers["retry-after"] == "5"
-    assert len(native.ragflow_calls) == n
 
 
 def test_status_flip_seen_next_request(native):

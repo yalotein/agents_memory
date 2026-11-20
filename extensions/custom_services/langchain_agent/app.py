@@ -52,6 +52,7 @@ from __future__ import annotations
 import base64
 import binascii
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -256,6 +257,19 @@ def create_app() -> FastAPI:
             raise MemoryError(
                 code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "schema_not_ready"}
             ) from exc
+        # Documents live only in per-workspace tenants (ARCH-02). This is the `RagflowTenants.from_env`
+        # None condition (key ring and salt), checked without building its admin HTTP client per probe.
+        from extensions.memory.ragflow_tenants import SALT_ENV
+        from extensions.memory.token_vault import TokenVault
+
+        try:
+            tenancy = TokenVault.from_env() is not None and bool(os.environ.get(SALT_ENV, "").strip())
+        except ValueError:  # an unparseable key ring
+            tenancy = False
+        if not tenancy:
+            raise MemoryError(
+                code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "tenancy_not_configured"}
+            )
         return {"status": "ready", "service": SERVICE_NAME}
 
     from extensions.memory.web_api import create_tools_router

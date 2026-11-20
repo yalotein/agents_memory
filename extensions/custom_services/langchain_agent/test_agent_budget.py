@@ -18,7 +18,9 @@ from extensions.memory import _repo_test_support as _support
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory.errors import MemoryError
 from extensions.memory.ragflow_index import RagflowIndex
+from extensions.memory.ragflow_tenants import RagflowTenants, tenant_email
 from extensions.memory.repo import MemoryRepo
+from extensions.memory.token_vault import TokenVault
 
 
 def test_deadline_caps_call_timeout_and_expires():
@@ -110,8 +112,16 @@ def test_llm_mode_replay_returns_stored_reply_without_model_call(repo, team_prin
 
 @requires_db
 def test_llm_mode_ragflow_down_is_warning(conn, team_principal, free_port):
-    down = MemoryRepo.bound(conn, index=RagflowIndex(api_key="closed-port", base_url=f"http://127.0.0.1:{free_port}"))
+    index = RagflowIndex(api_key="closed-port", base_url=f"http://127.0.0.1:{free_port}")
+    down = MemoryRepo.bound(conn, index=index)
     down.bind_dataset(team_principal.tenant_id, "ds-behind-closed-port")  # resolution succeeds, retrieval fails
+    # P10-12: documents are served only from the workspace's own active tenant (same closed port).
+    vault = TokenVault({"k1": b"k" * 32}, "k1")
+    index.attach_tenants(RagflowTenants(down, admin=None, vault=vault, salt=b"s", api_url=index._base_url, profile=None))
+    scope = team_principal.tenant_id
+    conn.execute(sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
+                         " VALUES (:s, :e, :t, 'active')"),
+                 {"s": scope, "e": tenant_email(scope, b"s"), "t": vault.seal(scope, "tok")})
     out = g.run_graph_step(team_principal, "t3", "q", down, reply=lambda m, mem, corpus: "memory only answer")
     assert out["corpus"] == [] and [w["code"] for w in out["warnings"]] == ["RAGFLOW_UNAVAILABLE"]
     assert out["response"] == "memory only answer" and out["usage"]["model_calls"] == 0

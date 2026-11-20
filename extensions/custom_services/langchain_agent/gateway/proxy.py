@@ -183,10 +183,10 @@ async def forward(
 ) -> Response:
     """Send to the upstream; ``workspace_session`` and ``route`` are set only for scoped RAGFlow requests.
 
-    A native route carries the workspace's own token; only a legacy route uses the service key.
+    A route always carries the workspace's own token; the gateway holds no RAGFlow service key.
     """
     if route is not None:
-        headers["authorization"] = f"Bearer {route.token if route.mode == 'native' else state.ragflow_api_key}"
+        headers["authorization"] = f"Bearer {route.token}"
     # Raw streaming responses are forwarded without decompression.
     headers["accept-encoding"] = "identity"
     if workspace_session is not None and body is not None:

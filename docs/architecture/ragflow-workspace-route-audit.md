@@ -1,6 +1,6 @@
 # RAGFlow routes inside an agents-memory workspace
 
-**Reviewed:** 2026-11-19 (release rescue, tasks P0-3 and P0-4); native mode 2026-11-20 (P10-8). The gateway forwards only the RAGFlow
+**Reviewed:** 2026-11-19 (release rescue, tasks P0-3 and P0-4); native mode 2026-11-20 (P10-8); shared tenant retired 2026-11-20 (P10-12). The gateway forwards only the RAGFlow
 routes listed in its route table,
 [`extensions/custom_services/langchain_agent/gateway/policy.py`](../../extensions/custom_services/langchain_agent/gateway/policy.py)
 (`RULES`). Every other RAGFlow route returns 403 `ROUTE_NOT_ALLOWED` without an upstream call.
@@ -12,8 +12,9 @@ Dispatch lives in
 On 2026-11-17 the gateway passed every native RAGFlow API through once a workspace session
 existed, calling RAGFlow with the deployment's single service key. The 2026-11-19 review
 reproduced a service-token read and mint (`/system/tokens`) and a removed member's download of a
-team file through that path. Those families run as the shared RAGFlow service identity, not as
-the workspace, so they cannot be scoped. The table is now an allowlist: a route is forwarded only
+team file through that path. Those families ran as the shared RAGFlow service identity, not as
+the workspace, so they could not be scoped. Since P10-12 every workspace runs on its own RAGFlow
+tenant and the gateway holds no service key, but the allowlist stays. The table is now an allowlist: a route is forwarded only
 when a rule names it, and each rule carries a scope check.
 
 ## Check order
@@ -34,14 +35,13 @@ For every `/api/*` and `/v1/*` request:
 5. `PATCH /users/me` is answered locally and never forwarded. A body of exactly `{"language"}`
    sets the `am_ui_language` cookie (`en` to en, `zh` or `zh-Hans` to zh, anything else deletes
    it) and returns `{"code": 0, "data": true}`. Any other body is 403 `ROUTE_NOT_ALLOWED`.
-6. The workspace route (`gateway/tenant_tokens.py`, see "Native mode"): `native`, `legacy` or
+6. The workspace route (`gateway/tenant_tokens.py`, see "Native mode"): `native` or
    `preparing`. `preparing` answers 503 `WORKSPACE_PREPARING` with `Retry-After: 5` and no
    upstream call.
 7. The rule's `authorize_<scope>` function (`gateway/datasets.py` or `gateway/ownership.py`)
    applies its check (below and in "Restrictions inside allowed families").
-8. `forward` calls RAGFlow with the workspace's own token in native mode and with the server-held
-   service key (`RAGFLOW_API_KEY`) only in legacy mode. The browser's cookie and `Authorization`
-   header are never forwarded.
+8. `forward` calls RAGFlow with the workspace's own token. The gateway reads no RAGFlow service
+   key (`RAGFLOW_API_KEY`). The browser's cookie and `Authorization` header are never forwarded.
 
 Gateway errors on `/api/*` and `/v1/*` use RAGFlow's `{code, message, data}` shape plus
 `error: {code, message, details: {method, path}, request_id}`. The deny message is "This RAGFlow
@@ -53,7 +53,7 @@ Paths are relative to `/api/v1`, `ID` is `[^/]+`, and the first match wins.
 
 | # | Methods | Path | Scope | Check |
 |---|---|---|---|---|
-| 1 | GET | `/language` | public | none; no service key |
+| 1 | GET | `/language` | public | none; no token |
 | 2 | GET, PATCH | `/users/me` | session | GET is scrubbed to the workspace identity; PATCH is local (language only) |
 | 3 | GET | `/users/me/models` | session | none |
 | 4 | POST | `/auth/logout` | session | answered locally: drops the workspace session |
@@ -61,42 +61,39 @@ Paths are relative to `/api/v1`, `ID` is `[^/]+`, and the first match wins.
 | 6 | GET | `/models(/default)?` | session | none |
 | 7 | POST | `/documents/upload` | session | chat attachment parser |
 | 8 | POST | `/chat/audio/(speech\|transcription)` | session | none |
-| 9 | POST | `/(retrieval\|datasets/search)` | retrieval | body `dataset_ids` pinned to the session dataset; see restrictions |
-| 10 | POST | `/datasets/ID/search` | retrieval | `ID` must be the session dataset; see restrictions |
-| 11 | POST | `/chat/(mindmap\|recommendation)` | retrieval | mindmap body `kb_ids` pinned to the session dataset; see restrictions |
-| 12 | GET | `/datasets` | dataset | `id`/`ids` query pinned to the session dataset; bracketed keys (`id[]`) are dropped |
-| 13 | GET | `/datasets/(tags/aggregation\|metadata/flattened)` | dataset | `dataset_ids` query pinned; any foreign value (repeated or `dataset_ids[]`) is denied |
+| 9 | POST | `/(retrieval\|datasets/search)` | tenant | team sessions: body `search_id` and `chat_id` owner-checked |
+| 10 | POST | `/datasets/ID/search` | tenant | same as row 9 |
+| 11 | POST | `/chat/(mindmap\|recommendation)` | tenant | same as row 9 |
+| 12 | GET | `/datasets` | tenant | none; the tenant lists only this workspace's datasets |
+| 13 | GET | `/datasets/(tags/aggregation\|metadata/flattened)` | tenant | none |
 | 14 | DELETE | `/datasets/ID` | deny | the workspace dataset is managed by the workspace lifecycle |
-| 15 | any but OPTIONS | `/datasets/ID(/...)?` | dataset | `ID` must be the session dataset; see restrictions for `PUT /datasets/ID` and `type=web` |
-| 16 | GET | `/documents/images/ID` | owned_doc | image must belong to a document of the session dataset |
-| 17 | GET | `/documents/ID(/preview)?` | owned_doc | document must belong to the session dataset |
-| 18 | GET | `/thumbnails` | owned_doc | every `doc_ids` and `doc_ids[]` value must belong to the session dataset, and at least one is required |
-| 19 | POST | `/documents/ingest` | owned_doc | every `doc_ids` entry must belong to the session dataset |
+| 15 | any but OPTIONS | `/datasets/ID(/...)?` | dataset | see restrictions for `PUT /datasets/ID` and `type=web` |
+| 16 | GET | `/documents/images/ID` | tenant | RAGFlow tenant-checks the image (P10-1) |
+| 17 | GET | `/documents/ID(/preview)?` | tenant | RAGFlow tenant-checks the document (P10-1) |
+| 18 | GET | `/thumbnails` | tenant | RAGFlow tenant-checks every `doc_ids` value (P10-1) |
+| 19 | POST | `/documents/ingest` | tenant | RAGFlow tenant-checks every `doc_ids` entry |
 | 20 | GET, POST | `/chats` | owned_chat | list filtered by the account owner marker; create marks the owner |
 | 21 | POST | `/chats/ID/completions` | deny | legacy completion path |
-| 22 | GET, POST, PUT, PATCH, DELETE | `/chats/ID(/...)?` | owned_chat | chat must carry the caller's owner marker and only accessible datasets; nested body ids checked |
+| 22 | GET, POST, PUT, PATCH, DELETE | `/chats/ID(/...)?` | owned_chat | team sessions: chat must carry the caller's owner marker; `dataset_ids` must be a list |
 | 23 | POST | `/chat/completions` | owned_chat | body `chat_id` owner-checked |
 | 24 | POST | `/openai/ID/chat/completions` | owned_chat | `ID` owner-checked |
-| 25 | GET, POST | `/searches` | owned_search | list filtered by owner marker; create pinned to the session dataset |
-| 26 | GET, PUT, DELETE | `/searches/ID` | owned_search | owner marker and session dataset |
-| 27 | POST | `/searches/ID/completions?` | owned_search | owner marker and session dataset |
+| 25 | GET, POST | `/searches` | owned_search | team sessions: list filtered by owner marker; create marks the owner |
+| 26 | GET, PUT, DELETE | `/searches/ID` | owned_search | team sessions: owner marker |
+| 27 | POST | `/searches/ID/completions?` | owned_search | team sessions: owner marker |
+
+Personal sessions skip the owner markers (rows 9-11 and 20-27): a personal tenant has one owner.
 
 ## Restrictions inside allowed families
 
-Added by P0-4. Each row is enforced before any RAGFlow call and covered in
-`tests/test_gateway_scopes.py`.
+Added by P0-4 and narrowed by P10-12 to what the workspace tenant does not already enforce. Each
+row is enforced before any RAGFlow call and covered in `tests/test_gateway_scopes.py`.
 
 | Route | Restriction | Failure |
 |---|---|---|
-| `GET /thumbnails` | every `doc_ids` and `doc_ids[]` value is a document of the session dataset; an empty set is refused | 403 `OUTSIDE_WORKSPACE` |
-| `POST /retrieval`, `/datasets/search`, `/chat/mindmap` | the `policy.RETRIEVAL_PIN_FIELDS` field (`dataset_ids`, or `kb_ids` for mindmap) is pinned to `[session dataset]`; a foreign value is refused | 403 |
-| `POST /datasets/ID/search` | `ID` equals the session dataset | 403 |
-| every retrieval route | a non-empty `search_id` must be the caller's saved search on the session dataset (`personal_search_details`); a non-empty `chat_id` must be the caller's chat (`personal_chat_details`) | 403 |
-| retrieval and search bodies (create, update, completion) | `datasets.referenced_dataset_ids(body)` (every `kb_ids`, `dataset_ids`, `kb_id`, `dataset_id` at any depth, including `search_config.kb_ids` and a top-level `kb_ids`) is a subset of `{session dataset}` | 403 |
-| chat bodies (`/chats*`, `/chat/completions`, `/openai/ID/chat/completions`) | `referenced_dataset_ids(body)` is a subset of the caller's accessible datasets | 403 |
-| `PUT /datasets/ID` | a body that is not a JSON object is refused; `name` and `permission` are removed before forwarding, so the `agent-memory::<team-id>` binding name and dataset sharing cannot change | 400 for a non-object |
+| every retrieval route, team sessions | a non-empty `search_id` must be the caller's saved search (`personal_search_details`); a non-empty `chat_id` must be the caller's chat (`personal_chat_details`) | 403 `OUTSIDE_WORKSPACE` |
+| chat and search records, team sessions | path and body ids must carry the caller's owner marker; lists are filtered by it | 403 |
+| `PUT /datasets/ID` | a body that is not a JSON object is refused; `name`, `permission` and `connectors` are removed before forwarding, so the `agent-memory::<team-id>` binding name and dataset sharing cannot change | 400 for a non-object |
 | `POST /datasets/ID/documents?type=web` | any `type` value equal to `web` (case-insensitive) is refused: RAGFlow would fetch an arbitrary URL server-side (SSRF, `ragflow/api/apps/restful_apis/document_api.py:521`) | 403 `ROUTE_NOT_ALLOWED` |
-| `GET /datasets` | repeated `id` values are replaced by the session dataset; `id[]` and other bracketed keys are never forwarded | pinned, not refused |
 
 ## Identity injection
 
@@ -128,15 +125,14 @@ but do not remove it.
 
 | Family | Reason |
 |---|---|
-| `/system/tokens*` | mints and lists RAGFlow API keys for the shared service identity |
+| `/system/tokens*` | mints and lists RAGFlow API keys; the workspace token never reaches the browser |
 | `/tenants*` | RAGFlow tenant membership is service-wide, not per workspace |
 | `/providers*`, `PATCH /models/default` | model-provider credentials and defaults are service-wide |
 | `/connectors*` | data-source credentials are service-wide |
 | `/mcp/*` | MCP server definitions and credentials are service-wide |
-| `/file/*` | legacy file-manager routes; the `/files*` family is forwarded natively only (see "Native mode") |
+| `/file/*` | legacy file-manager routes; the `/files*` family is a tenant row (see "Native mode") |
 | `/document/*` | legacy document routes take no dataset and bypass the ownership check |
 | `/agents_openai/*`, `/agents/ID/webhook*`, `POST /agents/test_db_connection` | OpenAI-compatible agent endpoint skips the owner check; webhooks are anonymous triggers; the DB probe connects server-side to any host |
-| `/agents*`, `/memories*`, `/messages*` in legacy sessions | on the shared tenant they run as the service identity; forwarded natively only (see "Native mode") |
 | `/chats_openai/*`, `/chatbots/*`, `/searchbots/*` | embed and OpenAI-compatible endpoints skip the owner check |
 | `/dify/retrieval` | external retrieval over any dataset id |
 | `/admin/*` | RAGFlow system administration |
@@ -153,31 +149,28 @@ token belongs to the workspace's own RAGFlow tenant. `TenantTokens.route_for` re
 primary key on every request (never cached; only the decrypted token is cached by a digest of the
 sealed value), so a status change is seen by the next request.
 
-| Tenant status | Directory `dataset_id` | GET, HEAD | Other methods |
-|---|---|---|---|
-| `active` | any | native | native |
-| `migrating` | set | legacy | preparing (write freeze) |
-| other or no row | set | legacy | legacy |
-| other or no row | null | preparing | preparing |
-| `retiring`, `retired` | any | preparing | preparing |
+| Tenant status | Route |
+|---|---|
+| `active` | native |
+| any other status, or no row | preparing |
 
-- **native:** forwarded with the workspace token. The `dataset`, `owned_doc` and `retrieval`
-  scopes drop the shared-tenant pins (the tenant holds only this workspace's datasets and
-  documents). `PUT /datasets/ID` still drops `name`, `permission` and `connectors`, and
-  `?type=web` uploads stay denied. `owned_chat` and `owned_search` keep the owner-marker check
-  only in team sessions, over path ids and the body ids `chat_id` (`/chat/completions`) and
-  `search_id` (`/chat/mindmap`, `/chat/recommendation`); a personal tenant has one owner.
-- **legacy:** unchanged shared-tenant behavior on the service key, until P10-12 retires it.
-- **preparing:** 503 `WORKSPACE_PREPARING`, `Retry-After: 5`, no upstream call. The service key
-  is never used for an unready scope.
-- An `active` row while the gateway has no key ring (`AM_RAGFLOW_TOKEN_KEYS`) answers 503
-  `RAGFLOW_UNAVAILABLE` with `details.reason = "token_keys_missing"`; it never falls back to the
-  service key.
+- **native:** forwarded with the workspace token. The tenant holds only this workspace's
+  datasets and documents, so no dataset or document id is pinned at the gateway.
+  `PUT /datasets/ID` still drops `name`, `permission` and `connectors`, and `?type=web` uploads
+  stay denied. `owned_chat`, `owned_search` and the retrieval rows keep the owner-marker check
+  only in team sessions, over path ids and the body ids `chat_id` and `search_id`; a personal
+  tenant has one owner.
+- **preparing:** 503 `WORKSPACE_PREPARING`, `Retry-After: 5`, no upstream call. This covers a
+  legacy binding, a migration in progress and a rolled-back scope
+  (`ragflow_tenants_cli rollback`) until it is migrated again.
+- An `active` row while the gateway has no readable key ring (`AM_RAGFLOW_TOKEN_KEYS`) answers 503
+  `RAGFLOW_UNAVAILABLE` with `details.reason = "token_keys_missing"`; `/healthz` names
+  `token_keys` as failed.
 
 ### Tenant rows
 
-Forwarded only when the route is `native`; `ownership.authorize_tenant` answers 403
-`ROUTE_NOT_ALLOWED` in legacy sessions. Each family is tenant-checked by RAGFlow itself:
+Forwarded with the workspace token by `ownership.authorize_tenant`. The families reopened by
+P10-8 are tenant-checked by RAGFlow itself:
 
 | Methods | `path_regex` | RAGFlow tenant check |
 |---|---|---|
@@ -187,10 +180,20 @@ Forwarded only when the route is `native`; `ownership.authorize_tenant` answers 
 | GET, POST, DELETE | `/files(?:/.+)?` | `add_tenant_id_to_kwargs` scopes every file call to the caller's root folder (`file_api.py`, `file_api_service.py`); `link-to-datasets` checks `check_file_team_permission` and `check_kb_team_permission` (`file2document_api.py`) |
 | GET | `/workspace-files/[^/]+/versions` | `check_file_team_permission(file, current_user.id)` (`file_commit_api.py`) |
 
-Probes: `policy.TENANT_FAMILIES` (403 in legacy sessions, `tests/test_gateway_scopes.py`;
-forwarded with the workspace token in native sessions, `tests/test_gateway_native.py`).
+The P10-12 tenant rows (formerly the `retrieval` and `owned_doc` scopes and the dataset
+listings) rely on the vendored guards of P10-1 for document, image and thumbnail ids:
+
+- `/(?:retrieval|datasets/search)`, `/datasets/[^/]+/search` and `/chat/(?:mindmap|recommendation)`:
+  RAGFlow resolves `dataset_ids`/`kb_ids` within the caller's tenant; in team sessions the body
+  `search_id` and `chat_id` are owner-checked at the gateway.
+- `/datasets` and `/datasets/(?:tags/aggregation|metadata/flattened)`: listed by the caller's tenant.
+- `/documents/images/[^/]+`, `/documents/[^/]+(?:/preview)?`, `/thumbnails` and `/documents/ingest`:
+  tenant-checked document and image ids (P10-1).
+
+Probes: `tests/test_gateway_native.py` and `tests/test_gateway_no_service_key.py` (every forward
+carries the workspace token).
 Webhooks and `POST /agents/test_db_connection` match deny rows placed before the tenant rows.
-Every other denied family above stays denied in both modes (`policy.DENIED_FAMILIES`,
+Every other denied family above stays denied (`policy.DENIED_FAMILIES`,
 `tests/test_gateway_native_inventory.py`). The provisioned tenants join no RAGFlow team, so the
 "joined tenant" branches of these checks never widen access.
 
@@ -203,18 +206,28 @@ cache keyed by dataset ids only (`get_tags_from_cache`). The document migration 
 
 ## Tenancy decision (ARCH-02)
 
-The deployment keeps one shared RAGFlow tenant behind this allowlist: every workspace's dataset,
-chat and search lives under the same service identity, and the gateway's scope checks separate
-them. Per-workspace RAGFlow tenants are the documented end state, scheduled in phase P10 of the
-[release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md).
+Per-workspace tenants. Every personal and team workspace has its own RAGFlow tenant
+(`agents_memory.ragflow_tenants`), provisioned by the provisioner superuser on the loopback admin
+server; the gateway and the platform's document calls use only that tenant's sealed token. The
+RAGFlow service key (`RAGFLOW_API_KEY`) stays with the platform for the hidden memory datasets
+only; the gateway does not receive it (P10-12).
+
+### History
+
+Until 0.3.0 the deployment kept one shared RAGFlow tenant behind this allowlist: every
+workspace's dataset, chat and search lived under the same service identity, and the gateway
+pinned dataset ids (`RETRIEVAL_PIN_FIELDS`, the `id`/`ids` and `dataset_ids` query pins),
+checked document ownership by paging the session dataset (`owned_doc`), and filtered chats by
+owner markers across every account. P10-8 added native mode beside it; P10-12 removed the shared
+path once `ragflow_tenants_cli status --json` reported `legacy` 0.
 
 ## Page-by-page effect
 
 | RAGFlow page family | Behavior inside a workspace |
 |---|---|
-| `/datasets`, `/dataset/*/:id` | The selected workspace dataset only: files, chunks, settings, retrieval test, graph and logs. |
-| `/chats`, `/chat/:id` | Account-private chats over accessible datasets; attachments use `/documents/upload`. |
-| `/searches`, `/search/:id` | Account-private saved searches pinned to the selected dataset. |
-| `/agents*`, `/memories`, `/files` | Native sessions: the workspace tenant's own agents, memories and files (the navbar entries return with P10-13). Legacy sessions: refused with 403. |
+| `/datasets`, `/dataset/*/:id` | The workspace tenant's datasets: files, chunks, settings, retrieval test, graph and logs. |
+| `/chats`, `/chat/:id` | Team workspaces: account-private chats; personal workspaces: the owner's chats. Attachments use `/documents/upload`. |
+| `/searches`, `/search/:id` | Team workspaces: account-private saved searches; personal workspaces: the owner's searches. |
+| `/agents*`, `/memories`, `/files` | The workspace tenant's own agents, memories and files (the navbar entries return with P10-13). |
 | `/user-setting/*` (API, model, MCP, data source, team), `/admin*`, `/skills` | Refused with 403; the page shows a permission message. |
 | `/login*` | Returns to the agents-memory Workbench. |

@@ -6,6 +6,7 @@ builds a gateway with a store skips without ``AGENTS_MEMORY_TEST_QA_DSN``.
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 from contextlib import contextmanager
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from extensions.custom_services.langchain_agent.gateway import app as gateway_app
@@ -20,12 +22,20 @@ from extensions.custom_services.langchain_agent.gateway.sessions import PgSessio
 from extensions.memory import _repo_test_support as _support
 from extensions.memory._dsn import APP_DSN_ENV
 from extensions.memory.db import create_engine
+from extensions.memory.ragflow_tenants import tenant_email
+from extensions.memory.token_vault import TokenVault
 
 ACCOUNT_ID = "u_a"
 CHAT_MARKER = f"[agents-memory-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"
 SEARCH_MARKER = f"[agents-memory-search-owner:{hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:24]}]"
 OWNED_SEARCH = {"id": "s-a", "description": f"{SEARCH_MARKER}\nmine", "search_config": {"kb_ids": ["ds-a"]}}
 OWNED_CHAT = {"id": "chat-a", "name": "c", "description": f"{CHAT_MARKER}\nmine", "dataset_ids": ["ds-a"]}
+VAULT = TokenVault({"k1": b"k" * 32}, "k1")
+KEYS = "k1:" + base64.b64encode(b"k" * 32).decode()
+_UPSERT = sa.text(
+    "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
+    " VALUES (:s, :e, :t, :st) ON CONFLICT (scope_id) DO UPDATE SET"
+    " token_sealed = EXCLUDED.token_sealed, status = EXCLUDED.status")
 
 
 class _Body(httpx.AsyncByteStream):
@@ -57,7 +67,8 @@ def fake_upstream(tmp_path, monkeypatch):
     monkeypatch.setenv("AM_RAGFLOW_WEB_DIST", str(tmp_path))
     monkeypatch.setenv("AM_PLATFORM_URL", "http://platform.test")
     monkeypatch.setenv("RAGFLOW_BASE_URL", "http://ragflow.test")
-    monkeypatch.setenv("RAGFLOW_API_KEY", "ragflow-service-key")
+    monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)  # the gateway never reads it (P10-12)
+    monkeypatch.setenv("AM_RAGFLOW_TOKEN_KEYS", KEYS)
     directory = [
         {"workspace_id": ACCOUNT_ID, "name": "Personal", "kind": "personal", "dataset_id": None},
         {"workspace_id": "team_a", "name": "Team A", "kind": "team", "dataset_id": "ds-a"},
@@ -169,7 +180,26 @@ def gateway_without_store(fake_upstream, monkeypatch):
 
 
 @pytest.fixture
-def entered(gateway):
+def tenant_rows(qa_engine):
+    """``seed(scope, status, token)`` upserts a ``ragflow_tenants`` row; rows are parked after the test."""
+    seeded: list[str] = []
+
+    def seed(scope: str, status: str, token: str | None = None) -> None:
+        seeded.append(scope)
+        with qa_engine.begin() as conn:
+            conn.execute(_UPSERT, {"s": scope, "e": tenant_email(scope, b"gateway-test"), "st": status,
+                                   "t": VAULT.seal(scope, token) if token else None})
+
+    yield seed
+    with qa_engine.begin() as conn:  # app role has no DELETE here: park the rows (`pending`, no token)
+        conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'pending', token_sealed = NULL"
+                             " WHERE scope_id = ANY(:s)"), {"s": seeded})
+
+
+@pytest.fixture
+def entered(gateway, tenant_rows):
+    """Team A entered; its tenant is ``active`` with token ``tok-a``."""
+    tenant_rows("team_a", "active", "tok-a")
     response = gateway.enter("team_a")
     assert response.status_code == 200, response.text
     gateway.entry_response = response

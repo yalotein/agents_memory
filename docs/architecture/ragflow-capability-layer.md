@@ -128,6 +128,18 @@ The seam maps one native account → one personal tenant (personal keys carry
 `tenant=user`); no code maps agents-memory accounts onto RAGFlow `UserTenant` roles or team
 permissions. Team-shared memory *through RAGFlow* would require building that bridge.
 
+## Per-workspace tenants (ARCH-02)
+
+Since 0.3.0 (rescue P10) each agents-memory workspace, personal or team, gets its own RAGFlow
+user and tenant, created by a provisioner superuser on the loopback admin server
+(`extensions/memory/ragflow_tenants.py`). The tenant's API token is sealed in
+`agents_memory.ragflow_tenants`. Document, annotation and agent-retrieval calls from the
+platform and every gateway forward use that token; the RAGFlow service key (`RAGFLOW_API_KEY`) is
+used by the platform for the hidden memory datasets only, and the gateway never receives it
+(P10-12). A workspace whose tenant is not `active` answers `WORKSPACE_PREPARING`. The provisioned
+tenants join no RAGFlow team, so the `UserTenant` model above stays unused. Route-level detail:
+[`ragflow-workspace-route-audit.md`](ragflow-workspace-route-audit.md#native-mode).
+
 ## Local modifications vs upstream
 
 1. **`ragflow_web_*` MCP tools incl. PDF annotations — REMOVED by the 2026-09-26 sync.** They

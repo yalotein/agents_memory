@@ -146,12 +146,13 @@ def inventory() -> set[tuple[str, str]]:
 
 
 @pytest.mark.parametrize("method,path,scope", [
+    ("POST", "/retrieval", "tenant"), ("GET", "/datasets", "tenant"), ("GET", "/documents/d1", "tenant"),
     ("GET", "/files", "tenant"), ("GET", "/system/tokens", "deny"), ("POST", "/chats_openai/c1/chat/completions", "deny"),
     ("POST", "/chats/c1/completions", "deny"), ("GET", "/agents", "tenant"), ("DELETE", "/datasets/ds1", "deny"),
     ("POST", "/agents/a1/webhook", "deny"), ("POST", "/agents/test_db_connection", "deny"), ("PATCH", "/files/f1", "deny"),
     ("OPTIONS", "/datasets", "deny"), ("GET", "/datasets/ds1/../../system/tokens", "deny"), ("GET", "/datasets//x", "deny"),
     ("GET", "/datasets/ds1%2Fx", "deny"), ("GET", "/language", "public"), ("PATCH", "/users/me", "session"),
-    ("POST", "/datasets/ds1/search", "retrieval"), ("PUT", "/datasets/ds1", "dataset"), ("GET", "/thumbnails", "owned_doc"),
+    ("POST", "/datasets/ds1/search", "tenant"), ("PUT", "/datasets/ds1", "dataset"), ("GET", "/thumbnails", "tenant"),
     ("PUT", "/chats/c1/sessions/s1", "owned_chat"), ("POST", "/searches/s1/completion", "owned_search")])
 def test_classify(method, path, scope):
     assert policy.classify(method, path).scope == scope

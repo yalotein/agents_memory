@@ -125,15 +125,13 @@ def test_memory_purpose_stays_on_service_key(srv):
 
 
 @requires_db
-def test_migrating_reads_use_legacy_writes_refused(srv):
+def test_migrating_reads_and_writes_preparing(srv):
     team = srv.team()
     srv.repo.bind_dataset(team, "ds-legacy")
     srv.seed_tenant(team, "migrating", token="tok-m")
-    srv.service_fake.script("GET", "/datasets/ds-legacy/documents",
-                            [FakeResponse({"code": 0, "data": {"docs": [], "total": 0}})])
-    assert srv.call("list_documents", workspace_id=team)["dataset_id"] == "ds-legacy"
+    assert srv.call("list_documents", workspace_id=team)["warnings"][0]["code"] == "WORKSPACE_PREPARING"
     assert srv.call_error("upload_document", workspace_id=team, **DOC)["code"] == "WORKSPACE_PREPARING"
-    assert srv.fakes == {}
+    assert srv.fakes == {} and srv.service_fake.calls == []
 
 
 @requires_db
@@ -178,12 +176,11 @@ def test_list_workspaces_reports_ragflow_status(srv):
     srv.repo.bind_dataset(migrating, "ds-mig")
     srv.seed_tenant(migrating, "migrating", token="tok-m")
     srv.seed_tenant(retired, "retired")
-    srv.service_fake.script("GET", "/datasets", [FakeResponse({"code": 0, "data": []})])  # personal backfill
     rows = {w["workspace_id"]: w for w in srv.call("list_workspaces")["workspaces"]}
     assert {ws: rows[ws]["ragflow_status"] for ws in (active, legacy, migrating, retired, USER)} == {
-        active: "ready", legacy: "ready", migrating: "preparing", retired: "unavailable", USER: "preparing"}
-    assert rows[active]["dataset_id"] == "ds-native" and rows[legacy]["dataset_id"] == "ds-legacy"
-    assert srv.fakes == {}
+        active: "ready", legacy: "preparing", migrating: "preparing", retired: "unavailable", USER: "preparing"}
+    assert rows[active]["dataset_id"] == "ds-native" and rows[legacy]["dataset_id"] is None  # never the service key
+    assert srv.fakes == {} and srv.service_fake.calls == []
 
 
 @requires_db
@@ -220,3 +217,23 @@ def test_http_preparing_has_retry_after():
     request = Request({"type": "http", "method": "POST", "path": "/", "headers": []})
     resp = _response({"error": {"code": "WORKSPACE_PREPARING", "details": {}}}, request)
     assert resp.status_code == 503 and resp.headers["Retry-After"] == "5"
+
+
+@requires_db
+def test_legacy_scope_no_longer_served(srv):
+    team = srv.team()
+    srv.repo.bind_dataset(team, "ds-legacy")
+    srv.seed_tenant(team, "ready", token="tok-r")
+    out = srv.call("list_documents", workspace_id=team)
+    assert out["warnings"][0]["code"] == "WORKSPACE_PREPARING"
+    assert srv.call_error("upload_document", workspace_id=team, **DOC)["code"] == "WORKSPACE_PREPARING"
+    assert srv.service_fake.calls == [] and srv.fakes == {}
+
+
+@requires_db
+def test_no_tenancy_never_serves_documents(repo, conn, api_key):
+    s = Srv(repo, conn, api_key, admin=None)
+    s.index.attach_tenants(None)  # AM_RAGFLOW_TOKEN_KEYS or the salt missing
+    team = s.team()
+    assert s.call_error("upload_document", workspace_id=team, **DOC)["code"] == "WORKSPACE_PREPARING"
+    assert s.service_fake.calls == []

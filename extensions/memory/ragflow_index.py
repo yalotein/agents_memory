@@ -16,7 +16,6 @@ import logging
 import os
 import threading
 import time
-from contextlib import nullcontext
 from typing import Any
 
 import httpx
@@ -24,7 +23,7 @@ import httpx
 from .errors import MemoryError, MemoryErrorCode
 from .ragflow_documents import DocumentOps
 from .ragflow_noop import _NoOpRagflowIndex
-from .ragflow_tenants import RagflowTenants, scope_lock
+from .ragflow_tenants import RagflowTenants
 
 __all__ = ["RagflowIndex", "_NoOpRagflowIndex", "scoped"]
 
@@ -120,23 +119,22 @@ class RagflowIndex(DocumentOps):
     def for_scope(self, scope_id: str, *, write: bool) -> RagflowIndex:
         """The index view for one workspace's documents, by its tenant status (read every call).
 
-        ``active`` -> the workspace token; a legacy documents binding -> the service key
-        (reads only while ``migrating``); no binding -> provision the tenant once. Anything
-        else raises ``WORKSPACE_PREPARING``. Memory datasets never go through here.
+        ``active`` -> the workspace token; no row (or ``pending``/``failed``) and no documents
+        binding -> provision the tenant once. Anything else, including a legacy or rolled-back
+        binding and a deployment without tenancy, raises ``WORKSPACE_PREPARING``: the service key
+        never serves documents (ARCH-02). ``write`` is kept for callers; reads and writes route alike.
+        Memory datasets never go through here.
         """
         tenants = self.tenants
         if tenants is None:
-            return self
+            raise _preparing()
         row = tenants.status_of(scope_id)
         status = row.status if row else None
         if status == "active":
             return self._tenant_view(scope_id)
-        if status in ("retiring", "retired"):
-            raise _preparing()
         legacy = self._bindings is not None and self._bindings.bound_dataset_id(scope_id) is not None
-        if legacy and (status != "migrating" or not write):
-            return self
-        if status != "migrating" and tenants.request_tenant(scope_id).status == "active":
+        if status in (None, "pending", "failed") and not legacy \
+                and tenants.request_tenant(scope_id).status == "active":
             return self._tenant_view(scope_id)
         raise _preparing()
 
@@ -165,10 +163,7 @@ class RagflowIndex(DocumentOps):
         return self._resolve_dataset(tenant, create=True)
 
     def find_dataset(self, tenant: str, *, bind: bool = True) -> str | None:
-        """Return the scope's bound documents dataset without ever creating one.
-
-        ``bind=False`` is a dry run: a legacy-name hit is returned unwritten.
-        """
+        """Return the scope's bound documents dataset without ever creating one."""
         return self._resolve_dataset(tenant, create=False, bind=bind)
 
     def _resolve_dataset(
@@ -182,22 +177,15 @@ class RagflowIndex(DocumentOps):
     ) -> str | None:
         """Resolve ``(scope_id, purpose)`` to a dataset id by the stored binding.
 
-        The legacy ``<prefix>::<scope>`` name is read once to backfill a scope
-        that predates 0012; a name already bound to another scope (squatted) is
-        never reused. Any error logs and returns ``None``; nothing is created
-        unless the lookup itself succeeded. ``strict=True`` raises instead, so
-        a caller can tell "no dataset" from "unknown". The memory purpose never
-        had a legacy name, so it skips the legacy lookup.
+        Any error logs and returns ``None``; nothing is created unless the lookup itself
+        succeeded. ``strict=True`` raises instead, so a caller can tell "no dataset" from
+        "unknown". With tenancy attached the service key resolves no documents dataset:
+        those live in the workspace tenant. ``bind`` is kept for callers (no backfill writes).
         """
         if not scope_id:
             return None
-        tenanted = self.tenants is not None and self._mode == "service" and purpose == "documents"
-        backfill = True
-        if tenanted:  # the service key never creates a documents dataset any more
-            row = self.tenants.status_of(scope_id)
-            if row is not None and row.status == "active":
-                return None  # the binding names the tenant's own dataset
-            create, backfill = False, row is None
+        if self.tenants is not None and self._mode == "service" and purpose == "documents":
+            return None
         key = (scope_id, purpose, self._mode)
         cached = self._datasets.get(key)
         if cached:
@@ -213,24 +201,9 @@ class RagflowIndex(DocumentOps):
                 cached = self._datasets.get(key)
                 if cached:  # another worker resolved it while we waited
                     return cached
-                name = self._dataset_name(scope_id, purpose)
                 ds_id = store.bound_dataset_id(scope_id, purpose)
-                if ds_id is None and purpose == "documents" and backfill:
-                    # Serialized with request_tenant, which reads the binding to pick its status.
-                    with scope_lock(store, scope_id) if tenanted else nullcontext(True) as got:
-                        legacy = self._lookup_legacy_dataset(name) if got else None
-                        if legacy and not bind:
-                            return legacy
-                        if legacy:
-                            store.bind_dataset(scope_id, legacy, purpose)
-                            ds_id = store.bound_dataset_id(scope_id, purpose)
-                            if ds_id is None:
-                                logger.warning(
-                                    "legacy dataset of %r is bound to another scope; not reused",
-                                    scope_id,
-                                )
                 if ds_id is None and create:
-                    fresh = self._create_dataset(name)
+                    fresh = self._create_dataset(self._dataset_name(scope_id, purpose))
                     store.bind_dataset(scope_id, fresh, purpose)
                     ds_id = store.bound_dataset_id(scope_id, purpose)
                     if ds_id != fresh:  # another process bound first: drop ours
@@ -245,7 +218,7 @@ class RagflowIndex(DocumentOps):
             return None
 
     def _lookup_legacy_dataset(self, name: str) -> str | None:
-        """Exact-name lookup; ``None`` when absent, raises when ambiguous or failed."""
+        """Exact-name lookup (the migration finds a half-created target with it); ``None`` when absent, raises when ambiguous or failed."""
         resp = self._client.get("/datasets", params={"name": name})
         resp.raise_for_status()
         data = resp.json()

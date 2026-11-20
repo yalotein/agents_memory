@@ -4,13 +4,18 @@ and RAGFlow failures surface as a warning that echoes no transport or RAGFlow te
 import asyncio
 
 import pytest
+import sqlalchemy as sa
 
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory.ragflow_index import RagflowIndex
+from extensions.memory.ragflow_tenants import RagflowTenants, tenant_email
 from extensions.memory.server import build_server
 from extensions.memory.server_auth import KeyResolver, acting_as
+from extensions.memory.token_vault import TokenVault
 from extensions.memory.verbs import tool_result
+
+VAULT = TokenVault({"k1": b"k" * 32}, "k1")
 
 
 def _call(repo, api_key, index, **args):
@@ -24,6 +29,17 @@ def _index(repo, base="http://rf", client=None):
     idx.attach_bindings(repo)
     if client is not None:
         idx._client = client
+        idx._client_for_token = lambda token: client
+    return idx
+
+
+def _active(conn, idx, scope):
+    """P10-12: documents are served only from the workspace's own ``active`` tenant."""
+    idx.attach_tenants(RagflowTenants(idx._bindings, admin=None, vault=VAULT, salt=b"s", api_url=idx._base_url,
+                                      profile=None))
+    conn.execute(sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
+                         " VALUES (:s, :e, :t, 'active')"),
+                 {"s": scope, "e": tenant_email(scope, b"s"), "t": VAULT.seal(scope, "tok")})
     return idx
 
 
@@ -44,19 +60,20 @@ def test_bounds_rejected_before_any_call(repo, api_key, personal_tenant, args, f
 
 
 @requires_db
-def test_unreachable_ragflow_is_warning_without_text(repo, api_key, personal_tenant, free_port):
+def test_unreachable_ragflow_is_warning_without_text(repo, conn, api_key, personal_tenant, free_port):
     repo.bind_dataset(personal_tenant, "ds-1")
-    out = _call(repo, api_key, _index(repo, base=f"http://127.0.0.1:{free_port}"), query="x")
+    idx = _active(conn, _index(repo, base=f"http://127.0.0.1:{free_port}"), personal_tenant)
+    out = _call(repo, api_key, idx, query="x")
     assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNAVAILABLE"
     assert str(free_port) not in str(out) and "ConnectError" not in str(out)
 
 
 @requires_db
-def test_ragflow_code_nonzero_is_warning_without_message(repo, api_key, personal_tenant):
+def test_ragflow_code_nonzero_is_warning_without_message(repo, conn, api_key, personal_tenant):
     repo.bind_dataset(personal_tenant, "ds-1")
     fake = FakeHttpClient().script(
         "POST", "/retrieval", [FakeResponse({"code": 102, "message": "You don't own the dataset ds-1."})]
     )
-    out = _call(repo, api_key, _index(repo, client=fake), query="x")
+    out = _call(repo, api_key, _active(conn, _index(repo, client=fake), personal_tenant), query="x")
     assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNAVAILABLE"
     assert "own the dataset" not in str(out)

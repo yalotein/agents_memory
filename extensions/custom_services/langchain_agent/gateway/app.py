@@ -6,7 +6,6 @@ import asyncio
 import json
 import logging
 import os
-import re
 import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -22,7 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 from extensions.memory.token_vault import TokenVault
 
-from .datasets import authorize_dataset, authorize_owned_doc, authorize_retrieval
+from .datasets import authorize_dataset
 from .ownership import authorize_owned_chat, authorize_owned_search, authorize_tenant
 from .policy import ScopeResult, api_path_for, classify, gateway_error
 from .proxy import (
@@ -115,12 +114,18 @@ def cross_origin_refusal(request: Request) -> JSONResponse:
 
 AUTHORIZERS = {
     "dataset": authorize_dataset,
-    "owned_doc": authorize_owned_doc,
-    "retrieval": authorize_retrieval,
     "owned_chat": authorize_owned_chat,
     "owned_search": authorize_owned_search,
-    "tenant": lambda state, request, session, match: authorize_tenant(state, request, session, match, session["route"]),
+    "tenant": authorize_tenant,
 }
+
+
+def _vault_from_env() -> TokenVault | None:
+    """The workspace-token key ring; ``None`` when ``AM_RAGFLOW_TOKEN_KEYS`` is missing or does not parse."""
+    try:
+        return TokenVault.from_env()
+    except ValueError:  # the message names the variable only; /healthz reports `token_keys`
+        return None
 
 
 def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
@@ -139,8 +144,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
                 event_hooks={"request": [forward_client_address]})) for read_s in (10, 180)]
             store = session_store if session_store is not None else PgSessionStore.from_env()
             app.state.sessions = store
-            app.state.tenant_tokens = TenantTokens(store.engine, TokenVault.from_env()) if store is not None else None
-            app.state.dataset_document_cache = {}
+            app.state.tenant_tokens = TenantTokens(store.engine, _vault_from_env()) if store is not None else None
             app.state.workspace_directory_inflight = {}
             sweeper = asyncio.create_task(sweep_loop(store)) if store is not None else None
             try:
@@ -156,7 +160,6 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
     state = app.state
     state.platform = os.environ.get("AM_PLATFORM_URL", "http://127.0.0.1:18080").rstrip("/")
     state.ragflow = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
-    state.ragflow_api_key = os.environ.get("RAGFLOW_API_KEY", "").strip()
 
     @app.exception_handler(MemoryError)
     async def workspace_error_response(request: Request, exc: MemoryError):
@@ -260,9 +263,6 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         dataset_id = workspace.get("dataset_id")
         if workspace_id is not None:
             # Entering a workspace prepares its dataset (list_documents binds it lazily).
-            if not state.ragflow_api_key:
-                raise MemoryError(
-                    code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "ragflow_not_configured"})
             corpus = await ends_session_on_401(state, lender, platform_json(
                 state, "POST", "/am/v1/tools/list_documents", credential, {"workspace_id": workspace_id, "limit": 1}))
             dataset_id = corpus.get("dataset_id")
@@ -325,7 +325,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
 
     @app.get("/healthz")
     async def healthz():
-        """Gateway health: dist, the RAGFlow service key, RAGFlow ping and platform ``/ready``, 3 s each."""
+        """Gateway health: dist, the workspace-token key ring, RAGFlow ping and platform ``/ready``, 3 s each."""
 
         async def answers(url: str) -> bool:
             try:
@@ -338,7 +338,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         ragflow_ok, platform_ok = await asyncio.gather(
             answers(f"{state.ragflow}/api/v1/system/ping"), answers(f"{state.platform}/ready")
         )
-        checks = {"dist": (web / "index.html").is_file(), "ragflow_api_key": bool(state.ragflow_api_key),
+        checks = {"dist": (web / "index.html").is_file(), "token_keys": _vault_from_env() is not None,
                   "ragflow": ragflow_ok, "platform": platform_ok}
         failed = [name for name, ok in checks.items() if not ok]
         if failed:
@@ -415,9 +415,8 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
             return response
         workspace_session = request.state.workspace_session = await current_workspace_session(state, request)
-        route = workspace_session["route"] = await state.tenant_tokens.route_for(
-            workspace_session["workspace_id"], dataset_id=workspace_session["dataset_id"], method=request.method)
-        if route.mode == "preparing":  # no upstream call: never the service key for an unready scope
+        route = workspace_session["route"] = await state.tenant_tokens.route_for(workspace_session["workspace_id"])
+        if route.mode == "preparing":  # no upstream call for a scope that is not on its own tenant
             return gateway_error(request, "WORKSPACE_PREPARING", headers={"Retry-After": "5"})
         result = (
             ScopeResult(True)
@@ -432,9 +431,6 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             url += "?" + urlencode(result.query)
         elif request.url.query:
             url += "?" + request.url.query
-        document_list_match = re.fullmatch(r"/datasets/([^/]+)/documents", api_path)
-        if document_list_match and request.method in {"POST", "DELETE"}:
-            state.dataset_document_cache.pop(document_list_match.group(1), None)
         return await forward(state, request, url, headers, body=result.body, workspace_session=workspace_session,
                              api_path=api_path, route=route)
 

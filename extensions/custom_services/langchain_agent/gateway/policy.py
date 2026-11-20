@@ -17,10 +17,8 @@ from starlette.responses import JSONResponse, Response
 
 from extensions.memory.error_catalog import error_body, http_status, pick_lang
 
-Scope = Literal["public", "session", "dataset", "owned_doc", "owned_chat", "owned_search", "retrieval", "tenant", "deny"]
+Scope = Literal["public", "session", "tenant", "dataset", "owned_chat", "owned_search", "deny"]
 ID = r"[^/]+"
-# Retrieval body field pinned to `[session dataset]`, by route.
-RETRIEVAL_PIN_FIELDS = {"/retrieval": "dataset_ids", "/datasets/search": "dataset_ids", "/chat/mindmap": "kb_ids"}
 
 
 @dataclass(frozen=True)
@@ -51,17 +49,20 @@ RULES: tuple[RouteRule, ...] = (
     _rule("GET", r"/models(?:/default)?", "session"),
     _rule("POST", r"/documents/upload", "session"),
     _rule("POST", r"/chat/audio/(?:speech|transcription)", "session"),
-    _rule("POST", r"/(?:retrieval|datasets/search)", "retrieval"),
-    _rule("POST", r"/datasets/(?P<dataset_id>ID)/search", "retrieval"),
-    _rule("POST", r"/chat/(?:mindmap|recommendation)", "retrieval"),
-    _rule("GET", r"/datasets", "dataset"),
-    _rule("GET", r"/datasets/(?:tags/aggregation|metadata/flattened)", "dataset"),
+    # Every non-public row is forwarded with the workspace's own token; RAGFlow tenant-checks the ids
+    # (P10-1). `tenant` rows also check team members' private chat and search ids (`authorize_tenant`).
+    _rule("POST", r"/(?:retrieval|datasets/search)", "tenant"),
+    _rule("POST", r"/datasets/ID/search", "tenant"),
+    _rule("POST", r"/chat/(?:mindmap|recommendation)", "tenant"),
+    _rule("GET", r"/datasets", "tenant"),
+    _rule("GET", r"/datasets/(?:tags/aggregation|metadata/flattened)", "tenant"),
     _rule("DELETE", r"/datasets/ID", "deny"),
+    # `dataset`: the PUT strip and the `?type=web` upload deny only.
     _rule(ALL_METHODS, r"/datasets/(?P<dataset_id>ID)(?:/.+)?", "dataset"),
-    _rule("GET", r"/documents/images/(?P<image_id>[^/]+)", "owned_doc"),
-    _rule("GET", r"/documents/(?P<doc_id>ID)(?:/preview)?", "owned_doc"),
-    _rule("GET", r"/thumbnails", "owned_doc"),
-    _rule("POST", r"/documents/ingest", "owned_doc"),
+    _rule("GET", r"/documents/images/[^/]+", "tenant"),
+    _rule("GET", r"/documents/ID(?:/preview)?", "tenant"),
+    _rule("GET", r"/thumbnails", "tenant"),
+    _rule("POST", r"/documents/ingest", "tenant"),
     _rule("GET POST", r"/chats", "owned_chat"),
     _rule("POST", r"/chats/ID/completions", "deny"),
     _rule("GET POST PUT PATCH DELETE", r"/chats/(?P<chat_id>ID)(?:/.+)?", "owned_chat"),
@@ -70,7 +71,6 @@ RULES: tuple[RouteRule, ...] = (
     _rule("GET POST", r"/searches", "owned_search"),
     _rule("GET PUT DELETE", r"/searches/(?P<search_id>ID)", "owned_search"),
     _rule("POST", r"/searches/(?P<search_id>ID)/completions?", "owned_search"),
-    # Native mode only (`authorize_tenant` denies them in legacy sessions); RAGFlow tenant-checks each.
     _rule(ALL_METHODS, r"/agents/ID/webhook(?:/.*)?", "deny"),
     _rule("POST", r"/agents/test_db_connection", "deny"),
     _rule("GET POST PUT DELETE", r"/agents(?:/.+)?", "tenant"),
@@ -136,10 +136,4 @@ DENIED_FAMILIES: tuple[tuple[str, str], ...] = (
     ("POST", "/api/v1/dify/retrieval"), ("GET", "/api/v1/admin/users"),
     ("POST", "/api/v1/datasets"), ("DELETE", "/api/v1/datasets/ds-a"), ("GET", "/v1/document/download/x"),
     ("GET", "/api/v1/datasets/ds-a/%2e%2e/%2e%2e/system/tokens"), ("GET", "//api/v1/datasets"),
-)
-# Agents, Memories, Messages and Files: forwarded with the workspace token in native sessions only.
-TENANT_FAMILIES: tuple[tuple[str, str], ...] = (
-    ("GET", "/api/v1/agents"), ("GET", "/api/v1/memories"), ("POST", "/api/v1/messages"),
-    ("GET", "/api/v1/files"), ("GET", "/api/v1/files/f1"), ("POST", "/api/v1/files/link-to-datasets"),
-    ("GET", "/api/v1/workspace-files/f1/versions"),
 )

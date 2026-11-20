@@ -1,5 +1,6 @@
 """Same-origin routing and credential forwarding at the private Web boundary."""
 
+import base64
 from types import SimpleNamespace
 
 import httpx
@@ -7,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from extensions.custom_services.langchain_agent.gateway import app as gateway_app
-from extensions.custom_services.langchain_agent.gateway import datasets, ownership
+from extensions.custom_services.langchain_agent.gateway import ownership
 
 
 class Body(httpx.AsyncByteStream):
@@ -51,39 +52,9 @@ def test_gateway_maps_workbench_chinese_locale_to_ragflow_locale(gateway):
     assert 'localStorage.setItem("lng", "zh-Hans")' in response.text
 
 
-def test_workspace_dataset_filter_preserves_ragflow_id_or_ids_shape():
-    assert datasets._workspace_dataset_query_params(
-        {"ids": "foreign", "page": "1"}, "workspace-dataset"
-    ) == {"ids": "workspace-dataset", "page": "1"}
-    assert datasets._workspace_dataset_query_params(
-        {"id": "foreign", "page": "2"}, "workspace-dataset"
-    ) == {"id": "workspace-dataset", "page": "2"}
-
-
 def test_only_chat_configuration_names_are_namespaced():
     assert ownership._is_chat_config_path("/chats/chat-123")
     assert not ownership._is_chat_config_path("/chats/chat-123/sessions")
-
-
-def test_workspace_retrieval_body_is_pinned_to_the_selected_dataset():
-    assert datasets._workspace_retrieval_body(
-        {"dataset_ids": ["workspace-dataset"], "question": "Q"}, "workspace-dataset"
-    ) == {"dataset_ids": ["workspace-dataset"], "question": "Q"}
-    assert datasets._workspace_retrieval_body(
-        {"dataset_ids": ["foreign-dataset"], "question": "Q"}, "workspace-dataset"
-    ) is None
-    assert datasets._workspace_retrieval_body(
-        {"question": "Q"}, "workspace-dataset"
-    ) == {"question": "Q", "dataset_ids": ["workspace-dataset"]}
-
-
-def test_workspace_dataset_metadata_query_is_pinned_and_rejects_foreign_ids():
-    assert datasets._workspace_dataset_ids_query(
-        {"dataset_ids": "workspace-dataset", "page": "1"}, "workspace-dataset"
-    ) == {"dataset_ids": "workspace-dataset", "page": "1"}
-    assert datasets._workspace_dataset_ids_query(
-        {"dataset_ids": "foreign-dataset", "page": "1"}, "workspace-dataset"
-    ) is None
 
 
 @pytest.fixture
@@ -209,8 +180,8 @@ def gateway_factory(gateway, monkeypatch):
     _client, requests = gateway
     opened = []
 
-    def build(*, ragflow_api_key: str = "ragflow-service-key"):
-        monkeypatch.setenv("RAGFLOW_API_KEY", ragflow_api_key)
+    def build(*, token_keys: str = "k1:" + base64.b64encode(b"k" * 32).decode()):
+        monkeypatch.setenv("AM_RAGFLOW_TOKEN_KEYS", token_keys)
         opened.append(TestClient(gateway_app.create_app()))
         return SimpleNamespace(client=opened[-1].__enter__(), requests=requests)
 
@@ -220,8 +191,8 @@ def gateway_factory(gateway, monkeypatch):
 
 
 def test_healthz_is_local_and_names_failures(gateway_factory):
-    r = gateway_factory(ragflow_api_key="").client.get("/healthz")
-    assert r.status_code == 503 and r.json()["error"]["details"]["failed"] == ["ragflow_api_key"]
+    r = gateway_factory(token_keys="").client.get("/healthz")
+    assert r.status_code == 503 and r.json()["error"]["details"]["failed"] == ["token_keys"]
     assert r.json()["error"]["code"] == "RAGFLOW_UNAVAILABLE"
 
 

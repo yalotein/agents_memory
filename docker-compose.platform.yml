@@ -103,9 +103,8 @@ services:
       AM_PLATFORM_URL: http://platform:8009
       AM_RAGFLOW_WEB_DIST: /app/ragflow/web/dist
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
-      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
       AM_COOKIE_SECURE: ${AM_COOKIE_SECURE:-}
-      # Opens workspace tokens from P10-8 on; never the salt or the provisioner.
+      # Opens workspace tokens; the gateway holds no RAGFlow service key, salt or provisioner (ARCH-02).
       AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       # Browser sessions live in Postgres (0015): they survive restarts and any worker count.
       AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory

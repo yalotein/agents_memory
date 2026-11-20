@@ -1,14 +1,12 @@
-"""Characterization of gateway scope behavior; must hold before and after the package split."""
+"""Characterization of gateway scope behavior. Since P10-12 every session runs on its workspace's own
+RAGFlow tenant (``conftest.entered``: team A, ``active``, token ``tok-a``); RAGFlow tenant-checks ids."""
 
 import json
 from pathlib import Path
 
 import pytest
 
-from extensions.custom_services.langchain_agent.gateway.policy import (
-    DENIED_FAMILIES,
-    TENANT_FAMILIES,
-)
+from extensions.custom_services.langchain_agent.gateway.policy import DENIED_FAMILIES
 
 GW = Path(__file__).resolve().parents[1] / "extensions/custom_services/langchain_agent"
 GATEWAY_DIR = GW / "gateway"
@@ -26,11 +24,11 @@ def test_entry_names_the_workspace_dataset(entered):
     assert entered.cookie_value
 
 
-def test_foreign_dataset_denied_own_forwarded_with_service_key(entered):
-    assert entered.client.get("/api/v1/datasets/ds-other/documents").status_code == 403
-    assert entered.client.get("/api/v1/datasets/ds-a/documents").status_code == 200
-    sent = entered.ragflow_calls[-1]
-    assert sent.headers["authorization"] == "Bearer ragflow-service-key" and "cookie" not in sent.headers
+def test_dataset_calls_forwarded_with_workspace_token(entered):
+    for ds in ("ds-other", "ds-a"):  # the tenant holds only this workspace's datasets
+        assert entered.client.get(f"/api/v1/datasets/{ds}/documents").status_code == 200
+        sent = entered.ragflow_calls[-1]
+        assert sent.headers["authorization"] == "Bearer tok-a" and "cookie" not in sent.headers
 
 
 def test_removed_member_loses_access(entered):
@@ -39,9 +37,9 @@ def test_removed_member_loses_access(entered):
     assert entered.client.get("/api/v1/datasets/ds-a/documents").status_code == 401  # session dropped
 
 
-def test_owned_doc_preview(entered):
-    assert entered.client.get("/api/v1/documents/doc-a").status_code == 200
-    assert entered.client.get("/api/v1/documents/doc-x").status_code == 403
+def test_document_preview_forwarded_with_workspace_token(entered):
+    assert entered.client.get("/api/v1/documents/doc-x").status_code == 200
+    assert entered.ragflow_calls[-1].headers["authorization"] == "Bearer tok-a"
 
 
 def test_chat_create_is_owner_marked(entered):
@@ -59,7 +57,7 @@ def test_users_me_is_scrubbed(entered):
 
 # P0-3: deny-by-default routing, live membership, local language PATCH.
 
-@pytest.mark.parametrize("method,path", DENIED_FAMILIES + TENANT_FAMILIES)  # legacy session: no tenant row
+@pytest.mark.parametrize("method,path", DENIED_FAMILIES)
 def test_denied_family_never_reaches_ragflow(entered, method, path):
     n = len(entered.ragflow_calls)
     r = entered.client.request(method, path, headers={"Origin": "http://testserver"})
@@ -69,7 +67,6 @@ def test_denied_family_never_reaches_ragflow(entered, method, path):
 
 def test_first_request_after_removal_is_denied_even_when_warm(entered):
     assert entered.client.get("/api/v1/datasets/ds-a/documents").status_code == 200  # warms the directory
-    assert entered.client.get("/api/v1/documents/doc-a").status_code == 200  # warms the 60 s document cache
     entered.directory.clear()
     r = entered.client.get("/api/v1/documents/doc-a")
     assert r.status_code == 403 and r.json()["error"]["code"] == "OUTSIDE_WORKSPACE"
@@ -98,36 +95,30 @@ def test_language_patch_is_local(entered):
 SO = {"Origin": "http://testserver"}
 
 
-def test_thumbnails_require_owned_docs(entered):
-    assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-x").status_code == 403
-    assert entered.client.get("/api/v1/thumbnails?doc_ids[]=doc-a&doc_ids[]=doc-x").status_code == 403
-    assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-a&doc_ids=doc-x").status_code == 403
-    assert entered.client.get("/api/v1/thumbnails").status_code == 403
-    assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-a").status_code == 200
+def test_thumbnails_forwarded_with_workspace_token(entered):
+    assert entered.client.get("/api/v1/thumbnails?doc_ids=doc-a&doc_ids=doc-x").status_code == 200
+    sent = entered.ragflow_calls[-1]
+    assert sent.url.params.get_list("doc_ids") == ["doc-a", "doc-x"] and sent.headers["authorization"] == "Bearer tok-a"
 
 
-def test_retrieval_rejects_foreign_ids(entered):
+def test_retrieval_rejects_teammates_search_and_chat_ids(entered):
     c = entered.client
     assert c.post("/api/v1/datasets/search", json={"question": "q", "search_id": "foreign"}, headers=SO).status_code == 403
     assert c.post("/api/v1/retrieval", json={"question": "q", "chat_id": "foreign"}, headers=SO).status_code == 403
-    assert c.post("/api/v1/chat/mindmap", json={"question": "q", "kb_ids": ["ds-other"]}, headers=SO).status_code == 403
-    assert c.post("/api/v1/datasets/ds-other/search", json={"question": "q"}, headers=SO).status_code == 403
-    assert c.post("/api/v1/datasets/search", json={"question": "q", "x": {"kb_id": "ds-other"}}, headers=SO).status_code == 403
+    assert c.post("/api/v1/retrieval", json={"question": "q", "chat_id": "chat-a"}, headers=SO).status_code == 200
 
 
-def test_retrieval_pins_session_dataset(entered):
-    assert entered.client.post("/api/v1/chat/mindmap", json={"question": "q", "kb_ids": []}, headers=SO).status_code == 200
-    assert json.loads(entered.ragflow_calls[-1].content)["kb_ids"] == ["ds-a"]
-    assert entered.client.post("/api/v1/retrieval", json={"question": "q"}, headers=SO).status_code == 200
-    assert json.loads(entered.ragflow_calls[-1].content)["dataset_ids"] == ["ds-a"]
-    assert entered.client.post("/api/v1/datasets/ds-a/search", json={"question": "q"}, headers=SO).status_code == 200
+def test_retrieval_body_forwarded_unpinned(entered):
+    body = {"question": "q", "kb_ids": ["ds-other"]}
+    assert entered.client.post("/api/v1/chat/mindmap", json=body, headers=SO).status_code == 200
+    assert json.loads(entered.ragflow_calls[-1].content) == body  # the tenant scopes the ids
+    assert entered.client.post("/api/v1/datasets/ds-other/search", json={"question": "q"}, headers=SO).status_code == 200
+    assert entered.ragflow_calls[-1].headers["authorization"] == "Bearer tok-a"
 
 
-def test_search_completion_nested_kb_ids_pinned(entered_with_owned_search):
+def test_owned_search_completion_and_mindmap(entered_with_owned_search):
     c = entered_with_owned_search.client
-    r = c.post("/api/v1/searches/s-a/completion",
-               json={"question": "q", "kb_ids": ["ds-other"], "search_config": {"kb_ids": ["ds-a"]}}, headers=SO)
-    assert r.status_code == 403
+    assert c.post("/api/v1/searches/s-x/completion", json={"question": "q"}, headers=SO).status_code == 403
     r = c.post("/api/v1/searches/s-a/completion", json={"question": "q", "kb_ids": ["ds-a"]}, headers=SO)
     assert r.status_code == 200
     r = c.post("/api/v1/chat/mindmap", json={"question": "q", "kb_ids": ["ds-a"], "search_id": "s-a"}, headers=SO)
@@ -153,22 +144,12 @@ def test_variants_denied(entered, method, path):
     assert entered.client.request(method, path, headers=SO).status_code == 403
 
 
-@pytest.mark.parametrize("query", ["id=ds-a&id=ds-other", "id[]=ds-other", "id=ds-a&id[]=ds-other"])
-def test_repeated_dataset_id_is_pinned(entered, query):
-    entered.client.get(f"/api/v1/datasets?{query}")
-    params = entered.ragflow_calls[-1].url.params
-    assert params.get_list("id") in ([], ["ds-a"]) and params.get_list("id[]") == []
+def test_dataset_list_query_forwarded_as_is(entered):
+    entered.client.get("/api/v1/datasets?id=ds-a&id=ds-other")
+    assert entered.ragflow_calls[-1].url.params.get_list("id") == ["ds-a", "ds-other"]
 
 
-@pytest.mark.parametrize("extra", [{"kb_ids": ["ds-other"]}, {"meta": {"kb_id": "ds-other"}},
-                                   {"search_config": {"kb_ids": ["ds-other"]}}])
-def test_nested_dataset_ids_in_chat_body_denied(entered, extra):
+def test_chat_dataset_ids_must_be_a_list(entered):
     n = len(entered.ragflow_calls)
-    assert entered.client.post("/api/v1/chats", json={"name": "c", **extra}, headers=SO).status_code == 403
+    assert entered.client.post("/api/v1/chats", json={"name": "c", "dataset_ids": "ds-a"}, headers=SO).status_code == 403
     assert len(entered.ragflow_calls) == n
-
-
-def test_referenced_dataset_ids_collects_nested_keys():
-    from extensions.custom_services.langchain_agent.gateway.datasets import referenced_dataset_ids
-    body = {"kb_ids": ["a"], "x": [{"dataset_id": "b"}, {"meta": {"kb_id": "c", "dataset_ids": ["d", 1]}}]}
-    assert referenced_dataset_ids(body) == {"a", "b", "c", "d", "<non-string dataset_ids>"}

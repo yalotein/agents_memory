@@ -1,4 +1,4 @@
-"""Per-request workspace route: native (the workspace's own RAGFlow token), legacy (service key) or preparing.
+"""Per-request workspace route: native (the workspace's own RAGFlow token) or preparing (no upstream call).
 
 One primary-key read of ``ragflow_tenants`` per request, never cached, so a status flip is seen by the
 next request. Only decrypted tokens are cached, keyed by a digest of the sealed value. Tokens are never logged.
@@ -20,30 +20,18 @@ from extensions.memory.token_vault import TokenVault
 logger = logging.getLogger(__name__)
 _CACHE_MAX = 1024
 _SELECT = sa.text("SELECT status, token_sealed FROM agents_memory.ragflow_tenants WHERE scope_id = :s")
-_READS = frozenset({"GET", "HEAD"})
 
 
 @dataclass(frozen=True)
 class WorkspaceRoute:
-    mode: Literal["native", "legacy", "preparing"]
+    mode: Literal["native", "preparing"]
     token: str | None = None
 
     def __repr__(self) -> str:  # never print the token
         return f"WorkspaceRoute(mode={self.mode!r})"
 
 
-LEGACY = WorkspaceRoute("legacy")
 PREPARING = WorkspaceRoute("preparing")
-
-
-def _mode(status: str | None, dataset_id: str | None, method: str) -> str:
-    if status == "active":
-        return "native"
-    if status in ("retiring", "retired") or not dataset_id:
-        return "preparing"
-    if status == "migrating":  # write freeze: reads stay on the shared tenant until cutover
-        return "legacy" if method in _READS else "preparing"
-    return "legacy"
 
 
 class TenantTokens:
@@ -67,17 +55,17 @@ class TenantTokens:
             self._tokens[key] = token
         return token
 
-    async def route_for(self, workspace_id: str, *, dataset_id: str | None, method: str) -> WorkspaceRoute:
+    async def route_for(self, workspace_id: str) -> WorkspaceRoute:
+        """Only an ``active`` tenant is served; every other status (legacy and rolled back included) is preparing."""
         try:
             row = await run_in_threadpool(self._row, workspace_id)
         except sa.exc.DBAPIError as exc:  # the type only: the message can carry the DSN
             logger.error("gateway tenant lookup failed (%s)", type(exc.orig).__name__)
             raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "tenant_lookup_failed"}) from exc
         status, sealed = row if row else (None, None)
-        mode = _mode(status, dataset_id, method)
-        if mode != "native":
-            return LEGACY if mode == "legacy" else PREPARING
-        # Fail closed: an active scope never falls back to the service key.
+        if status != "active":
+            return PREPARING
+        # Fail closed: an active scope with no readable token is never served.
         if self._vault is None or not sealed:
             reason = "token_keys_missing" if self._vault is None else "token_missing"
             raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": reason})
