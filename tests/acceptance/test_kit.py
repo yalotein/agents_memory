@@ -92,3 +92,13 @@ def test_qa_guard(dsn, ok):
     else:
         with pytest.raises(RuntimeError):
             kit.assert_loopback_qa(dsn, "X")
+
+def test_assistant_reserve_refuses_when_budget_low(tmp_path):
+    from scripts.acceptance.scenarios import assistant
+    ctx = kit.Ctx.new(evidence_dir=tmp_path, budget=kit.Budget(max_model_calls=2, max_tokens=80_000))
+    assert assistant.reserve_or_fail(ctx, "assistant.llm.cite", 4) is False
+    assert ctx.checks[-1] == {"id": "assistant.llm.cite", "ok": False, "reason": "budget_exhausted"}
+    assert ctx.budget.used["model_calls"] == 0
+
+def test_assistant_worst_case_fits_default_budget():
+    assert sum(main.WORST_CASE[s]["model_calls"] for s in main.SCENARIOS) <= 20
