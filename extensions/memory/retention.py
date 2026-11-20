@@ -272,15 +272,16 @@ def enforce_team_retention(
     with ``created_at < reference - retention_days`` (ANY status) are purged
     in bounded batches: index copy FIRST, then the store row, the per-row
     audit event and the ``claim_content`` orphan sweep. With a live index
-    :func:`retention_documents.enforce_documents` purges documents only when
-    ``document_retention_days`` is set; ``sweep_annotations`` then purges
-    annotations by age and, on a complete listing, as orphans. An archived
-    team has zero windows and :func:`retention_documents.purge_archived_team`
-    then deletes its remaining rows and both datasets. A real run ends with
+    :func:`retention_documents.enforce_datasets` purges documents of every
+    documents dataset only when ``document_retention_days`` is set, plus each
+    completely listed dataset's orphan annotations; annotations are purged by
+    age once per run. An archived team has zero windows and
+    :func:`retention_documents.purge_archived_team` then deletes its remaining
+    rows and every dataset. A real run ends with
     ONE summary event under a fresh per-run investigation id.
 
     Summary keys: ``team, actor, dry_run, cutoff, retention_days,
-    document_retention_days, memories, documents, annotations_purged,
+    document_retention_days, datasets, memories, documents, annotations_purged,
     failures, archived, rows_purged, datasets_deleted`` plus ``purged,
     index_failures, batches, index_noop, corpus_purged, corpus_failures``
     (0 in a dry run). ``reference_time`` is a clock seam for live gates
@@ -307,6 +308,7 @@ def enforce_team_retention(
         "cutoff": None,
         "retention_days": policy_days,
         "document_retention_days": document_days,
+        "datasets": 0,
         "memories": 0,
         "documents": 0,
         "annotations_purged": 0,
@@ -350,24 +352,21 @@ def enforce_team_retention(
         _purge_memories(bind, index, team, cutoff, batch_size, summary)
         summary["memories"] = summary["purged"] + summary["index_failures"]
 
-    live_ids: list[str] | None = None
-    dataset_id: str | None = None
+    complete = False
     if not index_noop:
-        docs = retention_documents.enforce_documents(
-            bind, index, team=team, actor=actor, document_cutoff=document_cutoff,
+        docs = retention_documents.enforce_datasets(
+            bind, index, team=team, actor=actor, document_cutoff=document_cutoff, cutoff=cutoff,
             run_investigation_id=run_investigation_id, dry_run=dry_run,
         )
-        for key in ("documents", "corpus_purged", "corpus_failures", "annotations_purged"):
-            summary[key] = docs[key]
-        live_ids, dataset_id = docs["live_document_ids"], docs["dataset_id"]
-    summary["annotations_purged"] += retention_documents.sweep_annotations(
-        bind, team=team, dataset_id=dataset_id, cutoff=cutoff,
-        live_document_ids=live_ids, dry_run=dry_run,
+        complete = docs.pop("complete")
+        summary.update(docs)
+    summary["annotations_purged"] += retention_documents.sweep_aged_annotations(
+        bind, team=team, cutoff=cutoff, dry_run=dry_run
     )
     summary["failures"] = summary["index_failures"] + summary["corpus_failures"]
     if archived:
         summary.update(retention_documents.purge_archived_team(
-            bind, index, team=team, complete_listing=live_ids is not None,
+            bind, index, team=team, complete_listing=complete,
             failures=summary["failures"], dry_run=dry_run,
         ))
     if dry_run:

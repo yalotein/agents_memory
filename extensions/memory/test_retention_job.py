@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sqlalchemy as sa
 
+from extensions.memory import scope_datasets
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory._retention_test_support import (
     _seed_memory,
@@ -50,6 +51,7 @@ def test_failures_are_reported_per_team(conn: sa.Connection) -> None:
     _seed_team(conn, team=team, owner="u_o")
     _seed_policy(conn, team=team, days=30)
     _seed_memory(conn, tenant=team, user_id="u_o", age_days=90)
+    scope_datasets.bind_dataset(conn, team, f"ds-{team}", "documents")  # retention lists bound datasets
     out = enforce_all(conn, _FailingIndex(), actor="ops-retention")
     assert {"team": team, "error": "RuntimeError"} in out["failed"]
     assert "secret detail" not in str(out)

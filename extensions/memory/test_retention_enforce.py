@@ -388,6 +388,7 @@ def test_enforce_without_policy_is_pure_noop(conn: sa.Connection) -> None:
         "cutoff": None,
         "retention_days": None,
         "document_retention_days": None,
+        "datasets": 0,
         "memories": 0,
         "documents": 0,
         "annotations_purged": 0,

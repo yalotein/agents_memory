@@ -37,7 +37,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import retention
+from extensions.memory import retention, scope_datasets
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 try:
@@ -230,8 +230,12 @@ def _seed_team(conn: sa.Connection, *, team: str, owner: str = OWNER) -> None:
 
 
 def _seed_policy(
-    conn: sa.Connection, *, team: str, days: int = DAYS, document_days: int | None = DAYS
+    conn: sa.Connection, *, team: str, days: int = DAYS, document_days: int | None = DAYS,
+    dataset: str | None = DATASET,
 ) -> None:
+    """Seed the policy and, unless ``dataset`` is None, bind the team's default documents dataset."""
+    if dataset is not None:  # retention lists only bound datasets (P11-7)
+        scope_datasets.bind_dataset(conn, team, dataset, "documents")
     conn.execute(
         sa.text(
             "INSERT INTO agents_memory.team_policies "

@@ -1,13 +1,15 @@
 """Corpus half of team retention: RAGFlow documents and annotations.
 
 Documents are purged only when the team opted in (``document_retention_days``).
-Per expired document of the team dataset: RAGFlow REST delete first, then one
+Every documents dataset of the workspace (default and named, P11-7) is handled
+the same way. Per expired document: RAGFlow REST delete first, then one
 ``corpus_retention_purged`` audit event (idempotency key
 ``retention:<dataset_id>:<document_id>``), then the document's annotations.
 Age basis is RAGFlow ``create_time`` (ingest time); an undated document is
 never purged. A failed delete skips only that document and is retried next
-run; the dataset always survives. Annotations are also purged by age and, on a
-complete listing, as orphans of the listed dataset. A dry run only counts.
+run; the dataset always survives. Annotations are also purged by age (once per
+run) and, on a complete listing, as orphans of each listed dataset. A dry run
+only counts.
 An archived team is purged completely by :func:`purge_archived_team`.
 """
 
@@ -66,12 +68,13 @@ def enforce_documents(
     index: Any,
     *,
     team: str,
+    dataset_id: str,
     actor: str | None,
     document_cutoff: datetime | None,
     run_investigation_id: str,
     dry_run: bool,
 ) -> dict[str, Any]:
-    """List the team corpus read-only; purge expired documents when opted in.
+    """List one documents dataset read-only; purge expired documents when opted in.
 
     ``live_document_ids`` is the listing minus the documents purged (or, in a
     dry run, that would be purged); ``None`` when the listing is incomplete or
@@ -83,18 +86,14 @@ def enforce_documents(
         "corpus_failures": 0,
         "annotations_purged": 0,
         "live_document_ids": None,
-        "dataset_id": None,
     }
     try:  # documents live in the team's own tenant once it is active
         index = scoped(index, team, write=not dry_run)
     except MemoryError:  # preparing: retried next run
         return out
-    # A dry run must not write a legacy dataset binding either.
-    corpus = index.list_corpus_documents(team, bind=False) if dry_run else index.list_corpus_documents(team)
-    if not corpus:
+    corpus = index.list_corpus_documents(team, dataset_id=dataset_id)
+    if not corpus:  # unavailable, or deleted out of band: nothing to purge here
         return out
-    dataset_id = corpus["dataset_id"]
-    out["dataset_id"] = dataset_id
     listed = [str(d["document_id"]) for d in corpus["documents"]]
     expired = []
     if document_cutoff is not None:
@@ -147,40 +146,80 @@ def enforce_documents(
     return out
 
 
-def sweep_annotations(
+def enforce_datasets(
+    bind: sa.Engine | sa.Connection,
+    index: Any,
+    *,
+    team: str,
+    actor: str | None,
+    document_cutoff: datetime | None,
+    cutoff: datetime,
+    run_investigation_id: str,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """Run :func:`enforce_documents` and the orphan sweep over every documents
+    dataset of the workspace; counts are summed. ``complete`` is ``True`` only
+    when every dataset was listed completely."""
+    with _ret._batch_scope(bind) as conn:
+        rows = scope_datasets.list_workspace_datasets(conn, [team])
+    out: dict[str, Any] = {
+        "datasets": len(rows), "documents": 0, "corpus_purged": 0, "corpus_failures": 0,
+        "annotations_purged": 0, "complete": True,
+    }
+    for row in rows:
+        docs = enforce_documents(
+            bind, index, team=team, dataset_id=row["dataset_id"], actor=actor,
+            document_cutoff=document_cutoff, run_investigation_id=run_investigation_id, dry_run=dry_run,
+        )
+        for key in ("documents", "corpus_purged", "corpus_failures", "annotations_purged"):
+            out[key] += docs[key]
+        out["complete"] = out["complete"] and docs["live_document_ids"] is not None
+        out["annotations_purged"] += sweep_orphan_annotations(
+            bind, team=team, dataset_id=row["dataset_id"], live_document_ids=docs["live_document_ids"],
+            dry_run=dry_run, aged_before=cutoff,
+        )
+    return out
+
+
+def sweep_aged_annotations(
+    bind: sa.Engine | sa.Connection, *, team: str, cutoff: datetime, dry_run: bool
+) -> int:
+    """Purge (a dry run counts) the team's annotations older than ``cutoff``, in every dataset."""
+    verb = "SELECT count(*)" if dry_run else "DELETE"
+    with _ret._batch_scope(bind) as conn:
+        result = conn.execute(
+            text(f"{verb} FROM {_ANNOTATIONS} WHERE tenant = :team AND created_at < :cutoff"),
+            {"team": team, "cutoff": cutoff},
+        )
+        return int(result.scalar_one() if dry_run else result.rowcount)
+
+
+def sweep_orphan_annotations(
     bind: sa.Engine | sa.Connection,
     *,
     team: str,
-    dataset_id: str | None,
-    cutoff: datetime,
+    dataset_id: str,
     live_document_ids: list[str] | None,
     dry_run: bool,
+    aged_before: datetime | None = None,
 ) -> int:
-    """Purge annotations older than ``cutoff`` and, given a complete listing of
-    ``dataset_id``, annotations on documents no longer in it. Annotations in
-    other datasets are never orphan-swept. A dry run counts the union."""
-    orphan = live_document_ids is not None and dataset_id is not None
-    params = {"team": team, "cutoff": cutoff, "ds": dataset_id, "live": live_document_ids or []}
-    age_sql = "created_at < :cutoff"
-    orphan_sql = "(dataset_id = :ds AND document_id <> ALL(:live))"
+    """Purge (a dry run counts) annotations of ``dataset_id`` on documents no
+    longer in its complete listing; ``None`` (incomplete) touches nothing.
+    Annotations older than ``aged_before`` are left to the age sweep, so a
+    dry run never counts one annotation twice."""
+    if live_document_ids is None:
+        return 0
+    verb = "SELECT count(*)" if dry_run else "DELETE"
+    aged = " AND created_at >= :aged" if aged_before is not None else ""
     with _ret._batch_scope(bind) as conn:
-        if dry_run:
-            where = f"({age_sql} OR {orphan_sql})" if orphan else age_sql
-            return int(
-                conn.execute(
-                    text(f"SELECT count(*) FROM {_ANNOTATIONS} WHERE tenant = :team AND {where}"),
-                    params,
-                ).scalar_one()
-            )
-        n = conn.execute(
-            text(f"DELETE FROM {_ANNOTATIONS} WHERE tenant = :team AND {age_sql}"), params
-        ).rowcount
-        if orphan:
-            n += conn.execute(
-                text(f"DELETE FROM {_ANNOTATIONS} WHERE tenant = :team AND {orphan_sql}"),
-                params,
-            ).rowcount
-        return n
+        result = conn.execute(
+            text(
+                f"{verb} FROM {_ANNOTATIONS} WHERE tenant = :team AND dataset_id = :ds"
+                f" AND document_id <> ALL(:live){aged}"
+            ),
+            {"team": team, "ds": dataset_id, "live": live_document_ids, "aged": aged_before},
+        )
+        return int(result.scalar_one() if dry_run else result.rowcount)
 
 
 def purge_archived_team(
@@ -195,9 +234,11 @@ def purge_archived_team(
     """Delete an archived team's remaining tenant rows, then its RAGFlow datasets.
 
     Rows go in one transaction (the ``investigation_events`` ledger survives).
-    Datasets are deleted only after a clean run (``failures == 0``) with a
-    complete corpus listing; a binding is dropped only once its dataset is gone,
-    so a failed delete is retried next run. A dry run returns the would-be counts.
+    Datasets (every documents row of the workspace, default and named, plus the
+    memory dataset) are deleted only after a clean run (``failures == 0``) with
+    complete corpus listings; a binding is dropped only once its dataset is
+    gone, so a failed delete is retried next run. The tenant is retired only
+    after every binding is gone. A dry run returns the would-be counts.
     """
     out = {"rows_purged": 0, "datasets_deleted": 0}
     with _ret._batch_scope(bind) as conn:
@@ -222,12 +263,17 @@ def purge_archived_team(
                 ).rowcount
             if content_ids:
                 conn.execute(text(_ret._CLAIM_CONTENT_ORPHAN_SWEEP), {"ids": list(content_ids)})
-        bound = scope_datasets.bound_datasets(conn, team)
+        # (scope_id, purpose, dataset_id): every documents row, then the memory dataset.
+        bound = [(r["scope_id"], "documents", r["dataset_id"])
+                 for r in scope_datasets.list_workspace_datasets(conn, [team])]
+        memory = scope_datasets.bound_dataset_id(conn, team, "memory")
+        if memory is not None:
+            bound.append((team, "memory", memory))
     deletable = not failures and complete_listing
     if dry_run:
         out["datasets_deleted"] = len(bound) if deletable else 0
         return out
-    for purpose, dataset_id in bound.items() if deletable else ():
+    for scope_id, purpose, dataset_id in bound if deletable else ():
         try:  # documents through the team's own tenant token; memory on the service key
             view = scoped(index, team, write=True) if purpose == "documents" else index
             gone = bool(view.delete_dataset(dataset_id))
@@ -235,9 +281,9 @@ def purge_archived_team(
             gone = False
         if gone:
             with _ret._batch_scope(bind) as conn:
-                scope_datasets.unbind_dataset(conn, team, purpose)
+                scope_datasets.unbind_dataset(conn, scope_id, purpose)
             out["datasets_deleted"] += 1
     tenants = getattr(index, "tenants", None)
-    if tenants is not None:  # after the deletes: retiring drops the token and its keys
-        tenants.on_purge(team)
+    if tenants is not None and deletable and out["datasets_deleted"] == len(bound):
+        tenants.on_purge(team)  # after every row is unbound: retiring drops the token and its keys
     return out
