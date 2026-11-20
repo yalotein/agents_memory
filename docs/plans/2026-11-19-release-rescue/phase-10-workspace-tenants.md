@@ -27,7 +27,7 @@
 **Exit check:**
 ```bash
 # 1) unit and DB suites, no silent skips
-$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0015.py \
+$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0016.py \
   extensions/memory/test_ragflow_admin.py extensions/memory/test_ragflow_models.py \
   extensions/memory/test_ragflow_tenants.py extensions/memory/test_server_corpus_tenants.py \
   extensions/memory/test_ragflow_migrate.py extensions/memory/test_ragflow_migrate_chats.py \
@@ -138,7 +138,7 @@ def test_recommendation_foreign_search(two_tenants): ...   # B: POST /chat/recom
 - [ ] **Step 5: Live check.** Restart native RAGFlow and its admin server with `ADMIN_SVR_HOST` unset. `lsof -nP -iTCP:9381 -sTCP:LISTEN | awk 'NR>1{print $9}'` prints `127.0.0.1:9381`. Then `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_cross_tenant_live.py` reports `6 passed`, and `curl -s -H "Authorization: Bearer $RAGFLOW_API_KEY" http://127.0.0.1:9380/api/v1/datasets?name=am-xt | jq '.data|length'` after teardown prints `0`.
 - [ ] **Step 6: Commit.** `git add ragflow/agent/tools/retrieval.py ragflow/agent/component/message.py ragflow/api/apps/restful_apis/document_api.py ragflow/api/apps/restful_apis/chat_api.py ragflow/admin/server/admin_server.py ragflow/docker/docker-compose.yml ragflow/UPSTREAM.md tests/test_vendored_ragflow.py tests/extensions/test_ragflow_cross_tenant_live.py && git commit -m "fix(ragflow): tenant-check agent kb/memory ids, thumbnails, images, mindmap; loopback admin bind host"`
 
-### Task P10-2: Migration 0015 ragflow_tenants, rollback file and token vault
+### Task P10-2: Migration 0016 ragflow_tenants, rollback file and token vault
 **Findings:** none (storage for ARCH-02)   **Depends on:** P3-2, P3-8, P5-1; owner decisions 11 and 12
 
 **Files:**
@@ -148,7 +148,7 @@ def test_recommendation_foreign_search(two_tenants): ...   # B: POST /chat/recom
 - Create: `extensions/memory/token_vault.py`
 - Modify: `scripts/gen_secrets.sh` (generate `AM_RAGFLOW_TOKEN_KEYS` and `AM_RAGFLOW_TENANT_SALT` when absent; never overwrite)
 - Modify: `secrets.env.example` (both names under the `### PLATFORM COMPOSE` block, with the never-rotate note on the salt)
-- Test: create `extensions/memory/test_token_vault.py`, `extensions/memory/test_migration_0015.py`; modify `tests/test_migrate_packaging.py`, `tests/test_compose_env.py`
+- Test: create `extensions/memory/test_token_vault.py`, `extensions/memory/test_migration_0016.py`; modify `tests/test_migrate_packaging.py`, `tests/test_compose_env.py`
 
 **Interfaces:**
 - Consumes: `cryptography` (declared directly by P5-1); `migrate._discover` (top-level `*.sql` only); the P3-2 earlier edit that ships `migrations/rollback/*.down.sql` as package data; fixtures `conn` (app role, rolled back) and `migrate_conn` from the memory test recipe.
@@ -177,26 +177,26 @@ def test_from_env(monkeypatch):
     monkeypatch.delenv("AM_RAGFLOW_TOKEN_KEYS", raising=False); assert TokenVault.from_env() is None
     with pytest.raises(ValueError): parse_key_ring("k1:" + base64.b64encode(os.urandom(16)).decode())
     keys, active = parse_key_ring(f"k1:{b64(K1)},k0:{b64(K0)}"); assert active == "k1" and set(keys) == {"k1", "k0"}
-# extensions/memory/test_migration_0015.py
+# extensions/memory/test_migration_0016.py
 def test_status_and_email_checks(conn): ...      # status 'live' -> IntegrityError; ragflow_email 'x@y.z' -> IntegrityError
 def test_items_accept_deleted_status(conn): ...  # kind 'document', status 'deleted' inserts
 def test_am_app_cannot_delete_tenants(conn):
     _insert_tenant(conn, "u_del")
     with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
         conn.execute(sa.text("DELETE FROM agents_memory.ragflow_tenants WHERE scope_id='u_del'"))
-def test_reapply_is_noop(migrate_conn): ...      # exec_driver_sql(0015 text) twice
+def test_reapply_is_noop(migrate_conn): ...      # exec_driver_sql(0016 text) twice
 def test_down_refuses_with_tokens(migrate_conn):
     _insert_tenant(migrate_conn, "u_tok", status="ready", token_sealed="k1:x")
-    with pytest.raises(sa.exc.DBAPIError, match="0015 rollback refused"): migrate_conn.exec_driver_sql(DOWN)
+    with pytest.raises(sa.exc.DBAPIError, match="0016 rollback refused"): migrate_conn.exec_driver_sql(DOWN)
 def test_down_drops_when_clean(migrate_conn): ... # no tokens: both tables and the schema_migrations row are gone (transaction rolled back after)
 # tests/test_migrate_packaging.py
-def test_0015_contiguous_with_shipped_rollback():
+def test_0016_contiguous_with_shipped_rollback():
     assert [r.name for r in migrate._discover()][-1] == "0016_ragflow_tenants.sql"
     assert (MIGRATIONS / "rollback" / "0016_ragflow_tenants.down.sql").is_file()
 # tests/test_compose_env.py
 def test_tenancy_secrets_are_templated_and_generated(): ...   # both names in secrets.env.example and in gen_secrets.sh
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0015.py tests/test_migrate_packaging.py tests/test_compose_env.py -k "vault or round_trip or tamper or rekey or from_env or 0015 or tenants or status or items or reapply or down or tenancy"`. Expected: `ModuleNotFoundError: extensions.memory.token_vault`, `FileNotFoundError` for `0016_ragflow_tenants.sql`, and `AssertionError` in the packaging and compose tests.
+- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0016.py tests/test_migrate_packaging.py tests/test_compose_env.py -k "vault or round_trip or tamper or rekey or from_env or 0015 or tenants or status or items or reapply or down or tenancy"`. Expected: `ModuleNotFoundError: extensions.memory.token_vault`, `FileNotFoundError` for `0016_ragflow_tenants.sql`, and `AssertionError` in the packaging and compose tests.
 - [ ] **Step 3: Implement.** Migration (the DDL is the contract):
   ```sql
   CREATE TABLE IF NOT EXISTS agents_memory.ragflow_tenants (
@@ -227,10 +227,10 @@ def test_tenancy_secrets_are_templated_and_generated(): ...   # both names in se
   -- Default privileges grant am_app full DML (0001); tenant rows are retired, never deleted by the app.
   REVOKE DELETE ON agents_memory.ragflow_tenants FROM am_app;
   ```
-  The down file runs a `DO` block that raises `'0015 rollback refused: retire every tenant first'` when any row has `token_sealed IS NOT NULL OR status IN ('migrating','active')`, then drops `ragflow_migration_items` and `ragflow_tenants` and deletes the `0016_ragflow_tenants.sql` row from `schema_migrations`. The vault uses `cryptography.hazmat.primitives.ciphers.aead.AESGCM`; it never logs a token or a key. `gen_secrets.sh` writes `AM_RAGFLOW_TOKEN_KEYS=k1:$(openssl rand -base64 32)` and `AM_RAGFLOW_TENANT_SALT=$(openssl rand -base64 32)` only when the names are absent or empty.
+  The down file runs a `DO` block that raises `'0016 rollback refused: retire every tenant first'` when any row has `token_sealed IS NOT NULL OR status IN ('migrating','active')`, then drops `ragflow_migration_items` and `ragflow_tenants` and deletes the `0016_ragflow_tenants.sql` row from `schema_migrations`. The vault uses `cryptography.hazmat.primitives.ciphers.aead.AESGCM`; it never logs a token or a key. `gen_secrets.sh` writes `AM_RAGFLOW_TOKEN_KEYS=k1:$(openssl rand -base64 32)` and `AM_RAGFLOW_TENANT_SALT=$(openssl rand -base64 32)` only when the names are absent or empty.
 - [ ] **Step 4: Run to verify it passes.** Run the Step 2 command, then `$PYTEST tests/test_migrate_packaging.py tests/test_compose_env.py` and `bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, gates exit 0, and the contiguity check accepts 0011-0015.
 - [ ] **Step 5: Live check.** `AGENTS_MEMORY_MIGRATE_DSN=<qa migrate dsn> $PY -m extensions.memory.migrate --status | tail -1` prints `[applied] 0016_ragflow_tenants.sql`. On a scratch copy, `./scripts/gen_secrets.sh` then `grep -c '^AM_RAGFLOW_\(TOKEN_KEYS\|TENANT_SALT\)=.\+' secrets.env` prints `2`; a second run leaves both values unchanged (`sha256sum` of the two lines matches).
-- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0016_ragflow_tenants.sql extensions/memory/migrations/rollback/0016_ragflow_tenants.down.sql extensions/memory/migrations/README.md extensions/memory/token_vault.py extensions/memory/test_token_vault.py extensions/memory/test_migration_0015.py tests/test_migrate_packaging.py scripts/gen_secrets.sh secrets.env.example tests/test_compose_env.py && git commit -m "feat(memory): ragflow_tenants schema with guarded rollback; AES-GCM token vault"`
+- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0016_ragflow_tenants.sql extensions/memory/migrations/rollback/0016_ragflow_tenants.down.sql extensions/memory/migrations/README.md extensions/memory/token_vault.py extensions/memory/test_token_vault.py extensions/memory/test_migration_0016.py tests/test_migrate_packaging.py scripts/gen_secrets.sh secrets.env.example tests/test_compose_env.py && git commit -m "feat(memory): ragflow_tenants schema with guarded rollback; AES-GCM token vault"`
 
 ### Task P10-3: RAGFlow admin client on the provisioner superuser
 **Findings:** none   **Depends on:** P10-1, P6-4; owner decision 12
@@ -822,7 +822,7 @@ def test_guide_no_longer_says_hidden():
 
 ## Phase exit
 - [ ] Exit check items 1-6 above pass on the execution branch, and their output is pasted (secrets redacted) into the `### 0.3.0-rc1` gate block.
-- [ ] `tests/test_migrate_packaging.py` passes: 0011-0015 are contiguous and every one of them ships its `rollback/<name>.down.sql`.
+- [ ] `tests/test_migrate_packaging.py` passes: 0011-0016 are contiguous and every one of them ships its `rollback/<name>.down.sql`.
 - [ ] `ragflow/UPSTREAM.md` has a row for every vendored file changed in P10-1 and P10-13, each code file carries the notice line, and `tests/test_vendored_ragflow.py` passes.
 - [ ] Every new or touched product file is 500 lines or fewer (`tests/test_repository_layout.py` passes with no new `KNOWN_EXCEPTIONS`).
 - [ ] `ragflow_tenants_cli status --json` reports `legacy` 0, `failed` 0 and `migrating` 0 on every deployment, and `purge-legacy --all` was run after acceptance (its counts are in the changelog).
