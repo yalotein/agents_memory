@@ -69,6 +69,10 @@ Rescue tasks (2026-11-20):
 - `ragflow/api/ragflow_server.py` — `run_server()` calls `ensure_private_key()` before
   `init_web_db()`; why: a native start failed on the first login (P6-4). Detail: "2026-11-20
   native start creates the RSA key" below.
+- `ragflow/web/src/components/am-annotations/anchor.ts` (added),
+  `ragflow/web/src/components/am-annotations/anchor.test.ts` (added) — quote-anchored locator
+  math for viewer annotations; why: annotations survive text drift (P9-2). Detail: "2026-11
+  agents-memory viewer annotations (P9)" below.
 - `ragflow/UPSTREAM.md` — this ledger; the notice lines in all files above and in the five
   2026-10 code files (`ragflow/common/constants.py`, `ragflow/rag/llm/embedding_model.py`,
   `ragflow/rag/llm/ocr_model.py`, `ragflow/rag/llm/rerank_model.py`,
@@ -95,6 +99,13 @@ Rescue tasks (2026-11-20):
   fixtures instead of disabling assertions. All 69 suites/388 tests passed
   before the latest additional regression and type repairs; reruns are required.
 - Full release work is tracked in the parent [execution plan](../docs/plans/2026-10-13-deep-test-execution.md).
+
+### 2026-11 agents-memory viewer annotations (P9)
+
+| File | Task | Date | Change |
+| --- | --- | --- | --- |
+| `ragflow/web/src/components/am-annotations/anchor.ts` | P9-2 | 2026-11-20 | added; not imported by upstream code yet. Pure functions: PDF selection to normalized rects (one page, at most 50 rects) and back to a unit-size `ScaledPosition`; text anchors re-resolved by quote (nearest occurrence to the stored offset, UTF-16 units); DOM range to offsets and back; preview URL to document id. |
+| `ragflow/web/src/components/am-annotations/anchor.test.ts` | P9-2 | 2026-11-20 | added; not imported by upstream code yet. Jest tests for `anchor.ts`. |
 
 ### 2026-11-20 native start creates the RSA key (P6-4)
 
