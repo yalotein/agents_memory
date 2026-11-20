@@ -286,3 +286,10 @@ def test_unexpected_failure_is_500_and_logged(caplog):
     r = _call_with(KeyError("x"))
     assert r.status_code == 500 and r.json()["error"]["code"] == "INTERNAL_ERROR"
     assert "memory tool" in caplog.text and r.json()["error"]["request_id"] in caplog.text
+
+
+def test_team_screens_ship_and_use_no_invite_flow():
+    names = ("signin.js", "workspaces.js", "team.js", "password.js")
+    assert {f"screens/{n}" for n in names} <= WORKBENCH_ASSETS
+    src = "".join((WEB / "screens" / n).read_text() for n in names)
+    assert "/invites" not in src and "/provision-key" not in src and "confirmDialog(" in src

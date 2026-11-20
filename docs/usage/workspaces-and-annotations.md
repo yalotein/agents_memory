@@ -1,41 +1,73 @@
 # Workspaces and document annotations
 
-This guide covers the new workspace directory and persistent document annotations. The
-agents-memory MCP server and Skill use the same workspace checks, visibility defaults, and
-annotation fields. The Workbench is the workspace chooser: it lists workspaces, shows team
-members and creates teams. It has no tool console; task screens arrive in 0.2.0.
+This guide covers the workspace directory, team management in the browser, and persistent
+document annotations. The agents-memory MCP server and Skill use the same workspace checks,
+visibility defaults, and annotation fields. The browser app at `/workbench` is a set of task
+screens (Sign in, Workspaces, Team, Annotations, Memory, Access keys) in English and Chinese,
+light and dark; it has no tool console.
 
-## Sign in and enter a workspace
+## Sign in
 
-Open the browser through the Web Gateway (default port `18081`) and sign in with your email and
-password. Sign-in sends the native session token to `PUT /workbench/session`, which opens your
-personal workspace; **no access key is created at sign-in**. Access keys are for agents (the MCP
-server, the Skill, the CLI); a personal key can also open a session, but a pinned key cannot (403
-`PINNED_KEY_NOT_ALLOWED`). Choose a destination to enter it: the gateway prepares or resolves
-that workspace's server-bound RAGFlow dataset on first entry (503 `RAGFLOW_UNAVAILABLE` if it
-cannot), then opens the native RAGFlow dataset UI in the same browser origin. Switching
-workspaces re-uses the session's sealed credential and rotates the cookie. Sessions are stored in
-Postgres, so they survive a gateway restart; they end after 8 hours, at sign-out
-(`DELETE /workbench/session`, which also revokes the session token), or as soon as the platform
-rejects the credential (`NO_SESSION`).
+Open `http://<host>:18081/workbench` (the Web Gateway) and sign in with your email and password.
+The app calls `POST /am/v1/auth/session`, hands the returned session token to
+`PUT /workbench/session`, and forgets it; **no access key is created at sign-in**.
 
-Each team card has a **View team members** panel. All team members can view the member list. Only
-an owner sees the controls to add or remove members. Owners add an existing account by its account
-ID; the new membership is active immediately, and the account sees the team on its workspace list
-refresh. The list refreshes every 20 seconds while the chooser is open. Removing a member revokes
-future dataset access through the normal membership check. Removing a member revokes that
-member's team keys in the same transaction; a re-added member mints new keys. Existing
-deployments are backfilled by migration 0011. The team must retain at least one owner.
+- **Forgot password** and **Email me a sign-in link** swap the password field for one email field.
+  The answer is always the same neutral "we sent a link" text, whether or not the account exists.
+  Without mail configured the server answers 503 `MAIL_NOT_CONFIGURED`; an operator can print a
+  link instead with `am --profile local accounts link <email> --purpose reset|magic`.
+- A link opens `#/auth/magic`, `#/auth/reset` or `#/auth/invite`. The app removes the token from
+  the address bar before any call. A reset or invite link asks for a new password (12 to 256
+  characters, typed twice). A used or expired link shows `LINK_INVALID` with a way back to Sign in.
+- **Use an access key instead** takes a personal access key. A pinned key cannot open a session
+  (403 `PINNED_KEY_NOT_ALLOWED`). There is no sign-up link: an operator or a team owner creates
+  the account ([accounts.md](accounts.md)).
+
+Sessions are stored in Postgres, so they survive a gateway restart. They end after 8 hours, at
+Sign out (`DELETE /workbench/session`, which also revokes the session token), or as soon as the
+platform rejects the credential (`NO_SESSION`).
+
+## Workspaces screen
+
+One card per workspace, personal first. A card shows the name, kind and your role, the member
+count (teams), and whether the dataset exists yet. **Open** enters the workspace: the gateway
+prepares or resolves its server-bound RAGFlow dataset on first entry (503 `RAGFLOW_UNAVAILABLE`
+if it cannot), then the browser goes to the native RAGFlow dataset page in the same origin.
+Switching workspaces re-uses the session's sealed credential and rotates the cookie. Team cards
+also link to **Manage team**. **Create team** asks for a name; you become its owner.
+
+**Gateway-absent mode.** The platform also serves the app on its own port (`:8009/workbench`).
+There you sign in with a personal access key (kept in the tab's memory only), and the cards
+show no Open button: opening a workspace in RAGFlow needs the gateway, and a note says so.
+
+## Team screen
+
+The roster lists each account (email, or account ID), its role and when it was added; your own
+row says "(you)". Every member can see the roster and the retention policy.
+
+- **Add member** (owners): type an email. An existing account joins at once. An unknown email
+  becomes a pending account, shown with a **Pending** badge, and is mailed a set-password link;
+  with `MAIL_BACKEND=none`, print the link with
+  `am --profile local accounts link <email> --purpose reset`. **Details** reveals an Account ID
+  field for adding by id.
+- **Roles** (owners): choosing Owner on another row transfers ownership after a confirmation
+  (you become a member); choosing Member on another owner demotes them.
+- **Remove…** (owners) asks for confirmation. Removal is immediate and revokes that member's
+  pinned keys for the team in the same transaction; a re-added member mints new keys.
+- **Leave team** appears on your own row only. The last owner cannot leave (409 `LAST_OWNER`);
+  transfer ownership first.
+- **Data retention** (owners edit, members read): memory days, and document days (empty keeps
+  documents). **Run cleanup…** first shows a dry-run count, then deletes on confirmation.
+- **Delete team…** asks you to type the team name. The team is archived at once; its memories,
+  annotations and datasets are purged at the next cleanup.
+
+The Workspaces and Team screens reload every 20 seconds and when the tab becomes visible again,
+except while a dialog is open or you are typing in a form. A member who is removed loses the team
+card on the next reload.
 
 RAGFlow document datasets are shared within a team. Chat records remain personal to the
-agents-memory account even when the user enters a team workspace. The gateway applies the verified
-account and selected workspace to native RAGFlow requests, and sends the configured RAGFlow
-credential from the server. Native connector and model settings use the configured RAGFlow service
-identity. Choose Chinese or English in the Workbench header; the same locale is applied when
-RAGFlow loads.
-
-There is no public sign-up: an operator or a team owner creates the account
-([accounts.md](accounts.md)).
+agents-memory account even when the user enters a team workspace. Choose Chinese or English in the
+header; the same locale is applied when RAGFlow loads.
 
 The gateway keeps the credential sealed in `agents_memory.gateway_sessions` and sets an HttpOnly,
 SameSite=Strict cookie that carries only a random id. It checks current workspace membership on proxied RAGFlow API requests and sends

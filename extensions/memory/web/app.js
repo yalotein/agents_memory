@@ -7,6 +7,7 @@ import { el, showAlert, toast } from './ui.js';
 const ROUTES = [
   [/^#\/signin$/, './screens/signin.js', { public: true }],
   [/^#\/password(\?.*)?$/, './screens/password.js', { public: true }],
+  [/^#\/auth\/(magic|reset|invite)(?:\?.*)?$/, './screens/signin.js', { public: true, entry: 'renderLink' }],
   [/^#\/workspaces$/, './screens/workspaces.js'],
   [/^#\/teams\/([^/]+)$/, './screens/team.js'],
   [/^#\/annotations$/, './screens/annotations.js'],
@@ -14,6 +15,8 @@ const ROUTES = [
   [/^#\/keys$/, './screens/keys.js'],
 ];
 const byId = (id) => document.getElementById(id);
+const REFRESH_MS = 20000;
+const REFRESHED = /^#\/(workspaces|teams\/[^/]+)$/;
 let renderCount = 0;
 
 const signedIn = () => Boolean(state.gateway ? state.session : state.credential);
@@ -54,7 +57,9 @@ function leaveOnError(error) {
   return true;
 }
 
-export async function render() {
+// A background refresh (quiet) renders off-screen and swaps in, so nothing flickers.
+export async function render(options) {
+  const quiet = options && options.quiet === true;
   const found = ROUTES.map(([re, module, opts]) => [re.exec(location.hash), module, opts || {}])
     .find(([match]) => match);
   if (!found) return navigate('#/workspaces');
@@ -63,7 +68,7 @@ export async function render() {
   renderHeader();
   const view = byId('view');
   const ticket = ++renderCount;
-  view.replaceChildren(el('p', { text: t('common.loading'), className: 'muted' }));
+  if (!quiet) view.replaceChildren(el('p', { text: t('common.loading'), className: 'muted' }));
   let screen;
   try {
     screen = await import(module);
@@ -72,13 +77,22 @@ export async function render() {
     return undefined;
   }
   if (ticket !== renderCount) return undefined;
-  view.replaceChildren();
+  const target = quiet ? el('div') : view;
+  if (!quiet) view.replaceChildren();
   try {
-    await screen.render(view, match.slice(1));
+    await screen[opts.entry || 'render'](target, match.slice(1));
+    if (quiet && ticket === renderCount) view.replaceChildren(...target.childNodes);
   } catch (error) {
     if (!leaveOnError(error)) showAlert(view, error);
   }
   return undefined;
+}
+
+// Workspaces and Team reload every 20 s and when the tab shows again, unless the user is mid-edit.
+function refresh() {
+  if (document.hidden || !REFRESHED.test(location.hash) || !signedIn()) return;
+  if (document.querySelector('dialog[open]') || document.activeElement?.closest('form')) return;
+  render({ quiet: true });
 }
 
 async function signOut() {
@@ -110,8 +124,10 @@ async function boot() {
   byId('language').addEventListener('change', (event) => setLanguage(event.target.value));
   byId('theme').addEventListener('change', (event) => setTheme(event.target.value));
   byId('sign-out').addEventListener('click', signOut);
-  window.addEventListener('hashchange', render);
-  document.addEventListener('am:languagechange', render);
+  window.addEventListener('hashchange', () => render());
+  setInterval(refresh, REFRESH_MS);
+  document.addEventListener('visibilitychange', refresh);
+  document.addEventListener('am:languagechange', () => render());
   window.addEventListener('unhandledrejection', (event) => {
     if (leaveOnError(event.reason)) event.preventDefault();
   });

@@ -45,4 +45,18 @@ th { color: var(--muted); font-weight: 600; }
 dialog { color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; max-width: min(480px, 92vw); }
 dialog::backdrop { background: rgb(0 0 0 / 0.55); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.stack { display: grid; gap: 4px; margin-bottom: 16px; }
+.stack h2, .stack p { margin: 0 0 4px; }
+form.card { max-width: 480px; }
+.screen-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.screen-head h1 { margin: 0; }
+.actions.start { justify-content: flex-start; align-items: center; }
+.links { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; }
+.note { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 10px 14px; }
+.badge { margin-left: 8px; font-size: 12px; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+details { margin: 8px 0; }
+summary { cursor: pointer; color: var(--accent); }
+td select { width: auto; }
+input:disabled { opacity: 0.75; }
+dialog .stack { margin: 0; }
 @media (max-width: 720px) { .topbar { padding: 10px 14px; } #nav { order: 10; flex-basis: 100%; overflow-x: auto; } main { padding: 0 14px 32px; } }

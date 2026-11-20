@@ -1,5 +1,5 @@
 // Shared UI pieces. Text always goes through textContent; nothing parses HTML.
-import { state } from './api.js';
+import { ApiError, state } from './api.js';
 import { errorText, t } from './i18n.js';
 
 export function el(tag, { text, className, attrs, on } = {}, children = []) {
@@ -51,6 +51,31 @@ export function toast(message) {
 export function showAlert(container, error) {
   container.querySelector(':scope > .alert')?.remove();
   container.prepend(el('p', { text: errorText(error), className: 'alert', attrs: { role: 'alert' } }));
+}
+
+export const field = (text, attrs) => el('label', { text }, [el('input', { attrs })]);
+export const submitButton = (text, className = 'primary') => el('button', { text, className, attrs: { type: 'submit' } });
+
+// A client-side check failure rendered like a server error.
+export const localError = (key) => new ApiError('VALIDATION_ERROR', 400, t(key), { messageZh: t(key) });
+
+// A form whose submit runs onSubmit(values, form); a failure renders inline at the top of the form.
+export function formCard(children, onSubmit, className = 'card stack') {
+  const node = el('form', { className }, children);
+  node.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = node.querySelector('button[type=submit]');
+    button.disabled = true;
+    try {
+      node.querySelector(':scope > .alert')?.remove();
+      await onSubmit(Object.fromEntries(new FormData(node)), node);
+    } catch (error) {
+      showAlert(node, error);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return node;
 }
 
 export function emptyState(text) {
