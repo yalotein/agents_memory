@@ -41,3 +41,9 @@
 .dark ::highlight(am-annotation) {
   background-color: rgb(202 138 4 / 0.55);
 }
+
+/* pdf.js gives every direct .textLayer child z-index 1, so the highlight layer sat above the text
+   only when it was appended after the spans; keep it above so hovering a highlight shows its note. */
+.pdfViewer .textLayer > .PdfHighlighter__highlight-layer {
+  z-index: 2;
+}

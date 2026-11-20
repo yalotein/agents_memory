@@ -164,6 +164,10 @@ Rescue tasks (2026-11-20):
 | `ragflow/web/src/components/am-annotations/text-annotations.test.tsx` | P9-5 | 2026-11-20 | added; Jest tests for the text and Markdown wrapper. |
 | `ragflow/web/src/components/document-preview/txt-preview.tsx` | P9-5 | 2026-11-20 | four lines: notice, import, and `<AmTextAnnotations url={url}>` around the `{!loading && <pre>}` line, outside the conditional so the panel lists notes even when the file fails to load; upstream behavior unchanged without `workbenchUrl`. |
 | `ragflow/web/src/components/document-preview/md/index.tsx` | P9-5 | 2026-11-20 | four lines: notice, import, and `<AmTextAnnotations url={url}>` around the `<article>` inside `{!loading && (...)}`; the error early return keeps the panel hidden when the file fails (documented limit); upstream behavior unchanged without `workbenchUrl`. |
+| `ragflow/web/src/components/am-annotations/use-pdf-annotations.tsx` | P9 exit | 2026-11-21 | returns `onReady`; while enabled, passes one empty highlights array until the highlighter has called `scrollRef` (its viewer exists), then the merged list. A new array during viewer init made `PdfHighlighter` throw `reading 'getPageView'` and the chunk page show "File error" (the same throw happens upstream when the chunk highlights arrive in that window). |
+| `ragflow/web/src/components/am-annotations/use-pdf-annotations.test.tsx` | P9 exit | 2026-11-21 | the merge test checks the stable empty array before `onReady` and the merged list after it. |
+| `ragflow/web/src/components/document-preview/pdf-preview.tsx` | P9 exit | 2026-11-21 | one more line: `am.onReady()` inside the existing `scrollRef` callback (9 changed lines in this file). |
+| `ragflow/web/src/components/am-annotations/am-annotations.css` | P9 exit | 2026-11-21 | `.pdfViewer .textLayer > .PdfHighlighter__highlight-layer { z-index: 2 }`: pdf.js gives every direct `.textLayer` child `z-index: 1`, so the highlight layer was above the text only when appended after the spans; hover on a highlight must reach it. |
 
 ### 2026-11-20 cross-tenant guards and admin bind host (P10-1)
 

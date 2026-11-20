@@ -1,5 +1,6 @@
 // Added by agents-memory; see ragflow/UPSTREAM.md
 import {
+  act,
   fireEvent,
   render,
   renderHook,
@@ -63,9 +64,18 @@ test('rows with rects merge after the base highlights with am: ids and the body 
       row({ annotation_id: 'a2', locator: { page: 2 } }),
     ],
   });
-  const { result } = renderHook(() => useAmPdfAnnotations(PREVIEW, BASE), {
-    wrapper,
-  });
+  const { result, rerender } = renderHook(
+    () => useAmPdfAnnotations(PREVIEW, BASE),
+    { wrapper },
+  );
+  await waitFor(() => expect(result.current.panel).not.toBeNull());
+  await flush();
+  // Before the highlighter is ready the array stays the same empty one: no layer re-render.
+  const before = result.current.highlights;
+  expect(before).toEqual([]);
+  rerender();
+  expect(result.current.highlights).toBe(before);
+  act(() => result.current.onReady());
   await waitFor(() => expect(result.current.highlights).toHaveLength(2));
   expect(result.current.highlights[0]).toBe(BASE[0]);
   expect(result.current.highlights[1]).toMatchObject({

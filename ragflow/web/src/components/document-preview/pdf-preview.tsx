@@ -126,6 +126,7 @@ const PdfPreview = ({
               onScrollChange={resetHash}
               scrollRef={(scrollTo) => {
                 ref.current = scrollTo;
+                am.onReady();
               }}
               onSelectionFinished={am.onSelectionFinished}
               highlightTransform={(

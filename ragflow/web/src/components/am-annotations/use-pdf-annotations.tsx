@@ -55,6 +55,7 @@ export function useAmPdfAnnotations(
   highlights: IHighlight[];
   onSelectionFinished: OnSelectionFinished;
   panel: JSX.Element | null;
+  onReady: () => void;
 } {
   const { t } = useTranslation();
   const ctx = useAmContext(url);
@@ -62,12 +63,23 @@ export function useAmPdfAnnotations(
   // The draft outlives the tip: a click-away unmounts it, the panel form restores it.
   const [draft, setDraft] = useState<Draft | null>(null);
   const [shown, setShown] = useState('');
+  // PdfHighlighter re-renders its layers on every new highlights array and throws while its
+  // viewer is still initializing (the chunk page, whose chunk highlights arrive during that
+  // window, then shows "File error"); pass highlights only once the highlighter has called
+  // scrollRef, which it does after the viewer exists.
+  const [ready, setReady] = useState(false);
+  const onReady = () => setReady(true);
   const highlights = useMemo(
     () => [...(base ?? []), ...(rows ?? []).flatMap(toHighlight)],
     [base, rows],
   );
   if (!ctx)
-    return { highlights: base ?? NONE, onSelectionFinished: off, panel: null };
+    return {
+      highlights: base ?? NONE,
+      onSelectionFinished: off,
+      panel: null,
+      onReady,
+    };
 
   const onSelectionFinished: OnSelectionFinished = (
     position,
@@ -105,7 +117,8 @@ export function useAmPdfAnnotations(
   };
 
   return {
-    highlights,
+    highlights: ready ? highlights : NONE,
+    onReady,
     onSelectionFinished,
     panel: (
       <>
