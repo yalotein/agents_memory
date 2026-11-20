@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 
-from . import db
+from . import db, idempotency
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .errors import (
     InvestigationNotFound,
@@ -145,11 +145,14 @@ class _Base:
         verb: str,
         payload: dict[str, Any],
         idempotency_key: str | None,
+        request: Mapping[str, Any] | None = None,
     ) -> tuple[str, bool]:
         """Insert one event row; idempotent on idempotency_key.
 
         Returns ``(event_id, created)``. On replay (same key) ``created`` is
         False and the *existing* event id is returned — no duplicate, no error.
+        With ``request`` given, a replay under another verb or with different
+        compared fields raises CONFLICT (``idempotency.ensure_same_request``).
         """
         # ON CONFLICT on the partial unique index (scope + idempotency_key).
         row = conn.execute(
@@ -183,19 +186,11 @@ class _Base:
 
         # Conflict -> a prior event with this key exists in-scope; fetch its id
         # so the caller can project idempotently (replay = no-op).
-        existing = conn.execute(
-            text(
-                f"""
-                SELECT id FROM {SCHEMA}.investigation_events
-                WHERE tenant = :tenant AND user_id = :user_id
-                  AND investigation_id = :investigation_id
-                  AND idempotency_key = :idempotency_key
-                """
-            ),
-            {**scope.as_params(), "idempotency_key": idempotency_key},
-        ).first()
+        existing = idempotency.find_event(conn, scope, idempotency_key)  # type: ignore[arg-type]
         if existing is None:  # pragma: no cover - conflict implies a row exists
             raise MemoryStoreUnavailable("idempotent insert lost its conflicting row")
+        if request is not None:
+            idempotency.ensure_same_request(conn, event_id=existing[0], stored_verb=existing[1], verb=verb, request=request)
         return str(existing[0]), False
 
     def _caller_role(self, conn: sa.Connection, scope: Scope) -> str | None:
