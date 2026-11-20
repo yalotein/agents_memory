@@ -59,6 +59,12 @@ ticket. The renames users hit most:
 - **Team delete archives the team.** The owner confirms with the team name; keys, invites and
   memberships go at once, and the next retention run purges the data and both RAGFlow
   datasets. There is no undo except a restore from backup.
+- **Rate limits are per browser behind the gateway.** The gateway sends each browser's address
+  as `X-Forwarded-For`, and the platform honors it only from `AGENT_TRUSTED_PROXIES`. Unset or
+  empty now means loopback only (it meant no proxy before); compose sets `gateway`. A reverse
+  proxy in front of the platform must be listed there.
+- **Signing out of RAGFlow ends the Workbench session too.** Both logout paths revoke the
+  platform `ams_` session token.
 
 ## Deploy order
 

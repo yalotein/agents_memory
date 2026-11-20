@@ -250,6 +250,46 @@ worker pastes the evidence below; only the owner ticks the boxes.
 
 After the ticks, the owner creates the annotated tag `v0.2.0` on that commit and pushes it.
 
+Evidence pasted by the dev worker at the Phase 6 exit (2026-11-20; details in
+[Rescue Phase 6 closed](../changelogs/2026-11-20-rescue-p6.md)). Compose checks used Compose
+5.0.2 through the shim, on a fresh clone of `1ed13e4` with project `am-p6exit`; the host plugin
+is 2.15.1.
+
+| # | Check | Output (redacted) |
+|---|---|---|
+| 1 | `platform_deploy.py check; echo $?` | host 2.15.1: `error: Docker Compose 2.20.0 or newer is required (found 2.15.1)`, `1`; Compose 5.0.2 after `gen_secrets.sh` and `init`: two warnings, `0` |
+| 2 | `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet` | only `required variable AM_POSTGRES_PASSWORD is missing a value: run python scripts/platform_deploy.py init` (Compose stops at the first), exit 1 |
+| 3 | the eight P6 test files, `AGENTS_MEMORY_REQUIRE_DB=1` | 72 passed, 0 failed, 0 skipped |
+| 4 | `platform_deploy.py ragflow-env && ... config \| grep -c 'host_ip: 0.0.0.0'` | `Wrote ragflow/docker/.env (mode 0600; values not printed)`, `0` (12 loopback ports; 35 with `--profile '*'`, 0 on `0.0.0.0`); mode `600` |
+| 5 | `tools/list` at `:18080/am/v1/mcp/` | `26` with the bearer; HTTP `401` without; `list_workspaces` isError false, 2 workspaces |
+| 6 | `platform_deploy.py retention; echo $?` | `{"teams":[],"purged":0,"failed":[]}`, `0`; with a 30-day policy on the team, 1 team, purged 0, `failed: []`, `0` |
+| 7 | `git ls-files docs \| grep -E '[.](mp4\|mov\|gif\|webm)$'` | no output |
+| 8 | vendored paths since `1fc9fa9` missing from `ragflow/UPSTREAM.md` | no output (28 paths checked) |
+| 9 | README tiers on a fresh clone | (a) up exit 0, A2A suite 14 tests, 0 failed, down exit 0; (d) `check` 0, `up` 0, `create-user` owner and Bob 0 (one link each, bad email 2, 0 `amt_` in `secrets.env`), set password 204, sign in 200, team 201, add Bob 201 active, Bob sees the team, link replay 400, Bob opens the workspace 200, upload 0, parse DONE, chat answer has the codeword, owner sees the document and not Bob's chat |
+
+`scan_secrets.py --tracked --fail-on-defaults`: `OK: no known insecure default secrets found.`
+`gh release view demo-2026-11-17`: `release not found` (owner action). Full gate, PASS on
+`1ed13e4`, the phase code head (the records commit after it is docs-only; its own gate run is
+in the `v0.2.0` tag message):
+
+```text
+== gate_local summary ==
+commit: 1ed13e4a776214f9caae2b32e908efc7ed8b5312 dirty=no
+mode: full
+ruff: PASS
+secrets: PASS
+collect: PASS
+unit: PASS 787 passed, 857 skipped, 24 deselected, 17 warnings in 29.24s
+memory-gates: PASS 828 passed, 17 warnings in 51.43s
+platform-db: PASS 780 passed, 17 skipped, 24 deselected, 17 warnings in 97.07s (0:01:37)
+e2e: PASS 11 passed, 3 skipped, 1654 deselected, 17 warnings in 3.54s
+js: PASS 13 files
+image: PASS
+result: PASS
+logs: $TMPDIR/gate_local.1ed13e4a7762
+== end gate_local summary ==
+```
+
 ## Execution log
 
 - 2026-11-17: Scanned repository status, remotes, tracked/untracked inventory, top-level docs,

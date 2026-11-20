@@ -59,6 +59,16 @@ pilot-ready.
   [Phase 5 closed](changelogs/2026-11-20-rescue-p5.md); operator notes:
   [0.2.0-rc2 changelog](changelogs/2026-11-20-human-surfaces.md) and
   [upgrading to 0.2.0-rc2](usage/operations.md#upgrading-to-020-rc2).
+- **Phase 6 (0.2.0 ops and release): done 2026-11-20**, tagged `v0.2.0` locally (not
+  pushed). Deploy preflight and `create-user`, loopback-bound vendored RAGFlow with a tracked
+  `.env.example`, a complete vendored ledger with per-file notices, an all-teams compose
+  retention job, MCP over authenticated streamable HTTP at `/am/v1/mcp/`, credential-free gateway
+  decision logs and per-browser rate limits, demo media out of git. Exit checks 1-9 passed on a
+  compose stack from a fresh clone; full `scripts/gate_local.sh` PASS on `1ed13e4`. Evidence:
+  [Phase 6 closed](changelogs/2026-11-20-rescue-p6.md); operator notes:
+  [0.2.0 changelog](changelogs/2026-11-20-interface-contract-0.2.0.md) and
+  [upgrading to 0.2.0](usage/upgrading-to-0.2.md). Owner: publish the `demo-2026-11-17`
+  release before the squash merge, and tick the `### 0.2.0` gate block.
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
@@ -74,10 +84,14 @@ repository visibility, `.github/workflows/` absent, and approval. The last full 
 `f4535eb`, the Phase 1 code head) passed; after the owner ticks, rerun it on the sha to be
 tagged and tag `v0.1.2`.
 
+The 0.2.0 gate is the `### 0.2.0` block of the same record: the dev worker pasted the exit
+checks and the gate summary; the owner ticks it, publishes the `demo-2026-11-17` release and
+pushes `v0.2.0`.
+
 ## Next action
 
-The first unchecked task in Phase 6:
-[P6-1, one env vocabulary for compose and secrets.env.example](plans/2026-11-19-release-rescue/phase-6-ops-release.md#task-p6-1-one-env-vocabulary-for-compose-and-secretsenvexample).
+The first unchecked task in Phase 7:
+[P7-1, folder hygiene, size guard and modularity record closed](plans/2026-11-19-release-rescue/phase-7-structure-docs.md#task-p7-1-folder-hygiene-size-guard-and-modularity-record-closed).
 Open low issues:
 [member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md).
 

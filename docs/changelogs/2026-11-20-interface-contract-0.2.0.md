@@ -48,14 +48,16 @@ from 0.1.x follow [upgrading to 0.2.0](../usage/upgrading-to-0.2.md).
 | P6-9 | `7ef2a8c` | first-owner onboarding (`platform_deploy.py create-user`), team-workspace quick start, runnable README tier (a) |
 | P6-10 | `ff229a6` | demo media moved to the `demo-2026-11-17` release assets; `.gitignore` blocks video under `docs/` |
 | P6-11 | this entry | version `0.2.0` in `pyproject.toml` and `uv.lock`, [upgrade notes](../usage/upgrading-to-0.2.md), and the `### 0.2.0` block in the [release gate record](../plans/2026-11-17-github-refresh.md#release-gate-record) |
+| review | `6d9837c`, `31e3165`, `66d5932`, `1ed13e4` | the gate fails on a coverage shortfall even with exit 0; RAGFlow logout also revokes the `ams_` session token; a docs `am` line parses; per-browser rate limits behind the gateway (`X-Forwarded-For` from `AGENT_TRUSTED_PROXIES` only) |
 
 ## Release gate
 
 The gate record is the `### 0.2.0` block of
 [`docs/plans/2026-11-17-github-refresh.md`](../plans/2026-11-17-github-refresh.md#020). It
 holds the full `scripts/gate_local.sh` summary for the commit to be tagged, the Phase 6 exit
-checks, and the owner boxes. After the owner ticks them, the owner creates the annotated tag
-`v0.2.0` on that commit; the dev worker does not tag.
+checks, and the owner boxes. The Phase 6 exit run created a local annotated tag `v0.2.0`
+(not pushed; evidence in [Rescue Phase 6 closed](2026-11-20-rescue-p6.md)); after ticking the
+boxes the owner re-creates or confirms it on that commit and pushes it.
 
 ## Not in this release
 
