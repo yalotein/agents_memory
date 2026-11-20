@@ -110,6 +110,7 @@ class _Investigations:
                     "kind": "finding",
                     "status": status,
                 },
+                user=scope.user_id,
             )
         return {"event_id": event_id, "summary": summary, "status": status}
 
@@ -162,6 +163,7 @@ class _Investigations:
                     "kind": "ruled_out",
                     "reason": reason,
                 },
+                user=scope.user_id,
             )
         return {"event_id": event_id, "direction": direction, "reason": reason}
 
@@ -354,5 +356,6 @@ class _Investigations:
                     "kind": "claim_provenance",
                     "stance": stance,
                 },
+                user=scope.user_id,
             )
         return result

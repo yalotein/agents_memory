@@ -159,12 +159,8 @@ class _Memories:
                 scope.tenant,
                 event_id,
                 content.strip(),
-                {
-                    "namespace": scope.namespace,
-                    "thread_id": scope.thread_id,
-                    "kind": kind,
-                    "status": status,
-                },
+                {"namespace": scope.namespace, "thread_id": scope.thread_id, "kind": kind, "status": status},
+                user=scope.user_id,
             )
 
         return {

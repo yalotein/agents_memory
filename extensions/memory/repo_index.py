@@ -9,6 +9,8 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from .ragflow_index import acting
+
 # Keeps the original logger name so caplog filters and log routing are unchanged.
 logger = logging.getLogger("extensions.memory.repo")
 
@@ -93,6 +95,7 @@ class _IndexProjection:
         self,
         fn_name: str,
         *args: Any,
+        user: str | None = None,
         **kwargs: Any,
     ) -> None:
         """Fire a best-effort RAGFlow index projection off the critical path.
@@ -119,7 +122,8 @@ class _IndexProjection:
 
         def _run() -> None:
             try:
-                succeeded = getattr(self._index, fn_name)(*args, **kwargs) is True
+                # Under RLS a team's binding is readable only in the writing member's context.
+                succeeded = getattr(acting(self._index, user), fn_name)(*args, **kwargs) is True
                 _index_record_result(succeeded)
                 if not succeeded:
                     logger.warning("RAGFlow index projection %s returned no success", fn_name)

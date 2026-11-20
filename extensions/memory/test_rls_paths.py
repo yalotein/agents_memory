@@ -283,3 +283,31 @@ def test_team_index_view_runs_as_the_member_under_rls(rls_conn):
         with pytest.raises(MemoryError) as e:
             acting(index, actor).for_scope(team, write=False)
         assert e.value.code == MemoryErrorCode.NOT_FOUND
+
+
+def test_team_memory_projection_resolves_as_the_writer_under_rls(rls_conn):
+    """A team memory's index copy resolves the memory binding in the writing member's context
+    (issue rls-index-projection-context); before, the bare index had no user and was refused."""
+    import time
+
+    from extensions.memory import repo_index
+    from extensions.memory.ragflow_index import RagflowIndex
+
+    uploads: list[str] = []
+
+    class _Recording(RagflowIndex):
+        def _upsert_memory_httpx(self, ds_id, event_id, text, meta):  # no RAGFlow call
+            uploads.append(ds_id)
+            return True
+
+    owner, team = _uid(), _team_id()
+    with as_owner(rls_conn):
+        _seed_team(rls_conn, team=team, owner=owner)
+        rls_conn.execute(sa.text("INSERT INTO agents_memory.scope_datasets (scope_id, purpose, dataset_id)"
+                                 " VALUES (:s, 'memory', :d)"), {"s": team, "d": f"mem-{team}"})
+    repo = MemoryRepo.bound(rls_conn, index=_Recording("svc", "http://127.0.0.1:1"))
+    repo.record_memory(Scope(tenant=team, user_id=owner, namespace="general", thread_id="th"), "team note")
+    end = time.monotonic() + 5
+    while repo_index._index_projection_stats()["pending"] > 0 and time.monotonic() < end:
+        time.sleep(0.01)
+    assert uploads == [f"mem-{team}"]
