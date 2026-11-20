@@ -20,8 +20,24 @@ Ordered SQL migrations applied by the memory CLI.
 | [0014_native_accounts.sql](0014_native_accounts.sql) | Native accounts, one-time auth tokens, session tokens and the mail rate-limit log; pending accounts backfilled from memberships and api_keys |
 | [0015_gateway_sessions.sql](0015_gateway_sessions.sql) | Gateway browser sessions: cookie hash, workspace binding and the sealed credential |
 | [0016_ragflow_tenants.sql](0016_ragflow_tenants.sql) | Per-workspace RAGFlow tenant state and sealed tokens; migration items. Rollback: rollback/0016_ragflow_tenants.down.sql (refuses while any token is sealed) |
+| [0017_workspace_datasets.sql](0017_workspace_datasets.sql) | Named document datasets per workspace: generated workspace_id and is_default, name, created_by; key CHECK |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
 Every migration from 0011 on has a hand-run `rollback/<name>.down.sql`. Run it with the owner
 DSN; it is never applied automatically, and `migrate.py` never discovers it (only top-level
 `*.sql` files are migrations).
+
+## 0017 pre-flight and rollback order
+
+Before applying 0017, this query must return 0; otherwise the `ADD CONSTRAINT` fails and the
+whole migration run rolls back:
+
+```sql
+SELECT count(*) FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') > 0;
+```
+
+Rollback order: delete every named dataset through
+`DELETE /am/v1/workspaces/{id}/datasets/{dataset_id}`, redeploy the rc1 platform and gateway
+(they ignore the extra columns), then run `rollback/0017_workspace_datasets.down.sql`. The down
+file refuses while any named dataset row exists. A renamed default dataset loses its name on
+rollback.

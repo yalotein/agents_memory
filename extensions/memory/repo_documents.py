@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from typing import Any
 
 from . import scope_datasets
@@ -81,3 +82,13 @@ class _Documents:
         """Bind ``dataset_id`` to ``scope_id``; the first writer wins on either key."""
         with self._begin() as conn:
             scope_datasets.bind_dataset(conn, scope_id, dataset_id, purpose)
+
+    def workspace_datasets(self, workspace_ids: Sequence[str]) -> list[dict]:
+        """Every documents dataset of ``workspace_ids`` (0017), the default first."""
+        with self._connect() as conn:
+            return scope_datasets.list_workspace_datasets(conn, workspace_ids)
+
+    def workspace_dataset(self, workspace_id: str, dataset_id: str) -> dict | None:
+        """The documents dataset ``dataset_id`` of ``workspace_id``, or ``None``."""
+        with self._connect() as conn:
+            return scope_datasets.get_workspace_dataset(conn, workspace_id, dataset_id)

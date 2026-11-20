@@ -73,6 +73,7 @@ def test_rollbacks_are_packaged_but_never_discovered() -> None:
     assert "migrations/rollback/0014_native_accounts.down.sql" in rollbacks
     assert "migrations/rollback/0015_gateway_sessions.down.sql" in rollbacks
     assert "migrations/rollback/0016_ragflow_tenants.down.sql" in rollbacks
+    assert "migrations/rollback/0017_workspace_datasets.down.sql" in rollbacks
     # Every migration from 0011 on ships a rollback, and 0011-0014 are contiguous.
     numbered = sorted(int(Path(r).name[:4]) for r in rollbacks)
     assert numbered[: 4] == [11, 12, 13, 14] and numbered == list(range(11, 11 + len(numbered)))
