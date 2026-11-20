@@ -61,3 +61,11 @@ def test_gateway_never_injects_cookie_identity_into_mcp(entered):  # cookie + X-
     entered.client.post("/am/v1/mcp/", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
                         headers={"x-am-workbench": "1", **SO})
     assert len(entered.platform_calls) == n + 1 and "authorization" not in entered.platform_calls[-1].headers
+
+
+@pytest.mark.parametrize("tool", ["list_annotations", "create_annotation", "delete_annotation"])
+def test_viewer_annotation_tools_get_the_session_identity_only_with_the_header(tool):
+    path = f"/am/v1/tools/{tool}"
+    assert may_inject_identity("POST", path, {"x-am-workbench": "1"}) is True
+    assert may_inject_identity("POST", path, {}) is False
+    assert may_inject_identity("POST", path, {"x-am-workbench": "1", "authorization": "Bearer caller"}) is False

@@ -73,6 +73,13 @@ Rescue tasks (2026-11-20):
   `ragflow/web/src/components/am-annotations/anchor.test.ts` (added) — quote-anchored locator
   math for viewer annotations; why: annotations survive text drift (P9-2). Detail: "2026-11
   agents-memory viewer annotations (P9)" below.
+- `ragflow/web/src/components/am-annotations/api.ts`, `selection-popover.tsx`,
+  `annotation-panel.tsx`, `am-annotations.css`, `index.ts`, `test-utils.tsx`,
+  `annotation-panel.test.tsx` (all added), and again `ragflow/web/src/locales/en.ts`,
+  `ragflow/web/src/locales/zh.ts`, `ragflow/web/src/locales/zh-traditional.ts`,
+  `ragflow/web/src/locales/__tests__/agents-memory-keys.test.ts` — viewer annotation client,
+  panel and static `amAnnotations` keys; why: members annotate inside the document viewer
+  (P9-3). Detail: "2026-11 agents-memory viewer annotations (P9)" below.
 - `ragflow/UPSTREAM.md` — this ledger; the notice lines in all files above and in the five
   2026-10 code files (`ragflow/common/constants.py`, `ragflow/rag/llm/embedding_model.py`,
   `ragflow/rag/llm/ocr_model.py`, `ragflow/rag/llm/rerank_model.py`,
@@ -106,6 +113,17 @@ Rescue tasks (2026-11-20):
 | --- | --- | --- | --- |
 | `ragflow/web/src/components/am-annotations/anchor.ts` | P9-2 | 2026-11-20 | added; not imported by upstream code yet. Pure functions: PDF selection to normalized rects (one page, at most 50 rects) and back to a unit-size `ScaledPosition`; text anchors re-resolved by quote (nearest occurrence to the stored offset, UTF-16 units); DOM range to offsets and back; preview URL to document id. |
 | `ragflow/web/src/components/am-annotations/anchor.test.ts` | P9-2 | 2026-11-20 | added; not imported by upstream code yet. Jest tests for `anchor.ts`. |
+| `ragflow/web/src/components/am-annotations/api.ts` | P9-3 | 2026-11-20 | added; not imported by upstream code yet. Same-origin `POST /am/v1/tools/*` client (`X-AM-Workbench: 1`, never `Authorization`), `AmError`, the per-mount `GET /workbench/session` context, and react-query hooks to list (15 s poll, stops on error; 401/403/404 drops cached rows), create and delete annotations. |
+| `ragflow/web/src/components/am-annotations/selection-popover.tsx` | P9-3 | 2026-11-20 | added; not imported by upstream code yet. Annotate button for a fresh selection and the comment form shared with the panel; a result without `annotation_id` keeps the draft and shows the warning. |
+| `ragflow/web/src/components/am-annotations/annotation-panel.tsx` | P9-3 | 2026-11-20 | added; not imported by upstream code yet. Right-edge panel: `aria-expanded` toggle, text-only rows, New annotation form prefilled from the draft, Radix delete dialog (only when `can_delete === true`), `status` and `alert` live regions. |
+| `ragflow/web/src/components/am-annotations/am-annotations.css` | P9-3 | 2026-11-20 | added; panel layout and the `::highlight(am-annotation)` style with a `.dark` variant. |
+| `ragflow/web/src/components/am-annotations/index.ts` | P9-3 | 2026-11-20 | added; re-exports `AnnotationPanel`, `SelectionPopover`, `useAmContext`, `amTool`, `AmError`. |
+| `ragflow/web/src/components/am-annotations/test-utils.tsx` | P9-3 | 2026-11-20 | added; test-only fetch recorder, rows, wrapper, panel harness, language, selection and PDF-position helpers; never imported by product code. |
+| `ragflow/web/src/components/am-annotations/annotation-panel.test.tsx` | P9-3 | 2026-11-20 | added; Jest tests for the panel and client. |
+| `ragflow/web/src/locales/en.ts` | P9-3 | 2026-11-20 | static `amAnnotations` keys for the viewer annotation panel; upstream behavior unchanged. |
+| `ragflow/web/src/locales/zh.ts` | P9-3 | 2026-11-20 | static `amAnnotations` keys for the viewer annotation panel; upstream behavior unchanged. |
+| `ragflow/web/src/locales/zh-traditional.ts` | P9-3 | 2026-11-20 | static `amAnnotations` keys for the viewer annotation panel; upstream behavior unchanged. |
+| `ragflow/web/src/locales/__tests__/agents-memory-keys.test.ts` | P9-3 | 2026-11-20 | `KEYS` gains the 29 `amAnnotations.*` keys. |
 
 ### 2026-11-20 native start creates the RSA key (P6-4)
 
