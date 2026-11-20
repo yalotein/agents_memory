@@ -69,7 +69,8 @@ plan:
 - step: 'P10 per-workspace RAGFlow tenants (0.3.0-rc1): phase-10-workspace-tenants.md'
   owner: dev worker
   status: done
-  evidence: 'P10 shipped inside 0.3.0 (decision 23, no rc1): 8a3dcbf, 45ca26f, 339b444, 34cf237, 3f5ee47, fec593e, 50ae78c, f16a3f0, 03da995, e02cc68, 2d00c64, 0b18db8, c8d9261, fd9d84a; migration 0016_ragflow_tenants'
+  evidence: 'P10 shipped inside 0.3.0 (decision 23, no rc1): 8a3dcbf, 45ca26f, 339b444, 34cf237, 3f5ee47, fec593e, 50ae78c, f16a3f0, 03da995, e02cc68, 2d00c64, 0b18db8, c8d9261, fd9d84a; migration 0016_ragflow_tenants; exit run 2026-11-21 on the main QA database: fixes 6a920ca (named datasets not legacy), 1d1d312 (model-profile failure parks failed), 6aa2aaa (acceptance preflight maintenance env), 1baed31 (tenancy scenario owner DSN, 503 reads while migrating), tests under RLS 7d0ba7a, 7e55240, cecdd7b, eba115f; targeted 175 passed 0 skipped, ruff clean, live suites 13 passed 0 skipped, migrate --all 25 active 9 docs copied, purge-legacy 25 deleted, status legacy/failed/migrating 0, admin 127.0.0.1:9381, gateway no RAGFLOW_API_KEY, gateway live tokens/datasets 403, agents/memories/files code 0, removal 204 then 403 OUTSIDE_WORKSPACE then 401 NO_SESSION; acceptance assistant 20261120T221724Z-019cec89bad7 (own dataset cited), tenancy 20261120T223354Z-241755a49912 PASS 2/2 residue 0; record docs/changelogs/2026-11-20-rescue-p10.md'
+  open: 'full pytest (94 failed 73 errors) and memory gates (65 failed 13 errors) still fail on the RLS test debt of P8/P9/P11/P12 files (0.3.0 release exit); no rc1 version, tag, two-pass acceptance or gate block (decision 23); DashScope and OpenRouter flakiness seen in live runs'
 - step: 'P11 several datasets per workspace (0.3.0-rc2): phase-11-workspace-datasets.md'
   owner: dev worker
   status: done
