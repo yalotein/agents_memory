@@ -1,6 +1,8 @@
 """Security contract of the remote browser transport, independent of DB fixtures."""
 
 import asyncio
+import json
+import subprocess
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -293,3 +295,25 @@ def test_team_screens_ship_and_use_no_invite_flow():
     assert {f"screens/{n}" for n in names} <= WORKBENCH_ASSETS
     src = "".join((WEB / "screens" / n).read_text() for n in names)
     assert "/invites" not in src and "/provision-key" not in src and "confirmDialog(" in src
+
+
+def test_build_locator_assembles_page_and_offsets():
+    script = ("import { buildLocator } from './screens/annotations.js';"
+              "const out = [buildLocator({}), buildLocator({page: '2'}), buildLocator({page: '2', start_offset: '15', end_offset: '28'})];"
+              "for (const bad of [{start_offset: '3'}, {start_offset: '9', end_offset: '3'}]) {"
+              " try { buildLocator(bad); out.push('accepted'); } catch (e) { out.push(e.message); } }"
+              "console.log(JSON.stringify(out));")
+    run = subprocess.run(["node", "--input-type=module", "-e", script], cwd=WEB, capture_output=True, text=True, check=True)
+    assert json.loads(run.stdout) == [None, {"page": 2}, {"page": 2, "start_offset": 15, "end_offset": 28},
+                                      "annotations.offsetsTogether", "annotations.offsetsOrder"]
+
+
+def test_old_browser_e2e_is_gone():
+    root = Path(__file__).parents[1]
+    assert not (root / "scripts/ci/run_workbench_browser_e2e.py").exists()
+    assert not (root / "scripts/ci/run_workbench_model_session_e2e.py").exists()
+
+
+def test_content_screens_ship():
+    names = ("annotations.js", "memory.js", "keys.js")
+    assert {f"screens/{n}" for n in names} <= WORKBENCH_ASSETS

@@ -1,7 +1,8 @@
 """Playwright fixtures for the browser suite against a live gateway (``AM_UI_E2E=1``).
 
-Credentials come from the environment only (``AM_UI_OWNER_KEY``, ``AM_UI_MEMBER_KEY``:
-personal keys minted with ``am --profile local --as <name> keys create``) and are never printed.
+Credentials come from the environment only (``AM_UI_OWNER_KEY``, ``AM_UI_MEMBER_KEY``,
+``AM_UI_EMPTY_KEY``: personal keys minted with ``am --profile local --as <name> keys create``;
+the empty one belongs to an account with no notes and no documents) and are never printed.
 """
 
 from __future__ import annotations
@@ -61,6 +62,35 @@ def seeded_team(ui_base_url, owner_key, member_key):
                    "member_label": me.json().get("email") or me.json()["user_id"]}
         finally:
             owner.request("DELETE", f"/am/v1/teams/{team_id}", json={"confirm_name": name})
+
+
+def _tool(client: httpx.Client, name: str, **arguments) -> dict:
+    response = client.post(f"/am/v1/tools/{name}", json=arguments)
+    response.raise_for_status()
+    return response.json()
+
+
+@pytest.fixture
+def seeded_document(ui_base_url, owner_key, seeded_team):
+    """One text file uploaded to the seeded team's dataset: ``{document_id, name}`` (needs RAGFlow)."""
+    name = f"ui-doc-{secrets.token_hex(3)}.txt"
+    with _client(ui_base_url, owner_key) as owner:
+        made = _tool(owner, "upload_document", filename=name, content="UI fixture text.",
+                     workspace_id=seeded_team["team_id"])
+    document = made.get("document") or pytest.fail(f"upload degraded: {made.get('reason')}")
+    return {"document_id": document["document_id"], "name": document["name"], "team_id": seeded_team["team_id"]}
+
+
+@pytest.fixture
+def seeded_annotations(ui_base_url, owner_key, member_key, seeded_document):
+    """An owner team row, a member team row and a member private row on the seeded document."""
+    tag = secrets.token_hex(3)
+    doc = {"document_id": seeded_document["document_id"], "workspace_id": seeded_document["team_id"]}
+    with _client(ui_base_url, owner_key) as owner, _client(ui_base_url, member_key) as member:
+        _tool(owner, "create_annotation", body=f"owner team {tag}", visibility="team", **doc)
+        _tool(member, "create_annotation", body=f"member team {tag}", visibility="team", **doc)
+        _tool(member, "create_annotation", body=f"member private {tag}", visibility="private", **doc)
+    return {"member_private_body": f"member private {tag}", **seeded_document}
 
 
 @pytest.fixture(scope="session")

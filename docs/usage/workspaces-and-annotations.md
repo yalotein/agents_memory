@@ -65,6 +65,38 @@ The Workspaces and Team screens reload every 20 seconds and when the tab becomes
 except while a dialog is open or you are typing in a form. A member who is removed loses the team
 card on the next reload.
 
+## Annotations, Memory and Access keys screens
+
+Annotations and Memory act in the workspace chosen in the select at the top of the screen. It
+starts at the session's workspace (or your personal one); changing it does not change the gateway
+session or the workspace open in RAGFlow.
+
+**Annotations.** A select lists the documents of the workspace's dataset by file name (the first
+100), followed by the annotations on the chosen document. With no documents the screen says so.
+**New annotation** opens a dialog: document, quoted text, comment, visibility (team workspaces
+only; Team members by default, or Only me), and an optional **Position** with page, start and end
+character. Start and end must be filled together, and the end must come after the start. No field
+asks for an id or JSON. **Delete…** appears on your own annotations, and, for a team owner, on
+every team-visible annotation; it asks for confirmation and the toast names the annotation.
+
+**Memory.** The **Notes** tab lists your notes across all threads, newest 20 first, with a text
+search (a substring match on the note, so it works while RAGFlow is down), **Add note** (text and
+kind) and **Delete…** on each row. Deleting is soft: the content is removed and an audit record is
+kept. Rows carry no author, so Delete… shows on every row and the server enforces who may delete
+(the author, or a team owner); a refused delete shows the server's message on the screen. The
+**Investigations** tab is read-only: agents record investigations, and choosing one shows its
+findings (decided or open), the ruled-out directions and the sources summary.
+
+**Access keys.** A table of your keys: name, pinned workspace and created time, with **Rotate** and
+**Revoke…** on each row (both confirm first). **Create key…** asks for a required name and a
+workspace to pin to ("Not pinned" first; only team workspaces can be pinned). The new key, or the
+replacement after Rotate, is shown once in a read-only field with **Copy**; it stays until you
+press **Saved it**, which clears it. **Details** shows your account ID with Copy. Keys are for
+agents, the MCP server and the CLI; people sign in with email.
+
+**Not in the app, on purpose.** There is no tool console and no agent, A2A or prompt-template
+screen. Agents use the MCP tools, the Skill or the CLI for those; chat lives in RAGFlow **Chats**.
+
 RAGFlow document datasets are shared within a team. Chat records remain personal to the
 agents-memory account even when the user enters a team workspace. Choose Chinese or English in the
 header; the same locale is applied when RAGFlow loads.
@@ -104,7 +136,8 @@ Annotations are attached to the selected workspace's server-bound dataset and a 
 Create one with a quote, a comment, or both. Team workspaces default to `team` visibility;
 personal workspaces are always `private`. In a team workspace, explicitly select `private` to
 keep an annotation visible only to its author. Listing returns team-visible annotations and the
-caller's own private annotations. Deletion is limited to the author.
+caller's own private annotations. Deletion is limited to the author; a team owner may also
+delete team-visible annotations (audited).
 
 Postgres owns annotations, so availability differs by operation:
 

@@ -60,3 +60,6 @@ td select { width: auto; }
 input:disabled { opacity: 0.75; }
 dialog .stack { margin: 0; }
 @media (max-width: 720px) { .topbar { padding: 10px 14px; } #nav { order: 10; flex-basis: 100%; overflow-x: auto; } main { padding: 0 14px 32px; } }
+.screen-head select { width: auto; max-width: 100%; }
+.actions button { white-space: nowrap; }
+fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 12px 0 0; }
