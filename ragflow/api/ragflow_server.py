@@ -13,6 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+# Modified by agents-memory; see ragflow/UPSTREAM.md
 
 print("Start RAGFlow server...")
 
@@ -40,6 +41,7 @@ from common.file_utils import get_project_base_directory
 from common import settings
 from api.db.db_models import init_database_tables as init_web_db
 from api.db.init_data import init_web_data, init_superuser
+from api.utils.crypt import ensure_private_key
 from common.versions import get_ragflow_version
 from common.config_utils import show_configs
 from common.mcp_tool_call_conn import shutdown_all_mcp_sessions
@@ -114,6 +116,7 @@ def run_server():
         debugpy.listen(("0.0.0.0", RAGFLOW_DEBUGPY_LISTEN))
 
     # init db
+    ensure_private_key()
     init_web_db()
     init_web_data()
     # init runtime config

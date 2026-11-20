@@ -38,6 +38,13 @@ Files kept from this project and not present upstream:
   before the latest additional regression and type repairs; reruns are required.
 - Full release work is tracked in the parent [execution plan](../docs/plans/2026-10-13-deep-test-execution.md).
 
+### 2026-11-20 native start creates the RSA key (P6-4)
+
+- `api/ragflow_server.py` — `run_server()` calls `api.utils.crypt.ensure_private_key()` before
+  `init_web_db()`, the same call `docker/entrypoint.sh` makes, so a native (non-Docker) start
+  creates `conf/private.pem` (mode 600) instead of failing on the first login.
+  Test: `tests/test_vendored_ragflow.py`.
+
 ### 2026-11-20 RAGFlow MCP trimmed and operator-only
 
 - `mcp/server/server.py` — three changes, so the server leaks no tenant data to a client that

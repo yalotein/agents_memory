@@ -22,12 +22,29 @@ the keys. The password payload for register/login is base64(RSA) — build it wi
 vendored helper:
 
 ```bash
-cd ragflow && /Users/frankji/Softwares/Anaconda/arm64/envs/ragflow/bin/python -c \
+cd ragflow && "$RAGFLOW_PYTHON" -c \
   "import sys; sys.path.insert(0,'.'); from api.utils.crypt import crypt; print(crypt('YOUR_PASSWORD'))"
 ```
 
+`$RAGFLOW_PYTHON` is the interpreter of your RAGFlow environment.
+
 Then, against `BASE=http://127.0.0.1:9380/api/v1`:
 
+0. **Mailbox proof without SMTP.** `POST /users` requires a mailbox proof in Redis, normally
+   set by the email OTP flow. An operator with Redis access can set it directly. Use the same
+   lowercased email the register body sends (the server lowercases it, then hashes it):
+
+   ```bash
+   EMAIL=ops@example.com
+   DIGEST=$(printf '%s' "$EMAIL" | tr 'A-Z' 'a-z' | shasum -a 256 | cut -d' ' -f1)
+   REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h "$RAGFLOW_REDIS_HOST" -p "$RAGFLOW_REDIS_PORT" \
+     -n "${RAGFLOW_REDIS_DB:-1}" SET "otp:register:verified:$DIGEST" 1 EX 600
+   ```
+
+   Docker form:
+   `docker compose -f ragflow/docker/docker-compose.yml exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -n 1 SET "otp:register:verified:<digest>" 1 EX 600'`.
+   This needs `REGISTER_ENABLED=1` (the default). One register call consumes the proof, so a
+   second call needs a new one. Step 3's token goes into `secrets.env` as `RAGFLOW_API_KEY`.
 1. `POST /users` `{nickname, email, password: <crypt payload>}` — registers a user;
    the tenant is seeded with **empty** model defaults.
 2. `POST /auth/login` same body → the JWT rides in the **`Authorization` response
