@@ -101,7 +101,7 @@ def enforce_documents(
         expired = [d for d in corpus["documents"] if _is_aged(team, d, cutoff_ts)]
     out["documents"] = len(expired)
     gone: set[str] = set()
-    with _ret._batch_scope(bind) as conn:
+    with _ret._batch_scope(bind, tenant=team, user=actor) as conn:
         if dry_run:
             gone = {str(d["document_id"]) for d in expired}
             if not corpus.get("complete") and gone:
@@ -160,7 +160,7 @@ def enforce_datasets(
     """Run :func:`enforce_documents` and the orphan sweep over every documents
     dataset of the workspace; counts are summed. ``complete`` is ``True`` only
     when every dataset was listed completely."""
-    with _ret._batch_scope(bind) as conn:
+    with _ret._batch_scope(bind, tenant=team, user=actor) as conn:
         rows = scope_datasets.list_workspace_datasets(conn, [team])
     out: dict[str, Any] = {
         "datasets": len(rows), "documents": 0, "corpus_purged": 0, "corpus_failures": 0,
@@ -176,17 +176,17 @@ def enforce_datasets(
         out["complete"] = out["complete"] and docs["live_document_ids"] is not None
         out["annotations_purged"] += sweep_orphan_annotations(
             bind, team=team, dataset_id=row["dataset_id"], live_document_ids=docs["live_document_ids"],
-            dry_run=dry_run, aged_before=cutoff,
+            dry_run=dry_run, aged_before=cutoff, actor=actor,
         )
     return out
 
 
 def sweep_aged_annotations(
-    bind: sa.Engine | sa.Connection, *, team: str, cutoff: datetime, dry_run: bool
+    bind: sa.Engine | sa.Connection, *, team: str, cutoff: datetime, dry_run: bool, actor: str | None = None
 ) -> int:
     """Purge (a dry run counts) the team's annotations older than ``cutoff``, in every dataset."""
     verb = "SELECT count(*)" if dry_run else "DELETE"
-    with _ret._batch_scope(bind) as conn:
+    with _ret._batch_scope(bind, tenant=team, user=actor) as conn:
         result = conn.execute(
             text(f"{verb} FROM {_ANNOTATIONS} WHERE tenant = :team AND created_at < :cutoff"),
             {"team": team, "cutoff": cutoff},
@@ -202,6 +202,7 @@ def sweep_orphan_annotations(
     live_document_ids: list[str] | None,
     dry_run: bool,
     aged_before: datetime | None = None,
+    actor: str | None = None,
 ) -> int:
     """Purge (a dry run counts) annotations of ``dataset_id`` on documents no
     longer in its complete listing; ``None`` (incomplete) touches nothing.
@@ -211,7 +212,7 @@ def sweep_orphan_annotations(
         return 0
     verb = "SELECT count(*)" if dry_run else "DELETE"
     aged = " AND created_at >= :aged" if aged_before is not None else ""
-    with _ret._batch_scope(bind) as conn:
+    with _ret._batch_scope(bind, tenant=team, user=actor) as conn:
         result = conn.execute(
             text(
                 f"{verb} FROM {_ANNOTATIONS} WHERE tenant = :team AND dataset_id = :ds"
@@ -230,6 +231,7 @@ def purge_archived_team(
     complete_listing: bool,
     failures: int,
     dry_run: bool,
+    actor: str | None = None,
 ) -> dict[str, int]:
     """Delete an archived team's remaining tenant rows, then its RAGFlow datasets.
 
@@ -241,7 +243,7 @@ def purge_archived_team(
     after every binding is gone. A dry run returns the would-be counts.
     """
     out = {"rows_purged": 0, "datasets_deleted": 0}
-    with _ret._batch_scope(bind) as conn:
+    with _ret._batch_scope(bind, tenant=team, user=actor) as conn:
         if dry_run:
             out["rows_purged"] = sum(
                 conn.execute(
@@ -280,7 +282,7 @@ def purge_archived_team(
         except Exception:
             gone = False
         if gone:
-            with _ret._batch_scope(bind) as conn:
+            with _ret._batch_scope(bind, tenant=team, user=actor) as conn:
                 scope_datasets.unbind_dataset(conn, scope_id, purpose)
             out["datasets_deleted"] += 1
     tenants = getattr(index, "tenants", None)

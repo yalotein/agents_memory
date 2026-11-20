@@ -15,8 +15,7 @@ import logging
 import secrets
 import unicodedata
 import uuid
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 from typing import Any, Literal
 
 import sqlalchemy as sa
@@ -26,7 +25,7 @@ from extensions.auth.apikey import Identity
 from . import scope_datasets as sd
 from .error_catalog import DEFAULT_DATASET_NAME, Lang
 from .errors import MemoryError, MemoryErrorCode, invalid_field
-from .retention import _append_audit
+from .retention import _append_audit, _batch_scope
 from .team_lifecycle import normalize_confirm_name
 
 logger = logging.getLogger(__name__)
@@ -60,14 +59,9 @@ def display_name(row: dict, lang: Lang) -> str:
     return row.get("name") or DEFAULT_DATASET_NAME[lang]
 
 
-@contextmanager
-def _tx(bind: sa.Engine | sa.Connection) -> Iterator[sa.Connection]:
-    if isinstance(bind, sa.Connection):
-        with bind.begin_nested():
-            yield bind
-        return
-    with bind.begin() as conn:
-        yield conn
+def _tx(bind: sa.Engine | sa.Connection, identity: Identity) -> AbstractContextManager[sa.Connection]:
+    """One step in the workspace's checked RLS context (a non-member is refused there too)."""
+    return _batch_scope(bind, tenant=identity.tenant, user=identity.user)
 
 
 def workspace_role(conn: sa.Connection, identity: Identity) -> Literal["owner", "member"]:
@@ -132,7 +126,7 @@ def _public(row: dict) -> dict:
 
 def list_datasets(bind: sa.Engine | sa.Connection, identity: Identity) -> list[dict]:
     """Every visible dataset of the workspace, default first; any role."""
-    with _tx(bind) as conn:
+    with _tx(bind, identity) as conn:
         workspace_role(conn, identity)
         return [_public(r) for r in sd.list_workspace_datasets(conn, [identity.tenant])]
 
@@ -141,7 +135,7 @@ def create_dataset(bind: sa.Engine | sa.Connection, index: Any, identity: Identi
     """Create a named dataset in RAGFlow and bind it; owner only, at most 20 per workspace."""
     name = validate_name(name)
     ws = identity.tenant
-    with _tx(bind) as conn:
+    with _tx(bind, identity) as conn:
         _check_room(conn, identity, name)
     key = secrets.token_hex(6)
     scoped = index.for_scope(ws, write=True)  # WORKSPACE_PREPARING propagates; nothing written yet
@@ -152,7 +146,7 @@ def create_dataset(bind: sa.Engine | sa.Connection, index: Any, identity: Identi
     except RuntimeError:
         raise _err("RAGFLOW_UNAVAILABLE") from None
     try:
-        with _tx(bind) as conn:
+        with _tx(bind, identity) as conn:
             _check_room(conn, identity, name)
             if not sd.insert_workspace_dataset(conn, workspace_id=ws, key=key, dataset_id=new_id,
                                                name=name, created_by=identity.user):
@@ -175,7 +169,7 @@ def _drop_created(scoped: Any, ws: str, dataset_id: str, key: str) -> None:
 
 def rename_dataset(bind: sa.Engine | sa.Connection, identity: Identity, dataset_id: str, *, name: str) -> dict:
     """Rename a dataset of the workspace in Postgres only; owner only."""
-    with _tx(bind) as conn:
+    with _tx(bind, identity) as conn:
         _require_owner(conn, identity)
         name = validate_name(name)
         row = sd.rename_workspace_dataset(conn, workspace_id=identity.tenant, dataset_id=dataset_id, name=name)
@@ -188,7 +182,7 @@ def delete_dataset(
 ) -> dict:
     """Delete a named dataset, confirmed by its name: RAGFlow first, then the row and its annotations."""
     ws = identity.tenant
-    with _tx(bind) as conn:
+    with _tx(bind, identity) as conn:
         _require_owner(conn, identity)
         row = sd.get_workspace_dataset(conn, ws, dataset_id) if isinstance(dataset_id, str) else None
         if row is None:
@@ -207,7 +201,7 @@ def delete_dataset(
         ok = False
     if not ok:
         raise _err("RAGFLOW_UNAVAILABLE")
-    with _tx(bind) as conn:
+    with _tx(bind, identity) as conn:
         _require_owner(conn, identity)
         deleted = sd.delete_workspace_dataset(conn, workspace_id=ws, dataset_id=row["dataset_id"])
         _audit(conn, identity, VERB_DELETED, row["dataset_id"], f"{VERB_DELETED}:{row['dataset_id']}",

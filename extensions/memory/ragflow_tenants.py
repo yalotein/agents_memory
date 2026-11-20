@@ -120,14 +120,18 @@ class RagflowTenants:
                    api_url=os.environ.get("RAGFLOW_BASE_URL") or DEFAULT_API_URL, profile=model_profile_from_env())
 
     # -- reads -------------------------------------------------------------------------
+    # Request-time reads and lifecycle writes run in the scope's own context with the caller's
+    # ``user``; a personal scope is its own user. A team scope without a member user fails closed
+    # once RLS is on (maintenance runs over the owner DSN, where the context is not checked).
 
-    def status_of(self, scope_id: str) -> TenantRow | None:
-        with self.store._connect(tenant=None, user=None) as conn:
+    def status_of(self, scope_id: str, *, user: str | None = None) -> TenantRow | None:
+        with self.store._connect(tenant=scope_id, user=user or scope_id) as conn:
             row = conn.execute(sa.text(f"SELECT {_COLS} FROM {_T} WHERE scope_id = :s"), {"s": scope_id}).one_or_none()
         return TenantRow(*row) if row else None
 
-    def token_for(self, scope_id: str, *, states: frozenset[str] = frozenset({"active"})) -> str | None:
-        row = self.status_of(scope_id)
+    def token_for(self, scope_id: str, *, states: frozenset[str] = frozenset({"active"}),
+                  user: str | None = None) -> str | None:
+        row = self.status_of(scope_id, user=user)
         if row is None or row.status not in states or not row.token_sealed:
             return None
         key = hashlib.sha256(f"{scope_id}\0{row.token_sealed}".encode()).hexdigest()  # scope keeps the AAD bind
@@ -141,8 +145,8 @@ class RagflowTenants:
 
     # -- writes ------------------------------------------------------------------------
 
-    def _exec(self, sql: str, **params: Any) -> None:
-        with self.store._begin(tenant=None, user=None) as conn:
+    def _exec(self, sql: str, *, user: str | None = None, **params: Any) -> None:
+        with self.store._begin(tenant=params["s"], user=user or params["s"]) as conn:
             conn.execute(sa.text(sql), params)
 
     def _client(self, token: str) -> httpx.Client:
@@ -155,18 +159,18 @@ class RagflowTenants:
         finally:
             getattr(client, "close", lambda: None)()
 
-    def _insert(self, scope_id: str) -> None:
+    def _insert(self, scope_id: str, user: str | None = None) -> None:
         self._exec(f"INSERT INTO {_T} (scope_id, ragflow_email) VALUES (:s, :e) ON CONFLICT (scope_id) DO NOTHING",
-                   s=scope_id, e=tenant_email(scope_id, self._salt))
+                   user=user, s=scope_id, e=tenant_email(scope_id, self._salt))
 
-    def request_tenant(self, scope_id: str) -> TenantRow:
-        return self.ensure_tenant(scope_id, activate=True)
+    def request_tenant(self, scope_id: str, *, user: str | None = None) -> TenantRow:
+        return self.ensure_tenant(scope_id, activate=True, user=user)
 
-    def ensure_tenant(self, scope_id: str, *, activate: bool) -> TenantRow:
+    def ensure_tenant(self, scope_id: str, *, activate: bool, user: str | None = None) -> TenantRow:
         """Provision (or re-check) the tenant; failures land in ``failed``, never raise."""
-        self._insert(scope_id)
+        self._insert(scope_id, user)
         with scope_lock(self.store, scope_id) as got:
-            row = self.status_of(scope_id)
+            row = self.status_of(scope_id, user=user)
             if not got or row is None or row.status not in ("pending", "failed", "ready", "active"):
                 return row  # busy, or owned by the migration / retirement path
             sealed, user_id = row.token_sealed, row.ragflow_user_id
@@ -182,9 +186,9 @@ class RagflowTenants:
                            " token_sealed = :t, ragflow_user_id = :u,"
                            " status_changed_at = CASE WHEN status = 'failed' THEN status_changed_at ELSE now() END"
                            " WHERE scope_id = :s AND status = :old",
-                           s=scope_id, old=row.status, err=_error(exc), t=sealed, u=user_id)
-                return self.status_of(scope_id)
-            legacy = self.store.bound_dataset_id(scope_id) is not None
+                           user=user, s=scope_id, old=row.status, err=_error(exc), t=sealed, u=user_id)
+                return self.status_of(scope_id, user=user)
+            legacy = self.store.bound_dataset_id(scope_id, user=user) is not None
             if row.status in ("ready", "active"):
                 status = row.status
             else:
@@ -193,8 +197,8 @@ class RagflowTenants:
                        " model_profile_sha = :sha, last_error = NULL,"
                        " status_changed_at = CASE WHEN status = :st THEN status_changed_at ELSE now() END"
                        " WHERE scope_id = :s AND status = :old",  # a concurrent purge wins
-                       s=scope_id, old=row.status, st=status, t=sealed, u=user_id, sha=sha)
-            return self.status_of(scope_id)
+                       user=user, s=scope_id, old=row.status, st=status, t=sealed, u=user_id, sha=sha)
+            return self.status_of(scope_id, user=user)
 
     def _need_admin(self) -> RagflowAdmin:
         if self.admin is None:

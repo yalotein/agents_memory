@@ -25,7 +25,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from . import retention_documents, teams
+from . import retention_documents, rls, teams
 from .errors import MemoryError, MemoryErrorCode, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -48,9 +48,8 @@ DEFAULT_BATCH_SIZE = 200
 # called without an operator (the CLI always passes --by).
 _SYSTEM_ACTOR = "retention"
 
-# claim_content has NO tenant column, so the orphan sweep guards on references
-# from ANY tenant: only the captured ids are candidates, and a row any
-# surviving reference still points at is never touched.
+# claim_content is tenanted (0018), so under RLS the sweep sees only this team's rows; only
+# the captured ids are candidates, and a row a surviving reference points at is never touched.
 _CLAIM_CONTENT_ORPHAN_SWEEP = (
     "DELETE FROM agents_memory.claim_content c "
     "WHERE c.id = ANY(:ids) "
@@ -182,21 +181,17 @@ def set_team_retention(
 
 
 @contextmanager
-def _batch_scope(bind: sa.Engine | sa.Connection) -> Iterator[sa.Connection]:
-    """One batch transaction.
+def _batch_scope(bind: sa.Engine | sa.Connection, *, tenant: str, user: str | None) -> Iterator[sa.Connection]:
+    """One batch transaction in the checked ``(tenant, user)`` context (:func:`rls.connect`).
 
-    Engine bind (the live path): a real committing transaction per batch, so
-    a bounded backlog never holds one giant transaction open. Connection
-    bind (the test recipe): a SAVEPOINT inside the caller's transaction,
-    rolled back with it (the repo ``_begin`` precedent) — the rolled-back
-    fixture pattern stays residue-free.
+    Engine bind (the live path): a real committing transaction per batch, so a bounded
+    backlog never holds one giant transaction open. Connection bind (the test recipe): a
+    SAVEPOINT inside the caller's transaction, rolled back with it.
     """
-    if isinstance(bind, sa.Connection):
-        with bind.begin_nested():
-            yield bind
-        return
-    with bind.begin() as conn:
+    with rls.connect(bind, tenant=tenant, user=user) as conn:
         yield conn
+        if not isinstance(bind, sa.Connection):
+            conn.commit()
 
 
 def _append_audit(
@@ -294,11 +289,9 @@ def enforce_team_retention(
             details={"field": "batch_size"},
         )
 
-    if isinstance(bind, sa.Connection):
-        policy_days, document_days, archived = _fetch_policy(bind, team)
-    else:
-        with bind.connect() as conn:
-            policy_days, document_days, archived = _fetch_policy(conn, team)
+    # A non-member actor is refused by the context gate (NOT_FOUND) once RLS is enabled.
+    with rls.connect(bind, tenant=team, user=actor) as conn:
+        policy_days, document_days, archived = _fetch_policy(conn, team)
 
     index_noop = index is None or bool(getattr(index, "is_noop", False))
     summary: dict[str, Any] = {
@@ -340,7 +333,7 @@ def enforce_team_retention(
     # investigation of their own).
     run_investigation_id = str(uuid.uuid4())
     if dry_run:
-        with _batch_scope(bind) as conn:
+        with _batch_scope(bind, tenant=team, user=actor) as conn:
             summary["memories"] = conn.execute(
                 text(
                     f"SELECT count(*) FROM {SCHEMA}.memories "
@@ -349,7 +342,7 @@ def enforce_team_retention(
                 {"team": team, "cutoff": cutoff},
             ).scalar_one()
     else:
-        _purge_memories(bind, index, team, cutoff, batch_size, summary)
+        _purge_memories(bind, index, team, actor, cutoff, batch_size, summary)
         summary["memories"] = summary["purged"] + summary["index_failures"]
 
     complete = False
@@ -361,13 +354,13 @@ def enforce_team_retention(
         complete = docs.pop("complete")
         summary.update(docs)
     summary["annotations_purged"] += retention_documents.sweep_aged_annotations(
-        bind, team=team, cutoff=cutoff, dry_run=dry_run
+        bind, team=team, cutoff=cutoff, dry_run=dry_run, actor=actor
     )
     summary["failures"] = summary["index_failures"] + summary["corpus_failures"]
     if archived:
         summary.update(retention_documents.purge_archived_team(
             bind, index, team=team, complete_listing=complete,
-            failures=summary["failures"], dry_run=dry_run,
+            failures=summary["failures"], dry_run=dry_run, actor=actor,
         ))
     if dry_run:
         return summary
@@ -375,7 +368,7 @@ def enforce_team_retention(
     # ONE summary event per run, under the fresh per-run investigation id.
     # The user_id is the operator (the CLI's --by); a system run records the
     # self-describing sentinel.
-    with _batch_scope(bind) as conn:
+    with _batch_scope(bind, tenant=team, user=actor) as conn:
         _append_audit(
             conn,
             tenant=team,
@@ -402,6 +395,7 @@ def _purge_memories(
     bind: sa.Engine | sa.Connection,
     index: Any,
     team: str,
+    actor: str | None,
     cutoff: datetime,
     batch_size: int,
     summary: dict[str, Any],
@@ -409,7 +403,7 @@ def _purge_memories(
     """The memory half of a real run: bounded batches, index copy first."""
     failed_ids: list[Any] = []  # rows whose index purge failed: retried NEXT run
     while True:
-        with _batch_scope(bind) as conn:
+        with _batch_scope(bind, tenant=team, user=actor) as conn:
             rows = conn.execute(
                 text(
                     f"""
