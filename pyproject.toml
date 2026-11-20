@@ -77,7 +77,7 @@ include = ["extensions*"]
 # MANIFEST.in is needed. setup.py's test-excluding build_py only filters
 # test_*.py/conftest *modules* — it does not touch these data files.
 # migrations/rollback/*.down.sql are hand-run rollbacks: shipped, never discovered.
-"extensions.memory" = ["migrations/*.sql", "migrations/rollback/*.sql", "mail_templates/*.txt", "web/*.html", "web/*.js", "web/*.css", "web/*.svg"]
+"extensions.memory" = ["migrations/*.sql", "migrations/rollback/*.sql", "mail_templates/*.txt", "web/*.html", "web/*.js", "web/*.css", "web/*.svg", "web/locales/*.json", "web/screens/*.js"]
 
 [tool.ruff]
 target-version = "py311"

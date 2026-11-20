@@ -30,6 +30,10 @@ from .verbs import ALIASES, CREDENTIAL_ARGS, TOOL_ORDER, tool_result
 
 logger = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
+# Every shipped file under web/ except the page itself and node's package.json.
+WORKBENCH_ASSETS = frozenset(
+    p.relative_to(WEB).as_posix() for p in WEB.rglob("*") if p.is_file()
+) - {"index.html", "package.json"}
 MAX_BODY_BYTES = 16 * 1024 * 1024
 PRIVATE_HEADERS = {
     "Cache-Control": "no-store",
@@ -54,13 +58,13 @@ def create_assets_router() -> APIRouter:
     """The Workbench page and its assets (``/workbench*``), same-origin and unversioned."""
     router = APIRouter()
 
-    @router.get("/workbench", include_in_schema=False)
+    @router.api_route("/workbench", methods=["GET", "HEAD"], include_in_schema=False)
     def workbench():
         return FileResponse(WEB / "index.html", headers=PRIVATE_HEADERS)
 
-    @router.get("/workbench/{asset}", include_in_schema=False)
+    @router.api_route("/workbench/{asset:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def asset(asset: str):
-        if asset not in {"app.js", "style.css", "favicon.svg", "guide.html"}:
+        if asset not in WORKBENCH_ASSETS:
             raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
         return FileResponse(WEB / asset, headers=PRIVATE_HEADERS)
 

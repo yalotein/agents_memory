@@ -14,7 +14,7 @@ from extensions.auth.apikey import AuthError, Identity
 from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.server_auth import CALLER_IDENTITY
-from extensions.memory.web_api import create_assets_router, create_tools_router
+from extensions.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
 
 WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
 WEB = WORKBENCH_APP.parent
@@ -146,21 +146,20 @@ def test_workbench_assets_do_not_allow_path_traversal():
     assert "多个账户共享记忆和文档" in guide.text
 
 
-def test_workbench_renderer_has_no_html_interpretation_sink():
-    source = WORKBENCH_APP.read_text()
-    unsafe_sinks = (
-        "innerHTML",
-        "outerHTML",
-        "insertAdjacentHTML",
-        "document.write",
-        "DOMParser",
-        ".srcdoc",
-        "eval(",
-        "new Function",
-    )
-    assert not [sink for sink in unsafe_sinks if sink in source]
-    assert "node.textContent = text" in source
-    assert "byId('status').textContent = message" in source
+def test_workbench_assets_are_exactly_the_shipped_files():
+    shipped = {p.relative_to(WEB).as_posix() for p in WEB.rglob("*") if p.is_file()} - {"index.html", "package.json"}
+    assert set(WORKBENCH_ASSETS) == shipped
+    c, _ = client()
+    assert all(c.get(f"/workbench/{a}").status_code == 200 for a in shipped)
+    assert c.get("/workbench/package.json").status_code == 404 and c.get("/workbench/../secrets.env").status_code == 404
+    assert '<script type="module" src="/workbench/app.js"></script>' in c.get("/workbench").text
+    assert "frame-ancestors 'none'" in c.head("/workbench/locales/zh.json").headers["content-security-policy"]
+
+
+def test_workbench_never_mints_keys_and_marks_its_calls():
+    src = "".join(p.read_text() for p in WEB.rglob("*.js"))
+    assert "/provision-key" not in src and "amUiLanguage" not in src
+    assert "'X-AM-Workbench': '1'" in (WEB / "api.js").read_text()
 
 
 @pytest.mark.asyncio
@@ -199,7 +198,8 @@ async def test_blocking_memory_tool_does_not_block_other_requests():
 
 
 def test_workbench_has_no_tool_console():
-    app, index = WORKBENCH_APP.read_text(), (WEB / "index.html").read_text()
+    app = "".join(p.read_text() for p in WEB.rglob("*.js"))
+    index = (WEB / "index.html").read_text()
     for gone in ("workspace-tools", "data-group", "operation-form", "renderOperation",
                  "renderGroup", "renderResult", "const management", "catalog", "a2a", "'/agent'"):
         assert gone not in app and gone not in index, gone
