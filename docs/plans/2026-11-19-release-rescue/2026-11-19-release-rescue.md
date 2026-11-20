@@ -98,6 +98,7 @@ phase files.
 | 20 | No compatibility shim for the package rename | none |
 | 21 | New: who can create an account? **Invite or admin only.** | An operator creates the first account with the CLI. Owners create accounts or invite by email, which creates a pending account. There is no public sign-up. |
 | 22 | New: email delivery? **Resend or SMTP.** | **Changed.** A mail adapter with two backends selected in `secrets.env` (`MAIL_BACKEND=resend\|smtp\|none`). It sends invites, password reset and magic-link sign-in. With `none`, the operator uses CLI reset as the fallback. |
+| 23 | 2026-11-20: release path after 0.2.2? **Finish 0.2.2, then ship Phases 9-13 together as one 0.3.0.** | **Changed.** No 0.2.3, 0.3.0-rc1, rc2 or rc3 version bumps, tags or per-release acceptance runs. P9-P13 run as one dependency graph (P9 alongside P10), with per-task tests, one review pass over the whole 0.3.0 diff, and one exit that runs every phase's exit checks, `gate_local.sh` and the two-pass acceptance once before tagging `v0.3.0`. |
 
 ## Phase map
 
