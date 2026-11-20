@@ -36,6 +36,9 @@ CHILD_KINDS: dict[str, frozenset[str]] = {
     "stdio": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
     "cli": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_ORCHESTRATOR_URL",
                       "AM_PROFILE", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
+    # move_projections and ragflow_tenants_cli run over the owner DSN (decision 16) and route
+    # active workspaces through their own tenants.
+    "maintenance": frozenset({"AGENTS_MEMORY_MIGRATE_DSN", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}) | TENANT_NAMES,
     # The selftest mints and removes its throwaway key over the owner DSN (P12-5).
     "skill": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_MIGRATE_DSN", "AGENTS_MEMORY_API_KEY",
                         "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
@@ -152,7 +155,7 @@ def _applied(env: Mapping[str, str]) -> set[str] | None:
 def _projections(env: Mapping[str, str]) -> dict[str, int] | None:
     try:
         proc = subprocess.run([sys.executable, "-m", "extensions.memory.move_projections", "--json"],
-                              cwd=ROOT, env=child_env("stdio", {}, base=env), capture_output=True,
+                              cwd=ROOT, env=child_env("maintenance", {}, base=env), capture_output=True,
                               text=True, timeout=120, check=False)
         return json.loads(proc.stdout.strip().splitlines()[-1])
     except (subprocess.TimeoutExpired, IndexError, ValueError):
@@ -178,7 +181,7 @@ def _tenancy(env: Mapping[str, str]) -> dict[str, Any] | None:
         pass
     try:
         proc = subprocess.run([sys.executable, "-m", "extensions.memory.ragflow_tenants_cli", "status", "--json"],
-                              cwd=ROOT, env=child_env("stdio", {}, base=env), capture_output=True, text=True,
+                              cwd=ROOT, env=child_env("maintenance", {}, base=env), capture_output=True, text=True,
                               timeout=60, check=False)
         facts["migrating"] = json.loads(proc.stdout.strip().splitlines()[-1]).get("migrating")
     except (subprocess.TimeoutExpired, IndexError, ValueError, AttributeError):

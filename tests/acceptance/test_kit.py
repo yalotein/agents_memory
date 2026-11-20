@@ -2,6 +2,7 @@ import json
 import os
 import socket
 import stat
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,6 +43,8 @@ def test_child_env_is_allowlisted():
             "AGENTS_MEMORY_MIGRATE_DSN": "o", "PATH": "/bin"}
     stdio = stack.child_env("stdio", {}, base=base)
     assert "OPENAI_API_KEY" not in stdio and "AGENTS_MEMORY_MIGRATE_DSN" not in stdio
+    maint = stack.child_env("maintenance", {}, base={**base, "AM_RAGFLOW_TOKEN_KEYS": "k"})
+    assert {"AGENTS_MEMORY_MIGRATE_DSN", "AM_RAGFLOW_TOKEN_KEYS"} <= set(maint) and "A2A_WEB_KEY" not in maint
     assert "OPENAI_API_KEY" in stack.child_env("platform", {}, base=base, llm=True)
     assert set(stack.child_env("fleet", {}, base=base)) <= {"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY",
                                                            "A2A_WEB_KEY", "A2A_FLEET_PG_PASSWORD", "PATH", "HOME", "LANG"}
@@ -148,3 +151,16 @@ def test_narrative_gets_one_retry(monkeypatch, tmp_path, bodies, ok, retries, ca
 def test_rls_role_preflight():
     assert stack.check_rls_roles(os.environ["AGENTS_MEMORY_TEST_QA_DSN"], os.environ["AGENTS_MEMORY_MIGRATE_DSN"]) == []
     assert stack.check_rls_roles(os.environ["AGENTS_MEMORY_MIGRATE_DSN"], os.environ["AGENTS_MEMORY_MIGRATE_DSN"]) != []
+
+
+def test_preflight_maintenance_clis_get_the_owner_dsn(monkeypatch):
+    seen = []
+    def run(cmd, **kw):
+        seen.append((cmd[2], kw["env"].get("AGENTS_MEMORY_MIGRATE_DSN")))
+        return SimpleNamespace(stdout='{"migrating": 0}\n')
+    monkeypatch.setattr(stack.subprocess, "run", run)
+    monkeypatch.setattr(stack.httpx, "get", lambda *a, **k: (_ for _ in ()).throw(ValueError("no network")))
+    env = {"AGENTS_MEMORY_MIGRATE_DSN": "o", "AGENTS_MEMORY_DSN": "d", "RAGFLOW_PROVISIONER_EMAIL": "p@x"}
+    stack._projections(env)
+    stack._tenancy(env)
+    assert seen == [("extensions.memory.move_projections", "o"), ("extensions.memory.ragflow_tenants_cli", "o")]
