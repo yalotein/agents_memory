@@ -1,4 +1,4 @@
-"""Native ``/login`` and ``/auth/password`` (P3-10): real QA Postgres, no GoTrue."""
+"""Native ``/login`` and ``/auth/password`` (P3-10): real QA Postgres."""
 
 from __future__ import annotations
 
@@ -36,7 +36,6 @@ def engine():
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.delattr("extensions.custom_services.langchain_agent.app._db_engine._engine", raising=False)
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
     return TestClient(create_app())
 
 

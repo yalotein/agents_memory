@@ -22,8 +22,6 @@ from extensions.memory import accounts, auth_links, keymint, mail, team_invites,
 from extensions.memory.error_catalog import error_body, http_status, pick_lang
 from extensions.memory.errors import MemoryError
 
-from .auth import jwt_verify
-
 logger = logging.getLogger(__name__)
 
 # First isinstance match wins (LinkInvalid subclasses InvalidToken, so it comes first).
@@ -37,7 +35,6 @@ _DOMAIN_ERRORS = (
      lambda e: {"fields": [{"field": "password", "reason": "length"}]}),
     (mail.MailNotConfigured, "MAIL_NOT_CONFIGURED", None),
     (apikey.AuthError, "UNAUTHORIZED", lambda e: {"reason": e.reason}),
-    (jwt_verify.AuthError, "UNAUTHORIZED", None),  # until P5-2 deletes the JWT plane
     (teams.TeamNotFoundError, "WORKSPACE_NOT_AVAILABLE", None),
     (teams.MembershipNotFoundError, "NOT_FOUND", lambda e: {"object": "member"}),
     (team_invites.InviteNotFoundError, "NOT_FOUND", lambda e: {"object": "invite"}),

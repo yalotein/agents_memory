@@ -68,8 +68,6 @@ def _run_acceptance() -> dict[str, Any]:
         "AM_AGENT_BASE_URL": "",
         "AGENTS_MEMORY_AGENT_MODEL": "",
         "AGENTS_MEMORY_RECALL_MODEL": "",
-        "SUPABASE_ANON_KEY": "",
-        "AM_PLATFORM_SUPABASE_URL": "",
         "RAGFLOW_API_KEY": "",
         "AM_PLATFORM_RAGFLOW_URL": "http://host.docker.internal:9380",
         "AM_PLATFORM_PORT": str(platform_port),

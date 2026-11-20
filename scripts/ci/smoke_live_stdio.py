@@ -855,7 +855,7 @@ def _seed_two_key_team() -> dict:
     """
     from extensions.memory import keymint, teams
 
-    member = str(uuid.uuid4())  # GoTrue-sub-shaped member identity
+    member = str(uuid.uuid4())  # UUID-shaped member account id
     engine = _two_key_store()
     try:
         with engine.begin() as conn:

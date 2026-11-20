@@ -2,7 +2,7 @@
 """Interactive terminal client for chatting with the agent.
 
 Usage:
-    export SUPABASE_USER_JWT="your_jwt_token"
+    export AGENTS_MEMORY_API_KEY="<personal-key>"
     python scripts/chat_with_agent.py [--session-id ID | --new-session]
 
 Session continuity: the client sends a ``session_id`` with every message to the
@@ -114,35 +114,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def resolve_jwt() -> str:
-    """Resolve the short-lived user access token (never stored in secrets.env).
-
-    Resolution order: SUPABASE_USER_JWT env -> legacy JWT env ->
-    ~/.supabase_jwt file -> interactive prompt.
-    """
-    jwt = os.getenv("SUPABASE_USER_JWT") or os.getenv("JWT") or ""
-    if not jwt:
-        jwt_file = os.path.expanduser("~/.supabase_jwt")
-        if os.path.exists(jwt_file):
-            with open(jwt_file) as fh:
-                jwt = fh.read().strip()
-
-    if not jwt:
-        print("No Supabase user access token found. Choose one:")
-        print("  python scripts/supabase_login.py   # writes ~/.supabase_jwt")
-        print('  export SUPABASE_USER_JWT="<token>"')
-        print("\nor paste it here:")
-        jwt = input("SUPABASE_USER_JWT: ").strip()
-
-    if not jwt:
-        print("SUPABASE_USER_JWT must not be empty")
+def resolve_api_key() -> str:
+    """The bearer: ``AGENTS_MEMORY_API_KEY`` (an access key or a session token), else a prompt."""
+    key = os.getenv("AGENTS_MEMORY_API_KEY", "").strip()
+    if not key:
+        print("AGENTS_MEMORY_API_KEY is not set. Create an access key with: am keys create")
+        key = input("AGENTS_MEMORY_API_KEY: ").strip()
+    if not key:
+        print("AGENTS_MEMORY_API_KEY must not be empty")
         sys.exit(1)
-    return jwt
+    return key
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    jwt = resolve_jwt()
+    api_key = resolve_api_key()
 
     # session_id == thread_id: the orchestrator scopes memory per thread, so
     # reusing this id across runs is what makes memory persist for the user.
@@ -170,7 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 response = requests.post(
                     f"{BASE_URL}/agent",
-                    headers={"Authorization": f"Bearer {jwt}"},
+                    headers={"Authorization": f"Bearer {api_key}"},
                     json={"message": user_input, "session_id": session_id},
                     timeout=120,
                 )
@@ -201,8 +187,8 @@ def main(argv: list[str] | None = None) -> int:
                         if note:
                             print(f"{YELLOW}[Note]{RESET} {note}")
                 elif response.status_code == 401:
-                    print(f"{RED}Unauthorized (401): token missing, invalid, or expired.{RESET}")
-                    print("Log in again: python scripts/supabase_login.py")
+                    print(f"{RED}Unauthorized (401): the key is missing, revoked or expired.{RESET}")
+                    print("Set AGENTS_MEMORY_API_KEY to a valid access key (am keys create).")
                 else:
                     print(f"{RED}Error: HTTP {response.status_code}{RESET}")
                     print(response.text)

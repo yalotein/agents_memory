@@ -45,10 +45,6 @@ activate_conda_env() {
     fi
 }
 
-# Supabase config (local)
-export SUPABASE_URL="${SUPABASE_URL:-http://127.0.0.1:8000}"
-export SUPABASE_ANON_KEY="${SUPABASE_ANON_KEY:-YOUR_SUPABASE_ANON_KEY}"
-
 # RAGFlow MCP config
 export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
 

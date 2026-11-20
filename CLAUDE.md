@@ -27,10 +27,10 @@ keep the two in sync.
 
 `agents_memory` — a self-hosted RAG + multi-agent **memory platform**: vendored RAGFlow
 (capability layer, via MCP) + a designed LangGraph/LangChain orchestrator that **owns
-memory** + a Postgres backing store fronted by external (Pigsty) Supabase via its Kong
-gateway (URL + anon key) + an A2A agent-to-agent protocol.
-Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · wiring:
-[`docs/SUPABASE_PIGSTY_INTEGRATION.md`](docs/SUPABASE_PIGSTY_INTEGRATION.md).
+memory** + a Postgres backing store with native accounts and access keys (any Postgres:
+plain, Pigsty or managed) + an A2A agent-to-agent protocol.
+Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accounts:
+[`docs/usage/accounts.md`](docs/usage/accounts.md).
 
 ## Start here
 
@@ -114,10 +114,8 @@ docker compose -f docker-compose.test.yml down -v
 
 # Single-agent RAG path (needs RAGFlow :9380 + MCP :9382 already running)
 bash scripts/start_all.sh                     # launches the agent on :8009
-python scripts/chat_with_agent.py             # needs SUPABASE_USER_JWT
+python scripts/chat_with_agent.py             # needs AGENTS_MEMORY_API_KEY
 bash scripts/stop_all.sh
-
-python scripts/supabase_login.py              # mint SUPABASE_USER_JWT via Pigsty Supabase
 ```
 
 ## gstack team workflow

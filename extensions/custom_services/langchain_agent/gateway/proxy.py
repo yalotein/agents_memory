@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 
 import httpx
 from fastapi import Request
@@ -33,6 +34,21 @@ HOP_HEADERS = {
     "host",
 }
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+# Identity injection allowlist: nothing else ever receives the session credential (root aliases included).
+WORKBENCH_HEADER = "x-am-workbench"
+IDENTITY_PATH_RE = re.compile(
+    r"^/am/v1/(me|workspaces|keys(/[^/]+(/rotate)?)?"
+    r"|teams(/[^/]+(/(members(/[^/]+)?|transfer|retention(/runs)?))?)?"
+    r"|tools/[a-z_]+)$"
+)
+
+
+def may_inject_identity(method: str, url_path: str, headers: Mapping[str, str]) -> bool:
+    """True iff the Workbench asked (``X-AM-Workbench: 1``), the path is allowlisted and the caller sent no
+    Authorization; a cross-site form or the RAGFlow SPA cannot set the header, so they never act as the user."""
+    return (headers.get(WORKBENCH_HEADER) == "1" and "authorization" not in headers
+            and IDENTITY_PATH_RE.fullmatch(url_path) is not None)
 
 
 def _ragflow_language_code(language: str | None) -> str | None:

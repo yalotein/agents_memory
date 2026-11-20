@@ -49,8 +49,6 @@ services:
       AGENTS_MEMORY_AGENT_MODE: ${AM_AGENT_MODE:-memory}
       AGENTS_MEMORY_AGENT_MODEL: ${AGENTS_MEMORY_AGENT_MODEL:-}
       AGENTS_MEMORY_RECALL_MODEL: ${AGENTS_MEMORY_RECALL_MODEL:-}
-      SUPABASE_URL: ${AM_PLATFORM_SUPABASE_URL:-}
-      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:-}
       # Paid model calls are explicit opt-in; do not activate them merely
       # because the operator has existing provider keys in secrets.env.
       OPENAI_API_KEY: ${AM_AGENT_API_KEY:-}

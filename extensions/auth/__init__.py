@@ -8,7 +8,7 @@ Exposes two pieces, per the M4 identity-unification decision
   server (``sk_am_`` prefix, hashed-at-rest keys mapping to a tenant/user
   identity).
 * ``principal`` — the canonical identity-resolution seam: any verified
-  credential (GoTrue JWT claims or a verified ``sk_am_`` key identity)
+  credential (a native session account or a verified ``sk_am_`` key identity)
   resolves to one :class:`Principal` and one scoping vocabulary.
 """
 
@@ -26,7 +26,6 @@ from .principal import (
     CANONICAL_SCOPE_TERM,
     SCOPE_ALIASES,
     Principal,
-    principal_from_claims,
     principal_from_identity,
     resolve_thread_id,
 )
@@ -42,7 +41,6 @@ __all__ = [
     "compare_secret",
     "generate_key",
     "hash_key",
-    "principal_from_claims",
     "principal_from_identity",
     "resolve_thread_id",
     "verify_key",

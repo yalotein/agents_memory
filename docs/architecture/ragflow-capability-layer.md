@@ -44,7 +44,7 @@ retrieval**, never agent reasoning state.
 | Infra (compose) | `docker/docker-compose-base.yml` | — | MySQL `rag_flow`, Redis, Elasticsearch/Infinity, MinIO |
 
 The infra (MySQL/Redis/ES/MinIO) is RAGFlow's own datastore — **distinct** from the
-[self-hosted Supabase](supabase-stack.md) that backs *agent memory*.
+Postgres `agents_memory` schema that backs *agent memory*.
 
 ## The REST API (v0.27.2)
 
@@ -123,10 +123,9 @@ RAGFlow upstream ships a real team model — **unused by the agents_memory auth 
   users, list/patch tenants; routes at lines 41-167) with **session/JWT auth — not exposed via
   the MCP server at all**.
 
-**Plainly stated:** this team model is **not connected** to the agents_memory Supabase auth seam.
-The seam maps one Supabase `sub` → one tenant
-(`extensions/custom_services/langchain_agent/auth/provisioning.py` mints keys with
-`tenant=user=sub`); no code maps Supabase identities onto RAGFlow `UserTenant` roles or team
+**Plainly stated:** this team model is **not connected** to the agents_memory auth seam.
+The seam maps one native account → one personal tenant (personal keys carry
+`tenant=user`); no code maps agents-memory accounts onto RAGFlow `UserTenant` roles or team
 permissions. Team-shared memory *through RAGFlow* would require building that bridge.
 
 ## Local modifications vs upstream

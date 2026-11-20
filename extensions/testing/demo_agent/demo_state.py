@@ -40,7 +40,7 @@ class AgentState:
         # This is NOT persisted — it lives in this process's heap and is lost on
         # restart/redeploy, and is not shared across replicas. It exists only to
         # give the demo agent short-term context within a single run; durable
-        # memory is the orchestrator's Supabase-backed store, not this dict.
+        # memory is the orchestrator's Postgres-backed store, not this dict.
         self.memory: dict[str, list[Message]] = {}  # session_id -> messages
         self.other_agents: dict[str, dict[str, Any]] = {}
         # Per-caller auth + ACL state (populated by _load_config()).

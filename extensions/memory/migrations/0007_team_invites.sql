@@ -26,7 +26,7 @@
 CREATE TABLE IF NOT EXISTS agents_memory.team_invites (
     id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     tenant       text NOT NULL REFERENCES agents_memory.teams(tenant) ON DELETE CASCADE,
-    invitee_sub  text NOT NULL,               -- the invited user's sub (GoTrue id)
+    invitee_sub  text NOT NULL,               -- the invited user's account id
     role         text NOT NULL CHECK (role IN ('owner', 'member')),
     invited_by   text NOT NULL,               -- the inviting owner's sub
     status       text NOT NULL DEFAULT 'pending'

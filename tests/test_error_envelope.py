@@ -107,7 +107,6 @@ requires_db = pytest.mark.skipif(_APP_URL is None, reason="requires explicit loo
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.delattr("extensions.custom_services.langchain_agent.app._db_engine._engine", raising=False)
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
     return TestClient(create_app())
 
 

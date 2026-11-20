@@ -1,8 +1,8 @@
-# Practice: consolidate RAGFlow's stores onto the Pigsty / Supabase stack
+# Practice: consolidate RAGFlow's stores onto the Pigsty stack
 
 **Date:** 2026-06-23 · **Branch:** `new-update` · **Outcome:** RAGFlow's relational
 metadata + object store + Redis + vector store all run on the existing Pigsty box,
-connections verified green, Supabase untouched. End-to-end retrieval still blocked
+connections verified green, the co-hosted app stack untouched. End-to-end retrieval still blocked
 by the embedding-bind bug.
 
 This is a reusable runbook for moving a RAGFlow deployment onto an external
@@ -15,8 +15,8 @@ Pigsty-managed Postgres/MinIO host. Companion plans:
 ## Layout that worked
 | RAGFlow dependency | Where it lives | Note |
 |---|---|---|
-| Relational metadata (peewee, 23 tables) | Supabase Postgres `ragflow` schema (`pg-meta`, pg18) | `DB_TYPE=postgres`, role `ragflow`, `search_path=ragflow` |
-| Object store | **existing** Pigsty MinIO (`sss.pigsty:9000`), additive `ragflow` user | scoped policy denies Supabase's `data`/`pgsql`/`meta` |
+| Relational metadata (peewee, 23 tables) | Pigsty Postgres `ragflow` schema (`pg-meta`, pg18) | `DB_TYPE=postgres`, role `ragflow`, `search_path=ragflow` |
+| Object store | **existing** Pigsty MinIO (`sss.pigsty:9000`), additive `ragflow` user | scoped policy denies the co-hosted app's `data`/`pgsql`/`meta` |
 | Vector/doc store | **Infinity** container, Pigsty app, `127.0.0.1:23817` | loopback (no auth), buffer capped 2 GB |
 | Redis | **Valkey** container, Pigsty app, `127.0.0.1:6379` db 1 | net-new |
 
@@ -31,7 +31,7 @@ Pigsty-managed Postgres/MinIO host. Companion plans:
    cd ragflow && DB_TYPE=postgres PYTHONPATH=. conda run -n ragflow \
      python -c "from api.db.db_models import init_database_tables; init_database_tables()"
    ```
-5. Verify via the `supabase-local` MCP: `ragflow` schema has **23** tables, `public`/`agents_memory` unchanged.
+5. Verify via the local Postgres MCP: `ragflow` schema has **23** tables, `public`/`agents_memory` unchanged.
 
 ## Step 2 — Infinity + Valkey as a co-located Pigsty app
 Create `~/pigsty/app/ragflow/` (`docker-compose.yml` + `Makefile` + capped `infinity_conf.toml`):
@@ -41,13 +41,13 @@ Create `~/pigsty/app/ragflow/` (`docker-compose.yml` + `Makefile` + capped `infi
 - `cd ~/pigsty/app/ragflow && docker compose up -d`. Verify loopback listeners + `redis-cli ping`.
 
 ## Step 3 — MinIO: additive, scoped, no role re-run
-Honor "don't disrupt the Supabase MinIO" — use direct `mcli`, never `./minio.yml`:
+Honor "don't disrupt the shared MinIO" — use direct `mcli`, never `./minio.yml`:
 ```
 mcli admin policy create sss ragflow <policy.json>   # Allow s3:* ; Deny data/pgsql/meta
 mcli admin user   add    sss ragflow <secret>
 mcli admin policy attach sss ragflow --user=ragflow
 ```
-Verify the ragflow user can create a bucket but is **denied on `data`**; then confirm Supabase Storage still healthy.
+Verify the ragflow user can create a bucket but is **denied on `data`**; then confirm the co-hosted storage service is still healthy.
 
 ## Step 4 — Wire RAGFlow + pinned clients
 - `ragflow/conf/service_conf.yaml` minio block → `user: ragflow`, `host: sss.pigsty:9000`, `secure: true`.
@@ -66,11 +66,11 @@ Verify the ragflow user can create a bucket but is **denied on `data`**; then co
 ## Step 5 — Verify (the real proof)
 Connection smoke in the `ragflow` env: `RAGFlowMinio().conn.list_buckets()`,
 `REDIS_CONN.health()`, `InfinityConnection().health()` → all OK / `status: green`.
-Confirm Supabase containers still healthy and node RAM has headroom.
+Confirm the co-hosted app containers still healthy and node RAM has headroom.
 
 ## Rollback
 - App: `cd ~/pigsty/app/ragflow && docker compose down [-v]`.
 - MinIO: `mcli admin user remove sss ragflow ; mcli admin policy remove sss ragflow`.
 - RAGFlow: revert the three vendored local mods (`minio_conn.py`, `search.py`, `service_conf.yaml`)
   + `DB_TYPE=mysql` to leave Postgres.
-- `agents_memory` schema + Supabase buckets are never touched by any of the above.
+- `agents_memory` schema + the co-hosted app's buckets are never touched by any of the above.

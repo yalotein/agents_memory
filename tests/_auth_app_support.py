@@ -43,18 +43,20 @@ def _cleanup_retention_api_fixture(engine: sa.Engine, team: str, users: list[str
         conn.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:users)"), {"users": users})
 
 
-class _FakeResponse:
-    def __init__(self, status_code: int, payload):
-        self.status_code = status_code
-        self._payload = payload
-
-    def json(self):
-        return self._payload
-
-
 def _mint(*, sub: str = "user-123") -> str:
-    """An opaque bearer token the mocked GoTrue resolves to ``sub``."""
-    return f"tok-{sub}"
+    """A native session token that :func:`_fake_session` resolves to ``sub``."""
+    return f"ams_tok-{sub}"
+
+
+def _fake_session(credential: str) -> tuple:
+    """``live_principal._resolve_session`` without Postgres: ``ams_tok-<sub>`` is ``sub``."""
+    from extensions.auth.principal import principal_from_account
+    from extensions.custom_services.langchain_agent.auth import live_principal
+
+    if not credential.startswith("ams_tok-"):
+        raise live_principal._unauthorized("session")
+    sub = credential.removeprefix("ams_tok-")
+    return principal_from_account(sub), {"sub": sub, "email": "user@example.com", "am_session": True}
 
 
 class _FakeRepo:

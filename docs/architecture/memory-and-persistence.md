@@ -2,7 +2,7 @@
 
 > The conceptual heart of the project. Source: `ragflow/memory.md` (authoritative). The orchestrator
 > that *uses* these layers is 📐 design-only here ([`orchestrator.md`](orchestrator.md)); the Postgres
-> that *hosts* them is ✅ present ([`supabase-stack.md`](supabase-stack.md)).
+> that *hosts* them is ✅ present (any Postgres 13+; [`../usage/accounts.md`](../usage/accounts.md)).
 >
 > **What is REAL today** is *not* the orchestrator-owned four-layer memory below — it is the
 > **memory + provenance wedge** (Approach C), described first. The four layers below remain the
@@ -31,7 +31,7 @@ immutable log truthfully retains structure without the PII. Since 2026-09-27 thi
 citations too: the `redact_quote` MCP tool redacts a `claim_content` row via its `provenance_id`
 (NULLs the content, keeps the structural link); general `remember` notes are redacted via `forget`.
 
-**Identity & scoping.** `am` is the authenticator (not Supabase GoTrue). An `sk_am_` API key maps to
+**Identity & scoping.** `am` is the authenticator (native accounts and keys, no external identity provider). An `sk_am_` API key maps to
 a `(tenant, user)` `Identity`; the third dimension is **`investigation_id`** (a multi-session
 investigation, a new top-level dimension orthogonal to `thread_id`). Every repo read/write is scoped
 by `Scope(tenant, user, investigation_id)` — a cross-tenant or cross-user read collapses to
@@ -65,7 +65,7 @@ call when it does not exist; `delete_memory` purges the memory dataset and the d
 search and listing never create a dataset; foreign `dataset_id` → NOT_FOUND. Team keys are wedge/CLI-only credentials — the HTTP front door rejects shared-scope
 identities (403) in v1.
 
-**Schema layout.** Everything lives in the Supabase Postgres **`agents_memory`** schema, never
+**Schema layout.** Everything lives in the Postgres **`agents_memory`** schema, never
 `public`. Two roles: **`am_migrate`** (DDL only) provisions the schema; **`am_app`** (DML only,
 `search_path=agents_memory`) is the runtime role the server holds via `AGENTS_MEMORY_DSN`.
 
@@ -85,7 +85,7 @@ findings don't over-attach quotes or over-tag `contested`.
 ## The principle: Memory ≠ Artifact
 
 - **Memory** = agent reasoning & continuity (conversation state, preferences, facts, summaries).
-  Owned by the orchestrator; lives in Postgres/Supabase.
+  Owned by the orchestrator; lives in Postgres.
 - **Artifact** = business output (processed PDFs, reports, extracted JSON). Owned by RAGFlow; lives
   in RAGFlow (MinIO+MySQL) or a dedicated store, *referenced* from the memory event log.
 
@@ -98,7 +98,7 @@ its own.
 |-------|--------|----------|------------------------------|---------------|
 | **Short-term state** (Checkpointer) | workflow checkpoints, intermediate state | resume / replay / recover a thread | `InMemorySaver` → `PostgresSaver` | `thread_id` |
 | **Long-term memory** (Store) | user facts / preferences / summaries (searchable text) | cross-thread personalization | `InMemoryStore` → `PostgresStore` | `namespace` (incl. `tenant_id`+`user_id`) |
-| **Interaction history** (Event log) | append-only user/agent/tool events | audit, analytics, debugging, replay | custom Supabase table `interaction_events` | `(tenant_id,user_id,thread_id,created_at)` |
+| **Interaction history** (Event log) | append-only user/agent/tool events | audit, analytics, debugging, replay | custom Postgres table `interaction_events` | `(tenant_id,user_id,thread_id,created_at)` |
 | **Artifacts** | PDFs, reports, extracted JSON, citations | reuse / download outputs | RAGFlow dataset (MinIO+MySQL) or blob store | `artifacts/<tenant_id>/<user_id>` |
 
 > **Phase 1 vs Phase 2.** Phase 1 (development) uses the in-memory backends — fast, no DB, but lost
@@ -111,8 +111,7 @@ its own.
 Three identifiers scope everything (see also [`overview.md`](overview.md)):
 
 - **`tenant_id`** — org scope (optional single-tenant).
-- **`user_id`** — the **GoTrue JWT `sub`**. Provisioning keeps the RAGFlow user id equal to `sub`
-  (see [`supabase-stack.md`](supabase-stack.md)).
+- **`user_id`** — the native account id (`agents_memory.accounts.user_id`).
 - **`thread_id`** — deterministic: `"<product>:<tenant_id>:<user_id>:<session_or_task_id>"`, e.g.
   `claudecode:acme:user_42:chat_20260128_001`. A RAGFlow conversation maps as a distinct case:
   `ragflow:{tenant_id}:{user_id}:{ragflow_conversation_id}`.
@@ -170,9 +169,9 @@ is **not** in this checkout — it belongs to the orchestrator subsystem.
 
 ## Security / multi-tenancy
 
-- Treat `SUPABASE_DB_URI` and JWT secrets as secrets; never log them.
+- Treat DSNs, access keys and session tokens as secrets; never log them.
 - Enforce isolation by including `tenant_id`+`user_id` in every namespace and event row.
-- Use Supabase **RLS** if DB access is exposed beyond the orchestrator service.
+- Use Postgres **RLS** if DB access is exposed beyond the orchestrator service.
 
 ## Current reality
 

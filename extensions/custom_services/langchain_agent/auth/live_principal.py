@@ -5,8 +5,8 @@ memory server's :class:`~extensions.memory.server.KeyResolver` on EVERY
 request, so a team key whose member was removed stops working at once
 (``WORKSPACE_NOT_AVAILABLE``, the same closed envelope as the MCP ``_guard``). An ``ams_`` bearer is a
 native session (0014) checked in Postgres on every request, so a revoked
-session or a disabled account is 401 at once. Any other bearer is a
-Supabase JWT verified remotely by :mod:`.jwt_verify` (until P5-2).
+session or a disabled account is 401 at once. Any other bearer is 401
+``UNAUTHORIZED`` with no network call.
 
 * :func:`require_live_principal` admits personal and team keys (``/agent``,
   ``/prompt-templates*``, ``/a2a/*``).
@@ -36,8 +36,6 @@ from extensions.memory.errors import MemoryError as MemoryDomainError
 from extensions.memory.errors import MemoryErrorCode
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import KeyResolver
-
-from . import jwt_verify
 
 logger = logging.getLogger("langchain_agent.live_principal")
 
@@ -97,10 +95,7 @@ def require_live_principal(
     if credential.startswith(accounts.SESSION_PREFIX):
         return _resolve_session(credential)
 
-    # Called through the module so tests can monkeypatch jwt_verify.verify_token;
-    # jwt_verify.AuthError renders as UNAUTHORIZED whatever its status (until P5-2).
-    claims = jwt_verify.verify_token(credential)
-    return auth_principal.principal_from_claims(claims), claims
+    raise _unauthorized("credential_kind")
 
 
 def require_personal_identity(
@@ -114,7 +109,7 @@ def require_personal_identity(
 
 
 def key_kind(auth: tuple[auth_principal.Principal, dict]) -> Literal["personal", "pinned"] | None:
-    """``personal`` or ``pinned`` for an ``sk_am_`` key; ``None`` for a session or JWT."""
+    """``personal`` or ``pinned`` for an ``sk_am_`` key; ``None`` for a session."""
     principal, claims = auth
     if not claims.get("am_api_key"):
         return None

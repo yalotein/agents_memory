@@ -79,7 +79,7 @@ admits shared-scope identities; the management routes keep rejecting them.
 
 - **Two dependencies, one resolver (DRY).** `_resolve_principal` in
   `app.py` holds the entire Bearer-dispatch body (sk_am_ → Postgres api-key
-  plane; any other bearer → optional GoTrue JWT plane). Two thin wrappers
+  plane; `ams_` → native session; any other bearer → 401). Two thin wrappers
   differ ONLY in the final shared-scope check: `require_principal`
   (`/tenant`, `/keys`, `/provision-key`) still answers **403** for team keys —
   the confused-deputy mint and removed-member `/tenant` oracle stay closed

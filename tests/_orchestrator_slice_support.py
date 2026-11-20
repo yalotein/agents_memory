@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from extensions.custom_services.langchain_agent.auth.jwt_verify import AuthError
+from extensions.auth.principal import principal_from_account
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 try:
@@ -25,22 +25,23 @@ requires_db = pytest.mark.skipif(
 )
 
 app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
-jwt_verify = importlib.import_module("extensions.custom_services.langchain_agent.auth.jwt_verify")
+live_principal = importlib.import_module("extensions.custom_services.langchain_agent.auth.live_principal")
 
 SUB = "sub-m6-orchestrator-e2e"
-ACCESS_TOKEN = "m6-e2e-valid-token"
+ACCESS_TOKEN = "ams_m6-e2e-valid-token"  # a native session token for SUB
 
 
-def _claims(token: str) -> dict[str, Any]:
+def _session(token: str) -> tuple[Any, dict[str, Any]]:
+    """``live_principal._resolve_session`` for the one known token."""
     if token != ACCESS_TOKEN:
-        raise AuthError("invalid token")
-    return {"sub": SUB, "email": "m6@example.com", "aud": "authenticated", "role": "authenticated"}
+        raise live_principal._unauthorized("session")
+    return principal_from_account(SUB), {"sub": SUB, "email": "m6@example.com", "am_session": True}
 
 
 @pytest.fixture()
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """Real app; GoTrue verify stubbed; the memory repo is the REAL store."""
-    monkeypatch.setattr(jwt_verify, "verify_token", lambda token: _claims(token))
+    """Real app; the session lookup stubbed; the memory repo is the REAL store."""
+    monkeypatch.setattr(live_principal, "_resolve_session", _session)
     # Drop any cached repo so this client binds to the current DSN.
     monkeypatch.delattr(
         "extensions.custom_services.langchain_agent.app._memory_repo._repo",

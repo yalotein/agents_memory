@@ -93,6 +93,29 @@ Added by P0-4. Each row is enforced before any RAGFlow call and covered in
 | `POST /datasets/ID/documents?type=web` | any `type` value equal to `web` (case-insensitive) is refused: RAGFlow would fetch an arbitrary URL server-side (SSRF, `ragflow/api/apps/restful_apis/document_api.py:521`) | 403 `ROUTE_NOT_ALLOWED` |
 | `GET /datasets` | repeated `id` values are replaced by the session dataset; `id[]` and other bracketed keys are never forwarded | pinned, not refused |
 
+## Identity injection
+
+Platform paths are forwarded with the caller's own `Authorization` header. The gateway adds the
+session's credential (`credential_for`, unsealed from `agents_memory.gateway_sessions`) only when
+`proxy.may_inject_identity` holds: the request sent `X-AM-Workbench: 1`, sent no `Authorization`
+of its own, and its path fully matches `IDENTITY_PATH_RE`:
+
+| Path under `/am/v1/` | Receives the session credential |
+|---|---|
+| `me`, `workspaces` | yes |
+| `keys`, `keys/ID`, `keys/ID/rotate` | yes |
+| `teams`, `teams/ID`, `teams/ID/members`, `teams/ID/members/ID`, `teams/ID/transfer`, `teams/ID/retention`, `teams/ID/retention/runs` | yes |
+| `tools/<name>` (`[a-z_]+`) | yes |
+| `auth/*`, anything else under `/am/v1/` | no |
+| every root alias (`/teams`, `/keys`, `/memory/tools/*`, ...) | no |
+
+A cross-site form and the RAGFlow SPA cannot add `X-AM-Workbench`, so they never act as the user.
+A platform 401 on an injected call deletes the session row and answers 401 `NO_SESSION`.
+Residual risk: script running in the gateway origin (an XSS in the Workbench or the RAGFlow
+SPA) can set the header and act as the signed-in user on these paths until the session ends; the
+Workbench CSP (`script-src 'self'`) and the HttpOnly, SameSite=Strict cookie limit that exposure
+but do not remove it.
+
 ## Denied families
 
 `policy.DENIED_FAMILIES` holds one `(method, path)` probe per family below; the gateway tests

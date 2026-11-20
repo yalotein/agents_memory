@@ -16,7 +16,6 @@ EXPECTED_ROUTES = sorted(
     [
         ("POST", "/login"),
         ("POST", "/auth/password"),
-        ("POST", "/refresh"),
         ("GET", "/tenant"),
         ("POST", "/magic-link"),
         ("POST", "/agent"),
@@ -119,7 +118,7 @@ def test_app_module_is_under_500_lines():
 
 
 EXEMPT = {
-    "/health", "/ready", "/login", "/auth/password", "/refresh", "/magic-link",
+    "/health", "/ready", "/login", "/auth/password", "/magic-link",
     "/workbench", "/workbench/{asset}", "/am/v1/auth/password", "/am/v1/auth/magic-link",
     "/am/v1/auth/magic-link/redeem", "/am/v1/auth/password-reset", "/am/v1/auth/password-reset/confirm",
 }

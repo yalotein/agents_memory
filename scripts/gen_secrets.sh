@@ -9,10 +9,9 @@
 # - Fills every AUTO-GENERATABLE secret IN PLACE with a fresh strong random,
 #   ONLY where the current value is still a CHANGEME/placeholder (so re-running
 #   never clobbers values you've already set or filled by hand).
-# - Provider/hosted secrets (RAGFLOW_LLM_API_KEY, OPENAI_API_KEY, SUPABASE_URL,
-#   SUPABASE_ANON_KEY) are LEFT as placeholders — only you have them. The app
-#   uses the Pigsty Supabase with URL + anon key only (no JWT secret / service
-#   role), so no Supabase key triad is generated here.
+# - Provider secrets (RAGFLOW_LLM_API_KEY, OPENAI_API_KEY) are LEFT as
+#   placeholders — only you have them. Identity is native (accounts live in
+#   Postgres), so no auth-provider key is generated here.
 # - NEVER echoes a secret value; prints only WHICH vars were set vs left.
 #
 # Safe to run repeatedly. Requires openssl (and python3 for the strong tokens).
@@ -141,7 +140,7 @@ for _v in ${SET_LIST}; do echo "  + ${_v}"; done
 
 echo ""
 echo "Left untouched (already set, or you must supply):"
-echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY OPENAI_API_KEY SUPABASE_URL SUPABASE_ANON_KEY"
+echo "  Provider/hosted (you must fill): RAGFLOW_LLM_API_KEY OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY OPENAI_API_KEY"
 for _v in ${SKIP_LIST}; do echo "  . ${_v} (already set)"; done
 
 echo ""

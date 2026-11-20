@@ -58,20 +58,32 @@ def fake_upstream(tmp_path, monkeypatch):
     monkeypatch.setenv("AM_PLATFORM_URL", "http://platform.test")
     monkeypatch.setenv("RAGFLOW_BASE_URL", "http://ragflow.test")
     monkeypatch.setenv("RAGFLOW_API_KEY", "ragflow-service-key")
-    directory = [{"workspace_id": "team_a", "name": "Team A", "kind": "team", "dataset_id": "ds-a"}]
+    directory = [
+        {"workspace_id": ACCOUNT_ID, "name": "Personal", "kind": "personal", "dataset_id": None},
+        {"workspace_id": "team_a", "name": "Team A", "kind": "team", "dataset_id": "ds-a"},
+    ]
     platform_calls: list[httpx.Request] = []
+    overrides: dict = {}  # path -> handler(request); set through ``g.on(path, fn)``
     ragflow_calls: list[httpx.Request] = []
     searches: dict[str, dict] = {}
 
     def platform(request: httpx.Request) -> httpx.Response:
         platform_calls.append(request)
+        if request.url.path in overrides:
+            return overrides[request.url.path](request)
         route = (request.method, request.url.path)
-        if route == ("POST", "/memory/tools/list_workspaces"):
+        if route == ("GET", "/am/v1/me"):
+            bearer = request.headers.get("authorization", "").partition(" ")[2]
+            return _json({"user_id": ACCOUNT_ID, "email": "a@example.test",
+                          "auth_method": "session" if bearer.startswith("ams_") else "key",
+                          "key_kind": None if bearer.startswith("ams_") else "personal",
+                          "pinned_workspace_id": "team_a" if bearer == "sk_am_pinned" else None})
+        if route == ("GET", "/am/v1/workspaces"):
             return _json({"workspaces": directory})
-        if route == ("POST", "/memory/tools/list_documents"):
-            return _json({"dataset_id": "ds-a"})
-        if route == ("GET", "/tenant"):
-            return _json({"tenant_id": ACCOUNT_ID})
+        if route == ("POST", "/am/v1/tools/list_documents"):
+            return _json({"workspace_id": json.loads(request.content)["workspace_id"], "dataset_id": "ds-a"})
+        if route == ("DELETE", "/am/v1/auth/session"):
+            return httpx.Response(204)
         return _json({})
 
     def ragflow(request: httpx.Request) -> httpx.Response:
@@ -98,34 +110,47 @@ def fake_upstream(tmp_path, monkeypatch):
         lambda **kwargs: original_client(transport=httpx.MockTransport(upstream), **kwargs),
     )
     return SimpleNamespace(
-        platform_calls=platform_calls, ragflow_calls=ragflow_calls, directory=directory, searches=searches
+        platform_calls=platform_calls, ragflow_calls=ragflow_calls, directory=directory, searches=searches,
+        overrides=overrides,
     )
 
 
-def _enter(client: TestClient, workspace_id: str = "team_a"):
-    return client.post(
+PERSONAL_KEY = "sk_am_a"
+
+
+def _put_session(client: TestClient, bearer: str = PERSONAL_KEY, body: dict | None = None):
+    return client.put(
         "/workbench/session",
-        json={"workspace_id": workspace_id},
-        headers={"Authorization": "Bearer am-key-a", "Origin": "http://testserver"},
+        json={} if body is None else body,
+        headers={"Authorization": f"Bearer {bearer}", "Origin": "http://testserver"},
     )
 
 
 @pytest.fixture
 def make_gateway(fake_upstream, qa_engine):
-    """``with make_gateway() as g``: one gateway process; a second one models a restart."""
+    """``with make_gateway() as g``: one gateway process; a second one models a restart.
+
+    ``g.on(path, fn)`` answers platform ``path`` with ``fn(g, request)``.
+    """
 
     @contextmanager
     def build():
-        with TestClient(gateway_app.create_app(session_store=PgSessionStore(qa_engine))) as client:
-            yield SimpleNamespace(
+        store = PgSessionStore(qa_engine)
+        with TestClient(gateway_app.create_app(session_store=store)) as client:
+            g = SimpleNamespace(
                 **vars(fake_upstream),
                 client=client,
+                store=store,
                 state=client.app.state,
                 run=lambda coro: client.portal.call(lambda: coro),
-                enter=lambda workspace_id="team_a": _enter(client, workspace_id),
+                put_session=lambda bearer=PERSONAL_KEY, body=None: _put_session(client, bearer, body),
+                enter=lambda workspace_id="team_a": _put_session(client, body={"workspace_id": workspace_id}),
+                bearer=PERSONAL_KEY,
                 entry_response=None,
                 cookie_value=None,
             )
+            g.on = lambda path, fn: fake_upstream.overrides.__setitem__(path, lambda request: fn(g, request))
+            yield g
 
     return build
 
@@ -149,6 +174,15 @@ def entered(gateway):
     assert response.status_code == 200, response.text
     gateway.entry_response = response
     gateway.cookie_value = gateway.client.cookies.get("am_workspace_session")
+    return gateway
+
+
+@pytest.fixture
+def entered_by_session(gateway):
+    """Signed in with a native session token: personal workspace, no dataset preparation."""
+    gateway.bearer = "ams_session_a"
+    gateway.response = gateway.put_session(bearer=gateway.bearer)
+    assert gateway.response.status_code == 200, gateway.response.text
     return gateway
 
 

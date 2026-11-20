@@ -137,7 +137,7 @@ def create_team(
     """Insert a team plus the creator's owner membership — one transaction.
 
     The team id is ``'team_' + uuid4().hex`` (the 0005 CHECK shape), which
-    keeps team ids unguessable, non-colliding with GoTrue UUID subs, and
+    keeps team ids unguessable, non-colliding with account ids, and
     self-describing (design §4.1). ``tenant`` supplies a precomputed id of the
     same shape (the HTTP ``Idempotency-Key`` derivation).
     """

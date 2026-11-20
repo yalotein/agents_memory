@@ -23,7 +23,7 @@ from extensions.memory import accounts, teams
 app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
 
 # --------------------------------------------------------------------------- #
-# Postgres-native sk_am_ Bearer auth (A1) — real api_keys store, no Supabase  #
+# Postgres-native sk_am_ Bearer auth (A1) — real api_keys store              #
 # --------------------------------------------------------------------------- #
 
 
@@ -61,20 +61,11 @@ def _mint_db_key(engine: sa.Engine, tenant: str) -> str:
 
 @pytest.fixture()
 def pg_client(monkeypatch) -> TestClient:
-    """TestClient in Postgres-only mode: NO Supabase env, real api_keys store.
+    """TestClient over the real ``api_keys`` table.
 
-    The JWT path is therefore unconfigured (clean 503) while the sk_am_ path
-    must work against the live ``api_keys`` table — the exact deployment shape
-    the user directive targets. The /agent memory seam stays faked (auth focus;
-    the real-repo key path is covered in test_orchestrator_slice_e2e).
+    The /agent memory seam stays faked (auth focus; the real-repo key path is
+    covered in test_orchestrator_slice_e2e).
     """
-    for var in (
-        "SUPABASE_URL",
-        "SUPABASE_ANON_KEY",
-        "SUPABASE_JWT_AUD",
-        "SUPABASE_SERVICE_ROLE_KEY",
-    ):
-        monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(app_module, "_memory_repo", _fake_repo_factory())
     return TestClient(app_module.create_app())
 
@@ -142,11 +133,10 @@ def test_agent_with_unknown_sk_am_key_is_401(pg_client):
 
 
 @requires_db
-def test_jwt_bearer_without_supabase_config_is_clean_401(pg_client):
-    """JWT-shaped bearer + no Supabase env → clean closed error, not a crash;
-    the sk_am_ path keeps working in the same process (both modes covered)."""
+def test_jwt_shaped_bearer_is_clean_401(pg_client):
+    """A bearer that is neither ``sk_am_`` nor ``ams_`` → clean closed error, not a crash;
+    the sk_am_ path keeps working in the same process."""
     resp = pg_client.get("/tenant", headers={"Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.fake"})
-    # Every JWT-plane AuthError is UNAUTHORIZED whatever its status (P4-2, until P5-2).
     assert resp.status_code == 401
     assert resp.json()["error"]["code"] == "UNAUTHORIZED"
 

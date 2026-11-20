@@ -29,22 +29,22 @@ langchain_agent/
 ├── cache_sync.py            CacheSyncService (Phase 3)
 ├── vector_cache.py / vector_cache_v2.py   Qdrant + in-memory dual-mode cache
 ├── ragflow_mcp.py           RagflowMcpClient (MCP client)
-├── supabase_memory.py       SupabaseRlsMemory (legacy RLS-based history)
+├── rls_memory.py            RLS-based history store (legacy; proposal name changed here)
 ├── config.py / models.py / api.py (FastAPI)
-├── checkpoint_schema.sql    Supabase checkpoint DDL
+├── checkpoint_schema.sql    Postgres checkpoint DDL
 └── tests/
 ```
 
 Intended public API (`how_to_start.md` lines 235–262):
 ```python
 from enhanced_agent_runner import create_enhanced_agent
-from supabase_memory import SupabaseRlsMemory
+from rls_memory import RlsMemory
 from ragflow_mcp import RagflowMcpClient
 from config import Settings
 
 agent = create_enhanced_agent(
     settings=Settings(),
-    memory=SupabaseRlsMemory(...),
+    memory=RlsMemory(...),
     ragflow=RagflowMcpClient(...),
     use_cache=True,      # Phase 3 vector cache
     use_postgres=True,   # Phase 1 Postgres checkpointer
@@ -57,9 +57,9 @@ print(result["answer"])
 
 The proposal diagnoses the original `langchain_agent` and prescribes fixes:
 
-1. History stored via Supabase RLS (`SupabaseRlsMemory`) instead of LangChain's
+1. History stored via Postgres RLS (`RlsMemory`) instead of LangChain's
    `BaseChatMessageHistory` → can't use `RunnableWithMessageHistory`, no semantic search/summary.
-   **Fix:** implement `SupabaseChatMessageHistory(BaseChatMessageHistory)`.
+   **Fix:** implement a Postgres `BaseChatMessageHistory`.
 2. Legacy `AgentExecutor` + `create_openai_tools_agent` instead of modern `create_agent` → no
    checkpoint persistence, no time-travel, no state machine. **Fix:** migrate to `create_agent` +
    `PostgresSaver` with a custom `AgentState` and `thread_id` config.
@@ -71,7 +71,7 @@ The proposal diagnoses the original `langchain_agent` and prescribes fixes:
 
 | Phase | Theme | What it adds | Target coverage |
 |------:|-------|--------------|:---:|
-| **1** | State management / checkpointer | `BaseChatMessageHistory` standardization (1.1) + migrate to `create_agent`/`PostgresSaver` (1.2). Resumable checkpoints, time-travel debugging. Dual-mode: `create_checkpointer(use_postgres=False)` = `InMemorySaver` (dev) → `True` = `PostgresSaver` (Supabase). | 60→70% |
+| **1** | State management / checkpointer | `BaseChatMessageHistory` standardization (1.1) + migrate to `create_agent`/`PostgresSaver` (1.2). Resumable checkpoints, time-travel debugging. Dual-mode: `create_checkpointer(use_postgres=False)` = `InMemorySaver` (dev) → `True` = `PostgresSaver` (Postgres). | 60→70% |
 | **2** | Query optimization | (a) query preprocessing/classification — skip retrieval for chitchat, rewrite query; (b) response quality validation — re-retrieve if relevance < 0.6 or faithfulness < 0.7; (c) degradation — on RAGFlow timeout use cache, on connection error fall back to pure-LLM. | 75% |
 | **3** | Vector caching | Qdrant (:6333) as a semantic result cache (24h TTL, version-tied invalidation, warming + incremental sync). **Reality:** qdrant-client 1.17 breaks on Python 3.10, so `vector_cache_v2.py` adds an automatic in-memory exact-match fallback. | hit rate > 60%, P50 −20% |
 
@@ -96,33 +96,20 @@ Router → Ingestion → Retrieval → Writer → Verifier
 
 ## Auth seam (REAL) — the orchestrator front door
 
-> **This is the first piece of Layer 2 that actually runs.** It replaces the dev stopgap where
-> `scripts/supabase_login.py` minted/dumped a raw JWT and nothing verified it. The service now owns
-> login and verifies identity; a client just talks to the backend.
+> **This is the first piece of Layer 2 that actually runs.** The service owns sign-in and
+> verifies identity; a client just talks to the backend. Identity is native (owner decision 7,
+> rescue P5-2): no external identity provider, no JWT plane.
 
 **Where:** `extensions/custom_services/langchain_agent/`
-- `auth/jwt_verify.py` — `verify_token(token) -> claims` and the FastAPI `require_user` dependency.
-  Verification is **remote**: `GET {SUPABASE_URL}/auth/v1/user` with the anon key (`apikey` +
-  `Authorization: Bearer …` headers), so **GoTrue** enforces the signature, `exp`, and session
-  revocation — there is **no `JWT_SECRET`** (no local HS256 decode, no `pyjwt` import anywhere under
-  `extensions/`); the app needs only URL + anon key. **Fails closed:** an unset `SUPABASE_URL` /
-  `SUPABASE_ANON_KEY` → 500 (misconfig); a missing token → 401 with no network call; any GoTrue
-  non-200 collapses to a single opaque 401 (no leak of which check failed); GoTrue unreachable →
-  502. The audience is asserted against `SUPABASE_JWT_AUD` (default `authenticated`) and `sub` is
-  guaranteed on success. `sub` is the tenant identity.
-- `auth/gotrue.py` — server-side GoTrue broker. `password_login(email, pw)` →
-  `POST {SUPABASE_URL}/auth/v1/token?grant_type=password`; `refresh(token)` →
-  `grant_type=refresh_token`. Keeps the anon key server-side; one place brokers grants. GoTrue 4xx
-  (bad creds) → 401 to the client; 5xx preserved; transport errors → 502.
-- `auth/provisioning.py` — `tenant_for(claims) -> {sub, tenant_id, email, provisioned}`
-  (`tenant_id == sub`), used by the **JWT plane**. `provisioned` is **always `False`** on
-  that plane: the server-side upsert of a `user_provisioning` row is deliberately disabled on
-  the URL+anon-key integration (it would require a service-role key, which this seam never
-  holds). There is no upsert and no service-role key anywhere in this package; re-enabling
-  provisioning without one is an RLS-policy exercise documented in
-  [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) (Option B). The
-  **key plane** bypasses `tenant_for`: `GET /tenant` in `app.py` answers `provisioned: True`
-  for `sk_am_`-key callers — the presented key is the provisioned credential.
+- `auth/live_principal.py` — the one bearer resolver for every route. `Bearer sk_am_…` → the
+  hashed `api_keys` lookup plus a live membership check for team keys (a removed member gets
+  404 at once); `Bearer ams_…` → a native session (migration 0014) checked in Postgres on every
+  request, so a revoked session or a disabled account is 401 at once; any other bearer → 401
+  `UNAUTHORIZED` with no network call.
+- `app_routes_auth.py` — `/am/v1/auth/*`: email and password sign-in opens an 8-hour `ams_`
+  session (no refresh token), sign-out revokes it, one-time links (magic, reset, invite) go
+  through the mail adapter, and `GET /am/v1/me` answers `{user_id, email, auth_method
+  (session|key), key_kind, pinned_workspace_id}`.
 
 **`create_app()` factory** (`app.py`) mounts the routes **and wires the existing hardening
 middleware** ([`agent-services.md`](agent-services.md)): `tracing.add_tracing`,
@@ -131,27 +118,23 @@ middleware** ([`agent-services.md`](agent-services.md)): `tracing.add_tracing`,
 
 | Route | Auth | Body / params | Returns |
 |---|---|---|---|
-| `POST /login` | none | `{email, password}` | GoTrue token grant `{access_token, refresh_token, …}` |
-| `POST /refresh` | none | `{refresh_token}` | refreshed token grant |
-| `POST /magic-link` | none | `{email}` | `{"sent": true}` after brokering a GoTrue OTP/magic-link |
-| `POST /provision-key` | **Bearer** (either plane) | `{label?, host?}` | mints a plaintext `sk_am_` key (returned once): `{api_key, key_id, tenant_id, user_id}` with `tenant=user=sub`; 10-active-key cap → **409** |
-| `GET /keys` | **Bearer** (either plane) | `include_revoked?` | `{keys: [...]}` metadata only — plaintext is never stored or re-returned |
-| `DELETE /keys/{key_id}` | **Bearer** (either plane) | path id | `{"revoked": true}`; unknown id → 404 |
-| `GET /tenant` | **Bearer** (either plane) | — | `{sub, tenant_id, email, provisioned}` — `provisioned: True` for `sk_am_` keys, `False` for JWTs |
-| `POST /agent` | **Bearer** (either plane) | `{message, session_id}` | M6 slice `{status, response, recalled, recorded_memory_id, …}` |
+| `POST /am/v1/auth/session` (alias `POST /login`) | none | `{email, password}` | `{access_token (ams_), token_type, expires_at, user_id, email}` |
+| `POST /am/v1/auth/magic-link` (alias `POST /magic-link`) | none | `{email}` | 202; the link is mailed to an active account |
+| `POST /am/v1/keys` (alias `POST /provision-key`) | **Bearer** (personal) | `{label?, host?}` | mints a plaintext `sk_am_` key (returned once); 10-active-key cap → **409** |
+| `GET /am/v1/keys` (alias `GET /keys`) | **Bearer** (personal) | `include_revoked?` | `{keys: [...]}` metadata only — plaintext is never stored or re-returned |
+| `GET /am/v1/me` (alias `GET /tenant`) | **Bearer** | — | `{user_id, email, auth_method, key_kind, pinned_workspace_id}` |
+| `POST /agent` | **Bearer** | `{message, session_id}` | M6 slice `{status, response, recalled, recorded_memory_id, …}` |
 | `GET /health` | none | — | `{"status": "ok", "service": "langchain-agent"}` |
 
-All Bearer routes go through `require_principal` — `sk_am_…` keys hit the Postgres `api_keys`
-table; anything else is treated as a JWT (missing/invalid → 401; JWT plane unconfigured → 503).
+All Bearer routes go through `live_principal.require_live_principal`; a missing or unknown
+credential is 401.
 
 **Credential split (changed 2026-09-27: PostgreSQL-native auth is primary).** Every Bearer route
 now goes through `require_principal`, which dispatches on credential shape: **`Bearer sk_am_…`
 → the Postgres key plane (primary)** — verified against `agents_memory.api_keys` via
 `AGENTS_MEMORY_DSN` (sha256 hash lookup, constant-time compare), yielding the principal with
-`tenant == user == key identity`, no Supabase involved; **any other Bearer → the optional JWT
-plane** (remote GoTrue verification — only when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are
-configured; absent config yields a clean `UNAUTHORIZED` 401, not a 500).
-`/provision-key` and the `/keys` family accept **both** planes (a key holder manages siblings of
+`tenant == user == key identity`; **`Bearer ams_…` → a native session**; any other Bearer is 401.
+`/provision-key` and the `/keys` family accept keys and sessions (a key holder manages siblings of
 its own `(tenant, user)` namespace — no trust boundary crossed), which keeps key management
 usable in Postgres-only deployments; `am keys mint --local --identity <name>` (DSN-direct) is
 the bootstrap that needs no server at all. **One error envelope (rescue P4-2):** every route,
@@ -178,10 +161,7 @@ composition behind the same recall/persist contract; the seam already gives it
 **Run it:** `python -m extensions.custom_services.langchain_agent` serves on `:8009` (uvicorn;
 `AGENT_PORT` overrides). Config from env: **`AGENTS_MEMORY_DSN` is the only required variable** —
 it backs the `sk_am_` key plane, the M6 recall/persist step, and the key-management routes.
-`SUPABASE_URL` + `SUPABASE_ANON_KEY` are **optional** and enable the JWT Bearer plane plus the
-`/login` / `/refresh` / `/magic-link` brokers (remote verification; no `JWT_SECRET`, no
-service-role key in this seam; unconfigured JWT plane → clean 503). `SUPABASE_JWT_AUD` optional
-(JWT plane only). Target Postgres: **18.x** (verified on 18.4).
+Emailed links need the mail settings (`MAIL_BACKEND`). Target Postgres: **18.x** (verified on 18.4).
 
 ## FastAPI service (intended agent body — design)
 
@@ -197,12 +177,12 @@ uvicorn api:app --host 0.0.0.0 --port 8000 --reload   # docs; the real seam uses
   direct `create_enhanced_agent(...)`.
 
 This `:8009` agent is **distinct** from RAGFlow backend `:9380` and the RAGFlow MCP server `:9382`.
-Mind the Kong `:8000` collision noted in [`repository-layout.md`](repository-layout.md).
+Ports: [`repository-layout.md`](repository-layout.md).
 
 ## How it owns memory & calls RAGFlow
 
 - **Memory:** `PostgresSaver` (checkpoints), `PostgresStore` (long-term), and a custom
-  `interaction_events` audit table — all in the [self-hosted Supabase/Postgres](supabase-stack.md).
+  `interaction_events` audit table — all in Postgres.
   Full model in [`memory-and-persistence.md`](memory-and-persistence.md).
 - **Capability:** loads RAGFlow tools via `load_mcp_tools` against `RAGFLOW_MCP_URL` (:9382).
 - **LLM:** OpenRouter (`anthropic/claude-sonnet-4-5`).
@@ -218,4 +198,4 @@ Mind the Kong `:8000` collision noted in [`repository-layout.md`](repository-lay
   started and Phase 1 integration blocked by the RAGFlow embedding-bind error.
 - Open design questions (`todo.md`): artifact store choice, MVP write boundary, dataset-scope
   routing, MCP auth mode, structured-output enforcement, `thread_id` ↔ RAGFlow conversation linkage.
-- Supabase checkpoint persistence needs `checkpoint_schema.sql` run manually.
+- Postgres checkpoint persistence needs `checkpoint_schema.sql` run manually.

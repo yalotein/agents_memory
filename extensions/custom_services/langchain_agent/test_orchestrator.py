@@ -18,7 +18,7 @@ PRINCIPAL = Principal(
     principal_id="sub-1",
     tenant_id="sub-1",
     user_id="sub-1",
-    auth_method="jwt",
+    auth_method="session",
 )
 
 

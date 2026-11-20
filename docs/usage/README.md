@@ -15,12 +15,11 @@ the relevant file here in the same change.
 | Single-agent `/agent` path — **partial, not release-accepted** (deterministic memory slice plus optional LangGraph and tenant-bound RAGFlow retrieval) | [`../architecture/component-status.md`](../architecture/component-status.md) + [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § single-agent path | developers |
 | Analyst memory MCP workflow (the flagship working path; README tier b) | [`../RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) | analysts / operators |
 | Browser Workbench first-use guide (memory tools, team sharing, and Agent start modes) | [`../../extensions/memory/web/guide.html`](../../extensions/memory/web/guide.html) | end users |
-| Supabase login, JWT minting, platform wiring | [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) | developers / operators |
-| Native accounts: first account, invites and resets (one-time links), disabling, moving Supabase users (`am admin users`) | [accounts.md](accounts.md) | operators |
+| Native accounts: first account, invites and resets (one-time links), disabling, moving pre-0014 users (`am admin users`) | [accounts.md](accounts.md) | operators |
 | Secrets bootstrap and loading | [`../../SECRETS.md`](../../SECRETS.md) | everyone |
 | Provider keys: create, store, verify, rotate (DashScope, OpenRouter, Resend mail) | [`keys/`](keys/README.md) and [`keys/resend/`](keys/resend/README.md) | everyone |
 | Workspace document ingest via MCP (`upload_document`/`parse_document`/`list_documents`; the old `corpus_*` names are hidden aliases until 0.3.0) | [`corpus-file-ingest.md`](corpus-file-ingest.md) | operators / agent integrators |
-| Personal/team workspace selection and persistent document annotations | [`workspaces-and-annotations.md`](workspaces-and-annotations.md) | end users / agent integrators |
+| Sign-in (no key minted), personal/team workspace selection and persistent document annotations | [`workspaces-and-annotations.md`](workspaces-and-annotations.md) | end users / agent integrators |
 | Using native RAGFlow pages from a Workspace | [`workspaces-and-annotations.md`](workspaces-and-annotations.md#using-ragflow-from-a-workspace) and [`../architecture/ragflow-workspace-route-audit.md`](../architecture/ragflow-workspace-route-audit.md) | end users / operators |
 | RAGFlow live tests (unskipped `test_ragflow_index_live.py`, tenant embedding bootstrap) | [`ragflow-live-tests.md`](ragflow-live-tests.md) | developers / operators |
 | Team-shared-memory live lead gates (M2/M3/M4 under `scripts/ci/`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#team-shared-memory-live-lead-gates-m2m3m4) | developers / operators |

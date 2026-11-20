@@ -1,21 +1,9 @@
-"""Auth seam for the orchestrator front door.
+"""Auth seam for the platform: native accounts and access keys only.
 
-Three small, independently testable modules:
-
-* :mod:`jwt_verify` — **remote** verification of Supabase user JWTs via
-  ``GET {SUPABASE_URL}/auth/v1/user`` with the anon key (GoTrue enforces
-  signature, ``exp``, and session revocation; the app holds no ``JWT_SECRET``
-  and never decodes HS256 locally).
-* :mod:`gotrue` — server-side GoTrue broker (``password_login`` / ``refresh`` /
-  ``magic_link``).
-* :mod:`provisioning` — ``sub`` → ``tenant_id`` mapping. Server-side upsert of
-  a ``user_provisioning`` row is disabled on the URL+anon-key integration (it
-  would require a service-role key, which this seam deliberately does not
-  hold); ``provisioned`` is therefore always ``False``.
-
-Importing this package does not import the submodules eagerly, so a consumer
-that only needs ``jwt_verify`` does not pay for ``httpx`` (gotrue/provisioning)
-unless it imports those modules explicitly.
+* :mod:`live_principal` — the one bearer resolver: an ``sk_am_`` access key
+  (hashed lookup plus a live membership check) or an ``ams_`` native session
+  token (0014); any other bearer is 401 with no network call.
+* :mod:`throttle` — the keyed failure window behind the sign-in limit.
 """
 
-__all__ = ["gotrue", "jwt_verify", "provisioning"]
+__all__ = ["live_principal", "throttle"]

@@ -12,10 +12,7 @@ requires-python = ">=3.13"
 # Core deps = third-party imports executed at module load by the importable
 # package (extensions/custom_services/langchain_agent/*.py). error_handlers,
 # tracing, and rate_limit import fastapi at module top-level; error_handlers
-# also imports pydantic. The auth seam (auth/jwt_verify.py) imports PyJWT at
-# module top-level for HS256 verification, and the GoTrue broker + provisioning
-# (auth/gotrue.py, auth/provisioning.py) import httpx at module top-level for
-# the outbound Supabase calls — so both are core runtime deps.
+# also imports pydantic. The Web gateway imports httpx for its upstream calls.
 #
 # The agents_memory memory wedge (extensions/memory/, extensions/auth/) adds
 # three runtime deps: sqlalchemy (2.x Core/engine for the Postgres repo over the
@@ -23,18 +20,17 @@ requires-python = ">=3.13"
 # `postgresql+psycopg://`; binary build to avoid a libpq toolchain), and mcp
 # (the MCP SDK providing `mcp.server.fastmcp.FastMCP`, the MCP front door).
 # mcp is pinned <2 because mcp 2.x removed FastMCP. requests is imported by the
-# user-facing CLIs scripts/chat_with_agent.py and scripts/supabase_login.py.
+# user-facing CLI scripts/chat_with_agent.py.
 dependencies = [
     "fastapi",
     "pydantic",
-    "pyjwt",
     "httpx",
     "uvicorn",
     "requests",
     "sqlalchemy>=2",
     "psycopg[binary]>=3",
     "mcp>=1.2,<2",
-    # Gateway session sealing (AES-GCM + HKDF); also arrives through pyjwt today.
+    # Gateway session sealing (AES-GCM + HKDF).
     "cryptography",
 ]
 

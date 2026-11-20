@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import secrets
 import time
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
@@ -22,16 +24,24 @@ from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 from .datasets import authorize_dataset, authorize_owned_doc, authorize_retrieval
 from .ownership import authorize_owned_chat, authorize_owned_search
 from .policy import ScopeResult, api_path_for, classify, gateway_error
-from .proxy import HOP_HEADERS, LANGUAGE_COOKIE, _ragflow_language_code, forward
+from .proxy import (
+    HOP_HEADERS,
+    LANGUAGE_COOKIE,
+    WORKBENCH_HEADER,
+    _ragflow_language_code,
+    forward,
+    may_inject_identity,
+)
 from .sessions import (
     SESSION_TTL_S,
     WORKSPACE_COOKIE,
     PgSessionStore,
     WorkspaceSession,
-    accessible_workspace,
-    account_for_key,
-    call_memory_tool,
+    credential_for,
     current_workspace_session,
+    ends_session_on_401,
+    find_workspace,
+    platform_json,
     require_store,
     session_from_cookie,
     store_call,
@@ -39,12 +49,15 @@ from .sessions import (
     workspace_directory,
 )
 
+logger = logging.getLogger(__name__)
+NO_STORE = {"Cache-Control": "no-store"}
+SESSION_SUCCESSOR = {"Deprecation": "true", "Link": '</workbench/session>; rel="successor-version"'}
+
 ROOT = Path(__file__).resolve().parents[4]
 LANGUAGE_CODES = {"en": "en", "zh": "zh", "zh-Hans": "zh"}
 # Root platform routes still proxied during the 0.2.x alias window (removed with the aliases in 0.3.0);
 # everything under /am/ goes to the platform.
-ROOT_PLATFORM_PATHS = {"/tenant", "/keys", "/teams", "/provision-key", "/login", "/refresh", "/magic-link",
-                       "/health", "/ready"}
+ROOT_PLATFORM_PATHS = {"/tenant", "/keys", "/teams", "/provision-key", "/login", "/magic-link", "/health", "/ready"}
 HEALTH_TIMEOUT_S = 3
 
 
@@ -159,79 +172,108 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         set_language_cookie(response, request, language)
         return response
 
+    def session_body(request: Request, session: WorkspaceSession, name: str | None = None) -> dict:
+        return {
+            "workspace_id": session["workspace_id"],
+            "workspace_name": name or session["workspace_name"],
+            "dataset_id": session["dataset_id"],
+            "expires_at": datetime.fromtimestamp(session["expires_at"], UTC).isoformat(),
+            "language": request.cookies.get(LANGUAGE_COOKIE),
+        }
+
     @app.get("/workbench/session")
-    async def current_session_directory(request: Request):
+    async def current_session(request: Request):
+        session_id = request.cookies.get(WORKSPACE_COOKIE, "")
         session = await session_from_cookie(state, request)
         if not session:
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
-        directory = await workspace_directory(state, session["credential"])
-        selected = next(
-            (item for item in directory.get("workspaces", []) if item.get("workspace_id") == session["workspace_id"]),
-            None,
-        )
-        if not selected or selected.get("dataset_id") != session["dataset_id"]:
-            raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
-        return JSONResponse(directory, headers={"Cache-Control": "no-store"})
+        directory = await ends_session_on_401(
+            state, session_id, workspace_directory(state, credential_for(state, session_id, session)))
+        if await store_call(state, "get", session_id) is None:  # swept or signed out meanwhile
+            raise MemoryError(code=MemoryErrorCode.NO_SESSION)
+        workspace = find_workspace(directory, session["workspace_id"])
+        if not workspace:  # the session stays, so a PUT can switch
+            raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
+        return JSONResponse(session_body(request, session, workspace.get("name")), headers=NO_STORE)
 
-    @app.post("/workbench/session")
-    async def enter_workspace(request: Request):
+    @app.put("/workbench/session")
+    async def open_session(request: Request):
+        """Sign in (no ``workspace_id``: personal, no dataset) or enter a workspace. Never mints a key."""
         if not same_origin(request):
             return cross_origin_refusal(request)
         require_store(state)
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-            raise invalid_field("content-type", "expected_application_json")
-        if not state.ragflow_api_key:
-            raise MemoryError(
-                code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "ragflow_not_configured"}
-            )
-        authorization = request.headers.get("authorization", "")
-        scheme, _, api_key = authorization.partition(" ")
-        if scheme.lower() != "bearer" or not api_key.strip():
-            prior_session = await session_from_cookie(state, request)
-            api_key = prior_session["credential"] if prior_session else ""
-        if not api_key:
-            raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "missing"})
+            refusal = gateway_error(request, "VALIDATION_ERROR",
+                                    {"fields": [{"field": "content-type", "reason": "expected_application_json"}]})
+            refusal.status_code = 415
+            return refusal
         try:
             body = await request.json()
         except (ValueError, UnicodeDecodeError) as exc:
-            raise invalid_field("workspace_id", "json_invalid") from exc
-        workspace_id = body.get("workspace_id") if isinstance(body, dict) else None
-        if not isinstance(workspace_id, str) or not workspace_id:
-            raise invalid_field("workspace_id", "missing")
+            raise invalid_field("body", "json_invalid") from exc
+        if not isinstance(body, dict):
+            raise invalid_field("body", "json_object")
+        workspace_id = body.get("workspace_id")
+        if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id):
+            raise invalid_field("workspace_id", "invalid")
 
-        api_key = api_key.strip()
-        workspace = await accessible_workspace(state, api_key, workspace_id)
+        prior_id = request.cookies.get(WORKSPACE_COOKIE, "")
+        scheme, _, credential = request.headers.get("authorization", "").partition(" ")
+        credential = credential.strip()
+        lender = None  # the session whose sealed credential is re-used; its 401 ends it
+        if scheme.lower() == "bearer" and credential:
+            if not credential.startswith(("sk_am_", "ams_")):
+                raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "credential_kind"})
+        elif request.headers.get(WORKBENCH_HEADER) == "1" and prior_id:
+            prior = await session_from_cookie(state, request)
+            if not prior:
+                raise MemoryError(code=MemoryErrorCode.NO_SESSION)
+            lender, credential = prior_id, credential_for(state, prior_id, prior)
+        else:
+            raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "missing"})
+
+        me = await ends_session_on_401(state, lender, platform_json(state, "GET", "/am/v1/me", credential))
+        if me.get("pinned_workspace_id"):
+            raise MemoryError(code=MemoryErrorCode.PINNED_KEY_NOT_ALLOWED)
+        account_id = me.get("user_id")
+        if not isinstance(account_id, str) or not account_id:
+            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "account_check_failed"})
+        directory = await ends_session_on_401(state, lender, workspace_directory(state, credential))
+        workspace = find_workspace(directory, workspace_id)
         if not workspace:
             raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
-        account_id, account_label = await account_for_key(state, api_key)
+        dataset_id = workspace.get("dataset_id")
+        if workspace_id is not None:
+            # Entering a workspace prepares its dataset (list_documents binds it lazily).
+            if not state.ragflow_api_key:
+                raise MemoryError(
+                    code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "ragflow_not_configured"})
+            corpus = await ends_session_on_401(state, lender, platform_json(
+                state, "POST", "/am/v1/tools/list_documents", credential, {"workspace_id": workspace_id, "limit": 1}))
+            dataset_id = corpus.get("dataset_id")
+            if corpus.get("degraded") or corpus.get("warnings") or not dataset_id:
+                reason = corpus.get("reason", "")
+                known = ("ragflow_not_configured", "ragflow_dataset_unavailable")
+                # The operator-facing reason travels in details; the UI shows only catalog text.
+                reason = next((k for k in known if k in reason), "dataset_prepare_failed")
+                raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": reason})
 
-        # This is an explicit enter action, so using the existing corpus tool
-        # may lazily create the workspace's deterministic, server-bound dataset.
-        corpus = await call_memory_tool(
-            state, "list_documents", api_key, {"workspace_id": workspace_id, "offset": 0, "limit": 1}
-        )
-        dataset_id = corpus.get("dataset_id")
-        if corpus.get("degraded") or not dataset_id:
-            reason = corpus.get("reason", "")
-            known = ("ragflow_not_configured", "ragflow_dataset_unavailable")
-            # The operator-facing reason travels in details; the UI shows only catalog text.
-            reason = next((k for k in known if k in reason), "dataset_prepare_failed")
-            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": reason})
-
-        await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
-        session_id = secrets.token_urlsafe(32)
-        await store_call(state, "put", session_id, WorkspaceSession(
+        session = WorkspaceSession(
             account_id=account_id,
-            account_label=account_label,
-            workspace_id=workspace_id,
-            workspace_name=workspace.get("name") or workspace_id,
+            account_label=me.get("email") or account_id,
+            workspace_id=workspace["workspace_id"],
+            workspace_name=workspace.get("name") or workspace["workspace_id"],
             workspace_kind="personal" if workspace.get("kind") == "personal" else "team",
             dataset_id=dataset_id,
-            credential_kind="session" if api_key.startswith("ams_") else "personal_key",
-            credential=api_key,
+            credential_kind="session" if credential.startswith("ams_") else "personal_key",
+            credential=credential,
             expires_at=time.time() + SESSION_TTL_S,
-        ))
-        response = JSONResponse({"redirect": f"/dataset/files/{dataset_id}"}, headers={"Cache-Control": "no-store"})
+        )
+        session_id = secrets.token_urlsafe(32)
+        await store_call(state, "put", session_id, session)
+        if prior_id:
+            await store_call(state, "delete", prior_id)
+        response = JSONResponse(session_body(request, session), headers=NO_STORE)
         response.set_cookie(
             WORKSPACE_COOKIE,
             session_id,
@@ -243,12 +285,33 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         )
         return response
 
+    @app.post("/workbench/session")
+    async def open_session_alias(request: Request):
+        """Deprecated alias of PUT (removed in 0.3.0)."""
+        try:
+            response = await open_session(request)
+        except MemoryError as exc:
+            response = gateway_error(request, exc.code.value, exc.detail.details)
+        response.headers.update(SESSION_SUCCESSOR)
+        return response
+
     @app.delete("/workbench/session")
     async def leave_workspace(request: Request):
         if not same_origin(request):
             return cross_origin_refusal(request)
-        await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
-        response = JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+        session_id = request.cookies.get(WORKSPACE_COOKIE, "")
+        session = await session_from_cookie(state, request)
+        await store_call(state, "delete", session_id)
+        if session and session["credential_kind"] == "session":
+            try:
+                revoked = await state.client.delete(
+                    f"{state.platform}/am/v1/auth/session",
+                    headers={"Authorization": f"Bearer {credential_for(state, session_id, session)}"})
+                if revoked.status_code not in {204, 401}:
+                    logger.warning("platform session revoke answered %s", revoked.status_code)
+            except httpx.HTTPError as exc:  # the cookie is cleared regardless
+                logger.warning("platform session revoke failed (%s)", type(exc).__name__)
+        response = Response(status_code=204, headers=NO_STORE)
         response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
         return response
 
@@ -287,7 +350,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             (
                 url_path in ROOT_PLATFORM_PATHS
                 and (
-                    url_path not in {"/login", "/refresh", "/magic-link"}
+                    url_path not in {"/login", "/magic-link"}
                     or request.method == "POST"
                 )
             )
@@ -298,25 +361,27 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return await dispatch_platform(url_path, request)
         if _is_ragflow_path(url_path):
             return await dispatch_ragflow(url_path, request)
-        return static(path, request)
+        return await static(path, request)
 
     async def dispatch_platform(url_path: str, request: Request):
         url = state.platform + url_path
         headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
-        # Team administration is performed with the member's agents-memory
-        # identity. After a full-page trip through RAGFlow, the browser's
-        # in-memory key is gone; recover it only from the HttpOnly server
-        # session and leave the platform's existing owner/member checks in
-        # charge of each operation.
-        # A caller-supplied Authorization header always wins over the cookie session.
-        if (url_path.startswith(("/teams", "/invites/", "/memory/", "/am/v1/tools", "/am/v1/workspaces"))
-                and "authorization" not in request.headers and request.cookies.get(WORKSPACE_COOKIE)):
-            identity_session = await session_from_cookie(state, request)
-            if identity_session:
-                headers["authorization"] = f"Bearer {identity_session['credential']}"
+        # The Workbench acts with the session's credential only on allowlisted /am/v1 paths and only
+        # when it says so (X-AM-Workbench: 1); a caller's own Authorization header always wins.
+        lender = None
+        if request.cookies.get(WORKSPACE_COOKIE) and may_inject_identity(request.method, url_path, request.headers):
+            session = await session_from_cookie(state, request)
+            if session:
+                lender = request.cookies[WORKSPACE_COOKIE]
+                headers["authorization"] = f"Bearer {credential_for(state, lender, session)}"
         if request.url.query:
             url += "?" + request.url.query
-        return await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
+        response = await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
+        if lender is not None and response.status_code == 401:
+            await response.background()  # closes the upstream stream
+            await store_call(state, "delete", lender)
+            raise MemoryError(code=MemoryErrorCode.NO_SESSION)
+        return response
 
     async def dispatch_ragflow(url_path: str, request: Request):
         """Deny by default: only `policy.RULES` routes reach RAGFlow, each under its scope."""
@@ -379,7 +444,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         set_language_cookie(response, request, LANGUAGE_CODES.get(language) if isinstance(language, str) else None)
         return response
 
-    def static(path: str, request: Request):
+    async def static(path: str, request: Request):
         if request.method not in {"GET", "HEAD"}:
             raise MemoryError(code=MemoryErrorCode.METHOD_NOT_ALLOWED)
         if path in {"login", "login-next"}:
@@ -400,6 +465,10 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
                     config = {}
                 if isinstance(config, dict):
                     config.setdefault("workbenchUrl", "/workbench")
+                    cookie = request.cookies.get(WORKSPACE_COOKIE)
+                    session = await store_call(state, "get", cookie) if cookie and state.sessions else None
+                    if session:
+                        config.update(workspaceName=session["workspace_name"], workspaceKind=session["workspace_kind"])
                     return JSONResponse(config, headers={"Cache-Control": "no-store"})
         target = (web / path).resolve()
         if not target.is_relative_to(web):

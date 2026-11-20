@@ -11,67 +11,29 @@ server). Covers:
   valid Bearer; 401 for a missing Bearer; 400 for a missing session scope
   (fail-closed per M4).
 * ``POST /login`` request validation (native login behavior lives in
-  ``test_login_native.py``); ``/refresh`` and ``/magic-link`` against a loopback GoTrue.
+  ``test_login_native.py``).
 * the hardening middleware actually wired by ``create_app``.
-* lifespan disposal (REL-05) — leaving the ``TestClient`` context (app
-  shutdown) disposes the lazy engine/repo singletons and clears their caches.
 
-Auth is verified REMOTELY against GoTrue's ``/auth/v1/user`` — the app holds only
-``SUPABASE_URL`` + ``SUPABASE_ANON_KEY``. Tests monkeypatch the ``jwt_verify._get``
-seam: a bearer token of the form ``tok-<sub>`` resolves to user ``<sub>``; any
-other token is rejected (401), standing in for a token GoTrue refuses.
+The native session lookup is stubbed (``live_principal._resolve_session``): a
+bearer ``ams_tok-<sub>`` resolves to account ``<sub>``; any other token is a 401.
 """
 
 from __future__ import annotations
 
 import importlib
-import json
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
 
 import pytest
-from _auth_app_support import (
-    _fake_repo_factory,
-    _FakeResponse,
-    _mint,
-)
+from _auth_app_support import _fake_repo_factory, _fake_session, _mint
 from fastapi.testclient import TestClient
 
 app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
-gotrue = importlib.import_module("extensions.custom_services.langchain_agent.auth.gotrue")
-jwt_verify = importlib.import_module("extensions.custom_services.langchain_agent.auth.jwt_verify")
+live_principal = importlib.import_module("extensions.custom_services.langchain_agent.auth.live_principal")
 
 
 @pytest.fixture()
 def client(monkeypatch) -> TestClient:
-    """A TestClient over a freshly built app wired for URL+anon remote verify.
-
-    ``jwt_verify._get`` is stubbed so a ``Bearer tok-<sub>`` resolves to user
-    ``<sub>`` (audience ``authenticated``) and any other token is a 401. No
-    service-role config → ``provisioning`` resolves ``provisioned=False``.
-    """
-    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
-    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
-    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
-    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
-
-    def fake_get(url, *, headers):
-        token = headers.get("Authorization", "").partition(" ")[2]
-        if token.startswith("tok-"):
-            sub = token[len("tok-") :]
-            return _FakeResponse(
-                200,
-                {
-                    "id": sub,
-                    "aud": "authenticated",
-                    "role": "authenticated",
-                    "email": "user@example.com",
-                },
-            )
-        return _FakeResponse(401, {"msg": "invalid token"})
-
-    monkeypatch.setattr(jwt_verify, "_get", fake_get)
+    """A TestClient over a freshly built app with the session lookup stubbed."""
+    monkeypatch.setattr(live_principal, "_resolve_session", _fake_session)
     monkeypatch.setattr(app_module, "_memory_repo", _fake_repo_factory())
     return TestClient(app_module.create_app())
 
@@ -102,8 +64,7 @@ def test_tenant_with_valid_bearer(client):
     assert body["sub"] == "alice"
     assert body["tenant_id"] == "alice"
     assert body["email"] == "user@example.com"
-    # URL+anon path: no service-role write → provisioned is always False.
-    assert body["provisioned"] is False
+    assert body["provisioned"] is True
 
 
 def test_tenant_without_bearer_is_401(client):
@@ -116,9 +77,9 @@ def test_tenant_with_invalid_bearer_is_401(client):
     assert resp.status_code == 401
 
 
-def test_tenant_with_token_gotrue_rejects_is_401(client):
-    # A token GoTrue refuses (e.g. forged/expired/revoked) → upstream non-200 → 401.
-    resp = client.get("/tenant", headers={"Authorization": "Bearer forged-xyz"})
+def test_tenant_with_unknown_session_is_401(client):
+    # A session token Postgres does not know (forged, expired or revoked) → 401.
+    resp = client.get("/tenant", headers={"Authorization": "Bearer ams_forged-xyz"})
     assert resp.status_code == 401
 
 
@@ -194,100 +155,13 @@ def test_login_missing_field_is_400(client):
 
 
 # --------------------------------------------------------------------------- #
-# /refresh                                                                    #
-# --------------------------------------------------------------------------- #
-
-
-def test_refresh_returns_session(client, monkeypatch):
-    def fake_post(url, *, headers, json):
-        assert url.endswith("/auth/v1/token?grant_type=refresh_token")
-        assert json == {"refresh_token": "rt-456"}
-        return _FakeResponse(200, {"access_token": "at-new", "refresh_token": "rt-new"})
-
-    monkeypatch.setattr(gotrue, "_post", fake_post)
-
-    resp = client.post("/refresh", json={"refresh_token": "rt-456"})
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["access_token"] == "at-new"
-    assert body["refresh_token"] == "rt-new"
-    # token_type defaults to bearer when GoTrue omits it.
-    assert body["token_type"] == "bearer"
-
-
-def test_auth_routes_broker_to_real_loopback_gotrue_http(client, monkeypatch):
-    """Exercise the GoTrue route left until P5-2 (refresh) without Supabase."""
-    observed = []
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args):
-            return
-
-        def do_POST(self):
-            length = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(length) or b"{}")
-            url = urlparse(self.path)
-            observed.append(
-                (
-                    url.path,
-                    parse_qs(url.query),
-                    self.headers.get("apikey"),
-                    body,
-                )
-            )
-            if url.path == "/auth/v1/otp":
-                payload = {}
-            elif url.path == "/auth/v1/token":
-                payload = {
-                    "access_token": "loopback-access-token",
-                    "refresh_token": "loopback-refresh-token",
-                    "token_type": "bearer",
-                    "expires_in": 3600,
-                    "user": {"id": "loopback-user", "email": "loopback@example.test"},
-                }
-            else:
-                payload = {"message": "unknown path"}
-            data = json.dumps(payload).encode()
-            self.send_response(200 if url.path in {"/auth/v1/token", "/auth/v1/otp"} else 404)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{server.server_port}")
-    monkeypatch.setenv("SUPABASE_ANON_KEY", "loopback-anon-fixture")
-    try:
-        refresh = client.post("/refresh", json={"refresh_token": "old-loopback-refresh"})
-
-        assert refresh.status_code == 200
-        assert refresh.json()["refresh_token"] == "loopback-refresh-token"
-        # /magic-link is the native /am/v1/auth/magic-link alias since P4-5; only /refresh brokers GoTrue.
-        assert observed == [
-            (
-                "/auth/v1/token",
-                {"grant_type": ["refresh_token"]},
-                "loopback-anon-fixture",
-                {"refresh_token": "old-loopback-refresh"},
-            ),
-        ]
-    finally:
-        server.shutdown()
-        thread.join(timeout=5)
-        server.server_close()
-
-
-# --------------------------------------------------------------------------- #
 # factory / wiring                                                            #
 # --------------------------------------------------------------------------- #
 
 
 def test_create_app_requires_no_env(monkeypatch):
     """create_app must build with no auth/config env set."""
-    for var in ("JWT_SECRET", "SUPABASE_URL", "SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
-        monkeypatch.delenv(var, raising=False)
+    monkeypatch.delenv("AGENTS_MEMORY_DSN", raising=False)
     app = app_module.create_app()
     assert app is not None
 

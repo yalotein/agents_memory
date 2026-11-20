@@ -26,8 +26,7 @@ Design notes / invariants:
 * Lookup is **pluggable**: callers pass a ``lookup`` callable that maps a key
   *hash* to a :class:`KeyRecord` (or ``None``). This keeps the helper agnostic
   to the backing store (a dict in tests, the ``api_keys`` table in the repo).
-* The helper never imports ``gotrue.py``/``jwt_verify.py``: ``am`` authenticates
-  via API keys, NOT Supabase user JWTs.
+* The helper imports no other auth plane: ``am`` authenticates via API keys.
 """
 
 from __future__ import annotations

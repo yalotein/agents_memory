@@ -28,7 +28,7 @@ from extensions.custom_services.langchain_agent._teams_api_support import (
     requires_db,
 )
 from extensions.custom_services.langchain_agent.app import create_app
-from extensions.custom_services.langchain_agent.auth import jwt_verify
+from extensions.custom_services.langchain_agent.auth import live_principal
 
 # Shared fixtures, re-bound so pytest collects them in this module.
 app = _teams_api_support.app
@@ -231,7 +231,7 @@ def test_unaccepted_invite_grants_no_team_key(
     mints a resolvable team key."""
     # Restore the real keymint/app seam for this integration test.
     monkeypatch.undo()
-    monkeypatch.setattr(jwt_verify, "verify_token", _verify)
+    monkeypatch.setattr(live_principal, "_resolve_session", _verify)
 
     client = TestClient(create_app())
     team: str | None = None

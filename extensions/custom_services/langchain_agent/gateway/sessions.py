@@ -168,66 +168,64 @@ async def store_call(state, method: str, *args):
         raise _store_down("session_store_failed") from exc
 
 
-async def call_memory_tool(state, name: str, api_key: str, arguments: dict):
-    response = await state.client.post(
-        f"{state.platform}/memory/tools/{name}",
-        headers={"Authorization": f"Bearer {api_key}"},
-        json=arguments,
+def credential_for(state, session_id: str, session: WorkspaceSession) -> str:
+    """The session's credential: ``PgSessionStore.get`` already unsealed it; the platform checks it per call."""
+    return session["credential"]
+
+
+async def platform_json(state, method: str, path: str, credential: str, body: dict | None = None) -> dict:
+    """One platform ``/am/v1`` call with ``credential``; a 401 raises ``UNAUTHORIZED``."""
+    response = await state.client.request(
+        method, f"{state.platform}{path}", headers={"Authorization": f"Bearer {credential}"}, json=body
     )
-    if response.status_code == 429:
-        raise MemoryError(code=MemoryErrorCode.RATE_LIMITED)
-    if response.status_code >= 500:
-        raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE)
     if response.status_code == 401:
         raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED)
+    if response.status_code == 429:
+        raise MemoryError(code=MemoryErrorCode.RATE_LIMITED)
+    if 400 <= response.status_code < 500:  # the platform's catalog code when it sent one
+        try:
+            code = MemoryErrorCode(response.json()["error"]["code"])
+        except (ValueError, KeyError, TypeError):
+            code = MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
+        raise MemoryError(code=code)
     if response.status_code != 200:
-        raise _store_down("workspace_check_failed")
-    payload = response.json()
-    if payload.get("error"):
-        raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
-    return payload
+        raise _store_down("platform_check_failed")
+    return response.json()
 
 
-async def accessible_workspace(state, api_key: str, workspace_id: str):
-    directory = await workspace_directory(state, api_key)
-    return next(
-        (item for item in directory.get("workspaces", []) if item.get("workspace_id") == workspace_id),
-        None,
-    )
+async def ends_session_on_401(state, session_id: str | None, call):
+    """Await ``call``; with a session, a platform 401 deletes the row and answers ``NO_SESSION``."""
+    try:
+        return await call
+    except MemoryError as exc:
+        if session_id is None or exc.code is not MemoryErrorCode.UNAUTHORIZED:
+            raise
+        await store_call(state, "delete", session_id)
+        raise MemoryError(code=MemoryErrorCode.NO_SESSION) from exc
 
 
-async def workspace_directory(state, api_key: str) -> dict:
-    """Live membership lookup; concurrent calls for one key share a single in-flight request.
+async def workspace_directory(state, credential: str) -> dict:
+    """Live ``GET /am/v1/workspaces``; concurrent calls for one credential share a single request.
 
     No result is reused after it completes, so the first request after a removal
     is denied even when a page has just loaded.
     """
     inflight = state.workspace_directory_inflight
-    key = hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+    key = hashlib.sha256(credential.encode("utf-8")).hexdigest()
     task = inflight.get(key)
     if task is None:
-        task = asyncio.ensure_future(call_memory_tool(state, "list_workspaces", api_key, {}))
+        task = asyncio.ensure_future(platform_json(state, "GET", "/am/v1/workspaces", credential))
         inflight[key] = task
         task.add_done_callback(lambda done: inflight.pop(key, None) if inflight.get(key) is done else None)
     # shield: one cancelled waiter (client disconnect) must not cancel the shared lookup.
     return await asyncio.shield(task)
 
 
-async def account_for_key(state, api_key: str) -> tuple[str, str]:
-    """``(account_id, account_label)``; the label is the email, else the account id."""
-    response = await state.client.get(
-        f"{state.platform}/tenant", headers={"Authorization": f"Bearer {api_key}"}
-    )
-    if response.status_code == 401:
-        raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED)
-    if response.status_code != 200:
-        raise _store_down("account_check_failed")
-    payload = response.json()
-    account_id = payload.get("tenant_id") or payload.get("sub")
-    if not isinstance(account_id, str) or not account_id:
-        raise _store_down("account_check_failed")
-    email = payload.get("email")
-    return account_id, email if isinstance(email, str) and email else account_id
+def find_workspace(directory: dict, workspace_id: str | None) -> dict | None:
+    """The directory entry for ``workspace_id``; ``None`` selects the personal workspace."""
+    return next((item for item in directory.get("workspaces", [])
+                 if (item.get("workspace_id") == workspace_id if workspace_id else item.get("kind") == "personal")),
+                None)
 
 
 async def session_from_cookie(state, request: Request) -> WorkspaceSession | None:
@@ -237,16 +235,18 @@ async def session_from_cookie(state, request: Request) -> WorkspaceSession | Non
 
 
 async def current_workspace_session(state, request: Request) -> dict:
+    """The cookie's session, checked against a live directory; guards every scoped RAGFlow call."""
+    session_id = request.cookies.get(WORKSPACE_COOKIE, "")
     session = await session_from_cookie(state, request)
     if not session:
         raise MemoryError(code=MemoryErrorCode.NO_SESSION)
-    directory = await workspace_directory(state, session["credential"])
-    workspace = next(
-        (item for item in directory.get("workspaces", []) if item.get("workspace_id") == session["workspace_id"]),
-        None,
-    )
+    if session["dataset_id"] is None:  # signed in, no workspace entered yet: nothing to scope RAGFlow to
+        raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
+    directory = await ends_session_on_401(
+        state, session_id, workspace_directory(state, credential_for(state, session_id, session)))
+    workspace = find_workspace(directory, session["workspace_id"])
     if not workspace or workspace.get("dataset_id") != session["dataset_id"]:
-        await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
+        await store_call(state, "delete", session_id)
         raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
     return {
         **session,

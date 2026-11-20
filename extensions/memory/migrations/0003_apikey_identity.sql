@@ -8,7 +8,7 @@ ALTER TABLE agents_memory.api_keys
     ADD COLUMN IF NOT EXISTS revoked_at timestamptz,
     ADD COLUMN IF NOT EXISTS tenant_origin text NOT NULL DEFAULT 'legacy';
 
--- New provisioned keys must carry a Supabase identity, but legacy keys are exempt.
+-- New provisioned keys must carry an account identity, but legacy keys are exempt.
 ALTER TABLE agents_memory.api_keys
     DROP CONSTRAINT IF EXISTS provisioned_sub_required;
 ALTER TABLE agents_memory.api_keys

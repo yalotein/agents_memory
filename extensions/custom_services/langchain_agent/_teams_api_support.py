@@ -11,20 +11,19 @@ import pytest
 from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import Identity
-from extensions.auth.principal import principal_from_identity
+from extensions.auth.principal import principal_from_account, principal_from_identity
 from extensions.custom_services.langchain_agent.app import create_app
-from extensions.custom_services.langchain_agent.auth import jwt_verify, live_principal
-from extensions.custom_services.langchain_agent.auth.jwt_verify import AuthError
+from extensions.custom_services.langchain_agent.auth import live_principal
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 SUB_A = "sub-teams-api-a"
 SUB_B = "sub-teams-api-b"
 SUB_C = "sub-teams-api-c"
 SUB_D = "sub-teams-api-d"
-TOKEN_A = "valid-token-a"
-TOKEN_B = "valid-token-b"
-TOKEN_C = "valid-token-c"
-TOKEN_D = "valid-token-d"
+TOKEN_A = "ams_valid-token-a"  # native session tokens, resolved by _verify
+TOKEN_B = "ams_valid-token-b"
+TOKEN_C = "ams_valid-token-c"
+TOKEN_D = "ams_valid-token-d"
 TEAM_KEY = "team_" + "e" * 32  # well-formed team id, never seeded → unknown team
 
 _TEAM_ID_RE = re.compile(r"^team_[0-9a-f]{32}$")
@@ -48,16 +47,17 @@ _TOKENS = {
 }
 
 
-def _verify(token: str) -> dict[str, Any]:
+def _verify(token: str) -> tuple:
+    """``live_principal._resolve_session`` over the fixed tokens above."""
     if token not in _TOKENS:
-        raise AuthError("invalid token")
-    return {"sub": _TOKENS[token], "aud": "authenticated", "role": "authenticated"}
+        raise live_principal._unauthorized("session")
+    return principal_from_account(_TOKENS[token]), {"sub": _TOKENS[token], "email": None, "am_session": True}
 
 
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch):
-    """App with the JWT plane patched so tests never call Supabase."""
-    monkeypatch.setattr(jwt_verify, "verify_token", _verify)
+    """App whose session lookup resolves the fixed test tokens."""
+    monkeypatch.setattr(live_principal, "_resolve_session", _verify)
     # Reset the lazy engine cache so test order doesn't matter.
     monkeypatch.delattr(
         "extensions.custom_services.langchain_agent.app._db_engine._engine",

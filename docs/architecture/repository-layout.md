@@ -32,7 +32,7 @@ agents_memory/
 │   └── testing/              demo_agent/ (FastAPI reference A2A agent), a2a_skills_contract.py, test fleet
 │
 ├── scripts/                  ✅ ops: start_all/stop_all, gen_secrets.sh + secrets.sh, seed_demo_data.py,
-│                                supabase_login.py, chat_with_agent.py, interactive_test.py, ci/, security/
+│                                chat_with_agent.py, interactive_test.py, ci/, security/
 ├── tests/                    ✅ unit + contract suites (incl. tests/extensions, tests/security)
 ├── config/test_agents.yaml   ✅ A2A agent registry + ACL for the test env
 ├── docker-compose.test.yml   ✅ the 3-agent A2A test environment (loopback-only publishes)
@@ -84,7 +84,7 @@ local checkout:
 - **Node**: The vendored RAGFlow frontend in `ragflow/web/` uses **pnpm** and React/UmiJS.
 - **Containers**: **Docker Compose** drives the RAGFlow base infra
   (`ragflow/docker/docker-compose-base.yml`) and the A2A test env (`docker-compose.test.yml`).
-  Supabase is external (the Pigsty deployment) — reached over its Kong gateway via `SUPABASE_URL`.
+  The memory store is any Postgres 13+ reached via `AGENTS_MEMORY_DSN` (accounts included).
 - **LLM gateway**: **OpenRouter** (`OPENROUTER_*`), default model `anthropic/claude-sonnet-4-5`.
 
 The build system is **setuptools** (`build-backend = "setuptools.build_meta"`). Keep `CLAUDE.md`
@@ -92,8 +92,8 @@ commands and this section in sync when dependencies or tool config change.
 
 ## Runtime topology & ports (authoritative reference)
 
-Distinct process groups. **Note the host-port collision on `8000`**: Kong (Supabase ingress) and the
-documented LangChain agent both want 8000 — in practice the agent HTTP front door runs on **8009**.
+Distinct process groups. Older docs place the LangChain agent on 8000 or 8008 — in practice the
+agent HTTP front door runs on **8009**.
 
 | Process / service | Port | Source | Notes |
 |-------------------|------|--------|-------|
@@ -104,14 +104,12 @@ documented LangChain agent both want 8000 — in practice the agent HTTP front d
 | RAGFlow frontend (dev) | 9222 | `ragflow/web/` | React + UmiJS in this checkout; `ragflow/how_to_start.md` contains upstream guidance for a different Vue/Vite frontend |
 | Agent HTTP front door (`/login`, `/agent`, `/health`, keys/teams) | **8009** | `extensions/custom_services/langchain_agent/app.py`, `scripts/start_all.sh` | REAL auth-seam app; `/health` → `{"status": "ok", …}`; the LLM/LangGraph agent body behind `/agent` is still a minimal deterministic slice |
 | Qdrant (Phase-3 vector cache) | 6333 | proposal | optional; in-memory fallback otherwise |
-| **Supabase** (external, Pigsty) | via `SUPABASE_URL` (e.g. `127.0.0.1:8000`) | env / Kong gateway | single ingress for all Supabase APIs; **not started by this repo** |
-| Supabase analytics (Logflare) | 4000 | docker-compose | |
-| Supabase internal (via Kong) | auth 9999 · rest 3000 · storage 5000 · meta 8080 · functions 9000 · realtime 4000 | docker-compose | not published directly |
+| Web gateway (Workbench + RAGFlow member mode) | **18081** | `extensions/custom_services/langchain_agent/gateway/` | sessions in `agents_memory.gateway_sessions` |
 | **A2A test** agent-alpha/beta/gamma | 8010 / 8011 / 8012 → 8000 (loopback `127.0.0.1` only) | `docker-compose.test.yml` | FastAPI demo agents (`python:3.11-slim`) |
 | A2A test postgres (pgvector) | not published (compose network only) | docker-compose.test.yml | `pgvector/pgvector:pg16` |
 | A2A test redis | not published (compose network only) | docker-compose.test.yml | declared, unused by demo code |
-| A2A test PostgREST | 3000 | docker-compose.test.yml | stripped Supabase REST stand-in |
+| A2A test PostgREST | 3000 | docker-compose.test.yml | stripped PostgREST stand-in |
 
-See [`supabase-stack.md`](supabase-stack.md) and [`ragflow-capability-layer.md`](ragflow-capability-layer.md)
-for the full service inventories, and [`testing-and-development.md`](testing-and-development.md) for
+See [`ragflow-capability-layer.md`](ragflow-capability-layer.md)
+for the full service inventory, and [`testing-and-development.md`](testing-and-development.md) for
 how these come up together.

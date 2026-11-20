@@ -5,16 +5,19 @@ agents-memory MCP server and Skill use the same workspace checks, visibility def
 annotation fields. The Workbench is the workspace chooser: it lists workspaces, shows team
 members and creates teams. It has no tool console; task screens arrive in 0.2.0.
 
-## Choose and enter a workspace
+## Sign in and enter a workspace
 
-Open the browser through the Web Gateway (default port `18081`), then connect with a personal
-agents-memory key. The entry page lists the personal workspace and every team workspace the
-account can access in one list. A personal workspace is available automatically; if the user has
-no team yet, the same page lets them create one. Choose a destination and select **Enter
-workspace**. The gateway prepares or resolves that scope's server-bound RAGFlow dataset on first
-entry, then opens the native RAGFlow dataset UI in the same browser origin. No manual dataset
-registration is required. Use browser Back to return to the workspace chooser; the gateway
-restores the short-lived session without asking for the key again.
+Open the browser through the Web Gateway (default port `18081`) and sign in with your email and
+password. Sign-in sends the native session token to `PUT /workbench/session`, which opens your
+personal workspace; **no access key is created at sign-in**. Access keys are for agents (the MCP
+server, the Skill, the CLI); a personal key can also open a session, but a pinned key cannot (403
+`PINNED_KEY_NOT_ALLOWED`). Choose a destination to enter it: the gateway prepares or resolves
+that workspace's server-bound RAGFlow dataset on first entry (503 `RAGFLOW_UNAVAILABLE` if it
+cannot), then opens the native RAGFlow dataset UI in the same browser origin. Switching
+workspaces re-uses the session's sealed credential and rotates the cookie. Sessions are stored in
+Postgres, so they survive a gateway restart; they end after 8 hours, at sign-out
+(`DELETE /workbench/session`, which also revokes the session token), or as soon as the platform
+rejects the credential (`NO_SESSION`).
 
 Each team card has a **View team members** panel. All team members can view the member list. Only
 an owner sees the controls to add or remove members. Owners add an existing account by its account
@@ -31,21 +34,19 @@ credential from the server. Native connector and model settings use the configur
 identity. Choose Chinese or English in the Workbench header; the same locale is applied when
 RAGFlow loads.
 
-The current page can log in to an existing account and issue its first personal key; it does not
-provide account sign-up. Account creation remains an external prerequisite for a brand-new user.
-If first-time self-registration is required, it needs a separate authentication-flow change.
+There is no public sign-up: an operator or a team owner creates the account
+([accounts.md](accounts.md)).
 
-The gateway keeps the agents-memory key in a server-side, process-local session and sets an
-HttpOnly cookie. It checks current workspace membership on proxied RAGFlow API requests and sends
+The gateway keeps the credential sealed in `agents_memory.gateway_sessions` and sets an HttpOnly,
+SameSite=Strict cookie that carries only a random id. It checks current workspace membership on proxied RAGFlow API requests and sends
 the configured RAGFlow key only from the server. The browser never receives that RAGFlow key. The
 gateway filters dataset lists, scopes dataset/document/chunk operations, validates global ingest
 requests against documents in the selected dataset, and checks global document/image IDs against
 that dataset. Personal chats use a server-hidden account marker and are checked against the
 account's current workspace memberships. Native RAGFlow Agent, Memory, global file, API-token,
 connector, model-provider, tenant and admin operations are not workspace-scoped, so the gateway
-refuses them with 403. Sessions expire after eight hours and are
-lost when the gateway process restarts. Run one gateway worker unless the session store is moved to
-a shared backend.
+refuses them with 403. Sessions expire after eight hours and survive gateway restarts and any
+worker count.
 
 Agents can call `list_accessible_workspaces` (Skill: `workspaces`) to get the same directory.
 Pass a returned `workspace_id` to scope-bound memory, investigation, corpus, prompt-template, and

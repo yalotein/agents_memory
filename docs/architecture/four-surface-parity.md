@@ -73,13 +73,13 @@ Both map 1:1 onto an MCP tool — citations name the mapping's home.
 | Key → `(tenant, user)` identity | ✅ `KeyResolver` — `server.py:99` | ✅ passes the key per call — `memory_client.py:199` | ✅ `KeyResolver` reuse — `cli.py:47`, `_presented_key` `cli.py:658` | ✅ dual-plane `require_principal` — `app.py:100` |
 | Team key → team scope (per-request membership exchange) | ✅ `KeyResolver.resolve` — `server.py:148` | ✅ same per-call key mechanism | ✅ team-key keyring + `--team` client-side — `cli.py:106`, `:817` | — INTENTIONAL (front door rejects shared identities, 403) |
 | Key lifecycle (mint/list/revoke) | — (assumes a minted key) | — (same) | ✅ `am keys mint/list/revoke --local` — `cli.py:273`, `:297`, `:321` | ✅ `/provision-key`, `/keys`, `/keys/{id}` — `app.py:474`, `:514`, `:541` |
-| Login/session (orchestrator) | — INTENTIONAL | — INTENTIONAL | ✅ `am login`/`logout` — `cli.py:237`, `:259` | ✅ `/login`, `/refresh`, `/magic-link` — `app.py:402`, `:417`, `:461` |
+| Login/session (orchestrator) | — INTENTIONAL | — INTENTIONAL | ✅ `am login`/`logout` — `cli.py:237`, `:259` | ✅ `/am/v1/auth/session`, `/am/v1/auth/magic-link` (aliases `/login`, `/magic-link`; no `/refresh` since rescue P5-2) — `app_routes_auth.py` |
 
 ## Intentional scope (one paragraph per surface)
 
 **API (:8009) — the orchestrator front door + the self-serve team management surface.**
 Its routes are auth + agent entry (`/health` `app.py:397`, `/login` `:402`,
-`/refresh` `:417`, `/tenant` `:426`, `/agent` `:446`, `/magic-link` `:461`,
+`/tenant` `:426`, `/agent` `:446`, `/magic-link` `:461`,
 `/provision-key` `:474`, `/keys` `:514`, `/keys/{key_id}` `:541`) plus the
 self-serve team API from followups M2 (2026-09-29): `POST /teams`,
 `POST /teams/{tenant}/invites`, `POST /invites/{id}/accept`,

@@ -25,7 +25,7 @@ from .errors import MemoryError, MemoryErrorCode
 
 SCHEMA = "agents_memory"
 
-# Hard cap on active keys (provisioned + team origins) per Supabase identity.
+# Hard cap on active keys (provisioned + team origins) per account.
 # Guards against a misbehaving client (or a stolen session) runaway-minting keys
 # and bloating the api_keys table. 10 is enough for legitimate rotation patterns
 # across hosts/agents/teams; tune per-tenant via a config table later if needed.
@@ -50,7 +50,7 @@ def mint_key(
     """Insert a new ``sk_am_`` key and return ``(plaintext, key_id)``.
 
     The plaintext is shown to the caller exactly once; only ``key_hash`` is
-    stored.  ``sub`` records the Supabase identity that provisioned the key.
+    stored.  ``sub`` records the account that provisioned the key.
     ``agent_id`` is stored in the label column for audit (e.g. "claude-code"),
     never in the scope isolation fields.  ``tenant_origin`` distinguishes
     personal provisioned keys ('provisioned', the default) from team keys

@@ -158,8 +158,8 @@ class KeyResolver:
         Thin composition of :meth:`resolve` (unchanged key verification) with
         :func:`extensions.auth.principal.principal_from_identity`. For keys
         provisioned via the app seam, ``principal_id == tenant == user ==
-        sub`` — the same canonical namespace a GoTrue-JWT principal resolves
-        to, so both identity planes address one memory namespace.
+        sub`` — the same canonical namespace a native session resolves
+        to, so both credentials address one memory namespace.
         """
         return principal_from_identity(self.resolve(presented_key))
 

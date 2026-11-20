@@ -268,7 +268,7 @@ def test_revoke_key_requires_auth(client: TestClient) -> None:
 
 
 def test_magic_link_alias_is_native_and_deprecated(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    # Since P4-5 root /magic-link aliases the native /am/v1/auth/magic-link (no GoTrue call).
+    # Since P4-5 root /magic-link aliases the native /am/v1/auth/magic-link (native).
     monkeypatch.setenv("MAIL_BACKEND", "none")
     resp = client.post("/magic-link", json={"email": "user@example.com"})
     assert resp.status_code == 503 and resp.json()["error"]["code"] == "MAIL_NOT_CONFIGURED"

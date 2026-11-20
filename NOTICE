@@ -27,15 +27,6 @@ of local changes. The original RAGFlow copyright and Apache-2.0 license
 (`ragflow/LICENSE`) continue to apply to the upstream-derived portions.
 
 ================================================================================
-Supabase (external — Pigsty-hosted)
-================================================================================
-
-This repository no longer vendors a Supabase stack. The application uses an
-externally-hosted Supabase (the Pigsty deployment) over its Kong gateway,
-authenticating with a publishable/anon key only (no vendored source is shipped).
-Supabase is a trademark of Supabase, Inc. (https://github.com/supabase/supabase).
-
-================================================================================
 
 The agents_memory project's own (non-vendored) code is licensed separately;
 see the top-level LICENSE file for that license. The notices above apply to the

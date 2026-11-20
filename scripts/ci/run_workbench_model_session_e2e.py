@@ -162,8 +162,6 @@ def main() -> None:
         "AM_QA_WORKSPACE_ID": project,
         "AGENTS_MEMORY_AGENT_MODEL": MODEL,
         "AGENTS_MEMORY_RECALL_MODEL": MODEL,
-        "SUPABASE_ANON_KEY": "",
-        "AM_PLATFORM_SUPABASE_URL": "",
         "RAGFLOW_API_KEY": ragflow_api_key,
         "AM_PLATFORM_RAGFLOW_URL": "http://host.docker.internal:9380",
         "AM_PLATFORM_PORT": str(platform_port),
