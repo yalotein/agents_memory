@@ -3,7 +3,8 @@
 import sqlalchemy as sa
 
 from extensions.auth.apikey import Identity
-from extensions.memory import annotations
+from extensions.memory import annotations, rls
+from extensions.memory._repo_test_support import as_owner
 from extensions.memory._server_test_support import (
     _is_error,
     _new_team_tenant,
@@ -30,13 +31,20 @@ def _team(conn):
     return Identity(t, OWNER), Identity(t, MEMBER)
 
 
+def _as(conn, who):
+    # Product calls run in the caller's RLS context, as the routes do (migration 0019).
+    return rls.context(conn, tenant=who.tenant, user=who.user)
+
+
 def _new(conn, who, vis):
-    return annotations.create_annotation(conn, who, dataset_id="ds", document_id="doc-1",
-                                         body=vis, visibility=vis)["annotation_id"]
+    with _as(conn, who):
+        return annotations.create_annotation(conn, who, dataset_id="ds", document_id="doc-1",
+                                             body=vis, visibility=vis)["annotation_id"]
 
 
 def _rows(conn, who):
-    rows = annotations.list_annotations(conn, who, document_id="doc-1")["annotations"]
+    with _as(conn, who):
+        rows = annotations.list_annotations(conn, who, document_id="doc-1")["annotations"]
     return {r["annotation_id"]: r for r in rows}
 
 
@@ -60,7 +68,8 @@ def test_can_delete_matches_delete_outcome(conn):
         for aid, row in _rows(conn, caller).items():
             sp = conn.begin_nested()
             try:
-                ok = annotations.delete_annotation(conn, caller, annotation_id=aid)["deleted"]
+                with _as(conn, caller):
+                    ok = annotations.delete_annotation(conn, caller, annotation_id=aid)["deleted"]
             except MemoryError:
                 ok = False
             sp.rollback()
@@ -70,14 +79,16 @@ def test_can_delete_matches_delete_outcome(conn):
 def test_demoted_owner_loses_can_delete(conn):
     owner, member = _team(conn)
     aid = _new(conn, member, "team")
-    conn.execute(sa.text("UPDATE agents_memory.memberships SET role='member' WHERE tenant=:t AND user_id=:u"),
-                 {"t": owner.tenant, "u": OWNER})
+    with as_owner(conn):
+        conn.execute(sa.text("UPDATE agents_memory.memberships SET role='member' WHERE tenant=:t AND user_id=:u"),
+                     {"t": owner.tenant, "u": OWNER})
     assert _rows(conn, owner)[aid]["can_delete"] is False
 
 
 def test_personal_rows_are_mine_and_deletable(conn):
     me = Identity("u-solo-p9", "u-solo-p9")
-    annotations.create_annotation(conn, me, dataset_id="ds", document_id="doc-1", body="x")
+    with _as(conn, me):
+        annotations.create_annotation(conn, me, dataset_id="ds", document_id="doc-1", body="x")
     (row,) = _rows(conn, me).values()
     assert (row["mine"], row["can_delete"]) == (True, True)
 

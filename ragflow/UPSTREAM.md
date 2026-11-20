@@ -115,6 +115,8 @@ Rescue tasks (2026-11-20):
   each workspace has its own RAGFlow tenant, so these families are workspace-owned (owner
   decision 14), while embedding needs the denied `/system/tokens` (P10-13). Detail: "2026-11-20
   member mode reopens Agents, Memories and Files (P10-13)" below.
+- `ragflow/how_to_start.md` — platform links point at `extensions/platform/`; why: the platform
+  package moved there (P13-3, CODE-10).
 
 ### 2026-10-13 deployment verification corrections
 
