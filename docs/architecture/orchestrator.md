@@ -137,7 +137,7 @@ now goes through `require_principal`, which dispatches on credential shape: **`B
 `tenant == user == key identity`; **`Bearer ams_…` → a native session**; any other Bearer is 401.
 `/provision-key` and the `/keys` family accept keys and sessions (a key holder manages siblings of
 its own `(tenant, user)` namespace — no trust boundary crossed), which keeps key management
-usable in Postgres-only deployments; `am keys mint --local --identity <name>` (DSN-direct) is
+usable in Postgres-only deployments; `am --profile local --as <name> keys create` (DSN-direct) is
 the bootstrap that needs no server at all. **One error envelope (rescue P4-2):** every route,
 the Web gateway and the MCP tools answer
 `{"error": {code, message, message_zh, request_id, details}}`, with the code, HTTP status, CLI

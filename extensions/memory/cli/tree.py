@@ -53,10 +53,6 @@ def _globals(suppress: bool) -> argparse.ArgumentParser:
     p.add_argument("--as", dest="as_user", default=d(None), metavar="USER", help="Local mode: act as this user.")
     p.add_argument("--verbose", action="store_true", default=d(False), help="Print request ids and details.")
     p.add_argument("--version", action="store_true", default=d(False), help="Print the version and git sha.")
-    # Hidden 0.1 spellings, still accepted.
-    p.add_argument("--api-key", default=d(None), help=argparse.SUPPRESS)
-    p.add_argument("--local", action="store_true", default=d(False), help=argparse.SUPPRESS)
-    p.add_argument("--team", default=d(None), help=argparse.SUPPRESS)
     return p
 
 
@@ -147,7 +143,7 @@ def _add_positional(leaf: argparse.ArgumentParser, raw: str, specs: dict[str, Ar
 
 def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser) -> None:
     help_text = _tool_help().get(verb.mcp, "") if verb.mcp else CONTROL_HELP.get(verb.id, "")
-    leaf = sub.add_parser(word, parents=[parent], help=help_text, description=help_text)
+    leaf = sub.add_parser(word, parents=[parent], help=help_text, description=help_text, allow_abbrev=False)
     leaf.set_defaults(_verb=verb, _node=leaf)
     specs = {s.name: s for s in arg_specs(verb.mcp)} if verb.mcp else {}
     taken = {_POSITIONAL_DEST.get(p.rstrip("?."), p.rstrip("?.")) for p in verb.positionals}
@@ -170,8 +166,9 @@ def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser) 
 
 def build_parser(verbs: tuple[Verb, ...] = VERBS) -> argparse.ArgumentParser:
     """The whole ``am`` tree: one leaf per verb, one group per noun prefix."""
+    # No prefix matching: removed 0.1 flags (``--thread``, ``--api-key``) must not resolve to new ones.
     root = argparse.ArgumentParser(prog="am", description="agents-memory CLI: am <noun> <verb> [options]",
-                                   parents=[_globals(False)])
+                                   parents=[_globals(False)], allow_abbrev=False)
     root.set_defaults(_verb=None, _node=root)
     parent = _globals(True)
     groups: dict[tuple[str, ...], Any] = {(): root.add_subparsers(metavar="<command>")}
@@ -179,7 +176,7 @@ def build_parser(verbs: tuple[Verb, ...] = VERBS) -> argparse.ArgumentParser:
         words = tuple(verb.cli_path.split())
         for depth in range(1, len(words)):
             if words[:depth] not in groups:
-                node = groups[words[:depth - 1]].add_parser(words[depth - 1], parents=[parent],
+                node = groups[words[:depth - 1]].add_parser(words[depth - 1], parents=[parent], allow_abbrev=False,
                                                             help=f"{' '.join(words[:depth])} commands")
                 node.set_defaults(_verb=None, _node=node)
                 groups[words[:depth]] = node.add_subparsers(metavar="<verb>")
@@ -277,94 +274,3 @@ def version_line() -> str:
         sha = ""
     return f"am {version} ({sha or 'unknown'})"
 
-
-# Old argv prefix -> new prefix; each rewrite prints a deprecation line (0.2.x only).
-LEGACY_ARGV: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
-    (("start",), ("investigations", "start")),
-    (("investigations",), ("investigations", "list")),
-    (("recall", "--cross-scope"), ("memory", "recall", "--all-threads")),
-    (("recall",), ("investigations", "recall")),
-    (("ruled-out",), ("ruled-out", "list")),
-    (("redact-quote",), ("provenance", "redact")),
-    (("remember",), ("memory", "remember")),
-    (("forget",), ("memory", "forget")),
-    (("login",), ("auth", "login")),
-    (("logout",), ("auth", "logout")),
-    (("keys", "mint"), ("keys", "create")),
-    (("teams", "add-member"), ("teams", "members", "add")),
-    (("teams", "remove-member"), ("teams", "members", "remove")),
-    (("teams", "members"), ("teams", "members", "list")),
-    (("teams", "retention", "enforce"), ("teams", "retention", "run")),
-)
-_VALUE_FLAGS = {"--profile", "--workspace", "--lang", "--as", "--api-key", "--team"}
-_ACTOR_FLAGS = ("--identity", "--created-by", "--removed-by", "--by")  # 0.1 spellings of --as
-
-
-def _children(prefix: tuple[str, ...]) -> set[str]:
-    paths = [tuple(v.cli_path.split()) for v in (*VERBS, *EXTRA_VERBS)]
-    return {p[len(prefix)] for p in paths if p[:len(prefix)] == prefix and len(p) > len(prefix)}
-
-
-def rewrite_legacy(argv: list[str]) -> tuple[list[str], list[str]]:
-    """Rewrite 0.1 spellings to the new tree: ``(new argv, stderr warnings)``."""
-    argv, warnings = list(argv), []
-    for i, token in enumerate(argv):
-        if token in ("--thread",) or token.startswith("--thread="):
-            argv[i] = token.replace("--thread", "--thread-id", 1)
-            warnings.append("am: '--thread' is deprecated; use '--thread-id'")
-        flag = token.split("=", 1)[0]
-        if flag in _ACTOR_FLAGS:
-            argv[i] = token.replace(flag, "--as", 1)
-            warnings.append(f"am: '{flag}' is deprecated; use '--as'")
-    start = 0
-    while start < len(argv) and argv[start].startswith("-"):
-        start += 2 if argv[start] in _VALUE_FLAGS else 1
-    head, cmd = argv[:start], argv[start:]
-    for old, new in LEGACY_ARGV:
-        if old == ("recall", "--cross-scope"):
-            if cmd[:1] != ["recall"] or "--cross-scope" not in cmd:
-                continue
-            rest = [t for t in cmd[1:] if t != "--cross-scope"]
-        elif tuple(cmd[:len(old)]) != old:
-            continue
-        else:
-            rest = cmd[len(old):]
-            if _children(old):  # old is a group of the new tree: rewrite only a missing verb
-                missing = rest[0] not in _children(old) if rest else old == ("investigations",)
-                if not missing:
-                    continue
-        rest = _fix_args(old, rest)
-        warnings.append(f"am: '{' '.join(old)}' is deprecated; use '{' '.join(new)}'")
-        return [*head, *new, *rest], warnings
-    return argv, warnings
-
-
-def _fix_args(old: tuple[str, ...], rest: list[str]) -> list[str]:
-    """Move 0.1 flags that became positionals, and drop ones the new verb does not take."""
-    rest = list(rest)
-    if old == ("redact-quote",):
-        inv = _take(rest, "--investigation")
-        return [inv, *rest] if inv is not None else rest
-    if old in (("teams", "add-member"), ("teams", "remove-member")):
-        user = _take(rest, "--user")
-        if user is not None:
-            first = next((i for i, t in enumerate(rest) if not t.startswith("-")), len(rest) - 1)
-            rest.insert(first + 1, user)
-        return rest
-    if old == ("forget",):
-        _take(rest, "--namespace")
-        _take(rest, "--thread-id")
-    return rest
-
-
-def _take(tokens: list[str], flag: str) -> str | None:
-    """Remove ``flag VALUE`` (or ``flag=VALUE``) from ``tokens`` and return the value."""
-    for i, token in enumerate(tokens):
-        if token == flag and i + 1 < len(tokens):
-            value = tokens[i + 1]
-            del tokens[i:i + 2]
-            return value
-        if token.startswith(flag + "="):
-            del tokens[i]
-            return token.split("=", 1)[1]
-    return None

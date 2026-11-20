@@ -20,34 +20,34 @@ the table by hand: change `VERBS`, then run
 `AM_WRITE_PARITY_DOC=1 pytest -q tests/test_surface_parity.py -k doc`.
 
 <!-- parity:begin -->
-| Canonical id | MCP tool | Skill verb | CLI | HTTP | Destructive | Deprecated names (removed in 0.3.0) |
-|---|---|---|---|---|---|---|
-| investigations.start | `start_investigation` | `start-investigation` | `am investigations start` | `POST /am/v1/tools/start_investigation` |  | — |
-| findings.record | `record_finding` | `record-finding` | `am findings add` | `POST /am/v1/tools/record_finding` |  | — |
-| ruled_out.record | `record_ruled_out` | `record-ruled-out` | `am ruled-out add` | `POST /am/v1/tools/record_ruled_out` |  | — |
-| provenance.record | `record_claim_provenance` | `record-claim-provenance` | `am provenance add` | `POST /am/v1/tools/record_claim_provenance` |  | — |
-| investigations.recall | `recall_investigation` | `recall-investigation` | `am investigations recall` | `POST /am/v1/tools/recall_investigation` |  | — |
-| ruled_out.list | `list_ruled_out` | `list-ruled-out` | `am ruled-out list` | `POST /am/v1/tools/list_ruled_out` |  | `what_have_we_ruled_out` |
-| provenance.get | `get_provenance` | `get-provenance` | `am provenance list` | `POST /am/v1/tools/get_provenance` |  | `provenance_for` |
-| provenance.redact | `redact_quote` | `redact-quote` | `am provenance redact` | `POST /am/v1/tools/redact_quote` | yes | — |
-| investigations.list | `list_investigations` | `list-investigations` | `am investigations list` | `POST /am/v1/tools/list_investigations` |  | — |
-| memory.remember | `remember` | `remember` | `am memory remember` | `POST /am/v1/tools/remember` |  | — |
-| memory.recall | `recall_memory` | `recall-memory` | `am memory recall` | `POST /am/v1/tools/recall_memory` |  | `recall`, `recall_latest` |
-| memory.forget | `forget` | `forget` | `am memory forget` | `POST /am/v1/tools/forget` | yes | — |
-| memory.threads | `list_memory_threads` | `list-memory-threads` | `am memory threads` | `POST /am/v1/tools/list_memory_threads` |  | `list_my_memory` |
-| memory.search | `search_memory` | `search-memory` | `am memory search` | `POST /am/v1/tools/search_memory` |  | — |
-| documents.upload | `upload_document` | `upload-document` | `am documents upload` | `POST /am/v1/tools/upload_document` |  | `corpus_upload` |
-| documents.parse | `parse_document` | `parse-document` | `am documents parse` | `POST /am/v1/tools/parse_document` |  | `corpus_parse` |
-| documents.list | `list_documents` | `list-documents` | `am documents list` | `POST /am/v1/tools/list_documents` |  | `corpus_documents` |
-| documents.search | `search_documents` | `search-documents` | `am documents search` | `POST /am/v1/tools/search_documents` |  | `search_corpus` |
-| annotations.create | `create_annotation` | `create-annotation` | `am annotations add` | `POST /am/v1/tools/create_annotation` |  | — |
-| annotations.list | `list_annotations` | `list-annotations` | `am annotations list` | `POST /am/v1/tools/list_annotations` |  | — |
-| annotations.delete | `delete_annotation` | `delete-annotation` | `am annotations delete` | `POST /am/v1/tools/delete_annotation` | yes | — |
-| workspaces.list | `list_workspaces` | `list-workspaces` | `am workspaces list` | `POST /am/v1/tools/list_workspaces` |  | `list_accessible_workspaces`, `list_my_teams` |
-| prompts.list | `list_prompt_templates` | `list-prompt-templates` | `am prompts list` | `POST /am/v1/tools/list_prompt_templates` |  | — |
-| prompts.create | `create_prompt_template` | `create-prompt-template` | `am prompts create` | `POST /am/v1/tools/create_prompt_template` |  | — |
-| prompts.update | `update_prompt_template` | `update-prompt-template` | `am prompts update` | `POST /am/v1/tools/update_prompt_template` |  | — |
-| prompts.delete | `delete_prompt_template` | `delete-prompt-template` | `am prompts delete` | `POST /am/v1/tools/delete_prompt_template` | yes | — |
+| Canonical id | MCP tool | Skill verb | CLI | HTTP | Destructive |
+|---|---|---|---|---|---|
+| investigations.start | `start_investigation` | `start-investigation` | `am investigations start` | `POST /am/v1/tools/start_investigation` |  |
+| findings.record | `record_finding` | `record-finding` | `am findings add` | `POST /am/v1/tools/record_finding` |  |
+| ruled_out.record | `record_ruled_out` | `record-ruled-out` | `am ruled-out add` | `POST /am/v1/tools/record_ruled_out` |  |
+| provenance.record | `record_claim_provenance` | `record-claim-provenance` | `am provenance add` | `POST /am/v1/tools/record_claim_provenance` |  |
+| investigations.recall | `recall_investigation` | `recall-investigation` | `am investigations recall` | `POST /am/v1/tools/recall_investigation` |  |
+| ruled_out.list | `list_ruled_out` | `list-ruled-out` | `am ruled-out list` | `POST /am/v1/tools/list_ruled_out` |  |
+| provenance.get | `get_provenance` | `get-provenance` | `am provenance list` | `POST /am/v1/tools/get_provenance` |  |
+| provenance.redact | `redact_quote` | `redact-quote` | `am provenance redact` | `POST /am/v1/tools/redact_quote` | yes |
+| investigations.list | `list_investigations` | `list-investigations` | `am investigations list` | `POST /am/v1/tools/list_investigations` |  |
+| memory.remember | `remember` | `remember` | `am memory remember` | `POST /am/v1/tools/remember` |  |
+| memory.recall | `recall_memory` | `recall-memory` | `am memory recall` | `POST /am/v1/tools/recall_memory` |  |
+| memory.forget | `forget` | `forget` | `am memory forget` | `POST /am/v1/tools/forget` | yes |
+| memory.threads | `list_memory_threads` | `list-memory-threads` | `am memory threads` | `POST /am/v1/tools/list_memory_threads` |  |
+| memory.search | `search_memory` | `search-memory` | `am memory search` | `POST /am/v1/tools/search_memory` |  |
+| documents.upload | `upload_document` | `upload-document` | `am documents upload` | `POST /am/v1/tools/upload_document` |  |
+| documents.parse | `parse_document` | `parse-document` | `am documents parse` | `POST /am/v1/tools/parse_document` |  |
+| documents.list | `list_documents` | `list-documents` | `am documents list` | `POST /am/v1/tools/list_documents` |  |
+| documents.search | `search_documents` | `search-documents` | `am documents search` | `POST /am/v1/tools/search_documents` |  |
+| annotations.create | `create_annotation` | `create-annotation` | `am annotations add` | `POST /am/v1/tools/create_annotation` |  |
+| annotations.list | `list_annotations` | `list-annotations` | `am annotations list` | `POST /am/v1/tools/list_annotations` |  |
+| annotations.delete | `delete_annotation` | `delete-annotation` | `am annotations delete` | `POST /am/v1/tools/delete_annotation` | yes |
+| workspaces.list | `list_workspaces` | `list-workspaces` | `am workspaces list` | `POST /am/v1/tools/list_workspaces` |  |
+| prompts.list | `list_prompt_templates` | `list-prompt-templates` | `am prompts list` | `POST /am/v1/tools/list_prompt_templates` |  |
+| prompts.create | `create_prompt_template` | `create-prompt-template` | `am prompts create` | `POST /am/v1/tools/create_prompt_template` |  |
+| prompts.update | `update_prompt_template` | `update-prompt-template` | `am prompts update` | `POST /am/v1/tools/update_prompt_template` |  |
+| prompts.delete | `delete_prompt_template` | `delete-prompt-template` | `am prompts delete` | `POST /am/v1/tools/delete_prompt_template` | yes |
 <!-- parity:end -->
 
 ## Control plane (not MCP)
@@ -65,7 +65,7 @@ documented in [`platform-deployment.md`](../usage/platform-deployment.md#http-ap
 | Retention | `GET` and `PUT` on `/teams/{team_id}/retention`, `POST /teams/{team_id}/retention/runs` | `am teams retention show\|set\|run` |
 | Agent messages | `POST /agent/messages` | — |
 | A2A | `GET /a2a/peers`, `GET /a2a/peers/{peer_id}/skills`, `POST /a2a/peers/{peer_id}/calls` | — |
-| Index stats (operator) | — | `am admin index-stats`; the MCP name `index_projection_stats` is a deprecated alias until 0.3.0 |
+| Index stats (operator) | — | `am admin index-stats` (HTTP and CLI only; not an MCP tool) |
 
 ## Contract for newly added capabilities
 

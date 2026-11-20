@@ -19,7 +19,6 @@ class Verb:
     mcp: str | None
     cli_path: str | None
     positionals: tuple[str, ...] = ()  # "x?" optional, "x..." variadic
-    aliases: tuple[str, ...] = ()  # MCP names retired in 0.3.0; documentation data only
     destructive: bool = False
 
     @property
@@ -41,9 +40,8 @@ class ArgSpec:
     description: str = ""
 
 
-def _v(id: str, mcp: str | None, cli: str, pos: str = "", destructive: bool = False,
-       aliases: tuple[str, ...] = ()) -> Verb:
-    return Verb(id, mcp, cli, tuple(p.strip() for p in pos.split(",") if p.strip()), aliases, destructive)
+def _v(id: str, mcp: str | None, cli: str, pos: str = "", destructive: bool = False) -> Verb:
+    return Verb(id, mcp, cli, tuple(p.strip() for p in pos.split(",") if p.strip()), destructive)
 
 
 VERBS: tuple[Verb, ...] = (
@@ -53,28 +51,25 @@ VERBS: tuple[Verb, ...] = (
     _v("ruled_out.record", "record_ruled_out", "ruled-out add", "investigation_id"),
     _v("provenance.record", "record_claim_provenance", "provenance add", "investigation_id"),
     _v("investigations.recall", "recall_investigation", "investigations recall", "investigation_id"),
-    _v("ruled_out.list", "list_ruled_out", "ruled-out list", "investigation_id",
-       aliases=("what_have_we_ruled_out",)),
-    _v("provenance.get", "get_provenance", "provenance list", "investigation_id",
-       aliases=("provenance_for",)),
+    _v("ruled_out.list", "list_ruled_out", "ruled-out list", "investigation_id"),
+    _v("provenance.get", "get_provenance", "provenance list", "investigation_id"),
     _v("provenance.redact", "redact_quote", "provenance redact", "investigation_id, provenance_id", True),
     _v("investigations.list", "list_investigations", "investigations list"),
     _v("memory.remember", "remember", "memory remember", "text"),
-    _v("memory.recall", "recall_memory", "memory recall", aliases=("recall", "recall_latest")),
+    _v("memory.recall", "recall_memory", "memory recall"),
     _v("memory.forget", "forget", "memory forget", "memory_id", True),
-    _v("memory.threads", "list_memory_threads", "memory threads", aliases=("list_my_memory",)),
+    _v("memory.threads", "list_memory_threads", "memory threads"),
     _v("memory.search", "search_memory", "memory search", "query"),
-    _v("documents.upload", "upload_document", "documents upload", "file", aliases=("corpus_upload",)),
-    _v("documents.parse", "parse_document", "documents parse", "document_id", aliases=("corpus_parse",)),
-    _v("documents.list", "list_documents", "documents list", aliases=("corpus_documents",)),
-    _v("documents.search", "search_documents", "documents search", "query", aliases=("search_corpus",)),
+    _v("documents.upload", "upload_document", "documents upload", "file"),
+    _v("documents.parse", "parse_document", "documents parse", "document_id"),
+    _v("documents.list", "list_documents", "documents list"),
+    _v("documents.search", "search_documents", "documents search", "query"),
     _v("annotations.create", "create_annotation", "annotations add", "document_id"),
     _v("annotations.list", "list_annotations", "annotations list", "document_id?"),
     _v("annotations.delete", "delete_annotation", "annotations delete", "annotation_id", True),
-    _v("workspaces.list", "list_workspaces", "workspaces list",
-       aliases=("list_accessible_workspaces", "list_my_teams")),
-    # Operator stats left MCP in 0.2.0; its old tool name was retired in 0.3.0.
-    _v("admin.index_stats", None, "admin index-stats", aliases=("index_projection_stats",)),
+    _v("workspaces.list", "list_workspaces", "workspaces list"),
+    # Operator stats: HTTP/CLI only (not an MCP tool).
+    _v("admin.index_stats", None, "admin index-stats"),
     _v("prompts.list", "list_prompt_templates", "prompts list"),
     _v("prompts.create", "create_prompt_template", "prompts create", "name"),
     _v("prompts.update", "update_prompt_template", "prompts update", "template_id"),

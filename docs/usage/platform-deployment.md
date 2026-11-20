@@ -234,12 +234,10 @@ token counts as a personal credential. Pinned keys get `403
 PINNED_KEY_NOT_ALLOWED` on key management. The gateway proxies the whole `/am/`
 prefix to the platform.
 
-The 0.1.x root routes keep working through the 0.2.x releases as aliases and
-are removed in 0.3.0: `/tenant`, `/login`, `/auth/password`, `/magic-link`,
-`/provision-key`, `/keys*`, `/memory/tools*` and `/prompt-templates*`. Each
-alias answers with `Deprecation: true` and `Link: </am/v1/...>;
-rel="successor-version"`, keeps its old status code and adds its old fields.
-`/magic-link` now sends the native link (or answers `503 MAIL_NOT_CONFIGURED`).
+The 0.1.x root routes (`/tenant`, `/login`, `/auth/password`, `/magic-link`,
+`/provision-key`, `/keys*`, `/memory/tools*`, `/prompt-templates*` and the
+rest) were removed in 0.3.0 and answer 404; see
+[upgrading to 0.3.0](upgrading-to-0.3.md#02-aliases-removed-phase-13).
 There is no `/refresh`: a session lasts 8 hours, then the user signs in again.
 Team, invite, retention, agent-message and A2A routes are under `/am/v1` too.
 
@@ -274,8 +272,8 @@ Single-user local work keeps the stdio server (`am mcp serve`).
 ## Workbench
 
 The platform serves `/workbench`, with personal/team API-key authentication.
-The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` (and the
-deprecated `/memory/tools*` aliases) over the same guarded tools as stdio MCP. A request must use its own bearer key;
+The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` over the
+same guarded tools as stdio MCP. A request must use its own bearer key;
 operator aliases and body-supplied credentials are rejected. Keys remain in tab
 memory, not localStorage. JSON request size is bounded to 16 MiB, and the
 browser file chooser accepts at most 10 MiB.

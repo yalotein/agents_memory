@@ -13,15 +13,14 @@ from extensions.memory.verbs import VERBS
 
 ROOT = Path(__file__).parents[1]
 DOCS = sorted(
-    [p for p in (ROOT / "docs/usage").glob("*.md") if not p.name.startswith("20")]
+    # Dated runbooks and upgrade notes are migration records: they name the old spellings.
+    [p for p in (ROOT / "docs/usage").glob("*.md") if not p.name.startswith(("20", "upgrading-to-"))]
     + [ROOT / "README.md", ROOT / "README_zh.md", ROOT / "docs/architecture/component-status.md",
        ROOT / "docs/architecture/tool-surface-parity.md"]
 )
 CANONICAL = {tuple(v.cli_path.split()) for v in (*VERBS, *EXTRA_VERBS) if v.cli_path}
 GROUPS = {p[:i] for p in CANONICAL for i in range(1, len(p))}
 NAMES = {v.mcp for v in VERBS if v.mcp} | {v.skill for v in VERBS if v.skill}
-OLD = {a for v in VERBS for a in v.aliases} | {a.replace("_", "-") for v in VERBS for a in v.aliases}
-DEPRECATION_WORDS = ("deprecated", "alias", "0.3.0", "已弃用", "别名")
 # Backticked names that match a verb stem but are not tools.
 NOT_TOOLS = frozenset({
     # result, audit and column fields
@@ -83,7 +82,7 @@ def doc_tool_names(text: str) -> list[tuple[str, str]]:
     """``(token, line)`` for every backticked tool-like name (and Skill verb) in the text."""
     found = []
     for line in text.splitlines():
-        found += [(t, line) for t in _SNAKE.findall(line) if "_" in t or t in NAMES | OLD]
+        found += [(t, line) for t in _SNAKE.findall(line) if "_" in t or t in NAMES]
         if "skill" in line.lower():
             found += [(t, line) for t in _KEBAB.findall(line)]
     return found
@@ -100,10 +99,8 @@ def test_am_examples_are_canonical_and_parse(doc):
 
 @pytest.mark.parametrize("doc", DOCS, ids=lambda p: str(p.relative_to(ROOT)))
 def test_tool_names_in_docs_exist_in_registry(doc):
-    for token, line in doc_tool_names(_text(doc)):
-        if token in NAMES or token in NOT_TOOLS:
-            continue
-        assert token in OLD and any(w in line.lower() for w in DEPRECATION_WORDS), f"{doc.name}: {token}"
+    for token, _line in doc_tool_names(_text(doc)):
+        assert token in NAMES or token in NOT_TOOLS, f"{doc.name}: {token}"
 
 
 def test_am_entry_point_help():

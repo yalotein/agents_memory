@@ -170,3 +170,43 @@ deploy this build, `python -m extensions.memory.migrate`, smoke. Details in the 
 **Rollback order:** run the 0019 kill switch first. Only after the application is back on a
 pre-RLS build, run `rollback/0018_rls_prepare.down.sql`
 ([migrations README](../../extensions/memory/migrations/README.md#0018-rollback)).
+
+## 0.2 aliases removed (Phase 13)
+
+0.3.0 ends the one-release alias window of 0.2.x (decision D-10). Every old name now fails
+instead of printing a deprecation notice, so move scripts and client configs to the 0.2 names
+first; the full rename table is in [upgrading to 0.2.0](upgrading-to-0.2.md#old-names-keep-working-through-02x).
+
+- **HTTP (P13-1).** The 0.1 root routes (`/tenant`, `/login`, `/provision-key`, `/keys*`,
+  `/teams*`, `/invites*`, `/prompt-templates*`, `/agent`, `/a2a/*`, `/memory/tools*`) answer
+  404; use `/am/v1/...`. The gateway's `POST /workbench/session` and `POST /workbench/language`
+  answer 404; use `PUT`. Error bodies no longer carry `details.legacy_code`.
+- **MCP (P13-1).** The 12 retired tool names (`recall`, `recall_latest`, `list_my_memory`,
+  `corpus_upload`, `corpus_parse`, `corpus_documents`, `search_corpus`,
+  `list_accessible_workspaces`, `list_my_teams`, `what_have_we_ruled_out`, `provenance_for`,
+  `index_projection_stats`) are unknown tools. Any argument outside a tool's schema (`api_key`,
+  `key_alias`, `source`, `threshold`, a `dataset_id` outside the six document and annotation
+  tools) is `VALIDATION_ERROR`. The `DEPRECATED_NAME` and `IGNORED_ARGUMENT` warnings are gone.
+- **CLI (P13-2).** The 0.1 commands exit 2 with a usage line:
+
+  | Removed | Use |
+  |---|---|
+  | `am start`, `am recall`, `am ruled-out <id>`, `am redact-quote` | `am investigations start`, `am investigations recall`, `am ruled-out list`, `am provenance redact` |
+  | `am remember`, `am forget`, `am recall --cross-scope` | `am memory remember`, `am memory forget`, `am memory recall --all-threads` |
+  | `am login`, `am logout`, `am keys mint` | `am auth login`, `am auth logout`, `am keys create` |
+  | `am teams add-member`, `am teams remove-member`, `am teams members <team>` | `am teams members add`, `am teams members remove`, `am teams members list` |
+  | `am teams retention enforce` | `am teams retention run` |
+  | `--local`, `--team T`, argv `--api-key` | `--profile local`, `--workspace T`, `--api-key-stdin` or `AGENTS_MEMORY_API_KEY` |
+  | `--identity`, `--created-by`, `--removed-by`, `--by`; `--thread` | `--as`; `--thread-id` |
+  | `$AGENTS_MEMORY_TEAM_KEYRING` | `$AGENTS_MEMORY_KEYRING` with `$AGENTS_MEMORY_KEY_ALIAS` |
+
+  A bare `am investigations` now prints the group's help instead of listing investigations.
+  `--team T` no longer picks a keyring entry: set `AGENTS_MEMORY_KEY_ALIAS=T`.
+- **Skill (P13-2).** The 19 old `memory_client.py` verbs exit 2: `start`, `record-provenance`,
+  `recall`, `recall-memories`, `ruled-out`, `provenance`, `list`, `workspaces`,
+  `corpus-upload`, `corpus-parse`, `corpus-documents`, `search-corpus`, `annotation-create`,
+  `annotation-list`, `annotation-delete`, `prompts-list`, `prompts-create`, `prompts-update`
+  and `prompts-delete`. Use the tool name with dashes (`recall-memory`, `upload-document`,
+  `list-prompt-templates`, ...). The hidden `--api-key` flag is gone (set
+  `AGENTS_MEMORY_API_KEY`), and `--dataset-id` exists only on the six document and annotation
+  verbs.

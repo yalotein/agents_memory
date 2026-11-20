@@ -7,10 +7,9 @@ is a new api profile until it is saved. Keys and sessions live in
 ``credentials.json`` next to it (mode 0600, keyed by profile;
 ``AGENTS_MEMORY_CREDENTIALS`` overrides the path).
 
-Credential precedence (api mode): ``--api-key-stdin``, the hidden argv
-``--api-key``, ``AGENTS_MEMORY_API_KEY``, the keyring entry named by
-``AGENTS_MEMORY_KEY_ALIAS`` (or by the hidden ``--team T``), the profile key,
-then the profile session (8 h, no refresh: an expired one is no credential, so
+Credential precedence (api mode): ``--api-key-stdin``, ``AGENTS_MEMORY_API_KEY``,
+the keyring entry named by ``AGENTS_MEMORY_KEY_ALIAS``, the profile key, then the
+profile session (8 h, no refresh: an expired one is no credential, so
 the platform's 401 asks for ``am auth login`` again).
 """
 
@@ -30,7 +29,7 @@ from typing import Literal
 
 from ..error_catalog import error_body
 from ..errors import MemoryError, MemoryErrorCode
-from ..keyring import KEY_ALIAS_ENV, Keyring, keyring_path
+from ..keyring import KEY_ALIAS_ENV, KEYRING_PATH_ENV, Keyring
 from ..server import API_KEY_ENV
 from . import remote
 from .admin_users import _read_password
@@ -160,18 +159,15 @@ def resolve_credential(args: argparse.Namespace, env: Mapping[str, str], profile
             raise MemoryError("--api-key-stdin read an empty line", code=MemoryErrorCode.VALIDATION_ERROR,
                               details={"field": "api_key_stdin"})
         return Credential("key", secret, "stdin")
-    if getattr(args, "api_key", None):
-        return Credential("key", args.api_key, "argv")
     if env.get(API_KEY_ENV):
         return Credential("key", env[API_KEY_ENV], "env")
-    team, alias = getattr(args, "team", None), env.get(KEY_ALIAS_ENV)
-    if team or alias:
-        path = keyring_path(env)
+    alias = env.get(KEY_ALIAS_ENV)
+    if alias:
+        path = env.get(KEYRING_PATH_ENV)
         if path:
-            return Credential("key", Keyring.from_file(path).resolve(team or alias), "keyring")
-        if alias:  # --team alone only selects the workspace when no ring is configured
-            raise MemoryError(f"{KEY_ALIAS_ENV} needs AGENTS_MEMORY_KEYRING", code=MemoryErrorCode.VALIDATION_ERROR,
-                              details={"fields": [{"field": KEY_ALIAS_ENV, "reason": "keyring_unset"}]})
+            return Credential("key", Keyring.from_file(path).resolve(alias), "keyring")
+        raise MemoryError(f"{KEY_ALIAS_ENV} needs AGENTS_MEMORY_KEYRING", code=MemoryErrorCode.VALIDATION_ERROR,
+                          details={"fields": [{"field": KEY_ALIAS_ENV, "reason": "keyring_unset"}]})
     saved = _load_store().get(profile.name) or {}
     if saved.get("api_key"):
         return Credential("key", saved["api_key"], "profile_key")
@@ -181,15 +177,13 @@ def resolve_credential(args: argparse.Namespace, env: Mapping[str, str], profile
 
 
 def active_profile(args: argparse.Namespace, env: Mapping[str, str]) -> Profile:
-    """``--profile``, then ``$AM_PROFILE``, then ``default``; the hidden ``--local`` switches the mode."""
-    profile = load_profile(getattr(args, "profile", None) or env.get("AM_PROFILE") or "default")
-    return replace(profile, mode="local") if getattr(args, "local", False) else profile
+    """``--profile``, then ``$AM_PROFILE``, then ``default``."""
+    return load_profile(getattr(args, "profile", None) or env.get("AM_PROFILE") or "default")
 
 
 def chosen_workspace(args: argparse.Namespace, env: Mapping[str, str], profile: Profile) -> str | None:
-    """``--workspace``, the hidden ``--team``, ``$AM_WORKSPACE``, then the profile's; ``None`` = personal."""
-    return (getattr(args, "workspace", None) or getattr(args, "team", None) or env.get("AM_WORKSPACE")
-            or profile.workspace)
+    """``--workspace``, ``$AM_WORKSPACE``, then the profile's; ``None`` = personal."""
+    return getattr(args, "workspace", None) or env.get("AM_WORKSPACE") or profile.workspace
 
 
 def resolve_profile_and_workspace(args: argparse.Namespace, env: Mapping[str, str]) -> tuple[Profile, str]:

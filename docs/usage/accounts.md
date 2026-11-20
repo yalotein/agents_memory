@@ -71,7 +71,7 @@ With no mail backend (`MAIL_BACKEND=none`, the default), the operator prints a o
 passes it on:
 
 ```bash
-am accounts link person@example.test --purpose magic --local    # or invite, reset
+am accounts link person@example.test --purpose magic    # or invite, reset
 # http://127.0.0.1:18081/workbench#/auth/magic?token=<token>
 ```
 

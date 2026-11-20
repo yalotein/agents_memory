@@ -50,11 +50,9 @@ they exit 3 with `CONFIRMATION_REQUIRED`. Scripts and cron jobs always pass `--y
 value starting with `zh` means Chinese, anything else English). `--json` output is never
 localized: the result as is, and the error envelope with both `message` and `message_zh`.
 
-0.1 spellings still work in 0.2.x and print a deprecation line on stderr: argv
-`--api-key` (use `--api-key-stdin`), `--local` (use `--profile local`), `--identity`,
-`--created-by`, `--removed-by` and `--by` (use `--as`), `--team T` (use `--workspace T`; it
-also picks the keyring entry `T`), and `$AGENTS_MEMORY_TEAM_KEYRING` (use
-`$AGENTS_MEMORY_KEYRING`). `$AGENTS_MEMORY_DEMO_KEY` is no longer read.
+The 0.1 spellings were removed in 0.3.0 and now fail with a usage error (exit 2); the old to
+new table is in [upgrading to 0.3.0](upgrading-to-0.3.md#02-aliases-removed-phase-13).
+`$AGENTS_MEMORY_DEMO_KEY` is no longer read.
 
 ## Scheduled retention enforcement
 
@@ -424,8 +422,9 @@ that workspace gets a fresh dataset on its next write.
 
 ## Upgrading to 0.2.0-rc1
 
-0.2.0-rc1 has no migration. It renames the interface; every old name keeps working until 0.3.0
-and signals its deprecation (HTTP `Deprecation` and `Link` headers, MCP `DEPRECATED_NAME`
+0.2.0-rc1 has no migration. It renames the interface; every old name kept working until 0.3.0,
+which removed them ([upgrading to 0.3.0](upgrading-to-0.3.md#02-aliases-removed-phase-13)), and
+signalled its deprecation (HTTP `Deprecation` and `Link` headers, MCP `DEPRECATED_NAME`
 warning, CLI and Skill stderr line). Change these before 0.3.0:
 
 1. **MCP client configs:** `python -m extensions.memory` becomes
@@ -459,8 +458,8 @@ warning, CLI and Skill stderr line). Change these before 0.3.0:
    all browser users share one per-IP budget (default 50 per minute, 100 per minute overall). For
    a team deployment set `RATE_LIMIT_IP_PER_MINUTE` and `RATE_LIMIT_PER_MINUTE` in `secrets.env`;
    `RATE_LIMIT_PER_SECOND` and `RATE_LIMIT_BURST_SIZE` also apply.
-5. **Language:** `POST /workbench/language` is deprecated in favour of `PUT`; both set the
-   `am_ui_language` cookie that RAGFlow's language menu also sets.
+5. **Language:** `PUT /workbench/language` sets the `am_ui_language` cookie that RAGFlow's
+   language menu also sets (the old `POST` was removed in 0.3.0).
 
 ## Secrets rotation runbook
 

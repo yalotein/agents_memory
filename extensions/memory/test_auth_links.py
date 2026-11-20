@@ -200,7 +200,7 @@ def test_operator_link_sends_when_configured(conn, rec_mail, pending_email):
 def test_cli_accounts_link_prints_one_link(conn, monkeypatch, capsys, active_account_email):
     monkeypatch.setenv("MAIL_BACKEND", "none")
     monkeypatch.setenv("AGENTS_MEMORY_DSN", _APP_URL)
-    assert main(["accounts", "link", active_account_email, "--purpose", "magic", "--local"]) == 0
+    assert main(["accounts", "link", active_account_email, "--purpose", "magic"]) == 0
     out = capsys.readouterr().out.strip().splitlines()
     assert len(out) == 1 and out[0].startswith("http://127.0.0.1:18081/workbench#/auth/magic?token=amt_")
-    assert main(["accounts", "link", "nobody@x.example", "--purpose", "magic", "--local"]) == 1
+    assert main(["accounts", "link", "nobody@x.example", "--purpose", "magic"]) == 1

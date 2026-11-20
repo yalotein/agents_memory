@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from extensions.auth.apikey import AuthError, Identity
 from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory import server as server_mod
-from extensions.memory.cli.tree import GLOBAL_DESTS, build_parser, rewrite_legacy
+from extensions.memory.cli.tree import GLOBAL_DESTS, build_parser
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.keyring import Keyring
 from extensions.memory.verbs import TOOL_ORDER, VERBS, arg_specs
@@ -98,7 +98,9 @@ def _dests(parser):
 def _am_lines(*roots):
     """Every ``am …`` command in fenced lines and inline code of the given docs."""
     for root in roots:
-        for path in [root] if root.is_file() else sorted(root.rglob("*.md")):
+        # Dated runbooks and upgrade notes are migration records; they may name 0.2 spellings.
+        paths = [root] if root.is_file() else sorted(root.rglob("*.md"))
+        for path in [p for p in paths if not p.name.startswith(("20", "upgrading-to-"))]:
             text = path.read_text()
             spans = re.findall(r"`(am [^`\n]+)`", text)
             spans += [line.strip() for line in text.splitlines() if line.strip().startswith("am ")]
@@ -118,7 +120,7 @@ def test_every_verb_has_a_cli_command_with_matching_flags():
 def test_docs_am_lines_parse():
     for path, line in _am_lines(ROOT / "docs/usage", ROOT / "README.md", ROOT / "README_zh.md"):
         try:
-            build_parser().parse_args(rewrite_legacy(shlex.split(line)[1:])[0])   # raises SystemExit on drift
+            build_parser().parse_args(shlex.split(line)[1:])   # raises SystemExit on drift
         except SystemExit as exc:
             assert exc.code == 0, f"{path.name}: {line}"   # --help exits 0
 
@@ -127,15 +129,14 @@ def test_docs_am_lines_parse():
 
 def render_parity_matrix() -> str:
     """The per-tool parity table, one row per MCP verb in registry order."""
-    rows = ["| Canonical id | MCP tool | Skill verb | CLI | HTTP | Destructive | Deprecated names (removed in 0.3.0) |",
-            "|---|---|---|---|---|---|---|"]
+    rows = ["| Canonical id | MCP tool | Skill verb | CLI | HTTP | Destructive |",
+            "|---|---|---|---|---|---|"]
     for v in VERBS:
         if not v.mcp:
             continue
         http = f"`POST /am/v1/tools/{v.mcp}`" if v.http_rpc else "—"
-        old = ", ".join(f"`{a}`" for a in v.aliases) or "—"
         rows.append(f"| {v.id} | `{v.mcp}` | `{v.skill}` | `am {v.cli_path}` | {http} | "
-                    f"{'yes' if v.destructive else ''} | {old} |")
+                    f"{'yes' if v.destructive else ''} |")
     return "\n".join(rows)
 
 

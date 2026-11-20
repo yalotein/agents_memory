@@ -274,7 +274,7 @@ loads in that language. Choosing English or Simplified Chinese in RAGFlow sets t
 the Workbench follows on its next load. Any other RAGFlow language (for example Traditional
 Chinese or Japanese) clears the cookie: RAGFlow keeps it, and the Workbench reads Traditional
 Chinese as Chinese and otherwise falls back to the browser language. Open Workbench tabs switch
-together without a reload. `POST /workbench/language` is a deprecated alias of the PUT.
+together without a reload.
 
 The MCP server and Skill expose annotation create/list/delete operations. Supply a quote
 and document locator when creating an annotation; choose private or team visibility for the saved

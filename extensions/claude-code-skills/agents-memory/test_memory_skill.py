@@ -131,9 +131,9 @@ def test_workspace_env_is_sent_without_notice(monkeypatch, capsys, recording_ses
     assert "workspace:" not in capsys.readouterr().err
 
 
-def test_api_key_flag_hidden_and_sent_by_env(recording_session, capsys):
-    assert "--api-key" not in memory_client.build_parser().format_help()
-    memory_client.main(["list-investigations", "--api-key", "sk_am_test"])
+def test_api_key_sent_by_env_only(monkeypatch, recording_session, capsys):
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "sk_am_test")
+    memory_client.main(["list-investigations"])
     assert recording_session.env["AGENTS_MEMORY_API_KEY"] == "sk_am_test" and "api_key" not in recording_session.args
 
 
@@ -143,28 +143,11 @@ def test_dataset_id_sent_on_dataset_verbs(recording_session, capsys):
     assert "--dataset-id" not in capsys.readouterr().err
 
 
-def test_dataset_id_dropped_with_warning_elsewhere(recording_session, capsys):
-    assert memory_client.main(["recall-memory", "--dataset-id", "ds1"]) == 0
-    assert "dataset_id" not in recording_session.args
-    assert "--dataset-id" in capsys.readouterr().err
-
-
 def test_dataset_id_visible_on_six_verbs():
     subs = _subparsers(memory_client.build_parser())
     shown = {name for name, sub in subs.items() if "--dataset-id" in sub.format_help()}
     assert shown == {"upload-document", "parse-document", "list-documents", "search-documents",
                      "create-annotation", "list-annotations"}
-
-
-def test_old_verb_alias_warns(recording_session, capsys):
-    assert memory_client.main(["ruled-out", "--investigation-id", str(uuid4())]) == 0
-    assert "deprecated" in capsys.readouterr().err and recording_session.tool == "list_ruled_out"
-
-
-def test_every_alias_targets_a_registry_verb():
-    skills = {v.skill for v in VERBS if v.mcp}
-    assert set(memory_client.SKILL_ALIASES.values()) <= skills
-    assert not set(memory_client.SKILL_ALIASES) & skills
 
 
 def test_typed_flags_are_parsed(recording_session, capsys):

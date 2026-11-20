@@ -69,7 +69,7 @@ Agents-memory requests are authenticated by a personal key or verified account i
 - **`user_id`** — stable end-user id. **Primary root (2026-09-27 decision): the `sk_am_`
   API-key identity**, verified against the Postgres `agents_memory.api_keys` table — plain
   PostgreSQL only; a locally minted identity string serves as `sub`
-  (`am keys mint --local --identity <name>`). People sign in with a native account
+  (`am --profile local --as <name> keys create`). People sign in with a native account
   (email and password, `agents_memory.accounts`), which yields an `ams_` session token.
 - **`thread_id`** — one conversation/task thread. Recommended deterministic format:
   `"<product>:<tenant_id>:<user_id>:<session_or_task_id>"`

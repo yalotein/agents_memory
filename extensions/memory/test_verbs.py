@@ -26,8 +26,8 @@ def test_every_verb_has_cli_path():
     assert None not in paths and len(paths) == len(set(paths))
 
 
-def test_aliases_unique():
-    names = [v.mcp for v in VERBS if v.mcp] + [a for v in VERBS for a in v.aliases]
+def test_mcp_names_unique():
+    names = [v.mcp for v in VERBS if v.mcp]
     assert len(names) == len(set(names))
 
 
