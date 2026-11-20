@@ -72,6 +72,7 @@ def test_rollbacks_are_packaged_but_never_discovered() -> None:
     assert "migrations/rollback/0013_membership_lifecycle.down.sql" in rollbacks
     assert "migrations/rollback/0014_native_accounts.down.sql" in rollbacks
     assert "migrations/rollback/0015_gateway_sessions.down.sql" in rollbacks
+    assert "migrations/rollback/0016_ragflow_tenants.down.sql" in rollbacks
     # Every migration from 0011 on ships a rollback, and 0011-0014 are contiguous.
     numbered = sorted(int(Path(r).name[:4]) for r in rollbacks)
     assert numbered[: 4] == [11, 12, 13, 14] and numbered == list(range(11, 11 + len(numbered)))
@@ -87,6 +88,14 @@ def test_rollbacks_are_packaged_but_never_discovered() -> None:
 
     assert all(shipped(r) for r in rollbacks)
     assert not any(r.name.endswith(".down.sql") for r in migrate._discover())
+
+
+def test_0016_contiguous_with_shipped_rollback() -> None:
+    names = [r.name for r in migrate._discover()]
+    assert "0016_ragflow_tenants.sql" in names
+    assert [int(n[:4]) for n in names] == list(range(1, len(names) + 1))
+    migrations = Path(migrate.__file__).parent / "migrations"
+    assert (migrations / "rollback" / "0016_ragflow_tenants.down.sql").is_file()
 
 
 # ---------------------------------------------------------------------------

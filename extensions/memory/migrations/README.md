@@ -19,6 +19,7 @@ Ordered SQL migrations applied by the memory CLI.
 | [0013_membership_lifecycle.sql](0013_membership_lifecycle.sql) | Key revoke reason, invite expiry, document retention window, team archive columns |
 | [0014_native_accounts.sql](0014_native_accounts.sql) | Native accounts, one-time auth tokens, session tokens and the mail rate-limit log; pending accounts backfilled from memberships and api_keys |
 | [0015_gateway_sessions.sql](0015_gateway_sessions.sql) | Gateway browser sessions: cookie hash, workspace binding and the sealed credential |
+| [0016_ragflow_tenants.sql](0016_ragflow_tenants.sql) | Per-workspace RAGFlow tenant state and sealed tokens; migration items. Rollback: rollback/0016_ragflow_tenants.down.sql (refuses while any token is sealed) |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
 Every migration from 0011 on has a hand-run `rollback/<name>.down.sql`. Run it with the owner

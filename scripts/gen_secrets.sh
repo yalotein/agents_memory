@@ -122,6 +122,11 @@ done
 # --- Acceptance suite: RAGFlow service-user password -------------------------
 _maybe_set AM_RAGFLOW_SERVICE_PASSWORD "$(_gen_token)"
 
+# --- Per-workspace RAGFlow tenants: token key ring and email salt -----------
+# Filled only when empty; the salt must never change once tenants exist.
+_maybe_set AM_RAGFLOW_TOKEN_KEYS "k1:$(openssl rand -base64 32)"
+_maybe_set AM_RAGFLOW_TENANT_SALT "$(openssl rand -base64 32)"
+
 # --- A2A test-fleet Postgres password -----------------------------------------
 # Consumed by docker-compose.test.yml (POSTGRES_PASSWORD + each agent's
 # DATABASE_URL). Hex like the service passwords below.

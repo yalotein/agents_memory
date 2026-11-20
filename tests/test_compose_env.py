@@ -62,6 +62,16 @@ def test_acceptance_names_documented_and_secrets_generated():
     assert "AM_RAGFLOW_SERVICE_PASSWORD" in gen and "A2A_WEB_KEY" in gen
 
 
+TENANCY_SECRETS = ("AM_RAGFLOW_TOKEN_KEYS", "AM_RAGFLOW_TENANT_SALT")
+
+
+def test_tenancy_secrets_are_templated_and_generated():
+    section2 = _section(ROOT / "secrets.env.example", 2)
+    gen = (ROOT / "scripts/gen_secrets.sh").read_text()
+    assert [n for n in TENANCY_SECRETS if not re.search(rf"^{n}=$", section2, re.MULTILINE)] == []
+    assert [n for n in TENANCY_SECRETS if f"_maybe_set {n} " not in gen] == []
+
+
 def test_fleet_has_no_env_file_and_only_a2a_keys():
     c = yaml.safe_load((ROOT / "docker-compose.test.yml").read_text())
     assert all("env_file" not in s for s in c["services"].values())
