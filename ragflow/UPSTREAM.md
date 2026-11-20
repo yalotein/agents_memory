@@ -85,6 +85,12 @@ Rescue tasks (2026-11-20):
   — PDF previewer hook: annotation highlights, Annotate on a selection, the panel; five gated
   lines, upstream behavior unchanged without `workbenchUrl` (P9-4). Detail: "2026-11
   agents-memory viewer annotations (P9)" below.
+- `ragflow/web/src/components/am-annotations/text-annotations.tsx`, `text-annotations.test.tsx`
+  (added) and `ragflow/web/src/components/document-preview/txt-preview.tsx`,
+  `ragflow/web/src/components/document-preview/md/index.tsx` — text and Markdown previewer
+  wrapper: Annotate on a selection, quote re-anchored highlights, the panel; four lines per
+  previewer, upstream DOM unchanged without `workbenchUrl` (P9-5). Detail: "2026-11
+  agents-memory viewer annotations (P9)" below.
 - `ragflow/UPSTREAM.md` — this ledger; the notice lines in all files above and in the five
   2026-10 code files (`ragflow/common/constants.py`, `ragflow/rag/llm/embedding_model.py`,
   `ragflow/rag/llm/ocr_model.py`, `ragflow/rag/llm/rerank_model.py`,
@@ -132,6 +138,10 @@ Rescue tasks (2026-11-20):
 | `ragflow/web/src/components/am-annotations/use-pdf-annotations.tsx` | P9-4 | 2026-11-20 | added; `useAmPdfAnnotations(url, base)`: appends `am:`-prefixed highlights for rows with rects after the base highlights (body as the popup comment), returns the Annotate popover for a one-page text selection (guidance for multi-page or over-long selections, `null` for area/image selections), keeps the draft in hook state so a click-away leaves it for the panel form, and renders the panel (Show in document scrolls to the page). Disabled without `workbenchUrl`: returns `base` itself, a no-op selection handler and no panel. |
 | `ragflow/web/src/components/am-annotations/use-pdf-annotations.test.tsx` | P9-4 | 2026-11-20 | added; Jest tests for the PDF hook. |
 | `ragflow/web/src/components/document-preview/pdf-preview.tsx` | P9-4 | 2026-11-20 | five gated lines: the hook import, `const am = useAmPdfAnnotations(url, state)`, `onSelectionFinished={am.onSelectionFinished}`, `highlights={am.highlights}`, `{am.panel}` after `</Loader>` (so the panel lists notes even when the PDF fails to load); upstream behavior unchanged without `workbenchUrl`. |
+| `ragflow/web/src/components/am-annotations/text-annotations.tsx` | P9-5 | 2026-11-20 | added; `<AmTextAnnotations url>` wraps a text previewer's content: records the last non-collapsed selection inside the text (`selectionchange`, `mouseup`, `keyup`) and offers Annotate with the quote and UTF-16 offsets (guidance instead for quotes over 8,000 units); once the text is present, re-anchors rows by quote nearest the stored offset, draws them as one global CSS highlight `am-annotation` when `CSS.highlights` exists, and passes unresolved ids to the panel (Show in document scrolls to the range). Disabled without `workbenchUrl`: renders the children unwrapped. |
+| `ragflow/web/src/components/am-annotations/text-annotations.test.tsx` | P9-5 | 2026-11-20 | added; Jest tests for the text and Markdown wrapper. |
+| `ragflow/web/src/components/document-preview/txt-preview.tsx` | P9-5 | 2026-11-20 | four lines: notice, import, and `<AmTextAnnotations url={url}>` around the `{!loading && <pre>}` line, outside the conditional so the panel lists notes even when the file fails to load; upstream behavior unchanged without `workbenchUrl`. |
+| `ragflow/web/src/components/document-preview/md/index.tsx` | P9-5 | 2026-11-20 | four lines: notice, import, and `<AmTextAnnotations url={url}>` around the `<article>` inside `{!loading && (...)}`; the error early return keeps the panel hidden when the file fails (documented limit); upstream behavior unchanged without `workbenchUrl`. |
 
 ### 2026-11-20 native start creates the RSA key (P6-4)
 

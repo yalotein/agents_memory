@@ -13,7 +13,9 @@
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
  */
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 
+import { AmTextAnnotations } from '@/components/am-annotations/text-annotations';
 import message from '@/components/ui/message';
 import { Spin } from '@/components/ui/spin';
 import { MarkdownRemarkPluginsLite } from '@/constants/markdown-remark-plugins';
@@ -96,11 +98,13 @@ export const Md: React.FC<MdProps> = ({ url, className }) => {
         </div>
       )}
       {!loading && (
+        <AmTextAnnotations url={url}>
         <article className="prose max-w-none dark:prose-invert prose-headings:text-text-primary prose-p:text-text-primary prose-strong:text-text-primary prose-li:text-text-primary prose-blockquote:text-text-secondary prose-blockquote:border-border-secondary prose-a:text-accent-primary prose-a:no-underline hover:prose-a:underline prose-code:text-text-primary prose-code:bg-bg-elevated prose-code:rounded prose-code:px-1.5 prose-code:py-0.5 prose-code:before:content-[''] prose-code:after:content-[''] prose-pre:bg-bg-elevated prose-th:bg-bg-elevated prose-th:text-text-primary prose-td:text-text-primary prose-hr:border-border-secondary">
           <ReactMarkdown remarkPlugins={MarkdownRemarkPluginsLite}>
             {content}
           </ReactMarkdown>
         </article>
+        </AmTextAnnotations>
       )}
     </div>
   );
