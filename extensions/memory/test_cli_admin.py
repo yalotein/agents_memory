@@ -93,7 +93,9 @@ def test_keys_and_workspaces_over_v1(cli_as, world, capsys):
     listed = {k["key_id"] for k in _json(capsys, ["keys", "list"])["keys"]}
     assert rotated["key_id"] in listed and made["key_id"] not in listed
     assert _json(capsys, ["--yes", "keys", "revoke", rotated["key_id"]]) == {"revoked": [rotated["key_id"]]}
-    spaces = _json(capsys, ["workspaces", "list"])["workspaces"]
+    directory = _json(capsys, ["workspaces", "list"])
+    assert set(directory) == {"current_workspace_id", "workspaces"}  # the contract shape, not a bare list
+    spaces = directory["workspaces"]
     assert [w["workspace_id"] for w in spaces if w["kind"] == "personal"] == [me.user_id]
     assert main(["workspaces", "use", "team_" + "f" * 32]) == 6
 

@@ -143,7 +143,7 @@ Columns map to surfaces as follows:
 | keys.create | — | POST /keys → 201 | keys create | — | Create key | label (required in UI), workspace_id? (pins the key; response carries pinned_workspace_id); plaintext shown once; 409 KEY_LIMIT_REACHED |
 | keys.revoke | — | DELETE /keys/{key_id} → 204 | keys revoke <key-id>…\|--all | — | Revoke… | confirms; revoked_reason=user |
 | keys.rotate | — | POST /keys/{key_id}/rotate → 201 | keys rotate <key-id> | — | Rotate | same label, host and pin; old key revoked with reason=rotated |
-| workspaces.list | list_workspaces | GET /workspaces | workspaces list | list-workspaces | Workspaces screen | returns workspace_id, kind, name\|null, role, dataset_id (documents dataset only), is_default |
+| workspaces.list | list_workspaces | GET /workspaces | workspaces list | list-workspaces | Workspaces screen | returns `{current_workspace_id, workspaces: [...]}`; each row has workspace_id, kind, name\|null, role, dataset_id (documents dataset only), is_default |
 | workspaces.use | — (per-call workspace_id) | PUT /workbench/session | workspaces use <id> | — (env `AGENTS_MEMORY_WORKSPACE_ID`) | Open, navbar workspace chip | writes the profile or the gateway session; body {workspace_id}; `Authorization: Bearer <personal key or session token>`; pinned keys 403 |
 | workbench.session.get | — | GET /workbench/session | — | — | (internal) | returns workspace_id, workspace_name, dataset_id, expires_at, language; 401 NO_SESSION |
 | workbench.language | — | PUT /workbench/language → 204 (POST alias) | `--lang` | — | language toggle | zh\|en |
