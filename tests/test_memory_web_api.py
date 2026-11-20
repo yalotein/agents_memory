@@ -143,6 +143,8 @@ def test_workbench_assets_do_not_allow_path_traversal():
     assert icon.status_code == 200
     assert icon.headers["content-type"].startswith("image/svg+xml")
     assert c.get("/workbench/secrets.env").status_code == 404
+    slash = c.get("/workbench/", follow_redirects=False)  # issue 2026-11-20 trailing slash
+    assert slash.status_code == 200 and slash.text == r.text
     guide = c.get("/workbench/guide.html")
     assert guide.status_code == 200
     assert 'id="guide-zh-team"' in guide.text and 'id="guide-en-team"' in guide.text

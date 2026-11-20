@@ -64,6 +64,8 @@ def create_assets_router() -> APIRouter:
 
     @router.api_route("/workbench/{asset:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def asset(asset: str):
+        if not asset:  # `/workbench/` is the page itself, so the gateway never redirects off-origin
+            return workbench()
         if asset not in WORKBENCH_ASSETS:
             raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
         return FileResponse(WEB / asset, headers=PRIVATE_HEADERS)
