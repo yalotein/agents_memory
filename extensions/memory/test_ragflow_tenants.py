@@ -259,6 +259,8 @@ def test_rotate_and_rekey(tenants, conn):
     assert tenants.token_for("u_r") == "ragflow-tok-2"
     assert tenants.fake.keys[tenant_email("u_r", SALT)] == ["ragflow-tok-2"]
     tenants.vault = TokenVault({"k2": b"n" * 32, "k1": b"k" * 32}, "k2")
+    # Committed tenants of a live QA database are sealed under another ring; hide them in this rolled-back transaction.
+    conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET token_sealed = NULL WHERE scope_id <> 'u_r'"))
     assert tenants.rekey() >= 1
     assert tenants.status_of("u_r").token_sealed.startswith("k2:") and tenants.token_for("u_r") == "ragflow-tok-2"
 

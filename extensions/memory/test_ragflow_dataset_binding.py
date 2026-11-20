@@ -9,12 +9,16 @@ from __future__ import annotations
 import threading
 import time
 
+import pytest
+
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.repo import MemoryRepo
 
-pytestmark = requires_db
+# Binding logic only: these team ids have no membership rows, so the rows are read and written as the
+# owner; the member's checked RLS context on the real index is test_rls_paths.py.
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]
 
 T = "team_" + "a" * 32
 C = "team_" + "c" * 32

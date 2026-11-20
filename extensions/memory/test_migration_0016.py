@@ -123,6 +123,8 @@ def test_down_refuses_with_tokens(migrate_conn, status, token):
 @requires_migrate_db
 def test_down_drops_when_clean(migrate_conn):
     _insert_tenant(migrate_conn, "u_gone", status="retired")
+    # A live QA database holds active tenants; retire them inside this rolled-back transaction.
+    migrate_conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET token_sealed = NULL, status = 'retired'"))
     migrate_conn.exec_driver_sql(DOWN)
     assert _table_count(migrate_conn) == 0
     assert migrate_conn.execute(sa.text(
