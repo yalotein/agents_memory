@@ -1,0 +1,94 @@
+import json
+import os
+import socket
+import stat
+
+import pytest
+
+from scripts.acceptance import kit, main, stack
+
+
+def test_budget_hard_calls_soft_tokens_and_missing_usage():
+    b = kit.Budget(max_model_calls=4, max_tokens=10_000)
+    assert b.reserve(calls=4) is True
+    b.charge({"model_calls": 3, "prompt_tokens": 5_000, "completion_tokens": 900}, held=4, missing_tokens=0)
+    assert b.used == {"model_calls": 3, "tokens": 5_900}
+    assert b.reserve(calls=4) is False and b.reserve(calls=1) is True
+    b.charge({"model_calls": 1}, held=1, missing_tokens=4_200)          # timeout: no token fields
+    assert b.used["tokens"] == 10_100 and b.exhausted
+
+def test_envelope_problems_require_contract_shape():
+    good = {"error": {"code": "WORKSPACE_NOT_AVAILABLE", "message": "x", "message_zh": "此凭据无法访问该空间。",
+                      "request_id": "r1", "details": {}}}
+    assert kit.envelope_problems(404, good, code="WORKSPACE_NOT_AVAILABLE", status_expected=404) == []
+    assert kit.envelope_problems(200, {"status": "failed"}, code="PEER_CALL_FAILED", status_expected=502) != []
+
+def test_redaction_flags_shapes_and_runtime_secrets_not_urls(tmp_path):
+    p = tmp_path / "e.json"
+    p.write_text(json.dumps({"a": "sk_am_0123456789abcdef", "b": "Bearer eyJhbGciOiJI.e30.sig",
+                             "c": "cookie-v4lue-123", "s": "ams_0123456789abcdefghijKL", "t": "amt_0123456789abcdefghijKL", "u": "http://127.0.0.1:9380", "m": "qwen-plus-latest"}))
+    hits = kit.redaction_hits(p, secret_values=["cookie-v4lue-123"])
+    assert {h["kind"] for h in hits} == {"am_key", "bearer", "jwt", "am_session", "am_link_token", "secret_value"}
+    assert "cookie-v4lue-123" not in json.dumps(hits)
+
+def test_secret_values_only_from_secret_named_vars():
+    env = {"RAGFLOW_BASE_URL": "http://127.0.0.1:9380", "DASHSCOPE_API_KEY": "abcdefgh123",
+           "AM_ACCEPT_LLM_MODEL": "qwen-plus", "AGENTS_MEMORY_MIGRATE_DSN": "postgresql://o:p@127.0.0.1/qa"}
+    assert kit.secret_values_from(env) == {"abcdefgh123", "postgresql://o:p@127.0.0.1/qa"}
+
+def test_child_env_is_allowlisted():
+    base = {"AGENTS_MEMORY_DSN": "d", "OPENAI_API_KEY": "k", "RAGFLOW_API_KEY": "r", "A2A_WEB_KEY": "w",
+            "AGENTS_MEMORY_MIGRATE_DSN": "o", "PATH": "/bin"}
+    stdio = stack.child_env("stdio", {}, base=base)
+    assert "OPENAI_API_KEY" not in stdio and "AGENTS_MEMORY_MIGRATE_DSN" not in stdio
+    assert "OPENAI_API_KEY" in stack.child_env("platform", {}, base=base, llm=True)
+    assert set(stack.child_env("fleet", {}, base=base)) <= {"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY",
+                                                           "A2A_WEB_KEY", "A2A_FLEET_PG_PASSWORD", "PATH", "HOME", "LANG"}
+
+def test_dry_run_lists_eight_scenarios_without_network(monkeypatch):
+    def boom(*a, **k): raise AssertionError("network used")
+    monkeypatch.setattr(socket.socket, "connect", boom)
+    out = main.plan(["--dry-run"], env={})
+    assert [s["name"] for s in out["scenarios"]] == list(main.SCENARIOS) and out["writes"] is False
+    assert out["worst_case"]["model_calls"] <= 20 and out["worst_case"]["tokens"] <= 80_000
+    assert out["worst_case"]["documents"] <= 3 and out["worst_case"]["emails"] <= 1
+
+def test_exit_codes():
+    ok = {"personas": {"status": "pass"}}
+    assert main.exit_code(ok, require_all=False, residue={"memories": 0}, redaction=[], budget_exhausted=False) == 0
+    assert main.exit_code(ok, require_all=False, residue={"memories": 1}, redaction=[], budget_exhausted=False) == 1
+    assert main.exit_code({"login": {"status": "not_configured"}}, require_all=True, residue={},
+                          redaction=[], budget_exhausted=False) == 2
+    assert main.exit_code(ok, require_all=False, residue={}, redaction=[], budget_exhausted=True) == 1
+
+def test_preflight_problems_name_each_gap():
+    probs = stack.preflight_problems(applied={"0001_initial.sql"}, files={"0001_initial.sql", "0015_gateway_sessions.sql"},
+                                     projections={"moved": 2, "deleted_stale": 0, "failures": 0},
+                                     ragflow={"ping": "pong", "datasets_code": 0, "embedding": ""},
+                                     env={"A2A_AGENT_LLM": "1", "AGENTS_MEMORY_DSN": "postgresql://a:b@127.0.0.1/am_qa"})
+    assert len(probs) == 5 and all("=" not in p for p in probs)   # migrations, projections, migrate DSN, embedding, A2A_AGENT_LLM
+
+def test_evidence_modes_and_latest_symlink(tmp_path):
+    ctx = kit.Ctx.new(evidence_dir=tmp_path, budget=kit.Budget(1, 1))
+    path = kit.write_evidence(ctx, residue={"memories": 0}, scenarios={})
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600 and stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert os.readlink(tmp_path / "latest") == path.parent.name
+
+def test_registry_is_write_ahead_and_refuses_foreign(tmp_path):
+    reg = kit.Registry.open(tmp_path, nonce="0123456789ab")
+    reg.add_user("acc.0123456789ab.owner")
+    for bad in ("alice", "acc.0123456789ab.admin", "acc.ffffffffffff.owner"):
+        with pytest.raises(kit.ForeignTenant):
+            reg.add_user(bad)
+    assert kit.Registry.open(tmp_path, nonce="0123456789ab").tenants() == ["acc.0123456789ab.owner"]
+    assert stat.S_IMODE((tmp_path / "registry.json").stat().st_mode) == 0o600
+
+@pytest.mark.parametrize("dsn,ok", [("postgresql://u:p@127.0.0.1:5432/am_qa", True),
+                                    ("postgresql://u:p@db.internal:5432/am_qa", False),
+                                    ("postgresql://u:p@localhost:5432/agents_memory", False)])
+def test_qa_guard(dsn, ok):
+    if ok:
+        kit.assert_loopback_qa(dsn, "X")
+    else:
+        with pytest.raises(RuntimeError):
+            kit.assert_loopback_qa(dsn, "X")

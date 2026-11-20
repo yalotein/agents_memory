@@ -1,0 +1,224 @@
+"""Acceptance-suite stack: secrets, read-only preflight, allowlisted child envs, booted processes.
+
+Every child process gets an explicit environment from :func:`child_env`; nothing from
+``secrets.env`` is exported into the operator's shell.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Literal
+
+import httpx
+
+from scripts.acceptance.kit import ROOT, Ctx, assert_loopback_qa
+
+ALWAYS = frozenset({"PATH", "HOME", "LANG"})
+CHILD_KINDS: dict[str, frozenset[str]] = {
+    "platform": frozenset({"AGENTS_MEMORY_DSN", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY",
+                           "AGENTS_MEMORY_AGENT_MODE", "AGENTS_MEMORY_AGENT_DEADLINE_S",
+                           "A2A_WEB_PEERS_JSON", "A2A_WEB_CALLER_ID", "AGENT_PORT", "AGENT_HOST"}),
+    "gateway": frozenset({"AGENTS_MEMORY_DSN", "AM_PLATFORM_URL", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY",
+                          "AM_RAGFLOW_WEB_DIST", "AM_COOKIE_SECURE"}),
+    "stdio": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
+    "cli": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_ORCHESTRATOR_URL",
+                      "AM_PROFILE", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
+    "skill": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
+    # Docker client knobs (not secrets) let the old host Compose build through a shim.
+    "fleet": frozenset({"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY",
+                        "A2A_FLEET_PG_PASSWORD", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_BUILDKIT",
+                        "COMPOSE_BAKE"}),
+}
+LLM_PREFIXES = ("OPENAI_", "RAGFLOW_LLM_", "DASHSCOPE_")
+LLM_NAMES = frozenset({"AGENTS_MEMORY_RECALL_MODEL"})
+READY_TIMEOUT_S = 30
+
+
+def read_secrets(path: Path) -> dict[str, str]:
+    """``KEY=value`` pairs of ``secrets.env`` (empty when the file is absent)."""
+    from scripts.platform_deploy import parse_env
+
+    return parse_env(path.read_text()) if path.is_file() else {}
+
+
+def _is_llm(name: str) -> bool:
+    return name in LLM_NAMES or name.startswith(LLM_PREFIXES)
+
+
+def child_env(kind: str, overrides: Mapping[str, str], *, base: Mapping[str, str],
+              llm: bool = False) -> dict[str, str]:
+    """The allowlisted environment for one child kind; LLM names pass only with ``llm=True``."""
+    allowed = CHILD_KINDS[kind] | ALWAYS
+    env = {k: v for k, v in base.items() if v and (k in allowed or (llm and _is_llm(k)))}
+    env.update(overrides)
+    return env
+
+
+def preflight_problems(*, applied: set[str], files: set[str], projections: Mapping[str, int],
+                       ragflow: Mapping[str, Any], env: Mapping[str, str]) -> list[str]:
+    """One line per gap between the stack and a runnable suite; never includes a value."""
+    problems = []
+    if applied != files:
+        problems.append(f"applied migrations differ from the shipped set (missing {len(files - applied)},"
+                        f" unexpected {len(applied - files)})")
+    over = [k for k in ("moved", "deleted_stale", "failures") if projections.get(k, 0) > 0]
+    if over:
+        problems.append("move_projections --json reports pending work: " + ", ".join(over))
+    for name in ("AGENTS_MEMORY_MIGRATE_DSN", "AGENTS_MEMORY_DSN"):
+        if not env.get(name):
+            problems.append(f"{name} is unset")
+            continue
+        try:
+            assert_loopback_qa(env[name], name)
+        except RuntimeError as exc:
+            problems.append(str(exc))
+    if ragflow.get("ping") != "pong":
+        problems.append("RAGFlow /system/ping did not answer pong")
+    if ragflow.get("datasets_code") != 0:
+        problems.append("RAGFlow GET /datasets?page_size 1 did not return code 0")
+    if not ragflow.get("embedding"):
+        problems.append("RAGFlow /models/default has no embedding model")
+    if (env.get("A2A_AGENT_LLM") or "0") != "0":
+        problems.append("A2A_AGENT_LLM is set and not 0")
+    return problems
+
+
+def _applied(env: Mapping[str, str]) -> set[str] | None:
+    from extensions.memory import db
+
+    dsn = env.get("AGENTS_MEMORY_DSN", "")
+    try:
+        assert_loopback_qa(dsn, "AGENTS_MEMORY_DSN")
+        engine = db.create_engine(dsn)
+        try:
+            with engine.connect() as conn:
+                rows = conn.exec_driver_sql("SELECT filename FROM agents_memory.schema_migrations")
+                return {r[0] for r in rows}
+        finally:
+            engine.dispose()
+    except Exception:  # reported as one problem line, no detail can leak a DSN
+        return None
+
+
+def _projections(env: Mapping[str, str]) -> dict[str, int] | None:
+    try:
+        proc = subprocess.run([sys.executable, "-m", "extensions.memory.move_projections", "--json"],
+                              cwd=ROOT, env=child_env("stdio", {}, base=env), capture_output=True,
+                              text=True, timeout=120, check=False)
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+    except (subprocess.TimeoutExpired, IndexError, ValueError):
+        return None
+
+
+def _ragflow(env: Mapping[str, str]) -> dict[str, Any]:
+    base = env.get("RAGFLOW_BASE_URL", "").rstrip("/")
+    auth = {"Authorization": f"Bearer {env.get('RAGFLOW_API_KEY', '')}"}
+    facts: dict[str, Any] = {"ping": None, "datasets_code": None, "embedding": ""}
+    try:
+        facts["ping"] = httpx.get(f"{base}/api/v1/system/ping", timeout=10).text.strip()
+        body = httpx.get(f"{base}/api/v1/datasets", params={"page_size": 1}, headers=auth, timeout=10).json()
+        facts["datasets_code"] = body.get("code")
+        models = httpx.get(f"{base}/api/v1/models/default", headers=auth, timeout=10).json()
+        rows = ((models.get("data") or {}).get("models") or []) if isinstance(models, dict) else []
+        facts["embedding"] = next((m.get("model_name") or "" for m in rows
+                                   if m.get("model_type") == "embedding"), "")
+    except (httpx.HTTPError, ValueError, AttributeError):
+        pass
+    return facts
+
+
+def preflight(env: Mapping[str, str]) -> dict:
+    """Read-only checks of the database, projections, RAGFlow and deploy prerequisites."""
+    from extensions.memory.migrate import _discover
+    from scripts.platform_deploy import check_prerequisites
+
+    problems: list[str] = []
+    files = {r.name for r in _discover()}
+    applied = _applied(env)
+    if applied is None:
+        problems.append("schema_migrations is not readable through AGENTS_MEMORY_DSN")
+        applied = files
+    projections = _projections(env)
+    if projections is None:
+        problems.append("move_projections --json did not report a summary")
+        projections = {}
+    problems += preflight_problems(applied=applied, files=files, projections=projections,
+                                   ragflow=_ragflow(env), env=env)
+    errors, _warnings = check_prerequisites(ROOT, env, None, native=True)
+    problems += [f"prerequisite: {e}" for e in errors]
+    return {"ok": not problems, "problems": problems}
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def _boot(ctx: Ctx, name: str, argv: list[str], env: dict[str, str], port: int,
+          health: str) -> tuple[subprocess.Popen, str]:
+    url = f"http://127.0.0.1:{port}"
+    log = ctx.run_dir / f"{name}-{port}.log"
+    log.touch(mode=0o600)
+    with log.open("ab") as out:
+        proc = subprocess.Popen(argv, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT)
+    deadline = time.monotonic() + READY_TIMEOUT_S
+    while time.monotonic() < deadline and proc.poll() is None:
+        try:
+            if httpx.get(url + health, timeout=2).status_code == 200:
+                return proc, url
+        except httpx.HTTPError:
+            pass
+        time.sleep(0.25)
+    stop(proc)
+    raise RuntimeError(f"{name} on port {port} did not answer {health} (see {log.name})")
+
+
+def boot_platform(ctx: Ctx, env: Mapping[str, str], *, llm: bool = False) -> tuple[subprocess.Popen, str]:
+    """Start the platform on a free loopback port; waits up to 30 s for /ready."""
+    port = free_port()
+    child = child_env("platform", {"AGENT_PORT": str(port), "AGENT_HOST": "127.0.0.1"}, base=env, llm=llm)
+    return _boot(ctx, "platform", [sys.executable, "-m", "extensions.custom_services.langchain_agent"],
+                 child, port, "/ready")
+
+
+def boot_gateway(ctx: Ctx, platform_url: str, env: Mapping[str, str]) -> tuple[subprocess.Popen, str]:
+    """Start the gateway on a free loopback port in front of ``platform_url``; waits for /healthz."""
+    port = free_port()
+    argv = [sys.executable, "-m", "uvicorn", "extensions.custom_services.langchain_agent.web_gateway_app:app",
+            "--host", "127.0.0.1", "--port", str(port)]
+    return _boot(ctx, "gateway", argv, child_env("gateway", {"AM_PLATFORM_URL": platform_url}, base=env),
+                 port, "/healthz")
+
+
+def stop(proc: subprocess.Popen) -> None:
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def fleet(action: Literal["up", "down"], env: Mapping[str, str]) -> bool:
+    """Bring the A2A test fleet up (refused while any ``test_*`` container exists) or down."""
+    compose = ["docker", "compose", "--env-file", str(ROOT / "secrets.env"), "-f",
+               str(ROOT / "docker-compose.test.yml")]
+    child = child_env("fleet", {}, base=env)
+    if action == "up":
+        names = subprocess.run(["docker", "ps", "-a", "--format", "{{.Names}}"], env=child,
+                               capture_output=True, text=True, check=False)
+        if names.returncode != 0 or any(re.match(r"test_", n) for n in names.stdout.split()):
+            return False
+        argv = [*compose, "up", "-d", "--build"]
+    else:
+        argv = [*compose, "down", "-v"]
+    return subprocess.run(argv, cwd=ROOT, env=child, capture_output=True, check=False).returncode == 0

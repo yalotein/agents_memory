@@ -252,3 +252,6 @@ ragflow/web/.npm/
 ragflow/web/.yarn/
 ragflow/web/dist/
 docs/review/*-ui-rescue/*.png
+
+# Acceptance suite evidence (private, per run)
+.acceptance/
