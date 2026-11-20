@@ -84,3 +84,11 @@ def test_known_exceptions_are_ci_harnesses_under_their_ceiling():
 
 def test_modularity_record_is_resolved():
     assert "## Status: RESOLVED" in MODULARITY_ISSUE.read_text(encoding="utf-8")
+
+
+def test_test_named_files_hold_tests():
+    """A ``*_test.py`` name skips the size guard, so it must hold pytest tests (not a manual client)."""
+    for path in product_files():
+        if path.name.endswith("_test.py"):
+            assert "def test_" in path.read_text(encoding="utf-8"), path.relative_to(ROOT)
+    assert not _is_test_file(ROOT / "scripts/interactive_client.py")

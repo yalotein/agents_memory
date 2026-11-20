@@ -24,6 +24,7 @@ from sqlalchemy.engine import make_url
 
 ROOT = Path(__file__).resolve().parents[2]
 PERSONA_RE = re.compile(r"^acc\.[0-9a-f]{12}\.(owner|member|removed|outsider)$")
+TEAM_RE = re.compile(r"^team_[0-9a-f]{32}$")  # never a personal tenant, so a missing team row sweeps nothing foreign
 SECRET_NAME_RE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|DSN")
 REDACTION_PATTERNS = {
     "am_key": re.compile(r"sk_am_[A-Za-z0-9_-]{16,}"),
@@ -118,6 +119,8 @@ class Registry:
         self._add("users", user_id)
 
     def add_team(self, team_id: str) -> None:
+        if not TEAM_RE.match(team_id):
+            raise ForeignTenant("team id is not a team tenant")
         self._add("teams", team_id)
 
     def add_document(self, dataset_id: str, document_id: str) -> None:

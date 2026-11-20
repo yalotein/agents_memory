@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from extensions.memory._repo_test_support import requires_db
@@ -26,6 +28,27 @@ def test_team_with_foreign_member_is_refused(qa_engine, tmp_path, seed_team):
     with pytest.raises(kit.ForeignTenant):
         cleanup.sweep(qa_engine, reg, index=None)
     assert cleanup.residue(qa_engine, reg)["memberships"] == 2       # nothing deleted
+
+
+@requires_db
+def test_non_team_id_in_registry_is_refused_before_any_delete(qa_engine, tmp_path):
+    from extensions.memory import keymint
+    with pytest.raises(kit.ForeignTenant):
+        kit.Registry.open(tmp_path, nonce="0123456789ab").add_team("p8-review-victim")
+    # A hand-edited registry.json (the --resume path) must not turn a personal tenant into a "team".
+    (tmp_path / "registry.json").write_text(json.dumps({"nonce": "0123456789ab", "users": [],
+        "teams": ["p8-review-victim"], "documents": [], "content_ids": []}))
+    with qa_engine.begin() as c:
+        keymint.mint_key(c, sub="p8-review-victim", tenant="p8-review-victim", user="p8-review-victim")
+    try:
+        with pytest.raises(kit.ForeignTenant):
+            cleanup.sweep(qa_engine, kit.Registry.open(tmp_path, nonce="0123456789ab"), index=None)
+        with qa_engine.connect() as c:
+            assert c.exec_driver_sql("SELECT count(*) FROM agents_memory.api_keys"
+                                     " WHERE tenant='p8-review-victim'").scalar() == 1
+    finally:
+        with qa_engine.begin() as c:
+            c.exec_driver_sql("DELETE FROM agents_memory.api_keys WHERE tenant='p8-review-victim'")
 
 
 @requires_db

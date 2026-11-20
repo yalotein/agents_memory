@@ -30,7 +30,7 @@ agents_memory/
 │   └── testing/              demo_agent/ (FastAPI reference A2A agent), a2a_skills_contract.py, test fleet
 │
 ├── scripts/                  ✅ ops: start_all/stop_all, gen_secrets.sh + secrets.sh, seed_demo_data.py,
-│                                chat_with_agent.py, interactive_test.py, ci/, security/
+│                                chat_with_agent.py, interactive_client.py, ci/, security/
 ├── tests/                    ✅ unit + contract suites (incl. tests/extensions, tests/security)
 │   └── _support/             import-path helpers on the pytest `pythonpath` (ragflow_qa_support.py)
 ├── config/test_agents.yaml   ✅ A2A agent registry + ACL for the test env

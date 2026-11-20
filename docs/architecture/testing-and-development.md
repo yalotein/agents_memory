@@ -169,12 +169,12 @@ Exercises the A2A channel in isolation (no RAG, in-memory agent memory). Fully r
 
 ```bash
 docker compose -f docker-compose.test.yml up -d --build   # alpha:8010 beta:8011 gamma:8012 + pg/redis/postgrest
-python scripts/interactive_test.py                         # REPL: /agents /skills /switch /trace /save /load
+python scripts/interactive_client.py                       # REPL: /agents /skills /switch /trace /save /load
 python tests/test_real_a2a.py                              # scripted 7-test suite, writes JSON+MD reports
 docker compose -f docker-compose.test.yml down -v
 ```
 
-In `interactive_test.py`, a plain message goes to the current agent's `/chat`; mentioning another
+In `interactive_client.py`, a plain message goes to the current agent's `/chat`; mentioning another
 agent's name fires a direct A2A `ask_opinion`. See [`multi-agent-a2a.md`](multi-agent-a2a.md).
 
 ## Web UI — the vendored RAGFlow front end (dev server, :9222)
@@ -217,7 +217,7 @@ provisioned but never written to. `Dockerfile` is `python:3.11-slim`, `EXPOSE 80
 | `scripts/start_all.sh` / `stop_all.sh` | bring up / tear down the single-agent path |
 | `scripts/provision_postgres.py` | database, role and schema provisioning on any Postgres 13+ (`am_migrate` DDL + `am_app` runtime roles, `agents_memory` schema), idempotent — once per environment, before `python -m extensions.memory.migrate`. Wraps `python -m extensions.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
 | `scripts/chat_with_agent.py` | CLI to the real agent's `POST /agent` (`AGENTS_MEMORY_API_KEY` bearer) |
-| `scripts/interactive_test.py` | REPL driving the 3 demo agents |
+| `scripts/interactive_client.py` | REPL driving the 3 demo agents |
 | `scripts/acceptance/run.sh` | the live acceptance suite, the release oracle — see [Release oracle](#release-oracle-the-live-acceptance-suite) |
 
 ## Existing plan docs (`docs/plans/`)

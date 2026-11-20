@@ -21,7 +21,14 @@ from typing import Any
 import sqlalchemy as sa
 
 from extensions.memory.retention import _CLAIM_CONTENT_ORPHAN_SWEEP
-from scripts.acceptance.kit import PERSONA_RE, ROOT, ForeignTenant, Registry, assert_loopback_qa
+from scripts.acceptance.kit import (
+    PERSONA_RE,
+    ROOT,
+    TEAM_RE,
+    ForeignTenant,
+    Registry,
+    assert_loopback_qa,
+)
 
 S = "agents_memory"
 # Table -> rows of one scope; "{s}" becomes ":s" (sweep) or "ANY(:ids)" (residue).
@@ -100,6 +107,8 @@ def _personas(registry: Registry) -> set[str]:
     users = set(registry.tenants())
     if any(not PERSONA_RE.match(u) for u in users) or len({u.split(".")[1] for u in users}) > 1:
         raise ForeignTenant("registry lists a user that is not a persona of one run")
+    if any(not TEAM_RE.match(t) for t in registry.teams()):  # registry.json is re-read from disk on --resume
+        raise ForeignTenant("registry lists a team id that is not a team tenant")
     return users
 
 
