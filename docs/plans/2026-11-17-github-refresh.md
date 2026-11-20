@@ -385,6 +385,52 @@ below; only the owner ticks the boxes (owner decisions 4, 18, 23).
 
 After the ticks, the owner creates the annotated tag `v0.3.0` on that commit and pushes it.
 
+Dev-worker run (2026-11-21, P13-4, on `8581241`, the release commit; log path shortened):
+`result: FAIL`, so the boxes above stay open and the exit run must repeat both checks on the
+commit to be tagged. The same summary came from the gate's throwaway Postgres and from QA slot 2.
+
+```text
+== gate_local summary ==
+commit: 8581241153e5e92bdb30089bcd1dd14fd5870a6f dirty=no
+mode: full
+ruff: PASS
+secrets: FAIL tests/test_secrets_derivation.py:183 <A2A default-key finding, redacted>
+collect: PASS
+unit: FAIL 4 failed, 999 passed, 1165 skipped, 41 deselected, 17 warnings in 36.11s
+memory-gates: FAIL 103 failed, 961 passed, 18 warnings, 33 errors in 101.74s (0:01:41)
+platform-db: FAIL 71 failed, 902 passed, 19 skipped, 41 deselected, 17 warnings, 60 errors in 140.22s (0:02:20)
+e2e: FAIL 11 failed, 3 passed, 19 skipped, 2176 deselected, 17 warnings in 4.13s
+js: PASS 14 files
+image: PASS
+result: FAIL
+logs: $TMPDIR/gate_local.8581241153e5
+== end gate_local summary ==
+```
+
+Why it failed (all in code that predates P13-4; P13-4 changed only docs, `pyproject.toml` and
+`uv.lock`):
+
+- `secrets`: a test literal in `tests/test_secrets_derivation.py` (added in `45ca26f`) matches
+  the scanner's A2A default-key pattern.
+- `unit`: `tests/test_memory_skill_selftest.py` (3 tests, the selftest exits 2 after the P13-1
+  and P13-2 surface changes) and `tests/test_vendored_ragflow.py::test_every_vendored_change_is_ledgered`
+  (the `ragflow/UPSTREAM.md` line added in P13-3 names `how_to_start.md` without its
+  `ragflow/` path).
+- `memory-gates`, `platform-db`, `e2e`: DB tests that seed through the application role without
+  a workspace context fail under RLS (`new row violates row-level security policy`, or the
+  checked context's `NOT_FOUND`), for example
+  `extensions/memory/test_ragflow_tenants.py::test_legacy_bound_scope_parks_ready`. The same
+  file fails the same way at `1c9a8d8` (P12-8).
+
+Acceptance: `run.sh --fleet up --require all` stopped at the preflight
+(`ACCEPTANCE FAIL preflight problems=2`: `move_projections --json` and
+`ragflow_tenants_cli status --json` gave no summary). The preflight runs both CLIs with the
+`stdio` child allowlist in `scripts/acceptance/stack.py`, which lacks
+`AGENTS_MEMORY_MIGRATE_DSN`; since `dd51994` these maintenance commands need the owner DSN and
+exit 1 without it. Run directly with that DSN on QA slot 2, `ragflow_tenants_cli status --json`
+reports `migrating 0`, `failed 0` and `legacy 40` (the slot holds test residue, not a
+deployment). No acceptance run id exists yet; `docker ps -a` shows 0 `test_*` containers.
+
 ## Execution log
 
 - 2026-11-17: Scanned repository status, remotes, tracked/untracked inventory, top-level docs,

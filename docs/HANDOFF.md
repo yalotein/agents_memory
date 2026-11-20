@@ -37,8 +37,11 @@ operator steps: [upgrading to 0.3.0](usage/upgrading-to-0.3.md).
   is the gate ([how it works](architecture/testing-and-development.md#local-gate)), and every
   tag also needs two consecutive passes of `bash scripts/acceptance/run.sh --fleet up --require
   all` with residue 0 ([how](usage/acceptance.md)). The 0.3.0 gate summary and both acceptance
-  run ids are in the `### 0.3.0` block of the
-  [release gate record](plans/2026-11-17-github-refresh.md#030).
+  run ids go into the `### 0.3.0` block of the
+  [release gate record](plans/2026-11-17-github-refresh.md#030). The first gate run on the
+  release commit failed on pre-P13-4 defects listed there (secret-scan literal, Skill selftest,
+  vendored ledger path, DB tests under RLS, acceptance preflight without the owner DSN); the
+  release exit fixes them and repeats the gate and both acceptance passes before the tag.
 - **Owner actions that remain:**
   - Tick the `### 0.1.2` to `### 0.3.0` blocks of the
     [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record), create the
