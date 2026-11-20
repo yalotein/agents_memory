@@ -62,6 +62,15 @@ services:
       # it contains server-side peer credentials and is never returned to UI.
       A2A_WEB_PEERS_JSON: ${AM_A2A_WEB_PEERS_JSON:-}
       A2A_WEB_CALLER_ID: ${AM_A2A_WEB_CALLER_ID:-agent_web}
+      # Mail for invites, password reset and magic links (secrets.env.example section 6).
+      MAIL_BACKEND: ${MAIL_BACKEND:-none}
+      MAIL_FROM: ${MAIL_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      AM_PUBLIC_URL: ${AM_PUBLIC_URL:-http://127.0.0.1:18081}
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:

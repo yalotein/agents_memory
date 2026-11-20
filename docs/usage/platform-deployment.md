@@ -52,7 +52,10 @@ acceptance; remote access requires an explicitly configured private ingress
 
 Identity is native: accounts, `ams_` session tokens and `sk_am_` access keys
 all live in the `agents_memory` schema, so sign-in needs no extra service or
-setting. Emailed links need the mail settings in [accounts.md](accounts.md).
+setting. Emailed links need the mail settings in [accounts.md](accounts.md);
+the compose file passes them to the `platform` service only, and every
+variable the compose files read is listed in `secrets.env.example` (section 6
+for mail, section 2 for the platform deployment).
 
 `init` preserves existing `secrets.env` contents and appends only missing
 `AM_POSTGRES_PASSWORD`, `AM_APP_PASSWORD` and `AM_MIGRATE_PASSWORD`. Values

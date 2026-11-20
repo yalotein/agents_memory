@@ -1,0 +1,51 @@
+"""Every ${NAME} the compose files read is documented in secrets.env.example."""
+
+import re
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPOSE_FILES = (
+    "docker-compose.platform.yml",
+    "docker-compose.platform.ragflow.yml",
+    "docker-compose.test.yml",
+)
+MAIL_VARS = ("MAIL_BACKEND", "MAIL_FROM", "RESEND_API_KEY", "SMTP_HOST", "SMTP_PORT",
+             "SMTP_USERNAME", "SMTP_PASSWORD", "AM_PUBLIC_URL")
+
+
+def compose_variables(root: Path) -> set[str]:
+    names: set[str] = set()
+    for name in COMPOSE_FILES:
+        names.update(re.findall(r"\$\{([A-Z0-9_]+)", (root / name).read_text()))
+    return names
+
+
+def _service_env(service: str) -> dict:
+    compose = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())
+    return compose["services"][service].get("environment") or {}
+
+
+def _section(path: Path, number: int) -> str:
+    match = re.search(rf"^### {number}\. .*?(?=^### |\Z)", path.read_text(), re.MULTILINE | re.DOTALL)
+    assert match, f"section {number} missing from {path.name}"
+    return match.group(0)
+
+
+def test_every_compose_variable_is_documented_in_secrets_example():
+    example = (ROOT / "secrets.env.example").read_text()
+    missing = {n for n in compose_variables(ROOT)
+               if not re.search(rf"^#?\s*{n}=", example, re.MULTILINE)}
+    assert missing == set()
+
+
+def test_service_key_is_blank_in_the_example():
+    assert re.search(r"^RAGFLOW_API_KEY=$", (ROOT / "secrets.env.example").read_text(), re.MULTILINE)
+
+
+def test_mail_vars_reach_platform_only_and_are_in_section_6():
+    platform, gateway = _service_env("platform"), _service_env("gateway")
+    section6 = _section(ROOT / "secrets.env.example", 6)
+    assert [n for n in MAIL_VARS if n not in platform or n in gateway] == []
+    assert [n for n in MAIL_VARS if not re.search(rf"^#?\s*{n}=", section6, re.MULTILINE)] == []
