@@ -11,6 +11,7 @@ Tests for the memory wedge, extensions, and security checks.
 | [test_strict_live_gate.py](test_strict_live_gate.py) | Zero-exit SKIP and incomplete executions cannot pass a release gate |
 | [_support/](_support/) | Import-path helpers shared by tests; on the pytest `pythonpath` |
 | [test_repository_layout.py](test_repository_layout.py) | Folder hygiene and the 500-line product-file guard |
+| [test_docs_cli_examples.py](test_docs_cli_examples.py) | Every documented `am` command parses and every tool name in the docs is a registry name (old names only as deprecated aliases) |
 | [extensions/](extensions/) | Folder |
 | [security/](security/) | Folder |
 | [test_auth_app.py](test_auth_app.py) | File |

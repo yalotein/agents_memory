@@ -1,6 +1,7 @@
 """HTTP RPC and CLI surface parity with the verb registry (no database needed)."""
 
 import argparse
+import os
 import re
 import shlex
 from pathlib import Path
@@ -20,6 +21,7 @@ from extensions.memory.verbs import TOOL_ORDER, VERBS, arg_specs
 from extensions.memory.web_api import create_tools_router
 
 ROOT = Path(__file__).parents[1]
+PARITY_DOC = ROOT / "docs/architecture/tool-surface-parity.md"
 VALID = {"Authorization": "Bearer valid-key"}
 BAD = {"Authorization": "Bearer not-a-key"}
 
@@ -119,3 +121,38 @@ def test_docs_am_lines_parse():
             build_parser().parse_args(rewrite_legacy(shlex.split(line)[1:])[0])   # raises SystemExit on drift
         except SystemExit as exc:
             assert exc.code == 0, f"{path.name}: {line}"   # --help exits 0
+
+
+# --- Generated docs (P7-2) --------------------------------------------------
+
+def render_parity_matrix() -> str:
+    """The per-tool parity table, one row per MCP verb in registry order."""
+    rows = ["| Canonical id | MCP tool | Skill verb | CLI | HTTP | Destructive | Deprecated names (removed in 0.3.0) |",
+            "|---|---|---|---|---|---|---|"]
+    for v in VERBS:
+        if not v.mcp:
+            continue
+        http = f"`POST /am/v1/tools/{v.mcp}`" if v.http_rpc else "—"
+        old = ", ".join(f"`{a}`" for a in v.aliases) or "—"
+        rows.append(f"| {v.id} | `{v.mcp}` | `{v.skill}` | `am {v.cli_path}` | {http} | "
+                    f"{'yes' if v.destructive else ''} | {old} |")
+    return "\n".join(rows)
+
+
+def _write_block(text: str) -> None:
+    """Rewrite only the text between the parity markers."""
+    head, rest = PARITY_DOC.read_text().split("<!-- parity:begin -->")
+    tail = rest.split("<!-- parity:end -->")[1]
+    PARITY_DOC.write_text(f"{head}<!-- parity:begin -->\n{text}\n<!-- parity:end -->{tail}")
+
+
+def test_tool_surface_parity_doc_matches_generated_matrix():
+    doc = PARITY_DOC.read_text()
+    block = doc.split("<!-- parity:begin -->")[1].split("<!-- parity:end -->")[0].strip()
+    expected = render_parity_matrix()
+    if os.environ.get("AM_WRITE_PARITY_DOC"):
+        _write_block(expected)
+        block = expected
+    assert block == expected
+    assert "| memory.recall | `recall_memory` | `recall-memory` | `am memory recall` |" in expected
+    assert len(expected.splitlines()) == 2 + sum(1 for v in VERBS if v.mcp)

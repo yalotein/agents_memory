@@ -6,7 +6,7 @@
 > should align across Workbench, MCP, and Skill; legacy differences remain documented and are not
 > automatically being retrofitted. The Workbench has a workspace chooser, a team member list and team creation. It has no tool console; task screens arrive in 0.2.0.
 
-> Counts and parity statements below describe the September 2026 snapshot only; current tool and Skill coverage is maintained in [`tool-surface-parity.md`](tool-surface-parity.md).
+> Current per-tool parity is the generated block in [tool-surface-parity.md](tool-surface-parity.md#parity).
 
 **Question:** for *personal* memory, are API / MCP / CLI / Skill all usable across
 scenarios, and are their functions matched consistently?
@@ -196,7 +196,7 @@ remain as deprecated aliases for 0.2.x. Design notes:
   not a wire feature** — the CLI picks the configured key whose tenant matches
   and sends an ordinary request; nothing on the wire carries a team parameter.
 - HTTP team semantics (2026-09-28, superseded 2026-09-29): the original v1
-  posture — front door rejects shared-scope identities, one HTTP team
+  posture — no shared-scope identity at the front door, one HTTP team
   touchpoint (`POST /provision-key?team=`) — was superseded by followups M2/M3:
   the six `/teams*` self-serve routes accept personal principals only (team
   keys 403), and `/agent` ADMITS team keys via `require_agent_principal` while

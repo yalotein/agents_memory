@@ -81,7 +81,7 @@ file self-skips (3 skipped) and the rest of the suite still passes — that is t
 - `RAGFLOW_API_KEY` is minted from the running RAGFlow as above and may be stored in the
   git-ignored `secrets.env` (its `secrets.env.example` line is blank); never commit it.
 - `RagflowIndex` speaks the plain httpx REST path; the repo venv ships no `ragflow_sdk`.
-- The platform seam check (`search_corpus` returning real `ragflow_corpus` results) is
+- The platform seam check (`search_documents` returning real `ragflow_corpus` results) is
   exercised the same way as `extensions/memory/test_server.py` does it — a rolled-back
   `agents_memory` transaction, a minted `sk_am_` key, and `build_server()` — with
   `RAGFLOW_API_KEY` set and a seeded `dataset_id`.
@@ -98,7 +98,7 @@ gate.
 | Gate | Proves |
 |------|--------|
 | `scripts/ci/gate_team_shared_reads.py` (M2) | Two-member shared reads: B recalls A's team investigation/provenance/memory under B's own team key; personal scope invisible from team scope (scoped + cross_scope); member `forget` of a teammate's row -> NOT_FOUND; owner override forget -> audited `memory_forgotten_owner_override` verb; team dataset `agent-memory::<team>` live in RAGFlow with projection to run=DONE; `forget`/`redact_quote` purge the semantic index; redacted quote suppressed for teammate reads; removed member -> NOT_FOUND. |
-| `scripts/ci/gate_team_corpus.py` (M3) | `list_my_teams` roles per membership (owner/member), empty for outsiders, resolving under a team key; team corpus upload -> parse DONE -> cross-member search/list; foreign `dataset_id` -> NOT_FOUND from both a team key and an outsider key; CLI `--team <id>` keyring selection driving repo verbs live; removed member's corpus access dies with NOT_FOUND. |
+| `scripts/ci/gate_team_corpus.py` (M3) | `list_workspaces` roles per membership (owner/member), empty for outsiders, resolving under a team key; team corpus upload -> parse DONE -> cross-member search/list; foreign `dataset_id` -> NOT_FOUND from both a team key and an outsider key; CLI `--team <id>` keyring selection driving repo verbs live; removed member's corpus access dies with NOT_FOUND. |
 | `scripts/ci/gate_four_surface_matrix.py` (M4) | The four-surface matrix: API (live HTTP `/provision-key` member-200 / non-member+unknown-team 404 / team-key 403, HTTP-minted key works end to end), MCP (the real stdio two-key smoke pass), CLI (`teams list`, `remember --team`, `recall --cross-scope --team`, personal-key isolation), Skill (SKILL.md documents the two-key pattern). |
 
 Run each (from anywhere — the gates derive the repo root from their own path):
@@ -168,11 +168,11 @@ contract is identical (DB tables + `agent-memory::<tenant>` datasets via
 exact-name delete), printed as `RESIDUE: {json}` with a zero assertion.
 
 Hazard note for future corpus scenarios: with RAGFlow `one`-chunk datasets,
-`search_corpus` snippets carry only the chunk's first ~400 chars and vendored
+`search_documents` snippets carry only the chunk's first ~400 chars and vendored
 deepdoc glues/drops spaces in PDF extraction — keep asserted phrases on one
 source line near the top of the document, and keep PDF asserted phrases short
-and space-tolerant. Also, `corpus_parse`'s own poll is bounded (~30s); poll
-`corpus_documents` to a terminal `run` instead of expecting `corpus_parse` to
+and space-tolerant. Also, `parse_document`'s own poll is bounded (~30s); poll
+`list_documents` to a terminal `run` instead of expecting `parse_document` to
 block (the scenario modules carry a working idiom).
 
 ## Team corpus retention live gate

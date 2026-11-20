@@ -59,7 +59,7 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 |---|:---:|:---:|:---:|:---:|:---:|
 | 对话记忆 / 用户偏好 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | 调查级记忆（发现 / 排除项 / 结论） | ❌ | 🟡 时序图谱可近似 | ❌ | ❌ | ✅ 原生记忆动词 |
-| 结论证据链（provenance，可回放审计） | ❌ | 🟡 部分支持 | ❌ | ❌ | ✅ `provenance_for` |
+| 结论证据链（provenance，可回放审计） | ❌ | 🟡 部分支持 | ❌ | ❌ | ✅ `get_provenance` |
 | 压缩召回（要点 / 已决定 / 仍开放） | ❌ | 🟡 | ❌ | ❌ | ✅ `recall_investigation` |
 | 内建知识库（解析 / 切块 / 检索 / 聊天 UI） | ❌ 需自配 | ❌ 需自配 | 🟡 基础 | ❌ 需自配 | ✅ RAGFlow v0.27.2 |
 | Agent 工作流画布（48 个算子 / 模板） | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ 内置 RAGFlow |
@@ -102,8 +102,8 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 ### 5. 智能体记忆（Memory）⭐ 核心差异
 - **调查级记忆动词**：`start_investigation` → `record_finding` / `record_ruled_out` / `record_claim_provenance` → `recall_investigation`
 - **压缩召回**：返回"当前要点 / 已决定 / 仍开放 / 为什么"，而非原始流水
-- **结论可辩护**：`provenance_for(claim)` 返回该结论的完整证据链
-- 排除项追踪：`what_have_we_ruled_out` 防止重复踩坑
+- **结论可辩护**：`get_provenance` 返回该结论的完整证据链
+- 排除项追踪：`list_ruled_out` 防止重复踩坑
 
 ### 6. MCP 服务器
 - 在 **Claude Code / Cursor** 等支持 MCP 的客户端中直接使用记忆工具

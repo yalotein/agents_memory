@@ -23,11 +23,11 @@ ticket. The renames users hit most:
 | Surface | 0.1 name | 0.2 name |
 |---|---|---|
 | MCP server command | `python -m extensions.memory` | `python -m extensions.memory mcp serve` (or `am mcp serve`) |
-| MCP tool | `recall`, `recall_latest` | `recall_memory` |
-| MCP tool | `list_my_memory` | `list_memory_threads` |
-| MCP tool | `corpus_upload`, `corpus_parse`, `corpus_documents`, `search_corpus` | `upload_document`, `parse_document`, `list_documents`, `search_documents` |
-| MCP tool | `list_my_teams`, `list_accessible_workspaces` | `list_workspaces` |
-| MCP tool | `what_have_we_ruled_out`, `provenance_for` | `list_ruled_out`, `get_provenance` |
+| MCP tool (deprecated alias) | `recall`, `recall_latest` | `recall_memory` |
+| MCP tool (deprecated alias) | `list_my_memory` | `list_memory_threads` |
+| MCP tool (deprecated alias) | `corpus_upload`, `corpus_parse`, `corpus_documents`, `search_corpus` | `upload_document`, `parse_document`, `list_documents`, `search_documents` |
+| MCP tool (deprecated alias) | `list_my_teams`, `list_accessible_workspaces` | `list_workspaces` |
+| MCP tool (deprecated alias) | `what_have_we_ruled_out`, `provenance_for` | `list_ruled_out`, `get_provenance` |
 | MCP tool argument | `api_key`, `key_alias` | none; the key comes from `AGENTS_MEMORY_API_KEY` or `AGENTS_MEMORY_KEY_ALIAS` |
 | HTTP | `GET /tenant` | `GET /am/v1/me` |
 | HTTP | `POST /provision-key`, `GET /keys` | `POST /am/v1/keys`, `GET /am/v1/keys` |

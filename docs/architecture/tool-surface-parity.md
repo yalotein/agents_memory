@@ -1,44 +1,71 @@
 # Integrated tool-surface parity
 
-**Status: inventory in progress (2026-11-13).** The product requirement for this implementation is that **new capabilities** introduced in the
-agents-memory workspace have equivalent operations and options through the Workbench, MCP, and
-Skill. This inventory also records legacy differences, but they are not automatically defects and
-will not be retrofitted solely to make every surface one-to-one. CLI/API are mapped where useful. Interface layout may differ; names, arguments, defaults, scope checks, and
+**Status:** Generated from `extensions/memory/verbs.py`; pinned by
+`tests/test_surface_parity.py`.
+
+The product requirement for this implementation is that **new capabilities** introduced in the
+agents-memory workspace have equivalent operations and options through MCP, the Skill, the CLI
+and HTTP. Interface layout may differ; names, arguments, defaults, scope checks, and
 result/error semantics must not.
 
 This document tracks the integrated product surface, not every internal RAGFlow REST endpoint or
 operator-only deployment action. RAGFlow remains the tool/capability layer, while agents-memory is
 the identity and team-authorization source for the integrated user workflow.
 
-## Current surface inventory
+## Parity
 
-“Current gap” below means a difference between entry points, not automatically a bug.
-The user-facing differences are context for design; this plan only closes parity gaps
-for capabilities added in this implementation.
+One row per MCP verb, in `tools/list` registration order. Every MCP tool has a Skill verb (the
+tool name with dashes), an `am` command and an HTTP RPC route with the same arguments. Do not edit
+the table by hand: change `VERBS`, then run
+`AM_WRITE_PARITY_DOC=1 pytest -q tests/test_surface_parity.py -k doc`.
 
-| Capability family | Workbench / UI | agents-memory MCP | Skill | CLI / HTTP | Current gap |
-|---|---|---|---|---|---|
-| Investigations (start, finding, ruled-out, provenance, recall, redact) | Memory → Investigations: read-only list and detail (`list_investigations`, `recall_investigation`, `list_ruled_out`); writes are agent-only (—) | Full set | Full set | CLI has a deliberate subset | CLI does not expose every MCP verb |
-| General memory (remember, recall, forget, list, search) | Memory → Notes: `recall_memory` (list and substring search), `remember` (Add note), `forget` (Delete…); `search_memory` and `list_memory_threads` are agent-only (—) | Full set | Full set | CLI has a deliberate subset | CLI parity is incomplete |
-| Corpus upload, parse, list, search | Annotations lists documents by file name (`list_documents`); upload, parse and search happen in RAGFlow Dataset → Files (—) | Full set | **Added in the 2026-11-13 parity work** | CLI has no equivalent corpus commands | CLI parity remains incomplete |
-| Dataset directory and selection | Workspace picker groups personal/team scope and shows its bound dataset | `list_accessible_workspaces`; 26 scope-bound tools accept `workspace_id` | `workspaces` plus `--workspace-id` on scope-bound commands | RAGFlow MCP remains a separate native tool connection | One bound dataset per scope today; arbitrary/multiple datasets need an ownership map |
-| Team discovery | Workspace chooser | `list_my_teams` and new `list_accessible_workspaces` | `list-my-teams` and `workspaces` | HTTP `/teams`; `am teams list` | Team administration remains intentionally split across HTTP/CLI |
-| Team membership/invites/roles/retention | Team member list (add by account ID, remove) and team creation | Not all operations are memory MCP tools | No full management operation set | HTTP API and CLI support subsets | Workbench, MCP, Skill, and CLI are different surfaces |
-| Prompt templates | — (agent-only) | Full MCP set | Full set | CLI set | Same operation is duplicated across MCP and HTTP paths |
-| Assistant / chat | Native RAGFlow UI | RAGFlow MCP (operator-only) only lists chats; agents-memory MCP has no chat CRUD tool | No RAGFlow chat operations | RAGFlow REST/UI | Conversation capability is not a shared tool contract |
-| Retrieval | RAGFlow UI | agents-memory `search_documents`/`search_memory` for members; operator-only RAGFlow MCP `ragflow_retrieval` | agents-memory search verbs | CLI does not expose corpus search; RAGFlow has REST | Two retrieval contracts, identity and options differ |
-| Agent workflows / A2A | — (agent-only; HTTP API) | No equivalent full tool set | No equivalent full tool set | RAGFlow REST / A2A HTTP | No shared operation catalog |
-| Document annotation/highlight | Annotations screen: `list_annotations`, `create_annotation` (New annotation), `delete_annotation` (Delete…); native PDF selection overlay not yet connected | `create_annotation`, `list_annotations`, `delete_annotation` | `annotation-create`, `annotation-list`, `annotation-delete` | Same workspace scope and defaults through the shared MCP contract | Persistent visibility is aligned; selecting text directly in the RAGFlow PDF preview remains to be connected |
-| Access keys/account | Access keys screen: `GET/POST /keys`, `POST /keys/{id}/rotate`, `DELETE /keys/{id}`; sign-in creates no key | Keys presented out of band | Key supplied out of band | `/keys`, `/provision-key`, `am keys` | Account bootstrap is not a shared content-tool operation |
+<!-- parity:begin -->
+| Canonical id | MCP tool | Skill verb | CLI | HTTP | Destructive | Deprecated names (removed in 0.3.0) |
+|---|---|---|---|---|---|---|
+| investigations.start | `start_investigation` | `start-investigation` | `am investigations start` | `POST /am/v1/tools/start_investigation` |  | — |
+| findings.record | `record_finding` | `record-finding` | `am findings add` | `POST /am/v1/tools/record_finding` |  | — |
+| ruled_out.record | `record_ruled_out` | `record-ruled-out` | `am ruled-out add` | `POST /am/v1/tools/record_ruled_out` |  | — |
+| provenance.record | `record_claim_provenance` | `record-claim-provenance` | `am provenance add` | `POST /am/v1/tools/record_claim_provenance` |  | — |
+| investigations.recall | `recall_investigation` | `recall-investigation` | `am investigations recall` | `POST /am/v1/tools/recall_investigation` |  | — |
+| ruled_out.list | `list_ruled_out` | `list-ruled-out` | `am ruled-out list` | `POST /am/v1/tools/list_ruled_out` |  | `what_have_we_ruled_out` |
+| provenance.get | `get_provenance` | `get-provenance` | `am provenance list` | `POST /am/v1/tools/get_provenance` |  | `provenance_for` |
+| provenance.redact | `redact_quote` | `redact-quote` | `am provenance redact` | `POST /am/v1/tools/redact_quote` | yes | — |
+| investigations.list | `list_investigations` | `list-investigations` | `am investigations list` | `POST /am/v1/tools/list_investigations` |  | — |
+| memory.remember | `remember` | `remember` | `am memory remember` | `POST /am/v1/tools/remember` |  | — |
+| memory.recall | `recall_memory` | `recall-memory` | `am memory recall` | `POST /am/v1/tools/recall_memory` |  | `recall`, `recall_latest` |
+| memory.forget | `forget` | `forget` | `am memory forget` | `POST /am/v1/tools/forget` | yes | — |
+| memory.threads | `list_memory_threads` | `list-memory-threads` | `am memory threads` | `POST /am/v1/tools/list_memory_threads` |  | `list_my_memory` |
+| memory.search | `search_memory` | `search-memory` | `am memory search` | `POST /am/v1/tools/search_memory` |  | — |
+| documents.upload | `upload_document` | `upload-document` | `am documents upload` | `POST /am/v1/tools/upload_document` |  | `corpus_upload` |
+| documents.parse | `parse_document` | `parse-document` | `am documents parse` | `POST /am/v1/tools/parse_document` |  | `corpus_parse` |
+| documents.list | `list_documents` | `list-documents` | `am documents list` | `POST /am/v1/tools/list_documents` |  | `corpus_documents` |
+| documents.search | `search_documents` | `search-documents` | `am documents search` | `POST /am/v1/tools/search_documents` |  | `search_corpus` |
+| annotations.create | `create_annotation` | `create-annotation` | `am annotations add` | `POST /am/v1/tools/create_annotation` |  | — |
+| annotations.list | `list_annotations` | `list-annotations` | `am annotations list` | `POST /am/v1/tools/list_annotations` |  | — |
+| annotations.delete | `delete_annotation` | `delete-annotation` | `am annotations delete` | `POST /am/v1/tools/delete_annotation` | yes | — |
+| workspaces.list | `list_workspaces` | `list-workspaces` | `am workspaces list` | `POST /am/v1/tools/list_workspaces` |  | `list_accessible_workspaces`, `list_my_teams` |
+| prompts.list | `list_prompt_templates` | `list-prompt-templates` | `am prompts list` | `POST /am/v1/tools/list_prompt_templates` |  | — |
+| prompts.create | `create_prompt_template` | `create-prompt-template` | `am prompts create` | `POST /am/v1/tools/create_prompt_template` |  | — |
+| prompts.update | `update_prompt_template` | `update-prompt-template` | `am prompts update` | `POST /am/v1/tools/update_prompt_template` |  | — |
+| prompts.delete | `delete_prompt_template` | `delete-prompt-template` | `am prompts delete` | `POST /am/v1/tools/delete_prompt_template` | yes | — |
+<!-- parity:end -->
 
-## Current MCP catalogs
+## Control plane (not MCP)
 
-- `extensions.memory.server.TOOL_ORDER` registers **29 agents-memory tools**: 9 investigation
-  tools; 6 general memory/search tools; 4 corpus tools; 3 annotation tools; team and workspace
-  discovery; index projection status; and 4 prompt-template tools.
-- `ragflow/mcp/server/server.py` registers **3 RAGFlow tools**: retrieval, dataset listing, and
-  chat listing. Dataset/document CRUD, chat/session operations, and the RAGFlow canvas remain on
-  its larger REST/UI surface.
+**INTENTIONAL.** These operations manage identity, membership and agents; they are served only
+over the `/am/v1` HTTP API and the `am` CLI, never as MCP tools or Skill verbs. Routes as
+documented in [`platform-deployment.md`](../usage/platform-deployment.md#http-api-base-amv1).
+
+| Family | HTTP (`/am/v1`) | CLI |
+|---|---|---|
+| Identity and keys | `POST\|DELETE /auth/session`, `GET /me`, `/auth/password`, magic-link and password-reset links; `GET\|POST /keys`, `DELETE /keys/{key_id}`, `POST /keys/{key_id}/rotate` | `am auth login\|logout\|whoami`, `am keys list\|create\|revoke\|rotate`, `am admin users …` |
+| Teams | `GET\|POST /teams`, `GET\|DELETE /teams/{team_id}`, `POST /teams/{team_id}/transfer` | `am teams list\|create\|show\|delete\|transfer` |
+| Members | `GET\|POST /teams/{team_id}/members`, `PATCH\|DELETE /teams/{team_id}/members/{user_id}`, `DELETE /teams/{team_id}/members/me` | `am teams members list\|add\|role\|remove`, `am teams leave` |
+| Invites | `GET\|POST /teams/{team_id}/invites`, `DELETE /teams/{team_id}/invites/{invite_id}`, `GET /invites`, `POST /invites/{invite_id}/accept\|decline` | `am teams invites create\|list\|revoke\|accept\|decline` |
+| Retention | `GET` and `PUT` on `/teams/{team_id}/retention`, `POST /teams/{team_id}/retention/runs` | `am teams retention show\|set\|run` |
+| Agent messages | `POST /agent/messages` | — |
+| A2A | `GET /a2a/peers`, `GET /a2a/peers/{peer_id}/skills`, `POST /a2a/peers/{peer_id}/calls` | — |
+| Index stats (operator) | — | `am admin index-stats`; the MCP name `index_projection_stats` is a deprecated alias until 0.3.0 |
 
 ## Contract for newly added capabilities
 

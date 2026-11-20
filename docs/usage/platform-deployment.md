@@ -224,7 +224,7 @@ alias answers with `Deprecation: true` and `Link: </am/v1/...>;
 rel="successor-version"`, keeps its old status code and adds its old fields.
 `/magic-link` now sends the native link (or answers `503 MAIL_NOT_CONFIGURED`).
 There is no `/refresh`: a session lasts 8 hours, then the user signs in again.
-Team, invite, agent and A2A routes are still at the root in this candidate.
+Team, invite, retention, agent-message and A2A routes are under `/am/v1` too.
 
 ## Connect an agent
 
