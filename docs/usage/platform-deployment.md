@@ -7,8 +7,8 @@ acceptance remains incomplete; do not call this a full-stack release.
 
 ## Initialize and run
 
-From the repository root, with Python 3.13 and Docker Compose 2.17.0 or newer
-(the `up --wait --wait-timeout` options are required):
+From the repository root, with Python 3.13 and Docker Compose 2.20.0 or newer
+(the vendored RAGFlow compose uses `include:` and `depends_on.required`):
 
 ```bash
 python scripts/platform_deploy.py init
@@ -22,7 +22,25 @@ needs npm registry access. To build the image directly through an npm mirror,
 pass `--build-arg NPM_REGISTRY=<mirror>` to `docker build -f Dockerfile.platform .`
 (`platform_deploy.py up` uses the default registry). The image's `web` stage runs
 `npm ci` and `npm run build` from the tracked `ragflow/web` sources, so no local
-Node.js or `ragflow/web/dist` is needed and a stale local build is never shipped. The Compose project starts the API,
+Node.js or `ragflow/web/dist` is needed and a stale local build is never shipped.
+
+`check` and `up` run a preflight before any Compose call. Errors (exit 1, one
+`error:` line each on stderr): Docker Compose missing or older than 2.20.0, and a
+`MAIL_BACKEND` outside `resend|smtp|none` or missing its `MAIL_FROM` /
+`RESEND_API_KEY` / `SMTP_HOST`. Warnings (printed, not fatal): an empty
+`RAGFLOW_API_KEY`, an `AM_PLATFORM_RAGFLOW_URL` that is unset or uses
+`host.docker.internal` while `AM_RAGFLOW_DOCKER_NETWORK` is unset (a loopback-bound
+dockerized RAGFlow is unreachable that way; set
+`AM_RAGFLOW_DOCKER_NETWORK=docker_ragflow` and
+`AM_PLATFORM_RAGFLOW_URL=http://ragflow-cpu:9380`), and `MAIL_BACKEND=none`.
+
+**Native gateway.** A gateway run on the host instead of in Compose serves
+`ragflow/web/dist`, so build it with Node `^20.19 || >=22.12`
+(`cd ragflow/web && npm ci && npm run build`) and verify with
+`python scripts/platform_deploy.py check --native`, which needs no `secrets.env`
+and runs no Compose command.
+
+The Compose project starts the API,
 private Postgres, and same-origin Web gateway. The UI defaults to
 `http://127.0.0.1:18081`; the API remains on loopback port 18080. The gateway
 proxies platform requests with the caller's own credentials. For RAGFlow

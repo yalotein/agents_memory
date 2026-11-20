@@ -11,8 +11,11 @@ from scripts.platform_deploy import (
     DEFAULT_PROJECT_NAME,
     PASSWORDS,
     PROJECT_NAME_ENV,
+    check_prerequisites,
     compose_project_name,
+    compose_version,
     initialize,
+    parse_env,
 )
 
 
@@ -39,6 +42,7 @@ def test_up_waits_for_healthy_services_and_uses_isolated_project(tmp_path, monke
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
+    monkeypatch.setattr(platform_deploy, "compose_version", lambda: (2, 29, 7))
     assert platform_deploy.main() == 0
     assert "isolated-qa" in observed["command"]
     assert observed["command"][-6:] == [
@@ -60,6 +64,7 @@ def test_ragflow_network_override_is_opt_in(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
+    monkeypatch.setattr(platform_deploy, "compose_version", lambda: (2, 29, 7))
     assert platform_deploy.main() == 0
     override = ["-f", str(tmp_path / "docker-compose.platform.ragflow.yml")]
     assert any(observed["command"][i : i + 2] == override for i in range(len(observed["command"]) - 1))
@@ -115,5 +120,103 @@ def test_retention_runs_the_profiled_service(tmp_path, monkeypatch):
         return subprocess.CompletedProcess(command, 0)
 
     monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
+    monkeypatch.setattr(platform_deploy, "compose_version", lambda: (2, 29, 7))
     assert platform_deploy.main() == 0
     assert observed["command"][-3:] == ["run", "--rm", "retention"]
+
+
+# --- P6-2 deploy preflight ---------------------------------------------------
+
+ROOT = platform_deploy.ROOT
+
+
+def test_old_compose_is_an_error():
+    errors, _ = check_prerequisites(ROOT, {}, (2, 15, 1))
+    assert errors == ["Docker Compose 2.20.0 or newer is required (found 2.15.1)"]
+
+
+def test_missing_compose_is_an_error():
+    errors, _ = check_prerequisites(ROOT, {}, None)
+    assert "Docker Compose v2 was not found" in errors[0]
+
+
+def test_native_needs_built_ui(tmp_path):
+    errors, _ = check_prerequisites(tmp_path, {}, (2, 29, 7), native=True)
+    assert any("ragflow/web/dist/index.html" in e and "22.12" in e for e in errors)
+
+
+def test_warnings_for_empty_service_key_and_host_gateway():
+    _, warnings = check_prerequisites(ROOT, {"RAGFLOW_API_KEY": ""}, (2, 29, 7))
+    assert [w.split(":")[0] for w in warnings] == ["RAGFLOW_API_KEY", "AM_PLATFORM_RAGFLOW_URL", "MAIL_BACKEND"]
+
+
+def test_docker_network_silences_the_host_gateway_warning():
+    env = {"RAGFLOW_API_KEY": "x",
+           "AM_RAGFLOW_DOCKER_NETWORK": "docker_ragflow", "AM_PLATFORM_RAGFLOW_URL": "http://ragflow-cpu:9380"}
+    assert check_prerequisites(ROOT, env | {"MAIL_BACKEND": "smtp", "SMTP_HOST": "mx", "MAIL_FROM": "a@b.c"}, (2, 20, 0)) == ([], [])
+
+
+@pytest.mark.parametrize("mail", [{"MAIL_BACKEND": "sendgrid"},
+                                  {"MAIL_BACKEND": "resend", "MAIL_FROM": "a@b.c"},
+                                  {"MAIL_BACKEND": "smtp", "MAIL_FROM": "a@b.c"}])
+def test_bad_mail_config_is_an_error(mail):
+    errors, _ = check_prerequisites(ROOT, mail, (2, 29, 7))
+    assert any(e.startswith("MAIL_BACKEND") for e in errors)
+
+
+def test_mail_none_warns():
+    _, warnings = check_prerequisites(ROOT, {"RAGFLOW_API_KEY": "x"}, (2, 29, 7))
+    assert "MAIL_BACKEND: none, invites and password resets need am accounts link" in warnings
+
+
+def test_parse_env_reads_exports_and_quotes():
+    assert parse_env("# c\nexport A_B='x y'\nC=\"z\"\nlower=1\n") == {"A_B": "x y", "C": "z"}
+
+
+@pytest.mark.parametrize("raw,expected", [("2.29.7\n", (2, 29, 7)), ("v2.20.0", (2, 20, 0)),
+                                          ("2.29.7-desktop.1", (2, 29, 7)), ("garbage", None)])
+def test_compose_version_parsing(monkeypatch, raw, expected):
+    def fake_run(command, **kwargs):
+        assert command == ["docker", "compose", "version", "--short"]
+        return subprocess.CompletedProcess(command, 0, stdout=raw, stderr="")
+
+    monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
+    assert compose_version() == expected
+
+
+def test_compose_version_none_when_docker_missing(monkeypatch):
+    def fake_run(command, **kwargs):
+        raise FileNotFoundError("docker")
+
+    monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
+    assert compose_version() is None
+
+
+def test_check_exits_1_before_compose_on_errors(tmp_path, monkeypatch, capsys):
+    (tmp_path / "secrets.env").write_text("QA_ONLY=true\n")
+    monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "check"])
+    monkeypatch.setattr(platform_deploy, "compose_version", lambda: (2, 15, 1))
+
+    def fake_run(*args, **kwargs):
+        raise AssertionError("compose must not run")
+
+    monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
+    assert platform_deploy.main() == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: Docker Compose 2.20.0 or newer is required (found 2.15.1)")
+
+
+def test_check_native_needs_no_secrets_and_runs_no_compose(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "check", "--native"])
+
+    def fake_run(*args, **kwargs):
+        raise AssertionError("compose must not run")
+
+    monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
+    assert platform_deploy.main() == 1
+    assert "cd ragflow/web && npm ci && npm run build" in capsys.readouterr().err
+    (tmp_path / "ragflow/web/dist").mkdir(parents=True)
+    (tmp_path / "ragflow/web/dist/index.html").write_text("<html></html>")
+    assert platform_deploy.main() == 0

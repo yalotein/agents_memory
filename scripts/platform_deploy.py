@@ -11,12 +11,15 @@ import os
 import re
 import secrets
 import subprocess
+import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PASSWORDS = ("AM_POSTGRES_PASSWORD", "AM_APP_PASSWORD", "AM_MIGRATE_PASSWORD")
 PROJECT_NAME_ENV = "AM_COMPOSE_PROJECT_NAME"
 DEFAULT_PROJECT_NAME = "agents-memory-platform"
+MIN_COMPOSE: tuple[int, int, int] = (2, 20, 0)
 
 
 def compose_project_name(value: str | None = None) -> str:
@@ -27,16 +30,66 @@ def compose_project_name(value: str | None = None) -> str:
     return name
 
 
+def parse_env(text: str) -> dict[str, str]:
+    """Parse KEY=value lines (optional `export`, surrounding quotes stripped)."""
+    values = {}
+    for line in text.splitlines():
+        match = re.match(r"\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$", line)
+        if match:
+            values[match[1]] = match[2].strip().strip("'\"")
+    return values
+
+
+def compose_version() -> tuple[int, int, int] | None:
+    """Return the Docker Compose v2 version, or None when it is missing or unparseable."""
+    try:
+        out = subprocess.run(["docker", "compose", "version", "--short"],
+                             capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    match = re.match(r"v?(\d+)\.(\d+)\.(\d+)", out.stdout.strip())
+    return (int(match[1]), int(match[2]), int(match[3])) if out.returncode == 0 and match else None
+
+
+def check_prerequisites(root: Path, env: Mapping[str, str], compose: tuple[int, int, int] | None,
+                        *, native: bool = False) -> tuple[list[str], list[str]]:
+    """Return (errors, warnings) for a deploy; native mode skips the Compose checks."""
+    errors: list[str] = []
+    warnings: list[str] = []
+    if not native:
+        if compose is None:
+            errors.append("Docker Compose v2 was not found (`docker compose version` failed); "
+                          "install Docker Compose 2.20.0 or newer")
+        elif compose < MIN_COMPOSE:
+            errors.append("Docker Compose 2.20.0 or newer is required (found {}.{}.{})".format(*compose))
+    elif not (root / "ragflow/web/dist/index.html").is_file():
+        errors.append("ragflow/web/dist/index.html is missing; the native gateway serves the built UI. "
+                      "Build it with Node ^20.19 || >=22.12: cd ragflow/web && npm ci && npm run build")
+    mail = env.get("MAIL_BACKEND") or "none"
+    if mail not in ("resend", "smtp", "none"):
+        errors.append(f"MAIL_BACKEND: {mail!r} is not one of resend, smtp, none")
+    for backend, needed in (("resend", ("RESEND_API_KEY", "MAIL_FROM")), ("smtp", ("SMTP_HOST", "MAIL_FROM"))):
+        empty = [name for name in needed if not env.get(name)]
+        if mail == backend and empty:
+            errors.append(f"MAIL_BACKEND: {backend} needs {' and '.join(empty)} set")
+    if not env.get("RAGFLOW_API_KEY"):
+        warnings.append("RAGFLOW_API_KEY: empty, workspaces cannot open RAGFlow")
+    url = env.get("AM_PLATFORM_RAGFLOW_URL", "")
+    if not native and not env.get("AM_RAGFLOW_DOCKER_NETWORK") and (not url or "host.docker.internal" in url):
+        warnings.append("AM_PLATFORM_RAGFLOW_URL: a loopback-bound dockerized RAGFlow is unreachable via "
+                        "host.docker.internal; set AM_RAGFLOW_DOCKER_NETWORK=docker_ragflow and "
+                        "AM_PLATFORM_RAGFLOW_URL=http://ragflow-cpu:9380")
+    if mail == "none":
+        warnings.append("MAIL_BACKEND: none, invites and password resets need am accounts link")
+    return errors, warnings
+
+
 def initialize(root: Path = ROOT) -> None:
     path = root / "secrets.env"
     if path.is_symlink():
         raise RuntimeError("Refusing to edit a symlinked secrets.env")
     existing = path.read_text() if path.exists() else ""
-    values = {}
-    for line in existing.splitlines():
-        match = re.match(r"\s*(?:export\s+)?([A-Z][A-Z0-9_]*)\s*=(.*)$", line)
-        if match:
-            values[match[1]] = match[2].strip().strip("'\"")
+    values = parse_env(existing)
     missing = []
     for name in PASSWORDS:
         if name in values:
@@ -55,24 +108,48 @@ def initialize(root: Path = ROOT) -> None:
     print(f"Platform credentials initialized ({len(missing)} new fields; values not printed).")
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["init", "check", "up", "status", "down", "retention"])
+    parser.add_argument("--native", action="store_true",
+                        help="check: preflight a native (non-Compose) gateway; needs no secrets.env")
+    return parser
+
+
+def preflight(env: Mapping[str, str], *, native: bool = False) -> bool:
+    """Print errors and warnings to stderr; return False when any error was found."""
+    errors, warnings = check_prerequisites(ROOT, env, None if native else compose_version(), native=native)
+    for line in errors:
+        print(f"error: {line}", file=sys.stderr)
+    for line in warnings:
+        print(f"warning: {line}", file=sys.stderr)
+    return not errors
+
+
+def main() -> int:
+    parser = build_parser()
     args = parser.parse_args()
+    if args.native and args.action != "check":
+        parser.error("--native applies to check only")
     if args.action == "init":
         initialize()
         return 0
+    if args.native:
+        path = ROOT / "secrets.env"
+        return 0 if preflight(parse_env(path.read_text() if path.is_file() else ""), native=True) else 1
     if not (ROOT / "secrets.env").is_file():
         parser.error("run init first")
     try:
         project_name = compose_project_name(os.environ.get(PROJECT_NAME_ENV))
     except ValueError as exc:
         parser.error(str(exc))
-    secrets_text = (ROOT / "secrets.env").read_text()
+    env = parse_env((ROOT / "secrets.env").read_text())
+    if args.action in ("check", "up") and not preflight(env):
+        return 1
     command = ["docker", "compose", "--project-name", project_name,
                "--env-file", str(ROOT / "secrets.env"),
                "-f", str(ROOT / "docker-compose.platform.yml")]
-    if re.search(r"^\s*(?:export\s+)?AM_RAGFLOW_DOCKER_NETWORK\s*=\s*\S+", secrets_text, re.MULTILINE):
+    if env.get("AM_RAGFLOW_DOCKER_NETWORK"):
         command += ["-f", str(ROOT / "docker-compose.platform.ragflow.yml")]
     actions = {"check": ["config", "--quiet"],
                "up": ["up", "-d", "--build", "--wait", "--wait-timeout", "180"],
