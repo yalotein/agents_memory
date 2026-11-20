@@ -373,6 +373,8 @@ def run_graph_step(
         Identity(tenant=principal.tenant_id, user=principal.user_id), "agent", thread_id
     )
     reason = reply or _reply
+    # Every visible dataset of the workspace (ARCH-09); none yet keeps the default-dataset path.
+    datasets = repo.visible_dataset_ids(principal.tenant_id) or None
 
     def recall(state: State) -> dict:
         rows = repo.recall_memories(scope, limit=10)
@@ -381,7 +383,7 @@ def run_graph_step(
             for row in rows
             if row.get("content")
         ]
-        result = repo.search_corpus(principal.tenant_id, state["message"], top_k=5)
+        result = repo.search_corpus(principal.tenant_id, state["message"], top_k=5, dataset_ids=datasets)
         if result.get("degraded"):
             # A RAGFlow outage degrades to a memory-only answer: no corpus, no tool path.
             return {"recalled": memories, "corpus": [], "corpus_degraded": True,
@@ -401,7 +403,8 @@ def run_graph_step(
         if reply is None and not state.get("corpus_degraded"):
             # The workspace is fixed here; the model's tool call carries only a question.
             def retrieve(question: str) -> dict:
-                return {"chunks": repo.search_corpus(principal.tenant_id, question, top_k=5)["results"]}
+                return {"chunks": repo.search_corpus(
+                    principal.tenant_id, question, top_k=5, dataset_ids=datasets)["results"]}
 
             args = (state["message"], state["recalled"], state["corpus"])
             if system_prompt is None:

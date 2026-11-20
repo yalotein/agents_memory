@@ -115,7 +115,9 @@ class StubTeamIndex:
         self.list_calls.append({"dataset_id": dataset_id})
         return self.list_result
 
-    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict:
+    find_dataset = ensure_dataset  # read-only resolution (P11-5); recorded alike
+
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5, **_kw: object) -> dict:
         self.search_calls.append((tenant, question, top_k))
         return {
             "degraded": False,

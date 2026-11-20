@@ -132,7 +132,9 @@ class StubBoundIndex:
         self.list_calls.append({"dataset_id": dataset_id})
         return self.list_result
 
-    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict:
+    find_dataset = ensure_dataset  # read-only resolution (P11-5); recorded alike
+
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5, **_kw: object) -> dict:
         self.search_calls.append((tenant, question, top_k))
         return self.search_result
 
@@ -421,9 +423,8 @@ def test_unconfigured_index_degrades_all_four(repo, api_key, call):
         lambda t, k: t["corpus_upload"](filename="a.txt", content="x", api_key=k),
         lambda t, k: t["corpus_parse"](document_id="doc-1", api_key=k),
         lambda t, k: t["corpus_documents"](api_key=k),
-        lambda t, k: t["search_corpus"](query="flange", api_key=k),
     ],
-    ids=["corpus_upload", "corpus_parse", "corpus_documents", "search_corpus"],
+    ids=["corpus_upload", "corpus_parse", "corpus_documents"],
 )
 def test_unresolvable_tenant_dataset_degrades_all_four(bound_tools, api_key, call):
     """Resolution failure (index alive but tenant dataset unresolvable) is an
@@ -437,6 +438,15 @@ def test_unresolvable_tenant_dataset_degrades_all_four(bound_tools, api_key, cal
     assert stub.upload_calls == []
     assert stub.parse_calls == []
     assert stub.list_calls == []
+
+
+@requires_db
+def test_search_without_any_dataset_is_empty_not_created(bound_tools, api_key):
+    """P11-5: a search never creates; no dataset means no results, not a degraded retrieval."""
+    tools, stub = bound_tools
+    stub._tenant_datasets = {}
+    res = tools["search_corpus"](query="flange", api_key=api_key)
+    assert res["results"] == [] and "degraded" not in res and stub.search_calls == []
 
 
 @requires_db

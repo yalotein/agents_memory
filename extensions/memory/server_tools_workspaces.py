@@ -43,9 +43,9 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         name="list_workspaces",
         description=(
             "Use when choosing a workspace, first: lists the workspaces this key can use, with "
-            "workspace_id, kind (personal or team), name, role, the bound dataset_id and "
-            "is_default (used when workspace_id is omitted). Pass workspace_id to other tools to "
-            "act there. A pinned key sees only its team."
+            "workspace_id, kind (personal or team), name, role, the default dataset_id, its "
+            "datasets and is_default (used when workspace_id is omitted). Pass workspace_id to "
+            "other tools to act there. A pinned key sees only its team."
         ),
     )
     def list_workspaces(
@@ -57,6 +57,10 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             rows = [(ident.user, None, "personal", "owner")] if personal_key else []
             rows += [(t["team_id"], t.get("display_name") or t["team_id"], "team", t["role"])
                      for t in teams if personal_key or t["team_id"] == ident.tenant]
+            datasets: dict[str, list[dict[str, Any]]] = {ws: [] for ws, *_ in rows}
+            for d in deps.repo.workspace_datasets(list(datasets)):  # default first per workspace
+                datasets[d["workspace_id"]].append(
+                    {"dataset_id": d["dataset_id"], "name": d["name"], "is_default": d["is_default"]})
             workspaces = [{
                 "workspace_id": ws,
                 "name": name,
@@ -65,6 +69,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 "dataset_id": ds,
                 "ragflow_status": status,
                 "is_default": ws == ident.tenant,
+                "datasets": datasets[ws],
             } for ws, name, kind, role in rows for ds, status in [_ragflow(deps, ws)]]
             return {"current_workspace_id": ident.tenant, "workspaces": workspaces}
 

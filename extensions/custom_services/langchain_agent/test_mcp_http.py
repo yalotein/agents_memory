@@ -58,7 +58,7 @@ def test_tools_list_needs_bearer_and_matches_registry(platform):
     r = platform.client.post("/am/v1/mcp/", json=RPC, headers=_bearer(_key(platform.alice)))
     tools = r.json()["result"]["tools"]
     assert {t["name"] for t in tools} == {v.mcp for v in VERBS if v.mcp} and len(tools) == 26
-    assert not any({"api_key", "key_alias", "dataset_id"} & t["inputSchema"].get("properties", {}).keys()
+    assert not any({"api_key", "key_alias"} & t["inputSchema"].get("properties", {}).keys()
                    for t in tools)
 
 

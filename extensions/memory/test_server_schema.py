@@ -17,7 +17,7 @@ from extensions.memory._server_test_support import (
     _seed_team,
     requires_db,
 )
-from extensions.memory.server import SCOPE_SENTENCE, build_server
+from extensions.memory.server import DATASET_TOOLS, SCOPE_SENTENCE, build_server
 from extensions.memory.server_auth import acting_as
 from extensions.memory.verbs import tool_result
 
@@ -40,9 +40,11 @@ def _no_operator_credentials(monkeypatch):
         monkeypatch.delenv(var, raising=False)
 
 
-def test_no_credential_args_in_schema():
-    assert [n for n, t in _schemas().items()
-            if {"api_key", "key_alias", "dataset_id", "tenant"} & t.inputSchema["properties"].keys()] == []
+def test_dataset_id_only_on_dataset_tools():
+    s = _schemas()
+    assert {n for n, t in s.items() if "dataset_id" in t.inputSchema["properties"]} == DATASET_TOOLS
+    assert [n for n, t in s.items() if {"api_key", "key_alias", "tenant"} & t.inputSchema["properties"].keys()] == []
+    assert len(s) == 26
 
 
 def test_enums():

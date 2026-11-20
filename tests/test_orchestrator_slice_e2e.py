@@ -353,8 +353,11 @@ CHUNK = {"source_ref": "notes.md", "document_id": "doc-ws-2", "dataset_id": "ds-
 
 class StubRepo:
     def __init__(self, search_corpus):
-        self.search_corpus = search_corpus
+        self.search_corpus = lambda t, q, top_k=5, dataset_ids=None: search_corpus(t, q, top_k)
         self.writes: list[dict[str, Any]] = []
+
+    def visible_dataset_ids(self, _tenant):
+        return []
 
     def recall_memories(self, scope, **_kwargs):
         return []

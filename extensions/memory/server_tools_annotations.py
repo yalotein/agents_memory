@@ -7,12 +7,18 @@ from typing import TYPE_CHECKING, Any, Literal
 from extensions.auth.apikey import Identity
 
 from . import annotations as document_annotations
-from .errors import MemoryError, MemoryErrorCode
 from .server_auth import (
     SCOPE_SENTENCE,
     ToolDeps,
 )
-from .server_tools_documents import _corpus_gate, _view
+from .server_tools_documents import (
+    DATASET_SENTENCE,
+    _check_dataset,
+    _corpus_gate,
+    _locate_document,
+    _search_dataset_ids,
+    _view,
+)
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
@@ -25,13 +31,11 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     @mcp.tool(
         name="create_annotation",
         description=(
-            "Use when the analyst highlights or comments on a document: pass document_id, the "
-            "verbatim quote and/or a body. locator: optional; a 1-based page, normalized page "
-            "rectangles, or zero-based text offsets used as hints. Always pass the verbatim "
-            "quote; the viewer anchors by quote first. visibility defaults to "
-            "team in a team workspace, else private. Writes only after the document is "
-            "confirmed. "
-            + SCOPE_SENTENCE
+            "Use when highlighting or commenting on a document: pass document_id, the verbatim "
+            "quote and/or a body. locator (optional): page, page rectangles or text offsets as "
+            "hints; the viewer anchors by quote. visibility: team in a team workspace, else "
+            "private. Checks the document exists first. "
+            + DATASET_SENTENCE + SCOPE_SENTENCE
         ),
     )
     def create_annotation(
@@ -40,32 +44,22 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         body: str | None = None,
         locator: dict[str, Any] | None = None,
         visibility: Literal["private", "team"] | None = None,
+        dataset_id: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
+            _check_dataset(deps, ident, dataset_id)
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"degraded": True, "reason": degraded}
             index = _view(deps.index, ident.tenant, write=True)
-            ds = index.find_dataset(ident.tenant)  # read-only: never creates a dataset
+            # Read-only: never creates a dataset; the document must be confirmed before the write.
+            ds = _locate_document(index, _search_dataset_ids(deps, ident, dataset_id, index=index), document_id)
             if ds is None:
-                raise MemoryError(
-                    "workspace has no documents",
-                    code=MemoryErrorCode.NOT_FOUND,
-                    details={"reason": "workspace has no documents"},
-                )
-            exists = index.document_exists(ds, document_id)
-            if exists is None:
                 return {
                     "degraded": True,
                     "reason": "ragflow_unavailable: document could not be verified",
                 }
-            if not exists:
-                raise MemoryError(
-                    "document not found",
-                    code=MemoryErrorCode.NOT_FOUND,
-                    details={"object": "document"},
-                )
             with deps.repo._begin() as conn:
                 saved = document_annotations.create_annotation(
                     conn,
@@ -89,20 +83,23 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when reviewing comments on documents: lists team-visible annotations plus your "
             "private ones, for one document_id or all. Works while document search is down. "
-            + SCOPE_SENTENCE
+            + DATASET_SENTENCE + SCOPE_SENTENCE
         ),
     )
     def list_annotations(
         document_id: str | None = None,
+        dataset_id: str | None = None,
         limit: int = 50,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
+            _check_dataset(deps, ident, dataset_id)
             with deps.repo._connect() as conn:
                 return document_annotations.list_annotations(
                     conn,
                     ident,
                     document_id=document_id,
+                    dataset_id=dataset_id,
                     limit=limit,
                 )
 

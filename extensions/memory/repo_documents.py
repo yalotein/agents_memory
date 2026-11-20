@@ -40,17 +40,27 @@ class _Documents:
             logger.warning("search_index failed for tenant %r: %s", tenant, exc)
             return {"degraded": True, "reason": "ragflow_search_failed", "results": []}
 
-    def search_corpus(self, tenant: str, question: str, *, top_k: int = 5) -> dict[str, Any]:
-        """Retrieve document passages from the tenant-bound RAGFlow dataset.
+    def search_corpus(
+        self,
+        tenant: str,
+        question: str,
+        *,
+        top_k: int = 5,
+        dataset_ids: list[str] | None = None,
+        document_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Retrieve document passages from the tenant's RAGFlow datasets.
 
         Unlike :meth:`search_index`, this does not apply the memory projection
         metadata filter, because uploaded corpus documents do not carry it.
-        Tenant isolation comes from resolving the dataset server-side.
+        Tenant isolation comes from resolving the dataset server-side:
+        ``dataset_ids`` must come from :meth:`visible_dataset_ids`; ``None`` is the default dataset.
         """
         if self._index is None or getattr(self._index, "is_noop", False):
             return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
+        narrow = {k: v for k, v in (("dataset_ids", dataset_ids), ("document_ids", document_ids)) if v is not None}
         try:
-            return scoped(self._index, tenant, write=False).search_corpus(tenant, question, top_k=top_k)
+            return scoped(self._index, tenant, write=False).search_corpus(tenant, question, top_k=top_k, **narrow)
         except Exception as exc:
             if getattr(exc, "code", None) == MemoryErrorCode.WORKSPACE_PREPARING:
                 return {"degraded": True, "reason": "workspace_preparing", "results": []}
@@ -87,6 +97,10 @@ class _Documents:
         """Every documents dataset of ``workspace_ids`` (0017), the default first."""
         with self._connect() as conn:
             return scope_datasets.list_workspace_datasets(conn, workspace_ids)
+
+    def visible_dataset_ids(self, workspace_id: str) -> list[str]:
+        """Ids of every documents dataset of ``workspace_id``, the default first; never creates."""
+        return [row["dataset_id"] for row in self.workspace_datasets([workspace_id])]
 
     def workspace_dataset(self, workspace_id: str, dataset_id: str) -> dict | None:
         """The documents dataset ``dataset_id`` of ``workspace_id``, or ``None``."""

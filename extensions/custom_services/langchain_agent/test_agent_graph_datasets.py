@@ -1,0 +1,63 @@
+"""P11-5: the agent's recall searches every visible dataset of the workspace.
+
+Real QA Postgres (rolled back) holds the team and its ``scope_datasets`` rows; only the
+RAGFlow search is recorded instead of sent.
+"""
+
+from __future__ import annotations
+
+import uuid
+from types import SimpleNamespace
+
+import pytest
+import sqlalchemy as sa
+
+from extensions.custom_services.langchain_agent.agent_graph import run_graph_step
+from extensions.memory import _repo_test_support as _support
+from extensions.memory import scope_datasets as sd
+from extensions.memory._repo_test_support import _seed_team, requires_db
+from extensions.memory.repo import MemoryRepo
+
+pytestmark = requires_db
+
+
+@pytest.fixture
+def conn():
+    engine = sa.create_engine(_support._APP_URL, connect_args={"options": "-csearch_path=agents_memory"})
+    connection = engine.connect()
+    trans = connection.begin()
+    try:
+        yield connection
+    finally:
+        trans.rollback()
+        connection.close()
+        engine.dispose()
+
+
+@pytest.fixture
+def principal(conn):
+    team = _seed_team(conn, {"u-agent-ds": "owner"})
+    sd.bind_dataset(conn, team, "ds-def")
+    sd.insert_workspace_dataset(conn, workspace_id=team, key=uuid.uuid4().hex[:12], dataset_id="ds-n",
+                                name="Named", created_by="u-agent-ds")
+    return SimpleNamespace(tenant_id=team, user_id="u-agent-ds")
+
+
+@pytest.fixture
+def recording_repo(conn):
+    repo = MemoryRepo.bound(conn)
+    repo.search_calls = []
+
+    def search_corpus(tenant, question, *, top_k=5, dataset_ids=None, document_ids=None):
+        repo.search_calls.append({"tenant": tenant, "dataset_ids": dataset_ids})
+        return {"degraded": False, "results": [{"source_ref": "o2.txt", "document_id": "d1",
+                                                "dataset_id": "ds-n", "content": "named", "score": 0.9}]}
+
+    repo.search_corpus = search_corpus
+    return repo
+
+
+def test_agent_recall_searches_visible_set(recording_repo, principal):
+    out = run_graph_step(principal, "t-ds", "question", recording_repo, reply=lambda m, mem, corpus: "answer [C1]")
+    assert recording_repo.search_calls[0]["dataset_ids"] == ["ds-def", "ds-n"]
+    assert out["citations"][0]["dataset_id"] == "ds-n"

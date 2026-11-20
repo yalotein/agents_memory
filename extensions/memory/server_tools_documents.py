@@ -57,6 +57,86 @@ def _corpus_dataset_unavailable() -> dict[str, Any]:
 
 
 _PREPARING = {"degraded": True, "reason": "workspace_preparing"}
+DATASET_SENTENCE = (
+    "dataset_id (optional) selects one dataset from list_workspaces; omitted, all datasets of the "
+    "workspace are used. "
+)
+
+
+def _check_dataset(deps: ToolDeps, ident: Identity, dataset_id: str | None) -> None:
+    """An explicit ``dataset_id`` must be a visible dataset of the workspace (Postgres only)."""
+    if dataset_id is not None and deps.repo.workspace_dataset(ident.tenant, dataset_id) is None:
+        raise MemoryError("dataset not found", code=MemoryErrorCode.NOT_FOUND, details={"object": "dataset"})
+
+
+def _target_dataset(deps: ToolDeps, ident: Identity, dataset_id: str | None, *, create: bool,
+                    index: Any) -> str | None:
+    """``dataset_id`` (validated by the caller), else the default (created only when ``create``)."""
+    if dataset_id is not None:
+        return dataset_id
+    return index.ensure_dataset(ident.tenant) if create else index.find_dataset(ident.tenant)
+
+
+def _search_dataset_ids(deps: ToolDeps, ident: Identity, dataset_id: str | None, *, index: Any) -> list[str]:
+    """``[dataset_id]`` (validated by the caller), else every visible dataset, else the bound
+    default, else ``[]``. Never creates."""
+    if dataset_id is not None:
+        return [dataset_id]
+    ids = deps.repo.visible_dataset_ids(ident.tenant)
+    if ids:
+        return ids
+    default = index.find_dataset(ident.tenant)
+    return [default] if default else []
+
+
+def _locate_document(index: Any, ids: list[str], document_id: str) -> str | None:
+    """The first of ``ids`` (from ``_search_dataset_ids``) holding ``document_id``; ``None`` when
+    RAGFlow could not confirm any; all ``False`` is ``NOT_FOUND``."""
+    if not ids:
+        raise MemoryError("workspace has no documents", code=MemoryErrorCode.NOT_FOUND,
+                          details={"reason": "workspace has no documents"})
+    unknown = False
+    for ds in ids:
+        exists = index.document_exists(ds, document_id)
+        if exists:
+            return ds
+        unknown = unknown or exists is None
+    if unknown:
+        return None
+    raise MemoryError("document not found", code=MemoryErrorCode.NOT_FOUND, details={"object": "document"})
+
+
+def _read_range(index: Any, ds: str, lo: int, hi: int) -> dict[str, Any] | None:
+    """Documents ``[lo, hi)`` of one dataset, each tagged with ``ds``. RAGFlow pages by number: an
+    aligned ``lo`` is one page; otherwise read the first ``hi`` rows and slice."""
+    size = hi - lo
+    aligned = lo % size == 0
+    got = index.list_documents(ds, page=lo // size + 1 if aligned else 1, page_size=size if aligned else hi)
+    if got is None:
+        return None
+    rows = got["documents"][0 if aligned else lo:][:size]
+    return {**got, "documents": [{**d, "dataset_id": ds} for d in rows]}
+
+
+def _list_range(index: Any, ids: list[str], offset: int, limit: int) -> dict[str, Any] | None:
+    """Rows ``[offset, offset + limit)`` across ``ids`` in order. With several datasets each is
+    probed for its ``total`` (one ``page_size=1`` read) and only the overlapping pages are read."""
+    if len(ids) == 1:
+        return _read_range(index, ids[0], offset, offset + limit)
+    docs: list[dict[str, Any]] = []
+    pos = 0
+    for ds in ids:
+        probe = index.list_documents(ds, page=1, page_size=1)
+        if probe is None:
+            return None
+        lo, hi = max(offset - pos, 0), min(offset + limit - pos, probe["total"])
+        if lo < hi:
+            got = _read_range(index, ds, lo, hi)
+            if got is None:
+                return None
+            docs += got["documents"]
+        pos += probe["total"]
+    return {"total": pos, "documents": docs}
 
 
 def _view(index: Any, workspace_id: str, *, write: bool) -> Any:
@@ -99,23 +179,25 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when a file should become searchable: uploads it to the workspace documents, "
             "unparsed. Pass text as content, or binary files (PDF, DOCX) as content_base64; the "
             "filename suffix selects the parser. Follow with parse_document. "
-            + SCOPE_SENTENCE
+            + DATASET_SENTENCE + SCOPE_SENTENCE
         ),
     )
     def upload_document(
         filename: str,
         content: str | None = None,
         content_base64: str | None = None,
+        dataset_id: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             if not filename or not filename.strip():
                 raise ValidationError("filename must not be empty")
+            _check_dataset(deps, ident, dataset_id)
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"filename": filename, "degraded": True, "reason": degraded}
             index = _view(deps.index, ident.tenant, write=True)
-            ds_id = index.ensure_dataset(ident.tenant)
+            ds_id = _target_dataset(deps, ident, dataset_id, create=True, index=index)
             if ds_id is None:
                 return {"filename": filename, **_corpus_dataset_unavailable()}
             blob = _decode_file_content(content=content, content_base64=content_base64)
@@ -139,21 +221,27 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when a document from upload_document should become searchable chunks. Waits up to "
             "about 30 seconds and reports the run status: DONE (searchable), FAIL (see progress_msg, "
             "fix and call again) or RUNNING (check later with list_documents). "
-            + SCOPE_SENTENCE
+            + DATASET_SENTENCE + SCOPE_SENTENCE
         ),
     )
     def parse_document(
         document_id: str,
+        dataset_id: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             if not document_id or not document_id.strip():
                 raise ValidationError("document_id must not be empty")
+            _check_dataset(deps, ident, dataset_id)
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"document_id": document_id, "degraded": True, "reason": degraded}
             index = _view(deps.index, ident.tenant, write=True)
-            ds_id = index.ensure_dataset(ident.tenant)
+            ids = [dataset_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant)
+            if len(ids) > 1:  # several candidates are probed; one is parsed directly (RAGFlow rejects a stranger)
+                ds_id = _locate_document(index, ids, document_id.strip())
+            else:
+                ds_id = ids[0] if ids else index.ensure_dataset(ident.tenant)
             if ds_id is None:
                 return {"document_id": document_id, **_corpus_dataset_unavailable()}
             result = index.parse_document(ds_id, document_id.strip())
@@ -175,32 +263,31 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when you need a document_id or want to check parse progress: lists workspace "
             "documents with run status (UNSTART, RUNNING, DONE, FAIL, CANCEL) and chunk counts. "
-            + SCOPE_SENTENCE
+            + DATASET_SENTENCE + SCOPE_SENTENCE
         ),
     )
     def list_documents(
         offset: int = 0,
         limit: int = 30,
+        dataset_id: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             if offset < 0 or limit < 1:
                 raise ValidationError("offset must be >= 0 and limit >= 1", details={"field": "offset"})
+            _check_dataset(deps, ident, dataset_id)
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"degraded": True, "reason": degraded}
             index = _view(deps.index, ident.tenant, write=False)
             if index is None:
                 return dict(_PREPARING)
-            ds_id = index.ensure_dataset(ident.tenant)
+            # Listing binds the default lazily (the gateway relies on it); the top-level id stays it.
+            ds_id = _target_dataset(deps, ident, dataset_id, create=True, index=index)
             if ds_id is None:
                 return dict(_corpus_dataset_unavailable())
-            # RAGFlow pages by number: an aligned offset is one page; otherwise read up to it and slice.
-            aligned = offset % limit == 0
-            result = index.list_documents(
-                ds_id, page=offset // limit + 1 if aligned else 1, page_size=limit if aligned else offset + limit)
-            if result is not None and not aligned:
-                result = {**result, "documents": result["documents"][offset:]}
+            ids = [ds_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant) or [ds_id]
+            result = _list_range(index, ids, offset, limit)
             if result is None:
                 return {
                     "dataset_id": ds_id,
@@ -225,13 +312,14 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "source_ref (file name), document_id, snippet and score; document_ids narrows the "
             "search to those documents. When document search is unavailable the results are "
             "empty with a warning, never invented. "
-            + SCOPE_SENTENCE
+            + DATASET_SENTENCE + SCOPE_SENTENCE
         ),
     )
     def search_documents(
         query: str,
         top_k: int = 5,
         document_ids: list[str] | None = None,
+        dataset_id: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
@@ -242,23 +330,23 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             if bad:
                 raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR,
                                   details={"fields": [{"field": f, "reason": "out_of_range"} for f in bad]})
+            _check_dataset(deps, ident, dataset_id)
             # Unconfigured: the honest degraded envelope — the same contract as
             # search_memory — never fabricated MOCK-DOC results. A caller must
             # be able to trust that a non-empty results list is real retrieval.
             degraded = _corpus_gate(deps.index)
             if degraded is not None:
                 return {"query": query, "degraded": True, "reason": degraded, "results": []}
-            # The dataset is bound server-side to the authenticated identity
-            # (tenant convention, same path as the wedge write-through index);
-            # a caller-supplied id that does not match collapses to NOT_FOUND.
+            # Datasets resolve server-side from the workspace's own rows; a dataset_id that
+            # is not one of them is NOT_FOUND (above). A search never creates a dataset.
             index = _view(deps.index, ident.tenant, write=False)
             if index is None:
                 return {"query": query, **_PREPARING, "results": []}
-            ds_id = index.ensure_dataset(ident.tenant)
-            if ds_id is None:
-                return {"query": query, **_corpus_dataset_unavailable(), "results": []}
+            ids = _search_dataset_ids(deps, ident, dataset_id, index=index)
+            if not ids:
+                return {"query": query, "source": "ragflow_corpus", "results": []}
             narrow = {"document_ids": document_ids} if document_ids else {}
-            found = index.search_corpus(ident.tenant, q, top_k=top_k, **narrow)
+            found = index.search_corpus(ident.tenant, q, top_k=top_k, dataset_ids=ids, **narrow)
             if found.get("degraded"):
                 return {
                     "query": query,
@@ -273,6 +361,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             return {
                 "query": query,
                 "source": "ragflow_corpus",
+                **({"warnings": found["warnings"]} if found.get("warnings") else {}),
                 "results": [
                     {
                         "rank": i + 1,

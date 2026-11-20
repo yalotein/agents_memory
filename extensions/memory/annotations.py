@@ -255,11 +255,13 @@ def list_annotations(
     identity: Identity,
     *,
     document_id: str | None = None,
+    dataset_id: str | None = None,
     limit: int = 100,
 ) -> dict[str, Any]:
     """List team-visible and caller-authored private annotations in this tenant.
 
-    ``document_id`` narrows to one document; without it every visible row is listed.
+    ``document_id`` narrows to one document and ``dataset_id`` to one dataset; without
+    them every visible row is listed.
     """
     doc = None if document_id is None else _required_text(document_id, "document_id", MAX_DOCUMENT_ID)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
@@ -277,6 +279,7 @@ def list_annotations(
             FROM {SCHEMA}.document_annotations a
             WHERE a.tenant = :tenant
               AND (CAST(:document_id AS text) IS NULL OR a.document_id = :document_id)
+              AND (CAST(:dataset_id AS text) IS NULL OR a.dataset_id = :dataset_id)
               AND (a.visibility = 'team' OR a.author_user_id = :me)
             ORDER BY a.created_at DESC, a.annotation_id
             LIMIT :limit
@@ -286,6 +289,7 @@ def list_annotations(
             "tenant": identity.tenant,
             "me": identity.user,
             "document_id": doc,
+            "dataset_id": dataset_id,
             "limit": limit,
         },
     ).all()

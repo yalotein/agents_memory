@@ -15,9 +15,9 @@ This wires the two halves built in T1 and T2/T3 together:
   Credentials never travel as tool arguments (P4-3): an authenticating
   transport sets ``CALLER_IDENTITY``; a stdio server presents
   ``AGENTS_MEMORY_API_KEY`` or the key-ring entry named by
-  ``AGENTS_MEMORY_KEY_ALIAS``, all inside ``_guard``. Stray ``api_key``,
-  ``key_alias`` and ``dataset_id`` arguments are stripped with an
-  ``IGNORED_ARGUMENT`` warning.
+  ``AGENTS_MEMORY_KEY_ALIAS``, all inside ``_guard``. Stray ``api_key`` and
+  ``key_alias`` arguments, and ``dataset_id`` outside ``DATASET_TOOLS``, are
+  stripped with an ``IGNORED_ARGUMENT`` warning.
 * **Store (T2/T3).** Each tool delegates to :class:`~extensions.memory.repo.MemoryRepo`,
   scoped by ``Scope(identity.tenant, identity.user, investigation_id)``. By
   default the key supplies the tenant; a personal key may select a joined team
@@ -96,10 +96,13 @@ logger = logging.getLogger(__name__)
 
 # Arguments no tool accepts any more; stripped with a warning ("*" = every tool, unioned).
 IGNORED_ARGS: dict[str, frozenset[str]] = {
-    "*": frozenset({"api_key", "key_alias", "dataset_id"}),
+    "*": frozenset({"api_key", "key_alias"}),
     "forget": frozenset({"namespace", "thread_id"}),
     "list_investigations": frozenset({"namespace"}),
 }
+# The tools whose dataset_id selects a visible dataset; every other tool ignores it (ARCH-09).
+DATASET_TOOLS = frozenset({"upload_document", "parse_document", "list_documents", "search_documents",
+                           "create_annotation", "list_annotations"})
 # Renamed arguments: the old name still works for one release, with a DEPRECATED_NAME warning.
 ARG_RENAMES: dict[tuple[str, str], str] = {
     ("record_claim_provenance", "source"): "source_ref",
@@ -147,6 +150,8 @@ def _am_fastmcp_class():
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
             arguments = dict(arguments or {})
             ignored = IGNORED_ARGS["*"] | IGNORED_ARGS.get(name, frozenset())
+            if name not in DATASET_TOOLS:  # hidden aliases keep ignoring it
+                ignored |= {"dataset_id"}
             stray = sorted(k for k in arguments if k in ignored)
             for k in stray:
                 del arguments[k]
@@ -273,6 +278,7 @@ def main() -> None:
 
 __all__ = [
     "API_KEY_ENV",
+    "DATASET_TOOLS",
     "INSTRUCTIONS",
     "SCOPE_SENTENCE",
     "TOOL_ORDER",

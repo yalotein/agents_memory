@@ -22,7 +22,10 @@ class Repo:
         self.writes.append((scope, kwargs))
         return {"memory_id": "new-memory"}
 
-    def search_corpus(self, tenant, question, *, top_k):
+    def visible_dataset_ids(self, tenant):
+        return []
+
+    def search_corpus(self, tenant, question, *, top_k, dataset_ids=None):
         self.corpus_tenant = tenant
         return {
             "degraded": False,
