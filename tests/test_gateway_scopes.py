@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from extensions.custom_services.langchain_agent.gateway.policy import DENIED_FAMILIES
+from extensions.custom_services.langchain_agent.gateway.policy import (
+    DENIED_FAMILIES,
+    TENANT_FAMILIES,
+)
 
 GW = Path(__file__).resolve().parents[1] / "extensions/custom_services/langchain_agent"
 GATEWAY_DIR = GW / "gateway"
@@ -56,7 +59,7 @@ def test_users_me_is_scrubbed(entered):
 
 # P0-3: deny-by-default routing, live membership, local language PATCH.
 
-@pytest.mark.parametrize("method,path", DENIED_FAMILIES)
+@pytest.mark.parametrize("method,path", DENIED_FAMILIES + TENANT_FAMILIES)  # legacy session: no tenant row
 def test_denied_family_never_reaches_ragflow(entered, method, path):
     n = len(entered.ragflow_calls)
     r = entered.client.request(method, path, headers={"Origin": "http://testserver"})

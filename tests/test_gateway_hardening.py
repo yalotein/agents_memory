@@ -63,9 +63,9 @@ ACCOUNT_ID = "u_a"  # conftest's account; the log carries only its hash
 
 def test_denial_is_logged_without_secrets(entered, caplog):
     caplog.set_level(logging.INFO, logger="agents_memory.gateway")
-    r = entered.client.get("/api/v1/files?secret=q")
+    r = entered.client.get("/api/v1/connectors?secret=q")
     line = next(m for m in caplog.messages if "decision=deny" in m)
-    assert "code=ROUTE_NOT_ALLOWED" in line and "path=/files " in line and "scope=deny" in line
+    assert "code=ROUTE_NOT_ALLOWED" in line and "path=/connectors " in line and "scope=deny" in line
     assert "workspace=team_a" in line and r.json()["error"]["request_id"] in line
     assert f"account={hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:12]}" in line
     for secret in (entered.bearer, entered.cookie_value, "ragflow-service-key", ACCOUNT_ID, "secret=q"):

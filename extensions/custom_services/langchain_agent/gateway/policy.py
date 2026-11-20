@@ -17,7 +17,7 @@ from starlette.responses import JSONResponse, Response
 
 from extensions.memory.error_catalog import error_body, http_status, pick_lang
 
-Scope = Literal["public", "session", "dataset", "owned_doc", "owned_chat", "owned_search", "retrieval", "deny"]
+Scope = Literal["public", "session", "dataset", "owned_doc", "owned_chat", "owned_search", "retrieval", "tenant", "deny"]
 ID = r"[^/]+"
 # Retrieval body field pinned to `[session dataset]`, by route.
 RETRIEVAL_PIN_FIELDS = {"/retrieval": "dataset_ids", "/datasets/search": "dataset_ids", "/chat/mindmap": "kb_ids"}
@@ -70,6 +70,14 @@ RULES: tuple[RouteRule, ...] = (
     _rule("GET POST", r"/searches", "owned_search"),
     _rule("GET PUT DELETE", r"/searches/(?P<search_id>ID)", "owned_search"),
     _rule("POST", r"/searches/(?P<search_id>ID)/completions?", "owned_search"),
+    # Native mode only (`authorize_tenant` denies them in legacy sessions); RAGFlow tenant-checks each.
+    _rule(ALL_METHODS, r"/agents/ID/webhook(?:/.*)?", "deny"),
+    _rule("POST", r"/agents/test_db_connection", "deny"),
+    _rule("GET POST PUT DELETE", r"/agents(?:/.+)?", "tenant"),
+    _rule("GET POST PUT DELETE", r"/memories(?:/.+)?", "tenant"),
+    _rule("GET POST PUT DELETE", r"/messages(?:/.+)?", "tenant"),
+    _rule("GET POST DELETE", r"/files(?:/.+)?", "tenant"),
+    _rule("GET", r"/workspace-files/ID/versions", "tenant"),
 )
 DENY_RULE = RouteRule(frozenset(), re.compile(r"(?!)"), "deny")
 
@@ -119,13 +127,19 @@ def classify(method: str, api_path: str) -> RouteRule:
 
 # One (method, path) probe per denied RAGFlow family; the tests and the route audit use it.
 DENIED_FAMILIES: tuple[tuple[str, str], ...] = (
-    ("GET", "/api/v1/files"), ("GET", "/api/v1/files/f1"), ("POST", "/api/v1/file/rm"),
+    ("POST", "/api/v1/file/rm"),
     ("GET", "/api/v1/document/get/doc-a"), ("GET", "/api/v1/system/tokens"), ("POST", "/api/v1/system/tokens"),
     ("DELETE", "/api/v1/system/tokens/t1"), ("GET", "/api/v1/tenants"), ("GET", "/api/v1/providers"),
     ("PATCH", "/api/v1/models/default"), ("POST", "/api/v1/mcp/servers"), ("GET", "/api/v1/connectors"),
-    ("GET", "/api/v1/agents"), ("POST", "/api/v1/agents_openai/a1/chat/completions"),
-    ("POST", "/api/v1/chats_openai/c1/chat/completions"), ("GET", "/api/v1/memories"),
-    ("POST", "/api/v1/dify/retrieval"), ("GET", "/api/v1/admin/users"), ("POST", "/api/v1/files/link-to-datasets"),
+    ("POST", "/api/v1/agents_openai/a1/chat/completions"),
+    ("POST", "/api/v1/chats_openai/c1/chat/completions"),
+    ("POST", "/api/v1/dify/retrieval"), ("GET", "/api/v1/admin/users"),
     ("POST", "/api/v1/datasets"), ("DELETE", "/api/v1/datasets/ds-a"), ("GET", "/v1/document/download/x"),
     ("GET", "/api/v1/datasets/ds-a/%2e%2e/%2e%2e/system/tokens"), ("GET", "//api/v1/datasets"),
+)
+# Agents, Memories, Messages and Files: forwarded with the workspace token in native sessions only.
+TENANT_FAMILIES: tuple[tuple[str, str], ...] = (
+    ("GET", "/api/v1/agents"), ("GET", "/api/v1/memories"), ("POST", "/api/v1/messages"),
+    ("GET", "/api/v1/files"), ("GET", "/api/v1/files/f1"), ("POST", "/api/v1/files/link-to-datasets"),
+    ("GET", "/api/v1/workspace-files/f1/versions"),
 )

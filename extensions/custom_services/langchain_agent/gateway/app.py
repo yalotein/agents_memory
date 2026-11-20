@@ -20,9 +20,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
+from extensions.memory.token_vault import TokenVault
 
 from .datasets import authorize_dataset, authorize_owned_doc, authorize_retrieval
-from .ownership import authorize_owned_chat, authorize_owned_search
+from .ownership import authorize_owned_chat, authorize_owned_search, authorize_tenant
 from .policy import ScopeResult, api_path_for, classify, gateway_error
 from .proxy import (
     HOP_HEADERS,
@@ -53,6 +54,7 @@ from .sessions import (
     sweep_loop,
     workspace_directory,
 )
+from .tenant_tokens import TenantTokens
 
 logger = logging.getLogger(__name__)
 NO_STORE = {"Cache-Control": "no-store"}
@@ -117,6 +119,7 @@ AUTHORIZERS = {
     "retrieval": authorize_retrieval,
     "owned_chat": authorize_owned_chat,
     "owned_search": authorize_owned_search,
+    "tenant": lambda state, request, session, match: authorize_tenant(state, request, session, match, session["route"]),
 }
 
 
@@ -136,6 +139,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
                 event_hooks={"request": [forward_client_address]})) for read_s in (10, 180)]
             store = session_store if session_store is not None else PgSessionStore.from_env()
             app.state.sessions = store
+            app.state.tenant_tokens = TenantTokens(store.engine, TokenVault.from_env()) if store is not None else None
             app.state.dataset_document_cache = {}
             app.state.workspace_directory_inflight = {}
             sweeper = asyncio.create_task(sweep_loop(store)) if store is not None else None
@@ -351,16 +355,9 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         if request.cookies.get(WORKSPACE_COOKIE) and not same_origin(request):
             return cross_origin_refusal(request)
         is_platform = (
-            (
-                url_path in ROOT_PLATFORM_PATHS
-                and (
-                    url_path not in {"/login", "/magic-link"}
-                    or request.method == "POST"
-                )
-            )
+            (url_path in ROOT_PLATFORM_PATHS and (url_path not in {"/login", "/magic-link"} or request.method == "POST"))
             or url_path.startswith(("/am/", "/workbench", "/memory/", "/teams/", "/keys/", "/invites/", "/a2a/"))
-            or (url_path == "/agent" and request.method == "POST")
-        )
+            or (url_path == "/agent" and request.method == "POST"))
         if is_platform:
             return await dispatch_platform(url_path, request)
         return await static(path, request)
@@ -418,6 +415,10 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
             return response
         workspace_session = request.state.workspace_session = await current_workspace_session(state, request)
+        route = workspace_session["route"] = await state.tenant_tokens.route_for(
+            workspace_session["workspace_id"], dataset_id=workspace_session["dataset_id"], method=request.method)
+        if route.mode == "preparing":  # no upstream call: never the service key for an unready scope
+            return gateway_error(request, "WORKSPACE_PREPARING", headers={"Retry-After": "5"})
         result = (
             ScopeResult(True)
             if rule.scope == "session"
@@ -427,7 +428,6 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return result.response
         if not result.allowed:
             raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
-        headers["authorization"] = f"Bearer {state.ragflow_api_key}"
         if result.query is not None:
             url += "?" + urlencode(result.query)
         elif request.url.query:
@@ -435,9 +435,8 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         document_list_match = re.fullmatch(r"/datasets/([^/]+)/documents", api_path)
         if document_list_match and request.method in {"POST", "DELETE"}:
             state.dataset_document_cache.pop(document_list_match.group(1), None)
-        return await forward(
-            state, request, url, headers, body=result.body, workspace_session=workspace_session, api_path=api_path
-        )
+        return await forward(state, request, url, headers, body=result.body, workspace_session=workspace_session,
+                             api_path=api_path, route=route)
 
     async def local_language_patch(request: Request):
         """`PATCH /users/me` is never forwarded: only a language change is answered, locally."""

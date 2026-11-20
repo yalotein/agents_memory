@@ -179,8 +179,14 @@ async def forward(
     body: bytes | None,
     workspace_session: dict | None,
     api_path: str | None,
+    route=None,
 ) -> Response:
-    """Send to the upstream; ``workspace_session`` is set only for scoped RAGFlow requests."""
+    """Send to the upstream; ``workspace_session`` and ``route`` are set only for scoped RAGFlow requests.
+
+    A native route carries the workspace's own token; only a legacy route uses the service key.
+    """
+    if route is not None:
+        headers["authorization"] = f"Bearer {route.token if route.mode == 'native' else state.ragflow_api_key}"
     # Raw streaming responses are forwarded without decompression.
     headers["accept-encoding"] = "identity"
     if workspace_session is not None and body is not None:
@@ -250,7 +256,7 @@ async def forward(
             await upstream.aclose()
             return JSONResponse(payload, status_code=upstream.status_code, headers=_NO_STORE)
         dataset_detail = re.fullmatch(
-            rf"/datasets/{re.escape(workspace_session['dataset_id'])}", api_path
+            rf"/datasets/{re.escape(workspace_session['dataset_id'] or '')}", api_path
         )
         if request.method == "GET" and (api_path == "/datasets" or dataset_detail):
             try:

@@ -16,6 +16,18 @@ DATASET_ID_KEYS = frozenset({"kb_ids", "dataset_ids", "kb_id", "dataset_id"})
 DOCUMENT_CACHE_LIMIT = 256
 
 
+def is_native(session: dict) -> bool:
+    """The request runs on the workspace's own RAGFlow tenant (``tenant_tokens.WorkspaceRoute``)."""
+    route = session.get("route")
+    return route is not None and route.mode == "native"
+
+
+def ragflow_auth(state, session: dict | None = None) -> dict[str, str]:
+    """The upstream bearer: the workspace token in native mode, the service key otherwise."""
+    token = session["route"].token if session is not None and is_native(session) else state.ragflow_api_key
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _workspace_dataset_query_params(query_params, dataset_id: str) -> dict[str, str]:
     query = dict(query_params)
     # Native RAGFlow screens use both `id` and `ids` to resolve dataset names.
@@ -147,6 +159,9 @@ async def json_body(request: Request):
 async def authorize_dataset(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
     dataset_id = session["dataset_id"]
     api_path = match.string
+    native = is_native(session)  # the tenant holds only this workspace's datasets: no dataset pins
+    if native and "dataset_id" not in match.groupdict():
+        return ScopeResult(True)
     if api_path == "/datasets":
         query = {k: v for k, v in request.query_params.items() if not k.endswith("[]")}
         return ScopeResult(True, query=_workspace_dataset_query_params(query, dataset_id))
@@ -155,8 +170,9 @@ async def authorize_dataset(state, request: Request, session: dict, match: re.Ma
         query = {k: v for k, v in request.query_params.items() if not k.endswith("[]")}
         query = _workspace_dataset_ids_query({**query, "dataset_ids": requested}, dataset_id)
         return ScopeResult(query is not None, query=query)
-    if match.group("dataset_id") != dataset_id:
+    if not native and match.group("dataset_id") != dataset_id:
         return ScopeResult(False)
+    dataset_id = match.group("dataset_id")
     if request.method == "PUT" and api_path == f"/datasets/{dataset_id}":
         body = await json_body(request)
         if not isinstance(body, dict):
@@ -176,6 +192,8 @@ async def authorize_dataset(state, request: Request, session: dict, match: re.Ma
 
 
 async def authorize_owned_doc(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
+    if is_native(session):  # RAGFlow tenant-checks document, image and thumbnail ids (P10-1)
+        return ScopeResult(True)
     dataset_id = session["dataset_id"]
     api_path = match.string
     if api_path == "/documents/ingest":
@@ -198,24 +216,30 @@ async def authorize_retrieval(state, request: Request, session: dict, match: re.
         workspace_owner_marker,
     )
 
-    dataset_id = session["dataset_id"]
-    if match.groupdict().get("dataset_id", dataset_id) != dataset_id:
+    native = is_native(session)
+    if native and session["workspace_kind"] != "team":  # a personal tenant has one owner: nothing to check
+        return ScopeResult(True)
+    dataset_id = None if native else session["dataset_id"]
+    if not native and match.groupdict().get("dataset_id", dataset_id) != dataset_id:
         return ScopeResult(False)
     body = await json_body(request)
     if not isinstance(body, dict):
         raise invalid_field("body", "retrieval_request")
-    if not referenced_dataset_ids(body) <= {dataset_id}:
+    if not native and not referenced_dataset_ids(body) <= {dataset_id}:
         return ScopeResult(False)
+    auth = ragflow_auth(state, session)
     search_id = body.get("search_id")
     if search_id and not (isinstance(search_id, str) and await personal_search_details(
-        state, search_id, workspace_owner_marker("search", session["account_id"]), dataset_id
+        state, search_id, workspace_owner_marker("search", session["account_id"]), dataset_id, auth
     )):
         return ScopeResult(False)
     chat_id = body.get("chat_id")
     if chat_id and not (isinstance(chat_id, str) and await personal_chat_details(
-        state, chat_id, chat_owner_marker(session["account_id"]), await accessible_dataset_ids(state, session)
+        state, chat_id, chat_owner_marker(session["account_id"]), await accessible_dataset_ids(state, session), auth
     )):
         return ScopeResult(False)
+    if native:  # team members share the tenant; only the account-private chat and search ids are checked
+        return ScopeResult(True)
     field = RETRIEVAL_PIN_FIELDS.get(match.string)
     if field and _workspace_retrieval_body(body, dataset_id, field) is None:
         return ScopeResult(False)

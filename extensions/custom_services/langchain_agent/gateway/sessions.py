@@ -94,7 +94,7 @@ class PgSessionStore:
     """Opaque browser cookie -> session row in ``agents_memory.gateway_sessions``; survives restarts."""
 
     def __init__(self, engine: sa.Engine, *, max_per_account: int = MAX_SESSIONS_PER_ACCOUNT) -> None:
-        self._engine = engine
+        self.engine = engine  # public: `TenantTokens` reads `ragflow_tenants` through the same pool
         self._cap = max_per_account
 
     @classmethod
@@ -106,13 +106,13 @@ class PgSessionStore:
         params = {c: session[c] for c in _COLUMNS}
         params.update(session_hash=session_hash(session_id), sealed=seal(session_id, session["credential"]),
                       ttl_s=ttl_s)
-        with self._engine.begin() as conn:
+        with self.engine.begin() as conn:
             conn.execute(_UPSERT, params)
             conn.execute(_CAP, {"account_id": session["account_id"], "cap": self._cap})
 
     def get(self, session_id: str) -> WorkspaceSession | None:
         key = {"session_hash": session_hash(session_id)}
-        with self._engine.begin() as conn:
+        with self.engine.begin() as conn:
             conn.execute(sa.text("DELETE FROM gateway_sessions WHERE session_hash = :session_hash "
                                  "AND expires_at <= now()"), key)
             row = conn.execute(_SELECT, key).mappings().first()
@@ -126,16 +126,16 @@ class PgSessionStore:
         return WorkspaceSession(**session, credential=credential, expires_at=float(row["expires_at"]))
 
     def delete(self, session_id: str) -> None:
-        with self._engine.begin() as conn:
+        with self.engine.begin() as conn:
             conn.execute(sa.text("DELETE FROM gateway_sessions WHERE session_hash = :h"),
                          {"h": session_hash(session_id)})
 
     def sweep(self) -> int:
-        with self._engine.begin() as conn:
+        with self.engine.begin() as conn:
             return conn.execute(sa.text("DELETE FROM gateway_sessions WHERE expires_at <= now()")).rowcount
 
     def dispose(self) -> None:
-        self._engine.dispose()
+        self.engine.dispose()
 
 
 async def sweep_loop(store: PgSessionStore, interval_s: float = 300.0) -> None:
@@ -263,11 +263,12 @@ async def current_workspace_session(state, request: Request) -> dict:
     directory = await ends_session_on_401(
         state, session_id, workspace_directory(state, credential_for(state, session_id, session)))
     workspace = find_workspace(directory, session["workspace_id"])
-    if not workspace or workspace.get("dataset_id") != session["dataset_id"]:
+    if not workspace:
         await store_call(state, "delete", session_id)
         raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
     return {
         **session,
+        "dataset_id": workspace.get("dataset_id"),  # the live binding: a rebind never drops the session
         "workspace_name": workspace.get("name") or session["workspace_id"],
         "directory": directory,
     }

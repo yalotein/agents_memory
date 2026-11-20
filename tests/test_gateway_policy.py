@@ -146,8 +146,9 @@ def inventory() -> set[tuple[str, str]]:
 
 
 @pytest.mark.parametrize("method,path,scope", [
-    ("GET", "/files", "deny"), ("GET", "/system/tokens", "deny"), ("POST", "/chats_openai/c1/chat/completions", "deny"),
-    ("POST", "/chats/c1/completions", "deny"), ("GET", "/agents", "deny"), ("DELETE", "/datasets/ds1", "deny"),
+    ("GET", "/files", "tenant"), ("GET", "/system/tokens", "deny"), ("POST", "/chats_openai/c1/chat/completions", "deny"),
+    ("POST", "/chats/c1/completions", "deny"), ("GET", "/agents", "tenant"), ("DELETE", "/datasets/ds1", "deny"),
+    ("POST", "/agents/a1/webhook", "deny"), ("POST", "/agents/test_db_connection", "deny"), ("PATCH", "/files/f1", "deny"),
     ("OPTIONS", "/datasets", "deny"), ("GET", "/datasets/ds1/../../system/tokens", "deny"), ("GET", "/datasets//x", "deny"),
     ("GET", "/datasets/ds1%2Fx", "deny"), ("GET", "/language", "public"), ("PATCH", "/users/me", "session"),
     ("POST", "/datasets/ds1/search", "retrieval"), ("PUT", "/datasets/ds1", "dataset"), ("GET", "/thumbnails", "owned_doc"),
@@ -167,10 +168,12 @@ def test_api_path_for_strips_only_rest_prefix():
 
 
 def test_allowlist_matches_vendored_route_inventory():
+    from test_gateway_native_inventory import EXPECTED_TENANT  # P10-8: native-only `tenant` rows
+
     pairs = inventory()
     assert len(pairs) == 309  # unique (method, path) pairs
-    assert len(EXPECTED_ALLOWED) == 115
-    assert {(m, p) for m, p in pairs if policy.classify(m, p).scope != "deny"} == EXPECTED_ALLOWED
+    assert len(EXPECTED_ALLOWED) == 115 and len(EXPECTED_TENANT) == 48
+    assert {(m, p) for m, p in pairs if policy.classify(m, p).scope != "deny"} == EXPECTED_ALLOWED | EXPECTED_TENANT
     assert all(
         r.scope == "deny" or any(m in r.methods and r.path_regex.fullmatch(p) for m, p in pairs)
         for r in policy.RULES
