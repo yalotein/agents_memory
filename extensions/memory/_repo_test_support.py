@@ -11,13 +11,16 @@ live in ``conftest.py``). Nothing here is collected as a test.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory.recall import SalientSlice, select_salient
 from extensions.memory.repo import Scope
+from extensions.memory.rls import RLS_EXEMPT_TABLES
 
 # Skip the whole module cleanly unless the root pytest policy supplied an explicit
 # loopback QA DSN; never infer a writable test target from secrets.env.
@@ -25,12 +28,38 @@ try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
 except RuntimeError:
     _APP_URL = None
+# The fixtures open an owner transaction and switch to am_app inside it (Phase 12).
+try:
+    _OWNER_URL = resolve_dsn(MIGRATE_DSN_ENV)
+except RuntimeError:
+    _OWNER_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
+    _APP_URL is None or _OWNER_URL is None,
+    reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN and AGENTS_MEMORY_MIGRATE_DSN)",
 )
 
 
+@contextmanager
+def as_owner(conn: sa.Connection) -> Iterator[sa.Connection]:
+    """Run a block as the owner inside an am_app test transaction, then switch back."""
+    conn.execute(sa.text("RESET ROLE"))
+    try:
+        yield conn
+    finally:
+        conn.execute(sa.text("SET LOCAL ROLE am_app"))
+
+
+def set_rls_tables(conn: sa.Connection, *, enabled: bool) -> list[str]:
+    """ENABLE or DISABLE row-level security on every non-exempt table (owner connection)."""
+    names = conn.execute(sa.text(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'agents_memory' ORDER BY tablename"
+    )).scalars().all()
+    names = [n for n in names if n not in RLS_EXEMPT_TABLES]
+    mode = "ENABLE" if enabled else "DISABLE"
+    for name in names:
+        conn.execute(sa.text(f'ALTER TABLE agents_memory."{name}" {mode} ROW LEVEL SECURITY'))
+    return names
 
 
 def _scope(tenant: str = "t_test", user: str = "u_a", namespace: str = "investigation", thread_id: str | None = None) -> Scope:

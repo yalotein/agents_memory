@@ -59,7 +59,7 @@ def scope_lock(store: Any, scope_id: str) -> Iterator[bool]:
     its bound connection.
     """
     params = {"k": f"am.ragflow_tenant:{scope_id}"}
-    with store._connect() as conn:
+    with store._connect(tenant=None, user=None) as conn:
         got = bool(conn.execute(sa.text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))"), params).scalar_one())
         try:
             yield got
@@ -87,7 +87,7 @@ def unavailable(last_error: str | None) -> bool:
 
 def status_counts(store: Any) -> dict[str, int]:
     """Counts by status, plus ``legacy``, ``items_failed`` and ``stuck_migrating`` (> 15 min)."""
-    with store._connect() as conn:
+    with store._connect(tenant=None, user=None) as conn:
         out = {s: 0 for s in STATUSES}
         out.update(dict(conn.execute(sa.text(f"SELECT status, count(*) FROM {_T} GROUP BY status")).all()))
         out["legacy"] = conn.execute(sa.text(
@@ -122,7 +122,7 @@ class RagflowTenants:
     # -- reads -------------------------------------------------------------------------
 
     def status_of(self, scope_id: str) -> TenantRow | None:
-        with self.store._connect() as conn:
+        with self.store._connect(tenant=None, user=None) as conn:
             row = conn.execute(sa.text(f"SELECT {_COLS} FROM {_T} WHERE scope_id = :s"), {"s": scope_id}).one_or_none()
         return TenantRow(*row) if row else None
 
@@ -142,7 +142,7 @@ class RagflowTenants:
     # -- writes ------------------------------------------------------------------------
 
     def _exec(self, sql: str, **params: Any) -> None:
-        with self.store._begin() as conn:
+        with self.store._begin(tenant=None, user=None) as conn:
             conn.execute(sa.text(sql), params)
 
     def _client(self, token: str) -> httpx.Client:
@@ -280,7 +280,7 @@ class RagflowTenants:
 
     def rotate_all(self, *, grace_s: int = 60) -> int:
         # shortcut: one grace sleep per scope; batch the old-key deletes if fleets grow large.
-        with self.store._connect() as conn:
+        with self.store._connect(tenant=None, user=None) as conn:
             scopes = conn.execute(sa.text(
                 f"SELECT scope_id FROM {_T} WHERE status IN ('ready','migrating','active')"
                 " AND token_sealed IS NOT NULL ORDER BY scope_id")).scalars().all()
@@ -290,7 +290,7 @@ class RagflowTenants:
 
     def rekey(self) -> int:
         """Reseal every token not under the first key of the ring; returns the count."""
-        with self.store._connect() as conn:
+        with self.store._connect(tenant=None, user=None) as conn:
             rows = conn.execute(sa.text(f"SELECT scope_id, token_sealed FROM {_T} WHERE token_sealed IS NOT NULL")).all()
         n = 0
         for scope_id, sealed in rows:
@@ -320,7 +320,7 @@ class RagflowTenants:
         """One pass: ensure pending/failed, finish retiring, probe active tokens and profiles."""
         out = dict.fromkeys(("activated", "ready", "failed", "unavailable", "busy", "retired",
                              "ok", "rotated", "reprofiled"), 0)
-        with self.store._connect() as conn:
+        with self.store._connect(tenant=None, user=None) as conn:
             rows = [TenantRow(*r) for r in conn.execute(sa.text(
                 f"SELECT {_COLS} FROM {_T} WHERE status IN ('pending','failed','retiring','active')"
                 " ORDER BY status_changed_at LIMIT :n"), {"n": limit}).all()]

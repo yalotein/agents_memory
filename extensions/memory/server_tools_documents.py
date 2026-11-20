@@ -65,7 +65,7 @@ DATASET_SENTENCE = (
 
 def _check_dataset(deps: ToolDeps, ident: Identity, dataset_id: str | None) -> None:
     """An explicit ``dataset_id`` must be a visible dataset of the workspace (Postgres only)."""
-    if dataset_id is not None and deps.repo.workspace_dataset(ident.tenant, dataset_id) is None:
+    if dataset_id is not None and deps.repo.workspace_dataset(ident.tenant, dataset_id, user=ident.user) is None:
         raise MemoryError("dataset not found", code=MemoryErrorCode.NOT_FOUND, details={"object": "dataset"})
 
 
@@ -82,7 +82,7 @@ def _search_dataset_ids(deps: ToolDeps, ident: Identity, dataset_id: str | None,
     default, else ``[]``. Never creates."""
     if dataset_id is not None:
         return [dataset_id]
-    ids = deps.repo.visible_dataset_ids(ident.tenant)
+    ids = deps.repo.visible_dataset_ids(ident.tenant, user=ident.user)
     if ids:
         return ids
     default = index.find_dataset(ident.tenant)
@@ -237,7 +237,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             if degraded is not None:
                 return {"document_id": document_id, "degraded": True, "reason": degraded}
             index = _view(deps.index, ident.tenant, write=True)
-            ids = [dataset_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant)
+            ids = [dataset_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant, user=ident.user)
             if len(ids) > 1:  # several candidates are probed; one is parsed directly (RAGFlow rejects a stranger)
                 ds_id = _locate_document(index, ids, document_id.strip())
             else:
@@ -286,7 +286,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             ds_id = _target_dataset(deps, ident, dataset_id, create=True, index=index)
             if ds_id is None:
                 return dict(_corpus_dataset_unavailable())
-            ids = [ds_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant) or [ds_id]
+            ids = [ds_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant, user=ident.user) or [ds_id]
             result = _list_range(index, ids, offset, limit)
             if result is None:
                 return {

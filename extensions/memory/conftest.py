@@ -54,19 +54,47 @@ def engine() -> sa.Engine:
     eng.dispose()
 
 
-@pytest.fixture
-def conn(engine: sa.Engine):
-    """A connection wrapped in an outer transaction that is rolled back.
+@pytest.fixture(scope="module")
+def owner_engine() -> sa.Engine:
+    assert _support._OWNER_URL is not None
+    eng = sa.create_engine(
+        _support._OWNER_URL,
+        future=True,
+        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
+    )
+    yield eng
+    eng.dispose()
 
-    Nothing this test writes is ever committed to the live schema.
-    """
-    connection = engine.connect()
+
+def _app_transaction(owner_engine: sa.Engine, *, rls: bool):
+    """An owner transaction that switches to am_app (optionally with RLS on), rolled back."""
+    connection = owner_engine.connect()
     trans = connection.begin()
     try:
+        if rls:
+            _support.set_rls_tables(connection, enabled=True)
+        connection.execute(sa.text("SET LOCAL ROLE am_app"))
         yield connection
     finally:
         trans.rollback()
         connection.close()
+
+
+@pytest.fixture
+def conn(owner_engine: sa.Engine):
+    """An am_app connection in an outer transaction that is rolled back.
+
+    Nothing this test writes is ever committed to the live schema; ``as_owner`` seeds as
+    the owner inside the same transaction.
+    """
+    yield from _app_transaction(owner_engine, rls=False)
+
+
+@pytest.fixture
+def rls_conn(owner_engine: sa.Engine):
+    """Like ``conn``, with row-level security enabled on every non-exempt table (ACCESS
+    EXCLUSIVE locks until rollback, so DB tests run serially)."""
+    yield from _app_transaction(owner_engine, rls=True)
 
 
 @pytest.fixture

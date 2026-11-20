@@ -60,7 +60,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                     "degraded": True,
                     "reason": "ragflow_unavailable: document could not be verified",
                 }
-            with deps.repo._begin() as conn:
+            with deps.repo._begin(tenant=ident.tenant, user=ident.user) as conn:
                 saved = document_annotations.create_annotation(
                     conn,
                     ident,
@@ -94,7 +94,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             _check_dataset(deps, ident, dataset_id)
-            with deps.repo._connect() as conn:
+            with deps.repo._connect(tenant=ident.tenant, user=ident.user) as conn:
                 return document_annotations.list_annotations(
                     conn,
                     ident,
@@ -121,7 +121,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
-            with deps.repo._begin() as conn:
+            with deps.repo._begin(tenant=ident.tenant, user=ident.user) as conn:
                 return document_annotations.delete_annotation(
                     conn, ident, annotation_id=annotation_id
                 )

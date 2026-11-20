@@ -83,26 +83,32 @@ class _Documents:
             logger.warning("corpus dataset resolution failed: %s", type(exc).__name__)
             return None
 
-    def bound_dataset_id(self, scope_id: str, purpose: str = "documents") -> str | None:
+    # Binding reads run in the workspace's own context. A personal workspace is its own user;
+    # a team workspace needs the caller's ``user`` or it fails closed once RLS is on.
+    def bound_dataset_id(self, scope_id: str, purpose: str = "documents", *, user: str | None = None) -> str | None:
         """Return the RAGFlow dataset id bound to ``scope_id`` (0012), or ``None``."""
-        with self._connect() as conn:
+        with self._connect(tenant=scope_id, user=user or scope_id) as conn:
             return scope_datasets.bound_dataset_id(conn, scope_id, purpose)
 
-    def bind_dataset(self, scope_id: str, dataset_id: str, purpose: str = "documents") -> None:
+    def bind_dataset(self, scope_id: str, dataset_id: str, purpose: str = "documents", *,
+                     user: str | None = None) -> None:
         """Bind ``dataset_id`` to ``scope_id``; the first writer wins on either key."""
-        with self._begin() as conn:
+        with self._begin(tenant=scope_id, user=user or scope_id) as conn:
             scope_datasets.bind_dataset(conn, scope_id, dataset_id, purpose)
 
-    def workspace_datasets(self, workspace_ids: Sequence[str]) -> list[dict]:
-        """Every documents dataset of ``workspace_ids`` (0017), the default first."""
-        with self._connect() as conn:
-            return scope_datasets.list_workspace_datasets(conn, workspace_ids)
+    def workspace_datasets(self, workspace_ids: Sequence[str], *, user: str | None = None) -> list[dict]:
+        """Every documents dataset of ``workspace_ids`` (0017), the default first per workspace."""
+        rows: list[dict] = []
+        for ws in sorted(set(workspace_ids)):  # one context per workspace
+            with self._connect(tenant=ws, user=user or ws) as conn:
+                rows += scope_datasets.list_workspace_datasets(conn, [ws])
+        return rows
 
-    def visible_dataset_ids(self, workspace_id: str) -> list[str]:
+    def visible_dataset_ids(self, workspace_id: str, *, user: str | None = None) -> list[str]:
         """Ids of every documents dataset of ``workspace_id``, the default first; never creates."""
-        return [row["dataset_id"] for row in self.workspace_datasets([workspace_id])]
+        return [row["dataset_id"] for row in self.workspace_datasets([workspace_id], user=user)]
 
-    def workspace_dataset(self, workspace_id: str, dataset_id: str) -> dict | None:
+    def workspace_dataset(self, workspace_id: str, dataset_id: str, *, user: str | None = None) -> dict | None:
         """The documents dataset ``dataset_id`` of ``workspace_id``, or ``None``."""
-        with self._connect() as conn:
+        with self._connect(tenant=workspace_id, user=user or workspace_id) as conn:
             return scope_datasets.get_workspace_dataset(conn, workspace_id, dataset_id)

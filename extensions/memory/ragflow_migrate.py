@@ -146,7 +146,7 @@ def _items(conn: sa.Connection, scope_id: str, kind: str) -> dict[str, dict]:
 
 def _put_item(ctx: MigrateCtx, scope_id: str, kind: str, source_id: str, *, status: str,
               target_id: str | None = None, pass_no: int = 1, detail: dict | None = None) -> None:
-    with ctx.store._begin() as conn:
+    with ctx.store._begin(tenant=None, user=None) as conn:
         conn.execute(sa.text(
             f"INSERT INTO {_ITEMS} (scope_id, kind, source_id, target_id, pass, status, detail)"
             " VALUES (:s, :k, :src, :t, :p, :st, CAST(:d AS jsonb))"
@@ -158,7 +158,7 @@ def _put_item(ctx: MigrateCtx, scope_id: str, kind: str, source_id: str, *, stat
 
 
 def _set_status(ctx: MigrateCtx, scope_id: str, old: str, new: str) -> None:
-    with ctx.store._begin() as conn:
+    with ctx.store._begin(tenant=None, user=None) as conn:
         conn.execute(sa.text(
             "UPDATE agents_memory.ragflow_tenants SET status = :new, status_changed_at = now()"
             " WHERE scope_id = :s AND status = :old"), {"s": scope_id, "old": old, "new": new})
@@ -193,7 +193,7 @@ def copy_documents(ctx: MigrateCtx, scope_id: str, source_ds: str, target_ds: st
     """Copy source documents not yet done; pass 2 also deletes targets whose source is gone."""
     svc, tv = ctx.index, _tenant_view(ctx, scope_id)
     out = dict.fromkeys(("copied", "skipped", "failed", "deleted"), 0)
-    with ctx.store._connect() as conn:
+    with ctx.store._connect(tenant=None, user=None) as conn:
         items = {k: v for k, v in _items(conn, scope_id, "document").items() if not v["detail"].get("direction")}
     source = [d for d in _docs(svc, source_ds) if _event_stem(d.get("name", "")) is None]
     targets = _docs(tv, target_ds)
@@ -235,7 +235,7 @@ def copy_documents(ctx: MigrateCtx, scope_id: str, source_ds: str, target_ds: st
 
 def _target_dataset(ctx: MigrateCtx, scope_id: str, legacy: str) -> str:
     """The workspace tenant's documents dataset, created once with the legacy settings."""
-    with ctx.store._connect() as conn:
+    with ctx.store._connect(tenant=None, user=None) as conn:
         datasets = _items(conn, scope_id, "dataset")
     if (datasets.get(legacy) or {}).get("target_id"):
         return datasets[legacy]["target_id"]
@@ -260,7 +260,7 @@ def _target_dataset(ctx: MigrateCtx, scope_id: str, legacy: str) -> str:
 
 
 def _failed_items(ctx: MigrateCtx, scope_id: str) -> int:
-    with ctx.store._connect() as conn:
+    with ctx.store._connect(tenant=None, user=None) as conn:
         return conn.execute(sa.text(
             f"SELECT count(*) FROM {_ITEMS} WHERE scope_id = :s AND kind = 'document'"
             " AND status NOT IN ('copied','skipped','deleted')"), {"s": scope_id}).scalar_one()
@@ -294,7 +294,7 @@ def migrate_scope(ctx: MigrateCtx, scope_id: str, *, apply: bool, settle_s: floa
         if _failed_items(ctx, scope_id):
             return {**out, "status": "migrating", "error": "items_failed"}
         try:
-            with ctx.store._begin() as conn:
+            with ctx.store._begin(tenant=None, user=None) as conn:
                 _rebind(conn, scope_id, legacy, target)
                 conn.execute(sa.text(
                     "UPDATE agents_memory.document_annotations a SET dataset_id = :t, document_id = i.target_id"
@@ -325,7 +325,7 @@ def rollback_scope(ctx: MigrateCtx, scope_id: str, *, apply: bool, settle_s: flo
     row = ctx.tenants.status_of(scope_id)
     if row is None or row.status not in ("active", "migrating"):
         return {"scope_id": scope_id, "status": row.status if row else None, "error": "not_migrated"}
-    with ctx.store._connect() as conn:
+    with ctx.store._connect(tenant=None, user=None) as conn:
         datasets = {k: v for k, v in _items(conn, scope_id, "dataset").items() if v["target_id"]}
         docs = _items(conn, scope_id, "document")
     bound = ctx.store.bound_dataset_id(scope_id)
@@ -359,7 +359,7 @@ def rollback_scope(ctx: MigrateCtx, scope_id: str, *, apply: bool, settle_s: flo
     if out["failed"]:
         return {**out, "status": "migrating", "error": "items_failed"}
     try:
-        with ctx.store._begin() as conn:
+        with ctx.store._begin(tenant=None, user=None) as conn:
             _rebind(conn, scope_id, bound, legacy)
             p = {"s": scope_id, "native": bound, "legacy": legacy}
             conn.execute(sa.text(  # forward copies: native target -> legacy source
@@ -383,7 +383,7 @@ def rollback_scope(ctx: MigrateCtx, scope_id: str, *, apply: bool, settle_s: flo
 def purge_legacy(ctx: MigrateCtx, scope_id: str, *, apply: bool) -> dict:
     """Delete the legacy documents dataset once the scope is ``active`` and every item is done."""
     row = ctx.tenants.status_of(scope_id)
-    with ctx.store._connect() as conn:
+    with ctx.store._connect(tenant=None, user=None) as conn:
         datasets = _items(conn, scope_id, "dataset")
     bound = ctx.store.bound_dataset_id(scope_id)
     legacy = next((k for k, v in datasets.items() if v["target_id"] == bound and v["target_id"]), None)
@@ -404,7 +404,7 @@ def purge_legacy(ctx: MigrateCtx, scope_id: str, *, apply: bool) -> dict:
 
 def legacy_scopes(store: Any) -> list[str]:
     """Scopes whose documents binding is still in the shared tenant (``status_counts``' legacy)."""
-    with store._connect() as conn:
+    with store._connect(tenant=None, user=None) as conn:
         return list(conn.execute(sa.text(
             "SELECT d.scope_id FROM agents_memory.scope_datasets d"
             " LEFT JOIN agents_memory.ragflow_tenants t USING (scope_id)"
@@ -413,6 +413,6 @@ def legacy_scopes(store: Any) -> list[str]:
 
 
 def migrated_scopes(store: Any) -> list[str]:
-    with store._connect() as conn:
+    with store._connect(tenant=None, user=None) as conn:
         return list(conn.execute(sa.text(
             f"SELECT DISTINCT scope_id FROM {_ITEMS} WHERE kind = 'dataset' ORDER BY scope_id")).scalars())

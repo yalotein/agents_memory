@@ -44,7 +44,7 @@ def _members(ctx: MigrateCtx, scope_id: str) -> list[str]:
     """Current members only; a personal scope's only member is its owner."""
     if not scope_id.startswith("team_"):
         return [scope_id]
-    with ctx.store._connect() as conn:
+    with ctx.store._connect(tenant=None, user=None) as conn:
         return list(conn.execute(sa.text(
             "SELECT user_id FROM agents_memory.memberships WHERE tenant = :t ORDER BY user_id"),
             {"t": scope_id}).scalars())
@@ -105,7 +105,7 @@ def migrate_chats(ctx: MigrateCtx, scope_id: str, old_ds: str, new_ds: str, *, a
     members = _members(ctx, scope_id)  # each marker once per scope
     chat_marks = {chat_owner_marker(u): u for u in members}
     search_marks = {workspace_owner_marker("search", u): u for u in members}
-    with ctx.store._connect() as conn:
+    with ctx.store._connect(tenant=None, user=None) as conn:
         done = {kind: _items(conn, scope_id, kind) for kind in ("chat", "search", "chat_history")}
         docs = {s: i["target_id"] for s, i in _items(conn, scope_id, "document").items()
                 if i["status"] in ("copied", "skipped") and i["target_id"] and not i["detail"].get("direction")}
@@ -171,6 +171,6 @@ def migrate_chats(ctx: MigrateCtx, scope_id: str, old_ds: str, new_ds: str, *, a
 def cutover_pair(ctx: MigrateCtx, scope_id: str) -> tuple[str, str] | None:
     """(legacy, native) documents dataset ids of a cut-over scope, from its ``dataset`` item."""
     bound = ctx.store.bound_dataset_id(scope_id)
-    with ctx.store._connect() as conn:
+    with ctx.store._connect(tenant=None, user=None) as conn:
         datasets = _items(conn, scope_id, "dataset")
     return next(((legacy, bound) for legacy, i in datasets.items() if bound and i["target_id"] == bound), None)

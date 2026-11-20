@@ -67,8 +67,8 @@ class KeyResolver:
     """Resolves an ``sk_am_`` API key to an :class:`Identity` via ``api_keys``.
 
     The lookup is keyed by the key's **hash** (never the plaintext), per the T1
-    contract. It reads the row through the same engine the repo uses (am_app has
-    SELECT on ``agents_memory.api_keys``). The DB lookup is the only place this
+    contract. It reads the row through the same engine the repo uses, via the
+    ``am_key_lookup`` definer function (no tenant context exists yet). The DB lookup is the only place this
     server touches an identity store — there is no JWT path.
 
     A store-unreachable error during the lookup surfaces as
@@ -87,15 +87,10 @@ class KeyResolver:
         machinery so a dead DSN raises :class:`MemoryStoreUnavailable` rather
         than returning ``None`` (which would masquerade as an unknown key).
         """
-        with self._repo._connect() as conn:
+        # No tenant is known yet: the definer lookup reads the key row past RLS.
+        with self._repo._connect(tenant=None, user=None) as conn:
             row = conn.execute(
-                text(
-                    f"""
-                    SELECT key_hash, tenant, user_id, status
-                    FROM {SCHEMA}.api_keys
-                    WHERE key_hash = :key_hash
-                    """
-                ),
+                text(f"SELECT * FROM {SCHEMA}.am_key_lookup(:key_hash)"),
                 {"key_hash": key_hash},
             ).first()
         if row is None:
@@ -129,7 +124,7 @@ class KeyResolver:
 
     def _assert_membership(self, identity: Identity) -> None:
         """Assert the shared-scope membership grant still exists."""
-        with self._repo._connect() as conn:
+        with self._repo._connect(tenant=None, user=identity.user) as conn:
             teams.assert_membership(conn, team=identity.tenant, user_id=identity.user)
 
     def resolve_workspace(self, identity: Identity, workspace_id: str | None) -> Identity:

@@ -37,7 +37,7 @@ class _Investigations:
         ``investigation_started`` event.
         """
         payload = {"title": title} if title else {}
-        with self._begin() as conn:
+        with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             event_id, _created = self._append_event(
                 conn, scope, VERB_START, payload, idempotency_key, {"title": title or None}
             )
@@ -72,7 +72,7 @@ class _Investigations:
         detail = detail or {}
         # Event payload is STRUCTURE only (summary is a short label, not PII body).
         payload = {"summary": summary, "status": status, "has_detail": bool(detail)}
-        with self._begin() as conn:
+        with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             event_id, created = self._append_event(
                 conn, scope, VERB_FINDING, payload, idempotency_key,
                 {"summary": summary, "status": status, "detail": detail},
@@ -125,7 +125,7 @@ class _Investigations:
         if not direction or not direction.strip():
             raise ValidationError("ruled_out direction must be non-empty")
         payload = {"direction": direction, "has_reason": bool(reason)}
-        with self._begin() as conn:
+        with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             event_id, created = self._append_event(
                 conn, scope, VERB_RULED_OUT, payload, idempotency_key,
                 {"direction": direction, "reason": reason},
@@ -225,7 +225,7 @@ class _Investigations:
             "source_metadata_keys": sorted((source_metadata or {}).keys()),
             "locator_keys": sorted(locator.keys()),
         }
-        with self._begin() as conn:
+        with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             event_id, created = self._append_event(
                 conn, scope, VERB_PROVENANCE, payload, idempotency_key,
                 {"claim": claim, "stance": stance, "source_ref": source_ref, "quote": quote},
@@ -259,12 +259,12 @@ class _Investigations:
                     content_id = conn.execute(
                         text(
                             f"""
-                            INSERT INTO {SCHEMA}.claim_content (content)
-                            VALUES (:content)
+                            INSERT INTO {SCHEMA}.claim_content (content, tenant)
+                            VALUES (:content, :tenant)
                             RETURNING id
                             """
                         ),
-                        {"content": quote},
+                        {"content": quote, "tenant": scope.tenant},
                     ).scalar_one()
                     content_id = str(content_id)
 

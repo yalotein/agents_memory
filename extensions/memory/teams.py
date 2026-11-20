@@ -389,17 +389,12 @@ def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
     ``app_routes_keys``, and the ``/teams/{tenant}/members`` listing in
     ``app_routes_teams``.
     """
-    row = conn.execute(
-        text(
-            f"""
-            SELECT 1 FROM {SCHEMA}.memberships
-            WHERE tenant = :team AND user_id = :user_id
-            LIMIT 1
-            """
-        ),
+    # Definer lookup: runs before a team context exists, so RLS would hide the row.
+    member = conn.execute(
+        text(f"SELECT {SCHEMA}.am_is_member(:team, :user_id)"),
         {"team": team, "user_id": user_id},
-    ).first()
-    if row is None:
+    ).scalar()
+    if not member:
         raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
 
 

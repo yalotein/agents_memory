@@ -74,7 +74,7 @@ class _Redact:
                 details={"field": "provenance_id"},
             ) from exc
 
-        with self._begin() as conn:
+        with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             row = conn.execute(
                 text(
                     f"""

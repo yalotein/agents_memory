@@ -107,7 +107,7 @@ class _Reads:
                 )
                 params["namespace"] = namespace
 
-        with self._connect() as conn:
+        with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             rows = conn.execute(
                 text(
                     f"""
@@ -257,7 +257,7 @@ class _Reads:
             prov_conditions += " AND p.created_at < :until"
             params["until"] = until_dt
 
-        with self._connect() as conn:
+        with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             self._assert_exists(conn, scope)
 
             findings = conn.execute(
@@ -358,7 +358,7 @@ class _Reads:
     def what_have_we_ruled_out(self, scope: Scope) -> list[dict[str, Any]]:
         """Scoped list of ruled-out directions with reasons."""
         filter_sql, filter_params = _read_filter(scope)
-        with self._connect() as conn:
+        with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             self._assert_exists(conn, scope)
             rows = conn.execute(
                 text(
@@ -397,7 +397,7 @@ class _Reads:
         cid = claim_id if claim_id is not None else _claim_id(claim)
         filter_sql, filter_params = _read_filter(scope, alias="p.")
         params = {**filter_params, "investigation_id": scope.event_group_id(), "claim_id": cid}
-        with self._connect() as conn:
+        with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             self._assert_exists(conn, scope)
             rows = conn.execute(
                 text(

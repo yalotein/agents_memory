@@ -324,7 +324,7 @@ class TestSecondDataset:
             return idx._client.get("/datasets", params={"id": ds_id}).json()
 
         assert get(named)["data"][0]["chunk_method"] == get(default)["data"][0]["chunk_method"]
-        with live_repo._begin() as conn:
+        with live_repo._begin(tenant=None, user=None) as conn:
             assert sd.insert_workspace_dataset(conn, workspace_id=scope, key=key, dataset_id=named,
                                                name="O2", created_by="live-test")
         doc = idx.upload_document(named, "o2.txt", b"Orbital sample O2 contains periwinkle zirconium crystals.")
