@@ -156,3 +156,15 @@ def test_switching_workspace_does_not_evict_another_browser(make_gateway):  # ca
         r = g.client.put("/workbench/session", json={"workspace_id": "team_a"}, headers={"X-AM-Workbench": "1", **SO})
         assert r.status_code == 200
         assert all(g.store.get(sid) is not None for sid in others)
+
+
+@requires_db
+def test_ragflow_logout_revokes_the_platform_session(gateway):
+    r = gateway.put_session(bearer="ams_session_a", body={"workspace_id": "team_a"})
+    assert r.status_code == 200, r.text
+    sid = gateway.client.cookies["am_workspace_session"]
+    assert gateway.client.post("/api/v1/auth/logout", headers=SO).json()["data"] is True
+    assert gateway.store.get(sid) is None
+    last = gateway.platform_calls[-1]
+    assert (last.method, last.url.path) == ("DELETE", "/am/v1/auth/session")
+    assert last.headers["authorization"] == "Bearer ams_session_a"

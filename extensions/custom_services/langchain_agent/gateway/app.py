@@ -41,6 +41,7 @@ from .sessions import (
     WorkspaceSession,
     credential_for,
     current_workspace_session,
+    end_session,
     ends_session_on_401,
     find_workspace,
     platform_json,
@@ -308,16 +309,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return cross_origin_refusal(request)
         session_id = request.cookies.get(WORKSPACE_COOKIE, "")
         session = await session_from_cookie(state, request)
-        await store_call(state, "delete", session_id)
-        if session and session["credential_kind"] == "session":
-            try:
-                revoked = await state.client.delete(
-                    f"{state.platform}/am/v1/auth/session",
-                    headers={"Authorization": f"Bearer {credential_for(state, session_id, session)}"})
-                if revoked.status_code not in {204, 401}:
-                    logger.warning("platform session revoke answered %s", revoked.status_code)
-            except httpx.HTTPError as exc:  # the cookie is cleared regardless
-                logger.warning("platform session revoke failed (%s)", type(exc).__name__)
+        await end_session(state, session_id, session)
         log_session("session_close", request, session, 204)
         response = Response(status_code=204, headers=NO_STORE)
         response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
@@ -417,7 +409,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
         workspace_session = request.state.workspace_session = await current_workspace_session(state, request)
         if request.method == "POST" and api_path == "/auth/logout":
-            await store_call(state, "delete", request.cookies.get(WORKSPACE_COOKIE, ""))
+            await end_session(state, request.cookies.get(WORKSPACE_COOKIE, ""), workspace_session)
             response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
             return response

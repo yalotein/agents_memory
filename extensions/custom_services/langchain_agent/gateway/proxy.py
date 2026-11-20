@@ -56,8 +56,9 @@ IDENTITY_PATH_RE = re.compile(
 
 
 def may_inject_identity(method: str, url_path: str, headers: Mapping[str, str]) -> bool:
-    """True iff the Workbench asked (``X-AM-Workbench: 1``), the path is allowlisted and the caller sent no
-    Authorization; a cross-site form or the RAGFlow SPA cannot set the header, so they never act as the user."""
+    """True iff a same-origin page asked (``X-AM-Workbench: 1``), the path is allowlisted and the caller sent no
+    Authorization. The Workbench and the RAGFlow SPA's workspace chip send the header; a cross-site form cannot
+    set a custom header, so it never acts as the user."""
     return (headers.get(WORKBENCH_HEADER) == "1" and "authorization" not in headers
             and IDENTITY_PATH_RE.fullmatch(url_path) is not None)
 
