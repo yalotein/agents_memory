@@ -24,7 +24,7 @@ records, in order:
 | `tenancy.cross_tenant` | a team A member's `GET /api/v1/datasets` lists team A's dataset and not team B's; `POST /api/v1/chat/mindmap` with team B's dataset id answers `code != 0` |
 | `tenancy.denied` | `POST /api/v1/system/tokens`, `POST /api/v1/datasets`, `PATCH /api/v1/users/me/models` answer 403 |
 | `tenancy.families` | `GET /api/v1/agents`, `/memories` and `/files` answer `code 0` |
-| `tenancy.migrating_503` | with team A's row set to `migrating` (owner DSN), a GET answers 200 and a document POST answers 503 `WORKSPACE_PREPARING`; the row is restored |
+| `tenancy.migrating_503` | with team A's row set to `migrating` (owner DSN), a GET and a document POST both answer 503 `WORKSPACE_PREPARING` (no shared-tenant reads since P10-12); the row is restored |
 | `tenancy.removal` | after the owner removes `removed`, its first gateway request answers 403 `OUTSIDE_WORKSPACE`, the next 401 `NO_SESSION` |
 | `tenancy.migrate_legacy` | a team seeded on the shared service tenant (a document and an annotation) migrates with `migrate_scope(apply=True)`, the annotation lists against the native document, and the legacy dataset is purged |
 

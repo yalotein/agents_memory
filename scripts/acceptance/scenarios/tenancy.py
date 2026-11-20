@@ -118,7 +118,9 @@ def _migrating_503(ctx: Ctx, gw: str, jar: str, owner_engine: sa.Engine, team: s
     finally:
         with owner_engine.begin() as conn:
             restored = conn.execute(sa.text(flip), {"s": team, "old": "migrating", "new": "active"}).rowcount
-    check(ctx, "tenancy.migrating_503", frozen == 1 and restored == 1 and read["status"] == 200
+    # Since P10-12 the gateway has no service key, so a migrating workspace refuses reads as well as writes.
+    check(ctx, "tenancy.migrating_503", frozen == 1 and restored == 1
+          and not envelope_problems(read["status"], read["body"], code="WORKSPACE_PREPARING", status_expected=503)
           and not envelope_problems(write["status"], write["body"], code="WORKSPACE_PREPARING", status_expected=503),
           read_status=read["status"], write_status=write["status"], write_code=write["code"] or "")
 
@@ -135,7 +137,7 @@ def _removal(ctx: Ctx, platform: str, gw: str, owner_key: str, team: str, remove
 
 
 def _migrate_legacy(ctx: Ctx, env: Mapping[str, str], platform: str, users: Mapping[str, str],
-                    owner_key: str, owner_engine: sa.Engine, app_engine: sa.Engine) -> dict:
+                    owner_key: str, owner_engine: sa.Engine) -> dict:
     """A team on the shared service tenant (a document and an annotation) migrates into its own tenant."""
     from extensions.memory import ragflow_migrate as mig
 
@@ -147,7 +149,7 @@ def _migrate_legacy(ctx: Ctx, env: Mapping[str, str], platform: str, users: Mapp
                              " VALUES (:t, :n, :o)"), {"t": team, "n": f"acc legacy {ctx.nonce}", "o": owner})
         conn.execute(sa.text("INSERT INTO agents_memory.memberships(tenant, user_id, role, created_by)"
                              " VALUES (:t, :o, 'owner', :o)"), {"t": team, "o": owner})
-    tenants = cleanup.tenants_from_env(app_engine, env)
+    tenants = cleanup.tenants_from_env(owner_engine, env)  # the migration runs over the owner DSN (decision 16)
     svc = cleanup.index_from_env(env)
     svc.attach_bindings(tenants.store)
     svc.attach_tenants(tenants)
@@ -181,13 +183,9 @@ def _migrate_legacy(ctx: Ctx, env: Mapping[str, str], platform: str, users: Mapp
 
 
 def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
-    from extensions.memory import db
-    from extensions.memory._dsn import to_sqlalchemy_url
-
     platform, gw = urls["platform"], urls["gateway"]
     owner_engine = cleanup.owner_engine(env)
     kit.assert_loopback_qa(env["AGENTS_MEMORY_DSN"], "AGENTS_MEMORY_DSN")
-    app_engine = db.create_engine(to_sqlalchemy_url(env["AGENTS_MEMORY_DSN"]))
     try:
         keys, users, team_a, team_b = _setup(ctx, env, platform)
         a_kb = _provision(ctx, platform, keys["owner"], owner_engine, team_a)
@@ -201,8 +199,7 @@ def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
         _denied_and_families(ctx, gw, jar_a)
         _migrating_503(ctx, gw, jar_a, owner_engine, team_a, a_kb)
         _removal(ctx, platform, gw, keys["owner"], team_a, users["removed"], jar_b)
-        facts = _migrate_legacy(ctx, env, platform, users, keys["owner"], owner_engine, app_engine)
+        facts = _migrate_legacy(ctx, env, platform, users, keys["owner"], owner_engine)
         return {"team_a": team_a, "team_b": team_b, **facts}
     finally:
         owner_engine.dispose()
-        app_engine.dispose()
