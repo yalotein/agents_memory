@@ -1,6 +1,6 @@
 """Live: a seeded legacy team migrates into its own RAGFlow tenant, rolls back and migrates again (P10-9).
 
-Needs ``AGENTS_MEMORY_ALLOW_MUTATING_RAGFLOW_TESTS=1``, ``AGENTS_MEMORY_TEST_QA_DSN`` (rows stay in a
+Needs ``AGENTS_MEMORY_ALLOW_MUTATING_RAGFLOW_TESTS=1``, ``AGENTS_MEMORY_MIGRATE_DSN`` (the owner; rows stay in a
 rolled-back transaction), a loopback ``AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL``, the service key
 ``RAGFLOW_API_KEY``, the loopback admin server (``RAGFLOW_ADMIN_URL``), the provisioner and the
 embedding model variables. HTTP only, like ``test_ragflow_tenants_live.py``; the key ring and salt
@@ -18,7 +18,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import Identity
-from extensions.memory._repo_test_support import _APP_URL
+from extensions.memory._repo_test_support import _OWNER_URL
 from extensions.memory.annotations import create_annotation, list_annotations
 from extensions.memory.ragflow_admin import RagflowAdmin
 from extensions.memory.ragflow_index import RagflowIndex
@@ -38,15 +38,16 @@ def live():
     base = (os.environ.get("AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL") or "").rstrip("/")
     admin_url = (os.environ.get("RAGFLOW_ADMIN_URL") or "http://127.0.0.1:9381").rstrip("/")
     service_key = os.environ.get("RAGFLOW_API_KEY")
-    if not (base and _APP_URL and service_key):
-        pytest.skip("requires AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL, AGENTS_MEMORY_TEST_QA_DSN and RAGFLOW_API_KEY")
+    if not (base and _OWNER_URL and service_key):
+        pytest.skip("requires AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL, AGENTS_MEMORY_MIGRATE_DSN and RAGFLOW_API_KEY")
     if {urlparse(base).hostname, urlparse(admin_url).hostname} - {"localhost", "127.0.0.1"}:
         pytest.fail("mutating RAGFlow tests require a loopback QA API and admin server")
     email, password = os.environ.get("RAGFLOW_PROVISIONER_EMAIL"), os.environ.get("RAGFLOW_PROVISIONER_PASSWORD")
     profile = model_profile_from_env()
     if not (email and password and profile):
         pytest.skip("requires the provisioner and an embedding model profile")
-    engine = sa.create_engine(_APP_URL, connect_args={"options": "-csearch_path=agents_memory"})
+    # The migration runs over the owner DSN (decision 16); the seeded team id has no membership rows.
+    engine = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"})
     conn = engine.connect()
     outer = conn.begin()
     repo = MemoryRepo.bound(conn)
