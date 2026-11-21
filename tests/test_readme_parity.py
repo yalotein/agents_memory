@@ -25,7 +25,7 @@ def _levels(text: str) -> list[int]:
 
 def _code_blocks(text: str) -> list[str]:
     """Shell and config blocks with comments stripped; translations only change comments."""
-    blocks = re.findall(r"```[a-z]*\n(.*?)```", text, re.S)
+    blocks = re.findall(r"```[a-z]*\n(.*?)```", text, re.DOTALL)
     return [re.sub(r"\s+#.*", "", b).strip() for b in blocks if "flowchart" not in b]
 
 
