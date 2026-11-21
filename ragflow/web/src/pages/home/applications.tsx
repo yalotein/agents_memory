@@ -1,3 +1,4 @@
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 import { CardSineLineContainer } from '@/components/card-singleline-container';
 import { EmptyCardType } from '@/components/empty/constant';
 import { EmptyAppCard } from '@/components/empty/empty';

@@ -11,10 +11,10 @@ main:
     two acceptance passes per tag; every product file <= 500 lines; EN/ZH human surfaces
   owner: dev worker
   status: in_progress
-  next_evidence: Phase 6 (ops and release, 0.2.0); Phase 5 exit passed 2026-11-20 with a
-    full-mode scripts/gate_local.sh PASS on 4ca71fa and local tag v0.2.0-rc2; owner ticks pending for v0.1.2, v0.1.3, v0.2.0-rc1 and v0.2.0-rc2
+  next_evidence: Phase 7 (remaining structure, docs truth, alias-removal ticket, 0.2.1); Phase 6 exit passed 2026-11-20 with a
+    full-mode scripts/gate_local.sh PASS on 1ed13e4 and local tag v0.2.0; owner ticks pending for v0.1.2, v0.1.3, v0.2.0-rc1, v0.2.0-rc2 and v0.2.0
 side_tracks: []
-updated_at: '2026-11-20T05:32:03Z'
+updated_at: '2026-11-20T06:53:55Z'
 plan:
 - step: 'P0 isolation hotfix on current names (0.1.1): phase-0-isolation.md'
   owner: dev worker
@@ -48,7 +48,9 @@ plan:
   open: 'owner release-record ticks and host RAGFlow key rotation before deploy; Resend forgot-password delivery skipped (no mail backend); gateway does not forward the browser address (per-IP budget shared, env-tunable); RAGFlow zh-Hant clears am_ui_language'
 - step: 'P6 ops and release (0.2.0): phase-6-ops-release.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P6-1 b021400, P6-2 47a831e, P6-3 269e547, P6-4 46d250b, P6-5 5f45daa, P6-6 58a964d, P6-7 4199dcd, P6-8 d40bd1f, P6-9 7ef2a8c, P6-10 ff229a6, P6-11 6089b21 done; review fixes 6d9837c (gate fails on coverage shortfall), 31e3165 (RAGFlow logout revokes ams_), 66d5932 (docs am line), 1ed13e4 (per-browser rate limits via X-Forwarded-For); exit checks 1-9 pass on a compose stack from a fresh clone (Compose 5.0.2 shim) and the main QA database; default pytest 1627 passed 0 failed; memory gates 828; full gate_local.sh PASS on 1ed13e4 (mode full, dirty=no); tag v0.2.0 (local); docs/changelogs/2026-11-20-rescue-p6.md'
+  open: 'owner: publish the demo-2026-11-17 release before the squash merge (README media links 404 until then), tick the ### 0.2.0 gate block, rotate host RAGFlow keys before deploy, push v0.2.0; not run: dockerized RAGFlow up/lsof (native RAGFlow holds :9380, multi-GB image), claude mcp add (writes user config)'
 - step: 'P7 remaining structure, docs truth, alias-removal ticket (0.2.1): phase-7-structure-docs.md'
   owner: dev worker
   status: pending

@@ -53,3 +53,11 @@ def test_conf_json_names_the_workspace(entered):
 @requires_db
 def test_conf_json_without_a_session_adds_nothing(gateway):
     assert "workspaceName" not in gateway.client.get("/conf.json").json()
+
+
+@requires_db
+def test_gateway_never_injects_cookie_identity_into_mcp(entered):  # cookie + X-AM-Workbench: 1, no Authorization
+    n = len(entered.platform_calls)
+    entered.client.post("/am/v1/mcp/", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                        headers={"x-am-workbench": "1", **SO})
+    assert len(entered.platform_calls) == n + 1 and "authorization" not in entered.platform_calls[-1].headers

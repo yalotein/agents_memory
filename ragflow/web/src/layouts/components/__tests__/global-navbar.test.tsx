@@ -1,3 +1,4 @@
+// Added by agents-memory; see ragflow/UPSTREAM.md
 import type { AppConf } from '@/hooks/logic-hooks';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';

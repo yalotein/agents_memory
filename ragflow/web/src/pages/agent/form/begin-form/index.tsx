@@ -1,3 +1,4 @@
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 import { Collapse } from '@/components/collapse';
 import { LayoutRecognizeFormField } from '@/components/layout-recognize-form-field';
 import { RAGFlowFormItem } from '@/components/ragflow-form';

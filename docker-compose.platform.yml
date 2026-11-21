@@ -62,6 +62,17 @@ services:
       # it contains server-side peer credentials and is never returned to UI.
       A2A_WEB_PEERS_JSON: ${AM_A2A_WEB_PEERS_JSON:-}
       A2A_WEB_CALLER_ID: ${AM_A2A_WEB_CALLER_ID:-agent_web}
+      # Mail for invites, password reset and magic links (secrets.env.example section 6).
+      MAIL_BACKEND: ${MAIL_BACKEND:-none}
+      MAIL_FROM: ${MAIL_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      AM_PUBLIC_URL: ${AM_PUBLIC_URL:-http://127.0.0.1:18081}
+      # Per-browser rate limits: trust X-Forwarded-For only from the gateway service.
+      AGENT_TRUSTED_PROXIES: ${AGENT_TRUSTED_PROXIES:-gateway}
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:
@@ -103,5 +114,23 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+  # Ops one-shot (profile "ops"): all-teams retention enforcement, run from cron via
+  # `python scripts/platform_deploy.py retention`; never started by `up`.
+  retention:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    profiles: ["ops"]
+    command: ["python", "-m", "extensions.memory.retention_job", "--by", "ops-retention"]
+    environment:
+      AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
+      RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
 volumes:
   platform_data:

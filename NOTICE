@@ -21,9 +21,9 @@ The vendored RAGFlow tree under `ragflow/` has been LOCALLY MODIFIED by the
 agents_memory project. It is NOT a pristine upstream checkout. Modifications
 include integration shims, configuration, and local fixes layered on top of
 RAGFlow v0.27.2. Files carrying prominent notices stating that they were
-changed are marked accordingly. Consult the project documentation
-(`docs/architecture/`) and version control history for the authoritative list
-of local changes. The original RAGFlow copyright and Apache-2.0 license
+changed are marked accordingly. The authoritative per-file list of local
+changes is `ragflow/UPSTREAM.md`, and each modified code file carries a one-line
+notice ("Modified by agents-memory; see ragflow/UPSTREAM.md"). The original RAGFlow copyright and Apache-2.0 license
 (`ragflow/LICENSE`) continue to apply to the upstream-derived portions.
 
 ================================================================================

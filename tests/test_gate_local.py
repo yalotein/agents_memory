@@ -34,3 +34,16 @@ def test_js_step_passes_on_the_workbench_and_skips_the_rest():
     assert "js: PASS" in r.stdout and "result: PASS" in r.stdout
     assert "image: SKIP" in r.stdout and "memory-gates: SKIP" in r.stdout
     assert r.stdout.rstrip().endswith(END)
+
+def test_unit_step_fails_on_coverage_shortfall_even_with_exit_0(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
+    fake_py = tmp_path / "fakepy"
+    fake_py.write_text("#!/bin/sh\necho 'FAIL Required test coverage of 62% not reached. Total coverage: 40.00%'\n"
+                       "echo '10 passed'\nexit 0\n")
+    fake_py.chmod(0o755)
+    r = subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "unit"],
+                       capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
+                       env={"PATH": "/usr/bin:/bin", "PY": str(fake_py)})
+    assert r.returncode == 1, r.stdout
+    assert "unit: FAIL" in r.stdout and "result: FAIL" in r.stdout

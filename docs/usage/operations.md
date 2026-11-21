@@ -62,15 +62,23 @@ Retention windows are set per team by a team owner
 (`am teams retention set <team-id> <days> [--document-days <days>]`; on the host,
 `am --profile local --as <owner> teams retention set <team-id> <days>`). **Enforcement is manual/scheduled** — the
 platform deliberately ships no in-process scheduler (pilot ruling; revisit if multi-operator
-scheduling becomes a requirement). Run enforcement daily from cron or a systemd timer, once
-per team:
+scheduling becomes a requirement). Run the all-teams retention job daily from cron or a
+systemd timer. `scripts/platform_deploy.py retention` runs the compose `retention` service
+(profile `ops`, never started by `up`), which enforces every team with a policy, archived
+teams included, as actor `ops-retention`:
 
 ```cron
 # /etc/cron.d/agents-memory-retention — purge expired memories + team corpus docs, daily 03:17
-17 3 * * * root cd /opt/agents_memory && set -a && . secrets.env && set +a && \
-  .venv/bin/am --profile local --as ops-retention --json teams retention run <team-id> --yes \
-  >> /var/log/agents-memory-retention.log 2>&1
+17 3 * * * root cd /opt/agents_memory && python3 scripts/platform_deploy.py retention >> /var/log/agents-memory-retention.log 2>&1
 ```
+
+The job prints one JSON document: `teams` (the per-team summaries), `purged` (memories plus
+documents over all teams) and `failed` (`[{"team", "error"}]`, the error being an exception
+type or `failures`; messages are never echoed). It exits 0 when `failed` is empty and 1
+otherwise. Without `RAGFLOW_API_KEY` it warns `RAGFLOW_UNCONFIGURED` on stderr, and every
+expired memory stays for the next run as an index failure. Outside compose, run
+`python -m extensions.memory.retention_job --by <actor>` with `AGENTS_MEMORY_DSN` set. For one
+team, run `am teams retention run <team-id> --yes` (`--dry-run` previews).
 
 Semantics (0.1.3):
 
@@ -88,8 +96,7 @@ Semantics (0.1.3):
 
 Bounded committing batches; **idempotent — safe to rerun**. The `--as` user is recorded as
 the actor in the run's audit summary. Teams with no policy are a no-op, so the job is safe
-even before every team sets a window. To cover all teams, loop the team ids
-(`am --profile local --json teams list`; local mode lists every live team). The library entry point
+even before every team sets a window. The library entry point
 `retention.enforce_team_retention` is a dry run by default (it only counts and writes
 nothing); `am teams retention run <team-id>` and `POST /am/v1/teams/{team_id}/retention/runs`
 with `confirm_team_id` run for real (`--dry-run` and the HTTP default only count).

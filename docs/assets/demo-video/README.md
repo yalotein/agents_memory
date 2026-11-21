@@ -1,11 +1,17 @@
 # agents-memory workspace walkthrough
 
-- **Video:** [Chinese walkthrough, MP4](agents-memory-workspace.zh.mp4)
+The videos and screenshots are published as assets of the `demo-2026-11-17` GitHub Release;
+only this README and the SRT caption files are tracked in git (see
+[CONTRIBUTING](../../../CONTRIBUTING.md)).
+
+- **Video:** [Chinese walkthrough, MP4](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace.zh.mp4)
 - **Captions:** [Chinese subtitles, SRT](agents-memory-workspace.zh.srt)
-- **Poster:** [Workspace list and team members](agents-memory-workspace-list.zh.png)
-- **English video:** [English walkthrough, MP4](agents-memory-workspace.en.mp4)
+- **Poster:** [Workspace list and team members](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace-list.zh.png)
+- **English video:** [English walkthrough, MP4](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace.en.mp4)
 - **English captions:** [English subtitles, SRT](agents-memory-workspace.en.srt)
-- **English memory visual:** [Investigation memory example](agents-memory-workspace-memory.en.png)
+- **English memory visual:** [Investigation memory example](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace-memory.en.png)
+- **Screenshots:** [Complete workspace](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-complete.zh.png),
+  [Workspace search](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace-search.zh.png)
 - **Format:** 1440×900, 25 fps, 117.96 seconds
 
 The recording follows workspace entry, owner-created team, member access, document

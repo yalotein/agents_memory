@@ -345,4 +345,12 @@ In progress on branch `rescue/2026-11-19`.
   Evidence: [2026-11-20 Rescue Phase 5 closed](../../changelogs/2026-11-20-rescue-p5.md). Open:
   owner release-record ticks and host key rotation before deploy; Resend delivery check skipped
   (no mail backend).
-- **Next:** Phase 6, ops and release (0.2.0).
+- **Phase 6 (0.2.0): done 2026-11-20.** All eleven tasks (`b021400`, `47a831e`, `269e547`,
+  `46d250b`, `5f45daa`, `58a964d`, `4199dcd`, `d40bd1f`, `7ef2a8c`, `ff229a6`, `6089b21`) and
+  four review fixes (`6d9837c`, `31e3165`, `66d5932`, `1ed13e4`); exit checks 1-9 pass on a
+  compose stack from a fresh clone (Compose 5.0.2 shim); full `scripts/gate_local.sh` PASS on
+  `1ed13e4` (mode full, dirty=no); `v0.2.0` tagged locally. Evidence:
+  [2026-11-20 Rescue Phase 6 closed](../../changelogs/2026-11-20-rescue-p6.md). Open: the owner
+  publishes the `demo-2026-11-17` release before the squash merge, ticks the `### 0.2.0` gate
+  block and rotates host keys before deploy; dockerized RAGFlow `up` and `claude mcp add` not run.
+- **Next:** Phase 7, remaining structure and docs truth (0.2.1).

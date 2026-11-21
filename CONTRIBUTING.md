@@ -113,9 +113,10 @@ tests were run blocks the release. The per-release checklist is the
 - **Vendored trees** (`ragflow/`) are upstream — change them
   minimally, document local mods, and respect their attribution in
   [`NOTICE`](NOTICE).
-- **Media is not tracked.** Demo videos, screenshots, and recordings are
-  **not committed** to this repo — `docs/assets/` and its capture scripts were
-  removed from the tree (2026-10-03); the old blobs remain in git history and
-  the repo stays private (no Git LFS adoption). Any future scrub for sharing
+- **Media is published as GitHub Release assets; only README and caption files
+  are tracked.** Demo videos, screenshots, and recordings are attached to a
+  release (for example `demo-2026-11-17`) and linked by URL; `.gitignore`
+  blocks video files under `docs/` and images under `docs/assets/`. Old blobs
+  remain in git history and the repo stays private (no Git LFS adoption). Any future scrub for sharing
   must handle that media in the same pass as the secrets/history work —
   [`docs/issues/2026-09-04-git-history-secrets.md`](docs/issues/2026-09-04-git-history-secrets.md).

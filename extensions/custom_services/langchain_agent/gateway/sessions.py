@@ -8,6 +8,7 @@ import logging
 import os
 from typing import Literal, TypedDict
 
+import httpx
 import sqlalchemy as sa
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
@@ -202,6 +203,20 @@ async def ends_session_on_401(state, session_id: str | None, call):
             raise
         await store_call(state, "delete", session_id)
         raise MemoryError(code=MemoryErrorCode.NO_SESSION) from exc
+
+
+async def end_session(state, session_id: str, session: WorkspaceSession | None) -> None:
+    """Delete the row and, for a sign-in session, revoke its ``ams_`` token on the platform too."""
+    await store_call(state, "delete", session_id)
+    if not session or session["credential_kind"] != "session":
+        return
+    try:
+        revoked = await state.client.delete(
+            f"{state.platform}/am/v1/auth/session", headers={"Authorization": f"Bearer {session['credential']}"})
+        if revoked.status_code not in {204, 401}:
+            logger.warning("platform session revoke answered %s", revoked.status_code)
+    except httpx.HTTPError as exc:  # the cookie is cleared regardless
+        logger.warning("platform session revoke failed (%s)", type(exc).__name__)
 
 
 async def workspace_directory(state, credential: str) -> dict:

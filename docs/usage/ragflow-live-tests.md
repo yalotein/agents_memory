@@ -22,12 +22,29 @@ the keys. The password payload for register/login is base64(RSA) — build it wi
 vendored helper:
 
 ```bash
-cd ragflow && /Users/frankji/Softwares/Anaconda/arm64/envs/ragflow/bin/python -c \
+cd ragflow && "$RAGFLOW_PYTHON" -c \
   "import sys; sys.path.insert(0,'.'); from api.utils.crypt import crypt; print(crypt('YOUR_PASSWORD'))"
 ```
 
+`$RAGFLOW_PYTHON` is the interpreter of your RAGFlow environment.
+
 Then, against `BASE=http://127.0.0.1:9380/api/v1`:
 
+0. **Mailbox proof without SMTP.** `POST /users` requires a mailbox proof in Redis, normally
+   set by the email OTP flow. An operator with Redis access can set it directly. Use the same
+   lowercased email the register body sends (the server lowercases it, then hashes it):
+
+   ```bash
+   EMAIL=ops@example.com
+   DIGEST=$(printf '%s' "$EMAIL" | tr 'A-Z' 'a-z' | shasum -a 256 | cut -d' ' -f1)
+   REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -h "$RAGFLOW_REDIS_HOST" -p "$RAGFLOW_REDIS_PORT" \
+     -n "${RAGFLOW_REDIS_DB:-1}" SET "otp:register:verified:$DIGEST" 1 EX 600
+   ```
+
+   Docker form:
+   `docker compose -f ragflow/docker/docker-compose.yml exec redis sh -c 'REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli -n 1 SET "otp:register:verified:<digest>" 1 EX 600'`.
+   This needs `REGISTER_ENABLED=1` (the default). One register call consumes the proof, so a
+   second call needs a new one. Step 3's token goes into `secrets.env` as `RAGFLOW_API_KEY`.
 1. `POST /users` `{nickname, email, password: <crypt payload>}` — registers a user;
    the tenant is seeded with **empty** model defaults.
 2. `POST /auth/login` same body → the JWT rides in the **`Authorization` response
@@ -50,7 +67,7 @@ v0.27.2, loopback deployment verified 2026-09-27.
 
 ```bash
 source scripts/secrets.sh
-export RAGFLOW_API_KEY=<token from step 3>   # NOT stored in secrets.env
+export RAGFLOW_API_KEY=<token from step 3>   # or store it in the git-ignored secrets.env
 .venv/bin/python -m pytest -q extensions/memory tests/extensions/test_ragflow_index_live.py
 ```
 
@@ -61,8 +78,8 @@ file self-skips (3 skipped) and the rest of the suite still passes — that is t
 
 ## Notes
 
-- `RAGFLOW_API_KEY` is deliberately **not** in `secrets.env` — mint it from the running
-  RAGFlow as above; do not commit it.
+- `RAGFLOW_API_KEY` is minted from the running RAGFlow as above and may be stored in the
+  git-ignored `secrets.env` (its `secrets.env.example` line is blank); never commit it.
 - `RagflowIndex` speaks the plain httpx REST path; the repo venv ships no `ragflow_sdk`.
 - The platform seam check (`search_corpus` returning real `ragflow_corpus` results) is
   exercised the same way as `extensions/memory/test_server.py` does it — a rolled-back
@@ -88,7 +105,7 @@ Run each (from anywhere — the gates derive the repo root from their own path):
 
 ```bash
 source scripts/secrets.sh
-export RAGFLOW_API_KEY=<token>   # mint per the bootstrap above; NOT in secrets.env
+export RAGFLOW_API_KEY=<token>   # mint per the bootstrap above, or keep it in secrets.env
 .venv/bin/python scripts/ci/gate_team_shared_reads.py
 .venv/bin/python scripts/ci/gate_team_corpus.py
 .venv/bin/python scripts/ci/gate_four_surface_matrix.py
@@ -178,7 +195,7 @@ Run it (same requirements as the other gates):
 
 ```bash
 source scripts/secrets.sh
-export RAGFLOW_API_KEY=<token>   # mint per the bootstrap above; NOT in secrets.env
+export RAGFLOW_API_KEY=<token>   # mint per the bootstrap above, or keep it in secrets.env
 .venv/bin/python scripts/ci/gate_team_corpus_retention.py
 ```
 
@@ -216,9 +233,11 @@ limit by spoofing a proxy header.
   to a comma-separated list of IPs/CIDRs you control — e.g. `127.0.0.1,10.0.0.0/8`
   for a loopback nginx. A plain IP means /32 (/128); whitespace is trimmed;
   unparsable entries are skipped with a logged warning.
-- The shipped default is **empty** = trust no proxy headers, always key off the
-  transport peer. That is the safe setting for direct or loopback exposure;
-  leave it empty unless the app really sits behind your own proxy.
+- Unset or empty trusts **loopback only** (`127.0.0.1`, `::1`): the native Workbench
+  gateway on the same host sets `X-Forwarded-For` to each browser's address, so
+  users get separate budgets. The compose `platform` service defaults to
+  `gateway` (a hostname, resolved and cached 30 s). Any other peer's proxy headers
+  are ignored. A value replaces the default, so keep `127.0.0.1` or `gateway` in it.
 - The list is read once when the middleware is constructed, and limiter state
   stays per-process regardless (see
   [`../architecture/agent-services.md`](../architecture/agent-services.md)).

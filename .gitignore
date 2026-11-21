@@ -161,6 +161,14 @@ secrets.env.bak
 ragflow/conf/local.service_conf.yaml
 ragflow/conf/local.*.yaml
 
+# Demo media lives in GitHub Release assets, not git (CONTRIBUTING.md)
+docs/**/*.mp4
+docs/**/*.mov
+docs/**/*.webm
+docs/**/*.gif
+docs/assets/**/*.png
+docs/assets/**/*.jpg
+
 # Spyder project settings
 .spyderproject
 .spyproject

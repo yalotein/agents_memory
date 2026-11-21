@@ -24,7 +24,7 @@ and the breaker from `circuit_breaker.py`.
 - **FastAPI:** `RateLimitMiddleware` enforces per-IP sliding window, then a global combined limit,
   then routes `call_next` through the breaker. The client IP is the transport peer
   (`request.client.host`) unless that peer is in `MiddlewareConfig.trusted_proxies` (IPs/CIDRs,
-  comma-separated, env `AGENT_TRUSTED_PROXIES`; default empty = honor no proxy headers), in which
+  comma-separated, or hostnames; env `AGENT_TRUSTED_PROXIES`; unset or empty = loopback only, compose sets `gateway`; the gateway forwards each browser address as XFF), in which
   case `X-Forwarded-For`/`X-Real-IP` are trusted. The per-IP table is a bounded LRU
   (`_MAX_IP_LIMITERS`; oldest entry evicted when full — a full table never 429s new IPs).
   `429` (with `X-RateLimit-*`/`Retry-After`) on throttle, `503` on open breaker.

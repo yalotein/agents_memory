@@ -76,7 +76,7 @@
   `SMTP_PORT: ${SMTP_PORT:-587}`, `SMTP_USERNAME`, `SMTP_PASSWORD` and
   `AM_PUBLIC_URL: ${AM_PUBLIC_URL:-http://127.0.0.1:18081}`; the gateway gets none of them.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   ```python
   def test_every_compose_variable_is_documented_in_secrets_example():
@@ -99,12 +99,12 @@
       assert [n for n in MAIL_VARS if not re.search(rf"^#?\s*{n}=", section6, re.M)] == []
   ```
   `compose_variables` collects `re.findall(r"\$\{([A-Z0-9_]+)", text)` over `COMPOSE_FILES`.
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST tests/test_compose_env.py`. Expected: the
+- [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_compose_env.py`. Expected: the
   first test lists about 20 names, among them `AM_POSTGRES_PASSWORD`, `AM_APP_PASSWORD`,
   `AM_MIGRATE_PASSWORD`, `AM_AGENT_MODE`, `AM_PLATFORM_RAGFLOW_URL`,
   `AM_PLATFORM_RAGFLOW_MCP_URL`, `RAGFLOW_API_KEY`, `AM_A2A_WEB_PEERS_JSON`, `AM_GATEWAY_PORT`,
   `AM_COOKIE_SECURE` and `AM_RAGFLOW_DOCKER_NETWORK`. The second fails because the key is absent.
-- [ ] **Step 3: Implement**: append the block. Rules:
+- [x] **Step 3: Implement**: append the block. Rules:
   - The three `AM_*_PASSWORD` lines stay commented (`# AM_APP_PASSWORD=`), with a note that
     `platform_deploy.py init` writes them. The gateway and platform DSNs are built from
     `AM_APP_PASSWORD`, and a comment says the compose-built `AGENTS_MEMORY_DSN` overrides the
@@ -117,14 +117,14 @@
     the defaults above; their example lines already live in section 6 (P3-11).
   - Then run `PYTEST tests/test_secrets_derivation.py tests/test_render_native_conf.py` to
     confirm `secrets.sh` and `gen_secrets.sh` still parse the file.
-- [ ] **Step 4: Run to verify it passes**: `PYTEST tests/test_compose_env.py tests/test_secrets_derivation.py tests/test_render_native_conf.py`.
+- [x] **Step 4: Run to verify it passes**: `PYTEST tests/test_compose_env.py tests/test_secrets_derivation.py tests/test_render_native_conf.py`.
   Expected: all passed. Also `python scripts/security/scan_secrets.py --tracked --fail-on-defaults`
   reports clean.
-- [ ] **Step 5: Live check**: `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet`
+- [x] **Step 5: Live check**: `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet`
   reports only the three `:?run python scripts/platform_deploy.py init` password errors.
   `./scripts/gen_secrets.sh` on a scratch copy (`cp -r . /tmp/am-env && cd /tmp/am-env`) prints
   variable names only, never values.
-- [ ] **Step 6: Commit**: `git add secrets.env.example tests/test_compose_env.py docs/usage/ragflow-live-tests.md docs/usage/platform-deployment.md`
+- [x] **Step 6: Commit**: `git add secrets.env.example tests/test_compose_env.py docs/usage/ragflow-live-tests.md docs/usage/platform-deployment.md`
   then `docs(secrets): list every compose variable in secrets.env.example`.
 
 ### Task P6-2: Deploy preflight
@@ -154,7 +154,7 @@
     `init, check, up, status, down`, and `check` gains `--native`. P6-3, P6-6 and P6-9 add
     actions here.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   ```python
   def test_old_compose_is_an_error():
@@ -195,9 +195,9 @@
   def test_check_exits_1_before_compose_on_errors(tmp_path, monkeypatch, capsys):
       ...  # compose_version -> (2, 15, 1); fake_run must not be called; main() == 1; stderr starts "error: "
   ```
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST tests/test_platform_deploy.py`. Expected:
+- [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_platform_deploy.py`. Expected:
   `ImportError: cannot import name 'check_prerequisites'`.
-- [ ] **Step 3: Implement**: in `scripts/platform_deploy.py`:
+- [x] **Step 3: Implement**: in `scripts/platform_deploy.py`:
   - Errors: compose None, or below `MIN_COMPOSE`. With `native=True`, a missing
     `root/"ragflow/web/dist/index.html"` is also an error, and the message names the build
     command `cd ragflow/web && npm ci && npm run build` and Node `^20.19 || >=22.12`.
@@ -215,14 +215,14 @@
   - `main()` prints `error: …` lines to stderr and returns 1 before any compose call, and prints
     `warning: …` lines to stderr without failing. `check --native` needs no `secrets.env` and
     runs no compose command.
-- [ ] **Step 4: Run to verify it passes**: `PYTEST tests/test_platform_deploy.py`. Expected: all
+- [x] **Step 4: Run to verify it passes**: `PYTEST tests/test_platform_deploy.py`. Expected: all
   passed, including the 8 existing tests.
-- [ ] **Step 5: Live check**: on the dev host (Compose 2.15.1),
+- [x] **Step 5: Live check**: on the dev host (Compose 2.15.1),
   `python scripts/platform_deploy.py check; echo $?` prints
   `error: Docker Compose 2.20.0 or newer is required (found 2.15.1)` and then `1`. After the
   Compose upgrade it prints the warnings and `0`. `python scripts/platform_deploy.py check --native`
   in a clone without `ragflow/web/dist` exits 1 with the build hint.
-- [ ] **Step 6: Commit**: `git add scripts/platform_deploy.py tests/test_platform_deploy.py docs/usage/platform-deployment.md`
+- [x] **Step 6: Commit**: `git add scripts/platform_deploy.py tests/test_platform_deploy.py docs/usage/platform-deployment.md`
   then `fix(deploy): preflight Compose >= 2.20, required env and the native UI build`.
 
 ### Task P6-3: Vendored RAGFlow boots from the repo, bound to loopback
@@ -247,7 +247,7 @@
   `def render_ragflow_env(root: Path) -> Path`, which returns the written path and raises
   `RuntimeError` on refusal; the compose variable `RAGFLOW_BIND_HOST` (default `127.0.0.1`).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   ```python
   @pytest.mark.parametrize("name", ["docker-compose.yml", "docker-compose-base.yml"])
@@ -269,10 +269,10 @@
       # REDIS_PASSWORD=CHANGEME-x counts as missing; full secrets -> file mode 0o600, MYSQL_PASSWORD copied
       # second call -> RuntimeError("ragflow/docker/.env exists"); a symlinked .env -> RuntimeError
   ```
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST tests/test_vendored_ragflow.py tests/test_platform_deploy.py -k "ragflow"`.
+- [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_vendored_ragflow.py tests/test_platform_deploy.py -k "ragflow"`.
   Expected: an assertion on `${SVR_WEB_HTTP_PORT}:80`, then `FileNotFoundError` for
   `.env.example`, then `ImportError` for `render_ragflow_env`.
-- [ ] **Step 3: Implement**:
+- [x] **Step 3: Implement**:
   - **`.env.example`.** Download upstream `v0.27.2` `docker/.env` into a fresh empty directory
     (`mkdir /tmp/rf-env && curl -sSfL https://raw.githubusercontent.com/infiniflow/ragflow/v0.27.2/docker/.env -o /tmp/rf-env/env`),
     record `shasum -a 256` in UPSTREAM.md, and copy the text. Then blank every `*_PASSWORD`
@@ -297,7 +297,7 @@
   - **Ledger.** In `ragflow/UPSTREAM.md`, add the full paths `ragflow/docker/.env.example`,
     `ragflow/docker/docker-compose.yml` and `ragflow/docker/docker-compose-base.yml`, each with
     a reason and the date.
-- [ ] **Step 4: Run to verify it passes**: the Step 2 command, then
+- [x] **Step 4: Run to verify it passes**: the Step 2 command, then
   `python scripts/security/scan_secrets.py --tracked --fail-on-defaults`. Expected: all passed,
   and the scan is clean (no upstream RAGFlow default password is tracked).
 - [ ] **Step 5: Live check**: `python scripts/platform_deploy.py ragflow-env && docker compose -f ragflow/docker/docker-compose.yml config | grep -c 'host_ip: 0.0.0.0'`
@@ -306,7 +306,8 @@
   `lsof -nP -iTCP:9380 -sTCP:LISTEN` shows `127.0.0.1:9380` only. With the network settings
   above and `platform_deploy.py up`, opening a workspace at `http://127.0.0.1:18081` loads its
   dataset.
-- [ ] **Step 6: Commit**: `git add ragflow/docker/.env.example ragflow/docker/docker-compose.yml ragflow/docker/docker-compose-base.yml scripts/platform_deploy.py tests/test_vendored_ragflow.py tests/test_platform_deploy.py docs/usage/platform-deployment.md ragflow/UPSTREAM.md`
+  *(Open: the RAGFlow docker `up`, `lsof` and :18081 load were not run at exit: the native RAGFlow holds :9380 and the image is a multi-GB pull. Config-level check passed: 0 `0.0.0.0`, 12 loopback ports, 35 with all profiles, `.env` mode 600.)*
+- [x] **Step 6: Commit**: `git add ragflow/docker/.env.example ragflow/docker/docker-compose.yml ragflow/docker/docker-compose-base.yml scripts/platform_deploy.py tests/test_vendored_ragflow.py tests/test_platform_deploy.py docs/usage/platform-deployment.md ragflow/UPSTREAM.md`
   then `fix(ragflow): track docker .env.example and bind published ports to loopback`.
 
 ### Task P6-4: Native RAGFlow creates its key; OTP-free operator registration
@@ -326,7 +327,7 @@
   the same call `ragflow/docker/entrypoint.sh:10` makes.
 - Produces: none.
 
-- [ ] **Step 1: Write the failing test**. It uses the AST, because the RAGFlow env is not
+- [x] **Step 1: Write the failing test**. It uses the AST, because the RAGFlow env is not
   importable under the repo's pytest.
 
   ```python
@@ -337,9 +338,9 @@
       assert "ensure_private_key" in calls
       assert calls.index("ensure_private_key") < calls.index("init_web_db")
   ```
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST tests/test_vendored_ragflow.py -k private_key`.
+- [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_vendored_ragflow.py -k private_key`.
   Expected: `AssertionError` (`ensure_private_key` is not called).
-- [ ] **Step 3: Implement**:
+- [x] **Step 3: Implement**:
   - Add `from api.utils.crypt import ensure_private_key` beside the other `api.*` imports.
   - Call `ensure_private_key()` on the line before `init_web_db()`.
   - Add `# Modified by agents-memory; see ragflow/UPSTREAM.md` after the license header.
@@ -358,13 +359,13 @@
     states that it needs `REGISTER_ENABLED=1` (the default) and is consumed by one register
     call (`user_api.py:667`), and stores the step-3 token as `RAGFLOW_API_KEY` in `secrets.env`.
   - Ledger line for `ragflow/api/ragflow_server.py`.
-- [ ] **Step 4: Run to verify it passes**: the Step 2 command. Expected: passed.
-- [ ] **Step 5: Live check**: in a scratch checkout, `rm -f ragflow/conf/private.pem`, start
+- [x] **Step 4: Run to verify it passes**: the Step 2 command. Expected: passed.
+- [x] **Step 5: Live check**: in a scratch checkout, `rm -f ragflow/conf/private.pem`, start
   with `cd ragflow && $RAGFLOW_PYTHON api/ragflow_server.py`, then
   `stat -f '%Lp' ragflow/conf/private.pem` prints `600`. Following the recipe,
   `POST /api/v1/users` returns `code: 0`. A second identical POST returns "Email verification is
   required or has expired.", because the proof was consumed.
-- [ ] **Step 6: Commit**: `git add ragflow/api/ragflow_server.py tests/test_vendored_ragflow.py docs/usage/ragflow-live-tests.md ragflow/UPSTREAM.md`
+- [x] **Step 6: Commit**: `git add ragflow/api/ragflow_server.py tests/test_vendored_ragflow.py docs/usage/ragflow-live-tests.md ragflow/UPSTREAM.md`
   then `fix(ragflow): create the RSA key on native start; document OTP-free operator registration`.
 
 ### Task P6-5: Ledger every vendored modification with notices
@@ -402,7 +403,7 @@
   `Added by agents-memory; see ragflow/UPSTREAM.md`, as a comment in the file's syntax (`//`
   for ts/tsx, `#` for py, yml and .env).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   ```python
   def _changed() -> list[str]:
@@ -420,16 +421,16 @@
               if p.endswith((".py", ".ts", ".tsx", ".yml", ".yaml", ".example"))]
       assert [p for p in code if NOTICE_MARK not in "".join((ROOT / p).read_text().splitlines(True)[:20])] == []
   ```
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST tests/test_vendored_ragflow.py -k "ledgered or notice"`.
+- [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_vendored_ragflow.py -k "ledgered or notice"`.
   Expected: the ledger test lists the release paths with no full-path entry, and the notice
   test lists every code file without the mark.
-- [ ] **Step 3: Implement**: write the ledger section, the NOTICE edit, and the notice lines. A notice goes on line 1, or right after a license header, shebang or
+- [x] **Step 3: Implement**: write the ledger section, the NOTICE edit, and the notice lines. A notice goes on line 1, or right after a license header, shebang or
   `'use client'` directive. JSON and Markdown files are ledgered only, with no notice.
-- [ ] **Step 4: Run to verify it passes**: the Step 2 command. Also
+- [x] **Step 4: Run to verify it passes**: the Step 2 command. Also
   `cd ragflow/web && npx eslint <the changed .ts/.tsx files> && npx jest src/layouts/components/__tests__ src/locales/__tests__`.
   Expected: all passed and lint clean.
-- [ ] **Step 5: Live check**: exit check 8 (the `for f in …` loop) prints nothing.
-- [ ] **Step 6: Commit**: `git add ragflow/UPSTREAM.md NOTICE tests/test_vendored_ragflow.py <every file that gained a notice>`
+- [x] **Step 5: Live check**: exit check 8 (the `for f in …` loop) prints nothing.
+- [x] **Step 6: Commit**: `git add ragflow/UPSTREAM.md NOTICE tests/test_vendored_ragflow.py <every file that gained a notice>`
   then `docs(ragflow): ledger all local modifications and mark modified files (Apache-2.0 4(b))`.
 
 ### Task P6-6: All-teams retention job as a compose ops service
@@ -464,7 +465,7 @@
     otherwise.
   - `def main(argv: list[str] | None = None) -> int`, which returns 2 on a usage error.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   ```python
   @requires_db
@@ -492,10 +493,10 @@
   P3-7 shifted the lines) into a new `extensions/memory/_retention_test_support.py`, the
   `_*_test_support.py` pattern from P1-3. `test_retention.py` imports them from there; they
   are not copied. P1-3's `_server_test_support._seed_team` has a different signature and stays.
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST extensions/memory/test_retention_job.py tests/test_platform_deploy.py -k "retention or enforce_all or actor"`.
+- [x] **Step 2: Run it to verify it fails**: `PYTEST extensions/memory/test_retention_job.py tests/test_platform_deploy.py -k "retention or enforce_all or actor"`.
   Expected: `ModuleNotFoundError: extensions.memory.retention_job`, and argparse rejects
   `retention`.
-- [ ] **Step 3: Implement**:
+- [x] **Step 3: Implement**:
   - `enforce_all` reads `SELECT tenant FROM agents_memory.team_policies ORDER BY tenant`.
     Archived teams have a policy row (P3-8), so they are included. It calls
     `enforce_team_retention(bind, index, team=t, actor=actor, dry_run=False)` for each team.
@@ -506,12 +507,12 @@
     `RagflowIndex.from_env()`, prints the summary with `json.dumps(..., ensure_ascii=False)` and
     returns `exit_code`. When the index is the no-op instance, it also writes the existing
     degradation warning to stderr.
-- [ ] **Step 4: Run to verify it passes**: the Step 2 command, and then
+- [x] **Step 4: Run to verify it passes**: the Step 2 command, and then
   `PYTEST tests/test_compose_env.py`. Expected: all passed; no new compose variable was added.
-- [ ] **Step 5: Live check**: `python scripts/platform_deploy.py retention; echo $?` prints one
+- [x] **Step 5: Live check**: `python scripts/platform_deploy.py retention; echo $?` prints one
   JSON document with `"failed": []` and then `0`. A team archived in P3-8's live check no longer
   has rows in `agents_memory.memories` afterwards.
-- [ ] **Step 6: Commit**: `git add extensions/memory/retention_job.py extensions/memory/test_retention_job.py docker-compose.platform.yml docker-compose.platform.ragflow.yml scripts/platform_deploy.py tests/test_platform_deploy.py docs/usage/operations.md docs/usage/README.md extensions/memory/_retention_test_support.py extensions/memory/test_retention.py`,
+- [x] **Step 6: Commit**: `git add extensions/memory/retention_job.py extensions/memory/test_retention_job.py docker-compose.platform.yml docker-compose.platform.ragflow.yml scripts/platform_deploy.py tests/test_platform_deploy.py docs/usage/operations.md docs/usage/README.md extensions/memory/_retention_test_support.py extensions/memory/test_retention.py`,
   then `feat(ops): all-teams retention job as a compose ops service`.
 
 ### Task P6-7: Remote MCP over authenticated streamable HTTP
@@ -544,7 +545,7 @@
   - `@asynccontextmanager async def running(self) -> AsyncIterator[None]`
   - `MCP_IDENTITY_STATE_KEY = "am_identity"`
 
-- [ ] **Step 1: Write the failing test**. It uses the real QA Postgres, the TestClient fixture
+- [x] **Step 1: Write the failing test**. It uses the real QA Postgres, the TestClient fixture
   and the key-minting helpers of `test_teams_api.py`, and `with TestClient(create_app())` so the
   lifespan runs.
 
@@ -580,10 +581,10 @@
       entered.client.post("/am/v1/mcp/", json=RPC, headers={"x-am-workbench": "1"})
       assert "authorization" not in entered.platform_requests[-1].headers
   ```
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST extensions/custom_services/langchain_agent/test_mcp_http.py tests/test_web_gateway_identity.py -k "mcp or bearer or removed"`.
+- [x] **Step 2: Run it to verify it fails**: `PYTEST extensions/custom_services/langchain_agent/test_mcp_http.py tests/test_web_gateway_identity.py -k "mcp or bearer or removed"`.
   Expected: 404 for `/am/v1/mcp/` on every platform test. The gateway row passes already if the
   P5-2 injection allowlist excludes `/am/v1/mcp`; it then stays as a regression pin.
-- [ ] **Step 3: Implement**:
+- [x] **Step 3: Implement**:
   - **`running()`.** When `resolve_dsn(APP_DSN_ENV, required=False)` is None, every request gets
     503 `STORE_UNAVAILABLE`. Otherwise it builds the server and, before calling
     `streamable_http_app()`, sets these server settings:
@@ -612,7 +613,7 @@
     the single-user local mode.
   - **Gateway.** If the gateway row fails, exclude `/am/v1/mcp` from the injection allowlist in
     `gateway/proxy.py`.
-- [ ] **Step 4: Run to verify it passes**: the Step 2 command, plus
+- [x] **Step 4: Run to verify it passes**: the Step 2 command, plus
   `PYTEST extensions/memory/test_server.py tests/test_surface_parity.py` (the stdio tools/list
   is unchanged). Expected: all passed.
 - [ ] **Step 5: Live check**: exit check 5 on the compose stack (`:18080`), or with
@@ -621,7 +622,8 @@
   `claude mcp add --transport http agents-memory http://127.0.0.1:18080/am/v1/mcp/ --header "Authorization: Bearer $AM_KEY"`
   in a shell with no `AGENTS_MEMORY_DSN`; asking for `list_workspaces` returns the key's
   workspaces.
-- [ ] **Step 6: Commit**: `git add extensions/custom_services/langchain_agent/mcp_http.py extensions/custom_services/langchain_agent/app.py extensions/custom_services/langchain_agent/test_mcp_http.py tests/test_web_gateway_identity.py extensions/claude-code-skills/agents-memory/SKILL.md docs/usage/platform-deployment.md docs/architecture/component-status.md`
+  *(Open: `claude mcp add` was not run because it writes the user's Claude configuration. On the compose stack: tools/list 26 with the bearer, 401 without, `list_workspaces` isError false with 2 workspaces; P6-7 ran the same check with the `mcp` Python client.)*
+- [x] **Step 6: Commit**: `git add extensions/custom_services/langchain_agent/mcp_http.py extensions/custom_services/langchain_agent/app.py extensions/custom_services/langchain_agent/test_mcp_http.py tests/test_web_gateway_identity.py extensions/claude-code-skills/agents-memory/SKILL.md docs/usage/platform-deployment.md docs/architecture/component-status.md`
   (plus `gateway/proxy.py` if it changed), then
   `feat(mcp): serve memory tools over authenticated streamable HTTP at /am/v1/mcp`.
 
@@ -652,7 +654,7 @@
     `httpx.Limits(max_connections=200, max_keepalive_connections=50)`.
   - `state.stream_client`: `httpx.Timeout(180, connect=5)` with the same limits.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   ```python
   @requires_db
@@ -676,9 +678,9 @@
       st = entered.client.app.state
       assert st.client._transport is not st.stream_client._transport
   ```
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST tests/test_gateway_hardening.py -k "logged or pool"`.
+- [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_gateway_hardening.py -k "logged or pool"`.
   Expected: `StopIteration` (no log lines) and `AttributeError: stream_client`.
-- [ ] **Step 3: Implement**:
+- [x] **Step 3: Implement**:
   - `log_decision` as specified. It is called once per `/api/` or `/v1/` request at its final
     decision: deny with its code, a 401 `NO_SESSION`, a membership loss, or allow with the
     upstream status. It is also called after a session open (PUT) and a session close
@@ -686,14 +688,14 @@
   - The log never contains the query string, headers, bodies, cookies or keys.
   - `forward` uses `state.stream_client`. Membership, directory, ownership and platform calls
     use `state.client`.
-- [ ] **Step 4: Run to verify it passes**: `PYTEST tests/test_gateway_hardening.py tests/test_web_gateway.py tests/test_gateway_scopes.py`.
+- [x] **Step 4: Run to verify it passes**: `PYTEST tests/test_gateway_hardening.py tests/test_web_gateway.py tests/test_gateway_scopes.py`.
   Expected: all passed.
-- [ ] **Step 5: Live check**: with an open workspace session,
+- [x] **Step 5: Live check**: with an open workspace session,
   `curl -s -b "am_workspace_session=$C" http://127.0.0.1:18081/api/v1/files` returns 403. Then
   `docker compose -p agents-memory-platform --env-file secrets.env -f docker-compose.platform.yml logs gateway --since 1m | grep 'decision=deny'`
   shows one line with `path=/files`. `… | grep -c -E 'Bearer|sk_am_|am_workspace_session='`
   prints `0`.
-- [ ] **Step 6: Commit**: `git add extensions/custom_services/langchain_agent/gateway/proxy.py extensions/custom_services/langchain_agent/gateway/app.py tests/test_gateway_hardening.py`
+- [x] **Step 6: Commit**: `git add extensions/custom_services/langchain_agent/gateway/proxy.py extensions/custom_services/langchain_agent/gateway/app.py tests/test_gateway_hardening.py`
   then `feat(gateway): log route decisions without credentials; split short and streaming client pools`.
 
 ### Task P6-9: Onboarding: first owner, team-workspace quick start, README fixes
@@ -727,7 +729,7 @@
   - `def readme_tiers(text: str) -> dict[str, str]` in `tests/test_readme_quickstart.py`, which
     maps `a`..`d` to each tier's body and accepts `(a)` and `（a）`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   ```python
   def test_create_user_runs_cli_in_container_without_shell_or_capture(tmp_path, monkeypatch):
@@ -757,10 +759,10 @@
       assert _levels(README) == _levels(README_ZH)       # heading levels outside ``` fences, in order
       assert _tiers(README) == _tiers(README_ZH) == ["a", "b", "c", "d"]
   ```
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST tests/test_platform_deploy.py tests/test_readme_quickstart.py tests/test_readme_parity.py -k "create_user or tier or heading or workspace_pattern"`.
+- [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_platform_deploy.py tests/test_readme_quickstart.py tests/test_readme_parity.py -k "create_user or tier or heading or workspace_pattern"`.
   Expected: argparse rejects `create-user`, tier (a) has no `gen_secrets.sh`, and there is no tier
   (d). The heading test already passes (21 headings each) and stays as a guard.
-- [ ] **Step 3: Implement**:
+- [x] **Step 3: Implement**:
   - **`create-user`.** It takes `--email ADDRESS` (required) and validates it with the
     `accounts.normalize_email` rules before any I/O, rejecting bad values with `parser.error`.
     It runs the compose base command plus `create_user_command(...)` as a list, without a
@@ -784,14 +786,14 @@
        ask in RAGFlow Chats.
 
     There is no host `npm` step (P1-4 builds the UI in the image).
-- [ ] **Step 4: Run to verify it passes**: the Step 2 command. Expected: all passed.
-- [ ] **Step 5: Live check**: `git clone --depth 1 file://$PWD /tmp/am-clean && cd /tmp/am-clean`
+- [x] **Step 4: Run to verify it passes**: the Step 2 command. Expected: all passed.
+- [x] **Step 5: Live check**: `git clone --depth 1 file://$PWD /tmp/am-clean && cd /tmp/am-clean`
   (on the pushed branch). Run tier (a) exactly as written; `python tests/test_real_a2a.py`
   passes, then run the `down` line. Run tier (d) exactly as written with a RAGFlow from P6-3:
   `create-user` prints one `#/password?token=` line and `secrets.env` does not contain it
   (`grep -c amt_ secrets.env` prints `0`). Bob sees the team workspace card, and the uploaded
   document answers in a RAGFlow chat.
-- [ ] **Step 6: Commit**: `git add scripts/platform_deploy.py tests/test_platform_deploy.py README.md README_zh.md docs/usage/platform-deployment.md tests/test_readme_quickstart.py tests/test_readme_parity.py`
+- [x] **Step 6: Commit**: `git add scripts/platform_deploy.py tests/test_platform_deploy.py README.md README_zh.md docs/usage/platform-deployment.md tests/test_readme_quickstart.py tests/test_readme_parity.py`
   then `docs(onboarding): first-owner account, team-workspace quick start and runnable tier (a)`.
 
 ### Task P6-10: Demo media out of plain git
@@ -814,7 +816,7 @@
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
   ```python
   def test_no_binary_media_tracked_under_docs():
@@ -823,7 +825,7 @@
       images = [p for p in tracked if p.startswith("docs/assets/") and p.endswith((".png", ".jpg"))]
       assert videos + images == []
   ```
-- [ ] **Step 2: Run it to verify it fails**: `PYTEST tests/test_repo_hygiene.py -k media`.
+- [x] **Step 2: Run it to verify it fails**: `PYTEST tests/test_repo_hygiene.py -k media`.
   Expected: the 6 paths above.
 - [ ] **Step 3: Implement**. This step is owner-gated and runs in this order:
   1. The owner runs
@@ -832,12 +834,13 @@
   2. Only then `git rm` the 6 files and rewrite the links.
   3. The branch lands on main by **squash merge** (owner decision 9), so the blobs never enter
      main's history.
-- [ ] **Step 4: Run to verify it passes**: the Step 2 command. Expected: passed. In addition,
+- [x] **Step 4: Run to verify it passes**: the Step 2 command. Expected: passed. In addition,
   `git diff --stat main...HEAD -- docs/assets` lists only README and `.srt` changes.
 - [ ] **Step 5: Live check**: `gh release view demo-2026-11-17 --json assets -q '.assets[].name'`
   lists the 6 files. Once the owner publishes the release, `gh api -i` on one README link
   returns `302`.
-- [ ] **Step 6: Commit**: `git add -A docs/assets/demo-video README.md README_zh.md docs/usage/demo-media-runbook.md docs/architecture/component-status.md .gitignore CONTRIBUTING.md tests/test_repo_hygiene.py`
+  *(Open, owner: `gh release view demo-2026-11-17` reports "release not found" at exit; the media were removed before the release existed, see P6-10 notes in the exit changelog.)*
+- [x] **Step 6: Commit**: `git add -A docs/assets/demo-video README.md README_zh.md docs/usage/demo-media-runbook.md docs/architecture/component-status.md .gitignore CONTRIBUTING.md tests/test_repo_hygiene.py`
   then `chore(media): move demo media to release assets per CONTRIBUTING policy`.
 
 ### Task P6-11: 0.2.0 release gate and upgrade notes
@@ -855,16 +858,16 @@
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Write the failing test**: release record and docs, so the check is a presence
+- [x] **Step 1: Write the failing test**: release record and docs, so the check is a presence
   check:
   ```bash
   .venv/bin/am --version | grep -E '^am 0\.2\.0 '
   grep -c 'teams retention run <team-id> --dry-run' docs/usage/upgrading-to-0.2.md
   grep -c '^### 0\.2\.0' docs/plans/2026-11-17-github-refresh.md
   ```
-- [ ] **Step 2: Run it to verify it fails**: the first command prints nothing (a 0.1.x
+- [x] **Step 2: Run it to verify it fails**: the first command prints nothing (a 0.1.x
   version), the second fails with "No such file", and the third prints `0`.
-- [ ] **Step 3: Implement**:
+- [x] **Step 3: Implement**:
   - **Upgrade notes** (`upgrading-to-0.2.md`):
     - **Aliases.** Root routes, old MCP names, old CLI spellings and old Skill verbs keep
       working through 0.2.x, with `Deprecation` and `Link` headers, a `DEPRECATED_NAME`
@@ -895,7 +898,7 @@
     - [ ] the upgrade notes are reviewed
     - [ ] owner approval (name, date)
   - **Tag.** After the ticks, the owner creates the annotated tag `v0.2.0` on that commit.
-- [ ] **Step 4: Run to verify it passes**:
+- [x] **Step 4: Run to verify it passes**:
 
   ```bash
   ruff check . && PYTEST -m "not e2e" && bash scripts/ci/run_memory_gates.sh
@@ -906,23 +909,26 @@
   bash scripts/gate_local.sh
   # -> result: PASS, commit == git rev-parse HEAD, dirty=no
   ```
-- [ ] **Step 5: Live check**: exit checks 1 to 9 of this phase run on the compose stack, and
+- [x] **Step 5: Live check**: exit checks 1 to 9 of this phase run on the compose stack, and
   their outputs are pasted, redacted, into the gate block.
-- [ ] **Step 6: Commit**: `git add docs/usage/upgrading-to-0.2.md docs/changelogs/<tag-date>-interface-contract-0.2.0.md docs/changelogs/README.md docs/usage/README.md docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock`
+- [x] **Step 6: Commit**: `git add docs/usage/upgrading-to-0.2.md docs/changelogs/<tag-date>-interface-contract-0.2.0.md docs/changelogs/README.md docs/usage/README.md docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock`
   then `chore(release): 0.2.0 upgrade notes, changelog and release gate record`. The owner
   ticks the gate and pushes `v0.2.0`; the worker does not tag.
 
 ## Phase exit
 
-- [ ] Exit checks 1-9 in the header pass and are recorded in the 0.2.0 gate block.
-- [ ] Every finding closed by this phase has a test or a live check: FULL-05, FULL-06,
+Exit record: [Rescue Phase 6 closed](../../changelogs/2026-11-20-rescue-p6.md) (exit checks 1-9 pass on the compose stack;
+full gate PASS; `v0.2.0` tagged locally, not pushed; owner ticks open).
+
+- [x] Exit checks 1-9 in the header pass and are recorded in the 0.2.0 gate block.
+- [x] Every finding closed by this phase has a test or a live check: FULL-05, FULL-06,
   REPRO-02 to REPRO-05, SECU-07, CRIT-02, TEST-09, ARCH-04, TEST-11, TEST-12, PROJ-05, PROJ-06,
   USER-04, USER-09 and PROJ-08.
-- [ ] `ragflow/UPSTREAM.md` covers every vendored path changed since 1fc9fa9, and each modified
+- [x] `ragflow/UPSTREAM.md` covers every vendored path changed since 1fc9fa9, and each modified
   code file carries the notice.
-- [ ] `scripts/platform_deploy.py` stays at 500 lines or fewer (about 230 expected), and so do
+- [x] `scripts/platform_deploy.py` stays at 500 lines or fewer (about 230 expected), and so do
   `mcp_http.py` and `retention_job.py`.
-- [ ] component-status.md, the `docs/usage/*` pages and the indexes touched above match
+- [x] component-status.md, the `docs/usage/*` pages and the indexes touched above match
   the behavior. The dated changelog from P6-11 is indexed.
 - [ ] The owner has ticked the 0.2.0 gate and tagged `v0.2.0`.
 

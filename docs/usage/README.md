@@ -8,7 +8,7 @@ the relevant file here in the same change.
 
 | Topic | Doc | Audience |
 |---|---|---|
-| Platform foundation deployment and browser workbench (full release acceptance pending) | [platform-deployment.md](platform-deployment.md) | developers / operators |
+| Platform foundation deployment, first owner and team onboarding, and browser workbench (full release acceptance pending) | [platform-deployment.md](platform-deployment.md) | developers / operators |
 | RAGFlow Python SDK install, authentication, and cost boundaries | [`../../ragflow/sdk/python/README.md`](../../ragflow/sdk/python/README.md) | developers / Python integrators |
 | Dev setup, lint, test, ports | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) | developers |
 | A2A demo fleet (compose + scripted suite) — runnable today (README tier a) | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § A2A fleet | developers |
@@ -27,7 +27,8 @@ the relevant file here in the same change.
 | Team corpus retention live gate (policy now covers the team corpus, `scripts/ci/gate_team_corpus_retention.py`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#team-corpus-retention-live-gate) | developers / operators |
 | Checked workspace + RAGFlow walkthrough video, demo data guidance, and coverage limits | [`demo-media-runbook.md`](demo-media-runbook.md) · [video and captions](../assets/demo-video/README.md) | end users / developers / operators |
 | Agent app rate limiting behind a reverse proxy (the `AGENT_TRUSTED_PROXIES` XFF allowlist) | [`ragflow-live-tests.md`](ragflow-live-tests.md#agent-app-behind-a-reverse-proxy--agent_trusted_proxies) | operators |
-| Day-2 operations: CLI profiles and key precedence, scheduled retention enforcement (cron), team deletion and purge, backup and restore, upgrading to 0.1.3 (projection move) and to 0.2.0-rc1 (renamed interface, aliases) and to 0.2.0-rc2 (gateway sessions in Postgres, rate-limit env) + secrets rotation runbook | [`operations.md`](operations.md) | operators |
+| Upgrading from 0.1.x to 0.2.0: renamed names and their 0.3.0 removal, behavior changes, deploy order (backup, migrate 0011 to 0015, projection move, retention dry run) | [upgrading-to-0.2.md](upgrading-to-0.2.md) | operators |
+| Day-2 operations: CLI profiles and key precedence, all-teams retention job (cron), team deletion and purge, backup and restore, upgrading to 0.1.3 (projection move) and to 0.2.0-rc1 (renamed interface, aliases) and to 0.2.0-rc2 (gateway sessions in Postgres, rate-limit env) + secrets rotation runbook | [`operations.md`](operations.md) | operators |
 
 > Status caveat: the README Quick Start is three tiers. The A2A demo fleet and memory MCP
 > wedge have runnable paths. The `/agent` memory slice and optional corpus/retrieval path

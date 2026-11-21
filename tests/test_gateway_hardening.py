@@ -1,5 +1,8 @@
 """P0-5: caller credentials win, cross-origin cookie mutations are refused, cookies are strict."""
 
+import hashlib
+import logging
+
 import pytest
 
 
@@ -52,3 +55,57 @@ def test_cookies_are_strict(entered):
     assert "samesite=strict" in entered.entry_response.headers["set-cookie"].lower()
     r = entered.client.post("/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"})
     assert "samesite=strict" in r.headers["set-cookie"].lower()
+
+
+# P6-8: decision log lines and the split short/streaming client pools.
+ACCOUNT_ID = "u_a"  # conftest's account; the log carries only its hash
+
+
+def test_denial_is_logged_without_secrets(entered, caplog):
+    caplog.set_level(logging.INFO, logger="agents_memory.gateway")
+    r = entered.client.get("/api/v1/files?secret=q")
+    line = next(m for m in caplog.messages if "decision=deny" in m)
+    assert "code=ROUTE_NOT_ALLOWED" in line and "path=/files " in line and "scope=deny" in line
+    assert "workspace=team_a" in line and r.json()["error"]["request_id"] in line
+    assert f"account={hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:12]}" in line
+    for secret in (entered.bearer, entered.cookie_value, "ragflow-service-key", ACCOUNT_ID, "secret=q"):
+        assert secret not in caplog.text
+
+
+def test_allow_is_logged_once_with_upstream_status(entered, caplog):
+    caplog.set_level(logging.INFO, logger="agents_memory.gateway")
+    assert entered.client.get("/api/v1/datasets/ds-a/documents").status_code == 200
+    lines = [m for m in caplog.messages if "gateway decision=" in m]
+    assert len(lines) == 1 and "decision=allow code=- scope=dataset method=GET" in lines[0]
+    assert "path=/datasets/ds-a/documents " in lines[0] and "status=200" in lines[0]
+
+
+def test_session_open_and_close_are_logged(gateway, caplog):
+    caplog.set_level(logging.INFO, logger="agents_memory.gateway")
+    assert gateway.enter("team_a").status_code == 200
+    opened = next(m for m in caplog.messages if "decision=session_open" in m)
+    assert "workspace=team_a" in opened and "method=PUT" in opened and "status=200" in opened
+    cookie = gateway.client.cookies.get("am_workspace_session")
+    assert gateway.client.delete("/workbench/session").status_code == 204
+    closed = next(m for m in caplog.messages if "decision=session_close" in m)
+    assert "workspace=team_a" in closed and "status=204" in closed
+    for secret in (gateway.bearer, cookie, ACCOUNT_ID):
+        assert secret not in caplog.text
+
+
+def test_forwards_use_stream_pool_and_policy_calls_short_pool(entered):
+    n_platform, n_ragflow = len(entered.platform_calls), len(entered.ragflow_calls)
+    entered.client.get("/api/v1/datasets/ds-a/documents")
+    recorded = entered.platform_calls[n_platform:] + entered.ragflow_calls[n_ragflow:]
+    timeouts = {(r.url.host, r.extensions["timeout"]["read"]) for r in recorded}
+    assert ("ragflow.test", 180) in timeouts and ("platform.test", 10) in timeouts
+    st = entered.client.app.state
+    assert st.client._transport is not st.stream_client._transport
+
+
+def test_platform_calls_carry_the_browser_address_not_a_spoofed_one(entered):
+    n = len(entered.platform_calls)
+    entered.client.get("/am/v1/me", headers={"X-Forwarded-For": "203.0.113.66"})
+    entered.client.get("/api/v1/datasets/ds-a/documents")  # short-pool membership check
+    sent = entered.platform_calls[n:]
+    assert sent and {r.headers.get("x-forwarded-for") for r in sent} == {"testclient"}
