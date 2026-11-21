@@ -79,7 +79,8 @@ plan:
 - step: 'P12 row-level security as defense in depth (0.3.0-rc3): phase-12-rls.md'
   owner: dev worker
   status: done
-  evidence: 'P12 shipped inside 0.3.0 (decision 23, no rc3): ae92c6e, 394dc99, dd51994, 4200d82, b58885d, ad644ec, 41ce5c1, 1c9a8d8; migrations 0018_rls_prepare, 0019_rls_enable'
+  evidence: 'P12 shipped inside 0.3.0 (decision 23, no rc3): ae92c6e, 394dc99, dd51994, 4200d82, b58885d, ad644ec, 41ce5c1, 1c9a8d8; migrations 0018_rls_prepare, 0019_rls_enable; exit run 2026-11-21 on the main QA database at 0019: fixes 0441f13 (team memory index projections run as the writing member; issue rls-index-projection-context resolved) and d74c1e6 (RLS test debt of earlier phases); items 1-5 pass: NO_RLS accounts,auth_mail_log,auth_tokens,gateway_sessions,schema_migrations, FORCE 0, bypassrls f, am_app count 0, owner t, legacy keys 0, kill switch 18->0->18, RLS suites 67 passed, pytest not e2e 2156 passed 0 failed 32 env skips, memory suite 1096 passed, gate_local --only memory-gates PASS on d74c1e6 (1103 + rehearsal 12), 0 vendored files; live :8009/:18081 P12-2..P12-7 checks pass (B on a foreign dataset gets RAGFlow code 102, 0 docs), forget index_purged true, acceptance --preflight ok, compose upgrade 0015->0019 platform/gateway healthy and ops retention exit 0; record docs/changelogs/2026-11-20-rescue-p12.md'
+  open: 'no rc3 version, tag, two-pass acceptance or gate block (decision 23); two acceptance passes and full gate_local on the release commit belong to P13-4; issue rls-maint-role open'
 - step: 'P13 alias removal, platform rename and 0.3.0: phase-13-release-0.3.0.md'
   owner: dev worker
   status: done

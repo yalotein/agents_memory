@@ -2,7 +2,10 @@
 
 - **Recorded:** 2026-11-21 (rescue Phase 11 exit run; see
   [the P11 exit record](../changelogs/2026-11-20-rescue-p11.md#open-items))
-- **Status:** open, medium. Found during a live check; outside the Phase 11 scope (row-level
+- **Status:** resolved 2026-11-21 in the rescue Phase 12 exit run (`0441f13`; see
+  [the P12 exit record](../changelogs/2026-11-20-rescue-p12.md)). The purge paths had already
+  moved to `acting(...)` in `0e4a3c7`; `0441f13` passes the writing member through
+  `_project_to_index`. Found during a live check; outside the Phase 11 scope (row-level
   security is Phase 12, SECU-10).
 
 ## What is wrong
