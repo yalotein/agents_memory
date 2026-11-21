@@ -354,7 +354,7 @@ INTE-11, IX-DOMA-01, IX-SKIL-12 and IX-CLI-12.   **Depends on:** P7-1
   1. `git clone <execution-worktree> /tmp/am-fresh && cd /tmp/am-fresh`.
   2. Run the README "Quick start" commands verbatim, with secrets supplied through
      `source scripts/secrets.sh` and never printed. Each command must exit 0.
-  3. Run `am --json workspaces list`. It must print a JSON list that contains
+  3. Run `am --json workspaces list`. It must print `{current_workspace_id, workspaces: [...]}` whose `workspaces` list contains
      `"kind": "personal"`.
   4. Run `am teams` (a bare group). It must print help and exit 0.
   5. Remove `/tmp/am-fresh` afterwards.

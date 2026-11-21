@@ -255,6 +255,7 @@ def test_narrate_falls_back_when_marker_out_of_range():
     out = narrate(slice_, client=hallucinating_client)
     # The contract: citations must index the deterministic set — out-of-range
     # markers discard the narrative and fall back to the deterministic render.
+    assert [w["code"] for w in out.pop("warnings")] == ["NARRATIVE_FALLBACK"]
     assert out == heuristic_narrative(slice_)
     assert "US999" in out["why"]
 

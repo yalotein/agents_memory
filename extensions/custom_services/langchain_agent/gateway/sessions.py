@@ -176,9 +176,12 @@ def credential_for(state, session_id: str, session: WorkspaceSession) -> str:
 
 async def platform_json(state, method: str, path: str, credential: str, body: dict | None = None) -> dict:
     """One platform ``/am/v1`` call with ``credential``; a 401 raises ``UNAUTHORIZED``."""
-    response = await state.client.request(
-        method, f"{state.platform}{path}", headers={"Authorization": f"Bearer {credential}"}, json=body
-    )
+    try:
+        response = await state.client.request(
+            method, f"{state.platform}{path}", headers={"Authorization": f"Bearer {credential}"}, json=body
+        )
+    except httpx.RequestError as exc:  # a dead platform is 503, never a 500
+        raise _store_down("platform_unreachable") from exc
     if response.status_code == 401:
         raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED)
     if response.status_code == 429:

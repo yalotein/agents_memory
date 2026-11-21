@@ -107,6 +107,26 @@ Release evidence needs `mode: full`, `dirty=no`, `result: PASS`, and `commit` eq
 tagged sha ([CONTRIBUTING "Releases"](../../CONTRIBUTING.md#releases)). The manual equivalent of
 the steps is in [CONTRIBUTING "What the gate runs"](../../CONTRIBUTING.md#what-the-gate-runs).
 
+## Release oracle: the live acceptance suite
+
+`scripts/acceptance/run.sh` is the release oracle from 0.2.2 on (owner decision 18 of the
+[rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)). Every tag needs
+`gate_local.sh` above plus two consecutive passes of
+`bash scripts/acceptance/run.sh --fleet up --require all`, each ending in
+`ACCEPTANCE PASS ... scenarios=8/8 not_configured=0 ... residue=0`. The suite boots its own
+platform and gateway on free loopback ports against the QA Postgres and RAGFlow, drives four
+personas over every surface in eight scenarios (`personas`, `repros`, `documents`,
+`investigations`, `assistant`, `a2a`, `retention`, `login`), caps model calls and tokens, and
+writes private redacted evidence under `.acceptance/<run id>/`. Flags, exit codes, cost guards
+and the per-scenario `secrets.env` names: [usage/acceptance.md](../usage/acceptance.md).
+Hermetic tests of the kit live in `tests/acceptance/`.
+
+It replaced the earlier live gates in 0.2.2 (owner decision 19): the team lead gates M2-M4, the
+real-user scenario gate and its kit, the team corpus retention gate, the stdio smoke and the
+strict PASS-line wrapper. `tests/acceptance/test_no_stale_gates.py` keeps their names out of the
+live tree; [usage/ragflow-live-tests.md](../usage/ragflow-live-tests.md#team-corpus-and-retention-live-checks)
+maps each old proof to its scenario.
+
 ## Secrets (single file)
 
 All secrets for every path below come from one git-ignored file, **`secrets.env`** (repo root).
@@ -149,12 +169,12 @@ Exercises the A2A channel in isolation (no RAG, in-memory agent memory). Fully r
 
 ```bash
 docker compose -f docker-compose.test.yml up -d --build   # alpha:8010 beta:8011 gamma:8012 + pg/redis/postgrest
-python scripts/interactive_test.py                         # REPL: /agents /skills /switch /trace /save /load
+python scripts/interactive_client.py                       # REPL: /agents /skills /switch /trace /save /load
 python tests/test_real_a2a.py                              # scripted 7-test suite, writes JSON+MD reports
 docker compose -f docker-compose.test.yml down -v
 ```
 
-In `interactive_test.py`, a plain message goes to the current agent's `/chat`; mentioning another
+In `interactive_client.py`, a plain message goes to the current agent's `/chat`; mentioning another
 agent's name fires a direct A2A `ask_opinion`. See [`multi-agent-a2a.md`](multi-agent-a2a.md).
 
 ## Web UI — the vendored RAGFlow front end (dev server, :9222)
@@ -197,8 +217,8 @@ provisioned but never written to. `Dockerfile` is `python:3.11-slim`, `EXPOSE 80
 | `scripts/start_all.sh` / `stop_all.sh` | bring up / tear down the single-agent path |
 | `scripts/provision_postgres.py` | database, role and schema provisioning on any Postgres 13+ (`am_migrate` DDL + `am_app` runtime roles, `agents_memory` schema), idempotent — once per environment, before `python -m extensions.memory.migrate`. Wraps `python -m extensions.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
 | `scripts/chat_with_agent.py` | CLI to the real agent's `POST /agent` (`AGENTS_MEMORY_API_KEY` bearer) |
-| `scripts/interactive_test.py` | REPL driving the 3 demo agents |
-| `scripts/ci/gate_team_shared_reads.py` / `gate_team_corpus.py` / `gate_four_surface_matrix.py` | live lead gates for team shared memory M2/M3/M4 (run via `source scripts/secrets.sh && .venv/bin/python scripts/ci/gate_*.py`; SKIP + exit 0 without the live stack, zero-residue) — see [usage/ragflow-live-tests.md](../usage/ragflow-live-tests.md#team-shared-memory-live-lead-gates-m2m3m4) |
+| `scripts/interactive_client.py` | REPL driving the 3 demo agents |
+| `scripts/acceptance/run.sh` | the live acceptance suite, the release oracle — see [Release oracle](#release-oracle-the-live-acceptance-suite) |
 
 ## Existing plan docs (`docs/plans/`)
 

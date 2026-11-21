@@ -100,6 +100,11 @@ def api_key(conn: sa.Connection) -> str:
 
 
 @pytest.fixture
+def personal_tenant() -> str:
+    return TENANT  # the tenant of the ``api_key`` fixture
+
+
+@pytest.fixture
 def revoked_key(conn: sa.Connection) -> str:
     plaintext, key_hash = generate_key()
     conn.execute(

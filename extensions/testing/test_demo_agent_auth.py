@@ -18,6 +18,7 @@ module so a fresh, consistent (app, agent_state) pair is constructed.
 """
 
 import importlib
+from pathlib import Path
 
 import pytest
 import yaml
@@ -25,6 +26,7 @@ from fastapi.testclient import TestClient
 
 import extensions.testing.demo_agent.main as demo_main
 from extensions.testing.a2a_skills_contract import get_demo_a2a_skill_names
+from extensions.testing.demo_agent import demo_state
 
 # Target agent identity for the configured-mode tests.
 TARGET_AGENT_ID = "agent_alpha"
@@ -220,3 +222,39 @@ def test_skills_endpoint_does_not_mutate_canonical_source():
     skills[0]["name"] = "tampered"
     assert len(DEMO_A2A_SKILLS) == before
     assert DEMO_A2A_SKILLS[0]["name"] != "tampered"
+
+
+# ------------- P8-9: no placeholder keys, registered external callers -------------
+
+REPO_CONFIG = Path(__file__).resolve().parents[2] / "config" / "test_agents.yaml"
+_REPO = object()
+
+
+@pytest.fixture()
+def load_state(monkeypatch, tmp_path):
+    """Build a fresh ``AgentState``; ``config=None`` means no config file, the default is the repo yaml."""
+
+    def load(agent_id: str, config=_REPO):
+        monkeypatch.setenv("AGENT_ID", agent_id)
+        path = REPO_CONFIG if config is _REPO else tmp_path / "absent.yaml"
+        if config not in (None, _REPO):
+            path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        monkeypatch.setenv("A2A_CONFIG_PATH", str(path))
+        return demo_state.AgentState()
+
+    return load
+
+
+def test_no_sk_test_key_and_no_prefix_bypass(monkeypatch, load_state):
+    for v in ("A2A_ALPHA_KEY", "A2A_API_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY"):
+        monkeypatch.delenv(v, raising=False)
+    st = load_state(agent_id="agent_alpha", config=None)
+    assert st.verify_caller("agent_alpha", "sk_test_key") is False
+    assert st.verify_caller("agent_x", "sk_a2a_anything_CHANGEME") is False
+
+
+def test_external_caller_registered_from_env(monkeypatch, load_state):
+    monkeypatch.setenv("A2A_WEB_KEY", "sk_a2a_web_CHANGEME")
+    st = load_state(agent_id="agent_alpha")  # the repo config/test_agents.yaml
+    assert st.verify_caller("agent_web", "sk_a2a_web_CHANGEME") and st.caller_allowed("agent_web")
+    assert "agent_web" not in st.other_agents

@@ -7,15 +7,16 @@ unknown-action contract: an unrecognized action must yield HTTP 400 with a
 ``status == "failed"`` body, while known actions keep returning HTTP 200 with
 ``status == "success"``.
 
-Note: a valid /a2a/call request still requires the X-Agent-API-Key header to
-start with 'sk_a2a_' (auth logic is intentionally untouched here); the tests
-send a valid-looking key so requests reach action dispatch.
+Note: a valid /a2a/call request needs a registered caller key (there is no
+prefix bypass), so the ``registered_caller`` fixture registers one for the test.
 """
 
+import pytest
 from fastapi.testclient import TestClient
 
 # Importing the app may try to load A2A_CONFIG_PATH; main.py wraps that in a
 # try/except that warns and continues, so import is safe without a config file.
+import extensions.testing.demo_agent.main as demo_main
 from extensions.testing.demo_agent.main import app
 
 client = TestClient(app)
@@ -25,6 +26,12 @@ VALID_HEADERS = {
     "X-Request-ID": "req-test-1",
     "X-Caller-Agent": "agent_test_caller",
 }
+
+
+@pytest.fixture(autouse=True)
+def registered_caller(monkeypatch):
+    # Read at test time: other modules reload demo_main and replace agent_state.
+    monkeypatch.setitem(demo_main.agent_state.caller_keys, "agent_test_caller", VALID_HEADERS["X-Agent-API-Key"])
 
 
 def test_unknown_action_returns_400_failed():

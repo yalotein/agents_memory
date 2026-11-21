@@ -101,8 +101,8 @@ even before every team sets a window. The library entry point
 nothing); `am teams retention run <team-id>` and `POST /am/v1/teams/{team_id}/retention/runs`
 with `confirm_team_id` run for real (`--dry-run` and the HTTP default only count).
 
-Evidence that the mechanism works end-to-end:
-[`ragflow-live-tests.md#team-corpus-retention-live-gate`](ragflow-live-tests.md#team-corpus-retention-live-gate).
+Evidence that the mechanism works end-to-end: the `retention` scenario of the
+[acceptance suite](acceptance.md) (`bash scripts/acceptance/run.sh --only retention`).
 
 ## Team deletion and purge
 
@@ -255,7 +255,8 @@ git-ignored root `secrets.env`; never commit or quote it.
 3. Regenerate or edit the matching entries in `secrets.env`.
 4. Restart consumers: the agent app (`bash scripts/stop_all.sh && bash scripts/start_all.sh`),
    and any MCP client sessions (they read env at spawn).
-5. Re-run the smoke check: `.venv/bin/python scripts/ci/smoke_live_stdio.py`.
+5. Re-run the install self-check: `bash scripts/acceptance/run.sh --only investigations`
+   (needs only Postgres; see [acceptance.md](acceptance.md)).
 6. Delete the backup once green.
 
 **Provider keys** (OpenRouter and any future LLM-provider keys):

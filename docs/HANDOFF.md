@@ -30,6 +30,15 @@ From 0.2.2 on, every tag also needs two consecutive acceptance passes with resid
 
 ## Where things stand
 
+**0.2.2 (Phase 8, live acceptance): done 2026-11-20** on `rescue/2026-11-19`, `v0.2.2` tagged
+locally. The acceptance suite `scripts/acceptance/run.sh` is the release oracle and the
+superseded live gates are retired. Evidence and the acceptance run ids:
+[Phase 8 closed](changelogs/2026-11-20-rescue-p8.md) and
+[live acceptance 0.2.2](changelogs/2026-11-20-live-acceptance-0.2.2.md). The owner ticks the
+`### 0.2.2` block of the [release gate record](plans/2026-11-17-github-refresh.md#022) and fills
+`A2A_WEB_KEY`, `AM_ACCEPT_LLM_MODEL`, a loopback `RAGFLOW_BASE_URL` and the OpenRouter
+`OPENAI_BASE_URL` in `secrets.env` before the next suite run.
+
 **0.2.1 (Phase 7, remaining structure and docs truth): done 2026-11-20** on
 `rescue/2026-11-19`, `v0.2.1` tagged locally. Evidence:
 [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) and the
@@ -49,6 +58,7 @@ parity matrix from the verb registry and doc-tested every documented `am` exampl
 | 5 | 0.2.0-rc2 | done, `v0.2.0-rc2` tagged locally | [Phase 5 closed](changelogs/2026-11-20-rescue-p5.md) |
 | 6 | 0.2.0 | done, `v0.2.0` tagged locally | [Phase 6 closed](changelogs/2026-11-20-rescue-p6.md) |
 | 7 | 0.2.1 | done, `v0.2.1` tagged locally | [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) |
+| 8 | 0.2.2 | done, `v0.2.2` tagged locally | [Phase 8 closed](changelogs/2026-11-20-rescue-p8.md) |
 
 - **Gate:** there is no hosted CI (owner decision 4); `bash scripts/gate_local.sh` is the gate
   ([how it works](architecture/testing-and-development.md#local-gate)). Its full run on
@@ -78,25 +88,26 @@ parity matrix from the verb registry and doc-tested every documented `am` exampl
 
 ## Next action
 
-Phase 8, live acceptance (0.2.2). Start with
-[P8-1, the acceptance kit](plans/2026-11-19-release-rescue/phase-8-live-acceptance.md#task-p8-1-acceptance-kit-entry-point-preflight-dry-run-evidence-budget-redaction-per-kind-child-env).
+Phase 9, annotations inside the RAGFlow document viewer (0.2.3). Start with the first task of
+[the Phase 9 file](plans/2026-11-19-release-rescue/phase-9-viewer-annotations.md). Every tag from
+0.2.2 on needs two consecutive passes of `bash scripts/acceptance/run.sh --fleet up --require all`
+with residue 0 ([how](usage/acceptance.md)).
 Open low issues:
 [member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md).
 
 ## Done means
 
-Phase 8 is done when its
-[exit check](plans/2026-11-19-release-rescue/phase-8-live-acceptance.md) passes:
+Phase 9 is done when its
+[exit check](plans/2026-11-19-release-rescue/phase-9-viewer-annotations.md) passes:
 
-- lint, the targeted suites and the full suite with the memory gates: 0 failed, no DB skips;
-- `scripts/acceptance/run.sh --dry-run` lists 8 scenarios and writes nothing;
-- the RAGFlow service tenant check reports ready;
+- the viewer annotation jest suites, `oxlint` and `tsc` are clean, and the built web bundle holds
+  the annotation panel;
+- the gateway identity, viewer flag and vendored-ledger tests pass with no skips, and the three
+  vendored previewers change by 24 lines or fewer;
+- the browser e2e covers PDF create and reload, text re-anchor, the delete rules and the zh path;
 - **two consecutive full acceptance passes** (`scripts/acceptance/run.sh --fleet up --require
-  all`): 8/8 scenarios, every model and token count within budget, residue 0;
-- the budget test fails closed and still cleans up; the evidence is private and redacted;
-- the superseded live gates are gone;
-- `am --version` prints 0.2.2, the `### 0.2.2` gate block exists, and the owner has ticked it
-  and tagged `v0.2.2`.
+  all`): 8/8 scenarios, residue 0;
+- the owner ticks the `### 0.2.3` gate block and tags `v0.2.3`.
 
 ## History up to 2026-10-03
 
@@ -149,7 +160,7 @@ actions remain.** Per
   ~~PM-01~~ RESOLVED (commit `782eac1` + push; a `v0.1.0` tag was not requested — add anytime
   with `git tag v0.1.0 && git push origin v0.1.0`).
 - **Small non-blocking residuals** (recorded in the umbrella): `repo.py` adopting
-  `db.create_engine`, `gate_four_surface_matrix.py` DEMO_KEY rekey, fleet config world-read
+  `db.create_engine`, the M4 four-surface gate DEMO_KEY rekey (gate retired in 0.2.2), fleet config world-read
   note, benchmark RuntimeWarning.
 
 Nine review issues were filed 2026-10-03; the 7 Highs and the Critical PM-01 are ALL RESOLVED,

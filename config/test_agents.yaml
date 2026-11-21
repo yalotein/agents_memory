@@ -1,11 +1,8 @@
 # agents_memory 真实测试环境 Agent 配置
 # 用于 docker-compose.test.yml
 #
-# NOTE: the `api_key` values below are NOT used for authentication.
-# The effective key for each agent is injected at runtime via the
-# A2A_API_KEY env var (see docker-compose.test.yml -> .env.a2a).
-# The placeholders here are intentionally fake; do not put real keys
-# in this committed file. Copy .env.a2a.example -> .env.a2a for secrets.
+# Keys are never in this file: each agent's key comes from its env var
+# (agent_alpha -> A2A_ALPHA_KEY, agent_web -> A2A_WEB_KEY) set in secrets.env.
 
 version: "1.0"
 
@@ -20,7 +17,6 @@ agents:
       - "chat"
       - "technical_discussion"
       - "ask_opinion"
-    api_key: "sk_a2a_agent_alpha_CHANGEME"  # placeholder; real key via A2A_ALPHA_KEY env
     health_check: "/health"
 
   agent_beta:
@@ -32,7 +28,6 @@ agents:
       - "chat"
       - "code_review"
       - "ask_opinion"
-    api_key: "sk_a2a_agent_beta_CHANGEME"  # placeholder; real key via A2A_BETA_KEY env
     health_check: "/health"
 
   agent_gamma:
@@ -44,8 +39,11 @@ agents:
       - "chat"
       - "architecture_design"
       - "ask_opinion"
-    api_key: "sk_a2a_agent_gamma_CHANGEME"  # placeholder; real key via A2A_GAMMA_KEY env
     health_check: "/health"
+
+# Callers that are not fleet agents: the platform's Workbench A2A relay
+# (A2A_WEB_CALLER_ID, default agent_web). Registered for key checks only.
+external_callers: ["agent_web"]
 
 # ACL 配置（哪些 Agent 可以调用哪些 Agent）
 # INBOUND-ONLY: the demo agent enforces `can_be_called_by` (who may call this
@@ -55,7 +53,7 @@ agents:
 # dead config that reads as a security boundary but is never checked.
 acl:
   agent_alpha:
-    can_be_called_by: ["agent_beta", "agent_gamma"]
+    can_be_called_by: ["agent_beta", "agent_gamma", "agent_web"]
 
   agent_beta:
     can_be_called_by: ["agent_alpha", "agent_gamma"]

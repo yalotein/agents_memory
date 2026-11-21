@@ -75,11 +75,11 @@ class AgentState:
 
     def _load_config(self):
         """加载 A2A 配置 (agents, per-caller key map, and ACL)."""
-        # This agent's own expected key (callers must present THEIR key, but we
-        # also seed the map with self so a self-call works in single-agent mode).
-        own_key = self._env_key_for(self.agent_id) or os.getenv("A2A_API_KEY", "sk_test_key")
+        # This agent's own key comes from its env var only (no default): with none
+        # set, nothing authenticates as this agent and outbound calls carry no key.
+        own_key = self._env_key_for(self.agent_id)
         self.own_key = own_key  # sent on OUTBOUND calls; peers check it against our id
-        self.caller_keys = {self.agent_id: own_key}
+        self.caller_keys = {self.agent_id: own_key} if own_key else {}
 
         config: dict[str, Any] = {}
         try:
@@ -106,12 +106,17 @@ class AgentState:
                     "base_url": f"http://{host}:{port}",
                     "capabilities": agent_config.get("capabilities", []),
                 }
-            # Expected key for this caller: prefer the per-agent env var, then
-            # the yaml api_key placeholder. The yaml placeholders are documented
-            # as non-auth fallbacks; the env var is the real source of truth.
-            expected = self._env_key_for(agent_id) or agent_config.get("api_key")
+            # Expected key for this caller: the per-agent env var only.
+            expected = self._env_key_for(agent_id)
             if expected:
                 self.caller_keys[agent_id] = expected
+
+        # Callers that are not fleet agents (e.g. the platform's ``agent_web``):
+        # keys only, never added to ``other_agents``.
+        for caller_id in config.get("external_callers", []) or []:
+            expected = self._env_key_for(caller_id)
+            if expected:
+                self.caller_keys[caller_id] = expected
 
         # 加载 ACL：who may call THIS agent
         acl = config.get("acl", {}) or {}
@@ -133,40 +138,22 @@ class AgentState:
     def auth_configured(self) -> bool:
         """True once a per-caller key map for OTHER agents has been loaded.
 
-        Only the agent's own key is seeded by default; if peers are registered
-        (from env keys or the config yaml) we are in "configured" mode and
-        enforce strict per-caller verification. Otherwise we fall back to the
-        legacy prefix check so the unconfigured/dev path keeps working.
+        Only the agent's own key is seeded by default; peers are registered from
+        their env keys. Verification is strict either way (see verify_caller).
         """
         return any(cid != self.agent_id for cid in self.caller_keys)
 
     def verify_caller(self, caller_agent: str, presented_key: str) -> bool:
         """Constant-time per-caller key check.
 
-        Configured mode (peers registered): returns True only if
-        ``caller_agent`` is known AND the presented key matches its expected key
-        (compared with hmac.compare_digest). Unknown callers and key mismatches
-        both return False (-> 401).
-
-        Unconfigured/dev mode (no peer keys loaded): falls back to the legacy
-        ``sk_a2a_`` prefix check so the demo runs without a config file.
+        True only if ``caller_agent`` has a registered key AND the presented key
+        matches it (compared with hmac.compare_digest). Unknown callers and key
+        mismatches return False (-> 401) in every mode; there is no prefix bypass.
         """
-        if not presented_key:
-            return False
-
         expected = self.caller_keys.get(caller_agent)
-        if expected is not None:
-            return compare_secret(presented_key, expected)
-
-        # Caller has no registered key.
-        if self.auth_configured() or self.acl_configured:
-            # Strict mode: once ANY peer key or ACL is configured, an
-            # unregistered caller is rejected (no prefix bypass). This fails
-            # closed for a misconfigured multi-agent deploy.
+        if not presented_key or expected is None:
             return False
-        # Dev fallback (truly zero-config single-agent demo only): accept any
-        # well-formed A2A key. Unreachable whenever auth/ACL config exists.
-        return presented_key.startswith("sk_a2a_")
+        return compare_secret(presented_key, expected)
 
     def caller_allowed(self, caller_agent: str) -> bool:
         """ACL check: may ``caller_agent`` call THIS agent? (-> 403 if False).

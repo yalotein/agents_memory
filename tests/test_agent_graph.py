@@ -89,18 +89,19 @@ def test_graph_rejects_citation_to_missing_corpus_passage():
     assert repo.writes == []
 
 
-def test_graph_fails_closed_when_corpus_retrieval_is_degraded():
+def test_degraded_corpus_retrieval_is_a_warning_and_a_memory_only_answer():
     repo = Repo()
     repo.search_corpus = lambda *args, **kwargs: {
         "degraded": True,
-        "reason": "ragflow unavailable",
+        "reason": "ragflow_corpus_retrieval_failed",
         "results": [],
     }
-    with pytest.raises(AgentUnavailable, match="RAGFlow corpus"):
-        run_graph_step(
-            principal(), "thread", "Question", repo, reply=lambda *args: "Unverified answer"
-        )
-    assert repo.writes == []
+    repo.corpus_dataset_id = lambda tenant: pytest.fail("no tool path after an outage")
+    result = run_graph_step(
+        principal(), "thread", "Question", repo, reply=lambda *args: "Memory-only answer"
+    )
+    assert [w["code"] for w in result["warnings"]] == ["RAGFLOW_UNAVAILABLE"]
+    assert result["corpus"] == [] and len(repo.writes) == 1
 
 
 def test_http_agent_repo_receives_environment_configured_ragflow_index(monkeypatch):
@@ -463,7 +464,7 @@ def test_graph_uses_repo_bound_dataset_and_returns_tool_citation(monkeypatch):
     repo = TenantRepo()
     captured = {}
 
-    def reply_with_tools(message, memories, corpus, dataset_id):
+    def reply_with_tools(message, memories, corpus, dataset_id, **_budget):
         captured["dataset_id"] = dataset_id
         result_corpus = corpus + [
             {

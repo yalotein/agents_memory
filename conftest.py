@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 
 import pytest
 from sqlalchemy.engine import make_url
@@ -107,6 +108,14 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             and item.name.split("[")[0] not in _PROVISION_KEY_DSN_FREE
         ):
             item.add_marker(skip)
+
+
+@pytest.fixture
+def free_port() -> int:
+    """A loopback port that was free a moment ago: a real closed port for unreachable-service tests."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
 
 
 # DB-gated skips are counted in every run; AGENTS_MEMORY_REQUIRE_DB=1 makes any of them fatal.

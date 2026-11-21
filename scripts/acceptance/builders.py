@@ -1,8 +1,7 @@
-"""Real-file builders for the real-user gate (stdlib only; real prose, no markers).
+"""Real-file builders for the acceptance scenarios (stdlib only; real prose, no markers).
 
-Split out of ``harness.py`` (file-size cap); ``harness`` re-exports the three
-public builders so scenarios keep calling ``H.build_docx`` / ``H.build_pptx`` /
-``H.build_pdf``.
+Moved from the retired real-user gate kit in 0.2.2; ``documents`` imports
+``build_docx`` and ``build_pdf``.
 """
 
 from __future__ import annotations

@@ -8,6 +8,7 @@ from typing import Any, ClassVar
 
 from sqlalchemy import text
 
+from . import idempotency
 from .errors import (
     InvestigationNotFound,
     ValidationError,
@@ -91,6 +92,7 @@ class _Memories:
                 self.VERB_MEMORY,
                 payload,
                 idempotency_key,
+                {"content": content, "kind": kind},
             )
 
             # Store content in redactable claim_content table for forget support.
@@ -148,13 +150,7 @@ class _Memories:
                           AND thread_id = :thread_id
                         """
                     ),
-                    {
-                        "event_id": event_id,
-                        "tenant": scope.tenant,
-                        "user_id": scope.user_id,
-                        "namespace": scope.namespace,
-                        "thread_id": scope.thread_id,
-                    },
+                    {**scope.as_params(), "event_id": event_id},
                 ).first()
 
         if created:
@@ -180,6 +176,22 @@ class _Memories:
             "status": status,
             "created_at": memory_row[1].isoformat() if memory_row[1] else None,
         }
+
+    def memory_for_key(self, scope: Scope, idempotency_key: str) -> dict[str, Any] | None:
+        """The memory written under ``idempotency_key`` in ``scope``: ``{memory_id, content, kind}`` or None."""
+        with self._connect() as conn:
+            found = idempotency.find_event(conn, scope, idempotency_key)
+            if found is None:
+                return None
+            row = conn.execute(
+                text(
+                    "SELECT m.id, CASE WHEN c.redacted THEN NULL ELSE coalesce(c.content, m.content) END AS content,"
+                    f" m.kind FROM {SCHEMA}.memories m LEFT JOIN {SCHEMA}.claim_content c ON c.id = m.content_id"
+                    " WHERE m.event_id = :event_id AND m.tenant = :tenant"
+                ),
+                {"event_id": found[0], "tenant": scope.tenant},
+            ).first()
+        return {"memory_id": str(row.id), "content": row.content, "kind": row.kind} if row else None
 
     def recall_memories(
         self,

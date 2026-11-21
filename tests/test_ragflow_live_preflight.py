@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from scripts.ci import gate_team_corpus_retention, smoke_live_stdio
 from scripts.ci.ragflow_live_preflight import dataset_list_error
 
 
@@ -48,37 +47,3 @@ def test_dataset_list_preflight_rejects_malformed_responses_without_echoing_body
         == "dataset list returned malformed data"
     )
 
-
-def test_stdio_two_key_preflight_rejects_malformed_dataset_list(monkeypatch) -> None:
-    import httpx
-
-    response = Response(200, {"code": 0, "data": {"unexpected": "shape"}})
-    response.raise_for_status = lambda: None
-    monkeypatch.setattr(httpx, "request", lambda *args, **kwargs: response)
-    monkeypatch.setenv(smoke_live_stdio.RAGFLOW_KEY_ENV, "synthetic-test-key")
-
-    try:
-        smoke_live_stdio._ragflow_admin_request("GET", "/datasets", require_dataset_list=True)
-    except RuntimeError as exc:
-        assert str(exc) == "dataset list returned malformed data"
-    else:
-        raise AssertionError("malformed dataset-list payload passed preflight")
-
-
-def test_retention_gate_distinguishes_target_rejection_from_missing_stack(
-    monkeypatch, capsys
-) -> None:
-    monkeypatch.setattr(gate_team_corpus_retention.H, "preflight", lambda: ("fail", "HTTP 403"))
-    assert gate_team_corpus_retention.main() == 1
-    assert capsys.readouterr().out.startswith("FAIL: HTTP 403")
-
-    monkeypatch.setattr(gate_team_corpus_retention.H, "preflight", lambda: ("skip", "no DSN"))
-    assert gate_team_corpus_retention.main() == 0
-    assert capsys.readouterr().out.startswith("SKIP: no DSN")
-
-
-def test_retention_gate_key_summary_never_echoes_minted_key() -> None:
-    secret = "sk_am_one_time_sensitive_test_key"
-    summary = gate_team_corpus_retention._key_mint_summary(secret)
-    assert summary == "present=True expected_prefix=True"
-    assert secret not in summary

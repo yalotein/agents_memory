@@ -49,3 +49,23 @@ def test_mail_vars_reach_platform_only_and_are_in_section_6():
     section6 = _section(ROOT / "secrets.env.example", 6)
     assert [n for n in MAIL_VARS if n not in platform or n in gateway] == []
     assert [n for n in MAIL_VARS if not re.search(rf"^#?\s*{n}=", section6, re.MULTILINE)] == []
+
+
+ACCEPTANCE_NAMES = {"A2A_WEB_KEY", "AM_RAGFLOW_SERVICE_EMAIL", "AM_RAGFLOW_SERVICE_PASSWORD", "RAGFLOW_REDIS_HOST",
+                    "RAGFLOW_REDIS_PORT", "RAGFLOW_REDIS_DB", "RAGFLOW_REDIS_PASSWORD", "AM_ACCEPT_LLM_MODEL"}
+
+
+def test_acceptance_names_documented_and_secrets_generated():
+    example = (ROOT / "secrets.env.example").read_text()
+    assert {n for n in ACCEPTANCE_NAMES if not re.search(rf"^#?\s*{n}=", example, re.MULTILINE)} == set()
+    gen = (ROOT / "scripts/gen_secrets.sh").read_text()
+    assert "AM_RAGFLOW_SERVICE_PASSWORD" in gen and "A2A_WEB_KEY" in gen
+
+
+def test_fleet_has_no_env_file_and_only_a2a_keys():
+    c = yaml.safe_load((ROOT / "docker-compose.test.yml").read_text())
+    assert all("env_file" not in s for s in c["services"].values())
+    env = c["services"]["agent-alpha"]["environment"]
+    names = {e.split("=", 1)[0] for e in env} if isinstance(env, list) else set(env)
+    assert not {n for n in names if re.search(r"RAGFLOW|OPENAI|DASHSCOPE|AGENTS_MEMORY_DSN", n)}
+    assert {"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY"} <= names

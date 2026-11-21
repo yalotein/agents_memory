@@ -79,10 +79,9 @@ _ROWS = (
      "Retry shortly.", "请稍后重试。"),
     ("RAGFLOW_UNAVAILABLE", 503, 4, "The document service is unavailable.", "文档服务暂不可用。",
      "Retry shortly.", "请稍后重试。"),
-    # Contract row (scheduled for P10-4) taken early: the model-backed /agent mode kept its 503.
-    ("MODEL_UNAVAILABLE", 503, 4, "The language model is unavailable.", "语言模型暂不可用。",
-     "Retry shortly; if it persists, ask the operator to check the model settings.",
-     "请稍后重试；如仍失败，请联系运维人员检查模型设置。"),
+    # P8-6 row (P10-4 reuses it): details.reason is one of agent_graph.REASONS.
+    ("MODEL_UNAVAILABLE", 503, 4, "The model did not return a usable answer.", "模型未返回可用的回答。",
+     "See details.reason, then retry later.", "请查看 details.reason，稍后重试。"),
 )
 
 CATALOG: dict[str, dict] = {
@@ -100,6 +99,8 @@ WARNINGS: dict[str, tuple[str, str]] = {
     "DEPRECATED_NAME": ("This name is deprecated; see details.use.", "此名称已弃用，请查看 details.use。"),
     "IGNORED_ARGUMENT": ("This argument is ignored; credentials come from the environment.",
                          "已忽略此参数；凭据来自环境变量。"),
+    "NARRATIVE_FALLBACK": ("The model summary was unavailable; showing the structured summary.",
+                           "模型摘要不可用，显示结构化摘要。"),
 }
 
 # New code -> 0.1.x code, sent as details.legacy_code during 0.2.x; deleted in 0.3.0.

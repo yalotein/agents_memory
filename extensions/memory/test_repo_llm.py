@@ -65,6 +65,7 @@ def test_narrate_falls_back_when_client_raises():
         raise RuntimeError("model timeout")
 
     out = narrate(s, client=boom)
+    assert [w["code"] for w in out.pop("warnings")] == ["NARRATIVE_FALLBACK"]
     fallback = heuristic_narrative(s)
     assert out == fallback  # stable deterministic fallback
     assert set(out.keys()) == {

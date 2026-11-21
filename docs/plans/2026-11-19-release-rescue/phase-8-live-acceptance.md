@@ -30,11 +30,11 @@ $PYTEST tests/acceptance extensions/memory/test_server_documents_bounds.py \
   extensions/custom_services/langchain_agent/test_agent_budget.py \
   extensions/custom_services/langchain_agent/test_agent_route_replay_authz.py \
   extensions/custom_services/langchain_agent/test_a2a_web.py extensions/testing/test_demo_agent_auth.py \
-  tests/test_auth_lib.py tests/test_compose_env.py tests/test_repository_layout.py tests/test_ragflow_live_preflight.py
+  tests/test_compose_env.py tests/test_repository_layout.py tests/test_ragflow_live_preflight.py
 #   -> "N passed", 0 failed, 0 skipped
 $PYTEST -m "not e2e" && bash scripts/ci/run_memory_gates.sh             # 0 failed, 0 DB skips
 # 2) the read-only plan lists 8 scenarios and opens no socket (tests/acceptance/test_kit.py proves the socket half)
-bash scripts/acceptance/run.sh --dry-run | jq -c '[.scenarios | length, .writes]'   # [8,false], rc 0
+bash scripts/acceptance/run.sh --dry-run | jq -c '[(.scenarios | length), .writes]'   # [8,false], rc 0
 # 3) the RAGFlow service tenant is ready; a rerun mints nothing
 $PY -m scripts.acceptance.ragflow_bootstrap --check                     # {"ready": true, ...}, rc 0
 # 4) two consecutive full passes
@@ -160,7 +160,7 @@ Child environment allowlist (`CHILD_KINDS`; `PATH`, `HOME`, `LANG` always pass; 
 
 Preflight problems (each one line, no values): applied migration filenames differ from the shipped set; `move_projections --json` reports `moved`, `deleted_stale` or `failures` above 0; `AGENTS_MEMORY_MIGRATE_DSN` is unset or fails `assert_loopback_qa`; `AGENTS_MEMORY_DSN` fails `assert_loopback_qa`; RAGFlow `/system/ping` is not `pong`; `GET /datasets?page_size=1` has `code != 0`; `/models/default` has no embedding model; `A2A_AGENT_LLM` is set and not `0`; `check_prerequisites(..., native=True)` returns errors.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/acceptance/test_kit.py
 import json, os, socket, stat
@@ -252,8 +252,8 @@ def test_qa_guard(dsn, ok):
         with pytest.raises(RuntimeError):
             kit.assert_loopback_qa(dsn, "X")
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_kit.py`. Expected: `ModuleNotFoundError: No module named 'scripts.acceptance'`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_kit.py`. Expected: `ModuleNotFoundError: No module named 'scripts.acceptance'`.
+- [x] **Step 3: Implement.**
   - `kit`, `stack` and `main` as specified. `Ctx.new` draws the nonce from `secrets.token_hex(6)` and the run id from the UTC time plus the nonce, and creates `run_dir` with mode 0700.
   - `Budget.charge` releases `held`, adds the real `model_calls`, and adds `prompt_tokens + completion_tokens`; when both token fields are missing it adds `missing_tokens`. `exhausted` is true once either used value exceeds its maximum.
   - `Registry` rewrites `registry.json` (mode 0600) and `os.fsync`s it before returning from every `add_*`, so a create never happens before its entry is on disk.
@@ -262,11 +262,11 @@ def test_qa_guard(dsn, ok):
   - `boot_platform` runs `$PY -m extensions.custom_services.langchain_agent` with `AGENT_PORT=<free port>`; `boot_gateway` runs `$PY -m uvicorn extensions.custom_services.langchain_agent.web_gateway_app:app --host 127.0.0.1 --port <free port>` with `AM_PLATFORM_URL` set to the given platform. Both are terminated in `finally`.
   - `fleet("up")` runs `docker ps -a --format '{{.Names}}'` first and returns False (refuses) when any `test_` name exists; otherwise `docker compose --env-file secrets.env -f docker-compose.test.yml up -d --build` with `child_env("fleet")`. `fleet("down")` runs `down -v` only for a fleet this run started.
   - `docs/usage/acceptance.md` gives the flag table, the exit codes, the worst-case spend table and the resume command (`$PY -m scripts.acceptance.cleanup --resume <run_id>`, from P8-3).
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_kit.py` → `12 passed`. `.venv/bin/ruff check scripts/acceptance tests/acceptance conftest.py` → clean. `wc -l scripts/acceptance/*.py` → every file 500 lines or fewer.
-- [ ] **Step 5: Live check.** Standard preamble, then:
-  - `RUN --dry-run | jq -c '[.scenarios|length,.writes]'` → `[8,false]`; `ls .acceptance` shows no new run directory.
+- [x] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_kit.py` → `12 passed`. `.venv/bin/ruff check scripts/acceptance tests/acceptance conftest.py` → clean. `wc -l scripts/acceptance/*.py` → every file 500 lines or fewer.
+- [x] **Step 5: Live check.** Standard preamble, then:
+  - `RUN --dry-run | jq -c '[(.scenarios|length), .writes]'` → `[8,false]`; `ls .acceptance` shows no new run directory.
   - `RUN --preflight; echo rc=$?` → `{"ok": true, "problems": []}` and `rc=0`. With `AGENTS_MEMORY_MIGRATE_DSN` unset in a subshell (`env -u AGENTS_MEMORY_MIGRATE_DSN`): one problem naming `AGENTS_MEMORY_MIGRATE_DSN`, `rc=1`.
-- [ ] **Step 6: Commit.** `git add scripts/acceptance tests/acceptance conftest.py .gitignore docs/usage/acceptance.md docs/usage/README.md && git commit -m "test(acceptance): suite kit with read-only plan, preflight, budget, redaction, write-ahead registry and child env"`
+- [x] **Step 6: Commit.** `git add scripts/acceptance tests/acceptance conftest.py .gitignore docs/usage/acceptance.md docs/usage/README.md && git commit -m "test(acceptance): suite kit with read-only plan, preflight, budget, redaction, write-ahead registry and child env"`
 
 ### Task P8-2: RAGFlow service-tenant bootstrap with --check
 **Findings:** none (the automation half of REPRO-04; its coverage row stays at P6-4)   **Depends on:** P8-1, P6-4, P6-1
@@ -295,7 +295,7 @@ def main(argv: list[str] | None = None) -> int   # --check (no writes) | --write
 
 Rules: a set `RAGFLOW_API_KEY` is the only credential used. A working key is never replaced or re-minted; only the provider instance and the default embedding are repaired with it. A set key that fails (`/datasets?page_size=1` not `code == 0`) returns `{"ready": False, "reason": "existing_key_unusable", ...}` and changes nothing. Only when the key is unset: set the proof key with `EX 600`, register, log in, mint the token, add the `Tongyi-Qianwen` instance, set the embedding default, and with `--write-secrets` write `RAGFLOW_API_KEY`. The proof key is deleted on any failure. "User registration is disabled!" exits 2; "Unable to create account" counts as an existing user and proceeds to login.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/acceptance/test_ragflow_bootstrap.py
 import base64, os, pytest
@@ -351,14 +351,14 @@ def test_acceptance_names_documented_and_secrets_generated():
     assert "AM_RAGFLOW_SERVICE_PASSWORD" in gen and "A2A_WEB_KEY" in gen
 ```
 (`main` takes an optional `env` mapping for tests; the CLI path reads `secrets.env` through `stack.read_secrets`.)
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_ragflow_bootstrap.py tests/test_compose_env.py`. Expected: `ModuleNotFoundError: scripts.acceptance.ragflow_bootstrap`, and the compose test lists all ten names.
-- [ ] **Step 3: Implement** the rules above with `httpx` and `redis.Redis(host, port, db, password)`. The RSA public key comes from `GET /auth/public-key`. `bootstrap` never logs or returns the token, the password or the JWT. `--check` sets `secrets_path=None` and performs only reads (ping, datasets, `/models/default`) when the key is set, or reports `{"ready": false, "reason": "no_key"}` when it is not.
-- [ ] **Step 4: Run to verify it passes.** The Step 2 command → `7 passed`. `$PYTEST tests/test_secrets_derivation.py tests/test_render_native_conf.py` → passed (both still parse `secrets.env.example`).
-- [ ] **Step 5: Live check.** Standard preamble, then on a host whose `RAGFLOW_API_KEY` is empty:
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_ragflow_bootstrap.py tests/test_compose_env.py`. Expected: `ModuleNotFoundError: scripts.acceptance.ragflow_bootstrap`, and the compose test lists all ten names.
+- [x] **Step 3: Implement** the rules above with `httpx` and `redis.Redis(host, port, db, password)`. The RSA public key comes from `GET /auth/public-key`. `bootstrap` never logs or returns the token, the password or the JWT. `--check` sets `secrets_path=None` and performs only reads (ping, datasets, `/models/default`) when the key is set, or reports `{"ready": false, "reason": "no_key"}` when it is not.
+- [x] **Step 4: Run to verify it passes.** The Step 2 command → `7 passed`. `$PYTEST tests/test_secrets_derivation.py tests/test_render_native_conf.py` → passed (both still parse `secrets.env.example`).
+- [x] **Step 5: Live check.** Standard preamble, then on a host whose `RAGFLOW_API_KEY` is empty:
   - `$PY -m scripts.acceptance.ragflow_bootstrap --write-secrets` → `{"ready": true, "token_created": true, ...}`, with no token text in the output.
   - `$PY -m scripts.acceptance.ragflow_bootstrap --check` → `{"ready": true, "token_created": false, ...}`, rc 0; the token count of the service user (`GET /api/v1/system/tokens` with the key, `jq '.data|length'`) is unchanged by a second `--write-secrets`.
   - `curl -s -H "Authorization: Bearer $RAGFLOW_API_KEY" "$RAGFLOW_BASE_URL/api/v1/models/default" | jq .code` → `0`.
-- [ ] **Step 6: Commit.** `git add scripts/acceptance/ragflow_bootstrap.py tests/acceptance/test_ragflow_bootstrap.py scripts/gen_secrets.sh secrets.env.example docs/usage/ragflow-live-tests.md tests/test_compose_env.py && git commit -m "test(acceptance): OTP-free RAGFlow service tenant bootstrap that never replaces a working key"`
+- [x] **Step 6: Commit.** `git add scripts/acceptance/ragflow_bootstrap.py tests/acceptance/test_ragflow_bootstrap.py scripts/gen_secrets.sh secrets.env.example docs/usage/ragflow-live-tests.md tests/test_compose_env.py && git commit -m "test(acceptance): OTP-free RAGFlow service tenant bootstrap that never replaces a working key"`
 
 ### Task P8-3: Personas, surface clients, guarded cleanup and the personas scenario
 **Findings:** none (verifies USER-01, CRIT-01, REPRO-01 and TEST-07 live)   **Depends on:** P8-1, P0-9, P3-2, P3-6, P4-9, P4-11, P5-2, P6-7
@@ -425,7 +425,7 @@ The personas scenario checks, for `removed` (after `remove_member`) and `outside
 
 The `outsider` answers equal the `removed` answers code for code (no difference that reveals the team exists). Control checks: `owner` and `member` get 200 on the same calls, and `memory_skill_selftest.py` passes with the owner's key.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/acceptance/test_cleanup.py
 import pytest, sqlalchemy as sa
@@ -471,17 +471,17 @@ def test_non_qa_owner_dsn_is_refused(monkeypatch, tmp_path):
     assert cleanup.main(["--resume", "missing-run", "--evidence-dir", str(tmp_path)]) == 1
 ```
 `tests/acceptance/conftest.py`: `qa_engine` (module scope, `extensions.memory.db.create_engine` on `AGENTS_MEMORY_TEST_QA_DSN`) and `seed_team(owner, members) -> team_id` (inserts `teams` and `memberships` rows; the test removes them).
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_cleanup.py`. Expected: `ImportError: cannot import name 'cleanup'`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_cleanup.py`. Expected: `ImportError: cannot import name 'cleanup'`.
+- [x] **Step 3: Implement.**
   - `personas.setup`: register all four user ids in the registry, then mint each personal key with the `cli` child (`--profile local --as <user_id> keys create --label acc --json`, local mode, `AGENTS_MEMORY_DSN` in its env); register the team name, then `POST /am/v1/teams {name: "acc <nonce>"}` as the owner and `registry.add_team`; add `member` and `removed` by `user_id` (both have personal keys, so P3-9 accepts them); mint pinned keys for `member` and `removed`; open a gateway session for `removed` with `PUT /workbench/session`. Every key and cookie goes into `ctx.secrets`.
   - `surfaces`: each client builds its child env with `stack.child_env` (no LLM names) and returns codes only. The CLI child gets `XDG_CONFIG_HOME=<run_dir>/cli` so it never reads the operator's profiles.
   - `scenarios/personas.py`: `REQUIRES = ("AGENTS_MEMORY_DSN", "AGENTS_MEMORY_MIGRATE_DSN")`. It runs the control calls, calls `remove_member`, then the table above, recording one `check` per row and persona.
   - `cleanup.sweep` runs in one owner-DSN transaction per scope in `SWEEP_ORDER`; `residue` counts every table for the registered tenants plus `ragflow_datasets_left` (bound ids still listed by RAGFlow). `main --resume <run_id>` reopens `.acceptance/<run_id>/registry.json` and sweeps.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance` → `0 failed, 0 skipped`.
-- [ ] **Step 5: Live check.** Standard preamble, then:
+- [x] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance` → `0 failed, 0 skipped`.
+- [x] **Step 5: Live check.** Standard preamble, then:
   - `RUN --only personas | tail -1` twice → `ACCEPTANCE PASS ... scenarios=1/1 ... residue=0`; `jq '[.checks[]|select(.id|startswith("personas."))]|length' .acceptance/latest/evidence.json` → at least 16 (9 rows for `removed`, 7 for `outsider`, plus the controls); every check `ok: true`.
   - Start `RUN --only personas` and `kill -9` it once `registry.json` lists the team; then `$PY -m scripts.acceptance.cleanup --resume <run_id>` → `{"residue": {...}}` all 0, rc 0.
-- [ ] **Step 6: Commit.** `git add scripts/acceptance tests/acceptance && git commit -m "test(acceptance): four personas, first-request revocation on every surface, write-ahead guarded cleanup"`
+- [x] **Step 6: Commit.** `git add scripts/acceptance tests/acceptance && git commit -m "test(acceptance): four personas, first-request revocation on every surface, write-ahead guarded cleanup"`
 
 ### Task P8-4: Documents scenario and search_documents input bounds
 **Findings:** O5-F1, O5-F14   **Depends on:** P8-3, P3-1, P4-3, P4-4
@@ -496,7 +496,7 @@ def test_non_qa_owner_dsn_is_refused(monkeypatch, tmp_path):
 - Consumes: `server_auth.acting_as`, `KeyResolver` (P4-3); `RagflowIndex.search_corpus` degraded on transport failure or `code != 0` (P3-1); `_guard`'s degraded-to-warning mapping (P4-3); `_ragflow_test_fake.FakeHttpClient` (P3-1); `repo.bind_dataset` (P3-2).
 - Produces: `search_documents(query: str, top_k: int = 5, document_ids: list[str] | None = None, workspace_id: str | None = None)`. A stripped `query` outside 1..2000 characters, or `top_k` outside 1..20, returns `VALIDATION_ERROR` with `details.fields = [{"field": "query"|"top_k", "reason": "out_of_range"}]` and makes no index call. Constants `SEARCH_TOP_K_MAX = 20`, `SEARCH_QUERY_MAX = 2000` in the module.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_server_documents_bounds.py
 import asyncio, pytest
@@ -543,8 +543,8 @@ def test_ragflow_code_nonzero_is_warning_without_message(repo, api_key, personal
     assert "own the dataset" not in str(out)
 ```
 `personal_tenant` is the tenant of the `api_key` fixture; add it to `extensions/memory/conftest.py` next to `api_key` if P1-3 did not (one line).
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_server_documents_bounds.py`. Expected: the four bounds cases fail (`top_k` 0 and 21 reach the fake; the long and blank queries reach the fake), and the two regression tests pass already (P3-1 and P4-3 closed that half of O5-F1 and all of O5-F14).
-- [ ] **Step 3: Implement.** At the top of `search_documents`: strip `query`, collect field errors for `query` and `top_k`, and raise `MemoryError(code=VALIDATION_ERROR, details={"fields": [...]})` before resolving the index; values are never echoed. Then write the documents scenario:
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_server_documents_bounds.py`. Expected: the four bounds cases fail (`top_k` 0 and 21 reach the fake; the long and blank queries reach the fake), and the two regression tests pass already (P3-1 and P4-3 closed that half of O5-F1 and all of O5-F14).
+- [x] **Step 3: Implement.** At the top of `search_documents`: strip `query`, collect field errors for `query` and `top_k`, and raise `MemoryError(code=VALIDATION_ERROR, details={"fields": [...]})` before resolving the index; values are never echoed. Then write the documents scenario:
   - `REQUIRES = ("RAGFLOW_API_KEY", "RAGFLOW_BASE_URL")`; worst case 2 parsed documents.
   - As `owner` in the team: `remember` one note (so a memory projection exists); register then upload `acc-<nonce>-a.docx` and `acc-<nonce>-b.pdf` with `upload_document`; `registry.add_document(dataset_id, document_id)`; `parse_document` both; poll `list_documents` until both report `DONE` (at most 120 s).
   - As `member`: `search_documents` for a phrase from document A → at least 1 result, every `source_ref` is a file name, none matches `^[0-9a-f-]{36}\.txt$` (projections stay out, FEAT-09).
@@ -552,9 +552,9 @@ def test_ragflow_code_nonzero_is_warning_without_message(repo, api_key, personal
   - `member` passing a document id from the owner's personal workspace in `document_ids` → no results from it.
   - `create_annotation` on document A → success; on a random document id → `NOT_FOUND` with `details.object == "document"` (CRIT-05).
   - `outsider` with `workspace_id: team` → 404 `WORKSPACE_NOT_AVAILABLE`.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST extensions/memory/test_server_documents_bounds.py extensions/memory/test_server_schema.py extensions/memory/test_server_corpus_binding.py` → `0 failed`.
-- [ ] **Step 5: Live check.** Standard preamble, then `RUN --only documents | tail -1` → `ACCEPTANCE PASS ... residue=0`; `jq '.scenarios.documents.documents_parsed' .acceptance/latest/evidence.json` → `2`. And `curl -s -X POST http://127.0.0.1:8009/am/v1/tools/search_documents -H "Authorization: Bearer $AM_KEY" -H 'content-type: application/json' -d '{"query":"x","top_k":21}' | jq -r .error.code` → `VALIDATION_ERROR`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/server_tools_documents.py extensions/memory/test_server_documents_bounds.py extensions/memory/conftest.py scripts/acceptance/scenarios/documents.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "fix(mcp): bound search_documents input before any RAGFlow call; acceptance documents scenario (O5-F1, O5-F14)"`
+- [x] **Step 4: Run to verify it passes.** `$PYTEST extensions/memory/test_server_documents_bounds.py extensions/memory/test_server_schema.py extensions/memory/test_server_corpus_binding.py` → `0 failed`.
+- [x] **Step 5: Live check.** Standard preamble, then `RUN --only documents | tail -1` → `ACCEPTANCE PASS ... residue=0`; `jq '.scenarios.documents.documents_parsed' .acceptance/latest/evidence.json` → `2`. And `curl -s -X POST http://127.0.0.1:8009/am/v1/tools/search_documents -H "Authorization: Bearer $AM_KEY" -H 'content-type: application/json' -d '{"query":"x","top_k":21}' | jq -r .error.code` → `VALIDATION_ERROR`.
+- [x] **Step 6: Commit.** `git add extensions/memory/server_tools_documents.py extensions/memory/test_server_documents_bounds.py extensions/memory/conftest.py scripts/acceptance/scenarios/documents.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "fix(mcp): bound search_documents input before any RAGFlow call; acceptance documents scenario (O5-F1, O5-F14)"`
 
 ### Task P8-5: Idempotency-Key reuse with a different request returns CONFLICT
 **Findings:** O5-F2   **Depends on:** P8-3, P2-2, P3-5, P4-2
@@ -596,7 +596,7 @@ def memory_for_key(self, scope: Scope, idempotency_key: str) -> dict | None   # 
 
 There is no fingerprint column, migration or secret: both sides are hashed at compare time. A projection whose content was redacted or forgotten returns `None`, and the replay returns the existing id.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_idempotency_conflict.py
 import pytest
@@ -640,16 +640,16 @@ def test_fingerprint_normalizes():
     from extensions.memory.idempotency import fingerprint
     assert fingerprint({"b": " x ", "a": "é"}) == fingerprint({"a": "é", "b": "x"})
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_idempotency_conflict.py`. Expected: the two replay tests pass, the three conflict tests fail with `DID NOT RAISE`, and `test_fingerprint_normalizes` fails with `ModuleNotFoundError`.
-- [ ] **Step 3: Implement.** `_append_event`'s conflict branch selects `(id, verb)` instead of `id` and calls `ensure_same_request(conn, event_id=..., stored_verb=..., verb=verb, request=request)` when `request` is given. Each record verb passes the compared fields of its row in the table. `memory_for_key` uses `find_event` and joins `memories` and `claim_content` on the event id. Then the investigations scenario:
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_idempotency_conflict.py`. Expected: the two replay tests pass, the three conflict tests fail with `DID NOT RAISE`, and `test_fingerprint_normalizes` fails with `ModuleNotFoundError`.
+- [x] **Step 3: Implement.** `_append_event`'s conflict branch selects `(id, verb)` instead of `id` and calls `ensure_same_request(conn, event_id=..., stored_verb=..., verb=verb, request=request)` when `request` is given. Each record verb passes the compared fields of its row in the table. `memory_for_key` uses `find_event` and joins `memories` and `claim_content` on the event id. Then the investigations scenario:
   - `REQUIRES = ("AGENTS_MEMORY_DSN",)`; the narrative leg also needs `AM_ACCEPT_LLM_MODEL` and an LLM key, and reserves 1 call.
   - In the team workspace, through four surfaces: `start_investigation` (HTTP RPC) with key `K`; `record_finding` (remote MCP); `record_ruled_out` (CLI); `record_claim_provenance` (Skill).
   - Replaying each with the same key and request returns the same id; the Skill with `K` and a different `summary` exits 7 (`CONFLICT`); HTTP RPC with a different summary → 409 `CONFLICT`, `details.object == "idempotency_key"`.
   - `member` reads the owner's finding through `recall_investigation` (team shared reads).
   - Narrative leg: a stdio child built with `child_env("stdio", {"AGENTS_MEMORY_RECALL_MODEL": model}, llm=True)` calls `recall_investigation`; the check passes when there is no `NARRATIVE_FALLBACK` warning (P8-7); the budget is charged 1 call and the worst-case tokens.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST extensions/memory/test_idempotency_conflict.py extensions/memory/test_repo_recall.py extensions/memory/test_repo_provenance.py` → `0 failed`; `bash scripts/ci/run_memory_gates.sh` → `0 failed` (the idempotency gate still holds).
-- [ ] **Step 5: Live check.** Standard preamble, then `RUN --only investigations | tail -1` → `ACCEPTANCE PASS ... model_calls=<=1/20 ... residue=0`. The narrative leg's check is skipped as `not_configured` when `AM_ACCEPT_LLM_MODEL` is unset (it becomes required in P8-8's `--require all`).
-- [ ] **Step 6: Commit.** `git add extensions/memory/idempotency.py extensions/memory/repo_base.py extensions/memory/repo_investigations.py extensions/memory/repo_memories.py extensions/memory/test_idempotency_conflict.py scripts/acceptance/scenarios/investigations.py && git commit -m "fix(memory): idempotency key reuse with a different verb or request is CONFLICT; acceptance investigations (O5-F2)"`
+- [x] **Step 4: Run to verify it passes.** `$PYTEST extensions/memory/test_idempotency_conflict.py extensions/memory/test_repo_recall.py extensions/memory/test_repo_provenance.py` → `0 failed`; `bash scripts/ci/run_memory_gates.sh` → `0 failed` (the idempotency gate still holds).
+- [x] **Step 5: Live check.** Standard preamble, then `RUN --only investigations | tail -1` → `ACCEPTANCE PASS ... model_calls=<=1/20 ... residue=0`. The narrative leg's check is skipped as `not_configured` when `AM_ACCEPT_LLM_MODEL` is unset (it becomes required in P8-8's `--require all`).
+- [x] **Step 6: Commit.** `git add extensions/memory/idempotency.py extensions/memory/repo_base.py extensions/memory/repo_investigations.py extensions/memory/repo_memories.py extensions/memory/test_idempotency_conflict.py scripts/acceptance/scenarios/investigations.py && git commit -m "fix(memory): idempotency key reuse with a different verb or request is CONFLICT; acceptance investigations (O5-F2)"`
 
 ### Task P8-6: Assistant hardening: replay after authorization, outage as a warning, deadline
 **Findings:** O5-F3, O5-F4, O5-F5   **Depends on:** P8-5, P4-7, P4-2
@@ -697,7 +697,7 @@ Route rules for `POST /am/v1/agent/messages`:
 |---|---|---|---|---|---|---|
 | MODEL_UNAVAILABLE | 503 | 4 | The model did not return a usable answer. | 模型未返回可用的回答。 | See details.reason, then retry later. | 请查看 details.reason，稍后重试。 |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/custom_services/langchain_agent/test_agent_budget.py
 import pytest
@@ -774,13 +774,13 @@ def test_bad_key_and_model_failure_codes(team_with_member, monkeypatch):
     assert r.status_code == 503 and r.json()["error"]["code"] == "MODEL_UNAVAILABLE"
     assert r.json()["error"]["details"]["reason"] == "not_configured" and r.headers["retry-after"] == "30"
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST extensions/custom_services/langchain_agent/test_agent_budget.py extensions/custom_services/langchain_agent/test_agent_route_replay_authz.py`. Expected: `AttributeError: module ... has no attribute 'Deadline'`, `TypeError: run_agent_step() got an unexpected keyword argument 'idempotency_key'`, and the route tests fail on the missing `replayed` field and the old 503 code.
-- [ ] **Step 3: Implement** as listed. `run_graph_step` creates one `Deadline(deadline_seconds(os.environ))` and every `httpx.Client` call uses `timeout=deadline.call_timeout()`; the tool loop keeps its limit of 3 tool calls and raises `reason="tool_limit"` above it; the citation checks raise `reason="citation_invalid"`; a provider 429 raises `reason="rate_limited"`; missing credentials raise `reason="not_configured"`. `persist` and the memory-mode write pass `idempotency_key`. `run_agent_step` looks up `repo.memory_for_key` before any recall or model call.
-- [ ] **Step 4: Run to verify it passes.** The Step 2 command, then `$PYTEST extensions/custom_services/langchain_agent tests/test_agent_graph.py tests/test_orchestrator_slice_e2e.py tests/test_api_v1.py -m "not e2e"` → `0 failed`; `$PYTEST tests/test_error_catalog.py` → passed (the new row has both languages).
-- [ ] **Step 5: Live check.** Standard preamble, platform on `:8009` in memory mode:
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/custom_services/langchain_agent/test_agent_budget.py extensions/custom_services/langchain_agent/test_agent_route_replay_authz.py`. Expected: `AttributeError: module ... has no attribute 'Deadline'`, `TypeError: run_agent_step() got an unexpected keyword argument 'idempotency_key'`, and the route tests fail on the missing `replayed` field and the old 503 code.
+- [x] **Step 3: Implement** as listed. `run_graph_step` creates one `Deadline(deadline_seconds(os.environ))` and every `httpx.Client` call uses `timeout=deadline.call_timeout()`; the tool loop keeps its limit of 3 tool calls and raises `reason="tool_limit"` above it; the citation checks raise `reason="citation_invalid"`; a provider 429 raises `reason="rate_limited"`; missing credentials raise `reason="not_configured"`. `persist` and the memory-mode write pass `idempotency_key`. `run_agent_step` looks up `repo.memory_for_key` before any recall or model call.
+- [x] **Step 4: Run to verify it passes.** The Step 2 command, then `$PYTEST extensions/custom_services/langchain_agent tests/test_agent_graph.py tests/test_orchestrator_slice_e2e.py tests/test_api_v1.py -m "not e2e"` → `0 failed`; `$PYTEST tests/test_error_catalog.py` → passed (the new row has both languages).
+- [x] **Step 5: Live check.** Standard preamble, platform on `:8009` in memory mode:
   - `curl -s -X POST http://127.0.0.1:8009/am/v1/agent/messages -H "Authorization: Bearer $AM_KEY" -H 'Idempotency-Key: p86' -H 'content-type: application/json' -d '{"thread_id":"p86","message":"hi"}' | jq -c '[.replayed,.memory_id]'` → `[false,"<id>"]`; the same command again → `[true,"<same id>"]`; with `"message":"other"` → `jq -r .error.code` prints `CONFLICT`.
   - The LLM legs run in P8-8.
-- [ ] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/agent_graph.py extensions/custom_services/langchain_agent/orchestrator.py extensions/custom_services/langchain_agent/app_routes_agent.py extensions/memory/error_catalog.py extensions/custom_services/langchain_agent/test_agent_budget.py extensions/custom_services/langchain_agent/test_agent_route_replay_authz.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "fix(agent): deadline, usage, authorization-first idempotent replay, RAGFlow outage as a warning (O5-F3..F5)"`
+- [x] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/agent_graph.py extensions/custom_services/langchain_agent/orchestrator.py extensions/custom_services/langchain_agent/app_routes_agent.py extensions/memory/error_catalog.py extensions/custom_services/langchain_agent/test_agent_budget.py extensions/custom_services/langchain_agent/test_agent_route_replay_authz.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "fix(agent): deadline, usage, authorization-first idempotent replay, RAGFlow outage as a warning (O5-F3..F5)"`
 
 ### Task P8-7: Recall narrative bounds and fallback
 **Findings:** O5-F6   **Depends on:** P2-1, P4-2, P4-3
@@ -809,7 +809,7 @@ def narrate(slice_, *, client=None, config=None) -> dict
 
 `WARNINGS["NARRATIVE_FALLBACK"] = ("The model summary was unavailable; showing the structured summary.", "模型摘要不可用，显示结构化摘要。")`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_recall_llm_bounds.py
 import json
@@ -838,11 +838,11 @@ def test_no_model_configured_is_not_a_fallback():
     out = r.narrate(SalientSlice("inv-1"), config=r.LLMConfig(base_url=None, api_key=None, model="m"))
     assert "warnings" not in out
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_recall_llm_bounds.py`. Expected: `AttributeError: _narrate_body`, and `KeyError: 'warnings'` on the two fallback tests.
-- [ ] **Step 3: Implement.** Move the body construction out of `_build_httpx_client._call` into `_narrate_body` (truncate each string, then cap the serialized payload at `PROMPT_MAX_CHARS`, then `max_tokens: 800`). `narrate` adds the warning on each fallback branch. `repo_reads.recall` passes `envelope.get("warnings", [])` into `Recall`, and `recall_investigation` appends them to the result's `warnings`.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST extensions/memory/test_recall_llm_bounds.py extensions/memory/test_recall_llm.py extensions/memory/test_repo_recall.py` → `0 failed`; `$PYTEST extensions/memory -m "not e2e"` → `0 failed`.
-- [ ] **Step 5: Live check.** Standard preamble, then `AGENTS_MEMORY_RECALL_MODEL=does-not-exist RUN --only investigations` → `ACCEPTANCE FAIL` with the check `investigations.narrative` failing on `NARRATIVE_FALLBACK`; with `AGENTS_MEMORY_RECALL_MODEL` unset (the suite passes `$AM_ACCEPT_LLM_MODEL`) → `ACCEPTANCE PASS`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/recall_llm.py extensions/memory/repo_models.py extensions/memory/repo_reads.py extensions/memory/server_tools_investigations.py extensions/memory/error_catalog.py extensions/memory/test_recall_llm_bounds.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "fix(memory): bound recall narrative tokens and flag the fallback (O5-F6)"`
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_recall_llm_bounds.py`. Expected: `AttributeError: _narrate_body`, and `KeyError: 'warnings'` on the two fallback tests.
+- [x] **Step 3: Implement.** Move the body construction out of `_build_httpx_client._call` into `_narrate_body` (truncate each string, then cap the serialized payload at `PROMPT_MAX_CHARS`, then `max_tokens: 800`). `narrate` adds the warning on each fallback branch. `repo_reads.recall` passes `envelope.get("warnings", [])` into `Recall`, and `recall_investigation` appends them to the result's `warnings`.
+- [x] **Step 4: Run to verify it passes.** `$PYTEST extensions/memory/test_recall_llm_bounds.py extensions/memory/test_recall_llm.py extensions/memory/test_repo_recall.py` → `0 failed`; `$PYTEST extensions/memory -m "not e2e"` → `0 failed`.
+- [x] **Step 5: Live check.** Standard preamble, then `AGENTS_MEMORY_RECALL_MODEL=does-not-exist RUN --only investigations` → `ACCEPTANCE FAIL` with the check `investigations.narrative` failing on `NARRATIVE_FALLBACK`; with `AGENTS_MEMORY_RECALL_MODEL` unset (the suite passes `$AM_ACCEPT_LLM_MODEL`) → `ACCEPTANCE PASS`.
+- [x] **Step 6: Commit.** `git add extensions/memory/recall_llm.py extensions/memory/repo_models.py extensions/memory/repo_reads.py extensions/memory/server_tools_investigations.py extensions/memory/error_catalog.py extensions/memory/test_recall_llm_bounds.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "fix(memory): bound recall narrative tokens and flag the fallback (O5-F6)"`
 
 ### Task P8-8: Assistant scenario
 **Findings:** none (verifies FEAT-06, ARCH-08 and INTE-04 live, and O5-F3 to O5-F5)   **Depends on:** P8-3, P8-6, P8-7
@@ -868,7 +868,7 @@ Legs (call reservations are hard; tokens are charged from `usage`, or the worst 
 
 Retrieval in the `llm.cite` leg still uses `ragflow_mcp` with the service key; P10-7 moves it to `repo.search_corpus` and updates this scenario.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/acceptance/test_kit.py (append)
 def test_assistant_reserve_refuses_when_budget_low(tmp_path):
@@ -881,13 +881,13 @@ def test_assistant_reserve_refuses_when_budget_low(tmp_path):
 def test_assistant_worst_case_fits_default_budget():
     assert sum(main.WORST_CASE[s]["model_calls"] for s in main.SCENARIOS) <= 20
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_kit.py -k assistant`. Expected: `ImportError: cannot import name 'assistant'`.
-- [ ] **Step 3: Implement** the legs above. Each leg boots its own short-lived platform with `child_env("platform", overrides, llm=leg_needs_llm)`, so memory-mode and closed-port platforms never hold model keys. Every leg runs `reserve_or_fail` before its first request and `ctx.budget.charge(resp.json().get("usage", {}), held=n, missing_tokens=n * 4000)` after it; an exhausted budget stops the scenario.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_kit.py` → `0 failed`.
-- [ ] **Step 5: Live check.** Standard preamble, then:
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_kit.py -k assistant`. Expected: `ImportError: cannot import name 'assistant'`.
+- [x] **Step 3: Implement** the legs above. Each leg boots its own short-lived platform with `child_env("platform", overrides, llm=leg_needs_llm)`, so memory-mode and closed-port platforms never hold model keys. Every leg runs `reserve_or_fail` before its first request and `ctx.budget.charge(resp.json().get("usage", {}), held=n, missing_tokens=n * 4000)` after it; an exhausted budget stops the scenario.
+- [x] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_kit.py` → `0 failed`.
+- [x] **Step 5: Live check.** Standard preamble, then:
   - `RUN --only assistant | tail -1` → `ACCEPTANCE PASS ... model_calls=<u>/20 ... residue=0`, with `<u>` at most 13.
   - `RUN --only assistant --max-model-calls 2; echo rc=$?` → `ACCEPTANCE FAIL`, the evidence has the check `assistant.llm.cite` with `reason: budget_exhausted`, `residue=0`, `rc=1`.
-- [ ] **Step 6: Commit.** `git add scripts/acceptance/scenarios/assistant.py tests/acceptance/test_kit.py && git commit -m "test(acceptance): assistant scenario with a real model, authorization-first replay and the cost guard"`
+- [x] **Step 6: Commit.** `git add scripts/acceptance/scenarios/assistant.py tests/acceptance/test_kit.py && git commit -m "test(acceptance): assistant scenario with a real model, authorization-first replay and the cost guard"`
 
 ### Task P8-9: A2A hardening and scenario
 **Findings:** O5-F7, O5-F8, O5-F9, O5-F15, O5-F16   **Depends on:** P8-3, P4-7, P6-1
@@ -921,7 +921,7 @@ def nested_allowed(peer: Mapping, action: str, params: Mapping) -> bool
 #   verify_caller: unknown caller -> False in every mode
 ```
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/custom_services/langchain_agent/test_a2a_web.py (append)
 def test_ask_peer_nested_action_and_target_must_be_allowed():
@@ -973,16 +973,16 @@ def test_fleet_has_no_env_file_and_only_a2a_keys():
     assert {"A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY"} <= names
 ```
 `load_state` is the existing demo-agent fixture in `test_demo_agent_auth.py`; it gains a `config` argument (`None` means no config file).
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST extensions/custom_services/langchain_agent/test_a2a_web.py extensions/testing/test_demo_agent_auth.py tests/test_compose_env.py`. Expected: `AttributeError: nested_allowed`; `sk_test_key` and the prefix bypass accepted; `agent_web` unknown; the compose test finds `env_file`.
-- [ ] **Step 3: Implement** as listed. `call_peer` checks `nested_allowed` before any peer request, streams the peer response with `client.stream(...)` and stops reading at `MAX_PEER_BODY_BYTES + 1`. The A2A routes call `resolve_workspace_for(identity, workspace_id)` and compare the resolved workspace with `allowed_tenants`. The scenario:
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/custom_services/langchain_agent/test_a2a_web.py extensions/testing/test_demo_agent_auth.py tests/test_compose_env.py`. Expected: `AttributeError: nested_allowed`; `sk_test_key` and the prefix bypass accepted; `agent_web` unknown; the compose test finds `env_file`.
+- [x] **Step 3: Implement** as listed. `call_peer` checks `nested_allowed` before any peer request, streams the peer response with `client.stream(...)` and stops reading at `MAX_PEER_BODY_BYTES + 1`. The A2A routes call `resolve_workspace_for(identity, workspace_id)` and compare the resolved workspace with `allowed_tenants`. The scenario:
   - `REQUIRES = ("A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY")` and `--fleet up` or `--fleet existing`.
   - It boots a platform whose `A2A_WEB_PEERS_JSON` holds one peer `alpha` at `http://127.0.0.1:8010` with `agent_id: agent_alpha`, `api_key: $A2A_WEB_KEY`, `allowed_actions: ["health_check", "ask_peer"]`, `allowed_targets: ["agent_beta"]`, `allowed_tenants: [<team>]`.
   - Checks: `member` with `workspace_id=team` lists `alpha`, `outsider` lists none and gets 404 on calls; `health_check` → 200 `status: success` with matching `trace_id`; `chat` → 403 `PEER_ACL_DENIED`; `ask_peer {target: agent_beta, action: health_check}` → 200; `ask_peer {action: chat}` → 403; `ask_peer {target: agent_gamma}` → 403; `removed` with `workspace_id=team` → 404 `WORKSPACE_NOT_AVAILABLE`.
   - `docker exec test_agent_alpha env` lists no name matching `RAGFLOW|OPENAI|SUPABASE|DASHSCOPE`, and `A2A_AGENT_LLM` is absent or `0`.
   - Peer outage, only under `--fleet up`: `docker stop test_agent_alpha`, then a call → 502 `PEER_UNAVAILABLE`; `docker start test_agent_alpha` and wait for `/health`.
-- [ ] **Step 4: Run to verify it passes.** The Step 2 command → `0 failed`; `$PYTEST extensions/testing tests/test_compose_env.py` → `0 failed`. `docker compose --env-file secrets.env.example -f docker-compose.test.yml config --quiet` reports only the `:?` required-key errors.
-- [ ] **Step 5: Live check.** Standard preamble, then `RUN --fleet up --only a2a | tail -1` → `ACCEPTANCE PASS ... residue=0`, then `docker ps -a --format '{{.Names}}' | grep -c '^test_'` → `0`. With a fleet already running, `RUN --fleet up --only a2a; echo rc=$?` refuses before any change (`rc=1`, a check `a2a.fleet_preexisting`), and the running fleet is untouched.
-- [ ] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/a2a_web.py extensions/custom_services/langchain_agent/test_a2a_web.py extensions/testing/demo_agent/demo_state.py extensions/testing/test_demo_agent_auth.py config/test_agents.yaml docker-compose.test.yml tests/test_compose_env.py docs/usage/platform-deployment.md docs/plans/2026-11-19-release-rescue/interface-contract.md scripts/acceptance/scenarios/a2a.py && git commit -m "fix(a2a): workspace-aware ACL, nested ask_peer check, capped peer bodies, registered agent_web, no placeholder keys, fleet env allowlist"`
+- [x] **Step 4: Run to verify it passes.** The Step 2 command → `0 failed`; `$PYTEST extensions/testing tests/test_compose_env.py` → `0 failed`. `docker compose --env-file secrets.env.example -f docker-compose.test.yml config --quiet` reports only the `:?` required-key errors.
+- [x] **Step 5: Live check.** Standard preamble, then `RUN --fleet up --only a2a | tail -1` → `ACCEPTANCE PASS ... residue=0`, then `docker ps -a --format '{{.Names}}' | grep -c '^test_'` → `0`. With a fleet already running, `RUN --fleet up --only a2a; echo rc=$?` refuses before any change (`rc=1`, a check `a2a.fleet_preexisting`), and the running fleet is untouched.
+- [x] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/a2a_web.py extensions/custom_services/langchain_agent/test_a2a_web.py extensions/testing/demo_agent/demo_state.py extensions/testing/test_demo_agent_auth.py config/test_agents.yaml docker-compose.test.yml tests/test_compose_env.py docs/usage/platform-deployment.md docs/plans/2026-11-19-release-rescue/interface-contract.md scripts/acceptance/scenarios/a2a.py && git commit -m "fix(a2a): workspace-aware ACL, nested ask_peer check, capped peer bodies, registered agent_web, no placeholder keys, fleet env allowlist"`
 
 ### Task P8-10: Retention scenario
 **Findings:** none (verifies FEAT-08, TEST-08, CRIT-05 and FEAT-09 live)   **Depends on:** P8-4, P3-7, P3-8, P4-6, P4-10, P6-6
@@ -996,9 +996,9 @@ def test_fleet_has_no_env_file_and_only_a2a_keys():
 
 Rules: documents are uploaded and never parsed (0 parsed documents, so no embedding cost). A native RAGFlow delete runs only when `native_delete_allowed` is true: `(dataset_id, document_id)` is in the registry and `dataset_id` equals the team's bound documents dataset. In-process enforcement runs only for the registry team, through `enforce_team_retention` with the existing `reference_time` seam; the all-teams `retention_job` is never run by the suite.
 
-- [ ] **Step 1: Write the failing check.** The scenario's check list, run before the module exists: `RUN --only retention; echo rc=$?` → `ACCEPTANCE FAIL ... scenarios=1/2` with `retention: not_built`, `rc=1`.
-- [ ] **Step 2: Run it to verify it fails.** As Step 1. Expected: the import of `scripts.acceptance.scenarios.retention` fails, so the scenario is reported `not_built`, while `personas` passes and residue is 0.
-- [ ] **Step 3: Implement** the scenario, each step a recorded check:
+- [x] **Step 1: Write the failing check.** The scenario's check list, run before the module exists: `RUN --only retention; echo rc=$?` → `ACCEPTANCE FAIL ... scenarios=1/2` with `retention: not_built`, `rc=1`.
+- [x] **Step 2: Run it to verify it fails.** As Step 1. Expected: the import of `scripts.acceptance.scenarios.retention` fails, so the scenario is reported `not_built`, while `personas` passes and residue is 0.
+- [x] **Step 3: Implement** the scenario, each step a recorded check:
   1. In a fresh registry team: the owner remembers note M, uploads documents A and C (registered, unparsed) and creates a team annotation on each.
   2. Deletes C natively in RAGFlow (guarded by `native_delete_allowed`), so C's annotation is an orphan.
   3. `PUT .../retention {"retention_days": 1, "document_retention_days": null}`; `POST .../retention/runs {}` → `dry_run: true`, `documents: 0` (a policy without `document_retention_days` keeps documents, FEAT-08); `am teams retention run <t> --dry-run --json` returns the same counts (TEST-08).
@@ -1006,9 +1006,9 @@ Rules: documents are uploaded and never parsed (0 parsed documents, so no embedd
   5. `PUT .../retention {"retention_days": 1, "document_retention_days": 1}`; upload B (registered, unparsed); enforce again with `reference_time = now + 2 days` → A and B are deleted from RAGFlow and their annotations are purged.
   6. A member creating an annotation on the deleted document A → `NOT_FOUND`, `details.object == "document"` (CRIT-05).
   7. `DELETE /am/v1/teams/{t} {confirm_name}` → 204; in-process `purge_archived_team(t)` → both bound datasets deleted and no `scope_datasets` row left for the team.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance` → `0 failed` (the kit, cleanup and assistant tests still hold).
-- [ ] **Step 5: Live check.** Standard preamble, then `RUN --only retention | tail -1` → `ACCEPTANCE PASS ... residue=0`, and `jq '.scenarios.retention.documents_parsed' .acceptance/latest/evidence.json` → `0`.
-- [ ] **Step 6: Commit.** `git add scripts/acceptance/scenarios/retention.py && git commit -m "test(acceptance): live retention over documents, annotations and memory projections"`
+- [x] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance` → `0 failed` (the kit, cleanup and assistant tests still hold).
+- [x] **Step 5: Live check.** Standard preamble, then `RUN --only retention | tail -1` → `ACCEPTANCE PASS ... residue=0`, and `jq '.scenarios.retention.documents_parsed' .acceptance/latest/evidence.json` → `0`.
+- [x] **Step 6: Commit.** `git add scripts/acceptance/scenarios/retention.py && git commit -m "test(acceptance): live retention over documents, annotations and memory projections"`
 
 ### Task P8-11: Login: native sign-in errors and scenario
 **Findings:** O5-F10, O5-F11, O5-F12 (closed by GoTrue removal in P5-2; re-proved live here)   **Depends on:** P8-1, P4-2, P4-5, P3-10, P3-11, P5-2
@@ -1022,22 +1022,22 @@ Rules: documents are uploaded and never parsed (0 parsed documents, so no embedd
 - Consumes: `accounts.create_account`, `accounts.disable` (P3-10); `POST /am/v1/auth/session`, `DELETE /am/v1/auth/session`; `POST /am/v1/auth/magic-link` (P3-11); catalog `INVALID_CREDENTIALS`, `ACCOUNT_DISABLED`, `RATE_LIMITED`, `STORE_UNAVAILABLE`.
 - Produces: `scenarios/login.py` with `REQUIRES = ("AGENTS_MEMORY_DSN",)`. Setup creates `acc-<nonce>@example.invalid` with a random 24-character password via `accounts.create_account` on the platform DSN (the password goes only into `ctx.secrets`); cleanup deletes the account row (cascading its tokens) through the owner DSN. The scenario records `MAIL_BACKEND` in its config (value only, no keys).
 
-- [ ] **Step 1: Write the failing tests** (offline, real QA Postgres + `TestClient`) in `tests/acceptance/test_login_scenario.py`:
+- [x] **Step 1: Write the failing tests** (offline, real QA Postgres + `TestClient`) in `tests/acceptance/test_login_scenario.py`:
   - `test_wrong_password_is_fixed_text`: 401 `INVALID_CREDENTIALS`; the body contains neither the email nor the word `pending`.
   - `test_unknown_and_pending_emails_look_identical`: same status, code and message as a wrong password.
   - `test_throttle_sets_retry_after`: the 11th attempt → 429 `RATE_LIMITED` and a numeric `Retry-After`.
   - `test_store_down_is_503`: the platform pointed at a closed port via `free_port` → 503 `STORE_UNAVAILABLE`, `Retry-After: 30`.
   - `test_magic_link_unknown_email_is_202_and_creates_nothing`.
-- [ ] **Step 2: Run them to verify they fail.** `$PYTEST tests/acceptance/test_login_scenario.py`. Expected: the `Retry-After` assertion in `test_throttle_sets_retry_after` fails before the `render_error` line.
-- [ ] **Step 3: Implement** the one `render_error` line. Then the login scenario checks:
+- [x] **Step 2: Run them to verify they fail.** `$PYTEST tests/acceptance/test_login_scenario.py`. Expected: the `Retry-After` assertion in `test_throttle_sets_retry_after` fails before the `render_error` line.
+- [x] **Step 3: Implement** the one `render_error` line. Then the login scenario checks:
   - Wrong password → 401 with the catalog message. Right password → 200; `GET /am/v1/me` with the session → `auth_method: session`.
   - `DELETE /am/v1/auth/session` → 204; the same token afterwards → 401.
   - Magic link for the test account and for `acc-<nonce>-x@example.invalid` → both 202 `{}`, or both 429 `RATE_LIMITED` with `Retry-After` (the P3-11 per-address limit counts unknown emails the same). With `MAIL_BACKEND=none` both are 503 `MAIL_NOT_CONFIGURED` and the scenario records `mail: skipped`. Then the scenario mints a magic link with `auth_links.operator_link` through the owner DSN (never through HTTP), redeems it at `/am/v1/auth/magic-link/redeem` → 200, and redeems it again → 400 `LINK_INVALID`. The `emails` budget of 1 covers the test account's real send under `resend` or `smtp`; set the acceptance account's email to `delivered+<nonce>@resend.dev` when `MAIL_BACKEND=resend`. `kit.http` never retries these.
   - `accounts.disable`, then sign-in with the right password → 403 `ACCOUNT_DISABLED`.
   - The test account has 0 rows in every agents-memory table except `accounts`/`auth_tokens` (sign-in mints nothing), counted through the owner DSN.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_login_scenario.py` → `0 failed`.
-- [ ] **Step 5: Live check.** Standard preamble, then `RUN --only login | tail -1` → `ACCEPTANCE PASS ... residue=0`, twice in a row.
-- [ ] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/error_handlers.py scripts/acceptance/scenarios/login.py tests/acceptance/test_login_scenario.py && git commit -m "test(acceptance): native login scenario; Retry-After from details (O5-F10..F12 re-proved)"`
+- [x] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_login_scenario.py` → `0 failed`.
+- [x] **Step 5: Live check.** Standard preamble, then `RUN --only login | tail -1` → `ACCEPTANCE PASS ... residue=0`, twice in a row.
+- [x] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/error_handlers.py scripts/acceptance/scenarios/login.py tests/acceptance/test_login_scenario.py && git commit -m "test(acceptance): native login scenario; Retry-After from details (O5-F10..F12 re-proved)"`
 
 ### Task P8-12: Gateway and platform repro scenario
 **Findings:** none (verifies PROJ-01, FULL-01, ARCH-01, FEAT-01, FEAT-02, SECU-01, SECU-02 and REPRO-01 live)   **Depends on:** P8-3, P0-3, P5-1, P5-2, P6-8
@@ -1068,7 +1068,7 @@ REQUIRES = ("RAGFLOW_API_KEY", "RAGFLOW_BASE_URL")
 | `dead_platform_503` | regression | a second gateway with `AM_PLATFORM_URL` at a closed port and the `member` cookie → 503 on `GET /api/v1/datasets`, and RAGFlow is not called |
 | `session_survives_platform_restart` | regression | stop and reboot the suite's platform process; the `member` cookie on the first gateway → 200 again |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/acceptance/test_repros_cases.py
 from extensions.custom_services.langchain_agent.gateway.policy import DENIED_FAMILIES
@@ -1084,11 +1084,11 @@ def test_named_cases_present():
     assert {"own_team_documents_control", "removed_pinned_key_agent", "removed_pinned_key_prompt_templates",
             "service_token_never_returned", "dead_platform_503", "session_survives_platform_restart"} <= {c.name for c in repros.CASES}
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_repros_cases.py`. Expected: `ImportError: cannot import name 'repros'`.
-- [ ] **Step 3: Implement.** `CASES` is built at import time from `DENIED_FAMILIES`. Each denied case is sent with the `member` cookie and `Origin` set to the gateway URL; the path is sent raw (`httpx.Request` with a pre-built URL, so `%2e%2e` and `//` variants are not normalized). A pass needs status 403, body `code == 403`, `error.code == "ROUTE_NOT_ALLOWED"`, and no change in RAGFlow's dataset and token counts read before and after with the service key. Every response body passes through the `service_token_never_returned` comparison before it is discarded.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_repros_cases.py tests/test_gateway_scopes.py` → `0 failed`.
-- [ ] **Step 5: Live check.** Standard preamble, then `RUN --only repros | tail -1` → `ACCEPTANCE PASS ... residue=0`; `jq '[.checks[]|select(.id|startswith("repros."))]|length' .acceptance/latest/evidence.json` → 24 denied cases plus 6 named cases, all `ok: true`. The suite's gateway log has one `decision=deny` line per denied case and `grep -c -E 'Bearer|sk_am_|am_workspace_session=' .acceptance/latest/gateway-*.log` → `0`.
-- [ ] **Step 6: Commit.** `git add scripts/acceptance/scenarios/repros.py tests/acceptance/test_repros_cases.py && git commit -m "test(acceptance): gateway deny-list, removed-key and dead-platform regression scenario"`
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_repros_cases.py`. Expected: `ImportError: cannot import name 'repros'`.
+- [x] **Step 3: Implement.** `CASES` is built at import time from `DENIED_FAMILIES`. Each denied case is sent with the `member` cookie and `Origin` set to the gateway URL; the path is sent raw (`httpx.Request` with a pre-built URL, so `%2e%2e` and `//` variants are not normalized). A pass needs status 403, body `code == 403`, `error.code == "ROUTE_NOT_ALLOWED"`, and no change in RAGFlow's dataset and token counts read before and after with the service key. Every response body passes through the `service_token_never_returned` comparison before it is discarded.
+- [x] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_repros_cases.py tests/test_gateway_scopes.py` → `0 failed`.
+- [x] **Step 5: Live check.** Standard preamble, then `RUN --only repros | tail -1` → `ACCEPTANCE PASS ... residue=0`; `jq '[.checks[]|select(.id|startswith("repros."))]|length' .acceptance/latest/evidence.json` → 24 denied cases plus 6 named cases, all `ok: true`. The suite's gateway log has one `decision=deny` line per denied case and `grep -c -E 'Bearer|sk_am_|am_workspace_session=' .acceptance/latest/gateway-*.log` → `0`.
+- [x] **Step 6: Commit.** `git add scripts/acceptance/scenarios/repros.py tests/acceptance/test_repros_cases.py && git commit -m "test(acceptance): gateway deny-list, removed-key and dead-platform regression scenario"`
 
 ### Task P8-13: Retire the superseded live gates, update docs, release 0.2.2
 **Findings:** O5-F13   **Depends on:** P8-1 to P8-12, P7-1
@@ -1112,7 +1112,7 @@ def test_named_cases_present():
   - [ ] `$PY -m scripts.acceptance.kit --scan` on both runs: `redaction ok`
   - [ ] no `test_*` containers left
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/acceptance/test_no_stale_gates.py
 import subprocess
@@ -1126,23 +1126,23 @@ def test_no_live_reference_to_deleted_gates():
                          capture_output=True, text=True).stdout
     assert out == ""
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_no_stale_gates.py`. Expected: the failure lists the gate files themselves plus every comment, doc and test reference (about 30 files at 0e8de3a; fewer after P4-2..P4-11 rewrote some).
-- [ ] **Step 3: Implement.** Move, delete and edit as listed until the grep is empty. Then the release:
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_no_stale_gates.py`. Expected: the failure lists the gate files themselves plus every comment, doc and test reference (about 30 files at 0e8de3a; fewer after P4-2..P4-11 rewrote some).
+- [x] **Step 3: Implement.** Move, delete and edit as listed until the grep is empty. Then the release:
   1. `$PYTEST -m "not e2e"`, `bash scripts/ci/run_memory_gates.sh`, `ruff check .` → clean.
   2. `RUN --fleet up --require all` twice in a row; paste both final lines and run ids into the gate block (decision 18).
   3. Bump `pyproject.toml` to 0.2.2 and run `uv lock`.
   4. Changelog: the suite, the O5-F1..F17 fixes (F17 in P4-5), the retired gates (decision 19), the new env names, the behavior changes (409 on key reuse with a different request, native sign-in errors (`INVALID_CREDENTIALS`, `ACCOUNT_DISABLED`, throttled 429), the 256 KiB peer cap, `search_documents` bounds, the agent deadline), and both acceptance run ids.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance tests/test_ragflow_live_preflight.py tests/test_repository_layout.py` → `0 failed`; `$PYTEST --collect-only -q tests/test_ragflow_live_preflight.py | grep -c '::'` → `3`; `.venv/bin/ruff check .` → clean; `git grep -n "KNOWN_EXCEPTIONS" tests/test_repository_layout.py` shows no deleted path.
-- [ ] **Step 5: Live check.** The phase exit check, items 2 to 7, on the local stack. Then `gh run list --branch <execution-branch> -L 1 --json conclusion,url,headSha` → `success` on HEAD.
-- [ ] **Step 6: Commit.** `git add -A scripts/acceptance scripts/ci scripts/run_gate.sh tests extensions docs pyproject.toml uv.lock && git commit -m "chore(acceptance): retire the superseded live gates; the acceptance suite is the release oracle; 0.2.2"`. The owner ticks the gate block and pushes the annotated tag `v0.2.2`; the worker does not tag.
+- [x] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance tests/test_ragflow_live_preflight.py tests/test_repository_layout.py` → `0 failed`; `$PYTEST --collect-only -q tests/test_ragflow_live_preflight.py | grep -c '::'` → `3`; `.venv/bin/ruff check .` → clean; `git grep -n "KNOWN_EXCEPTIONS" tests/test_repository_layout.py` shows no deleted path.
+- [x] **Step 5: Live check.** The phase exit check, items 2 to 7, on the local stack. Then `gh run list --branch <execution-branch> -L 1 --json conclusion,url,headSha` → `success` on HEAD.
+- [x] **Step 6: Commit.** `git add -A scripts/acceptance scripts/ci scripts/run_gate.sh tests extensions docs pyproject.toml uv.lock && git commit -m "chore(acceptance): retire the superseded live gates; the acceptance suite is the release oracle; 0.2.2"`. The owner ticks the gate block and pushes the annotated tag `v0.2.2`; the worker does not tag.
 
 ## Phase exit
-- [ ] Exit check items 1-8 above pass on the execution branch; items 4-6 are pasted, redacted, into the `### 0.2.2` gate block.
-- [ ] `$PYTEST -m "not e2e"` and `bash scripts/ci/run_memory_gates.sh` report `0 failed` with no DB skips; `.venv/bin/ruff check .` prints `All checks passed!`.
-- [ ] Every file under `scripts/acceptance/` and every modified product file is 500 lines or fewer (`tests/test_repository_layout.py` passes with the two exceptions removed).
-- [ ] Every O5 finding has a test and a live check: F1, F14 (P8-4), F2 (P8-5), F3-F5 (P8-6, P8-8), F6 (P8-7), F7-F9, F15, F16 (P8-9), F10-F12 (P8-11), F13 (P8-13); F17 is re-checked live by the login scenario.
-- [ ] Interface contract §9 has the rows from P8-4, P8-6, P8-7, P8-9 and P8-11.
-- [ ] `docs/usage/acceptance.md`, `docs/usage/README.md`, `component-status.md`, `testing-and-development.md` and `docs/changelogs/README.md` match the tree; `docs/plans/README.md` and the rescue tracker mark P8 done with a history line.
+- [x] Exit check items 1-8 above pass on the execution branch; items 4-6 are pasted, redacted, into the `### 0.2.2` gate block.
+- [x] `$PYTEST -m "not e2e"` and `bash scripts/ci/run_memory_gates.sh` report `0 failed` with no DB skips; `.venv/bin/ruff check .` prints `All checks passed!`.
+- [x] Every file under `scripts/acceptance/` and every modified product file is 500 lines or fewer (`tests/test_repository_layout.py` passes with the two exceptions removed).
+- [x] Every O5 finding has a test and a live check: F1, F14 (P8-4), F2 (P8-5), F3-F5 (P8-6, P8-8), F6 (P8-7), F7-F9, F15, F16 (P8-9), F10-F12 (P8-11), F13 (P8-13); F17 is re-checked live by the login scenario.
+- [x] Interface contract §9 has the rows from P8-4, P8-6, P8-7, P8-9 and P8-11.
+- [x] `docs/usage/acceptance.md`, `docs/usage/README.md`, `component-status.md`, `testing-and-development.md` and `docs/changelogs/README.md` match the tree; `docs/plans/README.md` and the rescue tracker mark P8 done with a history line.
 - [ ] The owner has ticked the 0.2.2 gate and tagged `v0.2.2`.
 
 ## Deviations from skeleton
@@ -1158,3 +1158,4 @@ def test_no_live_reference_to_deleted_gates():
 10. **Revocation is asserted on the first request with no polling.** O5 polled up to 5 s for the 3 s directory cache, which P0-3 deleted; the gateway codes are P0-3's (`OUTSIDE_WORKSPACE`, then `NO_SESSION`) and `GET /workbench/session` gives 404 `WORKSPACE_NOT_AVAILABLE`.
 11. **The canvas-with-a-foreign-dataset repro is not a separate case.** `/agents*` is a denied family after P0-3, so the denied-family cases already cover it.
 12. **No issue is filed for `tests/test_real_a2a.py`.** Test files are outside the P7-1 size guard.
+13. **Exit-run corrections (2026-11-20).** Exit item 1 no longer names `tests/test_auth_lib.py` (deleted with GoTrue in P5-2; the native sign-in tests are `tests/acceptance/test_login_scenario.py`). Item 2's `jq` filter is parenthesized, because `[.scenarios | length, .writes]` parses as `.scenarios | (length, .writes)`. Item 8's `gh run list` is replaced by the full-mode `scripts/gate_local.sh` summary (no hosted CI, owner decision 4). Evidence: [Rescue Phase 8 closed](../../changelogs/2026-11-20-rescue-p8.md).

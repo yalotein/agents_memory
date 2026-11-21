@@ -213,13 +213,12 @@ lead-owned in this stream):**
 
 ## Verification pointers
 
-- **Real-user scenario acceptance gate (2026-09-29)** — the parity evidence
-  above replayed end-to-end with real users and real artifacts:
-  `scripts/ci/gate_real_user_scenarios.py` drives all four surfaces per
-  scenario (HTTP `:8009`, MCP stdio, CLI, Skill) with personas minted only via
-  the documented flows; **86/86 checks PASS, run twice live, residue 0**.
-  Evidence: [`../changelogs/2026-09-29-real-user-acceptance.md`](../changelogs/2026-09-29-real-user-acceptance.md);
-  operator recipe: [`../usage/ragflow-live-tests.md`](../usage/ragflow-live-tests.md#real-user-scenario-acceptance-gate).
+- **Live acceptance suite (0.2.2)** — the parity evidence above is replayed live on every
+  release by `scripts/acceptance/run.sh`: the `personas` scenario drives each persona over
+  `/am/v1`, remote MCP, stdio MCP, the CLI, the Skill and the gateway. It replaced the
+  2026-09-29 real-user scenario gate (86/86 twice, residue 0; evidence:
+  [`../changelogs/2026-09-29-real-user-acceptance.md`](../changelogs/2026-09-29-real-user-acceptance.md)).
+  Operator recipe: [`../usage/acceptance.md`](../usage/acceptance.md).
 - Suites: `pytest -q extensions/claude-code-skills extensions/memory
   extensions/auth` — 240 passed (199 pre-stream baseline + 41: stream C's 14 new
   tests + stream B's in-flight corpus tests).

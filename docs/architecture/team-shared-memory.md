@@ -473,7 +473,7 @@ revocation today).
 
 | Surface | Change | Notes |
 |---|---|---|
-| MCP (19 tools today, `TOOL_ORDER` `server.py:338-358`) | **+1 tool: `list_my_teams`** (teams the caller's identity belongs to, with role — implementable with a *personal* key via `WHERE user_id = :user`, honoring T2). All 19 existing tools: **no signature changes** — team access is a different key, not a new parameter; the `recall` tool *description* gains the team `cross_scope` sentence (M2) | Append to `TOOL_ORDER`; tool-list tests and `scripts/ci/smoke_live_stdio.py:70-90` (`EXPECTED_TOOL_ORDER`) updated in the same milestone |
+| MCP (19 tools today, `TOOL_ORDER` `server.py:338-358`) | **+1 tool: `list_my_teams`** (teams the caller's identity belongs to, with role — implementable with a *personal* key via `WHERE user_id = :user`, honoring T2). All 19 existing tools: **no signature changes** — team access is a different key, not a new parameter; the `recall` tool *description* gains the team `cross_scope` sentence (M2) | Append to `TOOL_ORDER`; tool-list tests and the pinned `EXPECTED_TOOL_ORDER` updated in the same milestone (the pin moved to `extensions/memory/test_server_index_stats.py` when the stdio smoke was retired in 0.2.2) |
 | HTTP API | `/provision-key` gains optional `team` field (+ membership assert, 404-shaped failure, `sub` from `principal.user_id`). Team admin routes (`POST /teams`, member management) **deferred** — v1 is CLI-first | `/keys` list shows team keys via the origin-filter fix (§4.3) |
 | CLI (`am`) | New: `am teams create / list / members / add-member / remove-member` (local-DSN admin verbs, M1). `am keys mint --team <id>`. Existing repo verbs gain `--team <id>` = client-side key selection (pick the configured key whose `tenant` matches), not a wire change. All inline `Scope(...)` sites and the `am investigations` bypass move to the shared `scope_for` builder | Resolver exchange covers CLI automatically (`cli.py:51,454,475` share `KeyResolver`) |
 | Claude Code Skill | No verb-shape changes. SKILL.md documents the two-key pattern (personal key + one team key per team) and when to use which; per-call key override already exists (`memory_client.py:202-204`). Parity matrix gains an explicit INTENTIONAL row for `list_my_teams` (MCP-only in v1) and the `am teams *` row (CLI-only) | Selftest key minting (`memory_client.py:432-445`) must move to `tenant == user` fixtures (§4.2 fallout) |
@@ -536,7 +536,7 @@ two-key CI stdio smoke with team/membership rows seeded via SQL over the migrate
   isolation test matrix (acceptance checks 1–2).
 - **M3 — team corpus + discovery.** Corpus/semantic tests under team keys (upload,
   parse, documents, search; binding NOT_FOUND); `list_my_teams` MCP tool
-  (+ `TOOL_ORDER`, tool-list tests, `smoke_live_stdio.py` `EXPECTED_TOOL_ORDER`); CLI
+  (+ `TOOL_ORDER`, tool-list tests, the pinned `EXPECTED_TOOL_ORDER`); CLI
   `--team` key selection.
 - **M4 — parity + closure.** Skill two-key docs; `four-surface-parity.md` INTENTIONAL
   rows; two-key CI stdio smoke with SQL-seeded team fixtures; docs updates

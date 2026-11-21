@@ -151,7 +151,7 @@ def _unseed_team(engine: Any, team: str) -> None:
     import sqlalchemy as sa
 
     with engine.begin() as conn:
-        # FK-safe projection order (mirrors scripts/ci/smoke_live_stdio.py):
+        # FK-safe projection order (mirrors scripts/acceptance/cleanup.py):
         # every projection references investigation_events(id);
         # claim_provenance also references sources(id) and claim_content(id);
         # memories references claim_content(id). Projections first, the
