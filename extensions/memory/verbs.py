@@ -78,6 +78,8 @@ VERBS: tuple[Verb, ...] = (
     _v("auth.login", None, "auth login"),
     _v("auth.logout", None, "auth logout", destructive=True),
     _v("auth.whoami", None, "auth whoami"),
+    # Not an MCP tool: account settings stay off the agent surface (design ruling B2, administration).
+    _v("auth.language_set", None, "me language set", "language"),
     _v("admin.users.create", None, "admin users create"),
     _v("admin.users.disable", None, "admin users disable", destructive=True),
     _v("admin.users.reset_password", None, "admin users reset-password"),

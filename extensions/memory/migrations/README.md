@@ -43,6 +43,7 @@ policy allows them.
 | [0020_key_expiry.sql](0020_key_expiry.sql) | Optional key expiry (`api_keys.expires_at`, read by `am_key_lookup` as `expired`) and the `password_reset` revoke reason. Rollback refuses while an active key has an expiry or a key was revoked by a password reset |
 | [0021_index_outbox.sql](0021_index_outbox.sql) | The `index_outbox` table: search-index copies still owed, retried by `python -m extensions.memory.index_outbox drain`. Rollback: after it, run `rebuild --workspace` for each workspace once 0021 is back |
 | [0022_debate_tenant.sql](0022_debate_tenant.sql) | `am_member_role(tenant, user)`: a member's role in a team that is not archived, for agents-debate's context gate. No grants: `agents-debate provision` grants EXECUTE to `ad_migrate`. `am_maint` also gets EXECUTE through provision's default privileges on functions; that is expected, since `am_maint` is already `BYPASSRLS` and reads memberships directly. Rollback: roll agents-debate's gate back first |
+| [0023_account_language.sql](0023_account_language.sql) | `accounts.language` (`en`, `zh` or NULL): the language a person saved with `PATCH /am/v1/me`; invite, reset and sign-in mail use it first. Rollback drops the saved languages |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
 ## Rolling back

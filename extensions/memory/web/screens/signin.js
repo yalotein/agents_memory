@@ -1,7 +1,7 @@
 // Sign in: email and password first, one-time email links, and an access-key fallback.
-import { api, loadAccount, state } from '../api.js';
+import { api, loadAccount, saveLanguage, state } from '../api.js';
 import { navigate } from '../app.js';
-import { t } from '../i18n.js';
+import { currentLanguage, t } from '../i18n.js';
 import { el, field, formCard as form, localError, setTitle, showAlert, submitButton as submit } from '../ui.js';
 
 export const PASSWORD = { type: 'password', minlength: 12, maxlength: 256, required: true, autocomplete: 'new-password' };
@@ -103,6 +103,7 @@ export async function renderLink(main, [purpose]) {
     try {
       const session = await api('/am/v1/auth/password-reset/confirm', { method: 'POST', body: { token, password } });
       await startSession(session.access_token);
+      if (purpose === 'invite') await saveLanguage(currentLanguage()); // a first password: keep the language it was set in
     } catch (error) {
       if (error.code === 'LINK_INVALID' && !node.nextElementSibling) node.after(backLink());
       throw error;

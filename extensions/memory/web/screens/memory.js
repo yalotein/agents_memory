@@ -168,7 +168,7 @@ const block = (title, items) => [el('h3', { text: title }), items.length ? el('u
 
 async function investigationDetail(panel, id) {
   const [recall, { ruled_out: ruledOut }, provenance] = await Promise.all([
-    callTool('recall_investigation', { investigation_id: id, budget_chars: EVIDENCE_BUDGET }),
+    callTool('recall_investigation', { investigation_id: id, budget_chars: EVIDENCE_BUDGET, with_items: true }),
     callTool('list_ruled_out', { investigation_id: id, limit: MAX_LIMIT }),
     callTool('get_provenance', { investigation_id: id }), // no claim: every source of the investigation
   ]);

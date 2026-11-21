@@ -127,3 +127,16 @@ def test_set_password_route(client, pending_account_with_invite):
     assert reuse.status_code == 400 and reuse.json()["error"]["code"] == "TOKEN_INVALID"
     login = client.post("/am/v1/auth/session", json={"email": pending_account_with_invite.email, "password": PW})
     assert login.status_code == 200
+
+
+@requires_db
+def test_me_saves_and_returns_the_account_language(client, account):  # NEW-059, ruling F6
+    token = client.post("/am/v1/auth/session", json={"email": account.email, "password": account.password})
+    headers = {"Authorization": f"Bearer {token.json()['access_token']}"}
+    assert client.get("/am/v1/me", headers=headers).json()["language"] is None  # never chose
+    r = client.patch("/am/v1/me", json={"language": "zh"}, headers=headers)
+    assert r.status_code == 200 and r.json() == {"user_id": account.user_id, "language": "zh"}
+    assert client.get("/am/v1/me", headers=headers).json()["language"] == "zh"
+    bad = client.patch("/am/v1/me", json={"language": "fr"}, headers=headers)
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert client.patch("/am/v1/me", json={"language": "en"}).status_code == 401

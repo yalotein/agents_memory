@@ -1,5 +1,5 @@
 // Boot and hash router. Screen modules export `async function render(main, params)`.
-import { ApiError, api, loadAccount, probeDocuments, probeGateway, state } from './api.js';
+import { ApiError, api, loadAccount, probeDocuments, probeGateway, saveLanguage, state } from './api.js';
 import { currentLanguage, errorText, initI18n, setLanguage, t } from './i18n.js';
 import { currentTheme, initTheme, setTheme } from './theme.js';
 import { el, fillWorkspaceSelect, inWorkspace, showAlert, toast } from './ui.js';
@@ -155,7 +155,10 @@ async function boot() {
     if (error instanceof ApiError && error.status === 401) state.session = null;
     else toast(errorText(error));
   }
-  byId('language').addEventListener('change', (event) => setLanguage(event.target.value));
+  byId('language').addEventListener('change', async (event) => {
+    await setLanguage(event.target.value);
+    if (signedIn()) await saveLanguage(currentLanguage());
+  });
   byId('theme').addEventListener('change', (event) => setTheme(event.target.value));
   byId('workspace').addEventListener('change', (event) => switchWorkspace(event.target.value));
   byId('sign-out').addEventListener('click', signOut);

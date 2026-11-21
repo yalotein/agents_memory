@@ -187,7 +187,6 @@ def test_recall_investigation_since_window_tool(tools, api_key):
         "decided",
         "still_open",
         "why",
-        "items",  # I18N-10: the coded twin of the axes
         "budget",
         "workspace_id",
     }

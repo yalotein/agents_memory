@@ -94,6 +94,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
         key_id, plaintext = saved["key_id"], saved["api_key"]
         assert key_id == signed_in["key_id"] and plaintext.startswith("sk_am_")
 
+        assert run("me", "language", "set", "zh") == {"user_id": sub, "language": "zh"}  # NEW-059
+        assert run("auth", "whoami")["language"] == "zh"
+
         team_id = run("teams", "create", "remote CLI retention QA")["team_id"]
         assert [t["team_id"] for t in run("teams", "list")["teams"]] == [team_id]
         assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]

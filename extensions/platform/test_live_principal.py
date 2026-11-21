@@ -30,6 +30,7 @@ TID, KID, IID = str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4())
 REMOVED_MEMBER_ROUTES = [
     ("DELETE", "/am/v1/auth/session", None),
     ("GET", "/am/v1/me", None),
+    ("PATCH", "/am/v1/me", {"language": "zh"}),
     ("GET", "/am/v1/keys", None),
     ("POST", "/am/v1/keys", {}),
     ("DELETE", "/am/v1/keys/" + KID, None),

@@ -134,7 +134,8 @@ Maintenance jobs that must cross tenants use a third role, `am_maint`; see the
 `recall_investigation` returns a four-part envelope: `{what_matters_now, decided, still_open,
 why}` (see [`recall.py`](../../extensions/memory/recall.py)).
 
-- `items` repeats the first three parts as codes with no English text, so each client words
+- With `with_items=true`, `items` repeats the first three parts as codes with no English text
+  (agents leave it off, so their recall is not twice the size; the Workbench asks), so each client words
   them in its reader's language: `what_matters_now: [{summary, tags}]` (`contested`,
   `risk_high`, `risk_critical`), `decided: [{summary, kind}]` (`finding`, or `ruled_out` with
   `reason`), `still_open: [{summary, gap}]` (`no_provenance` or `weak_evidence`) and `overflow`.

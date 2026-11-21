@@ -122,6 +122,10 @@ states, and the `error:` and `hint:` lines. `am` picks the language from `--lang
 `$AM_LANG`, then `$LANG`. Any value that starts with `zh` means Chinese; anything else means
 English.
 
+`am me language set zh` (or `en`) saves a language on your account (`PATCH /am/v1/me`). It does not
+change CLI output; invite, reset and sign-in mail to you use it first, and the Workbench opens in
+it in a browser that has no choice of its own.
+
 `--json` output is never translated. It prints the result as is, and errors as one envelope
 with both `message` and `message_zh`.
 

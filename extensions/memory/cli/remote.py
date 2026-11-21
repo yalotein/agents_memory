@@ -91,6 +91,7 @@ def _ds(c: Ctx, dataset_id: str | None = None) -> str:
 # verb id -> (method, path, body) from the parsed args and the context.
 ROUTES: dict[str, Any] = {
     "auth.whoami": lambda a, c: ("GET", "/me", None),
+    "auth.language_set": lambda a, c: ("PATCH", "/me", {"language": a.language}),
     "keys.list": lambda a, c: ("GET", "/keys" + _query(include_revoked=a.include_revoked, limit=a.limit,
                                                        cursor=a.cursor), None),
     "keys.create": lambda a, c: ("POST", "/keys", {"label": a.label, "host": a.host, "expires_days": a.expires_days,

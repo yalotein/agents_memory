@@ -70,7 +70,7 @@ def _resolve_session(credential: str) -> tuple[auth_principal.Principal, dict]:
     if who is None:
         raise _unauthorized("session")
     principal = auth_principal.principal_from_account(who["user_id"])
-    return principal, {"sub": who["user_id"], "email": who["email"], "am_session": True}
+    return principal, {"sub": who["user_id"], "email": who["email"], "language": who["language"], "am_session": True}
 
 
 def require_live_principal(

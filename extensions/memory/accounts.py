@@ -121,14 +121,15 @@ def verify_password(password: str, stored: str | None) -> bool:
 
 def _row(conn: sa.Connection, where: str, params: dict[str, Any]):
     return conn.execute(
-        text(f"SELECT user_id, email, password_hash, status FROM {SCHEMA}.accounts WHERE {where}"), params
+        text(f"SELECT user_id, email, password_hash, status, language FROM {SCHEMA}.accounts WHERE {where}"), params
     ).first()
 
 
 def find_by_email(conn: sa.Connection, email: str) -> dict | None:
-    """``{user_id, email, status}`` for a normalized email, or None."""
+    """``{user_id, email, status, language}`` for a normalized email, or None."""
     row = _row(conn, "email = :e", {"e": normalize_email(email)})
-    return None if row is None else {"user_id": row.user_id, "email": row.email, "status": row.status}
+    return None if row is None else {"user_id": row.user_id, "email": row.email, "status": row.status,
+                                     "language": row.language}
 
 
 def create_account(
@@ -194,12 +195,22 @@ def exists(conn: sa.Connection, user_id: str) -> bool:
 
 
 def lookup(conn: sa.Connection, user_ids: list[str]) -> dict[str, dict]:
-    """``{user_id: {email, status}}`` for the known ids, in one query."""
+    """``{user_id: {email, status, language}}`` for the known ids, in one query."""
     rows = conn.execute(
-        text(f"SELECT user_id, email, status FROM {SCHEMA}.accounts WHERE user_id = ANY(:ids)"),
+        text(f"SELECT user_id, email, status, language FROM {SCHEMA}.accounts WHERE user_id = ANY(:ids)"),
         {"ids": list(user_ids)},
     ).all()
-    return {r.user_id: {"email": r.email, "status": r.status} for r in rows}
+    return {r.user_id: {"email": r.email, "status": r.status, "language": r.language} for r in rows}
+
+
+def set_language(conn: sa.Connection, user_id: str, language: Literal["en", "zh"]) -> None:
+    """Save the language mail uses for this person first (I18N-11); AccountNotFound when there is no row."""
+    if language not in ("en", "zh"):
+        raise ValueError(f"unknown language: {language}")
+    done = conn.execute(text(f"UPDATE {SCHEMA}.accounts SET language = :l WHERE user_id = :u RETURNING user_id"),
+                        {"l": language, "u": user_id}).scalar()
+    if done is None:
+        raise AccountNotFound(user_id)
 
 
 def authenticate(conn: sa.Connection, email: str, password: str) -> dict:
@@ -263,17 +274,17 @@ def login(conn: sa.Connection, email: str, password: str) -> dict:
 
 
 def verify_session(conn: sa.Connection, token: str) -> dict | None:
-    """``{user_id, email}`` for a live session of an active account, else None."""
+    """``{user_id, email, language}`` for a live session of an active account, else None."""
     if not isinstance(token, str) or not token.startswith(SESSION_PREFIX):
         return None
     row = conn.execute(
-        text(f"""SELECT a.user_id, a.email FROM {SCHEMA}.auth_tokens t
+        text(f"""SELECT a.user_id, a.email, a.language FROM {SCHEMA}.auth_tokens t
                  JOIN {SCHEMA}.accounts a ON a.user_id = t.user_id
                  WHERE t.token_hash = :h AND t.purpose = 'session' AND t.consumed_at IS NULL
                    AND t.expires_at > now() AND a.status = 'active'"""),
         {"h": hash_key(token)},
     ).first()
-    return None if row is None else {"user_id": row.user_id, "email": row.email}
+    return None if row is None else {"user_id": row.user_id, "email": row.email, "language": row.language}
 
 
 def revoke_session(conn: sa.Connection, token: str) -> bool:

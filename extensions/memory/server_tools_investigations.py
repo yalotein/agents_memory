@@ -168,7 +168,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when resuming an investigation, first thing in the session. Returns its "
             "compressed state: what matters now, what is decided, what is still open, and cited "
-            "reasons; items repeats the first three as codes (tags, kind, gap) without English. Optional since/until (ISO-8601, half-open) cover only items created in that "
+            "reasons; with_items=true adds items, the first three again as codes (tags, kind, gap) without "
+            "English. Optional since/until (ISO-8601, half-open) cover only items created in that "
             "window; budget_chars bounds the size by dropping whole low-salience items. "
             + SCOPE_SENTENCE
         ),
@@ -178,6 +179,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         since: str | None = None,
         until: str | None = None,
         budget_chars: int = DEFAULT_ENVELOPE_CHAR_BUDGET,
+        with_items: bool = False,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return deps.guard(
@@ -186,6 +188,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 since=since,
                 until=until,
                 budget_chars=budget_chars,
+                with_items=with_items,
             ).to_dict(),
             workspace_id=workspace_id,
         )

@@ -127,8 +127,8 @@ def _lang_of(tag: str) -> Lang | None:
     return primary if primary in ("en", "zh") else None  # type: ignore[return-value]
 
 
-def pick_lang(accept_language: str | None, cookie: str | None = None) -> Lang:
-    """``Accept-Language`` (by q-value) wins, then the ``am_ui_language`` cookie, then EN."""
+def pick_lang(accept_language: str | None, cookie: str | None = None, default: str = "en") -> Lang:
+    """``Accept-Language`` (by q-value) wins, then the ``am_ui_language`` cookie, then ``default`` (EN)."""
     ranked = []
     for index, part in enumerate((accept_language or "").split(",")):
         tag, _, params = part.partition(";")
@@ -143,7 +143,7 @@ def pick_lang(accept_language: str | None, cookie: str | None = None) -> Lang:
         lang = _lang_of(tag)
         if lang and neg_q < 0:
             return lang
-    return _lang_of(cookie or "") or "en"
+    return _lang_of(cookie or "") or default  # type: ignore[return-value]
 
 
 def _row(code: str) -> dict:

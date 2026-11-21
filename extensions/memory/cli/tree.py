@@ -116,6 +116,8 @@ def _add_positional(leaf: argparse.ArgumentParser, raw: str, specs: dict[str, Ar
         kwargs["type"] = int
     if name == "role":
         kwargs["choices"] = _ROLE
+    if name == "language":
+        kwargs["choices"] = ("en", "zh")
     leaf.add_argument(_POSITIONAL_DEST.get(name, name), **kwargs)
 
 

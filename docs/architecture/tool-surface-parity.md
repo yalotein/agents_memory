@@ -64,7 +64,7 @@ documented in [`platform-deployment.md`](../usage/platform-deployment.md#http-ap
 
 | Family | HTTP (`/am/v1`) | CLI |
 |---|---|---|
-| Identity and keys | `POST\|DELETE /auth/session`, `GET /me`, `/auth/password`, magic-link and password-reset links; `GET\|POST /keys`, `DELETE /keys/{key_id}`, `POST /keys/{key_id}/rotate` | `am auth login\|logout\|whoami`, `am keys list\|create\|revoke\|rotate`, `am admin users …` |
+| Identity and keys | `POST\|DELETE /auth/session`, `GET\|PATCH /me`, `/auth/password`, magic-link and password-reset links; `GET\|POST /keys`, `DELETE /keys/{key_id}`, `POST /keys/{key_id}/rotate` | `am auth login\|logout\|whoami`, `am me language set`, `am keys list\|create\|revoke\|rotate`, `am admin users …` |
 | Teams | `GET\|POST /teams`, `GET\|DELETE /teams/{team_id}`, `POST /teams/{team_id}/transfer` | `am teams list\|create\|show\|delete\|transfer` |
 | Members | `GET\|POST /teams/{team_id}/members`, `PATCH\|DELETE /teams/{team_id}/members/{user_id}`, `DELETE /teams/{team_id}/members/me` | `am teams members list\|add\|role\|remove`, `am teams leave` |
 | Invites | `GET\|POST /teams/{team_id}/invites`, `DELETE /teams/{team_id}/invites/{invite_id}`, `GET /invites`, `POST /invites/{invite_id}/accept\|decline` | `am teams invites create\|list\|revoke\|accept\|decline` |

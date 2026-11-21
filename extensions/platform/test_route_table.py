@@ -28,6 +28,7 @@ EXPECTED_ROUTES = sorted(
         ("POST", "/am/v1/auth/password-reset"),
         ("POST", "/am/v1/auth/password-reset/confirm"),
         ("GET", "/am/v1/me"),
+        ("PATCH", "/am/v1/me"),
         ("GET", "/am/v1/keys"),
         ("POST", "/am/v1/keys"),
         ("DELETE", "/am/v1/keys/{key_id}"),

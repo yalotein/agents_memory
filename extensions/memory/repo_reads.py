@@ -195,6 +195,7 @@ class _Reads:
         since: str | None = None,
         until: str | None = None,
         budget_chars: int | None = None,
+        with_items: bool = False,
     ) -> Recall:
         """Return a COMPRESSION of the investigation — not a raw timeline.
 
@@ -227,6 +228,9 @@ class _Reads:
         {limit, returned}}}``. Count caps (top-N, citations-per-claim) still
         apply before packing; ``fetch.returned == fetch.limit`` signals the
         SQL layer may have left rows behind.
+
+        ``with_items`` adds ``items``, the axes again as codes (I18N-10), packed last under the
+        same budget; agents read the strings, so it is off unless a client asks (NEW-067).
         """
         from .recall import (
             FindingRow,
@@ -340,7 +344,8 @@ class _Reads:
             provenance=prov_rows,
         )
         envelope = narrate(slice_) if use_llm else heuristic_narrative(slice_)
-        envelope["items"] = slice_.items  # deterministic codes, whichever narrative ran (I18N-10)
+        if with_items:
+            envelope["items"] = slice_.items  # deterministic codes, whichever narrative ran (I18N-10)
 
         budget: dict[str, Any] | None = None
         if budget_chars is not None:
@@ -358,7 +363,7 @@ class _Reads:
             decided=envelope["decided"],
             still_open=envelope["still_open"],
             why=envelope["why"],
-            items=envelope["items"],
+            items=envelope.get("items"),
             budget=budget,
             warnings=envelope.get("warnings", []),
         )

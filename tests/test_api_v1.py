@@ -319,7 +319,7 @@ def test_pinned_key_on_keys_is_403(pinned):
 def test_me_reports_key_kind(personal, pinned, account, team_id):
     me = personal.get("/am/v1/me").json()
     assert me == {"user_id": account.user_id, "email": account.email, "auth_method": "key",
-                  "key_kind": "personal", "pinned_workspace_id": None}
+                  "key_kind": "personal", "pinned_workspace_id": None, "language": None}
     me = pinned.get("/am/v1/me").json()
     assert me["key_kind"] == "pinned" and me["pinned_workspace_id"] == team_id
 

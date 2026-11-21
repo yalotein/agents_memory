@@ -56,7 +56,6 @@ def test_recall_returns_compression_shape_not_timeline(repo: MemoryRepo):
         "decided",
         "still_open",
         "why",
-        "items",  # I18N-10: the coded twin of the axes
     }
     # No raw timeline / event list leaked into the shape.
     assert "events" not in d

@@ -75,7 +75,8 @@ def test_login_opens_a_session_token_that_verifies(conn):
     out = accounts.login(conn, "üser@example.com", PW)
     assert out["access_token"].startswith("ams_") and out["user_id"] == u["user_id"]
     assert out["expires_in"] == 8 * 3600 and out["user"] == {"id": u["user_id"], "email": "üser@example.com"}
-    assert accounts.verify_session(conn, out["access_token"]) == {"user_id": u["user_id"], "email": "üser@example.com"}
+    assert accounts.verify_session(conn, out["access_token"]) == {"user_id": u["user_id"], "email": "üser@example.com",
+                                                                 "language": None}
     assert _raw_token_rows(conn, u["user_id"])[0].token_hash != out["access_token"]  # only the sha256 is stored
     assert accounts.revoke_session(conn, out["access_token"]) is True
     assert accounts.verify_session(conn, out["access_token"]) is None
@@ -184,7 +185,7 @@ def test_ensure_by_email_creates_pending_once(conn):
     uid, created = accounts.ensure_by_email(conn, "new@example.com")
     assert created and accounts.ensure_by_email(conn, "NEW@example.com") == (uid, False)
     assert accounts.exists(conn, uid) is True
-    assert accounts.lookup(conn, [uid, "nobody"]) == {uid: {"email": "new@example.com", "status": "pending"}}
+    assert accounts.lookup(conn, [uid, "nobody"]) == {uid: {"email": "new@example.com", "status": "pending", "language": None}}
 
 
 @requires_db

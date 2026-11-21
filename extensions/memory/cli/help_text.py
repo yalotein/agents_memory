@@ -43,6 +43,7 @@ CONTROL_HELP: dict[str, tuple[str, str]] = {
     "auth.login": ("Sign in and save an access key.", "登录并保存访问密钥。"),
     "auth.logout": ("Revoke the saved key and sign out.", "撤销已保存的密钥并退出登录。"),
     "auth.whoami": ("Show who the credential is.", "显示当前凭据的身份。"),
+    "auth.language_set": ("Save your language (en or zh) for mail.", "保存你的语言（en 或 zh），邮件将使用该语言。"),
     "admin.users.create": ("Operator: create an account.", "运维：创建账户。"),
     "admin.users.disable": ("Operator: disable an account.", "运维：停用账户。"),
     "admin.users.reset_password": ("Operator: reset a password.", "运维：重置密码。"),

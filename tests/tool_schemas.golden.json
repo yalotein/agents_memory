@@ -521,6 +521,10 @@
     ],
     "default": null
    },
+   "with_items": {
+    "default": false,
+    "type": "boolean"
+   },
    "workspace_id": {
     "anyOf": [
      {

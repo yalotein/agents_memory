@@ -206,3 +206,25 @@ def test_cli_accounts_link_prints_one_link(conn, monkeypatch, capsys, active_acc
     out = capsys.readouterr().out.strip().splitlines()
     assert len(out) == 1 and out[0].startswith("http://127.0.0.1:18081/workbench#/auth/magic?token=amt_")
     assert main(["accounts", "link", "nobody@x.example", "--purpose", "magic"]) == 1
+
+
+def test_mail_uses_the_saved_language_then_the_request_language_then_both(  # NEW-059, I18N-11
+        conn, rec_mail, active_account, active_account_email, pending_email):
+    pending = accounts.find_by_email(conn, pending_email)["user_id"]
+    auth_links.request_link(conn, email=active_account_email, purpose="reset", ip=None, lang="en")
+    auth_links.request_link(conn, email=active_account_email, purpose="magic", ip=None, lang="both")
+    accounts.set_language(conn, active_account, "zh")
+    accounts.set_language(conn, pending, "en")
+    conn.commit()
+    auth_links.request_link(conn, email=active_account_email, purpose="reset", ip=None, lang="en")
+    auth_links.send_invite(conn, email=pending_email, team_name="Lab", inviter="o@x.example", ip=None)
+    auth_links.operator_link(conn, email=active_account_email, purpose="magic")
+    subjects = [m["Subject"] for m in rec_mail]
+    assert subjects[0] == "Reset your agents-memory password"  # the request language
+    assert subjects[1] == "Your agents-memory sign-in link / 您的 agents-memory 登录链接"  # none: both
+    assert subjects[2] == "重置您的 agents-memory 密码"  # the saved language beats the request
+    assert subjects[4] == "您的 agents-memory 登录链接"  # and the operator's default of both
+    invite = rec_mail[3].get_content()
+    assert "invited you" in invite and "邀请您加入" not in invite  # an invite to a person who chose English
+    with pytest.raises(ValueError):
+        accounts.set_language(conn, active_account, "fr")

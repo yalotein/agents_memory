@@ -86,6 +86,30 @@ console.log(JSON.stringify(sent.filter((s) => s.path === '/am/v1/me').map((s) =>
     assert got == ["zh"]
 
 
+def test_saved_account_language_applies_without_a_local_choice_and_the_switch_saves_it():  # NEW-059
+    got = _run("""
+const { currentLanguage } = await import('./i18n.js');
+const { loadAccount, saveLanguage } = await import('./api.js');
+const patched = [];
+globalThis.fetch = async (path, init = {}) => {
+  if (path === '/am/v1/me' && init.method === 'PATCH') { patched.push(JSON.parse(init.body)); return reply(200, {}); }
+  if (path === '/am/v1/me') return reply(200, { user_id: 'u1', language: 'zh' });
+  if (path === '/am/v1/workspaces') return reply(200, { workspaces: [] });
+  return reply(404, {});
+};
+await loadAccount();
+const fresh = currentLanguage();
+await setLanguage('en');
+let stored = 'en';
+localStorage.getItem = () => stored;  // this browser now holds its own choice
+await loadAccount();
+const local = currentLanguage();
+await saveLanguage('en');
+console.log(JSON.stringify({ fresh, local, patched, saved: state.me.language }));
+""")
+    assert got == {"fresh": "zh", "local": "en", "patched": [{"language": "en"}], "saved": "en"}
+
+
 WALK = """
 globalThis.Node = Node; Node.prototype.remove = function remove() {};  // ui.table and showAlert need both
 const texts = (n, tag) => [...(n.tag === tag ? [n.textContent] : []), ...(n.kids || []).flatMap((k) => texts(k, tag))];
@@ -194,6 +218,7 @@ console.log(JSON.stringify(out));
     calls = dict(en["calls"])
     assert calls["get_provenance"] == {"investigation_id": "inv1", "workspace_id": "team_a"}  # every claim at once
     assert calls["recall_investigation"]["budget_chars"] >= 1000000  # NEW-058: nothing dropped for size
+    assert calls["recall_investigation"]["with_items"] is True  # NEW-067: agents get no items unless they ask
 
 
 def test_address_holds_workspace_and_the_bare_routes_redirect():

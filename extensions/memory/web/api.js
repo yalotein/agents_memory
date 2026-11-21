@@ -1,6 +1,6 @@
 // Same-origin JSON client. With a gateway the session cookie authenticates; without one,
 // the access key the user pasted (kept in memory only) is sent as a bearer.
-import { currentLanguage, t } from './i18n.js';
+import { adoptSavedLanguage, currentLanguage, t } from './i18n.js';
 
 export const state = {
   gateway: null, documents: true, credential: null, me: null, workspaces: [], workspaceId: null, session: null,
@@ -73,7 +73,18 @@ export async function probeDocuments() {
 
 export async function loadAccount() {
   state.me = await api('/am/v1/me');
+  await adoptSavedLanguage(state.me.language);
   const directory = await api('/am/v1/workspaces');
   state.workspaces = directory.workspaces || [];
   state.workspaceId = state.workspaceId || directory.current_workspace_id || null;
+}
+
+// Save the language on the account, so mail and a new browser follow it; a pinned key's 403 is ignored.
+export async function saveLanguage(language) {
+  try {
+    await api('/am/v1/me', { method: 'PATCH', body: { language } });
+    if (state.me) state.me.language = language;
+  } catch {
+    // The switch still holds in this browser.
+  }
 }

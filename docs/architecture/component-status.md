@@ -179,7 +179,10 @@ Every credential is checked in Postgres; there is no external identity provider,
 - Any other bearer token gets 401 `UNAUTHORIZED` without a network call.
 - Team keys are accepted on `/am/v1/agent/messages`, `/am/v1/a2a/*` and `/am/v1/tools` (prompt
   templates are tools there). Management routes return 403 for team keys.
-- `GET /am/v1/me` reports `auth_method` as `session` or `key`.
+- `GET /am/v1/me` reports `auth_method` as `session` or `key`, and the saved `language`.
+  `PATCH /am/v1/me` with `{"language": "en"|"zh"}` saves it (`am me language set en|zh`); the
+  Workbench saves it from its language switch. It is not an MCP tool (account settings stay off
+  the agent surface).
 - `python -m extensions.platform` serves the API on `:8009`.
 
 The assistant behind `/am/v1/agent/messages` is still partial; see
@@ -216,9 +219,10 @@ Code: `extensions/memory/mail.py`, `extensions/memory/mail_templates/`,
   or `none`. The default is `none`: nothing is sent, the request reports
   `MAIL_NOT_CONFIGURED`, and the operator prints a link instead with
   `am --profile local accounts link <email> --purpose invite` (or `reset`, `magic`).
-- Messages use plain-text English and Chinese templates with fixed subjects. A sign-in or reset
-  link the reader asked for follows the request language; an invite, and any link an operator
-  sends without `--lang`, holds both languages, English first (no account stores a language yet).
+- Messages use plain-text English and Chinese templates with fixed subjects. Every message uses
+  the reader's saved language first (`accounts.language`, migration 0023). Without one, a sign-in
+  or reset link the reader asked for follows the request language; an invite, a request with no
+  language, and any link an operator sends without `--lang` hold both languages, English first.
 - Invite links last 14 days, reset links 60 minutes and magic sign-in links 15 minutes. The
   `amt_` token sits in the URL fragment `#/auth/<purpose>?token=`. Only its SHA-256 is stored,
   a new token cancels older open ones of the same purpose, and redeeming is one atomic UPDATE.

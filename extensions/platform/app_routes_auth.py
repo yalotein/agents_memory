@@ -6,6 +6,7 @@ Sessions have no refresh: sign in again after 8 hours.
 from __future__ import annotations
 
 import ipaddress
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Request, Response
 from pydantic import BaseModel, Field
@@ -43,6 +44,12 @@ class EmailRequest(BaseModel):
     """The email address a one-time link is mailed to."""
 
     email: str = Field(..., max_length=320, description="User email address.")
+
+
+class LanguageRequest(BaseModel):
+    """The language mail uses for this person first (design 40 section 7)."""
+
+    language: Literal["en", "zh"] = Field(..., description="en or zh.")
 
 
 class TokenRequest(BaseModel):
@@ -106,7 +113,8 @@ def _request_link(request: Request, email: str, purpose: str) -> Response:
         accounts.normalize_email(email)
     except ValueError as exc:
         raise invalid_field("email", "invalid") from exc
-    lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
+    # The request language, else both; a saved account language beats either (request_link).
+    lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"), "both")
     with _no_context() as conn:  # request_link commits itself
         auth_links.request_link(conn, email=email, purpose=purpose, ip=_mail_ip(request), lang=lang)
     return Response(content="{}", status_code=202, media_type="application/json")
@@ -204,21 +212,34 @@ def create_router(*, personal_identity, failures: LoginThrottle) -> APIRouter:
 
     @router.get("/me", openapi_extra=BOTH)
     def me(auth=Depends(live_principal.require_live_principal)) -> dict:
-        """Who the presented credential is: user, sign-in method and key kind."""
+        """Who the presented credential is: user, sign-in method, key kind and saved language."""
         principal, claims = auth
         kind = live_principal.key_kind(auth)
-        email = claims.get("email")
-        if email is None and kind is not None:
+        acct = claims  # a session's claims carry email and language; a key's come from its account
+        if kind is not None:
             with _no_context() as conn:
-                email = accounts.lookup(conn, [principal.user_id]).get(principal.user_id, {}).get("email")
+                acct = accounts.lookup(conn, [principal.user_id]).get(principal.user_id, {})
         method = {"api_key": "key"}.get(principal.auth_method, principal.auth_method)
         return {
             "user_id": principal.user_id,
-            "email": email,
+            "email": acct.get("email"),
             "auth_method": method,
             "key_kind": kind,
             "pinned_workspace_id": principal.tenant_id if kind == "pinned" else None,
+            "language": acct.get("language"),
         }
+
+    @router.patch("/me", openapi_extra=PERSONAL)
+    def set_language(body: LanguageRequest, auth=Depends(personal_identity)) -> dict:
+        """Save the person's language (``en`` or ``zh``); invite, reset and sign-in mail use it first."""
+        principal, _claims = auth
+        with _no_context() as conn:
+            try:
+                accounts.set_language(conn, principal.user_id, body.language)
+            except accounts.AccountNotFound as exc:
+                raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "account"}) from exc
+            conn.commit()
+        return {"user_id": principal.user_id, "language": body.language}
 
     return router
 

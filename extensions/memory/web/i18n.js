@@ -52,6 +52,13 @@ export async function initI18n() {
   });
 }
 
+// The account's saved language applies only when this browser holds no choice of its own (design 40 section 2.1).
+export async function adoptSavedLanguage(saved) {
+  if (saved !== 'en' && saved !== 'zh') return;
+  if (COOKIE.test(document.cookie || '') || localStorage.getItem('lng')) return;
+  if (saved !== language) await switchTo(saved);
+}
+
 export function t(key, params = {}) {
   const text = messages[key];
   if (typeof text !== 'string') return key;

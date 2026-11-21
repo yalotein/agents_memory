@@ -201,7 +201,7 @@ class Recall:
                             citations (source + quote + stance) behind the
                             contended conclusions so the agent knows *why* this is
                             the state, without replaying every event.
-    * ``items``           — the same axes as codes with no English text (I18N-10):
+    * ``items``           — only when asked (``with_items``), the same axes as codes with no English text (I18N-10):
                             ``{what_matters_now: [{summary, tags}], decided: [{summary,
                             kind, reason?}], still_open: [{summary, gap}], overflow}``;
                             the three string lists stay for one release.
@@ -216,7 +216,7 @@ class Recall:
     decided: list[str] = field(default_factory=list)
     still_open: list[str] = field(default_factory=list)
     why: str = ""
-    items: dict[str, Any] = field(default_factory=dict)
+    items: dict[str, Any] | None = None
     budget: dict[str, Any] | None = None
     warnings: list[dict[str, Any]] = field(default_factory=list)  # e.g. NARRATIVE_FALLBACK
 
@@ -227,8 +227,9 @@ class Recall:
             "decided": self.decided,
             "still_open": self.still_open,
             "why": self.why,
-            "items": self.items,
         }
+        if self.items is not None:
+            d["items"] = self.items
         if self.budget is not None:
             d["budget"] = self.budget
         if self.warnings:

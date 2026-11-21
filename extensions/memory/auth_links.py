@@ -110,6 +110,7 @@ def request_link(
 ) -> None:
     """Mail a magic or reset link to an active account; unknown emails get the same silence.
 
+    In the reader's saved language, else ``lang`` (the request's, or ``both``).
     Commits the log row and token before sending, so a mailed link always exists.
     """
     if purpose not in ("magic", "reset"):
@@ -121,13 +122,13 @@ def request_link(
     token = issue_token(conn, user_id=acct["user_id"], purpose=purpose) if acct and acct["status"] == "active" else None
     conn.commit()
     if token is not None:
-        _send(acct["email"], purpose, lang, {"link": link_for(purpose, token), "minutes": TTL_MINUTES[purpose]})
+        _send(acct["email"], purpose, acct["language"] or lang, {"link": link_for(purpose, token), "minutes": TTL_MINUTES[purpose]})
 
 
 def send_invite(conn: sa.Connection, *, email: str, team_name: str, inviter: str, ip: str | None) -> bool:
     """Mail a team invite: a set-password link for a pending account, the workspaces page for an active one.
 
-    In both languages: the reader did not ask for it and no account stores a language (I18N-11).
+    In the reader's saved language, else both: the reader did not ask for it (I18N-11).
 
     Returns ``mail_sent``; RateLimited propagates. Commits before sending, like :func:`request_link`.
     """
@@ -144,13 +145,13 @@ def send_invite(conn: sa.Connection, *, email: str, team_name: str, inviter: str
     if link is None:
         return False
     params = {"link": link, "minutes": TTL_MINUTES["invite"], "team": team_name, "inviter": inviter}
-    return _send(acct["email"], "invite", "both", params)
+    return _send(acct["email"], "invite", acct["language"] or "both", params)
 
 
 def operator_link(conn: sa.Connection, *, email: str, purpose: str, lang: str = "both") -> str | None:
     """Issue a link for an existing account: mail it (None) when mail is configured, else return it.
 
-    The reader did not ask for this mail, so it is in both languages unless ``lang`` names one.
+    In the reader's saved language, else ``lang`` (both unless the operator names one).
 
     AccountNotFound for a missing or disabled account, or a magic link for a non-active one.
     A MailSendError propagates so the operator sees the failure.
@@ -166,5 +167,5 @@ def operator_link(conn: sa.Connection, *, email: str, purpose: str, lang: str = 
         return link
     conn.commit()
     params = {"link": link, "minutes": TTL_MINUTES[purpose], "team": "agents-memory", "inviter": "The operator"}
-    mail.send_mail(acct["email"], purpose, lang, params)
+    mail.send_mail(acct["email"], purpose, acct["language"] or lang, params)
     return None
