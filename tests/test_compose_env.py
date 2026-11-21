@@ -1,4 +1,4 @@
-"""Every ${NAME} the compose files read is documented in secrets.env.example."""
+"""Every ${NAME} the compose files read is documented in config/secrets.env.example."""
 
 import re
 from pathlib import Path
@@ -34,19 +34,19 @@ def _section(path: Path, number: int) -> str:
 
 
 def test_every_compose_variable_is_documented_in_secrets_example():
-    example = (ROOT / "secrets.env.example").read_text()
+    example = (ROOT / "config/secrets.env.example").read_text()
     missing = {n for n in compose_variables(ROOT)
                if not re.search(rf"^#?\s*{n}=", example, re.MULTILINE)}
     assert missing == set()
 
 
 def test_service_key_is_blank_in_the_example():
-    assert re.search(r"^RAGFLOW_API_KEY=$", (ROOT / "secrets.env.example").read_text(), re.MULTILINE)
+    assert re.search(r"^RAGFLOW_API_KEY=$", (ROOT / "config/secrets.env.example").read_text(), re.MULTILINE)
 
 
 def test_mail_vars_reach_platform_only_and_are_in_section_6():
     platform, gateway = _service_env("platform"), _service_env("gateway")
-    section6 = _section(ROOT / "secrets.env.example", 6)
+    section6 = _section(ROOT / "config/secrets.env.example", 6)
     assert [n for n in MAIL_VARS if n not in platform or n in gateway] == []
     assert [n for n in MAIL_VARS if not re.search(rf"^#?\s*{n}=", section6, re.MULTILINE)] == []
 
@@ -57,7 +57,7 @@ ACCEPTANCE_NAMES = {"A2A_WEB_KEY", "AM_RAGFLOW_SERVICE_EMAIL", "AM_RAGFLOW_SERVI
 
 
 def test_acceptance_names_documented_and_secrets_generated():
-    example = (ROOT / "secrets.env.example").read_text()
+    example = (ROOT / "config/secrets.env.example").read_text()
     assert {n for n in ACCEPTANCE_NAMES if not re.search(rf"^#?\s*{n}=", example, re.MULTILINE)} == set()
     gen = (ROOT / "scripts/gen_secrets.sh").read_text()
     assert "AM_RAGFLOW_SERVICE_PASSWORD" in gen and "A2A_WEB_KEY" in gen
@@ -67,14 +67,14 @@ TENANCY_SECRETS = ("AM_RAGFLOW_TOKEN_KEYS", "AM_RAGFLOW_TENANT_SALT")
 
 
 def test_tenancy_secrets_are_templated_and_generated():
-    section2 = _section(ROOT / "secrets.env.example", 2)
+    section2 = _section(ROOT / "config/secrets.env.example", 2)
     gen = (ROOT / "scripts/gen_secrets.sh").read_text()
     assert [n for n in TENANCY_SECRETS if not re.search(rf"^{n}=$", section2, re.MULTILINE)] == []
     assert [n for n in TENANCY_SECRETS if f"_maybe_set {n} " not in gen] == []
 
 
 def test_provisioner_names_are_templated_in_section_3():
-    section3 = _section(ROOT / "secrets.env.example", 3)
+    section3 = _section(ROOT / "config/secrets.env.example", 3)
     assert re.search(r"^RAGFLOW_ADMIN_URL=http://127\.0\.0\.1:9381$", section3, re.MULTILINE)
     blank = ("RAGFLOW_PROVISIONER_EMAIL", "RAGFLOW_PROVISIONER_PASSWORD")
     assert [n for n in blank if not re.search(rf"^{n}=$", section3, re.MULTILINE)] == []

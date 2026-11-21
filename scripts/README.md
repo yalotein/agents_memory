@@ -4,8 +4,8 @@ Command-line helpers for running, checking and testing agents-memory. Run them f
 repository root. They are grouped below by who uses them: operators, users, demos and
 provider checks, test and release gates, and secrets.
 
-All settings and passwords live in one git-ignored file, `secrets.env`. See
-[SECRETS.md](../SECRETS.md).
+All settings and passwords live in one git-ignored file, `secrets.env`. See the
+[secrets guide](../docs/usage/secrets.md).
 
 ## Deploy and operate
 
@@ -51,6 +51,6 @@ The `test_*` files here are manual checks against live services, not pytest test
 
 | Path | What it does |
 | --- | --- |
-| [gen_secrets.sh](gen_secrets.sh) | Mints strong random values into the git-ignored root `secrets.env` (created from `secrets.env.example` if absent), filling only values that are still placeholders so re-runs never clobber real secrets. |
+| [gen_secrets.sh](gen_secrets.sh) | Mints strong random values into the git-ignored root `secrets.env` (created from `config/secrets.env.example` if absent), filling only values that are still placeholders so re-runs never clobber real secrets. |
 | [secrets.sh](secrets.sh) | Sourceable loader (`source scripts/secrets.sh`): exports every `KEY=VALUE` from `secrets.env` and renders the RAGFlow local config via `render_ragflow_conf.py`. |
 | [security/](security/) | The secret scanner, the startup secret check, and their test fixtures |

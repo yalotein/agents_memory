@@ -115,10 +115,10 @@ The `acl` block lets every fleet agent call every other one, and also lets `agen
 alpha. There is deliberately **no outbound `can_call` key**: nothing ever checked one, so it
 was removed as dead config.
 
-A **real (non-test) deployment** identity is configured in `.env.a2a` (template:
-`.env.a2a.example`): `A2A_AGENT_ID=ragflow_agent`,
+A **real (non-test) deployment** identity is set in `secrets.env` (template:
+`config/secrets.env.example`): `A2A_AGENT_ID=ragflow_agent`,
 `A2A_API_KEY=sk_a2a_ragflow_agent_CHANGEME` (a placeholder; the real value lives only in the
-git-ignored `.env.a2a`), and `A2A_CONFIG_PATH=/app/config/agents.yaml`.
+git-ignored `secrets.env`), and `A2A_CONFIG_PATH=/app/config/agents.yaml`.
 
 ## The demo skill list (`extensions/testing/a2a_skills_contract.py`)
 

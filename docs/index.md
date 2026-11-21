@@ -12,7 +12,7 @@ agents-memory is and gets a team set up.
 | I want to... | Read |
 |---|---|
 | Set up agents-memory for a team | [README: Get started](../README.md#get-started), then [Deployment](usage/platform-deployment.md) |
-| Understand each setting in `secrets.env` | [SECRETS.md](../SECRETS.md) |
+| Understand each setting in `secrets.env` | [Secrets guide](usage/secrets.md) |
 | Use workspaces, teams, datasets and annotations | [Workspaces and annotations](usage/workspaces-and-annotations.md) |
 | Give my AI agent memory, without shared documents | [Agent memory without RAGFlow](usage/agent-memory-only.md) |
 | Follow one real investigation with an AI assistant | [Analyst guide](RUNBOOK_ANALYST_DOGFOOD.md) |
@@ -20,7 +20,7 @@ agents-memory is and gets a team set up.
 | Find any other how-to guide | [Usage guides](usage/README.md) |
 | See what is finished and what is still partial | [Component status](architecture/component-status.md) |
 | Understand how the system is built | [Architecture](architecture/README.md) |
-| Change the code and run the tests | [CONTRIBUTING.md](../CONTRIBUTING.md) and [Testing and development](architecture/testing-and-development.md) |
+| Change the code and run the tests | [CONTRIBUTING.md](CONTRIBUTING.md) and [Testing and development](architecture/testing-and-development.md) |
 | Write or edit a doc | [Writing docs](practices/writing-docs.md) |
 | Pick up the work currently in progress | [Handoff](HANDOFF.md) |
 
@@ -45,8 +45,9 @@ file is dated and keeps the wording it had on that date.
 
 - [`HANDOFF.md`](HANDOFF.md): a plain-language brief on what the team is finishing now.
 - [`RUNBOOK_ANALYST_DOGFOOD.md`](RUNBOOK_ANALYST_DOGFOOD.md): the analyst guide above.
-- At the repository root: [`README.md`](../README.md) (and its Chinese twin
-  [`README_zh.md`](../README_zh.md)), [`SECRETS.md`](../SECRETS.md),
-  [`CONTRIBUTING.md`](../CONTRIBUTING.md), and the coding-agent rules in
+- [`README_zh.md`](README_zh.md): the Chinese twin of the root [`README.md`](../README.md).
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): how to set up, test and get a change merged.
+- [`usage/secrets.md`](usage/secrets.md): every setting in `secrets.env`.
+- At the repository root: [`README.md`](../README.md) and the coding-agent rules in
   [`CLAUDE.md`](../CLAUDE.md) and [`AGENTS.md`](../AGENTS.md). Those two files stay short
   and point back here.

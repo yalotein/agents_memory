@@ -15,7 +15,7 @@ While you work, the assistant records three kinds of memory in it:
 For the setup details behind each step, see
 [Agent memory without RAGFlow](usage/agent-memory-only.md). This guide never shows a real
 secret. Real values live only in the git-ignored `secrets.env`; see
-[SECRETS.md](../SECRETS.md).
+[secrets guide](usage/secrets.md).
 
 ## 1. Before you start (one time)
 

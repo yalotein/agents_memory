@@ -9,7 +9,7 @@
 [![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
 [![Engine: RAGFlow v0.27.2](https://img.shields.io/badge/Engine-RAGFlow%20v0.27.2-1a73e8)](https://github.com/infiniflow/ragflow)
 
-[中文说明](README_zh.md)
+[中文说明](docs/README_zh.md)
 
 </div>
 
@@ -86,7 +86,7 @@ python scripts/platform_deploy.py init    # adds the database passwords
 ```
 
 All settings and passwords live in one file, `secrets.env`, which git ignores. The
-commands never print the values. [SECRETS.md](SECRETS.md) explains each setting.
+commands never print the values. The [secrets guide](docs/usage/secrets.md) explains each setting.
 
 ### 2. Start RAGFlow
 
@@ -155,7 +155,7 @@ The [analyst guide](docs/RUNBOOK_ANALYST_DOGFOOD.md) shows a full working sessio
 | Upgrade from an earlier version | [Upgrading to 0.3](docs/usage/upgrading-to-0.3.md) |
 | See what is finished and what is still partial | [Component status](docs/architecture/component-status.md) |
 | Understand the design | [Architecture](docs/architecture/README.md) |
-| Develop, run the tests, or try the multi-agent demo | [Contributing](CONTRIBUTING.md) and [Testing and development](docs/architecture/testing-and-development.md) |
+| Develop, run the tests, or try the multi-agent demo | [Contributing](docs/CONTRIBUTING.md) and [Testing and development](docs/architecture/testing-and-development.md) |
 
 The full list of docs is in the [documentation index](docs/index.md).
 

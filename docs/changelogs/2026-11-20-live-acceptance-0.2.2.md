@@ -64,7 +64,7 @@ maps each old proof to its scenario.
 
 ## New `secrets.env` names
 
-Section 11 of [`secrets.env.example`](../../secrets.env.example): `A2A_WEB_KEY` (generated),
+Section 11 of [`secrets.env.example`](../../config/secrets.env.example): `A2A_WEB_KEY` (generated),
 `AM_RAGFLOW_SERVICE_EMAIL`, `AM_RAGFLOW_SERVICE_PASSWORD` (generated), `RAGFLOW_REDIS_HOST`,
 `RAGFLOW_REDIS_PORT`, `RAGFLOW_REDIS_DB`, `RAGFLOW_REDIS_PASSWORD`, `AM_ACCEPT_LLM_MODEL`.
 Platform: `AGENTS_MEMORY_AGENT_DEADLINE_S`.

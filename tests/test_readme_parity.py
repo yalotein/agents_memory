@@ -1,11 +1,11 @@
-"""README.md and README_zh.md keep the same heading structure and the same code blocks."""
+"""README.md and docs/README_zh.md keep the same heading structure and the same code blocks."""
 
 import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
-README_ZH = (ROOT / "README_zh.md").read_text(encoding="utf-8")
+README_ZH = (ROOT / "docs/README_zh.md").read_text(encoding="utf-8")
 
 
 def _headings(text: str) -> list[str]:

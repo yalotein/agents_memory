@@ -69,4 +69,4 @@ Resolved 2026-11-21 (rescue item R6), without a migration: the grants live in pr
   and `CREATE TABLE` / `ALTER TABLE` fail with `InsufficientPrivilege`); the memory gates with
   `AM_MAINT_PW` and `AGENTS_MEMORY_MAINT_DSN` set run the maintenance-job tests over `am_maint`.
 - Runbook: [`docs/usage/operations.md#row-level-security`](../usage/operations.md#row-level-security);
-  secrets: [`SECRETS.md`](../../SECRETS.md).
+  secrets: [`SECRETS.md`](../usage/secrets.md).

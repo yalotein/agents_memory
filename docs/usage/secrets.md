@@ -5,7 +5,7 @@ how to create that file, and how each part of the system reads it. Read it when 
 a new machine, add a model key, or rotate a credential.
 
 The full, annotated list of every setting is in
-[`secrets.env.example`](secrets.env.example). This page covers the settings most people
+[`config/secrets.env.example`](../../config/secrets.env.example). This page covers the settings most people
 actually change.
 
 ## One file: `secrets.env`
@@ -14,12 +14,12 @@ All secrets and per-machine settings live in one file, `secrets.env`, at the rep
 root. Git ignores it, so it never leaves your machine. Every script, Compose file and
 service reads its values from there, so you manage secrets in exactly one place.
 
-The tracked template [`secrets.env.example`](secrets.env.example) has the same lines with
+The tracked template [`config/secrets.env.example`](../../config/secrets.env.example) has the same lines with
 obviously fake placeholder values, plus a comment on each line. The comment says what the
 setting is, whether you need it, and where to get it.
 
 ```
-secrets.env.example   (tracked)   ->  ./scripts/gen_secrets.sh  ->  secrets.env   (git-ignored)
+config/secrets.env.example (tracked) -> ./scripts/gen_secrets.sh -> secrets.env   (git-ignored)
                                                                          |
           +-------------------------------+------------------------------+---------------------------+
           v                               v                              v                           v
@@ -35,9 +35,9 @@ From the repository root:
 ./scripts/gen_secrets.sh
 ```
 
-This copies `secrets.env.example` to `secrets.env` (if `secrets.env` does not exist yet) and
-fills every value that can be generated with a strong random value. It prints only the
-names of the variables it set, never the values. It needs `openssl`, and uses `python3` for
+This copies `config/secrets.env.example` to `secrets.env` at the repo root (if it does
+not exist yet) and fills every value that can be generated with a strong random value. It
+prints only the names of the variables it set, never the values. It needs `openssl`, and uses `python3` for
 the longer tokens when it is available.
 
 If you deploy the platform with Docker, also run:
@@ -48,7 +48,7 @@ python scripts/platform_deploy.py init
 
 This appends the platform's own database passwords (`AM_POSTGRES_PASSWORD`,
 `AM_APP_PASSWORD`, `AM_MIGRATE_PASSWORD`, `AM_MAINT_PASSWORD`) when they are missing. Leave
-those lines commented out in the template; see the note in `secrets.env.example`
+those lines commented out in the template; see the note in `config/secrets.env.example`
 section 2.
 
 Then open `secrets.env` and fill in the values only you can supply, such as model keys. The
@@ -140,7 +140,7 @@ the owner DSN and both role passwords from the environment). It creates the `am_
 when `AM_MAINT_PASSWORD` is set, and the platform Compose file builds the maintenance DSN
 from that same password. *Row-level security* is the Postgres feature that keeps
 each workspace's rows separate; the `am_maint` role bypasses it, so keep that DSN private.
-See [Row-level security](docs/usage/row-level-security.md).
+See [Row-level security](row-level-security.md).
 
 ### RAGFlow connection (team documents)
 
@@ -150,20 +150,20 @@ each workspace its own RAGFlow *tenant* (a private space inside RAGFlow).
 | Variable | What it is |
 |---|---|
 | `RAGFLOW_API_KEY` | API key of the RAGFlow service account. It starts with `ragflow-`. Keep it empty until you have a real key: any non-empty value is sent as a token. |
-| `RAGFLOW_PROVISIONER_EMAIL`, `RAGFLOW_PROVISIONER_PASSWORD` | The dedicated RAGFlow admin account that creates one tenant per workspace. Create it once; see [RAGFlow provisioner](docs/usage/ragflow-tenants.md#ragflow-provisioner). |
+| `RAGFLOW_PROVISIONER_EMAIL`, `RAGFLOW_PROVISIONER_PASSWORD` | The dedicated RAGFlow admin account that creates one tenant per workspace. Create it once; see [RAGFlow provisioner](ragflow-tenants.md#ragflow-provisioner). |
 | `RAGFLOW_BASE_URL`, `RAGFLOW_ADMIN_URL` | Where host runs reach RAGFlow (defaults `http://127.0.0.1:9380` and `http://127.0.0.1:9381`). Docker runs use `AM_PLATFORM_RAGFLOW_URL` and `AM_PLATFORM_RAGFLOW_ADMIN_URL` instead. |
 
 `AM_RAGFLOW_TOKEN_KEYS` and `AM_RAGFLOW_TENANT_SALT` are generated for you. Never change the
 salt once workspaces exist: a new salt maps every workspace to a different tenant. The
-[RAGFlow setup guide](docs/usage/platform-deployment.md#self-hosted-ragflow-in-docker)
+[RAGFlow setup guide](platform-deployment.md#self-hosted-ragflow-in-docker)
 explains where each RAGFlow value comes from.
 
 ### Models
 
 RAGFlow needs an embedding model to index documents, and a chat model to answer questions.
 The key guides explain how to get, check and rotate each key:
-[DashScope](docs/usage/keys/dashscope/README.md) and
-[OpenRouter](docs/usage/keys/openrouter/README.md).
+[DashScope](keys/dashscope/README.md) and
+[OpenRouter](keys/openrouter/README.md).
 
 | Variable | What it is |
 |---|---|
@@ -188,7 +188,7 @@ The key guides explain how to get, check and rotate each key:
 With `MAIL_BACKEND=none` (the default) no email is sent, and an operator prints one-time
 sign-in links instead. To send invites and password resets by email, set `MAIL_BACKEND`,
 `MAIL_FROM`, and either `RESEND_API_KEY` or the `SMTP_*` lines. See the
-[Resend key guide](docs/usage/keys/resend/README.md).
+[Resend key guide](keys/resend/README.md).
 
 ### Generated for you
 
@@ -206,8 +206,8 @@ sign-in links instead. To send invites and password resets by email, set `MAIL_B
 
 People's accounts, password hashes, `ams_` session tokens and `sk_am_` access keys live in
 the `agents_memory` database schema. There is no outside sign-in provider to configure.
-Operators create accounts with `am admin users create`; see
-[Accounts](docs/usage/accounts.md).
+Operators create accounts with `am admin users create --email <email>`; see
+[Accounts](accounts.md).
 
 Your personal access key is not a server setting either. Client scripts such as
 `scripts/chat_with_agent.py` read it from `AGENTS_MEMORY_API_KEY`; prefer exporting it per
@@ -216,15 +216,15 @@ shell session over storing it in `secrets.env`.
 ## Rotating a secret
 
 The step-by-step procedure is the
-[secrets rotation runbook](docs/usage/operations.md#secrets-rotation-runbook). The key
-guides under [`docs/usage/keys/`](docs/usage/keys/README.md) cover each provider key.
+[secrets rotation runbook](operations.md#secrets-rotation-runbook). The key
+guides under [`docs/usage/keys/`](keys/README.md) cover each provider key.
 
 ## Keeping secrets out of git
 
 - `secrets.env`, `secrets.*.env` and `secrets.env.bak` are git-ignored. Only
-  `secrets.env.example` is tracked. The rendered `ragflow/conf/local.service_conf.yaml` is
+  `config/secrets.env.example` is tracked. The rendered `ragflow/conf/local.service_conf.yaml` is
   git-ignored too.
-- Every value in `secrets.env.example` is an obviously fake placeholder. The secret scanner
+- Every value in `config/secrets.env.example` is an obviously fake placeholder. The secret scanner
   must pass on tracked files:
 
   ```bash
@@ -258,10 +258,4 @@ The owner recorded a waiver instead of rewriting history, and the repository sta
 If a self-hosted auth stack still uses the JWT secret from the old configuration in history,
 rotate that secret on that stack. Before the repository is shared more
 widely, decide again whether to scrub history. Details:
-[the git history issue](docs/issues/2026-09-04-git-history-secrets.md#resolution-2026-11-21).
-
-## The older `.env.a2a.example`
-
-The repository still contains `.env.a2a.example`, the old template for the A2A test fleet's
-keys. Nothing reads `.env.a2a` on its own any more; the fleet reads `secrets.env` through
-`--env-file`. Use `secrets.env` for all new work.
+[the git history issue](../issues/2026-09-04-git-history-secrets.md#resolution-2026-11-21).

@@ -155,7 +155,7 @@ tenant, and the tenant's datasets with it, when it ends.
 ## Notes
 
 - You mint `RAGFLOW_API_KEY` from the running RAGFlow as above. You may store it in the
-  git-ignored `secrets.env` (its `secrets.env.example` line is blank). Never commit it.
+  git-ignored `secrets.env` (its `config/secrets.env.example` line is blank). Never commit it.
 - `RagflowIndex` talks to RAGFlow's REST API with plain httpx. The repo venv has no
   `ragflow_sdk`.
 - To check the platform end to end (`search_documents` returning real `ragflow_corpus`

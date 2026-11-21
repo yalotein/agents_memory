@@ -6,10 +6,10 @@
 
 **为团队和团队的 AI 助手提供的共享知识库与记忆，可完全自托管。**
 
-[![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](LICENSE)
+[![License: MPL-2.0](https://img.shields.io/badge/License-MPL--2.0-blue.svg)](../LICENSE)
 [![Engine: RAGFlow v0.27.2](https://img.shields.io/badge/Engine-RAGFlow%20v0.27.2-1a73e8)](https://github.com/infiniflow/ragflow)
 
-[English](README.md)
+[English](../README.md)
 
 </div>
 
@@ -50,21 +50,21 @@ flowchart LR
   因此一个团队永远看不到另一个团队的文件。
 - **agents-memory API** 负责账号、团队、访问密钥和助手记忆，这些数据保存在 Postgres 中。
 
-更多内容见[架构概览](docs/architecture/overview.md)（英文）。
+更多内容见[架构概览](architecture/overview.md)（英文）。
 
 ## 快速开始
 
 下面的步骤用 Docker 在一台机器上为团队部署 agents-memory。如果你只想为自己的 AI 助手提供记忆，
-不需要共享文档，请参阅[不使用 RAGFlow 的助手记忆](docs/usage/agent-memory-only.md)（英文）。
+不需要共享文档，请参阅[不使用 RAGFlow 的助手记忆](usage/agent-memory-only.md)（英文）。
 
 **你需要：**
 
 - Docker，以及 2.20 或更新版本的 Docker Compose
 - Python 3.13
 - 一个嵌入模型的 API 密钥，RAGFlow 用它为文档建立索引。文档中的示例使用
-  [DashScope](docs/usage/keys/dashscope/README.md)。
+  [DashScope](usage/keys/dashscope/README.md)。
 - 一个对话模型的 API 密钥，RAGFlow 用它回答问题。文档中的示例使用
-  [OpenRouter](docs/usage/keys/openrouter/README.md)。
+  [OpenRouter](usage/keys/openrouter/README.md)。
 
 第一次启动需要一些时间，因为 Docker 要下载多个镜像。
 
@@ -78,7 +78,7 @@ python scripts/platform_deploy.py init    # 补充数据库密码
 ```
 
 所有配置和密码都保存在同一个文件 `secrets.env` 中，git 会忽略它。这些命令不会打印任何密码。
-每项配置的说明见 [SECRETS.md](SECRETS.md)。
+每项配置的说明见 [secrets.md](usage/secrets.md)。
 
 ### 2. 启动 RAGFlow
 
@@ -95,7 +95,7 @@ docker compose -f ragflow/docker/docker-compose.yml --profile cpu up -d
   这个账号只需用 RAGFlow 的管理工具创建一次。
 - **模型密钥**：嵌入模型密钥，以及对话模型密钥和模型名称。
 
-[RAGFlow 配置指南](docs/usage/platform-deployment.md#self-hosted-ragflow-in-docker)（英文）
+[RAGFlow 配置指南](usage/platform-deployment.md#self-hosted-ragflow-in-docker)（英文）
 说明了每一项的来源，也介绍了如何创建管理员账号，以及如何在没有邮件服务器的情况下创建服务密钥。
 
 ### 3. 启动 agents-memory 并创建第一个账号
@@ -129,32 +129,32 @@ claude mcp add --transport http agents-memory http://127.0.0.1:18080/am/v1/mcp/ 
 ```
 
 现在你的助手可以检索空间中的文档，并保存调查笔记。
-[分析师指南](docs/RUNBOOK_ANALYST_DOGFOOD.md)（英文）演示了一次完整的使用过程。
+[分析师指南](RUNBOOK_ANALYST_DOGFOOD.md)（英文）演示了一次完整的使用过程。
 
 ## 下一步看什么
 
 | 我想…… | 阅读 |
 | --- | --- |
-| 了解 Workbench：空间、团队、数据集、批注 | [空间与批注](docs/usage/workspaces-and-annotations.md) |
-| 邀请成员、重置密码、配置邮件 | [账号](docs/usage/accounts.md)和 [Resend 密钥指南](docs/usage/keys/resend/README.md) |
-| 为团队部署、放到私有网络后面、做备份 | [部署](docs/usage/platform-deployment.md) |
-| 日常运维：数据保留、升级、密钥轮换 | [运维](docs/usage/operations.md) |
-| 通过 MCP 或 `am` 命令行使用助手记忆 | [不使用 RAGFlow 的助手记忆](docs/usage/agent-memory-only.md)和[分析师指南](docs/RUNBOOK_ANALYST_DOGFOOD.md) |
-| 让助手上传和检索文档 | [助手的文档工具](docs/usage/corpus-file-ingest.md) |
-| 从旧版本升级 | [升级到 0.3](docs/usage/upgrading-to-0.3.md) |
-| 查看哪些功能已完成、哪些还不完整 | [组件状态](docs/architecture/component-status.md) |
-| 了解设计 | [架构](docs/architecture/README.md) |
-| 参与开发、运行测试，或试用多助手演示 | [贡献指南](CONTRIBUTING.md)和[测试与开发](docs/architecture/testing-and-development.md) |
+| 了解 Workbench：空间、团队、数据集、批注 | [空间与批注](usage/workspaces-and-annotations.md) |
+| 邀请成员、重置密码、配置邮件 | [账号](usage/accounts.md)和 [Resend 密钥指南](usage/keys/resend/README.md) |
+| 为团队部署、放到私有网络后面、做备份 | [部署](usage/platform-deployment.md) |
+| 日常运维：数据保留、升级、密钥轮换 | [运维](usage/operations.md) |
+| 通过 MCP 或 `am` 命令行使用助手记忆 | [不使用 RAGFlow 的助手记忆](usage/agent-memory-only.md)和[分析师指南](RUNBOOK_ANALYST_DOGFOOD.md) |
+| 让助手上传和检索文档 | [助手的文档工具](usage/corpus-file-ingest.md) |
+| 从旧版本升级 | [升级到 0.3](usage/upgrading-to-0.3.md) |
+| 查看哪些功能已完成、哪些还不完整 | [组件状态](architecture/component-status.md) |
+| 了解设计 | [架构](architecture/README.md) |
+| 参与开发、运行测试，或试用多助手演示 | [贡献指南](CONTRIBUTING.md)和[测试与开发](architecture/testing-and-development.md) |
 
-完整的文档列表见[文档索引](docs/index.md)。除本页外，文档均为英文。
+完整的文档列表见[文档索引](index.md)。除本页外，文档均为英文。
 
 ## 项目状态
 
 当前版本是 agents-memory 0.3.1。团队空间、文档共享、批注和助手记忆已可端到端使用，
 并由一套真实环境验收测试覆盖。部分功能仍不完整，例如可选的内置助手。
-[组件状态页](docs/architecture/component-status.md)列出了哪些已完成、哪些尚未完成。
+[组件状态页](architecture/component-status.md)列出了哪些已完成、哪些尚未完成。
 
 ## 许可证
 
-agents-memory 采用 [MPL-2.0](LICENSE) 许可证。内置的 RAGFlow 引擎保留其原有许可证，
-见 [NOTICE](NOTICE)。
+agents-memory 采用 [MPL-2.0](../LICENSE) 许可证。内置的 RAGFlow 引擎保留其原有许可证，
+见 [NOTICE](../NOTICE)。

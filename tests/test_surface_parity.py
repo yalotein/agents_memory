@@ -118,7 +118,7 @@ def test_every_verb_has_a_cli_command_with_matching_flags():
 
 
 def test_docs_am_lines_parse():
-    for path, line in _am_lines(ROOT / "docs/usage", ROOT / "README.md", ROOT / "README_zh.md"):
+    for path, line in _am_lines(ROOT / "docs/usage", ROOT / "README.md", ROOT / "docs/README_zh.md"):
         try:
             build_parser().parse_args(shlex.split(line)[1:])   # raises SystemExit on drift
         except SystemExit as exc:

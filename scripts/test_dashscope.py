@@ -44,7 +44,7 @@ def main() -> int:
     ragflow = root / "ragflow"
     secrets = root / "secrets.env"
     if not secrets.is_file():
-        print("MISSING secrets.env. Copy secrets.env.example and fill the DashScope lines.")
+        print("MISSING secrets.env. Run ./scripts/gen_secrets.sh (it copies config/secrets.env.example) and fill the DashScope lines.")
         return 1
     _load_secrets(secrets)
     sys.path.insert(0, str(ragflow))

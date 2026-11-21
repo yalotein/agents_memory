@@ -7,7 +7,7 @@ commands. Plain, natural language serves both. This page says how to write that 
 ## The root README is an onboarding page
 
 The root [`README.md`](../../README.md) (and its Chinese twin
-[`README_zh.md`](../../README_zh.md)) is for people who want to use agents-memory. It
+[`README_zh.md`](../README_zh.md)) is for people who want to use agents-memory. It
 should get them from "what is this?" to a working setup quickly, then send them to the
 right doc for anything deeper. In order, it covers:
 
@@ -42,12 +42,13 @@ release history belong in [`docs/`](../index.md), not in the README. Link to the
 
 ## What this applies to
 
-The rules apply to every reader-facing doc: the root READMEs, folder `README.md` files,
-[`docs/usage/`](../usage/README.md), [`docs/architecture/`](../architecture/README.md),
-[`SECRETS.md`](../../SECRETS.md) and [`CONTRIBUTING.md`](../../CONTRIBUTING.md). They also
+The rules apply to every reader-facing doc: the root README and its Chinese twin, folder
+`README.md` files, [`docs/usage/`](../usage/README.md) (including the
+[secrets guide](../usage/secrets.md)), [`docs/architecture/`](../architecture/README.md)
+and [`docs/CONTRIBUTING.md`](../CONTRIBUTING.md). They also
 apply to everything written from now on. Dated records (changelogs, reviews, plans,
 issues and learning notes) keep the wording they had on their date. New entries follow
 these rules.
 
-Docs prose under `docs/` stays in English. `README_zh.md` is the only Chinese page, and it
+Docs prose under `docs/` stays in English. `docs/README_zh.md` is the only Chinese page, and it
 mirrors the structure of `README.md`.

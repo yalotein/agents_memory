@@ -17,8 +17,9 @@ keep the two in sync.
   of silently expanding it.
 - **Docs are for people and agents alike:** plain, natural language; the root README is a user onboarding page. See
   [`docs/practices/writing-docs.md`](docs/practices/writing-docs.md).
-- **Docs prose is English-only** across [`docs/`](docs/index.md); summarize non-English
-  sources in English (exact quotes excepted).
+- **Docs prose is English-only** across [`docs/`](docs/index.md) (the one exception is the
+  Chinese README, `docs/README_zh.md`); summarize non-English sources in English (exact
+  quotes excepted).
 - **Links and indexes:** citations are clickable links to real targets; update the nearest
   index for every changed docs aspect.
 - **Roles:** the technical lead defines milestone outcomes and acceptance evidence; the
@@ -83,7 +84,7 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
    changes update [`docs/usage/`](docs/usage/README.md).
 3. **No secrets** in plans, docs, or commits. All secrets live in one git-ignored file,
    `secrets.env` (root) — bootstrap with `./scripts/gen_secrets.sh`, load with
-   `source scripts/secrets.sh`. See [`SECRETS.md`](SECRETS.md). Never commit or quote
+   `source scripts/secrets.sh`. See [`docs/usage/secrets.md`](docs/usage/secrets.md). Never commit or quote
    `secrets.env`, `*.pem`, or any captured token; if a transcript/doc must reference one,
    redact to a placeholder.
 4. **Records at milestones.** Meaningful changes get a dated entry in

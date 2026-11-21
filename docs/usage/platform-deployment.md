@@ -143,7 +143,7 @@ the `agents_memory` schema, so sign-in needs no extra service or setting.
 
 Emailed links (invites, resets, sign-in links) need the mail settings in
 [accounts.md](accounts.md). The Compose file passes them to the `platform` service only.
-Every variable the Compose files read is listed in `secrets.env.example`: section 6 for
+Every variable the Compose files read is listed in `config/secrets.env.example`: section 6 for
 mail, section 2 for the platform deployment.
 
 ### Run a second, isolated deployment

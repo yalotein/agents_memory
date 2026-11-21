@@ -11,7 +11,7 @@ When a command, install step or workflow changes, update its page here in the sa
 |---|---|
 | Set up agents-memory for a team: deploy it, create the first account, open the Workbench | [platform-deployment.md](platform-deployment.md) |
 | Get, store, check and rotate model and mail keys (DashScope, OpenRouter, Resend) | [keys/](keys/README.md) |
-| Understand each setting in `secrets.env` | [SECRETS.md](../../SECRETS.md) |
+| Understand each setting in `secrets.env` | [Secrets guide](secrets.md) |
 | Create accounts, invite people, reset passwords, disable an account | [accounts.md](accounts.md) |
 | Use workspaces, teams, datasets and annotations in the browser, including RAGFlow's own pages | [workspaces-and-annotations.md](workspaces-and-annotations.md) |
 | Read the short first-use guide that the Workbench shows | [guide.html](../../extensions/memory/web/guide.html) |

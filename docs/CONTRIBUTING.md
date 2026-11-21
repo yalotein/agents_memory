@@ -3,19 +3,19 @@
 Thanks for contributing. This page covers what you need to get a change merged: setting up
 a development machine, running the local gate before you push, and the conventions the
 project follows. For how the system is built, read
-[`docs/architecture/`](docs/architecture/README.md). The rules for coding agents are in
-[`CLAUDE.md`](CLAUDE.md) and [`AGENTS.md`](AGENTS.md).
+[`docs/architecture/`](architecture/README.md). The rules for coding agents are in
+[`CLAUDE.md`](../CLAUDE.md) and [`AGENTS.md`](../AGENTS.md).
 
 ## Language policy
 
 - Code identifiers, file names and commit messages are in English.
-- Docs under [`docs/`](docs/index.md) are in English. [`README_zh.md`](README_zh.md) is the
-  only Chinese page; it mirrors [`README.md`](README.md).
+- Docs under [`docs/`](index.md) are in English. [`README_zh.md`](README_zh.md) is the
+  only Chinese page; it mirrors [`README.md`](../README.md).
 - Code comments and docstrings may be in English or Chinese. Keep each file consistent, and
   translate it when someone asks.
 
 How to write a doc that both people and coding agents can follow is described in
-[Writing docs](docs/practices/writing-docs.md).
+[Writing docs](practices/writing-docs.md).
 
 ## Development setup
 
@@ -72,7 +72,7 @@ What you need on the machine:
 - Docker with the Compose plugin 2.24.1 or newer for the image step (`--fast` skips it).
 
 The full step list, options and exit codes are in
-[Testing and development: Local gate](docs/architecture/testing-and-development.md#local-gate).
+[Testing and development: Local gate](architecture/testing-and-development.md#local-gate).
 
 ### What the gate runs
 
@@ -112,25 +112,25 @@ coverage, and finally removes the container.
 A release tag needs the summary block of a full `bash scripts/gate_local.sh` run pasted
 into its changelog: mode full, `dirty=no`, result `PASS`, and the commit equal to the
 tagged commit. Since 0.2.2, a release also needs two passing runs of the
-[acceptance suite](docs/usage/acceptance.md). A changelog that says no tests were run
+[acceptance suite](usage/acceptance.md). A changelog that says no tests were run
 blocks the release. The checklist for each release is the
-[release gate record](docs/plans/2026-11-17-github-refresh.md#release-gate-record).
+[release gate record](plans/2026-11-17-github-refresh.md#release-gate-record).
 
 ## Conventions
 
 - **Plans and reviews.** Plans go in `docs/plans/` and reviews in `docs/review/`; see
-  [`docs/plans/README.md`](docs/plans/README.md).
+  [`docs/plans/README.md`](plans/README.md).
 - **Keep the docs true.** A change that alters the architecture also updates
-  [`docs/architecture/component-status.md`](docs/architecture/component-status.md) in the
+  [`docs/architecture/component-status.md`](architecture/component-status.md) in the
   same change.
 - **No secrets** in code, docs or commits. Committed `.env.*` values are insecure demo
-  values. See [SECRETS.md](SECRETS.md).
+  values. See the [secrets guide](usage/secrets.md).
 - **Vendored code.** `ragflow/` is a copy of upstream RAGFlow. Change it as little as
-  possible, document every local change, and keep its attribution in [`NOTICE`](NOTICE).
+  possible, document every local change, and keep its attribution in [`NOTICE`](../NOTICE).
 - **Media lives in GitHub Releases.** Demo videos, screenshots and recordings are attached
   to a release (for example `demo-2026-11-17`) and linked by URL. Only README and caption
   files are tracked. `.gitignore` blocks video files under `docs/` and images under
   `docs/assets/`. Older media is still in git history; the repository stays private and does
   not use Git LFS. If the history is ever scrubbed for sharing, handle that media in the
   same pass as the secrets in history; see
-  [the git history issue](docs/issues/2026-09-04-git-history-secrets.md).
+  [the git history issue](issues/2026-09-04-git-history-secrets.md).

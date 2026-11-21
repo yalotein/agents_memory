@@ -136,7 +136,7 @@ SENTINELS: tuple[Sentinel, ...] = (
         "a2a.api_key.sk_a2a_pattern",
         r"sk_a2a_[A-Za-z0-9_]+",
         regex=True,
-        note="committed A2A agent API keys (.env.a2a / compose / test config)",
+        note="committed A2A agent API keys (compose / test config)",
     ),
     # --- Hosted Supabase project identifiers + keys in scripts/ -----------
     Sentinel(

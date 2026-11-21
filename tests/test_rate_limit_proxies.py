@@ -12,7 +12,7 @@ def _request(xff: str, peer: str) -> Request:
 
 
 def test_default_trusts_the_loopback_gateway_only(monkeypatch):
-    monkeypatch.setenv("AGENT_TRUSTED_PROXIES", "")  # the secrets.env.example blank line
+    monkeypatch.setenv("AGENT_TRUSTED_PROXIES", "")  # the config/secrets.env.example blank line
     assert rl.client_ip(_request("203.0.113.7", "127.0.0.1")) == "203.0.113.7"
     assert rl.client_ip(_request("203.0.113.8", "::1")) == "203.0.113.8"
     # A spoofed header from an untrusted peer is ignored.

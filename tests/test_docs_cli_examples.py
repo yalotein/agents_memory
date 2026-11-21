@@ -15,7 +15,7 @@ ROOT = Path(__file__).parents[1]
 DOCS = sorted(
     # Dated runbooks and upgrade notes are migration records: they name the old spellings.
     [p for p in (ROOT / "docs/usage").glob("*.md") if not p.name.startswith(("20", "upgrading-to-"))]
-    + [ROOT / "README.md", ROOT / "README_zh.md", ROOT / "docs/architecture/component-status.md",
+    + [ROOT / "README.md", ROOT / "docs/README_zh.md", ROOT / "docs/architecture/component-status.md",
        ROOT / "docs/architecture/tool-surface-parity.md"]
 )
 CANONICAL = {tuple(v.cli_path.split()) for v in (*VERBS, *EXTRA_VERBS) if v.cli_path}
@@ -30,6 +30,8 @@ NOT_TOOLS = frozenset({
     # Python functions
     "delete_corpus_document", "get_demo_a2a_skills", "get_tenant_default_model_by_type",
     "list_corpus_documents", "list_keys", "record_memory",
+    # Postgres settings
+    "search_path",
 })
 
 _VALUE_FLAGS = {"--profile", "--workspace", "--lang", "--as"}

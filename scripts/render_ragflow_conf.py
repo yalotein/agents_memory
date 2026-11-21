@@ -2,7 +2,7 @@
 """Render ragflow/conf/local.service_conf.yaml from environment secrets.
 
 Sourced indirectly by scripts/secrets.sh (after it exports secrets.env). This is
-the RAGFlow render step of the single-secret-file model (see SECRETS.md).
+the RAGFlow render step of the single-secret-file model (see docs/usage/secrets.md).
 
 WHY THIS EXISTS / THE SHALLOW-MERGE GOTCHA
 ------------------------------------------

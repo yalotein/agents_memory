@@ -10,7 +10,7 @@ from scripts.platform_deploy import build_parser
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture(params=["README.md", "README_zh.md"])
+@pytest.fixture(params=["README.md", "docs/README_zh.md"])
 def readme(request):
     return (ROOT / request.param).read_text(encoding="utf-8")
 

@@ -16,7 +16,7 @@ set -a; . secrets.env; set +a
 This exports every value in `secrets.env` to the commands you run next. `source
 scripts/secrets.sh` does the same and also fills in a few defaults, such as
 `RAGFLOW_BASE_URL`; either works for the commands on these pages. See
-[`SECRETS.md`](../../SECRETS.md) for what each value is.
+[secrets guide](secrets.md) for what each value is.
 
 ## Jobs to schedule
 

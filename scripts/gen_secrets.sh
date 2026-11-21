@@ -4,7 +4,7 @@
 #
 #     ./scripts/gen_secrets.sh
 #
-# - Creates <repo-root>/secrets.env from secrets.env.example if it doesn't exist.
+# - Creates <repo-root>/secrets.env from config/secrets.env.example if it doesn't exist.
 # - Backs up any existing secrets.env to secrets.env.bak first.
 # - Fills every AUTO-GENERATABLE secret IN PLACE with a fresh strong random,
 #   ONLY where the current value is still a CHANGEME/placeholder (so re-running
@@ -24,7 +24,7 @@ if [ -z "${ROOT}" ]; then
     ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fi
 
-EXAMPLE="${ROOT}/secrets.env.example"
+EXAMPLE="${ROOT}/config/secrets.env.example"
 # SECRETS_ENV overrides the file path (tests point it at a scratch copy).
 TARGET="${SECRETS_ENV:-${ROOT}/secrets.env}"
 
@@ -43,7 +43,7 @@ else
         exit 1
     fi
     cp -f "${EXAMPLE}" "${TARGET}"
-    echo "Created secrets.env from secrets.env.example"
+    echo "Created secrets.env from config/secrets.env.example"
 fi
 
 # --- helpers -----------------------------------------------------------------

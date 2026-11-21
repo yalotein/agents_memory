@@ -5,7 +5,7 @@ key. These guides show how to get each key, store it safely, check that it works
 rotate it. Every method here has been tried end to end.
 
 All keys live in one file, `secrets.env`, which git ignores. The annotated template
-[`secrets.env.example`](../../../secrets.env.example) says which key each feature needs.
+[`config/secrets.env.example`](../../../config/secrets.env.example) says which key each feature needs.
 
 | Provider | What it is used for | Guide |
 | --- | --- | --- |

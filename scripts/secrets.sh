@@ -44,7 +44,7 @@ _secrets_file="${SECRETS_ENV:-${_secrets_root}/secrets.env}"
 if [ ! -f "${_secrets_file}" ]; then
     echo "ERROR: ${_secrets_file} not found." >&2
     echo "       Create it from the tracked template, then re-source this script:" >&2
-    echo "         cp secrets.env.example secrets.env && ./scripts/gen_secrets.sh" >&2
+    echo "         ./scripts/gen_secrets.sh   # copies config/secrets.env.example" >&2
     echo "         source scripts/secrets.sh" >&2
     unset _secrets_self _secrets_dir
     return 1 2>/dev/null || exit 1

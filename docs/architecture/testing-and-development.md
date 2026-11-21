@@ -3,7 +3,7 @@
 This page explains how to set up a development checkout, run the tests and the release
 gate, and bring up the platform's test paths: the agent with its memory, and the
 three-agent A2A demo. Read it before you change code or cut a release.
-[CONTRIBUTING](../../CONTRIBUTING.md) has the short checklist; this page has the detail.
+[CONTRIBUTING](../CONTRIBUTING.md) has the short checklist; this page has the detail.
 
 Some older plan docs (2024-12-20) use another developer's machine paths and port 8008.
 Ignore those: derive paths from the repo root, and use port **8009** for the agent.
@@ -24,7 +24,7 @@ passed!`. `pytest` runs the test roots below; without a test database, the DB-ba
 are reported as skipped.
 
 The full list of checks to run before you push is in
-[CONTRIBUTING "Before you push"](../../CONTRIBUTING.md#before-you-push).
+[CONTRIBUTING "Before you push"](../CONTRIBUTING.md#before-you-push).
 
 ## Test roots
 
@@ -129,9 +129,9 @@ logs: <log directory>
 ```
 
 Release evidence needs `mode: full`, `dirty=no`, `result: PASS`, and `commit` equal to the
-tagged sha ([CONTRIBUTING "Releases"](../../CONTRIBUTING.md#releases)). The manual
+tagged sha ([CONTRIBUTING "Releases"](../CONTRIBUTING.md#releases)). The manual
 equivalent of the steps is in
-[CONTRIBUTING "What the gate runs"](../../CONTRIBUTING.md#what-the-gate-runs).
+[CONTRIBUTING "What the gate runs"](../CONTRIBUTING.md#what-the-gate-runs).
 
 ## Release oracle: the live acceptance suite
 
@@ -178,7 +178,7 @@ file.
 `deploy/docker-compose.test.yml` takes its values from your shell, so run it after
 `source scripts/secrets.sh`, or pass `--env-file secrets.env`. Run other compose stacks the
 same way: `docker compose --env-file secrets.env ...`. Full model:
-[`../../SECRETS.md`](../../SECRETS.md).
+[secrets guide](../usage/secrets.md).
 
 There are **two separate test paths** below. They do not depend on each other; pick the one
 your task needs.

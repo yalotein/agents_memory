@@ -68,7 +68,7 @@ services:
       # it contains server-side peer credentials and is never returned to UI.
       A2A_WEB_PEERS_JSON: ${AM_A2A_WEB_PEERS_JSON:-}
       A2A_WEB_CALLER_ID: ${AM_A2A_WEB_CALLER_ID:-agent_web}
-      # Mail for invites, password reset and magic links (secrets.env.example section 6).
+      # Mail for invites, password reset and magic links (config/secrets.env.example section 6).
       MAIL_BACKEND: ${MAIL_BACKEND:-none}
       MAIL_FROM: ${MAIL_FROM:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
