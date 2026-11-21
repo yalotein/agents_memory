@@ -57,6 +57,8 @@ dev = [
     # in scripts/gate_local.sh).
     "pytest-cov",
     "pyyaml",
+    # scripts/acceptance/ragflow_bootstrap.py sets RAGFlow's sign-up proof key in Redis.
+    "redis",
 ]
 
 [tool.setuptools.packages.find]
