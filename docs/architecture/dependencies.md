@@ -1,130 +1,115 @@
-# Dependency Audit
+# Dependencies and dependency audits
 
-Status: report-only. This page records a `pip-audit` run, the `anthropic` SDK pin and a bump
-recommendation, and the policy that keeps vendored pins frozen for now. **No `pyproject.toml` or
-vendored pin was edited to produce this page** — see the freeze note at the bottom.
+This page explains where the third-party Python dependencies are pinned, how to check them
+for known vulnerabilities, and what the last recorded audit found. Read it before you bump a
+package or run a security audit.
 
-Owner task: `imp-bump-anthropic-pipaudit` (roadmap Phase P5). Last run: 2026-06-21.
+## Where dependencies are pinned
 
-For the original prose findings (single-mirror index, stale RAGFlow pins, Apache-2.0 attribution)
-see the production-readiness review at
-[`docs/review/2026-06-17-production-readiness/dependencies.md`](../review/2026-06-17-production-readiness/dependencies.md).
-This page adds the concrete `pip-audit` evidence and refreshes the `anthropic` recommendation.
+There are two separate sets of Python dependencies:
 
----
+- **agents-memory's own code** (`extensions/`) declares its dependencies in the root
+  `pyproject.toml`. They are listed in
+  [Tooling and runtimes](repository-layout.md#tooling-and-runtimes).
+- **The vendored RAGFlow engine** (`ragflow/`) declares its own in `ragflow/pyproject.toml`
+  and locks them in `ragflow/uv.lock`. It is upstream RAGFlow v0.27.2 and needs Python
+  `>=3.13,<3.14`.
 
-## 1. pip-audit
+Vendored pins follow upstream. Change them only as part of an upstream sync, or as a small
+local change recorded in `ragflow/UPSTREAM.md`.
 
-`pip-audit` was installed best-effort (`python -m pip install pip-audit` — succeeded,
-`pip-audit 2.10.1`) and run as `python -m pip_audit`.
+Two facts about the vendored pins are worth knowing today:
 
-### IMPORTANT caveat — wrong interpreter
+- **The `anthropic` SDK** is pinned exactly: `anthropic==0.76.0` (`ragflow/pyproject.toml`,
+  line 17; the same version is in `ragflow/uv.lock`). The exact `==` pin blocks patch updates
+  until the next upstream sync.
+- **The package index** for RAGFlow is the Aliyun mirror
+  (`https://mirrors.aliyun.com/pypi/simple`). PyPI is marked `explicit` and is used only for
+  `trio`. So a mirror outage still blocks a RAGFlow dependency install. The
+  [2026-06-17 production-readiness review](../review/2026-06-17-production-readiness/dependencies.md)
+  first raised this single-mirror risk, together with stale RAGFlow pins and Apache-2.0
+  attribution.
 
-The audit ran against the **base Anaconda interpreter** (`$CONDA_PREFIX/bin/python`,
-Python 3.13.9), **not** the project's `ragflow` conda env (Python 3.11). That env is **not present on
-this machine** (`conda env list` shows no `ragflow`), and the project's own dependencies are not
-installed in the base env — notably `anthropic` is **not importable** here
-(`ModuleNotFoundError: No module named 'anthropic'`). So:
+## How to run an audit
 
-- The findings below are dominated by **Anaconda base-image packages** (`conda-build`,
-  `jupyter-server`, `scrapy`, `jupyterlab`, `nbconvert`, `bokeh`, `streamlit`, …) that are **not
-  part of `agents_memory`'s deployed dependency surface**. They reflect the dev machine's base
-  interpreter, not the RAGFlow runtime.
-- A few hits **do** overlap the project's declared deps (e.g. `cryptography`, `urllib3`, `requests`,
-  `protobuf`, `pillow`, `werkzeug`, `flask`, `pydantic-settings`, `gitpython`, `python-dotenv`,
-  `aiohttp`), but the **versions audited are the base-env versions, not the pinned RAGFlow
-  versions** — so the specific CVE-to-fix-version mapping below is **not authoritative for the
-  shipped stack**.
+Run the audit inside the environment you actually ship, with its dependencies installed. An
+audit of another interpreter only lists that interpreter's packages.
 
-**To get an authoritative result, re-run inside the real runtime**, once it exists locally:
+1. Activate a Python 3.13 environment with RAGFlow's dependencies installed, so that
+   `anthropic` and the rest of the RAGFlow stack can be imported.
+2. Install and run `pip-audit`:
 
-```bash
-# in the project's Python 3.11 env (conda env 'ragflow' per the docs), with deps installed:
-python -m pip install pip-audit
-python -m pip_audit                      # audit installed env
-# or, audit the resolved lock without installing:
-python -m pip_audit -r ragflow/uv.lock   # if/when a requirements-style export is available
-```
+   ```bash
+   python -m pip install pip-audit
+   python -m pip_audit                      # audit the installed environment
+   ```
 
-### What this run returned (base env, indicative only)
+   `pip-audit` exits non-zero when it finds an advisory and prints each affected package
+   with its advisory IDs and the first fixed version.
 
-`pip-audit` exited non-zero (vulnerabilities found). Summary of the run:
+3. To audit the lock file without installing, `pip-audit` needs a requirements-style file.
+   Once you have exported one from `ragflow/uv.lock`, pass it with `-r`:
 
-- **~57 packages** reported at least one advisory; **~131 distinct advisory IDs** (CVE / PYSEC /
-  GHSA) across them.
-- Highest-count packages (advisories each): `aiohttp` (29), `pyjwt` (12), `nltk` (10), `tornado`
-  (8), `jupyter-server` (8), `pillow` (7), `cryptography` (6), `mistune` (5), `jupyterlab` (5),
-  `urllib3` (4), `ujson` (4), `pip` (4), `gitpython` (4).
-- Representative fixable examples (version `→` first fix version reported):
+   ```bash
+   python -m pip_audit -r ragflow/uv.lock   # only works with a requirements-style export
+   ```
+
+4. Check the latest `anthropic` release (`python -m pip index versions anthropic`) and
+   whether RAGFlow's Anthropic chat path still works with it.
+5. Apply the bumps you need, then re-run the audit and the tests.
+
+## Last recorded audit (2026-06-21)
+
+This is a dated record. It ran before the 2026-09-26 upstream sync to RAGFlow v0.27.2, which
+replaced the vendored pins, so its version numbers are history, not the current state.
+
+**What ran.** `pip-audit 2.10.1`, installed with `python -m pip install pip-audit` and run as
+`python -m pip_audit`.
+
+**Why the result is only indicative.** The audit ran against the base Anaconda interpreter
+(`$CONDA_PREFIX/bin/python`, Python 3.13.9), not the project's runtime. At the time the
+project's conda `ragflow` environment (Python 3.11) did not exist on that machine, and
+`anthropic` was not importable (`ModuleNotFoundError: No module named 'anthropic'`). So:
+
+- Most findings were for Anaconda base packages (`conda-build`, `jupyter-server`, `scrapy`,
+  `jupyterlab`, `nbconvert`, `bokeh`, `streamlit`, …) that are not part of what agents-memory
+  deploys.
+- Some packages do overlap the project's dependencies (`cryptography`, `urllib3`, `requests`,
+  `protobuf`, `pillow`, `werkzeug`, `flask`, `pydantic-settings`, `gitpython`,
+  `python-dotenv`, `aiohttp`), but the audited versions were the base environment's, not the
+  pinned RAGFlow versions.
+
+**What it returned.**
+
+- About 57 packages had at least one advisory, with about 131 distinct advisory IDs (CVE,
+  PYSEC or GHSA).
+- The packages with the most advisories: `aiohttp` (29), `pyjwt` (12), `nltk` (10),
+  `tornado` (8), `jupyter-server` (8), `pillow` (7), `cryptography` (6), `mistune` (5),
+  `jupyterlab` (5), `urllib3` (4), `ujson` (4), `pip` (4), `gitpython` (4).
+- Examples with a fix (installed version → first fixed version):
   - `cryptography 46.0.3` → `46.0.5` (CVE-2026-26007) / `46.0.6`–`48.0.1` (others)
   - `urllib3 2.5.0` → `2.6.0` (CVE-2025-66418, CVE-2025-66471), `2.7.0` (PYSEC-2026-141)
   - `requests 2.32.5` → `2.33.0` (CVE-2026-25645)
   - `werkzeug 3.1.3` → `3.1.4`–`3.1.6` (CVE-2025-66221, CVE-2026-21860, CVE-2026-27199)
   - `flask 3.1.2` → `3.1.3` (CVE-2026-27205)
-  - `pillow 9.x`/`10.x` band → multiple (7 advisories)
+  - `pillow 9.x`/`10.x` → several fixes (7 advisories)
   - `aiohttp 3.13.2` → `3.13.3`/`3.13.4`/`3.14.x` (many)
   - `protobuf` → 2 advisories; `gitpython 3.1.45` → `3.1.47`
-- **Skipped (not on PyPI, could not be audited):** the local editable package itself
-  (`agents-memory 0.1.0`) plus Anaconda-only packages (`conda`, `conda-build`, `libmambapy`,
-  `menuinst`, `anaconda-*`, …). The editable package being skipped is expected.
+- Skipped because they are not on PyPI: the local editable package (`agents-memory 0.1.0` at
+  the time), which is expected, and Anaconda-only packages (`conda`, `conda-build`,
+  `libmambapy`, `menuinst`, `anaconda-*`, …).
 
-> Treat the table above as **dev-machine hygiene signal**, not a release gate for the RAGFlow
-> runtime. The numbers will change once the audit runs inside the Python 3.11 `ragflow` env against
-> the actual pinned versions in `ragflow/pyproject.toml` / `ragflow/uv.lock`.
+**The `anthropic` finding at the time.** RAGFlow v0.21.1 pinned `anthropic==0.34.1` (August
+2024), while PyPI's latest was `0.111.0`. The audit recommended moving to a current release,
+or a compatible range such as `anthropic>=0.111,<0.112`, and re-testing RAGFlow's Anthropic
+chat path, because the SDK changed client construction, message and tool-use shapes, and
+streaming events between 0.34 and the 0.1xx line. The v0.27.2 sync later moved the pin to
+`anthropic==0.76.0`.
 
----
-
-## 2. `anthropic` SDK pin
-
-| Item | Value |
-|---|---|
-| Pinned in | `ragflow/pyproject.toml:15` (vendored RAGFlow v0.21.1) — confirmed in `ragflow/uv.lock` |
-| Current pin | `anthropic==0.34.1` (hard `==`, released Aug 2024 — ~2 years old) |
-| Installed in this env | not installed (`anthropic` not importable here) |
-| Latest on PyPI (2026-06-21) | `0.111.0` (`python -m pip index versions anthropic`) |
-
-The pin predates current Claude model IDs and ~2 years of tool-use / streaming / bug-fix releases.
-The hard `==` also blocks patch-level pickups.
-
-### Recommendation (do NOT apply yet — see freeze note)
-
-- **Bump `anthropic` to a current release** — `0.111.0` is the latest, or pin to a recent known-good
-  minor and **relax to a compatible range** (e.g. `anthropic>=0.111,<0.112` or a tested floor) so
-  patches flow without surprise majors.
-- **Re-test RAGFlow's Anthropic chat path** after bumping — the SDK had breaking surface changes
-  between 0.34 and the 0.1xx line (client construction, message/tool-use shapes, streaming events).
-  This is a behavioral change, not a drop-in.
-- Because `anthropic` is a **vendored RAGFlow pin**, the edit belongs to the upstream tree and is
-  **deferred** under the freeze rule below, not made in this task.
-
----
-
-## 3. Freeze note — why no pin was edited
-
-This task is **report-only by design**. Per the roadmap's hard dependency rules
-([`docs/plans/2026-06-17-fix-and-improve-roadmap.md`](../plans/2026-06-17-fix-and-improve-roadmap.md),
-rule #8):
-
-> **Frozen dependency installs until mirror fallback lands.** No `uv lock`, package bump, or vendored
-> dependency edit before `imp-pypi-fallback` without explicit Release DRI approval and fresh
-> dependency verification.
-
-Consequences for this audit:
-
-- The `anthropic` bump and any other pin changes are **recommendations only**; the vendored
-  `ragflow/pyproject.toml` and `ragflow/uv.lock` are **unchanged**.
-- The actual bump should land **after** `imp-pypi-fallback` (P5) makes the index PyPI-default with a
-  fallback, at which point a fresh `pip-audit` inside the real Python 3.11 `ragflow` env should drive
-  the prioritized version bumps (anthropic first, then the overlapping project deps such as
-  `cryptography`, `urllib3`, `requests`, `werkzeug`, `pillow`).
-
----
-
-## Re-run checklist
-
-1. Activate the project's Python 3.11 `ragflow` env with deps installed (so `anthropic` and the
-   RAGFlow stack are importable).
-2. `python -m pip install pip-audit && python -m pip_audit` — capture against the real versions.
-3. Confirm `anthropic`'s latest PyPI version and the RAGFlow Anthropic path's compatibility.
-4. Once `imp-pypi-fallback` has landed and the Release DRI approves, apply the prioritized bumps and
-   re-verify.
+**Why nothing was changed then.** The
+[2026-06-17 roadmap](../plans/2026-06-17-fix-and-improve-roadmap.md) (rule 8) froze dependency
+installs, package bumps and vendored dependency edits until a mirror fallback landed, unless the
+release owner approved with fresh verification. So the audit was report-only, and
+`ragflow/pyproject.toml` and `ragflow/uv.lock` were left unchanged. It suggested bumping
+`anthropic` first, then the overlapping packages (`cryptography`, `urllib3`, `requests`,
+`werkzeug`, `pillow`), after a fresh audit inside the real runtime.

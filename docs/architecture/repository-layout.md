@@ -1,114 +1,126 @@
-# Repository Layout, Branches & Runtime Topology
+# Repository layout, tooling and ports
+
+This page is a map of the repository: which folders hold copied RAGFlow code and which hold our
+own code, which tools build and test it, and which port each process listens on. Read it when
+you need to find something or when two services seem to fight over a port.
 
 ## Top-level map
 
 ```
 agents_memory/
-├── ragflow/                  🔌 vendored RAGFlow engine — upstream v0.27.2 (record: ragflow/UPSTREAM.md)
-│   ├── api/                  Flask /v1 API server (ragflow_server.py, :9380) + restful_apis blueprints
-│   ├── mcp/server/server.py  vendored MCP server (:9382) — upstream's 3 tools: ragflow_retrieval /
-│   │                         ragflow_list_datasets / ragflow_list_chats, thin proxies to /api/v1/*.
-│   │                         (The old locally-extended 49-tool server survives only in git history;
-│   │                         its lost file-ingest verbs were rebuilt on the platform's own MCP server.)
-│   ├── agent/                RAGFlow's OWN canvas/agent engine (separate from our orchestrator)
-│   ├── deepdoc/              document parsing/vision (pdf, docx, xlsx, html, OCR …)
-│   ├── web/                  React + UmiJS frontend (the one actually present; the Vue app is NOT in this checkout)
-│   ├── conf/service_conf.yaml  ports + infra hosts (mysql/redis/es/minio)
-│   ├── memory.md             ★ historical memory design reference
-│   ├── todo.md               ★ historical MCP × skills × orchestrator roadmap
-│   ├── RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md  ★ agent optimization design (Phases 1–3)
-│   ├── UPSTREAM.md           ★ vendored-version record (v0.27.2 sync, commit 7afd3f2)
-│   ├── how_to_start.md       upstream run guide (for a different frontend/deployment layout)
-│   └── {LEGACY_NEXT,MIGRATION_VUE,TIMEOUT_CONFIG_CHANGES}.md  local-mod notes (some stale)
+├── ragflow/                  Vendored RAGFlow engine, upstream v0.27.2 (record: ragflow/UPSTREAM.md)
+│   ├── api/                  Flask /v1 API server (ragflow_server.py, :9380) and restful_apis blueprints
+│   ├── mcp/server/server.py  RAGFlow's MCP server (:9382), upstream's 3 tools: ragflow_retrieval,
+│   │                         ragflow_list_datasets, ragflow_list_chats (thin proxies to /api/v1/*)
+│   ├── agent/                RAGFlow's own canvas/agent engine (separate from our assistant)
+│   ├── deepdoc/              Document parsing and vision (pdf, docx, xlsx, html, OCR ...)
+│   ├── web/                  RAGFlow's React + Vite frontend (the only frontend in this checkout)
+│   ├── conf/service_conf.yaml  Ports and infrastructure hosts (mysql, redis, es, minio)
+│   ├── memory.md             Historical memory design reference
+│   ├── todo.md               Historical MCP, skills and assistant roadmap
+│   ├── RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md  Assistant optimization design (phases 1-3)
+│   ├── UPSTREAM.md           Which upstream version is vendored (v0.27.2 sync, commit 7afd3f2) and every local change
+│   ├── how_to_start.md       Upstream run guide (for a different frontend and deployment layout)
+│   └── {LEGACY_NEXT,MIGRATION_VUE,TIMEOUT_CONFIG_CHANGES}.md  Notes on local changes (some out of date)
 │
-├── extensions/               ✅ the custom code that makes this "agents_memory", not plain RAGFlow
-│   ├── memory/               ★ memory + provenance wedge: FastMCP server (29 tools, stdio), event-sourced
-│   │                         repo + migrations, `am` CLI, teams / retention / corpus verbs
-│   ├── auth/                 shared sk_am_ API-key seam (apikey.py, principal.py)
-│   ├── claude-code-skills/   memory/ skill (SKILL.md + MCP-stdio client)
-│   ├── platform/             the :8009 FastAPI app: auth seam + /agent slice + hardening
-│   └── testing/              demo_agent/ (FastAPI reference A2A agent), a2a_skills_contract.py, test fleet
+├── extensions/               Our own code: what makes this agents-memory and not plain RAGFlow
+│   ├── memory/               Memory service: MCP server (26 tools), event-sourced store and
+│   │                         migrations, the `am` CLI, teams, retention, document tools, Workbench (web/)
+│   ├── auth/                 Shared sk_am_ access-key check (apikey.py, principal.py)
+│   ├── claude-code-skills/   The agents-memory Skill (agents-memory/: SKILL.md and an MCP-stdio client)
+│   ├── platform/             The FastAPI app on :8009 (sign-in, keys, teams, assistant, hardening)
+│   │                         and the workspace gateway (gateway/)
+│   └── testing/              demo_agent/ (reference A2A agent), a2a_skills_contract.py, A2A test fleet
 │
-├── scripts/                  ✅ ops: start_all/stop_all, gen_secrets.sh + secrets.sh, seed_demo_data.py,
-│                                chat_with_agent.py, interactive_client.py, ci/, security/
-├── tests/                    ✅ unit + contract suites (incl. tests/extensions, tests/security)
-│   └── _support/             import-path helpers on the pytest `pythonpath` (ragflow_qa_support.py)
-├── config/test_agents.yaml   ✅ A2A agent registry + ACL for the test env
-├── docker-compose.test.yml   ✅ the 3-agent A2A test environment (loopback-only publishes)
-├── setup.py                  ✅ wheel-hygiene override (keeps test_* modules out of the built wheel)
-├── docs/                     ✅ architecture/ (this), usage/, plans/, changelogs/, issues/, learning/,
-│                                practices/, review/ — map: docs/index.md
-├── scripts/gate_local.sh     ✅ the local release gate (no hosted CI): ruff, secret scan, suites, coverage, real-Postgres gates, image
-├── pyproject.toml            ✅ PEP 621 packaging + ruff + pytest config (python >=3.13; `pip install -e .[dev]`)
+├── scripts/                  Operations: platform_deploy.py, start_all/stop_all, gen_secrets.sh and
+│                                secrets.sh, gate_local.sh, seed_demo_data.py, chat_with_agent.py,
+│                                interactive_client.py, acceptance/, ci/, security/
+├── tests/                    Unit and contract suites (including tests/extensions, tests/security)
+│   └── _support/             Import-path helpers on the pytest `pythonpath` (ragflow_qa_support.py)
+├── config/test_agents.yaml   A2A agent registry and access list for the test fleet
+├── docker-compose.platform.yml  The platform stack: Postgres, migrations, API, gateway
+├── Dockerfile.platform       Image for the API and gateway (builds RAGFlow's web UI too)
+├── docker-compose.test.yml   The 3-agent A2A test fleet (ports published on loopback only)
+├── setup.py                  Keeps test_* modules out of the built wheel
+├── docs/                     architecture/ (this folder), usage/, plans/, changelogs/, issues/,
+│                                learning/, practices/, review/. Map: docs/index.md
+├── pyproject.toml            Packaging, ruff and pytest settings (Python >=3.13; `pip install -e .[dev]`)
 ├── .gitignore  LICENSE (MPL-2.0)  NOTICE
 ```
 
-**Rule of thumb:** `ragflow/` is **vendored** — treat it as upstream and
-keep local changes minimal and documented. The project's own identity lives in `extensions/`,
-`scripts/`, `tests/`, `config/`, and the design docs under `ragflow/*.md`.
+**Rule of thumb:** `ragflow/` is *vendored*, meaning it is a copy of upstream RAGFlow. Treat it
+as upstream: keep local changes small and record each one in `ragflow/UPSTREAM.md`. The
+project's own code lives in `extensions/`, `scripts/`, `tests/` and `config/`.
 
-> **Current product path:** agents-memory handles login and workspace selection, then opens the
-> vendored React/UmiJS RAGFlow UI through the workspace gateway. The gateway checks the selected
-> workspace and uses a server-held RAGFlow credential. See [`component-status.md`](component-status.md)
-> for the implemented entry and service boundaries.
+RAGFlow's MCP server once had 49 tools added locally. That version survives only in git
+history. Its file-upload tools were rebuilt on the agents-memory MCP server instead (see
+[`component-status.md`](component-status.md)).
 
-## Branch landscape
+**How a person reaches RAGFlow:** agents-memory handles sign-in and workspace selection, then
+opens the vendored RAGFlow web app through the workspace gateway. The gateway checks the
+selected workspace and calls RAGFlow with a credential the server holds. Details are in
+[`component-status.md`](component-status.md).
 
-`main` is the repository's canonical branch. Branch names and local/remote branch
-availability change over time; inspect `git branch -a` before choosing a base, and
-use the GitHub default branch unless a task explicitly targets another branch.
+## Branches
 
-## Tooling & runtimes
+`main` is the canonical branch. Other branch names come and go. Run `git branch -a` before you
+choose a base, and use the GitHub default branch unless a task names another one.
 
-A root **`pyproject.toml`** is committed: PEP 621 metadata for the `agents-memory`
-distribution (0.1.0, `requires-python>=3.13`), setuptools `packages.find` with `include = ["extensions*"]`,
-plus `[tool.ruff]` and `[tool.pytest.ini_options]`; `setup.py` exists only as a wheel-hygiene
-override (keeps `test_*`/`conftest` out of the built wheel). Core runtime dependencies:
-`fastapi`, `pydantic`, `pyjwt`, `httpx`, `requests`, `sqlalchemy>=2`, `psycopg[binary]>=3`,
-`mcp>=1.2,<2`. The dev setup is `pip install -e .[dev]` (adds the pinned `ruff==0.16.9`,
-`pytest`, `pytest-asyncio`, `pytest-cov`, `pyyaml`, `uvicorn`); the distribution also
-exposes the `am` console script (`extensions.memory.cli:main`). Verified invocation from a
-local checkout:
+## Tooling and runtimes
 
-- **Python**: floor is **>=3.13** (`requires-python`); run with the repo `.venv`
-  (`.venv/bin/python`, `.venv/bin/ruff`). The vendored docs' conda `ragflow` env is upstream
-  guidance only, and the A2A demo agent images target **3.11** (`python:3.11-slim`).
-- **Lint**: `.venv/bin/ruff check .` — ruff is pinned at exactly **0.16.9**, and
-  `[tool.ruff.lint] select` enumerates that release's default rule set explicitly so upgrades
-  become a deliberate, reviewed diff. `ragflow/` is excluded from both ruff and pytest.
-- **Tests**: `.venv/bin/python -m pytest` — configured `testpaths` are `tests`,
-  `extensions/testing`, `extensions/platform`; `asyncio_mode = "auto"`;
-  the unit-only selection is `-m "not e2e"` (the `e2e` marker requires a live fleet/network).
-  CI also ratchets coverage over `extensions/` (`--cov-fail-under=27`).
-- **Node**: The vendored RAGFlow frontend in `ragflow/web/` uses **pnpm** and React/UmiJS.
-- **Containers**: **Docker Compose** drives the RAGFlow base infra
-  (`ragflow/docker/docker-compose-base.yml`) and the A2A test env (`docker-compose.test.yml`).
-  The memory store is any Postgres 13+ reached via `AGENTS_MEMORY_DSN` (accounts included).
-- **LLM gateway**: **OpenRouter** (`OPENROUTER_*`), default model `anthropic/claude-sonnet-4-5`.
+The root `pyproject.toml` describes the `agents-memory` package (version 0.3.0,
+`requires-python>=3.13`). It uses setuptools (`build-backend = "setuptools.build_meta"`) and
+finds packages with `include = ["extensions*"]`. It also holds the `[tool.ruff]` and
+`[tool.pytest.ini_options]` settings. `setup.py` exists only to keep `test_*` and `conftest`
+modules out of the built wheel.
 
-The build system is **setuptools** (`build-backend = "setuptools.build_meta"`). Keep `CLAUDE.md`
-commands and this section in sync when dependencies or tool config change.
+The core runtime dependencies are `fastapi`, `pydantic`, `httpx`, `uvicorn`, `requests`,
+`sqlalchemy>=2`, `psycopg[binary]>=3`, `mcp>=1.2,<2` and `cryptography`. The optional `agent`
+extra adds `langgraph>=1.2,<2`. Installing the package also installs the `am` command
+(`extensions.memory.cli:main`).
 
-## Runtime topology & ports (authoritative reference)
+For development, install everything with:
 
-Distinct process groups. Older docs place the LangChain agent on 8000 or 8008 — in practice the
-agent HTTP front door runs on **8009**.
+```bash
+pip install -e .[dev]
+```
 
-| Process / service | Port | Source | Notes |
-|-------------------|------|--------|-------|
-| RAGFlow backend API (`/v1/*`) | **9380** | `ragflow/conf/service_conf.yaml` | Flask. Liveness check used by `start_all.sh`: `/v1/system/version` (dedicated health route: `/v1/system/ping`) |
-| RAGFlow admin | 9381 | service_conf | |
-| RAGFlow MCP server (`/mcp/`) | **9382** | `ragflow/mcp/server/server.py` | streamable-http + SSE; upstream **3-tool** server; `--mode self-host --api-key …` |
-| **Platform MCP server** (memory wedge) | **stdio** (no TCP port) | `extensions/memory/server.py` | FastMCP, **29 tools**; run via `am mcp serve` (`python -m extensions.memory mcp serve`); auth via `sk_am_` keys / keyring |
-| RAGFlow frontend (dev) | 9222 | `ragflow/web/` | React + UmiJS in this checkout; `ragflow/how_to_start.md` contains upstream guidance for a different Vue/Vite frontend |
-| Agent HTTP front door (`/login`, `/agent`, `/health`, keys/teams) | **8009** | `extensions/platform/app.py`, `scripts/start_all.sh` | REAL auth-seam app; `/health` → `{"status": "ok", …}`; the LLM/LangGraph agent body behind `/agent` is still a minimal deterministic slice |
-| Qdrant (Phase-3 vector cache) | 6333 | proposal | optional; in-memory fallback otherwise |
-| Web gateway (Workbench + RAGFlow member mode) | **18081** | `extensions/platform/gateway/` | sessions in `agents_memory.gateway_sessions` |
-| **A2A test** agent-alpha/beta/gamma | 8010 / 8011 / 8012 → 8000 (loopback `127.0.0.1` only) | `docker-compose.test.yml` | FastAPI demo agents (`python:3.11-slim`) |
-| A2A test postgres (pgvector) | not published (compose network only) | docker-compose.test.yml | `pgvector/pgvector:pg16` |
-| A2A test redis | not published (compose network only) | docker-compose.test.yml | declared, unused by demo code |
-| A2A test PostgREST | 3000 | docker-compose.test.yml | stripped PostgREST stand-in |
+This adds the `agent` extra, the exactly pinned `ruff==0.16.9`, `pytest`, `pytest-asyncio`,
+`pytest-cov` and `pyyaml`.
 
-See [`ragflow-capability-layer.md`](ragflow-capability-layer.md)
-for the full service inventory, and [`testing-and-development.md`](testing-and-development.md) for
-how these come up together.
+| Tool | How it is used here |
+|------|---------------------|
+| **Python** | Version 3.13 or newer (`requires-python`). Run tools from the repo's `.venv` (`.venv/bin/python`, `.venv/bin/ruff`). The platform image uses `python:3.13-slim`; the A2A demo agent image uses `python:3.11-slim`. The conda `ragflow` environment in the vendored docs is upstream guidance only. |
+| **Lint** | `.venv/bin/ruff check .`. Ruff is pinned at exactly 0.16.9, and `[tool.ruff.lint] select` lists that release's default rules one by one, so a ruff upgrade becomes a deliberate, reviewed change. `ragflow/` is excluded from ruff and pytest. |
+| **Tests** | `.venv/bin/python -m pytest`. The configured `testpaths` are `tests`, `extensions/testing`, `extensions/platform`, `extensions/memory`, `extensions/auth` and `extensions/claude-code-skills/agents-memory`, with `asyncio_mode = "auto"`. Add `-m "not e2e"` to skip tests that need a live fleet or network. |
+| **Local gate** | `bash scripts/gate_local.sh` runs lint, the secret scan, the suites, coverage, the real-Postgres gates and the image builds. There is no hosted CI. Coverage over `extensions/` must stay at or above `COV_FLOOR` (default 56) for the database-free unit run, and `COV_COMBINED_FLOOR` (default 87) for unit and database runs together. |
+| **Node** | RAGFlow's frontend in `ragflow/web/` is React built with Vite. It installs with npm (`package-lock.json`; `npm ci` in `Dockerfile.platform`). |
+| **Containers** | Docker Compose runs the platform (`docker-compose.platform.yml`), RAGFlow's base infrastructure (`ragflow/docker/docker-compose-base.yml`) and the A2A test fleet (`docker-compose.test.yml`). The memory store is any Postgres 13 or newer, reached through `AGENTS_MEMORY_DSN`; accounts live there too. |
+| **LLM access** | The platform's own model calls (recall summaries and the optional assistant) read `OPENAI_API_KEY`/`OPENAI_BASE_URL` first, then `RAGFLOW_LLM_API_KEY`/`RAGFLOW_LLM_BASE_URL`. The model is `AGENTS_MEMORY_RECALL_MODEL` (default `anthropic/claude-3.5-haiku`); the assistant can override it with `AGENTS_MEMORY_AGENT_MODEL`. RAGFlow's chat model for each workspace is `OPENROUTER_CHAT_MODEL`, which has no default. |
+
+When dependencies or tool settings change, update this section and the commands in `CLAUDE.md`
+in the same change.
+
+## Processes and ports
+
+This table is the reference for ports. Some older docs put the agents-memory API on 8000 or
+8008; it runs on **8009** (8009 avoids a clash with Patroni).
+
+| Process or service | Port | Defined in | Notes |
+|--------------------|------|------------|-------|
+| RAGFlow backend API (`/v1/*`) | **9380** | `ragflow/conf/service_conf.yaml` | Flask. `start_all.sh` checks `/v1/system/version` to see if it is up; the dedicated health route is `/v1/system/ping`. |
+| RAGFlow admin | 9381 | `ragflow/conf/service_conf.yaml` | |
+| RAGFlow MCP server (`/mcp/`) | **9382** | `ragflow/mcp/server/server.py` | Streamable HTTP and SSE; upstream's 3-tool server; started with `--mode self-host --api-key …`. Operators only; agents-memory does not call it. |
+| agents-memory MCP server | **stdio** (no TCP port) | `extensions/memory/server.py` | FastMCP, **26 tools**. Run with `am mcp serve` (`python -m extensions.memory mcp serve`). Authenticates with `sk_am_` keys or the keyring. |
+| agents-memory MCP over HTTP | same as the API (`/am/v1/mcp/`) | `extensions/platform/mcp_http.py` | The same 26 tools over streamable HTTP. Bearer token only; each call runs as the caller. |
+| agents-memory API (`/am/v1/...`, `/health`, `/ready`) | **8009** | `extensions/platform/app.py`, `extensions/platform/__main__.py`, `scripts/start_all.sh` | `python -m extensions.platform` serves it; `AGENT_PORT` changes the port. `/health` answers `{"status": "ok", …}`. In the Docker platform stack it is published on the host as `127.0.0.1:18080` (`AM_PLATFORM_PORT`, `AM_PLATFORM_BIND`). The assistant behind `/am/v1/agent/messages` is still a minimal fixed step by default. |
+| Workspace gateway (Workbench and RAGFlow pages) | **18081** on the host (8010 in the container) | `extensions/platform/gateway/`, `docker-compose.platform.yml` | Change with `AM_GATEWAY_PORT` and `AM_GATEWAY_BIND`. Sessions are stored in `agents_memory.gateway_sessions`. Health check: `/healthz`. |
+| RAGFlow frontend (development server) | 9222 | `ragflow/web/vite.config.ts` | React + Vite. `ragflow/how_to_start.md` describes a different, upstream Vue/Vite frontend. |
+| Qdrant (vector cache, design only) | 6333 | optimization proposal | Not run by this repository; the design falls back to an in-memory cache. |
+| A2A test agents alpha, beta, gamma | 8010 / 8011 / 8012 → 8000 (loopback `127.0.0.1` only) | `docker-compose.test.yml` | FastAPI demo agents (`python:3.11-slim`). |
+| A2A test Postgres (pgvector) | not published (compose network only) | `docker-compose.test.yml` | `pgvector/pgvector:0.8.0-pg16` |
+| A2A test Redis | not published (compose network only) | `docker-compose.test.yml` | `redis:7.4.5-alpine`; declared but not used by the demo code. |
+
+See [`ragflow-capability-layer.md`](ragflow-capability-layer.md) for the full list of RAGFlow
+services, and [`testing-and-development.md`](testing-and-development.md) for how these start
+together.

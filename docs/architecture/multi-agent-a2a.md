@@ -1,73 +1,109 @@
-# Multi-Agent A2A (Agent-to-Agent)
+# Multi-agent A2A (agent-to-agent)
 
-> **Status:** ✅ protocol + test env work (the real implementation is the *demo agent*).
-> P3 hardening applied to the demo agent: per-caller `hmac.compare_digest` auth + ACL enforcement and
-> a single `/a2a/skills` source of truth.
-> `extensions/a2a/` held only placeholders; the package was deleted in the release rescue (P7-1).
-> See [`component-status.md`](component-status.md).
+This page describes A2A, the small HTTP protocol that lets agents call each other directly,
+and the three-agent demo fleet that exercises it. Read it if you work on agent-to-agent
+calls, run the demo fleet, or change its keys and access rules.
 
-A2A is a lightweight HTTP/JSON protocol that lets agents call **each other directly** — a *lateral*
-channel beside the central orchestrator. Use it for low-latency cross-agent exchanges like
-"ask another agent's opinion" in a multi-agent discussion, without routing through Layer 2.
+**Status: the protocol and the test fleet work.** The working implementation is the demo
+agent. It checks a separate key for each caller with `hmac.compare_digest`, enforces an
+access list, and serves its skill list from one source of truth. The old placeholder
+package `extensions/a2a/` was deleted on 2026-11-20 ([changelog](../changelogs/2026-11-20-rescue-p7.md)). See
+[`component-status.md`](component-status.md).
 
-The canonical implementation is **`extensions/testing/demo_agent/main.py`** — a minimal FastAPI
-agent. The three test agents (alpha/beta/gamma) are all the same image with different identity env.
+## What A2A is for
+
+A2A is a lightweight HTTP/JSON protocol for agents to call **each other directly**. It is a
+side channel next to the central orchestrator. Use it for quick exchanges between agents,
+such as "ask another agent's opinion" in a multi-agent discussion, without going through
+the orchestrator (Layer 2).
+
+The reference implementation is **`extensions/testing/demo_agent/main.py`**, a small FastAPI
+agent. Its auth and memory code is in `demo_state.py`, and its request models are in
+`demo_models.py`. The three test agents, alpha, beta and gamma, run the same image with
+different identity settings.
+
+The platform also has a relay, `/am/v1/a2a/peers*`, that lets a signed-in user call an
+allowlisted peer through the server without seeing the peer's key. It is configured in
+[platform deployment: A2A peers](../usage/platform-deployment.md#a2a-peers).
 
 ## Wire protocol
 
-**Inbound — `POST /a2a/call`.** Headers:
+### Incoming calls: `POST /a2a/call`
+
+Headers:
 
 | Header | Required | Meaning |
 |--------|:--:|---------|
-| `X-Agent-API-Key` | ✔ | caller's API key |
-| `X-Request-ID` | ✔ | request id |
-| `X-Caller-Agent` | ✔ | caller's agent id |
-| `X-Trace-ID` | — | propagated for cascade tracing |
+| `X-Agent-API-Key` | yes | the caller's API key |
+| `X-Request-ID` | yes | request id |
+| `X-Caller-Agent` | yes | the caller's agent id |
+| `X-Trace-ID` | no | passed along so a chain of calls shares one trace |
 
-Body `A2ARequest = {agent_type, action, params, context, request_id}`.
-Response `A2AResponse = {request_id, status, data, error, trace_id, agent_id, timestamp}`.
+The body is `A2ARequest = {agent_type, action, params, context, request_id}`.
+The response is `A2AResponse = {request_id, status, data, error, trace_id, agent_id, timestamp}`.
 
-**Auth (P3 — per-caller key + ACL).** Each inbound `/a2a/call` is authenticated and authorized
-before dispatch:
+### Authentication and access control
 
-1. The caller is identified by `X-Caller-Agent`. Its expected key is looked up in the per-caller key
-   map; the presented `X-Agent-API-Key` is compared with **`hmac.compare_digest`** (via the shared
-   `extensions/auth` comparator). Once any peer key or ACL is configured, an unknown caller **or** a
-   wrong key → **`401`** (fail-closed; there is no bypass). Only the truly zero-config dev
-   single-agent mode still falls back to the legacy `sk_a2a_` prefix check (`main.py:265-272`).
-2. The caller→callee edge is checked against the registry **ACL**: the demo server enforces
-   `can_be_called_by` (callee-side) plus the optional per-agent `allowed_actions` allowlist. The ACL
-   is **inbound-only** — an outbound `can_call` direction was removed from the YAML because nothing
-   read or enforced it. A caller without permission → **`403`**.
+Each call to `/a2a/call` is checked in two steps before anything runs:
 
-Only after auth+ACL pass does action dispatch run. Status-code contract: **`401`** unknown
-caller / wrong key, **`403`** ACL denied, **`400`** unknown action, **`200`** success.
+1. **Who is calling.** The caller names itself in `X-Caller-Agent`. The agent looks up that
+   caller's expected key and compares it with `X-Agent-API-Key` using
+   **`hmac.compare_digest`** (through the shared comparator in `extensions/auth`). An unknown
+   caller or a wrong key gets **`401`**. There is no prefix shortcut and no bypass: an agent
+   with no keys configured accepts no one.
+2. **May they call this agent.** The caller must appear in this agent's `can_be_called_by`
+   list, and, if this agent has an `allowed_actions` list, the action must be on it.
+   Otherwise the answer is **`403`**. If the registry has no `acl` block at all, any caller
+   with a valid key is allowed. The access list is **inbound-only**: it says who may call
+   this agent, never whom this agent may call.
 
-**Action dispatch** (`if/elif` on `action`):
-- `health_check` → `{status, agent_id, agent_name}`
-- `chat` → runs against in-memory per-session memory
-- `ask_opinion` → a hard-coded per-agent opinion string (the multi-agent "discussion" primitive; no
-  real LLM call yet)
-- `get_capabilities` → `{agent_id, capabilities}`
-- `list_agents` → `{agents: [...]}`
-- unknown action → **HTTP `400`** with a `status="failed"` body (callers can detect failure by
-  status code)
+Only then does the action run. Status codes: **`401`** unknown caller or wrong key,
+**`403`** access denied, **`400`** unknown action, **`200`** success.
 
-**Outbound — `A2AClient.call()`** looks up the target in the registry, builds `{base_url}/a2a/call`,
-sets the `X-` headers, POSTs, and wraps failures into a `status="failed"` envelope rather than
-raising.
+### Actions
 
-**Other endpoints:** `GET /health`, `POST /chat` (auto-delegates to a peer if the message mentions
-another agent's name), `GET /a2a/agents`, `GET /a2a/skills`, `GET /`.
+`/a2a/call` dispatches on `action`:
 
-## Agent registry, capabilities & ACL
+- `health_check` returns `{status, agent_id, agent_name}`.
+- `chat` answers from the agent's in-memory history for the session.
+- `ask_opinion` returns a fixed, per-agent opinion string. It is the building block of the
+  multi-agent "discussion" and makes no real model call yet.
+- `ask_peer` makes this agent call another agent with `{target, action, params}`.
+- `get_capabilities` returns `{agent_id, capabilities}`.
+- `list_agents` returns `{agents: [...]}`.
+- Any other action gets **HTTP `400`** with a `status="failed"` body, so callers can detect
+  the failure from the status code.
 
-`config/test_agents.yaml` is the registry. Each agent has `host/port/protocol/capabilities/api_key/
-health_check`. The demo agent loads it (`AgentState._load_config`), reads its own capabilities, and
-builds `other_agents` (base_url `http://{host}:{port}`) for every peer. **As of P3 it also loads the
-`acl` block and the per-caller keys**, which back the `401`/`403` auth path above. (The committed
-`api_key` values are `CHANGEME` placeholders; the effective per-agent key is injected at runtime via
-the `A2A_*` env / `.env.a2a`, see `docker-compose.test.yml` — no real key lives in the YAML.)
+### Outgoing calls: `A2AClient.call()`
+
+The client looks the target up in the registry, builds `{base_url}/a2a/call`, sets the `X-`
+headers with this agent's own key, and posts. A failure comes back as a `status="failed"`
+response instead of an exception.
+
+### Other endpoints
+
+| Endpoint | What it does |
+|---|---|
+| `GET /health` | health and status |
+| `POST /chat` | chat with this agent; needs this agent's own key in `X-Agent-API-Key`. If the message names another agent, it is passed to that agent. |
+| `POST /a2a/ask` | make this agent call a peer (`{target, action, params}`); needs this agent's own key. Answers 502 when the peer refuses or fails. |
+| `GET /a2a/agents` | the peers this agent knows |
+| `GET /a2a/skills` | the agent's skill list |
+| `GET /` | basic information |
+
+## Agent registry, keys and access list
+
+`config/test_agents.yaml` is the registry. Each agent entry has `name`, `host`, `port`,
+`protocol`, `capabilities` and `health_check`. The demo agent reads it from
+`A2A_CONFIG_PATH` (default `/app/config/test_agents.yaml`) in `AgentState._load_config`. It
+reads its own capabilities, and lists every other agent as a peer with the base URL
+`http://{host}:{port}`. It also loads the `acl` block.
+
+**Keys are never in the YAML.** Each agent's key comes from an environment variable named
+after its id: `agent_alpha` uses `A2A_ALPHA_KEY`, `agent_beta` uses `A2A_BETA_KEY`, and so
+on. `docker-compose.test.yml` passes these from `secrets.env`. The `external_callers` list
+names callers that are not fleet agents, such as the platform relay `agent_web`
+(`A2A_WEB_KEY`); they get a key check but are not peers.
 
 | Agent | Capabilities |
 |-------|--------------|
@@ -75,40 +111,35 @@ the `A2A_*` env / `.env.a2a`, see `docker-compose.test.yml` — no real key live
 | beta  | chat, code_review, ask_opinion |
 | gamma | chat, architecture_design, ask_opinion |
 
-The `acl` block (`can_be_called_by`, plus the optional `allowed_actions` allowlist) is fully meshed
-across the three test agents, and it is **inbound-only**: the **live demo server enforces** the
-callee-side direction (`can_be_called_by`) plus the per-agent `allowed_actions` allowlist
-(`main.py:274-295`): a caller not in `allowed_callers` → 403. There is deliberately **no outbound
-`can_call` key** in the YAML — the dispatch path never checked one, so it was deleted as dead
-config. The table above documents exactly what the fleet enforces. The in-process integration
-test's `AgentRegistry` (importing the absent
-`extensions.a2a.registry`) remains a *second*, unreconciled enforcement path — see Gotchas.
+The `acl` block lets every fleet agent call every other one, and also lets `agent_web` call
+alpha. There is deliberately **no outbound `can_call` key**: nothing ever checked one, so it
+was removed as dead config.
 
-A **real (non-test) deployment** identity lives in `.env.a2a`:
-`A2A_AGENT_ID=ragflow_agent`, `A2A_API_KEY=sk_a2a_ragflow_agent_CHANGEME` (placeholder;
-the real value lives only in the git-ignored `.env.a2a`), `A2A_CONFIG_PATH=/app/config/agents.yaml`.
+A **real (non-test) deployment** identity is configured in `.env.a2a` (template:
+`.env.a2a.example`): `A2A_AGENT_ID=ragflow_agent`,
+`A2A_API_KEY=sk_a2a_ragflow_agent_CHANGEME` (a placeholder; the real value lives only in the
+git-ignored `.env.a2a`), and `A2A_CONFIG_PATH=/app/config/agents.yaml`.
 
-## The demo skill contract (`extensions/testing/a2a_skills_contract.py`)
+## The demo skill list (`extensions/testing/a2a_skills_contract.py`)
 
-The former `SkillRegistry` scaffolding that lived at `extensions/a2a/skills.py` (class-level global
-registry, `@register_skill` decorator, six canned placeholder built-ins, and the never-mounted
-`add_skills_endpoint` helper) was **deleted** — it had zero live consumers and presented placeholder
-scaffolding as the A2A layer (see
+`/a2a/skills` has exactly **one** source. The demo agent serves the `DEMO_A2A_SKILLS` list
+from `extensions/testing/a2a_skills_contract.py` (through `get_demo_a2a_skills()`), so what
+the endpoint advertises and the canonical list cannot drift apart. The list has four
+entries: `chat`, `ask_opinion`, `ask_peer` and `health_check`. A drift test,
+`extensions/testing/test_demo_agent_auth.py`, checks that the advertised set equals the
+canonical set.
+
+This module is **test-only**. It documents the demo's actions; it is not a general A2A
+skill registry. An earlier `SkillRegistry` scaffold in `extensions/a2a/skills.py` had no
+users and was deleted (see
 [`2026-09-29-a2a-skills-registry-placeholder.md`](../issues/2026-09-29-a2a-skills-registry-placeholder.md)).
-
-**Single source of truth for `/a2a/skills` (P3, now test-only).** There is exactly **one**
-`/a2a/skills` source: the demo agent's endpoint serves the 3-entry `DEMO_A2A_SKILLS` list from
-`extensions/testing/a2a_skills_contract.py` (via `get_demo_a2a_skills()`) instead of
-hand-maintaining a second copy inline in `main.py`, so what `/a2a/skills` advertises and the
-canonical list holds cannot drift apart. A drift-guard test
-(`extensions/testing/test_demo_agent_auth.py`) asserts the advertised set equals the canonical set.
-This module is **test-only**: it documents the demo action list, not an A2A capability registry.
-(If a real `extensions/a2a/server.py` later lands, the
-`component-status.md` entry flips accordingly.)
+If a real `extensions/a2a/server.py` is ever added, update its entry in
+`component-status.md`.
 
 ## Test environment (`docker-compose.test.yml`)
 
-Three demo-agent containers + supporting infra on the `agents_test_network` bridge:
+Three demo-agent containers and supporting services run on the `agents_test_network`
+bridge network:
 
 | Service | Image | Host port |
 |---------|-------|-----------|
@@ -116,49 +147,51 @@ Three demo-agent containers + supporting infra on the `agents_test_network` brid
 | postgres | `pgvector/pgvector:0.8.0-pg16` (db `agents_test`, seeded by `demo_agent/sql/init.sql`) | not published — compose network only |
 | redis | `redis:7.4.5-alpine` (declared; injected `REDIS_URL` is never read — see below) | not published — compose network only |
 
-**Network posture:** the fleet is a single-user, **one-fleet-per-machine** test rig. Only the three
-agent ports are published, and only on host loopback; Postgres/Redis are unreachable from the host
-(and the fleet Postgres password is the generated `A2A_FLEET_PG_PASSWORD` from `secrets.env`, not a
-committed literal). Do not reuse this compose file on a shared host or as a deployment template.
+**Network posture.** The fleet is a single-user, **one-fleet-per-machine** test rig. Only the
+three agent ports are published, and only on the host's loopback address. Postgres and Redis
+cannot be reached from the host. The fleet's Postgres password is `A2A_FLEET_PG_PASSWORD`,
+generated into `secrets.env`, not a committed value. Do not reuse this compose file on a
+shared host or as a deployment template.
 
-**Dead infra:** compose injects `DATABASE_URL` and `REDIS_URL` into the agents, and `init.sql`
-seeds `agent_messages`, `a2a_call_log`, and `agent_state` tables — but the demo code never reads
-those env vars or tables (chat memory is an in-process per-session dict, last 5 turns only, lost on
-restart; nothing logs A2A calls). Nothing writes them either; treat the Postgres container as
-scaffolding until a future slice wires it up.
+**Unused services.** Compose passes `DATABASE_URL` and `REDIS_URL` to the agents, and
+`init.sql` creates the tables `agent_messages`, `a2a_call_log` and `agent_state`. The demo
+code never reads those variables or tables, and nothing writes them. Chat history is an
+in-process dictionary per session that keeps the last 5 turns and is lost on restart, and
+no A2A call is logged. Treat the Postgres container as scaffolding.
 
-Agents resolve peers by Docker DNS hostname on internal port 8000; each healthchecks via
+Agents find each other by Docker DNS name on internal port 8000. Each one's health check is
 `curl http://localhost:8000/health`.
 
 ```bash
+source scripts/secrets.sh                                  # loads the A2A keys from secrets.env
 docker compose -f docker-compose.test.yml up -d --build
-python tests/test_real_a2a.py        # drive the live agents
+python tests/test_real_a2a.py                              # drive the live agents
 docker compose -f docker-compose.test.yml down -v
 ```
 
+The compose file reads the keys from your shell, so load `secrets.env` first (or pass
+`--env-file secrets.env`). If a key is missing, compose stops with a message telling you to
+run `./scripts/gen_secrets.sh`. [Testing and development](testing-and-development.md)
+walks through the whole demo.
+
 ## Test suites
 
-- **`tests/test_real_a2a.py`** ✅ — now a real pytest module (marked `e2e`, so `pytest -m "not
-  e2e"` excludes it from unit runs) that talks to the live agents over
-  `localhost:8010/8011/8012`: parallel health, `list_agents`, point-to-point + cascade
-  `ask_opinion` (shared `trace_id`), `/chat` conversation, 10× concurrency, error handling; writes
-  JSON+MD reports to the repo root (`test_report.json` / `test_report.md`, override with
-  `REPORT_DIR`) — the old machine-specific hardcoded paths are gone.
-- **`extensions/testing/test_a2a_integration.py`** — **deleted 2026-10-03** (Wave 3, TESTING-03):
-  every test structurally skipped on `extensions.a2a.{server,registry,client,models}`, which are
-  absent from this checkout, so the file documented an intended package that was never committed
-  and could never run here. The design record lives in this document and
-  [`component-status.md`](component-status.md), not in dead tests.
+- **`tests/test_real_a2a.py`** is a pytest module marked `e2e`, so `pytest -m "not e2e"`
+  leaves it out of unit runs. It talks to the live agents at `localhost:8010/8011/8012` and
+  checks: health in parallel, `list_agents`, point-to-point and chained `ask_opinion` (with a
+  shared `trace_id`), a `/chat` conversation, 10 concurrent calls, and error handling. It
+  writes JSON and Markdown reports to the repo root (`test_report.json` and
+  `test_report.md`); set `REPORT_DIR` to write them elsewhere.
+- The unit tests of the demo agent are in `extensions/testing/` (`test_demo_agent.py`,
+  `test_demo_agent_ask.py`, `test_demo_agent_auth.py`).
+- An older in-process test, `extensions/testing/test_a2a_integration.py`, was deleted on
+  2026-10-03. It imported an `extensions.a2a` package that was never committed, so every test
+  in it skipped.
 
-## Gotchas (summary)
+## Limits to know
 
-- Auth (P3) = per-caller `hmac.compare_digest` + fail-closed ACL on the **live demo server** (once
-  any peer key or ACL is configured): `401` unknown caller / wrong key, `403` ACL deny (callee-side
-  `can_be_called_by` / `allowed_actions`), `400` unknown action, `200` ok. Only the zero-config
-  dev single-agent mode still falls back to the `sk_a2a_` prefix check. Keys are still **plaintext
-  shared secrets** (injected via env, not the YAML) — adequate for the test fleet, not real PKI.
-- Two still-unreconciled A2A implementations (the live demo server vs. the integration test's
-  expected `extensions.a2a.*` package, which is absent so that test only skips) — only the demo
-  server actually enforces anything today.
-- `ask_opinion` is canned, not LLM-backed; memory is process-local (last 5 turns per session, lost
-  on restart) — the compose Postgres/Redis plumbing is dead infra, not shared memory.
+- Keys are **plaintext shared secrets** passed in through the environment. That is fine for
+  the test fleet, but it is not real public-key infrastructure.
+- `ask_opinion` returns fixed text; no model is called.
+- Chat history is per process (the last 5 turns per session) and is lost on restart. The
+  compose Postgres and Redis are not shared memory.

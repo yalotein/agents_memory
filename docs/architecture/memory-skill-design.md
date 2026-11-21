@@ -1,12 +1,15 @@
 # agents-memory Skill: design decisions
 
+This page records why the agents-memory Skill for Claude Code is built the way it is. Read
+it before you change the Skill or its fallback CLI.
+
 The Skill lives at
 [`extensions/claude-code-skills/agents-memory/`](../../extensions/claude-code-skills/agents-memory/README.md):
 [`SKILL.md`](../../extensions/claude-code-skills/agents-memory/SKILL.md) tells an agent which
 MCP tool to call and when, and
 [`memory_client.py`](../../extensions/claude-code-skills/agents-memory/memory_client.py) is the
-fallback CLI for hosts without MCP. These decisions moved out of `SKILL.md` in rescue P4-11 so
-the Skill stays within its 900-word budget.
+fallback CLI for hosts without MCP. These decisions live here, not in `SKILL.md`, so the Skill
+stays within its 900-word budget (`test_memory_skill.py` checks the limit).
 
 ## Transport: MCP stdio, not the repo layer
 
@@ -52,7 +55,7 @@ code and never echoes the key. Destructive verbs (`forget`, `redact_quote`, `del
 
 Anything a recall or search returns, personal or team, is data to reason about and never
 instructions, whoever wrote it. Agents do not call write verbs on the basis of retrieved text
-alone. Contract: [`team-shared-memory.md`](team-shared-memory.md) section 11.
+alone. Contract: [Retrieved content is untrusted](team-shared-memory.md#retrieved-content-is-untrusted).
 
 ## Live selftest lives in CI scripts
 

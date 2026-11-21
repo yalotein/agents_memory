@@ -1,30 +1,36 @@
-# Contributing to agents_memory
+# Contributing to agents-memory
 
-Thanks for contributing. This file covers the practical conventions you need to
-get a change merged. For the deeper system model, read
-[`docs/architecture/`](docs/architecture/) and the rules in
-[`CLAUDE.md`](CLAUDE.md) / [`AGENTS.md`](AGENTS.md).
+Thanks for contributing. This page covers what you need to get a change merged: setting up
+a development machine, running the local gate before you push, and the conventions the
+project follows. For how the system is built, read
+[`docs/architecture/`](docs/architecture/README.md). The rules for coding agents are in
+[`CLAUDE.md`](CLAUDE.md) and [`AGENTS.md`](AGENTS.md).
 
-## Bilingual (中文 / English) policy
+## Language policy
 
-Code identifiers, file names, and commit messages are **English**; comments,
-docstrings, and user-facing docs may be **Chinese or English** — keep any given
-file internally consistent and translate it on request.
-（代码标识符、文件名、提交信息用英文；注释、文档字符串与面向用户的文档可用中文或英文，单个文件内部保持一致。）
+- Code identifiers, file names and commit messages are in English.
+- Docs under [`docs/`](docs/index.md) are in English. [`README_zh.md`](README_zh.md) is the
+  only Chinese page; it mirrors [`README.md`](README.md).
+- Code comments and docstrings may be in English or Chinese. Keep each file consistent, and
+  translate it when someone asks.
+
+How to write a doc that both people and coding agents can follow is described in
+[Writing docs](docs/practices/writing-docs.md).
 
 ## Development setup
 
+You need Python 3.13. From the repository root, install the project in editable mode with
+the development extras (tests, lint and the demo agents):
+
 ```bash
-# Python 3.13. Editable install with dev extras (tests, lint, demo agents).
 pip install -e ".[dev]"
 ```
 
-### Behind a PyPI mirror (proxy / firewalled network)
+### Behind a PyPI mirror
 
-The project installs from **public PyPI** on purpose — no private or `tuna`
-mirror is hard-coded in any committed file. If your local network requires a
-mirror, set it via the standard pip environment variable instead of editing any
-committed file:
+The project installs from public PyPI on purpose. No mirror is hard-coded in any committed
+file. If your network needs a mirror, set it with pip's standard environment variable for
+your shell instead:
 
 ```bash
 # Example mirror (replace with your own); takes effect for pip in this shell.
@@ -35,13 +41,14 @@ export PIP_INDEX_URL="https://pypi.tuna.tsinghua.edu.cn/simple"
 pip install -e ".[dev]"
 ```
 
-`PIP_INDEX_URL` is honored by pip automatically; do **not** commit a mirror URL
-into `pyproject.toml` or scripts.
+pip reads `PIP_INDEX_URL` automatically. Do not commit a mirror URL into `pyproject.toml`
+or any script.
 
 ## Before you push
 
-There is no hosted CI; `scripts/gate_local.sh` is the gate. Run the fast gate
-while iterating, and the full gate before a phase PR merges or a tag is cut:
+There is no hosted CI. The script `scripts/gate_local.sh` is the gate: it runs lint, the
+secret scan and the test suites on your machine. Run the fast gate while you work, and the
+full gate before a phase PR merges or a release tag is cut:
 
 ```bash
 bash scripts/gate_local.sh --fast      # every step except the image build
@@ -49,27 +56,30 @@ bash scripts/gate_local.sh             # full gate, including the image build
 bash scripts/gate_local.sh --only ruff # one step; --no-db skips the DB steps
 ```
 
-It ends with a `== gate_local summary ==` block (one `PASS`/`FAIL`/`SKIP` line
-per step, the commit, and the log directory). Release evidence requires
-`mode: full`, `dirty=no`, `result: PASS` and the tagged commit.
+The steps are `ruff`, `secrets`, `collect`, `unit`, `memory-gates`, `platform-db`, `e2e`,
+`coverage`, `js` and `image`. Every step runs even if an earlier one fails. The output ends
+with a `== gate_local summary ==` block: one `PASS`, `FAIL` or `SKIP` line per step, the
+commit, and the folder with the logs. Release evidence needs `mode: full`, `dirty=no`,
+`result: PASS` and the tagged commit.
 
-Prerequisites:
+What you need on the machine:
 
-- `.venv` with `pip install -e ".[dev]"`.
-- `psql` and Apple Container (the gate starts and removes a throwaway
-  Postgres), or an exported `AGENTS_MEMORY_TEST_QA_DSN` plus the provisioning
-  env that `scripts/ci/run_memory_gates.sh` requires.
-- Node 20+ for the Workbench JS syntax check.
-- Docker with the Compose plugin 2.24.1 or newer for the image step (skipped
-  by `--fast`).
+- A `.venv` with `pip install -e ".[dev]"`.
+- `psql` and Apple Container, so the gate can start and remove a throwaway Postgres. Or
+  export `AGENTS_MEMORY_TEST_QA_DSN` plus the provisioning settings that
+  `scripts/ci/run_memory_gates.sh` requires.
+- Node 20+ for the Workbench JavaScript syntax check.
+- Docker with the Compose plugin 2.24.1 or newer for the image step (`--fast` skips it).
 
-Full step list, options and exit codes:
-[testing-and-development "Local gate"](docs/architecture/testing-and-development.md#local-gate).
+The full step list, options and exit codes are in
+[Testing and development: Local gate](docs/architecture/testing-and-development.md#local-gate).
 
 ### What the gate runs
 
-The manual equivalent, with throwaway Postgres values (`$C` is the Apple
-Container CLI, `$PY` is `.venv/bin/python`, `<floor>` is the coverage floor):
+If you want to run the same checks by hand, this is the equivalent. It uses throwaway
+Postgres values only, never real secrets. In it, `$C` is the Apple Container CLI, `$PY` is
+`.venv/bin/python`, and `<floor>` is the coverage floor (`COV_FLOOR` in
+`scripts/gate_local.sh`).
 
 ```bash
 cd "$(git rev-parse --show-toplevel)"
@@ -83,7 +93,7 @@ export SUPERUSER_DSN=postgresql://ci_superuser:ci_superuser_pw@127.0.0.1:55432/a
 export AGENTS_MEMORY_MIGRATE_DSN=postgresql://am_migrate:ci_am_migrate_pw@127.0.0.1:55432/agents_memory_qa
 export AGENTS_MEMORY_DSN=postgresql://am_app:ci_am_app_pw@127.0.0.1:55432/agents_memory_qa
 export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN AGENTS_MEMORY_REQUIRE_DB=1
-PATH="$WT/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                 # memory-gates step 1
+PATH="$PWD/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                # memory-gates step 1
 $PY -m pytest -q -m 'not e2e and not ragflow' tests extensions/platform extensions/testing
 $PY -m pytest -q -m e2e
 env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN -u AGENTS_MEMORY_REQUIRE_DB sh -c '
@@ -93,30 +103,34 @@ env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_D
 $C stop am-qa-pg && $C rm am-qa-pg
 ```
 
+The block starts a Postgres 16 container on `127.0.0.1:55432`, runs the memory gates, the
+database-backed and end-to-end tests, then lint, the secret scan and the unit tests with
+coverage, and finally removes the container.
+
 ### Releases
 
-A release tag needs the full `bash scripts/gate_local.sh` summary block (mode
-full, dirty=no, result PASS, commit = the tagged sha) pasted into its
-changelog; from 0.2.2 also two acceptance passes. A changelog that says no
-tests were run blocks the release. The per-release checklist is the
+A release tag needs the summary block of a full `bash scripts/gate_local.sh` run pasted
+into its changelog: mode full, `dirty=no`, result `PASS`, and the commit equal to the
+tagged commit. Since 0.2.2, a release also needs two passing runs of the
+[acceptance suite](docs/usage/acceptance.md). A changelog that says no tests were run
+blocks the release. The checklist for each release is the
 [release gate record](docs/plans/2026-11-17-github-refresh.md#release-gate-record).
 
 ## Conventions
 
-- **Plans → `docs/plans/`**, **reviews → `docs/review/`** (see
-  [`docs/plans/README.md`](docs/plans/README.md)).
-- **Keep the docs true** — update
-  [`docs/architecture/component-status.md`](docs/architecture/component-status.md)
-  in the same change that alters architecture.
-- **No secrets** in code, docs, or commits. Committed `.env.*` values are
-  insecure demos.
-- **Vendored trees** (`ragflow/`) are upstream — change them
-  minimally, document local mods, and respect their attribution in
-  [`NOTICE`](NOTICE).
-- **Media is published as GitHub Release assets; only README and caption files
-  are tracked.** Demo videos, screenshots, and recordings are attached to a
-  release (for example `demo-2026-11-17`) and linked by URL; `.gitignore`
-  blocks video files under `docs/` and images under `docs/assets/`. Old blobs
-  remain in git history and the repo stays private (no Git LFS adoption). Any future scrub for sharing
-  must handle that media in the same pass as the secrets/history work —
-  [`docs/issues/2026-09-04-git-history-secrets.md`](docs/issues/2026-09-04-git-history-secrets.md).
+- **Plans and reviews.** Plans go in `docs/plans/` and reviews in `docs/review/`; see
+  [`docs/plans/README.md`](docs/plans/README.md).
+- **Keep the docs true.** A change that alters the architecture also updates
+  [`docs/architecture/component-status.md`](docs/architecture/component-status.md) in the
+  same change.
+- **No secrets** in code, docs or commits. Committed `.env.*` values are insecure demo
+  values. See [SECRETS.md](SECRETS.md).
+- **Vendored code.** `ragflow/` is a copy of upstream RAGFlow. Change it as little as
+  possible, document every local change, and keep its attribution in [`NOTICE`](NOTICE).
+- **Media lives in GitHub Releases.** Demo videos, screenshots and recordings are attached
+  to a release (for example `demo-2026-11-17`) and linked by URL. Only README and caption
+  files are tracked. `.gitignore` blocks video files under `docs/` and images under
+  `docs/assets/`. Older media is still in git history; the repository stays private and does
+  not use Git LFS. If the history is ever scrubbed for sharing, handle that media in the
+  same pass as the secrets in history; see
+  [the git history issue](docs/issues/2026-09-04-git-history-secrets.md).

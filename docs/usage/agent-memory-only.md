@@ -8,6 +8,13 @@ Use it when one person wants their agent to keep investigation notes. If you wan
 to share documents, follow the [Get started](../../README.md#get-started) steps in the
 README instead.
 
+Two terms used below:
+
+- An **access key** is a secret that starts with `sk_am_`. Your agent and the `am` command
+  line use it to prove who they are.
+- **MCP** (Model Context Protocol) is the standard way AI assistants such as Claude Code or
+  Cursor connect to outside tools. agents-memory runs as an MCP server.
+
 ## 1. Install and create your settings file
 
 ```bash
@@ -51,6 +58,8 @@ set -a; . secrets.env; set +a
 am --profile local --as you keys create
 ```
 
+The first line loads `secrets.env` into your shell. The second creates a key for the user
+named after `--as` (here `you`); `--profile local` means "talk to the database directly".
 The key starts with `sk_am_` and is shown once, so save it in `secrets.env` as
 `AGENTS_MEMORY_API_KEY`. The database keeps only a hash of it.
 
@@ -84,6 +93,10 @@ am --profile local --as you investigations recall <investigation-id>
 am --help       # every command
 ```
 
+The first command lists your investigations with their ids. The second gives a short summary of
+one investigation: what still needs attention, what was decided, what is still open, and
+the sources behind the conclusions.
+
 Without `--profile local`, `am` talks to the agents-memory API instead. Start it with
 `python -m extensions.platform` (it listens on port `8009`), or point
 `AGENTS_MEMORY_ORCHESTRATOR_URL` at a running deployment. Some commands, such as the
@@ -93,5 +106,5 @@ saved prompt commands under `am prompts`, need the API.
 
 - The [analyst guide](../RUNBOOK_ANALYST_DOGFOOD.md) walks through one real investigation
   and the checks that show the memory was kept.
-- [Operations](operations.md#cli-profiles-and-credentials) explains CLI profiles and which
+- [CLI profiles and credentials](cli-profiles.md) explains CLI profiles and which
   key the CLI uses.

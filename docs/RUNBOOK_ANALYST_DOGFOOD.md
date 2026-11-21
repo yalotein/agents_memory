@@ -1,40 +1,60 @@
-# Runbook — analyst dogfood (memory + provenance wedge)
+# Analyst guide: one investigation with agent memory
 
-A concise, no-secrets walkthrough for an analyst (or the owner role-playing one) to drive the
-`agents_memory` MCP server through their AI client for **one real investigation**, then verify that
-the memory and provenance actually persist and recall correctly.
+This guide is for an analyst who wants an AI assistant (Claude Code, Cursor or another MCP
+client) to keep a lasting record of an investigation. It walks through one real
+investigation, from connecting the assistant to checking that the next session remembers
+what was found, what was ruled out, and why.
 
-This is the wedge acceptance flow from the
-[memory-first design](plans/2026-06-22-memory-first-flip-design.md#success-criteria). Builder-level
-setup detail lives in the [agent memory setup guide](usage/agent-memory-only.md); this
-doc is the **analyst's** path and the **expected checks**.
+An *investigation* is one line of work, such as a freedom-to-operate or invalidity search.
+While you work, the assistant records three kinds of memory in it:
 
-> **No secrets here.** Real values live only in the git-ignored `secrets.env`
-> (see [`SECRETS.md`](../SECRETS.md)). Every credential below is referred to by name, never inlined.
+- **Findings**: conclusions or hypotheses.
+- **Ruled-out directions**: ideas you dropped, each with the reason.
+- **Provenance**: which source supports or contradicts a claim, with the exact quote.
 
-## 0. Prerequisites (one-time)
+For the setup details behind each step, see
+[Agent memory without RAGFlow](usage/agent-memory-only.md). This guide never shows a real
+secret. Real values live only in the git-ignored `secrets.env`; see
+[SECRETS.md](../SECRETS.md).
 
-- The Postgres `agents_memory` schema is provisioned (roles `am_migrate` for DDL, `am_app` for
-  runtime). Apply/refresh DDL with: `python -m extensions.memory.migrate`.
-- You have a personal `sk_am_…` key. Nothing seeds one — mint it yourself, directly over the
-  runtime DSN (no orchestrator):
+## 1. Before you start (one time)
 
-  ```bash
-  set -a; . secrets.env; set +a
-  am --profile local --as <analyst-name> keys create
-  ```
+You need three things.
 
-  The plaintext prints exactly once, so paste it into `secrets.env` immediately (only the
-  sha256 hash is stored in Postgres).
-- `secrets.env` contains:
-  - `AGENTS_MEMORY_DSN` — the runtime `am_app` DSN (`search_path=agents_memory`), held by the server.
-  - `AGENTS_MEMORY_API_KEY` — the `sk_am_…` key you minted above (there is no seeded/demo key).
-- The MCP `mcp` SDK is installed (`pip install -e .[dev]`).
+**A provisioned memory store.** The Postgres `agents_memory` schema must exist, with the
+`am_migrate` role (schema changes) and the `am_app` role (used at runtime). To create or
+update the schema, run:
 
-## 1. MCP config shape
+```bash
+python -m extensions.memory.migrate
+```
 
-Register the server in your client's `mcpServers` config (Claude Code / Cursor). The launcher sources
-`secrets.env` so the DSN reaches the server **without inlining any secret** in this JSON:
+**A personal access key.** An *access key* is a secret that starts with `sk_am_` and tells
+the server who you are. Nothing creates one for you. Create it in the Workbench under
+**Access keys**, or directly against the database with the `am` command-line tool:
+
+```bash
+set -a; . secrets.env; set +a
+am --profile local --as <analyst-name> keys create
+```
+
+The first line loads `secrets.env` into your shell. The second creates a key for the user
+`<analyst-name>` and prints it. The key is shown only once (Postgres keeps only its sha256
+hash), so save it right away as `AGENTS_MEMORY_API_KEY`.
+
+**These settings in `secrets.env`:**
+
+| Variable | What it is |
+|---|---|
+| `AGENTS_MEMORY_DSN` | The runtime connection string for the `am_app` role (`search_path=agents_memory`). The server uses it. |
+| `AGENTS_MEMORY_API_KEY` | The `sk_am_` key you just created. There is no seeded or demo key. |
+
+Also install the project, which brings in the `mcp` SDK: `pip install -e .[dev]`.
+
+## 2. Connect your assistant
+
+Add the server to your client's `mcpServers` config. The launcher loads `secrets.env`, so
+the connection string reaches the server without putting any secret in this JSON:
 
 ```json
 {
@@ -48,87 +68,105 @@ Register the server in your client's `mcpServers` config (Claude Code / Cursor).
 }
 ```
 
-The server speaks MCP over **stdio**. On connect, `tools/list` must show the memory verbs **first** and
-`search_corpus` **last** (positioning invariant):
+This server speaks MCP over stdio. If you run the Docker platform, you can connect over
+HTTP instead, as shown in step 5 of the [README](../README.md#5-connect-your-ai-assistant-optional).
+
+When the assistant connects, its tool list (`tools/list`) starts with the investigation
+tools, in this order:
 
 ```
 start_investigation, record_finding, record_ruled_out, record_claim_provenance,
-recall_investigation, what_have_we_ruled_out, provenance_for, search_corpus
+recall_investigation, list_ruled_out, get_provenance, redact_quote, list_investigations
 ```
 
-## 2. `api_key` usage
+The general memory tools (`remember`, `recall_memory`, `forget`, `list_memory_threads`)
+come next. Search, document, annotation, workspace and prompt-template tools come after all
+memory tools, so the assistant sees memory first. The full list of 26 tools is in the
+[tool surface table](architecture/tool-surface-parity.md).
 
-`am` is the authenticator. Pass your `sk_am_…` key as the **`api_key` argument on every tool call**
-(the key you minted in §0, also exported as `AGENTS_MEMORY_API_KEY` in `secrets.env`). The key —
-never a client-supplied tenant/user — determines the `(tenant, user)` your memory is scoped to. For
-a local single-key run you may instead rely on that export and omit the per-call arg.
+## 3. How your key is used
 
-- A missing/malformed/unknown/revoked key returns the closed `UNAUTHORIZED` envelope
-  (`{"error": {...}}`), never a silent empty result.
-- You **cannot** read another tenant's or user's investigation: a cross-scope read collapses to
-  `NOT_FOUND` (CI-gated invariant).
+Every tool call takes your `sk_am_` key as its `api_key` argument. The key decides who you
+are, and so whose memory you read and write; a client cannot pass in another user's
+identity. For a local run with a single key, you can leave out the per-call argument, and
+the server uses `AGENTS_MEMORY_API_KEY` from its environment.
 
-## 3. One-investigation flow
+- A missing, malformed, unknown or revoked key returns the closed `UNAUTHORIZED` error
+  (`{"error": {...}}`). It never returns a silent empty result.
+- You cannot read another user's or another workspace's investigation. Such a read returns
+  `NOT_FOUND`, and the test suite checks this.
 
-Drive these from your AI client as you actually work a freedom-to-operate / invalidity pipeline. The
-tool descriptions are written so the agent *proposes* records as a by-product — you just confirm.
+## 4. Work one investigation
 
-1. **`start_investigation`** — leave `investigation_id` **empty** to open a new one; the server mints a
-   UUID and returns it. Reuse that exact id for every later call (and to resume next week). A human
-   slug is rejected with `VALIDATION_ERROR` — don't pass one.
-2. **`record_finding`** — capture each conclusion/hypothesis (`summary` short; `detail` for nuance;
-   `status` `open` or `decided`). e.g. *"US-1234567 claim 1 covers the rotary coupling we use"* with
-   `detail={"risk":"high"}`.
-3. **`record_ruled_out`** — capture each eliminated direction **with its reason** (e.g. *"design-around
-   via magnetic coupling — fails the torque spec"*). Ruled-out memory stops a later session
-   re-litigating dead ends.
-4. **`record_claim_provenance`** — pin a claim to a `source` with the verbatim `quote`, a `stance`
-   (`support|contradict|uncertain`), and a `locator` (page/figure/col). The quote is stored as
-   **redactable** content; the structural link persists even after a forget.
-5. **(later session, fresh connection)** **`recall_investigation`** — reload the compressed state.
-6. **`provenance_for(claim)`** — produce the citation-backed defense of any conclusion.
+Use these tools from your assistant as you do the actual work. The tool descriptions ask
+the assistant to *propose* records as it goes; you only confirm them.
 
-A scripted version of this flow (record, recall in a new session, provenance, on every
-surface) is the `investigations` scenario of the
-[live acceptance suite](usage/acceptance.md). It needs only Postgres; run it to self-check the
-install (scenarios that need RAGFlow, a model or the A2A fleet report `not_configured`):
+1. **`start_investigation`**: leave `investigation_id` empty to open a new investigation.
+   The server creates a UUID and returns it. Use that exact id in every later call, and to
+   resume next week. A readable name such as a slug is rejected with `VALIDATION_ERROR`,
+   so do not pass one.
+2. **`record_finding`**: record each conclusion or hypothesis. Keep `summary` short and put
+   nuance in `detail`. `status` is `open` (the default) or `decided`; `closed` and
+   `resolved` are also accepted. Example: summary *"US-1234567 claim 1 covers the rotary
+   coupling we use"* with `detail={"risk":"high"}`.
+3. **`record_ruled_out`**: record each dropped `direction` with its `reason`, for example
+   *"design-around via magnetic coupling"* because it *"fails the torque spec"*. This stops a
+   later session from reopening dead ends.
+4. **`record_claim_provenance`**: tie a `claim` to a source (`source_ref`) with the exact
+   `quote`, a `stance` (`support`, `contradict` or `uncertain`), and a `locator` such as a
+   page, figure or column. The quote is stored as content you can later remove; the link
+   between claim and source stays.
+5. **Later, in a new session**: call **`recall_investigation`** to load a compact summary of
+   the investigation.
+6. Call **`get_provenance`** with the `investigation_id` and a `claim` (or `claim_id`) to get
+   the cited evidence behind any conclusion.
+
+A scripted version of this flow is the `investigations` scenario of the
+[live acceptance suite](usage/acceptance.md). It records, recalls in a new session and reads
+provenance on every surface. It needs only Postgres, so you can use it to check your
+install:
 
 ```bash
 bash scripts/acceptance/run.sh --only investigations   # last line: ACCEPTANCE PASS ... residue=0
 ```
 
-## 4. Expected recall / provenance checks
+The last line should start with `ACCEPTANCE PASS` and end with `residue=0` (nothing left
+behind in the database). Scenarios that need RAGFlow, a model or the A2A fleet report
+`not_configured`; that is expected here.
 
-After recording the example above and calling `recall_investigation` in a **new** session, expect the
-**four-axis compression** (not a timeline dump):
+## 5. Check what the next session sees
 
-- **`what_matters_now`** — the open priorities, ranked; contended/high-risk first, each tagged, e.g.
-  `"… rotary coupling we use [high risk]"`. A contradicted/uncertain-only finding is tagged
-  `[contested]`.
-- **`decided`** — settled findings **plus** every ruled-out door with its reason, e.g.
-  `"Ruled out: Design-around via magnetic coupling — fails the torque spec"`.
-- **`still_open`** — open findings with **no supporting evidence yet** (reads differently from
-  `what_matters_now`), e.g. `"… possible prior art (no provenance recorded yet)"`.
-- **`why`** — **real citations** (source + quote + stance), not a count tally, e.g.
-  `… — support via US-1234567: "a rotary coupling comprising …"`.
+After recording the example above, open a new session and call `recall_investigation`. You
+should get a summary on four axes, not a timeline of every event:
 
-Provenance check — `provenance_for("US-1234567 claim 1 reads on our coupling")` returns one row per
-recorded source (here: `US-1234567` support + `Competitor-Y-2019-product-manual` uncertain), each with
-`stance`, `locator`, `confidence`, and the non-redacted `quote`.
+| Axis | What it holds | Example |
+|---|---|---|
+| `what_matters_now` | Open findings, ranked. Contested and high-risk ones come first and are tagged. A finding with any contradicting evidence, or only uncertain evidence, is tagged `[contested]`. | `"… rotary coupling we use [high risk]"` |
+| `decided` | Settled findings, plus every ruled-out direction with its reason. | `"Ruled out: Design-around via magnetic coupling — fails the torque spec"` |
+| `still_open` | Open findings that have no supporting evidence yet. | `"… possible prior art (no provenance recorded yet)"` |
+| `why` | Real citations (source, stance and quote), not a count. | `… — support via US-1234567: "a rotary coupling comprising …"` |
 
-Correctness invariants worth eyeballing:
+To check provenance, call `get_provenance` for the claim *"US-1234567 claim 1 reads on our
+coupling"*. It returns one row per recorded source; in this example, `US-1234567` with
+stance `support`, and `Competitor-Y-2019-product-manual` with stance `uncertain`. Each row
+has `stance`, `locator`, `confidence`, `redacted` and the `quote`.
 
-- **No over-attach.** If two findings are near-duplicates, a single citation attaches to only the
-  closest one — the same quote must **not** appear under both, and only one is tagged `[contested]`.
-- **Distinct findings keep their own citations.** Two genuinely different findings each carry their own
-  source/quote — no cross-contamination.
-- **Forget works.** After a quote is redacted, `provenance_for` returns `quote: null, redacted: true`
-  while the structural row (claim↔source, stance, locator) remains.
+Also check these three behaviors:
 
-## 5. The real bar (demand signal)
+- **A citation attaches to one finding only.** If two findings are near-duplicates, a single
+  citation attaches only to the closer one. The same quote must not appear under both, and
+  only one of them is tagged `[contested]`.
+- **Different findings keep their own citations.** Two clearly different findings each show
+  their own source and quote, with no mixing.
+- **Removing a quote works.** After `redact_quote` (with the `investigation_id` and the
+  `provenance_id`), `get_provenance` returns `quote: null, redacted: true`, while the rest
+  of the row (claim, source, stance, locator) remains.
 
-Technical acceptance is necessary, not sufficient. The wedge is proven only if a real analyst, after
-using it on their own task, **reuses it unprompted on a second investigation** (the stronger bar — not
-merely "asks when it ships"). Capture that signal during dogfooding; it gates whether to package and
-ship (Approach A/B). See the design's
-[Success Criteria](plans/2026-06-22-memory-first-flip-design.md#success-criteria).
+## 6. The real test: do analysts come back?
+
+Passing the checks above shows the feature works. It does not show that people want it.
+The real test is whether an analyst, after using it on their own task, uses it again on a
+second investigation without being asked. Watch for that while you try it; it decides
+whether investigation memory is packaged and shipped on its own. The original success
+criteria are in the
+[memory-first design](plans/2026-06-22-memory-first-flip-design.md#success-criteria).
