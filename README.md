@@ -141,8 +141,8 @@ for the full real-vs-design matrix.
 ### Prerequisites
 
 - **Tier a:** Docker ≥ 24 (with compose), Docker Compose ≥ v2.26, Python 3.13
-- **Tier b:** Python 3.13, an initialized **Supabase-compatible Postgres**
-  (Supabase cloud, self-hosted Supabase, or [Pigsty](https://pigsty.cc) all work)
+- **Tier b:** Python 3.13 and **Postgres 13+** (plain, [Pigsty](https://pigsty.cc), or a
+  managed Postgres used as plain Postgres all work)
 - **Tier c:** everything above, plus the partial LangGraph RAG agent; requires configured
   RAGFlow and model credentials, and is not release-accepted yet (see component-status.md)
 
@@ -167,11 +167,11 @@ an MCP server (Claude Code / Cursor) or the `am` CLI.
 ```bash
 pip install -e .[dev]
 ./scripts/gen_secrets.sh        # creates git-ignored secrets.env — edit it
-                                # (SUPABASE_URL / SUPABASE_ANON_KEY / DSN; see SECRETS.md)
+                                # (DSN and passwords; see SECRETS.md)
 
 # Database + role + schema provisioning on any Postgres 13+ (idempotent). The owner
-# DSN needs CREATEDB and CREATEROLE (a superuser, Pigsty's dbuser_dba, Supabase's
-# postgres). Creates the agents_memory database and schema with the am_migrate (DDL)
+# DSN needs CREATEDB and CREATEROLE (a superuser, Pigsty's dbuser_dba, a managed
+# provider's postgres). Creates the agents_memory database and schema with the am_migrate (DDL)
 # and am_app (runtime DML) roles; existing role passwords change only with --reset-passwords.
 AM_PG_OWNER_DSN=<owner dsn> AM_APP_PASSWORD=<app password> \
     AM_MIGRATE_PASSWORD=<migrate password> python scripts/provision_postgres.py
@@ -187,7 +187,7 @@ database, roles, schema, and default privileges come from the provisioning step.
 
 Nothing seeds a key for you — `am --profile local --as <name> keys create` is the
 bootstrap: it mints a key directly over `AGENTS_MEMORY_DSN` (Postgres-native; no
-orchestrator, no Supabase; only the key's hash is stored). Export the plaintext as
+orchestrator; only the key's hash is stored). Export the plaintext as
 `AGENTS_MEMORY_API_KEY` (or pipe it to `--api-key-stdin`) and it authenticates the CLI and the
 MCP server alike. `am auth login` is a different, optional path: it signs in to the
 orchestrator at :8009 (tier c) with an email/password account and provisions a key
@@ -257,7 +257,7 @@ flowchart TB
         RF["RAGFlow engine (9380) + RAGFlow MCP (9382)<br/>parse · retrieve · chat · agent"]
         A2A["A2A protocol<br/>agent ↔ agent"]
     end
-    DB[("Supabase / Pigsty Postgres<br/>memory · tenancy · audit")]
+    DB[("Postgres (plain or Pigsty)<br/>memory · accounts · tenancy · audit")]
 
     UI --> GW --> RF
     CC --> MEM
@@ -268,7 +268,7 @@ flowchart TB
 ```
 
 **Memory ≠ Artifact**: agent memory (sessions, facts, conclusions, audit) belongs to
-the orchestrator and lives in Supabase/Postgres; business artifacts (parsed documents,
+the orchestrator and lives in Postgres; business artifacts (parsed documents,
 chunks, vectors) belong to the RAGFlow engine. The two layers stay decoupled and scale
 independently. Full architecture in
 [`docs/architecture/overview.md`](docs/architecture/overview.md).

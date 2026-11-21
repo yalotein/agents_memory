@@ -5,10 +5,10 @@ One idempotent step before ``python -m extensions.memory.migrate``:
 * ``<migrate_role>`` (default ``am_migrate``) owns the ``agents_memory`` schema and runs DDL.
 * ``<app_role>`` (default ``am_app``) gets DML only, with ``search_path = agents_memory``.
 * The database is created when absent. Only a database this script created is closed to
-  ``PUBLIC``; a shared one (for example Supabase's ``postgres``) is never locked down.
+  ``PUBLIC``; a shared one (for example a managed provider's ``postgres``) is never locked down.
 
 The owner DSN needs ``CREATEDB`` and ``CREATEROLE`` (a superuser, Pigsty's ``dbuser_dba``
-or Supabase's ``postgres``). Passwords are sent only as precomputed SCRAM-SHA-256
+or a managed provider's ``postgres``). Passwords are sent only as precomputed SCRAM-SHA-256
 verifiers, so statement logs never capture plaintext. An existing role keeps its password
 unless ``--reset-passwords`` is passed.
 

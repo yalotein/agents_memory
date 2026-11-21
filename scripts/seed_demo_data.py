@@ -45,7 +45,7 @@ DOCS = {
 
 agents_memory is a self-hosted RAG and agent-memory platform. It wraps a vendored
 RAGFlow engine with a stateful orchestrator that owns memory: checkpoints, long-term
-facts, and a full audit trail, persisted in Postgres/Supabase.
+facts, and a full audit trail, persisted in Postgres.
 
 ## Why memory matters
 A plain RAG engine reads and forgets. agents_memory records every investigation:

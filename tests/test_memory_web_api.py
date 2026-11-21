@@ -1,6 +1,8 @@
 """Security contract of the remote browser transport, independent of DB fixtures."""
 
 import asyncio
+import json
+import subprocess
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +16,7 @@ from extensions.auth.apikey import AuthError, Identity
 from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.server_auth import CALLER_IDENTITY
-from extensions.memory.web_api import create_assets_router, create_tools_router
+from extensions.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
 
 WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
 WEB = WORKBENCH_APP.parent
@@ -141,26 +143,27 @@ def test_workbench_assets_do_not_allow_path_traversal():
     assert icon.status_code == 200
     assert icon.headers["content-type"].startswith("image/svg+xml")
     assert c.get("/workbench/secrets.env").status_code == 404
+    slash = c.get("/workbench/", follow_redirects=False)  # issue 2026-11-20 trailing slash
+    assert slash.status_code == 200 and slash.text == r.text
     guide = c.get("/workbench/guide.html")
     assert guide.status_code == 200
-    assert "多个账户共享记忆和文档" in guide.text
+    assert 'id="guide-zh-team"' in guide.text and 'id="guide-en-team"' in guide.text
 
 
-def test_workbench_renderer_has_no_html_interpretation_sink():
-    source = WORKBENCH_APP.read_text()
-    unsafe_sinks = (
-        "innerHTML",
-        "outerHTML",
-        "insertAdjacentHTML",
-        "document.write",
-        "DOMParser",
-        ".srcdoc",
-        "eval(",
-        "new Function",
-    )
-    assert not [sink for sink in unsafe_sinks if sink in source]
-    assert "node.textContent = text" in source
-    assert "byId('status').textContent = message" in source
+def test_workbench_assets_are_exactly_the_shipped_files():
+    shipped = {p.relative_to(WEB).as_posix() for p in WEB.rglob("*") if p.is_file()} - {"index.html", "package.json"}
+    assert set(WORKBENCH_ASSETS) == shipped
+    c, _ = client()
+    assert all(c.get(f"/workbench/{a}").status_code == 200 for a in shipped)
+    assert c.get("/workbench/package.json").status_code == 404 and c.get("/workbench/../secrets.env").status_code == 404
+    assert '<script type="module" src="/workbench/app.js"></script>' in c.get("/workbench").text
+    assert "frame-ancestors 'none'" in c.head("/workbench/locales/zh.json").headers["content-security-policy"]
+
+
+def test_workbench_never_mints_keys_and_marks_its_calls():
+    src = "".join(p.read_text() for p in WEB.rglob("*.js"))
+    assert "/provision-key" not in src and "amUiLanguage" not in src
+    assert "'X-AM-Workbench': '1'" in (WEB / "api.js").read_text()
 
 
 @pytest.mark.asyncio
@@ -199,7 +202,8 @@ async def test_blocking_memory_tool_does_not_block_other_requests():
 
 
 def test_workbench_has_no_tool_console():
-    app, index = WORKBENCH_APP.read_text(), (WEB / "index.html").read_text()
+    app = "".join(p.read_text() for p in WEB.rglob("*.js"))
+    index = (WEB / "index.html").read_text()
     for gone in ("workspace-tools", "data-group", "operation-form", "renderOperation",
                  "renderGroup", "renderResult", "const management", "catalog", "a2a", "'/agent'"):
         assert gone not in app and gone not in index, gone
@@ -254,3 +258,64 @@ def test_http_transport_never_uses_env_key(monkeypatch, real_server_client):
     (server,) = real_server_client.built
     out = tool_result(asyncio.run(server.call_tool("recall_latest", {})))
     assert out["error"]["code"] == "UNAUTHORIZED"
+
+
+def _call_with(exc: Exception):
+    """One tool call whose server raises ``exc`` (the server is a stub; no DB is involved)."""
+
+    class Raising(Server):
+        async def call_tool(self, name, args):
+            raise exc
+
+    app = FastAPI()
+    add_error_handlers(app)
+    mount(app, Raising, Resolver())
+    return TestClient(app).post("/am/v1/tools/start_investigation", json={"title": "t"},
+                                headers={"Authorization": "Bearer caller-key"})
+
+
+def test_tool_error_is_400_validation_error():
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    r = _call_with(ToolError("bad"))
+    assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_runtime_error_is_503_store_unavailable():
+    r = _call_with(RuntimeError("AGENTS_MEMORY_DSN is not set"))
+    assert r.status_code == 503 and r.json()["error"]["code"] == "STORE_UNAVAILABLE"
+
+
+def test_unexpected_failure_is_500_and_logged(caplog):
+    r = _call_with(KeyError("x"))
+    assert r.status_code == 500 and r.json()["error"]["code"] == "INTERNAL_ERROR"
+    assert "memory tool" in caplog.text and r.json()["error"]["request_id"] in caplog.text
+
+
+def test_team_screens_ship_and_use_no_invite_flow():
+    names = ("signin.js", "workspaces.js", "team.js", "password.js")
+    assert {f"screens/{n}" for n in names} <= WORKBENCH_ASSETS
+    src = "".join((WEB / "screens" / n).read_text() for n in names)
+    assert "/invites" not in src and "/provision-key" not in src and "confirmDialog(" in src
+
+
+def test_build_locator_assembles_page_and_offsets():
+    script = ("import { buildLocator } from './screens/annotations.js';"
+              "const out = [buildLocator({}), buildLocator({page: '2'}), buildLocator({page: '2', start_offset: '15', end_offset: '28'})];"
+              "for (const bad of [{start_offset: '3'}, {start_offset: '9', end_offset: '3'}]) {"
+              " try { buildLocator(bad); out.push('accepted'); } catch (e) { out.push(e.message); } }"
+              "console.log(JSON.stringify(out));")
+    run = subprocess.run(["node", "--input-type=module", "-e", script], cwd=WEB, capture_output=True, text=True, check=True)
+    assert json.loads(run.stdout) == [None, {"page": 2}, {"page": 2, "start_offset": 15, "end_offset": 28},
+                                      "annotations.offsetsTogether", "annotations.offsetsOrder"]
+
+
+def test_old_browser_e2e_is_gone():
+    root = Path(__file__).parents[1]
+    assert not (root / "scripts/ci/run_workbench_browser_e2e.py").exists()
+    assert not (root / "scripts/ci/run_workbench_model_session_e2e.py").exists()
+
+
+def test_content_screens_ship():
+    names = ("annotations.js", "memory.js", "keys.js")
+    assert {f"screens/{n}" for n in names} <= WORKBENCH_ASSETS

@@ -29,7 +29,11 @@ and the breaker from `circuit_breaker.py`.
   (`_MAX_IP_LIMITERS`; oldest entry evicted when full — a full table never 429s new IPs).
   `429` (with `X-RateLimit-*`/`Retry-After`) on throttle, `503` on open breaker.
   `add_rate_limiting(app, config)` + `GET /_internal/rate_limit_stats`.
-- **Defaults:** 10 rps / 100 rpm / burst 20 / per-IP 50 rpm / trusted proxies: none.
+- **Defaults:** 10 rps / 100 rpm / burst 20 / per-IP 50 rpm / trusted proxies: none. Env overrides:
+  `RATE_LIMIT_PER_SECOND`, `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_BURST_SIZE`, `RATE_LIMIT_IP_PER_MINUTE`.
+  Every gateway request reaches the platform from the gateway's address, so all Workbench users
+  share one per-IP budget; raise `RATE_LIMIT_IP_PER_MINUTE` and `RATE_LIMIT_PER_MINUTE` for a
+  multi-user deployment or the browser suite.
 - **Scope:** all state is **in-process only**, and the docstring now says so explicitly
   (`rate_limit.py:11-18`): limiter/breaker/middleware state is never shared across processes or
   instances, and there is no distributed/Redis backend — under multiple uvicorn workers each
@@ -79,7 +83,7 @@ admits shared-scope identities; the management routes keep rejecting them.
 
 - **Two dependencies, one resolver (DRY).** `_resolve_principal` in
   `app.py` holds the entire Bearer-dispatch body (sk_am_ → Postgres api-key
-  plane; any other bearer → optional GoTrue JWT plane). Two thin wrappers
+  plane; `ams_` → native session; any other bearer → 401). Two thin wrappers
   differ ONLY in the final shared-scope check: `require_principal`
   (`/tenant`, `/keys`, `/provision-key`) still answers **403** for team keys —
   the confused-deputy mint and removed-member `/tenant` oracle stay closed

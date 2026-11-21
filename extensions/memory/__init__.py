@@ -9,7 +9,7 @@ in the redactable ``claim_content`` table so that *forget* is a content-row
 redaction plus a tombstone event, never a rewrite of the immutable log.
 
 Everything is namespaced by ``(tenant, user_id, investigation_id)`` and lives in
-the Supabase Postgres ``agents_memory`` schema — never ``public``, never SQLite.
+the Postgres ``agents_memory`` schema — never ``public``, never SQLite.
 """
 
 # No ``from __future__ import annotations`` here: it would bind the package

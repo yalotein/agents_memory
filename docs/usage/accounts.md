@@ -14,12 +14,12 @@ add people by email (owner decisions 7 and 21). Code:
 ## Provision the database
 
 Run once per environment, before `python -m extensions.memory.migrate`. It works on any
-Postgres 13 or newer (plain, Pigsty, or Supabase's Postgres used as plain Postgres) and creates
+Postgres 13 or newer (plain, Pigsty, or a managed provider's Postgres used as plain Postgres) and creates
 the `agents_memory` database, the `am_migrate` (DDL) and `am_app` (runtime DML) roles and the
 `agents_memory` schema. Code: [`extensions/memory/provision.py`](../../extensions/memory/provision.py).
 
 ```bash
-# Owner DSN: a role with CREATEDB and CREATEROLE (superuser, dbuser_dba, Supabase postgres).
+# Owner DSN: a role with CREATEDB and CREATEROLE (superuser, dbuser_dba, a managed provider's postgres).
 AM_PG_OWNER_DSN=<owner dsn> AM_APP_PASSWORD=<app password> AM_MIGRATE_PASSWORD=<migrate password> \
   python scripts/provision_postgres.py [--database agents_memory] [--reset-passwords]
 # {"database": "agents_memory", "created": {"database": true, "app_role": true,
@@ -97,14 +97,13 @@ am admin users disable --email person@example.test --yes
 Without `--yes` the command exits 3 and changes nothing. Disabling revokes every session,
 every open link and every active `sk_am_` key of the account (`revoked_reason =
 'account_disabled'`). There is no re-enable command; create a new account instead. An unknown
-account prints `error: account not found` and exits 1. A disabled account cannot mint a new key either: with a still-accepted legacy Supabase
-bearer, `/provision-key` answers 403 `account disabled`.
+account prints `error: account not found` and exits 1. A disabled account cannot mint a new key either: its sessions and keys stop working at once.
 
-## Moving Supabase users
+## Moving pre-0014 users
 
 Migration 0014 turns every existing `user_id` (from memberships and API keys) into a `pending`
-account with no email, so team rosters and keys keep working. Supabase sign-in stops working at
-0.1.3. For each person, the operator claims their old id and gives them a link:
+account with no email, so team rosters and keys keep working. The old external sign-in stopped
+working at 0.1.3. For each person, the operator claims their old id and gives them a link:
 
 ```bash
 am admin users create --user-id <old-user-id> --email person@example.test
@@ -112,8 +111,8 @@ am admin users create --user-id <old-user-id> --email person@example.test
 ```
 
 The person sets a password through the printed link and then signs in natively under the same
-`user_id`, so their personal memory and team memberships stay theirs. Supabase JWTs are still
-accepted as bearers until P5-2 removes GoTrue.
+`user_id`, so their personal memory and team memberships stay theirs. Only `sk_am_` access keys
+and `ams_` session tokens are accepted as bearers; anything else is 401.
 
 ## Team membership
 

@@ -163,7 +163,11 @@ export function Header({
                 variant="ghost"
                 size="icon"
                 className="size-8"
-                to="https://ragflow.io/docs/dev/category/user-guides"
+                to={
+                  appConf.workbenchUrl
+                    ? `${appConf.workbenchUrl.replace(/\/$/, '')}/guide.html`
+                    : 'https://ragflow.io/docs/dev/category/user-guides'
+                }
                 target="_blank"
                 rel="noreferrer noopener"
               >

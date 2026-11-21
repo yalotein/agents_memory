@@ -15,6 +15,5 @@ everything substantive lives in one of these folders.
 | [`practices/`](practices/README.md) | Team practices and operating guides | [`technical-lead-dev-worker-ops.md`](practices/technical-lead-dev-worker-ops.md) |
 | [`HANDOFF.md`](HANDOFF.md) | Plain-language pickup brief for a cold reader | — |
 
-Root-level docs: [`RUNBOOK_ANALYST_DOGFOOD.md`](RUNBOOK_ANALYST_DOGFOOD.md) (analyst runbook),
-[`SUPABASE_PIGSTY_INTEGRATION.md`](SUPABASE_PIGSTY_INTEGRATION.md) (Supabase wiring), plus
+Root-level docs: [`RUNBOOK_ANALYST_DOGFOOD.md`](RUNBOOK_ANALYST_DOGFOOD.md) (analyst runbook), plus
 `README.md`, `AGENTS.md`, `CLAUDE.md`, `SECRETS.md` at the repository root.

@@ -11,25 +11,21 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
 
+from extensions.auth.principal import principal_from_account
 from extensions.custom_services.langchain_agent.app import create_app
-from extensions.custom_services.langchain_agent.auth import jwt_verify
-from extensions.custom_services.langchain_agent.auth.jwt_verify import AuthError
+from extensions.custom_services.langchain_agent.auth import live_principal
 from extensions.memory import keymint
 from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
 
 SUB = "sub-provision-test"
-ACCESS_TOKEN = "valid-test-token"
+ACCESS_TOKEN = "ams_valid-test-token"  # a native session token for SUB
 TEAM_KEY = "team_" + "d" * 32  # well-formed team id, never seeded → unknown team
 
 
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch):
-    """App with auth and keymint patched so tests never call Supabase or Postgres."""
-    monkeypatch.setattr(
-        jwt_verify,
-        "verify_token",
-        lambda token: _claims(token),
-    )
+    """App with the session lookup and keymint patched so these tests never reach Postgres."""
+    monkeypatch.setattr(live_principal, "_resolve_session", _session)
     mint_mock = Mock(
         return_value=("sk_am_test_plaintext_key", "key-id-1"),
     )
@@ -74,15 +70,11 @@ def client(app):
     return TestClient(app)
 
 
-def _claims(token: str) -> dict[str, Any]:
+def _session(token: str) -> tuple:
+    """``live_principal._resolve_session`` for the one known token."""
     if token != ACCESS_TOKEN:
-        raise AuthError("invalid token")
-    return {
-        "sub": SUB,
-        "email": "provision-test@example.com",
-        "aud": "authenticated",
-        "role": "authenticated",
-    }
+        raise live_principal._unauthorized("session")
+    return principal_from_account(SUB), {"sub": SUB, "email": "provision-test@example.com", "am_session": True}
 
 
 # --------------------------------------------------------------------------- #

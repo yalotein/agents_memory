@@ -17,7 +17,7 @@
 -- 1. teams — one row per team; `tenant` IS the team's scope id.
 --    Strict shape (regex, not LIKE/ESCAPE — GUC-independent under
 --    standard_conforming_strings=on): 'team_<uuid4 hex>', lowercase. The shape
---    keeps team ids non-colliding with GoTrue subs, unguessable, and
+--    keeps team ids non-colliding with account ids, unguessable, and
 --    self-describing.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS agents_memory.teams (
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS agents_memory.teams (
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS agents_memory.memberships (
     tenant      text NOT NULL REFERENCES agents_memory.teams(tenant) ON DELETE CASCADE,
-    user_id     text NOT NULL,                 -- member's sub (GoTrue id)
+    user_id     text NOT NULL,                 -- member's account id
     role        text NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
     created_by  text NOT NULL,                 -- who granted the membership
     created_at  timestamptz NOT NULL DEFAULT now(),

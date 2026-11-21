@@ -14,11 +14,11 @@ from extensions.custom_services.langchain_agent import _provision_key_support
 from extensions.custom_services.langchain_agent._provision_key_support import (
     ACCESS_TOKEN,
     SUB,
-    _claims,
+    _session,
     requires_db,
 )
 from extensions.custom_services.langchain_agent.app import create_app
-from extensions.custom_services.langchain_agent.auth import jwt_verify
+from extensions.custom_services.langchain_agent.auth import live_principal
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import KeyResolver
 
@@ -43,11 +43,7 @@ def test_provision_key_integration_creates_verifiable_key(
 
     # Restore real keymint for this test.
     monkeypatch.undo()
-    monkeypatch.setattr(
-        jwt_verify,
-        "verify_token",
-        lambda token: _claims(token),
-    )
+    monkeypatch.setattr(live_principal, "_resolve_session", _session)
 
     app = create_app()
     test_client = TestClient(app)
@@ -100,7 +96,7 @@ def test_key_http_lifecycle_uses_real_database(
     import sqlalchemy as sa
 
     monkeypatch.undo()
-    monkeypatch.setattr(jwt_verify, "verify_token", lambda token: _claims(token))
+    monkeypatch.setattr(live_principal, "_resolve_session", _session)
     test_client = TestClient(create_app())
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
     key_id: str | None = None
@@ -276,7 +272,7 @@ def _trigger_dbapi_error() -> Any:
     )
 
 
-_JWT_HEADERS = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
+_SESSION_HEADERS = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
 
 
 @requires_db
@@ -290,9 +286,9 @@ def test_provision_key_team_non_member_gets_same_404_as_unknown_team(
     _seed_team(engine, team, members=[])  # team exists; SUB is NOT a member
     try:
         unknown_team = _unique_team()  # never seeded
-        member_resp = client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
+        member_resp = client.post("/provision-key", json={"team": team}, headers=_SESSION_HEADERS)
         unknown_resp = client.post(
-            "/provision-key", json={"team": unknown_team}, headers=_JWT_HEADERS
+            "/provision-key", json={"team": unknown_team}, headers=_SESSION_HEADERS
         )
 
         assert member_resp.status_code == 404
@@ -320,7 +316,7 @@ def test_provision_key_team_member_mints_team_key(
         resp = client.post(
             "/provision-key",
             json={"team": team, "label": "team-key"},
-            headers=_JWT_HEADERS,
+            headers=_SESSION_HEADERS,
         )
 
         assert resp.status_code == 200
@@ -351,9 +347,9 @@ def test_provision_key_team_trigger_violation_maps_to_same_404(
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     mint_mock.side_effect = _trigger_dbapi_error()
     try:
-        member_resp = client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
+        member_resp = client.post("/provision-key", json={"team": team}, headers=_SESSION_HEADERS)
         unknown_resp = client.post(
-            "/provision-key", json={"team": _unique_team()}, headers=_JWT_HEADERS
+            "/provision-key", json={"team": _unique_team()}, headers=_SESSION_HEADERS
         )
 
         assert member_resp.status_code == 404
@@ -377,7 +373,7 @@ def test_provision_key_unrelated_db_error_stays_500(
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     mint_mock.side_effect = sa.exc.OperationalError("INSERT ...", {}, Exception("connection reset"))
     try:
-        resp = client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
+        resp = client.post("/provision-key", json={"team": team}, headers=_SESSION_HEADERS)
         # Any other database error is the store being unavailable (no SQL text leaks).
         assert resp.status_code == 503
         assert resp.json()["error"]["code"] == "STORE_UNAVAILABLE"
@@ -398,7 +394,7 @@ def test_provision_key_team_integration_mints_resolvable_team_key(
     plaintext to Identity(tenant=team, user=member)."""
     # Restore real keymint for this test.
     monkeypatch.undo()
-    monkeypatch.setattr(jwt_verify, "verify_token", lambda token: _claims(token))
+    monkeypatch.setattr(live_principal, "_resolve_session", _session)
     import sqlalchemy as sa
 
     team = _unique_team()
@@ -406,7 +402,7 @@ def test_provision_key_team_integration_mints_resolvable_team_key(
     key_id = None
     try:
         test_client = TestClient(create_app())
-        resp = test_client.post("/provision-key", json={"team": team}, headers=_JWT_HEADERS)
+        resp = test_client.post("/provision-key", json={"team": team}, headers=_SESSION_HEADERS)
         assert resp.status_code == 200
         body = resp.json()
         plaintext = body["api_key"]

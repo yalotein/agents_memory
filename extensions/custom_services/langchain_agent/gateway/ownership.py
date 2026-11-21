@@ -78,7 +78,7 @@ def strip_chat_owner(payload: dict, marker: str) -> dict:
 
 
 async def accessible_dataset_ids(state, workspace_session: dict) -> set[str]:
-    directory = workspace_session.get("directory") or await workspace_directory(state, workspace_session["api_key"])
+    directory = workspace_session.get("directory") or await workspace_directory(state, workspace_session["credential"])
     return {
         str(item["dataset_id"])
         for item in directory.get("workspaces", [])

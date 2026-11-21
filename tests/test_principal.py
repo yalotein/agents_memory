@@ -1,7 +1,7 @@
 """Unit tests for the M4 canonical identity-resolution seam.
 
 Covers ``extensions/auth/principal.py`` per the M4 acceptance criteria:
-a JWT principal and an API-key principal for the same Supabase account land
+a session principal and an API-key principal for the same account land
 in the SAME canonical namespace; the scoping aliases resolve onto the one
 canonical ``thread_id``; and unauthenticated/unknown input fails closed.
 """
@@ -22,7 +22,7 @@ from extensions.auth.principal import (
     CANONICAL_SCOPE_TERM,
     SCOPE_ALIASES,
     Principal,
-    principal_from_claims,
+    principal_from_account,
     principal_from_identity,
     resolve_thread_id,
 )
@@ -43,45 +43,38 @@ def test_canonical_scope_term_is_thread_id():
 
 
 # --------------------------------------------------------------------------- #
-# JWT principal                                                               #
+# Session principal                                                           #
 # --------------------------------------------------------------------------- #
 
 
-def test_principal_from_claims_jwt_path():
-    claims = {"sub": SUB, "email": "u@example.com", "aud": "authenticated", "role": "authenticated"}
-    principal = principal_from_claims(claims)
-    assert principal == Principal(
-        principal_id=SUB,
-        tenant_id=SUB,
-        user_id=SUB,
-        auth_method="jwt",
-    )
+def test_principal_from_account_session_path():
+    assert principal_from_account(SUB) == Principal(
+        principal_id=SUB, tenant_id=SUB, user_id=SUB, auth_method="session")
 
 
-@pytest.mark.parametrize("bad_claims", [{}, {"sub": ""}, {"sub": "   "}, {"email": "u@example.com"}, None])
-def test_principal_from_claims_fails_closed_on_missing_sub(bad_claims):
+@pytest.mark.parametrize("bad", ["", "   ", None])
+def test_principal_from_account_fails_closed_on_missing_id(bad):
     with pytest.raises(AuthError) as excinfo:
-        principal_from_claims(bad_claims)
+        principal_from_account(bad)
     assert excinfo.value.reason == "missing_sub"
 
 
 # --------------------------------------------------------------------------- #
-# API-key principal — same canonical namespace as the JWT principal           #
+# API-key principal — same canonical namespace as the session principal       #
 # --------------------------------------------------------------------------- #
 
 
-def test_key_principal_matches_jwt_principal_same_namespace():
-    """The M4 core property: a provisioned sk_am_ key and a GoTrue JWT for the
-    same Supabase account resolve to the SAME principal_id/tenant/user."""
-    key_identity = Identity(tenant=SUB, user=SUB)  # provisioned: tenant=user=sub
-    key_principal = principal_from_identity(key_identity)
-    jwt_principal = principal_from_claims({"sub": SUB})
+def test_key_principal_matches_session_principal_same_namespace():
+    """The M4 core property: a personal sk_am_ key and a native session for the
+    same account resolve to the SAME principal_id/tenant/user."""
+    key_principal = principal_from_identity(Identity(tenant=SUB, user=SUB))  # personal: tenant=user
+    session_principal = principal_from_account(SUB)
 
     assert key_principal.auth_method == "api_key"
-    assert jwt_principal.auth_method == "jwt"
-    assert key_principal.principal_id == jwt_principal.principal_id == SUB
-    assert key_principal.tenant_id == jwt_principal.tenant_id
-    assert key_principal.user_id == jwt_principal.user_id
+    assert session_principal.auth_method == "session"
+    assert key_principal.principal_id == session_principal.principal_id == SUB
+    assert key_principal.tenant_id == session_principal.tenant_id
+    assert key_principal.user_id == session_principal.user_id
 
 
 def test_key_principal_carries_tenant_user_dimensions():

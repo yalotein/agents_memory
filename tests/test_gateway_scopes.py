@@ -17,8 +17,9 @@ def test_gateway_modules_stay_small():
     assert len(WEB_GATEWAY.read_text().splitlines()) <= 10
 
 
-def test_entry_redirects_to_workspace_dataset(entered):
-    assert entered.entry_response.json() == {"redirect": "/dataset/files/ds-a"}
+def test_entry_names_the_workspace_dataset(entered):
+    body = entered.entry_response.json()
+    assert (body["workspace_id"], body["dataset_id"]) == ("team_a", "ds-a")
     assert entered.cookie_value
 
 

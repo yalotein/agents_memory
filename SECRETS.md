@@ -22,7 +22,7 @@ secrets.env.example   (tracked)   →  copy/generate  →  secrets.env   (git-ig
 ./scripts/gen_secrets.sh
 
 # 2. Fill the provider/hosted placeholders it left for you (see below), e.g.
-#    RAGFLOW_LLM_API_KEY, OPENAI_API_KEY, SUPABASE_URL, SUPABASE_ANON_KEY.
+#    RAGFLOW_LLM_API_KEY, OPENAI_API_KEY.
 
 # 3. Export everything + render the RAGFlow override.
 source scripts/secrets.sh
@@ -90,10 +90,8 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 - `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` — the RustFS S3 keys. The access key must be alphanumeric.
 - MinerU is retired (2026-10-04): no `MINERU_*` variables are read. Docmind is the
   layout parser; see `DOCMIND_ACCESS_KEY_ID` / `DOCMIND_ACCESS_KEY_SECRET`.
-- `OPENAI_API_KEY` — OpenAI key (Supabase Studio SQL assistant + any OpenAI-backed features). Optional: when unset or a placeholder, `scripts/secrets.sh` derives it from `RAGFLOW_LLM_API_KEY` (a real key always wins; rotate together).
+- `OPENAI_API_KEY` — OpenAI key (any OpenAI-backed features). Optional: when unset or a placeholder, `scripts/secrets.sh` derives it from `RAGFLOW_LLM_API_KEY` (a real key always wins; rotate together).
 - `MODERATOR_LLM_PROVIDER` / `MODERATOR_LLM_MODEL` / `MODERATOR_LLM_API_KEY` — the agents_debate flow-control model. Non-secret knobs; sourcing `scripts/secrets.sh` defaults them to openrouter / `OPENROUTER_CHAT_MODEL` / `RAGFLOW_LLM_API_KEY`. Leave the provider empty for heuristic termination.
-- `SUPABASE_URL`, `SUPABASE_ANON_KEY` — your **hosted** Supabase project URL + anon key. Used by the
-  provisioning/chat `scripts/*.py`.
 
 **Memory store (you must supply — added 2026-09-04):**
 
@@ -104,23 +102,10 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
   `python -m extensions.memory.migrate`. Provision the database, roles and schema with
   `python scripts/provision_postgres.py` (owner DSN and both role passwords from env).
 
-**Not in `secrets.env` — the per-user token `SUPABASE_USER_JWT`:** it is an *ephemeral* end-user
-access token (issued at login, ~1h expiry), not set-once infra, so it is resolved at **runtime**, not
-stored in the file. **Login goes through the orchestrator backend, which brokers GoTrue.** Start
-the backend (it owns login + JWT verification + tenant resolution):
-
-```bash
-python -m extensions.custom_services.langchain_agent      # serves :8009 (AGENT_PORT overrides)
-```
-
-Then mint the token: `python scripts/supabase_login.py` brokers `POST {AGENT_URL}/login`
-(`AGENT_URL` defaults to `http://127.0.0.1:8009`) and writes the `access_token` to `~/.supabase_jwt`
-and the `refresh_token` to `~/.supabase_refresh`. If the backend is unreachable it falls back to
-direct GoTrue using `SUPABASE_URL` + `SUPABASE_ANON_KEY`. The scripts read the access token
-automatically in this order: `$SUPABASE_USER_JWT` → legacy `$JWT` → `~/.supabase_jwt`. The backend
-verifies the token **remotely** against the hosted Pigsty Supabase (`GET {SUPABASE_URL}/auth/v1/user`),
-so there is no local JWT secret to manage — only `SUPABASE_URL` + `SUPABASE_ANON_KEY` are needed.
-See `docs/SUPABASE_PIGSTY_INTEGRATION.md` for the full integration write-up.
+**Not in `secrets.env` — user sign-in:** accounts, password hashes, `ams_` session tokens and
+`sk_am_` access keys live in the `agents_memory` schema; there is no auth provider to configure.
+Operators create accounts with `am admin users create` ([`docs/usage/accounts.md`](docs/usage/accounts.md)).
+`scripts/chat_with_agent.py` reads `AGENTS_MEMORY_API_KEY`.
 
 `gen_secrets.sh` re-runs safely: it only overwrites a var that is still a placeholder, so values you
 filled by hand are preserved. It backs up an existing `secrets.env` to `secrets.env.bak` first.
@@ -137,6 +122,3 @@ filled by hand are preserved. It backs up an existing `secrets.env` to `secrets.
 
 - The old per-subsystem example (`.env.a2a.example`) still exists and still works; the single file
   just supersedes it. New work should use `secrets.env`.
-- Supabase itself is **hosted externally** (the Pigsty stack, reached via its Kong gateway) and is
-  **not** governed by this file — the app talks to it with only `SUPABASE_URL` + `SUPABASE_ANON_KEY`.
-  See `docs/SUPABASE_PIGSTY_INTEGRATION.md`.

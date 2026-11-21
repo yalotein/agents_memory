@@ -6,19 +6,17 @@ This module assembles the *real* authenticated front door for the orchestrator:
   (:func:`tracing.add_tracing`, :func:`rate_limit.add_rate_limiting`), each
   guarded so a missing or awkward one never breaks startup, and always the one
   error envelope (:func:`error_handlers.add_error_handlers`);
-* it mounts the auth routes built on the :mod:`auth` package: ``/login`` and
-  ``/refresh`` broker Supabase GoTrue (optional backend), ``/tenant`` resolves
-  the caller's tenant, and ``/agent`` is the Bearer-verified entry point for
-  deterministic memory and optional model-backed LangGraph modes.
+* it mounts the auth routes built on the :mod:`auth` package: native
+  sign-in (``/am/v1/auth/*``), ``/am/v1/me``, and ``/agent``, the
+  Bearer-verified entry point for deterministic memory and optional
+  model-backed LangGraph modes.
 
-Authentication is Postgres-native with an optional Supabase JWT plane
-(user directive, A1), resolved by :mod:`.auth.live_principal` on EVERY
-authenticated route: an ``sk_am_`` bearer goes through the memory server's
-``KeyResolver`` on every request (hashed-key lookup plus a live membership
-check for team keys, so a removed member gets **404** at once, the same as
-the MCP guard); any other bearer is a Supabase user JWT verified remotely via
-GoTrue only when ``SUPABASE_URL`` + ``SUPABASE_ANON_KEY`` are configured,
-otherwise ``UNAUTHORIZED``. Team keys are accepted on ``/agent``,
+Authentication is Postgres-native (owner decision 7), resolved by
+:mod:`.auth.live_principal` on EVERY authenticated route: an ``sk_am_`` bearer
+goes through the memory server's ``KeyResolver`` on every request (hashed-key
+lookup plus a live membership check for team keys, so a removed member gets
+**404** at once, the same as the MCP guard); an ``ams_`` bearer is a native
+session checked in Postgres; any other bearer is ``UNAUTHORIZED``. Team keys are accepted on ``/agent``,
 ``/prompt-templates*`` and ``/a2a/*`` (``require_live_principal``); the
 management routes (``/tenant``, ``/keys*``, ``/provision-key``, ``/teams*``,
 ``/invites*``) bind ``require_personal_identity`` and return **403** for team
@@ -46,8 +44,7 @@ the OpenAPI ``bearerAuth`` scheme. Routes live in route modules:
   :mod:`.a2a_web` (``/a2a/peers*``); every route declares ``x-am-credentials``;
 * :mod:`.app_aliases` — the deprecated root aliases (``/login``, ``/tenant``,
   ``/provision-key``, ``/keys*``, ``/memory/tools*``, ``/prompt-templates*``,
-  ``/teams*``, ``/invites*``, ``/agent``, ``/a2a/*``);
-* still at the root: GoTrue ``/refresh``.
+  ``/teams*``, ``/invites*``, ``/agent``, ``/a2a/*``).
 """
 
 from __future__ import annotations
@@ -214,7 +211,7 @@ def create_app() -> FastAPI:
     """Build the orchestrator FastAPI app: hardening middleware + auth routes.
 
     Constructs a fully functional app with **no environment required**. All
-    Supabase/JWT configuration is read lazily by the routes at request time, so
+    configuration is read lazily by the routes at request time, so
     importing this module and calling ``create_app()`` is always safe (used by
     the import smoke test and by ``python -m`` startup alike).
     """
@@ -222,8 +219,8 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="agents_memory orchestrator",
         description=(
-            "Authenticated front door: Postgres-native sk_am_ API-key auth "
-            "(primary) with an optional Supabase-JWT plane."
+            "Authenticated front door: native accounts (ams_ session tokens) "
+            "and sk_am_ access keys, both checked in Postgres."
         ),
         version="0.1.0",
         lifespan=_lifespan,
@@ -290,7 +287,6 @@ def create_app() -> FastAPI:
     endpoints = {route.name: route.endpoint for module in modules for route in module.routes}
     app.include_router(app_aliases.create_alias_router(endpoints))
     app_aliases.add_deprecation_headers(app)
-    app.include_router(app_routes_auth.create_refresh_router())
     _add_bearer_auth(app)
 
     return app

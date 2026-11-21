@@ -33,9 +33,14 @@ def _orchestrator_url() -> str:
     return os.environ.get(ORCHESTRATOR_URL_ENV, ORCHESTRATOR_URL_DEFAULT).rstrip("/")
 
 
+def platform_url(ctx: Ctx) -> str:
+    """The platform base URL every ``/am/v1`` call goes to."""
+    return (ctx.url or _orchestrator_url()).rstrip("/")
+
+
 def call_api(method: str, path: str, ctx: Ctx, json: dict | None = None, *, bearer: str | None = None) -> dict:
     """One ``/am/v1`` request; an error status raises :class:`CliError` with the catalog envelope."""
-    base, token = (ctx.url or _orchestrator_url()).rstrip("/"), bearer or ctx.api_key
+    base, token = platform_url(ctx), bearer or ctx.api_key
     headers = {"Accept-Language": "en" if ctx.json else ctx.lang}
     if token:
         headers["Authorization"] = f"Bearer {token}"

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse
+from mcp.server.fastmcp.exceptions import ToolError
 from starlette.concurrency import run_in_threadpool
 
 from extensions.auth.apikey import Identity
@@ -26,7 +28,12 @@ from .server import build_server
 from .server_auth import acting_as
 from .verbs import ALIASES, CREDENTIAL_ARGS, TOOL_ORDER, tool_result
 
+logger = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
+# Every shipped file under web/ except the page itself and node's package.json.
+WORKBENCH_ASSETS = frozenset(
+    p.relative_to(WEB).as_posix() for p in WEB.rglob("*") if p.is_file()
+) - {"index.html", "package.json"}
 MAX_BODY_BYTES = 16 * 1024 * 1024
 PRIVATE_HEADERS = {
     "Cache-Control": "no-store",
@@ -51,13 +58,15 @@ def create_assets_router() -> APIRouter:
     """The Workbench page and its assets (``/workbench*``), same-origin and unversioned."""
     router = APIRouter()
 
-    @router.get("/workbench", include_in_schema=False)
+    @router.api_route("/workbench", methods=["GET", "HEAD"], include_in_schema=False)
     def workbench():
         return FileResponse(WEB / "index.html", headers=PRIVATE_HEADERS)
 
-    @router.get("/workbench/{asset}", include_in_schema=False)
+    @router.api_route("/workbench/{asset:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def asset(asset: str):
-        if asset not in {"app.js", "style.css", "favicon.svg", "guide.html"}:
+        if not asset:  # `/workbench/` is the page itself, so the gateway never redirects off-origin
+            return workbench()
+        if asset not in WORKBENCH_ASSETS:
             raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
         return FileResponse(WEB / asset, headers=PRIVATE_HEADERS)
 
@@ -86,21 +95,25 @@ def create_tools_router(
                 keyring=Keyring(), env_credentials=False)
         return instance
 
-    async def call(name: str, arguments: dict, identity: Identity) -> dict:
+    async def call(name: str, arguments: dict, identity: Identity, request: Request) -> dict:
         def run():
             with acting_as(identity):
                 return asyncio.run(mcp.call_tool(name, arguments))
 
+        # Do not echo keys, raw SQL, DSNs, or invalid argument values.
         try:
             mcp = server()
             # These guarded tools perform synchronous Postgres/RAGFlow I/O.
             # FastMCP validates them but does not offload synchronous functions.
             return tool_result(await run_in_threadpool(run))
+        except ToolError as exc:
+            raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"tool": name}) from exc
         except RuntimeError as exc:
             raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
         except Exception as exc:
-            # Do not echo keys, raw SQL, DSNs, or invalid argument values.
-            raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"tool": name}) from exc
+            rid = getattr(request.state, "request_id", None)
+            logger.exception("memory tool %s failed request_id=%s", name, rid)
+            raise MemoryError(code=MemoryErrorCode.INTERNAL_ERROR) from exc
 
     @router.get("/tools", openapi_extra=both)
     async def list_tools(identity: Identity = Depends(require_identity)):
@@ -136,11 +149,11 @@ def create_tools_router(
             fields = [{"field": k, "reason": "credential_in_body"}
                       for k in sorted(CREDENTIAL_ARGS.intersection(arguments))]
             raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"fields": fields})
-        return _response(await call(mcp, arguments, identity), request)
+        return _response(await call(mcp, arguments, identity, request), request)
 
     @router.get("/workspaces", openapi_extra=both)
     async def list_workspaces(request: Request, identity: Identity = Depends(require_identity)):
         """The ``list_workspaces`` tool result (one implementation, run as the caller)."""
-        return _response(await call("list_workspaces", {}, identity), request)
+        return _response(await call("list_workspaces", {}, identity, request), request)
 
     return router

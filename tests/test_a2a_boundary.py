@@ -15,11 +15,11 @@ CLOSED on every A2A-shaped credential at both auth seams:
   be called for a foreign prefix.
 * HTTP seam — ``require_principal``
   (``extensions/custom_services/langchain_agent/app.py``) dispatches on the
-  credential shape: only ``sk_am_`` reaches the Postgres api-key plane. Any
-  other Bearer — including ``sk_a2a_…`` — falls into the optional remote-GoTrue
-  JWT plane, which answers 401 (GoTrue rejects) or 503 (plane unprovisioned).
-  An ``sk_a2a_`` Bearer therefore never resolves a wedge identity, never gets
-  200, and never sees more than the generic auth failure.
+  credential shape: only ``sk_am_`` reaches the Postgres api-key plane and only
+  ``ams_`` the native session lookup. Any other Bearer — including
+  ``sk_a2a_…`` — is 401 with no lookup at all. An ``sk_a2a_`` Bearer therefore
+  never resolves a wedge identity, never gets 200, and never sees more than the
+  generic auth failure.
 
 Fixture conventions follow ``tests/test_auth_app.py``.
 """
@@ -44,16 +44,12 @@ from extensions.memory.errors import MemoryErrorCode
 from extensions.memory.server import KeyResolver, _guard
 
 app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
-jwt_verify = importlib.import_module(
-    "extensions.custom_services.langchain_agent.auth.jwt_verify"
-)
 
-# Fail-closed membership for the HTTP seam: 401 (credential refused), 403
+# Fail-closed membership for the HTTP seam: 401 (credential refused) or 403
 # (shared-scope refusal — unreachable for a non-sk_am_ bearer, kept in the set
-# so the assertion stays shape-based, not code-based), 503 (JWT plane
-# unprovisioned). The exact code depends on local Supabase provisioning; 200
-# and any resolved-identity envelope are never acceptable.
-FAIL_CLOSED_STATUSES = {401, 403, 503}
+# so the assertion stays shape-based, not code-based); 200 and any
+# resolved-identity envelope are never acceptable.
+FAIL_CLOSED_STATUSES = {401, 403}
 
 # A fleet-credential shape: well-formed, high-entropy, never a wedge key row.
 A2A_KEY = "sk_a2a_" + "ab" * 16
@@ -172,15 +168,6 @@ def test_verify_key_sk_am_shape_still_resolves():
 # --------------------------------------------------------------------------- #
 
 
-class _FakeResponse:
-    def __init__(self, status_code: int, payload):
-        self.status_code = status_code
-        self._payload = payload
-
-    def json(self):
-        return self._payload
-
-
 class _FakeRepo:
     """Minimal in-memory stand-in for the MemoryRepo seam behind /agent."""
 
@@ -211,46 +198,7 @@ def _fake_repo_factory():
 
 @pytest.fixture()
 def client(monkeypatch) -> TestClient:
-    """Supabase-configured app (conventions from tests/test_auth_app.py): the
-    fake GoTrue resolves only ``tok-<sub>`` bearers and rejects everything
-    else — so an sk_a2a_ credential must fall into the JWT plane and be
-    refused there."""
-    monkeypatch.setenv("SUPABASE_URL", "https://supa.example")
-    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
-    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
-    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
-
-    def fake_get(url, *, headers):
-        token = headers.get("Authorization", "").partition(" ")[2]
-        if token.startswith("tok-"):
-            sub = token[len("tok-"):]
-            return _FakeResponse(
-                200,
-                {
-                    "id": sub,
-                    "aud": "authenticated",
-                    "role": "authenticated",
-                    "email": "user@example.com",
-                },
-            )
-        return _FakeResponse(401, {"msg": "invalid token"})
-
-    monkeypatch.setattr(jwt_verify, "_get", fake_get)
-    monkeypatch.setattr(app_module, "_memory_repo", _fake_repo_factory())
-    return TestClient(app_module.create_app())
-
-
-@pytest.fixture()
-def no_supabase_client(monkeypatch) -> TestClient:
-    """Postgres-native mode: no Supabase env → the JWT plane is unprovisioned
-    and declines cleanly (503), per tests/test_auth_app.py::pg_client."""
-    for var in (
-        "SUPABASE_URL",
-        "SUPABASE_ANON_KEY",
-        "SUPABASE_JWT_AUD",
-        "SUPABASE_SERVICE_ROLE_KEY",
-    ):
-        monkeypatch.delenv(var, raising=False)
+    """The real app with a fake memory repo; no credential plane is stubbed."""
     monkeypatch.setattr(app_module, "_memory_repo", _fake_repo_factory())
     return TestClient(app_module.create_app())
 
@@ -291,21 +239,3 @@ def test_agent_never_accepts_a_non_sk_am_bearer(client, presented):
 def test_tenant_never_accepts_a_non_sk_am_bearer(client, presented):
     resp = client.get("/tenant", headers={"Authorization": f"Bearer {presented}"})
     _assert_never_resolves(resp, presented)
-
-
-def test_agent_with_a2a_bearer_fails_closed_without_supabase(no_supabase_client):
-    """No Supabase provisioning → the JWT plane the A2A bearer falls into
-    answers a clean 503: still never 200, still no resolved identity."""
-    resp = no_supabase_client.post(
-        "/agent",
-        headers={"Authorization": f"Bearer {A2A_KEY}"},
-        json={"message": "hello from the fleet", "session_id": "s-1"},
-    )
-    _assert_never_resolves(resp, A2A_KEY)
-
-
-def test_tenant_with_a2a_bearer_fails_closed_without_supabase(no_supabase_client):
-    resp = no_supabase_client.get(
-        "/tenant", headers={"Authorization": f"Bearer {A2A_KEY}"}
-    )
-    _assert_never_resolves(resp, A2A_KEY)

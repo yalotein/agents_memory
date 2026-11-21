@@ -14,5 +14,4 @@ Documentation map for agents_memory. The narrative index is index.md.
 | [usage/](usage/) | Folder |
 | [HANDOFF.md](HANDOFF.md) | File |
 | [RUNBOOK_ANALYST_DOGFOOD.md](RUNBOOK_ANALYST_DOGFOOD.md) | File |
-| [SUPABASE_PIGSTY_INTEGRATION.md](SUPABASE_PIGSTY_INTEGRATION.md) | File |
 | [index.md](index.md) | File |

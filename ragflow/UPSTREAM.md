@@ -52,6 +52,32 @@ Files kept from this project and not present upstream:
   Reason: RAGFlow MCP is operator-only (it authenticates with the service key and checks no
   agents-memory membership). Test: `tests/test_ragflow_mcp_schema.py`.
 
+### agents-memory member mode: workspace chip (P5-8)
+
+Every edit is gated by `appConf.workbenchUrl` (member mode); upstream behavior is unchanged
+without `workbenchUrl`, except the Begin-node labels, which now follow a language switch.
+
+- `web/src/layouts/components/workspace-chip.tsx` (new) — `WorkspaceChip`
+  (`data-testid="nav-workspace-chip"`): shows "Team · <name>" or "Personal workspace" from
+  `conf.json`; its `DropdownMenu` lists `GET /am/v1/workspaces` (sent with
+  `X-AM-Workbench: 1`), switches with `PUT /workbench/session` and then opens
+  `/dataset/files/<dataset_id>`, and links to the Workbench Annotations, Memory and
+  Workspaces screens. Test: `web/src/layouts/components/__tests__/workspace-chip.test.tsx`.
+- `web/src/layouts/components/global-navbar.tsx` — the six Workbench and Workspace guide
+  `<li>` pills are removed; each of the three renderers shows the chip right after Home.
+  Test: `web/src/layouts/components/__tests__/global-navbar.test.tsx` (`nav-workspace-chip`).
+- `web/src/layouts/components/header.tsx` — the `?` button opens `<workbenchUrl>/guide.html`.
+- `web/src/hooks/logic-hooks.ts` — `AppConf` gains `workspaceName` and `workspaceKind`.
+- `web/src/pages/agent/form/begin-form/index.tsx` — the mode options are built inside
+  `BeginForm` with the hook `t` (the module-level `i18next` `t` froze the labels at import
+  time, before the locale loaded, and showed raw `flow.` keys).
+- `web/src/locales/en.ts`, `zh.ts`, `zh-traditional.ts` — added `header.workspaceTeam`,
+  `workspacePersonal`, `workspaceSwitch`, `workspaceAnnotations`, `workspaceMemory`,
+  `workspaceManage`; moved `conversationalModeShort`, `taskModeShort`, `webhookModeShort`
+  from `knowledgeDetails` to `flow` (and added them to `zh-traditional.ts`); removed
+  `header.workbench` and `header.workspaceGuide`. Test:
+  `web/src/locales/__tests__/agents-memory-keys.test.ts`.
+
 ### 2026-11-19 workspace member mode
 
 Member mode means `appConf.workbenchUrl` is set; the gateway's `conf.json`
@@ -72,7 +98,7 @@ always sets it, native `:9380` never does. Every edit below is gated by
 Earlier release edits ledgered here for the first time:
 
 - `web/src/layouts/components/global-navbar.tsx` — Workbench and Guide links
-  (shown only when `workbenchUrl` is set).
+  (shown only when `workbenchUrl` is set; replaced by the workspace chip in P5-8).
 - `web/src/locales/en.ts`, `web/src/locales/zh.ts` — strings for those links and
   for the begin-form mode labels.
 - `web/src/pages/agent/form/begin-form/index.tsx` — mode options show a short

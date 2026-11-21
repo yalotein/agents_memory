@@ -1,7 +1,7 @@
 """Identity routes under ``/am/v1`` (native accounts, 0014): session, password, links, ``me``.
 
 The root ``/login``, ``/auth/password``, ``/magic-link`` and ``/tenant`` are aliases in
-:mod:`.app_aliases`. Root ``/refresh`` (GoTrue) stays unaliased here until P5-2 deletes it.
+:mod:`.app_aliases`. Sessions have no refresh: sign in again after 8 hours.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from extensions.memory.error_catalog import pick_lang
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 
 from . import rate_limit
-from .auth import gotrue, live_principal, throttle
+from .auth import live_principal, throttle
 
 # 10 failed logins per normalized email per 15 minutes; then 429 even with the right password.
 LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S = 10, 900
@@ -49,12 +49,6 @@ class TokenRequest(BaseModel):
     """A one-time link token."""
 
     token: str = Field(..., max_length=128, description="The token from the emailed link.")
-
-
-class RefreshRequest(BaseModel):
-    """A Supabase refresh token to exchange for a fresh session."""
-
-    refresh_token: str = Field(..., description="Refresh token from a prior session.")
 
 
 def session_body(session: dict) -> dict:
@@ -198,21 +192,3 @@ def create_router(*, personal_identity) -> APIRouter:
 
     return router
 
-
-def create_refresh_router() -> APIRouter:
-    """Root ``/refresh`` (GoTrue): kept as is, without an alias, until P5-2 deletes it."""
-    router = APIRouter()
-
-    @router.post("/refresh")
-    def refresh(body: RefreshRequest):
-        """Exchange a refresh token for a fresh Supabase session via GoTrue."""
-        session = gotrue.refresh(body.refresh_token)
-        return {
-            "access_token": session.get("access_token"),
-            "refresh_token": session.get("refresh_token"),
-            "token_type": session.get("token_type", "bearer"),
-            "expires_in": session.get("expires_in"),
-            "user": session.get("user"),
-        }
-
-    return router

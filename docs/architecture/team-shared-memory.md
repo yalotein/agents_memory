@@ -21,7 +21,7 @@ time the MCP surface had 20 tools since M3's `list_my_teams` — see
 
 ## 1. What "team memory" means here
 
-A **team** is a named group of platform users (Supabase `sub`s) who share one memory
+A **team** is a named group of platform users (native account ids) who share one memory
 namespace:
 
 - Anything a member writes into the **team scope** — investigations, general memories,
@@ -154,7 +154,7 @@ Two row layouts were considered for team scopes:
 - **Personal scope** — `tenant == user == sub`. Everything works exactly as today.
 - **Team** — a row in `agents_memory.teams`; `tenant` is the team's scope id, formatted
   `team_<32 lowercase hex>` (a uuid4 hex). The strict shape keeps team ids
-  non-colliding with GoTrue `sub`s (UUIDs), unguessable, and self-describing.
+  non-colliding with account ids (UUIDs), unguessable, and self-describing.
 - **Membership** — a row in `agents_memory.memberships(tenant, user_id, role)`;
   `role ∈ {owner, member}`. Owners additionally manage membership and hold the one new
   authorization escalation (§4.6).
@@ -179,7 +179,7 @@ CREATE TABLE IF NOT EXISTS agents_memory.teams (
 
 CREATE TABLE IF NOT EXISTS agents_memory.memberships (
     tenant      text NOT NULL REFERENCES agents_memory.teams(tenant) ON DELETE CASCADE,
-    user_id     text NOT NULL,                 -- member's sub (GoTrue id)
+    user_id     text NOT NULL,                 -- member's account id
     role        text NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
     created_by  text NOT NULL,                 -- who granted the membership
     created_at  timestamptz NOT NULL DEFAULT now(),
@@ -436,7 +436,7 @@ No new machinery — this is the payoff for keeping the wedge as the only ACL:
 
 Identity is native since 0.1.3 (`agents_memory.accounts`, migration 0014; operator guide:
 [`../usage/accounts.md`](../usage/accounts.md)), so membership is decided against our own
-account table, with no GoTrue lookup and no admin key.
+account table, with no external lookup and no admin key.
 
 - Owners add members by email. An email with no account creates a `pending` account
   (`accounts.ensure_by_email`); the invite mail that lets the person set a password is P3-11,

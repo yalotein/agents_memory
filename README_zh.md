@@ -128,8 +128,8 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 ### 前置要求
 
 - **层级 a：** Docker ≥ 24（含 compose）、Docker Compose ≥ v2.26、Python ≥ 3.13
-- **层级 b：** Python ≥ 3.13、已初始化的 **Supabase 兼容 Postgres**
-  （官方 Supabase、自建 Supabase、或 [Pigsty](https://pigsty.cc) 均可）
+- **层级 b：** Python ≥ 3.13 与 **Postgres 13+**
+  （原生 Postgres、[Pigsty](https://pigsty.cc) 或作为普通 Postgres 使用的托管服务均可）
 - **层级 c：** 以上全部，外加部分 LangGraph RAG Agent；需要配置 RAGFlow 和模型凭据，尚未通过发布验收（见 component-status.md）
 
 ### （a）A2A 演示舰队 —— 可完整运行
@@ -165,9 +165,9 @@ am --profile local --as you keys create  # 创建个人 sk_am_ key；明文只�
 ```
 
 `scripts/provision_postgres.py` 负责初始化数据库、schema、角色和默认权限；迁移命令只创建表。
-`am --profile local --as <name> keys create` 直接通过 Postgres 创建 key（不需要编排器或 Supabase），
+`am --profile local --as <name> keys create` 直接通过 Postgres 创建 key（不需要编排器），
 数据库只保存 key 的哈希。将明文设置为 `AGENTS_MEMORY_API_KEY`，即可供 CLI 和 MCP 服务器使用。
-`am auth login` 是另一条可选路径：在第 c 层配置 GoTrue 后，通过 :8009 登录并经 HTTP 创建 key。
+`am auth login` 是另一条可选路径：用原生账户（邮箱与密码）通过 :8009 登录并经 HTTP 创建 key。
 
 然后把 MCP 服务器接入你的 AI 客户端：
 
@@ -215,7 +215,7 @@ flowchart TB
         RF["RAGFlow 引擎 (9380) + RAGFlow MCP (9382)<br/>解析 · 检索 · 对话 · Agent"]
         A2A["A2A 协议<br/>agent ↔ agent"]
     end
-    DB[("Supabase / Pigsty Postgres<br/>记忆 · 租户 · 审计")]
+    DB[("Postgres（原生或 Pigsty）<br/>记忆 · 账户 · 租户 · 审计")]
 
     UI --> GW --> RF
     CC --> MEM
@@ -226,7 +226,7 @@ flowchart TB
 ```
 
 **Memory ≠ Artifact**：智能体记忆（会话、事实、结论、审计）归编排器所有，存
-Supabase/Postgres；业务产物（解析后的文档、切块、向量）归 RAGFlow 引擎所有。
+Postgres；业务产物（解析后的文档、切块、向量）归 RAGFlow 引擎所有。
 两层解耦，各自独立伸缩。完整架构见
 [`docs/architecture/overview.md`](docs/architecture/overview.md)。
 

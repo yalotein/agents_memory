@@ -117,7 +117,7 @@ Bootstrap and load it once:
 source scripts/secrets.sh       # export everything + render ragflow/conf/local.service_conf.yaml
 ```
 
-`docker-compose.test.yml` reads it via `env_file: secrets.env`; run the Supabase stack with
+`docker-compose.test.yml` reads it via `env_file: secrets.env`; run other compose stacks with
 `docker compose --env-file secrets.env ...` (or after sourcing). Full model: [`../../SECRETS.md`](../../SECRETS.md).
 
 There are **two distinct test paths**. They are independent; pick the one your task needs.
@@ -129,8 +129,8 @@ the authenticated principal. Retrieval via RAGFlow is optional and layered on to
 
 ```bash
 bash scripts/start_all.sh          # launches the agent on :8009 (RAGFlow absent → warning, not failure)
-export JWT=...                      # a Supabase JWT (see scripts/supabase_login.py)
-python scripts/chat_with_agent.py   # CLI → POST {AGENT_URL}/agent with Authorization: Bearer $JWT
+export AGENTS_MEMORY_API_KEY=...    # a personal access key (am keys create)
+python scripts/chat_with_agent.py   # CLI → POST {AGENT_URL}/agent with Authorization: Bearer <key>
 bash scripts/stop_all.sh           # stops the agent it started (pidfile); --with-ragflow also tears down RAGFlow
 ```
 
@@ -196,10 +196,8 @@ provisioned but never written to. `Dockerfile` is `python:3.11-slim`, `EXPOSE 80
 |--------|---------|
 | `scripts/start_all.sh` / `stop_all.sh` | bring up / tear down the single-agent path |
 | `scripts/provision_postgres.py` | database, role and schema provisioning on any Postgres 13+ (`am_migrate` DDL + `am_app` runtime roles, `agents_memory` schema), idempotent — once per environment, before `python -m extensions.memory.migrate`. Wraps `python -m extensions.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
-| `scripts/chat_with_agent.py` | CLI to the real agent's `POST /agent` (JWT bearer) |
+| `scripts/chat_with_agent.py` | CLI to the real agent's `POST /agent` (`AGENTS_MEMORY_API_KEY` bearer) |
 | `scripts/interactive_test.py` | REPL driving the 3 demo agents |
-| `scripts/supabase_login.py` | obtain a Supabase JWT → `~/.supabase_jwt` |
-| `scripts/verify_supabase.sh` | smoke-test the URL+anon Supabase integration (auth + remote verify) |
 | `scripts/ci/gate_team_shared_reads.py` / `gate_team_corpus.py` / `gate_four_surface_matrix.py` | live lead gates for team shared memory M2/M3/M4 (run via `source scripts/secrets.sh && .venv/bin/python scripts/ci/gate_*.py`; SKIP + exit 0 without the live stack, zero-residue) — see [usage/ragflow-live-tests.md](../usage/ragflow-live-tests.md#team-shared-memory-live-lead-gates-m2m3m4) |
 
 ## Existing plan docs (`docs/plans/`)
@@ -215,12 +213,12 @@ truth. (For the *plan-writing convention* going forward, see [`../plans/README.m
 | `RAGFLOW_AGENT_TEST_GUIDE.md` | manual bring-up of RAGFlow backend + MCP + agent; dataset creation |
 | `REAL_ENVIRONMENT_TESTING_PLAN.md` | the origin 6-phase plan that specified `demo_agent/`, `docker-compose.test.yml`, `/a2a/skills` |
 | `REAL_TESTING_GUIDE.md` | code-grounded guide; JWT-free vs JWT-required endpoints; multiple agents |
-| `REAL_TESTING_SUMMARY.md` | most complete runbook: RAGFlow+MCP+self-hosted Supabase, manual + cross-agent memory tests |
+| `REAL_TESTING_SUMMARY.md` | most complete runbook: RAGFlow+MCP+a self-hosted auth stack (since removed), manual + cross-agent memory tests |
 
 ## Top gotchas
 
 - Older plan docs (2024-12-20) use a previous developer's machine-specific paths and port
-  8008 — the live agent port is **8009**; Kong (Supabase) uses 8000. Derive paths from the
+  8008 — the live agent port is **8009**. Derive paths from the
   repo root, not from doc examples.
 - `pytest` needs `AGENTS_MEMORY_TEST_QA_DSN` for the DB-backed suites; without it those tests
   skip by design (root `conftest.py`). The gate's DB steps run them for real (see

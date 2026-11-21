@@ -1,9 +1,11 @@
 # 2026-11-20 Gateway `/workbench/` redirects to the platform origin
 
-**Status:** open, low. Recorded by the Phase 1 exit run of the
+**Status:** resolved 2026-11-20 (`85535d9`, rescue Phase 5 exit). After P5-3 the trailing-slash
+path answered a proxied 404; the platform now serves the Workbench page at `/workbench/`, so the
+gateway answers 200 `text/html` with no redirect. Test: `tests/test_memory_web_api.py`
+(`test_workbench_assets_do_not_allow_path_traversal`). Originally open, low; recorded by the Phase 1 exit run of the
 [release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
-([exit record](../changelogs/2026-11-20-rescue-p1.md)). Not a leak; it breaks workspace entry
-for a user who types the trailing slash.
+([exit record](../changelogs/2026-11-20-rescue-p1.md)).
 
 ## What is wrong
 

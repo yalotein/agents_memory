@@ -101,7 +101,7 @@ def test_main_prints_active_session_and_exits(
 ):
     """main() banner names the active session; 'quit' leaves the REPL cleanly."""
     mod = _mod()
-    monkeypatch.setenv("SUPABASE_USER_JWT", "test-token")
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "test-token")
     monkeypatch.setattr("builtins.input", lambda prompt="": "quit")
     rc = mod.main([])
     assert rc == 0

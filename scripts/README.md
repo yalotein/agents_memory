@@ -13,7 +13,6 @@ Start, stop, secret, and client helpers for this app — grouped by who uses the
 | [start_all.sh](start_all.sh) | Starts the LangChain agent (memory slice) on port 8009: precondition checks for the optional RAGFlow backend/MCP services, conda env activation, background launch with pidfile, and health verification before reporting success. |
 | [stop_all.sh](stop_all.sh) | Stops only what `start_all.sh` started (pidfile first, exact command-line match as fallback). With `--with-ragflow` it also tears down the RAGFlow compose stack. |
 | [render_ragflow_conf.py](render_ragflow_conf.py) | Renders `ragflow/conf/local.service_conf.yaml` from environment secrets. Emits complete top-level sections (RAGFlow's config merge is shallow, not deep) and never prints secret values. Sourced indirectly by `secrets.sh`. |
-| [verify_supabase.sh](verify_supabase.sh) | One-command smoke test of the agents_memory ↔ Supabase integration: posture, reachability, a real negative auth check (garbage token → 401), unit tests, and lint. On the Pigsty host it additionally runs a disposable positive round-trip. No hardcoded keys. |
 
 ## Clients (user-facing entry points)
 
@@ -21,7 +20,6 @@ Start, stop, secret, and client helpers for this app — grouped by who uses the
 | --- | --- |
 | [chat_with_agent.py](chat_with_agent.py) | Interactive terminal chat client for the agent's `/agent` endpoint. Persists the last session id at `~/.config/agents_memory/session.json` (mode 0600) so consecutive runs share one memory thread; `--session-id` resumes a given id, `--new-session` rotates it. Import-safe (everything runs in `main()`). |
 | [interactive_test.py](interactive_test.py) | Interactive multi-agent test client against the `docker-compose.test.yml` fleet: chat with Alpha/Beta/Gamma, slash commands (`/agents`, `/skills`, `/switch`, `/save`, ...), and A2A consultations. Exits with code 2 and a hint if the `A2A_*_KEY` env vars are unset or still placeholders. |
-| [supabase_login.py](supabase_login.py) | Logs in via the orchestrator backend's `/login` auth seam (falling back to direct GoTrue if the backend is unreachable) and writes `~/.supabase_jwt` for the chat client. |
 
 ## Demo (self-contained demos and provider smoke tests)
 

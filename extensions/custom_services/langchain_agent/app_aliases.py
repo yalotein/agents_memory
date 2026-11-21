@@ -121,9 +121,8 @@ def create_alias_router(v1: dict[str, Callable]) -> APIRouter:
     def tenant(auth=Depends(personal)) -> dict:
         principal, _claims = auth
         body = v1["me"](auth=auth)
-        # The JWT plane never provisioned (until P5-2 removes it); a key or session is the credential.
-        return {**body, "sub": principal.user_id, "tenant_id": principal.tenant_id,
-                "provisioned": principal.auth_method != "jwt"}
+        # A key or a native session is always provisioned.
+        return {**body, "sub": principal.user_id, "tenant_id": principal.tenant_id, "provisioned": True}
 
     @router.post("/login", dependencies=_successor("/am/v1/auth/session"))
     def login(body: LoginRequest) -> dict:

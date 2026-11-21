@@ -160,3 +160,15 @@ def test_keys_create_non_tty_needs_json(no_network, capsys):
 
 def test_login_in_local_mode_is_a_usage_error(no_network):
     assert main(["--profile", "local", "auth", "login", "--email", "a@example.com"]) == 2
+
+
+@requires_db
+def test_login_records_the_platform_url_as_the_key_host(cli_platform, stdin, capsys, tmp_config, monkeypatch):
+    monkeypatch.setenv(remote.ORCHESTRATOR_URL_ENV, "http://platform.example:8009/")
+    email = cli_platform.account("cli-host").email
+    stdin(f"{PW}\n")
+    assert main(["--json", "auth", "login", "--email", email]) == 0
+    key_id = json.loads(capsys.readouterr().out)["key_id"]
+    with cli_platform.world.engine.connect() as conn:
+        host = conn.execute(sa.text("SELECT host FROM agents_memory.api_keys WHERE id = :i"), {"i": key_id}).scalar_one()
+    assert host == "http://platform.example:8009"

@@ -6,13 +6,12 @@ This wires the two halves built in T1 and T2/T3 together:
   from a presented ``sk_am_`` API key *before* touching the store. ``am`` is the
   authenticator: the key maps to ``(tenant, user)`` and that identity — never a
   client-supplied value — is what scopes the memory. Keys are hashed at rest in
-  ``agents_memory.api_keys``; the lookup is keyed by hash. No Supabase user-JWT
-  is ever in this path (``gotrue.py``/``jwt_verify.py`` are not imported).
+  ``agents_memory.api_keys``; the lookup is keyed by hash.
   Per the M4 identity-unification decision, ``KeyResolver.resolve_principal``
   further maps the verified identity onto the canonical
   :class:`~extensions.auth.principal.Principal` (``principal_id = tenant``;
-  provisioned keys carry ``tenant == user == sub``, the GoTrue ``sub`` namespace
-  the app seam resolves to) — one principal namespace across both planes.
+  personal keys carry ``tenant == user``, the account namespace a native
+  session resolves to) — one principal namespace across both credentials.
   Credentials never travel as tool arguments (P4-3): an authenticating
   transport sets ``CALLER_IDENTITY``; a stdio server presents
   ``AGENTS_MEMORY_API_KEY`` or the key-ring entry named by

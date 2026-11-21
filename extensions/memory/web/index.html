@@ -3,42 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>agents_memory · Workspace</title>
+  <title>agents-memory</title>
   <link rel="icon" type="image/svg+xml" href="/workbench/favicon.svg">
   <link rel="stylesheet" href="/workbench/style.css">
-  <script defer src="/workbench/app.js"></script>
+  <script type="module" src="/workbench/app.js"></script>
 </head>
 <body>
-  <header><strong>agents_memory</strong><span data-i18n="brand-subtitle">记忆与团队共享</span><a class="guide-link" data-i18n="guide" href="/workbench/guide.html" target="_blank" rel="noreferrer">新手指南</a><label class="language-picker" for="language-select"><span data-i18n="language-label">语言</span><select id="language-select" aria-label="Language"><option value="zh">中文</option><option value="en">English</option></select></label><button id="disconnect" data-i18n="disconnect" hidden>退出工作空间</button></header>
-  <main>
-    <section id="connect-panel" class="card">
-      <h1 data-i18n="connect-title">连接到你的记忆工作区</h1>
-      <p data-i18n="connect-help">用账户登录即可创建个人访问密钥，或粘贴已有密钥。密钥只保存在当前标签页。</p>
-      <form id="connect-form"><label for="access-key" data-i18n="access-key">访问密钥</label><input id="access-key" type="password" autocomplete="off" required><button data-i18n="connect-button">连接</button></form>
-      <details id="create-key-panel">
-        <summary data-i18n="create-key-summary">我还没有访问密钥：登录并创建一个</summary>
-        <p data-i18n="create-key-help">这会用你的账户登录，并为你创建一把个人访问密钥。它不是新建账户或数据库。密钥只显示一次，请复制保存。</p>
-        <form id="create-key-form">
-          <label for="account-email" data-i18n="account-email">账户邮箱</label><input id="account-email" type="email" autocomplete="username" required>
-          <label for="account-password" data-i18n="account-password">账户密码</label><input id="account-password" type="password" autocomplete="current-password" required>
-          <button id="create-key-button" data-i18n="create-key-button">登录并创建个人密钥</button>
-        </form>
-        <div id="new-key-panel" hidden><label for="new-access-key" data-i18n="new-key-label">新建的个人访问密钥（只显示这一次）</label><input id="new-access-key" type="password" readonly><button id="reveal-key" type="button" data-i18n="reveal-key">显示密钥</button><button id="copy-key" type="button" data-i18n="copy-key">复制密钥</button><button id="use-new-key" type="button" data-i18n="use-new-key">用此密钥连接</button></div>
-      </details>
-    </section>
-    <section id="workspace" hidden>
-      <section class="workspace-switcher card" aria-label="进入工作空间">
-        <h1 data-i18n="workspace-title">你要进入哪个空间？</h1>
-        <p class="field-help" data-i18n="workspace-help">选择个人空间或你加入的团队空间。团队文件由成员共享；聊天记录属于个人。新空间第一次进入时会自动准备文档集。</p>
-        <div id="workspace-list" class="workspace-list" aria-live="polite"></div>
-        <form id="create-workspace-form" class="create-workspace-form">
-          <label for="new-team-name" data-i18n="create-team-label">没有团队空间？创建一个</label>
-          <div><input id="new-team-name" maxlength="120" data-i18n-placeholder="team-name-placeholder" placeholder="团队名称" required><button id="create-workspace-button" data-i18n="create-team-button">创建团队空间</button></div>
-          <small data-i18n="team-membership-help">个人空间会自动提供；团队成员由 owner 管理。owner 添加你后，团队会自动出现在列表中。</small>
-        </form>
-      </section>
-    </section>
-    <p id="status" role="status" aria-live="polite"></p>
+  <header class="topbar">
+    <a class="brand" href="#/workspaces" data-i18n="app.name">agents-memory</a>
+    <nav id="nav" hidden>
+      <a href="#/workspaces" data-i18n="nav.workspaces">Workspaces</a>
+      <a href="#/annotations" data-i18n="nav.annotations">Annotations</a>
+      <a href="#/memory" data-i18n="nav.memory">Memory</a>
+      <a href="#/keys" data-i18n="nav.keys">Access keys</a>
+    </nav>
+    <span id="identity" class="chip" hidden></span>
+    <label class="picker"><span data-i18n="lang.label">Language</span>
+      <select id="language"><option value="en">English</option><option value="zh">中文</option></select>
+    </label>
+    <label class="picker"><span data-i18n="theme.label">Theme</span>
+      <select id="theme">
+        <option value="light" data-i18n="theme.light">Light</option>
+        <option value="dark" data-i18n="theme.dark">Dark</option>
+        <option value="system" data-i18n="theme.system">System</option>
+      </select>
+    </label>
+    <a class="link" href="/workbench/guide.html" target="_blank" rel="noreferrer" data-i18n="nav.guide">Guide</a>
+    <button id="sign-out" type="button" class="link" data-i18n="nav.signOut" hidden>Sign out</button>
+  </header>
+  <main id="screen">
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <div id="view"></div>
   </main>
 </body>
 </html>

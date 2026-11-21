@@ -37,17 +37,22 @@ page-by-page audit is
 Deployments that ran the 2026-11-17 pass-through gateway (`0e8de3a`) must rotate
 the RAGFlow service key; see
 [Rotate the RAGFlow service key](#rotate-the-ragflow-service-key).
+
+**Sessions.** The gateway keeps each browser session in Postgres
+(`agents_memory.gateway_sessions`, migration 0015), reached through `AGENTS_MEMORY_DSN`; the
+Compose file sets it to the app role. Sessions survive a gateway restart or a worker change.
+A session lasts 8 hours; an account keeps at most 5, and opening a sixth ends the oldest. A
+sweeper deletes expired rows every 5 minutes. The table stores the cookie's sha256 and a
+sealed credential that only the cookie itself opens. Without `AGENTS_MEMORY_DSN` the gateway
+still starts, but every `/workbench/session` route and every cookie-carrying RAGFlow request
+answers 503 `STORE_UNAVAILABLE`.
 These defaults are for local
 acceptance; remote access requires an explicitly configured private ingress
 (for example, a Tailscale Serve endpoint) and separate remote-client checks.
 
-The optional Supabase JWT/login plane is disabled unless the platform container
-receives both `AM_PLATFORM_SUPABASE_URL` and `SUPABASE_ANON_KEY`. Set the URL to
-an address reachable from inside the Compose network; when reusing a host
-Supabase gateway published on port 8000, use
-`AM_PLATFORM_SUPABASE_URL=http://host.docker.internal:8000`. Keep the anon key
-in the ignored `secrets.env`. PostgreSQL-native `sk_am_` authentication remains
-available without Supabase configuration.
+Identity is native: accounts, `ams_` session tokens and `sk_am_` access keys
+all live in the `agents_memory` schema, so sign-in needs no extra service or
+setting. Emailed links need the mail settings in [accounts.md](accounts.md).
 
 `init` preserves existing `secrets.env` contents and appends only missing
 `AM_POSTGRES_PASSWORD`, `AM_APP_PASSWORD` and `AM_MIGRATE_PASSWORD`. Values
@@ -152,7 +157,7 @@ are removed in 0.3.0: `/tenant`, `/login`, `/auth/password`, `/magic-link`,
 alias answers with `Deprecation: true` and `Link: </am/v1/...>;
 rel="successor-version"`, keeps its old status code and adds its old fields.
 `/magic-link` now sends the native link (or answers `503 MAIL_NOT_CONFIGURED`).
-GoTrue `/refresh` stays at the root without an alias until the GoTrue removal.
+There is no `/refresh`: a session lasts 8 hours, then the user signs in again.
 Team, invite, agent and A2A routes are still at the root in this candidate.
 
 ## Workbench

@@ -4,13 +4,15 @@ import pytest
 
 
 def test_caller_authorization_wins_over_cookie_session(entered):
-    entered.client.post("/memory/tools/recall", json={}, headers={"Authorization": "Bearer key-b", "Origin": "http://testserver"})
+    entered.client.post("/am/v1/tools/recall", json={}, headers={"Authorization": "Bearer key-b", "Origin": "http://testserver", "X-AM-Workbench": "1"})
     assert entered.platform_calls[-1].headers["authorization"] == "Bearer key-b"
 
 
 def test_cookie_key_injected_only_without_header(entered):
-    entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://testserver"})
-    assert entered.platform_calls[-1].headers["authorization"] == "Bearer am-key-a"
+    entered.client.post("/am/v1/tools/recall", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
+    assert entered.platform_calls[-1].headers["authorization"] == f"Bearer {entered.bearer}"
+    entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
+    assert "authorization" not in entered.platform_calls[-1].headers  # root aliases never get the session
 
 
 @pytest.mark.parametrize("hdrs", [{"Origin": "http://evil.test"}, {"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site"}])
@@ -34,9 +36,9 @@ def test_cookie_mutation_without_browser_headers_allowed(entered):
 
 
 def test_session_entry_requires_json_and_same_origin(gateway):
-    h = {"Authorization": "Bearer am-key-a"}
-    assert gateway.client.post("/workbench/session", content='{"workspace_id":"team_a"}', headers={**h, "Content-Type": "text/plain"}).status_code == 400
-    assert gateway.client.post("/workbench/session", json={"workspace_id": "team_a"}, headers={**h, "Origin": "http://evil.test"}).status_code == 403
+    h = {"Authorization": "Bearer sk_am_a"}
+    assert gateway.client.put("/workbench/session", content='{"workspace_id":"team_a"}', headers={**h, "Content-Type": "text/plain"}).status_code == 415
+    assert gateway.client.put("/workbench/session", json={"workspace_id": "team_a"}, headers={**h, "Origin": "http://evil.test"}).status_code == 403
     assert not gateway.platform_calls
 
 

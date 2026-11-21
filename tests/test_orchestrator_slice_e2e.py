@@ -5,7 +5,7 @@ request persists an interaction, and a second request on the same thread
 recalls it — through the real app (``create_app()`` + ``TestClient``), the M4
 principal seam, and the real :class:`~extensions.memory.repo.MemoryRepo` /
 Postgres store. No mocks on the memory path; auth is the real app seam with
-the remote GoTrue verify monkeypatched (same technique as
+the native session lookup monkeypatched (same technique as
 ``extensions/custom_services/langchain_agent/test_provision_key.py``).
 
 Runs FOR REAL when ``AGENTS_MEMORY_DSN`` is set (the CI ``memory-gates`` job's
@@ -26,10 +26,12 @@ from _orchestrator_slice_support import (
     _APP_URL,
     ACCESS_TOKEN,
     SUB,
-    jwt_verify,
+    live_principal,
     requires_db,
 )
 from fastapi.testclient import TestClient
+
+from extensions.auth.principal import principal_from_account
 
 pytestmark = pytest.mark.e2e
 
@@ -189,14 +191,9 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     monkeypatch.setattr(ragflow_mcp, "retrieve_for_dataset", retrieve_for_dataset)
     monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "llm")
     monkeypatch.setattr(
-        jwt_verify,
-        "verify_token",
-        lambda token: {
-            "sub": tenant,
-            "email": "qa@example.com",
-            "aud": "authenticated",
-            "role": "authenticated",
-        },
+        live_principal,
+        "_resolve_session",
+        lambda token: (principal_from_account(tenant), {"sub": tenant, "email": "qa@example.com", "am_session": True}),
     )
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
 
@@ -289,14 +286,9 @@ def test_llm_agent_failures_return_503_without_persisting_false_success(
     monkeypatch.setattr(agent_graph, "_reply", controlled_reply)
     monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "llm")
     monkeypatch.setattr(
-        jwt_verify,
-        "verify_token",
-        lambda token: {
-            "sub": tenant,
-            "email": "failure-qa@example.com",
-            "aud": "authenticated",
-            "role": "authenticated",
-        },
+        live_principal,
+        "_resolve_session",
+        lambda token: (principal_from_account(tenant), {"sub": tenant, "email": "failure-qa@example.com", "am_session": True}),
     )
 
     response = client.post(

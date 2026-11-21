@@ -494,3 +494,16 @@ def test_hardening_modules_bounded_and_dead_code_gone():
     assert not any(hasattr(tracing, n) for n in ("traced", "span", "async_span", "main"))
     assert rl.CircuitBreaker.__module__.endswith(".circuit_breaker")
     assert tracing.Span.__module__.endswith(".tracing_models")
+
+
+def test_middleware_limits_follow_env(monkeypatch):
+    """The platform middleware honours the env knobs (they were dead: MiddlewareConfig hardcoded them)."""
+    monkeypatch.setenv("RATE_LIMIT_PER_SECOND", "40")
+    monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "900")
+    monkeypatch.setenv("RATE_LIMIT_IP_PER_MINUTE", "600")
+    cfg = rl.MiddlewareConfig()
+    assert (cfg.rate_limit_per_second, cfg.rate_limit_per_minute, cfg.ip_limit_per_minute) == (40.0, 900, 600)
+    for name in ("RATE_LIMIT_PER_SECOND", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_IP_PER_MINUTE"):
+        monkeypatch.delenv(name)
+    cfg = rl.MiddlewareConfig()
+    assert (cfg.rate_limit_per_second, cfg.rate_limit_per_minute, cfg.ip_limit_per_minute) == (10.0, 100, 50)

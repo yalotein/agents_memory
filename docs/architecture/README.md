@@ -54,7 +54,6 @@ Workbench / MCP / CLI / Skill → agents-memory service → Postgres
 | [`memory-and-persistence.md`](memory-and-persistence.md) | The 4-layer memory model, identity, table schemas, where state lives |
 | [`agent-services.md`](agent-services.md) | Production-hardening modules: cache, rate-limit, tracing, error handling |
 | [`multi-agent-a2a.md`](multi-agent-a2a.md) | The A2A wire protocol, agent registry & ACL, demo agent, test suites |
-| [`supabase-stack.md`](supabase-stack.md) | The external Pigsty-hosted Supabase (URL + anon key over the Kong gateway); see [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) for the authoritative write-up |
 | [`testing-and-development.md`](testing-and-development.md) | How to run it (two test paths), scripts, the existing plan docs, gotchas |
 
 ## Reading order

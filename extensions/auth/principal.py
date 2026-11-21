@@ -2,28 +2,21 @@
 
 This module is the M4 identity-unification seam (see
 ``docs/plans/2026-09-04-review-and-fix/identity-unification-decision.md``).
-The platform has two authentication planes that both front the same memory
-store:
-
-* the **app seam** authenticates remote-verified Supabase GoTrue user JWTs
-  (``extensions/custom_services/langchain_agent/auth/jwt_verify.py``) and roots
-  identity in the ``sub`` claim;
-* the **memory wedge** authenticates ``sk_am_`` API keys
-  (:func:`extensions.auth.apikey.verify_key`) and roots identity in
-  ``Identity(tenant, user)``.
+Identity is native (0014): a credential is either an ``ams_`` session token
+for an account in ``agents_memory.accounts`` or an ``sk_am_`` access key
+(:func:`extensions.auth.apikey.verify_key`, rooted in ``Identity(tenant, user)``).
 
 This helper resolves *either* verified credential into ONE canonical
-:class:`Principal`. It never verifies anything itself — callers pass
-already-verified claims or an already-verified key identity, and every entry
-point fails closed on missing/empty input.
+:class:`Principal`. It never verifies anything itself — callers pass an
+already-verified account id or key identity, and every entry point fails
+closed on missing/empty input.
 
 Canonical contracts (decision record, "Canonical contracts"):
 
-* ``principal_id`` := the GoTrue ``sub`` — the accountable human. JWT path:
-  ``principal_id == tenant_id == user_id == claims["sub"]``. Key path,
-  personal identity (``Identity.tenant == Identity.user``): the same,
-  ``principal_id == tenant_id == user_id == sub``, so a user's JWT session
-  and their provisioned keys address the SAME memory namespace. Key path,
+* ``principal_id`` := the account's ``user_id`` — the accountable human.
+  Session path: ``principal_id == tenant_id == user_id``. Key path,
+  personal identity (``Identity.tenant == Identity.user``): the same, so a
+  user's session and their personal keys address the SAME memory namespace. Key path,
   shared-scope identity (``Identity.tenant != Identity.user``, a team key):
   ``principal_id == user_id == Identity.user`` and
   ``tenant_id == Identity.tenant`` — the member is the principal, the team is
@@ -45,7 +38,6 @@ __all__ = [
     "SCOPE_ALIASES",
     "Principal",
     "principal_from_account",
-    "principal_from_claims",
     "principal_from_identity",
     "resolve_thread_id",
 ]
@@ -57,45 +49,25 @@ SCOPE_ALIASES = ("investigation_id", "session_id")
 
 # How the caller authenticated. Informational (auditing/logging); the trust
 # decision has already been made by the plane-local verifier.
-AuthMethod = Literal["session", "jwt", "api_key"]
+AuthMethod = Literal["session", "api_key"]
 
 
 @dataclass(frozen=True)
 class Principal:
     """The one canonical identity every authenticated request resolves to.
 
-    ``principal_id`` is the platform-wide identifier (the GoTrue ``sub``) —
-    the accountable human. ``tenant_id``/``user_id`` carry the memory-store
-    namespace dimensions so a caller can build a ``Scope`` without re-deriving
-    them. For personal identities (provisioned keys, JWT sessions) all three
-    are the same ``sub``. For a shared-scope (team) key, ``tenant_id`` is the
-    team while ``principal_id``/``user_id`` stay the member's ``sub``.
+    ``principal_id`` is the platform-wide identifier (the account's
+    ``user_id``) — the accountable human. ``tenant_id``/``user_id`` carry the
+    memory-store namespace dimensions so a caller can build a ``Scope`` without
+    re-deriving them. For personal identities (personal keys, sessions) all
+    three are the same id. For a shared-scope (team) key, ``tenant_id`` is the
+    team while ``principal_id``/``user_id`` stay the member's id.
     """
 
     principal_id: str
     tenant_id: str
     user_id: str
     auth_method: AuthMethod
-
-
-def principal_from_claims(claims: dict) -> Principal:
-    """Resolve verified GoTrue JWT claims to the canonical principal.
-
-    ``claims`` must be the already-verified claim contract from
-    :func:`jwt_verify.verify_token` (guarantees ``sub``). Fails closed:
-    a missing/empty ``sub`` raises :class:`AuthError` (reason
-    ``"missing_sub"``) rather than minting a principal from thin air.
-    """
-    sub = claims.get("sub") if isinstance(claims, dict) else None
-    if not sub or not str(sub).strip():
-        raise AuthError("verified claims missing 'sub'", reason="missing_sub")
-    sub = str(sub)
-    return Principal(
-        principal_id=sub,
-        tenant_id=sub,
-        user_id=sub,
-        auth_method="jwt",
-    )
 
 
 def principal_from_account(user_id: str) -> Principal:
@@ -117,8 +89,8 @@ def principal_from_identity(identity: Identity) -> Principal:
     ACTIVE key. Two shapes:
 
     * **Personal** (``Identity.tenant == Identity.user``): provisioned keys
-      land in exactly the GoTrue ``sub`` namespace a JWT principal for the same
-      account resolves to — ``principal_id == tenant_id == user_id``.
+      land in exactly the namespace a session for the same account resolves
+      to — ``principal_id == tenant_id == user_id``.
     * **Shared scope** (``Identity.tenant != Identity.user``, a team key): the
       *member* is the accountable principal, so ``principal_id == user_id ==
       Identity.user`` and the team is carried only by ``tenant_id``. This is

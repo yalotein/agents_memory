@@ -24,7 +24,6 @@ ragflow/web/**/.env*
 ragflow/web/**/*.pem
 ragflow/web/**/*.key
 !ragflow/web/.env.production
-supabase-project
 in-depth test
 ragflow/in-depth test
 UPLOAD_CANDIDATE_MANIFEST.md

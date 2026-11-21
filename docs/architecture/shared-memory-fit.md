@@ -69,8 +69,8 @@ carriers, and context compression?*
   (`ragflow/api/db/services/knowledgebase_service.py:118-128`), and a native Memory API —
   12 routes (`ragflow/api/apps/restful_apis/memory_api.py:30-331`) with me/team access
   checks (`ragflow/api/apps/services/memory_api_service.py:51-61`, `_joined_tenant_ids` +
-  `TenantPermission.TEAM`). Nothing under `extensions/` calls any of it; the Supabase
-  GoTrue seam and RAGFlow's `user_tenant` world never meet.
+  `TenantPermission.TEAM`). Nothing under `extensions/` calls any of it; the native
+  account seam and RAGFlow's `user_tenant` world never meet.
 
 ## 3. Files as first-class information carriers — PARTIAL
 

@@ -243,3 +243,4 @@ ragflow/web/.cache/
 ragflow/web/.npm/
 ragflow/web/.yarn/
 ragflow/web/dist/
+docs/review/*-ui-rescue/*.png

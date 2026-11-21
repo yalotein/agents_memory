@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { Fragment, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
@@ -11,6 +11,7 @@ import { Routes } from '@/routes';
 import { supportsCssAnchor } from '@/utils/css-support';
 import { HomeIcon } from '@/components/svg-icon';
 import { useFetchAppConf } from '@/hooks/logic-hooks';
+import { WorkspaceChip } from './workspace-chip';
 
 const PathMap = {
   [Routes.Datasets]: [Routes.Datasets, Routes.DatasetBase],
@@ -89,6 +90,13 @@ const visibleMenuItems = (workbenchUrl?: string) =>
     ? menuItems.filter(({ path }) => !memberHidden.includes(path))
     : menuItems;
 
+const workspaceItem = (path: string, workbenchUrl?: string) =>
+  path === Routes.Root && workbenchUrl ? (
+    <li key="workspace">
+      <WorkspaceChip />
+    </li>
+  ) : null;
+
 function useActivePath() {
   const { pathname } = useLocation();
 
@@ -125,51 +133,32 @@ const DesktopNavbarWithAnchor = () => {
           const anchorName = `--${navbarAnchorNamePrefix}${path === Routes.Root ? '-root' : path.replace('/', '-')}`;
 
           return (
-            <li key={path} className="relative" style={{ anchorName }}>
-              <Link
-                {...props}
-                to={path}
-                className={cn(
-                  'h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap',
-                  'hover:text-current focus-visible:text-current rounded-full transition-all',
-                  isActive && '!text-bg-base',
-                )}
-                aria-current={isActive ? 'page' : undefined}
-              >
-                {path === Routes.Root ? (
-                  <>
-                    <Icon className="size-6 stroke-[1.5]" />
-                    <span className="sr-only">{t(name)}</span>
-                  </>
-                ) : (
-                  <span>{t(name)}</span>
-                )}
-              </Link>
-            </li>
+            <Fragment key={path}>
+              <li className="relative" style={{ anchorName }}>
+                <Link
+                  {...props}
+                  to={path}
+                  className={cn(
+                    'h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap',
+                    'hover:text-current focus-visible:text-current rounded-full transition-all',
+                    isActive && '!text-bg-base',
+                  )}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  {path === Routes.Root ? (
+                    <>
+                      <Icon className="size-6 stroke-[1.5]" />
+                      <span className="sr-only">{t(name)}</span>
+                    </>
+                  ) : (
+                    <span>{t(name)}</span>
+                  )}
+                </Link>
+              </li>
+              {workspaceItem(path, appConf.workbenchUrl)}
+            </Fragment>
           );
         })}
-        {appConf.workbenchUrl && (
-          <li key="workbench">
-            <a
-              href={appConf.workbenchUrl}
-              data-testid="nav-workbench"
-              className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
-            >
-              {t('header.workbench')}
-            </a>
-          </li>
-        )}
-        {appConf.workbenchUrl && (
-          <li key="workspace-guide">
-            <a
-              href={`${appConf.workbenchUrl.replace(/\/$/, '')}/guide.html`}
-              data-testid="nav-workspace-guide"
-              className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
-            >
-              {t('header.workspaceGuide')}
-            </a>
-          </li>
-        )}
 
         <li
           className={cn(
@@ -204,52 +193,31 @@ const DesktopNavbarFallback = () => {
           const isActive = path === activePath;
 
           return (
-            <li key={path}>
-              <Link
-                {...props}
-                to={path}
-                className={cn(
-                  'h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap',
-                  'hover:text-current focus-visible:text-current rounded-full transition-all',
-                  isActive &&
-                    '!text-bg-base bg-text-primary border-b-2 border-b-accent-primary',
-                )}
-                aria-label={t(name)}
-                aria-current={isActive ? 'page' : undefined}
-              >
-                {path === Routes.Root ? (
-                  <Icon className="size-6 stroke-[1.5]" />
-                ) : (
-                  <span>{t(name)}</span>
-                )}
-              </Link>
-            </li>
+            <Fragment key={path}>
+              <li>
+                <Link
+                  {...props}
+                  to={path}
+                  className={cn(
+                    'h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap',
+                    'hover:text-current focus-visible:text-current rounded-full transition-all',
+                    isActive &&
+                      '!text-bg-base bg-text-primary border-b-2 border-b-accent-primary',
+                  )}
+                  aria-label={t(name)}
+                  aria-current={isActive ? 'page' : undefined}
+                >
+                  {path === Routes.Root ? (
+                    <Icon className="size-6 stroke-[1.5]" />
+                  ) : (
+                    <span>{t(name)}</span>
+                  )}
+                </Link>
+              </li>
+              {workspaceItem(path, appConf.workbenchUrl)}
+            </Fragment>
           );
         })}
-        {appConf.workbenchUrl && (
-          <li key="workbench">
-            <a
-              href={appConf.workbenchUrl}
-              data-testid="nav-workbench"
-              aria-label={t('header.workbench')}
-              className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
-            >
-              {t('header.workbench')}
-            </a>
-          </li>
-        )}
-        {appConf.workbenchUrl && (
-          <li key="workspace-guide">
-            <a
-              href={`${appConf.workbenchUrl.replace(/\/$/, '')}/guide.html`}
-              data-testid="nav-workspace-guide"
-              aria-label={t('header.workspaceGuide')}
-              className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
-            >
-              {t('header.workspaceGuide')}
-            </a>
-          </li>
-        )}
       </ul>
     </nav>
   );
@@ -336,40 +304,21 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
         <nav className="min-h-0 flex-1 overflow-y-auto py-3">
           <ul className="space-y-1">
             {navItems.map(({ path, name, icon_name, icon, ...props }) => (
-              <li key={path}>
-                <MobileNavItem
-                  {...props}
-                  to={path}
-                  label={t(name)}
-                  icon={icon}
-                  icon_name={icon_name}
-                  isActive={path === activePath}
-                  onClick={close}
-                />
-              </li>
+              <Fragment key={path}>
+                <li>
+                  <MobileNavItem
+                    {...props}
+                    to={path}
+                    label={t(name)}
+                    icon={icon}
+                    icon_name={icon_name}
+                    isActive={path === activePath}
+                    onClick={close}
+                  />
+                </li>
+                {workspaceItem(path, appConf.workbenchUrl)}
+              </Fragment>
             ))}
-            {appConf.workbenchUrl && (
-              <li key="workbench">
-                <a
-                  href={appConf.workbenchUrl}
-                  data-testid="nav-workbench"
-                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-base text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary focus-visible:bg-bg-card focus-visible:text-text-primary"
-                >
-                  <span className="truncate">{t('header.workbench')}</span>
-                </a>
-              </li>
-            )}
-            {appConf.workbenchUrl && (
-              <li key="workspace-guide">
-                <a
-                  href={`${appConf.workbenchUrl.replace(/\/$/, '')}/guide.html`}
-                  data-testid="nav-workspace-guide"
-                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-base text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary focus-visible:bg-bg-card focus-visible:text-text-primary"
-                >
-                  <span className="truncate">{t('header.workspaceGuide')}</span>
-                </a>
-              </li>
-            )}
           </ul>
         </nav>
 

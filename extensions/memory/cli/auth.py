@@ -243,7 +243,8 @@ def login(args: argparse.Namespace, ctx: Ctx) -> int:
     if reused:
         key_id, api_key = saved["key_id"], saved["api_key"]
     else:
-        made = remote.call_api("POST", "/keys", ctx, {"label": _CLI_KEY_LABEL, "host": getattr(args, "host", None)},
+        host = getattr(args, "host", None) or remote.platform_url(ctx)  # the platform this key was minted on
+        made = remote.call_api("POST", "/keys", ctx, {"label": _CLI_KEY_LABEL, "host": host},
                                bearer=session["access_token"])
         key_id, api_key = made["key_id"], made["api_key"]
     store[ctx.profile] = {"api_key": api_key, "key_id": key_id, "session": session["access_token"],

@@ -215,6 +215,24 @@ warning, CLI and Skill stderr line). Change these before 0.3.0:
 5. **CLI scripts:** use the noun-verb tree (`am --help`), profiles (above) and `--yes` on
    destructive commands in non-interactive runs.
 
+## Upgrading to 0.2.0-rc2
+
+1. **Migration 0015** (`agents_memory.gateway_sessions`): run `python -m extensions.memory.migrate`
+   with the migration DSN. Its hand-run rollback is
+   `extensions/memory/migrations/rollback/0015_gateway_sessions.down.sql`.
+2. **Gateway database access:** the gateway now keeps Workbench sessions in Postgres and needs
+   `AGENTS_MEMORY_DSN`. Without it every `/workbench/session` route answers 503
+   `STORE_UNAVAILABLE`. Sessions survive a gateway restart (8 h, 5 per account).
+3. **No external identity provider:** delete the old external-auth settings from `secrets.env`.
+   Accounts are native (`am admin users create --email <email>`); a Workbench sign-in never
+   creates an access key.
+4. **Rate limits:** every Workbench request reaches the platform from the gateway's address, so
+   all browser users share one per-IP budget (default 50 per minute, 100 per minute overall). For
+   a team deployment set `RATE_LIMIT_IP_PER_MINUTE` and `RATE_LIMIT_PER_MINUTE` in `secrets.env`;
+   `RATE_LIMIT_PER_SECOND` and `RATE_LIMIT_BURST_SIZE` also apply.
+5. **Language:** `POST /workbench/language` is deprecated in favour of `PUT`; both set the
+   `am_ui_language` cookie that RAGFlow's language menu also sets.
+
 ## Secrets rotation runbook
 
 Two classes, different procedures. The golden rule stands: secrets live only in the

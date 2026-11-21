@@ -14,10 +14,10 @@ doc is the **analyst's** path and the **expected checks**.
 
 ## 0. Prerequisites (one-time)
 
-- The Supabase `agents_memory` schema is provisioned (roles `am_migrate` for DDL, `am_app` for
+- The Postgres `agents_memory` schema is provisioned (roles `am_migrate` for DDL, `am_app` for
   runtime). Apply/refresh DDL with: `python -m extensions.memory.migrate`.
 - You have a personal `sk_am_…` key. Nothing seeds one — mint it yourself, directly over the
-  runtime DSN (no orchestrator, no Supabase):
+  runtime DSN (no orchestrator):
 
   ```bash
   set -a; . secrets.env; set +a

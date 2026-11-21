@@ -27,10 +27,10 @@ lives in the modular docs under [`docs/`](docs/index.md).
 
 `agents_memory` — a self-hosted RAG + multi-agent **memory platform**: vendored RAGFlow
 (capability layer, via MCP) + a designed LangGraph/LangChain orchestrator that **owns
-memory** + a Postgres backing store fronted by external (Pigsty) Supabase via its Kong
-gateway (URL + anon key) + an A2A agent-to-agent protocol.
-Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · wiring:
-[`docs/SUPABASE_PIGSTY_INTEGRATION.md`](docs/SUPABASE_PIGSTY_INTEGRATION.md).
+memory** + a Postgres backing store with native accounts and access keys (any Postgres:
+plain, Pigsty or managed) + an A2A agent-to-agent protocol.
+Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accounts:
+[`docs/usage/accounts.md`](docs/usage/accounts.md).
 
 ## Start here
 

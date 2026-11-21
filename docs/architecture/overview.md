@@ -66,19 +66,17 @@ Agents-memory requests are authenticated by a personal key or verified account i
 - **`tenant_id`** — organization / company scope (optional in single-tenant mode).
 - **`user_id`** — stable end-user id. **Primary root (2026-09-27 decision): the `sk_am_`
   API-key identity**, verified against the Postgres `agents_memory.api_keys` table — plain
-  PostgreSQL only, no Supabase required; a locally minted identity string serves as `sub`
-  (`am keys mint --local --identity <name>`). The **optional** alternative is a GoTrue JWT
-  `sub` issued by a Pigsty Supabase auth service, verified remotely
-  (`GET {SUPABASE_URL}/auth/v1/user`) when that integration is configured.
+  PostgreSQL only; a locally minted identity string serves as `sub`
+  (`am keys mint --local --identity <name>`). People sign in with a native account
+  (email and password, `agents_memory.accounts`), which yields an `ams_` session token.
 - **`thread_id`** — one conversation/task thread. Recommended deterministic format:
   `"<product>:<tenant_id>:<user_id>:<session_or_task_id>"`
   (e.g. `claudecode:acme:user_42:chat_20260128_001`).
 
 This triple partitions the memory layers (checkpointer by `thread_id`, store by a namespace
 containing `tenant_id`+`user_id`) and flows through A2A headers (`X-Caller-Agent`,
-`X-Agent-API-Key`). See [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) for
-the (now optional) JWT integration; the Postgres-native path is documented in
-[`orchestrator.md`](orchestrator.md#auth-seam-real-the-orchestrator-front-door).
+`X-Agent-API-Key`). Accounts are documented in [`../usage/accounts.md`](../usage/accounts.md);
+the Postgres-native path in [`orchestrator.md`](orchestrator.md#auth-seam-real-the-orchestrator-front-door).
 
 ## Historical design roadmaps
 
@@ -107,5 +105,5 @@ references. See [`orchestrator.md`](orchestrator.md) for the current implemented
 | **`interaction_events`** | Table from the earlier orchestrator design; the current memory service stores its own investigation events and projections. |
 | **A2A** | Agent-to-Agent HTTP protocol (`POST /a2a/call`, `X-Agent-API-Key`). |
 | **Memory Skill** | Claude Code integration that calls the agents-memory MCP server. The separate A2A demo-skill contract (`extensions/testing/a2a_skills_contract.py`) is test-only. |
-| **Provisioning** | The optional legacy JWT path resolves a Supabase identity via `tenant_for` (`extensions/custom_services/langchain_agent/auth/provisioning.py`). For `sk_am_` callers, the presented key is the provisioned credential. |
+| **Provisioning** | An operator or an invite creates a native account; for `sk_am_` and `ams_` callers the presented credential is the provisioned identity. |
 | **Demo agent** | The reference A2A-capable FastAPI agent (`extensions/testing/demo_agent/`). |

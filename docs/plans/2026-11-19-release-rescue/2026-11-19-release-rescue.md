@@ -336,4 +336,13 @@ In progress on branch `rescue/2026-11-19`.
   full, dirty=no); `v0.2.0-rc1` tagged locally. Evidence:
   [2026-11-20 Rescue Phase 4 closed](../../changelogs/2026-11-20-rescue-p4.md). Open: owner
   release-record ticks and host key rotation before deploy.
-- **Next:** Phase 5, human surfaces, sessions and bilingual UI (0.2.0-rc2).
+- **Phase 5 (0.2.0-rc2): done 2026-11-20.** All eight tasks (`6fb78cf`, `738afff`, `94f9b34`,
+  `1af0b84`, `1389cab`, `2be53f6`, `6f56f0f`, `d75b393`), three review fixes (`0f17dee`,
+  `9ece9c3`, `9953445`) and four exit fixes (`fbee48a` rate limits follow `RATE_LIMIT_*` env,
+  `d23dacb` version `0.2.0rc2`, `85535d9` `/workbench/` trailing slash, `4ca71fa` DB-free gateway
+  helper tests); exit checks 1-7 pass, browser suite 16/16 in EN and ZH, light and dark; full
+  `scripts/gate_local.sh` PASS on `4ca71fa` (mode full, dirty=no); `v0.2.0-rc2` tagged locally.
+  Evidence: [2026-11-20 Rescue Phase 5 closed](../../changelogs/2026-11-20-rescue-p5.md). Open:
+  owner release-record ticks and host key rotation before deploy; Resend delivery check skipped
+  (no mail backend).
+- **Next:** Phase 6, ops and release (0.2.0).

@@ -8,7 +8,6 @@ import { RAGFlowSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { FormTooltip } from '@/components/ui/tooltip';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { t } from 'i18next';
 import { Plus } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
@@ -25,21 +24,26 @@ import { useValues } from './use-values';
 import { useWatchFormChange } from './use-watch-change';
 import { WebHook } from './webhook';
 
-const ModeOptions = [
-  {
-    value: AgentDialogueMode.Conversational,
-    label: `${t('flow.conversational')} · ${t('flow.conversationalModeShort')}`,
-  },
-  { value: AgentDialogueMode.Task, label: `${t('flow.task')} · ${t('flow.taskModeShort')}` },
-  {
-    value: AgentDialogueMode.Webhook,
-    label: `${t('flow.webhook.name')} · ${t('flow.webhookModeShort')}`,
-  },
-];
-
 function BeginForm({ node }: INextOperatorForm) {
   const { t } = useTranslation();
   const ownerTenantId = useOwnerTenantId();
+  const modeOptions = useMemo(
+    () => [
+      {
+        value: AgentDialogueMode.Conversational,
+        label: `${t('flow.conversational')} · ${t('flow.conversationalModeShort')}`,
+      },
+      {
+        value: AgentDialogueMode.Task,
+        label: `${t('flow.task')} · ${t('flow.taskModeShort')}`,
+      },
+      {
+        value: AgentDialogueMode.Webhook,
+        label: `${t('flow.webhook.name')} · ${t('flow.webhookModeShort')}`,
+      },
+    ],
+    [t],
+  );
 
   const values = useValues(node);
 
@@ -114,7 +118,7 @@ function BeginForm({ node }: INextOperatorForm) {
           {(field) => (
             <RAGFlowSelect
               placeholder={t('common.pleaseSelect')}
-              options={ModeOptions}
+              options={modeOptions}
               {...field}
               onChange={(val) => {
                 handleModeChange(val);

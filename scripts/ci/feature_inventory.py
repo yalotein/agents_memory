@@ -76,7 +76,7 @@ def source_inventory(root: Path = ROOT) -> list[dict]:
                                 "http",
                                 f"{method} {decorator.args[0].value}",
                                 api,
-                                "Postgres; Supabase for JWT/login plane",
+                                "Postgres (native accounts and keys)",
                             )
                         )
 

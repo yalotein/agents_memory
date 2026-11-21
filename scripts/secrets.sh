@@ -126,7 +126,7 @@ _secrets_warn_placeholders() {
         OPENROUTER_CHAT_MODEL DASHSCOPE_API_KEY DASHSCOPE_BASE_URL \
         RUSTFS_ACCESS_KEY RUSTFS_SECRET_KEY \
         DOCMIND_ACCESS_KEY_ID DOCMIND_ACCESS_KEY_SECRET \
-        SUPABASE_URL SUPABASE_ANON_KEY OPENAI_API_KEY
+        OPENAI_API_KEY
     do
         # Indirect expansion that works in both bash and POSIX sh.
         eval "_val=\${${_v}:-}"
