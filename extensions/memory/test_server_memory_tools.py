@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
+from extensions.memory._repo_test_support import as_owner
 from extensions.memory._server_test_support import (
     _is_error,
     _new_investigation_id,
@@ -28,7 +29,7 @@ def test_remember_recall_forget_happy_path(tools, api_key):
     assert res["kind"] == "preference"
     memory_id = res["memory_id"]
 
-    res = tools["recall"](
+    res = tools["recall_memory"](
         namespace="defaults",
         thread_id="session-1",
         api_key=api_key,
@@ -44,7 +45,7 @@ def test_remember_recall_forget_happy_path(tools, api_key):
     assert not _is_error(res)
     assert res["status"] == "forgotten"
 
-    res = tools["recall"](
+    res = tools["recall_memory"](
         namespace="defaults",
         thread_id="session-1",
         api_key=api_key,
@@ -70,7 +71,7 @@ def test_recall_latest_and_list_my_memory(tools, api_key):
         api_key=api_key,
     )
 
-    res = tools["list_my_memory"](api_key=api_key)
+    res = tools["list_memory_threads"](api_key=api_key)
     assert not _is_error(res)
     summaries = res["summaries"]
     assert len(summaries) == 2
@@ -84,13 +85,13 @@ def test_recall_latest_and_list_my_memory(tools, api_key):
     # plan-dependent (created_at defaults to transaction-time now()), so the
     # contract asserted here is internal consistency, not a specific winner.
     expected_content = {"project-x": "service runs on :8009", "defaults": "use pytest"}
-    res = tools["recall_latest"](api_key=api_key)
+    res = tools["recall_memory"](api_key=api_key)
     assert not _is_error(res)
     assert res["namespace"] in expected_content
     assert len(res["memories"]) == 1
     assert res["memories"][0]["content"] == expected_content[res["namespace"]]
 
-    res2 = tools["list_my_memory"](api_key=api_key)
+    res2 = tools["list_memory_threads"](api_key=api_key)
     assert res["namespace"] == res2["summaries"][0]["namespace"]
 
 
@@ -104,7 +105,7 @@ def test_remember_cross_tenant_is_isolated(tools, api_key):
     )
     # A different tenant's key would see nothing, but with the same key we can
     # at least verify the namespace/thread gate works.
-    res = tools["recall"](
+    res = tools["recall_memory"](
         namespace="other",
         thread_id="t1",
         api_key=api_key,
@@ -115,9 +116,9 @@ def test_remember_cross_tenant_is_isolated(tools, api_key):
 
 @requires_db
 def test_recall_tool_since_until_validation_envelope(tools, api_key):
-    res = tools["recall"](namespace="defaults", since="not-a-date", api_key=api_key)
+    res = tools["recall_memory"](namespace="defaults", since="not-a-date", api_key=api_key)
     assert _is_error(res, "VALIDATION_ERROR")
-    res = tools["recall"](
+    res = tools["recall_memory"](
         namespace="defaults", since="2026-09-22", until="2026-09-21", api_key=api_key
     )
     assert _is_error(res, "VALIDATION_ERROR")
@@ -134,10 +135,10 @@ def test_recall_tool_cross_scope_unions_and_isolates(tools, conn, api_key):
         text="orchestrator episode", namespace="agent", thread_id="s1", api_key=api_key
     )
 
-    res = tools["recall"](namespace="default", thread_id="t1", api_key=api_key)
+    res = tools["recall_memory"](namespace="default", thread_id="t1", api_key=api_key)
     assert [m["content"] for m in res["memories"]] == ["personal preference"]
 
-    res = tools["recall"](cross_scope=True, api_key=api_key)
+    res = tools["recall_memory"](all_threads=True, api_key=api_key)
     assert not _is_error(res)
     assert {m["content"] for m in res["memories"]} == {
         "personal preference",
@@ -145,16 +146,17 @@ def test_recall_tool_cross_scope_unions_and_isolates(tools, conn, api_key):
     }
 
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
-    res = tools["recall"](cross_scope=True, api_key=other_plain)
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
+    res = tools["recall_memory"](all_threads=True, api_key=other_plain)
     assert not _is_error(res)
     assert res["memories"] == []
 
@@ -198,10 +200,10 @@ def test_list_investigations_tool_since_validation(tools, api_key):
 @requires_db
 def test_list_my_memory_tool_since_ok(tools, api_key):
     tools["remember"](text="recent memory", namespace="defaults", thread_id="s1", api_key=api_key)
-    res = tools["list_my_memory"](since="2020-01-01", api_key=api_key)
+    res = tools["list_memory_threads"](since="2020-01-01", api_key=api_key)
     assert not _is_error(res)
     assert len(res["summaries"]) == 1
-    res = tools["list_my_memory"](since="2999-01-01", api_key=api_key)
+    res = tools["list_memory_threads"](since="2999-01-01", api_key=api_key)
     assert not _is_error(res)
     assert res["summaries"] == []
 
@@ -209,11 +211,11 @@ def test_list_my_memory_tool_since_ok(tools, api_key):
 @requires_db
 def test_search_corpus_degraded_when_unconfigured(tools, api_key, monkeypatch):
     monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
-    res = tools["search_corpus"](query="flange radial extension", top_k=2, api_key=api_key)
+    res = tools["search_documents"](query="flange radial extension", top_k=2, api_key=api_key)
     assert not _is_error(res)
-    assert res["degraded"] is True
+    assert "degraded" not in res and res["warnings"]
     assert res["results"] == []
-    assert res["reason"]  # human-readable why
+    assert res["warnings"][-1]["code"] == "RAGFLOW_UNCONFIGURED" and "reason" not in res
     assert "mock" not in str(res).lower()  # no fabricated MOCK-DOC results anywhere
     assert res["query"] == "flange radial extension"
 
@@ -222,11 +224,11 @@ def test_search_corpus_degraded_when_unconfigured(tools, api_key, monkeypatch):
 def test_search_corpus_degraded_when_dataset_given_but_no_ragflow_key(tools, api_key, monkeypatch):
     # dataset_id present but RAGFLOW_API_KEY absent -> honest degraded, not canned hits.
     monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
-    res = tools["search_corpus"](
+    res = tools["search_documents"](
         query="flange radial extension", top_k=2, dataset_id="some-dataset", api_key=api_key
     )
     assert not _is_error(res)
-    assert res["degraded"] is True
+    assert "degraded" not in res and res["warnings"]
     assert res["results"] == []
     assert "mock" not in str(res).lower()
 
@@ -235,7 +237,7 @@ def test_search_corpus_degraded_when_dataset_given_but_no_ragflow_key(tools, api
 def test_search_memory_degraded_when_index_not_configured(tools, api_key):
     res = tools["search_memory"](query="pytest", top_k=3, api_key=api_key)
     assert not _is_error(res)
-    assert res["degraded"] is True
+    assert "degraded" not in res and res["warnings"]
     assert res["results"] == []
 
 
@@ -272,7 +274,7 @@ def test_search_memory_hits_carry_scope_metadata(conn, api_key):
     indexed_tools = _tool_fns(mcp)
     res = indexed_tools["search_memory"](query="anticipated claim", api_key=api_key)
     assert not _is_error(res), res
-    assert res["degraded"] is False
+    assert "degraded" not in res and "warnings" not in res
     assert len(res["results"]) == 1
     meta = res["results"][0]["metadata"]
     assert meta["event_id"] == "evt-42"
@@ -298,7 +300,7 @@ def test_list_investigations_defaults_to_investigation_namespace(tools, api_key)
     assert not _is_error(res), res
     assert [r["id"] for r in res["investigations"]] == [inv]
 
-    # The namespace argument is gone (P4-4): the MCP layer strips it with an IGNORED_ARGUMENT warning.
+    # The namespace argument is gone (P4-4); since 0.3.0 the MCP layer rejects it (test_server_schema.py).
 
 
 @requires_db
@@ -320,7 +322,7 @@ def test_remember_strips_reserved_tag_keys(tools, api_key):
     )
     assert not _is_error(res), res
 
-    res = tools["recall"](namespace="default", thread_id="t1", api_key=api_key)
+    res = tools["recall_memory"](namespace="default", thread_id="t1", api_key=api_key)
     assert not _is_error(res), res
     tags = res["memories"][0]["tags"]
     assert "owner_override" not in tags

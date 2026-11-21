@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from extensions.auth.apikey import Identity
 
+from .ragflow_index import acting
 from .recall import DEFAULT_ENVELOPE_CHAR_BUDGET
 from .server_auth import (
     SCOPE_SENTENCE,
@@ -14,7 +15,6 @@ from .server_auth import (
     _index_purge_result,
     _ns_scope,
     _scope,
-    register_alias,
 )
 
 if TYPE_CHECKING:
@@ -210,8 +210,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             workspace_id=workspace_id,
         )
 
-    register_alias(mcp, "what_have_we_ruled_out", list_ruled_out)
-
     # -- 7. get_provenance -------------------------------------------------
     @mcp.tool(
         name="get_provenance",
@@ -238,8 +236,6 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             workspace_id=workspace_id,
         )
 
-    register_alias(mcp, "provenance_for", get_provenance)
-
     # -- 8. redact_quote -----------------------------------------------------
     @mcp.tool(
         name="redact_quote",
@@ -265,7 +261,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             )
             # T6: the quote's index copy is keyed by the provenance record
             # event — purge it exactly like forget reports its purge.
-            result.update(_index_purge_result(deps.index, ident.tenant, result.get("event_id")))
+            result.update(_index_purge_result(acting(deps.index, ident.user), ident.tenant, result.get("event_id")))
             return result
 
         return deps.guard(_work, workspace_id)

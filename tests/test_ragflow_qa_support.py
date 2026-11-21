@@ -6,7 +6,6 @@ import sys
 
 import pytest
 import yaml
-
 from ragflow_qa_support import disposable_ragflow_qa_target
 
 

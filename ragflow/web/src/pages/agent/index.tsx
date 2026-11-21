@@ -1,3 +1,4 @@
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 import EmbedDialog, {
   defaultWidgetSettings,
   type WidgetSettings,
@@ -23,6 +24,7 @@ import {
 import message from '@/components/ui/message';
 import { SharedFrom } from '@/constants/chat';
 import { useSetModalState } from '@/hooks/common-hooks';
+import { useFetchAppConf } from '@/hooks/logic-hooks';
 import { useNavigatePage } from '@/hooks/logic-hooks/navigate-hooks';
 import { useSetAgent } from '@/hooks/use-agent-request';
 import { useIsGoBackend } from '@/utils/backend-variant';
@@ -98,6 +100,7 @@ const AgentWidgetSettingsGlobalKey = 'sys.widget_settings';
 export default function Agent() {
   const { id } = useParams();
   const isPipeline = useIsPipeline();
+  const appConf = useFetchAppConf();
   const { navigateToAgents } = useNavigatePage();
   const {
     visible: chatDrawerVisible,
@@ -371,15 +374,17 @@ export default function Agent() {
                 {t('flow.setting')}
               </AgentDropdownMenuItem>
               {isPipeline ||
-                (location.hostname !== 'cloud.ragflow.io' && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <AgentDropdownMenuItem onClick={showEmbedModal}>
-                      <ScreenShare />
-                      {t('common.embedIntoSite')}
-                    </AgentDropdownMenuItem>
-                  </>
-                ))}
+                // Member mode: embedding needs /system/tokens, which the gateway denies.
+                (location.hostname !== 'cloud.ragflow.io' &&
+                  !appConf.workbenchUrl && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <AgentDropdownMenuItem onClick={showEmbedModal}>
+                        <ScreenShare />
+                        {t('common.embedIntoSite')}
+                      </AgentDropdownMenuItem>
+                    </>
+                  ))}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

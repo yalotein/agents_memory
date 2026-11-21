@@ -1,6 +1,6 @@
 """Shared helpers for the ``test_server*`` modules (moved from test_server.py).
 
-Seeds write inside the caller's rolled-back connection; nothing is committed.
+Seeds write as the owner inside the caller's rolled-back connection; nothing is committed.
 """
 
 from __future__ import annotations
@@ -12,13 +12,12 @@ from collections.abc import Callable
 import sqlalchemy as sa
 
 from extensions.auth.apikey import AuthError, generate_key
-from extensions.memory._repo_test_support import requires_db
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.envelope import auth_envelope
 from extensions.memory.error_catalog import hint
 from extensions.memory.errors import MemoryError
 from extensions.memory.server import TOOL_ORDER
 from extensions.memory.server_auth import acting_as
-from extensions.memory.verbs import ALIASES
 
 __all__ = ["TOOL_ORDER", "requires_db"]
 
@@ -39,8 +38,8 @@ class _FakeRepo:
 
 
 def _tool_names(mcp) -> list[str]:
-    """Registered canonical names in registration order (hidden aliases excluded)."""
-    return [t.name for t in mcp._tool_manager.list_tools() if t.name not in ALIASES]
+    """Registered tool names in registration order."""
+    return [t.name for t in mcp._tool_manager.list_tools()]
 
 
 def _tool_fns(mcp) -> dict[str, Callable]:
@@ -93,6 +92,7 @@ def _is_error(result: dict, code: str | None = None) -> bool:
     return True
 
 
+@owner_seed
 def _seed_team(conn: sa.Connection, tenant: str, display_name: str = "Team Test") -> None:
     conn.execute(
         sa.text(
@@ -105,6 +105,7 @@ def _seed_team(conn: sa.Connection, tenant: str, display_name: str = "Team Test"
     )
 
 
+@owner_seed
 def _seed_membership(conn: sa.Connection, tenant: str, user: str, role: str = "member") -> None:
     conn.execute(
         sa.text(
@@ -117,6 +118,7 @@ def _seed_membership(conn: sa.Connection, tenant: str, user: str, role: str = "m
     )
 
 
+@owner_seed
 def _seed_team_key(conn: sa.Connection, tenant: str, user: str) -> str:
     """Mint a team key row directly (the 0005 trigger requires the membership
     row to exist first — that is the whole point of the exchange)."""
@@ -133,6 +135,7 @@ def _seed_team_key(conn: sa.Connection, tenant: str, user: str) -> str:
     return plaintext
 
 
+@owner_seed
 def _remove_membership(conn: sa.Connection, tenant: str, user: str) -> None:
     conn.execute(
         sa.text(

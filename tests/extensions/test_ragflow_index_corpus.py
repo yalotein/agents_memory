@@ -314,7 +314,7 @@ _TENANT = "team_retention"
 def _bound_index(fake: FakeHttpClient) -> ragflow_index.RagflowIndex:
     """An index whose scope is already bound (resolution: test_ragflow_dataset_binding)."""
     idx = _make_index(fake)
-    idx._datasets[(_TENANT, "documents")] = DS
+    idx._datasets[(_TENANT, "documents", "service")] = DS
     return idx
 
 

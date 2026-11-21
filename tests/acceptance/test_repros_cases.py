@@ -1,4 +1,4 @@
-from extensions.custom_services.langchain_agent.gateway.policy import DENIED_FAMILIES
+from extensions.platform.gateway.policy import DENIED_FAMILIES
 
 
 def test_cases_cover_every_denied_family_exactly():

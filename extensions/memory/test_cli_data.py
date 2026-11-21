@@ -7,17 +7,21 @@ fixture deletes what its identities wrote.
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import sys
 import uuid
+from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 import sqlalchemy as sa
 
-from extensions.custom_services.langchain_agent._teams_api_support import _unseed_team
-from extensions.memory._repo_test_support import _APP_URL, requires_db
-from extensions.memory.cli import main, remote
+from extensions.memory import scope_datasets as sd
+from extensions.memory._repo_test_support import _OWNER_URL, requires_db
+from extensions.memory.cli import build_parser, local, main, remote
+from extensions.platform._teams_api_support import _unseed_team
 
 ME = "qa-cli"
 
@@ -30,8 +34,8 @@ def local_profile(tmp_path, monkeypatch):
     monkeypatch.setenv("AM_PROFILE", "local")
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))
     yield
-    if _APP_URL is not None:
-        eng = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
+    if _OWNER_URL is not None:  # rows are removed as the owner (row-level security)
+        eng = sa.create_engine(_OWNER_URL, connect_args={"connect_timeout": 5})
         try:
             _unseed_team(eng, ME)  # a personal scope is tenant == user; the team row DELETE is a no-op
             with eng.begin() as conn:
@@ -97,3 +101,65 @@ def test_local_keys_create_list_revoke(capsys):
 def test_api_only_command_in_local_mode_is_usage_error(capsys):
     assert main(["--as", ME, "teams", "show", "team_" + "0" * 32]) == 2
     assert "api profile" in capsys.readouterr().err
+
+
+# --- datasets (P11-6) ---------------------------------------------------------------------------------
+
+
+class _RecIndex:
+    """RAGFlow stand-in for the in-process tools: records each search's dataset ids."""
+
+    is_noop = False
+    searches: ClassVar[list] = []
+
+    def find_dataset(self, ws):
+        return None
+
+    def search_corpus(self, tenant, question, top_k=5, *, dataset_ids=None, document_ids=None):
+        type(self).searches.append({"dataset_ids": dataset_ids})
+        return {"degraded": False, "results": [], "warnings": []}
+
+
+@pytest.fixture
+def named_ds(monkeypatch):
+    """A named dataset of ``ME``'s personal workspace and a recording index in local mode."""
+    monkeypatch.setattr(local, "RagflowIndex", SimpleNamespace(from_env=lambda **_kw: _RecIndex()))
+    _RecIndex.searches = []
+    eng = sa.create_engine(_OWNER_URL, connect_args={"connect_timeout": 5})
+    ds = f"ds-n-{uuid.uuid4().hex[:12]}"
+    with eng.begin() as conn:
+        assert sd.insert_workspace_dataset(conn, workspace_id=ME, key=uuid.uuid4().hex[:12], dataset_id=ds,
+                                           name="Named", created_by=ME)
+    yield ds
+    with eng.begin() as conn:
+        conn.execute(sa.text("DELETE FROM agents_memory.scope_datasets WHERE workspace_id = :w"), {"w": ME})
+    eng.dispose()
+
+
+@requires_db
+def test_documents_search_dataset_id_flag(named_ds, capsys):
+    assert main(["--as", ME, "--workspace", "personal", "documents", "search", "q", "--dataset-id", named_ds]) == 0
+    assert _RecIndex.searches[-1]["dataset_ids"] == [named_ds]
+    assert main(["--as", ME, "documents", "search", "q", "--dataset-id", "ds-unknown"]) == 6  # NOT_FOUND
+
+
+@requires_db
+def test_local_datasets_list(named_ds, capsys):
+    rows = _json(capsys, ["--as", ME, "--json", "datasets", "list"])["datasets"]
+    assert [(d["dataset_id"], d["name"]) for d in rows] == [(named_ds, "Named")]
+
+
+def test_dataset_id_flag_only_on_six_commands():
+    leaves: list[str] = []
+
+    def walk(node: argparse.ArgumentParser, path: tuple[str, ...]) -> None:
+        for action in node._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for word, child in action.choices.items():
+                    walk(child, (*path, word))
+        if any("--dataset-id" in a.option_strings for a in node._actions):
+            leaves.append(" ".join(path))
+
+    walk(build_parser(), ())
+    assert sorted(leaves) == ["annotations add", "annotations list", "documents list", "documents parse",
+                              "documents search", "documents upload"]

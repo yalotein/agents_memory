@@ -8,9 +8,6 @@ otherwise present directly, so everything downstream (hash lookup, team
 membership exchange, closed envelopes) is unchanged — this module only owns
 the name -> key step.
 
-The 0.1 CLI's ``$AGENTS_MEMORY_TEAM_KEYRING`` is read as this ring for 0.2.x,
-with a stderr deprecation line; ``am`` resolves ``--team T`` as the alias ``T``.
-
 Failure contract (the MCP layer never sees a raw traceback):
 
 * unset env var or missing file  -> empty ring: the default single-key
@@ -29,28 +26,14 @@ from __future__ import annotations
 
 import json
 import os
-import sys
-from collections.abc import Mapping
 from pathlib import Path
 
 from .errors import MemoryError, MemoryErrorCode
 
 # Where the server and ``am`` find the alias -> key map.
 KEYRING_PATH_ENV = "AGENTS_MEMORY_KEYRING"
-# 0.2.x alias of KEYRING_PATH_ENV (removed in 0.3.0).
-LEGACY_KEYRING_PATH_ENV = "AGENTS_MEMORY_TEAM_KEYRING"
 # Which ring entry a stdio MCP server presents when AGENTS_MEMORY_API_KEY is unset.
 KEY_ALIAS_ENV = "AGENTS_MEMORY_KEY_ALIAS"
-
-
-def keyring_path(env: Mapping[str, str] = os.environ) -> str | None:
-    """``AGENTS_MEMORY_KEYRING``, else the deprecated ``AGENTS_MEMORY_TEAM_KEYRING`` (with a stderr line)."""
-    if env.get(KEYRING_PATH_ENV):
-        return env[KEYRING_PATH_ENV]
-    legacy = env.get(LEGACY_KEYRING_PATH_ENV)
-    if legacy:
-        print(f"am: '{LEGACY_KEYRING_PATH_ENV}' is deprecated; use '{KEYRING_PATH_ENV}'", file=sys.stderr)
-    return legacy or None
 
 
 class Keyring:
@@ -75,7 +58,7 @@ class Keyring:
         An unset env var or a missing file yields the empty ring — the
         server then behaves exactly like the pre-M5 single-key default.
         """
-        path = keyring_path() if env_var == KEYRING_PATH_ENV else os.environ.get(env_var)
+        path = os.environ.get(env_var)
         if not path:
             return cls()
         return cls.from_file(path)
@@ -154,8 +137,7 @@ class _LazyKeyring(Keyring):
 
     @property
     def configured(self) -> bool:
-        legacy = self._env_var == KEYRING_PATH_ENV and os.environ.get(LEGACY_KEYRING_PATH_ENV)
-        return bool(os.environ.get(self._env_var) or legacy)
+        return bool(os.environ.get(self._env_var))
 
     def resolve(self, alias: str) -> str:
         if self._loaded is None:

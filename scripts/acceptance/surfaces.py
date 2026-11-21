@@ -29,6 +29,12 @@ def _answer(status: int | None, exit_: int | None, body: Any) -> dict:
     return {"status": status, "exit": exit_, "code": code, "body": body if isinstance(body, dict) else {}}
 
 
+def preparing(answer: dict) -> bool:
+    """The workspace tenant is not ready (an upload's error, or a listing's warning): retry once."""
+    warnings = answer["body"].get("warnings") or []
+    return "WORKSPACE_PREPARING" in {answer["code"], *(w.get("code") for w in warnings if isinstance(w, dict))}
+
+
 def _json(text: str) -> Any:
     """The JSON object that ends ``text`` (a child may print notices before it)."""
     text = text.strip()
@@ -121,7 +127,7 @@ def skill(ctx: kit.Ctx, env: Mapping[str, str], key: str, *argv: str) -> dict:
 def gateway(ctx: kit.Ctx, gateway_url: str, method: str, path: str, *, cookie: str | None = None,
             json: Any = None, bearer: str | None = None) -> dict:
     """One gateway request with the workspace-session cookie and/or a bearer key."""
-    from extensions.custom_services.langchain_agent.gateway.sessions import WORKSPACE_COOKIE
+    from extensions.platform.gateway.sessions import WORKSPACE_COOKIE
 
     resp = kit.http(ctx, method, gateway_url + path, bearer=bearer, json=json,
                     cookies={WORKSPACE_COOKIE: cookie} if cookie else None)

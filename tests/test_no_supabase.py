@@ -8,12 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-AUTH = "extensions.custom_services.langchain_agent.auth"
+AUTH = "extensions.platform.auth"
 
 
 @pytest.fixture
 def app_client():
-    from extensions.custom_services.langchain_agent.app import create_app
+    from extensions.platform.app import create_app
 
     with TestClient(create_app()) as client:
         yield client

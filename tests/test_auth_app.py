@@ -4,13 +4,13 @@ Drives the real FastAPI app through ``TestClient`` (no live network, no running
 server). Covers:
 
 * ``GET /health`` → 200 liveness.
-* ``GET /tenant`` — 200 with ``tenant_id == sub`` for a valid Bearer token;
+* ``GET /am/v1/me`` — 200 with ``user_id == sub`` for a valid Bearer token;
   401 for a missing or invalid Bearer.
-* ``POST /agent`` — 200 ``status="accepted"`` running the real M6 orchestrator
+* ``POST /am/v1/agent/messages`` — 200 running the real M6 orchestrator
   step (recall → deterministic response → persist) over a fake repo seam for a
-  valid Bearer; 401 for a missing Bearer; 400 for a missing session scope
+  valid Bearer; 401 for a missing Bearer; 400 for a missing thread scope
   (fail-closed per M4).
-* ``POST /login`` request validation (native login behavior lives in
+* ``POST /am/v1/auth/session`` request validation (native login behavior lives in
   ``test_login_native.py``).
 * the hardening middleware actually wired by ``create_app``.
 
@@ -26,8 +26,8 @@ import pytest
 from _auth_app_support import _fake_repo_factory, _fake_session, _mint
 from fastapi.testclient import TestClient
 
-app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
-live_principal = importlib.import_module("extensions.custom_services.langchain_agent.auth.live_principal")
+app_module = importlib.import_module("extensions.platform.app")
+live_principal = importlib.import_module("extensions.platform.auth.live_principal")
 
 
 @pytest.fixture()
@@ -52,104 +52,99 @@ def test_health_ok(client):
 
 
 # --------------------------------------------------------------------------- #
-# /tenant — auth gating                                                       #
+# /am/v1/me — auth gating                                                      #
 # --------------------------------------------------------------------------- #
 
 
 def test_tenant_with_valid_bearer(client):
     token = _mint(sub="alice")
-    resp = client.get("/tenant", headers={"Authorization": f"Bearer {token}"})
+    resp = client.get("/am/v1/me", headers={"Authorization": f"Bearer {token}"})
     assert resp.status_code == 200
     body = resp.json()
-    assert body["sub"] == "alice"
-    assert body["tenant_id"] == "alice"
+    assert body["user_id"] == "alice"
     assert body["email"] == "user@example.com"
-    assert body["provisioned"] is True
+    assert body["auth_method"] == "session"
 
 
 def test_tenant_without_bearer_is_401(client):
-    resp = client.get("/tenant")
+    resp = client.get("/am/v1/me")
     assert resp.status_code == 401
 
 
 def test_tenant_with_invalid_bearer_is_401(client):
-    resp = client.get("/tenant", headers={"Authorization": "Bearer not-a-jwt"})
+    resp = client.get("/am/v1/me", headers={"Authorization": "Bearer not-a-jwt"})
     assert resp.status_code == 401
 
 
 def test_tenant_with_unknown_session_is_401(client):
     # A session token Postgres does not know (forged, expired or revoked) → 401.
-    resp = client.get("/tenant", headers={"Authorization": "Bearer ams_forged-xyz"})
+    resp = client.get("/am/v1/me", headers={"Authorization": "Bearer ams_forged-xyz"})
     assert resp.status_code == 401
 
 
 # --------------------------------------------------------------------------- #
-# /agent — auth gating + the real M6 orchestrator step (over a fake repo seam) #
+# /am/v1/agent/messages — auth gating + the real M6 step (fake repo seam)     #
 # --------------------------------------------------------------------------- #
 
 
 def test_agent_with_valid_bearer(client):
     token = _mint(sub="bob")
     resp = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {token}"},
-        json={"message": "hello", "session_id": "s-1"},
+        json={"message": "hello", "thread_id": "s-1"},
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["status"] == "accepted"
-    assert body["tenant_id"] == "bob"
-    assert body["sub"] == "bob"
-    assert body["principal_id"] == "bob"
-    assert body["session_id"] == "s-1"
+    assert body["workspace_id"] == "bob"
     assert body["thread_id"] == "s-1"
     # The deterministic step echoes the message and persists the interaction.
-    assert "hello" in body["response"]
+    assert "hello" in body["reply"]
     assert body["recalled"] == []
-    assert body["recorded_memory_id"]
+    assert body["memory_id"]
 
 
 def test_agent_second_request_recalls_first(client):
     token = _mint(sub="bob")
     headers = {"Authorization": f"Bearer {token}"}
     first = client.post(
-        "/agent", headers=headers, json={"message": "I prefer Vim", "session_id": "s-1"}
+        "/am/v1/agent/messages", headers=headers, json={"message": "I prefer Vim", "thread_id": "s-1"}
     )
     assert first.status_code == 200
     second = client.post(
-        "/agent", headers=headers, json={"message": "what editor?", "session_id": "s-1"}
+        "/am/v1/agent/messages", headers=headers, json={"message": "what editor?", "thread_id": "s-1"}
     )
     assert second.status_code == 200
     # The first interaction was persisted and is recalled into the second response.
-    assert "I prefer Vim" in second.json()["response"]
+    assert "I prefer Vim" in second.json()["reply"]
     assert any("Vim" in m["content"] for m in second.json()["recalled"])
 
 
 def test_agent_without_bearer_is_401(client):
-    resp = client.post("/agent", json={"message": "hello"})
+    resp = client.post("/am/v1/agent/messages", json={"message": "hello", "thread_id": "s-1"})
     assert resp.status_code == 401
 
 
-def test_agent_missing_session_id_is_fail_closed(client):
+def test_agent_missing_thread_id_is_fail_closed(client):
     """No scope, no agent run: M4 resolve_thread_id fails closed → 400."""
     token = _mint(sub="carol")
     resp = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {token}"},
         json={"message": "no session"},
     )
     assert resp.status_code == 400
-    assert resp.json()["error"]["details"]["fields"] == [{"field": "session_id", "reason": "missing"}]
+    assert resp.json()["error"]["details"]["fields"][0]["field"] == "thread_id"
 
 
 # --------------------------------------------------------------------------- #
-# /login — native accounts (behavior: extensions/custom_services/langchain_agent/test_login_native.py)
+# /am/v1/auth/session — native accounts (behavior: extensions/platform/test_login_native.py)
 # --------------------------------------------------------------------------- #
 
 
 def test_login_missing_field_is_400(client):
     # Pydantic request-body validation rejects a missing password (422 becomes 400, P4-2).
-    resp = client.post("/login", json={"email": "user@example.com"})
+    resp = client.post("/am/v1/auth/session", json={"email": "user@example.com"})
     assert resp.status_code == 400
     assert resp.json()["error"]["details"]["fields"] == [{"field": "password", "reason": "missing"}]
 

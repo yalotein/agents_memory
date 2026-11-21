@@ -18,7 +18,6 @@ import time
 import uuid
 
 import pytest
-
 from ragflow_qa_support import disposable_ragflow_qa_target
 
 ragflow_index = pytest.importorskip(
@@ -238,3 +237,104 @@ class TestDeleteMemory:
         assert not any(text in c for c in contents_after), (
             f"Memory should NOT be searchable after deletion. Got: {contents_after}"
         )
+
+
+# ---------------------------------------------------------------------------
+# P11-2: a named dataset in a native workspace tenant (needs the admin server)
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def live_repo():
+    """A ``MemoryRepo`` on the QA database inside one rolled-back transaction, as the owner.
+
+    The throwaway team id has no membership rows, so am_app is refused under RLS (0019);
+    the member path under RLS is covered by test_rls_paths.py (same recipe as test_ragflow_migrate_live.py).
+    """
+    import sqlalchemy as sa
+
+    from extensions.memory._repo_test_support import _OWNER_URL
+    from extensions.memory.repo import MemoryRepo
+
+    if not _OWNER_URL:
+        pytest.skip("requires AGENTS_MEMORY_MIGRATE_DSN")
+    engine = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"})
+    conn = engine.connect()
+    outer = conn.begin()
+    try:
+        yield MemoryRepo.bound(conn)
+    finally:
+        outer.rollback()
+        conn.close()
+        engine.dispose()
+
+
+@pytest.fixture
+def live_tenant_index(live_repo):
+    """``for_scope`` view of a throwaway, provisioned workspace tenant; retired with its user after."""
+    from urllib.parse import urlparse
+
+    from extensions.memory.ragflow_admin import RagflowAdmin
+    from extensions.memory.ragflow_models import model_profile_from_env
+    from extensions.memory.ragflow_tenants import RagflowTenants
+    from extensions.memory.token_vault import TokenVault
+
+    if os.environ.get("AGENTS_MEMORY_ALLOW_MUTATING_RAGFLOW_TESTS") != "1":
+        pytest.skip("requires explicit disposable RAGFlow QA opt-in")
+    base = (os.environ.get("AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL") or "").rstrip("/")
+    admin_url = (os.environ.get("RAGFLOW_ADMIN_URL") or "http://127.0.0.1:9381").rstrip("/")
+    email, password = os.environ.get("RAGFLOW_PROVISIONER_EMAIL"), os.environ.get("RAGFLOW_PROVISIONER_PASSWORD")
+    profile = model_profile_from_env()
+    if not (base and email and password and profile):
+        pytest.skip("requires the test RAGFlow URL, the provisioner and an embedding model profile")
+    if {urlparse(base).hostname, urlparse(admin_url).hostname} - {"localhost", "127.0.0.1"}:
+        pytest.fail("mutating RAGFlow tests require a loopback QA API and admin server")
+    tenants = RagflowTenants(live_repo, admin=RagflowAdmin(admin_url, base, email, password),
+                             vault=TokenVault({"k1": os.urandom(32)}, "k1"), salt=os.urandom(16),
+                             api_url=base, profile=profile)
+    scope = f"team_{uuid.uuid4().hex}"
+    index = ragflow_index.RagflowIndex("unused-service-key", base)
+    index._bindings = live_repo
+    index.attach_tenants(tenants)
+    try:
+        assert tenants.request_tenant(scope).status == "active"
+        yield index.for_scope(scope, write=True), scope
+    finally:
+        if tenants.status_of(scope) is not None:
+            tenants.retire(scope, delete_user=True)  # deletes the tenant's datasets with its user
+
+
+@pytest.mark.e2e
+@pytest.mark.ragflow
+class TestSecondDataset:
+    @pytest.fixture(autouse=True)
+    def created_datasets(self):
+        """Overrides the module cleanup: this case retires its whole tenant."""
+        yield
+
+    def test_second_dataset_create_search_delete(self, live_tenant_index, live_repo) -> None:
+        import secrets
+
+        from extensions.memory import scope_datasets as sd
+
+        idx, scope = live_tenant_index
+        default = idx.ensure_dataset(scope)
+        key = secrets.token_hex(6)
+        named = idx.create_documents_dataset(scope, key)
+        assert default and named and named != default
+
+        def get(ds_id: str) -> dict:
+            return idx._client.get("/datasets", params={"id": ds_id}).json()
+
+        assert get(named)["data"][0]["chunk_method"] == get(default)["data"][0]["chunk_method"]
+        with live_repo._begin(tenant=None, user=None) as conn:
+            assert sd.insert_workspace_dataset(conn, workspace_id=scope, key=key, dataset_id=named,
+                                               name="O2", created_by="live-test")
+        doc = idx.upload_document(named, "o2.txt", b"Orbital sample O2 contains periwinkle zirconium crystals.")
+        assert doc is not None
+        assert (idx.parse_document(named, doc["document_id"], timeout_s=120.0) or {}).get("run") == "DONE"
+        out = idx.search_corpus(scope, "periwinkle zirconium crystals", dataset_ids=[default, named])
+        assert out["degraded"] is False, out
+        assert any(hit["dataset_id"] == named for hit in out["results"])
+        assert idx.delete_named_dataset(scope, named) is True
+        assert get(named)["code"] != 0

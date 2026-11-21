@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as SATimeoutError
 
-from . import db, idempotency
+from . import db, idempotency, rls
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .errors import (
     InvestigationNotFound,
@@ -101,20 +101,21 @@ class _Base:
     # -- low-level txn / error mapping --------------------------------------
 
     @contextmanager
-    def _begin(self) -> Iterator[sa.Connection]:
-        """Open a write scope, translating store-unreachable into a structured error.
+    def _begin(self, *, tenant: str | None, user: str | None) -> Iterator[sa.Connection]:
+        """Open a write scope with the checked RLS context, translating store-unreachable.
 
         A DSN that is down, times out, or drops mid-statement raises
         :class:`MemoryStoreUnavailable` rather than yielding an empty result.
-        When bound to a test connection, runs inside a SAVEPOINT so the outer
-        transaction can roll the whole test back.
+        When bound to a test connection, runs inside a SAVEPOINT (with the context
+        entered inside it) so the outer transaction can roll the whole test back.
         """
         if self._bind is not None:
-            with self._bind.begin_nested():
-                yield self._bind
+            with rls.connect(self._bind, tenant=tenant, user=user) as conn:
+                yield conn
             return
         try:
             with self._engine.begin() as conn:  # type: ignore[union-attr]
+                rls.set_context(conn, tenant=tenant, user=user)
                 yield conn
         except (OperationalError, SATimeoutError) as exc:
             raise MemoryStoreUnavailable(
@@ -123,12 +124,11 @@ class _Base:
             ) from exc
 
     @contextmanager
-    def _connect(self) -> Iterator[sa.Connection]:
-        if self._bind is not None:
-            yield self._bind
-            return
+    def _connect(self, *, tenant: str | None, user: str | None) -> Iterator[sa.Connection]:
+        """Open a read scope with the checked RLS context (see :meth:`_begin`)."""
+        bind = self._bind if self._bind is not None else self._engine
         try:
-            with self._engine.connect() as conn:  # type: ignore[union-attr]
+            with rls.connect(bind, tenant=tenant, user=user) as conn:  # type: ignore[arg-type]
                 yield conn
         except (OperationalError, SATimeoutError) as exc:
             raise MemoryStoreUnavailable(

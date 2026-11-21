@@ -85,7 +85,7 @@ class _Memories:
             "status": status,
         }
 
-        with self._begin() as conn:
+        with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             event_id, created = self._append_event(
                 conn,
                 scope,
@@ -104,12 +104,12 @@ class _Memories:
                 content_row = conn.execute(
                     text(
                         f"""
-                        INSERT INTO {SCHEMA}.claim_content (content)
-                        VALUES (:content)
+                        INSERT INTO {SCHEMA}.claim_content (content, tenant)
+                        VALUES (:content, :tenant)
                         RETURNING id
                         """
                     ),
-                    {"content": content.strip()},
+                    {"content": content.strip(), "tenant": scope.tenant},
                 ).first()
                 content_id = content_row[0] if content_row is not None else None
 
@@ -159,12 +159,8 @@ class _Memories:
                 scope.tenant,
                 event_id,
                 content.strip(),
-                {
-                    "namespace": scope.namespace,
-                    "thread_id": scope.thread_id,
-                    "kind": kind,
-                    "status": status,
-                },
+                {"namespace": scope.namespace, "thread_id": scope.thread_id, "kind": kind, "status": status},
+                user=scope.user_id,
             )
 
         return {
@@ -179,7 +175,7 @@ class _Memories:
 
     def memory_for_key(self, scope: Scope, idempotency_key: str) -> dict[str, Any] | None:
         """The memory written under ``idempotency_key`` in ``scope``: ``{memory_id, content, kind}`` or None."""
-        with self._connect() as conn:
+        with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             found = idempotency.find_event(conn, scope, idempotency_key)
             if found is None:
                 return None
@@ -243,7 +239,7 @@ class _Memories:
             params["until"] = until_dt
 
         where_clause = " AND ".join(conditions)
-        with self._connect() as conn:
+        with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             rows = conn.execute(
                 text(
                     f"""
@@ -279,7 +275,7 @@ class _Memories:
         Finds the row's ``(namespace, thread_id)`` and runs :meth:`forget_memory`
         there, so the author check, owner override and audit event are unchanged.
         """
-        with self._connect() as conn:
+        with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             row = conn.execute(
                 text(f"SELECT namespace, thread_id FROM {SCHEMA}.memories WHERE tenant = :tenant AND id = :memory_id"),
                 {"tenant": scope.tenant, "memory_id": str(_memory_uuid(memory_id))},
@@ -313,7 +309,7 @@ class _Memories:
         event_id)`` needs.
         """
         mid = _memory_uuid(memory_id)
-        with self._begin() as conn:
+        with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             row = conn.execute(
                 text(
                     f"""
@@ -474,7 +470,7 @@ class _Memories:
             conditions.append("created_at < :until")
             params["until"] = until_dt
         where_clause = " AND ".join(conditions)
-        with self._connect() as conn:
+        with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             rows = conn.execute(
                 text(
                     f"""

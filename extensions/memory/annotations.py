@@ -30,6 +30,11 @@ MAX_BODY = 8_000
 MAX_LOCATOR_BYTES = 16_384
 MAX_DOCUMENT_ID = 256
 VISIBILITIES = ("private", "team")
+# Mirrors delete_annotation's rule (author, or a team owner on a team row); alias a, bind :me.
+CAN_DELETE_SQL = f"""(a.author_user_id = :me
+     OR (a.visibility = 'team' AND EXISTS (
+           SELECT 1 FROM {SCHEMA}.memberships m
+           WHERE m.tenant = a.tenant AND m.user_id = :me AND m.role = 'owner')))"""
 
 
 def _required_text(value: str | None, field: str, limit: int) -> str:
@@ -46,9 +51,10 @@ def _required_text(value: str | None, field: str, limit: int) -> str:
 def _validate_locator(locator: dict[str, Any] | None) -> dict[str, Any]:
     """Validate page, extracted-text, and normalized-rectangle anchors.
 
-    Text offsets are zero-based, half-open character offsets into the document's
-    extracted text. Pages are one-based; rectangle coordinates are normalized
-    to the page dimensions.
+    The quote is authoritative. Text offsets are zero-based, half-open hints into
+    the text as the viewer renders it (UTF-16 code units, as the browser counts
+    them). PDF notes store a one-based ``page`` and ``rects`` normalized to the
+    page dimensions only.
     """
     if locator is None:
         return {}
@@ -249,11 +255,13 @@ def list_annotations(
     identity: Identity,
     *,
     document_id: str | None = None,
+    dataset_id: str | None = None,
     limit: int = 100,
 ) -> dict[str, Any]:
     """List team-visible and caller-authored private annotations in this tenant.
 
-    ``document_id`` narrows to one document; without it every visible row is listed.
+    ``document_id`` narrows to one document and ``dataset_id`` to one dataset; without
+    them every visible row is listed.
     """
     doc = None if document_id is None else _required_text(document_id, "document_id", MAX_DOCUMENT_ID)
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
@@ -265,20 +273,23 @@ def list_annotations(
     rows = conn.execute(
         text(
             f"""
-            SELECT annotation_id, author_user_id, dataset_id, document_id,
-                   quote, body, locator, visibility, created_at, updated_at
-            FROM {SCHEMA}.document_annotations
-            WHERE tenant = :tenant
-              AND (CAST(:document_id AS text) IS NULL OR document_id = :document_id)
-              AND (visibility = 'team' OR author_user_id = :author_user_id)
-            ORDER BY created_at DESC, annotation_id
+            SELECT a.annotation_id, a.author_user_id, a.dataset_id, a.document_id,
+                   a.quote, a.body, a.locator, a.visibility, a.created_at, a.updated_at,
+                   (a.author_user_id = :me) AS mine, {CAN_DELETE_SQL} AS can_delete
+            FROM {SCHEMA}.document_annotations a
+            WHERE a.tenant = :tenant
+              AND (CAST(:document_id AS text) IS NULL OR a.document_id = :document_id)
+              AND (CAST(:dataset_id AS text) IS NULL OR a.dataset_id = :dataset_id)
+              AND (a.visibility = 'team' OR a.author_user_id = :me)
+            ORDER BY a.created_at DESC, a.annotation_id
             LIMIT :limit
             """
         ),
         {
             "tenant": identity.tenant,
-            "author_user_id": identity.user,
+            "me": identity.user,
             "document_id": doc,
+            "dataset_id": dataset_id,
             "limit": limit,
         },
     ).all()
@@ -296,6 +307,8 @@ def list_annotations(
                 "visibility": row.visibility,
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+                "mine": bool(row.mine),
+                "can_delete": bool(row.can_delete),
             }
             for row in rows
         ],
@@ -399,6 +412,7 @@ def _caller_role(conn: sa.Connection, identity: Identity) -> str | None:
 
 
 __all__ = [
+    "CAN_DELETE_SQL",
     "VERB_ANNOTATION_DELETED",
     "VERB_ANNOTATION_DELETED_OWNER_OVERRIDE",
     "create_annotation",

@@ -15,10 +15,11 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.custom_services.langchain_agent import app as app_module
-from extensions.custom_services.langchain_agent.app import create_app
+from extensions.memory import _repo_test_support as _support
 from extensions.memory import accounts, keymint, mail, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.platform import app as app_module
+from extensions.platform.app import create_app
 
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
@@ -33,7 +34,10 @@ V1_ROUTES = {("POST", "/am/v1/auth/session"), ("DELETE", "/am/v1/auth/session"),
              ("POST", "/am/v1/auth/password-reset"), ("POST", "/am/v1/auth/password-reset/confirm"),
              ("GET", "/am/v1/me"), ("GET", "/am/v1/keys"),
              ("POST", "/am/v1/keys"), ("DELETE", "/am/v1/keys/{key_id}"), ("POST", "/am/v1/keys/{key_id}/rotate"),
-             ("GET", "/am/v1/workspaces"), ("GET", "/am/v1/tools"), ("POST", "/am/v1/tools/{mcp}")}
+             ("GET", "/am/v1/workspaces"), ("GET", "/am/v1/tools"), ("POST", "/am/v1/tools/{mcp}"),
+             ("GET", "/am/v1/workspaces/{workspace_id}/datasets"), ("POST", "/am/v1/workspaces/{workspace_id}/datasets"),
+             ("PATCH", "/am/v1/workspaces/{workspace_id}/datasets/{dataset_id}"),
+             ("DELETE", "/am/v1/workspaces/{workspace_id}/datasets/{dataset_id}")}
 TEAM_ROUTES = {("POST", "/am/v1/teams"), ("GET", "/am/v1/teams"), ("GET", "/am/v1/teams/{team_id}"),
                ("DELETE", "/am/v1/teams/{team_id}"), ("GET", "/am/v1/teams/{team_id}/members"),
                ("POST", "/am/v1/teams/{team_id}/members"), ("PATCH", "/am/v1/teams/{team_id}/members/{user_id}"),
@@ -77,7 +81,8 @@ def _as(app, credential: str) -> TestClient:
 
 @pytest.fixture
 def engine():
-    eng = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
+    """Seeds and cleanup run as the owner (row-level security); the app under test uses am_app."""
+    eng = sa.create_engine(_support._OWNER_URL, connect_args={"connect_timeout": 5})
     made = SimpleNamespace(users=[], teams=[], emails=[])
     eng.made = made  # type: ignore[attr-defined]
     yield eng
@@ -313,31 +318,6 @@ def test_reset_confirm_sets_password_then_session_login_works(client, account, m
 
 
 @requires_db
-def test_old_root_route_has_deprecation_header(personal):
-    r = personal.get("/keys")
-    assert r.status_code == 200 and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</am/v1/keys>; rel="successor-version"' and "tenant" in r.json()["keys"][0]
-
-
-@requires_db
-def test_root_aliases_keep_old_shapes(app, client, personal, account, team_id):
-    login = client.post("/login", json={"email": account.email, "password": account.password})
-    assert login.status_code == 200 and login.headers["deprecation"] == "true"
-    assert login.json()["refresh_token"] is None and login.json()["user"]["id"] == account.user_id
-    minted = personal.post("/provision-key", json={"team": team_id})
-    assert minted.status_code == 200 and minted.json()["tenant_id"] == team_id
-    assert minted.headers["link"] == '</am/v1/keys>; rel="successor-version"'
-    gone = personal.delete(f"/keys/{minted.json()['key_id']}")
-    assert gone.json() == {"revoked": True} and gone.headers["deprecation"] == "true"
-    tenant = personal.get("/tenant").json()
-    assert tenant["tenant_id"] == tenant["sub"] == account.user_id and tenant["provisioned"] is True
-    tools = personal.get("/memory/tools")
-    assert tools.headers["link"] == '</am/v1/tools>; rel="successor-version"' and "schema" in tools.json()["tools"][0]
-    denied = _as(app, "sk_am_not-a-key").get("/keys")
-    assert denied.status_code == 401 and denied.headers["deprecation"] == "true"
-
-
-@requires_db
 def test_keys_pagination(personal_with_three_keys):
     p1 = personal_with_three_keys.get("/am/v1/keys", params={"limit": 2}).json()
     p2 = personal_with_three_keys.get("/am/v1/keys", params={"limit": 2, "cursor": p1["next_cursor"]}).json()
@@ -346,7 +326,7 @@ def test_keys_pagination(personal_with_three_keys):
 
 
 def test_bad_cursor_is_400(client):
-    from extensions.custom_services.langchain_agent.app import Page, page_params
+    from extensions.platform.app import Page, page_params
 
     assert page_params(limit=2, cursor=None) == Page(limit=2, offset=0)
     assert Page(limit=2, offset=0).wrap([{"a": 1}, {"a": 2}, {"a": 3}], "items")["items"] == [{"a": 1}, {"a": 2}]

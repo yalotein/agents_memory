@@ -47,6 +47,13 @@ def _resolve_app_dsn() -> str:
     return resolve_dsn(APP_DSN_ENV)
 
 
+def _resolve_owner_dsn() -> str:
+    """The owner DSN for the test-only mint and cleanup: they write across tenants (Phase 12)."""
+    from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
+
+    return resolve_dsn(MIGRATE_DSN_ENV)
+
+
 def _mint_selftest_key() -> tuple[str, str, str, str]:
     """Mint a throwaway ``sk_am_`` key. Returns ``(plaintext, key_id, tenant, user)``.
 
@@ -62,7 +69,7 @@ def _mint_selftest_key() -> tuple[str, str, str, str]:
 
     run = uuid.uuid4().hex[:12]
     tenant = user = f"{SELFTEST_TENANT}-{run}"
-    engine = sa.create_engine(_resolve_app_dsn())
+    engine = sa.create_engine(_resolve_owner_dsn())
     try:
         with engine.begin() as conn:
             plaintext, key_id = keymint.mint_key(
@@ -170,7 +177,7 @@ def _run_cleanup(tenant: str, user_id: str, investigation_id: str | None, key_id
     import sqlalchemy as sa
     from sqlalchemy import text
 
-    engine = sa.create_engine(_resolve_app_dsn())
+    engine = sa.create_engine(_resolve_owner_dsn())
     removed = 0
     try:
         with engine.begin() as conn:
@@ -213,14 +220,12 @@ def _recall_text(obj: dict[str, Any]) -> str:
 
 
 def _honest_retrieval(obj: dict[str, Any]) -> tuple[bool, str]:
-    """The retrieval trust contract: a ``degraded`` envelope must carry a human
-    reason and EMPTY results; a live answer must carry a results list (and for
-    the corpus, the ``ragflow_corpus`` source tag)."""
-    if obj.get("degraded"):
-        return (
-            bool(obj.get("reason")) and obj.get("results") == [],
-            f"degraded: {obj.get('reason')}",
-        )
+    """The retrieval trust contract: a degraded answer (a ``warnings[]`` code) must
+    carry EMPTY results; a live answer must carry a results list (and for the
+    corpus, the ``ragflow_corpus`` source tag)."""
+    codes = [w.get("code") for w in obj.get("warnings") or []]
+    if set(codes) & {"RAGFLOW_UNAVAILABLE", "RAGFLOW_UNCONFIGURED", "DATASET_UNAVAILABLE", "WORKSPACE_PREPARING"}:
+        return obj.get("results") == [], f"degraded: {', '.join(codes)}"
     if "results" not in obj:
         return False, "no results key"
     if obj.get("source") not in (None, "ragflow_corpus"):

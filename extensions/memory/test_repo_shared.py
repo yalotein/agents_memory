@@ -19,6 +19,7 @@ from extensions.memory._repo_test_support import (
     _event_log,
     _seed_team,
     _team_scope,
+    as_owner,
     requires_db,
 )
 from extensions.memory.errors import InvestigationNotFound
@@ -210,15 +211,16 @@ def test_shared_forget_owner_override_fails_after_role_demoted(
     # Demote B to member on the SAME connection/transaction; the role fetch
     # inside the next forget must see it immediately (design §4.6: role is
     # re-read in-transaction, never trusted from resolve-time data).
-    conn.execute(
-        sa.text(
-            """
-            UPDATE agents_memory.memberships SET role = 'member'
-            WHERE tenant = :tenant AND user_id = 'u_b'
-            """
-        ),
-        {"tenant": team},
-    )
+    with as_owner(conn):
+        conn.execute(
+            sa.text(
+                """
+                UPDATE agents_memory.memberships SET role = 'member'
+                WHERE tenant = :tenant AND user_id = 'u_b'
+                """
+            ),
+            {"tenant": team},
+        )
     second = repo.record_memory(scope_a, content="second note", kind="note")
     with pytest.raises(InvestigationNotFound):
         repo.forget_memory(scope_b, second["memory_id"])
@@ -297,15 +299,16 @@ def test_shared_redact_owner_override_fails_after_role_demoted(
     out = repo.redact_claim_content(scope_b, provenance_id=rec["provenance_id"])
     assert out["owner_override"] is True
 
-    conn.execute(
-        sa.text(
-            """
-            UPDATE agents_memory.memberships SET role = 'member'
-            WHERE tenant = :tenant AND user_id = 'u_b'
-            """
-        ),
-        {"tenant": team},
-    )
+    with as_owner(conn):
+        conn.execute(
+            sa.text(
+                """
+                UPDATE agents_memory.memberships SET role = 'member'
+                WHERE tenant = :tenant AND user_id = 'u_b'
+                """
+            ),
+            {"tenant": team},
+        )
     rec_2 = repo.record_claim_provenance(
         scope_a, claim="c2", source_ref="S", stance="support", quote="raw quote 2"
     )

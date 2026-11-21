@@ -23,7 +23,7 @@ from scripts.acceptance.kit import Ctx, check, envelope_problems
 
 REQUIRES = ("RAGFLOW_API_KEY", "RAGFLOW_BASE_URL")
 LABELS = ("owner", "member", "outsider")
-PARSE_DEADLINE_S = 120
+PARSE_DEADLINE_S = 180  # as datasets: one slow embedding call can take ~80 s from this host
 PROJECTION_RE = re.compile(r"^[0-9a-f-]{36}\.txt$")  # memory projections stay out of documents (FEAT-09)
 QUERY = "zebrafish cardiotoxicity assay exposure window"
 
@@ -64,10 +64,13 @@ def _files(ctx: Ctx) -> dict[str, str]:
 
 def _upload(ctx: Ctx, platform: str, key: str, name: str, blob: str, workspace: str | None) -> str:
     args = {"filename": name, "content_base64": blob, **({"workspace_id": workspace} if workspace else {})}
-    body = personas._ok(f"upload {name}", surfaces.rpc(ctx, platform, key, "upload_document", args), 200)
+    answer = surfaces.rpc(ctx, platform, key, "upload_document", args)
+    if surfaces.preparing(answer):  # the first call provisions the tenant; a provider timeout parks it
+        answer = surfaces.rpc(ctx, platform, key, "upload_document", args)
+    body = personas._ok(f"upload {name}", answer, 200)
     doc = body.get("document") or {}
     if not doc.get("document_id"):
-        raise personas.SetupFailed(f"upload {name}: degraded={bool(body.get('degraded'))}")
+        raise personas.SetupFailed(f"upload {name}: warnings={[w.get('code') for w in body.get('warnings', [])]}")
     ctx.registry.add_document(body["dataset_id"], doc["document_id"])
     return doc["document_id"]
 
@@ -76,13 +79,52 @@ def _parse_all(ctx: Ctx, platform: str, key: str, team: str, doc_ids: list[str])
     for doc_id in doc_ids:
         surfaces.rpc(ctx, platform, key, "parse_document", {"document_id": doc_id, "workspace_id": team})
     deadline = time.monotonic() + PARSE_DEADLINE_S
+    retried: set[str] = set()
     while True:
         listed = surfaces.rpc(ctx, platform, key, "list_documents", {"workspace_id": team})["body"]
         runs = {d["document_id"]: d["run"] for d in listed.get("documents") or []}
         done = sum(runs.get(d) == "DONE" for d in doc_ids)
-        if done == len(doc_ids) or time.monotonic() > deadline or any(runs.get(d) == "FAIL" for d in doc_ids):
+        failed = {d for d in doc_ids if runs.get(d) == "FAIL"}
+        if done == len(doc_ids) or time.monotonic() > deadline or failed & retried:
             return done
+        for doc_id in failed:  # one re-parse each, as datasets: the embedding provider drops a TLS read now and then
+            retried.add(doc_id)
+            surfaces.rpc(ctx, platform, key, "parse_document", {"document_id": doc_id, "workspace_id": team})
         time.sleep(3)
+
+
+def _viewer_outsider(ctx: Ctx, urls: Mapping[str, str], keys: Mapping[str, str], team: str, doc_id: str) -> None:
+    """The viewer's three doors stay shut to a non-member: the tool RPC, create, and the gateway preview."""
+    from extensions.platform.gateway.sessions import WORKSPACE_COOKIE
+
+    platform, gateway, outsider = urls["platform"], urls["gateway"], keys["outsider"]
+    args = {"workspace_id": team, "document_id": doc_id}
+    listed = surfaces.rpc(ctx, platform, outsider, "list_annotations", args)
+    check(ctx, "documents.viewer_outsider_list",
+          not envelope_problems(listed["status"], listed["body"], code="WORKSPACE_NOT_AVAILABLE", status_expected=404)
+          and "annotations" not in listed["body"], status=listed["status"], code=listed["code"] or "")
+
+    def owner_count() -> int:
+        return len(surfaces.rpc(ctx, platform, keys["owner"], "list_annotations", args)["body"].get("annotations") or [])
+
+    before = owner_count()
+    made = surfaces.rpc(ctx, platform, outsider, "create_annotation", {**args, "body": "outsider note"})
+    after = owner_count()
+    check(ctx, "documents.viewer_outsider_create",
+          not envelope_problems(made["status"], made["body"], code="WORKSPACE_NOT_AVAILABLE", status_expected=404)
+          and after == before, status=made["status"], code=made["code"] or "", before=before, after=after)
+
+    opened = surfaces.gateway(ctx, gateway, "PUT", "/workbench/session", bearer=outsider, json={})
+    cookie = opened["cookie"] and personas._secret(ctx, opened["cookie"])
+    jar = {WORKSPACE_COOKIE: cookie} if cookie else None
+    preview = kit.http(ctx, "GET", f"{gateway}/api/v1/documents/{doc_id}/preview", cookies=jar)
+    lent = surfaces.from_response(kit.http(ctx, "POST", f"{gateway}/am/v1/tools/list_annotations", cookies=jar,
+                                           json=args, headers={"X-AM-Workbench": "1"}))
+    check(ctx, "documents.viewer_outsider_preview",
+          opened["status"] == 200 and bool(cookie) and preview.status_code == 403
+          and "json" in preview.headers.get("content-type", "")  # an error envelope, never file bytes
+          and not envelope_problems(lent["status"], lent["body"], code="WORKSPACE_NOT_AVAILABLE", status_expected=404),
+          session=opened["status"], preview=preview.status_code, lent=lent["status"], code=lent["code"] or "")
 
 
 def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
@@ -130,6 +172,8 @@ def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
     obj = ((missing["body"].get("error") or {}).get("details") or {}).get("object")
     check(ctx, "documents.member.annotate_unknown", missing["code"] == "NOT_FOUND" and obj == "document",
           status=missing["status"], code=missing["code"] or "")
+
+    _viewer_outsider(ctx, urls, keys, team, doc_ids[0])  # it carries the member's note
 
     denied = surfaces.rpc(ctx, platform, outsider, "search_documents", {"query": QUERY, "workspace_id": team})
     check(ctx, "documents.outsider.search",

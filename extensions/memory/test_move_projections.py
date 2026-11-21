@@ -14,11 +14,11 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory import scope_datasets
-from extensions.memory._repo_test_support import _scope, requires_db
+from extensions.memory._repo_test_support import _scope, owner_seed, requires_db
 from extensions.memory.move_projections import main, move_projections
 from extensions.memory.repo import MemoryRepo
 
-pytestmark = requires_db
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]  # the mover runs over the owner DSN
 
 TEAM = "team_" + uuid.uuid4().hex
 TEAM2 = "team_" + uuid.uuid4().hex
@@ -74,6 +74,7 @@ def _bound(conn, scope: str) -> str | None:
     return scope_datasets.bound_dataset_id(conn, scope)
 
 
+@owner_seed
 def _insert_annotation(conn, *, tenant: str) -> None:
     conn.execute(
         sa.text(

@@ -141,7 +141,7 @@ an operator must not be able to backdate the comparison.
 ## Agent app behind a reverse proxy — `AGENT_TRUSTED_PROXIES`
 
 The agent app (`:8009` by default) has a rate-limit middleware
-(`extensions/custom_services/langchain_agent/rate_limit.py`) that throttles per
+(`extensions/platform/rate_limit.py`) that throttles per
 client IP. The client IP is the **transport peer** (`request.client.host`)
 unless that peer is in the trusted-proxies allowlist — only a listed proxy's
 `X-Forwarded-For` / `X-Real-IP` headers are honored. With an empty list any

@@ -8,7 +8,8 @@
 # - Backs up any existing secrets.env to secrets.env.bak first.
 # - Fills every AUTO-GENERATABLE secret IN PLACE with a fresh strong random,
 #   ONLY where the current value is still a CHANGEME/placeholder (so re-running
-#   never clobbers values you've already set or filled by hand).
+#   never clobbers values you've already set or filled by hand). A generated
+#   key missing from an older secrets.env is appended; nothing else changes.
 # - Provider secrets (RAGFLOW_LLM_API_KEY, OPENAI_API_KEY) are LEFT as
 #   placeholders — only you have them. Identity is native (accounts live in
 #   Postgres), so no auth-provider key is generated here.
@@ -24,7 +25,8 @@ if [ -z "${ROOT}" ]; then
 fi
 
 EXAMPLE="${ROOT}/secrets.env.example"
-TARGET="${ROOT}/secrets.env"
+# SECRETS_ENV overrides the file path (tests point it at a scratch copy).
+TARGET="${SECRETS_ENV:-${ROOT}/secrets.env}"
 
 if ! command -v openssl >/dev/null 2>&1; then
     echo "ERROR: openssl is required but not found." >&2
@@ -43,19 +45,6 @@ else
     cp -f "${EXAMPLE}" "${TARGET}"
     echo "Created secrets.env from secrets.env.example"
 fi
-
-# Add keys that the example gained after this secrets.env was created.
-# Existing values are left as they are. Only the new line is appended.
-while IFS= read -r _line || [ -n "${_line}" ]; do
-    case "${_line}" in
-        ''|\#*) continue ;;
-    esac
-    _key="${_line%%=*}"
-    if ! grep -q "^${_key}=" "${TARGET}"; then
-        printf '\n%s\n' "${_line}" >> "${TARGET}"
-        echo "Added missing key from example: ${_key}"
-    fi
-done < "${EXAMPLE}"
 
 # --- helpers -----------------------------------------------------------------
 # Is the CURRENT value of $1 in secrets.env still a placeholder we may fill?
@@ -83,7 +72,7 @@ _set_var() {
     _esc="$(printf '%s' "${_v}" | sed -e 's/[\\&|]/\\&/g')"
     # portable in-place edit (BSD/GNU): write to temp then move
     _tmp="${TARGET}.sed.$$"
-    sed -e "s|^${_k}=.*\$|${_k}=${_esc}|" "${TARGET}" > "${_tmp}"
+    (umask 077; sed -e "s|^${_k}=.*\$|${_k}=${_esc}|" "${TARGET}" > "${_tmp}")  # keep the file 0600
     mv -f "${_tmp}" "${TARGET}"
 }
 
@@ -91,8 +80,12 @@ SET_LIST=""
 SKIP_LIST=""
 
 _maybe_set() {
-    # $1 = var name, $2 = value
-    if _current_is_placeholder "$1"; then
+    # $1 = var name, $2 = value. A var missing from the file is appended; other
+    # lines are never touched.
+    if ! grep -q "^$1=" "${TARGET}"; then
+        printf '\n%s=%s\n' "$1" "$2" >> "${TARGET}"
+        SET_LIST="${SET_LIST} $1"
+    elif _current_is_placeholder "$1"; then
         _set_var "$1" "$2"
         SET_LIST="${SET_LIST} $1"
     else
@@ -121,6 +114,11 @@ done
 
 # --- Acceptance suite: RAGFlow service-user password -------------------------
 _maybe_set AM_RAGFLOW_SERVICE_PASSWORD "$(_gen_token)"
+
+# --- Per-workspace RAGFlow tenants: token key ring and email salt -----------
+# Filled only when empty; the salt must never change once tenants exist.
+_maybe_set AM_RAGFLOW_TOKEN_KEYS "k1:$(openssl rand -base64 32)"
+_maybe_set AM_RAGFLOW_TENANT_SALT "$(openssl rand -base64 32)"
 
 # --- A2A test-fleet Postgres password -----------------------------------------
 # Consumed by docker-compose.test.yml (POSTGRES_PASSWORD + each agent's

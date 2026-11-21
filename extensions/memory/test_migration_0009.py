@@ -13,6 +13,9 @@ from extensions.memory import accounts, prompt_templates, teams
 from extensions.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
+# Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
+
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
 except RuntimeError:
@@ -28,25 +31,6 @@ requires_migrate_db = pytest.mark.skipif(
     _MIGRATE_URL is None, reason="requires explicit isolated QA database"
 )
 MIGRATION = Path(__file__).resolve().parent / "migrations" / "0009_prompt_templates.sql"
-
-
-@pytest.fixture(scope="module")
-def engine():
-    assert _APP_URL
-    value = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
-    yield value
-    value.dispose()
-
-
-@pytest.fixture
-def conn(engine):
-    connection = engine.connect()
-    transaction = connection.begin()
-    try:
-        yield connection
-    finally:
-        transaction.rollback()
-        connection.close()
 
 
 @pytest.fixture(scope="module")

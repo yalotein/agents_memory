@@ -22,9 +22,9 @@ from fastapi.testclient import TestClient
 
 from extensions.memory.errors import MemoryError
 
-app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
+app_module = importlib.import_module("extensions.platform.app")
 error_handlers = importlib.import_module(
-    "extensions.custom_services.langchain_agent.error_handlers"
+    "extensions.platform.error_handlers"
 )
 create_app = app_module.create_app
 
@@ -76,7 +76,7 @@ def test_error_handlers_source_has_no_cjk_text() -> None:
 
 def test_unified_cache_is_deleted_and_hardening_is_wired() -> None:
     assert (
-        importlib.util.find_spec("extensions.custom_services.langchain_agent.unified_cache")
+        importlib.util.find_spec("extensions.platform.unified_cache")
         is None
     )
     app = create_app()
@@ -96,6 +96,7 @@ import sqlalchemy as sa
 
 from extensions.memory import accounts, keymint
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import _OWNER_URL
 
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
@@ -106,13 +107,13 @@ requires_db = pytest.mark.skipif(_APP_URL is None, reason="requires explicit loo
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.delattr("extensions.custom_services.langchain_agent.app._db_engine._engine", raising=False)
+    monkeypatch.delattr("extensions.platform.app._db_engine._engine", raising=False)
     return TestClient(create_app())
 
 
 @pytest.fixture
 def account():
-    engine = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
+    engine = sa.create_engine(_OWNER_URL, connect_args={"connect_timeout": 5})  # seeds bypass RLS
     with engine.begin() as conn:
         email = f"envelope-{_uuid.uuid4().hex[:10]}@example.com"
         user = accounts.create_account(conn, email=email, password="pw-0123456789")
@@ -126,7 +127,7 @@ def account():
 
 @pytest.fixture
 def rate_limited_client(monkeypatch):
-    rate_limit = importlib.import_module("extensions.custom_services.langchain_agent.rate_limit")
+    rate_limit = importlib.import_module("extensions.platform.rate_limit")
     original = rate_limit.MiddlewareConfig
     monkeypatch.setattr(rate_limit, "MiddlewareConfig", lambda: original(ip_limit_per_minute=1))
     return TestClient(create_app())
@@ -134,19 +135,19 @@ def rate_limited_client(monkeypatch):
 
 @requires_db
 def test_validation_is_400_with_fields_and_no_values(client, account):
-    r = client.post("/teams", json={"display_name": {"k": "SECRET-123"}}, headers=account.headers)
+    r = client.post("/am/v1/teams", json={"name": {"k": "SECRET-123"}}, headers=account.headers)
     assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert r.json()["error"]["details"]["fields"][0]["field"] == "display_name" and "SECRET-123" not in r.text
+    assert r.json()["error"]["details"]["fields"][0]["field"] == "name" and "SECRET-123" not in r.text
 
 
 @requires_db
 def test_wrong_password_is_401_invalid_credentials(client, account):
-    r = client.post("/login", json={"email": account.email, "password": "wrong-password-1"})
+    r = client.post("/am/v1/auth/session", json={"email": account.email, "password": "wrong-password-1"})
     assert r.status_code == 401 and r.json()["error"]["code"] == "INVALID_CREDENTIALS" and account.email not in r.text
 
 
 def test_zh_accept_language_401(client):
-    r = client.get("/teams/team_x/members", headers={"Accept-Language": "zh"})
+    r = client.get("/am/v1/teams/team_x/members", headers={"Accept-Language": "zh"})
     body = r.json()["error"]
     assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
     assert body["message"] == body["message_zh"] == "需要登录，或访问密钥无效。"
@@ -157,7 +158,7 @@ def test_rate_limited_code(rate_limited_client):  # ip limit 1/min
     rate_limited_client.get("/health")
     r = rate_limited_client.get("/health")
     assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
-    assert r.json()["error"]["details"]["legacy_code"] == "RATE_LIMIT_EXCEEDED"
+    assert "legacy_code" not in r.json()["error"]["details"]
     assert r.json()["error"]["request_id"] == r.headers["x-request-id"]
 
 
@@ -170,7 +171,7 @@ def test_unknown_route_and_method_keep_404_and_405(client):
 def test_only_connectivity_db_errors_are_store_unavailable():
     import sqlalchemy as sa
 
-    from extensions.custom_services.langchain_agent.error_handlers import classify
+    from extensions.platform.error_handlers import classify
 
     dead = sa.exc.OperationalError("SELECT 1", {}, Exception("connection refused"))
     bad = sa.exc.DataError("SELECT 1", {}, Exception("invalid input syntax for type uuid"))

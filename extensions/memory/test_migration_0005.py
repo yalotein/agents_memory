@@ -54,6 +54,9 @@ except RuntimeError:
 requires_db = pytest.mark.skipif(
     _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
+
+# Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
 requires_migrate_db = pytest.mark.skipif(
     _MIGRATE_URL is None,
     reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)",
@@ -102,33 +105,6 @@ def _insert_api_key(
     )
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    """A connection wrapped in an outer transaction that is rolled back.
-
-    Nothing this test writes is ever committed to the live schema.
-    """
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
 def _seed_team_with_member(
     conn: sa.Connection, *, team_id: str, member: str, creator: str
 ) -> None:
@@ -168,22 +144,52 @@ def test_insert_team_tenant_without_membership_raises(conn: sa.Connection) -> No
         )
 
 
-@requires_db
-def test_update_personal_key_tenant_to_team_without_membership_raises(
-    conn: sa.Connection,
-) -> None:
+@pytest.fixture
+def migrate_conn():
+    """Owner (am_migrate) connection in a rolled-back transaction: since 0018, am_app
+    holds no UPDATE on api_keys.tenant, so the re-scope trigger arm is reached as owner."""
+    assert _MIGRATE_URL is not None
+    eng = sa.create_engine(_MIGRATE_URL, future=True, connect_args={"connect_timeout": 5})
+    connection = eng.connect()
+    trans = connection.begin()
+    try:
+        yield connection
+    finally:
+        trans.rollback()
+        connection.close()
+        eng.dispose()
+
+
+def _personal_key_id(conn: sa.Connection) -> str:
     personal_tenant = f"u_{uuid.uuid4().hex}"
     _insert_api_key(conn, tenant=personal_tenant, user_id=personal_tenant)
-    key_id = conn.execute(
+    return conn.execute(
         sa.text("SELECT id FROM agents_memory.api_keys WHERE tenant = :t"),
         {"t": personal_tenant},
     ).scalar_one()
 
+
+@requires_migrate_db
+def test_update_personal_key_tenant_to_team_without_membership_raises(
+    migrate_conn: sa.Connection,
+) -> None:
+    key_id = _personal_key_id(migrate_conn)
     with pytest.raises(sa.exc.DBAPIError, match=TRIGGER_MESSAGE):
-        conn.execute(
+        migrate_conn.execute(
             sa.text(
                 "UPDATE agents_memory.api_keys SET tenant = :team WHERE id = :id"
             ),
+            {"team": _team_id(), "id": key_id},
+        )
+
+
+@requires_db
+def test_app_role_cannot_update_key_tenant(conn: sa.Connection) -> None:
+    key_id = _personal_key_id(conn)
+    conn.execute(sa.text("SET LOCAL ROLE am_app"))  # a grant check: the module runs as the owner
+    with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
+        conn.execute(
+            sa.text("UPDATE agents_memory.api_keys SET tenant = :team WHERE id = :id"),
             {"team": _team_id(), "id": key_id},
         )
 

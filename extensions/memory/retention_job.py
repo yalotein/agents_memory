@@ -18,12 +18,17 @@ from typing import Any
 import sqlalchemy as sa
 
 from . import db, retention
-from ._dsn import APP_DSN_ENV, resolve_dsn
+from ._dsn import MIGRATE_DSN_ENV, resolve_dsn
 from .error_catalog import WARNINGS
 from .ragflow_index import RagflowIndex
 from .repo import MemoryRepo
 
 _ACTOR_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$")
+
+
+def _engine() -> sa.Engine:
+    """The owner (am_migrate) engine: every team's rows, which RLS hides from am_app."""
+    return db.create_engine(resolve_dsn(MIGRATE_DSN_ENV))
 
 
 def enforce_all(bind: sa.Engine | sa.Connection, index: Any, *, actor: str) -> dict[str, Any]:
@@ -64,11 +69,10 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --by must match ^[A-Za-z0-9][A-Za-z0-9._@-]{0,127}$", file=sys.stderr)
         return 2
     try:
-        url = resolve_dsn(APP_DSN_ENV)
+        engine = _engine()
     except RuntimeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    engine = db.create_engine(url)
     try:
         index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
         if getattr(index, "is_noop", False):

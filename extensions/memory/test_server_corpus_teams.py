@@ -23,20 +23,10 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import as_owner, owner_seed, requires_db
 from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
-
-# Skip DB-backed tests cleanly when the runtime DSN is absent.
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
 
 # One team tenant (strict 0005 shape) + a foreign personal tenant and a
 # second team, each with its own bound dataset id.
@@ -115,7 +105,9 @@ class StubTeamIndex:
         self.list_calls.append({"dataset_id": dataset_id})
         return self.list_result
 
-    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict:
+    find_dataset = ensure_dataset  # read-only resolution (P11-5); recorded alike
+
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5, **_kw: object) -> dict:
         self.search_calls.append((tenant, question, top_k))
         return {
             "degraded": False,
@@ -136,35 +128,8 @@ class StubTeamIndex:
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
 @pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
-@pytest.fixture
-def repo(conn: sa.Connection) -> MemoryRepo:
-    return MemoryRepo.bound(conn)
-
-
-@pytest.fixture
+@owner_seed
 def team_key(conn: sa.Connection) -> str:
     """An active team key: TEAM tenant, one member (the trigger-safe shape)."""
     member = f"u_{uuid.uuid4().hex[:12]}"
@@ -227,7 +192,7 @@ FOREIGN_DATASETS = [OTHER_TEAM_DS, PERSONAL_DS, "ds-unknown"]
 @requires_db
 def test_team_key_upload_resolves_team_dataset(team_tools, team_key):
     tools, stub = team_tools
-    res = tools["corpus_upload"](filename="n.txt", content="hello", api_key=team_key)
+    res = tools["upload_document"](filename="n.txt", content="hello", api_key=team_key)
     assert not _is_error(res), res
     assert res["dataset_id"] == TEAM_DS
     assert stub.ensure_calls == [TEAM]
@@ -238,10 +203,10 @@ def test_team_key_upload_resolves_team_dataset(team_tools, team_key):
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["corpus_parse"](document_id="doc-1", api_key=k),
-        lambda t, k: t["corpus_documents"](api_key=k),
+        lambda t, k: t["parse_document"](document_id="doc-1", api_key=k),
+        lambda t, k: t["list_documents"](api_key=k),
     ],
-    ids=["corpus_parse", "corpus_documents"],
+    ids=["parse_document", "list_documents"],
 )
 def test_team_key_corpus_tools_resolve_team_dataset(team_tools, team_key, call):
     tools, stub = team_tools
@@ -254,12 +219,12 @@ def test_team_key_corpus_tools_resolve_team_dataset(team_tools, team_key, call):
 @requires_db
 def test_team_key_search_corpus_retrieves_team_dataset(team_tools, team_key):
     tools, stub = team_tools
-    res = tools["search_corpus"](query="flange", api_key=team_key)
+    res = tools["search_documents"](query="flange", api_key=team_key)
     assert not _is_error(res), res
     assert res["source"] == "ragflow_corpus"
     assert len(res["results"]) == 1
     assert res["results"][0]["dataset_id"] == TEAM_DS
-    assert stub.search_calls == [(TEAM, "flange", 3)]
+    assert stub.search_calls == [(TEAM, "flange", 5)]
     assert stub.ensure_calls == [TEAM]
 
 
@@ -267,7 +232,7 @@ def test_team_key_search_corpus_retrieves_team_dataset(team_tools, team_key):
 def test_team_key_explicit_own_dataset_accepted(team_tools, team_key):
     """Passing the team's own resolved id explicitly is honored unchanged."""
     tools, stub = team_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="n.txt", content="hello", dataset_id=TEAM_DS, api_key=team_key
     )
     assert not _is_error(res), res
@@ -285,7 +250,7 @@ def test_team_key_explicit_own_dataset_accepted(team_tools, team_key):
 @pytest.mark.parametrize("foreign", FOREIGN_DATASETS)
 def test_team_key_upload_foreign_dataset_is_not_found(team_tools, team_key, foreign):
     tools, stub = team_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="n.txt", content="hello", dataset_id=foreign, api_key=team_key
     )
     assert res["dataset_id"] == TEAM_DS, res
@@ -298,10 +263,10 @@ def test_team_key_upload_foreign_dataset_is_not_found(team_tools, team_key, fore
 @pytest.mark.parametrize(
     "tool,kwargs,key_calls",
     [
-        ("corpus_parse", {"document_id": "doc-1"}, "parse_calls"),
-        ("corpus_documents", {}, "list_calls"),
+        ("parse_document", {"document_id": "doc-1"}, "parse_calls"),
+        ("list_documents", {}, "list_calls"),
     ],
-    ids=["corpus_parse", "corpus_documents"],
+    ids=["parse_document", "list_documents"],
 )
 def test_team_key_corpus_tools_foreign_dataset_is_not_found(
     team_tools, team_key, foreign, tool, kwargs, key_calls
@@ -319,7 +284,7 @@ def test_team_key_search_corpus_foreign_dataset_never_probed(team_tools, team_ke
     """search_corpus: a foreign id must not reach RAGFlow — the retrieval
     endpoint is the one window where a probe would actually leak."""
     tools, stub = team_tools
-    res = tools["search_corpus"](query="flange", dataset_id=foreign, api_key=team_key)
+    res = tools["search_documents"](query="flange", dataset_id=foreign, api_key=team_key)
     assert not _is_error(res), res
     assert stub.ensure_calls == [TEAM]
     assert [c[0] for c in stub.search_calls] == [TEAM]
@@ -331,36 +296,39 @@ def test_cross_team_dataset_isolation(team_tools, conn):
     resolves B's own dataset — team corpora are isolated like personal ones."""
     tools, stub = team_tools
     member_b = f"u_{uuid.uuid4().hex[:12]}"
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.teams (tenant, display_name, created_by)
-            VALUES (:t, :n, :c)
-            """
-        ),
-        {"t": OTHER_TEAM, "n": "Other Team", "c": member_b},
-    )
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)
-            VALUES (:t, :u, 'owner', :c)
-            """
-        ),
-        {"t": OTHER_TEAM, "u": member_b, "c": member_b},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.teams (tenant, display_name, created_by)
+                VALUES (:t, :n, :c)
+                """
+            ),
+            {"t": OTHER_TEAM, "n": "Other Team", "c": member_b},
+        )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)
+                VALUES (:t, :u, 'owner', :c)
+                """
+            ),
+            {"t": OTHER_TEAM, "u": member_b, "c": member_b},
+        )
     plaintext, key_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": key_hash, "t": OTHER_TEAM, "u": member_b},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": key_hash, "t": OTHER_TEAM, "u": member_b},
+        )
 
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="n.txt", content="x", dataset_id=TEAM_DS, api_key=plaintext
     )
     assert res["dataset_id"] == OTHER_TEAM_DS, res
@@ -377,18 +345,20 @@ def test_removed_member_team_key_corpus_call_is_not_found(team_tools, conn, team
     """Deleting the membership row kills the team key on the next corpus
     call too (T4): NOT_FOUND from resolution, the stub never touched."""
     tools, stub = team_tools
-    member = conn.execute(
-        sa.text("SELECT user_id FROM agents_memory.memberships WHERE tenant = :t"),
-        {"t": TEAM},
-    ).scalar_one()
-    conn.execute(
-        sa.text(
-            "DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"
-        ),
-        {"t": TEAM, "u": member},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        member = conn.execute(
+            sa.text("SELECT user_id FROM agents_memory.memberships WHERE tenant = :t"),
+            {"t": TEAM},
+        ).scalar_one()
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                "DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"
+            ),
+            {"t": TEAM, "u": member},
+        )
 
-    res = tools["corpus_upload"](filename="n.txt", content="x", api_key=team_key)
+    res = tools["upload_document"](filename="n.txt", content="x", api_key=team_key)
     assert _is_error(res, "WORKSPACE_NOT_AVAILABLE"), res
     assert stub.ensure_calls == []
     assert stub.upload_calls == []
@@ -398,7 +368,7 @@ def test_removed_member_team_key_corpus_call_is_not_found(team_tools, conn, team
 def test_team_key_corpus_bad_key_is_unauthorized_first(team_tools):
     tools, stub = team_tools
     bogus, _ = generate_key()
-    res = tools["corpus_upload"](filename="n.txt", content="x", api_key=bogus)
+    res = tools["upload_document"](filename="n.txt", content="x", api_key=bogus)
     assert _is_error(res, "UNAUTHORIZED"), res
     assert stub.ensure_calls == []
     assert stub.upload_calls == []

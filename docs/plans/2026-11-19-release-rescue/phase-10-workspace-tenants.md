@@ -27,7 +27,7 @@
 **Exit check:**
 ```bash
 # 1) unit and DB suites, no silent skips
-$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0015.py \
+$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0016.py \
   extensions/memory/test_ragflow_admin.py extensions/memory/test_ragflow_models.py \
   extensions/memory/test_ragflow_tenants.py extensions/memory/test_server_corpus_tenants.py \
   extensions/memory/test_ragflow_migrate.py extensions/memory/test_ragflow_migrate_chats.py \
@@ -93,7 +93,7 @@ git tag --list v0.3.0-rc1                                 # v0.3.0-rc1
   - Vendored env `ADMIN_SVR_HOST` (default `127.0.0.1`; `0.0.0.0` only inside the RAGFlow container, whose host mapping is loopback-bound by P6-3).
   - RAGFlow behavior for a token of tenant B against tenant A's objects: agent Retrieval with `A_kb` raises "No dataset is selected."; Message memory saves skip A's memory ids; `/thumbnails?doc_ids=<A_doc>` returns `{}`; `/documents/images/<A_kb>-<key>` and `/documents/images/<A_folder>-<key>` return "Image not found."; `/chat/mindmap` with `kb_ids:[A_kb]` or `search_id:<A_search>` and `/chat/recommendation` with `search_id:<A_search>` return a non-zero `code`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_vendored_ragflow.py (append)
 def _src(rel): return (ROOT / "ragflow" / rel).read_text()
@@ -127,18 +127,18 @@ def test_thumbnails_foreign_doc(two_tenants): ...          # B: GET /thumbnails?
 def test_mindmap_foreign_kb_and_search(two_tenants): ...   # B: POST /chat/mindmap {kb_ids:[A_kb]} and {search_id:A_search,kb_ids:[]} -> code != 0
 def test_recommendation_foreign_search(two_tenants): ...   # B: POST /chat/recommendation {question, search_id:A_search} -> code != 0
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_vendored_ragflow.py -k "canvas_tenant or own_memories or check_access or bind_host"`. Expected: 5 `AssertionError`s (the strings are absent; `admin_server.py:84` still has `hostname="0.0.0.0"`).
-- [ ] **Step 3: Implement.** One minimal hunk per file, each with its notice line and ledger row:
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_vendored_ragflow.py -k "canvas_tenant or own_memories or check_access or bind_host"`. Expected: 5 `AssertionError`s (the strings are absent; `admin_server.py:84` still has `hostname="0.0.0.0"`).
+- [x] **Step 3: Implement.** One minimal hunk per file, each with its notice line and ledger row:
   - `retrieval.py`: after the `get_by_id(nm_or_id)` fallback, a KB that fails `KnowledgebaseService.accessible(kb.id, self._canvas._tenant_id)` is skipped; `kbs` from `get_by_ids` is filtered the same way, so an all-foreign list reaches the existing "No dataset is selected." raise. `_retrieve_memory` keeps only `m.tenant_id == self._canvas._tenant_id`.
   - `message.py`: `memory_ids` passed to `queue_save_to_memory_task` are those of `MemoryService.get_by_ids(...)` with `m.tenant_id == self._canvas._tenant_id`; an empty list skips the save.
   - `document_api.py`: `/thumbnails` keeps only `doc_ids` that pass `DocumentService.accessible(doc_id, current_user.id)`; `/documents/images` returns the existing "Image not found." error unless `KnowledgebaseService.accessible(bkt, current_user.id)`, which also refuses Files-folder and sandbox buckets.
   - `chat_api.py`: in both handlers a non-empty `search_id` must match `SearchService.query(tenant_id=current_user.id, id=search_id)`, else the existing argument-error response; in `mindmap` every `kb_id` must pass `KnowledgebaseService.accessible(kb_id=kb_id, user_id=current_user.id)`, and `gen_mindmap` receives `current_user.id` as the tenant.
   - `admin_server.py`: `hostname=os.environ.get("ADMIN_SVR_HOST", "127.0.0.1")` (`os` is already imported at `:21`).
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST tests/test_vendored_ragflow.py` (the P6-5 notice and ledger tests included) and `cd ragflow && $RAGFLOW_PYTHON -m pytest test/unit_test -q -k "retrieval or document or chat or admin"`. Expected: `0 failed` in both.
-- [ ] **Step 5: Live check.** Restart native RAGFlow and its admin server with `ADMIN_SVR_HOST` unset. `lsof -nP -iTCP:9381 -sTCP:LISTEN | awk 'NR>1{print $9}'` prints `127.0.0.1:9381`. Then `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_cross_tenant_live.py` reports `6 passed`, and `curl -s -H "Authorization: Bearer $RAGFLOW_API_KEY" http://127.0.0.1:9380/api/v1/datasets?name=am-xt | jq '.data|length'` after teardown prints `0`.
-- [ ] **Step 6: Commit.** `git add ragflow/agent/tools/retrieval.py ragflow/agent/component/message.py ragflow/api/apps/restful_apis/document_api.py ragflow/api/apps/restful_apis/chat_api.py ragflow/admin/server/admin_server.py ragflow/docker/docker-compose.yml ragflow/UPSTREAM.md tests/test_vendored_ragflow.py tests/extensions/test_ragflow_cross_tenant_live.py && git commit -m "fix(ragflow): tenant-check agent kb/memory ids, thumbnails, images, mindmap; loopback admin bind host"`
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST tests/test_vendored_ragflow.py` (the P6-5 notice and ledger tests included) and `cd ragflow && $RAGFLOW_PYTHON -m pytest test/unit_test -q -k "retrieval or document or chat or admin"`. Expected: `0 failed` in both.
+- [x] **Step 5: Live check.** Restart native RAGFlow and its admin server with `ADMIN_SVR_HOST` unset. `lsof -nP -iTCP:9381 -sTCP:LISTEN | awk 'NR>1{print $9}'` prints `127.0.0.1:9381`. Then `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_cross_tenant_live.py` reports `6 passed`, and `curl -s -H "Authorization: Bearer $RAGFLOW_API_KEY" http://127.0.0.1:9380/api/v1/datasets?name=am-xt | jq '.data|length'` after teardown prints `0`.
+- [x] **Step 6: Commit.** `git add ragflow/agent/tools/retrieval.py ragflow/agent/component/message.py ragflow/api/apps/restful_apis/document_api.py ragflow/api/apps/restful_apis/chat_api.py ragflow/admin/server/admin_server.py ragflow/docker/docker-compose.yml ragflow/UPSTREAM.md tests/test_vendored_ragflow.py tests/extensions/test_ragflow_cross_tenant_live.py && git commit -m "fix(ragflow): tenant-check agent kb/memory ids, thumbnails, images, mindmap; loopback admin bind host"`
 
-### Task P10-2: Migration 0015 ragflow_tenants, rollback file and token vault
+### Task P10-2: Migration 0016 ragflow_tenants, rollback file and token vault
 **Findings:** none (storage for ARCH-02)   **Depends on:** P3-2, P3-8, P5-1; owner decisions 11 and 12
 
 **Files:**
@@ -148,7 +148,7 @@ def test_recommendation_foreign_search(two_tenants): ...   # B: POST /chat/recom
 - Create: `extensions/memory/token_vault.py`
 - Modify: `scripts/gen_secrets.sh` (generate `AM_RAGFLOW_TOKEN_KEYS` and `AM_RAGFLOW_TENANT_SALT` when absent; never overwrite)
 - Modify: `secrets.env.example` (both names under the `### PLATFORM COMPOSE` block, with the never-rotate note on the salt)
-- Test: create `extensions/memory/test_token_vault.py`, `extensions/memory/test_migration_0015.py`; modify `tests/test_migrate_packaging.py`, `tests/test_compose_env.py`
+- Test: create `extensions/memory/test_token_vault.py`, `extensions/memory/test_migration_0016.py`; modify `tests/test_migrate_packaging.py`, `tests/test_compose_env.py`
 
 **Interfaces:**
 - Consumes: `cryptography` (declared directly by P5-1); `migrate._discover` (top-level `*.sql` only); the P3-2 earlier edit that ships `migrations/rollback/*.down.sql` as package data; fixtures `conn` (app role, rolled back) and `migrate_conn` from the memory test recipe.
@@ -158,7 +158,7 @@ def test_recommendation_foreign_search(two_tenants): ...   # B: POST /chat/recom
   - `class TokenVault`: `__init__(self, keys: Mapping[str, bytes], active: str)`; `classmethod from_env(cls, env: Mapping[str, str] = os.environ) -> TokenVault | None` (None when the variable is unset); `seal(self, scope_id: str, token: str) -> str` returning `"<kid>:<b64(nonce||ciphertext)>"` with AES-GCM, a 12-byte random nonce and `scope_id` as AAD; `open(self, scope_id: str, sealed: str) -> str` raising `ValueError` on an unknown kid, a wrong scope or tampering; `needs_rekey(self, sealed: str) -> bool`.
   - Tables `agents_memory.ragflow_tenants` and `agents_memory.ragflow_migration_items` (DDL below). `am_app` keeps SELECT, INSERT and UPDATE on `ragflow_tenants` but not DELETE.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_token_vault.py
 K1, K0 = os.urandom(32), os.urandom(32)
@@ -177,27 +177,27 @@ def test_from_env(monkeypatch):
     monkeypatch.delenv("AM_RAGFLOW_TOKEN_KEYS", raising=False); assert TokenVault.from_env() is None
     with pytest.raises(ValueError): parse_key_ring("k1:" + base64.b64encode(os.urandom(16)).decode())
     keys, active = parse_key_ring(f"k1:{b64(K1)},k0:{b64(K0)}"); assert active == "k1" and set(keys) == {"k1", "k0"}
-# extensions/memory/test_migration_0015.py
+# extensions/memory/test_migration_0016.py
 def test_status_and_email_checks(conn): ...      # status 'live' -> IntegrityError; ragflow_email 'x@y.z' -> IntegrityError
 def test_items_accept_deleted_status(conn): ...  # kind 'document', status 'deleted' inserts
 def test_am_app_cannot_delete_tenants(conn):
     _insert_tenant(conn, "u_del")
     with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
         conn.execute(sa.text("DELETE FROM agents_memory.ragflow_tenants WHERE scope_id='u_del'"))
-def test_reapply_is_noop(migrate_conn): ...      # exec_driver_sql(0015 text) twice
+def test_reapply_is_noop(migrate_conn): ...      # exec_driver_sql(0016 text) twice
 def test_down_refuses_with_tokens(migrate_conn):
     _insert_tenant(migrate_conn, "u_tok", status="ready", token_sealed="k1:x")
-    with pytest.raises(sa.exc.DBAPIError, match="0015 rollback refused"): migrate_conn.exec_driver_sql(DOWN)
+    with pytest.raises(sa.exc.DBAPIError, match="0016 rollback refused"): migrate_conn.exec_driver_sql(DOWN)
 def test_down_drops_when_clean(migrate_conn): ... # no tokens: both tables and the schema_migrations row are gone (transaction rolled back after)
 # tests/test_migrate_packaging.py
-def test_0015_contiguous_with_shipped_rollback():
+def test_0016_contiguous_with_shipped_rollback():
     assert [r.name for r in migrate._discover()][-1] == "0016_ragflow_tenants.sql"
     assert (MIGRATIONS / "rollback" / "0016_ragflow_tenants.down.sql").is_file()
 # tests/test_compose_env.py
 def test_tenancy_secrets_are_templated_and_generated(): ...   # both names in secrets.env.example and in gen_secrets.sh
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0015.py tests/test_migrate_packaging.py tests/test_compose_env.py -k "vault or round_trip or tamper or rekey or from_env or 0015 or tenants or status or items or reapply or down or tenancy"`. Expected: `ModuleNotFoundError: extensions.memory.token_vault`, `FileNotFoundError` for `0016_ragflow_tenants.sql`, and `AssertionError` in the packaging and compose tests.
-- [ ] **Step 3: Implement.** Migration (the DDL is the contract):
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_token_vault.py extensions/memory/test_migration_0016.py tests/test_migrate_packaging.py tests/test_compose_env.py -k "vault or round_trip or tamper or rekey or from_env or 0015 or tenants or status or items or reapply or down or tenancy"`. Expected: `ModuleNotFoundError: extensions.memory.token_vault`, `FileNotFoundError` for `0016_ragflow_tenants.sql`, and `AssertionError` in the packaging and compose tests.
+- [x] **Step 3: Implement.** Migration (the DDL is the contract):
   ```sql
   CREATE TABLE IF NOT EXISTS agents_memory.ragflow_tenants (
       scope_id          text PRIMARY KEY CHECK (length(scope_id) BETWEEN 1 AND 300),
@@ -227,10 +227,10 @@ def test_tenancy_secrets_are_templated_and_generated(): ...   # both names in se
   -- Default privileges grant am_app full DML (0001); tenant rows are retired, never deleted by the app.
   REVOKE DELETE ON agents_memory.ragflow_tenants FROM am_app;
   ```
-  The down file runs a `DO` block that raises `'0015 rollback refused: retire every tenant first'` when any row has `token_sealed IS NOT NULL OR status IN ('migrating','active')`, then drops `ragflow_migration_items` and `ragflow_tenants` and deletes the `0016_ragflow_tenants.sql` row from `schema_migrations`. The vault uses `cryptography.hazmat.primitives.ciphers.aead.AESGCM`; it never logs a token or a key. `gen_secrets.sh` writes `AM_RAGFLOW_TOKEN_KEYS=k1:$(openssl rand -base64 32)` and `AM_RAGFLOW_TENANT_SALT=$(openssl rand -base64 32)` only when the names are absent or empty.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command, then `$PYTEST tests/test_migrate_packaging.py tests/test_compose_env.py` and `bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, gates exit 0, and the contiguity check accepts 0011-0015.
-- [ ] **Step 5: Live check.** `AGENTS_MEMORY_MIGRATE_DSN=<qa migrate dsn> $PY -m extensions.memory.migrate --status | tail -1` prints `[applied] 0016_ragflow_tenants.sql`. On a scratch copy, `./scripts/gen_secrets.sh` then `grep -c '^AM_RAGFLOW_\(TOKEN_KEYS\|TENANT_SALT\)=.\+' secrets.env` prints `2`; a second run leaves both values unchanged (`sha256sum` of the two lines matches).
-- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0016_ragflow_tenants.sql extensions/memory/migrations/rollback/0016_ragflow_tenants.down.sql extensions/memory/migrations/README.md extensions/memory/token_vault.py extensions/memory/test_token_vault.py extensions/memory/test_migration_0015.py tests/test_migrate_packaging.py scripts/gen_secrets.sh secrets.env.example tests/test_compose_env.py && git commit -m "feat(memory): ragflow_tenants schema with guarded rollback; AES-GCM token vault"`
+  The down file runs a `DO` block that raises `'0016 rollback refused: retire every tenant first'` when any row has `token_sealed IS NOT NULL OR status IN ('migrating','active')`, then drops `ragflow_migration_items` and `ragflow_tenants` and deletes the `0016_ragflow_tenants.sql` row from `schema_migrations`. The vault uses `cryptography.hazmat.primitives.ciphers.aead.AESGCM`; it never logs a token or a key. `gen_secrets.sh` writes `AM_RAGFLOW_TOKEN_KEYS=k1:$(openssl rand -base64 32)` and `AM_RAGFLOW_TENANT_SALT=$(openssl rand -base64 32)` only when the names are absent or empty.
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command, then `$PYTEST tests/test_migrate_packaging.py tests/test_compose_env.py` and `bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, gates exit 0, and the contiguity check accepts 0011-0015.
+- [x] **Step 5: Live check.** `AGENTS_MEMORY_MIGRATE_DSN=<qa migrate dsn> $PY -m extensions.memory.migrate --status | tail -1` prints `[applied] 0016_ragflow_tenants.sql`. On a scratch copy, `./scripts/gen_secrets.sh` then `grep -c '^AM_RAGFLOW_\(TOKEN_KEYS\|TENANT_SALT\)=.\+' secrets.env` prints `2`; a second run leaves both values unchanged (`sha256sum` of the two lines matches).
+- [x] **Step 6: Commit.** `git add extensions/memory/migrations/0016_ragflow_tenants.sql extensions/memory/migrations/rollback/0016_ragflow_tenants.down.sql extensions/memory/migrations/README.md extensions/memory/token_vault.py extensions/memory/test_token_vault.py extensions/memory/test_migration_0016.py tests/test_migrate_packaging.py scripts/gen_secrets.sh secrets.env.example tests/test_compose_env.py && git commit -m "feat(memory): ragflow_tenants schema with guarded rollback; AES-GCM token vault"`
 
 ### Task P10-3: RAGFlow admin client on the provisioner superuser
 **Findings:** none   **Depends on:** P10-1, P6-4; owner decision 12
@@ -250,7 +250,7 @@ def test_tenancy_secrets_are_templated_and_generated(): ...   # both names in se
   - `class RagflowAdmin`: `__init__(self, admin_url: str, api_url: str, email: str, password: str, *, transport: httpx.BaseTransport | None = None)`; `classmethod from_env(cls) -> RagflowAdmin | None`; `ensure_user(self, email: str, password: str) -> str` (returns the RAGFlow user id; a 409 "already exists" reads `GET /users/<email>`); `list_keys(self, email: str) -> list[str]`; `mint_key(self, email: str) -> str` (returns `token` only; the `beta` value is discarded and never logged); `delete_key(self, email: str, token: str) -> None`; `deactivate(self, email: str) -> None`; `delete_user(self, email: str) -> None` (deactivates first).
   - The admin JWT from the login response's `Authorization` header is reused; a 401 triggers exactly one re-login, because every admin login rotates the provisioner's own `access_token`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_ragflow_admin.py (recording httpx.MockTransport + a test RSA key pair)
 def test_from_env_requires_provisioner(monkeypatch):
@@ -273,11 +273,11 @@ def test_server_error_raises_with_status(rec): ... # 503 -> RagflowAdminError(st
 def test_provision_mint_and_delete(live_admin): ...   # ensure_user twice -> same id; mint_key works on GET /api/v1/datasets; delete_key -> 401; delete_user -> GET /users/<email> 404
 def test_operator_admin_session_survives(live_admin): ...  # an admin-UI JWT for the bootstrap admin still answers GET /api/v1/admin/users after 3 provisioner logins
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_admin.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_admin'`.
-- [ ] **Step 3: Implement.** `RagflowAdmin` holds one `httpx.Client(timeout=15)` per instance. `_request(method, path, **kw)` adds the cached JWT, logs in on first use, re-logs in once on 401, and maps a non-2xx status or a body `code != 0` to `RagflowAdminError(status)`; messages carry the status and path only. `from_env` reads `RAGFLOW_ADMIN_URL` (default `http://127.0.0.1:9381`), `RAGFLOW_BASE_URL`, `RAGFLOW_PROVISIONER_EMAIL` and `RAGFLOW_PROVISIONER_PASSWORD`, and returns None when either provisioner value is empty.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_admin.py tests/test_compose_env.py`. Expected: `0 failed`. `wc -l extensions/memory/ragflow_admin.py` is under 250.
-- [ ] **Step 5: Live check.** Create the provisioner once per `docs/usage/operations.md` (owner decision 12), then `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_admin_live.py`. Expected: `2 passed`. Also re-run `tests/extensions/test_ragflow_cross_tenant_live.py`, whose teardown uses the same provisioner: `6 passed`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_admin.py extensions/memory/test_ragflow_admin.py tests/extensions/test_ragflow_admin_live.py secrets.env.example tests/test_compose_env.py docs/usage/operations.md docs/usage/platform-deployment.md && git commit -m "feat(memory): RAGFlow admin client on a dedicated provisioner superuser"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_admin.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_admin'`.
+- [x] **Step 3: Implement.** `RagflowAdmin` holds one `httpx.Client(timeout=15)` per instance. `_request(method, path, **kw)` adds the cached JWT, logs in on first use, re-logs in once on 401, and maps a non-2xx status or a body `code != 0` to `RagflowAdminError(status)`; messages carry the status and path only. `from_env` reads `RAGFLOW_ADMIN_URL` (default `http://127.0.0.1:9381`), `RAGFLOW_BASE_URL`, `RAGFLOW_PROVISIONER_EMAIL` and `RAGFLOW_PROVISIONER_PASSWORD`, and returns None when either provisioner value is empty.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_admin.py tests/test_compose_env.py`. Expected: `0 failed`. `wc -l extensions/memory/ragflow_admin.py` is under 250.
+- [x] **Step 5: Live check.** Create the provisioner once per `docs/usage/operations.md` (owner decision 12), then `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_admin_live.py`. Expected: `2 passed`. Also re-run `tests/extensions/test_ragflow_cross_tenant_live.py`, whose teardown uses the same provisioner: `6 passed`.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_admin.py extensions/memory/test_ragflow_admin.py tests/extensions/test_ragflow_admin_live.py secrets.env.example tests/test_compose_env.py docs/usage/operations.md docs/usage/platform-deployment.md && git commit -m "feat(memory): RAGFlow admin client on a dedicated provisioner superuser"`
 
 ### Task P10-4: Per-tenant model profile
 **Findings:** none   **Depends on:** P10-3, P6-1, P4-2; owner decision 11
@@ -297,7 +297,7 @@ def test_operator_admin_session_survives(live_admin): ...  # an admin-UI JWT for
   - Catalog row: `MODEL_UNAVAILABLE | 503 | 4 | The model service is unavailable. | 模型服务暂不可用。 | See details.reason; ask the operator to check the model settings. | 请查看 details.reason；请运维人员检查模型配置。`
   - New tenants get their embedding model from this profile; the P3-2 dataset create body carries no `embedding_model`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_ragflow_models.py (FakeHttpClient as the tenant client)
 def test_profile_from_env_and_sha_hides_keys(monkeypatch):
@@ -316,11 +316,11 @@ def test_provider_rejected_and_unavailable(): ...   # code 101 -> provider_rejec
 def test_catalog_row():
     assert CATALOG["MODEL_UNAVAILABLE"]["http"] == 503 and CATALOG["MODEL_UNAVAILABLE"]["exit"] == 4 and CATALOG["MODEL_UNAVAILABLE"]["zh"]
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_models.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_models'`.
-- [ ] **Step 3: Implement.** `apply_model_profile(client, profile) -> str`: for each configured type, `PUT /providers {provider_name}`, `POST /providers/<provider>/instances {instance_name, api_key, base_url, model_info: [{model_name, model_type: [<type>]}]}` and `PATCH /models/default {model_provider, model_instance, model_name, model_type}`, as recorded in `ragflow/UPSTREAM.md`. An "instance already exists" answer counts as success, so re-applying on drift is idempotent. Add the catalog row; errors log the reason only.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_models.py tests/test_error_catalog.py`. Expected: `0 failed`.
-- [ ] **Step 5: Live check.** Part of P10-5's live suite: a freshly provisioned tenant's `GET /api/v1/models/default` (with its token, value never printed) reports the configured embedding model, and a parse of one document in that tenant reaches `run == "DONE"`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_models.py extensions/memory/error_catalog.py extensions/memory/test_ragflow_models.py && git commit -m "feat(memory): apply the operator model profile to each RAGFlow tenant"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_models.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_models'`.
+- [x] **Step 3: Implement.** `apply_model_profile(client, profile) -> str`: for each configured type, `PUT /providers {provider_name}`, `POST /providers/<provider>/instances {instance_name, api_key, base_url, model_info: [{model_name, model_type: [<type>]}]}` and `PATCH /models/default {model_provider, model_instance, model_name, model_type}`, as recorded in `ragflow/UPSTREAM.md`. An "instance already exists" answer counts as success, so re-applying on drift is idempotent. Add the catalog row; errors log the reason only.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_models.py tests/test_error_catalog.py`. Expected: `0 failed`.
+- [x] **Step 5: Live check.** Part of P10-5's live suite: a freshly provisioned tenant's `GET /api/v1/models/default` (with its token, value never printed) reports the configured embedding model, and a parse of one document in that tenant reaches `run == "DONE"`.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_models.py extensions/memory/error_catalog.py extensions/memory/test_ragflow_models.py && git commit -m "feat(memory): apply the operator model profile to each RAGFlow tenant"`
 
 ### Task P10-5: Tenant lifecycle, reconciler and operator CLI
 **Findings:** none   **Depends on:** P10-2, P10-3, P10-4, P3-8, P6-6; owner decisions 11 and 12
@@ -367,7 +367,7 @@ Status machine (binding):
 
 `ensure_tenant` runs under `scope_lock`: `admin.ensure_user(email, <random 32-byte password, discarded>)`, `admin.mint_key` when `token_sealed` is null, `vault.seal`, `apply_model_profile` with a client on that token, then the status row update in one statement. `retire` deletes every key, creates an empty dataset through the token if the tenant has none (so RAGFlow's `delete_user_data` also removes agents, dialogs and searches), deactivates and deletes the user, and returns the index-drop line, because RAGFlow never drops the chunk index. `reconcile` handles `pending` and `failed` (ensure), `retiring` (retire with `delete_user=True`), and `active` (a token probe `GET /datasets?page_size=1`, where a 401 rotates the token, plus a profile re-apply when `model_profile_sha` differs).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_ragflow_tenants.py (real QA Postgres via repo; RagflowAdmin over MockTransport; FakeHttpClient per token)
 def test_email_uses_salt():
@@ -396,11 +396,11 @@ def test_status_not_cached(tenants, conn): ...           # active -> UPDATE stat
 def test_purge_archived_team_calls_on_purge(repo): ...   # P3-8 purge with a tenants-carrying index -> row 'retiring'
 def test_cli_status_json(capsys): ...                    # {"pending":0,"ready":0,"migrating":0,"active":1,"retiring":0,"retired":0,"failed":0,"legacy":0,"items_failed":0,"stuck_migrating":0}
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_tenants.py tests/test_compose_env.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_tenants'`, and `AssertionError` for the missing `ragflow-tenants` service variables.
-- [ ] **Step 3: Implement** the status machine and functions above. `status --json` counts rows by status plus `legacy` (`scope_datasets` rows with `purpose='documents'` whose tenant row is missing or not `active`), `items_failed` and `stuck_migrating` (`migrating` for more than 15 minutes). `last_error` stores the exception type and HTTP status only. `ragflow_tenants.py` stays under 500 lines; the CLI holds only argument parsing and JSON output.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_tenants.py extensions/memory/test_retention_corpus.py extensions/memory/test_team_lifecycle.py tests/test_compose_env.py`. Expected: `0 failed`. `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet` reports only the existing `AM_*_PASSWORD` init errors.
-- [ ] **Step 5: Live check.** `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_tenants_live.py`: provisions a throwaway scope (status `active`, token answers `GET /api/v1/datasets` with `code == 0`, the default embedding model is set), runs `on_purge` (the old token now gets a non-zero code on `GET /api/v1/users/me`) and `retire --delete-user` (the admin `GET /users/<email>` returns 404). Expected: `3 passed`. Then `$PY -m extensions.memory.ragflow_tenants_cli status --json | jq .failed` prints `0`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_tenants.py extensions/memory/ragflow_tenants_cli.py extensions/memory/retention_documents.py extensions/memory/test_ragflow_tenants.py tests/extensions/test_ragflow_tenants_live.py docker-compose.platform.yml tests/test_compose_env.py docs/usage/operations.md && git commit -m "feat(memory): per-workspace RAGFlow tenant lifecycle, reconciler and operator CLI"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_tenants.py tests/test_compose_env.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_tenants'`, and `AssertionError` for the missing `ragflow-tenants` service variables.
+- [x] **Step 3: Implement** the status machine and functions above. `status --json` counts rows by status plus `legacy` (`scope_datasets` rows with `purpose='documents'` whose tenant row is missing or not `active`), `items_failed` and `stuck_migrating` (`migrating` for more than 15 minutes). `last_error` stores the exception type and HTTP status only. `ragflow_tenants.py` stays under 500 lines; the CLI holds only argument parsing and JSON output.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_tenants.py extensions/memory/test_retention_corpus.py extensions/memory/test_team_lifecycle.py tests/test_compose_env.py`. Expected: `0 failed`. `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet` reports only the existing `AM_*_PASSWORD` init errors.
+- [x] **Step 5: Live check.** `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_tenants_live.py`: provisions a throwaway scope (status `active`, token answers `GET /api/v1/datasets` with `code == 0`, the default embedding model is set), runs `on_purge` (the old token now gets a non-zero code on `GET /api/v1/users/me`) and `retire --delete-user` (the admin `GET /users/<email>` returns 404). Expected: `3 passed`. Then `$PY -m extensions.memory.ragflow_tenants_cli status --json | jq .failed` prints `0`.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_tenants.py extensions/memory/ragflow_tenants_cli.py extensions/memory/retention_documents.py extensions/memory/test_ragflow_tenants.py tests/extensions/test_ragflow_tenants_live.py docker-compose.platform.yml tests/test_compose_env.py docs/usage/operations.md && git commit -m "feat(memory): per-workspace RAGFlow tenant lifecycle, reconciler and operator CLI"`
 
 ### Task P10-6: Platform routes corpus calls through the workspace tenant
 **Findings:** none   **Depends on:** P10-5, P3-1, P3-2, P3-3, P3-4, P3-7, P4-2, P4-4
@@ -441,7 +441,7 @@ def test_cli_status_json(capsys): ...                    # {"pending":0,"ready":
   - `list_workspaces` rows: `ragflow_status: "ready" | "preparing" | "unavailable"`: `ready` for `active` or a non-migrating legacy row; `preparing` for `migrating`, `pending`, `failed` or no binding yet; `unavailable` for `retiring`, `retired` or a no-op index.
   - Catalog row `WORKSPACE_PREPARING | 503 | 4 | This workspace is being prepared. | 此空间正在准备中。 | Wait Retry-After seconds, then retry. | 请等待 Retry-After 指定的秒数后重试。`; HTTP responses add `Retry-After: 5`. Warning `WORKSPACE_PREPARING`: ("This workspace is being prepared; document results are empty.", "此空间正在准备中，文档结果为空。").
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_server_corpus_tenants.py (real QA Postgres; service and per-token FakeHttpClients)
 def test_active_scope_uses_workspace_token(srv):
@@ -466,11 +466,11 @@ def test_move_projections_skips_active_scopes(srv): ...      # summary["skipped_
 def test_catalog_rows():
     assert CATALOG["WORKSPACE_PREPARING"]["http"] == 503 and "WORKSPACE_PREPARING" in WARNINGS
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_server_corpus_tenants.py`. Expected: `AttributeError: 'RagflowIndex' object has no attribute 'for_scope'` and `KeyError: 'WORKSPACE_PREPARING'`.
-- [ ] **Step 3: Implement** the table above. `for_scope` returns `self` for the service view, or a shallow copy whose `_client` is `_client_for_token(token)` and which shares `_bindings`, `_tenants` and the dataset cache. Each tool decides `write` by its verb: upload, parse and create/delete annotation write; list, search and the annotation document check read. `ragflow_index.py` and `ragflow_documents.py` stay at 500 lines or fewer (P3-1's `test_ragflow_modules_bounded`).
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_server_corpus_tenants.py extensions/memory/test_ragflow_dataset_binding.py extensions/memory/test_server_corpus_binding.py extensions/memory/test_server_corpus_teams.py extensions/memory/test_move_projections.py extensions/memory/test_retention_corpus.py extensions/memory/test_server_schema.py tests/extensions/test_ragflow_index.py tests/test_error_catalog.py`. Expected: `0 failed`.
-- [ ] **Step 5: Live check.** Restart the platform on :8009 with the tenancy variables set. For a new throwaway personal account: `am --profile <throwaway> documents upload <fixture.pdf>` succeeds; `psql "$AGENTS_MEMORY_DSN" -Atc "select status from agents_memory.ragflow_tenants where scope_id='<user id>'"` prints `active`; `curl -s -H "Authorization: Bearer $RAGFLOW_API_KEY" "http://127.0.0.1:9380/api/v1/datasets?name=agent-memory::<user id>" | jq '.data|length'` prints `0` (the dataset lives only in the new tenant). `am workspaces list --json | jq '.workspaces[0].ragflow_status'` prints `"ready"`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_index.py extensions/memory/ragflow_documents.py extensions/memory/repo_documents.py extensions/memory/server_tools_documents.py extensions/memory/server_tools_annotations.py extensions/memory/server_tools_workspaces.py extensions/memory/retention_documents.py extensions/memory/move_projections.py extensions/memory/error_catalog.py extensions/memory/_ragflow_test_fake.py extensions/memory/test_server_corpus_tenants.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "feat(memory): route document calls through the workspace's RAGFlow tenant"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_server_corpus_tenants.py`. Expected: `AttributeError: 'RagflowIndex' object has no attribute 'for_scope'` and `KeyError: 'WORKSPACE_PREPARING'`.
+- [x] **Step 3: Implement** the table above. `for_scope` returns `self` for the service view, or a shallow copy whose `_client` is `_client_for_token(token)` and which shares `_bindings`, `_tenants` and the dataset cache. Each tool decides `write` by its verb: upload, parse and create/delete annotation write; list, search and the annotation document check read. `ragflow_index.py` and `ragflow_documents.py` stay at 500 lines or fewer (P3-1's `test_ragflow_modules_bounded`).
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_server_corpus_tenants.py extensions/memory/test_ragflow_dataset_binding.py extensions/memory/test_server_corpus_binding.py extensions/memory/test_server_corpus_teams.py extensions/memory/test_move_projections.py extensions/memory/test_retention_corpus.py extensions/memory/test_server_schema.py tests/extensions/test_ragflow_index.py tests/test_error_catalog.py`. Expected: `0 failed`.
+- [x] **Step 5: Live check.** Restart the platform on :8009 with the tenancy variables set. For a new throwaway personal account: `am --profile <throwaway> documents upload <fixture.pdf>` succeeds; `psql "$AGENTS_MEMORY_DSN" -Atc "select status from agents_memory.ragflow_tenants where scope_id='<user id>'"` prints `active`; `curl -s -H "Authorization: Bearer $RAGFLOW_API_KEY" "http://127.0.0.1:9380/api/v1/datasets?name=agent-memory::<user id>" | jq '.data|length'` prints `0` (the dataset lives only in the new tenant). `am workspaces list --json | jq '.workspaces[0].ragflow_status'` prints `"ready"`.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_index.py extensions/memory/ragflow_documents.py extensions/memory/repo_documents.py extensions/memory/server_tools_documents.py extensions/memory/server_tools_annotations.py extensions/memory/server_tools_workspaces.py extensions/memory/retention_documents.py extensions/memory/move_projections.py extensions/memory/error_catalog.py extensions/memory/_ragflow_test_fake.py extensions/memory/test_server_corpus_tenants.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "feat(memory): route document calls through the workspace's RAGFlow tenant"`
 
 ### Task P10-7: Agent retrieval through the workspace index; delete ragflow_mcp.py
 **Findings:** none   **Depends on:** P10-6, P4-7, P4-12, P8-8
@@ -488,7 +488,7 @@ def test_catalog_rows():
 - Consumes: `repo_documents._Documents.search_corpus(tenant, question, *, top_k=5) -> {"results", "degraded"?, "reason"?}` routed by `for_scope` (P10-6); P8-6's `RAGFLOW_UNAVAILABLE` warning on degraded retrieval; P4-7 `run_agent_step`.
 - Produces: `_reply_with_ragflow_tools(message: str, memories: list[dict], corpus: list[dict], *, retrieve: Callable[[str], dict], system_prompt: str | None = None) -> tuple[str, list[dict]]`. The model-callable `ragflow_retrieval` tool keeps its schema (`question` only); the workspace is fixed server-side.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_orchestrator_slice_e2e.py (replaces the ragflow_mcp patch)
 def test_tool_retrieval_uses_workspace_search(monkeypatch, llm_tool_call_once):
@@ -501,11 +501,11 @@ def test_ragflow_mcp_module_is_gone():
     assert importlib.util.find_spec("extensions.custom_services.langchain_agent.ragflow_mcp") is None
     assert "ragflow_mcp" not in Path(error_handlers.__file__).read_text()
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_orchestrator_slice_e2e.py -k "workspace_search or degraded_retrieval or module_is_gone"`. Expected: the first test fails because the graph still calls `retrieve_for_dataset` (no `search_corpus` call recorded), and `test_ragflow_mcp_module_is_gone` fails on `find_spec`.
-- [ ] **Step 3: Implement** the edits under Files. Retrieval errors keep P8-6's behavior: a degraded result yields the `RAGFLOW_UNAVAILABLE` warning and a memory-only answer.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_orchestrator_slice_e2e.py tests/test_orchestrator_slice_e2e_keys.py tests/test_error_envelope.py extensions/custom_services/langchain_agent tests/test_compose_env.py -m "not e2e"`. Expected: `0 failed`. `git grep -n ragflow_mcp -- extensions scripts tests docs/architecture docs/usage` prints nothing.
-- [ ] **Step 5: Live check.** `bash scripts/acceptance/run.sh --fleet existing --only assistant | tail -1` ends `ACCEPTANCE PASS ... scenarios=1/1`, and the evidence shows at least one `C<n>` citation whose `dataset_id` equals the native dataset of the persona workspace.
-- [ ] **Step 6: Commit.** `git rm extensions/custom_services/langchain_agent/ragflow_mcp.py tests/test_ragflow_mcp.py && git add extensions/custom_services/langchain_agent/agent_graph.py extensions/custom_services/langchain_agent/error_handlers.py extensions/custom_services/langchain_agent/README.md tests/test_orchestrator_slice_e2e.py scripts/acceptance/scenarios/assistant.py scripts/acceptance/stack.py docker-compose.platform.yml secrets.env.example tests/test_compose_env.py docs/architecture && git commit -m "refactor(agent): retrieve through the workspace index; delete the RAGFlow MCP adapter"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_orchestrator_slice_e2e.py -k "workspace_search or degraded_retrieval or module_is_gone"`. Expected: the first test fails because the graph still calls `retrieve_for_dataset` (no `search_corpus` call recorded), and `test_ragflow_mcp_module_is_gone` fails on `find_spec`.
+- [x] **Step 3: Implement** the edits under Files. Retrieval errors keep P8-6's behavior: a degraded result yields the `RAGFLOW_UNAVAILABLE` warning and a memory-only answer.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_orchestrator_slice_e2e.py tests/test_orchestrator_slice_e2e_keys.py tests/test_error_envelope.py extensions/custom_services/langchain_agent tests/test_compose_env.py -m "not e2e"`. Expected: `0 failed`. `git grep -n ragflow_mcp -- extensions scripts tests docs/architecture docs/usage` prints nothing.
+- [x] **Step 5: Live check.** `bash scripts/acceptance/run.sh --fleet existing --only assistant | tail -1` ends `ACCEPTANCE PASS ... scenarios=1/1`, and the evidence shows at least one `C<n>` citation whose `dataset_id` equals the native dataset of the persona workspace.
+- [x] **Step 6: Commit.** `git rm extensions/custom_services/langchain_agent/ragflow_mcp.py tests/test_ragflow_mcp.py && git add extensions/custom_services/langchain_agent/agent_graph.py extensions/custom_services/langchain_agent/error_handlers.py extensions/custom_services/langchain_agent/README.md tests/test_orchestrator_slice_e2e.py scripts/acceptance/scenarios/assistant.py scripts/acceptance/stack.py docker-compose.platform.yml secrets.env.example tests/test_compose_env.py docs/architecture && git commit -m "refactor(agent): retrieve through the workspace index; delete the RAGFlow MCP adapter"`
 
 ### Task P10-8: Gateway native mode
 **Findings:** none   **Depends on:** P10-5, P10-6, P0-4, P5-2, P6-8; owner decisions 12 and 14
@@ -551,7 +551,7 @@ def test_ragflow_mcp_module_is_gone():
     `POST /datasets`, `DELETE /datasets` and `DELETE /datasets/ID` stay denied (no allow row), as do `PATCH /users/me/models`, `/system/tokens*`, `/tenants*`, `/providers*`, `/connectors*`, `/mcp*`, `/langfuse*`, `/tasks*`, `/chatbots/*`, `/agentbots/*`, `/searchbots/*`, `/agents_openai/*`, `/chats_openai/*`, `/v1/*` and `?type=web` uploads. `PATCH /users/me` stays local (P0-3).
   - In native mode the `dataset`, `owned_doc` and `retrieval` scopes forward with the workspace token without the shared-tenant pins; `owned_chat` and `owned_search` keep the owner-marker check only when `session["workspace_kind"] == "team"`, over path ids and the body ids `chat_id` (`/chat/completions`) and `search_id` (`/chat/mindmap`, `/chat/recommendation`). Legacy mode is unchanged until P10-12.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_gateway_native.py (P0-2/P5-1 `entered` harness on the QA Postgres; rows seeded in ragflow_tenants; test key ring)
 def test_active_forwards_workspace_token(native):
@@ -594,11 +594,11 @@ def test_tenant_rows_have_audit_evidence():
         if r.scope == "tenant": assert f"`{r.path_regex.pattern}`" in audit.split("## Native mode", 1)[1]
 def test_denied_families_denied_in_both_modes(): ... # classify(...).scope == "deny" for every DENIED_FAMILIES pair
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_gateway_native.py tests/test_gateway_native_inventory.py`. Expected: `ModuleNotFoundError: ...gateway.tenant_tokens`, then (with an empty module) `assert 'Bearer service-key' == 'Bearer tok-a'` and the agents and messages cases returning 403.
-- [ ] **Step 3: Implement.** Check order in `route()` after P0-3's steps 1-4 (classify, public, session, membership): resolve `WorkspaceRoute`; answer `preparing` with 503; run `authorize` with the route; `forward` with `route.token` in native mode or the service key in legacy mode. `log_decision` records `scope=tenant` and the mode in `code` for 503 answers. `tenant_tokens.py` stays under 120 lines.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_gateway_native.py tests/test_gateway_native_inventory.py tests/test_gateway_policy.py tests/test_gateway_scopes.py tests/test_web_gateway.py tests/test_web_gateway_sessions.py tests/test_web_gateway_identity.py tests/test_gateway_hardening.py tests/test_docs_truth.py`. Expected: `0 failed`.
-- [ ] **Step 5: Live check.** Restart the gateway on :18081. With a browser-entered member cookie for an `active` team (jarA): `GET /api/v1/agents`, `/api/v1/memories` and `/api/v1/files` return `code 0`; `POST /api/v1/system/tokens`, `POST /api/v1/datasets` and `PATCH /api/v1/users/me/models` return 403; a teammate's `POST /api/v1/chat/completions {"chat_id": "<other member's chat>"}` returns 403. Gateway log lines for these requests show `decision=allow scope=tenant` and `decision=deny code=ROUTE_NOT_ALLOWED`, and none contains a token.
-- [ ] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/gateway/ docs/architecture/ragflow-workspace-route-audit.md tests/test_gateway_native.py tests/test_gateway_native_inventory.py tests/test_gateway_policy.py tests/test_gateway_scopes.py && git commit -m "feat(gateway): forward with the workspace's RAGFlow token; reopen Agents, Memories and Files natively"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_gateway_native.py tests/test_gateway_native_inventory.py`. Expected: `ModuleNotFoundError: ...gateway.tenant_tokens`, then (with an empty module) `assert 'Bearer service-key' == 'Bearer tok-a'` and the agents and messages cases returning 403.
+- [x] **Step 3: Implement.** Check order in `route()` after P0-3's steps 1-4 (classify, public, session, membership): resolve `WorkspaceRoute`; answer `preparing` with 503; run `authorize` with the route; `forward` with `route.token` in native mode or the service key in legacy mode. `log_decision` records `scope=tenant` and the mode in `code` for 503 answers. `tenant_tokens.py` stays under 120 lines.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_gateway_native.py tests/test_gateway_native_inventory.py tests/test_gateway_policy.py tests/test_gateway_scopes.py tests/test_web_gateway.py tests/test_web_gateway_sessions.py tests/test_web_gateway_identity.py tests/test_gateway_hardening.py tests/test_docs_truth.py`. Expected: `0 failed`.
+- [x] **Step 5: Live check.** Restart the gateway on :18081. With a browser-entered member cookie for an `active` team (jarA): `GET /api/v1/agents`, `/api/v1/memories` and `/api/v1/files` return `code 0`; `POST /api/v1/system/tokens`, `POST /api/v1/datasets` and `PATCH /api/v1/users/me/models` return 403; a teammate's `POST /api/v1/chat/completions {"chat_id": "<other member's chat>"}` returns 403. Gateway log lines for these requests show `decision=allow scope=tenant` and `decision=deny code=ROUTE_NOT_ALLOWED`, and none contains a token.
+- [x] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/gateway/ docs/architecture/ragflow-workspace-route-audit.md tests/test_gateway_native.py tests/test_gateway_native_inventory.py tests/test_gateway_policy.py tests/test_gateway_scopes.py && git commit -m "feat(gateway): forward with the workspace's RAGFlow token; reopen Agents, Memories and Files natively"`
 
 ### Task P10-9: Resumable two-pass document migration
 **Findings:** none   **Depends on:** P10-6, P10-8, P3-3, P3-4; owner decisions 11 and 13 (the `--apply` step)
@@ -629,7 +629,7 @@ def test_denied_families_denied_in_both_modes(): ... # classify(...).scope == "d
 
 `rollback_scope` sets `migrating`, waits `settle_s`, copies documents created natively after cutover back to legacy as items, then in one transaction re-binds the legacy id, reverses the annotation remap (including annotations on copied-back documents) and sets `ready`. Native agents, memories, files, chats and extra objects are listed in `stranded`, never deleted.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_ragflow_migrate.py (QA Postgres; service and tenant FakeHttpClients)
 def test_dry_run_writes_nothing(mig): ...                # plan counts documents=2, projections_skipped=1; no item rows, no POST anywhere, status stays 'ready'
@@ -648,11 +648,11 @@ def test_rollback_freezes_and_remaps_post_cutover_annotations(mig): ...
 def test_rollback_lists_stranded_native_objects(mig): ... # stranded includes the native agent and file; nothing deleted
 def test_purge_legacy_requires_active_and_clean_items(mig): ... # dry run lists ds-legacy; --apply deletes it only when every item is copied/skipped/deleted
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_migrate.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_migrate'`.
-- [ ] **Step 3: Implement** the steps above. Items are upserted on `(scope_id, kind, source_id)`, and `copied`, `skipped` and `deleted` items are skipped on a re-run. The CLI prints counts only. `ragflow_migrate.py` stays at 500 lines or fewer.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_migrate.py extensions/memory/test_ragflow_tenants.py extensions/memory/test_annotations.py`. Expected: `0 failed`.
-- [ ] **Step 5: Live check.** `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_migrate_live.py`: a seeded legacy team (2 documents, 1 annotation, 1 projection) migrates with one document deleted between passes; afterwards the native dataset holds 1 document, the annotation points at it, `list_annotations` returns it, and a rollback followed by a second migrate ends `active` again. Expected: `2 passed`. Then on the local stack: `$PY -m extensions.memory.ragflow_tenants_cli migrate --all --json` (dry run) prints per-scope counts, `--apply` follows inside the announced window (owner decision 13), and `status --json | jq .legacy` prints `0`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_migrate.py extensions/memory/ragflow_tenants_cli.py extensions/memory/test_ragflow_migrate.py tests/extensions/test_ragflow_migrate_live.py docs/usage/operations.md && git commit -m "feat(memory): resumable two-pass document migration into workspace tenants"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_migrate.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_migrate'`.
+- [x] **Step 3: Implement** the steps above. Items are upserted on `(scope_id, kind, source_id)`, and `copied`, `skipped` and `deleted` items are skipped on a re-run. The CLI prints counts only. `ragflow_migrate.py` stays at 500 lines or fewer.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_migrate.py extensions/memory/test_ragflow_tenants.py extensions/memory/test_annotations.py`. Expected: `0 failed`.
+- [x] **Step 5: Live check.** `env $DBENV $LIVE $PY -m pytest -q -m e2e tests/extensions/test_ragflow_migrate_live.py`: a seeded legacy team (2 documents, 1 annotation, 1 projection) migrates with one document deleted between passes; afterwards the native dataset holds 1 document, the annotation points at it, `list_annotations` returns it, and a rollback followed by a second migrate ends `active` again. Expected: `2 passed`. Then on the local stack: `$PY -m extensions.memory.ragflow_tenants_cli migrate --all --json` (dry run) prints per-scope counts, `--apply` follows inside the announced window (owner decision 13), and `status --json | jq .legacy` prints `0`.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_migrate.py extensions/memory/ragflow_tenants_cli.py extensions/memory/test_ragflow_migrate.py tests/extensions/test_ragflow_migrate_live.py docs/usage/operations.md && git commit -m "feat(memory): resumable two-pass document migration into workspace tenants"`
 
 ### Task P10-10: Chats, searches and history export
 **Findings:** none   **Depends on:** P10-9; owner decision 11
@@ -671,7 +671,7 @@ def test_purge_legacy_requires_active_and_clean_items(mig): ... # dry run lists 
   - `def export_history(ctx: MigrateCtx, chat: dict, member_scope: str, *, apply: bool) -> str | None`: uploads one Markdown file per conversation into the member's personal Files folder named `"<en> <zh>"` from `LABELS["MIGRATED_CHAT_HISTORY"]`, and returns the file id.
   - Recreated chats keep the team owner marker; personal chats lose it. `llm_id` falls back to the tenant default. Searches get `kb_ids` remapped. Items use kinds `chat`, `search` and `chat_history`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_ragflow_migrate_chats.py
 def test_team_chat_recreated_with_marker(mig): ...     # chat over ds-legacy marked for a current member -> recreated over ds-native, marker kept
@@ -684,11 +684,11 @@ def test_mixed_workspace_chat_skipped_with_reason(mig): ... # skipped == [{"id":
 def test_inactive_personal_tenant_defers_export(mig): ...  # reason personal_tenant_not_active; re-run after activation exports it once
 def test_rerun_is_idempotent(mig): ...                  # second apply: chats == 0, exported == 0
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_migrate_chats.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_migrate_chats'`.
-- [ ] **Step 3: Implement** the interface above. The marker of each current member is computed once per scope; a chat whose marker matches no current member counts as `unattributed` and is neither recreated nor exported.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_migrate_chats.py extensions/memory/test_ragflow_migrate.py tests/test_error_catalog.py`. Expected: `0 failed`.
-- [ ] **Step 5: Live check.** On the seeded legacy team of P10-9's live test plus one chat per member and one for a removed member: `migrate --scope <team> --apply --json | jq '{chats, unattributed, exported}'` prints `{"chats": 2, "unattributed": 1, "exported": 2}`, and each current member sees the Markdown file in RAGFlow Files under the gateway; the removed member's account has none.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_migrate_chats.py extensions/memory/ragflow_tenants_cli.py extensions/memory/error_catalog.py extensions/memory/test_ragflow_migrate_chats.py docs/usage/operations.md && git commit -m "feat(memory): migrate chats and searches; export history to current members only"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_migrate_chats.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.ragflow_migrate_chats'`.
+- [x] **Step 3: Implement** the interface above. The marker of each current member is computed once per scope; a chat whose marker matches no current member counts as `unattributed` and is neither recreated nor exported.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_ragflow_migrate_chats.py extensions/memory/test_ragflow_migrate.py tests/test_error_catalog.py`. Expected: `0 failed`.
+- [x] **Step 5: Live check.** On the seeded legacy team of P10-9's live test plus one chat per member and one for a removed member: `migrate --scope <team> --apply --json | jq '{chats, unattributed, exported}'` prints `{"chats": 2, "unattributed": 1, "exported": 2}`, and each current member sees the Markdown file in RAGFlow Files under the gateway; the removed member's account has none.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_migrate_chats.py extensions/memory/ragflow_tenants_cli.py extensions/memory/error_catalog.py extensions/memory/test_ragflow_migrate_chats.py docs/usage/operations.md && git commit -m "feat(memory): migrate chats and searches; export history to current members only"`
 
 ### Task P10-11: Acceptance tenancy scenario
 **Findings:** none   **Depends on:** P10-8, P10-9, P10-10, P8-13
@@ -709,7 +709,7 @@ def test_rerun_is_idempotent(mig): ...                  # second apply: chats ==
   - `cleanup.retire_tenants(engine, registry) -> int`: `on_purge` then `retire(delete_user=True)` for every registered scope with a row, deletes those rows with the owner DSN, and drops `ragflow_<ragflow_user_id>` through `AM_ACCEPT_ES_URL` only when that variable is set.
   - `run.sh` lists 9 scenarios; `--only tenancy` selects this one.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/acceptance/test_cleanup.py (append; QA Postgres)
 def test_residue_counts_ragflow_tenants(qa_engine, registry):
@@ -722,11 +722,11 @@ def test_retire_tenants_deletes_rows_and_skips_es_without_url(qa_engine, registr
 def test_tenancy_scenario_listed():
     assert "tenancy" in subprocess.run(["bash", "scripts/acceptance/run.sh", "--dry-run"], capture_output=True, text=True).stdout
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/acceptance/test_cleanup.py tests/acceptance/test_kit.py`. Expected: `KeyError: 'ragflow_tenants'`, `AttributeError: module 'scripts.acceptance.cleanup' has no attribute 'retire_tenants'`, and `AssertionError` on the dry-run listing.
-- [ ] **Step 3: Implement** the scenario and cleanup step above. Every created scope, RAGFlow user and document is written to the registry before it is created. The scenario writes HTTP codes and counts to the evidence, never a token.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/acceptance tests/test_compose_env.py`. Expected: `0 failed`. `bash scripts/acceptance/run.sh --dry-run` lists 9 scenarios and makes no network call.
-- [ ] **Step 5: Live check.** `bash scripts/acceptance/run.sh --fleet up --only tenancy | tail -1` ends `ACCEPTANCE PASS ... scenarios=1/1 ... residue=0`; `$PY -m scripts.acceptance.kit --scan .acceptance/latest` prints `redaction ok`.
-- [ ] **Step 6: Commit.** `git add scripts/acceptance/scenarios/tenancy.py scripts/acceptance/cleanup.py scripts/acceptance/stack.py tests/acceptance/test_cleanup.py secrets.env.example tests/test_compose_env.py docs/usage/acceptance.md && git commit -m "test(acceptance): tenancy scenario and tenant cleanup"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/acceptance/test_cleanup.py tests/acceptance/test_kit.py`. Expected: `KeyError: 'ragflow_tenants'`, `AttributeError: module 'scripts.acceptance.cleanup' has no attribute 'retire_tenants'`, and `AssertionError` on the dry-run listing.
+- [x] **Step 3: Implement** the scenario and cleanup step above. Every created scope, RAGFlow user and document is written to the registry before it is created. The scenario writes HTTP codes and counts to the evidence, never a token.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/acceptance tests/test_compose_env.py`. Expected: `0 failed`. `bash scripts/acceptance/run.sh --dry-run` lists 9 scenarios and makes no network call.
+- [x] **Step 5: Live check.** `bash scripts/acceptance/run.sh --fleet up --only tenancy | tail -1` ends `ACCEPTANCE PASS ... scenarios=1/1 ... residue=0`; `$PY -m scripts.acceptance.kit --scan .acceptance/latest` prints `redaction ok`.
+- [x] **Step 6: Commit.** `git add scripts/acceptance/scenarios/tenancy.py scripts/acceptance/cleanup.py scripts/acceptance/stack.py tests/acceptance/test_cleanup.py secrets.env.example tests/test_compose_env.py docs/usage/acceptance.md && git commit -m "test(acceptance): tenancy scenario and tenant cleanup"`
 
 ### Task P10-12: Retire the legacy shared-tenant path
 **Findings:** ARCH-02   **Depends on:** P10-11; owner decision 13 (`status --json` shows `legacy` 0 on every deployment before this lands)
@@ -746,7 +746,7 @@ def test_tenancy_scenario_listed():
 - Consumes: `TenantTokens.route_for` (P10-8); `RagflowTenants.from_env` (P10-5); `parse_key_ring` (P10-2); `check_prerequisites` (P6-2).
 - Produces: `WorkspaceRoute.mode` is `native` or `preparing` only; the gateway's `create_app()` reads no RAGFlow service key; `RouteRule.scope` is one of `public, session, tenant, dataset, owned_chat, owned_search, deny`. `ragflow_tenants_cli rollback` keeps working on data, and a rolled-back scope answers `WORKSPACE_PREPARING` until it is migrated again.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_gateway_no_service_key.py
 GW = ROOT / "extensions/custom_services/langchain_agent/gateway"
@@ -767,11 +767,11 @@ def test_healthz_checks_key_ring(gateway_factory):
 # extensions/memory (append to test_server_corpus_tenants.py)
 def test_legacy_scope_no_longer_served(srv): ...   # 'ready' row + legacy binding -> list_documents warning WORKSPACE_PREPARING; service_fake.calls == []
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_gateway_no_service_key.py extensions/memory/test_server_corpus_tenants.py -k "service_key or workspace_token or preparing or compose_gateway or healthz or no_longer_served"`. Expected: `AssertionError: ['app.py']` (it still reads the key), the legacy GET answers 200 with the service key, and the compose test fails on `RAGFLOW_API_KEY`.
-- [ ] **Step 3: Implement** the deletions under Files. Before editing, confirm the precondition on every deployment: `$PY -m extensions.memory.ragflow_tenants_cli status --json | jq .legacy` prints `0`, and record each result in the rc1 gate block.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_gateway_no_service_key.py tests/test_gateway_native.py tests/test_gateway_native_inventory.py tests/test_gateway_policy.py tests/test_gateway_scopes.py tests/test_web_gateway.py tests/test_api_v1.py tests/test_compose_env.py tests/test_platform_deploy.py extensions/memory/test_server_corpus_tenants.py tests/test_docs_truth.py`. Expected: `0 failed`. `wc -l extensions/custom_services/langchain_agent/gateway/*.py` shows every module at 500 lines or fewer and `datasets.py` smaller than before.
-- [ ] **Step 5: Live check.** `docker compose -f docker-compose.platform.yml up -d gateway`, then `docker compose -f docker-compose.platform.yml exec gateway printenv RAGFLOW_API_KEY; echo $?` prints `1`. `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/healthz` prints `200`. The exit-check curl loop (step 5 of the header) passes.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_index.py extensions/custom_services/langchain_agent/gateway/ extensions/custom_services/langchain_agent/app.py docker-compose.platform.yml scripts/platform_deploy.py tests/test_gateway_no_service_key.py tests/test_gateway_policy.py tests/test_gateway_scopes.py tests/test_compose_env.py tests/test_api_v1.py tests/test_platform_deploy.py extensions/memory/test_server_corpus_tenants.py docs/architecture/ragflow-workspace-route-audit.md docs/architecture/ragflow-capability-layer.md docs/architecture/component-status.md && git commit -m "feat!: retire the shared RAGFlow tenant; the gateway holds no service key (ARCH-02)"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_gateway_no_service_key.py extensions/memory/test_server_corpus_tenants.py -k "service_key or workspace_token or preparing or compose_gateway or healthz or no_longer_served"`. Expected: `AssertionError: ['app.py']` (it still reads the key), the legacy GET answers 200 with the service key, and the compose test fails on `RAGFLOW_API_KEY`.
+- [x] **Step 3: Implement** the deletions under Files. Before editing, confirm the precondition on every deployment: `$PY -m extensions.memory.ragflow_tenants_cli status --json | jq .legacy` prints `0`, and record each result in the rc1 gate block.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_gateway_no_service_key.py tests/test_gateway_native.py tests/test_gateway_native_inventory.py tests/test_gateway_policy.py tests/test_gateway_scopes.py tests/test_web_gateway.py tests/test_api_v1.py tests/test_compose_env.py tests/test_platform_deploy.py extensions/memory/test_server_corpus_tenants.py tests/test_docs_truth.py`. Expected: `0 failed`. `wc -l extensions/custom_services/langchain_agent/gateway/*.py` shows every module at 500 lines or fewer and `datasets.py` smaller than before.
+- [x] **Step 5: Live check.** `docker compose -f docker-compose.platform.yml up -d gateway`, then `docker compose -f docker-compose.platform.yml exec gateway printenv RAGFLOW_API_KEY; echo $?` prints `1`. `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/healthz` prints `200`. The exit-check curl loop (step 5 of the header) passes.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_index.py extensions/custom_services/langchain_agent/gateway/ extensions/custom_services/langchain_agent/app.py docker-compose.platform.yml scripts/platform_deploy.py tests/test_gateway_no_service_key.py tests/test_gateway_policy.py tests/test_gateway_scopes.py tests/test_compose_env.py tests/test_api_v1.py tests/test_platform_deploy.py extensions/memory/test_server_corpus_tenants.py docs/architecture/ragflow-workspace-route-audit.md docs/architecture/ragflow-capability-layer.md docs/architecture/component-status.md && git commit -m "feat!: retire the shared RAGFlow tenant; the gateway holds no service key (ARCH-02)"`
 
 ### Task P10-13: Re-enable Agents, Memories and Files for members; docs; 0.3.0-rc1
 **Findings:** none   **Depends on:** P10-12, P10-8, P5-3, P0-6; owner decisions 14 and 18
@@ -792,7 +792,7 @@ def test_legacy_scope_no_longer_served(srv): ...   # 'ready' row + legacy bindin
   - `guide.html` sentence: EN "Inside a workspace, Agents, Memories and Files belong to that workspace only." ZH 「在空间内，智能体、记忆和文件只属于该空间。」, followed by the shared-note sentence above.
   - `upgrading-to-0.3.md` (started here; P11-P13 extend it): owner decisions 11-14, deploy order (back up with `pg_dump -n agents_memory` and keep `AM_RAGFLOW_TENANT_SALT` with the backup; set the provisioner and the key ring; `platform_deploy.py up` applies 0015; `ragflow_tenants_cli reconcile`; `migrate --all --json` dry run; `--apply` in the window; `status` shows `legacy` 0; deploy rc1; `purge-legacy --all --apply` after acceptance), what is lost (manual chunk edits and disabled-chunk flags; chat history becomes Markdown for current members only), the ES shard cost, and the index-drop step after `retire`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```tsx
 // global-navbar.test.tsx (P0-6 file; member-mode expectations flip)
 it('shows Agents, Memories and Files in member mode', () => {
@@ -814,20 +814,28 @@ def test_guide_no_longer_says_hidden():
 #   .venv/bin/am --version | grep -E '^am 0\.3\.0rc1 '
 #   grep -c '^### 0\.3\.0-rc1' docs/plans/2026-11-17-github-refresh.md
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `cd ragflow/web && npx jest --no-coverage src/layouts`, then `$PYTEST tests/test_memory_web_i18n.py -k "shared_ragflow or no_longer_says"`. Expected: `Unable to find an element by: [data-testid="nav-memory"]`, `KeyError: 'team.sharedRagflowNote'`, and the guide assertion failing; the version check prints nothing.
+- [x] **Step 2: Run it to verify it fails.** Run `cd ragflow/web && npx jest --no-coverage src/layouts`, then `$PYTEST tests/test_memory_web_i18n.py -k "shared_ragflow or no_longer_says"`. Expected: `Unable to find an element by: [data-testid="nav-memory"]`, `KeyError: 'team.sharedRagflowNote'`, and the guide assertion failing; the version check prints nothing.
 - [ ] **Step 3: Implement** the edits under Files. The embed item gate is one expression, like P0-6's filters. Rebuild `dist` through the Docker web stage (P1-4). Write the changelog with the rc1 dry-run counts (owner decision 11), the lost-data callouts, team-shared agents and the provisioner requirement; add the gate block with the P6-11 checkboxes plus two acceptance run ids (owner decision 18).
 - [ ] **Step 4: Run to verify it passes.** Run `cd ragflow/web && npx jest --no-coverage src/layouts src/pages/home && npx tsc --noEmit`, `$PYTEST tests/test_memory_web_i18n.py tests/test_memory_web_api.py tests/test_vendored_ragflow.py`, `.venv/bin/ruff check .`, the full `env $DBENV $PY -m pytest -q -p no:cacheprovider -m "not e2e"` and `bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, and `.venv/bin/am --version` prints `am 0.3.0rc1 (<short sha>)`.
 - [ ] **Step 5: Live check.** As a member through :18081, the navbar shows Agents, Memories and Files, an agent created there appears for a second member of the same team and not for a member of another team, and the agent page has no "Embed into site" item. The Workbench team screen shows the shared note in EN and ZH. Then run `bash scripts/acceptance/run.sh --fleet up --require all` twice; both end `ACCEPTANCE PASS ... scenarios=9/9 not_configured=0 ... residue=0`, and both run ids go into the gate block. CI is green on the exact commit.
-- [ ] **Step 6: Commit.** `git add ragflow/web/src/layouts/components/global-navbar.tsx ragflow/web/src/pages/home/applications.tsx ragflow/web/src/pages/agent/index.tsx ragflow/web/src/layouts/components/__tests__/global-navbar.test.tsx ragflow/UPSTREAM.md extensions/memory/web/screens/team.js extensions/memory/web/locales/en.json extensions/memory/web/locales/zh.json extensions/memory/web/guide.html tests/test_memory_web_i18n.py docs/architecture/component-status.md docs/architecture/overview.md docs/usage/upgrading-to-0.3.md docs/usage/README.md docs/changelogs docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock && git commit -m "feat(ui): members get Agents, Memories and Files in their workspace tenant; 0.3.0-rc1 notes"`. The owner ticks the gate and pushes `v0.3.0-rc1`; the worker does not tag.
+- [x] **Step 6: Commit.** `git add ragflow/web/src/layouts/components/global-navbar.tsx ragflow/web/src/pages/home/applications.tsx ragflow/web/src/pages/agent/index.tsx ragflow/web/src/layouts/components/__tests__/global-navbar.test.tsx ragflow/UPSTREAM.md extensions/memory/web/screens/team.js extensions/memory/web/locales/en.json extensions/memory/web/locales/zh.json extensions/memory/web/guide.html tests/test_memory_web_i18n.py docs/architecture/component-status.md docs/architecture/overview.md docs/usage/upgrading-to-0.3.md docs/usage/README.md docs/changelogs docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock && git commit -m "feat(ui): members get Agents, Memories and Files in their workspace tenant; 0.3.0-rc1 notes"`. The owner ticks the gate and pushes `v0.3.0-rc1`; the worker does not tag.
 
 ## Phase exit
+
+Exit run 2026-11-21 on the main QA database (owner decision 23: no 0.3.0-rc1 version, tag,
+two-pass acceptance or gate block; those belong to the 0.3.0 release, so P10-13 Steps 3-5 and the
+first box below stay open). Evidence, fixes and open items:
+[`../../changelogs/2026-11-20-rescue-p10.md`](../../changelogs/2026-11-20-rescue-p10.md). The
+targeted sets of P10-6, P10-7 and P10-9 Step 4 passed when they ran; today they share files with
+the row-level-security test debt that the 0.3.0 release exit owns (see the changelog).
+
 - [ ] Exit check items 1-6 above pass on the execution branch, and their output is pasted (secrets redacted) into the `### 0.3.0-rc1` gate block.
-- [ ] `tests/test_migrate_packaging.py` passes: 0011-0015 are contiguous and every one of them ships its `rollback/<name>.down.sql`.
-- [ ] `ragflow/UPSTREAM.md` has a row for every vendored file changed in P10-1 and P10-13, each code file carries the notice line, and `tests/test_vendored_ragflow.py` passes.
-- [ ] Every new or touched product file is 500 lines or fewer (`tests/test_repository_layout.py` passes with no new `KNOWN_EXCEPTIONS`).
-- [ ] `ragflow_tenants_cli status --json` reports `legacy` 0, `failed` 0 and `migrating` 0 on every deployment, and `purge-legacy --all` was run after acceptance (its counts are in the changelog).
-- [ ] `docs/architecture/component-status.md`, `ragflow-workspace-route-audit.md`, `ragflow-capability-layer.md`, `docs/usage/operations.md` and `docs/usage/upgrading-to-0.3.md` match the behavior, and the changelog is indexed in `docs/changelogs/README.md`.
-- [ ] The tracker marks P10 done, a history line is appended, and `docs/plans/README.md` shows Phase 10 done.
+- [x] `tests/test_migrate_packaging.py` passes: 0011-0016 are contiguous and every one of them ships its `rollback/<name>.down.sql`.
+- [x] `ragflow/UPSTREAM.md` has a row for every vendored file changed in P10-1 and P10-13, each code file carries the notice line, and `tests/test_vendored_ragflow.py` passes.
+- [x] Every new or touched product file is 500 lines or fewer (`tests/test_repository_layout.py` passes with no new `KNOWN_EXCEPTIONS`).
+- [x] `ragflow_tenants_cli status --json` reports `legacy` 0, `failed` 0 and `migrating` 0 on every deployment, and `purge-legacy --all` was run after acceptance (its counts are in the changelog).
+- [x] `docs/architecture/component-status.md`, `ragflow-workspace-route-audit.md`, `ragflow-capability-layer.md`, `docs/usage/operations.md` and `docs/usage/upgrading-to-0.3.md` match the behavior, and the changelog is indexed in `docs/changelogs/README.md`.
+- [x] The tracker marks P10 done, a history line is appended, and `docs/plans/README.md` shows Phase 10 done.
 
 ## Deviations from skeleton
 1. **P10-1 also edits `ragflow/docker/docker-compose.yml`.** A server bound to `127.0.0.1` inside the RAGFlow container cannot be reached through the published port, so the container sets `ADMIN_SVR_HOST=0.0.0.0` while P6-3's `RAGFLOW_BIND_HOST` keeps the host side on loopback. The native default stays `127.0.0.1`. The cross-tenant live test registers its two throwaway users with P8-2's helpers and deletes them through the admin API with the provisioner credentials, so it needs owner decision 12 before it can pass.

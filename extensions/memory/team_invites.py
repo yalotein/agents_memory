@@ -13,6 +13,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import text
 
+from . import rls
 from .teams import (
     ROLES,
     SCHEMA,
@@ -188,6 +189,8 @@ def respond_invite(
             "already_responded": True,
         }
     if accept:
+        # The invitee is not a member yet; the column grants keep ``tenant`` immutable for am_app.
+        rls._unchecked_context(conn, tenant=row.tenant, user=responder_sub)
         _set_actor(conn, responder_sub)
         try:
             with conn.begin_nested():

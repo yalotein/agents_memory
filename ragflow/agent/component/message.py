@@ -13,6 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+# Modified by agents-memory; see ragflow/UPSTREAM.md
 import asyncio
 
 try:
@@ -41,6 +42,7 @@ from common.misc_utils import get_uuid
 from common import settings
 
 from api.db.joint_services.memory_message_service import queue_save_to_memory_task
+from api.db.services.memory_service import MemoryService
 
 _logger = logging.getLogger(__name__)
 
@@ -602,4 +604,8 @@ class Message(ComponentBase):
                 user_id = self._canvas.get_variable_value(user_id)
 
         message_dict = {"user_id": user_id, "agent_id": self._canvas._id, "session_id": self._canvas.task_id, "user_input": self._canvas.get_sys_query(), "agent_response": content}
-        return await queue_save_to_memory_task(self._param.memory_ids, message_dict)
+        # agents-memory: save only into the canvas tenant's own memories.
+        memory_ids = [m.id for m in MemoryService.get_by_ids(self._param.memory_ids) if m.tenant_id == self._canvas._tenant_id]
+        if not memory_ids:
+            return True, "No memory selected."
+        return await queue_save_to_memory_task(memory_ids, message_dict)

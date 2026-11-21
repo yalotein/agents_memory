@@ -1,0 +1,49 @@
+/* Added by agents-memory; see ragflow/UPSTREAM.md */
+/* Viewer annotation panel at the previewer's right edge, and the text highlight. */
+.am-annotations {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  max-height: calc(100% - 1rem);
+}
+
+.am-annotations-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 20rem;
+  max-width: calc(100vw - 2rem);
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+}
+
+.am-annotations-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border-default, rgb(0 0 0 / 0.15));
+  overflow-wrap: anywhere;
+}
+
+::highlight(am-annotation) {
+  background-color: rgb(250 204 21 / 0.4);
+}
+
+.dark ::highlight(am-annotation) {
+  background-color: rgb(202 138 4 / 0.55);
+}
+
+/* pdf.js gives every direct .textLayer child z-index 1, so the highlight layer sat above the text
+   only when it was appended after the spans; keep it above so hovering a highlight shows its note. */
+.pdfViewer .textLayer > .PdfHighlighter__highlight-layer {
+  z-index: 2;
+}

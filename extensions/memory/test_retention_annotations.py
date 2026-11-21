@@ -12,6 +12,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory import retention
+from extensions.memory._repo_test_support import owner_seed
 from extensions.memory.test_retention_corpus import (
     ACTOR,
     DATASET,
@@ -33,6 +34,7 @@ from extensions.memory.test_retention_corpus import (
 # --------------------------------------------------------------------------
 
 
+@owner_seed
 def _annotation(
     conn: sa.Connection, team: str, document_id: str, *, dataset_id: str = DATASET, age_days: int = 0
 ) -> None:
@@ -48,6 +50,7 @@ def _annotation(
     )
 
 
+@owner_seed
 def _annotation_docs(conn: sa.Connection, team: str) -> list[str]:
     return [
         r[0]
@@ -75,11 +78,11 @@ def test_purges_annotations_of_expired_document(conn: sa.Connection) -> None:
 
     dry = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
     assert dry["dry_run"] is True and dry["documents"] == 1
-    assert dry["annotations_purged"] == 1 and dry["corpus_purged"] == 0
+    assert dry["annotations_purged"] == 1 and dry["failures"] == 0
     assert index.delete_calls == [] and len(_annotation_docs(conn, team)) == 2
 
     s = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
-    assert s["annotations_purged"] == 1 and s["documents"] == 1 and s["corpus_purged"] == 1
+    assert s["annotations_purged"] == 1 and s["documents"] == 1 and s["failures"] == 0
     assert _annotation_docs(conn, team) == ["doc-new"]
 
 

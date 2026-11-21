@@ -13,6 +13,7 @@
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
  */
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 
 import { memo, useEffect, useRef } from 'react';
 import {
@@ -24,6 +25,7 @@ import {
   Popup,
 } from 'react-pdf-highlighter';
 
+import { useAmPdfAnnotations } from '@/components/am-annotations/use-pdf-annotations';
 import { Spin } from '@/components/ui/spin';
 // import FileError from '@/pages/document-viewer/file-error';
 import { Authorization } from '@/constants/authorization';
@@ -66,6 +68,7 @@ const PdfPreview = ({
 
   const ref = useRef<(highlight: IHighlight) => void>(() => {});
   const error = useCatchDocumentError(url);
+  const am = useAmPdfAnnotations(url, state);
 
   const resetHash = () => {};
 
@@ -123,8 +126,9 @@ const PdfPreview = ({
               onScrollChange={resetHash}
               scrollRef={(scrollTo) => {
                 ref.current = scrollTo;
+                am.onReady();
               }}
-              onSelectionFinished={() => null}
+              onSelectionFinished={am.onSelectionFinished}
               highlightTransform={(
                 highlight,
                 index,
@@ -165,11 +169,12 @@ const PdfPreview = ({
                   </Popup>
                 );
               }}
-              highlights={state || []}
+              highlights={am.highlights}
             />
           );
         }}
       </Loader>
+      {am.panel}
     </div>
   );
 };

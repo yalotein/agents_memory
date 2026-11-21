@@ -1,6 +1,39 @@
 // Modified by agents-memory; see ragflow/UPSTREAM.md
 export default {
   translation: {
+    // agents-memory viewer annotation panel (P9-3)
+    amAnnotations: {
+      toggle: 'Annotations',
+      annotate: 'Annotate',
+      new: 'New annotation',
+      quote: 'Quoted text',
+      comment: 'Comment',
+      visibility: 'Visibility',
+      private: 'Only me',
+      team: 'Team members',
+      save: 'Save',
+      cancel: 'Cancel',
+      delete: 'Delete…',
+      deleteTitle: 'Delete this annotation?',
+      deleteBody: 'Irreversible.',
+      deleteOthersBody:
+        "Irreversible. You are deleting a teammate's annotation; the audit log records who deleted it.",
+      empty: 'No annotations yet.',
+      loadFailed: 'Could not load annotations',
+      notFound: 'This passage is no longer found in the file',
+      page: 'Page {{page}}',
+      showInDocument: 'Show in document',
+      showingPage: 'Showing page {{page}}',
+      onePageOnly: 'Select text on one page at a time.',
+      tooLong: 'The selection is too long to quote (8,000 characters at most).',
+      saved: 'Annotation saved',
+      deleted: 'Annotation deleted',
+      restored: 'Draft restored',
+      notSaved: 'Not saved: {{reason}} Your text is kept.',
+      unavailable: 'The annotation service is unavailable.',
+      you: 'You',
+      teammate: 'Teammate',
+    },
     common: {
       confirm: 'Confirm',
       back: 'Back',

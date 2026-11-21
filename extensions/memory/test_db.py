@@ -15,7 +15,7 @@ from pathlib import Path
 from extensions.memory import db
 
 _MEMORY_DIR = Path(db.__file__).resolve().parent
-_APP_PY = _MEMORY_DIR.parent / "custom_services" / "langchain_agent" / "app.py"
+_APP_PY = _MEMORY_DIR.parent / "platform" / "app.py"
 _CLI_DIR = _MEMORY_DIR / "cli"
 
 

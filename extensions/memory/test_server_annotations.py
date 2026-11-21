@@ -13,6 +13,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import Identity
 from extensions.memory import annotations as document_annotations
+from extensions.memory._repo_test_support import owner_seed
 from extensions.memory._server_test_support import (
     _is_error,
     _new_team_tenant,
@@ -63,12 +64,14 @@ def _tools(repo, index) -> dict:
     return _tool_fns(build_server(repo=repo, index=index))
 
 
+@owner_seed
 def _insert(conn, team: str, user: str, *, dataset_id: str, document_id: str, body: str) -> dict:
     return document_annotations.create_annotation(
         conn, Identity(team, user), dataset_id=dataset_id, document_id=document_id, body=body
     )
 
 
+@owner_seed
 def _count(conn, team: str) -> int:
     return conn.execute(
         sa.text("SELECT count(*) FROM agents_memory.document_annotations WHERE tenant = :t"),
@@ -149,7 +152,7 @@ def test_list_works_when_ragflow_down(conn, repo, team):
 def test_list_survives_dataset_rebind(conn, repo, team):
     user, team_key, _ = _member(conn, team)
     _insert(conn, team, user, dataset_id="ds-old", document_id="doc-1", body="old")
-    repo.bind_dataset(team, "ds-new")
+    repo.bind_dataset(team, "ds-new", user=user)  # a team binding runs in a member's context
     tools = _tools(repo, _RecIndex())
     for kw in ({}, {"dataset_id": "ds-new"}):
         res = tools["list_annotations"](document_id="doc-1", api_key=team_key, **kw)
@@ -168,8 +171,8 @@ def test_list_without_document_id(conn, repo, team):
 
 @requires_db
 def test_list_foreign_dataset_id_is_ignored(conn, repo, team):
-    _user, team_key, _ = _member(conn, team)
-    repo.bind_dataset(team, "ds-team")
+    user, team_key, _ = _member(conn, team)
+    repo.bind_dataset(team, "ds-team", user=user)
     res = _tools(repo, _RecIndex())["list_annotations"](dataset_id="ds-foreign", api_key=team_key)
     assert res["annotations"] == [] and res["workspace_id"] == team, res
 
@@ -189,7 +192,7 @@ def test_create_ragflow_unreachable_writes_nothing(conn, repo, team):
     _user, team_key, _ = _member(conn, team)
     idx = _RecIndex({team: "ds-team"}, exists=None)
     res = _tools(repo, idx)["create_annotation"](document_id="doc-1", body="x", api_key=team_key)
-    assert res["degraded"] is True and "ragflow_unavailable" in res["reason"], res
+    assert res["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE" and "reason" not in res, res
     assert _count(conn, team) == 0
 
 

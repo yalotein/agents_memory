@@ -14,85 +14,85 @@ import logging
 import time
 from typing import Any
 
+from .ragflow_datasets import DatasetOps, _RetrievalError
+
 # Keeps the original logger name so caplog filters and log routing are unchanged.
 logger = logging.getLogger("extensions.memory.ragflow_index")
 
 
-class DocumentOps:
+class DocumentOps(DatasetOps):
     """Corpus retrieval, upload -> parse -> list, and the retention seam."""
 
     def search_corpus(
-        self, tenant: str, question: str, top_k: int = 5, document_ids: list[str] | None = None
+        self,
+        tenant: str,
+        question: str,
+        top_k: int = 5,
+        *,
+        dataset_ids: list[str] | None = None,
+        document_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Retrieve tenant corpus passages without the memory-only metadata filter.
+        """Retrieve corpus passages from the server-resolved datasets of ``tenant``.
 
-        Memory projections live in the hidden memory dataset; only memory
-        documents carry ``wedge_tenant`` chunk metadata. This method
-        is deliberately scoped by the server-resolved tenant dataset ID and
-        never accepts a caller-provided dataset ID.
+        ``dataset_ids=None`` means the workspace's default dataset; ``[]`` means none (no
+        call). Callers pass only ids resolved from the workspace's own rows. Memory chunks
+        (``wedge_tenant``/``event_id`` metadata) are dropped. Datasets whose embedding models
+        differ are searched one by one and merged by similarity (``MIXED_EMBEDDINGS``).
         """
         if not tenant:
             raise ValueError("tenant is required")
-        ds_id = self.find_dataset(tenant)  # a search never creates a dataset
-        if ds_id is None:
-            return {"degraded": True, "reason": "ragflow_dataset_unavailable", "results": []}
+        if dataset_ids is None:
+            ds_id = self.find_dataset(tenant)  # a search never creates a dataset
+            if ds_id is None:
+                return {"degraded": True, "reason": "ragflow_dataset_unavailable", "results": [], "warnings": []}
+            dataset_ids = [ds_id]
+        if not dataset_ids:
+            return {"degraded": False, "results": [], "warnings": []}
+        limit = max(1, min(int(top_k), 20))
+        body = {
+            # RAGFlow restricts document ids to the server-resolved datasets.
+            **({"document_ids": list(document_ids)} if document_ids else {}),
+            "question": question,
+            "page_size": limit,
+            "similarity_threshold": 0.0,
+            "include_metadata": True,
+        }
         try:
-            response = self._client.post(
-                "/retrieval",
-                json={
-                    "dataset_ids": [ds_id],
-                    # RAGFlow restricts these ids to the server-resolved dataset above.
-                    **({"document_ids": list(document_ids)} if document_ids else {}),
-                    "question": question,
-                    "page_size": max(1, min(int(top_k), 20)),
-                    "similarity_threshold": 0.0,
-                    "include_metadata": True,
-                },
-            )
-            response.raise_for_status()
-            payload = response.json()
-            if payload.get("code") != 0:
-                # RAGFlow reports an otherwise healthy empty dataset as a
-                # retrieval error (code 102: "No chunk found"). Treat that
-                # as an empty corpus only after the authenticated documents
-                # endpoint confirms the dataset itself has no documents.
-                if (
-                    payload.get("code") == 102
-                    and "no chunk found" in str(payload.get("message", "")).lower()
-                ):
-                    documents = self._client.get(
-                        f"/datasets/{ds_id}/documents", params={"page": 1, "page_size": 1}
-                    )
-                    documents.raise_for_status()
-                    document_payload = documents.json()
-                    document_data = document_payload.get("data") or {}
-                    if (
-                        document_payload.get("code") == 0
-                        and document_data.get("total") == 0
-                        and not document_data.get("docs")
-                    ):
-                        return {"degraded": False, "results": []}
-                raise RuntimeError(payload.get("message", "RAGFlow retrieval failed"))
-            chunks = (payload.get("data") or {}).get("chunks") or []
-            return {
-                "degraded": False,
-                "results": [
-                    {
-                        "source_ref": chunk.get("document_keyword") or chunk.get("docnm_kwd") or "",
-                        "document_id": chunk.get("document_id") or chunk.get("doc_id") or "",
-                        "dataset_id": chunk.get("dataset_id") or chunk.get("kb_id") or ds_id,
-                        "content": (chunk.get("content") or "")[:4000],
-                        "score": chunk.get("similarity", 0.0),
-                    }
-                    for chunk in chunks
-                    # Legacy projections stay in document datasets until move_projections runs.
-                    if not (chunk.get("document_metadata") or {}).get("wedge_tenant")
-                    and not (chunk.get("document_metadata") or {}).get("event_id")
-                ][: max(1, min(int(top_k), 20))],
-            }
+            try:
+                chunks, warnings = self._retrieve(body, dataset_ids)
+            except _RetrievalError as err:
+                # RAGFlow reports a healthy empty dataset as code 102 "No chunk found"; that is
+                # an empty corpus only once the documents endpoint confirms no documents.
+                payload = err.payload
+                if not (payload.get("code") == 102
+                        and "no chunk found" in str(payload.get("message", "")).lower()
+                        and all(self._dataset_is_empty(ds) for ds in dataset_ids)):
+                    raise
+                return {"degraded": False, "results": [], "warnings": []}
+            results = [
+                {
+                    "source_ref": chunk.get("document_keyword") or chunk.get("docnm_kwd") or "",
+                    "document_id": chunk.get("document_id") or chunk.get("doc_id") or "",
+                    "dataset_id": chunk.get("dataset_id") or chunk.get("kb_id") or dataset_ids[0],
+                    "content": (chunk.get("content") or "")[:4000],
+                    "score": chunk.get("similarity", 0.0),
+                }
+                for chunk in chunks
+                # Legacy projections stay in document datasets until move_projections runs.
+                if not (chunk.get("document_metadata") or {}).get("wedge_tenant")
+                and not (chunk.get("document_metadata") or {}).get("event_id")
+            ][:limit]
+            return {"degraded": False, "results": results, "warnings": warnings}
         except Exception as exc:
             logger.warning("search_corpus(%r) failed: %s", tenant, type(exc).__name__)
-            return {"degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": []}
+            return {"degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": [], "warnings": []}
+
+    def _dataset_is_empty(self, ds_id: str) -> bool:
+        documents = self._client.get(f"/datasets/{ds_id}/documents", params={"page": 1, "page_size": 1})
+        documents.raise_for_status()
+        payload = documents.json()
+        data = payload.get("data") or {}
+        return payload.get("code") == 0 and data.get("total") == 0 and not data.get("docs")
 
     # -- corpus file ingest (thin /api/v1 wrappers) ----------------------------
     #
@@ -261,7 +261,7 @@ class DocumentOps:
         }
 
     def list_corpus_documents(
-        self, tenant: str, *, page_size: int = 100, bind: bool = True
+        self, tenant: str, *, dataset_id: str | None = None, page_size: int = 100, bind: bool = True
     ) -> dict[str, Any] | None:
         """List ALL documents of the tenant's corpus dataset, including age.
 
@@ -273,10 +273,11 @@ class DocumentOps:
         is compared against Python timestamps, plus its ``meta_fields``.
         ``complete`` is ``False`` when fewer documents than RAGFlow's total
         were listed, so a caller never treats a partial page as the corpus.
-        ``bind=False`` (a dry run) never writes a legacy binding.
+        ``bind=False`` (a dry run) never writes a legacy binding. ``dataset_id`` (a
+        server-resolved named dataset of ``tenant``) replaces the default dataset.
         """
         try:
-            ds_id = self.find_dataset(tenant, bind=bind)
+            ds_id = dataset_id or self.find_dataset(tenant, bind=bind)
             if ds_id is None:
                 return None
             documents: list[dict[str, Any]] = []

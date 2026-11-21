@@ -1,4 +1,4 @@
-"""The ``am`` tree (P4-8): registry-generated commands, global flags, exit codes and aliases.
+"""The ``am`` tree (P4-8): registry-generated commands, global flags and exit codes.
 
 No database: usage errors stop before any I/O, and catalog exits are driven by a
 platform stub that answers one error envelope. Data-plane round trips live in
@@ -22,7 +22,7 @@ import pytest
 from extensions.memory import cli
 from extensions.memory.cli import local, main, remote
 from extensions.memory.cli.printers import Ctx
-from extensions.memory.cli.tree import build_parser, rewrite_legacy, tool_arguments
+from extensions.memory.cli.tree import build_parser, tool_arguments
 from extensions.memory.error_catalog import error_body, http_status
 from extensions.memory.verbs import VERBS
 
@@ -117,39 +117,6 @@ def test_json_flag_position_independent():
     assert p.parse_args(["--json", "teams", "list"]).json and p.parse_args(["teams", "list", "--json"]).json
     args = p.parse_args(["teams", "members", "list", TEAM, "--workspace", "personal", "-y"])
     assert args.workspace == "personal" and args.yes and args.team_id == TEAM
-
-
-def test_old_spellings_alias_with_warning(capsys):
-    argv, warnings = rewrite_legacy(["teams", "members", "team_" + "0" * 32])
-    assert argv[:3] == ["teams", "members", "list"] and "deprecated" in warnings[0]
-
-
-@pytest.mark.parametrize("old,new", [
-    (["start", "--title", "T"], ["investigations", "start", "--title", "T"]),
-    (["investigations"], ["investigations", "list"]),
-    (["investigations", "--since", "2026-01-01"], ["investigations", "list", "--since", "2026-01-01"]),
-    (["investigations", "recall", "i1"], ["investigations", "recall", "i1"]),
-    (["recall", "i1"], ["investigations", "recall", "i1"]),
-    (["recall", "--cross-scope"], ["memory", "recall", "--all-threads"]),
-    (["ruled-out", "i1"], ["ruled-out", "list", "i1"]),
-    (["redact-quote", "p1", "--investigation", "i1"], ["provenance", "redact", "i1", "p1"]),
-    (["remember", "x", "--thread", "t"], ["memory", "remember", "x", "--thread-id", "t"]),
-    (["forget", "m1", "--namespace", "n", "--thread", "t"], ["memory", "forget", "m1"]),
-    (["--json", "login"], ["--json", "auth", "login"]),
-    (["keys", "mint", "--label", "x"], ["keys", "create", "--label", "x"]),
-    (["teams", "add-member", TEAM, "--user", "u1"], ["teams", "members", "add", TEAM, "u1"]),
-    (["teams", "remove-member", TEAM, "--user", "u1"], ["teams", "members", "remove", TEAM, "u1"]),
-    (["teams", "retention", "enforce", TEAM], ["teams", "retention", "run", TEAM]),
-    (["teams", "members"], ["teams", "members"]),
-])
-def test_legacy_rewrites(old, new):
-    argv, warnings = rewrite_legacy(old)
-    assert argv == new and bool(warnings) == (old != new)
-
-
-def test_legacy_alias_runs_with_stderr_line(capsys):
-    assert main(["investigations", "--help"]) == 0
-    assert "am: 'investigations' is deprecated; use 'investigations list'" in capsys.readouterr().err
 
 
 def test_kind_choices_and_version(capsys):

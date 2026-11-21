@@ -80,7 +80,7 @@ git tag -l v0.3.0                               # v0.3.0
   - Platform route set: `{(m, p)}` where every `p` starts with `/am/v1/` or is `/health`, `/ready`, `/workbench` or `/workbench/{asset}`.
   - Gateway `/workbench/session`: GET, PUT and DELETE only. `/workbench/language`: PUT only.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_aliases_removed.py
 OLD_ROUTES = [  # contract §8 HTTP rows plus the root A2A and memory-tool routes
@@ -159,27 +159,27 @@ def test_degraded_flag_gone(srv_ragflow_503):   # P3-1 FakeHttpClient scripted 5
     assert "degraded" not in out and "reason" not in out and out["warnings"][0]["code"] == "RAGFLOW_UNAVAILABLE"
 ```
   `srv` is the env-keyed server fixture P4-3 added to this file. `tool_result` comes from `extensions.memory.verbs`. `platform_client`, `personal_headers`, `gateway_client` and `entered` are the existing fixtures of `tests/test_api_v1.py` and `tests/test_web_gateway_sessions.py`, imported from `tests/conftest.py`.
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_aliases_removed.py extensions/memory/test_server_schema.py -k "old or legacy or only_v1 or workbench_post or directory or credential or dataset_id or retired or degraded or retention_summary"`. Expected:
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_aliases_removed.py extensions/memory/test_server_schema.py -k "old or legacy or only_v1 or workbench_post or directory or credential or dataset_id or retired or degraded or retention_summary"`. Expected:
   - `assert 200 == 404` (or 401) with `deprecation: true` on every `OLD_ROUTES` row
   - `AssertionError` listing `/login`, `/teams` and the other root paths
   - `assert 204 == 404` for `POST /workbench/session` and `/workbench/language`
   - `KeyError: 'error'`, because `api_key` and `dataset_id` are ignored with an `IGNORED_ARGUMENT` warning
   - `DID NOT RAISE`, because `list_my_teams` answers with `DEPRECATED_NAME`
   - `AssertionError`: `degraded` is present, and `LEGACY_CODE` exists
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - Delete the files, routes, wrappers and table entries listed under Files.
   - `call_tool`: read `self._tool_manager.get_tool(name)`. If it is `None`, let FastMCP raise as today. Otherwise compare `set(arguments)` with `tool.parameters["properties"]` and return the first unknown key in sorted order as the envelope.
   - `_guard`: the warning mapping is unchanged, followed by `result.pop("degraded", None); result.pop("reason", None)`.
   - Root `POST`s to `/workbench/*` fall into the catch-all. If Step 4 shows a 200 because the static branch served `index.html`, the static branch answers 404 to every method other than GET and HEAD.
   - Run `.venv/bin/ruff check --select F401,F811 $PLAT extensions/memory` and delete every import and helper left unused by the deletions.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_aliases_removed.py tests/test_api_v1.py tests/test_web_gateway.py tests/test_web_gateway_sessions.py tests/test_web_gateway_identity.py extensions/memory/test_server_schema.py extensions/memory/test_server_datasets.py extensions/memory/test_verbs.py extensions/memory/test_server_membership_gate.py extensions/memory/test_retention.py $PLAT/test_route_table.py tests/test_rls_call_sites.py`. Expected: `0 failed`. Then `grep -rnE 'Deprecation|DEPRECATED_NAME|IGNORED_ARGUMENT|successor-version|legacy_code' extensions/ --exclude-dir=__pycache__` prints nothing, and `.venv/bin/ruff check .` prints `All checks passed!`.
-- [ ] **Step 5: Live check.** Restart the platform (:8009) and the gateway (:18081).
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_aliases_removed.py tests/test_api_v1.py tests/test_web_gateway.py tests/test_web_gateway_sessions.py tests/test_web_gateway_identity.py extensions/memory/test_server_schema.py extensions/memory/test_server_datasets.py extensions/memory/test_verbs.py extensions/memory/test_server_membership_gate.py extensions/memory/test_retention.py $PLAT/test_route_table.py tests/test_rls_call_sites.py`. Expected: `0 failed`. Then `grep -rnE 'Deprecation|DEPRECATED_NAME|IGNORED_ARGUMENT|successor-version|legacy_code' extensions/ --exclude-dir=__pycache__` prints nothing, and `.venv/bin/ruff check .` prints `All checks passed!`.
+- [x] **Step 5: Live check.** Restart the platform (:8009) and the gateway (:18081).
   - `curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AM_KEY" http://127.0.0.1:8009/keys` → `404`.
   - `curl -s -X POST http://127.0.0.1:8009/am/v1/tools/list_workspaces -H "Authorization: Bearer $AM_KEY" -H 'content-type: application/json' -d '{"api_key":"x"}' -w '\n%{http_code}\n' | jq -r '.error.code, .error.details.field'` → `VALIDATION_ERROR`, `api_key`, then `400`.
   - The same call to `/am/v1/tools/list_documents` with `{"dataset_id":"<own dataset id>"}` → 200 with that `dataset_id`.
   - `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:18081/workbench/session -H 'content-type: application/json' -d '{}'` → `404`.
   - `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/healthz` → `200`.
-- [ ] **Step 6: Commit.** `git add -A $PLAT extensions/memory tests ragflow/UPSTREAM.md && git commit -m "feat!: remove 0.2 HTTP, gateway, field, MCP and error-code aliases (D-10)"`. Add `ragflow/web/src/components/am-annotations` only when the `degraded` reader search hit a file there.
+- [x] **Step 6: Commit.** `git add -A $PLAT extensions/memory tests ragflow/UPSTREAM.md && git commit -m "feat!: remove 0.2 HTTP, gateway, field, MCP and error-code aliases (D-10)"`. Add `ragflow/web/src/components/am-annotations` only when the `degraded` reader search hit a file there.
 
 ### Task P13-2: Remove CLI, Skill and docs aliases; close the ticket
 **Findings:** none (D-10; the CLI, Skill and Docs rows of the P7-3 ticket)   **Depends on:** P13-1
@@ -210,7 +210,7 @@ def test_degraded_flag_gone(srv_ragflow_503):   # P3-1 FakeHttpClient scripted 5
   - `verbs.Verb` without `aliases`.
   - A parity matrix with the columns `| Canonical id | MCP tool | Skill verb | CLI | HTTP | Destructive |`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_aliases_removed.py (append)
 def _rc(fn, argv):
@@ -251,27 +251,27 @@ def test_registry_and_docs_have_no_aliases():
     assert "Deprecated names" not in render_parity_matrix()
     assert not re.search(r"\b(recall-memories|corpus-upload|search-corpus|annotation-create|prompts-list|list_my_teams)\b", SKILL_MD.read_text())
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_aliases_removed.py -k "cli or bare or keyring or skill or registry"`. Expected:
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_aliases_removed.py -k "cli or bare or keyring or skill or registry"`. Expected:
   - `assert 0 == 2` on every `OLD_ARGV` row, because the rewrite succeeds and prints a deprecation line
   - `investigations` runs the list
   - `cred.source == 'keyring'`
   - `assert 0 == 2` for the Skill rows
   - `AssertionError: 'aliases'` and `'Deprecated names'`
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - Delete the CLI, keyring, Skill and registry items listed under Files.
   - Regenerate the parity block: `AM_WRITE_PARITY_DOC=1 $PYTEST tests/test_surface_parity.py -k doc`.
   - Run `$PYTEST tests/test_docs_cli_examples.py` and fix every doc it names. The fix uses the canonical spelling. A historical mention moves to `docs/usage/upgrading-to-0.3.md`, which is excluded.
   - Close the ticket in `docs/issues/` and its README row. Build the closure from `git log --format=%s -2`, not from memory.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_aliases_removed.py tests/test_surface_parity.py tests/test_docs_cli_examples.py extensions/memory/test_cli.py extensions/memory/test_cli_data.py extensions/memory/test_cli_admin.py extensions/memory/test_cli_login.py extensions/memory/test_cli_profiles.py extensions/claude-code-skills/agents-memory/test_memory_skill.py tests/test_memory_skill_selftest.py`. Expected: `0 failed`. Also:
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_aliases_removed.py tests/test_surface_parity.py tests/test_docs_cli_examples.py extensions/memory/test_cli.py extensions/memory/test_cli_data.py extensions/memory/test_cli_admin.py extensions/memory/test_cli_login.py extensions/memory/test_cli_profiles.py extensions/claude-code-skills/agents-memory/test_memory_skill.py tests/test_memory_skill_selftest.py`. Expected: `0 failed`. Also:
   - `wc -w < extensions/claude-code-skills/agents-memory/SKILL.md` is 900 or less.
   - `git diff --exit-code docs/architecture/tool-surface-parity.md` is clean after a second `AM_WRITE_PARITY_DOC=1` run.
   - `grep -rniE "is deprecated; use|deprecated alias" extensions/ --exclude-dir=__pycache__` prints nothing.
-- [ ] **Step 5: Live check.** Against the platform on :8009:
+- [x] **Step 5: Live check.** Against the platform on :8009:
   - `.venv/bin/am keys mint; echo $?` → a usage line, then `2`.
   - `AGENTS_MEMORY_API_KEY=$AM_KEY .venv/bin/am keys list --json | jq 'has("keys")'` → `true`, exit 0.
   - `AGENTS_MEMORY_API_KEY=$AM_KEY $SKILL recall-memories; echo $?` → `2`.
   - `AGENTS_MEMORY_API_KEY=$AM_KEY $SKILL list-workspaces | jq '.workspaces | length'` → 1 or more.
-- [ ] **Step 6: Commit.** `git add extensions/memory extensions/claude-code-skills/agents-memory tests docs/architecture docs/usage docs/issues README.md README_zh.md && git commit -m "feat!: remove 0.2 CLI, Skill and docs aliases; resolve the alias-removal ticket (D-10)"`
+- [x] **Step 6: Commit.** `git add extensions/memory extensions/claude-code-skills/agents-memory tests docs/architecture docs/usage docs/issues README.md README_zh.md && git commit -m "feat!: remove 0.2 CLI, Skill and docs aliases; resolve the alias-removal ticket (D-10)"`
 
 ### Task P13-3: Rename extensions/custom_services/langchain_agent to extensions/platform
 **Findings:** CODE-10   **Depends on:** P13-2
@@ -299,7 +299,7 @@ def test_registry_and_docs_have_no_aliases():
   - ASGI factories `extensions.platform.app:create_app` and `extensions.platform.gateway.app:create_app`.
   - Logger names are unchanged (`langchain_agent`) because this is a pure move.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_repository_layout.py (append)
 OLD = "custom" + "_services"          # split so this file is not a git-grep hit
@@ -317,7 +317,7 @@ def test_stdlib_platform_is_not_shadowed():
     import platform
     assert Path(platform.__file__).parent == Path(sysconfig.get_paths()["stdlib"])
 ```
-- [ ] **Step 2: Run it to verify it fails.** First record the baseline on the P13-2 commit:
+- [x] **Step 2: Run it to verify it fails.** First record the baseline on the P13-2 commit:
   ```bash
   mkdir -p /tmp/p13
   $PY -m pytest --collect-only -q -p no:cacheprovider | grep '::' | sort > /tmp/p13/ids.before
@@ -326,13 +326,13 @@ def test_stdlib_platform_is_not_shadowed():
   .venv/bin/am --help > /tmp/p13/am-help.before
   ```
   Then run `$PYTEST tests/test_repository_layout.py -k "platform or old_package or shadowed"`. Expected: `AssertionError` (no `extensions/platform/app.py`), a git-grep listing of about 60 files, and `ModuleNotFoundError: extensions.platform`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - Run the `git mv`.
   - Rewrite the importers mechanically: `git grep -l "custom_services.langchain_agent\|custom_services/langchain_agent" | xargs sed -i '' -e 's#extensions\.custom_services\.langchain_agent#extensions.platform#g' -e 's#extensions/custom_services/langchain_agent#extensions/platform#g'`.
   - Hand-edit the remaining hits: the folder rows, the uvicorn `--factory` command and the shim deletions.
   - Run `uv pip install -e '.[dev]'` so the editable install sees the new path.
   - Change no code other than import paths, launch paths and docs.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   ```bash
   $PY -m pytest --collect-only -q -p no:cacheprovider | grep '::' | sort > /tmp/p13/ids.after
   sed 's#extensions/custom_services/langchain_agent/#extensions/platform/#' /tmp/p13/ids.before | sort > /tmp/p13/ids.mapped
@@ -346,13 +346,13 @@ def test_stdlib_platform_is_not_shadowed():
   - `$PYTEST -m "not e2e"` → `0 failed`
   - `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config | grep -c custom_services` → `0`
   - `diff <(sed -n '/^```toml/,/^```/p' CLAUDE.md) <(sed -n '/^```toml/,/^```/p' AGENTS.md)` → no output
-- [ ] **Step 5: Live check.**
+- [x] **Step 5: Live check.**
   - `bash scripts/start_all.sh` → the agent starts. `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8009/health` → `200`.
   - `$PY -m uvicorn --factory extensions.platform.gateway.app:create_app --host 127.0.0.1 --port 18081 &` → `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18081/healthz` → `200`.
   - `bash scripts/stop_all.sh` → `pgrep -f "python -m extensions.platform"` prints nothing.
   - `docker build -f Dockerfile.platform -t am-platform:p13 .` succeeds. Running `docker run --rm am-platform:p13 python -c "import extensions.platform.app"` exits 0.
   - `python scripts/platform_deploy.py check; echo $?` → `0`.
-- [ ] **Step 6: Commit.** `git add -A extensions pyproject.toml scripts/gate_local.sh Dockerfile.platform docker-compose.platform.yml docker-compose.test.yml scripts tests docs README.md README_zh.md SECRETS.md secrets.env.example CLAUDE.md AGENTS.md ragflow/how_to_start.md ragflow/UPSTREAM.md && git commit -m "refactor!: move the platform package to extensions/platform with no facade (CODE-10)"`
+- [x] **Step 6: Commit.** `git add -A extensions pyproject.toml scripts/gate_local.sh Dockerfile.platform docker-compose.platform.yml docker-compose.test.yml scripts tests docs README.md README_zh.md SECRETS.md secrets.env.example CLAUDE.md AGENTS.md ragflow/how_to_start.md ragflow/UPSTREAM.md && git commit -m "refactor!: move the platform package to extensions/platform with no facade (CODE-10)"`
 
 ### Task P13-4: 0.3.0 release
 **Findings:** none (D-10 release; closes the rescue plan)   **Depends on:** P13-3
@@ -376,7 +376,7 @@ def test_stdlib_platform_is_not_shadowed():
 
 **Interfaces:** none.
 
-- [ ] **Step 1: Write the failing test.** This is a release record and docs, so the check is a presence check:
+- [x] **Step 1: Write the failing test.** This is a release record and docs, so the check is a presence check:
   ```bash
   .venv/bin/am --version | grep -E '^am 0\.3\.0 '
   grep -c '^### 0\.3\.0$' docs/plans/2026-11-17-github-refresh.md
@@ -384,8 +384,8 @@ def test_stdlib_platform_is_not_shadowed():
     grep -qF "$s" docs/usage/upgrading-to-0.3.md || echo "missing $s"; done
   grep -A1 '^## Status' docs/plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md | grep -c '^Done'
   ```
-- [ ] **Step 2: Run it to verify it fails.** The first command prints nothing (0.3.0-rc3), the second prints `0`, the loop prints at least `missing ## Removed aliases` and `missing ## Module path`, and the last prints `0`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** The first command prints nothing (0.3.0-rc3), the second prints `0`, the loop prints at least `missing ## Removed aliases` and `missing ## Module path`, and the last prints `0`.
+- [x] **Step 3: Implement.**
   - **Upgrade notes** (`upgrading-to-0.3.md`), covering every release from 0.2.x to 0.3.0:
     - **Tenants and migration.** Every workspace gets its own RAGFlow tenant (decision 11). The admin server binds 127.0.0.1:9381 and is used through a provisioner superuser (decision 12). `AM_RAGFLOW_TOKEN_KEYS` and `AM_RAGFLOW_TENANT_SALT` come from `gen_secrets.sh`; the salt can never be rotated and is backed up with the database. The note gives the `ragflow_tenants_cli` dry-run, migrate and status sequence. `status --json` must show `legacy 0` before 0.3.0 is deployed. The note also lists what migration loses: re-embedding, chunk edits, and chats of past members.
     - **Datasets.** A workspace has at most 20 document datasets. Create, rename and delete are owner-only. Names live in Postgres only. The team's `document_retention_days` covers every dataset. `dataset_id` is a selector on the six document and annotation tools.
@@ -408,7 +408,7 @@ def test_stdlib_platform_is_not_shadowed():
     - [ ] owner approval (name, date)
   - **Plan closure:** the master plan status, the tracker, the history line, the plans board, HANDOFF and component-status, as listed under Files.
   - **Tag:** after the ticks, the owner creates the annotated tag `v0.3.0`.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   ```bash
   uv lock && uv pip install -e '.[dev]'
   .venv/bin/ruff check . && $PYTEST -m "not e2e" && bash scripts/ci/run_memory_gates.sh   # 0 failed
@@ -424,16 +424,16 @@ def test_stdlib_platform_is_not_shadowed():
   EOF
   grep -rn "sk_am_[A-Za-z0-9]\{8,\}" docs/changelogs docs/usage docs/HANDOFF.md docs/plans/2026-11-17-github-refresh.md   # no output
   ```
-- [ ] **Step 5: Live check.** Run exit check 5 twice on the local stack: `bash scripts/acceptance/run.sh --fleet up --require all`. Each run prints 10/10 PASS and `residue: 0`, and its spend is within the budget. Paste both run ids, the gate summary block and `ragflow_tenants_cli status --json` (counts only) into the gate block. `container ls` and `docker ps --filter name=test_` show no leftover `test_*` containers.
-- [ ] **Step 6: Commit.** `git add docs/usage docs/changelogs docs/plans docs/HANDOFF.md docs/architecture/component-status.md pyproject.toml uv.lock && git commit -m "chore(release): 0.3.0 upgrade notes, changelog, gate record; close the release rescue"`. The owner ticks the gate and pushes `v0.3.0`; the worker does not tag.
+- [x] **Step 5: Live check.** Run exit check 5 twice on the local stack: `bash scripts/acceptance/run.sh --fleet up --require all`. Each run prints 10/10 PASS and `residue: 0`, and its spend is within the budget. Paste both run ids, the gate summary block and `ragflow_tenants_cli status --json` (counts only) into the gate block. `container ls` and `docker ps --filter name=test_` show no leftover `test_*` containers. Skipped under decision 23 at the P13 exit: the two-pass acceptance runs once in the 0.3.0 release exit ([P13 exit record](../../changelogs/2026-11-20-rescue-p13.md)). Done in the release exit on `89b3d9b`: `20261121T031321Z-4010c8f06f2a` and `20261121T032054Z-bcaf6911f274`, 10/10 each, residue 0, 8/20 calls, about 22.4k/80k tokens, tenant status `legacy 0`, 0 `test_*` containers, all pasted into the gate block ([release exit](../../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21)).
+- [x] **Step 6: Commit.** `git add docs/usage docs/changelogs docs/plans docs/HANDOFF.md docs/architecture/component-status.md pyproject.toml uv.lock && git commit -m "chore(release): 0.3.0 upgrade notes, changelog, gate record; close the release rescue"`. The owner ticks the gate and pushes `v0.3.0`; the worker does not tag.
 
 ## Phase exit
-- [ ] Exit checks 1-6 in the header pass, and their output (secrets redacted) is in the 0.3.0 gate block.
-- [ ] `$PYTEST -m "not e2e"` and `$PYTEST extensions/memory -m "not e2e"` both report `0 failed` with no DB skips. `bash scripts/ci/run_memory_gates.sh` is green with 0019 applied.
-- [ ] `tests/test_repository_layout.py` passes: every product file is 500 lines or fewer, there is no `custom_services` package, and the stdlib `platform` module is not shadowed.
-- [ ] `git diff v0.3.0-rc3 --stat -- ragflow/` lists only `ragflow/how_to_start.md`, `ragflow/UPSTREAM.md`, and any `am-annotations` file the P13-1 `degraded` search changed. Each has its ledger line.
-- [ ] `docs/changelogs/<tag-date>-release-0.3.0.md` exists and is indexed. The alias ticket is RESOLVED, the plans board shows the rescue as done, and the master plan status is Done.
-- [ ] The owner has ticked the 0.3.0 gate and tagged `v0.3.0`.
+- [x] Exit checks 1-6 in the header pass, and their output (secrets redacted) is in the 0.3.0 gate block. Items 1-4 pass on `35d84a6` (gh run list replaced by `gate_local.sh`, decision 4); items 5-6 and the gate block were skipped under decision 23 at the P13 exit ([P13 exit record](../../changelogs/2026-11-20-rescue-p13.md)) and done in the 0.3.0 release exit: full gate PASS and two consecutive acceptance passes on `89b3d9b`, local tag `v0.3.0` ([release exit](../../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21)).
+- [x] `$PYTEST -m "not e2e"` and `$PYTEST extensions/memory -m "not e2e"` both report `0 failed` with no DB skips. `bash scripts/ci/run_memory_gates.sh` is green with 0019 applied.
+- [x] `tests/test_repository_layout.py` passes: every product file is 500 lines or fewer, there is no `custom_services` package, and the stdlib `platform` module is not shadowed.
+- [x] `git diff v0.3.0-rc3 --stat -- ragflow/` lists only `ragflow/how_to_start.md`, `ragflow/UPSTREAM.md`, and any `am-annotations` file the P13-1 `degraded` search changed. Each has its ledger line. No rc3 tag exists (decision 23): the P13 commits touch only `ragflow/how_to_start.md` and `ragflow/UPSTREAM.md` (`4110da0`), both with ledger lines.
+- [x] `docs/changelogs/<tag-date>-release-0.3.0.md` exists and is indexed. The alias ticket is RESOLVED, the plans board shows the rescue as done, and the master plan status is Done.
+- [ ] The owner has ticked the 0.3.0 gate and tagged `v0.3.0`. The dev worker created the local annotated tag in the release exit (task instruction); open: the owner's ticks and the push.
 
 ## Deviations from skeleton
 1. **P13-1 touches files the skeleton omits.**

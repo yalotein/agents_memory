@@ -13,7 +13,7 @@ import getpass
 import sys
 from typing import Any
 
-from .. import accounts, auth_links, mail
+from .. import accounts, auth_links, mail, rls
 from .local import _local_store
 from .printers import _print_json
 
@@ -50,7 +50,7 @@ def _emit(args: argparse.Namespace, body: dict, text: str) -> None:
 def _cmd_create(args: argparse.Namespace) -> int:
     password = _read_password() if args.password_stdin else None
     try:
-        with _local_store() as conn:
+        with _local_store(tenant=None, user=None) as conn:
             acct = accounts.create_account(conn, email=args.email, password=password, user_id=args.user_id)
             token = None if password is not None else accounts.issue_token(conn, acct["user_id"], "invite")
     except accounts.EmailTaken:
@@ -70,8 +70,10 @@ def _cmd_create(args: argparse.Namespace) -> int:
 
 def _cmd_disable(args: argparse.Namespace) -> int:  # confirmed by tree.confirm_destructive
     try:
-        with _local_store() as conn:
+        with _local_store(tenant=None, user=None) as conn:
             user_id = _resolve(conn, args)
+            if user_id:  # the account's keys are visible to its own user context only (RLS)
+                rls.set_context(conn, tenant=None, user=user_id)
             result = accounts.disable(conn, user_id) if user_id else None
     except ValueError as exc:
         return _fail(str(exc))
@@ -85,7 +87,7 @@ def _cmd_disable(args: argparse.Namespace) -> int:  # confirmed by tree.confirm_
 def _cmd_reset_password(args: argparse.Namespace) -> int:
     password = _read_password() if args.password_stdin else None
     try:
-        with _local_store() as conn:
+        with _local_store(tenant=None, user=None) as conn:
             user_id = _resolve(conn, args)
             if user_id is None or not accounts.exists(conn, user_id):
                 return _fail("account not found")
@@ -108,7 +110,7 @@ def _cmd_reset_password(args: argparse.Namespace) -> int:
 
 def _cmd_accounts_link(args: argparse.Namespace) -> int:
     try:
-        with _local_store() as conn:
+        with _local_store(tenant=None, user=None) as conn:
             link = auth_links.operator_link(conn, email=args.email, purpose=args.purpose, lang=args.lang or "en")
     except accounts.AccountNotFound:
         return _fail("account not found (or disabled; magic links need an active account)")

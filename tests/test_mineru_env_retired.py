@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
 from ragflow_qa_support import disposable_ragflow_qa_target
 
 # Match how restart_ragflow.sh launches the services, so the vendored peewee

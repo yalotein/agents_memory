@@ -12,7 +12,7 @@ jest.mock('@/hooks/logic-hooks', () => ({
 
 const familyIds = ['nav-agent', 'nav-memory', 'nav-files'];
 
-it('member mode hides agents, memories and files and shows the workspace chip', () => {
+it('member mode shows agents, memories and files and the workspace chip', () => {
   mockConf = {
     appName: 'RAGFlow',
     workbenchUrl: '/workbench',
@@ -24,7 +24,7 @@ it('member mode hides agents, memories and files and shows the workspace chip', 
       <DesktopNavbar />
     </MemoryRouter>,
   );
-  familyIds.forEach((id) => expect(screen.queryByTestId(id)).toBeNull());
+  familyIds.forEach((id) => expect(screen.getByTestId(id)).toBeInTheDocument());
   expect(screen.getByTestId('nav-chat')).toBeInTheDocument();
   expect(screen.getByTestId('nav-workspace-chip')).toBeInTheDocument();
   ['nav-workbench', 'nav-workspace-guide'].forEach((id) =>

@@ -13,6 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+# Modified by agents-memory; see ragflow/UPSTREAM.md
 
 import json
 import logging
@@ -1197,13 +1198,18 @@ async def transcription():
 async def mindmap():
     req = await get_request_json()
     search_id = req.get("search_id", "")
+    # agents-memory: the search app and every dataset must belong to the caller's tenant.
+    if search_id and not SearchService.query(tenant_id=current_user.id, id=search_id):
+        return get_json_result(data=False, message="No authorization.", code=RetCode.ARGUMENT_ERROR)
     search_app = SearchService.get_detail(search_id) if search_id else {}
     search_config = search_app.get("search_config", {}) if search_app else {}
     kb_ids = search_config.get("kb_ids", [])
     kb_ids.extend(req["kb_ids"])
     kb_ids = list(set(kb_ids))
+    if not all(KnowledgebaseService.accessible(kb_id=kb_id, user_id=current_user.id) for kb_id in kb_ids):
+        return get_json_result(data=False, message="No authorization.", code=RetCode.ARGUMENT_ERROR)
 
-    mind_map = await gen_mindmap(req["question"], kb_ids, search_app.get("tenant_id", current_user.id), search_config)
+    mind_map = await gen_mindmap(req["question"], kb_ids, current_user.id, search_config)
     if "error" in mind_map:
         return server_error_response(Exception(mind_map["error"]))
     return get_json_result(data=mind_map)
@@ -1217,6 +1223,9 @@ async def recommendation():
 
     search_id = req.get("search_id", "")
     search_config = {}
+    # agents-memory: the search app must belong to the caller's tenant.
+    if search_id and not SearchService.query(tenant_id=current_user.id, id=search_id):
+        return get_json_result(data=False, message="No authorization.", code=RetCode.ARGUMENT_ERROR)
     if search_id:
         if search_app := SearchService.get_detail(search_id):
             search_config = search_app.get("search_config", {})

@@ -48,7 +48,7 @@ class _RecordingClient:
 def _make_index(client: _RecordingClient) -> RagflowIndex:
     index = RagflowIndex.__new__(RagflowIndex)
     index._client = client
-    index._datasets = {(TENANT, "memory"): "ds-1"}
+    index._datasets = {(TENANT, "memory", "service"): "ds-1"}
     index._datasets_lock = threading.Lock()
     index._dataset_prefix = "agent-memory"
     return index
@@ -141,7 +141,7 @@ def _make_corpus_index(document_payload: dict[str, Any]) -> tuple[RagflowIndex, 
         .script("GET", "/datasets/ds-1/documents", [FakeResponse(document_payload)])
     )
     index = RagflowIndex("test-bearer", "http://ragflow.test")
-    index._datasets[(TENANT, "documents")] = "ds-1"
+    index._datasets[(TENANT, "documents", "service")] = "ds-1"
     index._client = client
     return index, client
 
@@ -151,7 +151,7 @@ def test_empty_dataset_is_a_successful_empty_corpus():
 
     result = index.search_corpus(TENANT, "question")
 
-    assert result == {"degraded": False, "results": []}
+    assert result == {"degraded": False, "results": [], "warnings": []}
     get_calls = [c for c in client.calls if c[0] == "GET"]
     assert len(get_calls) == 1
     assert get_calls[0][1] == "/datasets/ds-1/documents"

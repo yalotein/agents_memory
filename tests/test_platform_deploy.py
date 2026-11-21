@@ -19,6 +19,11 @@ from scripts.platform_deploy import (
     render_ragflow_env,
 )
 
+# Placeholders only: the preflight checks presence, never the values (P10-12).
+TENANCY = {"AM_RAGFLOW_TOKEN_KEYS": "k1:placeholder", "AM_RAGFLOW_TENANT_SALT": "placeholder",
+           "RAGFLOW_PROVISIONER_EMAIL": "prov@example.invalid", "RAGFLOW_PROVISIONER_PASSWORD": "placeholder"}
+TENANCY_ENV = "".join(f"{k}={v}\n" for k, v in TENANCY.items())
+
 
 def test_compose_project_name_default_and_override():
     assert compose_project_name() == DEFAULT_PROJECT_NAME
@@ -32,7 +37,7 @@ def test_invalid_compose_project_name_is_rejected(name):
 
 
 def test_up_waits_for_healthy_services_and_uses_isolated_project(tmp_path, monkeypatch):
-    (tmp_path / "secrets.env").write_text("QA_ONLY=true\n")
+    (tmp_path / "secrets.env").write_text("QA_ONLY=true\n" + TENANCY_ENV)
     monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
     monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "up"])
     monkeypatch.setenv(PROJECT_NAME_ENV, "isolated-qa")
@@ -53,7 +58,7 @@ def test_up_waits_for_healthy_services_and_uses_isolated_project(tmp_path, monke
 
 def test_ragflow_network_override_is_opt_in(tmp_path, monkeypatch):
     (tmp_path / "secrets.env").write_text(
-        "AM_RAGFLOW_DOCKER_NETWORK=ragflow_private\n"
+        "AM_RAGFLOW_DOCKER_NETWORK=ragflow_private\n" + TENANCY_ENV
     )
     monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
     monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "check"])
@@ -132,7 +137,7 @@ ROOT = platform_deploy.ROOT
 
 
 def test_old_compose_is_an_error():
-    errors, _ = check_prerequisites(ROOT, {}, (2, 15, 1))
+    errors, _ = check_prerequisites(ROOT, TENANCY, (2, 15, 1))
     assert errors == ["Docker Compose 2.20.0 or newer is required (found 2.15.1)"]
 
 
@@ -152,7 +157,7 @@ def test_warnings_for_empty_service_key_and_host_gateway():
 
 
 def test_docker_network_silences_the_host_gateway_warning():
-    env = {"RAGFLOW_API_KEY": "x",
+    env = {"RAGFLOW_API_KEY": "x", **TENANCY,
            "AM_RAGFLOW_DOCKER_NETWORK": "docker_ragflow", "AM_PLATFORM_RAGFLOW_URL": "http://ragflow-cpu:9380"}
     assert check_prerequisites(ROOT, env | {"MAIL_BACKEND": "smtp", "SMTP_HOST": "mx", "MAIL_FROM": "a@b.c"}, (2, 20, 0)) == ([], [])
 
@@ -208,7 +213,7 @@ def test_check_exits_1_before_compose_on_errors(tmp_path, monkeypatch, capsys):
     assert err.startswith("error: Docker Compose 2.20.0 or newer is required (found 2.15.1)")
 
 
-def test_check_native_needs_no_secrets_and_runs_no_compose(tmp_path, monkeypatch, capsys):
+def test_check_native_needs_tenancy_and_runs_no_compose(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(platform_deploy, "ROOT", tmp_path)
     monkeypatch.setattr(sys, "argv", ["platform_deploy.py", "check", "--native"])
 
@@ -220,7 +225,15 @@ def test_check_native_needs_no_secrets_and_runs_no_compose(tmp_path, monkeypatch
     assert "cd ragflow/web && npm ci && npm run build" in capsys.readouterr().err
     (tmp_path / "ragflow/web/dist").mkdir(parents=True)
     (tmp_path / "ragflow/web/dist/index.html").write_text("<html></html>")
+    assert platform_deploy.main() == 1 and "AM_RAGFLOW_TOKEN_KEYS: empty" in capsys.readouterr().err
+    (tmp_path / "secrets.env").write_text(TENANCY_ENV)
     assert platform_deploy.main() == 0
+
+
+@pytest.mark.parametrize("name", list(TENANCY))
+def test_each_tenancy_variable_is_required(name):
+    errors, _ = check_prerequisites(ROOT, {**TENANCY, name: ""}, (2, 29, 7))
+    assert [e.split(":")[0] for e in errors] == [name]
 
 
 def test_render_ragflow_env_requires_passwords_and_never_overwrites(tmp_path):

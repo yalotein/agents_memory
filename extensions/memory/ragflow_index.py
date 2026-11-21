@@ -9,6 +9,8 @@ environment configuration.  Corpus document operations live in
 
 from __future__ import annotations
 
+import copy
+import hashlib
 import io
 import logging
 import os
@@ -18,10 +20,13 @@ from typing import Any
 
 import httpx
 
+from .errors import MemoryError, MemoryErrorCode
 from .ragflow_documents import DocumentOps
 from .ragflow_noop import _NoOpRagflowIndex
+from .ragflow_tenants import RagflowTenants
+from .scope_datasets import named_scope_id
 
-__all__ = ["RagflowIndex", "_NoOpRagflowIndex"]
+__all__ = ["RagflowIndex", "_NoOpRagflowIndex", "scoped"]
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +40,9 @@ class RagflowIndex(DocumentOps):
     """
 
     is_noop = False
+    tenants: RagflowTenants | None = None
+    _mode = "service"  # "tenant" on a for_scope view holding a workspace token
+    _user: str | None = None  # the acting member: team-scope binding and tenant reads need one under RLS
 
     def __init__(
         self,
@@ -49,14 +57,16 @@ class RagflowIndex(DocumentOps):
         self._dataset_prefix = dataset_prefix
         self._embedding_model = embedding_model
         self._chunk_method = chunk_method
-        # (scope_id, purpose) -> dataset_id; binding rows never change once written.
-        self._datasets: dict[tuple[str, str], str] = {}
+        # (scope_id, purpose, mode) -> dataset_id; a cutover or rollback changes the mode.
+        self._datasets: dict[tuple[str, str, str], str] = {}
         # Single-flight guard for dataset resolution: projection runs on a thread
         # pool (_INDEX_WORKERS), and two workers racing the lookup-or-create
         # both created — RAGFlow deduplicates the name to "<name>(1)" and
         # exact-name lookups then silently split reads/writes across datasets.
         self._datasets_lock = threading.Lock()
         self._bindings: Any = None
+        # shortcut: one client per workspace token, never evicted; bound by the workspace count.
+        self._token_clients: dict[str, httpx.Client] = {}
 
         self._client: httpx.Client = httpx.Client(
             base_url=f"{self._base_url}/api/v1",
@@ -96,12 +106,66 @@ class RagflowIndex(DocumentOps):
         name = f"{self._dataset_prefix}::{scope_id}"
         return name if purpose == "documents" else f"{name}::{purpose}"
 
+    def opaque_dataset_name(self, workspace_id: str, key: str) -> str:
+        """RAGFlow name of a named dataset (never shown to people): ``<prefix>::<ws>::ds::<key>``."""
+        return self._dataset_name(named_scope_id(workspace_id, key))
+
     # -- dataset binding (agents_memory.scope_datasets, 0012) -----------------
 
     def attach_bindings(self, store: Any) -> None:
         """Attach the binding store (any object with ``MemoryRepo.bound_dataset_id``
-        and ``MemoryRepo.bind_dataset``). Without one, every resolution fails closed."""
+        and ``MemoryRepo.bind_dataset``). Without one, every resolution fails closed.
+        The workspace tenants (P10-5) are attached from the environment with it."""
         self._bindings = store
+        self.attach_tenants(RagflowTenants.from_env(store))
+
+    def attach_tenants(self, tenants: RagflowTenants | None) -> None:
+        self.tenants = tenants  # None keeps every document call on the service key
+
+    def as_user(self, user: str | None) -> RagflowIndex:
+        """A view whose binding and tenant reads run as ``user`` (see :func:`acting`)."""
+        view = copy.copy(self)
+        view._user = user
+        return view
+
+    def for_scope(self, scope_id: str, *, write: bool) -> RagflowIndex:
+        """The index view for one workspace's documents, by its tenant status (read every call).
+
+        ``active`` -> the workspace token; no row (or ``pending``/``failed``) and no documents
+        binding -> provision the tenant once. Anything else, including a legacy or rolled-back
+        binding and a deployment without tenancy, raises ``WORKSPACE_PREPARING``: the service key
+        never serves documents (ARCH-02). ``write`` is kept for callers; reads and writes route alike.
+        Memory datasets never go through here.
+        """
+        tenants = self.tenants
+        if tenants is None:
+            raise _preparing()
+        row = tenants.status_of(scope_id, user=self._user)
+        status = row.status if row else None
+        if status == "active":
+            return self._tenant_view(scope_id)
+        legacy = self._bindings is not None and self._bindings.bound_dataset_id(scope_id, user=self._user) is not None
+        if status in (None, "pending", "failed") and not legacy \
+                and tenants.request_tenant(scope_id, user=self._user).status == "active":
+            return self._tenant_view(scope_id)
+        raise _preparing()
+
+    def _tenant_view(self, scope_id: str) -> RagflowIndex:
+        token = self.tenants.token_for(scope_id, user=self._user)
+        if token is None:  # the status moved on since it was read
+            raise _preparing()
+        view = copy.copy(self)  # shares bindings, tenants, the dataset cache and its lock
+        view._client = self._client_for_token(token)
+        view._mode = "tenant"
+        return view
+
+    def _client_for_token(self, token: str) -> httpx.Client:
+        key = hashlib.sha256(token.encode()).hexdigest()
+        if key not in self._token_clients:
+            self._token_clients[key] = httpx.Client(
+                base_url=f"{self._base_url}/api/v1", headers={"Authorization": f"Bearer {token}"},
+                timeout=30.0)
+        return self._token_clients[key]
 
     def ensure_dataset(self, tenant: str) -> str | None:
         """Return the scope's bound documents dataset, creating it on a miss.
@@ -111,10 +175,7 @@ class RagflowIndex(DocumentOps):
         return self._resolve_dataset(tenant, create=True)
 
     def find_dataset(self, tenant: str, *, bind: bool = True) -> str | None:
-        """Return the scope's bound documents dataset without ever creating one.
-
-        ``bind=False`` is a dry run: a legacy-name hit is returned unwritten.
-        """
+        """Return the scope's bound documents dataset without ever creating one."""
         return self._resolve_dataset(tenant, create=False, bind=bind)
 
     def _resolve_dataset(
@@ -128,16 +189,16 @@ class RagflowIndex(DocumentOps):
     ) -> str | None:
         """Resolve ``(scope_id, purpose)`` to a dataset id by the stored binding.
 
-        The legacy ``<prefix>::<scope>`` name is read once to backfill a scope
-        that predates 0012; a name already bound to another scope (squatted) is
-        never reused. Any error logs and returns ``None``; nothing is created
-        unless the lookup itself succeeded. ``strict=True`` raises instead, so
-        a caller can tell "no dataset" from "unknown". The memory purpose never
-        had a legacy name, so it skips the legacy lookup.
+        Any error logs and returns ``None``; nothing is created unless the lookup itself
+        succeeded. ``strict=True`` raises instead, so a caller can tell "no dataset" from
+        "unknown". With tenancy attached the service key resolves no documents dataset:
+        those live in the workspace tenant. ``bind`` is kept for callers (no backfill writes).
         """
         if not scope_id:
             return None
-        key = (scope_id, purpose)
+        if self.tenants is not None and self._mode == "service" and purpose == "documents":
+            return None
+        key = (scope_id, purpose, self._mode)
         cached = self._datasets.get(key)
         if cached:
             return cached
@@ -152,24 +213,11 @@ class RagflowIndex(DocumentOps):
                 cached = self._datasets.get(key)
                 if cached:  # another worker resolved it while we waited
                     return cached
-                name = self._dataset_name(scope_id, purpose)
-                ds_id = store.bound_dataset_id(scope_id, purpose)
-                if ds_id is None and purpose == "documents":
-                    legacy = self._lookup_legacy_dataset(name)
-                    if legacy and not bind:
-                        return legacy
-                    if legacy:
-                        store.bind_dataset(scope_id, legacy, purpose)
-                        ds_id = store.bound_dataset_id(scope_id, purpose)
-                        if ds_id is None:
-                            logger.warning(
-                                "legacy dataset of %r is bound to another scope; not reused",
-                                scope_id,
-                            )
+                ds_id = store.bound_dataset_id(scope_id, purpose, user=self._user)
                 if ds_id is None and create:
-                    fresh = self._create_dataset(name)
-                    store.bind_dataset(scope_id, fresh, purpose)
-                    ds_id = store.bound_dataset_id(scope_id, purpose)
+                    fresh = self._create_dataset(self._dataset_name(scope_id, purpose))
+                    store.bind_dataset(scope_id, fresh, purpose, user=self._user)
+                    ds_id = store.bound_dataset_id(scope_id, purpose, user=self._user)
                     if ds_id != fresh:  # another process bound first: drop ours
                         self.delete_dataset(fresh)
                 if ds_id:
@@ -182,7 +230,7 @@ class RagflowIndex(DocumentOps):
             return None
 
     def _lookup_legacy_dataset(self, name: str) -> str | None:
-        """Exact-name lookup; ``None`` when absent, raises when ambiguous or failed."""
+        """Exact-name lookup (the migration finds a half-created target with it); ``None`` when absent, raises when ambiguous or failed."""
         resp = self._client.get("/datasets", params={"name": name})
         resp.raise_for_status()
         data = resp.json()
@@ -425,3 +473,21 @@ class RagflowIndex(DocumentOps):
             return True
         # Non-200 response — treat as already gone
         return True
+
+
+def _preparing() -> MemoryError:
+    return MemoryError(code=MemoryErrorCode.WORKSPACE_PREPARING)
+
+
+def acting(index: Any, user: str | None) -> Any:
+    """``index`` acting for ``user``: a team scope's binding and tenant rows are readable under
+    RLS only in a member's checked context. Indexes without ``as_user`` (fakes, no-op) as is."""
+    as_user = getattr(index, "as_user", None)
+    return as_user(user) if callable(as_user) and user else index
+
+
+def scoped(index: Any, scope_id: str, *, write: bool, user: str | None = None) -> Any:
+    """``index.for_scope(...)`` when the index routes by tenant; any other index as is."""
+    index = acting(index, user)
+    for_scope = getattr(index, "for_scope", None)
+    return for_scope(scope_id, write=write) if callable(for_scope) else index

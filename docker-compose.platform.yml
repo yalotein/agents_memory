@@ -56,7 +56,6 @@ services:
       RAGFLOW_LLM_API_KEY: ${AM_AGENT_API_KEY:-}
       RAGFLOW_LLM_BASE_URL: ${AM_AGENT_BASE_URL:-}
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
-      AGENTS_MEMORY_RAGFLOW_MCP_URL: ${AM_PLATFORM_RAGFLOW_MCP_URL:-http://host.docker.internal:9382/mcp}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
       # Optional A2A Workbench peers. Store the JSON in the private env file;
       # it contains server-side peer credentials and is never returned to UI.
@@ -73,6 +72,15 @@ services:
       AM_PUBLIC_URL: ${AM_PUBLIC_URL:-http://127.0.0.1:18081}
       # Per-browser rate limits: trust X-Forwarded-For only from the gateway service.
       AGENT_TRUSTED_PROXIES: ${AGENT_TRUSTED_PROXIES:-gateway}
+      # Per-workspace RAGFlow tenants (0.3.0): key ring, email salt, provisioner, admin server, embedding profile.
+      AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
+      AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
+      RAGFLOW_PROVISIONER_EMAIL: ${RAGFLOW_PROVISIONER_EMAIL:-}
+      RAGFLOW_PROVISIONER_PASSWORD: ${RAGFLOW_PROVISIONER_PASSWORD:-}
+      RAGFLOW_ADMIN_URL: ${AM_PLATFORM_RAGFLOW_ADMIN_URL:-http://host.docker.internal:9381}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-}
+      DASHSCOPE_EMBED_MODEL: ${DASHSCOPE_EMBED_MODEL:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     ports:
@@ -90,13 +98,14 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.platform
-    command: ["python", "-m", "uvicorn", "extensions.custom_services.langchain_agent.web_gateway_app:app", "--host", "0.0.0.0", "--port", "8010"]
+    command: ["python", "-m", "uvicorn", "--factory", "extensions.platform.gateway.app:create_app", "--host", "0.0.0.0", "--port", "8010"]
     environment:
       AM_PLATFORM_URL: http://platform:8009
       AM_RAGFLOW_WEB_DIST: /app/ragflow/web/dist
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
-      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
       AM_COOKIE_SECURE: ${AM_COOKIE_SECURE:-}
+      # Opens workspace tokens; the gateway holds no RAGFlow service key, salt or provisioner (ARCH-02).
+      AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       # Browser sessions live in Postgres (0015): they survive restarts and any worker count.
       AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
     extra_hosts:
@@ -123,9 +132,36 @@ services:
     profiles: ["ops"]
     command: ["python", "-m", "extensions.memory.retention_job", "--by", "ops-retention"]
     environment:
-      AGENTS_MEMORY_DSN: postgresql://am_app:${AM_APP_PASSWORD}@postgres:5432/agents_memory
+      # Cross-tenant maintenance runs as the table owner, which RLS does not filter (decision 16).
+      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+  # Ops one-shot (profile "ops"): provision pending workspace tenants, finish retirements,
+  # probe tokens and model profiles. Run from cron (docs/usage/operations.md); never started by `up`.
+  ragflow-tenants:
+    build:
+      context: .
+      dockerfile: Dockerfile.platform
+    profiles: ["ops"]
+    command: ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
+    environment:
+      # Cross-tenant maintenance runs as the table owner, which RLS does not filter (decision 16).
+      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
+      RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+      AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
+      AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
+      RAGFLOW_PROVISIONER_EMAIL: ${RAGFLOW_PROVISIONER_EMAIL:-}
+      RAGFLOW_PROVISIONER_PASSWORD: ${RAGFLOW_PROVISIONER_PASSWORD:-}
+      RAGFLOW_ADMIN_URL: ${AM_PLATFORM_RAGFLOW_ADMIN_URL:-http://host.docker.internal:9381}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-}
+      DASHSCOPE_EMBED_MODEL: ${DASHSCOPE_EMBED_MODEL:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     depends_on:

@@ -26,7 +26,7 @@ from .errors import MemoryError, MemoryErrorCode, invalid_field
 from .keyring import Keyring
 from .server import build_server
 from .server_auth import acting_as
-from .verbs import ALIASES, CREDENTIAL_ARGS, TOOL_ORDER, tool_result
+from .verbs import TOOL_ORDER, tool_result
 
 logger = logging.getLogger(__name__)
 WEB = Path(__file__).with_name("web")
@@ -51,7 +51,8 @@ def _response(payload: dict, request: Request) -> JSONResponse:
     code = str(error.get("code"))
     lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
     body = error_body(code, lang, error.get("details"), getattr(request.state, "request_id", None))
-    return JSONResponse(body, status_code=http_status(body["error"]["code"]), headers=PRIVATE_HEADERS)
+    headers = {**PRIVATE_HEADERS, **({"Retry-After": "5"} if code == "WORKSPACE_PREPARING" else {})}
+    return JSONResponse(body, status_code=http_status(body["error"]["code"]), headers=headers)
 
 
 def create_assets_router() -> APIRouter:
@@ -129,7 +130,7 @@ def create_tools_router(
     @router.post("/tools/{mcp}", openapi_extra=both)
     async def call_tool(mcp: str, request: Request, identity: Identity = Depends(require_identity)):
         """Run one tool with the JSON body as its arguments (16 MiB max)."""
-        if mcp not in TOOL_ORDER and mcp not in ALIASES:  # aliases answer DEPRECATED_NAME
+        if mcp not in TOOL_ORDER:
             raise MemoryError(code=MemoryErrorCode.UNKNOWN_TOOL, details={"tool": mcp})
         chunks = []
         size = 0
@@ -144,11 +145,8 @@ def create_tools_router(
             raise invalid_field("body", "json_object") from exc
         if not isinstance(arguments, dict):
             raise invalid_field("body", "json_object")
-        if CREDENTIAL_ARGS.intersection(arguments):
-            # Credentials belong in the Authorization header; values are never echoed.
-            fields = [{"field": k, "reason": "credential_in_body"}
-                      for k in sorted(CREDENTIAL_ARGS.intersection(arguments))]
-            raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"fields": fields})
+        # Credentials (and every other argument outside the tool schema) are rejected by call_tool,
+        # with the argument name only; values are never echoed.
         return _response(await call(mcp, arguments, identity, request), request)
 
     @router.get("/workspaces", openapi_extra=both)

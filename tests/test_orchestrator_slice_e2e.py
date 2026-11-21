@@ -6,7 +6,7 @@ recalls it — through the real app (``create_app()`` + ``TestClient``), the M4
 principal seam, and the real :class:`~extensions.memory.repo.MemoryRepo` /
 Postgres store. No mocks on the memory path; auth is the real app seam with
 the native session lookup monkeypatched (same technique as
-``extensions/custom_services/langchain_agent/test_provision_key.py``).
+``extensions/platform/test_provision_key.py``).
 
 Runs FOR REAL when ``AGENTS_MEMORY_DSN`` is set (the CI ``memory-gates`` job's
 provisioned Postgres; locally, point it at a throwaway database — never the
@@ -23,7 +23,6 @@ import _orchestrator_slice_support
 import pytest
 import sqlalchemy as _sa
 from _orchestrator_slice_support import (
-    _APP_URL,
     ACCESS_TOKEN,
     SUB,
     live_principal,
@@ -32,6 +31,7 @@ from _orchestrator_slice_support import (
 from fastapi.testclient import TestClient
 
 from extensions.auth.principal import principal_from_account
+from extensions.memory._repo_test_support import _OWNER_URL
 
 pytestmark = pytest.mark.e2e
 
@@ -48,26 +48,26 @@ def test_agent_persists_then_recalls_memory(client: TestClient) -> None:
 
     # 1. Persist: this interaction must land in the memory store.
     first = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": f"My favorite editor is {marker}", "session_id": thread_id},
+        json={"message": f"My favorite editor is {marker}", "thread_id": thread_id},
     )
     assert first.status_code == 200
     first_body = first.json()
-    assert first_body["principal_id"] == SUB
+    assert first_body["workspace_id"] == SUB
     assert first_body["thread_id"] == thread_id
-    assert first_body["recorded_memory_id"]
+    assert first_body["memory_id"]
     assert first_body["recalled"] == []
 
     # 2. Recall: the second request on the SAME thread must surface the marker.
     second = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": "What editor do I prefer?", "session_id": thread_id},
+        json={"message": "What editor do I prefer?", "thread_id": thread_id},
     )
     assert second.status_code == 200
     second_body = second.json()
-    assert marker in second_body["response"]
+    assert marker in second_body["reply"]
     assert any(marker in m["content"] for m in second_body["recalled"])
 
 
@@ -76,26 +76,27 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Exercise real auth/HTTP/PG path with only the provider network seams replaced."""
-    from extensions.custom_services.langchain_agent import agent_graph, ragflow_mcp
     from extensions.memory.ragflow_index import RagflowIndex
     from extensions.memory.recall_llm import LLMConfig
+    from extensions.platform import agent_graph
 
     tenant = f"sub-agent-rag-{uuid.uuid4().hex[:10]}"
     thread_id = str(uuid.uuid4())
     index_calls: list[tuple[str, str, int]] = []
-    dataset_calls: list[str] = []
-    retrieval_calls: list[tuple[str, str]] = []
     model_requests: list[dict[str, Any]] = []
 
     class FakeIndex:
         is_noop = False
 
-        def ensure_dataset(self, resolved_tenant):
-            dataset_calls.append(resolved_tenant)
-            return f"tenant-dataset-{resolved_tenant}"
-
         def search_corpus(self, resolved_tenant, question, *, top_k):
             index_calls.append((resolved_tenant, question, top_k))
+            if question == "find maintenance details":  # the model's tool call
+                return {"results": [{
+                    "source_ref": "maintenance-details.md",
+                    "document_id": "doc-qa-2",
+                    "dataset_id": f"tenant-dataset-{resolved_tenant}",
+                    "content": "Detailed maintenance notes confirm the 02:00 UTC window.",
+                }]}
             return {
                 "degraded": False,
                 "results": [
@@ -175,20 +176,6 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     )
     monkeypatch.setattr(agent_graph.httpx, "Client", lambda **_kwargs: FakeModelClient())
 
-    def retrieve_for_dataset(dataset_id, question):
-        retrieval_calls.append((dataset_id, question))
-        return {
-            "chunks": [
-                {
-                    "dataset_id": dataset_id,
-                    "document_id": "doc-qa-2",
-                    "document_name": "maintenance-details.md",
-                    "content": "Detailed maintenance notes confirm the 02:00 UTC window.",
-                }
-            ]
-        }
-
-    monkeypatch.setattr(ragflow_mcp, "retrieve_for_dataset", retrieve_for_dataset)
     monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "llm")
     monkeypatch.setattr(
         live_principal,
@@ -198,14 +185,14 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
 
     first = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": "When does the maintenance window begin?", "session_id": thread_id},
+        json={"message": "When does the maintenance window begin?", "thread_id": thread_id},
     )
     assert first.status_code == 200, first.text
     first_body = first.json()
     assert first_body["engine"] == "langgraph"
-    assert first_body["response"].endswith("[C2]")
+    assert first_body["reply"].endswith("[C2]")
     assert first_body["citations"] == [
         {
             "reference": "C2",
@@ -216,24 +203,23 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
             "score": 0.0,
         }
     ]
-    assert first_body["recorded_memory_id"]
+    assert first_body["memory_id"]
 
     second = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
         json={
             "message": "Repeat the schedule and remember my earlier question.",
-            "session_id": thread_id,
+            "thread_id": thread_id,
         },
     )
     assert second.status_code == 200, second.text
     second_body = second.json()
     assert [citation["reference"] for citation in second_body["citations"]] == ["M1", "C1"]
     assert "When does the maintenance window begin?" in second_body["citations"][0]["content"]
-    assert dataset_calls == [tenant, tenant]
     assert all(call[0] == tenant for call in index_calls)
     assert all(call[2] == 5 for call in index_calls)
-    assert retrieval_calls == [(f"tenant-dataset-{tenant}", "find maintenance details")]
+    assert [call[1] for call in index_calls].count("find maintenance details") == 1
     assert len(model_requests) == 3
 
 
@@ -253,8 +239,8 @@ def test_llm_agent_failures_return_503_without_persisting_false_success(
     expected_detail: str,
 ) -> None:
     """W29: provider/empty/citation failures stay errors and write no episode."""
-    from extensions.custom_services.langchain_agent import agent_graph
     from extensions.memory.ragflow_index import RagflowIndex
+    from extensions.platform import agent_graph
 
     tenant = f"sub-agent-failure-{uuid.uuid4().hex[:10]}"
     thread_id = str(uuid.uuid4())
@@ -292,17 +278,17 @@ def test_llm_agent_failures_return_503_without_persisting_false_success(
     )
 
     response = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
-        json={"message": marker, "session_id": thread_id},
+        json={"message": marker, "thread_id": thread_id},
     )
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "MODEL_UNAVAILABLE"
     assert expected_detail not in response.text  # provider text stays server-side
-    assert "recorded_memory_id" not in response.json()
+    assert "memory_id" not in response.json()
 
-    engine = _sa.create_engine(
-        _APP_URL,
+    engine = _sa.create_engine(  # owner: reads committed rows past RLS
+        _OWNER_URL,
         future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )
@@ -327,33 +313,135 @@ def test_agent_recall_is_scoped_to_thread(client: TestClient) -> None:
     marker = f"thread-secret-{uuid.uuid4().hex[:8]}"
 
     first = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": f"remember {marker}", "session_id": str(uuid.uuid4())},
+        json={"message": f"remember {marker}", "thread_id": str(uuid.uuid4())},
     )
     assert first.status_code == 200
 
     other = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": "what do you remember?", "session_id": str(uuid.uuid4())},
+        json={"message": "what do you remember?", "thread_id": str(uuid.uuid4())},
     )
     assert other.status_code == 200
-    assert marker not in other.json()["response"]
+    assert marker not in other.json()["reply"]
 
 
 @requires_db
 def test_agent_requires_auth_even_with_dsn(client: TestClient) -> None:
-    resp = client.post("/agent", json={"message": "hi", "session_id": str(uuid.uuid4())})
+    resp = client.post("/am/v1/agent/messages", json={"message": "hi", "thread_id": str(uuid.uuid4())})
     assert resp.status_code == 401
 
 
 @requires_db
 def test_agent_missing_scope_is_fail_closed(client: TestClient) -> None:
     resp = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
         json={"message": "no scope"},
     )
     assert resp.status_code == 400
 
+
+
+# --- P10-7: agent retrieval goes through the workspace index (no RAGFlow MCP adapter) ---
+
+CHUNK = {"source_ref": "notes.md", "document_id": "doc-ws-2", "dataset_id": "ds-team_a",
+         "content": "The release moved to Friday.", "score": 0.8}
+
+
+class StubRepo:
+    def __init__(self, search_corpus):
+        self.search_corpus = lambda t, q, top_k=5, dataset_ids=None, user=None: search_corpus(t, q, top_k)
+        self.writes: list[dict[str, Any]] = []
+
+    def visible_dataset_ids(self, _tenant, *, user=None):
+        return []
+
+    def recall_memories(self, scope, **_kwargs):
+        return []
+
+    def record_memory(self, scope, **kwargs):
+        self.writes.append(kwargs)
+        return {"memory_id": "m-new"}
+
+
+def _principal(tenant: str):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(tenant_id=tenant, user_id="member-1")
+
+
+@pytest.fixture()
+def llm_tool_call_once(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """A fake model: one ``ragflow_retrieval`` call, then an answer citing the new passage."""
+    from extensions.memory.recall_llm import LLMConfig
+    from extensions.platform import agent_graph
+
+    requests: list[dict[str, Any]] = []
+
+    class Response:
+        def __init__(self, message):
+            self.message = message
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": self.message}]}
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return None
+
+        def post(self, _url, *, headers, json):
+            requests.append(json)
+            if "tools" not in json:
+                return Response({"role": "assistant", "content": "Memory-only answer."})
+            if json["messages"][-1].get("role") == "tool":
+                return Response({"role": "assistant", "content": "It moved to Friday [C1]"})
+            call = {"id": "call-1", "type": "function", "function": {
+                "name": "ragflow_retrieval", "arguments": '{"question": "<model question>"}'}}
+            return Response({"role": "assistant", "tool_calls": [call]})
+
+    monkeypatch.setattr(agent_graph, "load_llm_config", lambda: LLMConfig(
+        base_url="https://model.invalid/v1", api_key="model-test-key", model="test-model"))
+    monkeypatch.setattr(agent_graph.httpx, "Client", lambda **_kwargs: Client())
+    return requests
+
+
+def test_tool_retrieval_uses_workspace_search(llm_tool_call_once) -> None:
+    from extensions.platform.agent_graph import run_graph_step
+
+    calls: list[tuple[str, str, int]] = []
+    repo = StubRepo(lambda t, q, top_k=5: calls.append((t, q, top_k)) or (
+        {"results": [CHUNK]} if q == "<model question>" else {"results": []}))
+    out = run_graph_step(_principal("team_a"), "th1", "what changed?", repo)
+    assert calls[-1] == ("team_a", "<model question>", 5)
+    assert out["citations"] == [{"reference": "C1", **CHUNK}]
+    assert out["warnings"] == [] and len(repo.writes) == 1
+
+
+def test_degraded_retrieval_is_a_warning_not_a_failure(llm_tool_call_once) -> None:
+    from extensions.platform.agent_graph import run_graph_step
+
+    repo = StubRepo(lambda t, q, top_k=5: {
+        "degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": []})
+    out = run_graph_step(_principal("team_a"), "th1", "what changed?", repo)
+    assert out["response"] == "Memory-only answer."
+    assert [w["code"] for w in out["warnings"]] == ["RAGFLOW_UNAVAILABLE"]
+    assert all("tools" not in body for body in llm_tool_call_once)  # no tool mode after an outage
+
+
+def test_ragflow_mcp_module_is_gone() -> None:
+    import importlib.util
+    from pathlib import Path
+
+    from extensions.platform import error_handlers
+
+    assert importlib.util.find_spec("extensions.platform.ragflow_mcp") is None
+    assert "ragflow_mcp" not in Path(error_handlers.__file__).read_text()

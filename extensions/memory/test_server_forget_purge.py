@@ -34,20 +34,10 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import as_owner, owner_seed, requires_db
 from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
-
-# Skip DB-backed tests cleanly when the runtime DSN is absent.
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
 
 # Identity is self-consistent (tenant == user) per the 0005 api_keys
 # shared-scope trigger; the cross-user forget test seeds a second
@@ -93,35 +83,8 @@ class ExplodingPurgeIndex:
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
 @pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
-@pytest.fixture
-def repo(conn: sa.Connection) -> MemoryRepo:
-    return MemoryRepo.bound(conn)
-
-
-@pytest.fixture
+@owner_seed
 def api_key(conn: sa.Connection) -> str:
     plaintext, key_hash = generate_key()
     conn.execute(
@@ -317,15 +280,16 @@ def test_forget_cross_user_is_not_found_and_never_touches_index(
     remembered = _remember(tools, api_key, text="A's private memory")
 
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
 
     res = _forget(tools, other_plain, remembered["memory_id"])
 
@@ -453,15 +417,16 @@ def test_redact_quote_cross_user_is_not_found_and_never_touches_index(
     inv, prov = _record_provenance(tools, api_key)
 
     other_plain, other_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
-    )
+    with as_owner(conn):  # seeds bypass RLS
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": other_hash, "t": "u_other_user", "u": "u_other_user"},
+        )
 
     res = _redact(tools, other_plain, inv, prov["provenance_id"])
 

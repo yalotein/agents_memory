@@ -19,7 +19,6 @@ class Verb:
     mcp: str | None
     cli_path: str | None
     positionals: tuple[str, ...] = ()  # "x?" optional, "x..." variadic
-    aliases: tuple[str, ...] = ()  # retired MCP names, hidden but callable
     destructive: bool = False
 
     @property
@@ -41,9 +40,8 @@ class ArgSpec:
     description: str = ""
 
 
-def _v(id: str, mcp: str | None, cli: str, pos: str = "", destructive: bool = False,
-       aliases: tuple[str, ...] = ()) -> Verb:
-    return Verb(id, mcp, cli, tuple(p.strip() for p in pos.split(",") if p.strip()), aliases, destructive)
+def _v(id: str, mcp: str | None, cli: str, pos: str = "", destructive: bool = False) -> Verb:
+    return Verb(id, mcp, cli, tuple(p.strip() for p in pos.split(",") if p.strip()), destructive)
 
 
 VERBS: tuple[Verb, ...] = (
@@ -53,28 +51,25 @@ VERBS: tuple[Verb, ...] = (
     _v("ruled_out.record", "record_ruled_out", "ruled-out add", "investigation_id"),
     _v("provenance.record", "record_claim_provenance", "provenance add", "investigation_id"),
     _v("investigations.recall", "recall_investigation", "investigations recall", "investigation_id"),
-    _v("ruled_out.list", "list_ruled_out", "ruled-out list", "investigation_id",
-       aliases=("what_have_we_ruled_out",)),
-    _v("provenance.get", "get_provenance", "provenance list", "investigation_id",
-       aliases=("provenance_for",)),
+    _v("ruled_out.list", "list_ruled_out", "ruled-out list", "investigation_id"),
+    _v("provenance.get", "get_provenance", "provenance list", "investigation_id"),
     _v("provenance.redact", "redact_quote", "provenance redact", "investigation_id, provenance_id", True),
     _v("investigations.list", "list_investigations", "investigations list"),
     _v("memory.remember", "remember", "memory remember", "text"),
-    _v("memory.recall", "recall_memory", "memory recall", aliases=("recall", "recall_latest")),
+    _v("memory.recall", "recall_memory", "memory recall"),
     _v("memory.forget", "forget", "memory forget", "memory_id", True),
-    _v("memory.threads", "list_memory_threads", "memory threads", aliases=("list_my_memory",)),
+    _v("memory.threads", "list_memory_threads", "memory threads"),
     _v("memory.search", "search_memory", "memory search", "query"),
-    _v("documents.upload", "upload_document", "documents upload", "file", aliases=("corpus_upload",)),
-    _v("documents.parse", "parse_document", "documents parse", "document_id", aliases=("corpus_parse",)),
-    _v("documents.list", "list_documents", "documents list", aliases=("corpus_documents",)),
-    _v("documents.search", "search_documents", "documents search", "query", aliases=("search_corpus",)),
+    _v("documents.upload", "upload_document", "documents upload", "file"),
+    _v("documents.parse", "parse_document", "documents parse", "document_id"),
+    _v("documents.list", "list_documents", "documents list"),
+    _v("documents.search", "search_documents", "documents search", "query"),
     _v("annotations.create", "create_annotation", "annotations add", "document_id"),
     _v("annotations.list", "list_annotations", "annotations list", "document_id?"),
     _v("annotations.delete", "delete_annotation", "annotations delete", "annotation_id", True),
-    _v("workspaces.list", "list_workspaces", "workspaces list",
-       aliases=("list_accessible_workspaces", "list_my_teams")),
-    # Operator stats left MCP; the old tool name stays as a hidden alias for one release.
-    _v("admin.index_stats", None, "admin index-stats", aliases=("index_projection_stats",)),
+    _v("workspaces.list", "list_workspaces", "workspaces list"),
+    # Operator stats: HTTP/CLI only (not an MCP tool).
+    _v("admin.index_stats", None, "admin index-stats"),
     _v("prompts.list", "list_prompt_templates", "prompts list"),
     _v("prompts.create", "create_prompt_template", "prompts create", "name"),
     _v("prompts.update", "update_prompt_template", "prompts update", "template_id"),
@@ -91,6 +86,10 @@ VERBS: tuple[Verb, ...] = (
     _v("keys.revoke", None, "keys revoke", "key_id...", True),
     _v("keys.rotate", None, "keys rotate", "key_id"),
     _v("workspaces.use", None, "workspaces use", "workspace_id"),
+    _v("datasets.list", None, "datasets list"),
+    _v("datasets.create", None, "datasets create", "name"),
+    _v("datasets.update", None, "datasets rename", "dataset_id, name"),
+    _v("datasets.delete", None, "datasets delete", "dataset_id", True),
     _v("teams.create", None, "teams create", "name"),
     _v("teams.list", None, "teams list"),
     _v("teams.show", None, "teams show", "team_id"),
@@ -114,14 +113,12 @@ VERBS: tuple[Verb, ...] = (
 )
 
 TOOL_ORDER: tuple[str, ...] = tuple(v.mcp for v in VERBS if v.mcp)
-# Hidden MCP name -> what to use instead: the canonical tool, or the CLI command when the verb left MCP.
-ALIASES: dict[str, str] = {a: v.mcp or f"am {v.cli_path}" for v in VERBS for a in v.aliases}
 CREDENTIAL_ARGS = frozenset({"api_key", "key_alias"})
-_BY_MCP = {n: v for v in VERBS for n in (v.mcp, *v.aliases) if n}
+_BY_MCP = {v.mcp: v for v in VERBS if v.mcp}
 
 
 def by_mcp(name: str) -> Verb:
-    """Return the verb for a canonical or alias MCP name; KeyError otherwise."""
+    """Return the verb for a canonical MCP name; KeyError otherwise (retired names included)."""
     return _BY_MCP[name]
 
 

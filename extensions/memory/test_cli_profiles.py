@@ -22,7 +22,7 @@ from extensions.memory.cli.auth import (
 )
 
 ENV_NAMES = ("AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_KEY_ALIAS", "AGENTS_MEMORY_KEYRING",
-             "AGENTS_MEMORY_TEAM_KEYRING", "AGENTS_MEMORY_ORCHESTRATOR_URL", "AM_PROFILE", "AM_WORKSPACE")
+             "AGENTS_MEMORY_ORCHESTRATOR_URL", "AM_PROFILE", "AM_WORKSPACE")
 
 
 @pytest.fixture(autouse=True)
@@ -50,8 +50,7 @@ def bearer_seen(monkeypatch):
 
 def _args(stdin: str | None) -> Namespace:
     """Parsed global flags; ``stdin`` set means ``--api-key-stdin`` (the test feeds ``sys.stdin``)."""
-    return Namespace(api_key_stdin=stdin is not None, api_key=None, team=None, profile=None, workspace=None,
-                     local=False)
+    return Namespace(api_key_stdin=stdin is not None, profile=None, workspace=None)
 
 
 def _env(env_key: str | None, alias: str | None, ring=None) -> dict:
@@ -135,20 +134,6 @@ def test_demo_key_ignored(tmp_config, monkeypatch):
     assert resolve_credential(_args(None), os.environ, load_profile("default")) is None
 
 
-def test_team_keyring_env_warns_and_maps(tmp_path, monkeypatch, capsys, bearer_seen):
-    monkeypatch.setenv("AGENTS_MEMORY_TEAM_KEYRING", str(_ring(tmp_path, {"team_x": "sk_am_t"})))
-    assert main(["--team", "team_x", "auth", "whoami", "--json"]) in (0, 5)
-    err = capsys.readouterr().err
-    assert "AGENTS_MEMORY_KEYRING" in err and "'--team' is deprecated" in err
-    assert bearer_seen == ["Bearer sk_am_t"]
-
-
-def test_hidden_api_key_flag_still_works_with_a_warning(capsys, bearer_seen):
-    assert main(["--api-key", "sk_am_argv", "auth", "whoami"]) == 5
-    assert bearer_seen == ["Bearer sk_am_argv"]
-    assert "'--api-key' is deprecated" in capsys.readouterr().err
-
-
 def test_api_key_stdin_reads_first_line(monkeypatch, bearer_seen):
     monkeypatch.setattr("sys.stdin", io.StringIO("sk_am_piped\nrest\n"))
     assert main(["--api-key-stdin", "teams", "list"]) == 5
@@ -157,18 +142,6 @@ def test_api_key_stdin_reads_first_line(monkeypatch, bearer_seen):
 
 def test_as_only_in_local(capsys):
     assert main(["--profile", "default", "--as", "x", "teams", "list"]) == 2
-
-
-@pytest.mark.parametrize("flag", ["--identity", "--created-by", "--removed-by", "--by"])
-def test_actor_flags_map_to_as(flag, capsys):
-    assert main(["--profile", "default", flag, "x", "teams", "list"]) == 2  # became --as: api mode refuses it
-    assert f"'{flag}' is deprecated; use '--as'" in capsys.readouterr().err
-
-
-def test_hidden_local_flag_switches_mode_with_a_warning(capsys, monkeypatch):
-    monkeypatch.delenv("AGENTS_MEMORY_DSN", raising=False)
-    assert main(["--local", "workspaces", "use", "personal"]) == 2  # api-only verb in local mode
-    assert "'--local' is deprecated" in capsys.readouterr().err
 
 
 def test_profile_url_reaches_the_command(monkeypatch):

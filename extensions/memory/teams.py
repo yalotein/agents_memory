@@ -40,7 +40,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from . import accounts
+from . import accounts, rls
 from .errors import MemoryError, MemoryErrorCode
 
 SCHEMA = "agents_memory"
@@ -144,6 +144,8 @@ def create_team(
     if tenant is not None and not TEAM_ID_RE.match(tenant):
         raise ValueError("tenant must look like 'team_' + 32 lowercase hex chars")
     team = tenant or f"team_{uuid.uuid4().hex}"
+    # The new team has no membership yet, so the checked context would refuse it.
+    rls._unchecked_context(conn, tenant=team, user=created_by)
     conn.execute(
         text(
             f"""
@@ -167,7 +169,10 @@ def create_team(
 
 
 def list_teams(conn: sa.Connection) -> list[dict[str, Any]]:
-    """List every live (not archived) team with its membership count."""
+    """List every live (not archived) team with its membership count.
+
+    Used only over the owner DSN (``teams list --local``): under RLS am_app sees no team here.
+    """
     rows = conn.execute(
         text(
             f"""
@@ -389,17 +394,12 @@ def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
     ``app_routes_keys``, and the ``/teams/{tenant}/members`` listing in
     ``app_routes_teams``.
     """
-    row = conn.execute(
-        text(
-            f"""
-            SELECT 1 FROM {SCHEMA}.memberships
-            WHERE tenant = :team AND user_id = :user_id
-            LIMIT 1
-            """
-        ),
+    # Definer lookup: runs before a team context exists, so RLS would hide the row.
+    member = conn.execute(
+        text(f"SELECT {SCHEMA}.am_is_member(:team, :user_id)"),
         {"team": team, "user_id": user_id},
-    ).first()
-    if row is None:
+    ).scalar()
+    if not member:
         raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
 
 

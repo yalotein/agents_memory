@@ -54,19 +54,59 @@ def engine() -> sa.Engine:
     eng.dispose()
 
 
-@pytest.fixture
-def conn(engine: sa.Engine):
-    """A connection wrapped in an outer transaction that is rolled back.
+@pytest.fixture(scope="module")
+def owner_engine() -> sa.Engine:
+    assert _support._OWNER_URL is not None
+    eng = sa.create_engine(
+        _support._OWNER_URL,
+        future=True,
+        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
+    )
+    yield eng
+    eng.dispose()
 
-    Nothing this test writes is ever committed to the live schema.
-    """
-    connection = engine.connect()
+
+def _app_transaction(owner_engine: sa.Engine, *, rls: bool):
+    """An owner transaction that switches to am_app (optionally with RLS on), rolled back."""
+    connection = owner_engine.connect()
     trans = connection.begin()
     try:
+        if rls:
+            _support.set_rls_tables(connection, enabled=True)
+        connection.execute(sa.text("SET LOCAL ROLE am_app"))
         yield connection
     finally:
         trans.rollback()
         connection.close()
+
+
+@pytest.fixture
+def conn(owner_engine: sa.Engine):
+    """An am_app connection in an outer transaction that is rolled back.
+
+    Nothing this test writes is ever committed to the live schema; ``as_owner`` seeds as
+    the owner inside the same transaction.
+    """
+    yield from _app_transaction(owner_engine, rls=False)
+
+
+@pytest.fixture
+def rls_conn(owner_engine: sa.Engine):
+    """Like ``conn``, with row-level security enabled on every non-exempt table (ACCESS
+    EXCLUSIVE locks until rollback, so DB tests run serially)."""
+    yield from _app_transaction(owner_engine, rls=True)
+
+
+@pytest.fixture
+def conn_as_owner(request: pytest.FixtureRequest):
+    """Opt-in (``pytest.mark.usefixtures("conn_as_owner")``): tests on ``conn`` run as the owner.
+
+    For schema checks, where row-level security would mask CHECK, trigger and index
+    behaviour (grant tests switch to am_app themselves), and for code the owner DSN runs.
+    """
+    if "conn" in request.fixturenames:
+        request.getfixturevalue("conn").execute(sa.text("RESET ROLE"))  # the rollback ends it
+    yield
 
 
 @pytest.fixture
@@ -87,15 +127,16 @@ def api_key(conn: sa.Connection) -> str:
     mirroring production; the row vanishes on rollback.
     """
     plaintext, key_hash = generate_key()  # sk_am_ prefix by default
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'active')
-            """
-        ),
-        {"h": key_hash, "t": TENANT, "u": USER},
-    )
+    with _support.as_owner(conn):
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'active')
+                """
+            ),
+            {"h": key_hash, "t": TENANT, "u": USER},
+        )
     return plaintext
 
 
@@ -107,15 +148,16 @@ def personal_tenant() -> str:
 @pytest.fixture
 def revoked_key(conn: sa.Connection) -> str:
     plaintext, key_hash = generate_key()
-    conn.execute(
-        sa.text(
-            """
-            INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
-            VALUES (:h, :t, :u, 'revoked')
-            """
-        ),
-        {"h": key_hash, "t": TENANT, "u": USER},
-    )
+    with _support.as_owner(conn):
+        conn.execute(
+            sa.text(
+                """
+                INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status)
+                VALUES (:h, :t, :u, 'revoked')
+                """
+            ),
+            {"h": key_hash, "t": TENANT, "u": USER},
+        )
     return plaintext
 
 

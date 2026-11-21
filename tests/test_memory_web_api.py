@@ -13,10 +13,10 @@ from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import AuthError, Identity
-from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.server_auth import CALLER_IDENTITY
 from extensions.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
+from extensions.platform.error_handlers import add_error_handlers
 
 WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
 WEB = WORKBENCH_APP.parent
@@ -86,15 +86,19 @@ def test_missing_header_does_not_fall_back_to_operator_env(monkeypatch):
 
 
 def test_http_body_cannot_select_an_operator_key_or_alias():
-    c, server = client()
-    for body in [{"key_alias": "owner"}, {"api_key": "operator-key"}]:
-        r = c.post(
+    from extensions.memory.server import build_server
+
+    app = FastAPI()
+    add_error_handlers(app)
+    mount(app, lambda: build_server(repo=object()), Resolver())  # rejected before any tool runs
+    for arg, value in [("key_alias", "owner"), ("api_key", "operator-key")]:
+        r = TestClient(app).post(
             "/am/v1/tools/start_investigation",
-            json=body,
+            json={"title": "t", arg: value},
             headers={"Authorization": "Bearer caller-key"},
         )
-        assert r.status_code == 400
-    assert server.calls == []
+        assert r.status_code == 400 and value not in r.text
+        assert r.json()["error"]["details"] == {"field": arg, "reason": "unknown_argument"}
 
 
 def test_guard_maps_invalid_key_and_keeps_credentials_out_of_schema():
@@ -256,7 +260,7 @@ def test_http_transport_never_uses_env_key(monkeypatch, real_server_client):
                                    headers={"Authorization": "Bearer sk_am_other"}).status_code == 401
     real_server_client.get("/am/v1/tools", headers={"Authorization": "Bearer sk_am_operator"})  # builds the server
     (server,) = real_server_client.built
-    out = tool_result(asyncio.run(server.call_tool("recall_latest", {})))
+    out = tool_result(asyncio.run(server.call_tool("recall_memory", {})))
     assert out["error"]["code"] == "UNAUTHORIZED"
 
 
@@ -319,3 +323,14 @@ def test_old_browser_e2e_is_gone():
 def test_content_screens_ship():
     names = ("annotations.js", "memory.js", "keys.js")
     assert {f"screens/{n}" for n in names} <= WORKBENCH_ASSETS
+
+
+def test_datasets_screen_is_served():
+    c, _ = client()
+    assert "screens/datasets.js" in WORKBENCH_ASSETS
+    assert c.get("/workbench/screens/datasets.js").status_code == 200
+    subprocess.run(["node", "--check", str(WEB / "screens" / "datasets.js")], check=True)
+    src = (WEB / "screens" / "datasets.js").read_text()
+    assert "export async function openDatasetsDialog(" in src and "export function displayName(" in src
+    assert "openDatasetsDialog" in (WEB / "screens" / "workspaces.js").read_text()
+    assert "dataset_id" in (WEB / "screens" / "annotations.js").read_text()

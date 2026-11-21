@@ -1,6 +1,39 @@
 // Modified by agents-memory; see ragflow/UPSTREAM.md
 export default {
   translation: {
+    // agents-memory viewer annotation panel (P9-3)
+    amAnnotations: {
+      toggle: '批註',
+      annotate: '新增批註',
+      new: '新增批註',
+      quote: '引用文字',
+      comment: '評論',
+      visibility: '可見範圍',
+      private: '僅自己',
+      team: '團隊成員',
+      save: '儲存',
+      cancel: '取消',
+      delete: '刪除…',
+      deleteTitle: '刪除這條批註？',
+      deleteBody: '無法復原。',
+      deleteOthersBody:
+        '無法復原。你正在刪除團隊成員的批註，稽核日誌會記錄刪除者。',
+      empty: '尚無批註。',
+      loadFailed: '無法載入批註',
+      notFound: '檔案中已找不到這段文字',
+      page: '第 {{page}} 頁',
+      showInDocument: '在文件中顯示',
+      showingPage: '正在顯示第 {{page}} 頁',
+      onePageOnly: '每次只能選取同一頁上的文字。',
+      tooLong: '所選內容過長，最多可引用 8,000 個字元。',
+      saved: '批註已儲存',
+      deleted: '批註已刪除',
+      restored: '已恢復草稿',
+      notSaved: '未儲存：{{reason}} 已保留你輸入的內容。',
+      unavailable: '批註服務無法使用。',
+      you: '你',
+      teammate: '隊友',
+    },
     common: {
       delete: '刪除',
       deleteModalTitle: '確定刪除嗎?',

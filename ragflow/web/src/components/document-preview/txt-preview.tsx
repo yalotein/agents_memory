@@ -13,7 +13,9 @@
  *  See the License for the specific language governing permissions and
  *  limitations under the License.
  */
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 
+import { AmTextAnnotations } from '@/components/am-annotations/text-annotations';
 import message from '@/components/ui/message';
 import { Spin } from '@/components/ui/spin';
 import request from '@/utils/request';
@@ -94,7 +96,9 @@ export const TxtPreviewer = ({ className, url }: TxtPreviewerProps) => {
         </div>
       )}
 
+      <AmTextAnnotations url={url}>
       {!loading && <pre className="whitespace-pre-wrap p-2 ">{data}</pre>}
+      </AmTextAnnotations>
     </div>
   );
 };

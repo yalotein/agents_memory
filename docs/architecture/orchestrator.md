@@ -2,10 +2,11 @@
 
 > **Status:** 🟡 **front door real, agent implementation partial and not release-accepted.** The
 > auth/login seam, deterministic memory mode, and optional LangGraph recall/respond/persist mode
-> are implemented. The LangGraph mode retrieves tenant-bound corpus passages and can request
-> additional read-only `ragflow_retrieval` calls through RAGFlow MCP. Hermetic contracts cover
-> tool-call bounds, tenant dataset pinning, citation validation, and fail-closed behavior. Live
-> provider/MCP acceptance, durable checkpoints, and the full designed brain remain outstanding;
+> are implemented. The LangGraph mode retrieves workspace corpus passages and can request
+> additional read-only `ragflow_retrieval` calls; both go through `repo.search_corpus` on the
+> workspace index (rescue P10-7), not RAGFlow MCP. Hermetic contracts cover
+> tool-call bounds, server-fixed workspace retrieval, citation validation, and fail-closed behavior. Live
+> provider acceptance, durable checkpoints, and the full designed brain remain outstanding;
 > see [component status](component-status.md) and the [component status](component-status.md) and current [workspace route audit](ragflow-workspace-route-audit.md).
 
 The intended orchestrator is the **stateful brain** of the platform: it sits between Claude Code skills
@@ -28,7 +29,7 @@ langchain_agent/
 ├── checkpointer.py          create_checkpointer(use_postgres=bool)
 ├── cache_sync.py            CacheSyncService (Phase 3)
 ├── vector_cache.py / vector_cache_v2.py   Qdrant + in-memory dual-mode cache
-├── ragflow_mcp.py           RagflowMcpClient (MCP client)
+├── (MCP client)            RagflowMcpClient — not shipped; retrieval uses the workspace index
 ├── rls_memory.py            RLS-based history store (legacy; proposal name changed here)
 ├── config.py / models.py / api.py (FastAPI)
 ├── checkpoint_schema.sql    Postgres checkpoint DDL
@@ -39,7 +40,7 @@ Intended public API (`how_to_start.md` lines 235–262):
 ```python
 from enhanced_agent_runner import create_enhanced_agent
 from rls_memory import RlsMemory
-from ragflow_mcp import RagflowMcpClient
+from mcp_client import RagflowMcpClient  # design only; never shipped
 from config import Settings
 
 agent = create_enhanced_agent(
@@ -100,7 +101,7 @@ Router → Ingestion → Retrieval → Writer → Verifier
 > verifies identity; a client just talks to the backend. Identity is native (owner decision 7,
 > rescue P5-2): no external identity provider, no JWT plane.
 
-**Where:** `extensions/custom_services/langchain_agent/`
+**Where:** `extensions/platform/`
 - `auth/live_principal.py` — the one bearer resolver for every route. `Bearer sk_am_…` → the
   hashed `api_keys` lookup plus a live membership check for team keys (a removed member gets
   404 at once); `Bearer ams_…` → a native session (migration 0014) checked in Postgres on every
@@ -136,7 +137,7 @@ now goes through `require_principal`, which dispatches on credential shape: **`B
 `tenant == user == key identity`; **`Bearer ams_…` → a native session**; any other Bearer is 401.
 `/provision-key` and the `/keys` family accept keys and sessions (a key holder manages siblings of
 its own `(tenant, user)` namespace — no trust boundary crossed), which keeps key management
-usable in Postgres-only deployments; `am keys mint --local --identity <name>` (DSN-direct) is
+usable in Postgres-only deployments; `am --profile local --as <name> keys create` (DSN-direct) is
 the bootstrap that needs no server at all. **One error envelope (rescue P4-2):** every route,
 the Web gateway and the MCP tools answer
 `{"error": {code, message, message_zh, request_id, details}}`, with the code, HTTP status, CLI
@@ -158,7 +159,7 @@ LangGraph runner (still design-stage, see the rest of this doc) later replaces t
 composition behind the same recall/persist contract; the seam already gives it
 `claims`/`tenant_id`/`principal`. Verified end-to-end by `tests/test_orchestrator_slice_e2e.py`.
 
-**Run it:** `python -m extensions.custom_services.langchain_agent` serves on `:8009` (uvicorn;
+**Run it:** `python -m extensions.platform` serves on `:8009` (uvicorn;
 `AGENT_PORT` overrides). Config from env: **`AGENTS_MEMORY_DSN` is the only required variable** —
 it backs the `sk_am_` key plane, the M6 recall/persist step, and the key-management routes.
 Emailed links need the mail settings (`MAIL_BACKEND`). Target Postgres: **18.x** (verified on 18.4).
@@ -184,7 +185,8 @@ Ports: [`repository-layout.md`](repository-layout.md).
 - **Memory:** `PostgresSaver` (checkpoints), `PostgresStore` (long-term), and a custom
   `interaction_events` audit table — all in Postgres.
   Full model in [`memory-and-persistence.md`](memory-and-persistence.md).
-- **Capability:** loads RAGFlow tools via `load_mcp_tools` against `RAGFLOW_MCP_URL` (:9382).
+- **Capability (design):** loads RAGFlow tools via `load_mcp_tools` against RAGFlow MCP (:9382).
+  The shipped agent instead retrieves through `repo.search_corpus` with the workspace token.
 - **LLM:** OpenRouter (`anthropic/claude-sonnet-4-5`).
 - **Skill contract:** accepts `{tenant_id,user_id,thread_id,task_type,inputs,ragflow.dataset_scope,
   output_policy}` and returns `{status,thread_id,answer_markdown,citations[],artifacts[]}`.

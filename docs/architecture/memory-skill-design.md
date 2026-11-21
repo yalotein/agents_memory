@@ -24,16 +24,14 @@ Subcommands and flags are not hand-written. `build_parser()` reads
 an MCP name (the tool name with dashes), one `--flag` per argument from `arg_specs()` (types,
 enums and `required` from the live MCP input schema). The `SKILL.md` verbs block is the output of
 `render_verb_table()`. `test_memory_skill.py` pins all three to the registry, so a renamed tool or
-argument fails the Skill tests instead of drifting. Old Skill verbs (`start`, `recall`,
-`recall-memories`, `ruled-out`, `corpus-*`, `annotation-*`, `prompts-*`, and others) map to the
-registry verbs through `SKILL_ALIASES` for 0.2.x and print a deprecation line on stderr.
+argument fails the Skill tests instead of drifting. The 0.1 Skill verbs were removed in 0.3.0
+and exit 2 as unknown verbs.
 
 ## Credentials never ride in tool arguments
 
 The key reaches the server only through the subprocess environment (`AGENTS_MEMORY_API_KEY`).
-The hidden `--api-key` flag still works for 0.2.x and only moves the key into that environment.
-The hidden `--dataset-id` flag is dropped with a warning: the server binds the dataset to the
-selected workspace.
+There is no `--api-key` flag (removed in 0.3.0). `--dataset-id` exists only on the six document
+and annotation verbs whose tool schema declares `dataset_id`; elsewhere it is a usage error.
 
 ## Workspace selection is a checked parameter
 

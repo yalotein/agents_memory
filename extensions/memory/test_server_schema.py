@@ -8,6 +8,7 @@ import re
 import uuid
 
 import pytest
+from mcp.server.fastmcp.exceptions import ToolError
 
 from extensions.auth.apikey import Identity
 from extensions.memory._server_test_support import (
@@ -17,9 +18,9 @@ from extensions.memory._server_test_support import (
     _seed_team,
     requires_db,
 )
-from extensions.memory.server import SCOPE_SENTENCE, build_server
+from extensions.memory.server import DATASET_TOOLS, SCOPE_SENTENCE, build_server
 from extensions.memory.server_auth import acting_as
-from extensions.memory.verbs import tool_result
+from extensions.memory.verbs import TOOL_ORDER, tool_result
 
 UNSCOPED = {"list_workspaces"}
 
@@ -40,9 +41,11 @@ def _no_operator_credentials(monkeypatch):
         monkeypatch.delenv(var, raising=False)
 
 
-def test_no_credential_args_in_schema():
-    assert [n for n, t in _schemas().items()
-            if {"api_key", "key_alias", "dataset_id", "tenant"} & t.inputSchema["properties"].keys()] == []
+def test_dataset_id_only_on_dataset_tools():
+    s = _schemas()
+    assert {n for n, t in s.items() if "dataset_id" in t.inputSchema["properties"]} == DATASET_TOOLS
+    assert [n for n, t in s.items() if {"api_key", "key_alias", "tenant"} & t.inputSchema["properties"].keys()] == []
+    assert len(s) == 26
 
 
 def test_enums():
@@ -68,15 +71,14 @@ def test_descriptions_are_short_plain_and_scoped():
 
 
 def test_missing_credential_hint_names_env():
-    out = tool_result(asyncio.run(build_server(repo=object()).call_tool("recall_latest", {"api_key": "sk_am_old"})))
+    out = tool_result(asyncio.run(build_server(repo=object()).call_tool("recall_memory", {})))
     assert out["error"]["code"] == "UNAUTHORIZED"
     assert "AGENTS_MEMORY_API_KEY" in out["error"]["details"]["hint"]
-    assert out["error"]["details"]["ignored_arguments"] == ["api_key"]
 
 
 def test_alias_without_keyring_is_validation_error(monkeypatch):
     monkeypatch.setenv("AGENTS_MEMORY_KEY_ALIAS", "alice")
-    out = tool_result(asyncio.run(build_server(repo=object()).call_tool("recall_latest", {})))
+    out = tool_result(asyncio.run(build_server(repo=object()).call_tool("recall_memory", {})))
     assert out["error"]["code"] == "VALIDATION_ERROR"
 
 
@@ -104,23 +106,22 @@ def pinned_identity(team_id):
 
 
 @requires_db
-def test_stray_credential_ignored_with_warning_and_workspace_echoed(server, personal_identity):
+def test_workspace_echoed(server, personal_identity):
     with acting_as(personal_identity):
-        out = tool_result(asyncio.run(server.call_tool("remember", {"text": "n", "api_key": "sk_am_bogus"})))
-    assert out["workspace_id"] == personal_identity.user
-    assert out["warnings"][0]["code"] == "IGNORED_ARGUMENT" and out["warnings"][0]["details"] == {"argument": "api_key"}
+        out = tool_result(asyncio.run(server.call_tool("remember", {"text": "n"})))
+    assert out["workspace_id"] == personal_identity.user and "warnings" not in out
 
 
 @requires_db
 def test_personal_alias_and_pinned_key(server, personal_identity, pinned_identity, team_id):
     with acting_as(personal_identity):
-        out = tool_result(asyncio.run(server.call_tool("recall_latest", {"workspace_id": "personal"})))
+        out = tool_result(asyncio.run(server.call_tool("recall_memory", {"workspace_id": "personal"})))
     assert out["workspace_id"] == personal_identity.user
     with acting_as(personal_identity):
-        out = tool_result(asyncio.run(server.call_tool("recall_latest", {"workspace_id": team_id})))
+        out = tool_result(asyncio.run(server.call_tool("recall_memory", {"workspace_id": team_id})))
     assert out["workspace_id"] == team_id
     with acting_as(pinned_identity):
-        out = tool_result(asyncio.run(server.call_tool("recall_latest", {"workspace_id": "personal"})))
+        out = tool_result(asyncio.run(server.call_tool("recall_memory", {"workspace_id": "personal"})))
     assert out["error"]["code"] == "PINNED_KEY_NOT_ALLOWED"
 
 
@@ -145,5 +146,45 @@ def personal_server_without_index():
 
 def test_degraded_is_success_with_warning(personal_server_without_index):
     out = personal_server_without_index("search_documents", {"query": "q"})
-    assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNCONFIGURED" and out["degraded"] is True
-    assert out["workspace_id"] == USER
+    assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNCONFIGURED"
+    assert out["workspace_id"] == USER and "degraded" not in out and "reason" not in out
+
+
+# 0.3.0 (P13-1): one unknown-argument rule replaces the ignored and renamed arguments; the
+# retired tool names are unknown. Rejection happens before identity, so no store is needed.
+def _call(name, args):
+    return tool_result(asyncio.run(build_server(repo=object()).call_tool(name, args)))
+
+
+@pytest.mark.parametrize("arg", ["api_key", "key_alias"])
+def test_credential_argument_rejected(arg):
+    err = _call("list_workspaces", {arg: "sk_am_x"})["error"]
+    assert err["code"] == "VALIDATION_ERROR" and err["details"] == {"field": arg, "reason": "unknown_argument"}
+
+
+@pytest.mark.parametrize("name", sorted(set(TOOL_ORDER) - DATASET_TOOLS))
+def test_dataset_id_rejected_outside_the_six_tools(name):
+    assert _call(name, {"dataset_id": "ds_x"})["error"]["details"]["field"] == "dataset_id"
+
+
+@pytest.mark.parametrize("name,args,field", [
+    ("forget", {"memory_id": "m1", "namespace": "default"}, "namespace"),
+    ("forget", {"memory_id": "m1", "thread_id": "t1"}, "thread_id"),
+    ("list_investigations", {"namespace": "investigation"}, "namespace"),
+    ("record_claim_provenance", {"investigation_id": "i1", "claim": "c", "source": "s"}, "source"),
+    ("search_memory", {"query": "q", "threshold": 0.1}, "threshold"),
+])
+def test_old_argument_names_rejected(name, args, field):
+    err = _call(name, args)["error"]
+    assert err["code"] == "VALIDATION_ERROR" and err["details"]["field"] == field
+
+
+@pytest.mark.parametrize("old", ["what_have_we_ruled_out", "provenance_for", "recall", "recall_latest",
+                                 "list_my_memory", "corpus_upload", "corpus_parse", "corpus_documents",
+                                 "search_corpus", "list_accessible_workspaces", "list_my_teams",
+                                 "index_projection_stats"])
+def test_retired_tool_names_unknown(old):
+    server = build_server(repo=object())
+    with pytest.raises(ToolError, match="Unknown tool"):
+        asyncio.run(server.call_tool(old, {}))
+    assert [t.name for t in asyncio.run(server.list_tools())] == list(TOOL_ORDER)

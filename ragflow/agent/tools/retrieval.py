@@ -13,6 +13,7 @@
 #  See the License for the specific language governing permissions and
 #  limitations under the License.
 #
+# Modified by agents-memory; see ragflow/UPSTREAM.md
 import asyncio
 from functools import partial
 import json
@@ -128,9 +129,11 @@ class Retrieval(ToolBase, ABC):
 
         filtered_kb_ids: list[str] = list(set([kb_id for kb_id in kb_ids if kb_id]))
 
-        kbs = KnowledgebaseService.get_by_ids(filtered_kb_ids)
+        # agents-memory: drop datasets the canvas tenant cannot access (cross-tenant ids).
+        kbs = [kb for kb in KnowledgebaseService.get_by_ids(filtered_kb_ids) if KnowledgebaseService.accessible(kb.id, self._canvas._tenant_id)]
         if not kbs:
             raise Exception("No dataset is selected.")
+        kb_ids = filtered_kb_ids = [kb.id for kb in kbs]
 
         embd_nms = list(set([kb.embd_id for kb in kbs]))
         assert len(embd_nms) == 1, "Knowledge bases use different embedding models."
@@ -255,9 +258,11 @@ class Retrieval(ToolBase, ABC):
     async def _retrieve_memory(self, query_text: str):
         memory_ids: list[str] = [memory_id for memory_id in self._param.memory_ids]
         user_id: str = self._param.user_id if hasattr(self._param, "user_id") else None
-        memory_list = MemoryService.get_by_ids(memory_ids)
+        # agents-memory: only the canvas tenant's own memories.
+        memory_list = [m for m in MemoryService.get_by_ids(memory_ids) if m.tenant_id == self._canvas._tenant_id]
         if not memory_list:
             raise Exception("No memory is selected.")
+        memory_ids = [m.id for m in memory_list]
 
         embd_names = list({memory.embd_id for memory in memory_list})
         assert len(embd_names) == 1, "Memory use different embedding models."

@@ -81,3 +81,24 @@ def test_ragflow_choice_survives_a_workbench_reload():
                                                      {"cookie": "", "lng": "ja", "navigatorLanguage": "en-US"}]) == ["zh", "en"]
     src = (WEB / "app.js").read_text() + (WEB / "i18n.js").read_text()
     assert "method: 'PUT'" in src and "method: 'POST'" not in src and "addEventListener('storage'" in src
+
+
+def test_shared_ragflow_note_in_both_locales():
+    for lang in ("en", "zh"):
+        assert _d(lang)["team.sharedRagflowNote"]
+    assert "team.sharedRagflowNote" in (WEB / "screens" / "team.js").read_text()
+
+
+def test_guide_no_longer_says_hidden():
+    g = (WEB / "guide.html").read_text()
+    assert "are hidden" not in g and "已隐藏" not in g
+
+
+def test_dataset_keys_in_both_locales():
+    from extensions.memory.error_catalog import DEFAULT_DATASET_NAME
+
+    for k in ["datasets.title", "datasets.button", "datasets.count", "datasets.default", "datasets.create",
+              "datasets.name", "datasets.rename", "datasets.delete", "datasets.deleteTitle", "datasets.deleteBody",
+              "datasets.deleteType", "annotations.dataset", "annotations.allDatasets"]:
+        assert k in _d("en") and k in _d("zh"), k
+    assert (_d("en")["datasets.default"], _d("zh")["datasets.default"]) == (DEFAULT_DATASET_NAME["en"], DEFAULT_DATASET_NAME["zh"])

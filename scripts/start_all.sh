@@ -23,7 +23,7 @@ if [ -z "$REPO_ROOT" ]; then
     REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fi
 RAGFLOW_DIR="${RAGFLOW_DIR:-$REPO_ROOT/ragflow}"
-AGENT_DIR="${AGENT_DIR:-$REPO_ROOT/extensions/custom_services/langchain_agent}"
+AGENT_DIR="${AGENT_DIR:-$REPO_ROOT/extensions/platform}"
 
 # Load local secrets/config if present. Individual defaults below still make the
 # script runnable in a minimal checkout, but sourced values take precedence.
@@ -127,7 +127,7 @@ if curl -s "$AGENT_HEALTH_URL" 2>/dev/null | grep -q '"status": *"ok"'; then
 else
     echo -e "${GREEN}Starting LangChain Agent...${NC}"
     # Start the agent in the background (canonical module path)
-    nohup python -m extensions.custom_services.langchain_agent > /tmp/agent.log 2>&1 &
+    nohup python -m extensions.platform > /tmp/agent.log 2>&1 &
     AGENT_PID=$!
     echo "Agent PID: $AGENT_PID"
     echo "$AGENT_PID" > "$AGENT_PID_FILE"

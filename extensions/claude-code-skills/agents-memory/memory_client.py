@@ -41,29 +41,6 @@ from extensions.memory.verbs import VERBS, ArgSpec, arg_specs
 API_KEY_ENV = "AGENTS_MEMORY_API_KEY"
 WORKSPACE_ENV = "AGENTS_MEMORY_WORKSPACE_ID"
 
-# Old Skill verb -> registry Skill verb; accepted for 0.2.x with a stderr notice.
-SKILL_ALIASES: dict[str, str] = {
-    "start": "start-investigation",
-    "record-provenance": "record-claim-provenance",
-    "recall": "recall-investigation",
-    "recall-memories": "recall-memory",
-    "ruled-out": "list-ruled-out",
-    "provenance": "get-provenance",
-    "list": "list-investigations",
-    "workspaces": "list-workspaces",
-    "corpus-upload": "upload-document",
-    "corpus-parse": "parse-document",
-    "corpus-documents": "list-documents",
-    "search-corpus": "search-documents",
-    "annotation-create": "create-annotation",
-    "annotation-list": "list-annotations",
-    "annotation-delete": "delete-annotation",
-    "prompts-list": "list-prompt-templates",
-    "prompts-create": "create-prompt-template",
-    "prompts-update": "update-prompt-template",
-    "prompts-delete": "delete-prompt-template",
-}
-
 _SKILL_VERBS = {v.skill: v for v in VERBS if v.mcp}
 
 
@@ -177,12 +154,10 @@ class MemorySession:
 
 
 def call_tool(
-    tool: str, args: dict[str, Any], *, api_key: str | None, timeout: float = 60.0
+    tool: str, args: dict[str, Any], *, timeout: float = 60.0
 ) -> dict[str, Any]:
-    """One fresh server session, one tool call. The key goes only into the subprocess env."""
+    """One fresh server session, one tool call. The key reaches the server only through its env."""
     env = dict(os.environ)
-    if api_key:
-        env[API_KEY_ENV] = api_key
 
     async def _run() -> dict[str, Any]:
         # Re-raise a ToolError only after the session exits cleanly: raising it
@@ -246,9 +221,6 @@ def build_parser() -> argparse.ArgumentParser:
             _add_arg(p, spec)
         if verb.destructive:
             p.add_argument("--yes", action="store_true", help="confirm this destructive action")
-        # Hidden for 0.2.x compatibility: the key moves into the server env; the dataset is dropped.
-        p.add_argument("--api-key", help=argparse.SUPPRESS)
-        p.add_argument("--dataset-id", help=argparse.SUPPRESS)
     return parser
 
 
@@ -274,15 +246,10 @@ def _fail(payload: dict[str, Any]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in SKILL_ALIASES:
-        old, argv[0] = argv[0], SKILL_ALIASES[argv[0]]
-        print(f"memory_client: '{old}' is deprecated; use '{argv[0]}'", file=sys.stderr)
     ns = build_parser().parse_args(argv)
     verb = _SKILL_VERBS[ns.verb]
     if verb.destructive and not ns.yes:
         return _fail(error_body("CONFIRMATION_REQUIRED", details={"verb": ns.verb})["error"])
-    if ns.dataset_id is not None:
-        print("memory_client: --dataset-id is ignored; the workspace selects the dataset", file=sys.stderr)
     specs = arg_specs(verb.mcp)
     args = {s.name: getattr(ns, s.name) for s in specs if getattr(ns, s.name) is not None}
     if any(s.name == "workspace_id" for s in specs) and "workspace_id" not in args:
@@ -291,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print("workspace: personal (default)", file=sys.stderr)
     try:
-        result = call_tool(verb.mcp, args, api_key=ns.api_key)
+        result = call_tool(verb.mcp, args)
     except ToolError as exc:
         return _fail(exc.payload)
     print(json.dumps(result, ensure_ascii=False, indent=2))

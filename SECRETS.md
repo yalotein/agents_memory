@@ -73,7 +73,9 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 
 **Auto-generated** (strong randoms, never echoed):
 
-- A2A: `A2A_ALPHA_KEY`, `A2A_BETA_KEY`, `A2A_GAMMA_KEY`, `A2A_API_KEY` (all `sk_a2a_<hex>`).
+- A2A: `A2A_ALPHA_KEY`, `A2A_BETA_KEY`, `A2A_GAMMA_KEY`, `A2A_WEB_KEY`, `A2A_API_KEY` (all `sk_a2a_<hex>`).
+- Acceptance suite and RAGFlow tenants: `AM_RAGFLOW_SERVICE_PASSWORD`, `AM_RAGFLOW_TOKEN_KEYS`,
+  `AM_RAGFLOW_TENANT_SALT`; the A2A fleet Postgres password `A2A_FLEET_PG_PASSWORD`.
 - RAGFlow stores: `RAGFLOW_SECRET_KEY`, `MYSQL_PASSWORD`, `MINIO_PASSWORD`, `ELASTIC_PASSWORD`,
   `OPENSEARCH_PASSWORD`, `REDIS_PASSWORD`.
 
@@ -90,7 +92,8 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 - `RUSTFS_ACCESS_KEY` and `RUSTFS_SECRET_KEY` — the RustFS S3 keys. The access key must be alphanumeric.
 - MinerU is retired (2026-10-04): no `MINERU_*` variables are read. Docmind is the
   layout parser; see `DOCMIND_ACCESS_KEY_ID` / `DOCMIND_ACCESS_KEY_SECRET`.
-- `OPENAI_API_KEY` — OpenAI key (any OpenAI-backed features). Optional: when unset or a placeholder, `scripts/secrets.sh` derives it from `RAGFLOW_LLM_API_KEY` (a real key always wins; rotate together).
+- `OPENAI_API_KEY` — OpenAI key (any OpenAI-backed features). Optional: when unset or a placeholder, `scripts/secrets.sh` derives it from `RAGFLOW_LLM_API_KEY` (a real key always wins; rotate together). A derived key also sets `OPENAI_BASE_URL` to `RAGFLOW_LLM_BASE_URL`, because the key and its base URL must belong to the same provider.
+- `AM_ACCEPT_LLM_MODEL` / `RAGFLOW_BASE_URL` — non-secret acceptance-suite knobs. When unset, `scripts/secrets.sh` (and the acceptance runner, which reads `secrets.env` itself) defaults them to `OPENROUTER_CHAT_MODEL` and `http://127.0.0.1:9380`.
 - `MODERATOR_LLM_PROVIDER` / `MODERATOR_LLM_MODEL` / `MODERATOR_LLM_API_KEY` — the agents_debate flow-control model. Non-secret knobs; sourcing `scripts/secrets.sh` defaults them to openrouter / `OPENROUTER_CHAT_MODEL` / `RAGFLOW_LLM_API_KEY`. Leave the provider empty for heuristic termination.
 
 **Memory store (you must supply — added 2026-09-04):**
@@ -108,7 +111,8 @@ Operators create accounts with `am admin users create` ([`docs/usage/accounts.md
 `scripts/chat_with_agent.py` reads `AGENTS_MEMORY_API_KEY`.
 
 `gen_secrets.sh` re-runs safely: it only overwrites a var that is still a placeholder, so values you
-filled by hand are preserved. It backs up an existing `secrets.env` to `secrets.env.bak` first.
+filled by hand are preserved. A generated var missing from an older `secrets.env` is appended with a
+fresh value; no other line changes. It backs up an existing `secrets.env` to `secrets.env.bak` first.
 
 ## Git hygiene
 

@@ -15,9 +15,9 @@ This wires the two halves built in T1 and T2/T3 together:
   Credentials never travel as tool arguments (P4-3): an authenticating
   transport sets ``CALLER_IDENTITY``; a stdio server presents
   ``AGENTS_MEMORY_API_KEY`` or the key-ring entry named by
-  ``AGENTS_MEMORY_KEY_ALIAS``, all inside ``_guard``. Stray ``api_key``,
-  ``key_alias`` and ``dataset_id`` arguments are stripped with an
-  ``IGNORED_ARGUMENT`` warning.
+  ``AGENTS_MEMORY_KEY_ALIAS``, all inside ``_guard``. Any argument outside a
+  tool's schema (``api_key``, ``key_alias``, ``dataset_id`` outside
+  ``DATASET_TOOLS``) is rejected with ``VALIDATION_ERROR`` before the tool runs.
 * **Store (T2/T3).** Each tool delegates to :class:`~extensions.memory.repo.MemoryRepo`,
   scoped by ``Scope(identity.tenant, identity.user, investigation_id)``. By
   default the key supplies the tenant; a personal key may select a joined team
@@ -26,18 +26,14 @@ This wires the two halves built in T1 and T2/T3 together:
 
 Tool ordering is deliberate and load-bearing: the **memory verbs come first** —
 ``start_investigation``, ``record_finding``, ``record_ruled_out``,
-``record_claim_provenance``, ``recall_investigation``, ``what_have_we_ruled_out``,
-``provenance_for``, ``redact_quote``, ``list_investigations`` — then the
-agent's-own-index retrieval verb ``search_memory``, then the corpus
-file-ingest verbs (``corpus_upload``, ``corpus_parse``, ``corpus_documents`` —
-the option-(b) thin layer over RAGFlow's ``/api/v1/datasets/{id}/documents``),
-and exactly one ``search_corpus``
-(a thin proxy to RAGFlow retrieval that degrades honestly when unconfigured,
-never fabricates) registered *last among the retrieval verbs*. The
-team-discovery verb ``list_my_teams`` and the operator's read-only
-annotation operations, ``list_my_teams``, ``list_accessible_workspaces``, and
-``index_projection_stats`` (index backpressure counters) follow the retrieval
-verbs (additive tools). The
+``record_claim_provenance``, ``recall_investigation``, ``list_ruled_out``,
+``get_provenance``, ``redact_quote``, ``list_investigations`` — then the
+agent's-own-index retrieval verb ``search_memory``, then the document verbs
+(``upload_document``, ``parse_document``, ``list_documents`` and exactly one
+``search_documents``, a thin proxy to RAGFlow retrieval that degrades honestly
+with a warning when unconfigured, never fabricates). The annotation,
+workspace and prompt-template tools follow (additive tools); see
+:data:`~extensions.memory.verbs.TOOL_ORDER`. The
 headline of this product is memory,
 not retrieval; the registration order is what an MCP client sees in
 ``tools/list``, so retrieval must never sit above the memory verbs.
@@ -72,39 +68,29 @@ from . import (
 )
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .envelope import auth_envelope as _auth_envelope  # noqa: F401  (test_envelope.py pins it)
-from .error_catalog import warning
+from .error_catalog import error_body
 from .errors import MemoryStoreUnavailable
 from .keyring import Keyring
 from .ragflow_index import RagflowIndex
 from .repo import MemoryRepo
 from .server_auth import (
     API_KEY_ENV,
-    NOTICES,
     SCOPE_SENTENCE,
     KeyResolver,
     KeyResolverProtocol,
     ToolDeps,
     _guard,  # noqa: F401  (re-export: tests/test_a2a_boundary.py)
     _ns_scope,  # noqa: F401  (re-export: test_server.py)
-    register_alias,  # noqa: F401  (re-export: lives in server_auth so tool families can import it)
 )
-from .verbs import ALIASES, TOOL_ORDER, VERBS  # TOOL_ORDER: the canonical registration order
+from .verbs import TOOL_ORDER, VERBS  # TOOL_ORDER: the canonical registration order
 
 SCHEMA = "agents_memory"
 
 logger = logging.getLogger(__name__)
 
-# Arguments no tool accepts any more; stripped with a warning ("*" = every tool, unioned).
-IGNORED_ARGS: dict[str, frozenset[str]] = {
-    "*": frozenset({"api_key", "key_alias", "dataset_id"}),
-    "forget": frozenset({"namespace", "thread_id"}),
-    "list_investigations": frozenset({"namespace"}),
-}
-# Renamed arguments: the old name still works for one release, with a DEPRECATED_NAME warning.
-ARG_RENAMES: dict[tuple[str, str], str] = {
-    ("record_claim_provenance", "source"): "source_ref",
-    ("search_memory", "threshold"): "min_score",
-}
+# The tools whose dataset_id selects a visible dataset; every other tool rejects it (ARCH-09).
+DATASET_TOOLS = frozenset({"upload_document", "parse_document", "list_documents", "search_documents",
+                           "create_annotation", "list_annotations"})
 
 _NAMES = {v.id: v.mcp for v in VERBS if v.mcp}  # verb id -> current MCP name (P4-4 renames flow in)
 INSTRUCTIONS = (
@@ -137,32 +123,17 @@ def _am_fastmcp_class():
     from mcp.server.fastmcp import FastMCP
 
     class AmFastMCP(FastMCP):
-        """FastMCP with hidden aliases, renamed arguments and stray-argument warnings."""
+        """FastMCP that rejects any argument outside the tool's schema (FastMCP drops extra keys)."""
 
         resolver: KeyResolverProtocol
 
-        async def list_tools(self):
-            return [t for t in await super().list_tools() if t.name not in ALIASES]
-
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
             arguments = dict(arguments or {})
-            ignored = IGNORED_ARGS["*"] | IGNORED_ARGS.get(name, frozenset())
-            stray = sorted(k for k in arguments if k in ignored)
-            for k in stray:
-                del arguments[k]
-            notices = [warning("IGNORED_ARGUMENT", {"argument": k}) for k in stray]
-            for (tool, old), new in ARG_RENAMES.items():
-                if tool == name and old in arguments:
-                    value = arguments.pop(old)
-                    arguments.setdefault(new, value)  # the new name wins when both are sent
-                    notices.append(warning("DEPRECATED_NAME", {"argument": old, "use": new}))
-            if name in ALIASES:
-                notices.append(warning("DEPRECATED_NAME", {"use": ALIASES[name]}))
-            token = NOTICES.set(notices)
-            try:
-                return await super().call_tool(name, arguments)
-            finally:
-                NOTICES.reset(token)
+            tool = self._tool_manager.get_tool(name)  # None: FastMCP raises ToolError("Unknown tool")
+            unknown = sorted(set(arguments) - set(tool.parameters.get("properties", {}))) if tool else []
+            if unknown:
+                return error_body("VALIDATION_ERROR", details={"field": unknown[0], "reason": "unknown_argument"})
+            return await super().call_tool(name, arguments)
 
     return AmFastMCP
 
@@ -273,6 +244,7 @@ def main() -> None:
 
 __all__ = [
     "API_KEY_ENV",
+    "DATASET_TOOLS",
     "INSTRUCTIONS",
     "SCOPE_SENTENCE",
     "TOOL_ORDER",

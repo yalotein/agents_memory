@@ -3,7 +3,7 @@
 Resend is one of the two mail backends (`MAIL_BACKEND=resend`; the other is `smtp`). It sends
 team invites, password-reset links and magic sign-in links. With `MAIL_BACKEND=none` no email
 is sent, and the operator prints a one-time link instead:
-`am accounts link <email> --purpose reset --local`. Adapter: `extensions/memory/mail.py`;
+`am accounts link <email> --purpose reset`. Adapter: `extensions/memory/mail.py`;
 links and rate limits: `extensions/memory/auth_links.py`.
 
 ## What goes in `secrets.env`

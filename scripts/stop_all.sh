@@ -29,7 +29,7 @@ for arg in "$@"; do
     esac
 done
 
-AGENT_CMDLINE="python -m extensions.custom_services.langchain_agent"
+AGENT_CMDLINE="python -m extensions.platform"
 
 stop_pidfile_agent() {
     [ -f "$AGENT_PID_FILE" ] || return 1

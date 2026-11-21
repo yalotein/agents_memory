@@ -56,6 +56,9 @@ requires_migrate_db = pytest.mark.skipif(
     reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)",
 )
 
+# Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
+pytestmark = pytest.mark.usefixtures("conn_as_owner")
+
 MIGRATION_0006 = (
     Path(__file__).resolve().parent / "migrations" / "0006_membership_events.sql"
 )
@@ -67,33 +70,6 @@ def _team_id() -> str:
 
 def _sub() -> str:
     return f"u_{uuid.uuid4().hex}"
-
-
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    """A connection wrapped in an outer transaction that is rolled back.
-
-    Nothing this test writes is ever committed to the live schema.
-    """
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
 
 
 def _seed_team(conn: sa.Connection, *, team_id: str, creator: str) -> None:
@@ -231,8 +207,25 @@ def test_out_of_band_delete_writes_revoke_with_null_actor(
     assert rows[0].old_role == "owner"
 
 
-@requires_db
-def test_update_of_non_role_column_writes_no_event(conn: sa.Connection) -> None:
+@pytest.fixture
+def owner_conn():
+    """Owner (am_migrate) connection in a rolled-back transaction: since 0018, am_app may
+    update only memberships.role, so the created_by update runs as owner."""
+    assert _MIGRATE_URL is not None
+    eng = sa.create_engine(_MIGRATE_URL, future=True, connect_args={"connect_timeout": 5})
+    connection = eng.connect()
+    trans = connection.begin()
+    try:
+        yield connection
+    finally:
+        trans.rollback()
+        connection.close()
+        eng.dispose()
+
+
+@requires_migrate_db
+def test_update_of_non_role_column_writes_no_event(owner_conn: sa.Connection) -> None:
+    conn = owner_conn
     # The trigger is UPDATE OF role only. created_by is mutable per the schema
     # (immutability is a teams.py convention, not a constraint), so this proves
     # the column granularity holds.
@@ -267,7 +260,7 @@ def test_update_of_non_role_column_writes_no_event(conn: sa.Connection) -> None:
 
 
 @requires_db
-def test_defined_but_empty_guc_placeholder_falls_back(engine: sa.Engine) -> None:
+def test_defined_but_empty_guc_placeholder_falls_back(owner_engine: sa.Engine) -> None:
     """Regression: a stamped, ended transaction leaves the custom GUC
     placeholder defined-but-empty on the session, so a later transaction on
     the same (pooled) session reads ``''`` — not NULL — from
@@ -281,7 +274,7 @@ def test_defined_but_empty_guc_placeholder_falls_back(engine: sa.Engine) -> None
     tenant's rows afterwards — zero residue, like the CLI commit tests.
     """
     team_id, creator, member, member2 = _team_id(), _sub(), _sub(), _sub()
-    conn = engine.connect()
+    conn = owner_engine.connect()  # committed rows: written and removed as the owner
     try:
         # (a) A stamped mutation whose transaction COMMITS — exactly the
         # app-pool lifecycle (a verb tx commits; later maintenance reuses the
@@ -330,7 +323,7 @@ def test_defined_but_empty_guc_placeholder_falls_back(engine: sa.Engine) -> None
         try:
             conn.close()
         finally:
-            _delete_team_rows(engine, team_id)
+            _delete_team_rows(owner_engine, team_id)
 
 
 def _delete_team_rows(engine: sa.Engine, tenant: str) -> None:

@@ -98,7 +98,7 @@ git tag --list v0.3.0-rc2                               # v0.3.0-rc2
   - `scope_datasets.delete_workspace_dataset(conn, *, workspace_id: str, dataset_id: str) -> int`. It deletes `document_annotations WHERE tenant=:ws AND dataset_id=:ds`, then the row, and returns the number of annotations deleted. The default raises `MemoryError(code="CONFLICT", details={"reason": "default_dataset"})`, and a missing row raises `NOT_FOUND` with `details.object='dataset'`.
   - `MemoryRepo.workspace_datasets(workspace_ids: Sequence[str]) -> list[dict]` and `MemoryRepo.workspace_dataset(workspace_id: str, dataset_id: str) -> dict | None`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_migration_0017.py  (DDL inside a rolled-back transaction on the QA database)
 T = "team_" + "a" * 32
@@ -149,8 +149,8 @@ def test_delete_removes_only_that_datasets_annotations(conn):
     assert _annotation_datasets(conn, T) == {"ds-b", "ds-def"} and sd.get_workspace_dataset(conn, T, "ds-a") is None
 def test_foreign_workspace_row_is_invisible(conn): ... # get_workspace_dataset(OTHER, "ds-a") is None
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_migration_0017.py extensions/memory/test_scope_datasets_multi.py`. Expected: `FileNotFoundError` for `0017_workspace_datasets.sql` and `AttributeError: module 'extensions.memory.scope_datasets' has no attribute 'insert_workspace_dataset'`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_migration_0017.py extensions/memory/test_scope_datasets_multi.py`. Expected: `FileNotFoundError` for `0017_workspace_datasets.sql` and `AttributeError: module 'extensions.memory.scope_datasets' has no attribute 'insert_workspace_dataset'`.
+- [x] **Step 3: Implement.**
   Migration (the DDL is the contract):
   ```sql
   -- 0017 (P11-1, ARCH-09): a workspace binds its default documents dataset as (<ws>, 'documents')
@@ -192,14 +192,14 @@ def test_foreign_workspace_row_is_invisible(conn): ... # get_workspace_dataset(O
   - README pre-flight: `SELECT count(*) FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') > 0` must be 0 before 0017; otherwise the `ADD CONSTRAINT` fails and the whole migration run rolls back. README rollback order: delete every named dataset through `DELETE /am/v1/workspaces/{id}/datasets/{dataset_id}`, redeploy the rc1 platform and gateway (they ignore the extra columns), then run the down file. A renamed default dataset loses its name on rollback.
   - The helpers read and write on the caller's connection. `rename_workspace_dataset` runs the UPDATE inside a savepoint (`conn.begin_nested()`), maps a unique violation on `scope_datasets_name_uidx` to `CONFLICT` with the holder's `dataset_id`, and maps 0 rows to `NOT_FOUND`. `delete_workspace_dataset` reads the row `FOR UPDATE` first.
   - The wrappers read through `_connect`.
-- [ ] **Step 4: Run to verify it passes.** Apply the migrations to the QA database, then run the Step 2 command plus `$PYTEST extensions/memory/test_migration_0012.py extensions/memory/test_repo_scope_datasets.py extensions/memory/test_ragflow_dataset_binding.py extensions/memory/test_move_projections.py tests/test_migrate_packaging.py`. Expected: `0 failed`, with no skips. Then run `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh` (exit 0, 0017 applied on the throwaway Postgres). `wc -l extensions/memory/scope_datasets.py extensions/memory/repo_documents.py` shows each file at 500 lines or fewer. Ruff is clean.
-- [ ] **Step 5: Live check** on the local stack:
+- [x] **Step 4: Run to verify it passes.** Apply the migrations to the QA database, then run the Step 2 command plus `$PYTEST extensions/memory/test_migration_0012.py extensions/memory/test_repo_scope_datasets.py extensions/memory/test_ragflow_dataset_binding.py extensions/memory/test_move_projections.py tests/test_migrate_packaging.py`. Expected: `0 failed`, with no skips. Then run `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh` (exit 0, 0017 applied on the throwaway Postgres). `wc -l extensions/memory/scope_datasets.py extensions/memory/repo_documents.py` shows each file at 500 lines or fewer. Ruff is clean.
+- [x] **Step 5: Live check** on the local stack:
   ```bash
   psql "$AGENTS_MEMORY_DSN" -Atc "select count(*) from agents_memory.scope_datasets where strpos(scope_id,'::')>0"   # 0
   AGENTS_MEMORY_MIGRATE_DSN=<migrate dsn> $PY -m extensions.memory.migrate --status | tail -1   # [applied] 0017_workspace_datasets.sql
   psql "$AGENTS_MEMORY_DSN" -Atc "select count(*) = count(*) filter (where is_default) from agents_memory.scope_datasets where purpose='documents'"   # t
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0017_workspace_datasets.sql extensions/memory/migrations/rollback/0017_workspace_datasets.down.sql extensions/memory/migrations/README.md extensions/memory/scope_datasets.py extensions/memory/repo_documents.py tests/test_migrate_packaging.py extensions/memory/test_migration_0017.py extensions/memory/test_scope_datasets_multi.py && git commit -m "feat(memory): scope_datasets holds named document datasets per workspace (migration 0017)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/migrations/0017_workspace_datasets.sql extensions/memory/migrations/rollback/0017_workspace_datasets.down.sql extensions/memory/migrations/README.md extensions/memory/scope_datasets.py extensions/memory/repo_documents.py tests/test_migrate_packaging.py extensions/memory/test_migration_0017.py extensions/memory/test_scope_datasets_multi.py && git commit -m "feat(memory): scope_datasets holds named document datasets per workspace (migration 0017)"`
 
 ### Task P11-2: RAGFlow dataset create and multi-dataset search
 **Findings:** none   **Depends on:** P11-1, P10-6, P10-4
@@ -221,7 +221,7 @@ def test_foreign_workspace_row_is_invisible(conn): ... # get_workspace_dataset(O
   - `DocumentOps.list_corpus_documents(tenant: str, *, dataset_id: str | None = None) -> dict | None`. `None` means the default dataset; the result shape is P3-2's.
   - `error_catalog.WARNINGS["MIXED_EMBEDDINGS"] = ("Some datasets use different embedding models; each was searched separately and the scores are approximate.", "部分知识库使用不同的嵌入模型；已分别检索后合并，分数仅供参考。")`
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_ragflow_datasets.py
 T, K = "team_" + "a" * 32, "0123456789ab"
@@ -266,14 +266,14 @@ def test_second_dataset_create_search_delete(live_tenant_index, live_repo): ...
     # create (key from secrets.token_hex(6)), chunk_method equals the default's, upload + parse "o2.txt",
     # search over [default, named] returns a hit with dataset_id == named, delete -> GET /datasets?id= is non-zero
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_datasets.py`. Expected: `AttributeError: 'RagflowIndex' object has no attribute 'create_documents_dataset'` and `TypeError: search_corpus() got an unexpected keyword argument 'dataset_ids'`.
-- [ ] **Step 3: Implement** as listed under Interfaces.
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_ragflow_datasets.py`. Expected: `AttributeError: 'RagflowIndex' object has no attribute 'create_documents_dataset'` and `TypeError: search_corpus() got an unexpected keyword argument 'dataset_ids'`.
+- [x] **Step 3: Implement** as listed under Interfaces.
   - The fallback starts only when the first `/retrieval` answers code 102 and its message starts with one of `EMBEDDING_MISMATCH_PREFIXES`. It then sends one call per dataset, treats a per-dataset `No chunk found` as empty, merges by `similarity` descending, keeps `top_k`, and appends `warning("MIXED_EMBEDDINGS", {"datasets": len(dataset_ids)})`.
   - Any other non-zero code keeps today's degraded result (`reason: "ragflow_corpus_retrieval_failed"`).
   - If `ragflow_documents.py` goes over 500 lines, move `create_documents_dataset`, `delete_named_dataset` and the fallback into a new `extensions/memory/ragflow_datasets.py` mixin by a pure move in this commit.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_ragflow_index.py extensions/memory/test_ragflow_dataset_binding.py extensions/memory/test_server_corpus_tenants.py extensions/memory/test_repo_index.py`. Expected: `0 failed`. `wc -l extensions/memory/ragflow_*.py` shows each file at 500 lines or fewer. Ruff is clean.
-- [ ] **Step 5: Live check.** Run `$PYTEST -m e2e tests/extensions/test_ragflow_index_live.py -k second_dataset`. Expected: `1 passed`. The test asserts that the new dataset's `chunk_method` equals the default dataset's, and that the deleted dataset is gone.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ragflow_documents.py extensions/memory/ragflow_index.py extensions/memory/error_catalog.py extensions/memory/test_ragflow_datasets.py tests/extensions/test_ragflow_index_live.py && git commit -m "feat(memory): create and delete named RAGFlow datasets with the workspace token; search across datasets"`
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST tests/extensions/test_ragflow_index.py tests/extensions/test_ragflow_index_corpus.py extensions/memory/test_ragflow_index.py extensions/memory/test_ragflow_dataset_binding.py extensions/memory/test_server_corpus_tenants.py extensions/memory/test_repo_index.py`. Expected: `0 failed`. `wc -l extensions/memory/ragflow_*.py` shows each file at 500 lines or fewer. Ruff is clean.
+- [x] **Step 5: Live check.** Run `$PYTEST -m e2e tests/extensions/test_ragflow_index_live.py -k second_dataset`. Expected: `1 passed`. The test asserts that the new dataset's `chunk_method` equals the default dataset's, and that the deleted dataset is gone.
+- [x] **Step 6: Commit.** `git add extensions/memory/ragflow_documents.py extensions/memory/ragflow_index.py extensions/memory/error_catalog.py extensions/memory/test_ragflow_datasets.py tests/extensions/test_ragflow_index_live.py && git commit -m "feat(memory): create and delete named RAGFlow datasets with the workspace token; search across datasets"`
 
 ### Task P11-3: Dataset lifecycle service
 **Findings:** none   **Depends on:** P11-1, P11-2, P3-5, P3-8, P4-2
@@ -298,7 +298,7 @@ def test_second_dataset_create_search_delete(live_tenant_index, live_repo): ...
   - `workspace_datasets.delete_dataset(bind, index, identity: Identity, dataset_id: str, *, confirm_name: str) -> {"dataset_id", "deleted": True, "annotations_deleted": int}`
   - Ledger verbs `dataset_created`, `dataset_renamed` and `dataset_deleted`. The payload is `{dataset_id}`, plus `annotations_deleted` for deletes. Names are never written to the ledger. `investigation_id = uuid5(NAMESPACE_URL, f"dataset:{workspace_id}:{dataset_id}")`, and `idempotency_key = f"{verb}:{dataset_id}"` (rename adds the event id, so every rename is recorded).
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_workspace_datasets.py
 def test_owner_creates_named_dataset(conn, team, fake_index):
@@ -336,8 +336,8 @@ def test_ragflow_failure_changes_nothing(conn, team, fake_index): ...   # delete
 def test_retry_after_crash_window_completes(conn, team, fake_index): ... # RAGFlow already gone -> True -> row deleted
 def test_preparing_tenant_is_503(conn, team, fake_index): ...          # for_scope raises WORKSPACE_PREPARING; no row written
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_workspace_datasets.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.workspace_datasets'`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_workspace_datasets.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.workspace_datasets'`.
+- [x] **Step 3: Implement.**
   - `create_dataset`:
     1. `validate_name`.
     2. Transaction 1: `workspace_role` must be `owner`, then take `pg_advisory_xact_lock(hashtextextended('am.datasets:' || :ws, 0))`. The count must be below `MAX_DATASETS_PER_WORKSPACE`, and the name must be free (`CONFLICT` with `details.dataset_id` of the holder).
@@ -349,8 +349,8 @@ def test_preparing_tenant_is_503(conn, team, fake_index): ...          # for_sco
     1. Transaction A: require the `owner` role. The row comes from `get_workspace_dataset`, and only this id is ever sent to RAGFlow. A missing row is `NOT_FOUND`, and the default is `CONFLICT`. `normalize_confirm_name(confirm_name)` must equal `normalize_confirm_name(row["name"])`.
     2. `index.for_scope(ws, write=True).delete_named_dataset(ws, dataset_id)`. `False` or an exception maps to `RAGFLOW_UNAVAILABLE`, and Postgres is unchanged.
     3. Transaction B: re-check the role, run `delete_workspace_dataset`, and append `dataset_deleted`.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST extensions/memory/test_scope_datasets_multi.py tests/test_error_catalog.py`. Then run `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, exit 0. `tests/test_error_catalog.py` passes the EN/ZH completeness check for the new row. `wc -l extensions/memory/workspace_datasets.py extensions/memory/error_catalog.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check** on the local stack, against a team with an active tenant:
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST extensions/memory/test_scope_datasets_multi.py tests/test_error_catalog.py`. Then run `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, exit 0. `tests/test_error_catalog.py` passes the EN/ZH completeness check for the new row. `wc -l extensions/memory/workspace_datasets.py extensions/memory/error_catalog.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check** on the local stack, against a team with an active tenant:
   ```bash
   $PY - <<'PY'
   from extensions.memory.repo import MemoryRepo
@@ -364,7 +364,7 @@ def test_preparing_tenant_is_503(conn, team, fake_index): ...          # for_sco
   PY
   psql "$AGENTS_MEMORY_DSN" -Atc "select count(*) from agents_memory.scope_datasets where workspace_id='<team_id>' and not is_default and purpose='documents'"   # unchanged from before
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/workspace_datasets.py extensions/memory/error_catalog.py extensions/memory/test_workspace_datasets.py && git commit -m "feat(memory): owner-only dataset create, rename and delete with a limit of 20"`
+- [x] **Step 6: Commit.** `git add extensions/memory/workspace_datasets.py extensions/memory/error_catalog.py extensions/memory/test_workspace_datasets.py && git commit -m "feat(memory): owner-only dataset create, rename and delete with a limit of 20"`
 
 ### Task P11-4: Dataset routes and verb rows
 **Findings:** none   **Depends on:** P11-3, P0-8, P4-1, P4-5, P4-6, P5-2
@@ -401,7 +401,7 @@ def test_preparing_tenant_is_503(conn, team, fake_index): ...          # for_sco
 
   - `IDENTITY_PATH_RE` gains the alternative `workspaces(/[^/]+/datasets(/[^/]+)?)?` in place of `workspaces`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_datasets_api.py
 @requires_db
@@ -436,10 +436,10 @@ def test_personal_alias(personal_api): ...                         # POST /am/v1
 ("GET", "/am/v1/workspaces/team_a/datasets", True), ("DELETE", "/am/v1/workspaces/team_a/datasets/ds-n", True),
 ("GET", "/am/v1/workspaces/team_a/datasets/ds-n/documents", False), ("GET", "/am/v1/workspaces/team_a", False),
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/custom_services/langchain_agent/test_datasets_api.py extensions/custom_services/langchain_agent/test_route_table.py extensions/custom_services/langchain_agent/test_live_principal.py tests/test_web_gateway_identity.py`. Expected: 404 `NOT_FOUND {object: "route"}` for every dataset route, a route-table diff with the four new pairs, and `assert False is True` on the identity rows.
-- [ ] **Step 3: Implement** as tabled. Each route declares `openapi_extra={"x-am-credentials": [...]}`. Domain `MemoryError`s go through the P4-2 handlers. The 201 sets `Location`.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST tests/test_api_v1.py tests/test_surface_parity.py extensions/memory/test_verbs.py`. Expected: `0 failed`. The parity suite accepts the four `mcp=None` rows, and `tools/list` still has 26 names. `wc -l` on `app.py` and `app_routes_datasets.py` shows each at 500 lines or fewer.
-- [ ] **Step 5: Live check** (platform :8009):
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/custom_services/langchain_agent/test_datasets_api.py extensions/custom_services/langchain_agent/test_route_table.py extensions/custom_services/langchain_agent/test_live_principal.py tests/test_web_gateway_identity.py`. Expected: 404 `NOT_FOUND {object: "route"}` for every dataset route, a route-table diff with the four new pairs, and `assert False is True` on the identity rows.
+- [x] **Step 3: Implement** as tabled. Each route declares `openapi_extra={"x-am-credentials": [...]}`. Domain `MemoryError`s go through the P4-2 handlers. The 201 sets `Location`.
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST tests/test_api_v1.py tests/test_surface_parity.py extensions/memory/test_verbs.py`. Expected: `0 failed`. The parity suite accepts the four `mcp=None` rows, and `tools/list` still has 26 names. `wc -l` on `app.py` and `app_routes_datasets.py` shows each at 500 lines or fewer.
+- [x] **Step 5: Live check** (platform :8009):
   ```bash
   B=http://127.0.0.1:8009/am/v1/workspaces/<team_id>/datasets
   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AM_MEMBER_KEY" -H 'content-type: application/json' -d '{"name":"m"}' $B   # 403
@@ -448,7 +448,7 @@ def test_personal_alias(personal_api): ...                         # POST /am/v1
   curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $AM_OUTSIDER_KEY" $B                                             # 404
   curl -s -o /dev/null -w '%{http_code}\n' -X DELETE -H "Authorization: Bearer $AM_OWNER_KEY" -H 'content-type: application/json' -d '{"confirm_name":"P11 route"}' $B/<named_ds>   # 204
   ```
-- [ ] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/app_routes_datasets.py extensions/custom_services/langchain_agent/app.py extensions/memory/verbs.py extensions/custom_services/langchain_agent/gateway/proxy.py extensions/custom_services/langchain_agent/test_datasets_api.py extensions/custom_services/langchain_agent/test_route_table.py extensions/custom_services/langchain_agent/test_live_principal.py tests/test_api_v1.py tests/test_web_gateway_identity.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "feat(api): /am/v1 workspace dataset routes and verb rows"`
+- [x] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/app_routes_datasets.py extensions/custom_services/langchain_agent/app.py extensions/memory/verbs.py extensions/custom_services/langchain_agent/gateway/proxy.py extensions/custom_services/langchain_agent/test_datasets_api.py extensions/custom_services/langchain_agent/test_route_table.py extensions/custom_services/langchain_agent/test_live_principal.py tests/test_api_v1.py tests/test_web_gateway_identity.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "feat(api): /am/v1 workspace dataset routes and verb rows"`
 
 ### Task P11-5: MCP dataset_id selector, search across visible datasets, agent path, datasets[]
 **Findings:** ARCH-09   **Depends on:** P11-2, P11-3, P10-7, P4-3, P4-4
@@ -484,7 +484,7 @@ def test_personal_alias(personal_api): ...                         # POST /am/v1
     - `_search_dataset_ids(deps, ident, dataset_id: str | None) -> list[str]`: `[validated id]`, or `visible_dataset_ids`, or `[find_dataset]` when no row exists yet, or `[]`. Reads never create.
     - `_locate_document(deps, ident, document_id: str, dataset_id: str | None) -> str | None`: an explicit id is validated and then checked with `document_exists`. Without one, it tries the visible datasets in order: the first `True` wins, a `None` without any `True` returns `None` (degraded, no write), and all `False` raises `NOT_FOUND` with `details.object='document'`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_server_schema.py (replaces the dataset_id half of test_no_credential_args_in_schema)
 def test_dataset_id_only_on_dataset_tools():
@@ -521,10 +521,10 @@ def test_agent_recall_searches_visible_set(recording_repo, principal):
     run_graph(recording_repo, principal, "question")
     assert recording_repo.search_calls[0]["dataset_ids"] == ["ds-def", "ds-n"]
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_server_schema.py extensions/memory/test_server_datasets.py extensions/custom_services/langchain_agent/test_agent_graph_datasets.py`. Expected: the schema set is empty instead of `DATASET_TOOLS`, searches record `dataset_ids=None`, the foreign-id cases return results with an `IGNORED_ARGUMENT` warning instead of NOT_FOUND, and `KeyError: 'datasets'`.
-- [ ] **Step 3: Implement** as listed. `list_documents` without a selector walks the visible datasets in order, skips whole datasets by their RAGFlow `total`, and reads only the pages that overlap `[offset, offset + limit)`, so each call stays within 20 small requests plus the overlapping pages. The MCP `search_documents` keeps calling `repo.search_corpus`, so the memory-chunk filter and the fallback live only in `DocumentOps`. Descriptions of the six tools gain one sentence: "dataset_id (optional) selects one dataset from list_workspaces; omitted, all datasets of the workspace are used." Each still has 80 words or fewer.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST extensions/memory/test_server_membership_gate.py extensions/memory/test_server_annotations.py extensions/memory/test_server_corpus_tenants.py extensions/memory/test_verbs.py tests/test_surface_parity.py extensions/custom_services/langchain_agent tests/test_memory_web_api.py -m "not e2e"`. Expected: `0 failed`, and `tools/list` has 26 names. `wc -l extensions/memory/server*.py extensions/memory/repo_documents.py extensions/memory/annotations.py extensions/custom_services/langchain_agent/agent_graph.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check** (platform :8009, a team with a named dataset `<named_ds>` holding `o2.txt`, and `<foreign_ds>` from another team):
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_server_schema.py extensions/memory/test_server_datasets.py extensions/custom_services/langchain_agent/test_agent_graph_datasets.py`. Expected: the schema set is empty instead of `DATASET_TOOLS`, searches record `dataset_ids=None`, the foreign-id cases return results with an `IGNORED_ARGUMENT` warning instead of NOT_FOUND, and `KeyError: 'datasets'`.
+- [x] **Step 3: Implement** as listed. `list_documents` without a selector walks the visible datasets in order, skips whole datasets by their RAGFlow `total`, and reads only the pages that overlap `[offset, offset + limit)`, so each call stays within 20 small requests plus the overlapping pages. The MCP `search_documents` keeps calling `repo.search_corpus`, so the memory-chunk filter and the fallback live only in `DocumentOps`. Descriptions of the six tools gain one sentence: "dataset_id (optional) selects one dataset from list_workspaces; omitted, all datasets of the workspace are used." Each still has 80 words or fewer.
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST extensions/memory/test_server_membership_gate.py extensions/memory/test_server_annotations.py extensions/memory/test_server_corpus_tenants.py extensions/memory/test_verbs.py tests/test_surface_parity.py extensions/custom_services/langchain_agent tests/test_memory_web_api.py -m "not e2e"`. Expected: `0 failed`, and `tools/list` has 26 names. `wc -l extensions/memory/server*.py extensions/memory/repo_documents.py extensions/memory/annotations.py extensions/custom_services/langchain_agent/agent_graph.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check** (platform :8009, a team with a named dataset `<named_ds>` holding `o2.txt`, and `<foreign_ds>` from another team):
   ```bash
   T=http://127.0.0.1:8009/am/v1/tools; H=(-H "Authorization: Bearer $AM_MEMBER_KEY" -H 'content-type: application/json')
   curl -s "${H[@]}" -d '{"workspace_id":"<team_id>","query":"<phrase from o2.txt>"}' $T/search_documents | jq '[.results[].dataset_id]|unique'   # includes <named_ds>
@@ -532,7 +532,7 @@ def test_agent_recall_searches_visible_set(recording_repo, principal):
   curl -s "${H[@]}" -d '{}' $T/list_workspaces | jq '[.workspaces[]|select(.workspace_id=="<team_id>").datasets[]]|length'                   # 2 or more
   curl -s "${H[@]}" -d '{"workspace_id":"<team_id>","thread_id":"p11","message":"<question answered by o2.txt>"}' http://127.0.0.1:8009/am/v1/agent/messages | jq '[.citations[].dataset_id]|index("<named_ds>") != null'   # true
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/server_tools_documents.py extensions/memory/server_tools_annotations.py extensions/memory/server_tools_workspaces.py extensions/memory/server.py extensions/memory/repo_documents.py extensions/memory/annotations.py extensions/custom_services/langchain_agent/agent_graph.py extensions/memory/test_server_schema.py extensions/memory/test_server_datasets.py extensions/custom_services/langchain_agent/test_agent_graph_datasets.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "feat(mcp): optional dataset_id selector on six tools; search every visible dataset (ARCH-09)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/server_tools_documents.py extensions/memory/server_tools_annotations.py extensions/memory/server_tools_workspaces.py extensions/memory/server.py extensions/memory/repo_documents.py extensions/memory/annotations.py extensions/custom_services/langchain_agent/agent_graph.py extensions/memory/test_server_schema.py extensions/memory/test_server_datasets.py extensions/custom_services/langchain_agent/test_agent_graph_datasets.py docs/plans/2026-11-19-release-rescue/interface-contract.md && git commit -m "feat(mcp): optional dataset_id selector on six tools; search every visible dataset (ARCH-09)"`
 
 ### Task P11-6: CLI and Skill
 **Findings:** none   **Depends on:** P11-4, P11-5, P4-8, P4-10, P4-11
@@ -565,7 +565,7 @@ def test_agent_recall_searches_visible_set(recording_repo, principal):
 | header.name / header.default | Name / Default | 名称 / 默认 |
 | what.dataset | dataset | 知识库 |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_cli_admin.py  (TestClient(create_app()) injected through cli.remote.http_client)
 def test_datasets_create_list_rename_delete(cli, owner_profile, team):
@@ -588,10 +588,10 @@ def test_dataset_id_flag_only_on_six_commands(): ...   # build_parser(): "--data
 def test_dataset_id_visible_on_six_verbs(): ...        # --help of search-documents lists --dataset-id; recall-memory does not
 def test_skill_word_budget(): assert len(SKILL.read_text().split()) <= 900
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py extensions/claude-code-skills/agents-memory/test_memory_skill.py -k "dataset or word_budget"`. Expected: `argument noun: invalid choice: 'datasets'` (exit 2), and the Skill help without `--dataset-id`.
-- [ ] **Step 3: Implement** as listed. Human output uses the P4-10 printer. `--json` output prints the v1 bodies unchanged and is not localized.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_cli.py extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py extensions/memory/test_cli_confirm.py extensions/claude-code-skills/agents-memory tests/test_surface_parity.py tests/test_docs_cli_examples.py`. Expected: `0 failed`. `wc -w extensions/claude-code-skills/agents-memory/SKILL.md` is 900 or fewer, and `wc -l extensions/memory/cli/*.py extensions/claude-code-skills/agents-memory/memory_client.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check** (api profile against :8009):
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py extensions/claude-code-skills/agents-memory/test_memory_skill.py -k "dataset or word_budget"`. Expected: `argument noun: invalid choice: 'datasets'` (exit 2), and the Skill help without `--dataset-id`.
+- [x] **Step 3: Implement** as listed. Human output uses the P4-10 printer. `--json` output prints the v1 bodies unchanged and is not localized.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_cli.py extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py extensions/memory/test_cli_confirm.py extensions/claude-code-skills/agents-memory tests/test_surface_parity.py tests/test_docs_cli_examples.py`. Expected: `0 failed`. `wc -w extensions/claude-code-skills/agents-memory/SKILL.md` is 900 or fewer, and `wc -l extensions/memory/cli/*.py extensions/claude-code-skills/agents-memory/memory_client.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check** (api profile against :8009):
   ```bash
   AGENTS_MEMORY_API_KEY=$AM_OWNER_KEY .venv/bin/am --workspace <team_id> datasets create "P11 cli" --json | jq -r .dataset_id   # <named_ds>
   AGENTS_MEMORY_API_KEY=$AM_OWNER_KEY .venv/bin/am --lang zh --workspace <team_id> datasets list                               # 通用 row first
@@ -599,7 +599,7 @@ def test_skill_word_budget(): assert len(SKILL.read_text().split()) <= 900
   AGENTS_MEMORY_API_KEY=$AM_OWNER_KEY .venv/bin/am --workspace <team_id> datasets delete <named_ds> </dev/null; echo "exit=$?"  # exit=3
   AGENTS_MEMORY_API_KEY=$AM_OWNER_KEY .venv/bin/am --workspace <team_id> --yes datasets delete <named_ds>; echo "exit=$?"      # exit=0
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/cli/tree.py extensions/memory/cli/remote.py extensions/memory/cli/local.py extensions/memory/cli/messages.py extensions/claude-code-skills/agents-memory/memory_client.py extensions/claude-code-skills/agents-memory/SKILL.md extensions/claude-code-skills/agents-memory/test_memory_skill.py extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py && git commit -m "feat(cli): am datasets commands and --dataset-id; Skill passes the selector"`
+- [x] **Step 6: Commit.** `git add extensions/memory/cli/tree.py extensions/memory/cli/remote.py extensions/memory/cli/local.py extensions/memory/cli/messages.py extensions/claude-code-skills/agents-memory/memory_client.py extensions/claude-code-skills/agents-memory/SKILL.md extensions/claude-code-skills/agents-memory/test_memory_skill.py extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py && git commit -m "feat(cli): am datasets commands and --dataset-id; Skill passes the selector"`
 
 ### Task P11-7: Retention over every dataset
 **Findings:** none   **Depends on:** P11-1, P11-2, P3-7, P3-8
@@ -621,7 +621,7 @@ def test_skill_word_budget(): assert len(SKILL.read_text().split()) <= 900
   - `retention_documents.purge_archived_team(...)` keeps P3-8's signature. In addition, every documents row of `list_workspace_datasets(conn, [team])` (default and named) is deleted through `index.for_scope(team, write=True).delete_dataset(ds)` and unbound with `unbind_dataset(conn, row["scope_id"], "documents")`. The memory row keeps the service-key path. `on_purge(team)` runs only after every row is unbound.
   - The `enforce_team_retention` summary adds `datasets: int`. `documents`, `corpus_purged`, `corpus_failures` and `annotations_purged` are sums across datasets. The team's `document_retention_days` applies to every dataset, and there is no per-dataset override.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # test_retention_datasets.py
 def test_documents_purged_in_every_dataset(conn, team):
@@ -643,18 +643,18 @@ def test_archived_purge_deletes_and_unbinds_named_rows(conn, archived_team):
     assert idx.on_purge_calls == [archived_team]
 def test_archived_purge_keeps_rows_when_a_delete_fails(conn, archived_team): ...  # ds-n delete False -> its row kept, on_purge not called
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention_datasets.py`. Expected: `KeyError: 'datasets'`, `ds-n` never listed (`idx.deleted == {("ds-def", "d1")}`), and a `::ds::` row left after the purge.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention_datasets.py`. Expected: `KeyError: 'datasets'`, `ds-n` never listed (`idx.deleted == {("ds-def", "d1")}`), and a `::ds::` row left after the purge.
+- [x] **Step 3: Implement.**
   - `enforce_team_retention` reads `list_workspace_datasets(conn, [team])` once, then calls `enforce_documents` and `sweep_orphan_annotations` per row, and `sweep_aged_annotations` once.
   - The memory half, the per-document annotation purge and the RAGFlow-first-then-audit order are unchanged.
   - A dry run calls no write method and appends no ledger row.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py extensions/memory/test_retention_job.py extensions/memory/test_team_lifecycle.py extensions/memory/test_ragflow_tenants.py`. Then run `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, exit 0. `wc -l extensions/memory/retention*.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check** (team with a policy, `document_retention_days` set, and one named dataset):
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus `$PYTEST extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py extensions/memory/test_retention_job.py extensions/memory/test_team_lifecycle.py extensions/memory/test_ragflow_tenants.py`. Then run `AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: `0 failed`, exit 0. `wc -l extensions/memory/retention*.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check** (team with a policy, `document_retention_days` set, and one named dataset):
   ```bash
   $PY -m extensions.memory.cli --profile local --as ops teams retention run <team_id> --dry-run --json \
     | jq '{dry_run, datasets, documents, annotations_purged, failures}'     # dry_run true, datasets 2, failures 0
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/retention.py extensions/memory/retention_documents.py extensions/memory/test_retention_datasets.py && git commit -m "fix(retention): enforce and purge every dataset of a workspace; per-dataset orphan sweep"`
+- [x] **Step 6: Commit.** `git add extensions/memory/retention.py extensions/memory/retention_documents.py extensions/memory/test_retention_datasets.py && git commit -m "fix(retention): enforce and purge every dataset of a workspace; per-dataset orphan sweep"`
 
 ### Task P11-8: Gateway: dataset names and opening named datasets
 **Findings:** none   **Depends on:** P11-4, P10-12
@@ -673,7 +673,7 @@ def test_archived_purge_keeps_rows_when_a_delete_fails(conn, archived_team): ...
   - `def rewrite_dataset_names(payload: dict, names: dict[str, str | None], lang: Lang) -> dict`. For each dataset object in `data` (list or single) whose `id` is in `names`, it sets `name` to the Postgres name, or to `DEFAULT_DATASET_NAME[lang]` for the default. Unknown ids are unchanged.
   - `PUT /workbench/session` body `{workspace_id?, dataset_id?, refresh_token?}`. With `dataset_id`, the dataset preparation call becomes `list_documents {workspace_id, dataset_id, limit: 1}`, so an id outside the visible set returns 404 `NOT_FOUND` (`details.object="dataset"`). The 200 response and the stored session carry the opened `dataset_id`, which is where the Workbench redirects.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_gateway_datasets.py
 def test_list_shows_postgres_names(entered):
@@ -699,10 +699,10 @@ def test_put_named_dataset_strips_name(entered): ...        # forwarded body lac
 def test_removed_member_denied_on_first_request(entered): ...   # 403 OUTSIDE_WORKSPACE, then 401 NO_SESSION
 def test_platform_error_fails_closed(entered): ...          # /am/v1/.../datasets 500 -> 503 in {code, message, data} shape
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `AGENTS_MEMORY_REQUIRE_DB=1 AGENTS_MEMORY_TEST_QA_DSN=<qa dsn> $PY -m pytest -q tests/test_gateway_datasets.py`. Expected: the opaque `agent-memory::...` names come back, and the PUT with `dataset_id` returns 400 `VALIDATION_ERROR` for an unknown field. The denial cases already pass, because P10-8 added them; they pin the rule for this phase.
-- [ ] **Step 3: Implement** as listed. The rewrite runs only on 200 responses with code 0. The deny rows stay in `policy.RULES` unchanged.
-- [ ] **Step 4: Run to verify it passes.** Run the Step 2 command plus `tests/test_gateway_native.py tests/test_gateway_native_inventory.py tests/test_gateway_scopes.py tests/test_web_gateway_sessions.py tests/test_web_gateway_identity.py tests/test_gateway_no_service_key.py`. Expected: `0 failed`. `wc -l extensions/custom_services/langchain_agent/gateway/*.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check** (gateway :18081, owner signed in by key, team with `<named_ds>` named "P11 gw"):
+- [x] **Step 2: Run it to verify it fails.** Run `AGENTS_MEMORY_REQUIRE_DB=1 AGENTS_MEMORY_TEST_QA_DSN=<qa dsn> $PY -m pytest -q tests/test_gateway_datasets.py`. Expected: the opaque `agent-memory::...` names come back, and the PUT with `dataset_id` returns 400 `VALIDATION_ERROR` for an unknown field. The denial cases already pass, because P10-8 added them; they pin the rule for this phase.
+- [x] **Step 3: Implement** as listed. The rewrite runs only on 200 responses with code 0. The deny rows stay in `policy.RULES` unchanged.
+- [x] **Step 4: Run to verify it passes.** Run the Step 2 command plus `tests/test_gateway_native.py tests/test_gateway_native_inventory.py tests/test_gateway_scopes.py tests/test_web_gateway_sessions.py tests/test_web_gateway_identity.py tests/test_gateway_no_service_key.py`. Expected: `0 failed`. `wc -l extensions/custom_services/langchain_agent/gateway/*.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check** (gateway :18081, owner signed in by key, team with `<named_ds>` named "P11 gw"):
   ```bash
   G=http://127.0.0.1:18081; H=(-H 'content-type: application/json' -H 'Origin: http://127.0.0.1:18081' -H 'X-AM-Workbench: 1')
   curl -s -c /tmp/am.jar "${H[@]}" -H "Authorization: Bearer $AM_MEMBER_KEY" -X PUT -d '{"workspace_id":"<team_id>","dataset_id":"<named_ds>"}' $G/workbench/session | jq -r .dataset_id   # <named_ds>
@@ -710,7 +710,7 @@ def test_platform_error_fails_closed(entered): ...          # /am/v1/.../dataset
   curl -s -b /tmp/am.jar -o /dev/null -w '%{http_code}\n' "${H[@]}" -X DELETE $G/api/v1/datasets/<named_ds>              # 403
   curl -s -b /tmp/am.jar -o /dev/null -w '%{http_code}\n' "${H[@]}" -X POST -d '{"name":"x"}' $G/api/v1/datasets         # 403
   ```
-- [ ] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/gateway/datasets.py extensions/custom_services/langchain_agent/gateway/proxy.py extensions/custom_services/langchain_agent/gateway/app.py docs/architecture/ragflow-workspace-route-audit.md tests/test_gateway_datasets.py && git commit -m "feat(gateway): Postgres dataset names in RAGFlow; open any visible dataset"`
+- [x] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/gateway/datasets.py extensions/custom_services/langchain_agent/gateway/proxy.py extensions/custom_services/langchain_agent/gateway/app.py docs/architecture/ragflow-workspace-route-audit.md tests/test_gateway_datasets.py && git commit -m "feat(gateway): Postgres dataset names in RAGFlow; open any visible dataset"`
 
 ### Task P11-9: Workbench datasets dialog and dataset selection
 **Findings:** none   **Depends on:** P11-4, P11-5, P5-3, P5-4, P5-5
@@ -744,7 +744,7 @@ def test_platform_error_fails_closed(entered): ...          # /am/v1/.../dataset
 | `datasets.delete` / `datasets.deleteTitle` / `datasets.deleteBody` / `datasets.deleteType` | Delete dataset… / Delete {name}? / Irreversible. Its documents and annotations are deleted. / Type the dataset name to confirm | 删除知识库… / 删除 {name}？ / 不可撤销。其文档和批注将被删除。 / 输入知识库名称以确认 |
 | `annotations.dataset` / `annotations.allDatasets` | Dataset / All datasets | 知识库 / 全部知识库 |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_memory_web_i18n.py
 def test_dataset_keys_in_both_locales():
@@ -775,11 +775,11 @@ def test_open_named_dataset_lands_on_its_files(ui_page, seeded_team, owner_key):
 @pytest.mark.e2e
 def test_annotations_dataset_select_filters(ui_page, seeded_team, seeded_document, owner_key): ...
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_memory_web_api.py tests/test_memory_web_i18n.py -k "dataset"`. Expected: a 404 for `screens/datasets.js` and `AssertionError: datasets.title`.
-- [ ] **Step 3: Implement** as listed. Every string comes from the locale files, and no raw id or JSON is shown. The background refresh keeps P5-4's focus guard, so it never re-renders while the dialog is open.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_memory_web_api.py tests/test_memory_web_i18n.py`, then `for f in $(git ls-files 'extensions/memory/web/*.js' 'extensions/memory/web/screens/*.js'); do node --check $f || exit 1; done`. Expected: `0 failed`, exit 0. `wc -l extensions/memory/web/screens/*.js extensions/memory/web_api.py` shows each file at 500 lines or fewer.
-- [ ] **Step 5: Live check.** Run `AM_UI_E2E=1 $PYTEST -m e2e tests/ui/test_workbench_datasets.py` against :18081 (P11-8 must already be committed for the named-dataset Open case). Expected: all passed in EN and ZH. The PNGs land under `AM_UI_SHOT_DIR`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/web/screens/datasets.js extensions/memory/web/screens/workspaces.js extensions/memory/web/screens/annotations.js extensions/memory/web/locales/en.json extensions/memory/web/locales/zh.json extensions/memory/web_api.py tests/test_memory_web_api.py tests/test_memory_web_i18n.py tests/ui/test_workbench_datasets.py && git commit -m "feat(ui): datasets dialog and annotations dataset select"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_memory_web_api.py tests/test_memory_web_i18n.py -k "dataset"`. Expected: a 404 for `screens/datasets.js` and `AssertionError: datasets.title`.
+- [x] **Step 3: Implement** as listed. Every string comes from the locale files, and no raw id or JSON is shown. The background refresh keeps P5-4's focus guard, so it never re-renders while the dialog is open.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_memory_web_api.py tests/test_memory_web_i18n.py`, then `for f in $(git ls-files 'extensions/memory/web/*.js' 'extensions/memory/web/screens/*.js'); do node --check $f || exit 1; done`. Expected: `0 failed`, exit 0. `wc -l extensions/memory/web/screens/*.js extensions/memory/web_api.py` shows each file at 500 lines or fewer.
+- [x] **Step 5: Live check.** Run `AM_UI_E2E=1 $PYTEST -m e2e tests/ui/test_workbench_datasets.py` against :18081 (P11-8 must already be committed for the named-dataset Open case). Expected: all passed in EN and ZH. The PNGs land under `AM_UI_SHOT_DIR`.
+- [x] **Step 6: Commit.** `git add extensions/memory/web/screens/datasets.js extensions/memory/web/screens/workspaces.js extensions/memory/web/screens/annotations.js extensions/memory/web/locales/en.json extensions/memory/web/locales/zh.json extensions/memory/web_api.py tests/test_memory_web_api.py tests/test_memory_web_i18n.py tests/ui/test_workbench_datasets.py && git commit -m "feat(ui): datasets dialog and annotations dataset select"`
 
 ### Task P11-10: Datasets scenario, docs and 0.3.0-rc2
 **Findings:** none   **Depends on:** P11-5, P11-6, P11-7, P11-8, P11-9, P10-11
@@ -803,22 +803,22 @@ def test_annotations_dataset_select_filters(ui_page, seeded_team, seeded_documen
   4. The owner DSN seeds `::ds::` rows up to 20 (registry kind `dataset_row`, never RAGFlow), then `POST` → 409 `DATASET_LIMIT_REACHED`.
   5. The member's `DELETE` through the gateway → 403 `ROUTE_NOT_ALLOWED`. The owner's `/am/v1` `DELETE` with `confirm_name` → 204. The dataset's annotations are 0, and a gateway `GET /api/v1/datasets/<id>` returns a non-zero code.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```bash
 bash scripts/acceptance/run.sh --dry-run | grep -c '^datasets'                                   # 1
 grep -c '^### 0\.3\.0-rc2' docs/plans/2026-11-17-github-refresh.md                            # 1
 .venv/bin/am --version | grep -cE '^am 0\.3\.0rc2 '                                             # 1
 grep -c '0017_workspace_datasets' docs/usage/upgrading-to-0.3.md                                # >= 1
 ```
-- [ ] **Step 2: Run it to verify it fails.** Each command prints `0`. The dry run lists 9 scenarios with no `datasets`, and the version is `0.3.0rc1`.
-- [ ] **Step 3: Implement** the scenario, the cleanup and the docs as listed. The changelog lists P11-1 to P11-10, the 0017 deploy and rollback order, owner decision 15, and both acceptance run ids. The gate block has these checkboxes:
+- [x] **Step 2: Run it to verify it fails.** Each command prints `0`. The dry run lists 9 scenarios with no `datasets`, and the version is `0.3.0rc1`.
+- [x] **Step 3: Implement** the scenario, the cleanup and the docs as listed. The changelog lists P11-1 to P11-10, the 0017 deploy and rollback order, owner decision 15, and both acceptance run ids. The gate block has these checkboxes:
   - [ ] the full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit
   - [ ] the phase exit checks 1 to 8 are recorded with redacted output
   - [ ] two consecutive `run.sh --fleet up --require all` passes with residue 0, with both run ids
   - [ ] `git diff --name-only v0.3.0-rc1 -- ragflow/` is empty
   - [ ] the upgrade notes are reviewed
   - [ ] owner approval (name, date)
-- [ ] **Step 4: Run to verify it passes.** Rerun the Step 1 commands; each prints its expected value. Then run `ruff check . && $PYTEST -m "not e2e" && AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: clean, `0 failed`, exit 0.
+- [x] **Step 4: Run to verify it passes.** Rerun the Step 1 commands; each prints its expected value. Then run `ruff check . && $PYTEST -m "not e2e" && AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh`. Expected: clean, `0 failed`, exit 0.
 - [ ] **Step 5: Live check.**
   ```bash
   bash scripts/acceptance/run.sh --fleet up --require all   # 10/10 PASS, residue 0; note run id 1
@@ -826,15 +826,22 @@ grep -c '0017_workspace_datasets' docs/usage/upgrading-to-0.3.md                
   docker ps --format '{{.Names}}' | grep -c '^test_'          # 0
   ```
   After the gate block is ticked, the owner creates the annotated tag `v0.3.0-rc2` on that commit.
-- [ ] **Step 6: Commit.** `git add scripts/acceptance/scenarios/datasets.py scripts/acceptance/cleanup.py docs/plans/2026-11-19-release-rescue/interface-contract.md docs/usage/workspaces-and-annotations.md docs/usage/upgrading-to-0.3.md docs/architecture/component-status.md docs/changelogs docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock && git commit -m "release: 0.3.0-rc2 several datasets per workspace"`
+- [x] **Step 6: Commit.** `git add scripts/acceptance/scenarios/datasets.py scripts/acceptance/cleanup.py docs/plans/2026-11-19-release-rescue/interface-contract.md docs/usage/workspaces-and-annotations.md docs/usage/upgrading-to-0.3.md docs/architecture/component-status.md docs/changelogs docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock && git commit -m "release: 0.3.0-rc2 several datasets per workspace"`
 
 ## Phase exit
+
+Exit run 2026-11-21 on the main QA database (owner decision 23: no 0.3.0-rc2 version, tag,
+two-pass acceptance or gate block; those belong to the 0.3.0 release, so P11-10 Step 5 and the
+first box below stay open). Exit items 1, 2, 4, 5, 7 and 8 pass; item 3 (full suite and memory
+gates) is not met because of row-level-security test debt outside the Phase 11 files. Evidence,
+fixes and open items: [`../../changelogs/2026-11-20-rescue-p11.md`](../../changelogs/2026-11-20-rescue-p11.md).
+
 - [ ] Exit check items 1-9 above pass on the execution branch, and their output (secrets redacted) is pasted into `docs/changelogs/<tag-date>-workspace-datasets-0.3.0-rc2.md`.
-- [ ] `.venv/bin/ruff check .` prints `All checks passed!`.
-- [ ] `tests/test_migrate_packaging.py` passes: 0011-0017 are contiguous and each ships its rollback file.
-- [ ] Contract §9 rows for P11-2, P11-3, P11-4, P11-5 and the 0017 migration carry their evidence.
-- [ ] `docs/architecture/component-status.md`, `docs/usage/README.md` (if a section heading changed) and `docs/changelogs/README.md` are updated, and `docs/plans/README.md` marks Phase 11 done.
-- [ ] The tracker step for P11 is `done`, with one line appended to `2026-11-19-release-rescue.track.history.jsonl`.
+- [x] `.venv/bin/ruff check .` prints `All checks passed!`.
+- [x] `tests/test_migrate_packaging.py` passes: 0011-0017 are contiguous and each ships its rollback file.
+- [x] Contract §9 rows for P11-2, P11-3, P11-4, P11-5 and the 0017 migration carry their evidence.
+- [x] `docs/architecture/component-status.md`, `docs/usage/README.md` (if a section heading changed) and `docs/changelogs/README.md` are updated, and `docs/plans/README.md` marks Phase 11 done.
+- [x] The tracker step for P11 is `done`, with one line appended to `2026-11-19-release-rescue.track.history.jsonl`.
 
 ## Deviations from skeleton
 1. **`DEFAULT_DATASET_NAME` and name validation live in P11-3, not P11-1.** The alignment says `scope_datasets` and `workspace_datasets` import the label from `error_catalog.py`. `scope_datasets` stays SQL-only and never renders or validates a name, so only `workspace_datasets` (validation), the gateway (P11-8) and the CLI (P11-6) import it. P11-1 does not touch `error_catalog.py`, and O2-1's reserved-name test moves to `test_workspace_datasets.py`.

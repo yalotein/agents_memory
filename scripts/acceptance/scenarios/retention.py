@@ -20,7 +20,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
-from scripts.acceptance import kit, personas, surfaces
+from scripts.acceptance import cleanup, kit, personas, surfaces
 from scripts.acceptance.kit import Ctx, Registry, check
 from scripts.acceptance.scenarios.documents import _upload
 
@@ -58,16 +58,18 @@ def _setup(ctx: Ctx, env: Mapping[str, str], platform: str) -> tuple[dict[str, s
 
 
 def _store(env: Mapping[str, str]) -> tuple[sa.Engine, Any]:
-    """App-DSN engine and a bound RAGFlow index, as ``retention_job`` builds them."""
+    """Owner-DSN engine and a bound RAGFlow index, as ``retention_job`` builds them: under RLS
+    (0019) the app role sees no team rows without a member context (decision 16)."""
     from extensions.memory import db
     from extensions.memory._dsn import to_sqlalchemy_url
     from extensions.memory.ragflow_index import RagflowIndex
     from extensions.memory.repo import MemoryRepo
 
-    kit.assert_loopback_qa(env["AGENTS_MEMORY_DSN"], "AGENTS_MEMORY_DSN")
-    engine = db.create_engine(to_sqlalchemy_url(env["AGENTS_MEMORY_DSN"]))
+    kit.assert_loopback_qa(env["AGENTS_MEMORY_MIGRATE_DSN"], "AGENTS_MEMORY_MIGRATE_DSN")
+    engine = db.create_engine(to_sqlalchemy_url(env["AGENTS_MEMORY_MIGRATE_DSN"]))
     index = RagflowIndex(api_key=env["RAGFLOW_API_KEY"], base_url=env["RAGFLOW_BASE_URL"])
     index.attach_bindings(MemoryRepo(engine))
+    index.attach_tenants(cleanup.tenants_from_env(engine, env))  # documents live in the team's tenant
     return engine, index
 
 
@@ -145,14 +147,15 @@ def _scenario(ctx: Ctx, env: Mapping[str, str], platform: str, owner: str, membe
     check(ctx, "retention.owner.seed", all(m["status"] == 200 and m["code"] is None for m in made),
           annotations=sum(m["code"] is None for m in made))
     check(ctx, "retention.projection.present", _wait_projection(engine, index, team, event_id))
-    parsed = _parsed(index, team)
+    docs = index.for_scope(team, write=True)  # the team tenant's view; memory datasets stay on the service key
+    parsed = _parsed(docs, team)
 
     # 2. delete C natively, so its annotation is an orphan
     docs_ds = _bound(engine, team).get("documents", "")
     c_ds = next((ds for ds, doc in ctx.registry.documents() if doc == c), "")
     allowed = native_delete_allowed(ctx.registry, docs_ds, c_ds, c)
-    deleted = allowed and index.delete_corpus_document(c_ds, c)
-    check(ctx, "retention.ragflow.delete_c", bool(deleted) and index.document_exists(docs_ds, c) is False,
+    deleted = allowed and docs.delete_corpus_document(c_ds, c)
+    check(ctx, "retention.ragflow.delete_c", bool(deleted) and docs.document_exists(docs_ds, c) is False,
           allowed=allowed)
 
     # 3. a memory-only policy keeps documents (FEAT-08); the CLI dry run agrees (TEST-08)
@@ -175,7 +178,7 @@ def _scenario(ctx: Ctx, env: Mapping[str, str], platform: str, owner: str, membe
                     t=team, e=event_id)
     c_ann = _count(engine, ann_sql, t=team, d=[c])
     projected = _has_projection(index, _bound(engine, team).get("memory"), event_id)
-    a_listed = index.document_exists(docs_ds, a) is True
+    a_listed = docs.document_exists(docs_ds, a) is True
     check(ctx, "retention.enforce.memories", m_left == 0 and c_ann == 0 and not projected and a_listed
           and summary["failures"] == 0, memories=m_left, orphan_annotations=c_ann, projection=projected,
           a_listed=a_listed, failures=summary["failures"])
@@ -184,13 +187,14 @@ def _scenario(ctx: Ctx, env: Mapping[str, str], platform: str, owner: str, membe
     put = _put_policy(ctx, platform, owner, team, 1)
     b = _upload(ctx, platform, owner, f"acc-{ctx.nonce}-ret-b.txt", _blob("Retention document B."), team)
     noted_b = _annotate(ctx, platform, owner, team, b)
-    parsed = max(parsed, _parsed(index, team))
+    parsed = max(parsed, _parsed(docs, team))
     summary = retention.enforce_team_retention(engine, index, team=team, actor=f"acc.{ctx.nonce}.owner",
                                                dry_run=False, reference_time=later)
-    gone = [index.document_exists(docs_ds, d) is False for d in (a, b)]
+    gone = [docs.document_exists(docs_ds, d) is False for d in (a, b)]
     left = _count(engine, ann_sql, t=team, d=[a, b])
     check(ctx, "retention.enforce.documents", put == 200 and noted_b["code"] is None and all(gone) and left == 0
-          and summary["corpus_purged"] == 2, corpus_purged=summary["corpus_purged"], annotations=left)
+          and summary["documents"] == 2 and summary["failures"] == 0,  # corpus_purged is internal since P13-1
+          documents=summary["documents"], failures=summary["failures"], annotations=left)
 
     # 6. annotating the deleted A is NOT_FOUND on the document (CRIT-05)
     missing = _annotate(ctx, platform, member, team, a)

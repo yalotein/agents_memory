@@ -270,7 +270,7 @@ Postgres；业务产物（解析后的文档、切块、向量）归 RAGFlow 引
 ## 🧪 测试
 
 默认 `pytest` 按 `pyproject.toml` 中的 `testpaths` 选择 `tests/`、`extensions/testing/` 和
-`extensions/custom_services/langchain_agent/`（不包含 `ragflow/`）。Memory 套件不在默认选择中，
+`extensions/platform/`（不包含 `ragflow/`）。Memory 套件不在默认选择中，
 需单独运行。历史测试数量只代表对应日期的快照，不代表当前工作树的结果。
 
 ```bash

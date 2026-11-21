@@ -28,46 +28,27 @@ import uuid
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import accounts, team_invites, teams
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
+from extensions.memory import accounts, rls, team_invites, teams
+from extensions.memory._repo_test_support import as_owner, owner_seed, requires_db
 
 
 def _add_member(conn: sa.Connection, **kw):
     """``teams.add_member`` for a fresh test user: members need an account (0014)."""
     accounts.ensure_pending(conn, kw["user_id"])
-    return teams.add_member(conn, **kw)
+    with rls.context(conn, tenant=kw["team"], user=kw["created_by"]):
+        return teams.add_member(conn, **kw)
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
+# Each product call runs in the context its route sets: the inviter's team context, or the
+# responder's personal one.
+def _create_invite(conn: sa.Connection, *, team: str, invited_by: str, **kw):
+    with rls.context(conn, tenant=team, user=invited_by):
+        return teams.create_invite(conn, team=team, invited_by=invited_by, **kw)
 
 
-@pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
+def _respond(conn: sa.Connection, *, responder_sub: str, **kw):
+    with rls.context(conn, tenant=responder_sub, user=responder_sub):
+        return teams.respond_invite(conn, responder_sub=responder_sub, **kw)
 
 
 def _team_id() -> str:
@@ -78,7 +59,9 @@ def _sub() -> str:
     return f"u_{uuid.uuid4().hex}"
 
 
+@owner_seed
 def _seed_team(conn: sa.Connection, *, team_id: str, creator: str) -> None:
+    """A team whose creator is its owner member (the shape ``teams.create_team`` writes)."""
     conn.execute(
         sa.text(
             """
@@ -88,8 +71,16 @@ def _seed_team(conn: sa.Connection, *, team_id: str, creator: str) -> None:
         ),
         {"tenant": team_id, "created_by": creator},
     )
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)"
+            " VALUES (:tenant, :user_id, 'owner', :user_id)"
+        ),
+        {"tenant": team_id, "user_id": creator},
+    )
 
 
+@owner_seed
 def _invite_row(conn: sa.Connection, *, invite_id: str) -> sa.Row:
     return conn.execute(
         sa.text(
@@ -103,6 +94,7 @@ def _invite_row(conn: sa.Connection, *, invite_id: str) -> sa.Row:
     ).one()
 
 
+@owner_seed
 def _events(
     conn: sa.Connection, *, tenant: str, subject_sub: str, action: str
 ) -> list[sa.Row]:
@@ -129,7 +121,7 @@ def test_create_invite_inserts_pending_row(conn: sa.Connection) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
 
-    result = teams.create_invite(
+    result = _create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
 
@@ -149,7 +141,7 @@ def test_create_invite_rejects_existing_member(conn: sa.Connection) -> None:
     _add_member(conn, team=team_id, user_id=invitee, created_by=owner)
 
     with pytest.raises(teams.MembershipExistsError):
-        teams.create_invite(
+        _create_invite(
             conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
         )
 
@@ -158,10 +150,10 @@ def test_create_invite_rejects_existing_member(conn: sa.Connection) -> None:
 def test_create_invite_rejects_second_pending_invite(conn: sa.Connection) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    teams.create_invite(conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner)
+    _create_invite(conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner)
 
     with pytest.raises(teams.InviteExistsError):
-        teams.create_invite(
+        _create_invite(
             conn, team=team_id, invitee_sub=invitee, role="owner", invited_by=owner
         )
 
@@ -170,12 +162,12 @@ def test_create_invite_rejects_second_pending_invite(conn: sa.Connection) -> Non
 def test_create_invite_allows_new_pending_after_a_decline(conn: sa.Connection) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    first = teams.create_invite(
+    first = _create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
-    teams.respond_invite(conn, invite_id=first["invite_id"], responder_sub=invitee, accept=False)
+    _respond(conn, invite_id=first["invite_id"], responder_sub=invitee, accept=False)
 
-    second = teams.create_invite(
+    second = _create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
     assert second["invite_id"] != first["invite_id"]
@@ -184,7 +176,7 @@ def test_create_invite_allows_new_pending_after_a_decline(conn: sa.Connection) -
 @requires_db
 def test_create_invite_unknown_team_raises_team_not_found(conn: sa.Connection) -> None:
     with pytest.raises(teams.TeamNotFoundError):
-        teams.create_invite(
+        teams.create_invite(  # no context: nobody belongs to an unknown team
             conn, team=_team_id(), invitee_sub=_sub(), role="member", invited_by=_sub()
         )
 
@@ -195,7 +187,7 @@ def test_create_invite_rejects_bad_role(conn: sa.Connection) -> None:
     _seed_team(conn, team_id=team_id, creator=owner)
 
     with pytest.raises(ValueError):
-        teams.create_invite(
+        _create_invite(
             conn, team=team_id, invitee_sub=invitee, role="admin", invited_by=owner
         )
 
@@ -209,17 +201,18 @@ def test_create_invite_rejects_bad_role(conn: sa.Connection) -> None:
 def test_pending_invite_writes_no_membership_and_no_events(conn: sa.Connection) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    teams.create_invite(conn, team=team_id, invitee_sub=invitee, role="owner", invited_by=owner)
+    _create_invite(conn, team=team_id, invitee_sub=invitee, role="owner", invited_by=owner)
 
-    membership = conn.execute(
-        sa.text(
-            """
-            SELECT 1 FROM agents_memory.memberships
-            WHERE tenant = :t AND user_id = :u
-            """
-        ),
-        {"t": team_id, "u": invitee},
-    ).first()
+    with as_owner(conn):
+        membership = conn.execute(
+            sa.text(
+                """
+                SELECT 1 FROM agents_memory.memberships
+                WHERE tenant = :t AND user_id = :u
+                """
+            ),
+            {"t": team_id, "u": invitee},
+        ).first()
     assert membership is None
     assert _events(conn, tenant=team_id, subject_sub=invitee, action="grant") == []
 
@@ -228,11 +221,11 @@ def test_pending_invite_writes_no_membership_and_no_events(conn: sa.Connection) 
 def test_declined_invite_writes_no_membership_and_no_events(conn: sa.Connection) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    invite = teams.create_invite(
+    invite = _create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
 
-    result = teams.respond_invite(
+    result = _respond(
         conn, invite_id=invite["invite_id"], responder_sub=invitee, accept=False
     )
 
@@ -241,15 +234,16 @@ def test_declined_invite_writes_no_membership_and_no_events(conn: sa.Connection)
     assert row.status == "declined"
     assert row.responded_at is not None
 
-    membership = conn.execute(
-        sa.text(
-            """
-            SELECT 1 FROM agents_memory.memberships
-            WHERE tenant = :t AND user_id = :u
-            """
-        ),
-        {"t": team_id, "u": invitee},
-    ).first()
+    with as_owner(conn):
+        membership = conn.execute(
+            sa.text(
+                """
+                SELECT 1 FROM agents_memory.memberships
+                WHERE tenant = :t AND user_id = :u
+                """
+            ),
+            {"t": team_id, "u": invitee},
+        ).first()
     assert membership is None
     assert _events(conn, tenant=team_id, subject_sub=invitee, action="grant") == []
 
@@ -263,11 +257,11 @@ def test_declined_invite_writes_no_membership_and_no_events(conn: sa.Connection)
 def test_accept_creates_membership_with_one_grant_event(conn: sa.Connection) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    invite = teams.create_invite(
+    invite = _create_invite(
         conn, team=team_id, invitee_sub=invitee, role="owner", invited_by=owner
     )
 
-    result = teams.respond_invite(
+    result = _respond(
         conn, invite_id=invite["invite_id"], responder_sub=invitee, accept=True
     )
 
@@ -276,15 +270,16 @@ def test_accept_creates_membership_with_one_grant_event(conn: sa.Connection) -> 
     assert row.status == "accepted"
     assert row.responded_at is not None
 
-    membership = conn.execute(
-        sa.text(
-            """
-            SELECT role, created_by FROM agents_memory.memberships
-            WHERE tenant = :t AND user_id = :u
-            """
-        ),
-        {"t": team_id, "u": invitee},
-    ).one()
+    with as_owner(conn):
+        membership = conn.execute(
+            sa.text(
+                """
+                SELECT role, created_by FROM agents_memory.memberships
+                WHERE tenant = :t AND user_id = :u
+                """
+            ),
+            {"t": team_id, "u": invitee},
+        ).one()
     assert membership.role == "owner"
     assert membership.created_by == owner
 
@@ -304,13 +299,13 @@ def test_accept_membership_collision_maps_to_the_closed_error(conn: sa.Connectio
     non-open invite."""
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    invite = teams.create_invite(
+    invite = _create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
     _add_member(conn, team=team_id, user_id=invitee, created_by=owner)
 
     with pytest.raises(teams.InviteNotFoundError):
-        teams.respond_invite(
+        _respond(
             conn, invite_id=invite["invite_id"], responder_sub=invitee, accept=True
         )
 
@@ -328,48 +323,48 @@ def test_reversal_non_invitee_and_unknown_id_all_fail_identically(
     invitee_accepted, invitee_declined, invitee_pending = _sub(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
 
-    accepted = teams.create_invite(
+    accepted = _create_invite(
         conn, team=team_id, invitee_sub=invitee_accepted, role="member", invited_by=owner
     )
-    teams.respond_invite(
+    _respond(
         conn, invite_id=accepted["invite_id"], responder_sub=invitee_accepted, accept=True
     )
-    declined = teams.create_invite(
+    declined = _create_invite(
         conn, team=team_id, invitee_sub=invitee_declined, role="member", invited_by=owner
     )
-    teams.respond_invite(
+    _respond(
         conn, invite_id=declined["invite_id"], responder_sub=invitee_declined, accept=False
     )
-    pending = teams.create_invite(
+    pending = _create_invite(
         conn, team=team_id, invitee_sub=invitee_pending, role="member", invited_by=owner
     )
 
     failures: list[teams.InviteNotFoundError] = []
     # Decline-after-accept (a repeated accept is idempotent, see below).
     with pytest.raises(teams.InviteNotFoundError) as exc:
-        teams.respond_invite(
+        _respond(
             conn, invite_id=accepted["invite_id"], responder_sub=invitee_accepted, accept=False
         )
     failures.append(exc.value)
     # Accept-after-decline.
     with pytest.raises(teams.InviteNotFoundError) as exc:
-        teams.respond_invite(
+        _respond(
             conn, invite_id=declined["invite_id"], responder_sub=invitee_declined, accept=True
         )
     failures.append(exc.value)
     # Non-invitee accept.
     with pytest.raises(teams.InviteNotFoundError) as exc:
-        teams.respond_invite(
+        _respond(
             conn, invite_id=pending["invite_id"], responder_sub=_sub(), accept=True
         )
     failures.append(exc.value)
     # Unknown invite id.
     with pytest.raises(teams.InviteNotFoundError) as exc:
-        teams.respond_invite(conn, invite_id=str(uuid.uuid4()), responder_sub=_sub(), accept=True)
+        _respond(conn, invite_id=str(uuid.uuid4()), responder_sub=_sub(), accept=True)
     failures.append(exc.value)
     # Malformed invite id (never reaches the DB).
     with pytest.raises(teams.InviteNotFoundError) as exc:
-        teams.respond_invite(conn, invite_id="not-a-uuid", responder_sub=_sub(), accept=True)
+        _respond(conn, invite_id="not-a-uuid", responder_sub=_sub(), accept=True)
     failures.append(exc.value)
 
     # Closed-identical: every failure is the SAME exception class — the
@@ -393,14 +388,14 @@ def test_owner_revokes_pending_invite_and_accept_then_fails_closed(
 ) -> None:
     team_id, owner, invitee = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    _add_member(conn, team=team_id, user_id=owner, role="owner", created_by=owner)
-    invite = teams.create_invite(
+    invite = _create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
 
-    result = teams.revoke_invite(
-        conn, invite_id=invite["invite_id"], actor_sub=owner, team=team_id
-    )
+    with rls.context(conn, tenant=team_id, user=owner):
+        result = teams.revoke_invite(
+            conn, invite_id=invite["invite_id"], actor_sub=owner, team=team_id
+        )
 
     assert result["status"] == "revoked"
     row = _invite_row(conn, invite_id=invite["invite_id"])
@@ -408,7 +403,7 @@ def test_owner_revokes_pending_invite_and_accept_then_fails_closed(
     assert row.responded_at is not None
 
     with pytest.raises(teams.InviteNotFoundError):
-        teams.respond_invite(
+        _respond(
             conn, invite_id=invite["invite_id"], responder_sub=invitee, accept=True
         )
 
@@ -417,13 +412,12 @@ def test_owner_revokes_pending_invite_and_accept_then_fails_closed(
 def test_revoke_by_non_owner_is_rejected_closed(conn: sa.Connection) -> None:
     team_id, owner, other, invitee = _team_id(), _sub(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
-    _add_member(conn, team=team_id, user_id=owner, role="owner", created_by=owner)
-    invite = teams.create_invite(
+    invite = _create_invite(
         conn, team=team_id, invitee_sub=invitee, role="member", invited_by=owner
     )
 
     with pytest.raises(teams.TeamNotFoundError):
-        teams.revoke_invite(
+        teams.revoke_invite(  # no context: a non-member gets none for this team
             conn, invite_id=invite["invite_id"], actor_sub=other, team=team_id
         )
 
@@ -440,46 +434,56 @@ def test_revoke_by_non_owner_is_rejected_closed(conn: sa.Connection) -> None:
 def invited(conn: sa.Connection) -> dict[str, str]:
     t1, owner, member, b, c = _team_id(), _sub(), _sub(), _sub(), _sub()
     _seed_team(conn, team_id=t1, creator=owner)
-    _add_member(conn, team=t1, user_id=owner, role="owner", created_by=owner)
     _add_member(conn, team=t1, user_id=member, role="member", created_by=owner)
-    ib = teams.create_invite(conn, team=t1, invitee_sub=b, role="member", invited_by=owner)
-    teams.create_invite(conn, team=t1, invitee_sub=c, role="member", invited_by=owner)
+    ib = _create_invite(conn, team=t1, invitee_sub=b, role="member", invited_by=owner)
+    _create_invite(conn, team=t1, invitee_sub=c, role="member", invited_by=owner)
     return {"t1": t1, "A": owner, "M": member, "B": b, "C": c, "ib": ib["invite_id"]}
 
 
 @requires_db
 def test_invitee_lists_only_own_pending_unexpired(conn: sa.Connection, invited) -> None:
-    rows = team_invites.list_invites_for_user(conn, user_id=invited["B"])
+    with rls.context(conn, tenant=invited["B"], user=invited["B"]):
+        rows = team_invites.list_invites_for_user(conn, user_id=invited["B"])
     assert [(r["team_id"], r["role"], r["invited_by"]) for r in rows] == [
         (invited["t1"], "member", invited["A"])
     ]
     assert rows[0]["team_name"] == "teams-invites test team"
-    conn.execute(
-        sa.text("UPDATE agents_memory.team_invites SET expires_at = now() WHERE id = :id"),
-        {"id": invited["ib"]},
-    )
-    assert team_invites.list_invites_for_user(conn, user_id=invited["B"]) == []
+    # am_app may not UPDATE expires_at (0018 column grants): write an already-expired invite.
+    d = _sub()
+    with as_owner(conn):
+        conn.execute(
+            sa.text("INSERT INTO agents_memory.team_invites (tenant, invitee_sub, role, invited_by, expires_at)"
+                    " VALUES (:t, :d, 'member', :by, now())"),
+            {"t": invited["t1"], "d": d, "by": invited["A"]},
+        )
+    with rls.context(conn, tenant=d, user=d):
+        assert team_invites.list_invites_for_user(conn, user_id=d) == []
 
 
 @requires_db
 def test_owner_lists_team_invites_member_is_refused(conn: sa.Connection, invited) -> None:
-    t1 = invited["t1"]
-    assert len(team_invites.list_team_invites(conn, team_id=t1, actor=invited["A"])) == 2
+    t1, owner, member = invited["t1"], invited["A"], invited["M"]
+
+    def listed(actor: str, **kw) -> list[dict]:
+        with rls.context(conn, tenant=t1, user=actor):
+            return team_invites.list_team_invites(conn, team_id=t1, actor=actor, **kw)
+
+    assert len(listed(owner)) == 2
     with pytest.raises(teams.OwnerRequiredError):
-        team_invites.list_team_invites(conn, team_id=t1, actor=invited["M"])
-    with pytest.raises(teams.TeamNotFoundError):
+        listed(member)
+    with pytest.raises(teams.TeamNotFoundError):  # no context: a non-member gets none
         team_invites.list_team_invites(conn, team_id=t1, actor=_sub())
-    teams.respond_invite(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=False)
-    assert len(team_invites.list_team_invites(conn, team_id=t1, actor=invited["A"])) == 1
-    closed = team_invites.list_team_invites(conn, team_id=t1, actor=invited["A"], include_closed=True)
+    _respond(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=False)
+    assert len(listed(owner)) == 1
+    closed = listed(owner, include_closed=True)
     assert sorted(r["status"] for r in closed) == ["declined", "pending"]
 
 
 @requires_db
 def test_accept_twice_is_idempotent(conn: sa.Connection, invited) -> None:
-    first = teams.respond_invite(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=True)
+    first = _respond(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=True)
     assert first["already_responded"] is False
-    again = teams.respond_invite(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=True)
+    again = _respond(conn, invite_id=invited["ib"], responder_sub=invited["B"], accept=True)
     assert again["already_responded"] is True
     assert {k: again[k] for k in ("invite_id", "tenant", "status")} == {
         k: first[k] for k in ("invite_id", "tenant", "status")

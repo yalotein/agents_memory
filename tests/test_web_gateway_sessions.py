@@ -2,10 +2,6 @@
 
 import httpx
 
-from extensions.custom_services.langchain_agent.gateway.datasets import (
-    DOCUMENT_CACHE_LIMIT,
-    dataset_document_ids,
-)
 from extensions.memory._repo_test_support import requires_db
 
 
@@ -25,13 +21,6 @@ def test_without_a_dsn_session_routes_fail_closed(gateway_without_store):
     r = gateway_without_store.get("/api/v1/datasets/ds-a/documents")
     assert r.status_code == 503 and r.json()["error"]["code"] == "STORE_UNAVAILABLE"
     assert gateway_without_store.delete("/workbench/session").status_code == 503
-
-
-@requires_db
-def test_document_cache_is_bounded(entered):  # 300 distinct dataset ids
-    for i in range(300):
-        entered.run(dataset_document_ids(entered.state, f"ds-{i}"))
-    assert len(entered.state.dataset_document_cache) <= DOCUMENT_CACHE_LIMIT == 256
 
 
 # -- P5-2: sessions without key minting ------------------------------------------------
@@ -132,11 +121,7 @@ def test_switch_reuses_the_sealed_credential_and_rotates_the_cookie(entered):
 
 
 @requires_db
-def test_delete_is_204_and_post_alias_is_deprecated(entered):
-    r = entered.client.post("/workbench/session", json={"workspace_id": "team_a"},
-                            headers={"X-AM-Workbench": "1", **SO})
-    assert r.status_code == 200 and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</workbench/session>; rel="successor-version"'
+def test_delete_is_204(entered):
     bad = entered.client.put("/workbench/session", content="{}", headers={"Content-Type": "text/plain", **SO})
     assert bad.status_code == 415
     assert entered.client.delete("/workbench/session", headers=SO).status_code == 204

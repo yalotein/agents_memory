@@ -43,9 +43,9 @@ otherwise ready:
 
 | Seam | Location | Today |
 |---|---|---|
-| JWT → tenant | `extensions/custom_services/langchain_agent/auth/provisioning.py:17-35` | `tenant_id := sub` |
+| JWT → tenant | `extensions/platform/auth/provisioning.py:17-35` | `tenant_id := sub` |
 | JWT → principal | `extensions/auth/principal.py:75-92` | `principal_id == tenant_id == user_id == sub` |
-| Key mint route | `extensions/custom_services/langchain_agent/app.py:474-512` (`/provision-key`) | `mint_key(sub=tenant=user=sub)`, with `sub := principal.tenant_id` |
+| Key mint route | `extensions/platform/app.py:474-512` (`/provision-key`) | `mint_key(sub=tenant=user=sub)`, with `sub := principal.tenant_id` |
 | HTTP key→identity | `app.py:115-140` (`_api_key_identity` via `require_principal`) | any active `sk_am_` key passes; synthesized claims use `principal.tenant_id` (`app.py:196`) |
 | Wedge key→identity | `extensions/auth/apikey.py:152-200` (`verify_key`) + `server.py:115-142` (`KeyResolver`) | returns `Identity(tenant, user)` — **no equality constraint**; key status re-read per request (no cache) |
 | Key → principal | `extensions/auth/principal.py:95-113` | already preserves `tenant != user` |
@@ -468,6 +468,52 @@ Residual risks accepted: the wedge DSN holder (DB admin) can grant memberships d
 — true of every table today; membership-change audit is deferred (§10); a request
 already past identity resolution completes after a mid-request removal (same as key
 revocation today).
+
+### Isolation enforcement
+
+Since 0.3.0 (Phase 12, SECU-10), Postgres row-level security backs the checks above for the
+application role `am_app`. Migration `0018_rls_prepare` creates the policies, the context
+helpers and the definer lookups without enabling them; `0019_rls_enable` enables RLS on every
+`agents_memory` table except `rls.RLS_EXEMPT_TABLES` (`schema_migrations`, `gateway_sessions`,
+`accounts`, `auth_tokens`, `auth_mail_log`: sign-in, session-token, link-token and mail-throttle
+checks run before any workspace context exists). RLS is enabled, not forced, so the table owner
+(`am_migrate`, the maintenance DSN) and the `SECURITY DEFINER` lookups bypass it.
+
+**Threat boundary.** RLS catches a query with a missing or wrong `WHERE tenant`, a JOIN that
+crosses tenants, and a code path that sets a tenant context without a membership check. It
+does not protect against SQL injection or a compromised `am_app` process (any `am_app` session
+can call `set_config`), privacy inside a team (private annotations), or the RAGFlow corpus
+(isolated by per-workspace RAGFlow tenants since Phase 10). The primary controls stay the repo
+read predicate (`_read_filter`), `KeyResolver` membership on every request, and the
+route-coverage gate.
+
+**Checked context.** Every connection path calls `extensions/memory/rls.py`
+(`connect`, `context`, `set_context`), which runs `agents_memory.am_set_context(tenant, user)`
+inside the transaction. The settings `am.tenant` and `am.user` are transaction-local: after a
+commit the next statement has no context and every policy fails closed. While RLS is active,
+`am_set_context` refuses (SQLSTATE `42501`, surfaced as the catalog `NOT_FOUND`) a team tenant
+whose user is not a member and a personal tenant that is not the user. Key and membership
+lookups made before a tenant is known go through the definer functions `am_key_lookup` and
+`am_is_member`.
+
+**Policy matrix** (all `TO am_app`; `am_tenant()` and `am_user()` read the context):
+
+| Table | Policy | Command | Predicate (USING and WITH CHECK) |
+|---|---|---|---|
+| investigation_events, findings, ruled_out, sources, claim_provenance, claim_content, memories, document_annotations, prompt_templates, team_policies, membership_events | `am_tenant_rw` | ALL | `tenant = am_tenant()` |
+| memberships | `am_members_write` / `am_members_read` | ALL / SELECT | `tenant = am_tenant()` / `user_id = am_user()` |
+| teams | `am_teams_write` / `am_teams_read` | ALL / SELECT | `tenant = am_tenant()` / caller is a member or has a pending invite |
+| team_invites | `am_invites_write` / `am_invites_invitee_read` / `am_invites_invitee_update` | ALL / SELECT / UPDATE | `tenant = am_tenant()` / `invitee_sub = am_user()` / same |
+| api_keys | `am_keys_rw` | ALL | `tenant = am_tenant() OR user_id = am_user() OR sub = am_user()` |
+| scope_datasets | `am_scope_datasets_rw` | ALL | `workspace_id = am_tenant()` |
+| ragflow_tenants, ragflow_migration_items | `am_scope_rw` | ALL | `scope_id = am_tenant()` |
+
+A missing context yields empty results or a 404, never another tenant's rows; a refused write
+is a code defect and surfaces as `500 INTERNAL_ERROR` with SQLSTATE `42501` in the log. The
+kill switch (the hand-run 0019 rollback) and the rollout order are in the
+[operations runbook](../usage/operations.md#row-level-security); the gate rehearses the round
+trip in `scripts/ci/run_memory_gates.sh`. Proof: `extensions/memory/test_rls_isolation.py` and
+`extensions/memory/test_rls_catalog.py`.
 
 ## 6. Four-surface impact
 

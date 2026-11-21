@@ -61,6 +61,8 @@ _ROWS = (
      "No action needed.", "无需操作。"),
     ("INVITE_EXISTS", 409, 7, "This account already has an open invite.", "该账户已有待处理的邀请。",
      "Revoke the open invite first.", "请先撤销待处理的邀请。"),
+    ("DATASET_LIMIT_REACHED", 409, 7, "This workspace already has 20 datasets.", "此空间的知识库数量已达上限（20 个）。",
+     "Delete a dataset you no longer need, then retry.", "请先删除一个不再使用的知识库，然后重试。"),
     ("KEY_LIMIT_REACHED", 409, 7, "You have reached the access key limit.", "访问密钥数量已达上限。",
      "Revoke an unused key first.", "请先撤销一个不再使用的密钥。"),
     ("PAYLOAD_TOO_LARGE", 413, 3, "The request is larger than 16 MiB.", "请求内容超过 16 MiB。",
@@ -79,9 +81,14 @@ _ROWS = (
      "Retry shortly.", "请稍后重试。"),
     ("RAGFLOW_UNAVAILABLE", 503, 4, "The document service is unavailable.", "文档服务暂不可用。",
      "Retry shortly.", "请稍后重试。"),
+    ("WORKSPACE_PREPARING", 503, 4, "This workspace is being prepared.", "此空间正在准备中。",
+     "Wait Retry-After seconds, then retry.", "请等待 Retry-After 指定的秒数后重试。"),
     # P8-6 row (P10-4 reuses it): details.reason is one of agent_graph.REASONS.
-    ("MODEL_UNAVAILABLE", 503, 4, "The model did not return a usable answer.", "模型未返回可用的回答。",
-     "See details.reason, then retry later.", "请查看 details.reason，稍后重试。"),
+    # details.reason: assistant (P8-6) timeout|rate_limited|bad_response|tool_limit|citation_invalid;
+    # tenant model profile (P10-4) provider_rejected|ragflow_unavailable; both not_configured.
+    ("MODEL_UNAVAILABLE", 503, 4, "The model service is unavailable.", "模型服务暂不可用。",
+     "See details.reason; retry later, or ask the operator to check the model settings.",
+     "请查看 details.reason；稍后重试，或请运维人员检查模型配置。"),
 )
 
 CATALOG: dict[str, dict] = {
@@ -93,24 +100,23 @@ WARNINGS: dict[str, tuple[str, str]] = {
     "RAGFLOW_UNCONFIGURED": ("Document search is not configured; results are empty.", "未配置文档检索，结果为空。"),
     "RAGFLOW_UNAVAILABLE": ("The document service did not answer; results are empty.", "文档服务无响应，结果为空。"),
     "DATASET_UNAVAILABLE": ("This workspace has no dataset yet.", "此空间尚无知识库。"),
+    "WORKSPACE_PREPARING": ("This workspace is being prepared; document results are empty.",
+                            "此空间正在准备中，文档结果为空。"),
     "INDEX_PURGE_SKIPPED": ("The search index copy was not purged.", "未清除检索索引中的副本。"),
     "INDEX_PURGE_FAILED": ("Purging the search index copy failed.", "清除检索索引副本失败。"),
     "NEAR_MATCHES": ("No exact match; see details.candidates.", "无精确匹配，请查看 details.candidates。"),
-    "DEPRECATED_NAME": ("This name is deprecated; see details.use.", "此名称已弃用，请查看 details.use。"),
-    "IGNORED_ARGUMENT": ("This argument is ignored; credentials come from the environment.",
-                         "已忽略此参数；凭据来自环境变量。"),
     "NARRATIVE_FALLBACK": ("The model summary was unavailable; showing the structured summary.",
                            "模型摘要不可用，显示结构化摘要。"),
+    "MIXED_EMBEDDINGS": (("Some datasets use different embedding models; each was searched separately and the scores "
+                          "are approximate."), "部分知识库使用不同的嵌入模型；已分别检索后合并，分数仅供参考。"),
 }
 
-# New code -> 0.1.x code, sent as details.legacy_code during 0.2.x; deleted in 0.3.0.
-LEGACY_CODE: dict[str, str] = {
-    "STORE_UNAVAILABLE": "MEMORY_STORE_UNAVAILABLE",
-    "WORKSPACE_NOT_AVAILABLE": "TEAM_NOT_FOUND",
-    "PINNED_KEY_NOT_ALLOWED": "TEAM_KEY_NOT_ALLOWED",
-    "RATE_LIMITED": "RATE_LIMIT_EXCEEDED",
+# UI labels the platform writes into RAGFlow (EN, ZH); P10-10 names the history export folder with both.
+LABELS: dict[str, tuple[str, str]] = {
+    "MIGRATED_CHAT_HISTORY": ("Chat history (migrated)", "聊天记录（已迁移）"),
+    "DEFAULT_DATASET": ("General", "通用"),  # the unnamed default documents dataset (P11-3)
 }
-
+DEFAULT_DATASET_NAME: dict[Lang, str] = dict(zip(("en", "zh"), LABELS["DEFAULT_DATASET"], strict=True))
 
 def _lang_of(tag: str) -> Lang | None:
     primary = tag.strip().split("-", 1)[0].split("_", 1)[0].lower()
@@ -148,8 +154,6 @@ def error_body(
         code = "INTERNAL_ERROR"
     row = CATALOG[code]
     details = dict(details or {})
-    if code in LEGACY_CODE:
-        details.setdefault("legacy_code", LEGACY_CODE[code])
     return {"error": {
         "code": code,
         "message": row["zh"] if lang == "zh" else row["en"],

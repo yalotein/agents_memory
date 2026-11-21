@@ -34,15 +34,12 @@ from .errors import MemoryError, MemoryErrorCode
 from .keyring import KEY_ALIAS_ENV, Keyring
 from .repo import MemoryRepo, Scope
 from .scopes import scope_for
-from .verbs import ALIASES
 
 # Credentials never travel as tool arguments: a transport that authenticated
 # the caller sets CALLER_IDENTITY; a stdio server falls back to this env key.
 API_KEY_ENV = "AGENTS_MEMORY_API_KEY"
 
 CALLER_IDENTITY: ContextVar[Identity | None] = ContextVar("CALLER_IDENTITY", default=None)
-# Warnings AmFastMCP.call_tool queues (stripped arguments) for _guard to attach.
-NOTICES: ContextVar[list[dict] | None] = ContextVar("NOTICES", default=None)
 
 SCOPE_SENTENCE = ("Acts in the selected workspace (workspace_id; default: the key's workspace). "
                   "In a team workspace results include all members' items.")
@@ -67,8 +64,8 @@ class KeyResolver:
     """Resolves an ``sk_am_`` API key to an :class:`Identity` via ``api_keys``.
 
     The lookup is keyed by the key's **hash** (never the plaintext), per the T1
-    contract. It reads the row through the same engine the repo uses (am_app has
-    SELECT on ``agents_memory.api_keys``). The DB lookup is the only place this
+    contract. It reads the row through the same engine the repo uses, via the
+    ``am_key_lookup`` definer function (no tenant context exists yet). The DB lookup is the only place this
     server touches an identity store — there is no JWT path.
 
     A store-unreachable error during the lookup surfaces as
@@ -87,15 +84,10 @@ class KeyResolver:
         machinery so a dead DSN raises :class:`MemoryStoreUnavailable` rather
         than returning ``None`` (which would masquerade as an unknown key).
         """
-        with self._repo._connect() as conn:
+        # No tenant is known yet: the definer lookup reads the key row past RLS.
+        with self._repo._connect(tenant=None, user=None) as conn:
             row = conn.execute(
-                text(
-                    f"""
-                    SELECT key_hash, tenant, user_id, status
-                    FROM {SCHEMA}.api_keys
-                    WHERE key_hash = :key_hash
-                    """
-                ),
+                text(f"SELECT * FROM {SCHEMA}.am_key_lookup(:key_hash)"),
                 {"key_hash": key_hash},
             ).first()
         if row is None:
@@ -129,7 +121,7 @@ class KeyResolver:
 
     def _assert_membership(self, identity: Identity) -> None:
         """Assert the shared-scope membership grant still exists."""
-        with self._repo._connect() as conn:
+        with self._repo._connect(tenant=None, user=identity.user) as conn:
             teams.assert_membership(conn, team=identity.tenant, user_id=identity.user)
 
     def resolve_workspace(self, identity: Identity, workspace_id: str | None) -> Identity:
@@ -232,6 +224,8 @@ def _degraded_warning(result: dict[str, Any]) -> dict[str, Any] | None:
             return warning("RAGFLOW_UNCONFIGURED")
         if reason.startswith("ragflow_dataset_unavailable"):
             return warning("DATASET_UNAVAILABLE")
+        if reason.startswith("workspace_preparing"):
+            return warning("WORKSPACE_PREPARING")
         return warning("RAGFLOW_UNAVAILABLE")
     if result.get("index_purged") is False:
         failed = str(result.get("index_warning") or "").startswith("ragflow_delete_failed")
@@ -259,10 +253,10 @@ def _guard(
        invoke ``work(identity)``.
     3. Structured :class:`MemoryError` -> its closed envelope; anything else
        -> ``INTERNAL_ERROR``. Never a raw traceback.
-    4. A success echoes ``workspace_id`` (scoped tools) and carries queued
-       ``warnings`` (ignored arguments, degraded results).
+    4. A success echoes ``workspace_id`` (scoped tools); a degraded or
+       purge-skipped result becomes a ``warnings[]`` entry, and the internal
+       ``degraded``/``reason`` flags never reach the caller.
     """
-    notices = list(NOTICES.get() or ())
     try:
         identity = CALLER_IDENTITY.get()
         if identity is None:
@@ -272,9 +266,6 @@ def _guard(
         envelope = _auth_envelope(exc)
         details = envelope["error"]["details"]
         details["hint"] = hint("UNAUTHORIZED", "en")
-        ignored = [n["details"]["argument"] for n in notices if n["code"] == "IGNORED_ARGUMENT"]
-        if ignored:
-            details["ignored_arguments"] = ignored
         return envelope
     except MemoryError as exc:  # e.g. unknown alias / store-unreachable during the key lookup
         return exc.to_envelope()
@@ -289,15 +280,12 @@ def _guard(
         if scoped:
             result.setdefault("workspace_id", identity.tenant)
         degraded = _degraded_warning(result)
-        notices += [degraded] if degraded else []
-        if notices:
-            result["warnings"] = [*result.get("warnings", ()), *notices]
+        if degraded:
+            result["warnings"] = [*result.get("warnings", ()), degraded]
+        if "degraded" in result:  # record_ruled_out's own "reason" field stays
+            del result["degraded"]
+            result.pop("reason", None)
     return result
-
-
-def register_alias(mcp: Any, old: str, fn: Callable[..., dict[str, Any]]) -> None:
-    """Register a retired tool name: callable, hidden from tools/list, warned in call_tool."""
-    mcp.add_tool(fn, name=old, description=f"Deprecated: use {ALIASES[old]}.")
 
 
 def _scope(identity: Identity, investigation_id: str) -> Scope:

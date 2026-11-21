@@ -12,6 +12,7 @@ import unicodedata
 from collections.abc import Mapping
 
 from ..error_catalog import Lang
+from ..team_lifecycle import normalize_confirm_name
 
 MESSAGES: dict[str, dict[str, str]] = {
     "impact.keys.revoke_all": {"en": "This revokes every active access key on this account.",
@@ -38,7 +39,10 @@ MESSAGES: dict[str, dict[str, str]] = {
                            "zh": "这将退出登录并撤销已保存的访问密钥 {id}。"},
     "impact.users.disable": {"en": "This disables account {user} and revokes every session and access key.",
                              "zh": "这将停用账户 {user}，并撤销其所有会话和访问密钥。"},
+    "impact.datasets.delete": {"en": "This deletes dataset {name} and its annotations. Irreversible.",
+                               "zh": "这将删除知识库 {name} 及其批注。此操作不可撤销。"},
     "prompt.confirm": {"en": "Continue? [y/N]", "zh": "是否继续？[y/N]"},
+    "prompt.typeName": {"en": "Type the dataset name to confirm:", "zh": "请输入知识库名称以确认："},
     "prompt.email": {"en": "Email: ", "zh": "邮箱："},
     "prompt.password": {"en": "Password: ", "zh": "密码："},
     # Labels carry their own separator: "error: msg" vs "错误：msg".
@@ -49,6 +53,9 @@ MESSAGES: dict[str, dict[str, str]] = {
     "header.workspace": {"en": "Workspace", "zh": "空间"},
     "header.role": {"en": "Role", "zh": "角色"},
     "header.dataset": {"en": "Dataset", "zh": "知识库"},
+    "header.name": {"en": "Name", "zh": "名称"},
+    "header.default": {"en": "Default", "zh": "默认"},
+    "what.dataset": {"en": "dataset", "zh": "知识库"},
     "value.personal": {"en": "personal", "zh": "个人"},
     "value.pinned": {"en": "pinned", "zh": "固定"},
     "done.created": {"en": "Created {what} {id}.", "zh": "已创建{what} {id}。"},
@@ -79,6 +86,18 @@ def confirm(impact_key: str, lang: Lang, *, yes: bool, tty: bool, **kw: str) -> 
     if tty:
         print(t("prompt.confirm", lang), end=" ", file=sys.stderr, flush=True)
         if sys.stdin.readline().strip().lower() in ("y", "yes"):
+            return
+    raise Refused(impact_key)
+
+
+def confirm_typed(impact_key: str, expected: str, lang: Lang, *, yes: bool, tty: bool, **kw: str) -> None:
+    """Print the impact line; pass with ``yes``, on a terminal ask for ``expected`` typed, else raise :class:`Refused`."""
+    print(t(impact_key, lang, **kw), file=sys.stderr)
+    if yes:
+        return
+    if tty:
+        print(t("prompt.typeName", lang), end=" ", file=sys.stderr, flush=True)
+        if normalize_confirm_name(sys.stdin.readline()) == normalize_confirm_name(expected):
             return
     raise Refused(impact_key)
 

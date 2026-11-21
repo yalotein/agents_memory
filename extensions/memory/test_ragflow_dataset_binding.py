@@ -9,12 +9,16 @@ from __future__ import annotations
 import threading
 import time
 
+import pytest
+
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
 from extensions.memory._repo_test_support import requires_db
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.repo import MemoryRepo
 
-pytestmark = requires_db
+# Binding logic only: these team ids have no membership rows, so the rows are read and written as the
+# owner; the member's checked RLS context on the real index is test_rls_paths.py.
+pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]
 
 T = "team_" + "a" * 32
 C = "team_" + "c" * 32
@@ -50,17 +54,11 @@ def test_repo_construction_attaches_bindings(conn):
     assert index.find_dataset(T) == "ds-1"
 
 
-def test_legacy_name_backfilled_once(repo):
-    fake = FakeHttpClient().script("GET", "/datasets", [FakeResponse({"code": 0, "data": [{"id": "ds-legacy"}]})])
-    assert _index(repo, fake).find_dataset(T) == "ds-legacy" == repo.bound_dataset_id(T)
-    assert fake.calls[0][2] == {"params": {"name": f"agent-memory::{T}"}}
-    assert _index(repo, FakeHttpClient()).find_dataset(T) == "ds-legacy"  # no HTTP
-
-
-def test_find_bind_false_writes_nothing(repo):
-    fake = FakeHttpClient().script("GET", "/datasets", [FakeResponse({"code": 0, "data": [{"id": "ds-legacy"}]})])
-    assert _index(repo, fake).find_dataset(T, bind=False) == "ds-legacy"
-    assert repo.bound_dataset_id(T) is None
+def test_unbound_scope_never_looks_up_the_legacy_name(repo):
+    """P10-12: the legacy ``<prefix>::<scope>`` backfill is gone; only the stored binding counts."""
+    fake = FakeHttpClient()
+    assert _index(repo, fake).find_dataset(T, bind=False) is None and _index(repo, fake).find_dataset(T) is None
+    assert fake.calls == [] and repo.bound_dataset_id(T) is None
 
 
 def test_new_scope_creates_and_binds(repo):
@@ -86,13 +84,6 @@ def test_squatted_legacy_name_not_reused(repo):
     assert repo.bound_dataset_id(C) == "ds-x"
 
 
-def test_squatted_legacy_name_not_found(repo):
-    repo.bind_dataset(C, "ds-x")
-    fake = FakeHttpClient().script("GET", "/datasets", [FakeResponse({"code": 0, "data": [{"id": "ds-x"}]})])
-    assert _index(repo, fake).find_dataset(T) is None
-    assert repo.bound_dataset_id(T) is None
-
-
 def test_lost_create_race_deletes_own_dataset(repo):
     fake = (
         FakeHttpClient()
@@ -103,19 +94,6 @@ def test_lost_create_race_deletes_own_dataset(repo):
     )
     assert _index(repo, fake).ensure_dataset(T) == "ds-winner"
     assert ("DELETE", "/datasets", {"json": {"ids": ["ds-loser"]}}) in fake.calls
-
-
-def test_lookup_error_never_creates(repo):
-    fake = FakeHttpClient().script("GET", "/datasets", [FakeResponse({}, 500)])
-    assert _index(repo, fake).ensure_dataset(T) is None
-    assert repo.bound_dataset_id(T) is None and _posts(fake) == []
-
-
-def test_ambiguous_legacy_name_fails_closed(repo):
-    rows = {"code": 0, "data": [{"id": "ds-a"}, {"id": "ds-b"}]}
-    fake = FakeHttpClient().script("GET", "/datasets", [FakeResponse(rows)])
-    assert _index(repo, fake).ensure_dataset(T) is None
-    assert repo.bound_dataset_id(T) is None and _posts(fake) == []
 
 
 def test_unattached_index_fails_closed():
@@ -216,17 +194,6 @@ def test_delete_memory_purges_legacy_copy(repo):
     )
     assert _index(repo, fake).delete_memory(T, "e1") is True
     assert ("DELETE", "/datasets/ds-doc/documents", {"json": {"ids": ["d9"]}}) in fake.calls
-
-
-def test_delete_memory_fails_when_legacy_lookup_fails(repo):
-    """An unknown legacy location is never reported as purged."""
-    repo.bind_dataset(T, "ds-mem", purpose="memory")
-    fake = (
-        FakeHttpClient()
-        .script("GET", "/datasets/ds-mem/documents", [_ok({"docs": []})])
-        .script("GET", "/datasets", [FakeResponse({}, 500)])
-    )
-    assert _index(repo, fake).delete_memory(T, "e1") is False
 
 
 def test_delete_memory_with_no_dataset_is_a_noop_success(repo):

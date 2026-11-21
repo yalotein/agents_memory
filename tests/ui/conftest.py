@@ -7,6 +7,7 @@ the empty one belongs to an account with no notes and no documents) and are neve
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import secrets
@@ -79,6 +80,23 @@ def seeded_document(ui_base_url, owner_key, seeded_team):
                      workspace_id=seeded_team["team_id"])
     document = made.get("document") or pytest.fail(f"upload degraded: {made.get('reason')}")
     return {"document_id": document["document_id"], "name": document["name"], "team_id": seeded_team["team_id"]}
+
+
+@pytest.fixture
+def seeded_viewer_documents(ui_base_url, owner_key, seeded_team, tmp_path):
+    """A one-page text PDF and a ``.txt`` in the seeded team, never parsed (no embedding cost)."""
+    from scripts.acceptance.builders import build_pdf
+
+    build_pdf(tmp_path / "viewer.pdf", ["alpha beta gamma delta", "The viewer annotation fixture."])
+    tag, team = secrets.token_hex(3), seeded_team["team_id"]
+    with _client(ui_base_url, owner_key) as owner:
+        pdf = _tool(owner, "upload_document", filename=f"ui-viewer-{tag}.pdf", workspace_id=team,
+                    content_base64=base64.b64encode((tmp_path / "viewer.pdf").read_bytes()).decode())
+        txt = _tool(owner, "upload_document", filename=f"ui-viewer-{tag}.txt", workspace_id=team,
+                    content="alpha beta gamma delta\nThe viewer annotation fixture.\n")
+    ids = [(made.get("document") or pytest.fail(f"upload degraded: {made.get('reason')}"))["document_id"]
+           for made in (pdf, txt)]
+    return {"pdf_id": ids[0], "txt_id": ids[1]}
 
 
 @pytest.fixture

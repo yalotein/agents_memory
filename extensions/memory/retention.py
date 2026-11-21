@@ -25,7 +25,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from . import retention_documents, teams
+from . import ragflow_index, retention_documents, rls, teams
 from .errors import MemoryError, MemoryErrorCode, ValidationError
 
 logger = logging.getLogger(__name__)
@@ -48,9 +48,8 @@ DEFAULT_BATCH_SIZE = 200
 # called without an operator (the CLI always passes --by).
 _SYSTEM_ACTOR = "retention"
 
-# claim_content has NO tenant column, so the orphan sweep guards on references
-# from ANY tenant: only the captured ids are candidates, and a row any
-# surviving reference still points at is never touched.
+# claim_content is tenanted (0018), so under RLS the sweep sees only this team's rows; only
+# the captured ids are candidates, and a row a surviving reference points at is never touched.
 _CLAIM_CONTENT_ORPHAN_SWEEP = (
     "DELETE FROM agents_memory.claim_content c "
     "WHERE c.id = ANY(:ids) "
@@ -182,21 +181,17 @@ def set_team_retention(
 
 
 @contextmanager
-def _batch_scope(bind: sa.Engine | sa.Connection) -> Iterator[sa.Connection]:
-    """One batch transaction.
+def _batch_scope(bind: sa.Engine | sa.Connection, *, tenant: str, user: str | None) -> Iterator[sa.Connection]:
+    """One batch transaction in the checked ``(tenant, user)`` context (:func:`rls.connect`).
 
-    Engine bind (the live path): a real committing transaction per batch, so
-    a bounded backlog never holds one giant transaction open. Connection
-    bind (the test recipe): a SAVEPOINT inside the caller's transaction,
-    rolled back with it (the repo ``_begin`` precedent) — the rolled-back
-    fixture pattern stays residue-free.
+    Engine bind (the live path): a real committing transaction per batch, so a bounded
+    backlog never holds one giant transaction open. Connection bind (the test recipe): a
+    SAVEPOINT inside the caller's transaction, rolled back with it.
     """
-    if isinstance(bind, sa.Connection):
-        with bind.begin_nested():
-            yield bind
-        return
-    with bind.begin() as conn:
+    with rls.connect(bind, tenant=tenant, user=user) as conn:
         yield conn
+        if not isinstance(bind, sa.Connection):
+            conn.commit()
 
 
 def _append_audit(
@@ -272,19 +267,21 @@ def enforce_team_retention(
     with ``created_at < reference - retention_days`` (ANY status) are purged
     in bounded batches: index copy FIRST, then the store row, the per-row
     audit event and the ``claim_content`` orphan sweep. With a live index
-    :func:`retention_documents.enforce_documents` purges documents only when
-    ``document_retention_days`` is set; ``sweep_annotations`` then purges
-    annotations by age and, on a complete listing, as orphans. An archived
-    team has zero windows and :func:`retention_documents.purge_archived_team`
-    then deletes its remaining rows and both datasets. A real run ends with
+    :func:`retention_documents.enforce_datasets` purges documents of every
+    documents dataset only when ``document_retention_days`` is set, plus each
+    completely listed dataset's orphan annotations; annotations are purged by
+    age once per run. An archived team has zero windows and
+    :func:`retention_documents.purge_archived_team` then deletes its remaining
+    rows and every dataset. A real run ends with
     ONE summary event under a fresh per-run investigation id.
 
     Summary keys: ``team, actor, dry_run, cutoff, retention_days,
-    document_retention_days, memories, documents, annotations_purged,
-    failures, archived, rows_purged, datasets_deleted`` plus ``purged,
-    index_failures, batches, index_noop, corpus_purged, corpus_failures``
-    (0 in a dry run). ``reference_time`` is a clock seam for live gates
-    only; a naive value is read as UTC.
+    document_retention_days, datasets, memories, documents, annotations_purged,
+    failures, archived, rows_purged, datasets_deleted`` (0 in a dry run).
+    The internal counters (``purged``, ``index_failures``, ``batches``,
+    ``corpus_purged``, ``corpus_failures``) go to the ledger event only.
+    ``reference_time`` is a clock seam for live gates only; a naive value
+    is read as UTC.
     """
     _validate_team(team)
     if batch_size <= 0:
@@ -293,12 +290,10 @@ def enforce_team_retention(
             details={"field": "batch_size"},
         )
 
-    if isinstance(bind, sa.Connection):
-        policy_days, document_days, archived = _fetch_policy(bind, team)
-    else:
-        with bind.connect() as conn:
-            policy_days, document_days, archived = _fetch_policy(conn, team)
-
+    # A non-member actor is refused by the context gate (NOT_FOUND) once RLS is enabled.
+    with rls.connect(bind, tenant=team, user=actor) as conn:
+        policy_days, document_days, archived = _fetch_policy(conn, team)
+    index = ragflow_index.acting(index, actor)  # the team's binding reads run as the (member) actor
     index_noop = index is None or bool(getattr(index, "is_noop", False))
     summary: dict[str, Any] = {
         "team": team,
@@ -307,6 +302,7 @@ def enforce_team_retention(
         "cutoff": None,
         "retention_days": policy_days,
         "document_retention_days": document_days,
+        "datasets": 0,
         "memories": 0,
         "documents": 0,
         "annotations_purged": 0,
@@ -322,7 +318,7 @@ def enforce_team_retention(
         "datasets_deleted": 0,
     }
     if policy_days is None:
-        return summary
+        return _public(summary)
 
     if reference_time is not None and reference_time.tzinfo is None:
         reference_time = reference_time.replace(tzinfo=UTC)
@@ -338,7 +334,7 @@ def enforce_team_retention(
     # investigation of their own).
     run_investigation_id = str(uuid.uuid4())
     if dry_run:
-        with _batch_scope(bind) as conn:
+        with _batch_scope(bind, tenant=team, user=actor) as conn:
             summary["memories"] = conn.execute(
                 text(
                     f"SELECT count(*) FROM {SCHEMA}.memories "
@@ -347,36 +343,33 @@ def enforce_team_retention(
                 {"team": team, "cutoff": cutoff},
             ).scalar_one()
     else:
-        _purge_memories(bind, index, team, cutoff, batch_size, summary)
+        _purge_memories(bind, index, team, actor, cutoff, batch_size, summary)
         summary["memories"] = summary["purged"] + summary["index_failures"]
 
-    live_ids: list[str] | None = None
-    dataset_id: str | None = None
+    complete = False
     if not index_noop:
-        docs = retention_documents.enforce_documents(
-            bind, index, team=team, actor=actor, document_cutoff=document_cutoff,
+        docs = retention_documents.enforce_datasets(
+            bind, index, team=team, actor=actor, document_cutoff=document_cutoff, cutoff=cutoff,
             run_investigation_id=run_investigation_id, dry_run=dry_run,
         )
-        for key in ("documents", "corpus_purged", "corpus_failures", "annotations_purged"):
-            summary[key] = docs[key]
-        live_ids, dataset_id = docs["live_document_ids"], docs["dataset_id"]
-    summary["annotations_purged"] += retention_documents.sweep_annotations(
-        bind, team=team, dataset_id=dataset_id, cutoff=cutoff,
-        live_document_ids=live_ids, dry_run=dry_run,
+        complete = docs.pop("complete")
+        summary.update(docs)
+    summary["annotations_purged"] += retention_documents.sweep_aged_annotations(
+        bind, team=team, cutoff=cutoff, dry_run=dry_run, actor=actor
     )
     summary["failures"] = summary["index_failures"] + summary["corpus_failures"]
     if archived:
         summary.update(retention_documents.purge_archived_team(
-            bind, index, team=team, complete_listing=live_ids is not None,
-            failures=summary["failures"], dry_run=dry_run,
+            bind, index, team=team, complete_listing=complete,
+            failures=summary["failures"], dry_run=dry_run, actor=actor,
         ))
     if dry_run:
-        return summary
+        return _public(summary)
 
     # ONE summary event per run, under the fresh per-run investigation id.
     # The user_id is the operator (the CLI's --by); a system run records the
     # self-describing sentinel.
-    with _batch_scope(bind) as conn:
+    with _batch_scope(bind, tenant=team, user=actor) as conn:
         _append_audit(
             conn,
             tenant=team,
@@ -396,13 +389,22 @@ def enforce_team_retention(
             },
             idempotency_key=None,
         )
-    return summary
+    return _public(summary)
+
+
+# Counters the 0.2 root retention alias returned; 0.3.0 keeps them internal (ledger payload only).
+_INTERNAL_KEYS = frozenset({"purged", "index_failures", "batches", "index_noop", "corpus_purged", "corpus_failures"})
+
+
+def _public(summary: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in summary.items() if k not in _INTERNAL_KEYS}
 
 
 def _purge_memories(
     bind: sa.Engine | sa.Connection,
     index: Any,
     team: str,
+    actor: str | None,
     cutoff: datetime,
     batch_size: int,
     summary: dict[str, Any],
@@ -410,7 +412,7 @@ def _purge_memories(
     """The memory half of a real run: bounded batches, index copy first."""
     failed_ids: list[Any] = []  # rows whose index purge failed: retried NEXT run
     while True:
-        with _batch_scope(bind) as conn:
+        with _batch_scope(bind, tenant=team, user=actor) as conn:
             rows = conn.execute(
                 text(
                     f"""

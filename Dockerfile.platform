@@ -18,4 +18,4 @@ RUN pip install --no-cache-dir --no-deps '.[agent]' \
     && useradd --uid 10001 --create-home platform
 USER platform
 EXPOSE 8009
-CMD ["python", "-m", "extensions.custom_services.langchain_agent"]
+CMD ["python", "-m", "extensions.platform"]

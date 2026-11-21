@@ -128,6 +128,18 @@ The seam maps one native account → one personal tenant (personal keys carry
 `tenant=user`); no code maps agents-memory accounts onto RAGFlow `UserTenant` roles or team
 permissions. Team-shared memory *through RAGFlow* would require building that bridge.
 
+## Per-workspace tenants (ARCH-02)
+
+Since 0.3.0 (rescue P10) each agents-memory workspace, personal or team, gets its own RAGFlow
+user and tenant, created by a provisioner superuser on the loopback admin server
+(`extensions/memory/ragflow_tenants.py`). The tenant's API token is sealed in
+`agents_memory.ragflow_tenants`. Document, annotation and agent-retrieval calls from the
+platform and every gateway forward use that token; the RAGFlow service key (`RAGFLOW_API_KEY`) is
+used by the platform for the hidden memory datasets only, and the gateway never receives it
+(P10-12). A workspace whose tenant is not `active` answers `WORKSPACE_PREPARING`. The provisioned
+tenants join no RAGFlow team, so the `UserTenant` model above stays unused. Route-level detail:
+[`ragflow-workspace-route-audit.md`](ragflow-workspace-route-audit.md#native-mode).
+
 ## Local modifications vs upstream
 
 1. **`ragflow_web_*` MCP tools incl. PDF annotations — REMOVED by the 2026-09-26 sync.** They
@@ -162,11 +174,13 @@ permissions. Team-shared memory *through RAGFlow* would require building that br
 
 Designed seam: Layer 2 (the orchestrator) calls RAGFlow through MCP and feeds bounded results
 to the agent — it does **not** re-wrap RAGFlow REST.
-**Reality in this checkout:** the optional LangGraph mode now performs server-bound corpus
-retrieval and can call only the read-only `ragflow_retrieval` MCP tool for follow-up searches.
-Dataset ids are resolved from the authenticated tenant binding; the model cannot list datasets
-or chats, or invoke mutations. Hermetic contract tests pass, but no live MCP/RAGFlow/model
-acceptance has run, and the full Agent workflow remains partial. The default `POST /agent` path
+**Reality in this checkout:** the optional LangGraph mode performs server-bound corpus
+retrieval and can call only a read-only `ragflow_retrieval` tool for follow-up searches. Since
+rescue P10-7 both go through `repo.search_corpus` on the workspace index with the workspace
+token (`for_scope`), not through RAGFlow MCP, which stays operator-only (P4-12). The model
+supplies only a question; it cannot choose datasets, list datasets or chats, or invoke
+mutations. The acceptance `assistant` scenario is the live check, and the full Agent workflow
+remains partial. The default `POST /agent` path
 still recalls/persists agent memory directly via Postgres. Artifacts produced by agents are
 designed to be pushed **back** into RAGFlow datasets (`artifacts/<tenant_id>/<user_id>`),
 referenced from `interaction_events.artifact_ref`. See

@@ -14,45 +14,20 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy import text
 
-from extensions.memory import accounts, keymint, team_lifecycle, teams
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory import accounts, keymint, rls, team_lifecycle, teams
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.errors import ValidationError
 
 MIGRATIONS = Path(teams.__file__).parent / "migrations"
 
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
 
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
+def _mint(conn: sa.Connection, *, sub: str, tenant: str, **kwargs) -> tuple[str, str]:
+    """Mint in the holder's context, as the key routes do."""
+    with rls.context(conn, tenant=tenant, user=sub):
+        return keymint.mint_key(conn, sub=sub, tenant=tenant, user=sub, **kwargs)
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
-@pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
+@owner_seed
 def _row(conn: sa.Connection, key_id: str):
     return conn.execute(
         text("SELECT status, revoked_at FROM agents_memory.api_keys WHERE id = :id"),
@@ -86,9 +61,9 @@ def test_remove_member_revokes_only_that_members_team_keys(conn: sa.Connection) 
     team = teams.create_team(conn, display_name="rk", created_by=owner)["tenant"]
     teams.add_member(conn, team=team, user_id=alice, created_by=owner)
     teams.add_member(conn, team=team, user_id=bob, created_by=owner)
-    _, alice_team = keymint.mint_key(conn, sub=alice, tenant=team, user=alice, tenant_origin="team")
-    _, alice_personal = keymint.mint_key(conn, sub=alice, tenant=alice, user=alice)
-    _, bob_team = keymint.mint_key(conn, sub=bob, tenant=team, user=bob, tenant_origin="team")
+    _, alice_team = _mint(conn, sub=alice, tenant=team, tenant_origin="team")
+    _, alice_personal = _mint(conn, sub=alice, tenant=alice)
+    _, bob_team = _mint(conn, sub=bob, tenant=team, tenant_origin="team")
 
     teams.remove_member(conn, team=team, user_id=alice, actor=owner)
 
@@ -103,8 +78,8 @@ def test_backfill_revokes_orphans_and_is_idempotent(conn: sa.Connection) -> None
     team = teams.create_team(conn, display_name="bf", created_by=owner)["tenant"]
     teams.add_member(conn, team=team, user_id=alice, created_by=owner)
     teams.add_member(conn, team=team, user_id=bob, created_by=owner)
-    _, orphan = keymint.mint_key(conn, sub=alice, tenant=team, user=alice, tenant_origin="team")
-    _, other_member_key = keymint.mint_key(conn, sub=bob, tenant=team, user=bob, tenant_origin="team")
+    _, orphan = _mint(conn, sub=alice, tenant=team, tenant_origin="team")
+    _, other_member_key = _mint(conn, sub=bob, tenant=team, tenant_origin="team")
     # Pre-0.1.1 removal: the memberships row is deleted, the key is left active.
     conn.execute(
         text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),
@@ -117,6 +92,7 @@ def test_backfill_revokes_orphans_and_is_idempotent(conn: sa.Connection) -> None
     assert conn.execute(text(sql)).rowcount == 0
 
 
+@owner_seed
 def _key(conn: sa.Connection, key_id: str) -> tuple[str, str | None]:
     row = conn.execute(
         text("SELECT status, revoked_reason FROM agents_memory.api_keys WHERE id = :id"),
@@ -145,7 +121,7 @@ def crew(conn: sa.Connection) -> tuple[str, str, str]:
 @requires_db
 def test_remove_member_reports_keys_and_reason(conn: sa.Connection, crew) -> None:
     team, owner, bob = crew
-    _, k = keymint.mint_key(conn, sub=bob, tenant=team, user=bob, tenant_origin="team")
+    _, k = _mint(conn, sub=bob, tenant=team, tenant_origin="team")
     assert teams.remove_member(conn, team=team, user_id=bob, actor=owner) == {"removed": True, "keys_revoked": 1}
     assert _key(conn, k) == ("revoked", "membership_removed")
 
@@ -153,7 +129,7 @@ def test_remove_member_reports_keys_and_reason(conn: sa.Connection, crew) -> Non
 @requires_db
 def test_member_can_leave_and_team_keys_are_revoked(conn: sa.Connection, crew) -> None:
     team, _, bob = crew
-    _, k = keymint.mint_key(conn, sub=bob, tenant=team, user=bob, tenant_origin="team")
+    _, k = _mint(conn, sub=bob, tenant=team, tenant_origin="team")
     assert team_lifecycle.leave_team(conn, team=team, user_id=bob) == {"team_id": team, "user_id": bob, "keys_revoked": 1}
     assert _key(conn, k) == ("revoked", "membership_removed")
 
@@ -200,11 +176,12 @@ def test_transfer_guards(conn: sa.Connection, crew) -> None:
 def test_expired_invite_is_not_found_and_can_be_reissued(conn: sa.Connection, crew) -> None:
     team, owner, _ = crew
     invitee = f"sub-c-{uuid.uuid4().hex[:12]}"
-    inv = teams.create_invite(conn, team=team, invitee_sub=invitee, role="member", invited_by=owner)
-    conn.execute(
-        text("UPDATE agents_memory.team_invites SET expires_at = now() - interval '1 second' WHERE id = :i"),
-        {"i": inv["invite_id"]},
-    )
+    # am_app may not UPDATE expires_at (0018 column grants), so the invite is written already expired.
+    inv = {"invite_id": str(conn.execute(
+        text("INSERT INTO agents_memory.team_invites (tenant, invitee_sub, role, invited_by, expires_at)"
+             " VALUES (:t, :s, 'member', :by, now() - interval '1 second') RETURNING id"),
+        {"t": team, "s": invitee, "by": owner},
+    ).scalar_one())}
     with pytest.raises(teams.InviteNotFoundError):
         teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=invitee, accept=True)
     with pytest.raises(teams.InviteNotFoundError):
@@ -220,11 +197,12 @@ def test_expired_invite_is_not_found_and_can_be_reissued(conn: sa.Connection, cr
 @requires_db
 def test_user_revoke_records_reason(conn: sa.Connection) -> None:
     sub = f"sub-rv-{uuid.uuid4().hex[:12]}"
-    _, k = keymint.mint_key(conn, sub=sub, tenant=sub, user=sub)
-    assert keymint.revoke_key(conn, k, sub)
-    assert _key(conn, k) == ("revoked", "user")
-    listed = keymint.list_keys(conn, sub, include_revoked=True)
-    assert [x["revoked_reason"] for x in listed] == ["user"]
+    with rls.context(conn, tenant=sub, user=sub):
+        _, k = _mint(conn, sub=sub, tenant=sub)
+        assert keymint.revoke_key(conn, k, sub)
+        assert _key(conn, k) == ("revoked", "user")
+        listed = keymint.list_keys(conn, sub, include_revoked=True)
+        assert [x["revoked_reason"] for x in listed] == ["user"]
 
 
 def test_teams_module_under_500_lines() -> None:
@@ -237,7 +215,7 @@ def test_add_member_requires_an_account(conn: sa.Connection) -> None:
     team = teams.create_team(conn, display_name="acct", created_by=owner)["tenant"]
     with pytest.raises(teams.UserNotFoundError):
         teams.add_member(conn, team=team, user_id=f"nobody-{uuid.uuid4().hex[:8]}", created_by=owner)
-    keymint.mint_key(conn, sub=known, tenant=known, user=known)  # mint_key ensures a pending account
+    _mint(conn, sub=known, tenant=known)  # mint_key ensures a pending account
     assert teams.add_member(conn, team=team, user_id=known, created_by=owner)["role"] == "member"
     disabled = accounts.create_account(conn, email=f"{uuid.uuid4().hex[:10]}@example.com")["user_id"]
     accounts.disable(conn, disabled)
@@ -277,7 +255,7 @@ def acme(conn: sa.Connection) -> tuple[str, str, str]:
 @requires_db
 def test_archive_revokes_access_and_schedules_purge(conn: sa.Connection, acme) -> None:
     team, owner, bob = acme
-    _, bob_key = keymint.mint_key(conn, sub=bob, tenant=team, user=bob, tenant_origin="team")
+    _, bob_key = _mint(conn, sub=bob, tenant=team, tenant_origin="team")
     teams.create_invite(conn, team=team, invitee_sub=f"sub-carol-{uuid.uuid4().hex[:8]}", role="member", invited_by=owner)
     out = team_lifecycle.archive_team(conn, team_id=team, confirm_name=" Acme Pilot　", by=owner)
     keys = ("archived", "revoked_keys", "revoked_invites", "removed_members", "retention_days", "document_retention_days")

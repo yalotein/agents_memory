@@ -62,3 +62,36 @@ def test_modified_vendored_code_carries_notice():
     code = [p for p in _changed() + list(LEGACY_MODIFIED)
             if p.endswith((".py", ".ts", ".tsx", ".yml", ".yaml", ".example"))]
     assert [p for p in code if NOTICE_MARK not in "".join((ROOT / p).read_text().splitlines(True)[:20])] == []
+
+
+def _src(rel: str) -> str:
+    return (RAGFLOW / rel).read_text()
+
+
+def test_agent_retrieval_checks_canvas_tenant():
+    s = _src("agent/tools/retrieval.py")
+    assert "KnowledgebaseService.accessible(kb.id, self._canvas._tenant_id)" in s
+    assert "m.tenant_id == self._canvas._tenant_id" in s  # _retrieve_memory filter
+
+
+def test_message_saves_only_own_memories():
+    assert "m.tenant_id == self._canvas._tenant_id" in _src("agent/component/message.py")
+
+
+def test_thumbnails_and_images_check_access():
+    s = _src("api/apps/restful_apis/document_api.py")
+    assert "DocumentService.accessible(doc_id, current_user.id)" in s
+    assert "KnowledgebaseService.accessible(bkt, current_user.id)" in s
+
+
+def test_mindmap_and_recommendation_check_access():
+    s = _src("api/apps/restful_apis/chat_api.py")
+    assert s.count("SearchService.query(tenant_id=current_user.id, id=search_id)") == 2
+    assert "KnowledgebaseService.accessible(kb_id=kb_id, user_id=current_user.id)" in s
+    assert 'gen_mindmap(req["question"], kb_ids, current_user.id, search_config)' in s
+
+
+def test_admin_bind_host_from_env():
+    s = _src("admin/server/admin_server.py")
+    assert 'os.environ.get("ADMIN_SVR_HOST", "127.0.0.1")' in s and 'hostname="0.0.0.0"' not in s
+    assert _src("docker/docker-compose.yml").count("ADMIN_SVR_HOST=0.0.0.0") == 2

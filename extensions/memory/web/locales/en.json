@@ -60,6 +60,7 @@
   "workspaces.created": "Created {name}",
   "workspaces.gatewayRequired": "Opening a workspace in RAGFlow needs the web gateway (port 18081).",
   "team.members": "Members",
+  "team.sharedRagflowNote": "Agents, Memories and Files in a team workspace are shared by all members. Agents created by former members keep running until an owner deletes them.",
   "team.account": "Account",
   "team.role": "Role",
   "team.added": "Added",
@@ -160,5 +161,18 @@
   "keys.revokeTitle": "Revoke {name}?",
   "keys.revokeBody": "Agents using this key stop working at once.",
   "keys.accountId": "Account ID",
-  "keys.empty": "No access keys yet."
+  "keys.empty": "No access keys yet.",
+  "datasets.title": "Datasets",
+  "datasets.button": "Datasets…",
+  "datasets.count": "{n} datasets",
+  "datasets.default": "General",
+  "datasets.create": "Create dataset",
+  "datasets.name": "Name",
+  "datasets.rename": "Rename",
+  "datasets.delete": "Delete dataset…",
+  "datasets.deleteTitle": "Delete {name}?",
+  "datasets.deleteBody": "Irreversible. Its documents and annotations are deleted.",
+  "datasets.deleteType": "Type the dataset name to confirm",
+  "annotations.dataset": "Dataset",
+  "annotations.allDatasets": "All datasets"
 }

@@ -1,6 +1,39 @@
 // Modified by agents-memory; see ragflow/UPSTREAM.md
 export default {
   translation: {
+    // agents-memory viewer annotation panel (P9-3)
+    amAnnotations: {
+      toggle: '批注',
+      annotate: '添加批注',
+      new: '新建批注',
+      quote: '引用文本',
+      comment: '评论',
+      visibility: '可见范围',
+      private: '仅自己',
+      team: '团队成员',
+      save: '保存',
+      cancel: '取消',
+      delete: '删除…',
+      deleteTitle: '删除这条批注？',
+      deleteBody: '不可撤销。',
+      deleteOthersBody:
+        '不可撤销。你正在删除团队成员的批注，审计日志会记录删除人。',
+      empty: '暂无批注。',
+      loadFailed: '无法加载批注',
+      notFound: '文件中已找不到这段文字',
+      page: '第 {{page}} 页',
+      showInDocument: '在文档中显示',
+      showingPage: '正在显示第 {{page}} 页',
+      onePageOnly: '每次只能选择同一页上的文字。',
+      tooLong: '所选内容过长，最多可引用 8,000 个字符。',
+      saved: '批注已保存',
+      deleted: '批注已删除',
+      restored: '已恢复草稿',
+      notSaved: '未保存：{{reason}} 已保留你输入的内容。',
+      unavailable: '批注服务不可用。',
+      you: '你',
+      teammate: '队友',
+    },
     common: {
       confirm: '确定',
       back: '返回',

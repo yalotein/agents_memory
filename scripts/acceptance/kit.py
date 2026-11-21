@@ -25,6 +25,7 @@ from sqlalchemy.engine import make_url
 ROOT = Path(__file__).resolve().parents[2]
 PERSONA_RE = re.compile(r"^acc\.[0-9a-f]{12}\.(owner|member|removed|outsider)$")
 TEAM_RE = re.compile(r"^team_[0-9a-f]{32}$")  # never a personal tenant, so a missing team row sweeps nothing foreign
+DATASET_ROW_RE = re.compile(r"^(team_[0-9a-f]{32})::ds::[0-9a-f]{12}$")  # a named scope_datasets key (0017)
 SECRET_NAME_RE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|DSN")
 REDACTION_PATTERNS = {
     "am_key": re.compile(r"sk_am_[A-Za-z0-9_-]{16,}"),
@@ -101,7 +102,8 @@ class Registry:
             if data.get("nonce") != nonce:
                 raise ForeignTenant("registry.json belongs to another run")
             return cls(path, data)
-        reg = cls(path, {"nonce": nonce, "users": [], "teams": [], "documents": [], "content_ids": []})
+        reg = cls(path, {"nonce": nonce, "users": [], "teams": [], "documents": [], "content_ids": [],
+                         "processes": [], "dataset_rows": []})
         reg._save()
         return reg
 
@@ -109,7 +111,7 @@ class Registry:
         _write_private(self.path, _json.dumps(self._data, sort_keys=True))
 
     def _add(self, key: str, value: Any) -> None:
-        if value not in self._data[key]:
+        if value not in self._data.setdefault(key, []):
             self._data[key].append(value)
             self._save()
 
@@ -123,8 +125,26 @@ class Registry:
             raise ForeignTenant("team id is not a team tenant")
         self._add("teams", team_id)
 
+    def add_dataset_row(self, scope_id: str) -> None:
+        """A ``scope_datasets`` row seeded through the owner DSN (never RAGFlow) in a registered team."""
+        m = DATASET_ROW_RE.match(scope_id)
+        if not m or m.group(1) not in self._data["teams"]:
+            raise ForeignTenant("dataset row is not a named dataset of a team of this run")
+        self._add("dataset_rows", scope_id)
+
+    def dataset_rows(self) -> list[str]:
+        return list(self._data.get("dataset_rows", []))
+
     def add_document(self, dataset_id: str, document_id: str) -> None:
         self._add("documents", [dataset_id, document_id])
+
+    def add_process(self, name: str, pid: int, started: str) -> None:
+        """A child this run started; ``started`` (``ps -o lstart``) guards against pid reuse."""
+        self._data.setdefault("processes", []).append({"name": name, "pid": pid, "started": started})
+        self._save()
+
+    def processes(self) -> list[dict]:
+        return list(self._data.get("processes", []))
 
     def add_content_ids(self, ids: Iterable[str]) -> None:
         new = [i for i in ids if i not in self._data["content_ids"]]

@@ -2,9 +2,8 @@
 
 Two modes share one tree. API mode (the default profile) sends data-plane verbs
 to ``POST /am/v1/tools/{mcp}`` and control-plane verbs to the ``/am/v1`` REST
-routes. Local mode (``--profile local``, or the hidden ``--local``) runs the
-same MCP tools in process under ``acting_as(--as)`` and the control plane over
-``AGENTS_MEMORY_DSN``. Exit codes: 0 OK, the catalog ``exit`` of any error
+routes. Local mode (``--profile local``) runs the same MCP tools in process
+under ``acting_as(--as)`` and the control plane over ``AGENTS_MEMORY_DSN``. Exit codes: 0 OK, the catalog ``exit`` of any error
 envelope, 2 for usage errors, 130 on Ctrl-C.
 """
 
@@ -18,7 +17,7 @@ import sys
 from extensions.auth.apikey import AuthError
 
 from ..envelope import auth_envelope as _auth_envelope
-from ..error_catalog import error_body, exit_code
+from ..error_catalog import DEFAULT_DATASET_NAME, error_body, exit_code
 from ..verbs import Verb
 from . import admin_users, auth, local, remote
 from .messages import Refused, pick_cli_lang
@@ -28,7 +27,6 @@ from .tree import (
     build_parser,
     check_args,
     confirm_destructive,
-    rewrite_legacy,
     tool_arguments,
     version_line,
 )
@@ -40,15 +38,7 @@ class UsageError(Exception):
     """A command that cannot run with these flags (exit 2)."""
 
 
-# Hidden 0.1 global flags: (dest, flag, replacement) for the stderr deprecation line.
-_DEPRECATED_GLOBALS = (("local", "--local", "--profile local"), ("api_key", "--api-key", "--api-key-stdin"),
-                       ("team", "--team", "--workspace (and AGENTS_MEMORY_KEY_ALIAS for its key)"))
-
-
 def _ctx(args: argparse.Namespace) -> Ctx:
-    for dest, flag, new in _DEPRECATED_GLOBALS:
-        if getattr(args, dest, None):
-            print(f"am: '{flag}' is deprecated; use {new}", file=sys.stderr)
     env = os.environ
     profile = auth.active_profile(args, env)
     if args.as_user and profile.mode == "api":
@@ -84,6 +74,9 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
         result = remote.control(verb.id, args, ctx)
     if verb.id == "keys.list" and not ctx.json:
         result = auth.with_scope(result, ctx)
+    if verb.id == "datasets.list" and not ctx.json:  # the default dataset has no stored name
+        result = {**result, "datasets": [{**d, "name": d["name"] or DEFAULT_DATASET_NAME[ctx.lang]}
+                                         for d in result["datasets"]]}
     print_result(result, COLUMNS.get(verb.id), ctx)
     return 0
 
@@ -96,7 +89,7 @@ def _envelope(exc: Exception) -> dict:
         return error_body("CONFIRMATION_REQUIRED")
     if isinstance(exc, AuthError):
         return _auth_envelope(exc)
-    from extensions.custom_services.langchain_agent.error_handlers import classify
+    from extensions.platform.error_handlers import classify
 
     code, details = classify(exc)
     if code == "INTERNAL_ERROR":
@@ -107,9 +100,6 @@ def _envelope(exc: Exception) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
-    argv, warnings = rewrite_legacy(sys.argv[1:] if argv is None else argv)
-    for line in warnings:
-        print(line, file=sys.stderr)
     parser = build_parser()
     # Building the tree builds a FastMCP server, which turns on INFO logging (one line per HTTP call).
     logging.getLogger().setLevel(logging.WARNING)

@@ -1,13 +1,14 @@
 """Same-origin routing and credential forwarding at the private Web boundary."""
 
+import base64
 from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from extensions.custom_services.langchain_agent.gateway import app as gateway_app
-from extensions.custom_services.langchain_agent.gateway import datasets, ownership
+from extensions.platform.gateway import app as gateway_app
+from extensions.platform.gateway import ownership
 
 
 class Body(httpx.AsyncByteStream):
@@ -51,39 +52,9 @@ def test_gateway_maps_workbench_chinese_locale_to_ragflow_locale(gateway):
     assert 'localStorage.setItem("lng", "zh-Hans")' in response.text
 
 
-def test_workspace_dataset_filter_preserves_ragflow_id_or_ids_shape():
-    assert datasets._workspace_dataset_query_params(
-        {"ids": "foreign", "page": "1"}, "workspace-dataset"
-    ) == {"ids": "workspace-dataset", "page": "1"}
-    assert datasets._workspace_dataset_query_params(
-        {"id": "foreign", "page": "2"}, "workspace-dataset"
-    ) == {"id": "workspace-dataset", "page": "2"}
-
-
 def test_only_chat_configuration_names_are_namespaced():
     assert ownership._is_chat_config_path("/chats/chat-123")
     assert not ownership._is_chat_config_path("/chats/chat-123/sessions")
-
-
-def test_workspace_retrieval_body_is_pinned_to_the_selected_dataset():
-    assert datasets._workspace_retrieval_body(
-        {"dataset_ids": ["workspace-dataset"], "question": "Q"}, "workspace-dataset"
-    ) == {"dataset_ids": ["workspace-dataset"], "question": "Q"}
-    assert datasets._workspace_retrieval_body(
-        {"dataset_ids": ["foreign-dataset"], "question": "Q"}, "workspace-dataset"
-    ) is None
-    assert datasets._workspace_retrieval_body(
-        {"question": "Q"}, "workspace-dataset"
-    ) == {"question": "Q", "dataset_ids": ["workspace-dataset"]}
-
-
-def test_workspace_dataset_metadata_query_is_pinned_and_rejects_foreign_ids():
-    assert datasets._workspace_dataset_ids_query(
-        {"dataset_ids": "workspace-dataset", "page": "1"}, "workspace-dataset"
-    ) == {"dataset_ids": "workspace-dataset", "page": "1"}
-    assert datasets._workspace_dataset_ids_query(
-        {"dataset_ids": "foreign-dataset", "page": "1"}, "workspace-dataset"
-    ) is None
 
 
 @pytest.fixture
@@ -123,8 +94,9 @@ def test_login_navigation_returns_to_workbench_but_submission_is_platform(gatewa
     navigation = client.get("/login", follow_redirects=False)
     assert navigation.status_code == 307
     assert navigation.headers["location"] == "/workbench"
-    client.post("/login", json={"email": "example"})
+    client.post("/am/v1/auth/session", json={"email": "example"})
     assert requests[-1].url.host == "platform.test"
+    assert client.post("/login", json={"email": "example"}).status_code == 405  # the 0.2 root alias is gone
 
 
 def test_agent_navigation_and_submission_use_correct_backends(gateway):
@@ -132,7 +104,7 @@ def test_agent_navigation_and_submission_use_correct_backends(gateway):
     navigation = client.get("/agent", follow_redirects=False)
     assert navigation.status_code == 307
     assert navigation.headers["location"] == "/workbench"
-    client.post("/agent", json={"message": "question"})
+    client.post("/am/v1/agent/messages", json={"message": "question"})
     assert requests[-1].url.host == "platform.test"
     forwarded_count = len(requests)
     unauthenticated = client.get("/api/v1/datasets?page=2")
@@ -142,9 +114,9 @@ def test_agent_navigation_and_submission_use_correct_backends(gateway):
 
 def test_a2a_workbench_calls_are_routed_to_the_authenticated_platform(gateway):
     client, requests = gateway
-    client.get("/a2a/peers")
+    client.get("/am/v1/a2a/peers")
     assert requests[-1].url.host == "platform.test"
-    client.post("/a2a/call", json={"peer_id": "alpha", "action": "health_check", "params": {}})
+    client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "health_check", "params": {}})
     assert requests[-1].url.host == "platform.test"
 
 
@@ -152,14 +124,14 @@ def test_gateway_forwards_only_callers_credentials_and_preserves_cookies(gateway
     client, requests = gateway
     monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "operator-credential")
     response = client.post(
-        "/memory/tools/recall", json={}, headers={"Authorization": "Bearer caller-credential"}
+        "/am/v1/tools/recall_memory", json={}, headers={"Authorization": "Bearer caller-credential"}
     )
     assert requests[-1].headers["authorization"] == "Bearer caller-credential"
     assert response.headers.get_list("set-cookie") == [
         "first=1; HttpOnly",
         "second=2; HttpOnly",
     ]
-    client.get("/keys")
+    client.get("/am/v1/keys")
     assert "authorization" not in requests[-1].headers
 
 
@@ -192,7 +164,7 @@ def test_gateway_deny_keeps_ragflow_shape_and_localizes(gateway):
 
 
 def test_gateway_proxies_am_prefix(gateway):
-    from extensions.custom_services.langchain_agent.gateway import proxy as gateway_proxy
+    from extensions.platform.gateway import proxy as gateway_proxy
 
     client, requests = gateway
     client.get("/am/v1/me", headers={"Authorization": "Bearer caller-credential"})
@@ -209,8 +181,8 @@ def gateway_factory(gateway, monkeypatch):
     _client, requests = gateway
     opened = []
 
-    def build(*, ragflow_api_key: str = "ragflow-service-key"):
-        monkeypatch.setenv("RAGFLOW_API_KEY", ragflow_api_key)
+    def build(*, token_keys: str = "k1:" + base64.b64encode(b"k" * 32).decode()):
+        monkeypatch.setenv("AM_RAGFLOW_TOKEN_KEYS", token_keys)
         opened.append(TestClient(gateway_app.create_app()))
         return SimpleNamespace(client=opened[-1].__enter__(), requests=requests)
 
@@ -220,8 +192,8 @@ def gateway_factory(gateway, monkeypatch):
 
 
 def test_healthz_is_local_and_names_failures(gateway_factory):
-    r = gateway_factory(ragflow_api_key="").client.get("/healthz")
-    assert r.status_code == 503 and r.json()["error"]["details"]["failed"] == ["ragflow_api_key"]
+    r = gateway_factory(token_keys="").client.get("/healthz")
+    assert r.status_code == 503 and r.json()["error"]["details"]["failed"] == ["token_keys"]
     assert r.json()["error"]["code"] == "RAGFLOW_UNAVAILABLE"
 
 
@@ -233,14 +205,11 @@ def test_healthz_pings_ragflow_and_platform(gateway_factory):
     assert {("ragflow.test", "/api/v1/system/ping"), ("platform.test", "/ready")} <= paths
 
 
-def test_put_language_sets_cookie_and_post_is_a_deprecated_alias(gateway):
+def test_put_language_sets_cookie(gateway):
     client, _ = gateway
     r = client.put("/workbench/language", json={"language": "zh"})
     assert r.status_code == 204 and "am_ui_language=zh" in r.headers["set-cookie"]
     assert "deprecation" not in r.headers
-    r = client.post("/workbench/language", json={"language": "en"})
-    assert r.status_code == 204 and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</workbench/language>; rel="successor-version"'
     r = client.put("/workbench/language", json={"language": "ja"})
     assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
 

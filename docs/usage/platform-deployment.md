@@ -49,7 +49,7 @@ workspace membership, and calls RAGFlow with the configured service key
 (`RAGFLOW_API_KEY`); the browser never receives that key. Only the routes the
 dataset, chat and search pages need are forwarded, each scoped to the selected
 workspace; every other RAGFlow route returns 403. The route table is
-`extensions/custom_services/langchain_agent/gateway/policy.py`; the
+`extensions/platform/gateway/policy.py`; the
 page-by-page audit is
 [ragflow-workspace-route-audit.md](../architecture/ragflow-workspace-route-audit.md).
 Deployments that ran the 2026-11-17 pass-through gateway (`0e8de3a`) must rotate
@@ -148,12 +148,14 @@ Keep the same `AM_COMPOSE_PROJECT_NAME` and port settings for `status` and
 returns successfully.
 
 `/health` is process liveness. `/ready` verifies the necessary database tables
-using the runtime role. Neither claims RAGFlow/model/parser readiness. Both stay
+using the runtime role, and answers `503` `RAGFLOW_UNAVAILABLE`
+(`tenancy_not_configured`) when `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is missing. Neither claims RAGFlow/model/parser readiness. Both stay
 at the platform root, unversioned.
 
 The gateway answers `GET /healthz` itself: within 3 seconds per check, run
-concurrently, it confirms the RAGFlow web build (`dist`), the RAGFlow service key
-(`ragflow_api_key`), RAGFlow `GET /api/v1/system/ping` (`ragflow`) and platform
+concurrently, it confirms the RAGFlow web build (`dist`), the workspace-token key ring
+(`token_keys`: `AM_RAGFLOW_TOKEN_KEYS` set and parseable; the gateway holds no RAGFlow service
+key since 0.3.0), RAGFlow `GET /api/v1/system/ping` (`ragflow`) and platform
 `GET /ready` (`platform`). Any failure is `503` `RAGFLOW_UNAVAILABLE` with the
 failing names in `error.details.failed`. The Compose gateway health check uses
 `/healthz`, so a stopped RAGFlow marks the gateway `unhealthy`; platform `/ready`
@@ -186,12 +188,27 @@ To reach this RAGFlow from the platform containers, set in `secrets.env`:
 ```bash
 AM_RAGFLOW_DOCKER_NETWORK=docker_ragflow
 AM_PLATFORM_RAGFLOW_URL=http://ragflow-cpu:9380
-AM_PLATFORM_RAGFLOW_MCP_URL=http://ragflow-cpu:9382/mcp
 ```
 
 `RAGFLOW_BIND_HOST=0.0.0.0` in `ragflow/docker/.env` re-exposes RAGFlow and its
 stores (MySQL, MinIO, Elasticsearch, Redis) on every interface; set it only behind
 a firewall.
+
+### RAGFlow admin server (required from 0.3.0)
+
+The platform provisions one RAGFlow tenant per workspace through the RAGFlow admin
+server on port `9381`, signed in as the dedicated provisioner superuser from
+`RAGFLOW_PROVISIONER_EMAIL` and `RAGFLOW_PROVISIONER_PASSWORD` (create it once:
+[operations, "RAGFlow provisioner"](operations.md#ragflow-provisioner)).
+
+- Native RAGFlow: start it next to the API server with
+  `cd ragflow && $RAGFLOW_PYTHON admin/server/admin_server.py`; it binds
+  `ADMIN_SVR_HOST` (default `127.0.0.1`).
+- Platform containers: set `RAGFLOW_ADMIN_URL=http://host.docker.internal:9381` in
+  `secrets.env` (host runs keep the default `http://127.0.0.1:9381`).
+- On a Linux docker host, `host.docker.internal` reaches the host through the docker
+  bridge, so a loopback bind is unreachable: set `ADMIN_SVR_HOST` to the docker bridge
+  address (for example `172.17.0.1`), never `0.0.0.0` on a public interface.
 
 ## First owner and team
 
@@ -217,12 +234,10 @@ token counts as a personal credential. Pinned keys get `403
 PINNED_KEY_NOT_ALLOWED` on key management. The gateway proxies the whole `/am/`
 prefix to the platform.
 
-The 0.1.x root routes keep working through the 0.2.x releases as aliases and
-are removed in 0.3.0: `/tenant`, `/login`, `/auth/password`, `/magic-link`,
-`/provision-key`, `/keys*`, `/memory/tools*` and `/prompt-templates*`. Each
-alias answers with `Deprecation: true` and `Link: </am/v1/...>;
-rel="successor-version"`, keeps its old status code and adds its old fields.
-`/magic-link` now sends the native link (or answers `503 MAIL_NOT_CONFIGURED`).
+The 0.1.x root routes (`/tenant`, `/login`, `/auth/password`, `/magic-link`,
+`/provision-key`, `/keys*`, `/memory/tools*`, `/prompt-templates*` and the
+rest) were removed in 0.3.0 and answer 404; see
+[upgrading to 0.3.0](upgrading-to-0.3.md#removed-aliases-phase-13).
 There is no `/refresh`: a session lasts 8 hours, then the user signs in again.
 Team, invite, retention, agent-message and A2A routes are under `/am/v1` too.
 
@@ -257,8 +272,8 @@ Single-user local work keeps the stdio server (`am mcp serve`).
 ## Workbench
 
 The platform serves `/workbench`, with personal/team API-key authentication.
-The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` (and the
-deprecated `/memory/tools*` aliases) over the same guarded tools as stdio MCP. A request must use its own bearer key;
+The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` over the
+same guarded tools as stdio MCP. A request must use its own bearer key;
 operator aliases and body-supplied credentials are rejected. Keys remain in tab
 memory, not localStorage. JSON request size is bounded to 16 MiB, and the
 browser file chooser accepts at most 10 MiB.
@@ -329,18 +344,18 @@ Unconfigured corpus operations report degradation
 rather than fabricated retrieval. The private foundation database is distinct
 from pre-existing operator databases.
 
-The optional LangGraph agent also uses RAGFlow MCP for model-directed follow-up
-retrieval. `AM_PLATFORM_RAGFLOW_MCP_URL` overrides its default
-`http://host.docker.internal:9382/mcp` endpoint. The model only receives a
-read-only retrieval tool; the server resolves the authenticated tenant's bound
-dataset and fixes page/result limits, so the model cannot choose dataset IDs or
-invoke dataset/chat mutations. The platform uses the existing server-side
-`RAGFLOW_API_KEY`. Keep the MCP endpoint private and reachable only from the
-platform service. Live MCP/model acceptance remains pending.
+The optional LangGraph agent runs model-directed follow-up retrieval through the
+same workspace index as `search_documents` (routed to the workspace's RAGFlow
+tenant). The model only receives a read-only retrieval tool
+whose only argument is the question; the server fixes the workspace and the
+result limit, so the model cannot choose dataset IDs or invoke dataset/chat
+mutations. The platform does not call RAGFlow MCP, which stays operator-only.
 
 ## Rotate the RAGFlow service key
 
-The gateway calls RAGFlow with one service key, `RAGFLOW_API_KEY`. The
+The platform calls RAGFlow with one service key, `RAGFLOW_API_KEY`, for the
+hidden memory datasets only; since 0.3.0 the gateway does not receive it and
+forwards with each workspace's own tenant token. The
 2026-11-17 pass-through gateway (`0e8de3a`) let any signed-in member read and
 mint tokens on the service tenant, so every host that ran it must rotate the
 key. Rotate it again whenever the key may have been exposed.
@@ -349,9 +364,9 @@ key. Rotate it again whenever the key may have been exposed.
    token.
 2. Set `RAGFLOW_API_KEY` in `secrets.env` to the new value. Edit the file
    directly; do not paste the value into a shell history, a ticket or a log.
-3. Restart the gateway and the platform:
-   `docker compose -f docker-compose.platform.yml up -d gateway platform`, or
-   restart the native processes.
+3. Restart the platform:
+   `docker compose -f docker-compose.platform.yml up -d platform`, or
+   restart the native process.
 4. Delete every other token on the service tenant, including the old one.
 
 Check the result without printing either key: a request to

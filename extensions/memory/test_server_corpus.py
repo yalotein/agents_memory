@@ -32,20 +32,10 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
-
-# Skip DB-backed tests cleanly when the runtime DSN is absent.
-try:
-    _APP_URL = resolve_dsn(APP_DSN_ENV)
-except RuntimeError:
-    _APP_URL = None
-
-requires_db = pytest.mark.skipif(
-    _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
-)
 
 # Identity is self-consistent (tenant == user) per the 0005 api_keys
 # shared-scope trigger.
@@ -148,35 +138,8 @@ class NoopCorpusIndex:
 # --------------------------------------------------------------------------
 
 
-@pytest.fixture(scope="module")
-def engine() -> sa.Engine:
-    assert _APP_URL is not None
-    eng = sa.create_engine(
-        _APP_URL,
-        future=True,
-        connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
-    )
-    yield eng
-    eng.dispose()
-
-
 @pytest.fixture
-def conn(engine: sa.Engine):
-    connection = engine.connect()
-    trans = connection.begin()
-    try:
-        yield connection
-    finally:
-        trans.rollback()
-        connection.close()
-
-
-@pytest.fixture
-def repo(conn: sa.Connection) -> MemoryRepo:
-    return MemoryRepo.bound(conn)
-
-
-@pytest.fixture
+@owner_seed
 def api_key(conn: sa.Connection) -> str:
     plaintext, key_hash = generate_key()
     conn.execute(
@@ -214,7 +177,7 @@ def _is_error(result: dict, code: str | None = None) -> bool:
 @requires_db
 def test_corpus_upload_happy_path_text_content(corpus_tools, api_key):
     tools, stub = corpus_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="notes.txt",
         content="hello corpus",
         dataset_id="ds-1",
@@ -233,7 +196,7 @@ def test_corpus_upload_happy_path_text_content(corpus_tools, api_key):
 def test_corpus_upload_base64_content(corpus_tools, api_key):
     tools, stub = corpus_tools
     payload = base64.b64encode(b"%PDF-fake").decode()
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="paper.pdf",
         content_base64=payload,
         dataset_id="ds-1",
@@ -249,12 +212,11 @@ def test_corpus_upload_degraded_when_unconfigured(repo, api_key):
     """No RAGFLOW_API_KEY -> the honest degraded envelope, index never called."""
     mcp = build_server(repo=repo, index=NoopCorpusIndex())
     tools = _tool_fns(mcp)
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="a.txt", content="x", dataset_id="ds-1", api_key=api_key
     )
     assert not _is_error(res)
-    assert res["degraded"] is True
-    assert "ragflow_not_configured" in res["reason"]
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNCONFIGURED"
     assert "document" not in res
     assert "mock" not in str(res).lower()
 
@@ -264,10 +226,9 @@ def test_corpus_upload_degraded_when_index_call_fails(corpus_tools, api_key):
     """A RAGFlow-side upload failure degrades honestly (never a fake success)."""
     tools, stub = corpus_tools
     stub.upload_result = None
-    res = tools["corpus_upload"](filename="a.txt", content="x", dataset_id="ds-1", api_key=api_key)
+    res = tools["upload_document"](filename="a.txt", content="x", dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res)
-    assert res["degraded"] is True
-    assert "ragflow_upload_failed" in res["reason"]
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE"
 
 
 # --------------------------------------------------------------------------
@@ -278,7 +239,7 @@ def test_corpus_upload_degraded_when_index_call_fails(corpus_tools, api_key):
 @requires_db
 def test_corpus_parse_done(corpus_tools, api_key):
     tools, stub = corpus_tools
-    res = tools["corpus_parse"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
+    res = tools["parse_document"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res), res
     assert res["document_id"] == "doc-1"
     assert res["dataset_id"] == "ds-1"
@@ -297,7 +258,7 @@ def test_corpus_parse_failed_status_is_data_not_error(corpus_tools, api_key):
         "chunk_count": 0,
         "progress_msg": "Fail to bind embedding model: 'NoneType' object is not iterable",
     }
-    res = tools["corpus_parse"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
+    res = tools["parse_document"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res), res
     assert "degraded" not in res  # not degraded — this is a real answer
     assert res["run"] == "FAIL"
@@ -313,7 +274,7 @@ def test_corpus_parse_timeout_surfaces_running(corpus_tools, api_key):
         "chunk_count": 0,
         "progress_msg": None,
     }
-    res = tools["corpus_parse"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
+    res = tools["parse_document"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res), res
     assert res["run"] == "RUNNING"
 
@@ -322,20 +283,18 @@ def test_corpus_parse_timeout_surfaces_running(corpus_tools, api_key):
 def test_corpus_parse_degraded_when_unconfigured(repo, api_key):
     mcp = build_server(repo=repo, index=NoopCorpusIndex())
     tools = _tool_fns(mcp)
-    res = tools["corpus_parse"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
+    res = tools["parse_document"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res)
-    assert res["degraded"] is True
-    assert "ragflow_not_configured" in res["reason"]
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNCONFIGURED"
 
 
 @requires_db
 def test_corpus_parse_degraded_when_index_call_fails(corpus_tools, api_key):
     tools, stub = corpus_tools
     stub.parse_result = None
-    res = tools["corpus_parse"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
+    res = tools["parse_document"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res)
-    assert res["degraded"] is True
-    assert "ragflow_parse_failed" in res["reason"]
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE"
 
 
 # --------------------------------------------------------------------------
@@ -346,7 +305,7 @@ def test_corpus_parse_degraded_when_index_call_fails(corpus_tools, api_key):
 @requires_db
 def test_corpus_documents_lists_with_status(corpus_tools, api_key):
     tools, stub = corpus_tools
-    res = tools["corpus_documents"](dataset_id="ds-1", api_key=api_key)
+    res = tools["list_documents"](dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res), res
     assert res["dataset_id"] == "ds-1"
     assert res["total"] == 1
@@ -361,10 +320,9 @@ def test_corpus_documents_lists_with_status(corpus_tools, api_key):
 def test_corpus_documents_degraded_when_unconfigured(repo, api_key):
     mcp = build_server(repo=repo, index=NoopCorpusIndex())
     tools = _tool_fns(mcp)
-    res = tools["corpus_documents"](dataset_id="ds-1", api_key=api_key)
+    res = tools["list_documents"](dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res)
-    assert res["degraded"] is True
-    assert "ragflow_not_configured" in res["reason"]
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNCONFIGURED"
     assert "documents" not in res
 
 
@@ -372,10 +330,9 @@ def test_corpus_documents_degraded_when_unconfigured(repo, api_key):
 def test_corpus_documents_degraded_when_index_call_fails(corpus_tools, api_key):
     tools, stub = corpus_tools
     stub.list_result = None
-    res = tools["corpus_documents"](dataset_id="ds-1", api_key=api_key)
+    res = tools["list_documents"](dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res)
-    assert res["degraded"] is True
-    assert "ragflow_list_failed" in res["reason"]
+    assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE"
 
 
 # --------------------------------------------------------------------------
@@ -386,7 +343,7 @@ def test_corpus_documents_degraded_when_index_call_fails(corpus_tools, api_key):
 @requires_db
 def test_corpus_upload_rejects_both_content_forms(corpus_tools, api_key):
     tools, _ = corpus_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="a.txt",
         content="x",
         content_base64="eA==",
@@ -399,21 +356,21 @@ def test_corpus_upload_rejects_both_content_forms(corpus_tools, api_key):
 @requires_db
 def test_corpus_upload_requires_content(corpus_tools, api_key):
     tools, _ = corpus_tools
-    res = tools["corpus_upload"](filename="a.txt", dataset_id="ds-1", api_key=api_key)
+    res = tools["upload_document"](filename="a.txt", dataset_id="ds-1", api_key=api_key)
     assert _is_error(res, "VALIDATION_ERROR")
 
 
 @requires_db
 def test_corpus_upload_rejects_empty_content(corpus_tools, api_key):
     tools, _ = corpus_tools
-    res = tools["corpus_upload"](filename="a.txt", content="", dataset_id="ds-1", api_key=api_key)
+    res = tools["upload_document"](filename="a.txt", content="", dataset_id="ds-1", api_key=api_key)
     assert _is_error(res, "VALIDATION_ERROR")
 
 
 @requires_db
 def test_corpus_upload_rejects_bad_base64(corpus_tools, api_key):
     tools, _ = corpus_tools
-    res = tools["corpus_upload"](
+    res = tools["upload_document"](
         filename="a.txt", content_base64="!!!not-base64!!!", dataset_id="ds-1", api_key=api_key
     )
     assert _is_error(res, "VALIDATION_ERROR")
@@ -422,14 +379,14 @@ def test_corpus_upload_rejects_bad_base64(corpus_tools, api_key):
 @requires_db
 def test_corpus_upload_rejects_empty_filename(corpus_tools, api_key):
     tools, _ = corpus_tools
-    res = tools["corpus_upload"](filename="  ", content="x", dataset_id="ds-1", api_key=api_key)
+    res = tools["upload_document"](filename="  ", content="x", dataset_id="ds-1", api_key=api_key)
     assert _is_error(res, "VALIDATION_ERROR")
 
 
 @requires_db
 def test_corpus_parse_requires_document_id(corpus_tools, api_key):
     tools, _ = corpus_tools
-    res = tools["corpus_parse"](document_id="  ", dataset_id="ds-1", api_key=api_key)
+    res = tools["parse_document"](document_id="  ", dataset_id="ds-1", api_key=api_key)
     assert _is_error(res, "VALIDATION_ERROR")
 
 
@@ -437,11 +394,11 @@ def test_corpus_parse_requires_document_id(corpus_tools, api_key):
 def test_corpus_documents_rejects_bad_pagination(corpus_tools, api_key):
     tools, _ = corpus_tools
     assert _is_error(
-        tools["corpus_documents"](dataset_id="ds-1", page=0, api_key=api_key),
+        tools["list_documents"](dataset_id="ds-1", offset=-1, api_key=api_key),
         "VALIDATION_ERROR",
     )
     assert _is_error(
-        tools["corpus_documents"](dataset_id="ds-1", page_size=0, api_key=api_key),
+        tools["list_documents"](dataset_id="ds-1", limit=0, api_key=api_key),
         "VALIDATION_ERROR",
     )
 
@@ -457,18 +414,18 @@ def test_corpus_upload_bad_key_is_unauthorized(repo):
     mcp = build_server(repo=repo, index=StubCorpusIndex())
     tools = _tool_fns(mcp)
     bogus, _ = generate_key()
-    res = tools["corpus_upload"](filename="a.txt", content="x", dataset_id="d", api_key=bogus)
+    res = tools["upload_document"](filename="a.txt", content="x", dataset_id="d", api_key=bogus)
     assert _is_error(res, "UNAUTHORIZED")
 
 
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["corpus_upload"](filename="a.txt", content="x", dataset_id="d", api_key=k),
-        lambda t, k: t["corpus_parse"](document_id="doc-1", dataset_id="d", api_key=k),
-        lambda t, k: t["corpus_documents"](dataset_id="d", api_key=k),
+        lambda t, k: t["upload_document"](filename="a.txt", content="x", dataset_id="d", api_key=k),
+        lambda t, k: t["parse_document"](document_id="doc-1", dataset_id="d", api_key=k),
+        lambda t, k: t["list_documents"](dataset_id="d", api_key=k),
     ],
-    ids=["corpus_upload", "corpus_parse", "corpus_documents"],
+    ids=["upload_document", "corpus_parse", "corpus_documents"],
 )
 def test_corpus_tools_dsn_down_fail_closed(call):
     repo = MemoryRepo.from_url(_DEAD_URL, connect_timeout=2)

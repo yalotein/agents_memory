@@ -3,6 +3,7 @@ import { api, loadAccount, state } from '../api.js';
 import { navigate } from '../app.js';
 import { t } from '../i18n.js';
 import { el, field, formCard, setTitle, showAlert, submitButton, toast } from '../ui.js';
+import { openDatasetsDialog } from './datasets.js';
 
 async function open(workspace, card) {
   try {
@@ -35,19 +36,23 @@ function createTeamDialog() {
 
 function card(workspace, members) {
   const team = workspace.kind === 'team';
+  const count = (workspace.datasets || []).length;
   const node = el('section', { className: 'card stack' }, [
     el('h2', { text: team ? workspace.name || workspace.workspace_id : t('workspace.personal') }),
     el('p', { className: 'muted', text: t('workspaces.kindRole', {
       kind: t(team ? 'workspace.team' : 'workspace.personal'), role: t(`role.${workspace.role}`),
     }) }),
     team && members !== null ? el('p', { text: t('workspaces.members', { n: members }) }) : null,
-    el('p', { className: 'muted', text: t(workspace.dataset_id ? 'workspaces.datasetReady' : 'workspaces.datasetLater') }),
+    el('p', { className: 'muted', text: count
+      ? t('datasets.count', { n: count }) : t(workspace.dataset_id ? 'workspaces.datasetReady' : 'workspaces.datasetLater') }),
   ]);
   const actions = el('div', { className: 'actions start' }, [
     state.gateway ? el('button', { text: t('workspaces.open'), className: 'primary', attrs: { type: 'button' } }) : null,
+    el('button', { text: t('datasets.button'), attrs: { type: 'button' },
+      on: { click: () => openDatasetsDialog(workspace, workspace.role).catch((error) => showAlert(node, error)) } }),
     team ? el('a', { text: t('workspaces.manage'), attrs: { href: `#/teams/${encodeURIComponent(workspace.workspace_id)}` } }) : null,
   ]);
-  actions.querySelector('button')?.addEventListener('click', () => open(workspace, node));
+  actions.querySelector('button.primary')?.addEventListener('click', () => open(workspace, node));
   node.append(actions);
   return node;
 }

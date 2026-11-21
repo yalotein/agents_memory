@@ -133,7 +133,7 @@ scripts/acceptance/run.sh --fleet up --require all                         # 10/
   - `migrate.select_pending(names: list[str], applied: set[str], to: str | None) -> list[str]`, which raises `ValueError("unknown migration: <name>")`.
   - CLI: `python -m extensions.memory.migrate --to <filename>` applies pending files up to and including `<filename>`. An unknown name prints `migrate: error: unknown migration: <name>` and exits 2.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_migration_0017.py (local migrate_engine/migrate_conn as in test_migration_0009.py)
 MIGRATION = Path(__file__).parent / "migrations" / "0018_rls_prepare.sql"
@@ -196,11 +196,11 @@ def test_select_pending_stops_at_target():
     with pytest.raises(ValueError, match="unknown migration: 9999.sql"): select_pending(names, set(), "9999.sql")
 def test_every_migration_from_0011_ships_a_rollback(built_wheel): ...  # rollback/<stem>.down.sql exists for every NNNN >= 0011
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_migration_0017.py tests/test_migrate_packaging.py`. Expected: `FileNotFoundError: ... 0018_rls_prepare.sql`, `ImportError: cannot import name 'select_pending'`, and the rollback-presence test naming `0018_rls_prepare.down.sql`.
-- [ ] **Step 3: Implement.** Write the two SQL files as listed. `select_pending` keeps discovery order, drops applied names and slices up to and including `to`; `apply_migrations` applies that slice in its existing single transaction; `main` maps `ValueError` to exit 2. Add the provisioning grant and move the three test UPDATEs to owner connections.
-- [ ] **Step 4: Run to verify it passes.** Re-provision the QA database (`psql "$SUPERUSER_DSN" ... -f scripts/ci/provision_test_db.sql`), then `AGENTS_MEMORY_MIGRATE_DSN=<qa migrate dsn> $PY -m extensions.memory.migrate --to 0018_rls_prepare.sql` prints `applied 0018_rls_prepare.sql`. Run `$PYTEST extensions/memory/test_migration_0017.py tests/test_migrate_packaging.py extensions/memory/test_migration_0005.py extensions/memory/test_migration_0006.py extensions/memory/test_team_lifecycle.py`, then `$PYTEST extensions/memory -m "not e2e"` and `$PYTEST -m "not e2e"`. Expected: `0 failed`, no DB skips. `$PY -m extensions.memory.migrate --to 9999.sql; echo $?` prints the error line and `2`.
-- [ ] **Step 5: Live check.** With the 0.3.0-rc2 platform still running on :8009 against the QA database after `--to 0018_rls_prepare.sql`: A's `POST /am/v1/tools/recall_memory` returns the same rows as before; `POST /am/v1/keys/{key_id}/revoke` returns 200; an invite accept returns 200. `psql "$AGENTS_MEMORY_DSN" -Atc "select has_column_privilege('am_app','agents_memory.team_invites','tenant','UPDATE')"` prints `f`. This proves 0018 is inert for the previous build.
-- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0018_rls_prepare.sql extensions/memory/migrations/rollback/0018_rls_prepare.down.sql extensions/memory/migrations/README.md extensions/memory/rls.py extensions/memory/migrate.py scripts/ci/provision_test_db.sql extensions/memory/test_migration_0017.py extensions/memory/test_migration_0005.py extensions/memory/test_migration_0006.py extensions/memory/test_team_lifecycle.py tests/test_migrate_packaging.py && git commit -m "feat(rls): inert policies, context gate, definer lookups and column grants (0018) with rollback and migrate --to"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_migration_0017.py tests/test_migrate_packaging.py`. Expected: `FileNotFoundError: ... 0018_rls_prepare.sql`, `ImportError: cannot import name 'select_pending'`, and the rollback-presence test naming `0018_rls_prepare.down.sql`.
+- [x] **Step 3: Implement.** Write the two SQL files as listed. `select_pending` keeps discovery order, drops applied names and slices up to and including `to`; `apply_migrations` applies that slice in its existing single transaction; `main` maps `ValueError` to exit 2. Add the provisioning grant and move the three test UPDATEs to owner connections.
+- [x] **Step 4: Run to verify it passes.** Re-provision the QA database (`psql "$SUPERUSER_DSN" ... -f scripts/ci/provision_test_db.sql`), then `AGENTS_MEMORY_MIGRATE_DSN=<qa migrate dsn> $PY -m extensions.memory.migrate --to 0018_rls_prepare.sql` prints `applied 0018_rls_prepare.sql`. Run `$PYTEST extensions/memory/test_migration_0017.py tests/test_migrate_packaging.py extensions/memory/test_migration_0005.py extensions/memory/test_migration_0006.py extensions/memory/test_team_lifecycle.py`, then `$PYTEST extensions/memory -m "not e2e"` and `$PYTEST -m "not e2e"`. Expected: `0 failed`, no DB skips. `$PY -m extensions.memory.migrate --to 9999.sql; echo $?` prints the error line and `2`.
+- [x] **Step 5: Live check.** With the 0.3.0-rc2 platform still running on :8009 against the QA database after `--to 0018_rls_prepare.sql`: A's `POST /am/v1/tools/recall_memory` returns the same rows as before; `POST /am/v1/keys/{key_id}/revoke` returns 200; an invite accept returns 200. `psql "$AGENTS_MEMORY_DSN" -Atc "select has_column_privilege('am_app','agents_memory.team_invites','tenant','UPDATE')"` prints `f`. This proves 0018 is inert for the previous build.
+- [x] **Step 6: Commit.** `git add extensions/memory/migrations/0018_rls_prepare.sql extensions/memory/migrations/rollback/0018_rls_prepare.down.sql extensions/memory/migrations/README.md extensions/memory/rls.py extensions/memory/migrate.py scripts/ci/provision_test_db.sql extensions/memory/test_migration_0017.py extensions/memory/test_migration_0005.py extensions/memory/test_migration_0006.py extensions/memory/test_team_lifecycle.py tests/test_migrate_packaging.py && git commit -m "feat(rls): inert policies, context gate, definer lookups and column grants (0018) with rollback and migrate --to"`
 
 ### Task P12-2: Context helper, repo transactions and key lookups
 **Findings:** none   **Depends on:** P12-1, P2-1, P2-2
@@ -246,7 +246,7 @@ def set_rls_tables(conn: sa.Connection, *, enabled: bool) -> list[str]   # ENABL
 ```
   A context lives for one transaction. After `conn.commit()` the next statement runs with no context and fails closed.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_rls_context.py
 @pytest.fixture
@@ -292,11 +292,11 @@ def test_repo_openers_require_context():
         params = inspect.signature(getattr(MemoryRepo, name)).parameters
         assert params["tenant"].default is inspect.Parameter.empty and params["user"].default is inspect.Parameter.empty
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_context.py`. Expected: `AttributeError: module 'extensions.memory.rls' has no attribute 'connect'`, then (after the helper exists) `KeyError: 'tenant'` from the signature test and `new row violates row-level security policy` from the round trip.
-- [ ] **Step 3: Implement** as listed. `git grep -nE "\._(begin|connect)\(\)" -- extensions scripts` must print nothing afterwards.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_rls_context.py extensions/memory/test_repo_*.py extensions/memory/test_server*.py extensions/memory/test_teams*.py extensions/memory/test_migration_0017.py`, then `$PYTEST extensions/memory -m "not e2e"` and `$PYTEST -m "not e2e"`. Expected: `0 failed`, no DB skips. `.venv/bin/ruff check extensions/memory` is clean and `wc -l extensions/memory/rls.py extensions/memory/repo_*.py extensions/memory/server_*.py` shows every file at 500 lines or fewer.
-- [ ] **Step 5: Live check.** Restart the platform on this branch (0018 applied, RLS not enabled). `curl -s -X POST http://127.0.0.1:8009/am/v1/tools/remember -H "Authorization: Bearer <personal-key A>" -H 'content-type: application/json' -d '{"content":"rls live","thread_id":"rls-live"}'` returns a `memory_id`. `psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "select tenant is not null from agents_memory.claim_content order by created_at desc limit 1"` prints `t`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/rls.py extensions/memory/repo_base.py extensions/memory/repo_investigations.py extensions/memory/repo_reads.py extensions/memory/repo_redact.py extensions/memory/repo_memories.py extensions/memory/repo_documents.py extensions/memory/server_auth.py extensions/memory/server_tools_*.py extensions/memory/teams.py extensions/memory/_repo_test_support.py extensions/memory/conftest.py extensions/memory/test_rls_context.py && git commit -m "feat(rls): checked transaction-local context in MemoryRepo; key and membership lookups via definer functions"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_context.py`. Expected: `AttributeError: module 'extensions.memory.rls' has no attribute 'connect'`, then (after the helper exists) `KeyError: 'tenant'` from the signature test and `new row violates row-level security policy` from the round trip.
+- [x] **Step 3: Implement** as listed. `git grep -nE "\._(begin|connect)\(\)" -- extensions scripts` must print nothing afterwards.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_rls_context.py extensions/memory/test_repo_*.py extensions/memory/test_server*.py extensions/memory/test_teams*.py extensions/memory/test_migration_0017.py`, then `$PYTEST extensions/memory -m "not e2e"` and `$PYTEST -m "not e2e"`. Expected: `0 failed`, no DB skips. `.venv/bin/ruff check extensions/memory` is clean and `wc -l extensions/memory/rls.py extensions/memory/repo_*.py extensions/memory/server_*.py` shows every file at 500 lines or fewer.
+- [x] **Step 5: Live check.** Restart the platform on this branch (0018 applied, RLS not enabled). `curl -s -X POST http://127.0.0.1:8009/am/v1/tools/remember -H "Authorization: Bearer <personal-key A>" -H 'content-type: application/json' -d '{"content":"rls live","thread_id":"rls-live"}'` returns a `memory_id`. `psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "select tenant is not null from agents_memory.claim_content order by created_at desc limit 1"` prints `t`.
+- [x] **Step 6: Commit.** `git add extensions/memory/rls.py extensions/memory/repo_base.py extensions/memory/repo_investigations.py extensions/memory/repo_reads.py extensions/memory/repo_redact.py extensions/memory/repo_memories.py extensions/memory/repo_documents.py extensions/memory/server_auth.py extensions/memory/server_tools_*.py extensions/memory/teams.py extensions/memory/_repo_test_support.py extensions/memory/conftest.py extensions/memory/test_rls_context.py && git commit -m "feat(rls): checked transaction-local context in MemoryRepo; key and membership lookups via definer functions"`
 
 ### Task P12-3: Memory package connection paths
 **Findings:** none   **Depends on:** P12-2, P8-5, P10-5, P11-3
@@ -315,7 +315,7 @@ def test_repo_openers_require_context():
 - Consumes: `rls.connect`, `rls.context`, `rls._unchecked_context` (P12-2); `teams.create_team`, `team_invites.respond_invite/list_invites_for_user`, `team_lifecycle.leave_team/transfer_ownership/archive_team`, `retention.enforce_team_retention(bind, index, *, team, actor, dry_run=True)`, `workspace_datasets` (P11-3), `idempotency` (P8-5), `_ragflow_test_fake.FakeHttpClient` (P3-1).
 - Produces: `retention._batch_scope(bind: sa.Engine | sa.Connection, *, tenant: str, user: str) -> ContextManager[sa.Connection]`. Public signatures are otherwise unchanged.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_rls_paths.py
 def test_create_team_and_owner_membership_under_rls(rls_conn):
@@ -348,11 +348,11 @@ def test_dataset_lifecycle_under_rls(rls_conn): ...                    # workspa
 def test_ragflow_tenant_status_scoped(rls_conn): ...                   # an active ragflow_tenants row for T is readable under (T, member) and invisible under (B, B)
 def test_idempotent_replay_under_rls(rls_conn): ...                    # same Idempotency-Key + body -> same id; another tenant reusing the key is not CONFLICT
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_paths.py`. Expected: `new row violates row-level security policy for table "teams"` on create, the same for `memberships` on accept, and `memories == 0` with an empty context in the retention test.
-- [ ] **Step 3: Implement** the edits listed under Files.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_rls_paths.py extensions/memory/test_teams*.py extensions/memory/test_team_lifecycle.py extensions/memory/test_retention*.py extensions/memory/test_workspace_datasets.py extensions/memory/test_ragflow_tenants.py extensions/memory/test_idempotency_conflict.py extensions/memory/test_server*.py`, then `$PYTEST extensions/memory -m "not e2e"`. Expected: `0 failed`, no DB skips.
-- [ ] **Step 5: Live check.** On the local stack (RLS still off), MCP `list_workspaces` with A's key lists T with `ragflow_status` and `datasets[]`; `list_documents` for T returns RAGFlow documents; `am teams retention run <T> --dry-run --json` returns a summary with `failures` empty. With RAGFlow stopped, `list_documents` returns the `degraded` envelope and `recall_memory` still works.
-- [ ] **Step 6: Commit.** `git add extensions/memory/teams.py extensions/memory/team_invites.py extensions/memory/retention.py extensions/memory/retention_documents.py extensions/memory/workspace_datasets.py extensions/memory/ragflow_tenants.py extensions/memory/test_rls_paths.py && git commit -m "feat(rls): set tenant context on every memory-package connection path"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_paths.py`. Expected: `new row violates row-level security policy for table "teams"` on create, the same for `memberships` on accept, and `memories == 0` with an empty context in the retention test.
+- [x] **Step 3: Implement** the edits listed under Files.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_rls_paths.py extensions/memory/test_teams*.py extensions/memory/test_team_lifecycle.py extensions/memory/test_retention*.py extensions/memory/test_workspace_datasets.py extensions/memory/test_ragflow_tenants.py extensions/memory/test_idempotency_conflict.py extensions/memory/test_server*.py`, then `$PYTEST extensions/memory -m "not e2e"`. Expected: `0 failed`, no DB skips.
+- [x] **Step 5: Live check.** On the local stack (RLS still off), MCP `list_workspaces` with A's key lists T with `ragflow_status` and `datasets[]`; `list_documents` for T returns RAGFlow documents; `am teams retention run <T> --dry-run --json` returns a summary with `failures` empty. With RAGFlow stopped, `list_documents` returns the `degraded` envelope and `recall_memory` still works.
+- [x] **Step 6: Commit.** `git add extensions/memory/teams.py extensions/memory/team_invites.py extensions/memory/retention.py extensions/memory/retention_documents.py extensions/memory/workspace_datasets.py extensions/memory/ragflow_tenants.py extensions/memory/test_rls_paths.py && git commit -m "feat(rls): set tenant context on every memory-package connection path"`
 
 ### Task P12-4: Platform, CLI and gateway connection paths
 **Findings:** none   **Depends on:** P12-3, P0-8, P6-7, P10-8, P11-4
@@ -373,7 +373,7 @@ def test_idempotent_replay_under_rls(rls_conn): ...                    # same Id
 - Consumes: `rls.connect` (P12-2); `live_principal.require_live_principal(request) -> Identity`, `require_personal_identity`, `resolve_workspace_for(identity, workspace_id)`; P4-2 `render_error` (NOT_FOUND -> 404); `_repo_test_support.set_rls_tables` and `as_owner`.
 - Produces: `cli.local._local_store(*, tenant: str | None, user: str | None) -> MemoryRepo`, `cli.local._owner_store() -> sa.Engine`. No route, schema or CLI output change.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_rls_call_sites.py (no DB)
 OPENERS = re.compile(r"(\w*eng\w*(\(\))?|engine_factory\(\)|\bbind)\.(connect|begin)\(")
@@ -419,11 +419,11 @@ def test_removed_member_pinned_key_404(rls_on, platform_client, key_c_pinned, te
 def test_cli_teams_list_local_uses_owner(rls_on, two_teams): ...                 # `am --profile local --json teams list` lists both seeded teams
 def test_gateway_tenant_read_refuses_non_member(rls_on, team_t): ...             # tenant_tokens read for (T, member) returns the status; for (T, "u_x") raises NOT_FOUND
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_rls_call_sites.py tests/test_rls_platform.py`. Expected: the scan lists the hits in `app_routes_*.py`, `auth/live_principal.py`, `gateway/tenant_tokens.py` and `cli/local.py`; the platform tests get 500 `INTERNAL_ERROR` or empty lists under `rls_on`.
-- [ ] **Step 3: Implement** the mechanical replacement listed under Files.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_rls_call_sites.py tests/test_rls_platform.py extensions/custom_services/langchain_agent tests/test_api_v1.py tests/test_auth_app.py tests/test_web_gateway_identity.py tests/test_gateway_native.py extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py`, then `$PYTEST -m "not e2e"`. Expected: `0 failed`, no DB skips. Then `psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "$NO_RLS_SQL"` still lists every table (the module fixture restored the state).
-- [ ] **Step 5: Live check.** Run `rls_mode ENABLE` on the QA database and restart the platform and gateway. `curl -s http://127.0.0.1:8009/am/v1/teams -H "Authorization: Bearer <personal-key A>"` lists T; `.venv/bin/am --profile local --json teams list` lists every team; signing in to the gateway on :18081 as A and opening T's dataset lists its documents; `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8009/am/v1/teams/<T>/members -H "Authorization: Bearer <personal-key B>"` prints `404`. Then `rls_mode DISABLE`.
-- [ ] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/app_routes_*.py extensions/custom_services/langchain_agent/auth/live_principal.py extensions/custom_services/langchain_agent/gateway/tenant_tokens.py extensions/memory/cli/local.py tests/test_rls_call_sites.py tests/test_rls_platform.py && git commit -m "feat(rls): platform routes, gateway tenant reads and local CLI open connections through checked rls.connect"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST tests/test_rls_call_sites.py tests/test_rls_platform.py`. Expected: the scan lists the hits in `app_routes_*.py`, `auth/live_principal.py`, `gateway/tenant_tokens.py` and `cli/local.py`; the platform tests get 500 `INTERNAL_ERROR` or empty lists under `rls_on`.
+- [x] **Step 3: Implement** the mechanical replacement listed under Files.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST tests/test_rls_call_sites.py tests/test_rls_platform.py extensions/custom_services/langchain_agent tests/test_api_v1.py tests/test_auth_app.py tests/test_web_gateway_identity.py tests/test_gateway_native.py extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py`, then `$PYTEST -m "not e2e"`. Expected: `0 failed`, no DB skips. Then `psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "$NO_RLS_SQL"` still lists every table (the module fixture restored the state).
+- [x] **Step 5: Live check.** Run `rls_mode ENABLE` on the QA database and restart the platform and gateway. `curl -s http://127.0.0.1:8009/am/v1/teams -H "Authorization: Bearer <personal-key A>"` lists T; `.venv/bin/am --profile local --json teams list` lists every team; signing in to the gateway on :18081 as A and opening T's dataset lists its documents; `curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8009/am/v1/teams/<T>/members -H "Authorization: Bearer <personal-key B>"` prints `404`. Then `rls_mode DISABLE`.
+- [x] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/app_routes_*.py extensions/custom_services/langchain_agent/auth/live_principal.py extensions/custom_services/langchain_agent/gateway/tenant_tokens.py extensions/memory/cli/local.py tests/test_rls_call_sites.py tests/test_rls_platform.py && git commit -m "feat(rls): platform routes, gateway tenant reads and local CLI open connections through checked rls.connect"`
 
 ### Task P12-5: Maintenance jobs on the owner DSN
 **Findings:** none   **Depends on:** P12-2, P3-3, P4-11, P6-6, P10-5, P10-9, P10-10
@@ -439,7 +439,7 @@ def test_gateway_tenant_read_refuses_non_member(rls_on, team_t): ...            
 - Consumes: `_dsn.MIGRATE_DSN_ENV`, `_dsn.resolve_dsn`, `db.create_engine`; `retention_job.enforce_all(bind, index, *, actor) -> dict` (P6-6).
 - Produces: `_engine() -> sa.Engine` in each of the five modules. A missing DSN raises the existing `RuntimeError` naming `AGENTS_MEMORY_MIGRATE_DSN`. CLI flags and JSON output are unchanged.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_retention_job.py (append)
 MAINT = ["retention_job", "move_projections", "ragflow_tenants_cli", "ragflow_migrate", "ragflow_migrate_chats"]
@@ -469,11 +469,11 @@ def test_maintenance_services_use_the_owner_dsn():
         env = svc[name]["environment"]
         assert env["AGENTS_MEMORY_MIGRATE_DSN"].startswith("postgresql://am_migrate:") and "AGENTS_MEMORY_DSN" not in env
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention_job.py tests/test_compose_env.py -k "owner or fails_closed or maintenance"`. Expected: `AssertionError: 'am_app' == 'am_migrate'` (or `AttributeError: _engine`) per module, and `KeyError: 'AGENTS_MEMORY_MIGRATE_DSN'` for both services.
-- [ ] **Step 3: Implement** the swap listed under Files. `owner_conn_with_rls` is a local fixture: an `owner_engine` transaction, `set_rls_tables(conn, enabled=True)`, rolled back.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_retention_job.py extensions/memory/test_move_projections.py extensions/memory/test_ragflow_tenants.py extensions/memory/test_ragflow_migrate.py extensions/memory/test_ragflow_migrate_chats.py tests/test_compose_env.py tests/test_memory_skill_selftest.py`. Expected: `0 failed`. `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet` reports only the known `AM_*_PASSWORD` init errors.
-- [ ] **Step 5: Live check.** With `rls_mode ENABLE` on the QA database: `$PY -m extensions.memory.retention_job --by ops-retention; echo $?` prints JSON with `"failed": []`, then `0`; `$PY -m extensions.memory.move_projections --json` reports `failures: 0`; `$PY -m extensions.memory.ragflow_tenants_cli status --json` reports the same counts as with RLS off; `$PY scripts/ci/memory_skill_selftest.py` exits 0 and leaves no `selftest` rows (`psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "select count(*) from agents_memory.api_keys where tenant like 'selftest%'"` prints `0`). Then `rls_mode DISABLE`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/retention_job.py extensions/memory/move_projections.py extensions/memory/ragflow_tenants_cli.py extensions/memory/ragflow_migrate.py extensions/memory/ragflow_migrate_chats.py docker-compose.platform.yml scripts/ci/memory_skill_selftest.py scripts/acceptance/kit.py extensions/memory/test_retention_job.py tests/test_compose_env.py && git commit -m "feat(rls): run cross-tenant maintenance over the owner DSN (decision 16)"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention_job.py tests/test_compose_env.py -k "owner or fails_closed or maintenance"`. Expected: `AssertionError: 'am_app' == 'am_migrate'` (or `AttributeError: _engine`) per module, and `KeyError: 'AGENTS_MEMORY_MIGRATE_DSN'` for both services.
+- [x] **Step 3: Implement** the swap listed under Files. `owner_conn_with_rls` is a local fixture: an `owner_engine` transaction, `set_rls_tables(conn, enabled=True)`, rolled back.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_retention_job.py extensions/memory/test_move_projections.py extensions/memory/test_ragflow_tenants.py extensions/memory/test_ragflow_migrate.py extensions/memory/test_ragflow_migrate_chats.py tests/test_compose_env.py tests/test_memory_skill_selftest.py`. Expected: `0 failed`. `docker compose --env-file secrets.env.example -f docker-compose.platform.yml config --quiet` reports only the known `AM_*_PASSWORD` init errors.
+- [x] **Step 5: Live check.** With `rls_mode ENABLE` on the QA database: `$PY -m extensions.memory.retention_job --by ops-retention; echo $?` prints JSON with `"failed": []`, then `0`; `$PY -m extensions.memory.move_projections --json` reports `failures: 0`; `$PY -m extensions.memory.ragflow_tenants_cli status --json` reports the same counts as with RLS off; `$PY scripts/ci/memory_skill_selftest.py` exits 0 and leaves no `selftest` rows (`psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "select count(*) from agents_memory.api_keys where tenant like 'selftest%'"` prints `0`). Then `rls_mode DISABLE`.
+- [x] **Step 6: Commit.** `git add extensions/memory/retention_job.py extensions/memory/move_projections.py extensions/memory/ragflow_tenants_cli.py extensions/memory/ragflow_migrate.py extensions/memory/ragflow_migrate_chats.py docker-compose.platform.yml scripts/ci/memory_skill_selftest.py scripts/acceptance/kit.py extensions/memory/test_retention_job.py tests/test_compose_env.py && git commit -m "feat(rls): run cross-tenant maintenance over the owner DSN (decision 16)"`
 
 ### Task P12-6: Test seeding under RLS
 **Findings:** none   **Depends on:** P12-2, P12-5
@@ -490,7 +490,7 @@ def test_maintenance_services_use_the_owner_dsn():
 - Consumes: `as_owner`, `set_rls_tables`, `owner_engine`, `rls_conn` (P12-2).
 - Produces: unchanged helper signatures; each helper works under both `conn` and `rls_conn`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_rls_seed_helpers.py
 def test_server_seed_helpers_work_under_rls(rls_conn):
@@ -515,11 +515,11 @@ def test_as_owner_restores_app_role(rls_conn):
         assert rls_conn.execute(sa.text("SELECT current_user")).scalar() == "am_migrate"
     assert rls_conn.execute(sa.text("SELECT current_user")).scalar() == "am_app"
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_seed_helpers.py`. Expected: `new row violates row-level security policy for table "teams"` (and `"memories"`).
-- [ ] **Step 3: Implement** the wrapping and the per-file switches listed under Files.
-- [ ] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_rls_seed_helpers.py`, then `$PYTEST -m "not e2e"` and `$PYTEST extensions/memory -m "not e2e"` (RLS off). Expected: `0 failed`, no DB skips. `wc -l` on every touched test file is 500 or fewer.
-- [ ] **Step 5: Live check (rehearsal of the whole suite under RLS).** `rls_mode ENABLE`; `$PYTEST -m "not e2e"; $PYTEST extensions/memory -m "not e2e"` reports `0 failed`, no DB skips; `rls_mode DISABLE`. A failure here is a missing context on a product path and is fixed in its module before this commit.
-- [ ] **Step 6: Commit.** `git add extensions tests && git commit -m "test(rls): seed and clean up as owner; code under test runs as am_app"`
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_seed_helpers.py`. Expected: `new row violates row-level security policy for table "teams"` (and `"memories"`).
+- [x] **Step 3: Implement** the wrapping and the per-file switches listed under Files.
+- [x] **Step 4: Run to verify it passes.** Run `$PYTEST extensions/memory/test_rls_seed_helpers.py`, then `$PYTEST -m "not e2e"` and `$PYTEST extensions/memory -m "not e2e"` (RLS off). Expected: `0 failed`, no DB skips. `wc -l` on every touched test file is 500 or fewer.
+- [x] **Step 5: Live check (rehearsal of the whole suite under RLS).** `rls_mode ENABLE`; `$PYTEST -m "not e2e"; $PYTEST extensions/memory -m "not e2e"` reports `0 failed`, no DB skips; `rls_mode DISABLE`. A failure here is a missing context on a product path and is fixed in its module before this commit.
+- [x] **Step 6: Commit.** `git add extensions tests && git commit -m "test(rls): seed and clean up as owner; code under test runs as am_app"`
 
 ### Task P12-7: Migration 0019 RLS enable, isolation proof, catalog test
 **Findings:** SECU-10   **Depends on:** P12-1, P12-2, P12-3, P12-4, P12-5, P12-6
@@ -538,7 +538,7 @@ def test_as_owner_restores_app_role(rls_conn):
 - Consumes: 0018 policies and functions; `rls.RLS_EXEMPT_TABLES`; `rls.connect`; `KeyResolver.resolve`; the platform test client from `tests/test_rls_platform.py`'s pattern.
 - Produces: migration `0019_rls_enable.sql` and its down file. No Python interface changes.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_rls_isolation.py
 TENANT_COL = {"scope_datasets": "workspace_id", "ragflow_tenants": "scope_id", "ragflow_migration_items": "scope_id"}  # default "tenant"
@@ -596,17 +596,17 @@ def test_every_rls_table_has_an_am_app_policy(owner_conn): ...      # pg_policie
 def test_am_app_cannot_bypass(owner_conn): ...                      # rolbypassrls is false and am_app owns no agents_memory table
 def test_no_null_tenant_referenced_content(owner_conn): ...         # referenced claim_content rows with tenant IS NULL == 0
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_isolation.py extensions/memory/test_rls_catalog.py`. Expected: the no-context counts are above 0, the cross-tenant INSERT `DID NOT RAISE`, and the catalog lists every table without RLS.
-- [ ] **Step 3: Implement** the two SQL files and the README row as listed.
-- [ ] **Step 4: Run to verify it passes.** `psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "$LEGACY_KEYS_SQL"` prints `0`; `AGENTS_MEMORY_MIGRATE_DSN=<qa migrate dsn> $PY -m extensions.memory.migrate` prints `applied 0019_rls_enable.sql`. Then run `$PYTEST extensions/memory/test_rls_isolation.py extensions/memory/test_rls_catalog.py extensions/memory/test_migration_0017.py`, and the full suite `$PYTEST -m "not e2e"; $PYTEST extensions/memory -m "not e2e"`. Expected: `0 failed`, no DB skips.
-- [ ] **Step 5: Live check.**
+- [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_rls_isolation.py extensions/memory/test_rls_catalog.py`. Expected: the no-context counts are above 0, the cross-tenant INSERT `DID NOT RAISE`, and the catalog lists every table without RLS.
+- [x] **Step 3: Implement** the two SQL files and the README row as listed.
+- [x] **Step 4: Run to verify it passes.** `psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "$LEGACY_KEYS_SQL"` prints `0`; `AGENTS_MEMORY_MIGRATE_DSN=<qa migrate dsn> $PY -m extensions.memory.migrate` prints `applied 0019_rls_enable.sql`. Then run `$PYTEST extensions/memory/test_rls_isolation.py extensions/memory/test_rls_catalog.py extensions/memory/test_migration_0017.py`, and the full suite `$PYTEST -m "not e2e"; $PYTEST extensions/memory -m "not e2e"`. Expected: `0 failed`, no DB skips.
+- [x] **Step 5: Live check.**
   1. Apply 0019 to the local stack database and restart the platform and gateway.
   2. A's `recall_memory` on `thread_id=rls-live` returns the P12-2 note; B's returns `[]`.
   3. `psql "$AGENTS_MEMORY_DSN" -Atc "select count(*) from agents_memory.memories"` prints `0`; the same over `$AGENTS_MEMORY_MIGRATE_DSN` prints a count above 0.
   4. Delete C's membership row in T directly over the owner DSN. `curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1:8009/am/v1/agent/messages -H "Authorization: Bearer <pinned-key C>" -H 'content-type: application/json' -d '{"message":"hi"}'` prints `404`.
   5. Gateway on :18081: A opens T's dataset and lists its documents; B's session gets `403` on T's dataset.
   6. Kill switch: `psql "$AGENTS_MEMORY_MIGRATE_DSN" -v ON_ERROR_STOP=1 -1 -f extensions/memory/migrations/rollback/0019_rls_enable.down.sql`; the am_app count above is now above 0 and A's recall still works; `$PY -m extensions.memory.migrate` re-applies 0019 and the count is `0` again.
-- [ ] **Step 6: Commit.** `git add extensions/memory/migrations/0019_rls_enable.sql extensions/memory/migrations/rollback/0019_rls_enable.down.sql extensions/memory/migrations/README.md extensions/memory/test_rls_isolation.py extensions/memory/test_rls_catalog.py && git commit -m "feat(rls): enable row-level security on agents_memory (0019) with kill-switch rollback (SECU-10)"`
+- [x] **Step 6: Commit.** `git add extensions/memory/migrations/0019_rls_enable.sql extensions/memory/migrations/rollback/0019_rls_enable.down.sql extensions/memory/migrations/README.md extensions/memory/test_rls_isolation.py extensions/memory/test_rls_catalog.py && git commit -m "feat(rls): enable row-level security on agents_memory (0019) with kill-switch rollback (SECU-10)"`
 
 ### Task P12-8: Kill-switch gate, runbook, docs and 0.3.0-rc3
 **Findings:** none   **Depends on:** P12-7
@@ -631,7 +631,7 @@ def test_no_null_tenant_referenced_content(owner_conn): ...         # referenced
 - Consumes: the P8-1 preflight in `scripts/acceptance/stack.py`; `rls.RLS_EXEMPT_TABLES`; the 0019 down file.
 - Produces: `stack.check_rls_roles(app_dsn: str, owner_dsn: str) -> list[str]` (empty when the roles are right).
 
-- [ ] **Step 1: Write the failing test and check**
+- [x] **Step 1: Write the failing test and check**
 ```python
 # tests/acceptance/test_kit.py (append)
 @requires_db
@@ -643,24 +643,24 @@ def test_rls_role_preflight():
 grep -c "rls_enable.down.sql" scripts/ci/run_memory_gates.sh                     # expect 0 now
 grep -ci "row-level security" docs/usage/operations.md                           # expect 0 now
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_kit.py -k rls_role` fails with `AttributeError: module 'scripts.acceptance.stack' has no attribute 'check_rls_roles'`, and both greps print `0`.
-- [ ] **Step 3: Implement** the script, preflight and docs as listed, in English, with clickable relative links and no secrets or project refs.
-- [ ] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_kit.py tests/test_docs_truth.py` reports `0 failed`; the first grep prints `1` and the second at least `1`; `bash scripts/ci/run_memory_gates.sh; echo $?` prints `0`; `.venv/bin/ruff check .` prints `All checks passed!`.
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST tests/acceptance/test_kit.py -k rls_role` fails with `AttributeError: module 'scripts.acceptance.stack' has no attribute 'check_rls_roles'`, and both greps print `0`.
+- [x] **Step 3: Implement** the script, preflight and docs as listed, in English, with clickable relative links and no secrets or project refs.
+- [x] **Step 4: Run to verify it passes.** `$PYTEST tests/acceptance/test_kit.py tests/test_docs_truth.py` reports `0 failed`; the first grep prints `1` and the second at least `1`; `bash scripts/ci/run_memory_gates.sh; echo $?` prints `0`; `.venv/bin/ruff check .` prints `All checks passed!`.
 - [ ] **Step 5: Live check.**
   1. Runbook end to end on a scratch loopback Postgres restored from a 0.3.0-rc2 snapshot: preflight `0`, `--to 0018_rls_prepare.sql`, restart on this build, `migrate`, smoke (A recall, B empty, gateway dataset open).
   2. Compose sequence on a `docker-compose.platform.yml` stack started from the rc2 image with its existing volume: `platform` and `gateway` reach healthy without re-provisioning, and `docker compose -f docker-compose.platform.yml --profile ops run --rm retention` exits 0.
   3. Two consecutive `scripts/acceptance/run.sh --fleet up --require all` runs report 10/10 PASS and residue 0; record both run ids in the gate block.
   4. `bash scripts/gate_local.sh` on the exact commit prints `result: PASS` (mode full, dirty=no) and its `memory-gates` log shows the kill-switch rehearsal; paste the summary block into the changelog. The owner ticks the gate and tags `v0.3.0-rc3`; the worker does not tag.
-- [ ] **Step 6: Commit.** `git add scripts/ci/run_memory_gates.sh scripts/acceptance/stack.py tests/acceptance/test_kit.py docs/usage/operations.md docs/usage/upgrading-to-0.3.md docs/architecture/team-shared-memory.md docs/architecture/component-status.md docs/issues docs/changelogs docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock && git commit -m "docs(rls): rollout runbook, kill-switch gate, isolation enforcement; release 0.3.0-rc3"`
+- [x] **Step 6: Commit.** `git add scripts/ci/run_memory_gates.sh scripts/acceptance/stack.py tests/acceptance/test_kit.py docs/usage/operations.md docs/usage/upgrading-to-0.3.md docs/architecture/team-shared-memory.md docs/architecture/component-status.md docs/issues docs/changelogs docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock && git commit -m "docs(rls): rollout runbook, kill-switch gate, isolation enforcement; release 0.3.0-rc3"`
 
 ## Phase exit
-- [ ] Exit check items 1-7 in the header pass on the execution branch, and their output (secrets redacted) is pasted into the rc3 changelog.
-- [ ] SECU-10 has its proof: `test_rls_isolation.py`, `test_rls_catalog.py` and the kill-switch rehearsal in `run_memory_gates.sh`.
-- [ ] `tests/test_migrate_packaging.py` passes: 0011-0019 are contiguous and each ships `rollback/<name>.down.sql`.
-- [ ] Every touched product file is 500 lines or fewer (`rls.py` about 100, `0018_rls_prepare.sql` about 200).
-- [ ] `git diff v0.3.0-rc2 -- ragflow/` is empty, so `ragflow/UPSTREAM.md` is untouched.
-- [ ] The tracker step for P12 is done, its history line appended, and `docs/plans/README.md` shows Phase 12 done.
-- [ ] The rc3 changelog is indexed, and the `rls-maint-role` issue is indexed with status Open.
+- [ ] Exit check items 1-7 in the header pass on the execution branch, and their output (secrets redacted) is pasted into the rc3 changelog. Items 1-5 pass; 6-7 skipped under decision 23 ([P12 exit record](../../changelogs/2026-11-20-rescue-p12.md)).
+- [x] SECU-10 has its proof: `test_rls_isolation.py`, `test_rls_catalog.py` and the kill-switch rehearsal in `run_memory_gates.sh`.
+- [x] `tests/test_migrate_packaging.py` passes: 0011-0019 are contiguous and each ships `rollback/<name>.down.sql`.
+- [x] Every touched product file is 500 lines or fewer (`rls.py` about 100, `0018_rls_prepare.sql` about 200).
+- [x] `git diff v0.3.0-rc2 -- ragflow/` is empty, so `ragflow/UPSTREAM.md` is untouched.
+- [x] The tracker step for P12 is done, its history line appended, and `docs/plans/README.md` shows Phase 12 done.
+- [ ] The rc3 changelog is indexed, and the `rls-maint-role` issue is indexed with status Open. No rc3 changelog (decision 23); the issue row is indexed and Open.
 
 ## Deviations from skeleton
 1. **P12-1 edits `scripts/ci/provision_test_db.sql` and three existing tests.** The owner-session fixtures (`SET LOCAL ROLE am_app` from `am_migrate`) need `GRANT am_app TO am_migrate`; this is test provisioning only, and production roles are unchanged. The 0018 column grants break three test statements that update `api_keys.tenant`, `memberships.created_by` and `team_invites.expires_at` as `am_app`, so they move to owner connections in the same commit.

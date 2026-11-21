@@ -49,12 +49,12 @@ def source_inventory(root: Path = ROOT) -> list[dict]:
                 result.append(entry("mcp", name, server, dependency))
 
     for api in [
-        "extensions/custom_services/langchain_agent/app.py",
+        "extensions/platform/app.py",
         *(
-            f"extensions/custom_services/langchain_agent/app_routes_{name}.py"
+            f"extensions/platform/app_routes_{name}.py"
             for name in ("auth", "agent", "keys", "teams", "invites")
         ),
-        "extensions/custom_services/langchain_agent/a2a_web.py",
+        "extensions/platform/a2a_web.py",
         "extensions/memory/web_api.py",
     ]:
         for node in ast.walk(ast.parse((root / api).read_text())):

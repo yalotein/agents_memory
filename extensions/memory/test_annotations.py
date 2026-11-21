@@ -6,6 +6,7 @@ import pytest
 
 from extensions.auth.apikey import Identity
 from extensions.memory import annotations
+from extensions.memory._repo_test_support import in_context
 from extensions.memory._server_test_support import (
     _new_team_tenant,
     _seed_membership,
@@ -15,6 +16,9 @@ from extensions.memory._server_test_support import (
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 DS, DOC = "ds-ann", "doc-1"
+
+
+_ann = in_context(annotations)  # product calls run in the caller's RLS context
 
 
 @pytest.fixture
@@ -29,11 +33,11 @@ def team(conn) -> str:
 
 
 def _create(conn, ident, **kw):
-    return annotations.create_annotation(conn, ident, dataset_id=DS, document_id=DOC, body="b", **kw)
+    return _ann.create_annotation(conn, ident, dataset_id=DS, document_id=DOC, body="b", **kw)
 
 
 def _ids(conn, ident, document_id=DOC):
-    listed = annotations.list_annotations(conn, ident, document_id=document_id)
+    listed = _ann.list_annotations(conn, ident, document_id=document_id)
     return [a["annotation_id"] for a in listed["annotations"]]
 
 
@@ -55,7 +59,7 @@ def test_private_team_annotation_visible_only_to_author(conn, team):
 def test_non_author_delete_is_not_found_and_row_survives(conn, team):
     saved = _create(conn, Identity(team, "u_ann_a"))
     with pytest.raises(MemoryError) as exc:
-        annotations.delete_annotation(conn, Identity(team, "u_ann_p"), annotation_id=saved["annotation_id"])
+        _ann.delete_annotation(conn, Identity(team, "u_ann_p"), annotation_id=saved["annotation_id"])
     assert exc.value.code is MemoryErrorCode.NOT_FOUND
     assert _ids(conn, Identity(team, "u_ann_a")) == [saved["annotation_id"]]
 
@@ -64,7 +68,7 @@ def test_non_author_delete_is_not_found_and_row_survives(conn, team):
 def test_owner_deletes_member_team_annotation(conn, team):
     # P3-5 owner moderation: owners may delete team-visible annotations (audited).
     saved = _create(conn, Identity(team, "u_ann_a"))
-    res = annotations.delete_annotation(conn, Identity(team, "u_ann_o"), annotation_id=saved["annotation_id"])
+    res = _ann.delete_annotation(conn, Identity(team, "u_ann_o"), annotation_id=saved["annotation_id"])
     assert res["deleted"] is True and res["owner_override"] is True
     assert _ids(conn, Identity(team, "u_ann_a")) == []
 
@@ -74,13 +78,13 @@ def test_author_delete_then_repeat_is_already_deleted(conn, team):
     author = Identity(team, "u_ann_a")
     saved = _create(conn, author)
     aid = saved["annotation_id"]
-    assert annotations.delete_annotation(conn, author, annotation_id=aid) == {
+    assert _ann.delete_annotation(conn, author, annotation_id=aid) == {
         "annotation_id": aid,
         "deleted": True,
         "already_deleted": False,
         "owner_override": False,
     }
-    assert annotations.delete_annotation(conn, author, annotation_id=aid)["already_deleted"] is True
+    assert _ann.delete_annotation(conn, author, annotation_id=aid)["already_deleted"] is True
 
 
 @requires_db
@@ -95,11 +99,11 @@ def test_other_team_never_sees_annotation(conn, team):
 @requires_db
 def test_list_ignores_dataset_id_and_filters_document(conn, team):
     author = Identity(team, "u_ann_a")
-    old = annotations.create_annotation(conn, author, dataset_id="ds-old", document_id=DOC, body="b")
+    old = _ann.create_annotation(conn, author, dataset_id="ds-old", document_id=DOC, body="b")
     new = _create(conn, author)
-    other = annotations.create_annotation(conn, author, dataset_id=DS, document_id="doc-2", body="b")
+    other = _ann.create_annotation(conn, author, dataset_id=DS, document_id="doc-2", body="b")
     assert sorted(_ids(conn, author)) == sorted([old["annotation_id"], new["annotation_id"]])
-    listed = annotations.list_annotations(conn, author)
+    listed = _ann.list_annotations(conn, author)
     assert listed["document_id"] is None and "dataset_id" not in listed
     assert len(listed["annotations"]) == 3 and other["annotation_id"] in _ids(conn, author, None)
 

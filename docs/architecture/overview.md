@@ -15,13 +15,15 @@ chat and saved Search records are private to the signed-in agents-memory account
 
 | Layer | Role | Where in the repo |
 |-------|------|------------------|
-| **Agents-memory entry and authorization** | Login, accessible workspace list, team membership, selected workspace session, and native RAGFlow gateway | `extensions/memory/web/`, `extensions/custom_services/langchain_agent/web_gateway.py`, `extensions/custom_services/langchain_agent/app.py` |
+| **Agents-memory entry and authorization** | Login, accessible workspace list, team membership, selected workspace session, and native RAGFlow gateway | `extensions/memory/web/`, `extensions/platform/gateway/`, `extensions/platform/app.py` |
 | **Agents-memory memory service** | Durable personal/team memory, provenance, corpus tools, workspace discovery, and persistent annotations through API, MCP, CLI, and Skill | `extensions/memory/`, `extensions/claude-code-skills/agents-memory/` |
 | **RAGFlow tool layer** | Native dataset/files, parsing, retrieval, Chat, Search, Agent workflows, and settings through the preserved RAGFlow UI and APIs | `ragflow/` (vendored) |
 | **Backing stores** | Postgres stores agents-memory identity, membership, events, and annotations; RAGFlow's configured stores hold datasets, parsed files, and indexes | `extensions/memory/migrations/`, RAGFlow deployment configuration |
 
 The gateway keeps agents-memory as the membership authority. Dataset operations are bound to the
-selected workspace; native RAGFlow operations use the configured service identity. The bilingual
+selected workspace; since 0.3.0 each personal and team workspace has its own RAGFlow tenant and
+the gateway forwards every native RAGFlow call with that tenant's token, so members of a workspace
+share its Agents, Memories and Files and see no other workspace's. The bilingual
 walkthrough demonstrates team membership, shared-document upload and parsing, retrieval, cited
 chat, Search, and native Agent retrieval. The optional agents-memory `POST /agent` orchestration
 endpoint is separate from RAGFlow's native Agent interface.
@@ -67,7 +69,7 @@ Agents-memory requests are authenticated by a personal key or verified account i
 - **`user_id`** — stable end-user id. **Primary root (2026-09-27 decision): the `sk_am_`
   API-key identity**, verified against the Postgres `agents_memory.api_keys` table — plain
   PostgreSQL only; a locally minted identity string serves as `sub`
-  (`am keys mint --local --identity <name>`). People sign in with a native account
+  (`am --profile local --as <name> keys create`). People sign in with a native account
   (email and password, `agents_memory.accounts`), which yields an `ams_` session token.
 - **`thread_id`** — one conversation/task thread. Recommended deterministic format:
   `"<product>:<tenant_id>:<user_id>:<session_or_task_id>"`

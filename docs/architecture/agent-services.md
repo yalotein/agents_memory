@@ -1,6 +1,6 @@
 # Production-Hardening Agent Services
 
-> **Status:** ✅ present & runnable. Location: `extensions/custom_services/langchain_agent/`. All
+> **Status:** ✅ present & runnable. Location: `extensions/platform/`. All
 > three modules (tracing, error handlers, rate limiting) are wired into the orchestrator's **real**
 > FastAPI app (`app.py`). The unwired `unified_cache` module was deleted on 2026-11-20 (rescue P1-5).
 > They decorate the orchestrator front door — see [`orchestrator.md`](orchestrator.md).
@@ -8,7 +8,7 @@
 Three standalone modules add production resilience around the LangChain agent HTTP service. Each is
 config-driven via dataclasses with defaults and exposes an `add_*(app)` helper. The directory is a
 package (`__init__.py`, discovered by the root `pyproject.toml`), so the import path is
-`extensions.custom_services.langchain_agent.*`. The package `__init__` does not import submodules;
+`extensions.platform.*`. The package `__init__` does not import submodules;
 `error_handlers`, `tracing`, and `rate_limit` import `fastapi` at module load.
 
 ## `rate_limit.py` (382 loc) + `rate_limit_buckets.py` (245) + `circuit_breaker.py` (187) — throttling + circuit breaking

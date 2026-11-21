@@ -3,7 +3,7 @@ or a configured proxy, so each Workbench user gets their own per-IP budget and n
 
 from starlette.requests import Request
 
-from extensions.custom_services.langchain_agent import rate_limit as rl
+from extensions.platform import rate_limit as rl
 
 
 def _request(xff: str, peer: str) -> Request:

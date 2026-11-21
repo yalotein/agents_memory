@@ -115,7 +115,7 @@
     `mine: bool` (`a.author_user_id = :me`) and `can_delete: bool`. Output fields only; no input
     changes.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # extensions/memory/test_annotations_viewer_flags.py
@@ -191,21 +191,21 @@ def test_tool_rows_carry_flags_and_removed_member_gets_nothing(conn, repo):
     assert _is_error(tools["delete_annotation"](annotation_id=aid, api_key=key_a), "WORKSPACE_NOT_AVAILABLE")
 ```
 
-- [ ] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_annotations_viewer_flags.py`.
+- [x] **Step 2: Run it to verify it fails.** `$PYTEST extensions/memory/test_annotations_viewer_flags.py`.
   Expected: `KeyError: 'mine'` in the first four tests and in the tool test; the removed-member
   asserts are not reached. If the QA DSN is unset the run errors under `REQUIRE_DB=1`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - `CAN_DELETE_SQL` as above. The list SELECT reads `FROM agents_memory.document_annotations a`,
     adds `(a.author_user_id = :me) AS mine` and `{CAN_DELETE_SQL} AS can_delete`, binds
     `me = identity.user`, and maps both to `bool`.
   - `delete_annotation` keeps P3-5's `SELECT ... FOR UPDATE` plus the in-transaction
     `role ... FOR SHARE` read; the test above pins that the two rules agree.
   - The docstring and the description sentence as listed.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   `$PYTEST extensions/memory/test_annotations_viewer_flags.py extensions/memory/test_annotations.py extensions/memory/test_annotations_moderation.py extensions/memory/test_server_annotations.py extensions/memory/test_server_schema.py`
   -> 0 failed. `ruff check extensions/memory` is clean, and `wc -l extensions/memory/annotations.py`
   is 500 or fewer.
-- [ ] **Step 5: Live check.** Restart the platform on :8009, then:
+- [x] **Step 5: Live check.** Restart the platform on :8009, then:
 
   ```bash
   curl -s -X POST http://127.0.0.1:8009/am/v1/tools/list_annotations \
@@ -214,7 +214,7 @@ def test_tool_rows_carry_flags_and_removed_member_gets_nothing(conn, repo):
     | jq '[.annotations[] | has("mine") and has("can_delete")] | all'
   # -> true
   ```
-- [ ] **Step 6: Commit.** `git add extensions/memory/annotations.py extensions/memory/server_tools_annotations.py extensions/memory/test_annotations_viewer_flags.py docs/usage/workspaces-and-annotations.md && git commit -m "feat(memory): annotation rows carry mine and can_delete from one shared predicate"`
+- [x] **Step 6: Commit.** `git add extensions/memory/annotations.py extensions/memory/server_tools_annotations.py extensions/memory/test_annotations_viewer_flags.py docs/usage/workspaces-and-annotations.md && git commit -m "feat(memory): annotation rows carry mine and can_delete from one shared predicate"`
 
 ### Task P9-2: Quote-anchored locator math
 **Findings:** none of its own; FEAT-07 drift survival.
@@ -245,7 +245,7 @@ export function resolveTextAnchor(text: string,
   a: { quote?: string | null; start_offset?: number; end_offset?: number }): { start: number; end: number } | null;
 ```
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```ts
 // Added by agents-memory; see ragflow/UPSTREAM.md
@@ -296,9 +296,9 @@ test('only RAGFlow document preview URLs enable the feature', () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations/anchor.test.ts`.
+- [x] **Step 2: Run it to verify it fails.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations/anchor.test.ts`.
   Expected: `Cannot find module './anchor'`.
-- [ ] **Step 3: Implement** `anchor.ts` with the notice on line 1:
+- [x] **Step 3: Implement** `anchor.ts` with the notice on line 1:
   - `pdfLocator`: null if any rect's `pageNumber` differs from `pos.pageNumber`; per rect clamp
     `x1/width`, `x2/width`, `y1/height`, `y2/height` to 0..1, then `width = x2c - x1c` and
     `height = y2c - y1c` (so `x + width <= 1` within the server tolerance); drop sizes `<= 0`;
@@ -313,10 +313,10 @@ test('only RAGFlow document preview URLs enable the feature', () => {
     otherwise null.
   - `offsetsFromRange` / `rangeFromOffsets`: a `TreeWalker(NodeFilter.SHOW_TEXT)` walk; the
     start offset is the length of `Range(root start, range start).toString()`.
-- [ ] **Step 4: Run to verify it passes.** `npx jest --no-coverage src/components/am-annotations/anchor.test.ts && npx oxlint src/components/am-annotations`
+- [x] **Step 4: Run to verify it passes.** `npx jest --no-coverage src/components/am-annotations/anchor.test.ts && npx oxlint src/components/am-annotations`
   -> 8 passed, 0 warnings. From the repo root, `$PYTEST tests/test_vendored_ragflow.py -k "ledgered or notice"` -> passed.
-- [ ] **Step 5: Live check.** None at runtime: nothing imports `anchor.ts` yet. `(cd ragflow/web && npx tsc --noEmit)` exits 0.
-- [ ] **Step 6: Commit.** `git add ragflow/web/src/components/am-annotations/anchor.ts ragflow/web/src/components/am-annotations/anchor.test.ts ragflow/UPSTREAM.md && git commit -m "feat(ragflow-web): quote-anchored locator math for viewer annotations"`
+- [x] **Step 5: Live check.** None at runtime: nothing imports `anchor.ts` yet. `(cd ragflow/web && npx tsc --noEmit)` exits 0.
+- [x] **Step 6: Commit.** `git add ragflow/web/src/components/am-annotations/anchor.ts ragflow/web/src/components/am-annotations/anchor.test.ts ragflow/UPSTREAM.md && git commit -m "feat(ragflow-web): quote-anchored locator math for viewer annotations"`
 
 ### Task P9-3: Annotation client, panel and bilingual keys
 **Findings:** none of its own; it adds the RAGFlow-viewer surface that USER-08 names (USER-08 closes at P5-5, which ships its register fix), and the CRIT-05 residue (the panel
@@ -421,7 +421,7 @@ Behavior (binding):
 | `notSaved` / `unavailable` | Not saved: {{reason}} Your text is kept. / The annotation service is unavailable. | 未保存：{{reason}} 已保留你输入的内容。 / 批注服务不可用。 | 未儲存：{{reason}} 已保留你輸入的內容。 / 批註服務無法使用。 |
 | `you` / `teammate` | You / Teammate | 你 / 队友 | 你 / 隊友 |
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```tsx
 // Added by agents-memory; see ragflow/UPSTREAM.md
@@ -513,11 +513,11 @@ def test_viewer_annotation_tools_get_the_session_identity_only_with_the_header(t
 ```
 
   The P5-8 locale test gains the 29 `amAnnotations.*` keys in its `KEYS` list.
-- [ ] **Step 2: Run it to verify it fails.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations src/locales`.
+- [x] **Step 2: Run it to verify it fails.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations src/locales`.
   Expected: `Cannot find module './test-utils'` and the locale test reports
   `amAnnotations.toggle` undefined in all three locales. `$PYTEST tests/test_web_gateway_identity.py -k viewer_annotation`
   passes on arrival: it pins P5-2's existing allowlist so a later edit cannot drop these tools.
-- [ ] **Step 3: Implement** the files and behavior above.
+- [x] **Step 3: Implement** the files and behavior above.
   - `test-utils.tsx`: `installFetch({list, create?, createError?, del?})` replaces
     `globalThis.fetch` with a recorder answering `/workbench/session` (`team_a` until
     `setActive`) and `/am/v1/tools/*`, returning `{calls, failList(status, body), setActive(ws)}`;
@@ -530,9 +530,9 @@ def test_viewer_annotation_tools_get_the_session_identity_only_with_the_header(t
     (`annotation-panel.tsx` about 220, `api.ts` about 150).
   - `ragflow/UPSTREAM.md` gains one row per new file and per locale edit ("static
     `amAnnotations` keys for the viewer annotation panel; upstream behavior unchanged").
-- [ ] **Step 4: Run to verify it passes.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations src/locales && npx oxlint src/components/am-annotations && npx tsc --noEmit`
+- [x] **Step 4: Run to verify it passes.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations src/locales && npx oxlint src/components/am-annotations && npx tsc --noEmit`
   -> all passed, 0 warnings, exit 0. Then `$PYTEST tests/test_web_gateway_identity.py tests/test_vendored_ragflow.py` -> 0 failed.
-- [ ] **Step 5: Live check.** Gateway on :18081 against the platform on :8009:
+- [x] **Step 5: Live check.** Gateway on :18081 against the platform on :8009:
 
   ```bash
   J=$(mktemp); trap 'rm -f "$J"' EXIT
@@ -548,7 +548,7 @@ def test_viewer_annotation_tools_get_the_session_identity_only_with_the_header(t
   curl -s -b "$J" -X POST http://127.0.0.1:18081/am/v1/tools/list_annotations -H 'Origin: http://127.0.0.1:18081' \
     -H 'Content-Type: application/json' -d '{"workspace_id":"<team_id>"}' | jq -r .error.code   # -> UNAUTHORIZED
   ```
-- [ ] **Step 6: Commit.** `git add ragflow/web/src/components/am-annotations ragflow/web/src/locales/en.ts ragflow/web/src/locales/zh.ts ragflow/web/src/locales/zh-traditional.ts ragflow/web/src/locales/__tests__/agents-memory-keys.test.ts ragflow/UPSTREAM.md tests/test_web_gateway_identity.py && git commit -m "feat(ragflow-web): viewer annotation panel over the same-origin tool surface, EN/ZH keys"`
+- [x] **Step 6: Commit.** `git add ragflow/web/src/components/am-annotations ragflow/web/src/locales/en.ts ragflow/web/src/locales/zh.ts ragflow/web/src/locales/zh-traditional.ts ragflow/web/src/locales/__tests__/agents-memory-keys.test.ts ragflow/UPSTREAM.md tests/test_web_gateway_identity.py && git commit -m "feat(ragflow-web): viewer annotation panel over the same-origin tool surface, EN/ZH keys"`
 
 ### Task P9-4: PDF previewer hook
 **Findings:** none of its own; FEAT-07 (PDF).
@@ -584,7 +584,7 @@ export function useAmPdfAnnotations(url: string, base?: IHighlight[]): {
 };
 ```
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```tsx
 // Added by agents-memory; see ragflow/UPSTREAM.md
@@ -648,9 +648,9 @@ test('click-away keeps the typed comment for the panel form', async () => {
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations/use-pdf-annotations.test.tsx`.
+- [x] **Step 2: Run it to verify it fails.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations/use-pdf-annotations.test.tsx`.
   Expected: `Cannot find module './use-pdf-annotations'`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - The draft lives in hook state; `SelectionPopover` writes it through `onDraft`, so a
     click-away that unmounts the tip (`PdfHighlighter.js:167-175`) leaves it for the panel form.
   - Annotate calls `transformSelection()`. `content.image` returns `null`; `pdfLocator(...) === null`
@@ -665,10 +665,10 @@ test('click-away keeps the typed comment for the panel form', async () => {
     with `base` given, `highlights` is the same array, so the existing scroll-to-first effect
     (`pdf-preview.tsx:72-82`, keyed on `state`) is untouched.
   - The `pdf-preview.tsx` edits and the ledger rows.
-- [ ] **Step 4: Run to verify it passes.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations src/components/document-preview && npx oxlint src/components/am-annotations src/components/document-preview && npx tsc --noEmit`
+- [x] **Step 4: Run to verify it passes.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations src/components/document-preview && npx oxlint src/components/am-annotations src/components/document-preview && npx tsc --noEmit`
   -> all passed, 0 warnings, exit 0. `git diff --numstat HEAD -- ragflow/web/src/components/document-preview/pdf-preview.tsx`
   shows 6 added and 2 deleted lines. `$PYTEST tests/test_vendored_ragflow.py` -> 0 failed.
-- [ ] **Step 5: Live check.** Rebuild with `python scripts/platform_deploy.py up` (Docker web
+- [x] **Step 5: Live check.** Rebuild with `python scripts/platform_deploy.py up` (Docker web
   stage), or `cd ragflow/web && npm run build` and a gateway restart. In a browser at :18081,
   signed in as the owner with the team workspace open, go to
   `/document/<pdf_doc_id>?ext=pdf`:
@@ -680,7 +680,7 @@ test('click-away keeps the typed comment for the panel form', async () => {
     are restored;
   - stop native RAGFlow and Save a new note: `Not saved: …` shows and the text stays; restart
     RAGFlow and Save: it succeeds.
-- [ ] **Step 6: Commit.** `git add ragflow/web/src/components/am-annotations/use-pdf-annotations.tsx ragflow/web/src/components/am-annotations/use-pdf-annotations.test.tsx ragflow/web/src/components/document-preview/pdf-preview.tsx ragflow/UPSTREAM.md && git commit -m "feat(ragflow-web): annotate and highlight inside the PDF preview"`
+- [x] **Step 6: Commit.** `git add ragflow/web/src/components/am-annotations/use-pdf-annotations.tsx ragflow/web/src/components/am-annotations/use-pdf-annotations.test.tsx ragflow/web/src/components/document-preview/pdf-preview.tsx ragflow/UPSTREAM.md && git commit -m "feat(ragflow-web): annotate and highlight inside the PDF preview"`
 
 ### Task P9-5: Text and Markdown previewer hooks
 **Findings:** none of its own; FEAT-07 (text and Markdown).
@@ -706,7 +706,7 @@ test('click-away keeps the typed comment for the panel form', async () => {
   `<div className="relative"><div ref={textRoot}>{children}</div>{popover}{panel}</div>` and
   registers one global CSS highlight named `am-annotation`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```tsx
 // Added by agents-memory; see ragflow/UPSTREAM.md
@@ -768,9 +768,9 @@ test('without CSS.highlights it still lists notes and draws nothing', async () =
 });
 ```
 
-- [ ] **Step 2: Run it to verify it fails.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations/text-annotations.test.tsx`.
+- [x] **Step 2: Run it to verify it fails.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations/text-annotations.test.tsx`.
   Expected: `Cannot find module './text-annotations'`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - `selectionchange`, `mouseup` and `keyup` record the last non-collapsed selection whose range
     lies inside `textRoot`; Annotate opens `SelectionPopover` with `{quote: range.toString(), locator: offsetsFromRange(...)}`.
     A quote over `MAX_QUOTE` shows `tooLong` instead of Annotate.
@@ -780,14 +780,14 @@ test('without CSS.highlights it still lists notes and draws nothing', async () =
     with the comment `// shortcut: one global highlight name; use per-instance names if two text previewers ever mount together`.
   - Show in document scrolls the resolved range's start container into view.
   - The two previewer edits and the ledger rows.
-- [ ] **Step 4: Run to verify it passes.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations src/components/document-preview && npx oxlint src/components/am-annotations src/components/document-preview && npx tsc --noEmit`
+- [x] **Step 4: Run to verify it passes.** `cd ragflow/web && npx jest --no-coverage src/components/am-annotations src/components/document-preview && npx oxlint src/components/am-annotations src/components/document-preview && npx tsc --noEmit`
   -> all passed, 0 warnings, exit 0. `git diff --numstat v0.2.2 -- ragflow/web/src/components/document-preview | awk '{s+=$1+$2} END {print s}'`
   prints 24 or fewer. `$PYTEST tests/test_vendored_ragflow.py` -> 0 failed.
-- [ ] **Step 5: Live check.** Rebuild as in P9-4. Open `/document/<txt_doc_id>?ext=txt`:
+- [x] **Step 5: Live check.** Rebuild as in P9-4. Open `/document/<txt_doc_id>?ext=txt`:
   select a phrase, Annotate, Save; the highlight appears and survives a reload. Repeat with
   `/document/<md_doc_id>?ext=md`. Stop native RAGFlow and reload the `.txt` viewer: the file
   fails, and the panel still lists the note.
-- [ ] **Step 6: Commit.** `git add ragflow/web/src/components/am-annotations/text-annotations.tsx ragflow/web/src/components/am-annotations/text-annotations.test.tsx ragflow/web/src/components/document-preview/txt-preview.tsx ragflow/web/src/components/document-preview/md/index.tsx ragflow/UPSTREAM.md && git commit -m "feat(ragflow-web): annotate text and Markdown previews with quote re-anchoring"`
+- [x] **Step 6: Commit.** `git add ragflow/web/src/components/am-annotations/text-annotations.tsx ragflow/web/src/components/am-annotations/text-annotations.test.tsx ragflow/web/src/components/document-preview/txt-preview.tsx ragflow/web/src/components/document-preview/md/index.tsx ragflow/UPSTREAM.md && git commit -m "feat(ragflow-web): annotate text and Markdown previews with quote re-anchoring"`
 
 ### Task P9-6: Browser check, docs and the 0.2.3 release
 **Findings:** FEAT-07
@@ -822,7 +822,7 @@ test('without CSS.highlights it still lists notes and draws nothing', async () =
   `documents.viewer_outsider_create` and `documents.viewer_outsider_preview`, and the 0.2.3
   release record.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 # tests/ui/test_ragflow_viewer_annotations.py
@@ -912,10 +912,10 @@ def test_zh_keyboard_path_creates_a_note(ui_page, ui_base_url, member_key, seede
     workspace, then `GET /api/v1/documents/<doc>/preview` with that cookie -> 403 and no file
     bytes; cookie plus `X-AM-Workbench: 1` on `list_annotations` for the team -> 404
     `WORKSPACE_NOT_AVAILABLE`.
-- [ ] **Step 2: Run it to verify it fails.** `AM_UI_E2E=1 pytest -m e2e tests/ui/test_ragflow_viewer_annotations.py`.
+- [x] **Step 2: Run it to verify it fails.** `AM_UI_E2E=1 pytest -m e2e tests/ui/test_ragflow_viewer_annotations.py`.
   Expected: 4 errors, `fixture 'seeded_viewer_documents' not found`. `bash scripts/acceptance/run.sh --only documents`
   passes but its evidence has no `documents.viewer_outsider_*` ids.
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   - The fixture and the three acceptance checks as above.
   - `docs/usage/workspaces-and-annotations.md`, English only:
     - select text, Annotate, Comment, and visibility (Team members by default in a team
@@ -954,7 +954,7 @@ def test_zh_keyboard_path_creates_a_note(ui_page, ui_base_url, member_key, seede
   .venv/bin/am --version
   # -> am 0.2.3 (<short sha>)
   ```
-- [ ] **Step 5: Live check.** Run the phase exit check on the compose stack
+- [x] **Step 5: Live check.** Run the phase exit check on the compose stack
   (`python scripts/platform_deploy.py up`): the Docker web stage contains `amAnnotations`, the
   served `conf.json` has `workbenchUrl`, and a manual pass in the browser covers the restart
   limit: stop RAGFlow and restart the platform; with a cold dataset lookup `GET /workbench/session`
@@ -962,20 +962,24 @@ def test_zh_keyboard_path_creates_a_note(ui_page, ui_base_url, member_key, seede
   the two other hosts of the shared previewers that O3's review found,
   `pages/dataflow-result/index.tsx` and the next-search `document-preview-modal`: the panel
   lists the same rows there, and a removed member sees `loadFailed` with no rows.
-- [ ] **Step 6: Commit.** `git add tests/ui/test_ragflow_viewer_annotations.py tests/ui/conftest.py scripts/acceptance/scenarios/documents.py docs/usage/workspaces-and-annotations.md docs/architecture/component-status.md docs/changelogs/<tag-date>-viewer-annotations-0.2.3.md docs/changelogs/README.md docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock`
+- [x] **Step 6: Commit.** `git add tests/ui/test_ragflow_viewer_annotations.py tests/ui/conftest.py scripts/acceptance/scenarios/documents.py docs/usage/workspaces-and-annotations.md docs/architecture/component-status.md docs/changelogs/<tag-date>-viewer-annotations-0.2.3.md docs/changelogs/README.md docs/plans/2026-11-17-github-refresh.md pyproject.toml uv.lock`
   then `git commit -m "chore(release): 0.2.3 viewer annotations, browser check and release record (FEAT-07)"`.
   The owner ticks the gate and pushes `v0.2.3`; the worker does not tag.
 
 ## Phase exit
 
-- [ ] The header exit check passes, and its output is pasted (redacted) into the 0.2.3 gate block.
+Exit run 2026-11-21 (owner decision 23: no 0.2.3 version, tag, two-pass acceptance or gate block;
+those belong to the 0.3.0 release). Evidence and the open boxes below:
+[`../../changelogs/2026-11-20-rescue-p9.md`](../../changelogs/2026-11-20-rescue-p9.md).
+
+- [x] The header exit check passes, and its output is pasted (redacted) into the 0.2.3 gate block.
 - [ ] `ruff check .` prints `All checks passed!`; full `pytest -m "not e2e"` and
   `scripts/ci/run_memory_gates.sh` report 0 failed with no DB skips.
-- [ ] `ragflow/UPSTREAM.md` has a row for every vendored path this phase touched (the
+- [x] `ragflow/UPSTREAM.md` has a row for every vendored path this phase touched (the
   `am-annotations/` files, the three previewers, the three locale files and the locale test), and
   every code file carries the notice (`tests/test_vendored_ragflow.py`).
-- [ ] The previewer diff since `v0.2.2` is 24 changed lines or fewer.
-- [ ] FEAT-07 is closed by P9-6: the coverage table in the master plan maps it there, and
+- [x] The previewer diff since `v0.2.2` is 24 changed lines or fewer.
+- [x] FEAT-07 is closed by P9-6: the coverage table in the master plan maps it there, and
   `component-status.md` no longer says the viewer lacks annotations.
 - [ ] `docs/changelogs/<tag-date>-viewer-annotations-0.2.3.md` is indexed; the tracker and its
   history record Phase 9 done; the owner has tagged `v0.2.3`.

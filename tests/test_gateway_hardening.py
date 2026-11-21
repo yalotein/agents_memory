@@ -12,10 +12,11 @@ def test_caller_authorization_wins_over_cookie_session(entered):
 
 
 def test_cookie_key_injected_only_without_header(entered):
-    entered.client.post("/am/v1/tools/recall", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
+    entered.client.post("/am/v1/tools/recall_memory", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
     assert entered.platform_calls[-1].headers["authorization"] == f"Bearer {entered.bearer}"
+    n = len(entered.platform_calls)
     entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
-    assert "authorization" not in entered.platform_calls[-1].headers  # root aliases never get the session
+    assert len(entered.platform_calls) == n  # the 0.2 root alias is not even forwarded
 
 
 @pytest.mark.parametrize("hdrs", [{"Origin": "http://evil.test"}, {"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site"}])
@@ -28,7 +29,7 @@ def test_cross_origin_cookie_mutation_rejected(entered, hdrs):
 
 def test_cross_origin_platform_cookie_mutation_rejected(entered):
     n = len(entered.platform_calls)
-    r = entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://evil.test"})
+    r = entered.client.post("/am/v1/tools/recall_memory", json={}, headers={"Origin": "http://evil.test"})
     assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
     assert r.json()["error"]["details"] == {"reason": "cross_origin"}
     assert len(entered.platform_calls) == n
@@ -53,7 +54,7 @@ def test_workbench_language_and_leave_require_same_origin(entered):
 
 def test_cookies_are_strict(entered):
     assert "samesite=strict" in entered.entry_response.headers["set-cookie"].lower()
-    r = entered.client.post("/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"})
+    r = entered.client.put("/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"})
     assert "samesite=strict" in r.headers["set-cookie"].lower()
 
 
@@ -63,9 +64,9 @@ ACCOUNT_ID = "u_a"  # conftest's account; the log carries only its hash
 
 def test_denial_is_logged_without_secrets(entered, caplog):
     caplog.set_level(logging.INFO, logger="agents_memory.gateway")
-    r = entered.client.get("/api/v1/files?secret=q")
+    r = entered.client.get("/api/v1/connectors?secret=q")
     line = next(m for m in caplog.messages if "decision=deny" in m)
-    assert "code=ROUTE_NOT_ALLOWED" in line and "path=/files " in line and "scope=deny" in line
+    assert "code=ROUTE_NOT_ALLOWED" in line and "path=/connectors " in line and "scope=deny" in line
     assert "workspace=team_a" in line and r.json()["error"]["request_id"] in line
     assert f"account={hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:12]}" in line
     for secret in (entered.bearer, entered.cookie_value, "ragflow-service-key", ACCOUNT_ID, "secret=q"):
@@ -117,8 +118,8 @@ async def test_unreachable_platform_is_store_unavailable(free_port):
 
     import httpx
 
-    from extensions.custom_services.langchain_agent.gateway.sessions import platform_json
     from extensions.memory.errors import MemoryError, MemoryErrorCode
+    from extensions.platform.gateway.sessions import platform_json
 
     async with httpx.AsyncClient() as client:
         state = SimpleNamespace(client=client, platform=f"http://127.0.0.1:{free_port}")

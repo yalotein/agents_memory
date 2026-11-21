@@ -74,7 +74,7 @@ def test_skill_dir_is_collected():
 
 
 class _ScriptedSession:
-    """Returns canned tool payloads; ``provenance_for`` flips after redact and
+    """Returns canned tool payloads; ``get_provenance`` flips after redact and
     the general-memory recall drops its note after forget."""
 
     def __init__(self, *, env, **kwargs):
@@ -118,29 +118,25 @@ class _ScriptedSession:
                 "source_id": str(uuid.uuid4()),
             },
             "recall_investigation": self._recall,
-            "provenance_for": self._provenance,
+            "get_provenance": self._provenance,
             "redact_quote": self._redact,
-            "what_have_we_ruled_out": lambda a: {
+            "list_ruled_out": lambda a: {
                 "investigation_id": a["investigation_id"],
                 "ruled_out": [{"direction": DIRECTION, "reason": "fails the torque spec"}],
             },
             "remember": self._remember,
-            "recall": self._recall_memories,
+            "recall_memory": self._recall_memories,
             "forget": self._forget,
-            "recall_latest": self._recall_latest,
-            "list_my_memory": self._list_my_memory,
+            "list_memory_threads": self._list_my_memory,
             "search_memory": lambda a: {
-                "query": a["query"], "degraded": True, "reason": "ragflow_index_not_configured", "results": [],
+                "query": a["query"], "results": [], "warnings": [{"code": "RAGFLOW_UNCONFIGURED"}],
             },
-            "search_corpus": lambda a: {
-                "query": a["query"],
-                "degraded": True,
-                "reason": "ragflow_not_configured: set RAGFLOW_API_KEY to search the real corpus",
-                "results": [],
+            "search_documents": lambda a: {
+                "query": a["query"], "results": [], "warnings": [{"code": "RAGFLOW_UNCONFIGURED"}],
             },
-            # list_my_teams (team discovery, registered last on the server): the
-            # throwaway identity belongs to no team, so an empty list is truth.
-            "list_my_teams": lambda a: {"teams": []},
+            # list_workspaces: the throwaway identity belongs to no team, so only its
+            # personal workspace is truth.
+            "list_workspaces": lambda a: {"workspaces": [{"workspace_id": "selftest", "kind": "personal"}]},
         }
 
     async def __aenter__(self):
@@ -178,8 +174,10 @@ class _ScriptedSession:
         }
 
     def _recall_memories(self, args):
+        if not args:  # no namespace/thread: the latest thread (the old recall_latest)
+            return self._recall_latest(args)
         rows = [] if self._note_forgotten else [self._note()]
-        if not args.get("cross_scope") and (
+        if not args.get("all_threads") and (
             args.get("namespace", "default") != NOTE_NS
             or args.get("thread_id", "default") != NOTE_THREAD
         ):
@@ -354,6 +352,7 @@ def _patch_selftest_env(monkeypatch, cleanup_result=9, mint=None):
         "_resolve_app_dsn",
         lambda: "postgresql+psycopg://selftest:selftest@127.0.0.1:1/selftest",
     )
+    monkeypatch.setattr(selftest, "_resolve_owner_dsn", lambda: "postgresql+psycopg://owner:owner@127.0.0.1:1/selftest")
     monkeypatch.setattr(
         selftest,
         "_mint_selftest_key",
@@ -399,13 +398,13 @@ def test_selftest_pass_transcript(monkeypatch, capsys):
     # Two separate stdio sessions: one for writes, one for reads.
     assert len(state["sessions"]) == 2
     assert {t for t, _ in state["sessions"][0].calls} == {
-        "list_investigations", "list_my_teams", "start_investigation", "record_finding",
+        "list_investigations", "list_workspaces", "start_investigation", "record_finding",
         "record_ruled_out", "record_claim_provenance", "remember"
     }
     assert {t for t, _ in state["sessions"][1].calls} == {
-        "recall_investigation", "provenance_for", "redact_quote", "what_have_we_ruled_out",
-        "list_investigations", "recall", "list_my_memory", "recall_latest", "search_memory",
-        "search_corpus", "forget"
+        "recall_investigation", "get_provenance", "redact_quote", "list_ruled_out",
+        "list_investigations", "recall_memory", "list_memory_threads", "search_memory",
+        "search_documents", "forget"
     }
     # Cleanup ran against the throwaway identity and the started investigation.
     assert state["cleanup_calls"] == [("selftest", "selftest-run", INV_ID, KEY_ID)]

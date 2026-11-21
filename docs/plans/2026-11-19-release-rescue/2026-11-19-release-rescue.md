@@ -98,6 +98,7 @@ phase files.
 | 20 | No compatibility shim for the package rename | none |
 | 21 | New: who can create an account? **Invite or admin only.** | An operator creates the first account with the CLI. Owners create accounts or invite by email, which creates a pending account. There is no public sign-up. |
 | 22 | New: email delivery? **Resend or SMTP.** | **Changed.** A mail adapter with two backends selected in `secrets.env` (`MAIL_BACKEND=resend\|smtp\|none`). It sends invites, password reset and magic-link sign-in. With `none`, the operator uses CLI reset as the fallback. |
+| 23 | 2026-11-20: release path after 0.2.2? **Finish 0.2.2, then ship Phases 9-13 together as one 0.3.0.** | **Changed.** No 0.2.3, 0.3.0-rc1, rc2 or rc3 version bumps, tags or per-release acceptance runs. P9-P13 run as one dependency graph (P9 alongside P10), with per-task tests, one review pass over the whole 0.3.0 diff, and one exit that runs every phase's exit checks, `gate_local.sh` and the two-pass acceptance once before tagging `v0.3.0`. |
 
 ## Phase map
 
@@ -303,8 +304,10 @@ P5-5 still ships the Workbench part of FEAT-07 and P7-1 the folder hygiene of CO
 7. **Acceptance gate.** From 0.2.2 on (P8-13), every tag also needs two consecutive passes of `scripts/acceptance/run.sh --fleet up --require all` on the exact commit: every scenario PASS, residue 0, and spend within 20 LLM calls and 80k tokens. Record both run ids in the tag's `### <version>` block in `docs/plans/2026-11-17-github-refresh.md` (owner decision 18). Evidence holds HTTP codes, counts and run ids only.
 
 ## Status
-
-In progress on branch `rescue/2026-11-19`.
+Done 2026-11-21: release 0.3.0 on branch `rescue/2026-11-19`, the local annotated tag `v0.3.0`
+on the release-exit records commit (not pushed). The release exit had a full `scripts/gate_local.sh` PASS on `89b3d9b`, two consecutive acceptance passes 10/10 at residue 0 (`20261121T031321Z-4010c8f06f2a`, `20261121T032054Z-bcaf6911f274`). Record:
+[release 0.3.0](../../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21). The owner
+ticks the gate block and pushes the tags.
 
 - **Phase 0 (0.1.1): done 2026-11-20.** All ten tasks plus one review fix (`36158e9`); exit check
   passed and `v0.1.1` is tagged locally. Evidence:
@@ -374,4 +377,11 @@ In progress on branch `rescue/2026-11-19`.
   [live acceptance 0.2.2](../../changelogs/2026-11-20-live-acceptance-0.2.2.md). Open: owner
   ticks the `### 0.2.2` gate block, fills the acceptance values in `secrets.env`, rotates host
   keys before deploy; the narrative check is model-dependent.
-- **Next:** Phase 9, annotations inside the RAGFlow document viewer (0.2.3), starting with P9-1.
+- **Phases 9-13 (0.3.0): done 2026-11-21** as one release (owner decision 23): viewer
+  annotations, per-workspace RAGFlow tenants, named datasets, row-level security, alias removal
+  and the `extensions/platform/` rename. Evidence:
+  [release 0.3.0](../../changelogs/2026-11-20-release-0.3.0.md); gate block `### 0.3.0` in the
+  [release gate record](../2026-11-17-github-refresh.md#030). Release exit 2026-11-21:
+  full `scripts/gate_local.sh` PASS on `89b3d9b`, two consecutive acceptance passes 10/10 at residue 0 (`20261121T031321Z-4010c8f06f2a`, `20261121T032054Z-bcaf6911f274`); acceptance-suite fixes `c494bd5`, `bbde66d`, `929e6d8`, `89b3d9b`; `v0.3.0` tagged
+  locally. Open: owner gate ticks, host key rotation before deploy, pushing the tags, and
+  [`acceptance-provider-latency`](../../issues/2026-11-21-acceptance-provider-latency.md).
