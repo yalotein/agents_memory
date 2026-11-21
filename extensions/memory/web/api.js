@@ -3,7 +3,7 @@
 import { t } from './i18n.js';
 
 export const state = {
-  gateway: null, credential: null, me: null, workspaces: [], workspaceId: null, session: null,
+  gateway: null, documents: true, credential: null, me: null, workspaces: [], workspaceId: null, session: null,
 };
 
 export class ApiError extends Error {
@@ -59,6 +59,15 @@ export async function probeGateway() {
     if (error instanceof ApiError && (error.status === 404 || error.status === 405)) return false;
   }
   return true;
+}
+
+// False only when the platform says it has no RAGFlow (`/ready` mode memory_only); then document screens hide.
+export async function probeDocuments() {
+  try {
+    return (await api('/ready')).mode !== 'memory_only';
+  } catch {
+    return true;
+  }
 }
 
 export async function loadAccount() {

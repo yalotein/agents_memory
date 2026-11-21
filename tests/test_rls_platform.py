@@ -107,6 +107,17 @@ def test_personal_routes(rls_on, personas, world):
                       json={"confirm_name": "RLS Made"}).status_code == 204
 
 
+def test_ready_has_a_memory_only_mode(rls_on, world, monkeypatch):
+    client = TestClient(world.app)
+    monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
+    monkeypatch.delenv("AM_RAGFLOW_TOKEN_KEYS", raising=False)
+    r = client.get("/ready")
+    assert r.status_code == 200 and r.json()["mode"] == "memory_only"
+    monkeypatch.setenv("RAGFLOW_API_KEY", "ragflow-test-key")  # documents on: tenancy is required again
+    r = client.get("/ready")
+    assert r.status_code == 503 and r.json()["error"]["details"]["reason"] == "tenancy_not_configured"
+
+
 def test_personal_remember_and_recall(rls_on, personas):
     a, b, _c, _team, client = personas
     ca, cb = client(a), client(b)

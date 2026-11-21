@@ -78,8 +78,10 @@ instead, build the image directly and pass `--build-arg NPM_REGISTRY=<mirror>` t
 
 ### Running the gateway natively
 
-A gateway run on the host, instead of in Compose, serves `ragflow/web/dist`. Build it with
-Node `^20.19 || >=22.12`:
+A gateway run on the host, instead of in Compose, serves `ragflow/web/dist`. Without the
+build it still starts and serves the Workbench and `/am/v1`; RAGFlow API routes answer `503`
+`RAGFLOW_UNAVAILABLE` (`ragflow_web_not_built`), RAGFlow pages say that documents are not set
+up, and `/healthz` reports `dist`. Build it with Node `^20.19 || >=22.12`:
 
 ```bash
 cd ragflow/web && npm ci && npm run build
@@ -166,7 +168,7 @@ different project name addresses a different stack and a different data volume.
 | Endpoint | Served by | What it checks |
 | --- | --- | --- |
 | `GET /health` | platform | The process is alive. |
-| `GET /ready` | platform | The necessary database tables, using the runtime role. Answers `503` `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) when `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is missing. |
+| `GET /ready` | platform | The necessary database tables, using the runtime role. With `RAGFLOW_API_KEY` empty it answers `200` with `"mode": "memory_only"` (documents are off; the Workbench hides their screens). Otherwise it answers `503` `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) when `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is missing, and `"mode": "full"` when ready. |
 | `GET /healthz` | gateway | See below. |
 
 `/health` and `/ready` stay at the platform root, unversioned. Neither claims that RAGFlow,
@@ -464,7 +466,10 @@ add members by email or account ID, or remove them. How to use each screen:
 
 The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` over the same
 guarded tools as stdio MCP. Operator aliases and body-supplied credentials are rejected.
-JSON request size is bounded to 16 MiB.
+JSON request size is bounded to 16 MiB. Bodies the gateway reads itself (`/workbench/*`, the
+RAGFlow language change, chat and search configuration) are bounded to 1 MiB; anything larger
+is `413` `PAYLOAD_TOO_LARGE` with `details.limit_bytes`. Uploads stream through unbounded by the
+gateway.
 
 ## A2A peers
 

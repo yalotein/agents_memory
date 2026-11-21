@@ -16,7 +16,24 @@ async function rerender() {
 
 // A document-service outage arrives as a success with one of these warnings (0.3.0: no degraded flag).
 const UNAVAILABLE = new Set(['RAGFLOW_UNAVAILABLE', 'RAGFLOW_UNCONFIGURED', 'DATASET_UNAVAILABLE', 'WORKSPACE_PREPARING']);
-const unavailable = (result) => (result?.warnings || []).some((w) => UNAVAILABLE.has(w.code));
+const unavailable = (result) => (result?.warnings || []).map((w) => w.code).find((code) => UNAVAILABLE.has(code));
+
+// Not set up and preparing are not outages: only a real outage says "try again" and offers Retry.
+export function unavailableNotice(code) {
+  if (code === 'RAGFLOW_UNCONFIGURED') {
+    return el('p', { className: 'note', text: `${t('annotations.unconfigured')} ` }, [
+      el('a', { text: t('nav.guide'), attrs: { href: '/workbench/guide.html', target: '_blank', rel: 'noreferrer' } }),
+    ]);
+  }
+  if (code === 'WORKSPACE_PREPARING') {
+    setTimeout(() => { if (location.hash === '#/annotations') rerender(); }, 5000);
+    return el('p', { className: 'note', text: t('annotations.preparing') });
+  }
+  return el('div', { className: 'alert stack', attrs: { role: 'alert' } }, [
+    el('p', { text: t('error.unavailable') }),
+    el('button', { text: t('common.retry'), attrs: { type: 'button' }, on: { click: rerender } }),
+  ]);
+}
 
 const toInt = (value) => (value === undefined || value === null || String(value).trim() === ''
   ? null : Number.parseInt(String(value), 10));
@@ -115,7 +132,8 @@ export async function render(main) {
     el('h1', { text: t('annotations.title') }), el('div', { className: 'actions start' }, [workspaceSelect(rerender), datasetPicker]),
   ]);
   main.append(head);
-  if (unavailable(listed)) return void main.append(el('p', { className: 'note', text: t('error.unavailable') }));
+  const code = unavailable(listed);
+  if (code) return void main.append(unavailableNotice(code));
   if (!documents.length) return void main.append(emptyState(t('annotations.noDocuments')));
   if (!documents.some((d) => d.document_id === selected)) selected = documents[0].document_id;
 

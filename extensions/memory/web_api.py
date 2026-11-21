@@ -137,7 +137,7 @@ def create_tools_router(
         async for chunk in request.stream():
             size += len(chunk)
             if size > MAX_BODY_BYTES:
-                raise MemoryError(code=MemoryErrorCode.PAYLOAD_TOO_LARGE)
+                raise MemoryError(code=MemoryErrorCode.PAYLOAD_TOO_LARGE, details={"limit_bytes": MAX_BODY_BYTES})
             chunks.append(chunk)
         try:
             arguments = json.loads(b"".join(chunks))

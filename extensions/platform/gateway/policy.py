@@ -16,7 +16,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from extensions.memory.error_catalog import error_body, http_status, pick_lang
+from extensions.memory.errors import MemoryError, MemoryErrorCode
 
+MAX_BODY_BYTES = 1024 * 1024  # bodies the gateway parses itself
 Scope = Literal["public", "session", "tenant", "dataset", "owned_chat", "owned_search", "deny"]
 ID = r"[^/]+"
 
@@ -87,6 +89,21 @@ def api_path_for(url_path: str) -> str:
     if url_path == "/api/v1" or url_path.startswith("/api/v1/"):
         return url_path[len("/api/v1"):] or "/"
     return url_path
+
+
+async def read_json(request: Request):
+    """``request.json()`` with the 1 MiB cap counted before parsing (B14, ADV-06).
+
+    For every body the gateway parses itself; streamed forwards (uploads, /am/v1) never come here.
+    """
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BODY_BYTES:
+            raise MemoryError(code=MemoryErrorCode.PAYLOAD_TOO_LARGE, details={"limit_bytes": MAX_BODY_BYTES})
+        chunks.append(chunk)
+    request._body = b"".join(chunks)  # Starlette's own cache: request.json() and a later forward reuse it
+    return await request.json()
 
 
 def gateway_error(

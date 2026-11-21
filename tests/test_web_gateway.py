@@ -220,3 +220,28 @@ def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_throug
     client.cookies.set("am_ui_language", "zh")
     r = client.patch("/api/v1/users/me", json={"language": language})
     assert "Max-Age=0" in r.headers["set-cookie"] and requests == []
+
+
+def test_gateway_starts_without_a_ragflow_build_and_says_so(gateway_factory, tmp_path):
+    (tmp_path / "index.html").unlink()
+    built = gateway_factory()
+    client = built.client
+    assert client.get("/workbench").status_code == 200  # the Workbench and /am/v1 still go to the platform
+    assert built.requests[-1].url.host == "platform.test"
+    client.cookies.set(gateway_app.WORKSPACE_COOKIE, "any")
+    page = client.get("/dataset/files/abc")
+    assert page.status_code == 503 and "Documents are not set up on this server" in page.text
+    r = client.get("/api/v1/datasets")
+    assert r.status_code == 503 and r.json()["error"]["details"]["reason"] == "ragflow_web_not_built"
+    assert all(q.url.host != "ragflow.test" for q in built.requests)
+
+
+def test_gateway_caps_the_bodies_it_parses_at_one_mib(gateway):
+    client, requests = gateway
+    big = b'{"language": "' + b"x" * (1024 * 1024) + b'"}'
+    for method, path in (("PATCH", "/api/v1/users/me"), ("PUT", "/workbench/language")):
+        r = client.request(method, path, content=big, headers={"content-type": "application/json"})
+        assert r.status_code == 413 and r.json()["error"]["code"] == "PAYLOAD_TOO_LARGE"
+        assert r.json()["error"]["details"]["limit_bytes"] == 1024 * 1024
+    assert client.patch("/api/v1/users/me", json={"language": "en"}).status_code == 200
+    assert requests == []

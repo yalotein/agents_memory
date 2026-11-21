@@ -1,5 +1,5 @@
 // Boot and hash router. Screen modules export `async function render(main, params)`.
-import { ApiError, api, loadAccount, probeGateway, state } from './api.js';
+import { ApiError, api, loadAccount, probeDocuments, probeGateway, state } from './api.js';
 import { currentLanguage, errorText, initI18n, setLanguage, t } from './i18n.js';
 import { currentTheme, initTheme, setTheme } from './theme.js';
 import { el, showAlert, toast } from './ui.js';
@@ -29,6 +29,7 @@ export function navigate(hash) {
 function renderHeader() {
   const on = signedIn();
   byId('nav').hidden = !on;
+  byId('nav').querySelector('a[href="#/annotations"]').hidden = !state.documents;
   byId('sign-out').hidden = !on;
   const who = (state.me && (state.me.email || state.me.user_id)) || '';
   byId('identity').textContent = who;
@@ -110,7 +111,7 @@ async function signOut() {
 async function boot() {
   initTheme();
   await initI18n();
-  state.gateway = await probeGateway();
+  [state.gateway, state.documents] = await Promise.all([probeGateway(), probeDocuments()]);
   try {
     if (state.gateway) {
       state.session = await api('/workbench/session');

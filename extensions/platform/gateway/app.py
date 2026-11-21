@@ -23,7 +23,7 @@ from extensions.memory.token_vault import TokenVault
 
 from .datasets import authorize_dataset, prepare_dataset
 from .ownership import authorize_owned_chat, authorize_owned_search, authorize_tenant
-from .policy import ScopeResult, api_path_for, classify, gateway_error
+from .policy import ScopeResult, api_path_for, classify, gateway_error, read_json
 from .proxy import (
     HOP_HEADERS,
     LANGUAGE_COOKIE,
@@ -63,6 +63,13 @@ LANGUAGE_CODES = {"en": "en", "zh": "zh", "zh-Hans": "zh"}
 # The platform's unversioned routes; everything under /am/ and /workbench goes to the platform too.
 ROOT_PLATFORM_PATHS = {"/health", "/ready"}
 HEALTH_TIMEOUT_S = 3
+NOT_BUILT_PAGE = (
+    '<!doctype html><html><head><meta charset="utf-8"><title>Documents are not set up</title></head><body>'
+    "<h1>Documents are not set up on this server</h1><p>The RAGFlow web app is not built here. "
+    'Memory, workspaces and access keys work in the <a href="/workbench">Workbench</a>.</p>'
+    '<p lang="zh">此服务器未设置文档：这里没有构建 RAGFlow 网页应用。记忆、空间和访问密钥请在 '
+    '<a href="/workbench">Workbench</a> 中使用。</p></body></html>'
+)
 
 
 def _is_ragflow_path(url_path: str) -> bool:
@@ -129,8 +136,8 @@ def _vault_from_env() -> TokenVault | None:
 def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
     """``session_store=None`` means ``PgSessionStore.from_env()``; with neither, sessions answer 503."""
     web = Path(os.environ.get("AM_RAGFLOW_WEB_DIST", ROOT / "ragflow/web/dist")).resolve()
-    if not (web / "index.html").is_file():
-        raise RuntimeError("Build the RAGFlow frontend before starting the Web gateway")
+    if not (web / "index.html").is_file():  # memory-only: the Workbench and /am/v1 still work
+        logger.warning("RAGFlow web build missing at %s; RAGFlow routes answer 503", web)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -175,7 +182,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         if not same_origin(request):
             return cross_origin_refusal(request)
         try:
-            body = await request.json()
+            body = await read_json(request)
         except (ValueError, UnicodeDecodeError) as exc:
             raise invalid_field("language", "json_invalid") from exc
         language = body.get("language") if isinstance(body, dict) else None
@@ -221,7 +228,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             refusal.status_code = 415
             return refusal
         try:
-            body = await request.json()
+            body = await read_json(request)
         except (ValueError, UnicodeDecodeError) as exc:
             raise invalid_field("body", "json_invalid") from exc
         if not isinstance(body, dict):
@@ -362,6 +369,8 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
 
     async def dispatch_ragflow(url_path: str, request: Request):
         """Deny by default: only `policy.RULES` routes reach RAGFlow, each under its scope."""
+        if not (web / "index.html").is_file():
+            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "ragflow_web_not_built"})
         if request.cookies.get(WORKSPACE_COOKIE):
             if not same_origin(request):
                 return cross_origin_refusal(request)
@@ -418,7 +427,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         if not same_origin(request):
             return cross_origin_refusal(request)
         try:
-            body = await request.json()
+            body = await read_json(request)
         except (ValueError, UnicodeDecodeError):
             body = None
         if not isinstance(body, dict) or set(body) != {"language"}:
@@ -461,6 +470,8 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return FileResponse(target)
         if path and Path(path).suffix:
             raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
+        if not (web / "index.html").is_file():
+            return HTMLResponse(NOT_BUILT_PAGE, status_code=503, headers=NO_STORE)
         index_html = (web / "index.html").read_text()
         language = _ragflow_language_code(request.cookies.get(LANGUAGE_COOKIE))
         if language:

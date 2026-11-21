@@ -12,7 +12,7 @@ from fastapi import Request
 from extensions.memory.error_catalog import DEFAULT_DATASET_NAME, Lang
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 
-from .policy import ScopeResult, gateway_error
+from .policy import ScopeResult, gateway_error, read_json
 from .sessions import (
     WORKSPACE_COOKIE,
     WorkspaceSession,
@@ -35,7 +35,7 @@ def _query_values(request: Request, key: str) -> list[str]:
 async def json_body(request: Request):
     """The parsed JSON body, or ``None`` when there is no valid JSON body."""
     try:
-        return await request.json()
+        return await read_json(request)
     except (ValueError, UnicodeDecodeError):
         return None
 

@@ -174,5 +174,8 @@
   "datasets.deleteBody": "不可撤销。其文档和批注将被删除。",
   "datasets.deleteType": "输入知识库名称以确认",
   "annotations.dataset": "知识库",
-  "annotations.allDatasets": "全部知识库"
+  "annotations.allDatasets": "全部知识库",
+  "common.retry": "重试",
+  "annotations.unconfigured": "此服务器未设置文档。",
+  "annotations.preparing": "正在准备此空间的文档…"
 }

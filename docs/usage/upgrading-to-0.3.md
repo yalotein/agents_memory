@@ -204,7 +204,7 @@ shared tenant is now retired.
 - **Health checks.** The gateway's `/healthz` reports `token_keys` (instead of
   `ragflow_api_key`) as failed when `AM_RAGFLOW_TOKEN_KEYS` is missing or does not parse.
   The platform's `/ready` answers 503 `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`)
-  without the key ring and salt. See [platform deployment](platform-deployment.md).
+  without the key ring and salt, unless `RAGFLOW_API_KEY` is empty too (memory-only mode). See [platform deployment](platform-deployment.md).
 
 ## Datasets
 

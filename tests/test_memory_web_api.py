@@ -314,6 +314,24 @@ def test_build_locator_assembles_page_and_offsets():
                                       "annotations.offsetsTogether", "annotations.offsetsOrder"]
 
 
+def test_annotations_tell_not_set_up_and_preparing_apart_from_an_outage():
+    # A minimal DOM: enough for el() to build nodes whose class, text and children we read back.
+    script = ("globalThis.document = { createElement: (tag) => ({ tag, kids: [], attrs: {}, className: '',"
+              " setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, append(...c) { this.kids.push(...c); } }) };"
+              "globalThis.location = { hash: '' };"
+              "const { unavailableNotice } = await import('./screens/annotations.js');"
+              "const show = (n) => ({ cls: n.className, text: n.textContent || n.kids.map((k) => k.textContent).join('|'),"
+              " href: n.kids[0]?.attrs?.href || null });"
+              "console.log(JSON.stringify(['RAGFLOW_UNCONFIGURED', 'WORKSPACE_PREPARING', 'RAGFLOW_UNAVAILABLE']"
+              ".map((c) => show(unavailableNotice(c)))));")
+    run = subprocess.run(["node", "--input-type=module", "-e", script], cwd=WEB, capture_output=True, text=True, check=True)
+    assert json.loads(run.stdout) == [
+        {"cls": "note", "text": "annotations.unconfigured ", "href": "/workbench/guide.html"},
+        {"cls": "note", "text": "annotations.preparing", "href": None},
+        {"cls": "alert stack", "text": "error.unavailable|common.retry", "href": None},
+    ]
+
+
 def test_old_browser_e2e_is_gone():
     root = Path(__file__).parents[1]
     assert not (root / "scripts/ci/run_workbench_browser_e2e.py").exists()

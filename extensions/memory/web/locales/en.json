@@ -174,5 +174,8 @@
   "datasets.deleteBody": "Irreversible. Its documents and annotations are deleted.",
   "datasets.deleteType": "Type the dataset name to confirm",
   "annotations.dataset": "Dataset",
-  "annotations.allDatasets": "All datasets"
+  "annotations.allDatasets": "All datasets",
+  "common.retry": "Retry",
+  "annotations.unconfigured": "Documents are not set up on this server.",
+  "annotations.preparing": "Preparing this workspace's documents…"
 }

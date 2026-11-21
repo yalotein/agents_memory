@@ -2,7 +2,7 @@
 
 This guide sets up only the memory part of agents-memory: a place where your AI agent
 records what it found, what it ruled out and where its evidence came from. It needs Python
-and a Postgres database, and nothing else. There is no RAGFlow, no Docker and no web app.
+and a Postgres database, and nothing else. There is no RAGFlow and no Docker.
 
 Use it when one person wants their agent to keep investigation notes. If you want a team
 to share documents, follow the [Get started](../../README.md#get-started) steps in the
@@ -101,6 +101,10 @@ Without `--profile local`, `am` talks to the agents-memory API instead. Start it
 `python -m extensions.platform` (it listens on port `8009`), or point
 `AGENTS_MEMORY_ORCHESTRATOR_URL` at a running deployment. Some commands, such as the
 saved prompt commands under `am prompts`, need the API.
+
+The same API serves the Workbench at `http://127.0.0.1:8009/workbench`. Sign in with your
+access key to browse memories and manage keys. Without `RAGFLOW_API_KEY` it hides Annotations,
+Open and Datasets, and `GET /ready` answers `"mode": "memory_only"`.
 
 ## Next steps
 

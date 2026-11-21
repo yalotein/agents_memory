@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 
 from .datasets import json_body, ragflow_auth
-from .policy import ScopeResult
+from .policy import ScopeResult, read_json
 
 
 def _chat_name_marker_from_owner_marker(marker: str) -> str:
@@ -242,7 +242,7 @@ async def prepare_personal_search_request(state, path: str, request: Request, wo
         return True, None, await personal_search_list(state, request, workspace_session)
     if api_path == "/searches" and request.method == "POST":
         try:
-            body = await request.json()
+            body = await read_json(request)
         except (ValueError, UnicodeDecodeError):
             return False, None, None
         if not isinstance(body, dict):
@@ -272,7 +272,7 @@ async def prepare_personal_search_request(state, path: str, request: Request, wo
         return True, None, None
     if request.method == "PUT":
         try:
-            body = await request.json()
+            body = await read_json(request)
         except (ValueError, UnicodeDecodeError):
             return False, None, None
         if not isinstance(body, dict):
@@ -311,7 +311,7 @@ async def prepare_personal_chat_request(state, path: str, request: Request, work
         body = None
         if request.method in {"POST", "PUT", "PATCH"}:
             try:
-                body = await request.json()
+                body = await read_json(request)
             except (ValueError, UnicodeDecodeError):
                 return False, None, None
             if not isinstance(body, dict):
@@ -326,7 +326,7 @@ async def prepare_personal_chat_request(state, path: str, request: Request, work
 
     if api_path == "/chats" and request.method == "POST":
         try:
-            body = await request.json()
+            body = await read_json(request)
         except (ValueError, UnicodeDecodeError):
             return False, None, None
         if not isinstance(body, dict):
@@ -339,7 +339,7 @@ async def prepare_personal_chat_request(state, path: str, request: Request, work
     completion_match = re.match(r"^/(?:openai/([^/]+)/chat/completions)$", api_path)
     if api_path == "/chat/completions" or completion_match:
         try:
-            body = await request.json()
+            body = await read_json(request)
         except (ValueError, UnicodeDecodeError):
             return False, None, None
         chat_id = completion_match.group(1) if completion_match else body.get("chat_id") if isinstance(body, dict) else None

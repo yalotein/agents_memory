@@ -257,6 +257,10 @@ def create_app() -> FastAPI:
             raise MemoryError(
                 code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "schema_not_ready"}
             ) from exc
+        if not os.environ.get("RAGFLOW_API_KEY"):
+            # Memory-only: with no key `RagflowIndex.from_env` is the no-op index, so documents
+            # answer RAGFLOW_UNCONFIGURED and tenancy is not needed.
+            return {"status": "ready", "service": SERVICE_NAME, "mode": "memory_only"}
         # Documents live only in per-workspace tenants (ARCH-02). This is the `RagflowTenants.from_env`
         # None condition (key ring and salt), checked without building its admin HTTP client per probe.
         from extensions.memory.ragflow_tenants import SALT_ENV
@@ -270,7 +274,7 @@ def create_app() -> FastAPI:
             raise MemoryError(
                 code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "tenancy_not_configured"}
             )
-        return {"status": "ready", "service": SERVICE_NAME}
+        return {"status": "ready", "service": SERVICE_NAME, "mode": "full"}
 
     from extensions.memory.web_api import create_tools_router
 

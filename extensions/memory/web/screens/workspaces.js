@@ -47,9 +47,9 @@ function card(workspace, members) {
       ? t('datasets.count', { n: count }) : t(workspace.dataset_id ? 'workspaces.datasetReady' : 'workspaces.datasetLater') }),
   ]);
   const actions = el('div', { className: 'actions start' }, [
-    state.gateway ? el('button', { text: t('workspaces.open'), className: 'primary', attrs: { type: 'button' } }) : null,
-    el('button', { text: t('datasets.button'), attrs: { type: 'button' },
-      on: { click: () => openDatasetsDialog(workspace, workspace.role).catch((error) => showAlert(node, error)) } }),
+    state.gateway && state.documents ? el('button', { text: t('workspaces.open'), className: 'primary', attrs: { type: 'button' } }) : null,
+    state.documents ? el('button', { text: t('datasets.button'), attrs: { type: 'button' },
+      on: { click: () => openDatasetsDialog(workspace, workspace.role).catch((error) => showAlert(node, error)) } }) : null,
     team ? el('a', { text: t('workspaces.manage'), attrs: { href: `#/teams/${encodeURIComponent(workspace.workspace_id)}` } }) : null,
   ]);
   actions.querySelector('button.primary')?.addEventListener('click', () => open(workspace, node));
