@@ -1,0 +1,97 @@
+# Agent memory without RAGFlow
+
+This guide sets up only the memory part of agents-memory: a place where your AI agent
+records what it found, what it ruled out and where its evidence came from. It needs Python
+and a Postgres database, and nothing else. There is no RAGFlow, no Docker and no web app.
+
+Use it when one person wants their agent to keep investigation notes. If you want a team
+to share documents, follow the [Get started](../../README.md#get-started) steps in the
+README instead.
+
+## 1. Install and create your settings file
+
+```bash
+git clone https://github.com/yalotein/agents_memory.git
+cd agents_memory
+pip install -e .[dev]
+./scripts/gen_secrets.sh    # creates secrets.env, which git ignores
+```
+
+All settings live in `secrets.env`. [SECRETS.md](../../SECRETS.md) explains each one.
+
+## 2. Prepare the database
+
+agents-memory keeps its data in its own database, schema and roles. One script creates
+them on any Postgres 13 or newer: plain Postgres, [Pigsty](https://pigsty.cc), or a
+managed service.
+
+```bash
+AM_PG_OWNER_DSN=<owner connection string> AM_APP_PASSWORD=<app password> \
+    AM_MIGRATE_PASSWORD=<migrate password> python scripts/provision_postgres.py
+python -m extensions.memory.migrate
+```
+
+- The owner connection string must belong to a role that can create databases and roles,
+  for example a superuser, Pigsty's `dbuser_dba`, or a managed provider's `postgres` user.
+- The script creates the `agents_memory` database and schema, plus two roles: `am_migrate`,
+  which changes tables, and `am_app`, which the application runs as. It is safe to run
+  again. Existing passwords change only if you pass `--reset-passwords`.
+- `migrate` then creates the tables.
+
+Put the matching connection strings in `secrets.env` (`AGENTS_MEMORY_DSN` for `am_app`,
+`AGENTS_MEMORY_MIGRATE_DSN` for `am_migrate`). The [accounts guide](accounts.md#provision-the-database)
+shows what the script prints.
+
+## 3. Create your access key
+
+Nothing creates a key for you. Make one directly against the database:
+
+```bash
+set -a; . secrets.env; set +a
+am --profile local --as you keys create
+```
+
+The key starts with `sk_am_` and is shown once, so save it in `secrets.env` as
+`AGENTS_MEMORY_API_KEY`. The database keeps only a hash of it.
+
+## 4. Connect your AI assistant
+
+Add agents-memory as an MCP server in your assistant's settings. This example loads the
+settings file at start-up, so no key is written into the config:
+
+```jsonc
+{
+  "mcpServers": {
+    "agents_memory": {
+      "command": "bash",
+      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory mcp serve"],
+      "cwd": "/absolute/path/to/agents_memory"
+    }
+  }
+}
+```
+
+Your assistant now has tools to start an investigation, record findings and ruled-out
+ideas, and recall them in a later session.
+
+## 5. Or use the command line
+
+The `am` command works directly against the database when you pass `--profile local`:
+
+```bash
+am --profile local --as you investigations list
+am --profile local --as you investigations recall <investigation-id>
+am --help       # every command
+```
+
+Without `--profile local`, `am` talks to the agents-memory API instead. Start it with
+`python -m extensions.platform` (it listens on port `8009`), or point
+`AGENTS_MEMORY_ORCHESTRATOR_URL` at a running deployment. Some commands, such as the
+saved prompt commands under `am prompts`, need the API.
+
+## Next steps
+
+- The [analyst guide](../RUNBOOK_ANALYST_DOGFOOD.md) walks through one real investigation
+  and the checks that show the memory was kept.
+- [Operations](operations.md#cli-profiles-and-credentials) explains CLI profiles and which
+  key the CLI uses.

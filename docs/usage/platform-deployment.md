@@ -222,8 +222,8 @@ a one-time set-password link (`#/password?token=`, valid 7 days) to the terminal
 stores or logs it. A malformed email exits 2 before any Compose call. The owner signs in at
 `http://127.0.0.1:18081/workbench`, creates a team and adds members by email under "Manage
 team". Without mail (`MAIL_BACKEND=none`) run `create-user` for a member before the add, or
-later `am accounts link <email> --purpose invite` in the `platform` container. README
-[tier (d)](../../README.md#d-team-workspace-in-the-browser) walks the whole path.
+later `am accounts link <email> --purpose invite` in the `platform` container. The README's
+[Get started](../../README.md#get-started) section walks the whole path.
 
 ## HTTP API base: `/am/v1`
 
