@@ -7,7 +7,11 @@ where are we now, what is next, and what does done look like.
 
 ## Finishing
 
-None: 0.3.1 is tagged locally (`v0.3.1`, not pushed; owner items pending). The
+None: 0.3.1 is released. On 2026-11-21 the branch `rescue/2026-11-19` and the tags `v0.1.1` to
+`v0.3.1` were pushed and merged into `main` (pull requests #3 to #13), the `demo-2026-11-17`
+release was published, and the release records were ticked with a service-key waiver. One owner
+decision is still open: rotating or waiving the old keys in git history
+([issue](issues/2026-09-04-git-history-secrets.md)). The
 [release rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
 ([plan folder](plans/2026-11-19-release-rescue/): 14 phases, 0.1.1 to 0.3.0) is Done on branch
 `rescue/2026-11-19` (worktree `../am-rescue`). It fixed the 2026-11-17 release candidate

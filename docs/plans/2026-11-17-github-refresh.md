@@ -258,7 +258,7 @@ worker pastes the evidence below; only the owner ticks the boxes.
 - [x] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean (ticked 2026-11-21 by Claude on the owner's instruction)
 - [x] `gh repo view --json visibility -q .visibility` reports `PRIVATE` (ticked 2026-11-21 by Claude on the owner's instruction)
 - [x] The `demo-2026-11-17` release exists (published 2026-11-21) (ticked 2026-11-21 by Claude on the owner's instruction)
-- [ ] Merge into `main` (in progress 2026-11-21: one pull request per release, merged with merge commits so the release tags stay on `main`)
+- [x] Merged into `main` on 2026-11-21: one pull request per release, #3 (0.1.1) to #12 (0.3.1), then #13 for the docs and post-0.3.1 fixes, all with merge commits so the release tags stay on `main` (ticked by Claude on the owner's instruction)
 - [x] The upgrade notes are reviewed (rewritten in plain language and checked against the code 2026-11-21; ticked 2026-11-21 by Claude on the owner's instruction)
 - [x] Owner approval: frankji (owner), 2026-11-21, given as "do them all for me" (ticked 2026-11-21 by Claude on the owner's instruction)
 
