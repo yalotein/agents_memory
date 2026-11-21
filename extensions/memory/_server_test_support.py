@@ -176,7 +176,7 @@ def _removed_member_call(tools: dict, name: str, key: str) -> dict:
         "create_annotation": lambda: tools["create_annotation"](
             document_id="d", body="b", api_key=key
         ),
-        "list_annotations": lambda: tools["list_annotations"](document_id="d", api_key=key),
+        "list_annotations": lambda: tools["list_annotations"](api_key=key),
         "delete_annotation": lambda: tools["delete_annotation"](
             annotation_id=str(uuid.uuid4()), api_key=key
         ),

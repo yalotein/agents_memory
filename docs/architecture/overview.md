@@ -47,6 +47,12 @@ The product keeps durable agents-memory records separate from RAGFlow documents 
 - **Memory** stores personal/team notes, findings, provenance, and annotations in Postgres.
 - **Documents and retrieval artifacts** live in the selected RAGFlow dataset and its configured
   storage/index services.
+- **Memory projections** (the semantic copy of each memory, `<event_id>.txt`) live in a hidden
+  per-workspace RAGFlow dataset, bound by id as `(<scope>, 'memory')` in
+  `agents_memory.scope_datasets`. The gateway never pins it and `list_workspaces` never returns
+  it, so the separation is enforced, not a convention. Projections written before 0.1.3 are moved
+  once by `python -m extensions.memory.move_projections --apply`
+  ([`operations.md`](../usage/operations.md#upgrading-to-013)).
 - **Chat history** is private to the signed-in agents-memory account, including inside a team
   workspace.
 

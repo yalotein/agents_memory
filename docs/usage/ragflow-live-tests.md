@@ -182,6 +182,12 @@ export RAGFLOW_API_KEY=<token>   # mint per the bootstrap above; NOT in secrets.
 .venv/bin/python scripts/ci/gate_team_corpus_retention.py
 ```
 
+Since 0.1.3 the gate also needs the platform and the Web gateway running
+(`GATEWAY_BASE_URL`, default `http://127.0.0.1:18081`): after the purge it
+enters a workbench session with the owner's personal key and checks that the
+team dataset listing no longer holds the purged document. This replaces the
+old Workbench browser leg, whose tool console was removed.
+
 SKIP semantics and the residue contract are identical to the gates above:
 missing `AGENTS_MEMORY_DSN` / `RAGFLOW_API_KEY` / unreachable RAGFlow → one
 `SKIP:` line, exit 0; any failed check or nonzero residue → exit 1.

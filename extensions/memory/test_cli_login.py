@@ -45,7 +45,7 @@ def creds_path(tmp_path, monkeypatch: pytest.MonkeyPatch) -> str:
 @pytest.fixture
 def no_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
     """Stub the interactive prompt so tests don't block on stdin."""
-    monkeypatch.setattr(cli, "getpass", Mock(getpass=Mock(return_value="hunter2")))
+    monkeypatch.setattr(cli.auth, "getpass", Mock(getpass=Mock(return_value="hunter2")))
     monkeypatch.setattr("builtins.input", lambda *_: "user@example.com")
 
 
@@ -77,7 +77,7 @@ def test_login_writes_credentials_with_0600_perms(creds_path: str, no_prompt: No
             ),
         ]
     )
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
         code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
 
     assert code == 0
@@ -137,7 +137,7 @@ def test_login_sends_bearer_from_session_to_provision(creds_path: str, no_prompt
             ),
         ]
     )
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
         cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
 
     # The provision call carried the Bearer header from the login session.
@@ -178,7 +178,7 @@ def test_login_with_host_provisions_once_and_never_revokes(
         ]
     )
     delete = Mock()
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", delete):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", delete):
         code = cli.main(
             ["login", "--email", "user@example.com", "--password", "hunter2", "--host", "myhost"]
         )
@@ -331,7 +331,7 @@ def test_login_without_host_provisions_with_empty_payload(creds_path: str, no_pr
             ),
         ]
     )
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
         code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
 
     assert code == 0
@@ -344,7 +344,7 @@ def test_login_without_password_uses_prompted_email(
     creds_path: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("builtins.input", lambda *_: "user@example.com")
-    monkeypatch.setattr(cli, "getpass", Mock(getpass=Mock(return_value="hunter2")))
+    monkeypatch.setattr(cli.auth, "getpass", Mock(getpass=Mock(return_value="hunter2")))
 
     post = Mock(
         side_effect=[
@@ -367,7 +367,7 @@ def test_login_without_password_uses_prompted_email(
             ),
         ]
     )
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
         code = cli.main(["login"])
 
     assert code == 0
@@ -381,7 +381,7 @@ def test_login_prints_unauthorized_envelope_on_401(
 ) -> None:
     post = Mock(return_value=_fake_response(401, {"error": {"message": "Invalid login"}}))
 
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
         code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
 
     assert code == 2
@@ -426,13 +426,13 @@ def test_logout_revokes_key_and_removes_credentials(
             ),
         ]
     )
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
         code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
     assert code == 0
 
     # Now logout should DELETE the key and remove the file.
     delete = Mock(return_value=_fake_response(200, {"revoked": True}))
-    with patch.object(cli.httpx, "delete", delete):
+    with patch.object(httpx, "delete", delete):
         code = cli.main(["logout"])
 
     assert code == 0
@@ -476,12 +476,12 @@ def test_logout_clears_local_state_even_if_revoke_fails(creds_path: str, no_prom
             ),
         ]
     )
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
         cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
 
     # Delete fails (e.g. 404 because already revoked, or network down).
     delete = Mock(return_value=_fake_response(404, {"detail": "key not found"}))
-    with patch.object(cli.httpx, "delete", delete):
+    with patch.object(httpx, "delete", delete):
         code = cli.main(["logout"])
 
     assert code == 0
@@ -517,7 +517,7 @@ def test_keys_list_calls_orchestrator_with_bearer(
             ),
         ]
     )
-    with patch.object(cli.httpx, "post", post), patch.object(cli.httpx, "delete", Mock()):
+    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
         cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
 
     get = Mock(
@@ -541,7 +541,7 @@ def test_keys_list_calls_orchestrator_with_bearer(
     )
     # Discard the login stdout so the readouterr below only sees the keys output.
     capsys.readouterr()
-    with patch.object(cli.httpx, "get", get):
+    with patch.object(httpx, "get", get):
         code = cli.main(["keys", "list", "--json"])
 
     assert code == 0
@@ -556,7 +556,7 @@ def test_keys_list_calls_orchestrator_with_bearer(
 def test_keys_list_include_revoked_passes_query_param(creds_path: str, no_prompt: None) -> None:
     _seed_login(creds_path)
     get = Mock(return_value=_fake_response(200, {"keys": []}))
-    with patch.object(cli.httpx, "get", get):
+    with patch.object(httpx, "get", get):
         cli.main(["keys", "list", "--include-revoked"])
     args, _ = get.call_args
     assert args[0] == "http://test-orchestrator:8009/keys?include_revoked=true"
@@ -570,7 +570,7 @@ def test_keys_list_include_revoked_passes_query_param(creds_path: str, no_prompt
 def test_keys_revoke_specific_key_id(creds_path: str, no_prompt: None) -> None:
     _seed_login(creds_path)
     delete = Mock(return_value=_fake_response(200, {"revoked": True}))
-    with patch.object(cli.httpx, "delete", delete):
+    with patch.object(httpx, "delete", delete):
         code = cli.main(["keys", "revoke", "--key-id", "other-key-id"])
 
     assert code == 0
@@ -593,7 +593,7 @@ def test_keys_revoke_all_lists_then_deletes(creds_path: str, no_prompt: None) ->
         )
     )
     delete = Mock(return_value=_fake_response(200, {"revoked": True}))
-    with patch.object(cli.httpx, "get", get), patch.object(cli.httpx, "delete", delete):
+    with patch.object(httpx, "get", get), patch.object(httpx, "delete", delete):
         code = cli.main(["keys", "revoke", "--all"])
 
     assert code == 0

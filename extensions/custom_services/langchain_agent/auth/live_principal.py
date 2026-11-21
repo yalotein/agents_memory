@@ -3,8 +3,10 @@
 One resolver for the whole platform. An ``sk_am_`` bearer goes through the
 memory server's :class:`~extensions.memory.server.KeyResolver` on EVERY
 request, so a team key whose member was removed stops working at once (404,
-the same closed envelope as the MCP ``_guard``). Any other bearer is a
-Supabase JWT verified remotely by :mod:`.jwt_verify`.
+the same closed envelope as the MCP ``_guard``). An ``ams_`` bearer is a
+native session (0014) checked in Postgres on every request, so a revoked
+session or a disabled account is 401 at once. Any other bearer is a
+Supabase JWT verified remotely by :mod:`.jwt_verify` (until P5-2).
 
 * :func:`require_live_principal` admits personal and team keys (``/agent``,
   ``/prompt-templates*``, ``/a2a/*``).
@@ -24,6 +26,7 @@ from fastapi import Depends, Header, HTTPException
 
 from extensions.auth import apikey as sk_auth
 from extensions.auth import principal as auth_principal
+from extensions.memory import accounts
 from extensions.memory.errors import MemoryError as MemoryDomainError
 from extensions.memory.errors import MemoryErrorCode, MemoryStoreUnavailable
 from extensions.memory.repo import MemoryRepo
@@ -42,10 +45,30 @@ def configure(engine_factory: Callable[[], sa.Engine]) -> None:
     _engine_factory = engine_factory
 
 
-def _resolve_key(credential: str) -> sk_auth.Identity:
+def engine() -> sa.Engine:
+    """The configured memory-store engine (shared with the auth routes)."""
     if _engine_factory is None:
         raise RuntimeError("live_principal is not configured")
-    return KeyResolver(MemoryRepo(engine=_engine_factory())).resolve(credential)
+    return _engine_factory()
+
+
+def _resolve_key(credential: str) -> sk_auth.Identity:
+    return KeyResolver(MemoryRepo(engine=engine())).resolve(credential)
+
+
+def _resolve_session(credential: str) -> tuple[auth_principal.Principal, dict]:
+    try:
+        with engine().connect() as conn:
+            who = accounts.verify_session(conn, credential)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=500, detail="memory store not configured") from exc
+    except sa.exc.SQLAlchemyError as exc:
+        logger.error("session auth: memory store unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="memory store unavailable") from exc
+    if who is None:
+        raise HTTPException(status_code=401, detail="invalid or expired session")
+    principal = auth_principal.principal_from_account(who["user_id"])
+    return principal, {"sub": who["user_id"], "email": who["email"], "am_session": True}
 
 
 def require_live_principal(
@@ -77,6 +100,9 @@ def require_live_principal(
         principal = auth_principal.principal_from_identity(identity)
         # sub is the accountable member (== tenant for personal keys).
         return principal, {"sub": identity.user, "am_api_key": True}
+
+    if credential.startswith(accounts.SESSION_PREFIX):
+        return _resolve_session(credential)
 
     try:
         # Called through the module so tests can monkeypatch jwt_verify.verify_token.

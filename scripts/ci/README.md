@@ -8,8 +8,7 @@ Run the source inventory from the repository root with `python scripts/ci/featur
 | --- | --- |
 | [feature_inventory.py](feature_inventory.py) | Source/advertised-surface inventory; source presence is not acceptance |
 | [strict_live_gate.py](strict_live_gate.py) | PASS-line gate wrapper; refuses skips, failures, or an unexpected check count even when the child exits zero |
-| [provision_test_db.sql](provision_test_db.sql) | File |
-| [run_memory_gates.sh](run_memory_gates.sh) | File |
+| [run_memory_gates.sh](run_memory_gates.sh) | Memory hard gates on a throwaway Postgres: provisions with `python -m extensions.memory.provision`, migrates, runs `extensions/memory`, `extensions/auth` and `tests/test_provision_postgres.py` |
 | [smoke_live_stdio.py](smoke_live_stdio.py) | File |
 | [gate_team_shared_reads.py](gate_team_shared_reads.py) | Live M2 lead gate: two-member team shared reads, owner override, RAGFlow index purge (SKIPs clean without the live stack) |
 | [gate_team_corpus.py](gate_team_corpus.py) | Live M3 lead gate: team corpus cross-member round trip, `list_my_teams`, CLI `--team` keyring (SKIPs clean without the live stack) |

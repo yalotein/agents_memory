@@ -80,6 +80,8 @@ db_state=""  # "" = not tried, ok, or the failure detail
 gate_pg=""
 cleanup_pg() { [ -n "$gate_pg" ] && { "$C" stop "$gate_pg"; "$C" rm "$gate_pg"; } >/dev/null 2>&1; }
 setup_db() {
+    # The provision tests (tests/test_provision_postgres.py) need the owner DSN.
+    export AGENTS_MEMORY_TEST_OWNER_DSN=${AGENTS_MEMORY_TEST_OWNER_DSN:-${SUPERUSER_DSN:-}}
     [ -n "${AGENTS_MEMORY_TEST_QA_DSN:-}" ] && { db_state=ok; return; }
     C=${C:-$HOME/.codex/apple-container/Payload/bin/container}
     if [ ! -x "$C" ] || ! command -v psql >/dev/null 2>&1; then
@@ -99,7 +101,7 @@ setup_db() {
     export SUPERUSER_DSN="postgresql://gate_su:gate_su_pw@127.0.0.1:$port/agents_memory_qa"
     export AGENTS_MEMORY_MIGRATE_DSN="postgresql://am_migrate:gate_am_migrate_pw@127.0.0.1:$port/agents_memory_qa"
     export AGENTS_MEMORY_DSN="postgresql://am_app:gate_am_app_pw@127.0.0.1:$port/agents_memory_qa"
-    export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN
+    export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN AGENTS_MEMORY_TEST_OWNER_DSN=$SUPERUSER_DSN
     # Probe over TCP from the host: the image's init-time server is socket-only.
     for i in $(seq 60); do
         psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1 && break
@@ -107,8 +109,8 @@ setup_db() {
     done
     psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1 || { db_state="$gate_pg not ready after 60 s"; return; }
     # Provision + migrate up front so --only platform-db / e2e work on a fresh DB.
-    if ! { psql "$SUPERUSER_DSN" -q -v ON_ERROR_STOP=1 -v am_migrate_pw="$AM_MIGRATE_PW" \
-            -v am_app_pw="$AM_APP_PW" -f scripts/ci/provision_test_db.sql &&
+    if ! { AM_PG_OWNER_DSN="$SUPERUSER_DSN" AM_APP_PASSWORD="$AM_APP_PW" AM_MIGRATE_PASSWORD="$AM_MIGRATE_PW" \
+            "$PY" -m extensions.memory.provision --database agents_memory_qa &&
            "$PY" -m extensions.memory.migrate; } >"$logdir/db-setup.log" 2>&1; then
         db_state="provisioning failed (see $logdir/db-setup.log)"; return
     fi
@@ -157,7 +159,7 @@ for step in $STEPS; do
         ruff) run ruff "$PY" -m ruff check . ;;
         secrets) run secrets "$PY" scripts/security/scan_secrets.py --tracked --fail-on-defaults ;;
         collect) run collect "$PY" -m pytest -p no:cacheprovider --collect-only -q ;;
-        unit) run unit env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN \
+        unit) run unit env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_TEST_OWNER_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN \
             -u AGENTS_MEMORY_REQUIRE_DB "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" \
             --cov=extensions --cov-report=term --cov-fail-under="$COV_FLOOR" ;;
         memory-gates) run memory-gates env AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh ;;

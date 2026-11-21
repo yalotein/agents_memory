@@ -45,11 +45,11 @@ separate stdio connections:
 
 Cleanup is airtight: the seeded rows are deleted in FK-safe order (every
 projection before the event log; claim_content orphans only when unreferenced
-by both claim_provenance and memories), and the run's team corpus dataset
-(agent-memory::<team tenant>, auto-created by the team writes) is deleted via
-the RAGFlow REST API with an EXACT-name match — RAGFlow deduplicates colliding
-dataset names with a "(1)" suffix, so a substring match could delete another
-tenant's dataset. A residue summary line prints either way.
+by both claim_provenance and memories), and every dataset bound to the team in
+agents_memory.scope_datasets (the documents dataset and the hidden memory
+dataset the team writes create) is deleted via the RAGFlow REST API by its
+bound id — never by name, which RAGFlow renames and deduplicates — before the
+binding rows and the team row. A residue summary line prints either way.
 
 The whole section SKIPS cleanly (printed reason, exit 0 for the rest of the
 run) when the local admin DSN or RAGFlow is unavailable, so CI without the
@@ -99,6 +99,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from scripts.ci.ragflow_live_preflight import dataset_list_error
+from scripts.ci.scope_dataset_cleanup import drop_scope_datasets, scope_dataset_residue
 
 # investigation_id is a UUID column in agents_memory.investigation_events, so the
 # client-supplied id MUST be a valid UUID (a human slug is rejected with a
@@ -777,46 +778,6 @@ def _ragflow_admin_request(
     return data
 
 
-def _ragflow_lookup_dataset(name: str) -> tuple[list, str | None]:
-    """Tolerant list-by-name: returns (candidates, decline-reason).
-
-    RAGFlow's list-by-name answers a name the caller does not own — including
-    a name that does not exist — with code 102 "lacks permission" instead of
-    an empty list. The smoke's team names are unique per run, so a declined
-    lookup means "not created / not ours"; the message is returned so the
-    residue line stays honest. Transport errors raise.
-    """
-    try:
-        data = _ragflow_admin_request("GET", "/datasets", params={"name": name})
-    except RuntimeError as exc:  # RAGFlow answered the lookup with an error code
-        return [], str(exc)
-    payload = data.get("data") or []
-    if isinstance(payload, dict):  # defensive: some builds wrap the list
-        payload = payload.get("datasets") or payload.get("docs") or []
-    return payload, None
-
-
-def _delete_team_dataset(team: str) -> dict:
-    """Best-effort delete of THIS RUN's team corpus dataset over the RAGFlow
-    REST API, verified absent afterwards. Exact-name match only: RAGFlow
-    deduplicates colliding dataset names with a "(1)" suffix, so a substring
-    match could delete another tenant's dataset — only ``agent-memory::<team>``
-    exactly is ours."""
-    name = f"agent-memory::{team}"
-    candidates, decline = _ragflow_lookup_dataset(name)
-    if decline is not None:
-        return {"name": name, "deleted": False, "reason": f"lookup declined: {decline}"}
-    found = [d for d in candidates if d.get("name") == name]
-    if not found:
-        return {"name": name, "deleted": False, "reason": "absent"}
-    dataset_id = found[0]["id"]
-    _ragflow_admin_request("DELETE", "/datasets", json={"ids": [dataset_id]})
-    still, _ = _ragflow_lookup_dataset(name)
-    if any(d.get("name") == name for d in still):
-        raise RuntimeError(f"dataset {dataset_id} still listed after delete")
-    return {"name": name, "dataset_id": dataset_id, "deleted": True, "verified_absent": True}
-
-
 def _two_key_skip_reason() -> str | None:
     """Why the two-key section must skip today, or None when it can run.
 
@@ -914,9 +875,10 @@ def _remove_two_key_membership(seed: dict) -> None:
 
 def _cleanup_two_key(seed: dict) -> dict:
     """Airtight delete of everything the two-key section seeded, plus a
-    best-effort delete of the run's team corpus dataset. Runs in finally:
+    best-effort delete of the team's bound datasets. Runs in finally:
     an assertion failure above must not strand rows. Returns a residue
-    summary (per-table row counts for the team tenant + the RAGFlow outcome).
+    summary (per-table row counts for the team tenant, scope_datasets rows and
+    bound datasets still in RAGFlow).
     """
     from sqlalchemy import text
 
@@ -924,6 +886,7 @@ def _cleanup_two_key(seed: dict) -> dict:
     engine = _two_key_store()
     try:
         with engine.begin() as conn:
+            bound_ids = drop_scope_datasets(conn, [seed["team"]])
             # Capture the claim_content rows OUR tenant referenced BEFORE the
             # projections drop, so the orphan pass below can only touch ours.
             content_ids = [
@@ -989,14 +952,11 @@ def _cleanup_two_key(seed: dict) -> dict:
                     text(f"SELECT COUNT(*) FROM agents_memory.{table} WHERE tenant = :t"),
                     {"t": seed["team"]},
                 ).scalar()
+            # RAGFlow is best effort inside the helpers; a dataset that could not
+            # be deleted or checked shows up as bound_datasets_left.
+            residue.update(scope_dataset_residue(conn, [seed["team"]], bound_ids))
     finally:
         engine.dispose()
-    # RAGFlow is a separate failure domain — never let it mask the Postgres
-    # residue numbers, and never let it raise past the scenario's finally.
-    try:
-        residue["ragflow_dataset"] = _delete_team_dataset(seed["team"])
-    except Exception as exc:  # best-effort by contract
-        residue["ragflow_dataset"] = {"deleted": False, "error": f"{type(exc).__name__}: {exc}"}
     return residue
 
 

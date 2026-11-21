@@ -76,6 +76,7 @@ class StubTeamIndex:
         self.upload_calls: list[dict] = []
         self.parse_calls: list[dict] = []
         self.list_calls: list[dict] = []
+        self.search_calls: list[tuple[str, str, int]] = []
         self.upload_result: dict | None = dict(DEFAULT_DOC)
         self.parse_result: dict | None = {
             "document_id": "doc-1",
@@ -114,18 +115,20 @@ class StubTeamIndex:
         self.list_calls.append({"dataset_id": dataset_id})
         return self.list_result
 
-
-class _FakeResp:
-    """Minimal stand-in for an httpx.Response on the retrieval path."""
-
-    def __init__(self, payload: dict) -> None:
-        self._payload = payload
-
-    def raise_for_status(self) -> None:
-        return None
-
-    def json(self) -> dict:
-        return self._payload
+    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict:
+        self.search_calls.append((tenant, question, top_k))
+        return {
+            "degraded": False,
+            "results": [
+                {
+                    "source_ref": "team-notes.txt",
+                    "document_id": "doc-1",
+                    "dataset_id": self._tenant_datasets[tenant],
+                    "content": "the team flange extends radially",
+                    "score": 0.91,
+                }
+            ],
+        }
 
 
 # --------------------------------------------------------------------------
@@ -211,32 +214,6 @@ def _is_error(result: dict, code: str | None = None) -> bool:
     return code is None or result["error"]["code"] == code
 
 
-def _recording_httpx(monkeypatch, payload: dict) -> dict:
-    """Patch ``httpx.post`` (looked up at call time by search_corpus) to record
-    its kwargs and return ``payload``; returns the record dict."""
-    record: dict = {}
-
-    def _fake_post(url: str, **kwargs: object) -> _FakeResp:
-        record["url"] = url
-        record.update(kwargs)
-        return _FakeResp(payload)
-
-    monkeypatch.setattr("httpx.post", _fake_post)
-    return record
-
-
-_RETRIEVAL_PAYLOAD = {
-    "data": {
-        "chunks": [
-            {
-                "document_keyword": "team-notes.txt",
-                "content": "the team flange extends radially",
-                "similarity": 0.91,
-            }
-        ]
-    }
-}
-
 # Every foreign dataset id a team key must never reach: another team's
 # dataset, a foreign personal tenant's dataset, and an unknown id.
 FOREIGN_DATASETS = [OTHER_TEAM_DS, PERSONAL_DS, "ds-unknown"]
@@ -275,14 +252,14 @@ def test_team_key_corpus_tools_resolve_team_dataset(team_tools, team_key, call):
 
 
 @requires_db
-def test_team_key_search_corpus_retrieves_team_dataset(team_tools, team_key, monkeypatch):
+def test_team_key_search_corpus_retrieves_team_dataset(team_tools, team_key):
     tools, stub = team_tools
-    record = _recording_httpx(monkeypatch, _RETRIEVAL_PAYLOAD)
     res = tools["search_corpus"](query="flange", api_key=team_key)
     assert not _is_error(res), res
     assert res["source"] == "ragflow_corpus"
     assert len(res["results"]) == 1
-    assert record["json"]["dataset_ids"] == [TEAM_DS]
+    assert res["results"][0]["dataset_id"] == TEAM_DS
+    assert stub.search_calls == [(TEAM, "flange", 3)]
     assert stub.ensure_calls == [TEAM]
 
 
@@ -338,20 +315,14 @@ def test_team_key_corpus_tools_foreign_dataset_is_not_found(
 
 @requires_db
 @pytest.mark.parametrize("foreign", FOREIGN_DATASETS)
-def test_team_key_search_corpus_foreign_dataset_never_probed(
-    team_tools, team_key, foreign, monkeypatch
-):
+def test_team_key_search_corpus_foreign_dataset_never_probed(team_tools, team_key, foreign):
     """search_corpus: a foreign id must not reach RAGFlow — the retrieval
     endpoint is the one window where a probe would actually leak."""
-
-    def _boom(url: str, **kwargs: object) -> None:
-        raise AssertionError("foreign dataset_id must never be probed against RAGFlow")
-
-    monkeypatch.setattr("httpx.post", _boom)
     tools, stub = team_tools
     res = tools["search_corpus"](query="flange", dataset_id=foreign, api_key=team_key)
     assert _is_error(res, "NOT_FOUND"), res
     assert stub.ensure_calls == [TEAM]
+    assert stub.search_calls == []
 
 
 @requires_db

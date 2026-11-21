@@ -16,6 +16,7 @@ import pytest
 import sqlalchemy as sa
 
 from extensions.memory import repo as repo_module
+from extensions.memory import repo_index
 from extensions.memory.repo import MemoryRepo
 
 
@@ -53,11 +54,11 @@ def gated_repo(monkeypatch: pytest.MonkeyPatch):
     """Repo with a blocking index and a queue cap of 3; always drains on teardown."""
     index = _GateIndex()
     repo = MemoryRepo(engine=sa.create_engine("sqlite://"), index=index)  # type: ignore[arg-type]
-    monkeypatch.setattr(repo_module, "_INDEX_QUEUE_CAP", 3)
-    monkeypatch.setattr(repo_module, "_index_pending", 0)
-    monkeypatch.setattr(repo_module, "_index_dropped", 0)
-    monkeypatch.setattr(repo_module, "_index_succeeded", 0)
-    monkeypatch.setattr(repo_module, "_index_failed", 0)
+    monkeypatch.setattr(repo_index, "_INDEX_QUEUE_CAP", 3)
+    monkeypatch.setattr(repo_index, "_index_pending", 0)
+    monkeypatch.setattr(repo_index, "_index_dropped", 0)
+    monkeypatch.setattr(repo_index, "_index_succeeded", 0)
+    monkeypatch.setattr(repo_index, "_index_failed", 0)
     yield repo, index
     index.gate.set()
     _drain_index_queue()
@@ -143,11 +144,11 @@ class _FailingIndex:
 
 
 def test_false_projection_result_is_reported_as_degraded(monkeypatch):
-    monkeypatch.setattr(repo_module, "_INDEX_QUEUE_CAP", 3)
-    monkeypatch.setattr(repo_module, "_index_pending", 0)
-    monkeypatch.setattr(repo_module, "_index_dropped", 0)
-    monkeypatch.setattr(repo_module, "_index_succeeded", 0)
-    monkeypatch.setattr(repo_module, "_index_failed", 0)
+    monkeypatch.setattr(repo_index, "_INDEX_QUEUE_CAP", 3)
+    monkeypatch.setattr(repo_index, "_index_pending", 0)
+    monkeypatch.setattr(repo_index, "_index_dropped", 0)
+    monkeypatch.setattr(repo_index, "_index_succeeded", 0)
+    monkeypatch.setattr(repo_index, "_index_failed", 0)
     repo = MemoryRepo(engine=sa.create_engine("sqlite://"), index=_FailingIndex())  # type: ignore[arg-type]
     repo._project_to_index("upsert_memory", "t", "e0", "text", {})
     _drain_index_queue()

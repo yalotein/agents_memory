@@ -25,12 +25,12 @@ executes these splits. `wc -l` re-measured 2026-11-20 on `rescue/2026-11-19` (Ph
 | `extensions/custom_services/langchain_agent/web_gateway.py` | — | **5** (1049 at 0e8de3a) | done: split into the `gateway/` package | P0-2 |
 | `extensions/custom_services/langchain_agent/app.py` | 1007 | **256** (1308 at 0e8de3a) | done: split into `app_routes_*.py` | P0-7 |
 | `extensions/custom_services/langchain_agent/unified_cache.py` | — | **deleted** (763 at 0e8de3a) | done: unwired dead code removed | P1-5 |
-| `extensions/memory/server.py` | 1398 | **1757** | open | P2-1 |
-| `extensions/memory/repo.py` | 1869 | **2014** | open | P2-2 |
-| `extensions/memory/cli.py` | 1747 | **1863** | open | P2-3 |
-| `extensions/custom_services/langchain_agent/rate_limit.py` | — | **889** | open | P2-4 |
-| `extensions/custom_services/langchain_agent/tracing.py` | — | **674** | open | P2-4 |
-| `extensions/memory/ragflow_index.py` | — | **975** | open | P3-1 |
+| `extensions/memory/server.py` | 1398 | **237** (1757 at 0e8de3a) | done: split into `server_auth.py` (334) and the `server_tools_*.py` registrars: investigations (403), memory (252), documents (330), annotations (149), workspaces (201) | P2-1 |
+| `extensions/memory/repo.py` | 1869 | **66** (2014 at 0e8de3a) | done: `MemoryRepo` facade over mixins in `repo_models.py` (233), `repo_index.py` (165), `repo_base.py` (243), `repo_investigations.py` (353), `repo_reads.py` (406), `repo_redact.py` (170), `repo_documents.py` (67), `repo_memories.py` (465); the engine-factory clause is closed: `from_url` builds its engine with `db.create_engine` | P2-2 |
+| `extensions/memory/cli.py` | 1747 | **deleted** (1863 at 0e8de3a) | done: moved into the `cli/` package: `__init__.py` (125, `main` + re-exports), `__main__.py` (5), `tree.py` (435), `repo_verbs.py` (251), `auth.py` (410), `local.py` (359), `remote.py` (216), `printers.py` (178); `_local_store` now opens its connection through `_local_engine`, the only engine builder | P2-3 |
+| `extensions/custom_services/langchain_agent/rate_limit.py` | — | **382** (889 at 0e8de3a) | done: the dead `rate_limit`/`circuit_breaker` decorators and the demo `main` deleted; buckets moved to `rate_limit_buckets.py` (245), the breaker to `circuit_breaker.py` (187), both re-exported | P2-4 |
+| `extensions/custom_services/langchain_agent/tracing.py` | — | **411** (674 at 0e8de3a) | done: the dead `traced`/`span`/`async_span` helpers and the demo `main` deleted; `SpanKind`, `Span` and `TraceContext` moved to `tracing_models.py` (90), re-exported | P2-4 |
+| `extensions/memory/ragflow_index.py` | — | **427** (975 at 0e8de3a) | done: SDK path deleted; documents ops in `ragflow_documents.py` (382), the no-op index in `ragflow_noop.py` (90) | P3-1 |
 | `extensions/claude-code-skills/memory/memory_client.py` | 1039 | **1126** | open | P4-11 |
 
 `extensions/memory/recall.py` (880 on 2026-10-03) is 217 lines now and no longer needs a split.
@@ -59,6 +59,9 @@ keeps working untouched. New modules are siblings in the same package.
 **(a) Responsibility:** the durable memory core — event append + projections
 (investigations, findings, ruled-out, sources, provenance, redactable quote content,
 personal memories) plus the async RAGFlow-index projection worker pool.
+
+**Status:** done in P2-2. The landed layout is the one in the table above (the P2-2 task
+layout wins over the target below).
 
 **(b) Target structure:**
 - `repo_models.py` — `Scope`, `Recall` dataclasses; pure helpers `_parse_time_window`,
@@ -117,6 +120,8 @@ already sketch these split lines.
 5. Verify: `.venv/bin/python -m pytest extensions/memory tests -q -m "not e2e"` then `.venv/bin/ruff check extensions/memory`.
 
 ### 3. `extensions/memory/server.py` (1434) — the MCP front door (FastMCP)
+
+**Done (P2-1, 2026-11-20).** The landed layout differs from (b): `server_auth.py` holds the auth core, `_index_purge_result`, `KeyResolverProtocol` and `ToolDeps`; five `server_tools_<family>.py` modules each expose `register(mcp, deps)`; the corpus helpers live in `server_tools_documents.py`; `build_server()` stays in `server.py`. `KeyResolver._assert_membership`, the `/provision-key` team mint and the `/teams/{tenant}/members` listing all call `teams.assert_membership`.
 
 **(a) Responsibility:** key→identity resolution (`KeyResolver`), request guards and
 scope builders, and `build_server()` registering ~20 MCP tools as one ~880-line closure

@@ -6,8 +6,8 @@ asks RAGFlow to enrich chunks with the uploading document's ``meta_fields``
 (``include_metadata``), and each hit carries that metadata back so a semantic
 search hit can trace to its scope — ``event_id`` plus ``namespace`` /
 ``thread_id`` (for ``namespace == "investigation"`` the thread id IS the
-investigation id).  The venv ships no ``ragflow_sdk``, so the httpx path (the
-live one) is exercised through a recording fake client.
+investigation id).  The httpx transport is exercised through a recording fake
+client.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import threading
 import uuid
 from typing import Any
 
-import extensions.memory.ragflow_index as ragflow_index_module
+from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
 from extensions.memory.ragflow_index import RagflowIndex
 
 TENANT = "t_index_unit"
@@ -45,23 +45,10 @@ class _RecordingClient:
         return _FakeResp({"code": 0, "data": {"chunks": self._chunks}})
 
 
-class _EmptyCorpusClient:
-    def __init__(self, document_payload: dict[str, Any]) -> None:
-        self.document_payload = document_payload
-        self.get_calls: list[dict[str, Any]] = []
-
-    def post(self, url: str, **kwargs: Any) -> _FakeResp:
-        return _FakeResp({"code": 102, "message": "No chunk found! Check the chunk status please!"})
-
-    def get(self, url: str, **kwargs: Any) -> _FakeResp:
-        self.get_calls.append({"url": url, **kwargs})
-        return _FakeResp(self.document_payload)
-
-
 def _make_index(client: _RecordingClient) -> RagflowIndex:
     index = RagflowIndex.__new__(RagflowIndex)
     index._client = client
-    index._datasets = {TENANT: "ds-1"}
+    index._datasets = {(TENANT, "memory"): "ds-1"}
     index._datasets_lock = threading.Lock()
     index._dataset_prefix = "agent-memory"
     return index
@@ -144,41 +131,46 @@ def test_search_still_injects_wedge_tenant_filter():
     assert all(c["comparison_operator"] == "=" for c in payload["metadata_condition"]["conditions"])
 
 
-def _make_corpus_index() -> RagflowIndex:
-    index = RagflowIndex.__new__(RagflowIndex)
-    index._base_url = "http://ragflow.test"
-    index._api_key = "test-bearer"
-    index._datasets = {TENANT: "ds-1"}
-    return index
+_NO_CHUNK = {"code": 102, "message": "No chunk found! Check the chunk status please!"}
 
 
-def test_empty_dataset_is_a_successful_empty_corpus(monkeypatch):
-    client = _EmptyCorpusClient({"code": 0, "data": {"total": 0, "docs": []}})
-    monkeypatch.setattr(ragflow_index_module, "_httpx", client)
+def _make_corpus_index(document_payload: dict[str, Any]) -> tuple[RagflowIndex, FakeHttpClient]:
+    client = (
+        FakeHttpClient()
+        .script("POST", "/retrieval", [FakeResponse(_NO_CHUNK)])
+        .script("GET", "/datasets/ds-1/documents", [FakeResponse(document_payload)])
+    )
+    index = RagflowIndex("test-bearer", "http://ragflow.test")
+    index._datasets[(TENANT, "documents")] = "ds-1"
+    index._client = client
+    return index, client
 
-    result = _make_corpus_index().search_corpus(TENANT, "question")
+
+def test_empty_dataset_is_a_successful_empty_corpus():
+    index, client = _make_corpus_index({"code": 0, "data": {"total": 0, "docs": []}})
+
+    result = index.search_corpus(TENANT, "question")
 
     assert result == {"degraded": False, "results": []}
-    assert len(client.get_calls) == 1
-    assert client.get_calls[0]["url"].endswith("/datasets/ds-1/documents")
-    assert client.get_calls[0]["params"] == {"page": 1, "page_size": 1}
+    get_calls = [c for c in client.calls if c[0] == "GET"]
+    assert len(get_calls) == 1
+    assert get_calls[0][1] == "/datasets/ds-1/documents"
+    assert get_calls[0][2]["params"] == {"page": 1, "page_size": 1}
 
 
-def test_no_chunks_with_documents_remains_degraded(monkeypatch):
-    client = _EmptyCorpusClient({"code": 0, "data": {"total": 1, "docs": [{"id": "doc-1"}]}})
-    monkeypatch.setattr(ragflow_index_module, "_httpx", client)
+def test_no_chunks_with_documents_remains_degraded():
+    index, _ = _make_corpus_index({"code": 0, "data": {"total": 1, "docs": [{"id": "doc-1"}]}})
 
-    result = _make_corpus_index().search_corpus(TENANT, "question")
+    result = index.search_corpus(TENANT, "question")
 
     assert result["degraded"] is True
     assert result["reason"] == "ragflow_corpus_retrieval_failed"
 
 
-def test_no_chunks_with_document_list_failure_remains_degraded(monkeypatch):
-    client = _EmptyCorpusClient({"code": 100, "message": "not authorized"})
-    monkeypatch.setattr(ragflow_index_module, "_httpx", client)
+def test_no_chunks_with_document_list_failure_remains_degraded():
+    index, _ = _make_corpus_index({"code": 100, "message": "not authorized"})
 
-    result = _make_corpus_index().search_corpus(TENANT, "question")
+    result = index.search_corpus(TENANT, "question")
 
     assert result["degraded"] is True
     assert result["reason"] == "ragflow_corpus_retrieval_failed"

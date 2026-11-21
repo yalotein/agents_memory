@@ -1,20 +1,38 @@
-"""Auth routes moved from :mod:`app`: ``/login``, ``/refresh``, ``/tenant``, ``/magic-link``."""
+"""Auth routes: ``/login`` and ``/auth/password`` (native accounts, 0014),
+``/tenant``, and ``/refresh`` + ``/magic-link`` (still GoTrue until P3-11/P5-2)."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+import logging
+
+import sqlalchemy as sa
+from fastapi import APIRouter, Depends, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .auth import gotrue, provisioning
+from extensions.memory import accounts
+
+from .auth import gotrue, live_principal, provisioning, throttle
 from .auth.jwt_verify import AuthError
+
+logger = logging.getLogger("langchain_agent.auth_routes")
+
+# 10 failed logins per normalized email per 15 minutes; then 429 even with the right password.
+LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S = 10, 900
 
 
 class LoginRequest(BaseModel):
-    """Credentials for the password grant brokered to GoTrue."""
+    """Credentials for a native account (verified against the scrypt hash in Postgres)."""
 
-    email: str = Field(..., description="User email address.")
-    password: str = Field(..., description="User password (forwarded to GoTrue only).")
+    email: str = Field(..., max_length=320, description="User email address.")
+    password: str = Field(..., max_length=accounts.PASSWORD_MAX, description="User password.")
+
+
+class SetPasswordRequest(BaseModel):
+    """A one-time invite or reset token plus the new password."""
+
+    token: str = Field(..., max_length=128, description="The token from the set-password link.")
+    password: str = Field(..., max_length=1024, description="New password (12-256 characters).")
 
 
 class RefreshRequest(BaseModel):
@@ -33,21 +51,51 @@ def create_router(*, personal_identity) -> APIRouter:
     """Build the auth router; ``personal_identity`` is ``live_principal.require_personal_identity``."""
     require_personal_identity = personal_identity
     router = APIRouter()
+    failures = throttle.KeyedWindow(LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S)
 
     @router.post("/login")
     def login(body: LoginRequest):
-        """Broker an email/password login to Supabase GoTrue.
+        """Native email/password login: opens an 8-hour ``ams_`` session.
 
-        Returns a normalised session ``{access_token, refresh_token,
-        token_type, expires_in, user}``. On an upstream auth failure the
-        :class:`AuthError` status (401 for bad creds, 5xx preserved) is rendered
-        as a clean JSON error rather than leaking a stack trace.
+        Keeps the 0.1.x session shape ``{access_token, refresh_token (null),
+        token_type, expires_in, user}``. Unknown email, pending account and
+        wrong password are one 401; a disabled account is 403 (only after the
+        password verified); 10 failures per email in 15 minutes is 429.
         """
         try:
-            session = gotrue.password_login(body.email, body.password)
-        except AuthError as exc:
-            return _auth_error_response(exc)
+            key = accounts.normalize_email(body.email)
+        except ValueError:
+            key = body.email.strip().casefold()
+        wait = failures.blocked(key)
+        if wait is not None:
+            return _error(429, "too many failed logins; try again later", {"Retry-After": str(wait)})
+        try:
+            with live_principal.engine().begin() as conn:
+                session = accounts.login(conn, body.email, body.password)
+        except accounts.InvalidCredentials:
+            failures.record_failure(key)
+            return _error(401, "invalid email or password")
+        except accounts.AccountDisabled:
+            return _error(403, "account disabled")
+        except (RuntimeError, sa.exc.SQLAlchemyError) as exc:
+            logger.error("login: memory store unavailable: %s", type(exc).__name__)
+            return _error(500, "memory store unavailable")
         return _session_response(session)
+
+    @router.post("/auth/password", status_code=204)
+    def set_password(body: SetPasswordRequest):
+        """Redeem a one-time invite or reset link: set the password, activate the account."""
+        try:
+            with live_principal.engine().begin() as conn:
+                accounts.set_password_with_token(conn, body.token, body.password)
+        except accounts.WeakPassword as exc:
+            return _error(400, str(exc))
+        except (accounts.InvalidToken, accounts.AccountNotFound):
+            return _error(400, "invalid or expired link")
+        except (RuntimeError, sa.exc.SQLAlchemyError) as exc:
+            logger.error("set-password: memory store unavailable: %s", type(exc).__name__)
+            return _error(500, "memory store unavailable")
+        return Response(status_code=204)
 
     @router.post("/refresh")
     def refresh(body: RefreshRequest):
@@ -74,7 +122,7 @@ def create_router(*, personal_identity) -> APIRouter:
         return {
             "sub": principal.tenant_id,
             "tenant_id": principal.tenant_id,
-            "email": None,
+            "email": claims.get("email"),
             "provisioned": True,
         }
 
@@ -95,10 +143,10 @@ def create_router(*, personal_identity) -> APIRouter:
 
 
 def _session_response(session: dict) -> dict:
-    """Project a GoTrue session onto the fields our clients consume.
+    """Project a session (native or GoTrue) onto the fields our clients consume.
 
-    GoTrue returns a rich object; we surface the stable subset and default
-    ``token_type`` to ``bearer`` when the upstream omits it.
+    Native sessions have no refresh token, so ``refresh_token`` is null; a
+    GoTrue session may omit ``token_type``, which defaults to ``bearer``.
     """
     return {
         "access_token": session.get("access_token"),
@@ -111,7 +159,8 @@ def _session_response(session: dict) -> dict:
 
 def _auth_error_response(exc: AuthError) -> JSONResponse:
     """Render an :class:`AuthError` as a clean JSON error at its status code."""
-    return JSONResponse(
-        status_code=exc.status_code,
-        content={"error": {"message": exc.detail, "status": exc.status_code}},
-    )
+    return _error(exc.status_code, exc.detail)
+
+
+def _error(status: int, message: str, headers: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"error": {"message": message, "status": status}}, headers=headers)

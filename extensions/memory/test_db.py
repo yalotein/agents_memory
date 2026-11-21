@@ -16,7 +16,7 @@ from extensions.memory import db
 
 _MEMORY_DIR = Path(db.__file__).resolve().parent
 _APP_PY = _MEMORY_DIR.parent / "custom_services" / "langchain_agent" / "app.py"
-_CLI_PY = _MEMORY_DIR / "cli.py"
+_CLI_DIR = _MEMORY_DIR / "cli"
 
 
 def test_factory_pins_search_path_and_connect_timeout(monkeypatch):
@@ -81,7 +81,7 @@ def test_schema_is_single_sourced():
     assert repo_mod.SCHEMA == db.SCHEMA
 
 
-# --- Grep proof: no hand-built engines / schema literal left in app.py + cli.py.
+# --- Grep proof: no hand-built engines / schema literal left in app.py + the cli package.
 
 
 def test_app_py_no_longer_hand_builds_engine_or_hardcodes_schema_literal():
@@ -92,6 +92,6 @@ def test_app_py_no_longer_hand_builds_engine_or_hardcodes_schema_literal():
 
 
 def test_cli_py_no_longer_hand_builds_engine_or_hardcodes_schema_literal():
-    src = _CLI_PY.read_text()
+    src = "\n".join(p.read_text() for p in sorted(_CLI_DIR.glob("*.py")))
     assert "sa.create_engine" not in src
     assert "-csearch_path=" not in src

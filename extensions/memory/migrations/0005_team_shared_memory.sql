@@ -9,7 +9,7 @@
 --
 -- No per-table GRANT statements: ALTER DEFAULT PRIVILEGES for role am_migrate
 -- in schema agents_memory already grants am_app DML on these tables
--- (scripts/ci/provision_test_db.sql:60-63 reproduces the verified-live grant),
+-- (extensions/memory/provision.py reproduces the verified-live grant),
 -- which is also why the trigger function's SELECT on memberships works when
 -- am_app inserts keys.
 

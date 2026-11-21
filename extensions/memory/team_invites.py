@@ -17,6 +17,7 @@ from .teams import (
     ROLES,
     SCHEMA,
     MembershipExistsError,
+    OwnerRequiredError,
     TeamNotFoundError,
     _assert_team_exists,
     _set_actor,
@@ -68,7 +69,8 @@ def create_invite(
     Raises :class:`TeamNotFoundError` for an unknown team,
     :class:`MembershipExistsError` when the invitee is already a member, and
     :class:`InviteExistsError` when an open invite for the same pair already
-    exists (the 0007 partial unique index is the backstop). No membership or
+    exists (the 0007 partial unique index is the backstop); an expired pending
+    invite for the pair is revoked first, so it never blocks a re-invite. No membership or
     audit row is written — the invite grants nothing until accepted.
     """
     if role not in ROLES:
@@ -85,6 +87,17 @@ def create_invite(
     ).first()
     if existing is not None:
         raise MembershipExistsError(team, invitee_sub)
+    # An expired pending invite would block the partial unique index; close it first.
+    conn.execute(
+        text(
+            f"""
+            UPDATE {SCHEMA}.team_invites SET status = 'revoked', responded_at = now()
+            WHERE tenant = :team AND invitee_sub = :invitee_sub
+              AND status = 'pending' AND expires_at <= now()
+            """
+        ),
+        {"team": team, "invitee_sub": invitee_sub},
+    )
     open_invite = conn.execute(
         text(
             f"""
@@ -129,7 +142,9 @@ def respond_invite(
     The status hop is a single UPDATE guarded by ``invitee_sub`` AND
     ``status = 'pending'``: zero rows updated means the invite is missing,
     not the responder's, or no longer open, and raises the ONE closed
-    :class:`InviteNotFoundError`. On accept the membership is created with
+    :class:`InviteNotFoundError` — unless the same invitee repeats the decision
+    already recorded, which returns the same result with
+    ``already_responded: True`` (P3-9). On accept the membership is created with
     ``created_by = invited_by`` and the GUC stamped with ``responder_sub``,
     so the 0006 grant event records the performer (the invitee) while the
     membership names the inviter; a membership PK collision (already a member
@@ -147,13 +162,31 @@ def respond_invite(
             UPDATE {SCHEMA}.team_invites
             SET status = :status, responded_at = now()
             WHERE id = :id AND invitee_sub = :responder AND status = 'pending'
+              AND expires_at > now()
             RETURNING tenant, role, invited_by
             """
         ),
         {"status": status, "id": invite_uuid, "responder": responder_sub},
     ).first()
     if row is None:
-        raise InviteNotFoundError(str(invite_uuid))
+        # Idempotent repeat: the same invitee re-sending the same decision.
+        prior = conn.execute(
+            text(
+                f"""
+                SELECT tenant FROM {SCHEMA}.team_invites
+                WHERE id = :id AND invitee_sub = :responder AND status = :status
+                """
+            ),
+            {"status": status, "id": invite_uuid, "responder": responder_sub},
+        ).first()
+        if prior is None:
+            raise InviteNotFoundError(str(invite_uuid))
+        return {
+            "invite_id": str(invite_uuid),
+            "tenant": prior.tenant,
+            "status": status,
+            "already_responded": True,
+        }
     if accept:
         _set_actor(conn, responder_sub)
         try:
@@ -176,7 +209,12 @@ def respond_invite(
             # Membership already exists (concurrent grant, or the invitee was
             # added by another path): same closed error as a missing invite.
             raise InviteNotFoundError(str(invite_uuid)) from exc
-    return {"invite_id": str(invite_uuid), "tenant": row.tenant, "status": status}
+    return {
+        "invite_id": str(invite_uuid),
+        "tenant": row.tenant,
+        "status": status,
+        "already_responded": False,
+    }
 
 
 def revoke_invite(
@@ -206,6 +244,7 @@ def revoke_invite(
             UPDATE {SCHEMA}.team_invites
             SET status = 'revoked', responded_at = now()
             WHERE id = :id AND tenant = :team AND status = 'pending'
+              AND expires_at > now()
             RETURNING id
             """
         ),
@@ -214,3 +253,73 @@ def revoke_invite(
     if row is None:
         raise InviteNotFoundError(str(invite_uuid))
     return {"invite_id": str(invite_uuid), "tenant": team, "status": "revoked"}
+
+
+def list_invites_for_user(conn: sa.Connection, *, user_id: str) -> list[dict[str, Any]]:
+    """The caller's own pending, unexpired invites, oldest first."""
+    rows = conn.execute(
+        text(
+            f"""
+            SELECT i.id, i.tenant, t.display_name, i.role, i.invited_by,
+                   i.created_at, i.expires_at
+            FROM {SCHEMA}.team_invites i JOIN {SCHEMA}.teams t ON t.tenant = i.tenant
+            WHERE i.invitee_sub = :user_id AND i.status = 'pending' AND i.expires_at > now()
+            ORDER BY i.created_at, i.id
+            """
+        ),
+        {"user_id": user_id},
+    ).all()
+    return [
+        {
+            "invite_id": str(r.id),
+            "team_id": r.tenant,
+            "team_name": r.display_name,
+            "role": r.role,
+            "invited_by": r.invited_by,
+            "created_at": r.created_at,
+            "expires_at": r.expires_at,
+        }
+        for r in rows
+    ]
+
+
+def list_team_invites(
+    conn: sa.Connection, *, team_id: str, actor: str, include_closed: bool = False
+) -> list[dict[str, Any]]:
+    """A team's invites for its owner: open ones, or every one with ``include_closed``.
+
+    A member raises :class:`OwnerRequiredError`; a non-member (or unknown team)
+    the closed :class:`TeamNotFoundError` (T2).
+    """
+    role = conn.execute(
+        text(f"SELECT role FROM {SCHEMA}.memberships WHERE tenant = :team AND user_id = :u"),
+        {"team": team_id, "u": actor},
+    ).scalar()
+    if role is None:
+        raise TeamNotFoundError(team_id)
+    if role != "owner":
+        raise OwnerRequiredError(team_id, actor)
+    open_only = "" if include_closed else "AND status = 'pending' AND expires_at > now()"
+    rows = conn.execute(
+        text(
+            f"""
+            SELECT id, invitee_sub, role, invited_by, status, created_at, expires_at
+            FROM {SCHEMA}.team_invites
+            WHERE tenant = :team {open_only}
+            ORDER BY created_at, id
+            """
+        ),
+        {"team": team_id},
+    ).all()
+    return [
+        {
+            "invite_id": str(r.id),
+            "user_id": r.invitee_sub,
+            "role": r.role,
+            "invited_by": r.invited_by,
+            "status": r.status,
+            "created_at": r.created_at,
+            "expires_at": r.expires_at,
+        }
+        for r in rows
+    ]

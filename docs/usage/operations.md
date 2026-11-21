@@ -1,4 +1,4 @@
-# Operations — scheduled retention and secrets rotation
+# Operations — scheduled retention, team deletion, backups, upgrades and secrets rotation
 
 Day-2 operator runbook for the memory platform. Ruled 2026-10-03 (Wave 4, SEC-04/REL-12):
 retention runs as an **operator-scheduled job**, not an in-app scheduler; secret rotation is a
@@ -8,7 +8,7 @@ documented procedure, not a feature. Prerequisites: `secrets.env` is populated
 ## Scheduled retention enforcement
 
 Retention windows are set per team by a team owner
-(`am teams retention set <team-id> <days> --local`). **Enforcement is manual/scheduled** — the
+(`am teams retention set <team-id> --days <days> [--document-days <days>] --by <owner> --local`). **Enforcement is manual/scheduled** — the
 platform deliberately ships no in-process scheduler (pilot ruling; revisit if multi-operator
 scheduling becomes a requirement). Run enforcement daily from cron or a systemd timer, once
 per team:
@@ -20,16 +20,126 @@ per team:
   --by ops-retention --json >> /var/log/agents-memory-retention.log 2>&1
 ```
 
-Semantics (from `am teams retention enforce --help`): purges memories older than the team's
-window (index copy first, then the store row, then audit events) and team corpus documents
-whose RAGFlow `create_time` outlives the window (document delete first, then the audit event;
-the dataset always survives). Bounded committing batches; **idempotent — safe to rerun**. The
-`--by` value is recorded as the actor in the run's audit summary. Teams with no policy are a
-no-op, so the job is safe even before every team sets a window. To cover all teams, loop the
-team ids (`am teams list --local --json`).
+Semantics (0.1.3):
+
+- **Memories** older than the team's window are purged (index copy first, then the store
+  row, then audit events).
+- **Documents are purged only when the owner opted in with `--document-days`.** Then team
+  corpus documents whose RAGFlow `create_time` outlives that window are deleted (document
+  delete first, then the audit event; the dataset always survives). Policies created before
+  0.1.3 have no document window, so they keep documents.
+- **Annotations** are purged with their document, by age (older than the memory window), and
+  as orphans: on a complete listing of the team dataset, annotations on documents that are no
+  longer listed go. Annotations in other datasets are never orphan-swept.
+- The summary reports `memories`, `documents` and `annotations_purged` (matches) next to the
+  deletion counters `purged`, `corpus_purged`, `index_failures` and `corpus_failures`.
+
+Bounded committing batches; **idempotent — safe to rerun**. The `--by` value is recorded as
+the actor in the run's audit summary. Teams with no policy are a no-op, so the job is safe
+even before every team sets a window. To cover all teams, loop the team ids
+(`am teams list --local --json`). The library entry point
+`retention.enforce_team_retention` is a dry run by default (it only counts and writes
+nothing); `am teams retention enforce` and `POST /teams/{tenant}/retention/enforce` run for
+real.
 
 Evidence that the mechanism works end-to-end:
 [`ragflow-live-tests.md#team-corpus-retention-live-gate`](ragflow-live-tests.md#team-corpus-retention-live-gate).
+
+## Team deletion and purge
+
+Deleting a team is two steps: an owner **archives** it now, and the **next retention run**
+purges its data. There is no hard delete and no trigger.
+
+**Archive** (`team_lifecycle.archive_team`; the HTTP route arrives in P4-6). The owner types
+the team's name (or its id) as `confirm_name`; only surrounding whitespace and Unicode
+normalization (NFC) are forgiven. In one transaction it:
+
+- stamps `teams.archived_at` / `archived_by`; from then on the team is gone for every team
+  verb (`TeamNotFoundError`) and from `am teams list` and the members' team lists;
+- revokes every active team key (`revoked_reason = 'team_deleted'`) and every pending invite;
+- deletes every membership (the 0006 trigger writes one `membership_events` revoke row each);
+- sets the team policy to `retention_days = 1`, `document_retention_days = 1`.
+
+A member gets `OwnerRequiredError`; a non-member, an unknown or an already archived team gets
+the closed `TeamNotFoundError`; a wrong name gets `ValidationError` (`field: confirm_name`) and
+changes nothing.
+
+**Purge.** Archived teams no longer appear in `am teams list`, so a cron loop over that list
+skips them. Run enforcement on the archived team id explicitly (it is in the archive result,
+or `select tenant from agents_memory.teams where archived_at is not null`). For an archived
+team both retention windows are zero, so everything goes:
+
+- memories, opted-in documents and annotations as in a normal run;
+- then every remaining row of the team in `claim_provenance`, `sources`, `findings`,
+  `ruled_out`, `prompt_templates` and `document_annotations`, plus orphaned `claim_content`;
+- then, only when the run had `failures == 0` and a complete corpus listing, **both RAGFlow
+  datasets** (documents and hidden memory) are deleted, and each binding in `scope_datasets` is
+  dropped once its dataset is gone. A failed dataset delete keeps the binding, so the next run
+  retries it; a dataset that is already gone counts as deleted.
+
+The `investigation_events` ledger survives by design (its payloads hold structure, not
+content). The summary adds `archived`, `rows_purged` and `datasets_deleted`.
+
+Preview first. Until the P4-8/P4-10 CLI lands
+(`am --profile local --as ops teams retention run <team-id> --dry-run --json`), use the library
+call, which is a dry run by default and reports would-be counts without writing anything:
+
+```bash
+.venv/bin/python - <<'PY'
+from extensions.memory import retention
+from extensions.memory.repo import MemoryRepo
+from extensions.memory.ragflow_index import RagflowIndex
+repo = MemoryRepo.from_env()
+print(retention.enforce_team_retention(repo._engine, RagflowIndex.from_env(bindings=repo),
+                                       team="<team-id>", actor="ops"))
+PY
+```
+
+The real run is `am teams retention enforce <team-id> --local --by ops --json`.
+
+## Backup and restore
+
+Postgres and RAGFlow hold one logical state, so back them up in the same maintenance window:
+
+1. `pg_dump -n agents_memory "<owner dsn>" > agents_memory.sql` (schema `agents_memory` only).
+2. In the same window, snapshot RAGFlow's MySQL database and its MinIO object store (the
+   documents and both datasets per workspace live there; Postgres stores only the dataset ids).
+
+Restore in this order:
+
+1. Postgres first (`psql "<owner dsn>" -f agents_memory.sql` into a database without an `agents_memory` schema), then apply
+   any newer migrations with `python -m extensions.memory.migrate`.
+2. RAGFlow next: restore MySQL and MinIO from the matching snapshot, then start RAGFlow.
+3. Rerun `.venv/bin/python -m extensions.memory.move_projections --apply --json` and expect
+   `"failures": 0`, so every workspace binding and memory projection matches the restored
+   RAGFlow.
+
+Never pair snapshots from different windows: a `scope_datasets` binding may then point at a
+dataset the RAGFlow snapshot does not have.
+
+## Upgrading to 0.1.3
+
+0.1.3 binds each workspace to its RAGFlow datasets by id (migration 0012) and moves memory
+projections (`<event_id>.txt`) out of the workspace documents dataset into a hidden
+per-workspace memory dataset (`agent-memory::<scope>::memory`) that the gateway never pins and
+`list_workspaces` never returns. Until the move runs, old projections stay visible in the
+documents dataset. Run once per deployment, with `secrets.env` loaded:
+
+1. Migrate: `AGENTS_MEMORY_MIGRATE_DSN=<migrate dsn> .venv/bin/python -m extensions.memory.migrate`.
+2. Dry run: `.venv/bin/python -m extensions.memory.move_projections --json`. It writes nothing
+   (no `scope_datasets` rows, no RAGFlow calls that change data) and prints the counts it would
+   apply: `scopes`, `bound`, `moved`, `deleted_stale`, `failures` and
+   `unbound_with_annotations` (workspaces with annotations but no legacy dataset).
+3. Apply: `.venv/bin/python -m extensions.memory.move_projections --apply --json`. Expect
+   `"failures": 0`. A live projection is copied to the memory dataset before its documents copy
+   is deleted; a projection of a forgotten or redacted event is deleted; user files are never
+   touched. The exit code is 1 when `failures > 0` or `RAGFLOW_API_KEY` is not set.
+   A failed projection keeps its documents copy; rerun `--apply` until `failures` is 0.
+4. Restart the platform and the gateway, so no process holds a cached pre-move dataset.
+5. Rerun `--apply --json` and expect `"moved": 0` and `"deleted_stale": 0`.
+
+A legacy dataset name already bound to another workspace (squatted) is never bound or touched;
+that workspace gets a fresh dataset on its next write.
 
 ## Secrets rotation runbook
 
@@ -40,8 +150,9 @@ git-ignored root `secrets.env`; never commit or quote it.
 
 1. `cp secrets.env secrets.env.bak.$(date +%Y%m%d)` (same directory, still git-ignored).
 2. Rotate the underlying credential first where one exists outside the file — e.g.
-   `ALTER ROLE am_app PASSWORD '...'` for the DSN roles (role names in
-   [`../../scripts/provision_schema.sql`](../../scripts/provision_schema.sql)).
+   re-run [`../../scripts/provision_postgres.py`](../../scripts/provision_postgres.py) with the
+   new `AM_APP_PASSWORD` / `AM_MIGRATE_PASSWORD` and `--reset-passwords` (see
+   [accounts.md](accounts.md#provision-the-database)).
 3. Regenerate or edit the matching entries in `secrets.env`.
 4. Restart consumers: the agent app (`bash scripts/stop_all.sh && bash scripts/start_all.sh`),
    and any MCP client sessions (they read env at spawn).

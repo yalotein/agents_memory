@@ -101,8 +101,8 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
   (DML only, pinned `search_path`). Used by `extensions/memory/` and the `/agent` path; without
   it the DB-backed tests skip and `/agent` returns a closed 500.
 - `AGENTS_MEMORY_MIGRATE_DSN` — same database, `am_migrate` role (DDL); used only by
-  `python -m extensions.memory.migrate`. Provision roles/schema with
-  `scripts/ci/provision_test_db.sql` as the reference.
+  `python -m extensions.memory.migrate`. Provision the database, roles and schema with
+  `python scripts/provision_postgres.py` (owner DSN and both role passwords from env).
 
 **Not in `secrets.env` — the per-user token `SUPABASE_USER_JWT`:** it is an *ephemeral* end-user
 access token (issued at login, ~1h expiry), not set-once infra, so it is resolved at **runtime**, not

@@ -11,7 +11,8 @@ import sqlalchemy as sa
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 
-from extensions.memory import db, keymint
+from extensions.memory import accounts, keymint, teams
+from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 logger = logging.getLogger("langchain_agent.app")
 
@@ -58,35 +59,12 @@ _SHARED_SCOPE_TRIGGER_MESSAGES = (
 )
 
 
-class _TeamScopeUnavailable(Exception):
-    """Control flow: the team membership assert failed. Never rendered to the
-    caller — the route maps it (and the SQL trigger backstop) to one uniform
-    404-shaped envelope."""
-
-
 def _is_shared_scope_trigger_error(exc: BaseException) -> bool:
     """True when a DB error is migration 0005's trigger rejecting a
     shared-scope key write. Recognized by the trigger's generic message text
     (both arms), never by error type alone — anything else stays a 500."""
     text = f"{exc} {getattr(exc, 'orig', '')}"
     return any(marker in text for marker in _SHARED_SCOPE_TRIGGER_MESSAGES)
-
-
-def _assert_team_membership(conn: sa.Connection, team: str, user_id: str) -> None:
-    """Assert ``memberships(team, user_id)`` exists for a team-key mint.
-
-    Raises :class:`_TeamScopeUnavailable` for BOTH an unknown team and a
-    non-membership — a single indistinguishable refusal (T2). The 0005 SQL
-    trigger remains the authoritative backstop on the INSERT itself.
-    """
-    row = conn.execute(
-        sa.text(
-            f"SELECT 1 FROM {db.SCHEMA}.memberships WHERE tenant = :tenant AND user_id = :user_id"
-        ),
-        {"tenant": team, "user_id": user_id},
-    ).first()
-    if row is None:
-        raise _TeamScopeUnavailable(team)
 
 
 def create_router(*, engine, personal_identity) -> APIRouter:
@@ -120,7 +98,7 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         try:
             with _db_engine().connect() as conn:
                 if team:
-                    _assert_team_membership(conn, team, sub)
+                    teams.assert_membership(conn, team=team, user_id=sub)
                     plaintext, key_id = keymint.mint_key(
                         conn,
                         sub=sub,
@@ -142,10 +120,14 @@ def create_router(*, engine, personal_identity) -> APIRouter:
                     )
                     tenant_id = sub
                 conn.commit()
-        except _TeamScopeUnavailable:
+        except MemoryError as exc:
+            if exc.code is not MemoryErrorCode.NOT_FOUND:
+                raise
             raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL)
         except keymint.KeyLimitExceeded as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except accounts.AccountDisabled as exc:
+            raise HTTPException(status_code=403, detail="account disabled") from exc
         except RuntimeError as exc:
             # DSN misconfiguration surfaced as a clean 500 envelope.
             logger.error("provision-key: DSN not configured: %s", exc)

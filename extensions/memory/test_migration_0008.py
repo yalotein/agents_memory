@@ -145,7 +145,8 @@ def test_team_policies_ddl_shape(conn: sa.Connection) -> None:
             )
         )
     }
-    assert set(columns) == {"tenant", "retention_days", "set_by", "updated_at"}
+    # 0013 adds document_retention_days (nullable); 0008 owns the other four.
+    assert set(columns) == {"tenant", "retention_days", "set_by", "updated_at", "document_retention_days"}
     assert columns["tenant"].data_type == "text"
     assert columns["tenant"].is_nullable == "NO"
     assert columns["retention_days"].data_type == "integer"

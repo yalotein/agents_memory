@@ -8,13 +8,16 @@ share fixtures via conftest.py.
 
 from __future__ import annotations
 
+import inspect
 import uuid
+from pathlib import Path
 
 import pytest
 
 from extensions.auth.apikey import Identity
+from extensions.memory import repo as repo_module
 from extensions.memory.errors import ValidationError
-from extensions.memory.repo import Scope
+from extensions.memory.repo import MemoryRepo, Scope
 from extensions.memory.scopes import scope_for
 
 # --------------------------------------------------------------------------
@@ -150,3 +153,21 @@ def test_scope_for_team_identity_sets_shared():
     # Two members of the same team thread -> one shared event group.
     other = scope_for(Identity(tenant="team_x", user="user_b"), "default", "thread-1")
     assert s.event_group_id() == other.event_group_id()
+
+
+# --------------------------------------------------------------------------
+# Module structure: mixin split behind the MemoryRepo facade
+# --------------------------------------------------------------------------
+
+
+def test_repo_modules_stay_under_500_lines_and_keep_the_facade():
+    for path in Path(repo_module.__file__).parent.glob("repo*.py"):
+        assert len(path.read_text().splitlines()) <= 500, path.name
+    assert {"start_investigation", "recall", "redact_claim_content", "search_corpus",
+            "corpus_dataset_id", "record_memory", "forget_memory", "index_projection_stats"} <= set(dir(MemoryRepo))
+    assert MemoryRepo.VERB_MEMORY == "memory_recorded"
+
+
+def test_repo_engine_comes_from_db_create_engine():
+    src = inspect.getsource(MemoryRepo.from_url)
+    assert "db.create_engine(" in src and "sa.create_engine(" not in src

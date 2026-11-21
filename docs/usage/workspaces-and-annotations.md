@@ -66,6 +66,17 @@ personal workspaces are always `private`. In a team workspace, explicitly select
 keep an annotation visible only to its author. Listing returns team-visible annotations and the
 caller's own private annotations. Deletion is limited to the author.
 
+Postgres owns annotations, so availability differs by operation:
+
+- Listing and deletion read Postgres only. They work while RAGFlow is down, and a dataset rebind
+  never hides annotations: each row keeps its `dataset_id` as information, not as a filter.
+- A list without `document_id` returns every annotation visible to you in the workspace.
+- Create needs RAGFlow to confirm that the document exists in the workspace dataset. An unknown
+  document returns `NOT_FOUND`; when RAGFlow cannot be reached the call returns `degraded: true`
+  and writes nothing. A workspace with no documents dataset returns `NOT_FOUND`; create never
+  creates a dataset.
+- The Skill keeps `--document-id` required on `annotation-list` for now.
+
 The common MCP operations are `create_annotation`, `list_annotations`, and `delete_annotation`.
 The Skill commands are:
 

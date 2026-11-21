@@ -174,7 +174,9 @@ def test_shared_forget_owner_override(
 
     out = repo.forget_memory(scope_b, recorded["memory_id"])
 
-    assert set(out.keys()) == {"memory_id", "status", "event_id", "owner_override"}
+    assert set(out.keys()) == {
+        "memory_id", "status", "event_id", "owner_override", "deleted", "already_deleted"
+    }
     assert out["memory_id"] == recorded["memory_id"]
     assert out["status"] == "forgotten"
     assert out["event_id"] == recorded["event_id"]

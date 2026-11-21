@@ -3,7 +3,7 @@
 The chat client must resume the previous session instead of minting a fresh
 uuid per run: the last session id is persisted at
 ``~/.config/agents_memory/session.json`` (mode 0600, beside
-``credentials.json`` per ``extensions/memory/cli.py``), ``--session-id``
+``credentials.json`` per ``extensions/memory/cli/remote.py``), ``--session-id``
 adopts a given id, and ``--new-session`` rotates it. Importing the module must
 be side-effect free (no prompts, no exit).
 """

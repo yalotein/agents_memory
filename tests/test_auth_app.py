@@ -10,8 +10,8 @@ server). Covers:
   step (recall → deterministic response → persist) over a fake repo seam for a
   valid Bearer; 401 for a missing Bearer; 400 for a missing session scope
   (fail-closed per M4).
-* ``POST /login`` — returns the projected session payload with the GoTrue HTTP
-  seam monkeypatched; an upstream auth failure renders a clean JSON error.
+* ``POST /login`` request validation (native login behavior lives in
+  ``test_login_native.py``); ``/refresh`` and ``/magic-link`` against a loopback GoTrue.
 * the hardening middleware actually wired by ``create_app``.
 * lifespan disposal (REL-05) — leaving the ``TestClient`` context (app
   shutdown) disposes the lazy engine/repo singletons and clears their caches.
@@ -37,7 +37,7 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import generate_key
-from extensions.memory import teams
+from extensions.memory import accounts, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 app_module = importlib.import_module("extensions.custom_services.langchain_agent.app")
@@ -77,6 +77,7 @@ def _cleanup_retention_api_fixture(engine: sa.Engine, team: str, users: list[str
         conn.execute(sa.text("DELETE FROM agents_memory.memberships WHERE tenant=:t"), {"t": team})
         conn.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant=:t"), {"t": team})
         conn.execute(sa.text("DELETE FROM agents_memory.membership_events WHERE tenant=:t"), {"t": team})
+        conn.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:users)"), {"users": users})
 
 
 class _FakeResponse:
@@ -260,53 +261,8 @@ def test_agent_missing_session_id_is_fail_closed(client):
 
 
 # --------------------------------------------------------------------------- #
-# /login — GoTrue brokering (HTTP seam monkeypatched)                         #
+# /login — native accounts (behavior: extensions/custom_services/langchain_agent/test_login_native.py)
 # --------------------------------------------------------------------------- #
-
-
-def test_login_returns_session(client, monkeypatch):
-    captured = {}
-
-    def fake_post(url, *, headers, json):
-        captured["url"] = url
-        captured["json"] = json
-        return _FakeResponse(
-            200,
-            {
-                "access_token": "at-123",
-                "refresh_token": "rt-456",
-                "token_type": "bearer",
-                "expires_in": 3600,
-                "user": {"id": "user-123", "email": "user@example.com"},
-            },
-        )
-
-    monkeypatch.setattr(gotrue, "_post", fake_post)
-
-    resp = client.post("/login", json={"email": "user@example.com", "password": "hunter2"})
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["access_token"] == "at-123"
-    assert body["refresh_token"] == "rt-456"
-    assert body["token_type"] == "bearer"
-    assert body["expires_in"] == 3600
-    assert body["user"]["id"] == "user-123"
-    # The route really brokered the password grant to GoTrue.
-    assert captured["url"].endswith("/auth/v1/token?grant_type=password")
-    assert captured["json"] == {"email": "user@example.com", "password": "hunter2"}
-
-
-def test_login_bad_credentials_clean_401(client, monkeypatch):
-    def fake_post(url, *, headers, json):
-        return _FakeResponse(400, {"error_description": "Invalid login credentials"})
-
-    monkeypatch.setattr(gotrue, "_post", fake_post)
-
-    resp = client.post("/login", json={"email": "user@example.com", "password": "wrong"})
-    assert resp.status_code == 401
-    body = resp.json()
-    assert body["error"]["status"] == 401
-    assert "Invalid login credentials" in body["error"]["message"]
 
 
 def test_login_missing_field_is_422(client):
@@ -338,7 +294,7 @@ def test_refresh_returns_session(client, monkeypatch):
 
 
 def test_auth_routes_broker_to_real_loopback_gotrue_http(client, monkeypatch):
-    """Exercise app routes and the production GoTrue HTTP client without Supabase."""
+    """Exercise the GoTrue routes left until P3-11/P5-2 (refresh, magic link) without Supabase."""
     observed = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -382,23 +338,13 @@ def test_auth_routes_broker_to_real_loopback_gotrue_http(client, monkeypatch):
     monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{server.server_port}")
     monkeypatch.setenv("SUPABASE_ANON_KEY", "loopback-anon-fixture")
     try:
-        login = client.post(
-            "/login", json={"email": "loopback@example.test", "password": "test-password"}
-        )
         refresh = client.post("/refresh", json={"refresh_token": "old-loopback-refresh"})
         magic = client.post("/magic-link", json={"email": "loopback@example.test"})
 
-        assert login.status_code == refresh.status_code == magic.status_code == 200
-        assert login.json()["access_token"] == "loopback-access-token"
+        assert refresh.status_code == magic.status_code == 200
         assert refresh.json()["refresh_token"] == "loopback-refresh-token"
         assert magic.json() == {"sent": True}
         assert observed == [
-            (
-                "/auth/v1/token",
-                {"grant_type": ["password"]},
-                "loopback-anon-fixture",
-                {"email": "loopback@example.test", "password": "test-password"},
-            ),
             (
                 "/auth/v1/token",
                 {"grant_type": ["refresh_token"]},
@@ -457,6 +403,7 @@ def _mint_db_key(engine: sa.Engine, tenant: str) -> str:
     """Insert an active sk_am_ key row for ``tenant``; return the plaintext."""
     plaintext, key_hash = generate_key()
     with engine.begin() as conn:
+        accounts.ensure_pending(conn, tenant)  # every key holder has an account (0014)
         conn.execute(
             sa.text(
                 """
@@ -653,6 +600,7 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
     with engine.begin() as conn:
         created = teams.create_team(conn, display_name="remote retention QA", created_by=owner)
         team = created["tenant"]
+        accounts.ensure_pending(conn, member)  # members need an account (0014)
         teams.add_member(conn, team=team, user_id=member, role="member", created_by=owner)
     owner_key = _mint_db_key(engine, owner)
     member_key = _mint_db_key(engine, member)
@@ -673,6 +621,7 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
         assert set_response.json() == {
             "team": team,
             "retention_days": 30,
+            "document_retention_days": None,
             "set_by": owner,
         }
 

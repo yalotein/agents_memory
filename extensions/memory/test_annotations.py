@@ -1,4 +1,4 @@
-"""annotations.py on real Postgres: visibility, author-only delete, tenant and dataset scope."""
+"""annotations.py on real Postgres: visibility, moderated delete, tenant scope (no dataset filter)."""
 
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ def _create(conn, ident, **kw):
     return annotations.create_annotation(conn, ident, dataset_id=DS, document_id=DOC, body="b", **kw)
 
 
-def _ids(conn, ident, dataset_id=DS):
-    listed = annotations.list_annotations(conn, ident, dataset_id=dataset_id, document_id=DOC)
+def _ids(conn, ident, document_id=DOC):
+    listed = annotations.list_annotations(conn, ident, document_id=document_id)
     return [a["annotation_id"] for a in listed["annotations"]]
 
 
@@ -61,26 +61,26 @@ def test_non_author_delete_is_not_found_and_row_survives(conn, team):
 
 
 @requires_db
-def test_owner_cannot_delete_member_annotation(conn, team):
-    # Pins today's behavior; P3-5 (owner moderation) flips this deliberately.
+def test_owner_deletes_member_team_annotation(conn, team):
+    # P3-5 owner moderation: owners may delete team-visible annotations (audited).
     saved = _create(conn, Identity(team, "u_ann_a"))
-    with pytest.raises(MemoryError) as exc:
-        annotations.delete_annotation(conn, Identity(team, "u_ann_o"), annotation_id=saved["annotation_id"])
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    res = annotations.delete_annotation(conn, Identity(team, "u_ann_o"), annotation_id=saved["annotation_id"])
+    assert res["deleted"] is True and res["owner_override"] is True
+    assert _ids(conn, Identity(team, "u_ann_a")) == []
 
 
 @requires_db
-def test_author_delete_then_repeat_is_not_found(conn, team):
+def test_author_delete_then_repeat_is_already_deleted(conn, team):
     author = Identity(team, "u_ann_a")
     saved = _create(conn, author)
     aid = saved["annotation_id"]
     assert annotations.delete_annotation(conn, author, annotation_id=aid) == {
         "annotation_id": aid,
         "deleted": True,
+        "already_deleted": False,
+        "owner_override": False,
     }
-    with pytest.raises(MemoryError) as exc:
-        annotations.delete_annotation(conn, author, annotation_id=aid)
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    assert annotations.delete_annotation(conn, author, annotation_id=aid)["already_deleted"] is True
 
 
 @requires_db
@@ -93,9 +93,15 @@ def test_other_team_never_sees_annotation(conn, team):
 
 
 @requires_db
-def test_list_is_scoped_to_dataset_id(conn, team):
-    _create(conn, Identity(team, "u_ann_a"))
-    assert _ids(conn, Identity(team, "u_ann_a"), dataset_id="ds-other") == []
+def test_list_ignores_dataset_id_and_filters_document(conn, team):
+    author = Identity(team, "u_ann_a")
+    old = annotations.create_annotation(conn, author, dataset_id="ds-old", document_id=DOC, body="b")
+    new = _create(conn, author)
+    other = annotations.create_annotation(conn, author, dataset_id=DS, document_id="doc-2", body="b")
+    assert sorted(_ids(conn, author)) == sorted([old["annotation_id"], new["annotation_id"]])
+    listed = annotations.list_annotations(conn, author)
+    assert listed["document_id"] is None and "dataset_id" not in listed
+    assert len(listed["annotations"]) == 3 and other["annotation_id"] in _ids(conn, author, None)
 
 
 def test_personal_scope_rejects_team_visibility():

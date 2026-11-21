@@ -1,0 +1,9 @@
+Subject: You have been invited to agents-memory
+
+$inviter invited you to the workspace "$team" on agents-memory.
+
+Open this link to accept:
+
+$link
+
+If the link asks you to set a password, it works once and expires in $minutes minutes.

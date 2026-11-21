@@ -40,6 +40,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import text
 
+from . import accounts
 from .errors import MemoryError, MemoryErrorCode
 
 SCHEMA = "agents_memory"
@@ -89,6 +90,23 @@ class LastOwnerError(Exception):
         self.user_id = user_id
 
 
+class OwnerRequiredError(Exception):
+    """The caller is a member but the action needs the owner role (403 OWNER_REQUIRED)."""
+
+    def __init__(self, team: str, user_id: str) -> None:
+        super().__init__(f"owner role required: {user_id} (team {team})")
+        self.team = team
+        self.user_id = user_id
+
+
+class UserNotFoundError(Exception):
+    """No active or pending account for ``user_id`` (0014); disabled counts as missing."""
+
+    def __init__(self, user_id: str) -> None:
+        super().__init__(f"account not found: {user_id}")
+        self.user_id = user_id
+
+
 def _set_actor(conn: sa.Connection, actor: str) -> None:
     """Stamp the audit actor on this connection before a membership mutation.
 
@@ -106,7 +124,7 @@ def _set_actor(conn: sa.Connection, actor: str) -> None:
 
 def _assert_team_exists(conn: sa.Connection, team: str) -> None:
     row = conn.execute(
-        text(f"SELECT 1 FROM {SCHEMA}.teams WHERE tenant = :team"),
+        text(f"SELECT 1 FROM {SCHEMA}.teams WHERE tenant = :team AND archived_at IS NULL"),
         {"team": team},
     ).first()
     if row is None:
@@ -146,7 +164,7 @@ def create_team(
 
 
 def list_teams(conn: sa.Connection) -> list[dict[str, Any]]:
-    """List every team with its live membership count."""
+    """List every live (not archived) team with its membership count."""
     rows = conn.execute(
         text(
             f"""
@@ -154,6 +172,7 @@ def list_teams(conn: sa.Connection) -> list[dict[str, Any]]:
                    COUNT(m.user_id) AS member_count
             FROM {SCHEMA}.teams t
             LEFT JOIN {SCHEMA}.memberships m ON m.tenant = t.tenant
+            WHERE t.archived_at IS NULL
             GROUP BY t.tenant, t.display_name, t.created_by, t.created_at
             ORDER BY t.created_at, t.tenant
             """
@@ -210,10 +229,14 @@ def add_member(
 ) -> dict[str, Any]:
     """Grant a membership (``role`` ∈ {owner, member}; default ``member``).
 
-    Raises :class:`TeamNotFoundError` for an unknown team and
-    :class:`MembershipExistsError` when the membership is already present.
+    Raises :class:`TeamNotFoundError` for an unknown team,
+    :class:`UserNotFoundError` unless ``user_id`` has an active or pending
+    account, and :class:`MembershipExistsError` when the membership is
+    already present.
     """
     _assert_team_exists(conn, team)
+    if not accounts.exists(conn, user_id):
+        raise UserNotFoundError(user_id)
     existing = conn.execute(
         text(
             f"""
@@ -289,14 +312,16 @@ def change_role(
     return {"tenant": team, "user_id": user_id, "role": role}
 
 
-def remove_member(conn: sa.Connection, *, team: str, user_id: str, actor: str) -> None:
+def remove_member(
+    conn: sa.Connection, *, team: str, user_id: str, actor: str
+) -> dict[str, Any]:
     """Delete one membership, refusing to remove the team's last owner (T12).
 
     The target row's role and the owner count are read on the same connection
     as the DELETE, so the last-owner guard is evaluated against the same view
     of the table the deletion sees. ``actor`` is recorded in the 0006 audit
-    trail. The member's active team keys are revoked in the same transaction.
-    Raises :class:`TeamNotFoundError`,
+    trail. The member's active team keys are revoked in the same transaction
+    and counted in the returned ``keys_revoked``. Raises :class:`TeamNotFoundError`,
     :class:`MembershipNotFoundError`, or :class:`LastOwnerError`.
     """
     _assert_team_exists(conn, team)
@@ -334,16 +359,18 @@ def remove_member(conn: sa.Connection, *, team: str, user_id: str, actor: str) -
         {"team": team, "user_id": user_id},
     )
     # IX-DOMA-02: the removed member's team keys die in the same transaction.
-    # Only status/revoked_at change, so the 0005 tenant/user_id trigger stays quiet.
-    conn.execute(
+    # Only status/revoked_at/revoked_reason change, so the 0005 tenant/user_id trigger stays quiet.
+    revoked = conn.execute(
         text(
             f"""
-            UPDATE {SCHEMA}.api_keys SET status = 'revoked', revoked_at = now()
+            UPDATE {SCHEMA}.api_keys
+            SET status = 'revoked', revoked_at = now(), revoked_reason = 'membership_removed'
             WHERE tenant = :team AND user_id = :user_id AND status = 'active'
             """
         ),
         {"team": team, "user_id": user_id},
-    )
+    ).rowcount
+    return {"removed": True, "keys_revoked": revoked}
 
 
 def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
@@ -353,6 +380,11 @@ def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
     Deliberately carries no distinguishing detail: an unknown team and a
     known-team non-member produce byte-identical failures, so the mint path
     leaks no team existence.
+
+    The one membership check. Callers: ``server_auth.KeyResolver._assert_membership``
+    (every shared-scope resolve), the ``/provision-key`` team mint in
+    ``app_routes_keys``, and the ``/teams/{tenant}/members`` listing in
+    ``app_routes_teams``.
     """
     row = conn.execute(
         text(
@@ -384,7 +416,7 @@ def list_teams_for_user(conn: sa.Connection, user_id: str) -> list[dict[str, Any
             SELECT m.tenant, t.display_name, m.role
             FROM {SCHEMA}.memberships m
             JOIN {SCHEMA}.teams t ON t.tenant = m.tenant
-            WHERE m.user_id = :user_id
+            WHERE m.user_id = :user_id AND t.archived_at IS NULL
             ORDER BY t.created_at, m.tenant
             """
         ),

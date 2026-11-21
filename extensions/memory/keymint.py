@@ -20,6 +20,8 @@ from sqlalchemy import text
 
 from extensions.auth.apikey import generate_key
 
+from . import accounts
+
 SCHEMA = "agents_memory"
 
 # Hard cap on active keys (provisioned + team origins) per Supabase identity.
@@ -54,7 +56,8 @@ def mint_key(
     ('team'); the 0005 trigger enforces the matching membership for team keys.
 
     Raises ``KeyLimitExceeded`` if the caller already has
-    :data:`MAX_ACTIVE_KEYS_PER_SUB` active keys across both origins.
+    :data:`MAX_ACTIVE_KEYS_PER_SUB` active keys across both origins, and
+    ``accounts.AccountDisabled`` for a disabled account.
     """
     active_count = conn.execute(
         text(
@@ -72,6 +75,10 @@ def mint_key(
             f"(cap {MAX_ACTIVE_KEYS_PER_SUB}); revoke one before provisioning another"
         )
 
+    # Every key holder has an account row (the invariant the 0014 backfill establishes).
+    accounts.ensure_pending(conn, user)
+    if not accounts.exists(conn, user):  # disabled: a still-valid legacy JWT must not re-mint
+        raise accounts.AccountDisabled()
     plaintext, key_hash = generate_key("sk_am_")
     label_value = label or (agent_id if agent_id else None)
     key_id = str(uuid.uuid4())
@@ -109,7 +116,7 @@ def revoke_key(conn: sa.Connection, key_id: str, sub: str) -> bool:
         text(
             f"""
             UPDATE {SCHEMA}.api_keys
-            SET status = 'revoked', revoked_at = now()
+            SET status = 'revoked', revoked_at = now(), revoked_reason = 'user'
             WHERE id = :key_id
               AND sub = :sub
               AND tenant_origin IN ('provisioned', 'team')
@@ -141,7 +148,7 @@ def list_keys(
     rows = conn.execute(
         text(
             f"""
-            SELECT id, tenant, user_id, label, host, status, created_at, revoked_at
+            SELECT id, tenant, user_id, label, host, status, created_at, revoked_at, revoked_reason
             FROM {SCHEMA}.api_keys
             WHERE {where_clause}
             ORDER BY created_at DESC
@@ -160,6 +167,7 @@ def list_keys(
             "status": r.status,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
+            "revoked_reason": r.revoked_reason,
         }
         for r in rows
     ]

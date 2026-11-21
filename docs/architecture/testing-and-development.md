@@ -195,7 +195,7 @@ provisioned but never written to. `Dockerfile` is `python:3.11-slim`, `EXPOSE 80
 | Script | Purpose |
 |--------|---------|
 | `scripts/start_all.sh` / `stop_all.sh` | bring up / tear down the single-agent path |
-| `scripts/provision_schema.sql` | operator-grade schema/role provisioning (`am_migrate` DDL + `am_app` runtime roles, `agents_memory` schema) on a real Postgres — once per environment, before `python -m extensions.memory.migrate`; run it with the psql invocation in its header. CI twin: `scripts/ci/provision_test_db.sql` (keep the two in sync) |
+| `scripts/provision_postgres.py` | database, role and schema provisioning on any Postgres 13+ (`am_migrate` DDL + `am_app` runtime roles, `agents_memory` schema), idempotent — once per environment, before `python -m extensions.memory.migrate`. Wraps `python -m extensions.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
 | `scripts/chat_with_agent.py` | CLI to the real agent's `POST /agent` (JWT bearer) |
 | `scripts/interactive_test.py` | REPL driving the 3 demo agents |
 | `scripts/supabase_login.py` | obtain a Supabase JWT → `~/.supabase_jwt` |

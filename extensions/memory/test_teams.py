@@ -15,7 +15,7 @@ import uuid
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import teams
+from extensions.memory import accounts, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
@@ -27,6 +27,12 @@ except RuntimeError:
 requires_db = pytest.mark.skipif(
     _APP_URL is None, reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)"
 )
+
+
+def _add_member(conn: sa.Connection, **kw):
+    """``teams.add_member`` for a fresh test user: members need an account (0014)."""
+    accounts.ensure_pending(conn, kw["user_id"])
+    return teams.add_member(conn, **kw)
 
 
 @pytest.fixture(scope="module")
@@ -131,7 +137,7 @@ def test_list_teams_reports_member_counts(conn: sa.Connection) -> None:
     member = _sub()
     solo = teams.create_team(conn, display_name="Solo", created_by=creator)
     pair = teams.create_team(conn, display_name="Pair", created_by=creator)
-    teams.add_member(
+    _add_member(
         conn, team=pair["tenant"], user_id=member, created_by=creator
     )
 
@@ -149,7 +155,7 @@ def test_list_members_returns_roles_in_deterministic_order(conn: sa.Connection) 
     creator = _sub()
     member = _sub()
     team = teams.create_team(conn, display_name="Ordered", created_by=creator)
-    teams.add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
+    _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     rows = teams.list_members(conn, team["tenant"])
 
@@ -177,7 +183,7 @@ def test_list_members_unknown_team_raises(conn: sa.Connection) -> None:
 def test_add_member_inserts_role_and_granter(conn: sa.Connection) -> None:
     creator, granter, member = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Roles", created_by=creator)
-    teams.add_member(
+    _add_member(
         conn,
         team=team["tenant"],
         user_id=member,
@@ -196,7 +202,7 @@ def test_add_member_inserts_role_and_granter(conn: sa.Connection) -> None:
 def test_add_member_defaults_to_member_role(conn: sa.Connection) -> None:
     creator, member = _sub(), _sub()
     team = teams.create_team(conn, display_name="Default Role", created_by=creator)
-    result = teams.add_member(
+    result = _add_member(
         conn, team=team["tenant"], user_id=member, created_by=creator
     )
 
@@ -208,17 +214,17 @@ def test_add_member_defaults_to_member_role(conn: sa.Connection) -> None:
 @requires_db
 def test_add_member_unknown_team_raises(conn: sa.Connection) -> None:
     with pytest.raises(teams.TeamNotFoundError):
-        teams.add_member(conn, team=_team_id(), user_id=_sub(), created_by=_sub())
+        _add_member(conn, team=_team_id(), user_id=_sub(), created_by=_sub())
 
 
 @requires_db
 def test_add_member_duplicate_raises(conn: sa.Connection) -> None:
     creator, member = _sub(), _sub()
     team = teams.create_team(conn, display_name="Dup", created_by=creator)
-    teams.add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
+    _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     with pytest.raises(teams.MembershipExistsError):
-        teams.add_member(
+        _add_member(
             conn, team=team["tenant"], user_id=member, created_by=creator
         )
 
@@ -232,7 +238,7 @@ def test_add_member_duplicate_raises(conn: sa.Connection) -> None:
 def test_remove_member_deletes_the_row(conn: sa.Connection) -> None:
     creator, member = _sub(), _sub()
     team = teams.create_team(conn, display_name="Leave", created_by=creator)
-    teams.add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
+    _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     teams.remove_member(conn, team=team["tenant"], user_id=member, actor=creator)
 
@@ -271,7 +277,7 @@ def test_remove_last_owner_is_rejected_and_row_remains(conn: sa.Connection) -> N
 def test_remove_one_of_two_owners_is_allowed(conn: sa.Connection) -> None:
     creator, co_owner = _sub(), _sub()
     team = teams.create_team(conn, display_name="Two Owners", created_by=creator)
-    teams.add_member(
+    _add_member(
         conn,
         team=team["tenant"],
         user_id=co_owner,
@@ -294,7 +300,7 @@ def test_remove_one_of_two_owners_is_allowed(conn: sa.Connection) -> None:
 def test_assert_membership_passes_for_member(conn: sa.Connection) -> None:
     creator, member = _sub(), _sub()
     team = teams.create_team(conn, display_name="Mint", created_by=creator)
-    teams.add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
+    _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     teams.assert_membership(conn, team=team["tenant"], user_id=member)
     teams.assert_membership(conn, team=team["tenant"], user_id=creator)
@@ -328,7 +334,7 @@ def test_assert_membership_raises_not_found_for_outsider_and_unknown_team(
 def test_change_role_updates_role_and_returns_result(conn: sa.Connection) -> None:
     creator, member, actor = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Promote", created_by=creator)
-    teams.add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
+    _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     result = teams.change_role(
         conn, team=team["tenant"], user_id=member, role="owner", actor=actor
@@ -353,7 +359,7 @@ def test_change_role_round_trip_writes_two_role_change_events(
 ) -> None:
     creator, member, actor = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Round Trip", created_by=creator)
-    teams.add_member(
+    _add_member(
         conn, team=team["tenant"], user_id=member, role="owner", created_by=creator
     )
 
@@ -380,7 +386,7 @@ def test_change_role_round_trip_writes_two_role_change_events(
 def test_change_role_rejects_unknown_role(conn: sa.Connection, bad_role: str) -> None:
     creator, member = _sub(), _sub()
     team = teams.create_team(conn, display_name="Bad Role", created_by=creator)
-    teams.add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
+    _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     with pytest.raises(ValueError, match="role"):
         teams.change_role(
@@ -434,7 +440,7 @@ def test_change_role_last_owner_demotion_is_rejected_and_row_remains(
 def test_change_role_demote_with_co_owner_is_allowed(conn: sa.Connection) -> None:
     creator, co_owner, actor = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Demote", created_by=creator)
-    teams.add_member(
+    _add_member(
         conn, team=team["tenant"], user_id=co_owner, role="owner", created_by=creator
     )
 
@@ -491,7 +497,7 @@ def test_add_member_writes_one_grant_event_with_granter_as_actor(
 ) -> None:
     creator, granter, member = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Audit Add", created_by=creator)
-    teams.add_member(
+    _add_member(
         conn,
         team=team["tenant"],
         user_id=member,
@@ -522,10 +528,10 @@ def test_audit_events_record_each_actor_within_one_transaction(
         _sub(),
     )
     team = teams.create_team(conn, display_name="Audit Actors", created_by=creator)
-    teams.add_member(
+    _add_member(
         conn, team=team["tenant"], user_id=member_a, created_by=granter_a
     )
-    teams.add_member(
+    _add_member(
         conn, team=team["tenant"], user_id=member_b, created_by=granter_b
     )
 
@@ -543,7 +549,7 @@ def test_audit_events_record_each_actor_within_one_transaction(
 def test_change_role_writes_one_role_change_event(conn: sa.Connection) -> None:
     creator, member, actor = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Audit Role", created_by=creator)
-    teams.add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
+    _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     teams.change_role(
         conn, team=team["tenant"], user_id=member, role="owner", actor=actor
@@ -562,7 +568,7 @@ def test_change_role_writes_one_role_change_event(conn: sa.Connection) -> None:
 def test_remove_member_writes_one_revoke_event(conn: sa.Connection) -> None:
     creator, member, remover = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Audit Remove", created_by=creator)
-    teams.add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
+    _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     teams.remove_member(conn, team=team["tenant"], user_id=member, actor=remover)
 

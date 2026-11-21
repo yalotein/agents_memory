@@ -6,7 +6,8 @@ verbs. Decision (option (b),
 [`../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md`](../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md)):
 keep upstream's 3-tool server untouched and add a thin local layer over RAGFlow's
 `/api/v1/datasets/{id}/documents` REST surface on the platform's **own** MCP server
-(`extensions/memory/server.py`, served by `python -m extensions.memory` over stdio).
+(`extensions/memory/server.py`, served by `python -m extensions.memory` over stdio; the
+corpus tools register from `extensions/memory/server_tools_documents.py`).
 
 These tools live next to the memory verbs — they are **not** part of the vendored RAGFlow
 MCP server on `:9382`.
@@ -31,8 +32,10 @@ Rules:
   ownership-404 shape) and is never probed against RAGFlow, so it leaks
   nothing. An omitted (or empty) `dataset_id` simply resolves to the
   identity's own tenant dataset.
-- The corpus tools speak to RAGFlow through the plain httpx REST path; the repo venv ships
-  no `ragflow_sdk`.
+- The corpus tools and `search_corpus` speak to RAGFlow through the one `httpx.Client`
+  that `RagflowIndex` holds; there is no `ragflow_sdk` path. `search_corpus` drops memory
+  projections (documents carrying `wedge_tenant`/`event_id` metadata), so only uploaded
+  files come back.
 
 ## Tool contracts
 

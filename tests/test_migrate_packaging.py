@@ -61,6 +61,33 @@ def test_discover_finds_every_packaged_migration_in_order() -> None:
         assert resource.read_text().strip()
 
 
+def test_rollbacks_are_packaged_but_never_discovered() -> None:
+    import tomllib
+    from fnmatch import fnmatch
+
+    root = Path(migrate.__file__).parent
+    rollbacks = sorted(p.relative_to(root).as_posix() for p in (root / "migrations" / "rollback").glob("*.sql"))
+    assert "migrations/rollback/0011_revoke_removed_member_keys.down.sql" in rollbacks
+    assert "migrations/rollback/0012_scope_datasets.down.sql" in rollbacks
+    assert "migrations/rollback/0013_membership_lifecycle.down.sql" in rollbacks
+    assert "migrations/rollback/0014_native_accounts.down.sql" in rollbacks
+    # Every migration from 0011 on ships a rollback, and 0011-0014 are contiguous.
+    numbered = sorted(int(Path(r).name[:4]) for r in rollbacks)
+    assert numbered[: 4] == [11, 12, 13, 14] and numbered == list(range(11, 11 + len(numbered)))
+    pyproject = tomllib.loads((root.parents[1] / "pyproject.toml").read_text())
+    patterns = pyproject["tool"]["setuptools"]["package-data"]["extensions.memory"]
+    # setuptools globs per path segment: "migrations/*.sql" does not reach rollback/.
+    def shipped(rel: str) -> bool:
+        return any(
+            len(pat.split("/")) == len(rel.split("/"))
+            and all(fnmatch(a, b) for a, b in zip(rel.split("/"), pat.split("/"), strict=True))
+            for pat in patterns
+        )
+
+    assert all(shipped(r) for r in rollbacks)
+    assert not any(r.name.endswith(".down.sql") for r in migrate._discover())
+
+
 # ---------------------------------------------------------------------------
 # Installed layout: discovery flows through the resources anchor
 # ---------------------------------------------------------------------------

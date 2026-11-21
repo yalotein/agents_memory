@@ -126,7 +126,8 @@ Router → Ingestion → Retrieval → Writer → Verifier
 
 **`create_app()` factory** (`app.py`) mounts the routes **and wires the existing hardening
 middleware** ([`agent-services.md`](agent-services.md)): `tracing.add_tracing`,
-`error_handlers.add_error_handlers`, and `rate_limit`. Routes:
+`error_handlers.add_error_handlers`, and `rate_limit` (`rate_limit` re-exports
+`rate_limit_buckets` and `circuit_breaker`, and `tracing` re-exports `tracing_models`). Routes:
 
 | Route | Auth | Body / params | Returns |
 |---|---|---|---|

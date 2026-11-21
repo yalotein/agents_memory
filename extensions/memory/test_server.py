@@ -28,7 +28,9 @@ What is asserted here:
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from pathlib import Path
 from unittest.mock import Mock
 
 import sqlalchemy as sa
@@ -49,6 +51,13 @@ from extensions.memory.server import TOOL_ORDER, _ns_scope, build_server
 # --------------------------------------------------------------------------
 # Tool ordering — no DB needed (memory verbs first; search_corpus last).
 # --------------------------------------------------------------------------
+
+
+def test_server_modules_stay_under_500_lines_and_order_is_unchanged():
+    for path in Path(server_mod.__file__).parent.glob("server*.py"):
+        assert len(path.read_text().splitlines()) <= 500, path.name
+    names = [t.name for t in asyncio.run(build_server(repo=object()).list_tools())]
+    assert names == list(TOOL_ORDER) and len(names) == 29
 
 
 def test_registered_tool_list_leads_with_memory_verbs():
@@ -127,7 +136,7 @@ def test_prompt_template_mcp_crud_round_trip_and_conflict(tools, api_key):
         "Return a short answer with citations."
     )
     deleted = tools["delete_prompt_template"](template_id=template_id, api_key=api_key)
-    assert deleted == {"template_id": template_id, "deleted": True}
+    assert deleted == {"template_id": template_id, "deleted": True, "already_deleted": False, "owner_override": False}
     assert tools["list_prompt_templates"](api_key=api_key)["templates"] == []
 
 

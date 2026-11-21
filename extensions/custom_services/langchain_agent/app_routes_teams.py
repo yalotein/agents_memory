@@ -11,8 +11,10 @@ from pydantic import BaseModel, Field
 
 from extensions.memory import db, retention, teams
 from extensions.memory.errors import MemoryError as MemoryDomainError
+from extensions.memory.errors import MemoryErrorCode
+from extensions.memory.repo import MemoryRepo
 
-from .app_routes_keys import _TEAM_NOT_FOUND_DETAIL, _assert_team_membership, _TeamScopeUnavailable
+from .app_routes_keys import _TEAM_NOT_FOUND_DETAIL
 
 logger = logging.getLogger("langchain_agent.app")
 
@@ -53,6 +55,9 @@ class SetTeamRetentionRequest(BaseModel):
     """Retention policy written by an authenticated team owner."""
 
     days: int = Field(..., ge=1, description="Positive retention window in days.")
+    document_days: int | None = Field(
+        None, ge=1, description="Opt team documents into purging; omitted keeps documents."
+    )
 
 
 def _team_owner_or_404(conn: sa.Connection, *, team: str, sub: str) -> None:
@@ -135,9 +140,11 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         principal, _claims = auth
         try:
             with _db_engine().connect() as conn:
-                _assert_team_membership(conn, tenant, principal.user_id)
+                teams.assert_membership(conn, team=tenant, user_id=principal.user_id)
                 rows = teams.list_members(conn, tenant)
-        except _TeamScopeUnavailable as exc:
+        except MemoryDomainError as exc:
+            if exc.code is not MemoryErrorCode.NOT_FOUND:
+                raise
             raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
         except teams.TeamNotFoundError as exc:
             raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
@@ -174,6 +181,8 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
             raise HTTPException(status_code=409, detail="member already exists") from exc
         except teams.TeamNotFoundError as exc:
             raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
+        except teams.UserNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="account not found") from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except RuntimeError as exc:
@@ -276,7 +285,11 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         try:
             with _db_engine().connect() as conn:
                 policy = retention.set_team_retention(
-                    conn, team=tenant, days=body.days, actor=principal.user_id
+                    conn,
+                    team=tenant,
+                    days=body.days,
+                    actor=principal.user_id,
+                    document_days=body.document_days,
                 )
                 conn.commit()
         except retention.TeamRetentionNotFound as exc:
@@ -301,11 +314,16 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         try:
             with _db_engine().connect() as conn:
                 _team_owner_or_404(conn, team=tenant, sub=principal.user_id)
+            idx = index()
+            attach = getattr(idx, "attach_bindings", None)
+            if attach:  # resolve the team's dataset by its stored id (0012)
+                attach(MemoryRepo(engine=_db_engine()))
             summary = retention.enforce_team_retention(
                 _db_engine(),
-                index(),
+                idx,
                 team=tenant,
                 actor=principal.user_id,
+                dry_run=False,
             )
         except HTTPException:
             raise

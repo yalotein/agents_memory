@@ -9,6 +9,7 @@ All keys live in the git-ignored `secrets.env`. The annotated template
 | --- | --- | --- |
 | DashScope / Alibaba Cloud Model Studio | Embeddings (document parse and search), rerank, vision | [dashscope/](dashscope/README.md) |
 | OpenRouter | Chat model for the assistant, RAGFlow chat, and LLM recall | [openrouter/](openrouter/README.md) |
+| Resend | Mail: team invites, password-reset and magic sign-in links (`MAIL_BACKEND=resend`) | [resend/](resend/README.md) |
 
 Rules shared by every runbook:
 

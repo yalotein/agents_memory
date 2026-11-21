@@ -169,23 +169,21 @@ pip install -e .[dev]
 ./scripts/gen_secrets.sh        # creates git-ignored secrets.env — edit it
                                 # (SUPABASE_URL / SUPABASE_ANON_KEY / DSN; see SECRETS.md)
 
-# Schema + role provisioning, ONCE per environment (idempotent; prerequisites and
-# password generation in the script header). Creates the agents_memory schema with
-# the am_migrate (DDL) / am_app (runtime DML) roles. Skip only if your database
-# was already provisioned with this posture (e.g. the live Pigsty foundation).
-psql "$SUPERUSER_DSN" -v ON_ERROR_STOP=1 \
-     -v am_migrate_pw="$(openssl rand -hex 24)" \
-     -v am_app_pw="$(openssl rand -hex 24)" \
-     -f scripts/provision_schema.sql
+# Database + role + schema provisioning on any Postgres 13+ (idempotent). The owner
+# DSN needs CREATEDB and CREATEROLE (a superuser, Pigsty's dbuser_dba, Supabase's
+# postgres). Creates the agents_memory database and schema with the am_migrate (DDL)
+# and am_app (runtime DML) roles; existing role passwords change only with --reset-passwords.
+AM_PG_OWNER_DSN=<owner dsn> AM_APP_PASSWORD=<app password> \
+    AM_MIGRATE_PASSWORD=<migrate password> python scripts/provision_postgres.py
 
 python -m extensions.memory.migrate   # apply the migrations (tables) as am_migrate
 set -a; . secrets.env; set +a   # export AGENTS_MEMORY_DSN
 am keys mint --local --identity you   # mints your sk_am_ key (plaintext shown once)
 ```
 
-Provisioning is `scripts/provision_schema.sql` (operator path; the CI twin is
-`scripts/ci/provision_test_db.sql`). `migrate` only creates **tables** — the roles,
-schema, and default privileges come from the provisioning step.
+Provisioning is `scripts/provision_postgres.py` (`python -m extensions.memory.provision`;
+the gates and compose run the same module). `migrate` only creates **tables** — the
+database, roles, schema, and default privileges come from the provisioning step.
 
 Nothing seeds a key for you — `am keys mint --local --identity <name>` is the
 bootstrap: it mints a key directly over `AGENTS_MEMORY_DSN` (Postgres-native; no

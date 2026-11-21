@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 import extensions.custom_services.langchain_agent.app as app_module
-from extensions.memory import db, keymint, teams
+from extensions.memory import accounts, db, keymint, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.repo import MemoryRepo
 
@@ -70,6 +70,7 @@ def seeded():
     with engine.begin() as conn:
         team = teams.create_team(conn, display_name="live-principal", created_by=OWNER)["tenant"]
         for sub in (ALICE, BOB):
+            accounts.ensure_pending(conn, sub)  # members need an account (0014)
             teams.add_member(conn, team=team, user_id=sub, created_by=OWNER)
         alice_team, _ = keymint.mint_key(conn, sub=ALICE, tenant=team, user=ALICE, tenant_origin="team")
         alice_personal, _ = keymint.mint_key(conn, sub=ALICE, tenant=ALICE, user=ALICE)

@@ -145,7 +145,7 @@ def _guard(resolver: KeyResolverProtocol, work: Callable[[Identity], dict[str, A
   - `build_server(*, repo=None, index=None, name="agents_memory", keyring=None) -> FastMCP` keeps its signature. It builds `ToolDeps(repo, index, KeyResolver(repo), keyring)`, looking up `KeyResolver` as a `server` module global so the `test_server_index_stats.py:56` monkeypatch still applies. It then calls `register` for investigations, memory, documents, annotations and workspaces, in that order.
   - Later tasks rely on the importable names `extensions.memory.server.{KeyResolver, KeyResolverProtocol, TOOL_ORDER, build_server, _guard, _ns_scope, API_KEY_ENV, main}`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_server_index_stats.py
 import inspect
@@ -169,21 +169,21 @@ def test_server_modules_stay_under_500_lines_and_order_is_unchanged():
     names = [t.name for t in asyncio.run(build_server(repo=object()).list_tools())]
     assert names == list(TOOL_ORDER) and len(names) == 29
 ```
-- [ ] **Step 2: Run it to verify it fails.** Run `$PY -m pytest -p no:cacheprovider -q extensions/memory/test_server_index_stats.py extensions/memory/test_server.py -k "protocol or membership_check or under_500"`. Expected:
+- [x] **Step 2: Run it to verify it fails.** Run `$PY -m pytest -p no:cacheprovider -q extensions/memory/test_server_index_stats.py extensions/memory/test_server.py -k "protocol or membership_check or under_500"`. Expected:
   - collection error `ImportError: cannot import name 'KeyResolverProtocol'`
   - after that import is added, `AssertionError: server.py` (1757 lines)
-- [ ] **Step 3: Implement.** Make the pure moves listed under Files.
+- [x] **Step 3: Implement.** Make the pure moves listed under Files.
   - Each tool closure reads `deps.repo`, `deps.index`, `deps.resolver` and `deps.keyring` instead of the enclosing locals. The decorator arguments, docstrings and bodies are otherwise byte-identical.
   - `_guard` is typed on `KeyResolverProtocol`.
   - `KeyResolver._assert_membership(self, identity)` becomes `with self._repo._connect() as conn: teams.assert_membership(conn, team=identity.tenant, user_id=identity.user)`.
   - In `app_routes_keys` the mint catches `MemoryError` with `exc.code is MemoryErrorCode.NOT_FOUND` and raises the same `HTTPException(404, _TEAM_NOT_FOUND_DETAIL)` it raised before, so the body is byte-identical. Any other `MemoryError` re-raises. The 0005 trigger backstop branch is unchanged.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   - `env $DBENV $PY -m pytest -q -p no:cacheprovider extensions/memory extensions/auth extensions/custom_services/langchain_agent tests/test_a2a_boundary.py extensions/memory/test_envelope.py -m "not e2e"`. Expected: `0 failed`. All 29 rows of the removed-member gate in `test_server_membership_gate.py` pass, as do `test_provision_key_team_non_member_gets_same_404_as_unknown_team` and `test_provision_key.py`'s unknown-team 404.
   - The tools-list dump diffed against `/tmp/p2/tools-before.json` is empty.
   - The collected-id diff shows only the 5 new node ids (3 protocol parameters, the membership check and the size test).
   - `.venv/bin/ruff check extensions/memory extensions/custom_services` prints `All checks passed!`.
-- [ ] **Step 5: Live check.** Run phase exit check item 6 (`smoke_live_stdio.py` against the QA DB). Expected: exit 0, 29 tools in `EXPECTED_TOOL_ORDER`, and the SESSION 2 recall returns the SESSION 1 memory. Then call `curl -s -X POST http://127.0.0.1:8009/provision-key -H "Authorization: Bearer <personal-key>" -H 'content-type: application/json' -d '{"team":"team_00000000000000000000000000000000"}'`. Expected: 404 with the same body as before the split.
-- [ ] **Step 6: Commit.** `git add extensions/memory/server.py extensions/memory/server_auth.py extensions/memory/server_tools_*.py extensions/memory/teams.py extensions/custom_services/langchain_agent/app_routes_keys.py extensions/memory/test_server.py extensions/memory/test_server_index_stats.py docs/issues/2026-10-03-modularity-target-structures.md && git commit -m "refactor(memory): split MCP server into auth core and per-family registrars; one membership check"`
+- [x] **Step 5: Live check.** Run phase exit check item 6 (`smoke_live_stdio.py` against the QA DB). Expected: exit 0, 29 tools in `EXPECTED_TOOL_ORDER`, and the SESSION 2 recall returns the SESSION 1 memory. Then call `curl -s -X POST http://127.0.0.1:8009/provision-key -H "Authorization: Bearer <personal-key>" -H 'content-type: application/json' -d '{"team":"team_00000000000000000000000000000000"}'`. Expected: 404 with the same body as before the split.
+- [x] **Step 6: Commit.** `git add extensions/memory/server.py extensions/memory/server_auth.py extensions/memory/server_tools_*.py extensions/memory/teams.py extensions/custom_services/langchain_agent/app_routes_keys.py extensions/memory/test_server.py extensions/memory/test_server_index_stats.py docs/issues/2026-10-03-modularity-target-structures.md && git commit -m "refactor(memory): split MCP server into auth core and per-family registrars; one membership check"`
 
 ### Task P2-2: Split repo.py into mixins behind MemoryRepo
 
@@ -220,7 +220,7 @@ def test_server_modules_stay_under_500_lines_and_order_is_unchanged():
   - The `_index_*` module state now lives in `repo_index`, and tests patch it there. `_IndexProjection` is defined in that same module, so it reads those globals directly.
   - `_Base.from_url(url, *, connect_timeout=5, index=None) -> MemoryRepo` builds its engine with `db.create_engine(url, connect_timeout=connect_timeout, pool_pre_ping=True)`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_repo_scope.py (no DB)
 import inspect
@@ -239,17 +239,17 @@ def test_repo_engine_comes_from_db_create_engine():
     src = inspect.getsource(MemoryRepo.from_url)
     assert "db.create_engine(" in src and "sa.create_engine(" not in src
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q extensions/memory/test_repo_scope.py -k "facade or db_create_engine"` → `AssertionError: repo.py` (2014 lines) and `assert 'db.create_engine(' in src`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q extensions/memory/test_repo_scope.py -k "facade or db_create_engine"` → `AssertionError: repo.py` (2014 lines) and `assert 'db.create_engine(' in src`.
+- [x] **Step 3: Implement.**
   - Do the pure moves listed under Files. Mixins import `SCHEMA`, `Scope` and the `VERB_*` constants from `repo_models`. Type-only imports (`RagflowIndex`) stay under `TYPE_CHECKING`.
   - The one code edit is in `from_url`: it calls `db.create_engine(url, connect_timeout=connect_timeout, pool_pre_ping=True)`. `db.create_engine` already sets `future=True` and the `search_path`/`connect_timeout` connect arguments, so the engine is equivalent.
   - Before committing, run `grep -rn "setattr(repo_module\|repo_module\._[A-Z_a-z]" extensions tests scripts`. Every `setattr` hit must target `repo_index`.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   - `env $DBENV $PY -m pytest -q -p no:cacheprovider extensions/memory extensions/custom_services/langchain_agent tests/test_principal.py tests/test_ragflow_mcp.py -m "not e2e"` → `0 failed`, and no `extensions/memory` DB file is skipped.
   - `bash scripts/ci/run_memory_gates.sh` → `0 failed`.
   - The collected-id diff shows only the 2 new tests.
-- [ ] **Step 5: Live check.** Run phase exit check item 6 (`smoke_live_stdio.py`). Expected: exit 0. SESSION 2 recall returns the SESSION 1 memory, which proves the `from_env` → `db.create_engine` path against the real store.
-- [ ] **Step 6: Commit.** `git add extensions/memory/repo.py extensions/memory/repo_*.py extensions/memory/test_repo_index.py extensions/memory/test_repo_scope.py docs/issues/2026-10-03-modularity-target-structures.md && git commit -m "refactor(memory): split MemoryRepo into mixins; repo engine via db.create_engine"`
+- [x] **Step 5: Live check.** Run phase exit check item 6 (`smoke_live_stdio.py`). Expected: exit 0. SESSION 2 recall returns the SESSION 1 memory, which proves the `from_env` → `db.create_engine` path against the real store.
+- [x] **Step 6: Commit.** `git add extensions/memory/repo.py extensions/memory/repo_*.py extensions/memory/test_repo_index.py extensions/memory/test_repo_scope.py docs/issues/2026-10-03-modularity-target-structures.md && git commit -m "refactor(memory): split MemoryRepo into mixins; repo engine via db.create_engine"`
 
 ### Task P2-3: Move cli.py into the extensions/memory/cli/ package (pure move)
 
@@ -301,7 +301,7 @@ def test_repo_engine_comes_from_db_create_engine():
   - `cli.auth._presented_key(args) -> str | None`, which P4-9 replaces. `cli.printers._emit_error(envelope: dict) -> int`, which P4-2 and P4-8 replace.
   - Rule: code outside `remote.py` calls remote helpers through the module attribute, for example `remote._http_post(...)` and `remote._load_credentials()`, so a patch on `remote` reaches every caller.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # extensions/memory/test_cli.py (no DB)
 def test_cli_is_a_package_of_bounded_modules():
@@ -317,8 +317,8 @@ def test_module_main_prints_help():
     r = subprocess.run([sys.executable, "-m", "extensions.memory.cli", "--help"], capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.startswith("usage: am")
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q extensions/memory/test_cli.py -k "package_of_bounded or module_main"`. Expected: `AssertionError: assert 'cli.py' == '__init__.py'`, and `-m extensions.memory.cli` exits 0 today, so only the first test fails. Keep the second as the regression guard.
-- [ ] **Step 3: Implement.** Make the moves listed under Files, then fold `_local_store` onto `_local_engine`. Retarget the test patches:
+- [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q extensions/memory/test_cli.py -k "package_of_bounded or module_main"`. Expected: `AssertionError: assert 'cli.py' == '__init__.py'`, and `-m extensions.memory.cli` exits 0 today, so only the first test fails. Keep the second as the regression guard.
+- [x] **Step 3: Implement.** Make the moves listed under Files, then fold `_local_store` onto `_local_engine`. Retarget the test patches:
 
 | Old patch | New target |
 |---|---|
@@ -332,12 +332,12 @@ def test_module_main_prints_help():
 | `setattr(cli, "getpass", ...)` (test_cli_login :48, :347) | `cli.auth` |
 | `patch.object(cli.httpx, ...)` | `patch.object(httpx, ...)` (same module object) |
 
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   - `env $DBENV $PY -m pytest -q -p no:cacheprovider extensions/memory/test_cli.py extensions/memory/test_cli_login.py extensions/memory/test_prompt_templates_cli.py extensions/memory/test_envelope.py tests/test_cli_auth_e2e.py tests/test_feature_inventory.py extensions/custom_services/langchain_agent/test_prompt_templates_api.py` → `0 failed`.
   - `pip install -e . -q && diff <(.venv/bin/am --help) /tmp/p2/am-help-before.txt` → empty.
   - The cli-help dump diffed against `/tmp/p2/cli-help-before.txt` → empty.
   - The collected-id diff shows only the 2 new tests.
-- [ ] **Step 5: Live check.** Against the QA DB, with `AGENTS_MEMORY_DSN=<qa app dsn>`:
+- [x] **Step 5: Live check.** Against the QA DB, with `AGENTS_MEMORY_DSN=<qa app dsn>`:
 ```bash
 export AGENTS_MEMORY_API_KEY="$(.venv/bin/am keys mint --local --identity qa-p2-cli --json | jq -r .api_key)"
 .venv/bin/am remember "p2 cli live check" --json        # → JSON with a memory_id
@@ -346,7 +346,7 @@ export AGENTS_MEMORY_API_KEY="$(.venv/bin/am keys mint --local --identity qa-p2-
 AGENTS_MEMORY_DSN= .venv/bin/am keys list --local --identity qa-p2-cli; echo $?
 # → stderr {"error":{"code":"MEMORY_STORE_UNAVAILABLE",...}}, exit 4
 ```
-- [ ] **Step 6: Commit.** `git add -A extensions/memory/cli extensions/memory/cli.py extensions/memory/test_cli.py extensions/memory/test_cli_login.py extensions/memory/test_prompt_templates_cli.py scripts/ci/feature_inventory.py scripts/chat_with_agent.py tests/test_chat_session_store.py docs/issues/2026-10-03-modularity-target-structures.md && git commit -m "refactor(cli): move am into the extensions/memory/cli package; one local engine builder"`
+- [x] **Step 6: Commit.** `git add -A extensions/memory/cli extensions/memory/cli.py extensions/memory/test_cli.py extensions/memory/test_cli_login.py extensions/memory/test_prompt_templates_cli.py scripts/ci/feature_inventory.py scripts/chat_with_agent.py tests/test_chat_session_store.py docs/issues/2026-10-03-modularity-target-structures.md && git commit -m "refactor(cli): move am into the extensions/memory/cli package; one local engine builder"`
 
 ### Task P2-4: Delete dead decorator/demo code; split rate_limit.py and tracing.py
 
@@ -377,7 +377,7 @@ AGENTS_MEMORY_DSN= .venv/bin/am keys list --local --identity qa-p2-cli; echo $?
 - Consumes: none from earlier tasks. P1-5 has already removed `unified_cache` and its tests.
 - Produces: unchanged importable names `rate_limit.{add_rate_limiting, RateLimitMiddleware, MiddlewareConfig, RateLimitExceeded, CircuitBreaker, CircuitBreakerConfig, TokenBucket, RateLimiter, _STATE_HISTORY_MAX}` and `tracing.{add_tracing, Tracer, get_tracer, TracingMiddleware, Span, SpanKind, TraceContext}`. P4-2 then edits a `rate_limit.py` that is under 500 lines.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 ```python
 # tests/test_rate_limit.py
 tracing = importlib.import_module("extensions.custom_services.langchain_agent.tracing")
@@ -391,24 +391,24 @@ def test_hardening_modules_bounded_and_dead_code_gone():
     assert rl.CircuitBreaker.__module__.endswith(".circuit_breaker")
     assert tracing.Span.__module__.endswith(".tracing_models")
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_rate_limit.py -k dead_code_gone` → `FileNotFoundError: .../rate_limit_buckets.py`.
-- [ ] **Step 3: Implement.** Before deleting each symbol, run `grep -rn "<symbol>" extensions scripts tests` (for `traced`, `async_span`, `span(`, `circuit_breaker(`, `rate_limit(`). The only hits allowed are `tests/test_tracing_leak.py` and the docstring examples inside the two files. Then do the deletions and pure moves listed under Files.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_rate_limit.py -k dead_code_gone` → `FileNotFoundError: .../rate_limit_buckets.py`.
+- [x] **Step 3: Implement.** Before deleting each symbol, run `grep -rn "<symbol>" extensions scripts tests` (for `traced`, `async_span`, `span(`, `circuit_breaker(`, `rate_limit(`). The only hits allowed are `tests/test_tracing_leak.py` and the docstring examples inside the two files. Then do the deletions and pure moves listed under Files.
+- [x] **Step 4: Run to verify it passes.**
   - `$PY -m pytest -q -p no:cacheprovider tests/test_rate_limit.py tests/test_tracing_leak.py tests/test_error_envelope.py extensions/custom_services/langchain_agent -m "not e2e"` → `0 failed`.
   - `.venv/bin/ruff check extensions/custom_services tests` → `All checks passed!`.
   - The collected-id diff shows `<` for the 3 removed `@traced` tests and `>` for the new test only.
-- [ ] **Step 5: Live check.** Restart the platform on :8009 from the worktree.
+- [x] **Step 5: Live check.** Restart the platform on :8009 from the worktree.
   - `curl -s -D- -o /dev/null http://127.0.0.1:8009/health | grep -i '^x-trace-id'` → the header is present.
   - `for i in $(seq 1 150); do curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8009/health; done | sort | uniq -c` → 200s, then 429s once the per-minute limit is passed.
   - `curl -s -D- -o /dev/null http://127.0.0.1:8009/health | grep -i '^retry-after'` (still inside the minute) → `Retry-After: 60`.
-- [ ] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/{rate_limit,rate_limit_buckets,circuit_breaker,tracing,tracing_models}.py tests/test_rate_limit.py tests/test_tracing_leak.py docs/architecture/agent-services.md docs/architecture/orchestrator.md && git commit -m "refactor(hardening): delete unused decorators and demos; split rate_limit and tracing under 500 lines"`
+- [x] **Step 6: Commit.** `git add extensions/custom_services/langchain_agent/{rate_limit,rate_limit_buckets,circuit_breaker,tracing,tracing_models}.py tests/test_rate_limit.py tests/test_tracing_leak.py docs/architecture/agent-services.md docs/architecture/orchestrator.md && git commit -m "refactor(hardening): delete unused decorators and demos; split rate_limit and tracing under 500 lines"`
 
 ## Phase exit
 
-- [ ] All six exit-check items above produce their expected output, run on the commit after the last P2 task.
-- [ ] `docs/issues/2026-10-03-modularity-target-structures.md` marks the server, repo, cli, rate_limit and tracing rows done, with their new file lists and line counts. The ragflow_index and retention rows stay open for P3-1 and P3-7, and the folder rows stay open for P7-1.
-- [ ] Changelog: create `docs/changelogs/YYYY-MM-DD-phase-2-structure-splits.md`, dated the day the exit check passes. It records the five splits, the single membership check, the `db.create_engine` repo engine, the deleted decorator and demo code, and states "no behavior change; identical tools/list and am --help". Add its row to `docs/changelogs/README.md`. Commit with `docs(changelog): phase 2 structure splits`.
-- [ ] `docs/plans/2026-11-19-release-rescue/` tracker: P2-1..P2-4 checked, with commit SHAs.
+- [x] All six exit-check items above produce their expected output, run on the commit after the last P2 task.
+- [x] `docs/issues/2026-10-03-modularity-target-structures.md` marks the server, repo, cli, rate_limit and tracing rows done, with their new file lists and line counts. The ragflow_index and retention rows stay open for P3-1 and P3-7, and the folder rows stay open for P7-1.
+- [x] Changelog: create `docs/changelogs/YYYY-MM-DD-phase-2-structure-splits.md`, dated the day the exit check passes. It records the five splits, the single membership check, the `db.create_engine` repo engine, the deleted decorator and demo code, and states "no behavior change; identical tools/list and am --help". Add its row to `docs/changelogs/README.md`. Commit with `docs(changelog): phase 2 structure splits`.
+- [x] `docs/plans/2026-11-19-release-rescue/` tracker: P2-1..P2-4 checked, with commit SHAs.
 
 ## Deviations from skeleton
 

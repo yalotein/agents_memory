@@ -15,3 +15,11 @@ Ordered SQL migrations applied by the memory CLI.
 | [0009_prompt_templates.sql](0009_prompt_templates.sql) | Tenant-scoped reusable prompt templates |
 | [0010_document_annotations.sql](0010_document_annotations.sql) | Personal/team-visible document highlights and annotations |
 | [0011_revoke_removed_member_keys.sql](0011_revoke_removed_member_keys.sql) | Revoke active team keys whose member was already removed (data-only backfill) |
+| [0012_scope_datasets.sql](0012_scope_datasets.sql) | Workspace-to-RAGFlow dataset binding by id; annotation document index |
+| [0013_membership_lifecycle.sql](0013_membership_lifecycle.sql) | Key revoke reason, invite expiry, document retention window, team archive columns |
+| [0014_native_accounts.sql](0014_native_accounts.sql) | Native accounts, one-time auth tokens, session tokens and the mail rate-limit log; pending accounts backfilled from memberships and api_keys |
+| [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
+
+Every migration from 0011 on has a hand-run `rollback/<name>.down.sql`. Run it with the owner
+DSN; it is never applied automatically, and `migrate.py` never discovers it (only top-level
+`*.sql` files are migrations).
