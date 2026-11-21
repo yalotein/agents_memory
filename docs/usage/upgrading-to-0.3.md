@@ -1,4 +1,4 @@
-# Upgrading to 0.3.0
+# Upgrading to 0.3.0 and 0.3.1
 
 For operators moving a deployment from 0.2.x to 0.3.0. Phases 9 to 13 of the release rescue ship
 together as this one release (owner decision 23), so there is no 0.2.3 or 0.3.0 release
@@ -26,6 +26,27 @@ candidate to pass through: every section below applies to one upgrade. What ship
 
 Clients move off the 0.2 names ([Removed aliases](#removed-aliases-phase-13)) before step 2:
 from 0.3.0 the old names fail instead of warning.
+
+## From 0.3.0 to 0.3.1
+
+0.3.1 has no new migration. On a Compose deployment:
+
+1. `python scripts/platform_deploy.py init` appends `AM_MAINT_PASSWORD` to `secrets.env`; the
+   next `up` provisions the `am_maint` role, and the `retention` and `ragflow-tenants` services
+   connect as it ([maintenance role](operations.md#row-level-security)). Bare metal: run
+   `python -m extensions.memory.provision` with `AM_MAINT_PASSWORD` set, then set
+   `AGENTS_MEMORY_MAINT_DSN`; without it the jobs keep using the owner DSN.
+2. `python scripts/platform_deploy.py up`. The `platform` and `ragflow-tenants` services now pass
+   the chat model variables, so with `AM_AGENT_API_KEY` and `OPENROUTER_CHAT_MODEL` set, one
+   `ragflow_tenants_cli reconcile` gives existing tenants a chat model
+   ([chat default](platform-deployment.md)).
+
+Behavior changes: `am --profile local --as <actor> teams retention run` connects over the
+maintenance DSN (else the owner DSN), so it works for an operator who is not a member;
+`--as` is only the recorded actor. A transient model-profile failure is retried once before a
+tenant parks in `failed`. `ragflow_migrate` copies every document that lacks the projection
+marker (`meta_fields.event_id` equal to the `<uuid>.txt` name), so a user file with such a name
+is no longer skipped and then purged. Record: [release 0.3.1](../changelogs/2026-11-21-release-0.3.1.md).
 
 ## Viewer annotations (Phase 9)
 

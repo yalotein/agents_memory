@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PASSWORDS = ("AM_POSTGRES_PASSWORD", "AM_APP_PASSWORD", "AM_MIGRATE_PASSWORD")
+PASSWORDS = ("AM_POSTGRES_PASSWORD", "AM_APP_PASSWORD", "AM_MIGRATE_PASSWORD", "AM_MAINT_PASSWORD")
 PROJECT_NAME_ENV = "AM_COMPOSE_PROJECT_NAME"
 DEFAULT_PROJECT_NAME = "agents-memory-platform"
 MIN_COMPOSE: tuple[int, int, int] = (2, 20, 0)

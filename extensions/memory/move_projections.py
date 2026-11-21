@@ -138,11 +138,11 @@ def move_projections(bind: sa.Engine | sa.Connection, index: Any, *, apply: bool
 
 
 def _engine() -> sa.Engine:
-    """The owner (am_migrate) engine: the move walks every scope, which RLS hides from am_app."""
+    """The maintenance (am_maint) engine: the move walks every scope, which RLS hides from am_app."""
     from . import db
-    from ._dsn import MIGRATE_DSN_ENV, resolve_dsn
+    from ._dsn import maint_dsn
 
-    return db.create_engine(resolve_dsn(MIGRATE_DSN_ENV))
+    return db.create_engine(maint_dsn())
 
 
 def main(argv: list[str] | None = None) -> int:

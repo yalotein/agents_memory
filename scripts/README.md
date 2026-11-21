@@ -10,7 +10,7 @@ Start, stop, secret, and client helpers for this app — grouped by who uses the
 | Path | What it is |
 | --- | --- |
 | [platform_deploy.py](platform_deploy.py) | Secret-preserving init/check/up/status/down for the isolated platform/DB foundation. Full RAGFlow acceptance is separate; see [deployment guide](../docs/usage/platform-deployment.md). |
-| [start_all.sh](start_all.sh) | Starts the LangChain agent (memory slice) on port 8009: precondition checks for the optional RAGFlow backend/MCP services, conda env activation, background launch with pidfile, and health verification before reporting success. |
+| [start_all.sh](start_all.sh) | Starts the LangChain agent (memory slice) on port 8009: a precondition check for the optional RAGFlow backend, conda env activation, background launch with pidfile, and health verification before reporting success. |
 | [stop_all.sh](stop_all.sh) | Stops only what `start_all.sh` started (pidfile first, exact command-line match as fallback). With `--with-ragflow` it also tears down the RAGFlow compose stack. |
 | [render_ragflow_conf.py](render_ragflow_conf.py) | Renders `ragflow/conf/local.service_conf.yaml` from environment secrets. Emits complete top-level sections (RAGFlow's config merge is shallow, not deep) and never prints secret values. Sourced indirectly by `secrets.sh`. |
 

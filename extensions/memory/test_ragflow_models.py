@@ -101,16 +101,35 @@ def test_not_configured():
     assert e.value.code == "MODEL_UNAVAILABLE" and e.value.detail.details["reason"] == "not_configured"
 
 
-@pytest.mark.parametrize(("path", "response", "reason"), [
-    ("/providers/Tongyi-Qianwen/instances", FakeResponse({"code": 101, "message": "bad key"}), "provider_rejected"),
-    ("/providers/Tongyi-Qianwen/instances", FakeResponse({}, 502), "ragflow_unavailable"),
+TIMEOUT = FakeResponse({"code": 101, "message": "\nTimeout accessing embedding model(qwen3.7-text-embedding)."})
+EXISTS = FakeResponse({"code": 102, "message": "Provider Tongyi-Qianwen already exists"})
+
+
+@pytest.mark.parametrize(("response", "reason", "posts"), [
+    (FakeResponse({"code": 101, "message": "Fail to access embedding model.InvalidApiKey"}), "provider_rejected", 1),
+    (FakeResponse({}, 502), "ragflow_unavailable", 2),
+    (TIMEOUT, "provider_unavailable", 2),
 ])
-def test_provider_rejected_and_unavailable(path, response, reason):
-    fake = FakeHttpClient().script("PUT", "/providers", [FakeResponse(OK)]).script("POST", path, [response])
+def test_provider_failure_retries_only_transient(response, reason, posts):
+    fake = (FakeHttpClient().script("PUT", "/providers", [FakeResponse(OK), EXISTS])
+            .script("GET", "/providers/Tongyi-Qianwen/instances", [FakeResponse({"code": 0, "data": []})])
+            .script("POST", "/providers/Tongyi-Qianwen/instances", [response, response]))
     with pytest.raises(MemoryError) as e:
         apply_model_profile(fake, PROFILE)
     assert e.value.code == "MODEL_UNAVAILABLE" and e.value.detail.details == {"reason": reason}
     assert "sk-embed" not in str(e.value)
+    assert sum(m == "POST" for m, _, _ in fake.calls) == posts  # a key rejection is never retried
+
+
+def test_provider_timeout_once_then_applied():
+    fake = (FakeHttpClient().script("PUT", "/providers", [FakeResponse(OK), EXISTS])
+            .script("GET", "/providers/Tongyi-Qianwen/instances", [FakeResponse({"code": 0, "data": []})])
+            .script("POST", "/providers/Tongyi-Qianwen/instances", [TIMEOUT, FakeResponse(OK)])
+            .script("PATCH", "/models/default", [FakeResponse(OK)]))
+    assert apply_model_profile(fake, ModelProfile(embedding=EMBED, chat=None)) == profile_sha(
+        ModelProfile(embedding=EMBED, chat=None))
+    assert [(m, p) for m, p, _ in fake.calls][-2:] == [
+        ("POST", "/providers/Tongyi-Qianwen/instances"), ("PATCH", "/models/default")]
 
 
 def test_default_rejected():

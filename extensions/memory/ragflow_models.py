@@ -22,6 +22,10 @@ from .errors import MemoryError, MemoryErrorCode
 log = logging.getLogger(__name__)
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1"
+# RAGFlow's provider check (verify_api_key) puts a timeout or dropped connection in the message;
+# a key rejection carries none of these.
+_TRANSIENT = ("timeout", "timed out", "connection", "ssl", "aborted")
+_RETRYABLE = ("ragflow_unavailable", "provider_unavailable")
 
 
 @dataclass(frozen=True)
@@ -78,9 +82,10 @@ def _call(client: httpx.Client, method: str, path: str, *, tolerate: str = "", *
         body = None
     if not isinstance(body, dict):
         raise _fail("ragflow_unavailable") from None
-    if body.get("code") == 0 or (tolerate and tolerate in str(body.get("message") or "")):
+    message = str(body.get("message") or "")
+    if body.get("code") == 0 or (tolerate and tolerate in message):
         return body
-    raise _fail("provider_rejected")
+    raise _fail("provider_unavailable" if any(m in message.lower() for m in _TRANSIENT) else "provider_rejected")
 
 
 def _apply(client: httpx.Client, entry: dict[str, str], model_type: str) -> None:
@@ -101,11 +106,21 @@ def _apply(client: httpx.Client, entry: dict[str, str], model_type: str) -> None
         "model_type": model_type})
 
 
+def _apply_once_more(client: httpx.Client, entry: dict[str, str], model_type: str) -> None:
+    """``_apply``, repeated once on a transient failure; never on a key rejection."""
+    try:
+        _apply(client, entry, model_type)
+    except MemoryError as exc:
+        if exc.detail.details.get("reason") not in _RETRYABLE:
+            raise
+        _apply(client, entry, model_type)  # safe to repeat: an existing instance is updated in place
+
+
 def apply_model_profile(client: httpx.Client, profile: ModelProfile | None) -> str:
     """Apply the embedding (and chat) default with the tenant's own token client; returns the sha."""
     if profile is None:
         raise _fail("not_configured")
-    _apply(client, profile.embedding, "embedding")
+    _apply_once_more(client, profile.embedding, "embedding")
     if profile.chat:
-        _apply(client, profile.chat, "chat")
+        _apply_once_more(client, profile.chat, "chat")
     return profile_sha(profile)

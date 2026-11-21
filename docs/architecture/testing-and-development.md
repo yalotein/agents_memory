@@ -60,18 +60,20 @@ There is no hosted CI (owner decision 4 of the
 | `memory-gates` | `scripts/ci/run_memory_gates.sh` (provision, migrate, `pytest extensions/memory extensions/auth`) |
 | `platform-db` | `pytest -m "not e2e and not ragflow" tests extensions/platform extensions/testing` |
 | `e2e` | `pytest -m e2e` |
+| `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=extensions --cov-append`) |
 | `js` | `node --input-type=module --check` on every `extensions/memory/web/*.js` |
 | `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f docker-compose.test.yml build` |
 
-The three DB steps run with `AGENTS_MEMORY_REQUIRE_DB=1`. Every step runs even after an earlier
+The three DB steps run with `AGENTS_MEMORY_REQUIRE_DB=1`; `coverage` counts as a DB step for `--no-db`. Every step runs even after an earlier
 one fails; each writes `<step>.log` under `$TMPDIR/gate_local.<short sha>/`.
 
 Options and environment:
 
-- `--fast` skips `image`; `--no-db` skips the three DB steps; `--only STEP` runs one step. Any
+- `--fast` skips `image`; `--no-db` skips the three DB steps and `coverage`; `--only STEP` runs one step. Any
   other argument prints usage.
 - `COV_FLOOR` (default 56, re-baselined at the P13 exit from a measured 58.18%: the 0.3.0 tenant,
-  dataset and RLS code is tested against the real QA database, which the `unit` step leaves out), `PY` (default `.venv/bin/python`),
+  dataset and RLS code is tested against the real QA database, which the `unit` step leaves out), `COV_COMBINED_FLOOR` (default 87: the unit and DB
+  steps together measured 89.98% on 2026-11-21, minus 2), `PY` (default `.venv/bin/python`),
   `C` (the Apple Container CLI, default `~/.codex/apple-container/Payload/bin/container`),
   `GATE_PG_PORT` (default 55433).
 - Database: with `AGENTS_MEMORY_TEST_QA_DSN` exported, the DB steps use the caller's QA

@@ -6,7 +6,7 @@ the memory and provenance actually persist and recall correctly.
 
 This is the wedge acceptance flow from the
 [memory-first design](plans/2026-06-22-memory-first-flip-design.md#success-criteria). Builder-level
-setup detail lives in the [README quickstart](../README.md#b-memory--provenance-wedge--fully-runnable-); this
+setup detail lives in the [agent memory setup guide](usage/agent-memory-only.md); this
 doc is the **analyst's** path and the **expected checks**.
 
 > **No secrets here.** Real values live only in the git-ignored `secrets.env`

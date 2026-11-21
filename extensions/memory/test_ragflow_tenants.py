@@ -19,6 +19,7 @@ from extensions.memory import ragflow_tenants_cli
 from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
 from extensions.memory._repo_test_support import requires_db
+from extensions.memory._retention_test_support import _seed_team, _team_id
 from extensions.memory.ragflow_admin import RagflowAdmin
 from extensions.memory.ragflow_migrate import legacy_scopes
 from extensions.memory.ragflow_models import ModelProfile, profile_sha
@@ -27,6 +28,7 @@ from extensions.memory.ragflow_tenants import (
     scope_lock,
     status_counts,
     tenant_email,
+    unavailable,
 )
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.retention_documents import purge_archived_team
@@ -305,3 +307,18 @@ def test_model_profile_failure_parks_failed(tenants):
     tenants._client = lambda token: fake
     row = tenants.request_tenant("u_mp")
     assert (row.status, row.last_error) == ("failed", "MemoryError:provider_rejected")
+
+
+def test_provider_timeout_is_retried_for_a_member_under_rls(rls_conn):
+    """The real tenants module as am_app (seeded as the owner): a provider check that timed out
+    once still activates a new team's tenant on its first document call (no WORKSPACE_PREPARING)."""
+    owner, team = f"u_{uuid.uuid4().hex[:8]}", _team_id()
+    _seed_team(rls_conn, team=team, owner=owner)
+    t = _make(MemoryRepo.bound(rls_conn))
+    fake = _tenant_client(t.log).script("POST", "/providers/Tongyi-Qianwen/instances", [
+        FakeResponse({"code": 101, "message": "\nTimeout accessing embedding model(embed-1)."}), OK])
+    t._client = lambda token: fake
+    row = t.request_tenant(team, user=owner)
+    assert (row.status, row.attempts, row.last_error) == ("active", 0, None)
+    assert sum(m == "POST" for m, _, _ in fake.calls) == 2
+    assert unavailable("MemoryError:provider_unavailable") and not unavailable("MemoryError:provider_rejected")

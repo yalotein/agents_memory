@@ -82,7 +82,7 @@ def unavailable(last_error: str | None) -> bool:
     if not last_error:
         return False
     tail = last_error.rpartition(":")[2]
-    return tail in ("0", "ragflow_unavailable") or (tail.isdigit() and int(tail) >= 500)
+    return tail in ("0", "ragflow_unavailable", "provider_unavailable") or (tail.isdigit() and int(tail) >= 500)
 
 
 def status_counts(store: Any) -> dict[str, int]:

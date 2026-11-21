@@ -5,9 +5,11 @@ Reads a ``postgresql://`` DSN from the environment (preferred) or the repo-root
 ``postgresql+psycopg://`` SQLAlchemy scheme (psycopg 3 — plain ``postgresql://``
 defaults to psycopg2, which is not installed).
 
-Two env vars:
+Three env vars:
   * ``AGENTS_MEMORY_DSN``          — runtime DML role (am_app); used by repo.py
   * ``AGENTS_MEMORY_MIGRATE_DSN``  — DDL role (am_migrate); used by migrate.py
+  * ``AGENTS_MEMORY_MAINT_DSN``    — cross-tenant maintenance role (am_maint: BYPASSRLS, DML,
+    no DDL); used by the maintenance jobs, which fall back to the migration DSN when unset
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from pathlib import Path
 
 APP_DSN_ENV = "AGENTS_MEMORY_DSN"
 MIGRATE_DSN_ENV = "AGENTS_MEMORY_MIGRATE_DSN"
+MAINT_DSN_ENV = "AGENTS_MEMORY_MAINT_DSN"
 
 
 def _repo_root() -> Path:
@@ -63,3 +66,8 @@ def resolve_dsn(env_var: str, *, required: bool = True) -> str | None:
             )
         return None
     return to_sqlalchemy_url(raw)
+
+
+def maint_dsn() -> str:
+    """The maintenance DSN (am_maint), else the migration DSN for deployments without am_maint."""
+    return resolve_dsn(MAINT_DSN_ENV, required=False) or resolve_dsn(MIGRATE_DSN_ENV)

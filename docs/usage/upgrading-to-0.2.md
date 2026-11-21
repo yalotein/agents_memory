@@ -92,7 +92,7 @@ before anything runs.
 5. **Retention dry run per team.** Check the counts before the daily job deletes anything:
 
    ```bash
-   $DC exec platform am --profile local --as ops-retention teams retention run <team-id> --dry-run
+   $DC run --rm retention am --profile local --as ops-retention teams retention run <team-id> --dry-run
    ```
 
    Then schedule `python scripts/platform_deploy.py retention` daily

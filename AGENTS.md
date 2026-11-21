@@ -15,6 +15,8 @@ lives in the modular docs under [`docs/`](docs/index.md).
   file gets split — and when the split is out of scope, record a modularity issue in
   [`docs/issues/`](docs/issues/README.md) with the target structure and a fix prompt instead
   of silently expanding it.
+- **Docs are for people and agents alike:** plain, natural language; the root README is a user onboarding page. See
+  [`docs/practices/writing-docs.md`](docs/practices/writing-docs.md).
 - **Docs prose is English-only** across [`docs/`](docs/index.md); summarize non-English
   sources in English (exact quotes excepted).
 - **Links and indexes:** citations are clickable links to real targets; update the nearest

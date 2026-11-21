@@ -104,6 +104,11 @@ So a single `KEY=VALUE` file is the native source of truth for Compose and Pytho
 - `AGENTS_MEMORY_MIGRATE_DSN` — same database, `am_migrate` role (DDL); used only by
   `python -m extensions.memory.migrate`. Provision the database, roles and schema with
   `python scripts/provision_postgres.py` (owner DSN and both role passwords from env).
+- `AGENTS_MEMORY_MAINT_DSN` — optional, same database, `am_maint` role (`BYPASSRLS`, DML, no
+  DDL); used by the cross-tenant maintenance jobs, which fall back to the migration DSN when it
+  is unset. Provision creates the role when `AM_MAINT_PASSWORD` is set; the platform compose
+  file builds this DSN from `AM_MAINT_PASSWORD` (written by `scripts/platform_deploy.py init`).
+  See [`docs/usage/operations.md`](docs/usage/operations.md#row-level-security).
 
 **Not in `secrets.env` — user sign-in:** accounts, password hashes, `ams_` session tokens and
 `sk_am_` access keys live in the `agents_memory` schema; there is no auth provider to configure.

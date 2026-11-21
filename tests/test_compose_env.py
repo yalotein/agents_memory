@@ -107,8 +107,20 @@ def test_ragflow_tenants_service_and_tenancy_env():
     assert [n for n in TENANT_ENV if n in gateway] == ["AM_RAGFLOW_TOKEN_KEYS"]
 
 
-def test_maintenance_services_use_the_owner_dsn():
-    """Cross-tenant ops jobs run as the table owner, which RLS does not filter (decision 16)."""
+def test_maintenance_services_use_the_maint_dsn():
+    """Cross-tenant ops jobs run as am_maint (BYPASSRLS, no DDL), never as the owner or am_app."""
+    assert _service_env("provision")["AM_MAINT_PASSWORD"].startswith("${AM_MAINT_PASSWORD:?")
     for name in ("retention", "ragflow-tenants"):
         env = _service_env(name)
-        assert env["AGENTS_MEMORY_MIGRATE_DSN"].startswith("postgresql://am_migrate:") and "AGENTS_MEMORY_DSN" not in env
+        assert env["AGENTS_MEMORY_MAINT_DSN"].startswith("postgresql://am_maint:")
+        assert "AGENTS_MEMORY_DSN" not in env and "AGENTS_MEMORY_MIGRATE_DSN" not in env
+
+
+MODEL_ENV = ("DASHSCOPE_API_KEY", "DASHSCOPE_BASE_URL", "DASHSCOPE_EMBED_MODEL", "RAGFLOW_LLM_API_KEY",
+             "RAGFLOW_LLM_BASE_URL", "RAGFLOW_LLM_FACTORY", "OPENROUTER_CHAT_MODEL")
+
+
+def test_platform_and_reconcile_share_the_tenant_model_profile():
+    # model_profile_from_env must yield one profile in both, or reconcile and the platform re-apply in turn.
+    platform, tenants = _service_env("platform"), _service_env("ragflow-tenants")
+    assert [n for n in MODEL_ENV if n not in platform or platform[n] != tenants.get(n)] == []

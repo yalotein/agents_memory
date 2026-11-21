@@ -195,3 +195,39 @@ def test_cli_disable_revokes_keys_under_rls(rls_on, personas, owner_engine, caps
     with owner_engine.connect() as conn:
         assert conn.execute(sa.text("SELECT count(*) FROM agents_memory.api_keys WHERE sub = :u AND status = 'active'"),
                             {"u": b.user_id}).scalar() == 0
+
+
+def test_cli_retention_run_local_as_operator(rls_on, world, owner_engine, capsys, monkeypatch):
+    """The documented operator run (``--as ops``, not a member) covers the team over the owner DSN."""
+    from extensions.memory._retention_test_support import _seed_memory, _seed_policy
+
+    team = world.team(world.account("rls-ret"), name="RLS Retention")
+    with owner_engine.begin() as conn:
+        _seed_policy(conn, team=team, days=30)
+        _seed_memory(conn, tenant=team, user_id="u_rls_ret", age_days=90)
+    monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
+    capsys.readouterr()
+    argv = ["--profile", "local", "--as", "ops", "--json", "teams", "retention", "run", team, "--dry-run"]
+    assert main(argv) == 0, capsys.readouterr().err
+    assert json.loads(capsys.readouterr().out)["memories"] == 1
+
+
+def test_cli_retention_run_in_the_compose_retention_service(rls_on, world, owner_engine, capsys, monkeypatch):
+    """The 0.2 upgrade dry run (``run --rm retention am --profile local ...``): that service carries
+    only ``AGENTS_MEMORY_MAINT_DSN``, so the verb must run over it."""
+    import os
+
+    from extensions.memory._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV
+    from extensions.memory._retention_test_support import _seed_memory, _seed_policy
+
+    team = world.team(world.account("rls-ret-svc"), name="RLS Retention Service")
+    with owner_engine.begin() as conn:
+        _seed_policy(conn, team=team, days=30)
+        _seed_memory(conn, tenant=team, user_id="u_rls_ret_svc", age_days=90)
+    monkeypatch.setenv(MAINT_DSN_ENV, os.environ.get(MAINT_DSN_ENV) or os.environ[MIGRATE_DSN_ENV])
+    for name in (MIGRATE_DSN_ENV, APP_DSN_ENV, "RAGFLOW_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    capsys.readouterr()
+    argv = ["--profile", "local", "--as", "ops-retention", "--json", "teams", "retention", "run", team, "--dry-run"]
+    assert main(argv) == 0, capsys.readouterr().err
+    assert json.loads(capsys.readouterr().out)["memories"] == 1

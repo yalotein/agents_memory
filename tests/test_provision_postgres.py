@@ -55,13 +55,13 @@ def owner_dsn():
 def names(owner_dsn):
     base = f"am_prov_test_{secrets.token_hex(4)}"
     ns = SimpleNamespace(
-        db=base, app=f"{base}_app", mig=f"{base}_mig",
-        app_pw=secrets.token_hex(12), mig_pw=secrets.token_hex(12),
+        db=base, app=f"{base}_app", mig=f"{base}_mig", maint=f"{base}_maint",
+        app_pw=secrets.token_hex(12), mig_pw=secrets.token_hex(12), maint_pw=secrets.token_hex(12),
     )
     yield ns
     with psycopg.connect(owner_dsn, autocommit=True) as c:
         c.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(ns.db)))
-        for role in (ns.app, ns.mig):
+        for role in (ns.app, ns.mig, ns.maint):
             c.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
 
 
@@ -150,3 +150,28 @@ def test_migrations_apply_under_the_provisioned_roles(provisioned, monkeypatch):
     assert "0014_native_accounts.sql" in migrate.apply_migrations(echo=False)
     with provisioned.connect_as("app") as c:
         assert c.execute("select count(*) from agents_memory.accounts").fetchone()[0] == 0
+
+
+@requires_owner_db
+def test_maint_role_bypasses_rls_without_ddl(provisioned, monkeypatch):
+    n = provisioned.n
+    run = provision.provision(provisioned.owner_dsn, database=n.db, app_role=n.app, migrate_role=n.mig,
+                              app_password=n.app_pw, migrate_password=n.mig_pw,
+                              maint_role=n.maint, maint_password=n.maint_pw)
+    assert run["created"]["maint_role"] is True
+    monkeypatch.setenv("AGENTS_MEMORY_MIGRATE_DSN", provisioned.dsn("mig"))
+    migrate.apply_migrations(echo=False)  # tables created after provisioning: default privileges
+    with provisioned.connect_as("mig") as c:
+        for scope in ("u_a", "team_b"):
+            c.execute("insert into agents_memory.ragflow_tenants (scope_id, ragflow_email) values (%s, %s)",
+                      (scope, f"am-{secrets.token_hex(16)}@agents-memory.invalid"))
+        assert c.execute("select relrowsecurity from pg_class"
+                         " where oid = 'agents_memory.ragflow_tenants'::regclass").fetchone()[0]
+    maint_dsn = provisioned._url(n.maint, n.maint_pw).render_as_string(hide_password=False)
+    with psycopg.connect(maint_dsn, autocommit=True) as c:
+        assert c.execute("select count(*) from ragflow_tenants").fetchone()[0] == 2  # every tenant, RLS on
+        assert c.execute("delete from agents_memory.ragflow_tenants where scope_id = 'u_a'").rowcount == 1
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("create table agents_memory.x (i int)")
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("alter table agents_memory.ragflow_tenants add column x int")

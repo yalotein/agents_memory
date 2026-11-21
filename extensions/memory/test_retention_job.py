@@ -7,11 +7,13 @@ RAGFlow is absent (``None``) or a tiny recording fake.
 from __future__ import annotations
 
 import importlib
+import os
 
 import pytest
 import sqlalchemy as sa
 
 from extensions.memory import scope_datasets
+from extensions.memory._dsn import MAINT_DSN_ENV
 from extensions.memory._repo_test_support import as_owner, requires_db, set_rls_tables
 from extensions.memory._retention_test_support import (
     _seed_memory,
@@ -109,7 +111,9 @@ def test_maintenance_engine_is_the_owner(name: str) -> None:
     eng = importlib.import_module(f"extensions.memory.{name}")._engine()
     try:
         with eng.connect() as c:
-            assert c.execute(sa.text("SELECT current_user")).scalar() == "am_migrate"
+            # am_maint when its DSN is configured, else the migration-DSN fallback
+            expected = "am_maint" if os.environ.get(MAINT_DSN_ENV) else "am_migrate"
+            assert c.execute(sa.text("SELECT current_user")).scalar() == expected
     finally:
         eng.dispose()
 

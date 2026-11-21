@@ -24,6 +24,7 @@ services:
       AM_PG_OWNER_DSN: postgresql://am_admin:${AM_POSTGRES_PASSWORD}@postgres:5432/postgres
       AM_APP_PASSWORD: ${AM_APP_PASSWORD:?run python scripts/platform_deploy.py init}
       AM_MIGRATE_PASSWORD: ${AM_MIGRATE_PASSWORD:?run python scripts/platform_deploy.py init}
+      AM_MAINT_PASSWORD: ${AM_MAINT_PASSWORD:?run python scripts/platform_deploy.py init}
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,6 +56,9 @@ services:
       OPENAI_BASE_URL: ${AM_AGENT_BASE_URL:-}
       RAGFLOW_LLM_API_KEY: ${AM_AGENT_API_KEY:-}
       RAGFLOW_LLM_BASE_URL: ${AM_AGENT_BASE_URL:-}
+      # With the key above, also every workspace tenant's chat default (RAGFlow Chats).
+      RAGFLOW_LLM_FACTORY: ${RAGFLOW_LLM_FACTORY:-}
+      OPENROUTER_CHAT_MODEL: ${OPENROUTER_CHAT_MODEL:-}
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
       # Optional A2A Workbench peers. Store the JSON in the private env file;
@@ -132,8 +136,8 @@ services:
     profiles: ["ops"]
     command: ["python", "-m", "extensions.memory.retention_job", "--by", "ops-retention"]
     environment:
-      # Cross-tenant maintenance runs as the table owner, which RLS does not filter (decision 16).
-      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
+      # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
+      AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
     extra_hosts:
@@ -151,8 +155,8 @@ services:
     profiles: ["ops"]
     command: ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
     environment:
-      # Cross-tenant maintenance runs as the table owner, which RLS does not filter (decision 16).
-      AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
+      # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
+      AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
@@ -162,6 +166,11 @@ services:
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-}
       DASHSCOPE_EMBED_MODEL: ${DASHSCOPE_EMBED_MODEL:-}
+      # The platform's model profile, so reconcile does not re-apply a different one.
+      RAGFLOW_LLM_API_KEY: ${AM_AGENT_API_KEY:-}
+      RAGFLOW_LLM_BASE_URL: ${AM_AGENT_BASE_URL:-}
+      RAGFLOW_LLM_FACTORY: ${RAGFLOW_LLM_FACTORY:-}
+      OPENROUTER_CHAT_MODEL: ${OPENROUTER_CHAT_MODEL:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     depends_on:

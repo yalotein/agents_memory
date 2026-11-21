@@ -4,6 +4,10 @@ One idempotent step before ``python -m extensions.memory.migrate``:
 
 * ``<migrate_role>`` (default ``am_migrate``) owns the ``agents_memory`` schema and runs DDL.
 * ``<app_role>`` (default ``am_app``) gets DML only, with ``search_path = agents_memory``.
+* ``<maint_role>`` (default ``am_maint``, only when ``AM_MAINT_PASSWORD`` is set) gets
+  ``BYPASSRLS`` plus DML and EXECUTE in the schema, no ownership and no DDL: the role of the
+  cross-tenant maintenance jobs. ``BYPASSRLS`` needs a superuser owner DSN (Postgres 16+: an
+  owner with ``BYPASSRLS``); without the password the jobs keep the migration DSN.
 * The database is created when absent. Only a database this script created is closed to
   ``PUBLIC``; a shared one (for example a managed provider's ``postgres``) is never locked down.
 
@@ -16,6 +20,7 @@ Usage (secrets only from env)::
 
     AM_PG_OWNER_DSN=postgresql://<owner>:<password>@<host>:5432/postgres \\
     AM_APP_PASSWORD=<app password> AM_MIGRATE_PASSWORD=<migrate password> \\
+    [AM_MAINT_PASSWORD=<maint password>] \\
     python -m extensions.memory.provision [--database agents_memory] [--reset-passwords]
 """
 
@@ -80,13 +85,16 @@ def provision(
     migrate_role: str = "am_migrate",
     app_password: str,
     migrate_password: str,
+    maint_role: str = "am_maint",
+    maint_password: str | None = None,
     reset_passwords: bool = False,
 ) -> dict:
     """Create (or re-assert) roles, database and schema. Every step is idempotent."""
-    _validate(
-        {"database": database, "app_role": app_role, "migrate_role": migrate_role},
-        {"app_password": app_password, "migrate_password": migrate_password},
-    )
+    names = {"database": database, "app_role": app_role, "migrate_role": migrate_role}
+    passwords = {"app_password": app_password, "migrate_password": migrate_password}
+    if maint_password is not None:
+        names["maint_role"], passwords["maint_password"] = maint_role, maint_password
+    _validate(names, passwords)
     owner_dsn = re.sub(r"^(postgres(?:ql)?)\+\w+://", r"\1://", owner_dsn)
     db, app, mig = sql.Identifier(database), sql.Identifier(app_role), sql.Identifier(migrate_role)
     created: dict[str, bool] = {}
@@ -107,6 +115,12 @@ def provision(
             cur.execute(sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(db))
         cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}, {}").format(db, app, mig))
         cur.execute(sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(db, mig))
+        if maint_password is not None:
+            maint = sql.Identifier(maint_role)
+            created["maint_role"] = _ensure_role(cur, maint_role, maint_password, reset_passwords)
+            cur.execute(sql.SQL("ALTER ROLE {} BYPASSRLS").format(maint))
+            cur.execute(sql.SQL("ALTER ROLE {} SET search_path = {}").format(maint, sql.Identifier(SCHEMA)))
+            cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(db, maint))
 
     try:
         mig_conn = psycopg.connect(
@@ -135,6 +149,17 @@ def provision(
         cur.execute(sql.SQL(
             "ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT SELECT, USAGE ON SEQUENCES TO {}"
         ).format(schema, app))
+        if maint_password is not None:  # existing objects now, future ones by default privileges
+            for stmt in (
+                "GRANT USAGE ON SCHEMA {s} TO {r}",
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {s} TO {r}",
+                "GRANT SELECT, USAGE ON ALL SEQUENCES IN SCHEMA {s} TO {r}",
+                "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA {s} TO {r}",
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA {s} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {r}",
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA {s} GRANT SELECT, USAGE ON SEQUENCES TO {r}",
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA {s} GRANT EXECUTE ON FUNCTIONS TO {r}",
+            ):
+                cur.execute(sql.SQL(stmt).format(s=schema, r=sql.Identifier(maint_role)))
 
     with psycopg.connect(make_conninfo(owner_dsn, dbname=database), autocommit=True) as conn:
         cur = conn.cursor()
@@ -148,8 +173,8 @@ def provision(
         elif may_revoke:
             warnings.append("public schema CREATE not revoked (not owner)")
 
-    order = ("database", "app_role", "migrate_role", "schema")
-    return {"database": database, "created": {k: created[k] for k in order}, "warnings": warnings}
+    order = ("database", "app_role", "migrate_role", "maint_role", "schema")
+    return {"database": database, "created": {k: created[k] for k in order if k in created}, "warnings": warnings}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -157,6 +182,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--database", default="agents_memory")
     parser.add_argument("--app-role", default="am_app")
     parser.add_argument("--migrate-role", default="am_migrate")
+    parser.add_argument("--maint-role", default="am_maint")
     parser.add_argument("--reset-passwords", action="store_true",
                         help="set the passwords of roles that already exist")
     args = parser.parse_args(argv)
@@ -170,7 +196,9 @@ def main(argv: list[str] | None = None) -> int:
         result = provision(
             env["AM_PG_OWNER_DSN"], database=args.database, app_role=args.app_role,
             migrate_role=args.migrate_role, app_password=env["AM_APP_PASSWORD"],
-            migrate_password=env["AM_MIGRATE_PASSWORD"], reset_passwords=args.reset_passwords,
+            migrate_password=env["AM_MIGRATE_PASSWORD"], maint_role=args.maint_role,
+            maint_password=os.environ.get("AM_MAINT_PASSWORD", "").strip() or None,
+            reset_passwords=args.reset_passwords,
         )
     except (ValueError, RuntimeError, psycopg.Error) as exc:
         print(f"error: {exc}", file=sys.stderr)
