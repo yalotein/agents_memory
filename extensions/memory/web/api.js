@@ -1,6 +1,6 @@
 // Same-origin JSON client. With a gateway the session cookie authenticates; without one,
 // the access key the user pasted (kept in memory only) is sent as a bearer.
-import { t } from './i18n.js';
+import { currentLanguage, t } from './i18n.js';
 
 export const state = {
   gateway: null, documents: true, credential: null, me: null, workspaces: [], workspaceId: null, session: null,
@@ -24,7 +24,8 @@ function unavailable(status) {
 }
 
 export async function api(path, { method = 'GET', body } = {}) {
-  const headers = { 'X-AM-Workbench': '1' };
+  // The language picked in the Workbench beats the browser's own Accept-Language (I18N-05).
+  const headers = { 'X-AM-Workbench': '1', 'Accept-Language': currentLanguage() };
   if (state.credential) headers.Authorization = `Bearer ${state.credential}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let response;

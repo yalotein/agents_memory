@@ -143,3 +143,17 @@ def test_select_is_deterministic():
     a = _select(**args).to_debug_dict()
     b = _select(**args).to_debug_dict()
     assert a == b
+
+
+def test_select_matches_chinese_claims_without_spaces():
+    """A reworded Chinese claim still finds its finding; an unrelated one does not (I18N-02)."""
+    s = _select(
+        findings=[
+            FindingRow("该化合物抑制激酶活性", "open", seq=0),
+            FindingRow("专利保护期至二零三零年", "open", seq=1),
+        ],
+        provenance=[
+            ProvenanceRow(claim="实验显示该化合物明显抑制激酶", stance="contradict", source_ref="CN1", seq=0),
+        ],
+    )
+    assert [(c, [x.source_ref for x in cites]) for c, cites in s.why_items] == [("该化合物抑制激酶活性", ["CN1"])]

@@ -192,12 +192,23 @@ def _stem(token: str) -> str:
     return token
 
 
+_CJK_RUN = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]+")
+
+
 def _tokens(text: str) -> set[str]:
-    return {
+    """Latin words as stemmed tokens, plus overlapping character pairs per run of Chinese.
+
+    Chinese has no spaces between words, so a whole sentence would otherwise be one token.
+    """
+    norm = _norm(text)
+    words = {
         _stem(t)
-        for t in _norm(text).split()
+        for t in _CJK_RUN.sub(" ", norm).split()
         if len(t) > 3 and t not in _STOPWORDS
     }
+    for run in _CJK_RUN.findall(norm):
+        words.update(run[i : i + 2] for i in range(len(run) - 1))
+    return words
 
 
 def _jaccard(a: set[str], b: set[str]) -> float:

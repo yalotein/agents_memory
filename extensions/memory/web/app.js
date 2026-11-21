@@ -78,14 +78,17 @@ export async function render(options) {
     return undefined;
   }
   if (ticket !== renderCount) return undefined;
-  const target = quiet ? el('div') : view;
-  if (!quiet) view.replaceChildren();
+  // Every render builds a detached node; only the newest one reaches the page (MUI-03).
+  const target = el('div');
   try {
     await screen[opts.entry || 'render'](target, match.slice(1));
-    if (quiet && ticket === renderCount) view.replaceChildren(...target.childNodes);
   } catch (error) {
-    if (!leaveOnError(error)) showAlert(view, error);
+    if (leaveOnError(error) || ticket !== renderCount) return undefined;
+    showAlert(quiet ? view : target, error);
+    if (quiet) return undefined;
   }
+  // Insert the node itself, not its children: screens keep `main` for later swaps.
+  if (ticket === renderCount) view.replaceChildren(target);
   return undefined;
 }
 
