@@ -132,15 +132,18 @@ def _assert_team_exists(conn: sa.Connection, team: str) -> None:
 
 
 def create_team(
-    conn: sa.Connection, *, display_name: str | None, created_by: str
+    conn: sa.Connection, *, display_name: str | None, created_by: str, tenant: str | None = None
 ) -> dict[str, Any]:
     """Insert a team plus the creator's owner membership — one transaction.
 
     The team id is ``'team_' + uuid4().hex`` (the 0005 CHECK shape), which
     keeps team ids unguessable, non-colliding with GoTrue UUID subs, and
-    self-describing (design §4.1).
+    self-describing (design §4.1). ``tenant`` supplies a precomputed id of the
+    same shape (the HTTP ``Idempotency-Key`` derivation).
     """
-    team = f"team_{uuid.uuid4().hex}"
+    if tenant is not None and not TEAM_ID_RE.match(tenant):
+        raise ValueError("tenant must look like 'team_' + 32 lowercase hex chars")
+    team = tenant or f"team_{uuid.uuid4().hex}"
     conn.execute(
         text(
             f"""
@@ -374,8 +377,8 @@ def remove_member(
 
 
 def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
-    """Assert ``memberships(team, user_id)`` exists; raise the resolver's
-    closed ``NOT_FOUND`` envelope otherwise (design §4.3, T2).
+    """Assert ``memberships(team, user_id)`` exists; raise the closed
+    ``WORKSPACE_NOT_AVAILABLE`` envelope otherwise (design §4.3, T2).
 
     Deliberately carries no distinguishing detail: an unknown team and a
     known-team non-member produce byte-identical failures, so the mint path
@@ -397,10 +400,7 @@ def assert_membership(conn: sa.Connection, *, team: str, user_id: str) -> None:
         {"team": team, "user_id": user_id},
     ).first()
     if row is None:
-        raise MemoryError(
-            "no memory scope for this identity",
-            code=MemoryErrorCode.NOT_FOUND,
-        )
+        raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
 
 
 def list_teams_for_user(conn: sa.Connection, user_id: str) -> list[dict[str, Any]]:

@@ -51,6 +51,40 @@ REMOVED_MEMBER_ROUTES = [
     ("GET", "/a2a/peers", None),
     ("GET", "/a2a/peers/p1/skills", None),
     ("POST", "/a2a/call", {"peer_id": "p1", "action": "a"}),
+    ("GET", "/memory/tools", None),
+    ("POST", "/memory/tools/list_workspaces", {}),
+    ("DELETE", "/am/v1/auth/session", None),
+    ("GET", "/am/v1/me", None),
+    ("GET", "/am/v1/keys", None),
+    ("POST", "/am/v1/keys", {}),
+    ("DELETE", "/am/v1/keys/" + KID, None),
+    ("POST", "/am/v1/keys/" + KID + "/rotate", None),
+    ("GET", "/am/v1/workspaces", None),
+    ("GET", "/am/v1/tools", None),
+    ("POST", "/am/v1/tools/list_workspaces", {}),
+    ("POST", "/am/v1/teams", {"name": "n"}),
+    ("GET", "/am/v1/teams", None),
+    ("GET", "/am/v1/teams/{team}", None),
+    ("DELETE", "/am/v1/teams/{team}", {"confirm_name": "n"}),
+    ("GET", "/am/v1/teams/{team}/members", None),
+    ("POST", "/am/v1/teams/{team}/members", {"user_id": "sub-lp-x"}),
+    ("DELETE", "/am/v1/teams/{team}/members/me", None),
+    ("PATCH", "/am/v1/teams/{team}/members/sub-lp-owner", {"role": "member"}),
+    ("DELETE", "/am/v1/teams/{team}/members/sub-lp-owner", None),
+    ("POST", "/am/v1/teams/{team}/transfer", {"user_id": "sub-lp-x"}),
+    ("POST", "/am/v1/teams/{team}/invites", {"user_id": "sub-lp-x"}),
+    ("GET", "/am/v1/teams/{team}/invites", None),
+    ("GET", "/am/v1/invites", None),
+    ("DELETE", "/am/v1/teams/{team}/invites/" + IID, None),
+    ("POST", "/am/v1/invites/" + IID + "/accept", None),
+    ("POST", "/am/v1/invites/" + IID + "/decline", None),
+    ("GET", "/am/v1/teams/{team}/retention", None),
+    ("PUT", "/am/v1/teams/{team}/retention", {"retention_days": 30}),
+    ("POST", "/am/v1/teams/{team}/retention/runs", {}),
+    ("POST", "/am/v1/agent/messages", {"thread_id": SESSION, "message": "hi"}),
+    ("GET", "/am/v1/a2a/peers", None),
+    ("GET", "/am/v1/a2a/peers/p1/skills", None),
+    ("POST", "/am/v1/a2a/peers/p1/calls", {"action": "a"}),
 ]
 
 try:
@@ -129,7 +163,7 @@ def test_removed_members_team_key_is_not_found_on_every_http_route(removed_alice
     r = removed_alice.client.request(
         method, path.format(team=removed_alice.team), json=body, headers=removed_alice.team_key_headers
     )
-    assert r.status_code == 404 and "no memory scope for this identity" in r.text
+    assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
 
 
 @requires_db

@@ -9,8 +9,7 @@ Three standalone modules add production resilience around the LangChain agent HT
 config-driven via dataclasses with defaults and exposes an `add_*(app)` helper. The directory is a
 package (`__init__.py`, discovered by the root `pyproject.toml`), so the import path is
 `extensions.custom_services.langchain_agent.*`. The package `__init__` does not import submodules;
-`error_handlers`, `tracing`, and `rate_limit` import `fastapi` (and `error_handlers` also
-`pydantic`) at module load.
+`error_handlers`, `tracing`, and `rate_limit` import `fastapi` at module load.
 
 ## `rate_limit.py` (382 loc) + `rate_limit_buckets.py` (245) + `circuit_breaker.py` (187) — throttling + circuit breaking
 
@@ -50,26 +49,27 @@ and the breaker from `circuit_breaker.py`.
 - **Gap:** **no OTel exporter** — spans are held in memory and dropped on finish; contexts can leak
   if `finish_trace` is never called.
 
-## `error_handlers.py` (~220 loc) — unified error envelope
+## `error_handlers.py` — the one error envelope (rescue P4-2)
 
-- **Pattern:** centralized exception translator. `ErrorCode` enum (generic, auth, agent/cache),
-  `STATUS_CODE_MAP`, `ErrorDetail`/`ErrorResponse` models, `create_error_response` →
-  `{"error": {code, message, details, timestamp, request_id}}` JSON.
-- **`ExceptionHandler`** isinstance-dispatches FastAPI `HTTPException` (401/403/404/429 map to
-  their codes, other statuses to `VALIDATION_ERROR`), pydantic `ValidationError`
-  (`"Request validation failed"`), else `INTERNAL_ERROR` with `"Internal server error"` (the
-  exception text only when `debug=True`). `add_error_handlers(app, debug)` registers a global
-  handler + an `X-Request-ID` middleware.
-- **History:** the `SUPABASE_*` / `RAGFLOW_*` codes and the lazy imports of the absent
-  `supabase_memory` / `ragflow_mcp` siblings were removed on 2026-11-20 (CODE-06); nothing raised
-  them, and `RagflowMCPError` is converted to `AgentUnavailable` before it reaches the app.
+- **Pattern:** one exception-to-code table over the framework-free catalog
+  [`extensions/memory/error_catalog.py`](../../extensions/memory/error_catalog.py). Route code
+  raises `MemoryError(code=...)` or lets domain errors propagate (`teams.*Error`,
+  `accounts.*`, `keymint.KeyLimitExceeded`, `apikey.AuthError`, SQLAlchemy errors); `classify`
+  maps each to a catalog code and `render_error` returns
+  `{"error": {code, message, message_zh, request_id, details}}` with the catalog status.
+- **Headers:** `X-Request-ID` equals `request_id`; `UNAUTHORIZED` adds `WWW-Authenticate: Bearer`;
+  every 503 adds `Retry-After: 30`; `RATE_LIMITED` keeps the limiter's `Retry-After`.
+- **Validation:** request-validation errors are 400 `VALIDATION_ERROR` with
+  `details.fields = [{field, reason, allowed?}]`; values are never echoed. Unexpected exceptions
+  are `INTERNAL_ERROR` and only the exception type is logged.
+- No `HTTPException` is raised in product code (`tests/test_error_catalog.py` enforces it).
   Regression-tested in `tests/test_error_envelope.py`.
 
 ## Wiring & how they connect
 
 These are **Layer-2 wrappers**, not Layer-1 or Layer-3. The orchestrator's `create_app()` calls
-`add_tracing(app)`, `add_rate_limiting(app)`, and `add_error_handlers(app)` in `_wire_hardening`
-and records them in `app.state.wired_hardening`. See
+`add_tracing(app)` and `add_rate_limiting(app)` in `_wire_hardening` (recorded in
+`app.state.wired_hardening`), then always `add_error_handlers(app)`. See
 [`testing-and-development.md`](testing-and-development.md).
 
 ## `/agent` team-principal contract (M3, 2026-09-29)

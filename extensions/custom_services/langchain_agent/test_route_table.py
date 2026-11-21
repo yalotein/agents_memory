@@ -48,6 +48,44 @@ EXPECTED_ROUTES = sorted(
         ("POST", "/memory/tools/{name}"),
         ("GET", "/workbench"),
         ("GET", "/workbench/{asset}"),
+        ("POST", "/am/v1/auth/session"),
+        ("DELETE", "/am/v1/auth/session"),
+        ("POST", "/am/v1/auth/password"),
+        ("POST", "/am/v1/auth/magic-link"),
+        ("POST", "/am/v1/auth/magic-link/redeem"),
+        ("POST", "/am/v1/auth/password-reset"),
+        ("POST", "/am/v1/auth/password-reset/confirm"),
+        ("GET", "/am/v1/me"),
+        ("GET", "/am/v1/keys"),
+        ("POST", "/am/v1/keys"),
+        ("DELETE", "/am/v1/keys/{key_id}"),
+        ("POST", "/am/v1/keys/{key_id}/rotate"),
+        ("GET", "/am/v1/workspaces"),
+        ("GET", "/am/v1/tools"),
+        ("POST", "/am/v1/tools/{mcp}"),
+        ("POST", "/am/v1/teams"),
+        ("GET", "/am/v1/teams"),
+        ("GET", "/am/v1/teams/{team_id}"),
+        ("DELETE", "/am/v1/teams/{team_id}"),
+        ("GET", "/am/v1/teams/{team_id}/members"),
+        ("POST", "/am/v1/teams/{team_id}/members"),
+        ("DELETE", "/am/v1/teams/{team_id}/members/me"),
+        ("PATCH", "/am/v1/teams/{team_id}/members/{user_id}"),
+        ("DELETE", "/am/v1/teams/{team_id}/members/{user_id}"),
+        ("POST", "/am/v1/teams/{team_id}/transfer"),
+        ("POST", "/am/v1/teams/{team_id}/invites"),
+        ("GET", "/am/v1/teams/{team_id}/invites"),
+        ("GET", "/am/v1/invites"),
+        ("DELETE", "/am/v1/teams/{team_id}/invites/{invite_id}"),
+        ("POST", "/am/v1/invites/{invite_id}/accept"),
+        ("POST", "/am/v1/invites/{invite_id}/decline"),
+        ("GET", "/am/v1/teams/{team_id}/retention"),
+        ("PUT", "/am/v1/teams/{team_id}/retention"),
+        ("POST", "/am/v1/teams/{team_id}/retention/runs"),
+        ("POST", "/am/v1/agent/messages"),
+        ("GET", "/am/v1/a2a/peers"),
+        ("GET", "/am/v1/a2a/peers/{peer_id}/skills"),
+        ("POST", "/am/v1/a2a/peers/{peer_id}/calls"),
     ]
 )
 
@@ -82,18 +120,26 @@ def test_app_module_is_under_500_lines():
 
 EXEMPT = {
     "/health", "/ready", "/login", "/auth/password", "/refresh", "/magic-link",
-    "/workbench", "/workbench/{asset}", "/memory/tools", "/memory/tools/{name}",
+    "/workbench", "/workbench/{asset}", "/am/v1/auth/password", "/am/v1/auth/magic-link",
+    "/am/v1/auth/magic-link/redeem", "/am/v1/auth/password-reset", "/am/v1/auth/password-reset/confirm",
 }
+# Signing in is unauthenticated; signing out (DELETE on the same path) is not.
+EXEMPT_ROUTES = {("POST", "/am/v1/auth/session")}
 
 
-def _api_routes(app) -> list[APIRoute]:
+def _exempt(method: str, path: str) -> bool:
+    return path in EXEMPT or (method, path) in EXEMPT_ROUTES
+
+
+def _api_routes(app) -> list:
     routes = []
     for route in app.routes:
         if isinstance(route, APIRoute):
             routes.append(route)
         elif hasattr(route, "effective_route_contexts"):
+            # The effective context carries the mounted path (e.g. under /am/v1) and dependant.
             routes.extend(
-                ctx.original_route
+                ctx
                 for ctx in route.effective_route_contexts()
                 if isinstance(ctx.original_route, APIRoute)
             )
@@ -116,13 +162,14 @@ def _normalize(path: str) -> str:
 
 
 def _live_routes(app) -> set[tuple[str, str]]:
-    return {(m, p) for m, p in _routes(app) if p not in EXEMPT}
+    return {(m, p) for m, p in _routes(app) if not _exempt(m, p)}
 
 
 def test_every_authenticated_route_depends_on_require_live_principal():
     for route in _api_routes(create_app()):
-        if route.path not in EXEMPT:
-            assert require_live_principal in _dependency_calls(route.dependant), route.path
+        for method in route.methods:
+            if not _exempt(method, route.path):
+                assert require_live_principal in _dependency_calls(route.dependant), (method, route.path)
 
 
 def test_removed_member_table_covers_every_live_route():

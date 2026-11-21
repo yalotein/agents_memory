@@ -1,630 +1,162 @@
-"""Tests for the ``am`` auth CLI commands (Phase 4)."""
+"""``am auth login``, ``auth logout``, ``workspaces use`` and plaintext-key output (P4-9).
+
+The DB tests run the real ``/am/v1`` routes: ``remote.http_client`` returns
+``TestClient(create_app())`` over the QA Postgres and accounts come from
+``accounts.create_account``.
+"""
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import re
 import stat
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
-from typing import Any
-from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 import httpx
 import pytest
+import sqlalchemy as sa
+from fastapi.testclient import TestClient
 
-from extensions.memory import cli
+from extensions.custom_services.langchain_agent import _teams_api_support
+from extensions.custom_services.langchain_agent._teams_api_support import PW, requires_db
+from extensions.memory.cli import main, remote
+from extensions.memory.cli.auth import load_profile
 
-
-def _fake_response(
-    status_code: int = 200,
-    body: Any = None,
-) -> httpx.Response:
-    """Build a real httpx.Response with the given status + JSON body."""
-    if body is None:
-        body = {}
-    req = httpx.Request("GET", "http://test")
-    return httpx.Response(status_code, json=body, request=req)
+engine = _teams_api_support.engine
+v1_app = _teams_api_support.v1_app
+world = _teams_api_support.world
 
 
-# --------------------------------------------------------------------------- #
-# Fixtures
-# --------------------------------------------------------------------------- #
-
-
-@pytest.fixture
-def creds_path(tmp_path, monkeypatch: pytest.MonkeyPatch) -> str:
-    """Redirect the CLI's credentials file into a tmp path."""
-    path = tmp_path / "credentials.json"
-    monkeypatch.setenv(cli.CREDENTIALS_PATH_ENV, str(path))
-    monkeypatch.setenv(cli.ORCHESTRATOR_URL_ENV, "http://test-orchestrator:8009")
-    return str(path)
+@pytest.fixture(autouse=True)
+def tmp_config(tmp_path, monkeypatch):
+    for name in ("AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_KEY_ALIAS", "AM_PROFILE", "AM_WORKSPACE", "AM_LANG"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))
+    return tmp_path
 
 
 @pytest.fixture
-def no_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Stub the interactive prompt so tests don't block on stdin."""
-    monkeypatch.setattr(cli.auth, "getpass", Mock(getpass=Mock(return_value="hunter2")))
-    monkeypatch.setattr("builtins.input", lambda *_: "user@example.com")
+def stdin(monkeypatch):
+    """``stdin("pw\\n")`` feeds the next command's stdin (not a TTY: the password is the first line)."""
+    return lambda text: monkeypatch.setattr("sys.stdin", io.StringIO(text))
 
 
-# --------------------------------------------------------------------------- #
-# am login
-# --------------------------------------------------------------------------- #
+@pytest.fixture
+def cli_platform(world, v1_app, monkeypatch):
+    client = TestClient(v1_app)
+    monkeypatch.setattr(remote, "http_client", lambda: client)
+
+    def key_count(email: str) -> int:
+        with world.engine.connect() as conn:
+            return conn.execute(sa.text(
+                "SELECT count(*) FROM agents_memory.api_keys k JOIN agents_memory.accounts a "
+                "ON a.user_id = k.sub WHERE a.email = :e AND k.status = 'active'"), {"e": email}).scalar_one()
+
+    return SimpleNamespace(account=world.account, key_count=key_count, world=world)
 
 
-def test_login_writes_credentials_with_0600_perms(creds_path: str, no_prompt: None) -> None:
-    post = Mock(
-        side_effect=[
-            _fake_response(
-                200,
-                {
-                    "access_token": "ACCESS-1",
-                    "refresh_token": "REFRESH-1",
-                    "expires_in": 3600,
-                    "user": {"id": "sub-1", "email": "user@example.com"},
-                },
-            ),
-            _fake_response(
-                200,
-                {
-                    "api_key": "sk_am_provisioned_plaintext",
-                    "key_id": "key-id-1",
-                    "tenant_id": "sub-1",
-                    "user_id": "sub-1",
-                },
-            ),
-        ]
-    )
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
-        code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
+@pytest.fixture
+def no_network(monkeypatch):
+    def refuse(request):
+        raise AssertionError(f"unexpected request {request.method} {request.url}")
 
-    assert code == 0
-    assert os.path.isfile(creds_path)
-
-    # File mode is 0600 (owner read/write only).
-    mode = stat.S_IMODE(os.stat(creds_path).st_mode)
-    assert mode == stat.S_IRUSR | stat.S_IWUSR
-
-    with open(creds_path) as f:
-        body = json.load(f)
-    assert body["access_token"] == "ACCESS-1"
-    assert body["refresh_token"] == "REFRESH-1"
-    assert body["api_key"] == "sk_am_provisioned_plaintext"
-    assert body["key_id"] == "key-id-1"
-    assert body["tenant_id"] == "sub-1"
-    assert body["user_id"] == "sub-1"
-    assert body["email"] == "user@example.com"
-    assert body["orchestrator_url"] == "http://test-orchestrator:8009"
-
-    # The exit criterion: no Supabase service URL or anon key in the
-    # client-side credential file.
-    with open(creds_path) as f:
-        creds_text = f.read()
-    assert "SUPABASE_URL" not in creds_text
-    assert "SUPABASE_ANON_KEY" not in creds_text
-    assert "anon" not in creds_text.lower()
-
-    # Two POSTs: /login then /provision-key. Both hit the configured base.
-    assert post.call_count == 2
-    urls = [c.args[0] for c in post.call_args_list]
-    assert urls == [
-        "http://test-orchestrator:8009/login",
-        "http://test-orchestrator:8009/provision-key",
-    ]
+    monkeypatch.setattr(remote, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(refuse)))
 
 
-def test_login_sends_bearer_from_session_to_provision(creds_path: str, no_prompt: None) -> None:
-    post = Mock(
-        side_effect=[
-            _fake_response(
-                200,
-                {
-                    "access_token": "ACCESS-2",
-                    "refresh_token": "REFRESH-2",
-                    "user": {"id": "sub-2"},
-                },
-            ),
-            _fake_response(
-                200,
-                {
-                    "api_key": "sk_am_key2",
-                    "key_id": "key-id-2",
-                    "tenant_id": "sub-2",
-                    "user_id": "sub-2",
-                },
-            ),
-        ]
-    )
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
-        cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
-
-    # The provision call carried the Bearer header from the login session.
-    provision_call = post.call_args_list[1]
-    headers = provision_call.kwargs.get("headers", {})
-    assert headers.get("Authorization") == "Bearer ACCESS-2"
+def _saved(tmp_config) -> dict:
+    return json.loads((tmp_config / "credentials.json").read_text())
 
 
-def test_login_with_host_provisions_once_and_never_revokes(
-    creds_path: str, no_prompt: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`am login --host h` must provision exactly once (login + one provision).
-
-    Regression for docs/issues/2026-09-29-cli-login-double-provision.md: the
-    old flow re-provisioned a second key just to attach the host label and
-    then revoked the first one (2 INSERTs + 1 DELETE against the key cap).
-    """
-    monkeypatch.setenv("AM_AGENT_LABEL", "test-agent")
-    post = Mock(
-        side_effect=[
-            _fake_response(
-                200,
-                {
-                    "access_token": "ACCESS-7",
-                    "refresh_token": "REFRESH-7",
-                    "user": {"id": "sub-7"},
-                },
-            ),
-            _fake_response(
-                200,
-                {
-                    "api_key": "sk_am_key7",
-                    "key_id": "key-id-7",
-                    "tenant_id": "sub-7",
-                    "user_id": "sub-7",
-                },
-            ),
-        ]
-    )
-    delete = Mock()
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", delete):
-        code = cli.main(
-            ["login", "--email", "user@example.com", "--password", "hunter2", "--host", "myhost"]
-        )
-
-    assert code == 0
-    # Exactly two POSTs: /login then ONE /provision-key. No re-provision.
-    assert post.call_count == 2
-    urls = [c.args[0] for c in post.call_args_list]
-    assert urls == [
-        "http://test-orchestrator:8009/login",
-        "http://test-orchestrator:8009/provision-key",
-    ]
-    # Zero revocations.
-    delete.assert_not_called()
-    # The single provision call carries host + label in its JSON body.
-    provision_kwargs = post.call_args_list[1].kwargs
-    assert provision_kwargs["json"] == {"host": "myhost", "label": "test-agent"}
-
-
-def test_login_logout_round_trip_over_real_loopback_http(
-    creds_path: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    """Exercise the production CLI HTTP client and credential file against a local broker."""
-    requests: list[tuple[str, str, dict[str, str], dict[str, Any]]] = []
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args) -> None:
-            return
-
-        def _body(self) -> dict[str, Any]:
-            length = int(self.headers.get("Content-Length", "0"))
-            return json.loads(self.rfile.read(length) or b"{}")
-
-        def _respond(self, status: int, body: dict[str, Any]) -> None:
-            data = json.dumps(body).encode()
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
-
-        def do_POST(self) -> None:
-            body = self._body()
-            headers = {"authorization": self.headers.get("Authorization", "")}
-            requests.append(("POST", self.path, headers, body))
-            if self.path == "/login":
-                if body != {"email": "cli@example.test", "password": "local-test-password"}:
-                    self._respond(401, {"detail": "invalid test credentials"})
-                    return
-                self._respond(
-                    200,
-                    {"access_token": "local-access-token", "refresh_token": "local-refresh-token"},
-                )
-            elif self.path == "/provision-key":
-                if headers["authorization"] != "Bearer local-access-token":
-                    self._respond(401, {"detail": "missing bearer"})
-                    return
-                self._respond(
-                    200,
-                    {
-                        "api_key": "sk_am_loopback_fixture",
-                        "key_id": "loopback-key-id",
-                        "tenant_id": "loopback-tenant",
-                        "user_id": "loopback-user",
-                    },
-                )
-            else:
-                self._respond(404, {"detail": "not found"})
-
-        def do_DELETE(self) -> None:
-            requests.append(
-                (
-                    "DELETE",
-                    self.path,
-                    {"authorization": self.headers.get("Authorization", "")},
-                    {},
-                )
-            )
-            if (
-                self.path == "/keys/loopback-key-id"
-                and self.headers.get("Authorization") == "Bearer local-access-token"
-            ):
-                self._respond(200, {"revoked": True})
-            else:
-                self._respond(401, {"detail": "invalid revoke request"})
-
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    monkeypatch.setenv(cli.ORCHESTRATOR_URL_ENV, f"http://127.0.0.1:{server.server_port}")
-    try:
-        assert (
-            cli.main(
-                [
-                    "login",
-                    "--email",
-                    "cli@example.test",
-                    "--password",
-                    "local-test-password",
-                    "--host",
-                    "loopback-host",
-                ]
-            )
-            == 0
-        )
-        saved = json.loads(Path(creds_path).read_text(encoding="utf-8"))
-        assert stat.S_IMODE(os.stat(creds_path).st_mode) == 0o600
-        assert saved["key_id"] == "loopback-key-id"
-        assert saved["orchestrator_url"] == f"http://127.0.0.1:{server.server_port}"
-
-        assert cli.main(["logout"]) == 0
-        assert not os.path.exists(creds_path)
-        assert [(method, path) for method, path, _, _ in requests] == [
-            ("POST", "/login"),
-            ("POST", "/provision-key"),
-            ("DELETE", "/keys/loopback-key-id"),
-        ]
-        assert requests[1][2]["authorization"] == "Bearer local-access-token"
-        assert requests[1][3] == {"host": "loopback-host", "label": "am-cli"}
-        assert requests[2][2]["authorization"] == "Bearer local-access-token"
-    finally:
-        server.shutdown()
-        thread.join(timeout=5)
-        server.server_close()
-        capsys.readouterr()
-
-
-def test_login_without_host_provisions_with_empty_payload(creds_path: str, no_prompt: None) -> None:
-    """Without --host the provision payload stays {} (existing behavior)."""
-    post = Mock(
-        side_effect=[
-            _fake_response(
-                200,
-                {
-                    "access_token": "ACCESS-8",
-                    "refresh_token": "REFRESH-8",
-                    "user": {"id": "sub-8"},
-                },
-            ),
-            _fake_response(
-                200,
-                {
-                    "api_key": "sk_am_key8",
-                    "key_id": "key-id-8",
-                    "tenant_id": "sub-8",
-                    "user_id": "sub-8",
-                },
-            ),
-        ]
-    )
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
-        code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
-
-    assert code == 0
-    assert post.call_count == 2
-    provision_kwargs = post.call_args_list[1].kwargs
-    assert provision_kwargs["json"] == {}
-
-
-def test_login_without_password_uses_prompted_email(
-    creds_path: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("builtins.input", lambda *_: "user@example.com")
-    monkeypatch.setattr(cli.auth, "getpass", Mock(getpass=Mock(return_value="hunter2")))
-
-    post = Mock(
-        side_effect=[
-            _fake_response(
-                200,
-                {
-                    "access_token": "ACCESS-3",
-                    "refresh_token": "REFRESH-3",
-                    "user": {"id": "sub-3"},
-                },
-            ),
-            _fake_response(
-                200,
-                {
-                    "api_key": "sk_am_key3",
-                    "key_id": "key-id-3",
-                    "tenant_id": "sub-3",
-                    "user_id": "sub-3",
-                },
-            ),
-        ]
-    )
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
-        code = cli.main(["login"])
-
-    assert code == 0
-    with open(creds_path) as f:
-        body = json.load(f)
-    assert body["email"] == "user@example.com"
-
-
-def test_login_prints_unauthorized_envelope_on_401(
-    creds_path: str, no_prompt: None, capsys: pytest.CaptureFixture[str]
-) -> None:
-    post = Mock(return_value=_fake_response(401, {"error": {"message": "Invalid login"}}))
-
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
-        code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
-
-    assert code == 2
-    captured = capsys.readouterr()
-    # stderr may be prefixed with diagnostic warnings (e.g. --password argv
-    # leak warning); find the JSON envelope line instead of assuming it's first.
-    json_line = next(
-        (line for line in captured.err.splitlines() if line.strip().startswith("{")),
-        captured.err,
-    )
-    err = json.loads(json_line)["error"]
-    assert err["code"] == "UNAUTHORIZED"
-
-
-# --------------------------------------------------------------------------- #
-# am logout
-# --------------------------------------------------------------------------- #
-
-
-def test_logout_revokes_key_and_removes_credentials(
-    creds_path: str, no_prompt: None, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # First log in to populate the credentials file.
-    post = Mock(
-        side_effect=[
-            _fake_response(
-                200,
-                {
-                    "access_token": "ACCESS-4",
-                    "refresh_token": "REFRESH-4",
-                    "user": {"id": "sub-4"},
-                },
-            ),
-            _fake_response(
-                200,
-                {
-                    "api_key": "sk_am_key4",
-                    "key_id": "key-id-4",
-                    "tenant_id": "sub-4",
-                    "user_id": "sub-4",
-                },
-            ),
-        ]
-    )
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
-        code = cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
-    assert code == 0
-
-    # Now logout should DELETE the key and remove the file.
-    delete = Mock(return_value=_fake_response(200, {"revoked": True}))
-    with patch.object(httpx, "delete", delete):
-        code = cli.main(["logout"])
-
-    assert code == 0
-    assert not os.path.isfile(creds_path)
-    assert delete.call_count == 1
-    args, kwargs = delete.call_args
-    assert args[0] == "http://test-orchestrator:8009/keys/key-id-4"
-    assert kwargs["headers"]["Authorization"] == "Bearer ACCESS-4"
-
-
-def test_logout_when_no_credentials_prints_unauthorized(
-    creds_path: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    # Don't create any credentials file.
-    code = cli.main(["logout"])
-    assert code == 2
-    err = json.loads(capsys.readouterr().err)["error"]
-    assert err["code"] == "UNAUTHORIZED"
-
-
-def test_logout_clears_local_state_even_if_revoke_fails(creds_path: str, no_prompt: None) -> None:
-    # Populate creds.
-    post = Mock(
-        side_effect=[
-            _fake_response(
-                200,
-                {
-                    "access_token": "ACCESS-5",
-                    "refresh_token": "REFRESH-5",
-                    "user": {"id": "sub-5"},
-                },
-            ),
-            _fake_response(
-                200,
-                {
-                    "api_key": "sk_am_key5",
-                    "key_id": "key-id-5",
-                    "tenant_id": "sub-5",
-                    "user_id": "sub-5",
-                },
-            ),
-        ]
-    )
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
-        cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
-
-    # Delete fails (e.g. 404 because already revoked, or network down).
-    delete = Mock(return_value=_fake_response(404, {"detail": "key not found"}))
-    with patch.object(httpx, "delete", delete):
-        code = cli.main(["logout"])
-
-    assert code == 0
-    assert not os.path.isfile(creds_path)
-
-
-# --------------------------------------------------------------------------- #
-# am keys list
-# --------------------------------------------------------------------------- #
-
-
-def test_keys_list_calls_orchestrator_with_bearer(
-    creds_path: str, no_prompt: None, capsys: pytest.CaptureFixture[str]
-) -> None:
-    post = Mock(
-        side_effect=[
-            _fake_response(
-                200,
-                {
-                    "access_token": "ACCESS-6",
-                    "refresh_token": "REFRESH-6",
-                    "user": {"id": "sub-6"},
-                },
-            ),
-            _fake_response(
-                200,
-                {
-                    "api_key": "sk_am_key6",
-                    "key_id": "key-id-6",
-                    "tenant_id": "sub-6",
-                    "user_id": "sub-6",
-                },
-            ),
-        ]
-    )
-    with patch.object(httpx, "post", post), patch.object(httpx, "delete", Mock()):
-        cli.main(["login", "--email", "user@example.com", "--password", "hunter2"])
-
-    get = Mock(
-        return_value=_fake_response(
-            200,
-            {
-                "keys": [
-                    {
-                        "key_id": "key-id-6",
-                        "tenant": "sub-6",
-                        "user_id": "sub-6",
-                        "label": "am-cli",
-                        "host": "test-host",
-                        "status": "active",
-                        "created_at": "2026-06-23T00:00:00+00:00",
-                        "revoked_at": None,
-                    }
-                ]
-            },
-        )
-    )
-    # Discard the login stdout so the readouterr below only sees the keys output.
-    capsys.readouterr()
-    with patch.object(httpx, "get", get):
-        code = cli.main(["keys", "list", "--json"])
-
-    assert code == 0
-    args, kwargs = get.call_args
-    assert args[0] == "http://test-orchestrator:8009/keys"
-    assert kwargs["headers"]["Authorization"] == "Bearer ACCESS-6"
+@requires_db
+def test_login_prints_key_id_not_secret_and_reuses(cli_platform, stdin, capsys, tmp_config):
+    email = cli_platform.account("cli-login").email
+    stdin(f"{PW}\n")
+    assert main(["auth", "login", "--email", email]) == 0
     out = capsys.readouterr().out
-    keys = json.loads(out)
-    assert keys[0]["key_id"] == "key-id-6"
+    assert "sk_am_" not in out and "ams_" not in out
+    key_id = re.search(r"Access key ([0-9a-f-]{36}) saved to profile default\.", out).group(1)
+    assert out.startswith(f"Signed in as {email}.")
+    keys_before = cli_platform.key_count(email)
+    stdin(f"{PW}\n")
+    assert main(["auth", "login", "--email", email]) == 0
+    assert key_id in capsys.readouterr().out
+    assert cli_platform.key_count(email) == keys_before == 1
+    saved = _saved(tmp_config)["default"]
+    assert saved["key_id"] == key_id and saved["api_key"].startswith("sk_am_") and saved["session"].startswith("ams_")
+    assert stat.S_IMODE(os.stat(tmp_config / "credentials.json").st_mode) == 0o600
+    assert "sk_am_" not in (tmp_config / ".config/agents_memory/config.toml").read_text()
+    # The saved key now drives every command with no flag or env.
+    assert main(["--json", "auth", "whoami"]) == 0
+    assert json.loads(capsys.readouterr().out)["email"] == email
 
 
-def test_keys_list_include_revoked_passes_query_param(creds_path: str, no_prompt: None) -> None:
-    _seed_login(creds_path)
-    get = Mock(return_value=_fake_response(200, {"keys": []}))
-    with patch.object(httpx, "get", get):
-        cli.main(["keys", "list", "--include-revoked"])
-    args, _ = get.call_args
-    assert args[0] == "http://test-orchestrator:8009/keys?include_revoked=true"
+@requires_db
+def test_login_mints_a_new_key_when_the_saved_one_is_revoked(cli_platform, stdin, capsys, tmp_config):
+    email = cli_platform.account("cli-relogin").email
+    stdin(f"{PW}\n")
+    assert main(["--json", "auth", "login", "--email", email]) == 0
+    first = json.loads(capsys.readouterr().out)["key_id"]
+    assert main(["--yes", "keys", "revoke", first]) == 0
+    capsys.readouterr()
+    stdin(f"{PW}\n")
+    assert main(["--json", "auth", "login", "--email", email]) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert second["key_id"] != first and second["reused"] is False and "api_key" not in second
 
 
-# --------------------------------------------------------------------------- #
-# am keys revoke
-# --------------------------------------------------------------------------- #
+@requires_db
+def test_login_wrong_password_is_unauthorized(cli_platform, stdin, capsys, tmp_config):
+    email = cli_platform.account("cli-badpw").email
+    stdin("wrong-password\n")
+    assert main(["--json", "auth", "login", "--email", email]) == 5
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "INVALID_CREDENTIALS"
+    assert not (tmp_config / "credentials.json").exists()
 
 
-def test_keys_revoke_specific_key_id(creds_path: str, no_prompt: None) -> None:
-    _seed_login(creds_path)
-    delete = Mock(return_value=_fake_response(200, {"revoked": True}))
-    with patch.object(httpx, "delete", delete):
-        code = cli.main(["keys", "revoke", "--key-id", "other-key-id"])
-
-    assert code == 0
-    args, _kwargs = delete.call_args
-    assert args[0] == "http://test-orchestrator:8009/keys/other-key-id"
-
-
-def test_keys_revoke_all_lists_then_deletes(creds_path: str, no_prompt: None) -> None:
-    _seed_login(creds_path)
-    get = Mock(
-        return_value=_fake_response(
-            200,
-            {
-                "keys": [
-                    {"key_id": "k1", "status": "active"},
-                    {"key_id": "k2", "status": "active"},
-                    {"key_id": "k3", "status": "revoked"},
-                ]
-            },
-        )
-    )
-    delete = Mock(return_value=_fake_response(200, {"revoked": True}))
-    with patch.object(httpx, "get", get), patch.object(httpx, "delete", delete):
-        code = cli.main(["keys", "revoke", "--all"])
-
-    assert code == 0
-    # Only active keys are revoked.
-    assert delete.call_count == 2
-    revoked = sorted(c.args[0] for c in delete.call_args_list)
-    assert revoked == [
-        "http://test-orchestrator:8009/keys/k1",
-        "http://test-orchestrator:8009/keys/k2",
-    ]
+@requires_db
+def test_logout_revokes_the_key_and_clears_the_profile(cli_platform, stdin, capsys, tmp_config):
+    email = cli_platform.account("cli-logout").email
+    stdin(f"{PW}\n")
+    assert main(["auth", "login", "--email", email, "--profile", "work"]) == 0
+    assert load_profile("work").mode == "api" and "work" in _saved(tmp_config)
+    assert main(["--profile", "work", "auth", "logout", "--yes"]) == 0
+    assert cli_platform.key_count(email) == 0
+    assert not (tmp_config / "credentials.json").exists()
 
 
-# --------------------------------------------------------------------------- #
-# Helpers
-# --------------------------------------------------------------------------- #
+@requires_db
+def test_logout_keep_key_leaves_the_key_valid(cli_platform, stdin, tmp_config):
+    email = cli_platform.account("cli-keep").email
+    stdin(f"{PW}\n")
+    assert main(["auth", "login", "--email", email]) == 0
+    assert main(["auth", "logout", "--keep-key", "--yes"]) == 0
+    assert cli_platform.key_count(email) == 1
 
 
-def _seed_login(creds_path: str) -> None:
-    """Write a credentials file directly so the test can skip the login flow."""
-    body = {
-        "access_token": "ACCESS-SEED",
-        "refresh_token": "REFRESH-SEED",
-        "key_id": "key-id-seed",
-        "api_key": "sk_am_seed",
-        "tenant_id": "sub-seed",
-        "user_id": "sub-seed",
-        "email": "user@example.com",
-        "orchestrator_url": "http://test-orchestrator:8009",
-    }
-    import json as _json
+@requires_db
+def test_workspaces_use_saves_the_profile_workspace(cli_platform, stdin, capsys, tmp_config):
+    owner = cli_platform.account("cli-ws")
+    team = cli_platform.world.team(owner, "WS Team")
+    stdin(f"{PW}\n")
+    assert main(["auth", "login", "--email", owner.email]) == 0
+    assert main(["workspaces", "use", team]) == 0
+    assert load_profile("default").workspace == team
+    assert main(["workspaces", "use", "team_" + "f" * 32]) == 6
+    assert load_profile("default").workspace == team
 
-    with open(creds_path, "w") as f:
-        _json.dump(body, f)
-    os.chmod(creds_path, stat.S_IRUSR | stat.S_IWUSR)
+
+def test_logout_without_credentials_is_unauthorized(no_network, capsys):
+    assert main(["--json", "auth", "logout", "--yes"]) == 5
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "UNAUTHORIZED"
+
+
+def test_keys_create_non_tty_needs_json(no_network, capsys):
+    assert main(["keys", "create", "--label", "ci"]) == 3
+    assert "--json" in capsys.readouterr().err
+
+
+def test_login_in_local_mode_is_a_usage_error(no_network):
+    assert main(["--profile", "local", "auth", "login", "--email", "a@example.com"]) == 2

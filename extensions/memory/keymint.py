@@ -21,6 +21,7 @@ from sqlalchemy import text
 from extensions.auth.apikey import generate_key
 
 from . import accounts
+from .errors import MemoryError, MemoryErrorCode
 
 SCHEMA = "agents_memory"
 
@@ -105,27 +106,68 @@ def mint_key(
     return plaintext, key_id
 
 
-def revoke_key(conn: sa.Connection, key_id: str, sub: str) -> bool:
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(str(value))
+    except ValueError:
+        return False
+    return True
+
+
+def revoke_key(conn: sa.Connection, key_id: str, sub: str, *, reason: str = "user") -> bool:
     """Revoke a provisioned or team key, scoping the UPDATE to the owner's ``sub``.
 
     Returns ``True`` if a row was updated.  Legacy keys (tenant_origin='legacy')
     are ignored because they have no ``sub`` to scope against; revoke them by
-    direct admin SQL instead.
+    direct admin SQL instead. ``reason`` is one of the 0014 ``revoked_reason`` values.
     """
+    if not _is_uuid(key_id):  # api_keys.id is uuid; a malformed id is simply not the caller's key
+        return False
     result = conn.execute(
         text(
             f"""
             UPDATE {SCHEMA}.api_keys
-            SET status = 'revoked', revoked_at = now(), revoked_reason = 'user'
+            SET status = 'revoked', revoked_at = now(), revoked_reason = :reason
             WHERE id = :key_id
               AND sub = :sub
               AND tenant_origin IN ('provisioned', 'team')
               AND status = 'active'
             """
         ),
-        {"key_id": key_id, "sub": sub},
+        {"key_id": key_id, "sub": sub, "reason": reason},
     )
     return result.rowcount > 0
+
+
+def rotate_key(conn: sa.Connection, *, key_id: str, sub: str) -> tuple[dict, str]:
+    """Replace an active key with a new one of the same label, host and pin; one transaction.
+
+    The old row is revoked with ``revoked_reason='rotated'`` first, so the swap never
+    trips the active-key cap. Returns ``({key_id, label, pinned_workspace_id, replaces},
+    plaintext)``; a key that is unknown, not the caller's or not active is
+    ``NOT_FOUND``. A pinned key whose membership is gone fails in the 0005 trigger.
+    """
+    if not _is_uuid(key_id):
+        raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key"})
+    old = conn.execute(
+        text(
+            f"""
+            SELECT tenant, user_id, label, host, tenant_origin FROM {SCHEMA}.api_keys
+            WHERE id = :key_id AND sub = :sub AND tenant_origin IN ('provisioned', 'team')
+              AND status = 'active'
+            FOR UPDATE
+            """
+        ),
+        {"key_id": key_id, "sub": sub},
+    ).first()
+    if old is None or not revoke_key(conn, key_id, sub, reason="rotated"):
+        raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key"})
+    plaintext, new_id = mint_key(
+        conn, sub=sub, tenant=old.tenant, user=old.user_id, label=old.label, host=old.host,
+        tenant_origin=old.tenant_origin,
+    )
+    pinned = old.tenant if old.tenant_origin == "team" else None
+    return {"key_id": new_id, "label": old.label, "pinned_workspace_id": pinned, "replaces": key_id}, plaintext
 
 
 def list_keys(
@@ -134,12 +176,12 @@ def list_keys(
     *,
     include_revoked: bool = False,
     limit: int = 500,
+    offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Return the caller's provisioned and team keys (no plaintext — metadata only).
+    """Return the caller's provisioned and team keys (no plaintext — metadata only), newest first.
 
-    Capped at ``limit`` most-recent rows so a runaway provisioner cannot
-    force unbounded memory/network cost. The default of 500 comfortably covers
-    legitimate rotation patterns; callers who need more can page.
+    One page of at most ``limit`` rows from ``offset``. ``pinned_workspace_id``
+    is the team of a pinned (team-origin) key and ``None`` for a personal key.
     """
     conditions = ["sub = :sub", "tenant_origin IN ('provisioned', 'team')"]
     if not include_revoked:
@@ -148,26 +190,25 @@ def list_keys(
     rows = conn.execute(
         text(
             f"""
-            SELECT id, tenant, user_id, label, host, status, created_at, revoked_at, revoked_reason
+            SELECT id, tenant, tenant_origin, label, host, status, created_at, revoked_at, revoked_reason
             FROM {SCHEMA}.api_keys
             WHERE {where_clause}
-            ORDER BY created_at DESC
-            LIMIT :limit
+            ORDER BY created_at DESC, id
+            LIMIT :limit OFFSET :offset
             """
         ),
-        {"sub": sub, "limit": limit},
+        {"sub": sub, "limit": limit, "offset": offset},
     ).all()
     return [
         {
             "key_id": str(r.id),
-            "tenant": r.tenant,
-            "user_id": r.user_id,
             "label": r.label,
             "host": r.host,
             "status": r.status,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
             "revoked_reason": r.revoked_reason,
+            "pinned_workspace_id": r.tenant if r.tenant_origin == "team" else None,
         }
         for r in rows
     ]

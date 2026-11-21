@@ -24,7 +24,8 @@ def test_cross_origin_cookie_mutation_rejected(entered, hdrs):
 def test_cross_origin_platform_cookie_mutation_rejected(entered):
     n = len(entered.platform_calls)
     r = entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://evil.test"})
-    assert r.status_code == 403 and r.json() == {"detail": "Cross-origin request refused"}
+    assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
+    assert r.json()["error"]["details"] == {"reason": "cross_origin"}
     assert len(entered.platform_calls) == n
 
 
@@ -34,7 +35,7 @@ def test_cookie_mutation_without_browser_headers_allowed(entered):
 
 def test_session_entry_requires_json_and_same_origin(gateway):
     h = {"Authorization": "Bearer am-key-a"}
-    assert gateway.client.post("/workbench/session", content='{"workspace_id":"team_a"}', headers={**h, "Content-Type": "text/plain"}).status_code == 415
+    assert gateway.client.post("/workbench/session", content='{"workspace_id":"team_a"}', headers={**h, "Content-Type": "text/plain"}).status_code == 400
     assert gateway.client.post("/workbench/session", json={"workspace_id": "team_a"}, headers={**h, "Origin": "http://evil.test"}).status_code == 403
     assert not gateway.platform_calls
 

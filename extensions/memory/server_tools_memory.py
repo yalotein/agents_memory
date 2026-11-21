@@ -1,21 +1,25 @@
-"""MCP tools 10-15: general memory verbs and ``search_memory`` over the agent's own index."""
+"""MCP tools 10-14: general memory verbs and ``search_memory`` over the agent's own index."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from extensions.auth.apikey import Identity
 
+from .errors import ValidationError
 from .server_auth import (
+    SCOPE_SENTENCE,
     ToolDeps,
-    _guard,
     _index_purge_result,
     _ns_scope,
     _sanitize_tags,
+    register_alias,
 )
 
 if TYPE_CHECKING:
     from mcp.server.fastmcp import FastMCP
+
+Kind = Literal["preference", "fact", "episode", "decision", "note", "summary"]
 
 
 def register(mcp: FastMCP, deps: ToolDeps) -> None:
@@ -25,26 +29,21 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     @mcp.tool(
         name="remember",
         description=(
-            "Store a durable memory — a preference, fact, episode, decision, or "
-            "quick note. PROPOSE this whenever the analyst settles something "
-            "('we always use pytest', 'service runs on :8009', 'ruled out material "
-            "swap'). Pass only `text` for the fastest capture; `kind` defaults to "
-            "'note' and `namespace` to 'default'. Use `namespace` to group related "
-            "memories (e.g. 'project-x') and `thread_id` to keep sessions separate."
+            "Use when the analyst settles a preference, fact, decision or note worth keeping "
+            "across sessions: propose storing it. Pass only text for a quick note; kind defaults "
+            "to note. namespace groups related memories and thread_id keeps sessions apart. "
+            + SCOPE_SENTENCE
         ),
     )
     def remember(
         text: str,
-        kind: str = "note",
+        kind: Kind = "note",
         namespace: str = "default",
         thread_id: str = "default",
         tags: dict[str, Any] | None = None,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
-        return _guard(
-            deps.resolver,
+        return deps.guard(
             lambda ident: deps.repo.record_memory(
                 _ns_scope(ident, namespace, thread_id),
                 content=text,
@@ -52,92 +51,97 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 # T13: reserved audit-signal keys never enter the payload.
                 tags=_sanitize_tags(tags),
             ),
-            keyring=deps.keyring,
-            api_key=api_key,
-            key_alias=key_alias,
             workspace_id=workspace_id,
         )
 
-    # -- 11. recall ---------------------------------------------------------
+    # -- 11. recall_memory ----------------------------------------------------
     @mcp.tool(
-        name="recall",
+        name="recall_memory",
         description=(
-            "Retrieve active memories scoped to this namespace/thread. Call at "
-            "the start of a session to reload context, or mid-session to recall "
-            "what is known about a topic. Returns the newest memories first. "
-            "Optional half-open time window `since`/`until` (ISO-8601, `since` "
-            "inclusive / `until` exclusive; date-only = midnight UTC) returns "
-            "only memories created inside the window. Set `cross_scope=true` to "
-            "opt in to recalling across ALL of this identity's namespaces and "
-            "threads at once — this bridges the silos ('default' for MCP-captured "
-            "memory, 'agent' for orchestrator-written episodes) but is strictly "
-            "opt-in: the default remains the exact namespace/thread scope, and "
-            "cross-scope NEVER crosses the (tenant, user) boundary. Under a "
-            "team scope, `cross_scope=true` spans all members' memories "
-            "across all team namespaces — the boundary that never gets "
-            "crossed is the team tenant itself."
+            "Use when reloading context at session start or recalling what is known about a "
+            "topic: returns active memories in one namespace and thread, newest first. Omit "
+            "thread_id for the most recently active thread (in namespace, when given). Optional "
+            "contains, kind and since/until (ISO-8601, half-open). all_threads=true reads all "
+            "your namespaces and threads at once. limit is 1 to 200. "
+            + SCOPE_SENTENCE
         ),
     )
+    def recall_memory(
+        namespace: str | None = None,
+        thread_id: str | None = None,
+        contains: str | None = None,
+        kind: Kind | None = None,
+        since: str | None = None,
+        until: str | None = None,
+        all_threads: bool = False,
+        limit: int = 20,
+        workspace_id: str | None = None,
+    ) -> dict[str, Any]:
+        def _work(ident: Identity) -> dict[str, Any]:
+            if not 1 <= limit <= 200:
+                raise ValidationError("limit must be 1..200", details={"field": "limit"})
+            ns, thread = namespace, thread_id
+            if thread is None and not all_threads:
+                latest = next((t for t in deps.repo.list_memories(_ns_scope(ident, "default", "default"))
+                               if ns is None or t["namespace"] == ns), None)
+                if latest is None and ns is None:
+                    return {"namespace": None, "thread_id": None, "memories": []}
+                ns, thread = (latest["namespace"], latest["thread_id"]) if latest else (ns, "default")
+            ns = ns or "default"
+            thread = thread or "default"
+            return {
+                "namespace": None if all_threads else ns,
+                "thread_id": None if all_threads else thread,
+                "memories": deps.repo.recall_memories(
+                    _ns_scope(ident, ns, thread),
+                    query=contains,
+                    kind=kind,
+                    limit=limit,
+                    since=since,
+                    until=until,
+                    cross_scope=all_threads,
+                ),
+            }
+
+        return deps.guard(_work, workspace_id)
+
     def recall(
         query: str | None = None,
         namespace: str = "default",
         thread_id: str = "default",
-        kind: str | None = None,
+        kind: Kind | None = None,
         top_k: int = 10,
         since: str | None = None,
         until: str | None = None,
         cross_scope: bool = False,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
-        return _guard(
-            deps.resolver,
-            lambda ident: {
-                "namespace": namespace,
-                "thread_id": thread_id,
-                "memories": deps.repo.recall_memories(
-                    _ns_scope(ident, namespace, thread_id),
-                    query=query,
-                    kind=kind,
-                    limit=top_k,
-                    since=since,
-                    until=until,
-                    cross_scope=cross_scope,
-                ),
-            },
-            keyring=deps.keyring,
-            api_key=api_key,
-            key_alias=key_alias,
-            workspace_id=workspace_id,
-        )
+        return recall_memory(namespace=namespace, thread_id=thread_id, contains=query, kind=kind,
+                             since=since, until=until, all_threads=cross_scope, limit=top_k,
+                             workspace_id=workspace_id)
+
+    def recall_latest(workspace_id: str | None = None) -> dict[str, Any]:
+        return recall_memory(workspace_id=workspace_id)
+
+    register_alias(mcp, "recall", recall)
+    register_alias(mcp, "recall_latest", recall_latest)
 
     # -- 12. forget ---------------------------------------------------------
     @mcp.tool(
         name="forget",
         description=(
-            "Soft-delete a memory by id: mark it forgotten and redact its content. "
-            "The structural record stays (audit trail) but it will no longer be "
-            "returned by `recall`. The embedded copy in the RAGFlow semantic "
-            "index is purged in the same call. HONEST PURGE REPORT: the envelope "
-            "carries `index_purged: true` when the index copy was removed; when "
-            "the index is unconfigured or the purge fails it carries "
-            "`index_purged: false` plus an `index_warning` reason — the Postgres "
-            "forget itself still succeeded either way (Postgres is the source "
-            "of truth)."
+            "Soft: content redacted, audit row kept. Use when a memory must no longer be "
+            "recalled: pass its memory_id from any namespace or thread. The search index copy is "
+            "purged in the same call; a warning reports a skipped or failed purge. "
+            + SCOPE_SENTENCE
         ),
     )
     def forget(
         memory_id: str,
-        namespace: str = "default",
-        thread_id: str = "default",
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
-            scope = _ns_scope(ident, namespace, thread_id)
-            result = dict(deps.repo.forget_memory(scope, memory_id=memory_id))
+            result = dict(deps.repo.forget_by_id(_ns_scope(ident, "default", "default"), memory_id))
             # The index document is keyed by the memory's ORIGINAL record
             # event (see RagflowIndex.upsert_memory); the repo's row lookup
             # returns it (no recall pre-scan), and under a team scope the
@@ -145,56 +149,24 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             result.update(_index_purge_result(deps.index, ident.tenant, result.get("event_id")))
             return result
 
-        return _guard(deps.resolver, _work, keyring=deps.keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
+        return deps.guard(_work, workspace_id)
 
-    # -- 13. recall_latest --------------------------------------------------
+    # -- 13. list_memory_threads ---------------------------------------------
     @mcp.tool(
-        name="recall_latest",
+        name="list_memory_threads",
         description=(
-            "Recall the most recently active memory namespace/thread. Use this "
-            "when you don't know the thread_id — it surfaces the freshest context."
+            "Use when choosing where to recall: lists your memory namespaces and threads with "
+            "counts and last activity. Optional since/until (ISO-8601, half-open) count only "
+            "activity in that window. "
+            + SCOPE_SENTENCE
         ),
     )
-    def recall_latest(
-        api_key: str | None = None,
-        key_alias: str | None = None,
-        workspace_id: str | None = None,
-    ) -> dict[str, Any]:
-        def _work(ident: Identity) -> dict[str, Any]:
-            summaries = deps.repo.list_memories(_ns_scope(ident, "default", "default"))
-            if not summaries:
-                return {"namespace": None, "thread_id": None, "memories": []}
-            latest = summaries[0]
-            return {
-                "namespace": latest["namespace"],
-                "thread_id": latest["thread_id"],
-                "memories": deps.repo.recall_memories(
-                    _ns_scope(ident, latest["namespace"], latest["thread_id"]),
-                    limit=10,
-                ),
-            }
-
-        return _guard(deps.resolver, _work, keyring=deps.keyring, api_key=api_key, key_alias=key_alias, workspace_id=workspace_id)
-
-    # -- 14. list_my_memory -------------------------------------------------
-    @mcp.tool(
-        name="list_my_memory",
-        description=(
-            "List the memory namespaces and threads you have access to, with "
-            "counts and last activity. Use this to discover where to `recall`. "
-            "Optional half-open window `since`/`until` (ISO-8601, `since` "
-            "inclusive / `until` exclusive) reflects in-window activity only."
-        ),
-    )
-    def list_my_memory(
+    def list_memory_threads(
         since: str | None = None,
         until: str | None = None,
-        api_key: str | None = None,
-        key_alias: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
-        return _guard(
-            deps.resolver,
+        return deps.guard(
             lambda ident: {
                 "summaries": deps.repo.list_memories(
                     _ns_scope(ident, "default", "default"),
@@ -202,45 +174,34 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                     until=until,
                 ),
             },
-            keyring=deps.keyring,
-            api_key=api_key,
-            key_alias=key_alias,
             workspace_id=workspace_id,
         )
+
+    register_alias(mcp, "list_my_memory", list_memory_threads)
 
     # -- 15. search_memory --------------------------------------------------
     @mcp.tool(
         name="search_memory",
         description=(
-            "Semantic search across the AGENT'S OWN memory index (not the document "
-            "corpus). Use this to find prior reasoning, preferences, facts, or "
-            "decisions that relate to the current question. Every hit carries "
-            "its scope metadata under `metadata` — `event_id`, `namespace`, "
-            "`thread_id`, `kind` — so a hit traces back to its source: when "
-            "`metadata.namespace` is 'investigation', `metadata.thread_id` IS "
-            "the investigation_id to resume with `recall_investigation`. "
-            "Returns an honest degraded flag if the RAGFlow index is not "
-            "configured or unreachable."
+            "Use when looking for prior reasoning, preferences, facts or decisions related to the "
+            "current question: semantic search over saved memories, not documents. Each hit "
+            "carries metadata (event_id, namespace, thread_id, kind); for namespace "
+            "investigation, thread_id is the investigation_id. "
+            + SCOPE_SENTENCE
         ),
     )
     def search_memory(
         query: str,
-        top_k: int = 3,
-        threshold: float = 0.0,
-        api_key: str | None = None,
-        key_alias: str | None = None,
+        top_k: int = 5,
+        min_score: float = 0.0,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
-        return _guard(
-            deps.resolver,
+        return deps.guard(
             lambda ident: deps.repo.search_index(
                 ident.tenant,
                 query,
                 top_k=top_k,
-                threshold=threshold,
+                threshold=min_score,
             ),
-            keyring=deps.keyring,
-            api_key=api_key,
-            key_alias=key_alias,
             workspace_id=workspace_id,
         )

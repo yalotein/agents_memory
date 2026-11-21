@@ -121,7 +121,7 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 - **Multi-tenancy + team collaboration**: member management, scoped permissions
 - **Workspace entry**: choose an accessible personal or team workspace; team members share its dataset files, while chat history is account-private
 - **Model management**: OpenAI-compatible endpoints and vendor factories, organized by chat / embedding / rerank / TTS
-- **Prompt template management**: personal/team-scoped templates are available through the authenticated `/prompt-templates` API, `am prompts`, MCP, and the Memory Skill. Pass `prompt_template_id` to model-backed `POST /agent` to apply it to a turn.
+- **Prompt template management**: personal/team-scoped templates are available through the authenticated `/am/v1/tools` RPC, `am prompts`, MCP, and the Memory Skill. Templates need model-backed agent mode (`AGENTS_MEMORY_AGENT_MODE=llm`): pass `prompt_template_id` to `POST /am/v1/agent/messages` to apply one to a turn. That route is an API for agents; people chat with their documents in RAGFlow Chats.
 - **RAGFlow Admin console**: engine-level service and user management; enterprise extensions vary by deployment
 - **HTTP API + Python SDK**: agents-memory memory operations use its API/MCP/Skill surfaces; the vendored engine also provides the [RAGFlow Python SDK](ragflow/sdk/python/README.md)
 
@@ -178,18 +178,18 @@ AM_PG_OWNER_DSN=<owner dsn> AM_APP_PASSWORD=<app password> \
 
 python -m extensions.memory.migrate   # apply the migrations (tables) as am_migrate
 set -a; . secrets.env; set +a   # export AGENTS_MEMORY_DSN
-am keys mint --local --identity you   # mints your sk_am_ key (plaintext shown once)
+am --profile local --as you keys create   # mints your sk_am_ key (plaintext shown once)
 ```
 
 Provisioning is `scripts/provision_postgres.py` (`python -m extensions.memory.provision`;
 the gates and compose run the same module). `migrate` only creates **tables** — the
 database, roles, schema, and default privileges come from the provisioning step.
 
-Nothing seeds a key for you — `am keys mint --local --identity <name>` is the
+Nothing seeds a key for you — `am --profile local --as <name> keys create` is the
 bootstrap: it mints a key directly over `AGENTS_MEMORY_DSN` (Postgres-native; no
 orchestrator, no Supabase; only the key's hash is stored). Export the plaintext as
-`AGENTS_MEMORY_API_KEY` (or pass `--api-key`) and it authenticates the CLI and the
-MCP server alike. `am login` is a different, optional path: it signs in to the
+`AGENTS_MEMORY_API_KEY` (or pipe it to `--api-key-stdin`) and it authenticates the CLI and the
+MCP server alike. `am auth login` is a different, optional path: it signs in to the
 orchestrator at :8009 (tier c) with an email/password account and provisions a key
 over HTTP — not part of this Postgres-only bootstrap.
 
@@ -201,17 +201,17 @@ Then either wire the MCP server into your AI client:
   "mcpServers": {
     "agents_memory": {
       "command": "bash",
-      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory"],
+      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory mcp serve"],
       "cwd": "/absolute/path/to/agents_memory"
     }
   }
 }
 ```
 
-or use the CLI (`am investigations` / `am recall`, authenticated by the key you
-minted above).
-For reusable prompts, run `am login` once, then use `am prompts list`,
-`am prompts create --name "Research" --prompt "Cite every factual claim."`,
+or use the CLI (`am investigations list` / `am investigations recall <id>`, authenticated by the
+key you minted above; `am --help` lists the whole noun-verb command tree).
+For reusable prompts, run `am auth login` once, then use `am prompts list`,
+`am prompts create "Research" --prompt "Cite every factual claim."`,
 `am prompts update <template-id> --name ... --prompt ...`, and
 `am prompts delete <template-id>`. API clients can pass a saved template's
 `prompt_template_id` to model-backed `/agent`.

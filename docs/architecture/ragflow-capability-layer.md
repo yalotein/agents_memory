@@ -39,7 +39,7 @@ retrieval**, never agent reasoning state.
 | Backend API | `api/ragflow_server.py` (Quart) | **9380** | `api/apps/restful_apis/*` mounted at `/api/v1`; legacy pages at `/v1/*`; port from `conf/service_conf.yaml` |
 | Admin | — | 9381 | `admin:` block in service_conf |
 | Task executor | `rag/svr/task_executor.py 0 &` | — | async parse/embed/index worker · mixed-version `rag/` tree (see "Local modifications" #6); full worker runtime still unverified |
-| **MCP server** | `mcp/server/server.py` | **9382** | streamable-http at `/mcp/` (SSE transport optional) |
+| **MCP server** | `mcp/server/server.py` | **9382** | streamable-http at `/mcp/` (SSE transport optional); operator-only, never registered for member agents |
 | Frontend (dev) | `web/` (React+Vite) | 5173 | Vite default (`vite --host`); the Vue app described in `MIGRATION_VUE.md` isn't here |
 | Infra (compose) | `docker/docker-compose-base.yml` | — | MySQL `rag_flow`, Redis, Elasticsearch/Infinity, MinIO |
 
@@ -73,8 +73,8 @@ surface; the MCP server is a 3-endpoint proxy over it.**
 
 ## The MCP server — the integration seam
 
-`ragflow/mcp/server/server.py` (~935 lines) is upstream v0.27.2's server, registering **exactly
-3 tools** (`server.py:553-707`) — thin async HTTP proxies to `/api/v1`:
+`ragflow/mcp/server/server.py` (~840 lines) is upstream v0.27.2's server, registering **exactly
+3 tools** (`server.py:546-620`) — thin async HTTP proxies to `/api/v1`:
 
 | Tool | Endpoint | Notes |
 |------|----------|-------|
@@ -82,8 +82,13 @@ surface; the MCP server is a 3-endpoint proxy over it.**
 | `ragflow_list_datasets` | `GET /api/v1/datasets` | |
 | `ragflow_list_chats` | `GET /api/v1/chats` | |
 
-Tool descriptions embed **live** dataset/chat listings (fetched per `list_tools` call, cached
-~5 min inside `RAGFlowConnector`). Everything else — dataset CRUD, upload/parse/stop, chunk CRUD,
+Tool descriptions are static: `list_tools` makes no upstream call, so no dataset or chat name
+reaches a client that only lists tools (local modification, see [`ragflow/UPSTREAM.md`](../../ragflow/UPSTREAM.md)).
+`ragflow_retrieval` takes `question`, `dataset_ids`, `document_ids`, `top_k` (result count,
+default 5) and `similarity_threshold`; errors return as plain text with `isError: true`.
+The server authenticates with the deployment's RAGFlow service key and performs no agents-memory
+membership check, so it is an **operator-only** connection; members use agents-memory
+`search_documents`. Everything else — dataset CRUD, upload/parse/stop, chunk CRUD,
 download, chat-assistant + session lifecycle, `ragflow_sessions_ask`, and the whole `ragflow_web_*`
 family incl. PDF annotations — was **lost in the v0.27.2 sync** and is recoverable from git
 history (`git show 6c0ec19:ragflow/mcp/server/server.py`: 3,478 lines, 49 tools). Restore-vs-replace
@@ -94,7 +99,7 @@ until a decision lands, treat the 3-tool server as the only supported seam.
 Two run modes (`LaunchMode`, `server.py:39-40`):
 - **`self-host`** — single tenant, a fixed `--api-key` (e.g. `ragflow-mcp-test-token`).
 - **`host`** — multi-tenant; per-request Bearer token, enforced by `AuthMiddleware`
-  (`server.py:722-744`): requests to `/mcp`, `/sse`, `/messages/` without a token get a 401.
+  (`server.py:629-651`): requests to `/mcp`, `/sse`, `/messages/` without a token get a 401.
 
 Start it:
 ```bash

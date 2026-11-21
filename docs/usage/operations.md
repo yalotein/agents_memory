@@ -1,14 +1,66 @@
-# Operations — scheduled retention, team deletion, backups, upgrades and secrets rotation
+# Operations — CLI profiles, scheduled retention, team deletion, backups, upgrades and secrets rotation
 
 Day-2 operator runbook for the memory platform. Ruled 2026-10-03 (Wave 4, SEC-04/REL-12):
 retention runs as an **operator-scheduled job**, not an in-app scheduler; secret rotation is a
 documented procedure, not a feature. Prerequisites: `secrets.env` is populated
 (`./scripts/gen_secrets.sh` on first setup) and loaded (`set -a; . secrets.env; set +a`).
 
+## CLI profiles and credentials
+
+`am` reads its profiles from `~/.config/agents_memory/config.toml`. Each profile is a
+`[profiles.<name>]` table of strings: `mode` (`api` or `local`), `url` (api mode),
+`workspace` and `identity` (the local-mode default for `--as`). Two profiles are built in:
+`default` (api, `$AGENTS_MEMORY_ORCHESTRATOR_URL` or `http://127.0.0.1:8009`) and `local`
+(in process over `AGENTS_MEMORY_DSN`). Any other name is a new api profile until something
+saves it. The config file never holds a secret.
+
+- **Profile:** `--profile`, then `$AM_PROFILE`, then `default`.
+- **Workspace:** `--workspace`, then `$AM_WORKSPACE`, then the profile's `workspace`, then
+  `personal`. `am workspaces use <id>` checks the id against `workspaces list` and saves it
+  as the profile's workspace.
+- **Key precedence (api mode):** `--api-key-stdin` (the first stdin line), then
+  `$AGENTS_MEMORY_API_KEY`, then the keyring entry named by `$AGENTS_MEMORY_KEY_ALIAS` (the ring
+  file is `$AGENTS_MEMORY_KEYRING`), then the profile key, then the profile session.
+- **Saved credentials:** `~/.config/agents_memory/credentials.json` (mode 0600, keyed by
+  profile; `$AGENTS_MEMORY_CREDENTIALS` overrides the path). A 0.1 single-login file is read
+  as the `default` profile's key. Its saved `orchestrator_url` is ignored, so set
+  `$AGENTS_MEMORY_ORCHESTRATOR_URL` or sign in again.
+
+`am auth login [--email <email>] [--profile <name>]` asks for the password (or reads the
+first stdin line when stdin is not a terminal) and opens an 8-hour session through
+`POST /am/v1/auth/session`. It reuses the profile's saved key when `GET /am/v1/me` still
+answers for the same account, and otherwise creates one (`label: am-cli`). It prints
+`Signed in as <email>. Access key <key_id> saved to profile <name>.` and never the key. An
+expired session is not refreshed: sign in again. `am auth logout` revokes the saved key
+(keep it with `--keep-key`) and the session, then deletes the profile's credentials.
+
+`am keys create` prints the plaintext key once, and only to a terminal. In scripts, use
+`--json` (`am --profile local --as <name> keys create --json`, then read `api_key`); without
+it, a non-terminal run exits 3 (`VALIDATION_ERROR`) before any request.
+
+**Destructive commands ask first.** `keys revoke`, `auth logout`, `teams delete`, `teams
+leave`, `teams transfer`, `teams members remove`, `teams retention run` (not with
+`--dry-run`), `memory forget`, `provenance redact`, `annotations delete`, `prompts delete`
+and `admin users disable` print a one-line impact before any request. On a terminal they ask
+`Continue? [y/N]` (default No); without a terminal, or with `--json`, they need `--yes`, or
+they exit 3 with `CONFIRMATION_REQUIRED`. Scripts and cron jobs always pass `--yes`.
+
+**Language.** Human output (impact lines, prompts, table headers, empty states, `error:` and
+`hint:` lines) is English or Chinese: `--lang en|zh`, then `$AM_LANG`, then `$LANG` (any
+value starting with `zh` means Chinese, anything else English). `--json` output is never
+localized: the result as is, and the error envelope with both `message` and `message_zh`.
+
+0.1 spellings still work in 0.2.x and print a deprecation line on stderr: argv
+`--api-key` (use `--api-key-stdin`), `--local` (use `--profile local`), `--identity`,
+`--created-by`, `--removed-by` and `--by` (use `--as`), `--team T` (use `--workspace T`; it
+also picks the keyring entry `T`), and `$AGENTS_MEMORY_TEAM_KEYRING` (use
+`$AGENTS_MEMORY_KEYRING`). `$AGENTS_MEMORY_DEMO_KEY` is no longer read.
+
 ## Scheduled retention enforcement
 
 Retention windows are set per team by a team owner
-(`am teams retention set <team-id> --days <days> [--document-days <days>] --by <owner> --local`). **Enforcement is manual/scheduled** — the
+(`am teams retention set <team-id> <days> [--document-days <days>]`; on the host,
+`am --profile local --as <owner> teams retention set <team-id> <days>`). **Enforcement is manual/scheduled** — the
 platform deliberately ships no in-process scheduler (pilot ruling; revisit if multi-operator
 scheduling becomes a requirement). Run enforcement daily from cron or a systemd timer, once
 per team:
@@ -16,8 +68,8 @@ per team:
 ```cron
 # /etc/cron.d/agents-memory-retention — purge expired memories + team corpus docs, daily 03:17
 17 3 * * * root cd /opt/agents_memory && set -a && . secrets.env && set +a && \
-  .venv/bin/python -m extensions.memory.cli teams retention enforce <team-id> --local \
-  --by ops-retention --json >> /var/log/agents-memory-retention.log 2>&1
+  .venv/bin/am --profile local --as ops-retention --json teams retention run <team-id> --yes \
+  >> /var/log/agents-memory-retention.log 2>&1
 ```
 
 Semantics (0.1.3):
@@ -34,13 +86,13 @@ Semantics (0.1.3):
 - The summary reports `memories`, `documents` and `annotations_purged` (matches) next to the
   deletion counters `purged`, `corpus_purged`, `index_failures` and `corpus_failures`.
 
-Bounded committing batches; **idempotent — safe to rerun**. The `--by` value is recorded as
+Bounded committing batches; **idempotent — safe to rerun**. The `--as` user is recorded as
 the actor in the run's audit summary. Teams with no policy are a no-op, so the job is safe
 even before every team sets a window. To cover all teams, loop the team ids
-(`am teams list --local --json`). The library entry point
+(`am --profile local --json teams list`; local mode lists every live team). The library entry point
 `retention.enforce_team_retention` is a dry run by default (it only counts and writes
-nothing); `am teams retention enforce` and `POST /teams/{tenant}/retention/enforce` run for
-real.
+nothing); `am teams retention run <team-id>` and `POST /am/v1/teams/{team_id}/retention/runs`
+with `confirm_team_id` run for real (`--dry-run` and the HTTP default only count).
 
 Evidence that the mechanism works end-to-end:
 [`ragflow-live-tests.md#team-corpus-retention-live-gate`](ragflow-live-tests.md#team-corpus-retention-live-gate).
@@ -80,9 +132,9 @@ team both retention windows are zero, so everything goes:
 The `investigation_events` ledger survives by design (its payloads hold structure, not
 content). The summary adds `archived`, `rows_purged` and `datasets_deleted`.
 
-Preview first. Until the P4-8/P4-10 CLI lands
-(`am --profile local --as ops teams retention run <team-id> --dry-run --json`), use the library
-call, which is a dry run by default and reports would-be counts without writing anything:
+Preview first with `am --profile local --as ops teams retention run <team-id> --dry-run --json`,
+or the library call, which is a dry run by default and reports would-be counts without
+writing anything:
 
 ```bash
 .venv/bin/python - <<'PY'
@@ -95,7 +147,7 @@ print(retention.enforce_team_retention(repo._engine, RagflowIndex.from_env(bindi
 PY
 ```
 
-The real run is `am teams retention enforce <team-id> --local --by ops --json`.
+The real run is `am --profile local --as ops --yes --json teams retention run <team-id>`.
 
 ## Backup and restore
 
@@ -140,6 +192,28 @@ documents dataset. Run once per deployment, with `secrets.env` loaded:
 
 A legacy dataset name already bound to another workspace (squatted) is never bound or touched;
 that workspace gets a fresh dataset on its next write.
+
+## Upgrading to 0.2.0-rc1
+
+0.2.0-rc1 has no migration. It renames the interface; every old name keeps working until 0.3.0
+and signals its deprecation (HTTP `Deprecation` and `Link` headers, MCP `DEPRECATED_NAME`
+warning, CLI and Skill stderr line). Change these before 0.3.0:
+
+1. **MCP client configs:** `python -m extensions.memory` becomes
+   `python -m extensions.memory mcp serve` (or `am mcp serve`). Tool schemas no longer take
+   `api_key` or `key_alias`; the key comes from `AGENTS_MEMORY_API_KEY`, or
+   `AGENTS_MEMORY_KEY_ALIAS` over `AGENTS_MEMORY_KEYRING`. `tools/list` shows 26 tools; the 12
+   retired names stay callable.
+2. **Retention:** `POST /teams/{t}/retention/enforce` is now a dry run. Apply with
+   `POST /am/v1/teams/{t}/retention/runs` with `{"dry_run": false, "confirm_team_id": "<team-id>"}`, or
+   `am teams retention run <team> --yes`.
+3. **HTTP clients:** move to `/am/v1/...` (the `Link` header on each old route names its
+   successor). Errors are one envelope, `{"error": {"code", "message", "message_zh",
+   "request_id", "details"}}`; the old code is in `details.legacy_code` for 0.2.x.
+4. **Skill:** the folder moved from `extensions/claude-code-skills/memory/` to
+   `extensions/claude-code-skills/agents-memory/`; reinstall it.
+5. **CLI scripts:** use the noun-verb tree (`am --help`), profiles (above) and `--yes` on
+   destructive commands in non-interactive runs.
 
 ## Secrets rotation runbook
 

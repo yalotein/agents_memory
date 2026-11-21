@@ -2,16 +2,20 @@
 
 One resolver for the whole platform. An ``sk_am_`` bearer goes through the
 memory server's :class:`~extensions.memory.server.KeyResolver` on EVERY
-request, so a team key whose member was removed stops working at once (404,
-the same closed envelope as the MCP ``_guard``). An ``ams_`` bearer is a
+request, so a team key whose member was removed stops working at once
+(``WORKSPACE_NOT_AVAILABLE``, the same closed envelope as the MCP ``_guard``). An ``ams_`` bearer is a
 native session (0014) checked in Postgres on every request, so a revoked
 session or a disabled account is 401 at once. Any other bearer is a
 Supabase JWT verified remotely by :mod:`.jwt_verify` (until P5-2).
 
 * :func:`require_live_principal` admits personal and team keys (``/agent``,
   ``/prompt-templates*``, ``/a2a/*``).
-* :func:`require_personal_identity` additionally rejects team keys with 403
-  (``/tenant``, ``/keys*``, ``/provision-key``, ``/teams*``, ``/invites*``).
+* :func:`require_personal_identity` additionally rejects team (pinned) keys with
+  ``PINNED_KEY_NOT_ALLOWED`` (``/am/v1/keys*``, ``/tenant``, ``/provision-key``, ``/teams*``, ``/invites*``).
+* :func:`require_identity` is the live principal as a memory-server ``Identity``
+  (the ``/am/v1/tools`` RPC and ``/am/v1/workspaces``); a native session is personal.
+* :func:`resolve_workspace_for` applies a ``workspace_id`` selector to that identity
+  (``/am/v1/agent/messages``).
 
 The presented key is never echoed into an error.
 """
@@ -20,15 +24,16 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from typing import Literal
 
 import sqlalchemy as sa
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header
 
 from extensions.auth import apikey as sk_auth
 from extensions.auth import principal as auth_principal
 from extensions.memory import accounts
 from extensions.memory.errors import MemoryError as MemoryDomainError
-from extensions.memory.errors import MemoryErrorCode, MemoryStoreUnavailable
+from extensions.memory.errors import MemoryErrorCode
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import KeyResolver
 
@@ -56,17 +61,16 @@ def _resolve_key(credential: str) -> sk_auth.Identity:
     return KeyResolver(MemoryRepo(engine=engine())).resolve(credential)
 
 
+def _unauthorized(reason: str) -> MemoryDomainError:
+    return MemoryDomainError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": reason})
+
+
 def _resolve_session(credential: str) -> tuple[auth_principal.Principal, dict]:
-    try:
-        with engine().connect() as conn:
-            who = accounts.verify_session(conn, credential)
-    except RuntimeError as exc:
-        raise HTTPException(status_code=500, detail="memory store not configured") from exc
-    except sa.exc.SQLAlchemyError as exc:
-        logger.error("session auth: memory store unavailable: %s", type(exc).__name__)
-        raise HTTPException(status_code=500, detail="memory store unavailable") from exc
+    # A dead or unset store propagates (STORE_UNAVAILABLE via the error handlers).
+    with engine().connect() as conn:
+        who = accounts.verify_session(conn, credential)
     if who is None:
-        raise HTTPException(status_code=401, detail="invalid or expired session")
+        raise _unauthorized("session")
     principal = auth_principal.principal_from_account(who["user_id"])
     return principal, {"sub": who["user_id"], "email": who["email"], "am_session": True}
 
@@ -76,27 +80,16 @@ def require_live_principal(
 ) -> tuple[auth_principal.Principal, dict]:
     """Bearer -> ``(Principal, claims)``, with a live membership check for team keys."""
     if not isinstance(authorization, str) or not authorization:
-        raise HTTPException(status_code=401, detail="missing Authorization header")
+        raise _unauthorized("missing")
     scheme, _, credential = authorization.partition(" ")
     credential = credential.strip()
     if scheme.lower() != "bearer" or not credential:
-        raise HTTPException(status_code=401, detail="invalid Authorization header")
+        raise _unauthorized("malformed")
 
     if credential.startswith(sk_auth.DEFAULT_PREFIX):
-        try:
-            identity = _resolve_key(credential)
-        except sk_auth.AuthError as exc:
-            raise HTTPException(status_code=401, detail=f"invalid API key ({exc.reason})") from exc
-        except RuntimeError as exc:
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except (MemoryStoreUnavailable, sa.exc.SQLAlchemyError) as exc:
-            logger.error("api-key auth: memory store unavailable: %s", type(exc).__name__)
-            raise HTTPException(status_code=500, detail="memory store unavailable") from exc
-        except MemoryDomainError as exc:
-            if exc.code is not MemoryErrorCode.NOT_FOUND:
-                raise
-            # A team key whose member was removed: the MCP guard's closed envelope.
-            raise HTTPException(status_code=404, detail="no memory scope for this identity") from exc
+        # AuthError -> UNAUTHORIZED; a removed team member -> WORKSPACE_NOT_AVAILABLE
+        # (the MCP guard's closed envelope); a dead store -> STORE_UNAVAILABLE.
+        identity = _resolve_key(credential)
         principal = auth_principal.principal_from_identity(identity)
         # sub is the accountable member (== tenant for personal keys).
         return principal, {"sub": identity.user, "am_api_key": True}
@@ -104,11 +97,9 @@ def require_live_principal(
     if credential.startswith(accounts.SESSION_PREFIX):
         return _resolve_session(credential)
 
-    try:
-        # Called through the module so tests can monkeypatch jwt_verify.verify_token.
-        claims = jwt_verify.verify_token(credential)
-    except jwt_verify.AuthError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    # Called through the module so tests can monkeypatch jwt_verify.verify_token;
+    # jwt_verify.AuthError renders as UNAUTHORIZED whatever its status (until P5-2).
+    claims = jwt_verify.verify_token(credential)
     return auth_principal.principal_from_claims(claims), claims
 
 
@@ -118,8 +109,30 @@ def require_personal_identity(
     """Like :func:`require_live_principal`, but team keys get 403 (management routes)."""
     principal, _claims = auth
     if principal.tenant_id != principal.user_id:
-        raise HTTPException(
-            status_code=403,
-            detail="shared-scope API keys are not accepted here; use a personal key",
-        )
+        raise MemoryDomainError(code=MemoryErrorCode.PINNED_KEY_NOT_ALLOWED)
     return auth
+
+
+def key_kind(auth: tuple[auth_principal.Principal, dict]) -> Literal["personal", "pinned"] | None:
+    """``personal`` or ``pinned`` for an ``sk_am_`` key; ``None`` for a session or JWT."""
+    principal, claims = auth
+    if not claims.get("am_api_key"):
+        return None
+    return "pinned" if principal.tenant_id != principal.user_id else "personal"
+
+
+def require_identity(
+    auth: tuple[auth_principal.Principal, dict] = Depends(require_live_principal),
+) -> sk_auth.Identity:
+    """The live principal as the ``Identity`` the memory tools act as."""
+    principal, _claims = auth
+    return sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
+
+
+def resolve_workspace_for(identity: sk_auth.Identity, workspace_id: str | None) -> sk_auth.Identity:
+    """Select ``workspace_id`` for ``identity``: a personal key may pick a team it is a live
+    member of (else ``WORKSPACE_NOT_AVAILABLE``); a pinned key stays in its team
+    (``PINNED_KEY_NOT_ALLOWED``). No selector keeps the credential's own workspace."""
+    if not workspace_id:
+        return identity
+    return KeyResolver(MemoryRepo(engine=engine())).resolve_workspace(identity, workspace_id)

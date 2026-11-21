@@ -58,7 +58,7 @@ applyLanguage();
 void fetch('/workbench/language', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ language: activeLanguage }) }).catch(() => {});
 async function connectWithKey(value) {
   key = value.trim();
-  const directory = await api('/memory/tools/list_accessible_workspaces', {});
+  const directory = await api('/am/v1/workspaces');
   accessibleWorkspaces = directory.workspaces || [];
   byId('access-key').value = '';
   byId('connect-panel').hidden = true;
@@ -67,10 +67,16 @@ async function connectWithKey(value) {
   renderWorkspaceList();
   status(t('已连接。请选择要进入的个人或团队空间。', 'Connected. Choose a personal or team workspace.'));
 }
+// Server errors share one envelope; show only its text, in the active language.
+function errorText(data, httpStatus) {
+  const error = data && data.error;
+  if (error && error.message) return activeLanguage === 'zh' ? (error.message_zh || error.message) : error.message;
+  return t(`请求失败（${httpStatus}）。`, `Request failed (${httpStatus}).`);
+}
 async function api(path, body, method = body === undefined ? 'GET' : 'POST') {
-  const response = await fetch(path, { method, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: ['GET', 'DELETE'].includes(method) ? undefined : JSON.stringify(body) });
+  const response = await fetch(path, { method, headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', 'Accept-Language': activeLanguage }, body: ['GET', 'DELETE'].includes(method) ? undefined : JSON.stringify(body) });
   const data = await response.json();
-  if (!response.ok || data.error) throw new Error(data.error?.message || (typeof data.detail === 'string' ? data.detail : `Request failed (${response.status})`));
+  if (!response.ok || data.error) throw new Error(errorText(data, response.status));
   return data;
 }
 function element(tag, text) { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; return node; }
@@ -86,19 +92,19 @@ byId('create-key-form').onsubmit = async (event) => {
   const credentials = { email: byId('account-email').value.trim(), password: passwordInput.value };
   passwordInput.value = '';
   try {
-    const loginResponse = await fetch('/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials) });
+    const loginResponse = await fetch('/am/v1/auth/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials) });
     const session = await loginResponse.json();
     if (!loginResponse.ok) {
       const message = loginResponse.status === 401
         ? '邮箱或密码不正确。'
         : loginResponse.status >= 500
           ? `登录服务暂时不可用（服务器错误 ${loginResponse.status}），请稍后重试或联系管理员。`
-          : session.error?.message || session.detail || `登录失败（${loginResponse.status}）。`;
+          : errorText(session, loginResponse.status);
       throw new Error(message);
     }
-    const mintResponse = await fetch('/provision-key', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'Workbench' }) });
+    const mintResponse = await fetch('/am/v1/keys', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ label: 'Workbench' }) });
     const minted = await mintResponse.json();
-    if (!mintResponse.ok) throw new Error(minted.detail || '创建密钥失败。');
+    if (!mintResponse.ok) throw new Error(errorText(minted, mintResponse.status));
     const mintedKey = minted.api_key || minted.key;
     if (!mintedKey) throw new Error('服务没有返回新密钥，请稍后重试。');
     byId('new-access-key').value = mintedKey;
@@ -116,7 +122,7 @@ function renderWorkspaceList() {
   for (const workspace of accessibleWorkspaces) {
     const card = element('article');
     card.className = 'workspace-option';
-    const title = element('h2', workspace.name);
+    const title = element('h2', workspace.name ?? t('个人空间', 'Personal space'));
     const meta = element('p', workspace.kind === 'team'
       ? t(`团队空间 · ${workspace.role === 'owner' ? 'owner' : '成员'}`, `Team · ${workspace.role || 'member'}`)
       : t('个人空间', 'Personal space'));
@@ -148,7 +154,7 @@ function renderWorkspaceList() {
 async function refreshWorkspaceDirectory() {
   if (byId('workspace').hidden) return;
   try {
-    const directory = await api('/memory/tools/list_accessible_workspaces', {});
+    const directory = await api('/am/v1/workspaces');
     const next = directory.workspaces || [];
     if (JSON.stringify(next) !== JSON.stringify(accessibleWorkspaces)) {
       accessibleWorkspaces = next;
@@ -176,7 +182,7 @@ async function loadTeamMembers(workspace, panel) {
           try {
             await api(`/teams/${team}/members/${encodeURIComponent(member.user_id)}`, undefined, 'DELETE');
             await loadTeamMembers(workspace, panel);
-            const directory = await api('/memory/tools/list_accessible_workspaces', {});
+            const directory = await api('/am/v1/workspaces');
             accessibleWorkspaces = directory.workspaces || [];
             renderWorkspaceList();
             status(t('已移除团队成员。', 'Team member removed.'));
@@ -223,7 +229,7 @@ byId('create-workspace-form').onsubmit = async (event) => {
   status(activeLanguage === 'en' ? `Creating “${name}”…` : `正在创建「${name}」…`);
   try {
     await api('/teams', { display_name: name });
-    const directory = await api('/memory/tools/list_accessible_workspaces', {});
+    const directory = await api('/am/v1/workspaces');
     accessibleWorkspaces = directory.workspaces || [];
     renderWorkspaceList();
     byId('new-team-name').value = '';
@@ -237,7 +243,8 @@ byId('create-workspace-form').onsubmit = async (event) => {
 async function enterWorkspace(workspace) {
   const buttons = [...byId('workspace-list').querySelectorAll('button')];
   buttons.forEach((button) => { button.disabled = true; });
-  status(activeLanguage === 'en' ? `Entering “${workspace.name}”…` : `正在进入「${workspace.name}」…`);
+  const name = workspace.name ?? t('个人空间', 'Personal space');
+  status(activeLanguage === 'en' ? `Entering “${name}”…` : `正在进入「${name}」…`);
   try {
     const headers = { 'Content-Type': 'application/json' };
     if (key) headers.Authorization = `Bearer ${key}`;
@@ -248,9 +255,11 @@ async function enterWorkspace(workspace) {
     });
     const result = await response.json();
     if (!response.ok) {
-      const message = response.status === 404
+      // The platform port has no /workbench/session route (404/405): the gateway is absent.
+      const routeMissing = ['NOT_FOUND', 'METHOD_NOT_ALLOWED'].includes(result.error?.code);
+      const message = routeMissing
         ? '当前页面没有经过 RAGFlow 网关。请从 Web Gateway 地址进入（默认端口 18081）。'
-        : result.detail || `无法进入空间（${response.status}）。`;
+        : errorText(result, response.status);
       throw new Error(message);
     }
     window.location.assign(result.redirect || '/datasets');

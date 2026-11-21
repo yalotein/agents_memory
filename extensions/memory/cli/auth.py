@@ -1,412 +1,320 @@
-"""Key presentation, team keyring, login/logout and ``keys`` verbs for ``am``."""
+"""Profiles, the credential chain, ``am auth login|logout`` and ``am workspaces use`` (P4-9).
+
+Profiles live in ``~/.config/agents_memory/config.toml`` as ``[profiles.<name>]``
+tables of strings (``mode``, ``url``, ``workspace``, ``identity``) and never hold
+a secret. Built-ins: ``default`` (api) and ``local`` (in process); any other name
+is a new api profile until it is saved. Keys and sessions live in
+``credentials.json`` next to it (mode 0600, keyed by profile;
+``AGENTS_MEMORY_CREDENTIALS`` overrides the path).
+
+Credential precedence (api mode): ``--api-key-stdin``, the hidden argv
+``--api-key``, ``AGENTS_MEMORY_API_KEY``, the keyring entry named by
+``AGENTS_MEMORY_KEY_ALIAS`` (or by the hidden ``--team T``), the profile key,
+then the profile session (8 h, no refresh: an expired one is no credential, so
+the platform's 401 asks for ``am auth login`` again).
+"""
 
 from __future__ import annotations
 
 import argparse
-import getpass
 import json
 import os
+import stat
 import sys
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Literal
 
-from .. import accounts, keymint, teams
-from .._dsn import APP_DSN_ENV
+from ..error_catalog import error_body
 from ..errors import MemoryError, MemoryErrorCode
+from ..keyring import KEY_ALIAS_ENV, Keyring, keyring_path
 from ..server import API_KEY_ENV
 from . import remote
-from .local import _local_store, _validate_local_identity, _validate_team_id
-from .printers import _print_json, _print_keys_table
+from .admin_users import _read_password
+from .messages import t
+from .printers import CliError, Ctx, print_result
 
-DEMO_KEY_ENV = "AGENTS_MEMORY_DEMO_KEY"
-TEAM_KEYRING_PATH_ENV = "AGENTS_MEMORY_TEAM_KEYRING"
-
-
-def _presented_key(args: argparse.Namespace) -> str | None:
-    team = getattr(args, "team", None)
-    if team is not None:
-        # --team is client-side key selection (design §3): the wire call is an
-        # ordinary key presentation; the selection happens in the local keyring.
-        if getattr(args, "api_key", None):
-            raise MemoryError(
-                message="--team and --api-key are mutually exclusive",
-                code=MemoryErrorCode.VALIDATION_ERROR,
-                details={"field": "team"},
-            )
-        return _team_key(team)
-    return (
-        getattr(args, "api_key", None)
-        or os.environ.get(API_KEY_ENV)
-        or os.environ.get(DEMO_KEY_ENV)
-    )
+BUILTIN_MODES = {"default": "api", "local": "local"}
+_FIELDS = ("mode", "url", "workspace", "identity")
+_CLI_KEY_LABEL = "am-cli"
 
 
-def _team_keyring_path() -> Path:
-    override = os.environ.get(TEAM_KEYRING_PATH_ENV)
-    if override:
-        return Path(override)
-    return Path.home() / ".config" / "agents_memory" / "team_keys.json"
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    mode: Literal["api", "local"]
+    url: str  # api mode; default $AGENTS_MEMORY_ORCHESTRATOR_URL or http://127.0.0.1:8009
+    workspace: str | None
+    identity: str | None  # local mode default for --as
 
 
-def _team_key(team: str) -> str:
-    """Resolve ``--team <id>`` to the locally configured key for that tenant.
+@dataclass(frozen=True)
+class Credential:
+    kind: Literal["key", "session"]
+    secret: str
+    source: Literal["stdin", "argv", "env", "keyring", "profile_key", "profile_session"]
 
-    The keyring is a JSON map of team id to ``sk_am_`` key (see the module
-    docstring). A missing file or a missing/empty entry collapses to a closed
-    ``NOT_FOUND`` envelope naming the keyring path so the operator knows where
-    to add the key. A malformed keyring raises through the generic handler,
-    exactly like malformed login credentials.
-    """
-    team = _validate_team_id(team)
-    path = _team_keyring_path()
-    key: Any = None
-    if path.is_file():
-        data = json.loads(path.read_text())
-        if isinstance(data, dict):
-            key = data.get(team)
-    if not isinstance(key, str) or not key:
-        raise MemoryError(
-            message=(
-                f"no local key configured for team {team} — store it as "
-                f'"{team}": "sk_am_…" in {path} (or set ${TEAM_KEYRING_PATH_ENV})'
-            ),
-            code=MemoryErrorCode.NOT_FOUND,
-            details={"team": team, "keyring": str(path)},
-        )
-    return key
+
+def _config_dir() -> Path:
+    return Path.home() / ".config" / "agents_memory"
+
+
+def _config_path() -> Path:
+    return _config_dir() / "config.toml"
+
+
+def _credentials_path() -> Path:
+    return Path(os.environ.get(remote.CREDENTIALS_PATH_ENV) or _config_dir() / "credentials.json")
+
+
+def _read_profiles() -> dict:
+    path = _config_path()
+    if not path.is_file():
+        return {}
+    try:
+        profiles = tomllib.loads(path.read_text(encoding="utf-8")).get("profiles", {})
+    except tomllib.TOMLDecodeError as exc:
+        raise MemoryError(f"{path} is not valid TOML", code=MemoryErrorCode.VALIDATION_ERROR,
+                          details={"path": str(path)}) from exc
+    return profiles if isinstance(profiles, dict) else {}
+
+
+def load_profile(name: str) -> Profile:
+    """The built-in profile ``name`` (or a new api one) with the config file's fields on top."""
+    saved = _read_profiles().get(name)
+    saved = saved if isinstance(saved, dict) else {}
+    mode = saved.get("mode") or BUILTIN_MODES.get(name, "api")
+    if mode not in ("api", "local"):
+        raise MemoryError(f"profile {name!r} has mode {mode!r}; use 'api' or 'local'",
+                          code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "mode", "profile": name})
+    return Profile(name=name, mode=mode, url=str(saved.get("url") or remote._orchestrator_url()).rstrip("/"),
+                   workspace=saved.get("workspace") or None, identity=saved.get("identity") or None)
+
+
+def save_profile(profile: Profile) -> Path:
+    """Write ``profile`` as ``[profiles.<name>]``, keeping the other profiles' string fields."""
+    profiles = _read_profiles()
+    profiles[profile.name] = {f: getattr(profile, f) for f in _FIELDS if getattr(profile, f)}
+    lines: list[str] = []
+    for name, table in profiles.items():
+        # JSON strings are valid TOML basic strings, so json.dumps quotes names and values.
+        lines += ["", f"[profiles.{json.dumps(name)}]"]
+        lines += [f"{k} = {json.dumps(v)}" for k, v in table.items() if isinstance(v, str)]
+    path = _config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines).lstrip() + "\n", encoding="utf-8")
+    return path
+
+
+def _load_store() -> dict:
+    """``{profile: {api_key, key_id, session, session_expires_at, email, user_id}}``."""
+    path = _credentials_path()
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data.get("key_id"), str):  # the 0.1 single-login file: its key now belongs to "default"
+        return {"default": {k: data[k] for k in ("api_key", "key_id", "email", "user_id") if data.get(k)}}
+    return data
+
+
+def saved_key_id(profile: str) -> str | None:
+    """The key id saved for ``profile`` (for the logout confirmation), or ``None``."""
+    return (_load_store().get(profile) or {}).get("key_id")
+
+
+def _save_store(store: dict) -> None:
+    """Atomic 0600 write (stage, fsync, ``os.replace``); an empty store removes the file."""
+    path = _credentials_path()
+    if not store:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, stat.S_IRUSR | stat.S_IWUSR)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(json.dumps(store, indent=2, sort_keys=True))
+        fh.flush()
+        try:
+            os.fsync(fh.fileno())
+        except OSError:
+            pass  # best-effort on filesystems without fsync; the rename is still atomic
+    os.replace(tmp, path)
+    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+
+
+def _expired(expires_at: str | None) -> bool:
+    try:
+        return datetime.fromisoformat(str(expires_at)) <= datetime.now(UTC)
+    except (TypeError, ValueError):  # missing, malformed or naive: treat as expired
+        return True
+
+
+def resolve_credential(args: argparse.Namespace, env: Mapping[str, str], profile: Profile) -> Credential | None:
+    """The first credential in the precedence chain (module docstring), or ``None``."""
+    if getattr(args, "api_key_stdin", False):
+        secret = sys.stdin.readline().strip()
+        if not secret:
+            raise MemoryError("--api-key-stdin read an empty line", code=MemoryErrorCode.VALIDATION_ERROR,
+                              details={"field": "api_key_stdin"})
+        return Credential("key", secret, "stdin")
+    if getattr(args, "api_key", None):
+        return Credential("key", args.api_key, "argv")
+    if env.get(API_KEY_ENV):
+        return Credential("key", env[API_KEY_ENV], "env")
+    team, alias = getattr(args, "team", None), env.get(KEY_ALIAS_ENV)
+    if team or alias:
+        path = keyring_path(env)
+        if path:
+            return Credential("key", Keyring.from_file(path).resolve(team or alias), "keyring")
+        if alias:  # --team alone only selects the workspace when no ring is configured
+            raise MemoryError(f"{KEY_ALIAS_ENV} needs AGENTS_MEMORY_KEYRING", code=MemoryErrorCode.VALIDATION_ERROR,
+                              details={"fields": [{"field": KEY_ALIAS_ENV, "reason": "keyring_unset"}]})
+    saved = _load_store().get(profile.name) or {}
+    if saved.get("api_key"):
+        return Credential("key", saved["api_key"], "profile_key")
+    if saved.get("session") and not _expired(saved.get("session_expires_at")):
+        return Credential("session", saved["session"], "profile_session")
+    return None
+
+
+def active_profile(args: argparse.Namespace, env: Mapping[str, str]) -> Profile:
+    """``--profile``, then ``$AM_PROFILE``, then ``default``; the hidden ``--local`` switches the mode."""
+    profile = load_profile(getattr(args, "profile", None) or env.get("AM_PROFILE") or "default")
+    return replace(profile, mode="local") if getattr(args, "local", False) else profile
+
+
+def chosen_workspace(args: argparse.Namespace, env: Mapping[str, str], profile: Profile) -> str | None:
+    """``--workspace``, the hidden ``--team``, ``$AM_WORKSPACE``, then the profile's; ``None`` = personal."""
+    return (getattr(args, "workspace", None) or getattr(args, "team", None) or env.get("AM_WORKSPACE")
+            or profile.workspace)
+
+
+def resolve_profile_and_workspace(args: argparse.Namespace, env: Mapping[str, str]) -> tuple[Profile, str]:
+    profile = active_profile(args, env)
+    return profile, chosen_workspace(args, env, profile) or "personal"
 
 
 # --------------------------------------------------------------------------- #
-# Auth commands (login / logout / keys)                                       #
+# Commands                                                                     #
 # --------------------------------------------------------------------------- #
 
+_SIGNED_IN = {
+    "en": "Signed in as {email}. Access key {key_id} saved to profile {profile}.",
+    "zh": "已登录为 {email}。访问密钥 {key_id} 已保存到配置 {profile}。",
+}
+_SIGNED_OUT = {"en": "Signed out of profile {profile}.", "zh": "已退出配置 {profile}。"}
+_NOT_REVOKED = {
+    "en": "warning: the platform did not revoke key {key_id} [{code}]; run `am keys revoke {key_id}` to retry.",
+    "zh": "警告：平台未吊销密钥 {key_id} [{code}]；请运行 `am keys revoke {key_id}` 重试。",
+}
 
-def _cmd_login(args: argparse.Namespace) -> int:
-    email = getattr(args, "email", None) or input("Email: ").strip()
+
+def _say(table: dict, ctx: Ctx, **values: str) -> str:
+    return table["zh" if ctx.lang == "zh" else "en"].format(**values)
+
+
+def _reusable(saved: dict, user_id: str, ctx: Ctx) -> bool:
+    """The saved key still answers ``GET /me`` as this user."""
+    if not saved.get("api_key"):
+        return False
+    try:
+        me = remote.call_api("GET", "/me", ctx, bearer=saved["api_key"])
+    except CliError:
+        return False
+    return me.get("user_id") == user_id
+
+
+def login(args: argparse.Namespace, ctx: Ctx) -> int:
+    """Open a native session, reuse the saved key or mint one, and save both; never print a secret."""
+    email = (getattr(args, "email", None) or input("Email: ")).strip()
     if not email:
-        raise MemoryError(message="email is required", code=MemoryErrorCode.VALIDATION_ERROR)
-
-    password = getattr(args, "password", None)
-    if password is not None:
-        # argv passwords leak via shell history and `ps`. We keep the flag for
-        # scripted/test use, but warn loudly so interactive users switch to the
-        # getpass prompt below.
-        print(
-            "warning: passing --password on the command line leaks via shell history and ps; "
-            "prefer the prompt.",
-            file=sys.stderr,
-        )
-    else:
-        password = getpass.getpass("Password: ")
+        raise MemoryError("email is required", code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "email"})
+    password = _read_password()  # never a flag: argv leaks through shell history and ps
     if not password:
-        raise MemoryError(message="password is required", code=MemoryErrorCode.VALIDATION_ERROR)
-
-    base = remote._orchestrator_url()
-    session = remote._http_post(f"{base}/login", {"email": email, "password": password})
-    access_token = session.get("access_token")
-    if not access_token:
-        raise MemoryError(
-            message="orchestrator returned no access_token",
-            code=MemoryErrorCode.MEMORY_STORE_UNAVAILABLE,
-        )
-
-    # Attach host/label to the FIRST and only provision call — the endpoint
-    # accepts both (ProvisionKeyRequest), so no re-provision/revoke dance.
-    host = getattr(args, "host", None)
-    provision_payload = {"host": host, "label": _agent_label()} if host is not None else {}
-    provision = remote._http_post(
-        f"{base}/provision-key",
-        provision_payload,
-        bearer=access_token,
-    )
-    api_key = provision.get("api_key")
-    key_id = provision.get("key_id")
-    if not api_key or not key_id:
-        raise MemoryError(
-            message="provision-key did not return api_key/key_id",
-            code=MemoryErrorCode.MEMORY_STORE_UNAVAILABLE,
-        )
-
-    creds = {
-        "access_token": access_token,
-        "refresh_token": session.get("refresh_token"),
-        "key_id": key_id,
-        "api_key": api_key,
-        "tenant_id": provision.get("tenant_id"),
-        "user_id": provision.get("user_id"),
-        "email": email,
-        "orchestrator_url": base,
-    }
-    path = remote._save_credentials(creds)
-
-    print(f"Logged in as {email}.")
-    print(f"Key id: {key_id}")
-    print(f"Credentials saved to {path} (mode 0600).")
-    print("MCP config (use api_key as ${AGENTS_MEMORY_API_KEY}):")
-    print(json.dumps({"api_key": api_key}, indent=2))
-    return 0
-
-
-def _agent_label() -> str:
-    """Best-effort label for the local agent (for key audit)."""
-    return os.environ.get("AM_AGENT_LABEL") or "am-cli"
-
-
-def _cmd_logout(args: argparse.Namespace) -> int:
-    creds = remote._load_credentials()
-    base = creds.get("orchestrator_url") or remote._orchestrator_url()
-    key_id = creds.get("key_id")
-    access_token = creds.get("access_token")
-    if key_id and access_token:
-        try:
-            remote._http_delete(f"{base}/keys/{key_id}", bearer=access_token)
-        except Exception as exc:
-            # Even if the revoke call fails (key already gone, network down),
-            # still clear local credentials — the user wants the host cleaned.
-            # But don't swallow it silently: tell them so they can verify.
-            print(
-                f"warning: server did not revoke key {key_id} "
-                f"({type(exc).__name__}); the key may still be valid. "
-                f"Run `am login` then `am keys revoke --key-id {key_id}` to retry, "
-                f"or revoke it manually from the orchestrator.",
-                file=sys.stderr,
-            )
-    path = remote._credentials_path()
-    if path.is_file():
-        path.unlink()
-    print("Logged out.")
-    return 0
-
-
-def _cmd_keys_mint(args: argparse.Namespace) -> int:
-    if not args.local:
-        raise MemoryError(
-            message=(
-                "`am keys mint` supports only --local (directly over "
-                f"{APP_DSN_ENV}, no orchestrator/Supabase); orchestrator-provisioned "
-                "keys come from `am login`"
-            ),
-            code=MemoryErrorCode.VALIDATION_ERROR,
-            details={"field": "local"},
-        )
-    identity = _validate_local_identity(args.identity)
-    team = _validate_team_id(args.team) if args.team else None
-    with _local_store() as conn:
-        if team is not None:
-            # Mint-time grant check (design §4.3): the membership assert runs
-            # on the admin connection before the INSERT; failure is the
-            # resolver's closed NOT_FOUND — "no such team" and "not a member"
-            # are indistinguishable (T2). The 0005 trigger is the backstop.
-            teams.assert_membership(conn, team=team, user_id=identity)
-        try:
-            plaintext, key_id = keymint.mint_key(
-                conn,
-                sub=identity,
-                tenant=team or identity,
-                user=identity,
-                label=args.label,
-                host=args.host,
-                tenant_origin="team" if team else "provisioned",
-            )
-        except keymint.KeyLimitExceeded as exc:
-            # Same cap the /provision-key endpoint enforces (409 there).
-            raise MemoryError(message=str(exc), code=MemoryErrorCode.CONFLICT) from exc
-        except accounts.AccountDisabled as exc:
-            raise MemoryError(message="account disabled", code=MemoryErrorCode.UNAUTHORIZED) from exc
-
-    if args.json:
-        body: dict[str, Any] = {
-            "identity": identity,
-            "key_id": key_id,
-            "api_key": plaintext,
-        }
-        if team:
-            body["team"] = team
-        _print_json(body)
+        raise MemoryError("password is required", code=MemoryErrorCode.VALIDATION_ERROR,
+                          details={"field": "password"})
+    session = remote.call_api("POST", "/auth/session", ctx, {"email": email, "password": password})
+    store = _load_store()
+    saved = store.get(ctx.profile) or {}
+    reused = _reusable(saved, session["user_id"], ctx)
+    if reused:
+        key_id, api_key = saved["key_id"], saved["api_key"]
     else:
-        if team:
-            print(f"Minted team key for identity '{identity}' on team '{team}'.")
-            print("Key scope: tenant=team, user=identity (tenant_origin='team').")
-        else:
-            print(f"Minted key for identity '{identity}' (sub=tenant=user).")
-        print(f"Key id: {key_id}")
-        print("API key (shown exactly once — store it now):")
-        print(plaintext)
-        print(f"Use it via --api-key or export {API_KEY_ENV}=<the key above>.")
-        print(f"Authenticates `am` and the MCP server against {APP_DSN_ENV} directly.")
+        made = remote.call_api("POST", "/keys", ctx, {"label": _CLI_KEY_LABEL, "host": getattr(args, "host", None)},
+                               bearer=session["access_token"])
+        key_id, api_key = made["key_id"], made["api_key"]
+    store[ctx.profile] = {"api_key": api_key, "key_id": key_id, "session": session["access_token"],
+                          "session_expires_at": session["expires_at"], "email": session["email"],
+                          "user_id": session["user_id"]}
+    _save_store(store)
+    save_profile(load_profile(ctx.profile))
+    result = {"email": session["email"], "user_id": session["user_id"], "key_id": key_id,
+              "profile": ctx.profile, "reused": reused}
+    if ctx.json:
+        print_result(result, None, ctx)
+    else:
+        print(_say(_SIGNED_IN, ctx, email=session["email"], key_id=key_id, profile=ctx.profile))
     return 0
 
 
-def _cmd_keys_list(args: argparse.Namespace) -> int:
-    if args.local:
-        identity = _validate_local_identity(args.identity)
-        with _local_store() as conn:
-            keys = keymint.list_keys(conn, identity, include_revoked=args.include_revoked)
-        if args.json:
-            _print_json(keys)
-            return 0
-        _print_keys_table(keys)
-        return 0
-
-    creds = remote._load_credentials()
-    base = creds.get("orchestrator_url") or remote._orchestrator_url()
-    access_token = creds.get("access_token")
-    if not access_token:
-        raise MemoryError(
-            message="no access_token in credentials — run `am login`",
-            code=MemoryErrorCode.UNAUTHORIZED,
-        )
-    params = "?include_revoked=true" if args.include_revoked else ""
-    result = remote._http_get(f"{base}/keys{params}", bearer=access_token)
-    keys = result.get("keys", [])
-
-    if args.json:
-        _print_json(keys)
-        return 0
-    _print_keys_table(keys)
+def logout(args: argparse.Namespace, ctx: Ctx) -> int:
+    """Revoke the profile's key (unless ``--keep-key``) and session, then delete its saved credentials."""
+    store = _load_store()
+    saved = store.get(ctx.profile)
+    if not saved:
+        raise MemoryError(f"profile {ctx.profile!r} has no saved credentials", code=MemoryErrorCode.UNAUTHORIZED)
+    if saved.get("key_id") and saved.get("api_key") and not getattr(args, "keep_key", False):
+        try:
+            remote.call_api("DELETE", f"/keys/{saved['key_id']}", ctx, bearer=saved["api_key"])
+        except CliError as exc:  # still clear the host, but say the key may live on
+            print(_say(_NOT_REVOKED, ctx, key_id=saved["key_id"], code=str(exc)), file=sys.stderr)
+    if saved.get("session") and not _expired(saved.get("session_expires_at")):
+        try:
+            remote.call_api("DELETE", "/auth/session", ctx, bearer=saved["session"])
+        except CliError:
+            pass  # the session expires on its own within 8 hours
+    store.pop(ctx.profile)
+    _save_store(store)
+    if ctx.json:
+        print_result({"profile": ctx.profile, "signed_out": True}, None, ctx)
+    else:
+        print(_say(_SIGNED_OUT, ctx, profile=ctx.profile))
     return 0
 
 
-def _cmd_keys_revoke(args: argparse.Namespace) -> int:
-    if args.local:
-        identity = _validate_local_identity(args.identity)
-        with _local_store() as conn:
-            if args.key_id:
-                revoked = keymint.revoke_key(conn, args.key_id, identity)
-                if not revoked:
-                    raise MemoryError(
-                        message="key not found (or not owned by this identity)",
-                        code=MemoryErrorCode.NOT_FOUND,
-                        details={"key_id": args.key_id},
-                    )
-                print(f"Revoked {args.key_id}.")
-                return 0
-
-            # --all: list then revoke each active key (keymint.list_keys
-            # returns active rows only unless include_revoked=True).
-            keys = keymint.list_keys(conn, identity)
-            if not keys:
-                print("No active keys to revoke.")
-                return 0
-            for k in keys:
-                keymint.revoke_key(conn, k["key_id"], identity)
-                print(f"Revoked {k['key_id']}.")
-            return 0
-
-    creds = remote._load_credentials()
-    base = creds.get("orchestrator_url") or remote._orchestrator_url()
-    access_token = creds.get("access_token")
-    if not access_token:
-        raise MemoryError(
-            message="no access_token in credentials — run `am login`",
-            code=MemoryErrorCode.UNAUTHORIZED,
-        )
-
-    if args.key_id:
-        remote._http_delete(f"{base}/keys/{args.key_id}", bearer=access_token)
-        print(f"Revoked {args.key_id}.")
-        return 0
-
-    # --all: list then revoke each active key.
-    result = remote._http_get(f"{base}/keys", bearer=access_token)
-    keys = result.get("keys", [])
-    active = [k for k in keys if k.get("status") == "active"]
-    if not active:
-        print("No active keys to revoke.")
-        return 0
-    for k in active:
-        remote._http_delete(f"{base}/keys/{k['key_id']}", bearer=access_token)
-        print(f"Revoked {k['key_id']}.")
+def use_workspace(args: argparse.Namespace, ctx: Ctx) -> int:
+    """Check the id against ``workspaces list``, then save it as the profile's workspace."""
+    result = remote.control("workspaces.use", args, ctx)
+    save_profile(replace(load_profile(ctx.profile), workspace=result["workspace_id"]))
+    print_result({**result, "profile": ctx.profile}, None, ctx)
     return 0
 
 
-def _add_keys_parser(sub: Any, common: argparse.ArgumentParser) -> None:
-    keys = sub.add_parser(
-        "keys",
-        parents=[common],
-        help="Manage provisioned API keys for the logged-in user.",
-    )
-    keys_sub = keys.add_subparsers(dest="keys_command")
+def require_tty_for_plaintext(ctx: Ctx) -> None:
+    """``keys create`` / ``keys rotate`` print a plaintext key only to a terminal (or as ``--json``)."""
+    if ctx.json or sys.stdout.isatty():
+        return
+    body = error_body("VALIDATION_ERROR", details={"fields": [{"field": "json", "reason": "plaintext_key_needs_tty"}]})
+    body["error"]["message"] = "The new key is shown only on a terminal; use --json in scripts."
+    body["error"]["message_zh"] = "新密钥只在终端中显示；脚本中请使用 --json。"
+    raise CliError(body)
 
-    keys_mint = keys_sub.add_parser(
-        "mint",
-        parents=[common],
-        help="Mint a new sk_am_ key directly over AGENTS_MEMORY_DSN "
-        "(Postgres-native bootstrap: no orchestrator, no Supabase).",
-    )
-    keys_mint.add_argument(
-        "--local",
-        action="store_true",
-        help="Required. Mint locally over AGENTS_MEMORY_DSN via keymint.",
-    )
-    keys_mint.add_argument(
-        "--identity",
-        default=None,
-        help="Local identity the key belongs to; becomes sub "
-        "(tenant=user=sub), matching provisioned-key identity semantics.",
-    )
-    keys_mint.add_argument(
-        "--team",
-        default=None,
-        help="With --local: mint a team key for this team id instead of a "
-        "personal key. The --identity must have a live membership in the "
-        "team (design §4.3); the failure envelope is the resolver's "
-        "NOT_FOUND, never a team-existence signal (T2).",
-    )
-    keys_mint.add_argument("--label", default=None, help="Audit label for the key.")
-    keys_mint.add_argument(
-        "--host", default=None, help="Optional host label to record against the key."
-    )
-    keys_mint.add_argument("--json", action="store_true", help="Print raw JSON.")
-    keys_mint.set_defaults(func=_cmd_keys_mint)
 
-    keys_list = keys_sub.add_parser(
-        "list",
-        parents=[common],
-        help="List provisioned API keys for the logged-in user (or --local identity).",
-    )
-    keys_list.add_argument(
-        "--local",
-        action="store_true",
-        help="List keys directly over AGENTS_MEMORY_DSN for --identity (no orchestrator needed).",
-    )
-    keys_list.add_argument(
-        "--identity",
-        default=None,
-        help="With --local: the identity (sub) whose keys are listed.",
-    )
-    keys_list.add_argument(
-        "--include-revoked",
-        action="store_true",
-        help="Include revoked keys in the listing.",
-    )
-    keys_list.add_argument("--json", action="store_true", help="Print raw JSON.")
-    keys_list.set_defaults(func=_cmd_keys_list)
+def with_scope(result: dict, ctx: Ctx) -> dict:
+    """Human ``keys list``: a ``scope`` column, ``personal`` or ``pinned · <workspace name>``."""
+    keys = result.get("keys") or []
+    names: dict = {}
+    if ctx.mode == "api" and any(k.get("pinned_workspace_id") for k in keys):
+        names = {t["team_id"]: t.get("name") for t in remote.call_api("GET", "/teams", ctx).get("teams", [])}
+    rows = []
+    for key in keys:
+        pin = key.pop("pinned_workspace_id", None)
+        pinned = f"{t('value.pinned', ctx.lang)} · {names.get(pin) or pin}"
+        rows.append({**key, "scope": pinned if pin else t("value.personal", ctx.lang)})
+    return {**result, "keys": rows}
 
-    keys_revoke = keys_sub.add_parser(
-        "revoke",
-        parents=[common],
-        help="Revoke provisioned API keys (or --local identity keys).",
-    )
-    keys_revoke.add_argument(
-        "--local",
-        action="store_true",
-        help="Revoke keys directly over AGENTS_MEMORY_DSN for --identity (no orchestrator needed).",
-    )
-    keys_revoke.add_argument(
-        "--identity",
-        default=None,
-        help="With --local: the identity (sub) whose keys are revoked.",
-    )
-    key_target = keys_revoke.add_mutually_exclusive_group(required=True)
-    key_target.add_argument(
-        "--all",
-        action="store_true",
-        help="Revoke every active provisioned key for the logged-in user.",
-    )
-    key_target.add_argument(
-        "--key-id",
-        dest="key_id",
-        help="The specific key id to revoke.",
-    )
-    keys_revoke.set_defaults(func=_cmd_keys_revoke)
+
+HANDLERS = {"auth.login": login, "auth.logout": logout, "workspaces.use": use_workspace}

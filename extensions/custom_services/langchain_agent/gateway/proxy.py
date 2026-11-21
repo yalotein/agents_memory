@@ -6,9 +6,11 @@ import json
 import re
 
 import httpx
-from fastapi import HTTPException, Request
+from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
+
+from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 from .ownership import (
     _is_chat_path,
@@ -29,17 +31,6 @@ HOP_HEADERS = {
     "transfer-encoding",
     "upgrade",
     "host",
-}
-PLATFORM_PATHS = {
-    "/tenant",
-    "/keys",
-    "/teams",
-    "/provision-key",
-    "/login",
-    "/refresh",
-    "/magic-link",
-    "/health",
-    "/ready",
 }
 _NO_STORE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
@@ -78,7 +69,10 @@ async def forward(
     try:
         upstream = await state.client.send(outgoing, stream=True)
     except httpx.RequestError as exc:
-        raise HTTPException(status_code=502, detail="Backend unavailable") from exc
+        # The platform being down means the memory store is out of reach for this user.
+        ragflow = url.startswith(state.ragflow)
+        code = MemoryErrorCode.RAGFLOW_UNAVAILABLE if ragflow else MemoryErrorCode.STORE_UNAVAILABLE
+        raise MemoryError(code=code) from exc
     response_headers = {
         k: v for k, v in upstream.headers.items() if k.lower() not in HOP_HEADERS
     }
@@ -109,7 +103,8 @@ async def forward(
                 payload = json.loads(await upstream.aread())
             except (ValueError, UnicodeDecodeError):
                 await upstream.aclose()
-                raise HTTPException(status_code=502, detail="Invalid RAGFlow profile response")
+                reason = {"reason": "invalid_profile"}
+                raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details=reason)
             data = payload.get("data") if isinstance(payload, dict) else None
             if isinstance(data, dict):
                 data.update(

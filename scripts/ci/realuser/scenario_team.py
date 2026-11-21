@@ -51,7 +51,6 @@ from scripts.ci.realuser import harness as H
 SCENARIO = "team"
 
 TEAM_ID_RE = re.compile(r"^team_[0-9a-f]{32}$")
-TEAM_NOT_FOUND_DETAIL = "team not found"
 
 # Stored-content-only substrings (never sent as query/namespace parameters).
 RUNBOOK_PHRASE = "pinning the deploy train to the last green build"
@@ -157,8 +156,8 @@ def _http_team_lifecycle(
     )
     H.check(
         ctx,
-        "HTTP POST /provision-key BEFORE accept (alex) -> closed 404 team not found",
-        status == 404 and (body or {}).get("detail") == TEAM_NOT_FOUND_DETAIL,
+        "HTTP POST /provision-key BEFORE accept (alex) -> closed 404 WORKSPACE_NOT_AVAILABLE",
+        status == 404 and ((body or {}).get("error") or {}).get("code") == "WORKSPACE_NOT_AVAILABLE",
         f"{status} {json.dumps(body)[:180]}",
     )
 
@@ -412,10 +411,9 @@ def _http_remove_and_audit(
     payload = getattr(collapsed, "payload", {}) or {}
     H.check(
         ctx,
-        "MCP recall (alex, removed member, team key) -> closed NOT_FOUND envelope",
+        "MCP recall (alex, removed member, team key) -> closed WORKSPACE_NOT_AVAILABLE envelope",
         type(collapsed).__name__ == "ToolError"
-        and code == "NOT_FOUND"
-        and "no memory scope" in str(payload.get("message", "")),
+        and code == "WORKSPACE_NOT_AVAILABLE",
         f"code={code} message={payload.get('message')}",
     )
 

@@ -482,8 +482,8 @@ def test_dsn_unreachable_raises_structured_error():
             repo.start_investigation(scope)
         # Structured: carries the closed-envelope code, not an empty result.
         err = exc_info.value
-        assert err.detail.code is MemoryErrorCode.MEMORY_STORE_UNAVAILABLE
-        assert err.to_envelope()["error"]["code"] == "MEMORY_STORE_UNAVAILABLE"
+        assert err.detail.code is MemoryErrorCode.STORE_UNAVAILABLE
+        assert err.to_envelope()["error"]["code"] == "STORE_UNAVAILABLE"
     finally:
         repo.dispose()
 

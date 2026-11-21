@@ -1,4 +1,4 @@
-"""Live end-to-end smoke: drive the real `python -m extensions.memory` MCP
+"""Live end-to-end smoke: drive the real `python -m extensions.memory mcp serve` MCP
 server over genuine STDIO transport with the official mcp SDK client.
 
 This deliberately does NOT import build_server in-process — it launches the
@@ -8,11 +8,13 @@ serialization, persistent API-key auth, and cross-session persistence.
 SESSION 1 and SESSION 2 are two SEPARATE stdio_client/ClientSession contexts
 (separate subprocess launches, separate connections) so SESSION 2 proves the
 data persisted to Postgres, not to in-process state. SESSION 1 also asserts the
-live tool list is EXACTLY the 25-tool surface (memory verbs first,
-`search_corpus` last among the retrieval verbs, `list_my_teams` at the very
-end) and fails loudly on drift. A third CORPUS session drives
-the four corpus tools (`corpus_upload` / `corpus_parse` / `corpus_documents` /
-`search_corpus`) in one of two modes:
+live tool list is EXACTLY the 26 canonical tools (memory verbs first,
+`search_documents` last among the retrieval verbs) and fails loudly on drift;
+it also remembers a note in `project-x`, finds it with `search_memory` (live
+index only) and forgets it by `memory_id` alone, and calls the hidden alias
+`list_my_teams`, which must answer with a `DEPRECATED_NAME` warning. A third
+CORPUS session drives the four document tools (`upload_document` /
+`parse_document` / `list_documents` / `search_documents`) in one of two modes:
 
 - Degraded mode (default, the CI path — RAGFLOW_API_KEY UNSET): every corpus
   tool must answer with the honest degraded envelope (`degraded: true` + a
@@ -34,10 +36,10 @@ transaction) — then drives the real server under TWO different keys over
 separate stdio connections:
 
 - TEAM session (the seeded team key): tools/list matches EXPECTED_TOOL_ORDER,
-  then remember -> recall returns the team memory, and
+  then remember -> recall_memory returns the team memory, and
   start_investigation/record_finding -> recall_investigation returns the team
   finding — the shared team scope live end to end over real stdio.
-- PERSONAL session (the demo personal key): recall (cross_scope) must NOT see
+- PERSONAL session (the demo personal key): recall_memory (all_threads) must NOT see
   the team-scope memory — tenant isolation across the two sessions.
 - REMOVED session: after the membership row is deleted through the same
   seeding seam, the team key's next call must return the closed
@@ -59,20 +61,18 @@ RAGFLOW_API_KEY set WITHOUT SMOKE_LIVE_CORPUS is a hard fail: the degraded
 assertions would be lies, and silently writing into a live corpus must never
 happen by accident.
 
-NOTE on the binding contract: tenant<->dataset binding has LANDED, so every
-live corpus call passes NO dataset_id and the server resolves the authenticated
-tenant's own dataset; the live round-trip additionally guards the contract by
-passing a bogus explicit dataset_id once and asserting the closed
-NOT_FOUND-shaped envelope. Across both modes the corpus assertions check
+NOTE on credentials and the binding contract (P4-3): each stdio session runs
+with one key in AGENTS_MEMORY_API_KEY; no tool takes api_key, key_alias or
+dataset_id. The server resolves the authenticated tenant's own dataset; the
+live round-trip passes a bogus dataset_id once and asserts it is ignored with
+an IGNORED_ARGUMENT warning. Across both modes the corpus assertions check
 envelope SHAPES (degraded / NOT_FOUND-shaped / success) and fabrication
 absence — never one exact reason string.
 
 Run requirements (source scripts/secrets.sh first):
 - Always: AGENTS_MEMORY_DSN + a personal `sk_am_` key exported as
   AGENTS_MEMORY_API_KEY (nothing seeds one — mint it with
-  `am keys mint --local --identity <name>`, README tier b). The legacy
-  AGENTS_MEMORY_DEMO_KEY is still honored as a fallback because the M4 gate
-  seeds the smoke that way (scripts/ci/gate_four_surface_matrix.py).
+  `am --profile local --as <name> keys create --json`, README tier b).
 - Degraded mode: ensure RAGFLOW_API_KEY is NOT exported.
 - Live mode: SMOKE_LIVE_CORPUS=1 and RAGFLOW_API_KEY exported. No dataset env
   — the binding resolves (and, on first use, auto-creates) the demo tenant's
@@ -118,31 +118,32 @@ EXPECTED_TOOL_ORDER = (
     "record_ruled_out",
     "record_claim_provenance",
     "recall_investigation",
-    "what_have_we_ruled_out",
-    "provenance_for",
+    "list_ruled_out",
+    "get_provenance",
     "redact_quote",
     "list_investigations",
     "remember",
-    "recall",
+    "recall_memory",
     "forget",
-    "recall_latest",
-    "list_my_memory",
+    "list_memory_threads",
     "search_memory",
-    "corpus_upload",
-    "corpus_parse",
-    "corpus_documents",
-    "search_corpus",
+    "upload_document",
+    "parse_document",
+    "list_documents",
+    "search_documents",
     "create_annotation",
     "list_annotations",
     "delete_annotation",
-    "list_my_teams",
-    "list_accessible_workspaces",
-    "index_projection_stats",
+    "list_workspaces",
     "list_prompt_templates",
     "create_prompt_template",
     "update_prompt_template",
     "delete_prompt_template",
 )
+
+# The memory index projects asynchronously: poll search_memory this long before failing.
+FORGET_SEARCH_POLLS = 20
+FORGET_SEARCH_WAIT_S = 3
 
 # Corpus-section env contract (mirrors extensions/memory/server.py).
 RAGFLOW_KEY_ENV = "RAGFLOW_API_KEY"
@@ -187,13 +188,16 @@ TWO_KEY_FINDING_SUMMARY = (
 TWO_KEY_INDEX_SETTLE_SECONDS = 5.0
 
 
-def _server_params() -> StdioServerParameters:
-    # Pass the full env through so AGENTS_MEMORY_DSN reaches the server. Force
+def _server_params(api_key: str) -> StdioServerParameters:
+    # Pass the full env through so AGENTS_MEMORY_DSN reaches the server; one
+    # session per key, the key in the server env (never a tool argument). Force
     # the same interpreter that runs this script.
     env = dict(os.environ)
+    env["AGENTS_MEMORY_API_KEY"] = api_key
+    env.pop("AGENTS_MEMORY_KEY_ALIAS", None)
     return StdioServerParameters(
         command=sys.executable,
-        args=["-m", "extensions.memory"],
+        args=["-m", "extensions.memory", "mcp", "serve"],
         env=env,
     )
 
@@ -238,7 +242,7 @@ async def _assert_tool_order(session) -> list[str]:
     return order
 
 
-async def _prompt_template_crud(session, api_key: str) -> dict:
+async def _prompt_template_crud(session) -> dict:
     name = f"STDIO QA {uuid.uuid4().hex[:10]}"
     template_id = None
     try:
@@ -247,14 +251,14 @@ async def _prompt_template_crud(session, api_key: str) -> dict:
             _content_to_obj(
                 await session.call_tool(
                     "create_prompt_template",
-                    {"name": name, "prompt": "Use only supplied evidence.", "api_key": api_key},
+                    {"name": name, "prompt": "Use only supplied evidence."},
                 )
             ),
         )
         template_id = result["template_id"]
         listed = _check_no_error(
             "list_prompt_templates",
-            _content_to_obj(await session.call_tool("list_prompt_templates", {"api_key": api_key})),
+            _content_to_obj(await session.call_tool("list_prompt_templates", {})),
         )
         if not any(row.get("template_id") == template_id for row in listed.get("templates", [])):
             raise SystemExit("MCP prompt template was not visible after create")
@@ -267,7 +271,6 @@ async def _prompt_template_crud(session, api_key: str) -> dict:
                         "template_id": template_id,
                         "name": name + " updated",
                         "prompt": "Cite claims.",
-                        "api_key": api_key,
                     },
                 )
             ),
@@ -278,7 +281,7 @@ async def _prompt_template_crud(session, api_key: str) -> dict:
             "delete_prompt_template",
             _content_to_obj(
                 await session.call_tool(
-                    "delete_prompt_template", {"template_id": template_id, "api_key": api_key}
+                    "delete_prompt_template", {"template_id": template_id}
                 )
             ),
         )
@@ -289,7 +292,7 @@ async def _prompt_template_crud(session, api_key: str) -> dict:
     finally:
         if template_id:
             await session.call_tool(
-                "delete_prompt_template", {"template_id": template_id, "api_key": api_key}
+                "delete_prompt_template", {"template_id": template_id}
             )
 
 
@@ -331,7 +334,7 @@ def _assert_degraded(label: str, obj, *, forbid_keys: tuple[str, ...]) -> None:
 
 
 def _assert_search_honest(label: str, obj) -> None:
-    """search_corpus-specific degraded check: plus the empty-results invariant."""
+    """search_documents-specific degraded check: plus the empty-results invariant."""
     _assert_degraded(label, obj, forbid_keys=())
     if not _is_not_found_shaped(obj) and obj.get("results") != []:
         raise SystemExit(
@@ -400,20 +403,24 @@ def _delete_document_via_rest(dataset_id: str, document_id: str) -> dict:
 async def session1(api_key: str) -> dict:
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
-        await session.initialize()
-
+        init = await session.initialize()
+        out["instructions"] = bool(init.instructions)
+        tools = (await session.list_tools()).tools
+        out["credential_args_in_schema"] = sum(
+            len({"api_key", "key_alias", "dataset_id", "tenant"} & t.inputSchema.get("properties", {}).keys())
+            for t in tools
+        )
         out["tool_order"] = await _assert_tool_order(session)
-        out["prompt_templates"] = await _prompt_template_crud(session, api_key)
+        out["prompt_templates"] = await _prompt_template_crud(session)
 
         r = await session.call_tool(
             "start_investigation",
             {
                 "investigation_id": INVESTIGATION_ID,
                 "title": "FTO: competitor X widget — freedom-to-operate scan",
-                "api_key": api_key,
             },
         )
         out["start"] = _check_no_error("start_investigation", _content_to_obj(r))
@@ -425,7 +432,6 @@ async def session1(api_key: str) -> dict:
                 "summary": "Patent US-1234567 claim 1 covers the rotary coupling we use",
                 "detail": {"risk": "high", "area": "rotary coupling"},
                 "status": "open",
-                "api_key": api_key,
             },
         )
         out["finding1"] = _check_no_error("record_finding#1", _content_to_obj(r))
@@ -437,7 +443,6 @@ async def session1(api_key: str) -> dict:
                 "summary": "Competitor Y shipped a similar coupling in 2019 — possible prior art",
                 "detail": {"year": 2019, "use": "prior_art_candidate"},
                 "status": "open",
-                "api_key": api_key,
             },
         )
         out["finding2"] = _check_no_error("record_finding#2", _content_to_obj(r))
@@ -448,7 +453,6 @@ async def session1(api_key: str) -> dict:
                 "investigation_id": INVESTIGATION_ID,
                 "direction": "Design-around via magnetic coupling",
                 "reason": "fails the torque spec",
-                "api_key": api_key,
             },
         )
         out["ruled_out"] = _check_no_error("record_ruled_out", _content_to_obj(r))
@@ -458,14 +462,13 @@ async def session1(api_key: str) -> dict:
             {
                 "investigation_id": INVESTIGATION_ID,
                 "claim": DEMO_CLAIM,
-                "source": "US-1234567",
+                "source_ref": "US-1234567",
                 "quote": "a rotary coupling comprising a first and second member rotatable about a common axis...",
                 "stance": "support",
                 "locator": {"col": 4, "lines": "10-25"},
                 "patent_claim_no": "1",
                 "confidence": 0.85,
                 "jurisdiction": "US",
-                "api_key": api_key,
             },
         )
         out["prov1"] = _check_no_error("record_claim_provenance#1", _content_to_obj(r))
@@ -475,17 +478,53 @@ async def session1(api_key: str) -> dict:
             {
                 "investigation_id": INVESTIGATION_ID,
                 "claim": DEMO_CLAIM,
-                "source": "Competitor-Y-2019-product-manual",
+                "source_ref": "Competitor-Y-2019-product-manual",
                 "quote": "the model Y19 employs a rotary coupling between drive and output stages",
                 "stance": "uncertain",
                 "locator": {"page": 12},
                 "confidence": 0.5,
                 "jurisdiction": "US",
-                "api_key": api_key,
             },
         )
         out["prov2"] = _check_no_error("record_claim_provenance#2", _content_to_obj(r))
+        out["forget_by_id"] = await _forget_by_id_round_trip(session)
+        out["alias_list_my_teams"] = await _alias_list_my_teams(session)
     return out
+
+
+async def _forget_by_id_round_trip(session) -> dict:
+    """remember in project-x -> search_memory finds it (live index) -> forget by id alone."""
+    note = f"smoke forget-by-id note {CORPUS_NONCE}"
+    mem = _check_no_error("remember(project-x)", _content_to_obj(
+        await session.call_tool("remember", {"text": note, "namespace": "project-x"})))
+    found = None  # None = search degraded (no RAGFlow index), so there is nothing to find
+    for _ in range(FORGET_SEARCH_POLLS):
+        hits = _check_no_error("search_memory", _content_to_obj(
+            await session.call_tool("search_memory", {"query": note})))
+        if hits.get("degraded"):
+            break
+        found = any(mem["event_id"] in json.dumps(h) or CORPUS_NONCE in json.dumps(h)
+                    for h in hits.get("results") or [])
+        if found:
+            break
+        await asyncio.sleep(FORGET_SEARCH_WAIT_S)
+    if found is False:
+        raise SystemExit(f"search_memory never returned the project-x note {mem['memory_id']}")
+    out = _check_no_error("forget(memory_id)", _content_to_obj(
+        await session.call_tool("forget", {"memory_id": mem["memory_id"]})))
+    if out.get("deleted") is not True:
+        raise SystemExit(f"forget by id did not delete: {json.dumps(out)[:400]}")
+    return {"deleted": True, "found_by_search": found}
+
+
+async def _alias_list_my_teams(session) -> dict:
+    """A retired name stays callable for one release and answers DEPRECATED_NAME."""
+    obj = _content_to_obj(await session.call_tool("list_my_teams", {}))
+    codes = [w.get("code") for w in (obj or {}).get("warnings", [])]
+    row = {"ok": "error" not in obj and "teams" in obj, "warning": codes[-1] if codes else None}
+    if row != {"ok": True, "warning": "DEPRECATED_NAME"}:
+        raise SystemExit(f"list_my_teams alias: {json.dumps(obj)[:400]}")
+    return row
 
 
 async def session2(api_key: str) -> dict:
@@ -493,32 +532,31 @@ async def session2(api_key: str) -> dict:
     persistence through Postgres."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
 
         r = await session.call_tool(
             "recall_investigation",
-            {"investigation_id": INVESTIGATION_ID, "api_key": api_key},
+            {"investigation_id": INVESTIGATION_ID},
         )
         out["recall"] = _check_no_error("recall_investigation", _content_to_obj(r))
 
         r = await session.call_tool(
-            "what_have_we_ruled_out",
-            {"investigation_id": INVESTIGATION_ID, "api_key": api_key},
+            "list_ruled_out",
+            {"investigation_id": INVESTIGATION_ID},
         )
-        out["ruled_out"] = _check_no_error("what_have_we_ruled_out", _content_to_obj(r))
+        out["ruled_out"] = _check_no_error("list_ruled_out", _content_to_obj(r))
 
         r = await session.call_tool(
-            "provenance_for",
+            "get_provenance",
             {
                 "investigation_id": INVESTIGATION_ID,
                 "claim": DEMO_CLAIM,
-                "api_key": api_key,
             },
         )
-        out["provenance_for"] = _check_no_error("provenance_for", _content_to_obj(r))
+        out["get_provenance"] = _check_no_error("get_provenance", _content_to_obj(r))
     return out
 
 
@@ -528,45 +566,43 @@ async def corpus_session_degraded(api_key: str) -> dict:
     fabricates corpus data."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
 
         r = await session.call_tool(
-            "corpus_upload",
+            "upload_document",
             {
                 "filename": CORPUS_FIXTURE_FILENAME,
                 "content": CORPUS_FIXTURE,
-                "api_key": api_key,
             },
         )
         out["upload"] = _content_to_obj(r)
-        _assert_degraded("corpus_upload", out["upload"], forbid_keys=("document",))
+        _assert_degraded("upload_document", out["upload"], forbid_keys=("document",))
 
         r = await session.call_tool(
-            "corpus_parse",
+            "parse_document",
             {
                 "document_id": f"smoke-{CORPUS_NONCE}",
-                "api_key": api_key,
             },
         )
         out["parse"] = _content_to_obj(r)
-        _assert_degraded("corpus_parse", out["parse"], forbid_keys=("run", "chunk_count"))
+        _assert_degraded("parse_document", out["parse"], forbid_keys=("run", "chunk_count"))
 
         r = await session.call_tool(
-            "corpus_documents",
-            {"api_key": api_key},
+            "list_documents",
+            {},
         )
         out["documents"] = _content_to_obj(r)
-        _assert_degraded("corpus_documents", out["documents"], forbid_keys=("documents", "total"))
+        _assert_degraded("list_documents", out["documents"], forbid_keys=("documents", "total"))
 
         r = await session.call_tool(
-            "search_corpus",
-            {"query": CORPUS_QUERY, "api_key": api_key},
+            "search_documents",
+            {"query": CORPUS_QUERY},
         )
         out["search"] = _content_to_obj(r)
-        _assert_search_honest("search_corpus", out["search"])
+        _assert_search_honest("search_documents", out["search"])
     return out
 
 
@@ -583,61 +619,60 @@ async def corpus_session_live(api_key: str) -> dict:
     resolved_dataset_id = None
     try:
         async with (
-            stdio_client(_server_params()) as (read, write),
+            stdio_client(_server_params(api_key)) as (read, write),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
 
             r = await session.call_tool(
-                "corpus_upload",
+                "upload_document",
                 {
                     "filename": CORPUS_FIXTURE_FILENAME,
                     "content": CORPUS_FIXTURE,
-                    "api_key": api_key,
                 },
             )
-            upload = _assert_corpus_success("corpus_upload", _content_to_obj(r))
+            upload = _assert_corpus_success("upload_document", _content_to_obj(r))
             doc = upload.get("document") or {}
             document_id = doc.get("document_id")
             resolved_dataset_id = upload.get("dataset_id") or doc.get("dataset_id")
             if not document_id:
                 raise SystemExit(
-                    f"corpus_upload: success envelope without document.document_id: {json.dumps(upload)[:400]}"
+                    f"upload_document: success envelope without document.document_id: {json.dumps(upload)[:400]}"
                 )
             if not resolved_dataset_id:
                 raise SystemExit(
-                    f"corpus_upload: success envelope without a resolved dataset_id: {json.dumps(upload)[:400]}"
+                    f"upload_document: success envelope without a resolved dataset_id: {json.dumps(upload)[:400]}"
                 )
             if doc.get("run") != "UNSTART":
                 raise SystemExit(
-                    f"corpus_upload: expected run='UNSTART' right after upload, got {doc.get('run')!r}"
+                    f"upload_document: expected run='UNSTART' right after upload, got {doc.get('run')!r}"
                 )
             out["upload"] = upload
             out["resolved_dataset_id"] = resolved_dataset_id
 
             r = await session.call_tool(
-                "corpus_parse",
-                {"document_id": document_id, "api_key": api_key},
+                "parse_document",
+                {"document_id": document_id},
             )
-            parsed = _assert_corpus_success("corpus_parse", _content_to_obj(r))
+            parsed = _assert_corpus_success("parse_document", _content_to_obj(r))
             if parsed.get("run") != "DONE":
                 raise SystemExit(
-                    "corpus_parse: expected run='DONE' (chunks retrievable), got "
+                    "parse_document: expected run='DONE' (chunks retrievable), got "
                     f"{parsed.get('run')!r} progress_msg={parsed.get('progress_msg')!r}"
                 )
             if not parsed.get("chunk_count"):
-                raise SystemExit("corpus_parse: run='DONE' but chunk_count is empty")
+                raise SystemExit("parse_document: run='DONE' but chunk_count is empty")
             out["parse"] = parsed
 
             r = await session.call_tool(
-                "search_corpus",
-                {"query": CORPUS_QUERY, "top_k": 5, "api_key": api_key},
+                "search_documents",
+                {"query": CORPUS_QUERY, "top_k": 5},
             )
-            search = _assert_corpus_success("search_corpus", _content_to_obj(r))
+            search = _assert_corpus_success("search_documents", _content_to_obj(r))
             results = search.get("results") or []
             if not results:
                 raise SystemExit(
-                    "search_corpus: live retrieval returned 0 results for the fixture phrase"
+                    "search_documents: live retrieval returned 0 results for the fixture phrase"
                 )
             if not any(
                 CORPUS_NONCE in str(hit.get("snippet") or "")
@@ -645,42 +680,41 @@ async def corpus_session_live(api_key: str) -> dict:
                 for hit in results
             ):
                 raise SystemExit(
-                    "search_corpus: no hit mentions this run's nonce — "
+                    "search_documents: no hit mentions this run's nonce — "
                     f"suspicious results: {json.dumps(results)[:400]}"
                 )
             out["search"] = search
 
             r = await session.call_tool(
-                "corpus_documents",
-                {"api_key": api_key},
+                "list_documents",
+                {},
             )
-            listed = _assert_corpus_success("corpus_documents", _content_to_obj(r))
+            listed = _assert_corpus_success("list_documents", _content_to_obj(r))
             docs = listed.get("documents") or []
             if not any(
                 d.get("document_id") == document_id and d.get("run") == "DONE" for d in docs
             ):
                 raise SystemExit(
-                    f"corpus_documents: uploaded document {document_id} not listed as DONE: "
+                    f"list_documents: uploaded document {document_id} not listed as DONE: "
                     f"{json.dumps(docs)[:400]}"
                 )
             out["documents"] = listed
 
-            # Binding guard: an explicit dataset_id that is not the tenant's
-            # own must collapse to the closed NOT_FOUND-shaped envelope —
-            # and the foreign id must never be probed against RAGFlow.
+            # Binding guard: a stray dataset_id is ignored with a warning and
+            # the call still lists the tenant's own dataset — never the foreign id.
             bogus_dataset_id = uuid.uuid4().hex
             r = await session.call_tool(
-                "corpus_documents",
-                {"dataset_id": bogus_dataset_id, "api_key": api_key},
+                "list_documents",
+                {"dataset_id": bogus_dataset_id},
             )
             guard = _content_to_obj(r)
-            if not _is_not_found_shaped(guard):
+            codes = [w.get("code") for w in (guard or {}).get("warnings", [])]
+            if guard.get("dataset_id") != resolved_dataset_id or "IGNORED_ARGUMENT" not in codes:
                 raise SystemExit(
-                    "corpus_documents(bogus dataset_id): expected the binding contract "
-                    "(NOT_FOUND-shaped envelope), got: "
-                    f"{json.dumps(guard)[:400]}"
+                    "list_documents(bogus dataset_id): expected the own dataset plus an "
+                    f"IGNORED_ARGUMENT warning, got: {json.dumps(guard)[:400]}"
                 )
-            out["binding_guard"] = guard
+            out["binding_guard"] = {"dataset_id": guard["dataset_id"], "warnings": codes}
     finally:
         if document_id and resolved_dataset_id:
             out["cleanup"] = _delete_document_via_rest(resolved_dataset_id, document_id)
@@ -966,7 +1000,7 @@ async def two_key_team_session(team_api_key: str) -> dict:
     general memory, investigation round-trip)."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(team_api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
@@ -980,7 +1014,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
                 "namespace": TWO_KEY_TEAM_NS,
                 "thread_id": TWO_KEY_TEAM_THREAD,
                 "tags": {"smoke": "two-key", "nonce": TWO_KEY_NONCE},
-                "api_key": team_api_key,
             },
         )
         remembered = _check_no_error("two-key remember", _content_to_obj(r))
@@ -991,12 +1024,11 @@ async def two_key_team_session(team_api_key: str) -> dict:
         }
 
         r = await session.call_tool(
-            "recall",
+            "recall_memory",
             {
-                "query": TWO_KEY_NONCE,
+                "contains": TWO_KEY_NONCE,
                 "namespace": TWO_KEY_TEAM_NS,
                 "thread_id": TWO_KEY_TEAM_THREAD,
-                "api_key": team_api_key,
             },
         )
         recall = _check_no_error("two-key recall", _content_to_obj(r))
@@ -1013,7 +1045,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
             {
                 "investigation_id": TWO_KEY_INVESTIGATION_ID,
                 "title": f"two-key smoke investigation {TWO_KEY_NONCE}",
-                "api_key": team_api_key,
             },
         )
         out["start_investigation"] = _check_no_error(
@@ -1027,7 +1058,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
                 "summary": TWO_KEY_FINDING_SUMMARY,
                 "detail": {"smoke": "two-key", "nonce": TWO_KEY_NONCE},
                 "status": "open",
-                "api_key": team_api_key,
             },
         )
         out["record_finding"] = _check_no_error("two-key record_finding", _content_to_obj(r))
@@ -1036,7 +1066,6 @@ async def two_key_team_session(team_api_key: str) -> dict:
             "recall_investigation",
             {
                 "investigation_id": TWO_KEY_INVESTIGATION_ID,
-                "api_key": team_api_key,
             },
         )
         recalled = _check_no_error("two-key recall_investigation", _content_to_obj(r))
@@ -1059,20 +1088,20 @@ async def two_key_team_session(team_api_key: str) -> dict:
 
 async def two_key_personal_session(personal_api_key: str) -> dict:
     """PERSONAL session: the demo personal key — a SEPARATE stdio connection —
-    must NOT see the team-scope memory the team key wrote. cross_scope=true
+    must NOT see the team-scope memory the team key wrote. all_threads=true
     spans every namespace the personal identity owns; the boundary it must
     never cross is the team tenant."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(personal_api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
         out["tool_order"] = await _assert_tool_order(session)
 
         r = await session.call_tool(
-            "recall",
-            {"query": TWO_KEY_NONCE, "cross_scope": True, "api_key": personal_api_key},
+            "recall_memory",
+            {"contains": TWO_KEY_NONCE, "all_threads": True},
         )
         recall = _check_no_error("two-key personal recall", _content_to_obj(r))
         memories = recall.get("memories") or []
@@ -1088,24 +1117,24 @@ async def two_key_personal_session(personal_api_key: str) -> dict:
 
 async def two_key_removed_member_session(team_api_key: str) -> dict:
     """REMOVED session: after the membership row was deleted, the still-active
-    team key's next call must collapse to the closed NOT_FOUND-shaped
+    team key's next call must collapse to the closed WORKSPACE_NOT_AVAILABLE
     envelope (the T4 request-time exchange) — never a traceback."""
     out = {}
     async with (
-        stdio_client(_server_params()) as (read, write),
+        stdio_client(_server_params(team_api_key)) as (read, write),
         ClientSession(read, write) as session,
     ):
         await session.initialize()
 
         r = await session.call_tool(
-            "recall",
-            {"query": TWO_KEY_NONCE, "api_key": team_api_key},
+            "recall_memory",
+            {"contains": TWO_KEY_NONCE},
         )
         obj = _content_to_obj(r)
-        if not _is_not_found_shaped(obj):
+        if (obj.get("error") or {}).get("code") != "WORKSPACE_NOT_AVAILABLE":
             raise SystemExit(
                 "two-key: the removed member's team key expected the closed "
-                f"NOT_FOUND-shaped envelope, got: {json.dumps(obj)[:400]}"
+                f"WORKSPACE_NOT_AVAILABLE envelope, got: {json.dumps(obj)[:400]}"
             )
         if "Traceback" in json.dumps(obj):
             raise SystemExit(
@@ -1147,9 +1176,7 @@ async def two_key_scenario(personal_api_key: str) -> dict:
 
 
 async def main() -> None:
-    # API_KEY is the documented variable (README tier b); DEMO_KEY is kept as a
-    # legacy fallback solely for the M4 gate's seeding (gate_four_surface_matrix.py).
-    api_key = os.environ.get("AGENTS_MEMORY_API_KEY") or os.environ.get("AGENTS_MEMORY_DEMO_KEY")
+    api_key = os.environ.get("AGENTS_MEMORY_API_KEY")
     if not api_key:
         # SystemExit text goes to stderr — stdout stays reserved for the JSON report.
         raise SystemExit(
@@ -1157,7 +1184,7 @@ async def main() -> None:
             "directly over AGENTS_MEMORY_DSN and export the plaintext as "
             "AGENTS_MEMORY_API_KEY:\n"
             "    set -a; . secrets.env; set +a\n"
-            "    am keys mint --local --identity <name>   # plaintext prints once; "
+            "    am --profile local --as <name> keys create --json   # plaintext prints once; "
             "paste it into secrets.env"
         )
     if not os.environ.get("AGENTS_MEMORY_DSN"):
@@ -1180,6 +1207,11 @@ async def main() -> None:
                 "tenant": "pilot",
                 "user": "owner",
                 "corpus_mode": corpus_mode,
+                "credential_args_in_schema": s1["credential_args_in_schema"],
+                "instructions": s1["instructions"],
+                "tools_list": s1["tool_order"],
+                "forget_by_id": s1["forget_by_id"],
+                "alias_list_my_teams": s1["alias_list_my_teams"],
                 "session1": s1,
                 "session2": s2,
                 "corpus": corpus,

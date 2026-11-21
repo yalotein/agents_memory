@@ -170,8 +170,10 @@ def test_agent_rejects_template_when_default_memory_mode_is_selected(monkeypatch
             "prompt_template_id": "8719c87d-80e2-4ced-86ca-f81f33c4ba6a",
         },
     )
-    assert response.status_code == 400
-    assert response.json()["detail"] == "prompt templates require model-backed agent mode"
+    # Contract section 7: prompt templates outside model-backed mode are a CONFLICT.
+    assert response.status_code == 409
+    assert response.json()["error"] == {
+        **response.json()["error"], "code": "CONFLICT", "details": {"reason": "agent_mode"}}
 
 
 @requires_db
@@ -324,11 +326,9 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
     )
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    credentials_path = tmp_path / "cli-credentials.json"
-    credentials_path.write_text(
-        json.dumps({"access_token": plaintext, "orchestrator_url": f"http://127.0.0.1:{port}"})
-    )
-    monkeypatch.setenv(memory_cli.CREDENTIALS_PATH_ENV, str(credentials_path))
+    monkeypatch.setenv(memory_cli.CREDENTIALS_PATH_ENV, str(tmp_path / "cli-credentials.json"))
+    monkeypatch.setenv(memory_cli.ORCHESTRATOR_URL_ENV, f"http://127.0.0.1:{port}")
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", plaintext)
     template_id = None
     try:
         deadline = time.monotonic() + 5
@@ -338,7 +338,7 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
 
         assert (
             memory_cli.main(
-                ["prompts", "create", "--name", "CLI QA", "--prompt", "Use evidence.", "--json"]
+                ["prompts", "create", "CLI QA", "--prompt", "Use evidence.", "--json"]
             )
             == 0
         )
@@ -362,7 +362,7 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
             == 0
         )
         assert json.loads(capsys.readouterr().out)["name"] == "CLI QA v2"
-        assert memory_cli.main(["prompts", "delete", template_id, "--json"]) == 0
+        assert memory_cli.main(["prompts", "delete", template_id, "--json", "--yes"]) == 0
         assert json.loads(capsys.readouterr().out)["deleted"] is True
         template_id = None
     finally:

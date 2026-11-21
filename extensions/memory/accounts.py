@@ -32,7 +32,7 @@ from extensions.auth.apikey import hash_key
 
 SCHEMA = "agents_memory"
 SESSION_TTL_S = 8 * 3600
-INVITE_TTL_S = 7 * 86400
+INVITE_TTL_S = 14 * 86400  # contract invites.create: 14 days; the one source for invite links
 RESET_TTL_S = 3600
 MAGIC_TTL_S = 900
 MAX_SESSIONS_PER_ACCOUNT = 10
@@ -303,7 +303,7 @@ def consume_token(conn: sa.Connection, token: str, purposes: tuple[str, ...]) ->
 
 
 def set_password(conn: sa.Connection, user_id: str, password: str) -> None:
-    """Set the password and activate; revokes sessions and open invite/reset links."""
+    """Set the password and activate; revokes sessions and open invite/reset/magic links."""
     pw_hash = hash_password(password)
     done = conn.execute(
         text(f"""UPDATE {SCHEMA}.accounts SET password_hash = :h, status = 'active', password_set_at = now()
@@ -314,7 +314,7 @@ def set_password(conn: sa.Connection, user_id: str, password: str) -> None:
         raise AccountNotFound(user_id)
     conn.execute(
         text(f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now() WHERE user_id = :u"
-             " AND consumed_at IS NULL AND purpose IN ('session', 'invite', 'reset')"),
+             " AND consumed_at IS NULL AND purpose IN ('session', 'invite', 'reset', 'magic')"),
         {"u": user_id},
     )
 

@@ -100,7 +100,7 @@ documented LangChain agent both want 8000 — in practice the agent HTTP front d
 | RAGFlow backend API (`/v1/*`) | **9380** | `ragflow/conf/service_conf.yaml` | Flask. Liveness check used by `start_all.sh`: `/v1/system/version` (dedicated health route: `/v1/system/ping`) |
 | RAGFlow admin | 9381 | service_conf | |
 | RAGFlow MCP server (`/mcp/`) | **9382** | `ragflow/mcp/server/server.py` | streamable-http + SSE; upstream **3-tool** server; `--mode self-host --api-key …` |
-| **Platform MCP server** (memory wedge) | **stdio** (no TCP port) | `extensions/memory/server.py` | FastMCP, **29 tools**; run via `python -m extensions.memory`; auth via `sk_am_` keys / keyring |
+| **Platform MCP server** (memory wedge) | **stdio** (no TCP port) | `extensions/memory/server.py` | FastMCP, **29 tools**; run via `am mcp serve` (`python -m extensions.memory mcp serve`); auth via `sk_am_` keys / keyring |
 | RAGFlow frontend (dev) | 9222 | `ragflow/web/` | React + UmiJS in this checkout; `ragflow/how_to_start.md` contains upstream guidance for a different Vue/Vite frontend |
 | Agent HTTP front door (`/login`, `/agent`, `/health`, keys/teams) | **8009** | `extensions/custom_services/langchain_agent/app.py`, `scripts/start_all.sh` | REAL auth-seam app; `/health` → `{"status": "ok", …}`; the LLM/LangGraph agent body behind `/agent` is still a minimal deterministic slice |
 | Qdrant (Phase-3 vector cache) | 6333 | proposal | optional; in-memory fallback otherwise |

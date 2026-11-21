@@ -156,4 +156,69 @@ def test_call_rejects_oversized_params_and_invalid_peer_url(client, monkeypatch)
 
     for base_url in ("http://peer.example.com", "http://[::1"):
         monkeypatch.setenv("A2A_WEB_PEERS_JSON", json.dumps([_peer(base_url=base_url)]))
-        assert client.get("/a2a/peers").status_code == 503
+        response = client.get("/a2a/peers")
+        assert response.status_code == 502 and response.json()["error"]["code"] == "PEER_UNAVAILABLE"
+
+
+def _beta_peer(monkeypatch, respond):
+    """Configure peer ``beta`` (action ``echo``); ``respond(url, **kwargs)`` stands in for the peer."""
+    peers = [_peer(), _peer(id="beta", name="Beta", agent_id="agent_beta", allowed_actions=["echo"])]
+    monkeypatch.setenv("A2A_WEB_PEERS_JSON", json.dumps(peers))
+
+    async def post(self, url, **kwargs):
+        return respond(url, **kwargs)
+
+    monkeypatch.setattr(a2a_web.httpx.AsyncClient, "post", post)
+    monkeypatch.setattr(a2a_web.httpx.AsyncClient, "get", post)
+
+
+@pytest.fixture
+def unreachable_peer(monkeypatch):
+    def refuse(url, **kwargs):
+        raise httpx.ConnectError("connection refused", request=httpx.Request("POST", url))
+
+    _beta_peer(monkeypatch, refuse)
+
+
+@pytest.fixture
+def denying_peer(monkeypatch):
+    _beta_peer(monkeypatch, lambda url, **kw: httpx.Response(403, json={}, request=httpx.Request("POST", url)))
+
+
+@pytest.fixture
+def mismatching_peer(monkeypatch):
+    body = {"status": "success", "request_id": "other", "trace_id": "other", "data": {}}
+    _beta_peer(monkeypatch, lambda url, **kw: httpx.Response(200, json=body, request=httpx.Request("POST", url)))
+
+
+def test_peer_unreachable_is_502(client, unreachable_peer):
+    r = client.post("/am/v1/a2a/peers/beta/calls", json={"action": "echo", "params": {}})
+    assert r.status_code == 502 and r.json()["error"]["code"] == "PEER_UNAVAILABLE"
+    assert r.json()["error"]["details"]["trace_id"]
+
+
+def test_peer_403_is_peer_acl_denied(client, denying_peer):
+    r = client.post("/am/v1/a2a/peers/beta/calls", json={"action": "echo", "params": {}})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "PEER_ACL_DENIED"
+    details = r.json()["error"]["details"]
+    assert details["peer_http_status"] == 403 and details["request_id"] and details["call_chain"]
+
+
+def test_peer_trace_mismatch_is_502(client, mismatching_peer):
+    r = client.post("/am/v1/a2a/peers/beta/calls", json={"action": "echo", "params": {}})
+    assert r.status_code == 502 and r.json()["error"]["code"] == "PEER_TRACE_MISMATCH"
+
+
+def test_peer_skills_unreachable_is_502(client, unreachable_peer):
+    r = client.get("/am/v1/a2a/peers/beta/skills")
+    assert r.status_code == 502 and r.json()["error"]["code"] == "PEER_UNAVAILABLE"
+
+
+def test_root_call_alias_keeps_200_body(client, unreachable_peer):
+    r = client.post("/a2a/call", json={"peer_id": "beta", "action": "echo", "params": {}})
+    assert r.status_code == 200 and r.json()["error_code"] == "peer_unavailable" and r.headers["deprecation"] == "true"
+    assert r.headers["link"] == '</am/v1/a2a/peers/beta/calls>; rel="successor-version"'
+
+
+def test_v1_peer_catalog(client):
+    assert client.get("/am/v1/a2a/peers").json()["peers"][0]["id"] == "alpha"

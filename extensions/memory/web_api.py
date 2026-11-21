@@ -1,6 +1,6 @@
 """Authenticated browser transport for the existing memory tools.
 
-An HTTP caller supplies its own bearer key. Operator aliases and environment
+An HTTP caller supplies its own bearer credential. Operator aliases and environment
 fallback keys are never exposed through this transport. All business operations
 still pass through the same MCP guard and scoped repository.
 """
@@ -9,15 +9,22 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from extensions.auth.apikey import Identity
+
+from .error_catalog import error_body, http_status, pick_lang
+from .errors import MemoryError, MemoryErrorCode, invalid_field
 from .keyring import Keyring
-from .server import TOOL_ORDER, build_server
+from .server import build_server
+from .server_auth import acting_as
+from .verbs import ALIASES, CREDENTIAL_ARGS, TOOL_ORDER, tool_result
 
 WEB = Path(__file__).with_name("web")
 MAX_BODY_BYTES = 16 * 1024 * 1024
@@ -29,56 +36,20 @@ PRIVATE_HEADERS = {
 }
 
 
-def _bearer(request: Request) -> str:
-    authorization = request.headers.get("authorization", "")
-    scheme, _, key = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not key.strip():
-        raise HTTPException(status_code=401, detail="A bearer API key is required")
-    return key.strip()
+def _response(payload: dict, request: Request) -> JSONResponse:
+    """A tool result, or its catalog envelope re-rendered in the caller's language."""
+    error = payload.get("error")
+    if not isinstance(error, dict):
+        return JSONResponse(payload, headers=PRIVATE_HEADERS)
+    code = str(error.get("code"))
+    lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
+    body = error_body(code, lang, error.get("details"), getattr(request.state, "request_id", None))
+    return JSONResponse(body, status_code=http_status(body["error"]["code"]), headers=PRIVATE_HEADERS)
 
 
-def _payload(result: Any) -> dict:
-    # FastMCP returns (content, structuredContent) for typed dictionary tools.
-    if isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], dict):
-        return result[1]
-    if isinstance(result, dict):
-        return result
-    raise RuntimeError("memory tool did not return a structured result")
-
-
-def _response(payload: dict) -> JSONResponse:
-    code = payload.get("error", {}).get("code")
-    if code == "INTERNAL_ERROR":
-        payload = {"error": {"code": code, "message": "Memory operation failed"}}
-    status = {"UNAUTHORIZED": 401, "NOT_FOUND": 404, "CONFLICT": 409, "VALIDATION_ERROR": 400,
-              "MEMORY_STORE_UNAVAILABLE": 503, "INTERNAL_ERROR": 500}.get(code, 200)
-    return JSONResponse(payload, status_code=status, headers=PRIVATE_HEADERS)
-
-
-def create_router(server_factory=None) -> APIRouter:
-    """Create a lazily configured router; no database access during imports."""
+def create_assets_router() -> APIRouter:
+    """The Workbench page and its assets (``/workbench*``), same-origin and unversioned."""
     router = APIRouter()
-    instance = None
-
-    def server():
-        nonlocal instance
-        if instance is None:
-            # Never load an operator keyring for a remote HTTP caller.
-            instance = server_factory() if server_factory else build_server(keyring=Keyring())
-        return instance
-
-    async def call(name: str, arguments: dict) -> dict:
-        try:
-            mcp = server()
-            # These guarded tools perform synchronous Postgres/RAGFlow I/O.
-            # FastMCP validates them but does not offload synchronous functions.
-            result = await run_in_threadpool(lambda: asyncio.run(mcp.call_tool(name, arguments)))
-            return _payload(result)
-        except RuntimeError as exc:
-            raise HTTPException(status_code=503, detail="Memory service is unavailable") from exc
-        except Exception as exc:
-            # Do not echo keys, raw SQL, DSNs, or invalid argument values.
-            raise HTTPException(status_code=400, detail="Invalid memory operation") from exc
 
     @router.get("/workbench", include_in_schema=False)
     def workbench():
@@ -87,44 +58,89 @@ def create_router(server_factory=None) -> APIRouter:
     @router.get("/workbench/{asset}", include_in_schema=False)
     def asset(asset: str):
         if asset not in {"app.js", "style.css", "favicon.svg", "guide.html"}:
-            raise HTTPException(status_code=404)
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "route"})
         return FileResponse(WEB / asset, headers=PRIVATE_HEADERS)
 
-    @router.get("/memory/tools")
-    async def tools(request: Request):
-        key = _bearer(request)
-        authenticated = await call("index_projection_stats", {"api_key": key})
-        if "error" in authenticated:
-            return _response(authenticated)
-        catalog = []
-        for tool in await server().list_tools():
-            schema = dict(tool.inputSchema)
-            schema["properties"] = {k: v for k, v in schema.get("properties", {}).items()
-                                    if k not in {"api_key", "key_alias"}}
-            schema["required"] = [k for k in schema.get("required", [])
-                                  if k not in {"api_key", "key_alias"}]
-            catalog.append({"name": tool.name, "description": tool.description or "", "schema": schema})
+    return router
+
+
+def create_tools_router(
+    require_identity: Callable[..., Identity | Awaitable[Identity]],
+    server_factory: Callable[[], Any] | None = None,
+) -> APIRouter:
+    """``/tools``, ``/tools/{mcp}`` and ``/workspaces``; mounted under ``/am/v1``.
+
+    ``require_identity`` is the FastAPI dependency that authenticates the
+    bearer (live membership included). The server is built lazily, so imports
+    never touch the database.
+    """
+    router = APIRouter()
+    instance = None
+    both = {"x-am-credentials": ["personal", "pinned"]}
+
+    def server():
+        nonlocal instance
+        if instance is None:
+            # Never load an operator keyring or env key for a remote HTTP caller.
+            instance = server_factory() if server_factory else build_server(
+                keyring=Keyring(), env_credentials=False)
+        return instance
+
+    async def call(name: str, arguments: dict, identity: Identity) -> dict:
+        def run():
+            with acting_as(identity):
+                return asyncio.run(mcp.call_tool(name, arguments))
+
+        try:
+            mcp = server()
+            # These guarded tools perform synchronous Postgres/RAGFlow I/O.
+            # FastMCP validates them but does not offload synchronous functions.
+            return tool_result(await run_in_threadpool(run))
+        except RuntimeError as exc:
+            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
+        except Exception as exc:
+            # Do not echo keys, raw SQL, DSNs, or invalid argument values.
+            raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"tool": name}) from exc
+
+    @router.get("/tools", openapi_extra=both)
+    async def list_tools(identity: Identity = Depends(require_identity)):
+        """The canonical tool catalog; authenticates the caller, runs no tool."""
+        try:
+            listed = await server().list_tools()
+        except RuntimeError as exc:  # e.g. AGENTS_MEMORY_DSN unset
+            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
+        catalog = [{"name": t.name, "description": t.description or "", "input_schema": t.inputSchema}
+                   for t in listed]
         return JSONResponse({"tools": catalog}, headers=PRIVATE_HEADERS)
 
-    @router.post("/memory/tools/{name}")
-    async def execute(name: str, request: Request):
-        key = _bearer(request)
-        if name not in TOOL_ORDER:
-            raise HTTPException(status_code=404, detail="Unknown memory operation")
+    @router.post("/tools/{mcp}", openapi_extra=both)
+    async def call_tool(mcp: str, request: Request, identity: Identity = Depends(require_identity)):
+        """Run one tool with the JSON body as its arguments (16 MiB max)."""
+        if mcp not in TOOL_ORDER and mcp not in ALIASES:  # aliases answer DEPRECATED_NAME
+            raise MemoryError(code=MemoryErrorCode.UNKNOWN_TOOL, details={"tool": mcp})
         chunks = []
         size = 0
         async for chunk in request.stream():
             size += len(chunk)
             if size > MAX_BODY_BYTES:
-                raise HTTPException(status_code=413, detail="Request exceeds 16 MiB")
+                raise MemoryError(code=MemoryErrorCode.PAYLOAD_TOO_LARGE)
             chunks.append(chunk)
         try:
             arguments = json.loads(b"".join(chunks))
         except (ValueError, UnicodeDecodeError) as exc:
-            raise HTTPException(status_code=400, detail="Expected a JSON object") from exc
-        if not isinstance(arguments, dict) or {"api_key", "key_alias"}.intersection(arguments):
-            raise HTTPException(status_code=400, detail="Credentials belong in the Authorization header")
-        arguments["api_key"] = key
-        return _response(await call(name, arguments))
+            raise invalid_field("body", "json_object") from exc
+        if not isinstance(arguments, dict):
+            raise invalid_field("body", "json_object")
+        if CREDENTIAL_ARGS.intersection(arguments):
+            # Credentials belong in the Authorization header; values are never echoed.
+            fields = [{"field": k, "reason": "credential_in_body"}
+                      for k in sorted(CREDENTIAL_ARGS.intersection(arguments))]
+            raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"fields": fields})
+        return _response(await call(mcp, arguments, identity), request)
+
+    @router.get("/workspaces", openapi_extra=both)
+    async def list_workspaces(request: Request, identity: Identity = Depends(require_identity)):
+        """The ``list_workspaces`` tool result (one implementation, run as the caller)."""
+        return _response(await call("list_workspaces", {}, identity), request)
 
     return router

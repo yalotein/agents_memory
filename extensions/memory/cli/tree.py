@@ -1,443 +1,343 @@
-"""The ``am`` argparse tree."""
+"""The ``am`` argparse tree, generated from the verb registry (contract section 6).
+
+Grammar: ``am <noun> <verb> [<positionals>] [options]``. Data-plane commands
+come from each ``Verb.cli_path``; their options are the MCP arguments in
+kebab-case (types, enums and ``required`` from the live schema), and the global
+``--workspace`` fills ``workspace_id``. Control-plane commands take the options
+in :data:`CONTROL_OPTIONS`. Global flags work before or after the verb.
+"""
 
 from __future__ import annotations
 
 import argparse
+import base64
+import functools
+import importlib.metadata
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
 
-from ..server import API_KEY_ENV
-from .admin_users import _add_admin_users_parser
-from .auth import DEMO_KEY_ENV, TEAM_KEYRING_PATH_ENV, _add_keys_parser, _cmd_login, _cmd_logout
-from .local import (
-    _cmd_teams_add_member,
-    _cmd_teams_create,
-    _cmd_teams_list,
-    _cmd_teams_members,
-    _cmd_teams_remove_member,
-    _cmd_teams_retention_enforce,
-    _cmd_teams_retention_set,
+from ..verbs import VERBS, ArgSpec, Verb, arg_specs
+from . import admin_users, auth
+from .messages import Refused, confirm
+
+GLOBAL_FLAGS = ("--profile", "--workspace", "--json", "--lang", "--yes/-y", "--api-key-stdin",
+                "--as", "--verbose", "--version")
+# Operator command outside the registry (contract section 5, auth.magic_link / password_reset).
+EXTRA_VERBS = (Verb("accounts.link", None, "accounts link"),)
+_TYPES = {"integer": int, "number": float}
+_POSITIONAL_DEST = {"file": "filename"}  # documents upload <file> sends filename + content_base64
+_ROLE = ("member", "owner")
+
+
+def _globals(suppress: bool) -> argparse.ArgumentParser:
+    """Global flags: real defaults on the root, ``SUPPRESS`` on every subcommand."""
+    p = argparse.ArgumentParser(add_help=False)
+
+    def d(value: Any) -> Any:
+        return argparse.SUPPRESS if suppress else value
+
+    p.add_argument("--profile", default=d(None), help="Profile: 'default' (api) or 'local' "
+                   "(in process over AGENTS_MEMORY_DSN). Default $AM_PROFILE, then 'default'.")
+    p.add_argument("--workspace", default=d(None), metavar="ID",
+                   help="Workspace for this call ('personal' or a team id). Default $AM_WORKSPACE.")
+    p.add_argument("--json", action="store_true", default=d(False), help="Print JSON (errors as JSON on stderr).")
+    p.add_argument("--lang", choices=("en", "zh"), default=d(None), help="Language of human output.")
+    p.add_argument("-y", "--yes", action="store_true", default=d(False), help="Confirm destructive commands.")
+    p.add_argument("--api-key-stdin", action="store_true", default=d(False),
+                   help="Read the access key from the first stdin line.")
+    p.add_argument("--as", dest="as_user", default=d(None), metavar="USER", help="Local mode: act as this user.")
+    p.add_argument("--verbose", action="store_true", default=d(False), help="Print request ids and details.")
+    p.add_argument("--version", action="store_true", default=d(False), help="Print the version and git sha.")
+    # Hidden 0.1 spellings, still accepted.
+    p.add_argument("--api-key", default=d(None), help=argparse.SUPPRESS)
+    p.add_argument("--local", action="store_true", default=d(False), help=argparse.SUPPRESS)
+    p.add_argument("--team", default=d(None), help=argparse.SUPPRESS)
+    return p
+
+
+GLOBAL_DESTS = frozenset(a.dest for a in _globals(False)._actions) | {"help"}
+
+
+def _json_value(kind: str):
+    want = dict if kind == "object" else list
+
+    def parse(raw: str) -> Any:
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise argparse.ArgumentTypeError(f"invalid JSON: {exc.msg}") from exc
+        if not isinstance(value, want):
+            raise argparse.ArgumentTypeError(f"expected a JSON {kind}")
+        return value
+
+    return parse
+
+
+def _type(spec: ArgSpec) -> Any:
+    return _json_value(spec.kind) if spec.kind in ("object", "array") else _TYPES.get(spec.kind)
+
+
+@functools.cache
+def _tool_help() -> dict[str, str]:
+    from ..server import build_server
+
+    tools = build_server(repo=object())._tool_manager.list_tools()
+    return {t.name: (t.description or "").split(". ")[0].rstrip(".") + "." for t in tools}
+
+
+CONTROL_HELP = {
+    "admin.index_stats": "Operator: projection index counters (local only).",
+    "auth.login": "Sign in and save an access key.", "auth.logout": "Revoke the saved key and sign out.",
+    "auth.whoami": "Show who the credential is.", "admin.users.create": "Operator: create an account.",
+    "admin.users.disable": "Operator: disable an account.",
+    "admin.users.reset_password": "Operator: reset a password.", "keys.list": "List your access keys.",
+    "keys.create": "Create an access key (--workspace pins it).", "keys.revoke": "Revoke access keys.",
+    "keys.rotate": "Replace a key with a new one.", "workspaces.use": "Check and select a workspace.",
+    "teams.create": "Create a team.", "teams.list": "List your teams.", "teams.show": "Show one team.",
+    "teams.delete": "Delete a team (archive, then purge).", "members.leave": "Leave a team.",
+    "teams.transfer": "Hand team ownership to a member.", "members.list": "List team members.",
+    "members.add": "Add a member by email or user id.", "members.update_role": "Change a member's role.",
+    "members.remove": "Remove a member.", "invites.create": "Invite an account.",
+    "invites.list": "List a team's invites, or your own.", "invites.revoke": "Revoke an invite.",
+    "invites.accept": "Accept an invite.", "invites.decline": "Decline an invite.",
+    "retention.show": "Show a team's retention policy.", "retention.set": "Set a team's retention policy.",
+    "retention.run": "Run retention (purges; --dry-run only counts).", "mcp.serve": "Serve MCP over stdio.",
+    "accounts.link": "Operator: mail or print a one-time sign-in, invite or reset link.",
+}
+
+# verb id -> extra options: (flags, argparse kwargs).
+CONTROL_OPTIONS: dict[str, tuple[tuple[tuple[str, ...], dict], ...]] = {
+    "auth.login": ((("--email",), {"help": "Account email (prompted when absent)."}),
+                   (("--host",), {"help": argparse.SUPPRESS})),
+    "auth.logout": ((("--keep-key",), {"action": "store_true", "help": "Keep the saved key valid."}),),
+    "keys.list": ((("--include-revoked",), {"action": "store_true", "help": "Include revoked keys."}),
+                  (("--limit",), {"type": int, "help": "Page size (default 50)."}),
+                  (("--cursor",), {"help": "next_cursor of the previous page."})),
+    "keys.create": ((("--label",), {"help": "Key label."}), (("--host",), {"help": "Host the key runs on."})),
+    "keys.revoke": ((("--all",), {"action": "store_true", "help": "Revoke every active key."}),),
+    "members.add": ((("--role",), {"choices": _ROLE, "default": "member"}),),
+    "invites.create": ((("--role",), {"choices": _ROLE, "default": "member"}),),
+    "retention.set": ((("--document-days",), {"type": int, "help": "Purge documents after N days."}),),
+    "retention.run": ((("--dry-run",), {"action": "store_true", "help": "Only count what would go."}),),
+}
+
+
+def _add_positional(leaf: argparse.ArgumentParser, raw: str, specs: dict[str, ArgSpec]) -> None:
+    name = raw.rstrip("?.")
+    kwargs: dict[str, Any] = {"metavar": name.replace("_", "-")}
+    if raw.endswith("?"):
+        kwargs["nargs"] = "?"
+    elif raw.endswith("..."):
+        kwargs["nargs"] = "*"  # keys revoke <key-id>... or --all (checked after parsing)
+    if name in specs and _type(specs[name]):
+        kwargs["type"] = _type(specs[name])
+    if name == "days":
+        kwargs["type"] = int
+    if name == "role":
+        kwargs["choices"] = _ROLE
+    leaf.add_argument(_POSITIONAL_DEST.get(name, name), **kwargs)
+
+
+def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser) -> None:
+    help_text = _tool_help().get(verb.mcp, "") if verb.mcp else CONTROL_HELP.get(verb.id, "")
+    leaf = sub.add_parser(word, parents=[parent], help=help_text, description=help_text)
+    leaf.set_defaults(_verb=verb, _node=leaf)
+    specs = {s.name: s for s in arg_specs(verb.mcp)} if verb.mcp else {}
+    taken = {_POSITIONAL_DEST.get(p.rstrip("?."), p.rstrip("?.")) for p in verb.positionals}
+    for raw in verb.positionals:
+        _add_positional(leaf, raw, specs)
+    for spec in specs.values():
+        if spec.name in taken or spec.name == "workspace_id":
+            continue
+        flag = "--" + spec.name.replace("_", "-")
+        if spec.kind == "boolean":
+            leaf.add_argument(flag, dest=spec.name, action="store_true", default=None, help=spec.description)
+            continue
+        leaf.add_argument(flag, dest=spec.name, type=_type(spec), choices=spec.enum or None,
+                          required=spec.required, default=None, help=spec.description)
+    for flags, kwargs in CONTROL_OPTIONS.get(verb.id, ()):
+        leaf.add_argument(*flags, **kwargs)
+    if verb.id.startswith(("admin.users.", "accounts.")):
+        admin_users.add_options(verb.id, leaf)
+
+
+def build_parser(verbs: tuple[Verb, ...] = VERBS) -> argparse.ArgumentParser:
+    """The whole ``am`` tree: one leaf per verb, one group per noun prefix."""
+    root = argparse.ArgumentParser(prog="am", description="agents-memory CLI: am <noun> <verb> [options]",
+                                   parents=[_globals(False)])
+    root.set_defaults(_verb=None, _node=root)
+    parent = _globals(True)
+    groups: dict[tuple[str, ...], Any] = {(): root.add_subparsers(metavar="<command>")}
+    for verb in (*verbs, *EXTRA_VERBS):
+        words = tuple(verb.cli_path.split())
+        for depth in range(1, len(words)):
+            if words[:depth] not in groups:
+                node = groups[words[:depth - 1]].add_parser(words[depth - 1], parents=[parent],
+                                                            help=f"{' '.join(words[:depth])} commands")
+                node.set_defaults(_verb=None, _node=node)
+                groups[words[:depth]] = node.add_subparsers(metavar="<verb>")
+        _add_leaf(groups[words[:-1]], words[-1], verb, parent)
+    return root
+
+
+def check_args(parser: argparse.ArgumentParser, verb: Verb, args: argparse.Namespace) -> None:
+    """Cross-field usage rules argparse cannot express (exit 2 before any I/O)."""
+    if verb.id == "keys.revoke" and bool(args.key_id) == bool(args.all):
+        args._node.error("give key ids or --all, not both or neither")
+
+
+# verb id -> (impact message key, message values from the parsed args).
+_IMPACT: dict[str, Any] = {
+    "teams.delete": lambda a: ("impact.teams.delete", {"team": a.team_id}),
+    "members.leave": lambda a: ("impact.teams.leave", {"team": a.team_id}),
+    "teams.transfer": lambda a: ("impact.teams.transfer", {"team": a.team_id, "user": a.user_id}),
+    "members.remove": lambda a: ("impact.members.remove", {"team": a.team_id, "user": a.user_id}),
+    "retention.run": lambda a: ("impact.retention.run", {"team": a.team_id}),
+    "memory.forget": lambda a: ("impact.memory.forget", {"id": a.memory_id}),
+    "provenance.redact": lambda a: ("impact.provenance.redact", {"id": a.provenance_id}),
+    "annotations.delete": lambda a: ("impact.annotations.delete", {"id": a.annotation_id}),
+    "prompts.delete": lambda a: ("impact.prompts.delete", {"id": a.template_id}),
+    "admin.users.disable": lambda a: ("impact.users.disable", {"user": a.email or a.user_id}),
+}
+
+
+def confirm_destructive(verb: Verb, args: argparse.Namespace, ctx: Any) -> None:
+    """Ask before any request of a destructive command; raise ``Refused`` unless confirmed."""
+    if not verb.destructive or (verb.id == "retention.run" and args.dry_run):
+        return
+    if verb.id == "keys.revoke":
+        key, kw = ("impact.keys.revoke_all", {}) if args.all else ("impact.keys.revoke", {"ids": ", ".join(args.key_id)})
+    elif verb.id == "auth.logout":
+        key, kw = "impact.auth.logout", {"id": auth.saved_key_id(ctx.profile) or "-"}
+    else:
+        key, kw = _IMPACT[verb.id](args)
+    if ctx.json:  # stderr stays one JSON envelope: no impact line, no prompt; scripts pass --yes
+        if not ctx.yes:
+            raise Refused(key)
+        return
+    confirm(key, ctx.lang, yes=ctx.yes, tty=sys.stdin.isatty(), **kw)
+
+
+def tool_arguments(verb: Verb, args: argparse.Namespace, ctx: Any) -> dict:
+    """The MCP arguments of a data-plane command: given options, stdin and file reads, and the workspace."""
+    out = {s.name: getattr(args, s.name) for s in arg_specs(verb.mcp)
+           if getattr(args, s.name, None) is not None}
+    if verb.id == "memory.remember" and out.get("text") == "-":
+        out["text"] = sys.stdin.read().strip()
+    if verb.id == "documents.upload" and "content" not in out and "content_base64" not in out:
+        path = out["filename"]
+        data = sys.stdin.buffer.read() if path == "-" else Path(path).read_bytes()
+        out["filename"] = "stdin.txt" if path == "-" else Path(path).name
+        out["content_base64"] = base64.b64encode(data).decode()
+    if ctx.workspace:
+        out["workspace_id"] = ctx.workspace
+    return out
+
+
+def version_line() -> str:
+    """``am <package version> (<git sha or unknown>)``."""
+    try:
+        version = importlib.metadata.version("agents-memory")
+    except importlib.metadata.PackageNotFoundError:
+        version = "unknown"
+    try:
+        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).resolve().parents[3],
+                             capture_output=True, text=True, timeout=5, check=False).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        sha = ""
+    return f"am {version} ({sha or 'unknown'})"
+
+
+# Old argv prefix -> new prefix; each rewrite prints a deprecation line (0.2.x only).
+LEGACY_ARGV: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
+    (("start",), ("investigations", "start")),
+    (("investigations",), ("investigations", "list")),
+    (("recall", "--cross-scope"), ("memory", "recall", "--all-threads")),
+    (("recall",), ("investigations", "recall")),
+    (("ruled-out",), ("ruled-out", "list")),
+    (("redact-quote",), ("provenance", "redact")),
+    (("remember",), ("memory", "remember")),
+    (("forget",), ("memory", "forget")),
+    (("login",), ("auth", "login")),
+    (("logout",), ("auth", "logout")),
+    (("keys", "mint"), ("keys", "create")),
+    (("teams", "add-member"), ("teams", "members", "add")),
+    (("teams", "remove-member"), ("teams", "members", "remove")),
+    (("teams", "members"), ("teams", "members", "list")),
+    (("teams", "retention", "enforce"), ("teams", "retention", "run")),
 )
-from .remote import _cmd_prompts_create, _cmd_prompts_delete, _cmd_prompts_list, _cmd_prompts_update
-from .repo_verbs import (
-    _cmd_forget,
-    _cmd_investigations,
-    _cmd_recall,
-    _cmd_redact_quote,
-    _cmd_remember,
-    _cmd_ruled_out,
-    _cmd_start,
-    _json_object,
-)
+_VALUE_FLAGS = {"--profile", "--workspace", "--lang", "--as", "--api-key", "--team"}
+_ACTOR_FLAGS = ("--identity", "--created-by", "--removed-by", "--by")  # 0.1 spellings of --as
 
 
-def _parser() -> argparse.ArgumentParser:
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument(
-        "--api-key",
-        default=argparse.SUPPRESS,
-        help=f"API key. Defaults to ${API_KEY_ENV}, then ${DEMO_KEY_ENV}.",
-    )
+def _children(prefix: tuple[str, ...]) -> set[str]:
+    paths = [tuple(v.cli_path.split()) for v in (*VERBS, *EXTRA_VERBS)]
+    return {p[len(prefix)] for p in paths if p[:len(prefix)] == prefix and len(p) > len(prefix)}
 
-    # Repo verbs only: --team selects among locally configured keys (the
-    # team-key keyring), so it must not leak onto the login/logout/keys/teams
-    # admin verbs, which take no memory-scope key.
-    memory = argparse.ArgumentParser(add_help=False, parents=[common])
-    memory.add_argument(
-        "--team",
-        default=None,
-        help="Client-side key selection: present the locally configured key "
-        "whose tenant is this team id, read from the team-key keyring "
-        "(~/.config/agents_memory/team_keys.json; override with "
-        f"${TEAM_KEYRING_PATH_ENV}). Mutually exclusive with --api-key; "
-        "without it the default key applies.",
-    )
 
-    parser = argparse.ArgumentParser(
-        prog="am",
-        description="agents_memory CLI",
-        parents=[common],
-    )
-    sub = parser.add_subparsers(dest="command")
+def rewrite_legacy(argv: list[str]) -> tuple[list[str], list[str]]:
+    """Rewrite 0.1 spellings to the new tree: ``(new argv, stderr warnings)``."""
+    argv, warnings = list(argv), []
+    for i, token in enumerate(argv):
+        if token in ("--thread",) or token.startswith("--thread="):
+            argv[i] = token.replace("--thread", "--thread-id", 1)
+            warnings.append("am: '--thread' is deprecated; use '--thread-id'")
+        flag = token.split("=", 1)[0]
+        if flag in _ACTOR_FLAGS:
+            argv[i] = token.replace(flag, "--as", 1)
+            warnings.append(f"am: '{flag}' is deprecated; use '--as'")
+    start = 0
+    while start < len(argv) and argv[start].startswith("-"):
+        start += 2 if argv[start] in _VALUE_FLAGS else 1
+    head, cmd = argv[:start], argv[start:]
+    for old, new in LEGACY_ARGV:
+        if old == ("recall", "--cross-scope"):
+            if cmd[:1] != ["recall"] or "--cross-scope" not in cmd:
+                continue
+            rest = [t for t in cmd[1:] if t != "--cross-scope"]
+        elif tuple(cmd[:len(old)]) != old:
+            continue
+        else:
+            rest = cmd[len(old):]
+            if _children(old):  # old is a group of the new tree: rewrite only a missing verb
+                missing = rest[0] not in _children(old) if rest else old == ("investigations",)
+                if not missing:
+                    continue
+        rest = _fix_args(old, rest)
+        warnings.append(f"am: '{' '.join(old)}' is deprecated; use '{' '.join(new)}'")
+        return [*head, *new, *rest], warnings
+    return argv, warnings
 
-    investigations = sub.add_parser(
-        "investigations",
-        parents=[memory],
-        help="List investigations visible to the resolved API-key identity.",
-    )
-    investigations.add_argument(
-        "--since",
-        default=None,
-        help="Half-open window start (ISO-8601, inclusive; naive = UTC). Only "
-        "investigations with in-window activity are listed.",
-    )
-    investigations.add_argument(
-        "--until",
-        default=None,
-        help="Half-open window end (ISO-8601, exclusive; naive = UTC).",
-    )
-    investigations.add_argument("--json", action="store_true", help="Print raw JSON.")
-    investigations.set_defaults(func=_cmd_investigations)
 
-    recall = sub.add_parser(
-        "recall",
-        parents=[memory],
-        help="Recall a compressed investigation slice (by id), or with "
-        "--cross-scope, memories across every namespace/thread you own.",
-    )
-    recall.add_argument(
-        "investigation_id",
-        nargs="?",
-        default=None,
-        help="Investigation id to recall. Omit it (and pass --cross-scope) to "
-        "recall memories across all your namespaces/threads instead.",
-    )
-    recall.add_argument(
-        "--since",
-        default=None,
-        help="Half-open window start (ISO-8601, inclusive; naive = UTC).",
-    )
-    recall.add_argument(
-        "--until",
-        default=None,
-        help="Half-open window end (ISO-8601, exclusive; naive = UTC).",
-    )
-    recall.add_argument(
-        "--cross-scope",
-        action="store_true",
-        help="Opt in to recalling across ALL of this identity's namespaces and "
-        "threads (the MCP recall(cross_scope=true) contract: never crosses the "
-        "tenant/user boundary). Mutually exclusive with an investigation id.",
-    )
-    recall.add_argument("--json", action="store_true", help="Print raw JSON.")
-    recall.add_argument(
-        "--narrate",
-        action="store_true",
-        help="Prefer the configured LLM narrative path when available.",
-    )
-    recall.set_defaults(func=_cmd_recall)
+def _fix_args(old: tuple[str, ...], rest: list[str]) -> list[str]:
+    """Move 0.1 flags that became positionals, and drop ones the new verb does not take."""
+    rest = list(rest)
+    if old == ("redact-quote",):
+        inv = _take(rest, "--investigation")
+        return [inv, *rest] if inv is not None else rest
+    if old in (("teams", "add-member"), ("teams", "remove-member")):
+        user = _take(rest, "--user")
+        if user is not None:
+            first = next((i for i, t in enumerate(rest) if not t.startswith("-")), len(rest) - 1)
+            rest.insert(first + 1, user)
+        return rest
+    if old == ("forget",):
+        _take(rest, "--namespace")
+        _take(rest, "--thread-id")
+    return rest
 
-    redact = sub.add_parser(
-        "redact-quote",
-        parents=[memory],
-        help="Redact the stored quote behind one provenance citation (PII removal).",
-    )
-    redact.add_argument(
-        "provenance_id",
-        help="The provenance id returned by record_claim_provenance / provenance_for.",
-    )
-    redact.add_argument(
-        "--investigation",
-        default=None,
-        help="The investigation id the provenance belongs to. Required: it scopes "
-        "the redaction to your identity (another user's id is NOT_FOUND).",
-    )
-    redact.add_argument("--json", action="store_true", help="Print raw JSON.")
-    redact.set_defaults(func=_cmd_redact_quote)
 
-    start = sub.add_parser(
-        "start",
-        parents=[memory],
-        help="Open a new investigation (mints the UUID) or resume an existing one.",
-    )
-    start.add_argument(
-        "--title",
-        default=None,
-        help="Human title for a new investigation.",
-    )
-    start.add_argument(
-        "--investigation-id",
-        default=None,
-        help="Existing UUID to resume (idempotent re-open). Omit to mint a new one.",
-    )
-    start.add_argument("--json", action="store_true", help="Print raw JSON.")
-    start.set_defaults(func=_cmd_start)
-
-    ruled_out = sub.add_parser(
-        "ruled-out",
-        parents=[memory],
-        help="List the directions already eliminated in an investigation, with reasons.",
-    )
-    ruled_out.add_argument(
-        "investigation_id",
-        help="Investigation id to list ruled-out directions for.",
-    )
-    ruled_out.add_argument("--json", action="store_true", help="Print raw JSON.")
-    ruled_out.set_defaults(func=_cmd_ruled_out)
-
-    remember = sub.add_parser(
-        "remember",
-        parents=[memory],
-        help="Store a durable general memory (note, preference, decision, …).",
-    )
-    remember.add_argument("text", help="The memory content.")
-    remember.add_argument(
-        "--kind",
-        default="note",
-        help="note|preference|fact|episode|decision|summary (default: note).",
-    )
-    remember.add_argument(
-        "--namespace",
-        default="default",
-        help="Memory namespace, e.g. 'project-x' (default: 'default').",
-    )
-    remember.add_argument(
-        "--thread",
-        default="default",
-        help="Memory thread id (default: 'default').",
-    )
-    remember.add_argument(
-        "--tags",
-        type=_json_object,
-        default=None,
-        help='JSON object of tags, e.g. \'{"team": "wedge"}\'.',
-    )
-    remember.add_argument("--json", action="store_true", help="Print raw JSON.")
-    remember.set_defaults(func=_cmd_remember)
-
-    forget = sub.add_parser(
-        "forget",
-        parents=[memory],
-        help="Soft-delete a memory: mark forgotten and redact its content.",
-    )
-    forget.add_argument("memory_id", help="The memory id returned by remember/recall.")
-    forget.add_argument("--namespace", default="default", help="The memory's namespace.")
-    forget.add_argument("--thread", default="default", help="The memory's thread id.")
-    forget.add_argument("--json", action="store_true", help="Print raw JSON.")
-    forget.set_defaults(func=_cmd_forget)
-
-    login = sub.add_parser(
-        "login",
-        parents=[common],
-        help="Log in to the orchestrator, provision an API key, and save credentials.",
-    )
-    login.add_argument(
-        "--email",
-        default=argparse.SUPPRESS,
-        help="User email. Defaults to prompt.",
-    )
-    login.add_argument(
-        "--password",
-        default=argparse.SUPPRESS,
-        help="User password. Defaults to prompt (preferred — never pass on the CLI).",
-    )
-    login.add_argument(
-        "--host",
-        default=argparse.SUPPRESS,
-        help="Optional host label to record against the provisioned key.",
-    )
-    login.set_defaults(func=_cmd_login)
-
-    logout = sub.add_parser(
-        "logout",
-        parents=[common],
-        help="Revoke the saved key and clear local credentials.",
-    )
-    logout.set_defaults(func=_cmd_logout)
-    _add_keys_parser(sub, common)
-
-    teams_parser = sub.add_parser(
-        "teams",
-        parents=[common],
-        help="Manage teams and memberships through the authenticated API; --local uses the direct database.",
-    )
-    teams_sub = teams_parser.add_subparsers(dest="teams_command")
-    _add_admin_users_parser(sub, common)
-
-    prompts_parser = sub.add_parser(
-        "prompts",
-        parents=[common],
-        help="Manage reusable prompt templates through the authenticated API.",
-    )
-    prompts_sub = prompts_parser.add_subparsers(dest="prompts_command")
-    prompts_list = prompts_sub.add_parser(
-        "list", parents=[common], help="List templates in your authenticated scope."
-    )
-    prompts_list.add_argument("--json", action="store_true")
-    prompts_list.set_defaults(func=_cmd_prompts_list)
-    prompts_create = prompts_sub.add_parser(
-        "create", parents=[common], help="Create a reusable prompt template."
-    )
-    prompts_create.add_argument("--name", required=True)
-    prompts_create.add_argument("--prompt", required=True)
-    prompts_create.add_argument("--json", action="store_true")
-    prompts_create.set_defaults(func=_cmd_prompts_create)
-    prompts_update = prompts_sub.add_parser(
-        "update", parents=[common], help="Replace a template's name and prompt."
-    )
-    prompts_update.add_argument("template_id")
-    prompts_update.add_argument("--name", required=True)
-    prompts_update.add_argument("--prompt", required=True)
-    prompts_update.add_argument("--json", action="store_true")
-    prompts_update.set_defaults(func=_cmd_prompts_update)
-    prompts_delete = prompts_sub.add_parser("delete", parents=[common], help="Delete a template.")
-    prompts_delete.add_argument("template_id")
-    prompts_delete.add_argument("--json", action="store_true")
-    prompts_delete.set_defaults(func=_cmd_prompts_delete)
-
-    teams_create = teams_sub.add_parser(
-        "create",
-        parents=[common],
-        help="Create a team and the creator's owner membership in one "
-        "transaction, printing the new team id.",
-    )
-    teams_create.add_argument(
-        "--local",
-        action="store_true",
-        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
-    )
-    teams_create.add_argument("--name", default=None, help="Display name for the new team.")
-    teams_create.add_argument(
-        "--created-by",
-        default=None,
-        help="Creator's sub (validated like --identity); becomes the team's "
-        "first owner membership.",
-    )
-    teams_create.add_argument("--json", action="store_true", help="Print raw JSON.")
-    teams_create.set_defaults(func=_cmd_teams_create)
-
-    teams_list = teams_sub.add_parser(
-        "list",
-        parents=[common],
-        help="List teams where the authenticated user is a member.",
-    )
-    teams_list.add_argument(
-        "--local",
-        action="store_true",
-        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
-    )
-    teams_list.add_argument("--json", action="store_true", help="Print raw JSON.")
-    teams_list.set_defaults(func=_cmd_teams_list)
-
-    teams_members = teams_sub.add_parser(
-        "members",
-        parents=[common],
-        help="List the memberships of one team (user_id, role, created_at).",
-    )
-    teams_members.add_argument("team", help="The team id ('team_' + 32 lowercase hex chars).")
-    teams_members.add_argument(
-        "--local",
-        action="store_true",
-        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
-    )
-    teams_members.add_argument("--json", action="store_true", help="Print raw JSON.")
-    teams_members.set_defaults(func=_cmd_teams_members)
-
-    teams_add = teams_sub.add_parser(
-        "add-member",
-        parents=[common],
-        help="Grant a membership in a team (--role owner|member).",
-    )
-    teams_add.add_argument("team", help="The team id ('team_' + 32 lowercase hex chars).")
-    teams_add.add_argument(
-        "--user", default=None, help="The member's sub (the membership user_id)."
-    )
-    teams_add.add_argument(
-        "--role",
-        choices=["owner", "member"],
-        default="member",
-        help="Membership role to grant (default: member).",
-    )
-    teams_add.add_argument(
-        "--created-by",
-        default=None,
-        help="Granting operator's sub (recorded as the membership's created_by audit column).",
-    )
-    teams_add.add_argument(
-        "--local",
-        action="store_true",
-        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
-    )
-    teams_add.add_argument("--json", action="store_true", help="Print raw JSON.")
-    teams_add.set_defaults(func=_cmd_teams_add_member)
-
-    teams_remove = teams_sub.add_parser(
-        "remove-member",
-        parents=[common],
-        help="Delete a membership. Refuses to remove the team's last owner (design §5 T12).",
-    )
-    teams_remove.add_argument("team", help="The team id ('team_' + 32 lowercase hex chars).")
-    teams_remove.add_argument("--user", default=None, help="The member's sub to remove.")
-    teams_remove.add_argument(
-        "--removed-by",
-        default=None,
-        help="Removing operator's sub (recorded as the revoke event's actor "
-        "in the membership audit trail).",
-    )
-    teams_remove.add_argument(
-        "--local",
-        action="store_true",
-        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
-    )
-    teams_remove.add_argument("--json", action="store_true", help="Print raw JSON.")
-    teams_remove.set_defaults(func=_cmd_teams_remove_member)
-
-    teams_retention = teams_sub.add_parser(
-        "retention",
-        parents=[common],
-        help="Manage a team's retention policy: memories AND team corpus "
-        "documents older than the policy window are purged when enforcement "
-        "runs (memories from the store + derived RAGFlow index; corpus "
-        "documents from the team RAGFlow dataset).",
-    )
-    teams_retention_sub = teams_retention.add_subparsers(dest="retention_command")
-
-    teams_retention_set = teams_retention_sub.add_parser(
-        "set",
-        parents=[common],
-        help="Set the team's retention window (owner-gated). Upserts the "
-        "0008 team_policies row: only a team OWNER may set it (T2 closed "
-        "NOT_FOUND otherwise).",
-    )
-    teams_retention_set.add_argument("team", help="The team id ('team_' + 32 lowercase hex chars).")
-    teams_retention_set.add_argument(
-        "--days",
-        type=int,
-        default=None,
-        help="Retention window in days (positive integer). Memories older "
-        "than this are purged on enforce.",
-    )
-    teams_retention_set.add_argument(
-        "--document-days",
-        type=int,
-        default=None,
-        help="Opt team documents into purging after N days. Omitted keeps documents.",
-    )
-    teams_retention_set.add_argument(
-        "--by",
-        default=None,
-        help="Local mode only: owner sub recorded as the policy's set_by.",
-    )
-    teams_retention_set.add_argument(
-        "--local",
-        action="store_true",
-        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
-    )
-    teams_retention_set.add_argument("--json", action="store_true", help="Print raw JSON.")
-    teams_retention_set.set_defaults(func=_cmd_teams_retention_set)
-
-    teams_retention_enforce = teams_retention_sub.add_parser(
-        "enforce",
-        parents=[common],
-        help="Purge memories older than the team's retention window — "
-        "index copy first, then the store row, then the audit events — and "
-        "team corpus documents whose RAGFlow create_time outlives the same "
-        "window (document delete first, then the audit event; the dataset "
-        "always survives). Bounded committing batches; safe to rerun "
-        "(idempotent).",
-    )
-    teams_retention_enforce.add_argument(
-        "team", help="The team id ('team_' + 32 lowercase hex chars)."
-    )
-    teams_retention_enforce.add_argument(
-        "--by",
-        default=None,
-        help="Local mode only: operator sub recorded in the run's audit summary.",
-    )
-    teams_retention_enforce.add_argument(
-        "--local",
-        action="store_true",
-        help="Use AGENTS_MEMORY_DSN directly instead of the authenticated API.",
-    )
-    teams_retention_enforce.add_argument("--json", action="store_true", help="Print raw JSON.")
-    teams_retention_enforce.set_defaults(func=_cmd_teams_retention_enforce)
-
-    return parser
+def _take(tokens: list[str], flag: str) -> str | None:
+    """Remove ``flag VALUE`` (or ``flag=VALUE``) from ``tokens`` and return the value."""
+    for i, token in enumerate(tokens):
+        if token == flag and i + 1 < len(tokens):
+            value = tokens[i + 1]
+            del tokens[i:i + 2]
+            return value
+        if token.startswith(flag + "="):
+            del tokens[i]
+            return token.split("=", 1)[1]
+    return None

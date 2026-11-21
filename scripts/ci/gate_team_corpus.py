@@ -265,7 +265,7 @@ try:
           str(out)[:140])
 
     # 5) removed member: B's team key dies on the next resolve (corpus too)
-    cli("teams", "remove-member", team_id, "--user", b, "--removed-by", a, "--local")
+    cli("teams", "remove-member", team_id, "--user", b, "--removed-by", a, "--local", "--yes")
     r = tools["corpus_documents"](api_key=team_key_b)
     check("removed member corpus_documents -> NOT_FOUND",
           isinstance(r, dict) and r.get("error", {}).get("code") == "NOT_FOUND")

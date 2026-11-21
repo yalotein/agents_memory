@@ -21,7 +21,9 @@ logger = logging.getLogger("extensions.memory.ragflow_index")
 class DocumentOps:
     """Corpus retrieval, upload -> parse -> list, and the retention seam."""
 
-    def search_corpus(self, tenant: str, question: str, top_k: int = 5) -> dict[str, Any]:
+    def search_corpus(
+        self, tenant: str, question: str, top_k: int = 5, document_ids: list[str] | None = None
+    ) -> dict[str, Any]:
         """Retrieve tenant corpus passages without the memory-only metadata filter.
 
         Memory projections live in the hidden memory dataset; only memory
@@ -39,6 +41,8 @@ class DocumentOps:
                 "/retrieval",
                 json={
                     "dataset_ids": [ds_id],
+                    # RAGFlow restricts these ids to the server-resolved dataset above.
+                    **({"document_ids": list(document_ids)} if document_ids else {}),
                     "question": question,
                     "page_size": max(1, min(int(top_k), 20)),
                     "similarity_threshold": 0.0,

@@ -53,10 +53,17 @@ annotation calls. The server checks team membership on each request. Omitting `w
 keeps the key's existing scope. A team key remains restricted to its own team; use a personal key
 to choose among personal and joined-team workspaces.
 
+From the CLI, `am workspaces list` shows the same directory, and the global `--workspace <id>`
+flag (or `AM_WORKSPACE`) fills `workspace_id` on every data command, for example
+`am --workspace <team-id> documents search coupling` or `am annotations list --workspace <team-id>`.
+
 The Workbench is the entry point and workspace chooser. The RAGFlow UI is the document work
 surface. Agents-memory remains authoritative for membership and persistent annotations; the
-RAGFlow dataset is the document-processing tool layer. The legacy `/agent` assistant route still
-follows the connected key's scope.
+RAGFlow dataset is the document-processing tool layer.
+
+`POST /am/v1/agent/messages` takes the same selector: a personal key plus `workspace_id` runs the
+turn in that team (live membership checked), and a pinned key always runs in its own team (any
+other `workspace_id` is 403 `PINNED_KEY_NOT_ALLOWED`). The response echoes `workspace_id`.
 
 ## Save and retrieve annotations
 
@@ -75,18 +82,18 @@ Postgres owns annotations, so availability differs by operation:
   document returns `NOT_FOUND`; when RAGFlow cannot be reached the call returns `degraded: true`
   and writes nothing. A workspace with no documents dataset returns `NOT_FOUND`; create never
   creates a dataset.
-- The Skill keeps `--document-id` required on `annotation-list` for now.
+- The Skill's `list-annotations` takes `--document-id` as optional, like the MCP tool.
 
 The common MCP operations are `create_annotation`, `list_annotations`, and `delete_annotation`.
 The Skill commands are:
 
 ```sh
-python extensions/claude-code-skills/memory/memory_client.py workspaces
-python extensions/claude-code-skills/memory/memory_client.py annotation-create \
+python extensions/claude-code-skills/agents-memory/memory_client.py list-workspaces
+python extensions/claude-code-skills/agents-memory/memory_client.py create-annotation \
   --workspace-id team_<id> --document-id <document-id> \
   --quote "selected text" --body "why this matters" \
   --locator '{"page": 2, "start_offset": 15, "end_offset": 28}'
-python extensions/claude-code-skills/memory/memory_client.py annotation-list \
+python extensions/claude-code-skills/agents-memory/memory_client.py list-annotations \
   --workspace-id team_<id> --document-id <document-id>
 ```
 

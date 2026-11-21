@@ -37,7 +37,7 @@ def test_blank_or_current_workspace_returns_same_identity():
 def test_team_key_cannot_leave_its_team(target):
     with pytest.raises(MemoryError) as exc:
         KeyResolver(None).resolve_workspace(Identity("team_a", "u_ws"), target)
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    assert exc.value.code is MemoryErrorCode.PINNED_KEY_NOT_ALLOWED
 
 
 @requires_db
@@ -55,7 +55,7 @@ def test_personal_key_non_member_team_is_not_found(repo, conn):
     _seed_team(conn, team)
     with pytest.raises(MemoryError) as exc:
         KeyResolver(repo).resolve_workspace(Identity(user, user), team)
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    assert exc.value.code is MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
 
 
 @requires_db
@@ -66,7 +66,7 @@ def test_personal_key_removed_member_team_is_not_found(repo, conn):
     _remove_membership(conn, team, user)
     with pytest.raises(MemoryError) as exc:
         KeyResolver(repo).resolve_workspace(Identity(user, user), team)
-    assert exc.value.code is MemoryErrorCode.NOT_FOUND
+    assert exc.value.code is MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
 
 
 @requires_db
@@ -98,8 +98,10 @@ def test_list_accessible_workspaces_personal_key(repo, conn):
     key = _seed_team_key(conn, user, user)
     res = _ws_tools(repo, {team_a: "ds-a"})["list_accessible_workspaces"](api_key=key)
     assert res == {"current_workspace_id": user, "workspaces": [
-        {"workspace_id": user, "name": "Personal", "kind": "personal", "role": "owner", "dataset_id": None},
-        {"workspace_id": team_a, "name": "Team Test", "kind": "team", "role": "owner", "dataset_id": "ds-a"},
+        {"workspace_id": user, "name": None, "kind": "personal", "role": "owner", "dataset_id": None,
+         "is_default": True},
+        {"workspace_id": team_a, "name": "Team Test", "kind": "team", "role": "owner", "dataset_id": "ds-a",
+         "is_default": False},
     ]}
 
 

@@ -329,4 +329,11 @@ In progress on branch `rescue/2026-11-19`.
   `c13faf3` (mode full, dirty=no); `v0.1.3` tagged locally. Evidence:
   [2026-11-20 Rescue Phase 3 closed](../../changelogs/2026-11-20-rescue-p3.md). Open: owner
   release-record ticks and host key rotation before deploy.
-- **Next:** Phase 4, interface v1 with aliases (0.2.0-rc1).
+- **Phase 4 (0.2.0-rc1): done 2026-11-20.** All twelve tasks (`5c1173c`, `a881bf4`, `6833b76`,
+  `6c127ab`, `17a4dfd`, `295d13e`, `8cf3af6`, `bad9943`, `0609a2c`, `4f18394`, `77984b2`,
+  `1fb36f5`), two review fixes (`a1d21fb`, `3c7173b`) and one exit fix (`e1d92b1`, version
+  `0.2.0rc1`); exit-check items 1-7 pass; full `scripts/gate_local.sh` PASS on `e1d92b1` (mode
+  full, dirty=no); `v0.2.0-rc1` tagged locally. Evidence:
+  [2026-11-20 Rescue Phase 4 closed](../../changelogs/2026-11-20-rescue-p4.md). Open: owner
+  release-record ticks and host key rotation before deploy.
+- **Next:** Phase 5, human surfaces, sessions and bilingual UI (0.2.0-rc2).

@@ -20,7 +20,7 @@ What is asserted here:
   * **validation** — bad content arguments are closed ``VALIDATION_ERROR``
     envelopes, not tracebacks.
   * **auth** — a bad key is ``UNAUTHORIZED`` without touching the index; a
-    dead DSN is ``MEMORY_STORE_UNAVAILABLE`` (fail closed, never ingest under
+    dead DSN is ``STORE_UNAVAILABLE`` (fail closed, never ingest under
     an unverified identity).
 """
 
@@ -33,6 +33,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
 
@@ -195,7 +196,7 @@ def corpus_tools(repo: MemoryRepo):
     """Corpus tools wired to a recording stub index."""
     stub = StubCorpusIndex()
     mcp = build_server(repo=repo, index=stub)
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     yield tools, stub
 
 
@@ -247,7 +248,7 @@ def test_corpus_upload_base64_content(corpus_tools, api_key):
 def test_corpus_upload_degraded_when_unconfigured(repo, api_key):
     """No RAGFLOW_API_KEY -> the honest degraded envelope, index never called."""
     mcp = build_server(repo=repo, index=NoopCorpusIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     res = tools["corpus_upload"](
         filename="a.txt", content="x", dataset_id="ds-1", api_key=api_key
     )
@@ -320,7 +321,7 @@ def test_corpus_parse_timeout_surfaces_running(corpus_tools, api_key):
 @requires_db
 def test_corpus_parse_degraded_when_unconfigured(repo, api_key):
     mcp = build_server(repo=repo, index=NoopCorpusIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     res = tools["corpus_parse"](document_id="doc-1", dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res)
     assert res["degraded"] is True
@@ -359,7 +360,7 @@ def test_corpus_documents_lists_with_status(corpus_tools, api_key):
 @requires_db
 def test_corpus_documents_degraded_when_unconfigured(repo, api_key):
     mcp = build_server(repo=repo, index=NoopCorpusIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     res = tools["corpus_documents"](dataset_id="ds-1", api_key=api_key)
     assert not _is_error(res)
     assert res["degraded"] is True
@@ -454,7 +455,7 @@ def test_corpus_documents_rejects_bad_pagination(corpus_tools, api_key):
 @requires_db
 def test_corpus_upload_bad_key_is_unauthorized(repo):
     mcp = build_server(repo=repo, index=StubCorpusIndex())
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     bogus, _ = generate_key()
     res = tools["corpus_upload"](filename="a.txt", content="x", dataset_id="d", api_key=bogus)
     assert _is_error(res, "UNAUTHORIZED")
@@ -473,11 +474,11 @@ def test_corpus_tools_dsn_down_fail_closed(call):
     repo = MemoryRepo.from_url(_DEAD_URL, connect_timeout=2)
     try:
         mcp = build_server(repo=repo, index=StubCorpusIndex())
-        tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+        tools = _tool_fns(mcp)
         plaintext, _ = generate_key()
         res = call(tools, plaintext)
         assert isinstance(res, dict)
-        assert _is_error(res, "MEMORY_STORE_UNAVAILABLE"), res
+        assert _is_error(res, "STORE_UNAVAILABLE"), res
         assert "degraded" not in res
     finally:
         repo.dispose()

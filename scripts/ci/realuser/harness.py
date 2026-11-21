@@ -41,7 +41,7 @@ import sqlalchemy as sa
 REPO = Path(__file__).resolve().parents[3]
 _VENV_PY = REPO / ".venv" / "bin" / "python"
 PY = _VENV_PY if _VENV_PY.exists() else Path(sys.executable)  # conda/CI have no .venv
-SKILL_CLIENT = REPO / "extensions" / "claude-code-skills" / "memory" / "memory_client.py"
+SKILL_CLIENT = REPO / "extensions" / "claude-code-skills" / "agents-memory" / "memory_client.py"
 
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
@@ -203,13 +203,13 @@ def cli(*argv: str):
 
 
 def skill_cli(*argv: str, api_key: str):
-    """The skill surface: drive ``memory_client.py`` as a subprocess with a key."""
+    """The skill surface: drive ``memory_client.py`` as a subprocess; the key rides in its env."""
     p = subprocess.run(
-        [str(PY), str(SKILL_CLIENT), *argv, "--api-key", api_key],
+        [str(PY), str(SKILL_CLIENT), *argv],
         capture_output=True,
         text=True,
         cwd=REPO,
-        env=os.environ,
+        env={**os.environ, "AGENTS_MEMORY_API_KEY": api_key},
         check=False,
     )
     parsed = None
@@ -243,7 +243,7 @@ async def mcp_session(api_key: str):
     await session.__aenter__()
 
     async def call(tool: str, args: dict[str, Any]) -> dict[str, Any]:
-        return await session.call(tool, {**args, "api_key": api_key})
+        return await session.call(tool, args)
 
     try:
         yield SimpleNamespace(call=call)

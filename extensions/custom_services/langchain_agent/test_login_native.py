@@ -78,7 +78,7 @@ def test_wrong_password_401_without_detail_leak(client, account, pending_account
         r = client.post("/login", json={"email": email, "password": "wrong-password-1"})
         assert r.status_code == 401
         assert email not in r.text and "pending" not in r.text
-        assert r.json()["error"]["message"] == "invalid email or password"
+        assert r.json()["error"]["code"] == "INVALID_CREDENTIALS"
 
 
 @requires_db
@@ -96,7 +96,7 @@ def test_disabled_account_is_403_and_its_session_401(client, account, engine):
         accounts.disable(c, account.user_id)
     assert client.get("/tenant", headers={"Authorization": f"Bearer {token}"}).status_code == 401
     r = client.post("/login", json={"email": account.email, "password": account.password})
-    assert r.status_code == 403 and r.json()["error"]["message"] == "account disabled"
+    assert r.status_code == 403 and r.json()["error"]["code"] == "ACCOUNT_DISABLED"
 
 
 @requires_db
@@ -106,6 +106,6 @@ def test_set_password_route(client, pending_account_with_invite):
     body["password"] = PW
     assert client.post("/auth/password", json=body).status_code == 204
     reuse = client.post("/auth/password", json=body)
-    assert reuse.status_code == 400 and reuse.json()["error"]["message"] == "invalid or expired link"
+    assert reuse.status_code == 400 and reuse.json()["error"]["code"] == "TOKEN_INVALID"
     login = client.post("/login", json={"email": pending_account_with_invite.email, "password": PW})
     assert login.status_code == 200

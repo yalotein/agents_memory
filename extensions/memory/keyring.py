@@ -2,15 +2,14 @@
 
 A hosted MCP server fronts many keys, not one. An operator keeps a JSON object
 ``{"alias": "sk_am_..."}`` at the path named by ``$AGENTS_MEMORY_KEYRING`` so a
-client can *name* a key (``key_alias="alice"``) instead of pasting plaintext
-into every call. The alias resolves to the same ``sk_am_`` key a client would
+stdio server names a key (``AGENTS_MEMORY_KEY_ALIAS=alice``) instead of holding
+plaintext in its env. The alias resolves to the same ``sk_am_`` key a client would
 otherwise present directly, so everything downstream (hash lookup, team
 membership exchange, closed envelopes) is unchanged — this module only owns
 the name -> key step.
 
-Deliberately NOT the CLI's ``$AGENTS_MEMORY_TEAM_KEYRING``: that file maps
-*team ids* for ``am`` invocations; this one maps free-form aliases for
-MCP-hosted keys — a different key space, kept separate on purpose.
+The 0.1 CLI's ``$AGENTS_MEMORY_TEAM_KEYRING`` is read as this ring for 0.2.x,
+with a stderr deprecation line; ``am`` resolves ``--team T`` as the alias ``T``.
 
 Failure contract (the MCP layer never sees a raw traceback):
 
@@ -30,13 +29,28 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 from .errors import MemoryError, MemoryErrorCode
 
-# Where the server finds the alias -> key map. See the module docstring for
-# why this is a separate key space from the CLI's AGENTS_MEMORY_TEAM_KEYRING.
+# Where the server and ``am`` find the alias -> key map.
 KEYRING_PATH_ENV = "AGENTS_MEMORY_KEYRING"
+# 0.2.x alias of KEYRING_PATH_ENV (removed in 0.3.0).
+LEGACY_KEYRING_PATH_ENV = "AGENTS_MEMORY_TEAM_KEYRING"
+# Which ring entry a stdio MCP server presents when AGENTS_MEMORY_API_KEY is unset.
+KEY_ALIAS_ENV = "AGENTS_MEMORY_KEY_ALIAS"
+
+
+def keyring_path(env: Mapping[str, str] = os.environ) -> str | None:
+    """``AGENTS_MEMORY_KEYRING``, else the deprecated ``AGENTS_MEMORY_TEAM_KEYRING`` (with a stderr line)."""
+    if env.get(KEYRING_PATH_ENV):
+        return env[KEYRING_PATH_ENV]
+    legacy = env.get(LEGACY_KEYRING_PATH_ENV)
+    if legacy:
+        print(f"am: '{LEGACY_KEYRING_PATH_ENV}' is deprecated; use '{KEYRING_PATH_ENV}'", file=sys.stderr)
+    return legacy or None
 
 
 class Keyring:
@@ -49,6 +63,11 @@ class Keyring:
     def __init__(self, keys: dict[str, str] | None = None) -> None:
         self._keys = dict(keys or {})
 
+    @property
+    def configured(self) -> bool:
+        """An injected ring is explicit; an env ring needs ``AGENTS_MEMORY_KEYRING``."""
+        return True
+
     @classmethod
     def from_env(cls, env_var: str = KEYRING_PATH_ENV) -> Keyring:
         """Load the ring from the ``env_var`` path.
@@ -56,7 +75,7 @@ class Keyring:
         An unset env var or a missing file yields the empty ring — the
         server then behaves exactly like the pre-M5 single-key default.
         """
-        path = os.environ.get(env_var)
+        path = keyring_path() if env_var == KEYRING_PATH_ENV else os.environ.get(env_var)
         if not path:
             return cls()
         return cls.from_file(path)
@@ -98,7 +117,7 @@ class Keyring:
 
         ``build_server`` uses this when no ring is injected, so a server built
         while the env var is unset never touches the filesystem until a tool
-        is actually called with ``key_alias`` — existing single-key callers
+        presents an alias — existing single-key callers
         stay hermetic and byte-identical.
         """
         return _LazyKeyring(env_var)
@@ -132,6 +151,11 @@ class _LazyKeyring(Keyring):
         super().__init__()
         self._env_var = env_var
         self._loaded: Keyring | None = None
+
+    @property
+    def configured(self) -> bool:
+        legacy = self._env_var == KEYRING_PATH_ENV and os.environ.get(LEGACY_KEYRING_PATH_ENV)
+        return bool(os.environ.get(self._env_var) or legacy)
 
     def resolve(self, alias: str) -> str:
         if self._loaded is None:

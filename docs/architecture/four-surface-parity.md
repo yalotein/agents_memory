@@ -119,7 +119,7 @@ surface deltas beyond the matrix:
 | Team-key mint (`--team <id>`) | — (key presented per call) | — (same) | ✅ `am keys mint --team` — `cli.py:327` | ✅ `POST /provision-key?team=` — `app.py:474` |
 | `--team <id>` key selection on the 7 repo verbs | n/a | n/a | ✅ client-side key pick, not a wire feature — `cli.py:106-115`, `:795-817` | n/a |
 | `/teams*` self-serve team API (six routes) | n/a | n/a | n/a | ✅ `POST /teams`, `/teams/{t}/invites`, `/invites/{id}/accept`, `/invites/{id}/decline`, `/teams/{t}/members/{sub}/role`, `DELETE …/members/{sub}` (followups M2, 2026-09-29) — personal principals only; team keys 403 at every management route |
-| `key_alias` param (all 20 MCP tools) | ✅ optional, `_guard`-internal resolution over `AGENTS_MEMORY_KEYRING` (followups M5) | — INTENTIONAL (per-call key mechanism unchanged) | n/a (CLI uses its own keyrings) | n/a |
+| `key_alias` param (all 20 MCP tools; **removed in 0.2.0-rc1**, the alias now comes from `AGENTS_MEMORY_KEY_ALIAS`) | ✅ optional, `_guard`-internal resolution over `AGENTS_MEMORY_KEYRING` (followups M5) | — INTENTIONAL (per-call key mechanism unchanged) | n/a (CLI uses its own keyrings) | n/a |
 | `am teams retention set\|enforce --local --by` | n/a | n/a | ✅ owner-only policy + enforce, local-DSN admin (followups M6) | — INTENTIONAL (admin plane is CLI-local) |
 | `/agent` under a team key | n/a | n/a | n/a | 🟡 ADMITTED via `require_agent_principal` (followups M3): team recall + team-namespace writes; response echoes `tenant_id`/`sub` (they diverge) — management routes still 403 |
 
@@ -139,14 +139,15 @@ capture/erase personal notes (`remember`, `forget`), redact PII
 Agent-shaped writes (`record-finding` and friends) and agent conveniences
 (`recall_latest`) stay on the MCP/Skill surface (see ledger).
 
-**Skill (`extensions/claude-code-skills/memory/`) — the agent driver of MCP.**
+**Skill (`extensions/claude-code-skills/agents-memory/`) — the agent driver of MCP.**
 The skill launches the real server over stdio and speaks the official `mcp`
-client (`memory_client.py:114-196`), so what the skill drives is exactly what any
-MCP host exercises. It now wraps **all 16 personal-memory tools** (`_VERBS`
-`memory_client.py:226-261`); the one naming collision — investigation
-`recall_investigation` vs general `recall` — is resolved as `recall` (kept,
-investigation) vs `recall-memories` (general). Retrieval verbs pass the server's
-honest `degraded` envelope through untouched.
+client (`MemorySession` in `memory_client.py`), so what the skill drives is exactly
+what any MCP host exercises. Since P4-11 (0.2.0) its subcommands and flags are
+generated from the verb registry (`extensions/memory/verbs.py`): one subcommand per
+MCP tool (the tool name with dashes), one flag per schema argument, pinned by
+`test_memory_skill.py`. Old Skill verbs (`recall`, `recall-memories`, `start`, …)
+remain as deprecated aliases for 0.2.x. Design notes:
+[`memory-skill-design.md`](memory-skill-design.md).
 
 ## Gap ledger
 

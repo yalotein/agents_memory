@@ -28,8 +28,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi import FastAPI, Request, Response
 from starlette.routing import Match
 
 from .circuit_breaker import (  # noqa: F401  re-exported
@@ -39,6 +38,7 @@ from .circuit_breaker import (  # noqa: F401  re-exported
     CircuitBreakerOpenError,
     CircuitState,
 )
+from .error_handlers import render_error
 from .rate_limit_buckets import (  # noqa: F401  re-exported
     DEFAULT_RATE_LIMIT_BURST,
     DEFAULT_RATE_LIMIT_PER_MINUTE,
@@ -66,18 +66,60 @@ _BREAKER_EXEMPT_PATHS = frozenset({"/health"})
 _BREAKER_EXEMPT_PREFIXES = ("/_internal/",)
 
 
-# ========== 限流器 ==========
-
-
-class RateLimitExceeded(HTTPException):
-    """限流异常"""
-
-    def __init__(self, retry_after: int | None = None):
-        super().__init__(status_code=429, detail="Rate limit exceeded")
-        self.retry_after = retry_after
-
-
 # ========== FastAPI 中间件 ==========
+
+
+def _limited(request: Request, details: dict, headers: dict[str, str]) -> Response:
+    """429 ``RATE_LIMITED`` from the one catalog; ``Retry-After`` stays the window length."""
+    response = render_error(request, "RATE_LIMITED", details)
+    response.headers.update({**headers, "Retry-After": "60"})
+    return response
+
+
+def _proxy_nets(entries) -> list:
+    """可信代理名单解析为 ipaddress 网络对象；无法解析的条目记警告后跳过"""
+    nets = []
+    for entry in entries:
+        try:
+            nets.append(ipaddress.ip_network(entry, strict=False))
+        except ValueError:
+            logger.warning("Ignoring unparsable trusted proxy entry: %r", entry)
+    return nets
+
+
+def client_ip(request: Request, trusted_nets: list | None = None) -> str:
+    """获取客户端 IP
+
+    仅当直连对端（transport peer）位于可信代理名单内时才采信
+    ``X-Forwarded-For`` / ``X-Real-IP``；名单为空（默认）时一律使用
+    传输层对端 IP，防止客户端伪造代理头绕过限流。``trusted_nets`` 缺省时
+    读取 ``AGENT_TRUSTED_PROXIES``（路由按 IP 计数邮件请求时使用）。
+    """
+    nets = _proxy_nets(_env_str_list("AGENT_TRUSTED_PROXIES")) if trusted_nets is None else trusted_nets
+    peer = request.client.host if request.client else None
+
+    if peer is not None and _is_trusted(peer, nets):
+        forwarded_for = request.headers.get("X-Forwarded-For")
+        if forwarded_for:
+            return forwarded_for.split(",")[0].strip()
+
+        real_ip = request.headers.get("X-Real-IP")
+        if real_ip:
+            return real_ip
+
+    if peer is not None:
+        return peer
+
+    return "unknown"
+
+
+def _is_trusted(host: str, nets: list) -> bool:
+    """直连对端是否位于可信代理名单（IP 或 CIDR）内"""
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return any(addr in net for net in nets)
 
 
 @dataclass
@@ -135,12 +177,7 @@ class RateLimitMiddleware:
 
         # 可信代理名单：预先解析为 ipaddress 网络对象（纯 IP 视为 /32、/128）；
         # 无法解析的条目记警告后跳过
-        self._trusted_proxy_nets: list = []
-        for entry in self.config.trusted_proxies:
-            try:
-                self._trusted_proxy_nets.append(ipaddress.ip_network(entry, strict=False))
-            except ValueError:
-                logger.warning("Ignoring unparsable trusted proxy entry: %r", entry)
+        self._trusted_proxy_nets = _proxy_nets(self.config.trusted_proxies)
 
         # 熔断器：按路由模板隔离（LRU，上限见 _MAX_ROUTE_BREAKERS），
         # 一个路由的失败不会拖垮其他路由；表满逐出最久未访问的熔断器
@@ -167,41 +204,20 @@ class RateLimitMiddleware:
 
         # 检查 IP 限流
         if self.config.ip_limit_enabled and not await self._check_ip_limit(client_ip):
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "error": {
-                        "code": "RATE_LIMIT_EXCEEDED",
-                        "message": "IP rate limit exceeded",
-                        "details": {"limit_type": "ip"},
-                    }
-                },
-                headers={
-                    "X-RateLimit-Limit": str(self.config.ip_limit_per_minute),
-                    "X-RateLimit-Remaining": "0",
-                    "Retry-After": "60",
-                },
+            return _limited(
+                request,
+                {"limit_type": "ip"},
+                {"X-RateLimit-Limit": str(self.config.ip_limit_per_minute), "X-RateLimit-Remaining": "0"},
             )
 
         # 检查全局限流
         if self.config.rate_limit_enabled and not await self.global_limiter.is_allowed():
             stats = self.global_limiter.get_stats()
-            return JSONResponse(
-                status_code=429,
-                content={
-                    "error": {
-                        "code": "RATE_LIMIT_EXCEEDED",
-                        "message": "Global rate limit exceeded",
-                        "details": stats,
-                    }
-                },
-                headers={
-                    "X-RateLimit-Limit": str(self.config.rate_limit_per_minute),
-                    "X-RateLimit-Remaining": str(
-                        max(0, self.config.rate_limit_per_minute - stats["window_requests"])
-                    ),
-                    "Retry-After": "60",
-                },
+            remaining = max(0, self.config.rate_limit_per_minute - stats["window_requests"])
+            return _limited(
+                request,
+                {"limit_type": "global", **stats},
+                {"X-RateLimit-Limit": str(self.config.rate_limit_per_minute), "X-RateLimit-Remaining": str(remaining)},
             )
 
         # 通过熔断器处理请求（健康检查与内部端点直接放行，不经熔断器；
@@ -216,15 +232,12 @@ class RateLimitMiddleware:
         try:
             response = await breaker.call(call_next, request)
             return response
-        except CircuitBreakerOpenError as e:
+        except CircuitBreakerOpenError:
             stats = breaker.get_stats()
-            return JSONResponse(
-                status_code=503,
-                content={
-                    "error": {"code": "SERVICE_UNAVAILABLE", "message": str(e), "details": stats}
-                },
-                headers={"Retry-After": str(int(stats["time_until_retry"]))},
-            )
+            # The breaker opens on repeated 5xx from one route, almost always a dead store.
+            response = render_error(request, "STORE_UNAVAILABLE", {"reason": "circuit_open", **stats})
+            response.headers["Retry-After"] = str(int(stats["time_until_retry"]))
+            return response
 
     @staticmethod
     def _is_breaker_exempt(path: str) -> bool:
@@ -287,35 +300,8 @@ class RateLimitMiddleware:
         return breaker
 
     def _get_client_ip(self, request: Request) -> str:
-        """获取客户端 IP
-
-        仅当直连对端（transport peer）位于可信代理名单内时才采信
-        ``X-Forwarded-For`` / ``X-Real-IP``；名单为空（默认）时一律使用
-        传输层对端 IP，防止客户端伪造代理头绕过限流。
-        """
-        peer = request.client.host if request.client else None
-
-        if peer is not None and self._is_trusted_proxy(peer):
-            forwarded_for = request.headers.get("X-Forwarded-For")
-            if forwarded_for:
-                return forwarded_for.split(",")[0].strip()
-
-            real_ip = request.headers.get("X-Real-IP")
-            if real_ip:
-                return real_ip
-
-        if peer is not None:
-            return peer
-
-        return "unknown"
-
-    def _is_trusted_proxy(self, host: str) -> bool:
-        """直连对端是否位于可信代理名单（IP 或 CIDR）内"""
-        try:
-            addr = ipaddress.ip_address(host)
-        except ValueError:
-            return False
-        return any(addr in net for net in self._trusted_proxy_nets)
+        """获取客户端 IP（见模块函数 :func:`client_ip`）"""
+        return client_ip(request, self._trusted_proxy_nets)
 
     async def _check_ip_limit(self, ip: str) -> bool:
         """检查 IP 限流（ip_limiters 为 LRU 表，容量上限见 _MAX_IP_LIMITERS）"""

@@ -214,14 +214,14 @@ try:
         http_team_key = body.get("api_key")
         r = httpx.post(f"{AGENT_URL}/provision-key", json={"team": team_id},
                        headers={"Authorization": f"Bearer {personal_x}"}, timeout=15)
-        check("API: non-member mint -> 404 'team not found'",
-              r.status_code == 404 and r.json().get("detail") == "team not found",
+        check("API: non-member mint -> 404 WORKSPACE_NOT_AVAILABLE",
+              r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE",
               f"{r.status_code} {r.text[:80]}")
         r = httpx.post(f"{AGENT_URL}/provision-key",
                        json={"team": "team_" + "0" * 32},
                        headers={"Authorization": f"Bearer {personal_a}"}, timeout=15)
         check("API: unknown team -> same 404 shape (T2)",
-              r.status_code == 404 and r.json().get("detail") == "team not found")
+              r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE")
         r = httpx.post(f"{AGENT_URL}/provision-key", json={},
                        headers={"Authorization": f"Bearer {team_a}"}, timeout=15)
         check("API: team key at the HTTP front door -> 403", r.status_code == 403,
@@ -230,20 +230,22 @@ try:
         if http_team_key:
             from extensions.memory.ragflow_index import RagflowIndex
             from extensions.memory.repo import MemoryRepo
-            from extensions.memory.server import build_server
+            from extensions.memory.server import KeyResolver, build_server
+            from extensions.memory.server_auth import acting_as
             index = RagflowIndex.from_env()
             repo = MemoryRepo.from_env(index=index)
             mcp = build_server(repo=repo, index=index)
             tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
-            mem = tools["remember"](f"{token} http-minted team key note",
-                                    api_key=http_team_key)
-            rec = tools["recall"](cross_scope=True, api_key=team_a)
+            with acting_as(KeyResolver(repo).resolve(http_team_key)):
+                mem = tools["remember"](f"{token} http-minted team key note")
+            with acting_as(KeyResolver(repo).resolve(team_a)):
+                rec = tools["recall"](cross_scope=True)
             check("API-minted team key writes+reads the team scope",
                   bool(mem.get("memory_id")) and token in json.dumps(rec))
 
     # -- 2) MCP leg: real stdio two-key smoke --------------------------------
     env = dict(os.environ)
-    env["AGENTS_MEMORY_DEMO_KEY"] = demo_key
+    env["AGENTS_MEMORY_API_KEY"] = demo_key
     env["SMOKE_LIVE_CORPUS"] = "1"
     p = subprocess.run([PY, str(REPO / "scripts/ci/smoke_live_stdio.py")],
                        capture_output=True, text=True, cwd=REPO, env=env,
@@ -301,12 +303,11 @@ try:
                  env_extra={"AGENTS_MEMORY_API_KEY": personal_a})
     check("CLI: personal key never sees team note", token not in json.dumps(out))
 
-    # -- 4) Skill leg: two-key pattern documented ----------------------------
-    with open(REPO / "extensions/claude-code-skills/memory/SKILL.md") as f:
+    # -- 4) Skill leg: workspace selection documented ------------------------
+    with open(REPO / "extensions/claude-code-skills/agents-memory/SKILL.md") as f:
         skill = f.read()
-    check("Skill: SKILL.md documents the two-key pattern (keyring + list_my_teams)",
-          "AGENTS_MEMORY_TEAM_KEYRING" in skill and "list_my_teams" in skill
-          and "two-key" in skill.lower())
+    check("Skill: SKILL.md documents workspace selection (list_workspaces + workspace_id)",
+          "list_workspaces" in skill and "workspace_id" in skill)
 
 finally:
     if agent_proc is not None:

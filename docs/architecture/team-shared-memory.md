@@ -240,7 +240,7 @@ Notes:
 - **Fixture fallout is expected and budgeted in M1.** Roughly 15 existing test fixtures
   plus the Skill selftest mint keys with `tenant != user_id`
   (`test_cli.py:81,137`, several `test_server*.py` cases, `test_keymint.py:116-166`,
-  `extensions/claude-code-skills/memory/memory_client.py:432-445`). They must move to
+  the Skill selftest mint, now `scripts/ci/memory_skill_selftest_support.py`). They must move to
   `tenant == user` fixtures or seed memberships; the acceptance test "direct INSERT of a
   `tenant != user_id` key fails" covers the trigger itself.
 - **Membership removal is a DELETE** (request-time enforcement makes revocation
@@ -275,6 +275,12 @@ Notes:
   (`/provision-key` presented with a team key would otherwise mint a
   `tenant == user == team_id` sibling that short-circuits every membership check) and
   the removed-member `/tenant` oracle.
+- **Workspace selection for agent messages (2026-11-20, P4-7).** `POST
+  /am/v1/agent/messages` runs in the workspace chosen by a personal key plus
+  `workspace_id` (`live_principal.resolve_workspace_for`, the same
+  `KeyResolver.resolve_workspace` as the MCP `_guard`), or by a pinned key's own
+  team. The selected workspace drives the template lookup, `run_agent_step` and the
+  echoed `workspace_id`. The root `/agent` alias keeps the key's own scope.
 - **`verify_key` / `Identity` are unchanged.** A team key resolves to
   `Identity(tenant=team_id, user=member_sub)` like any other key. Authentication knows
   nothing about teams.
@@ -588,7 +594,8 @@ follow-ups") was the trigger of record for each.
 - **Multi-key MCP hosting** — *RESOLVED (M5, 2026-09-29).* One MCP server
   process serves every configured key: `keyring.py` + `AGENTS_MEMORY_KEYRING`
   aliases, resolved inside `_guard` (`api_key` → `key_alias` → env), optional
-  `key_alias` param on all 20 tools. Trust note: a single-operator
+  `key_alias` param on all 20 tools (0.2.0-rc1 replaced the per-call param with
+  `AGENTS_MEMORY_KEY_ALIAS`; schemas carry no credentials). Trust note: a single-operator
   convenience, NOT a multi-tenant boundary (any local stdio caller may use
   every alias). Evidence: 132 targeted green + live stdio gate.
 - **Per-team retention/redaction policies** (pharma) — *RESOLVED (M6,

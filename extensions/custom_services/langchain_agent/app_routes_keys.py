@@ -1,55 +1,36 @@
-"""API-key routes moved from :mod:`app`: ``/provision-key`` and ``/keys*``.
+"""API-key routes under ``/am/v1``: ``/keys``, ``/keys/{key_id}`` and ``/keys/{key_id}/rotate``.
 
-Also home of the team-key mint helpers shared with the team routes.
+Root ``/provision-key`` and ``/keys*`` are aliases in :mod:`.app_aliases`.
 """
 
 from __future__ import annotations
 
-import logging
-
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Path, Query, Response
 from pydantic import BaseModel, Field
 
-from extensions.memory import accounts, keymint, teams
+from extensions.memory import keymint, teams
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
-logger = logging.getLogger("langchain_agent.app")
+from .app import Page, page_params
+
+PERSONAL: dict = {"x-am-credentials": ["personal"]}
 
 
-class ProvisionKeyRequest(BaseModel):
-    """Optional metadata when provisioning a new ``sk_am_`` API key."""
+class CreateKeyRequest(BaseModel):
+    """Metadata for a new ``sk_am_`` key; ``workspace_id`` pins it to one team."""
 
-    label: str | None = Field(
-        default=None,
-        max_length=256,
-        description="Human-readable label for the key (e.g. 'claude-code').",
-    )
-    host: str | None = Field(
-        default=None,
-        max_length=256,
-        description="Host name/identifier where the key will be used.",
-    )
-    team: str | None = Field(
+    label: str | None = Field(default="am-cli", max_length=256, description="Human-readable label.")
+    host: str | None = Field(default=None, max_length=256, description="Host the key will be used on.")
+    workspace_id: str | None = Field(
         default=None,
         max_length=64,
         description=(
-            "Optional team scope id ('team_<32 hex>'). When set, the minted key "
-            "operates on the TEAM memory namespace; the caller must be a team "
-            "member. An unknown team and a non-membership are deliberately "
-            "indistinguishable (404, T2)."
+            "Pin the key to this team workspace ('team_<32 hex>'); the caller must be a member. "
+            "An unknown team and a non-membership are the same 404 (T2)."
         ),
     )
 
-
-# --------------------------------------------------------------------------- #
-# Team-key minting helpers (design §4.3, threat T2)                           #
-# --------------------------------------------------------------------------- #
-
-# ONE failure envelope for every team-scope mint refusal: an unknown team, a
-# non-membership, and the SQL trigger's backstop violation are deliberately
-# indistinguishable — team existence is never observable to outsiders.
-_TEAM_NOT_FOUND_DETAIL = "team not found"
 
 # Both messages raised by migration 0005's api_keys_shared_scope_check trigger
 # (kept verbatim so the route can recognize the backstop violation).
@@ -67,137 +48,75 @@ def _is_shared_scope_trigger_error(exc: BaseException) -> bool:
     return any(marker in text for marker in _SHARED_SCOPE_TRIGGER_MESSAGES)
 
 
+def _closed_on_trigger(exc: sa.exc.DBAPIError) -> MemoryError:
+    if not _is_shared_scope_trigger_error(exc):
+        raise exc
+    # Backstop mapped to the identical closed envelope (T2).
+    return MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
+
+
 def create_router(*, engine, personal_identity) -> APIRouter:
     """Build the key router over the injected engine factory and auth dependency."""
     _db_engine = engine
-    require_personal_identity = personal_identity
     router = APIRouter()
 
-    @router.post("/provision-key")
-    def provision_key(body: ProvisionKeyRequest, auth=Depends(require_personal_identity)) -> dict:
-        """Mint a fresh ``sk_am_`` API key scoped to the authenticated identity.
-
-        Gated by either auth plane (JWT session or — Postgres-native mode — an
-        existing ``sk_am_`` key of the same identity, which may mint siblings
-        scoped to its own namespace). The plaintext key is returned exactly
-        once. ``sub`` is always the caller's ``user_id`` — never a team
-        namespace.
-
-        With ``team`` set, the minted key carries ``tenant = team`` and
-        ``tenant_origin = 'team'``: it resolves to
-        ``Identity(tenant=team, user=sub)`` and every verb under it operates
-        on the team namespace (design §4.3). Minting asserts the caller's
-        membership first; an unknown team, a non-membership, and the SQL
-        trigger's backstop violation all return the SAME 404-shaped envelope
-        (never a 500-with-detail, never distinguishable — T2). Team keys never
-        mint here (403 gate in :func:`~.auth.live_principal.require_personal_identity`).
-        """
-        principal, _claims = auth
-        sub = principal.user_id
-        team = body.team
-        try:
-            with _db_engine().connect() as conn:
-                if team:
-                    teams.assert_membership(conn, team=team, user_id=sub)
-                    plaintext, key_id = keymint.mint_key(
-                        conn,
-                        sub=sub,
-                        tenant=team,
-                        user=sub,
-                        label=body.label,
-                        host=body.host,
-                        tenant_origin="team",
-                    )
-                    tenant_id = team
-                else:
-                    plaintext, key_id = keymint.mint_key(
-                        conn,
-                        sub=sub,
-                        tenant=sub,
-                        user=sub,
-                        label=body.label,
-                        host=body.host,
-                    )
-                    tenant_id = sub
-                conn.commit()
-        except MemoryError as exc:
-            if exc.code is not MemoryErrorCode.NOT_FOUND:
-                raise
-            raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL)
-        except keymint.KeyLimitExceeded as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        except accounts.AccountDisabled as exc:
-            raise HTTPException(status_code=403, detail="account disabled") from exc
-        except RuntimeError as exc:
-            # DSN misconfiguration surfaced as a clean 500 envelope.
-            logger.error("provision-key: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except sa.exc.DBAPIError as exc:
-            if _is_shared_scope_trigger_error(exc):
-                # Backstop mapped to the identical 404 shape — never a
-                # 500-with-detail that would distinguish or leak (T2).
-                raise HTTPException(status_code=404, detail=_TEAM_NOT_FOUND_DETAIL) from exc
-            logger.exception("provision-key: failed to mint key")
-            raise HTTPException(status_code=500, detail="failed to provision key") from exc
-        except Exception as exc:
-            logger.exception("provision-key: failed to mint key")
-            raise HTTPException(status_code=500, detail="failed to provision key") from exc
-
-        return {
-            "api_key": plaintext,
-            "key_id": key_id,
-            "tenant_id": tenant_id,
-            "user_id": sub,
-        }
-
-    @router.get("/keys")
+    @router.get("/keys", openapi_extra=PERSONAL)
     def list_keys(
-        auth=Depends(require_personal_identity),
-        include_revoked: bool = Query(
-            False, description="If true, include revoked keys in the listing."
-        ),
+        auth=Depends(personal_identity),
+        include_revoked: bool = Query(False, description="Include revoked keys."),
+        page: Page = Depends(page_params),
     ) -> dict:
-        """List API keys provisioned for the authenticated identity.
+        """The caller's keys, newest first (metadata only; plaintext is shown once at creation)."""
+        principal, _claims = auth
+        with _db_engine().connect() as conn:
+            rows = keymint.list_keys(conn, principal.user_id, include_revoked=include_revoked,
+                                     limit=page.limit + 1, offset=page.offset)
+        return page.wrap(rows, "keys")
 
-        Accepts either auth plane (sk_am_ or JWT). Returns metadata only;
-        plaintext keys are never stored or returned after
-        the initial ``/provision-key`` call.
+    @router.post("/keys", status_code=201, openapi_extra=PERSONAL)
+    def create_key(body: CreateKeyRequest, response: Response, auth=Depends(personal_identity)) -> dict:
+        """Mint a personal key, or a key pinned to ``workspace_id``; the plaintext is returned once.
+
+        Pinning asserts membership first; an unknown team, a non-membership and the
+        SQL trigger's backstop are the same closed ``WORKSPACE_NOT_AVAILABLE`` (T2).
         """
         principal, _claims = auth
-        sub = principal.user_id
+        user_id, team = principal.user_id, body.workspace_id
         try:
-            with _db_engine().connect() as conn:
-                keys = keymint.list_keys(conn, sub, include_revoked=include_revoked)
-        except RuntimeError as exc:
-            logger.error("list-keys: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("list-keys: failed to list keys")
-            raise HTTPException(status_code=500, detail="failed to list keys") from exc
+            with _db_engine().begin() as conn:
+                if team:
+                    teams.assert_membership(conn, team=team, user_id=user_id)
+                plaintext, key_id = keymint.mint_key(
+                    conn, sub=user_id, tenant=team or user_id, user=user_id, label=body.label,
+                    host=body.host, tenant_origin="team" if team else "provisioned",
+                )
+        except sa.exc.DBAPIError as exc:
+            raise _closed_on_trigger(exc) from exc
+        response.headers["Location"] = f"/am/v1/keys/{key_id}"
+        return {"key_id": key_id, "api_key": plaintext, "label": body.label, "pinned_workspace_id": team}
 
-        return {"keys": keys}
-
-    @router.delete("/keys/{key_id}")
-    def revoke_key(
-        key_id: str = Path(..., description="The provisioned key id to revoke."),
-        auth=Depends(require_personal_identity),
-    ) -> dict:
-        """Revoke a provisioned key owned by the authenticated identity."""
+    @router.delete("/keys/{key_id}", status_code=204, openapi_extra=PERSONAL)
+    def revoke_key(key_id: str = Path(..., description="The key id."), auth=Depends(personal_identity)):
+        """Revoke one of the caller's keys."""
         principal, _claims = auth
-        sub = principal.user_id
-        try:
-            with _db_engine().connect() as conn:
-                revoked = keymint.revoke_key(conn, key_id, sub)
-                conn.commit()
-        except RuntimeError as exc:
-            logger.error("revoke-key: DSN not configured: %s", exc)
-            raise HTTPException(status_code=500, detail="memory store not configured") from exc
-        except Exception as exc:
-            logger.exception("revoke-key: failed to revoke key")
-            raise HTTPException(status_code=500, detail="failed to revoke key") from exc
-
+        with _db_engine().begin() as conn:
+            revoked = keymint.revoke_key(conn, key_id, principal.user_id)
         if not revoked:
-            raise HTTPException(status_code=404, detail="key not found")
-        return {"revoked": True}
+            raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key"})
+        return Response(status_code=204)
+
+    @router.post("/keys/{key_id}/rotate", status_code=201, openapi_extra=PERSONAL)
+    def rotate_key(
+        response: Response, key_id: str = Path(..., description="The key id."), auth=Depends(personal_identity)
+    ) -> dict:
+        """Replace a key with a new one (same label, host and pin); the old one is revoked as ``rotated``."""
+        principal, _claims = auth
+        try:
+            with _db_engine().begin() as conn:
+                row, plaintext = keymint.rotate_key(conn, key_id=key_id, sub=principal.user_id)
+        except sa.exc.DBAPIError as exc:
+            raise _closed_on_trigger(exc) from exc
+        response.headers["Location"] = f"/am/v1/keys/{row['key_id']}"
+        return {**row, "api_key": plaintext}
 
     return router

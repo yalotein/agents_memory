@@ -421,7 +421,7 @@ def test_set_team_retention_non_owner_member_is_closed_not_found(
     with pytest.raises(MemoryError) as excinfo:
         retention.set_team_retention(conn, team=team, days=30, actor=MEMBER)
 
-    assert excinfo.value.detail.code == MemoryErrorCode.NOT_FOUND
+    assert excinfo.value.detail.code == MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
 
 
 @requires_db
@@ -451,7 +451,7 @@ def test_set_team_retention_outsider_and_unknown_team_same_closed_envelope(
     assert len({e[1] for e in envelopes}) == 1  # ... one message ...
     assert len({str(e[2]) for e in envelopes}) == 1  # ... one details dict ...
     assert len({e[3] for e in envelopes}) == 1  # ... one exception type
-    assert envelopes[0][0] == MemoryErrorCode.NOT_FOUND
+    assert envelopes[0][0] == MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
     # And nothing leaked into the policy table.
     assert (
         conn.execute(

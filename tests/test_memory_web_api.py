@@ -7,23 +7,35 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
 
-from extensions.memory.web_api import create_router
+from extensions.auth.apikey import AuthError, Identity
+from extensions.custom_services.langchain_agent.error_handlers import add_error_handlers
+from extensions.memory.errors import MemoryError, MemoryErrorCode
+from extensions.memory.server_auth import CALLER_IDENTITY
+from extensions.memory.web_api import create_assets_router, create_tools_router
 
 WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
 WEB = WORKBENCH_APP.parent
 
 
+class Resolver:
+    def resolve(self, key):
+        if key != "caller-key":
+            raise AuthError("bad key", reason="unknown")
+        return Identity(tenant="u_caller", user="u_caller")
+
+
 class Server:
+    resolver = Resolver()
+
     def __init__(self):
         self.calls = []
 
     async def call_tool(self, name, args):
-        self.calls.append((name, args))
-        if args["api_key"] != "caller-key":
-            return [], {"error": {"code": "UNAUTHORIZED", "message": "Invalid key"}}
+        # The transport authenticates; the tool sees the caller identity, never a key.
+        self.calls.append((name, args, CALLER_IDENTITY.get().user))
         return [], {"investigation_id": "test-investigation", "title": args.get("title")}
 
     async def list_tools(self):
@@ -32,24 +44,42 @@ class Server:
                 name="start_investigation",
                 description="Create a new investigation in the current scope.",
                 inputSchema={
-                    "properties": {"title": {"type": "string"}, "api_key": {}, "key_alias": {}},
-                    "required": ["title", "api_key"],
+                    "properties": {"title": {"type": "string"}},
+                    "required": ["title"],
                 },
             )
         ]
 
 
+def bearer_identity(resolver):
+    """The platform's identity dependency, over a stub resolver (no database)."""
+
+    def require_identity(authorization: str | None = Header(None)):
+        try:
+            return resolver.resolve((authorization or "").partition(" ")[2].strip())
+        except AuthError as exc:
+            raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED) from exc
+
+    return require_identity
+
+
+def mount(app, server_factory, resolver):
+    app.include_router(create_assets_router())
+    app.include_router(create_tools_router(bearer_identity(resolver), server_factory), prefix="/am/v1")
+
+
 def client():
     server = Server()
     app = FastAPI()
-    app.include_router(create_router(lambda: server))
+    add_error_handlers(app)
+    mount(app, lambda: server, Resolver())
     return TestClient(app), server
 
 
 def test_missing_header_does_not_fall_back_to_operator_env(monkeypatch):
     monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "operator-key")
     c, server = client()
-    assert c.post("/memory/tools/start_investigation", json={"title": "private"}).status_code == 401
+    assert c.post("/am/v1/tools/start_investigation", json={"title": "private"}).status_code == 401
     assert server.calls == []
 
 
@@ -57,7 +87,7 @@ def test_http_body_cannot_select_an_operator_key_or_alias():
     c, server = client()
     for body in [{"key_alias": "owner"}, {"api_key": "operator-key"}]:
         r = c.post(
-            "/memory/tools/start_investigation",
+            "/am/v1/tools/start_investigation",
             json=body,
             headers={"Authorization": "Bearer caller-key"},
         )
@@ -67,11 +97,11 @@ def test_http_body_cannot_select_an_operator_key_or_alias():
 
 def test_guard_maps_invalid_key_and_keeps_credentials_out_of_schema():
     c, _ = client()
-    assert c.get("/memory/tools", headers={"Authorization": "Bearer bad-key"}).status_code == 401
-    r = c.get("/memory/tools", headers={"Authorization": "Bearer caller-key"})
+    assert c.get("/am/v1/tools", headers={"Authorization": "Bearer bad-key"}).status_code == 401
+    r = c.get("/am/v1/tools", headers={"Authorization": "Bearer caller-key"})
     assert r.status_code == 200
     assert "no-store" in r.headers["cache-control"]
-    schema = r.json()["tools"][0]["schema"]
+    schema = r.json()["tools"][0]["input_schema"]
     assert r.json()["tools"][0]["description"] == "Create a new investigation in the current scope."
     assert set(schema["properties"]) == {"title"}
     assert schema["required"] == ["title"]
@@ -80,14 +110,12 @@ def test_guard_maps_invalid_key_and_keeps_credentials_out_of_schema():
 def test_operation_uses_only_authenticated_header_key():
     c, server = client()
     r = c.post(
-        "/memory/tools/start_investigation",
+        "/am/v1/tools/start_investigation",
         json={"title": "investigation"},
         headers={"Authorization": "Bearer caller-key"},
     )
     assert r.status_code == 200
-    assert server.calls == [
-        ("start_investigation", {"title": "investigation", "api_key": "caller-key"})
-    ]
+    assert server.calls == [("start_investigation", {"title": "investigation"}, "u_caller")]
 
 
 def test_malformed_and_oversized_bodies_fail_closed(monkeypatch):
@@ -95,10 +123,10 @@ def test_malformed_and_oversized_bodies_fail_closed(monkeypatch):
 
     c, server = client()
     headers = {"Authorization": "Bearer caller-key"}
-    assert c.post("/memory/tools/start_investigation", json=[], headers=headers).status_code == 400
+    assert c.post("/am/v1/tools/start_investigation", json=[], headers=headers).status_code == 400
     monkeypatch.setattr(web_api, "MAX_BODY_BYTES", 8)
     assert (
-        c.post("/memory/tools/start_investigation", content=b"x" * 9, headers=headers).status_code
+        c.post("/am/v1/tools/start_investigation", content=b"x" * 9, headers=headers).status_code
         == 413
     )
     assert server.calls == []
@@ -146,7 +174,7 @@ async def test_blocking_memory_tool_does_not_block_other_requests():
             return await super().call_tool(name, args)
 
     app = FastAPI()
-    app.include_router(create_router(BlockingServer))
+    mount(app, BlockingServer, Resolver())
 
     @app.get("/probe")
     async def probe():
@@ -155,7 +183,7 @@ async def test_blocking_memory_tool_does_not_block_other_requests():
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://test") as c:
         operation = asyncio.create_task(
             c.post(
-                "/memory/tools/start_investigation",
+                "/am/v1/tools/start_investigation",
                 json={"title": "test"},
                 headers={"Authorization": "Bearer caller-key"},
             )
@@ -176,9 +204,53 @@ def test_workbench_has_no_tool_console():
                  "renderGroup", "renderResult", "const management", "catalog", "a2a", "'/agent'"):
         assert gone not in app and gone not in index, gone
     assert "Account & keys" not in app and "账户与密钥" not in app + index
-    assert "api('/memory/tools/list_accessible_workspaces', {})" in app
+    assert "api('/am/v1/workspaces')" in app
 
 
 def test_guide_does_not_describe_the_console():
     guide = (WEB / "guide.html").read_text()
     assert "更多 MCP 工具" not in guide and "记忆工作台里的功能" not in guide and "Agent links" not in guide
+
+
+@pytest.fixture
+def real_server_client(monkeypatch):
+    """The production router factory over a DB-free server with a stub resolver."""
+    from extensions.auth.apikey import AuthError, Identity
+    from extensions.memory import server as server_mod
+    from extensions.memory import web_api
+
+    class Resolver:
+        def __init__(self, _repo):
+            pass
+
+        def resolve(self, key):
+            if key != "sk_am_operator":
+                raise AuthError("bad key", reason="unknown")
+            return Identity(tenant="u_operator", user="u_operator")
+
+        def resolve_workspace(self, identity, _workspace_id):
+            return identity
+
+    monkeypatch.setattr(server_mod, "KeyResolver", Resolver)
+    built = []
+    monkeypatch.setattr(web_api, "build_server",
+                        lambda **kw: built.append(server_mod.build_server(repo=object(), **kw)) or built[-1])
+    app = FastAPI()
+    add_error_handlers(app)
+    mount(app, None, Resolver(None))
+    c = TestClient(app)
+    c.built = built
+    return c
+
+
+def test_http_transport_never_uses_env_key(monkeypatch, real_server_client):
+    from extensions.memory.verbs import tool_result
+
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "sk_am_operator")
+    assert real_server_client.post("/am/v1/tools/recall_latest", json={}).status_code == 401
+    assert real_server_client.post("/am/v1/tools/recall_latest", json={},
+                                   headers={"Authorization": "Bearer sk_am_other"}).status_code == 401
+    real_server_client.get("/am/v1/tools", headers={"Authorization": "Bearer sk_am_operator"})  # builds the server
+    (server,) = real_server_client.built
+    out = tool_result(asyncio.run(server.call_tool("recall_latest", {})))
+    assert out["error"]["code"] == "UNAUTHORIZED"

@@ -1,4 +1,4 @@
-"""Supabase user-token verification + a FastAPI ``require_user`` dependency.
+"""Supabase user-token verification (removed with the JWT plane in P5-2).
 
 Verification is **remote**: the app holds only ``SUPABASE_URL`` and
 ``SUPABASE_ANON_KEY`` (the publishable/anon key) — it does **not** hold the
@@ -20,6 +20,7 @@ Security stance — fail CLOSED:
 * GoTrue returns non-200 (bad/expired/revoked token) → :class:`AuthError` (401).
 * GoTrue unreachable / non-JSON       → :class:`AuthError` (502).
 * resolved user lacks an id (``sub``) → :class:`AuthError` (401).
+The platform renders every :class:`AuthError` as ``UNAUTHORIZED`` (P4-2).
 
 Trade-off vs. local HS256: one network round-trip per protected request and a
 dependency on GoTrue availability (mapped to 502) — in exchange for needing only
@@ -28,12 +29,9 @@ URL + anon key and getting server-side session-revocation checks for free.
 
 from __future__ import annotations
 
-import logging
 import os
 
 import httpx
-
-logger = logging.getLogger(__name__)
 
 _DEFAULT_AUD = "authenticated"
 
@@ -138,51 +136,3 @@ def verify_token(token: str) -> dict:
         "aud": aud,
         "role": user.get("role"),
     }
-
-
-def require_user(authorization: str | None = None) -> dict:
-    """FastAPI dependency: verify the ``Authorization: Bearer <token>`` header.
-
-    Extracts the bearer token (the ``Bearer`` keyword is matched
-    case-insensitively), verifies it via :func:`verify_token`, and returns the
-    claims. Raises ``fastapi.HTTPException(401)`` on a missing or invalid
-    credential so FastAPI renders a clean 401.
-
-    The ``Header(...)`` default is bound lazily so this module imports without a
-    running server and ``verify_token`` can be unit-tested in isolation.
-    """
-    # Import locally so the module stays importable even where FastAPI is not
-    # the caller (e.g. pure unit tests of verify_token). The Header default is
-    # bound to this function at module load (see the try-block below).
-    from fastapi import HTTPException
-
-    # When called by FastAPI as a dependency the framework injects the header
-    # value; when `authorization` is still the sentinel Header object (because
-    # someone called this directly without FastAPI resolving it) treat it as
-    # absent. We detect the resolved-vs-unresolved case by type.
-    if not isinstance(authorization, str):
-        authorization = None
-
-    if not authorization:
-        raise HTTPException(status_code=401, detail="missing Authorization header")
-
-    scheme, _, credential = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not credential.strip():
-        raise HTTPException(status_code=401, detail="invalid Authorization header")
-
-    try:
-        return verify_token(credential.strip())
-    except AuthError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-
-
-# Bind the FastAPI Header default at import time *if* FastAPI is available, so
-# `require_user` works as a real dependency (`Depends(require_user)`). We rebind
-# the parameter default rather than declaring it inline to keep the function
-# importable/callable without FastAPI present.
-try:  # pragma: no cover - exercised indirectly via TestClient
-    from fastapi import Header as _Header
-
-    require_user.__defaults__ = (_Header(default=None, alias="Authorization"),)
-except Exception:  # pragma: no cover - FastAPI is a core dep; defensive only
-    logger.debug("FastAPI Header default binding failed", exc_info=True)

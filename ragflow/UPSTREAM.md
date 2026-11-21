@@ -38,6 +38,20 @@ Files kept from this project and not present upstream:
   before the latest additional regression and type repairs; reruns are required.
 - Full release work is tracked in the parent [execution plan](../docs/plans/2026-10-13-deep-test-execution.md).
 
+### 2026-11-20 RAGFlow MCP trimmed and operator-only
+
+- `mcp/server/server.py` — three changes, so the server leaks no tenant data to a client that
+  only lists tools and returns readable errors:
+  1. `list_tools` returns static descriptions; it no longer fetches and appends the dataset and
+     chat lists (the names leaked to any client holding the key).
+  2. `ragflow_retrieval` schema trimmed to `question`, `dataset_ids`, `document_ids`, `top_k`
+     (result count, default 5, sent as the connector's `page_size`; the candidate pool stays at
+     1024) and `similarity_threshold`. Other arguments are ignored and use connector defaults.
+  3. Every `raise Exception([types.TextContent(...)])` raises `Exception(<message text>)`, which
+     the mcp low-level server returns as `isError: true` with that text instead of a list repr.
+  Reason: RAGFlow MCP is operator-only (it authenticates with the service key and checks no
+  agents-memory membership). Test: `tests/test_ragflow_mcp_schema.py`.
+
 ### 2026-11-19 workspace member mode
 
 Member mode means `appConf.workbenchUrl` is set; the gateway's `conf.json`

@@ -8,7 +8,7 @@ store row, then a ``memory_retention_purged`` audit event), sweeps orphaned
 :mod:`retention_documents`, and ends with one ``memory_retention_enforced``
 summary event. Ledger rows are never deleted; reruns are idempotent; a team
 without a policy is a no-op. Setting a policy is owner-gated with a closed
-``NOT_FOUND`` envelope. Operator semantics:
+``WORKSPACE_NOT_AVAILABLE`` envelope. Operator semantics:
 ``docs/usage/operations.md#scheduled-retention-enforcement``.
 """
 
@@ -66,15 +66,15 @@ class RetentionError(MemoryError):
 
 
 class TeamRetentionNotFound(RetentionError):
-    """Closed ``NOT_FOUND``: the team does not exist OR the actor is not an
-    owner.
+    """Closed ``WORKSPACE_NOT_AVAILABLE``: the team does not exist OR the actor
+    is not an owner.
 
     The two are deliberately indistinguishable (design T2) — a non-member
     learns nothing about the team's existence. The message matches the
     resolver/mint-time closed envelope byte-for-byte.
     """
 
-    code = MemoryErrorCode.NOT_FOUND
+    code = MemoryErrorCode.WORKSPACE_NOT_AVAILABLE
 
 
 def _validate_team(team: str) -> str:
@@ -153,7 +153,7 @@ def set_team_retention(
     ).first()
     if owner is None:
         # Closed envelope: identical for "no such team" and "not an owner".
-        raise TeamRetentionNotFound("no memory scope for this identity")
+        raise TeamRetentionNotFound()
 
     # The 0008 CHECK (retention_days > 0) is the database backstop; the
     # trigger bumps updated_at on the UPDATE arm. set_by is stamped from the

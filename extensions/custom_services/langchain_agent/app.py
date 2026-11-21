@@ -3,9 +3,9 @@
 This module assembles the *real* authenticated front door for the orchestrator:
 
 * it wires whichever hardening middleware are present in this checkout
-  (:func:`tracing.add_tracing`, :func:`error_handlers.add_error_handlers`,
-  :func:`rate_limit.add_rate_limiting`), each guarded so a missing or awkward
-  one never breaks startup;
+  (:func:`tracing.add_tracing`, :func:`rate_limit.add_rate_limiting`), each
+  guarded so a missing or awkward one never breaks startup, and always the one
+  error envelope (:func:`error_handlers.add_error_handlers`);
 * it mounts the auth routes built on the :mod:`auth` package: ``/login`` and
   ``/refresh`` broker Supabase GoTrue (optional backend), ``/tenant`` resolves
   the caller's tenant, and ``/agent`` is the Bearer-verified entry point for
@@ -18,7 +18,7 @@ authenticated route: an ``sk_am_`` bearer goes through the memory server's
 check for team keys, so a removed member gets **404** at once, the same as
 the MCP guard); any other bearer is a Supabase user JWT verified remotely via
 GoTrue only when ``SUPABASE_URL`` + ``SUPABASE_ANON_KEY`` are configured,
-otherwise a clean **503**. Team keys are accepted on ``/agent``,
+otherwise ``UNAUTHORIZED``. Team keys are accepted on ``/agent``,
 ``/prompt-templates*`` and ``/a2a/*`` (``require_live_principal``); the
 management routes (``/tenant``, ``/keys*``, ``/provision-key``, ``/teams*``,
 ``/invites*``) bind ``require_personal_identity`` and return **403** for team
@@ -35,35 +35,45 @@ the complete designed Agent workflow or durable graph checkpoints. The default
 ``/agent`` mode remains the deterministic memory slice.
 
 This module keeps the infrastructure (engine/repo singletons, lifespan),
-hardening wiring, ``/health`` and ``/ready``. The routes live in
-route modules, each exposing ``create_router(**factories)``:
+hardening wiring, ``/health``, ``/ready``, the :class:`Page` cursor helper and
+the OpenAPI ``bearerAuth`` scheme. Routes live in route modules:
 
-* :mod:`.app_routes_auth` — ``/login``, ``/refresh``, ``/tenant``, ``/magic-link``;
-* :mod:`.app_routes_agent` — ``/agent``, ``/prompt-templates*``;
-* :mod:`.app_routes_keys` — ``/provision-key``, ``/keys*`` and the team-key mint helpers;
-* :mod:`.app_routes_teams` — ``/teams``, members, role, remove, retention (GET/POST);
-* :mod:`.app_routes_invites` — team invites and their accept/decline.
+* ``/am/v1`` (interface contract section 6): :mod:`.app_routes_auth` (session,
+  password, magic-link and reset links, ``me``), :mod:`.app_routes_keys` (keys,
+  rotate), ``web_api.create_tools_router`` (``/tools`` RPC, ``/workspaces``),
+  :mod:`.app_routes_teams` (teams, members, transfer, retention),
+  :mod:`.app_routes_invites`, :mod:`.app_routes_agent` (``/agent/messages``) and
+  :mod:`.a2a_web` (``/a2a/peers*``); every route declares ``x-am-credentials``;
+* :mod:`.app_aliases` — the deprecated root aliases (``/login``, ``/tenant``,
+  ``/provision-key``, ``/keys*``, ``/memory/tools*``, ``/prompt-templates*``,
+  ``/teams*``, ``/invites*``, ``/agent``, ``/a2a/*``);
+* still at the root: GoTrue ``/refresh``.
 """
 
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 import sqlalchemy as sa
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, FastAPI, Query
 
 from extensions.memory import (
     db,
     prompt_templates,  # noqa: F401 - tests patch app.prompt_templates
 )
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.repo import MemoryRepo
 
 from . import orchestrator  # noqa: F401 - tests patch app.orchestrator
 from .auth import live_principal
+from .error_handlers import add_error_handlers
 
 logger = logging.getLogger("langchain_agent.app")
 
@@ -95,8 +105,8 @@ def _memory_repo() -> MemoryRepo:
     Same DSN contract as :func:`_db_engine` (runtime ``am_app`` role), built over
     the SHARED engine so the app keeps a single connection pool (``MemoryRepo``
     pins ``search_path`` per connection and the app engine already sets it).
-    Raises :class:`RuntimeError` when the DSN is unconfigured — callers map that
-    to the closed 500 envelope.
+    Raises :class:`RuntimeError` when the DSN is unconfigured — the error handlers
+    map that to ``STORE_UNAVAILABLE``.
     """
     repo: MemoryRepo | None = vars(_memory_repo).get("_repo")
     if repo is None:
@@ -105,6 +115,33 @@ def _memory_repo() -> MemoryRepo:
         repo = MemoryRepo(engine=_db_engine(), index=RagflowIndex.from_env())
         vars(_memory_repo)["_repo"] = repo
     return repo
+
+
+@dataclass(frozen=True)
+class Page:
+    """One page of a list route; the cursor is the urlsafe base64 of the offset."""
+
+    limit: int
+    offset: int
+
+    def wrap(self, rows: list[dict], key: str) -> dict:
+        """``{key: rows[:limit], next_cursor}``; callers fetch ``limit + 1`` rows to detect a next page."""
+        more = len(rows) > self.limit
+        cursor = base64.urlsafe_b64encode(str(self.offset + self.limit).encode()).decode() if more else None
+        return {key: rows[: self.limit], "next_cursor": cursor}
+
+
+def page_params(limit: int = Query(50, ge=1, le=200), cursor: str | None = None) -> Page:
+    """``limit`` (1..200) and an opaque ``cursor``; a malformed cursor is 400."""
+    if cursor is None:
+        return Page(limit=limit, offset=0)
+    try:
+        offset = int(base64.urlsafe_b64decode(cursor.encode()).decode())
+    except (ValueError, binascii.Error, UnicodeDecodeError) as exc:
+        raise invalid_field("cursor", "invalid") from exc
+    if offset < 0:
+        raise invalid_field("cursor", "invalid")
+    return Page(limit=limit, offset=offset)
 
 
 @asynccontextmanager
@@ -163,16 +200,6 @@ def _wire_hardening(app: FastAPI) -> list[str]:
     except Exception as exc:  # pragma: no cover - defensive; rate_limit present
         logger.warning("rate-limit middleware not wired: %s", exc)
 
-    # Error handlers: a catch-all Exception handler + request-id middleware.
-    try:
-        from . import error_handlers
-
-        if hasattr(error_handlers, "add_error_handlers"):
-            error_handlers.add_error_handlers(app)
-            wired.append("error_handlers")
-    except Exception as exc:  # pragma: no cover - defensive; module is present
-        logger.warning("error handlers not wired: %s", exc)
-
     app.state.wired_hardening = wired
     logger.info("hardening middleware wired: %s", ", ".join(wired) or "(none)")
     return wired
@@ -203,14 +230,12 @@ def create_app() -> FastAPI:
     )
 
     _wire_hardening(app)
+    # Added last, so its request-id middleware is outermost and the rate limiter sees the id.
+    add_error_handlers(app)
 
-    from extensions.memory.web_api import create_router
+    from extensions.memory.web_api import create_assets_router
 
-    app.include_router(create_router())
-
-    from .a2a_web import create_router as create_a2a_web_router
-
-    app.include_router(create_a2a_web_router(live_principal.require_live_principal))
+    app.include_router(create_assets_router())
 
     @app.get("/health")
     def health() -> dict:
@@ -225,10 +250,16 @@ def create_app() -> FastAPI:
                 conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.api_keys WHERE false"))
                 conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.teams WHERE false"))
         except Exception as exc:
-            raise HTTPException(status_code=503, detail="Memory schema is not ready") from exc
+            raise MemoryError(
+                code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "schema_not_ready"}
+            ) from exc
         return {"status": "ready", "service": SERVICE_NAME}
 
+    from extensions.memory.web_api import create_tools_router
+
     from . import (
+        a2a_web,
+        app_aliases,
         app_routes_agent,
         app_routes_auth,
         app_routes_invites,
@@ -239,18 +270,44 @@ def create_app() -> FastAPI:
     # Factories are lambdas so monkeypatching app._db_engine / _memory_repo / RagflowIndex still works.
     engine = lambda: _db_engine()
     personal = live_principal.require_personal_identity
-    app.include_router(app_routes_auth.create_router(personal_identity=personal))
-    app.include_router(
-        app_routes_agent.create_router(
-            engine=engine, repo=lambda: _memory_repo(), live_principal=live_principal.require_live_principal
-        )
-    )
-    app.include_router(app_routes_keys.create_router(engine=engine, personal_identity=personal))
-    app.include_router(
+    modules = [
+        app_routes_auth.create_router(personal_identity=personal),
+        app_routes_keys.create_router(engine=engine, personal_identity=personal),
+        create_tools_router(live_principal.require_identity),
         app_routes_teams.create_router(
             engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
-        )
-    )
-    app.include_router(app_routes_invites.create_router(engine=engine, personal_identity=personal))
+        ),
+        app_routes_invites.create_router(engine=engine, personal_identity=personal),
+        app_routes_agent.create_router(
+            engine=engine, repo=lambda: _memory_repo(), live_principal=live_principal.require_live_principal
+        ),
+        a2a_web.create_router(live_principal.require_live_principal),
+    ]
+    v1 = APIRouter(prefix="/am/v1")
+    for module in modules:
+        v1.include_router(module)
+    app.include_router(v1)
+    endpoints = {route.name: route.endpoint for module in modules for route in module.routes}
+    app.include_router(app_aliases.create_alias_router(endpoints))
+    app_aliases.add_deprecation_headers(app)
+    app.include_router(app_routes_auth.create_refresh_router())
+    _add_bearer_auth(app)
 
     return app
+
+
+def _add_bearer_auth(app: FastAPI) -> None:
+    """OpenAPI declares ``bearerAuth``; routes with credentials require it."""
+    build = app.openapi
+
+    def openapi() -> dict:
+        if app.openapi_schema is None:
+            spec = build()
+            spec.setdefault("components", {})["securitySchemes"] = {"bearerAuth": {"type": "http", "scheme": "bearer"}}
+            for item in spec.get("paths", {}).values():
+                for op in item.values():
+                    if op.get("x-am-credentials"):
+                        op["security"] = [{"bearerAuth": []}]
+        return app.openapi_schema
+
+    app.openapi = openapi

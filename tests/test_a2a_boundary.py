@@ -101,7 +101,7 @@ def test_resolver_fails_closed_on_missing_key():
 
 
 @pytest.mark.parametrize("presented", FOREIGN_PRESENTED_KEYS)
-def test_guard_maps_foreign_key_to_unauthorized_never_not_found(presented):
+def test_guard_maps_foreign_key_to_unauthorized_never_not_found(presented, monkeypatch):
     """The _guard choke point (every MCP tool) renders the closed UNAUTHORIZED
     envelope for an A2A-shaped key — the tool body never runs, and the code is
     never NOT_FOUND-with-detail."""
@@ -110,7 +110,8 @@ def test_guard_maps_foreign_key_to_unauthorized_never_not_found(presented):
     def _work(_identity):  # pragma: no cover - must never run
         raise AssertionError("tool body must never run for a foreign key")
 
-    envelope = _guard(resolver, _work, api_key=presented)
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", presented)  # credentials come from env, never arguments
+    envelope = _guard(resolver, _work)
     error = envelope["error"]
     assert error["code"] == MemoryErrorCode.UNAUTHORIZED.value
     assert error["code"] != MemoryErrorCode.NOT_FOUND.value
@@ -119,7 +120,9 @@ def test_guard_maps_foreign_key_to_unauthorized_never_not_found(presented):
     assert presented not in str(envelope)
 
 
-def test_guard_maps_missing_key_to_unauthorized():
+def test_guard_maps_missing_key_to_unauthorized(monkeypatch):
+    monkeypatch.delenv("AGENTS_MEMORY_API_KEY", raising=False)
+    monkeypatch.delenv("AGENTS_MEMORY_KEY_ALIAS", raising=False)
     resolver = KeyResolver(_NeverTouchedRepo())
     envelope = _guard(resolver, lambda _identity: {"ran": True})
     assert envelope["error"]["code"] == MemoryErrorCode.UNAUTHORIZED.value
@@ -260,7 +263,7 @@ def _assert_never_resolves(resp, presented: str) -> None:
     body = resp.json()
     # Generic auth-failure envelope only — a resolved identity would carry
     # tenant_id/sub/principal_id (see test_auth_app.py::test_agent_with_valid_bearer).
-    assert set(body) == {"detail"}
+    assert set(body) == {"error"}
     for identity_field in ("tenant_id", "sub", "principal_id", "provisioned", "email"):
         assert identity_field not in body
     # The presented credential never appears in the response.

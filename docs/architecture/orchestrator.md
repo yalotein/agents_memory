@@ -150,13 +150,19 @@ now goes through `require_principal`, which dispatches on credential shape: **`B
 `AGENTS_MEMORY_DSN` (sha256 hash lookup, constant-time compare), yielding the principal with
 `tenant == user == key identity`, no Supabase involved; **any other Bearer → the optional JWT
 plane** (remote GoTrue verification — only when `SUPABASE_URL` + `SUPABASE_ANON_KEY` are
-configured; absent config now yields a clean **503** "auth backend not provisioned", not a 500).
+configured; absent config yields a clean `UNAUTHORIZED` 401, not a 500).
 `/provision-key` and the `/keys` family accept **both** planes (a key holder manages siblings of
 its own `(tenant, user)` namespace — no trust boundary crossed), which keeps key management
 usable in Postgres-only deployments; `am keys mint --local --identity <name>` (DSN-direct) is
-the bootstrap that needs no server at all. **Three error shapes coexist:** FastAPI's default
-`{"detail": …}`, the login-family `{"error": {"message", "status"}}`, and the closed
-`{"error": {…}}` envelope. `create_app()` wires tracing, error handlers, and rate limiting
+the bootstrap that needs no server at all. **One error envelope (rescue P4-2):** every route,
+the Web gateway and the MCP tools answer
+`{"error": {code, message, message_zh, request_id, details}}`, with the code, HTTP status, CLI
+exit and EN/ZH text taken from the one catalog,
+[`extensions/memory/error_catalog.py`](../../extensions/memory/error_catalog.py) (contract
+section 7). `message` follows `Accept-Language`, then the `am_ui_language` cookie, then EN;
+`request_id` equals the `X-Request-ID` header; request validation is a 400 `VALIDATION_ERROR`
+whose `details.fields` names fields without echoing values. `create_app()` always registers the
+error handlers and wires tracing and rate limiting
 (the unwired `unified_cache` was deleted 2026-11-20). The wired middleware exposes two
 unauthenticated internals: `GET /_internal/rate_limit_stats` and `GET /_internal/trace_info`.
 

@@ -5,10 +5,9 @@ Under a **team key** the four corpus tools (``corpus_upload`` /
 team's own corpus dataset server-side — ``ensure_dataset(identity.tenant)``
 where the tenant is the team id — exactly the personal-key convention; the
 corpus tools never build a ``Scope``, and the membership exchange in
-``KeyResolver.resolve`` is the only gate they need (T4). A caller-supplied
-``dataset_id`` belonging to ANY other tenant — a foreign personal tenant or
-another team — collapses to the ownership-404 ``NOT_FOUND`` envelope and is
-never probed against RAGFlow, so team corpora have no cross-tenant window.
+``KeyResolver.resolve`` is the only gate they need. ``dataset_id`` is not a
+tool argument (P4-3): a stray id of ANY other tenant is ignored and never
+reaches RAGFlow, so team corpora have no cross-tenant window.
 
 These tests inject a recording stub index (tenant -> dataset map) and drive
 the tools through real (rolled-back) ``api_keys`` / ``teams`` /
@@ -25,6 +24,7 @@ import sqlalchemy as sa
 
 from extensions.auth.apikey import generate_key
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
 
@@ -204,7 +204,7 @@ def team_tools(repo: MemoryRepo):
     """The corpus tools wired to a tenant-bound recording stub index."""
     stub = StubTeamIndex()
     mcp = build_server(repo=repo, index=stub)
-    tools = {t.name: t.fn for t in mcp._tool_manager.list_tools()}
+    tools = _tool_fns(mcp)
     yield tools, stub
 
 
@@ -277,7 +277,7 @@ def test_team_key_explicit_own_dataset_accepted(team_tools, team_key):
 
 # --------------------------------------------------------------------------
 # (b) A foreign dataset_id — another team or a foreign personal tenant —
-#     collapses to the ownership-404 envelope and is never probed.
+#     is ignored: only the team's own dataset reaches the index seam.
 # --------------------------------------------------------------------------
 
 
@@ -288,8 +288,8 @@ def test_team_key_upload_foreign_dataset_is_not_found(team_tools, team_key, fore
     res = tools["corpus_upload"](
         filename="n.txt", content="hello", dataset_id=foreign, api_key=team_key
     )
-    assert _is_error(res, "NOT_FOUND"), res
-    assert stub.upload_calls == []
+    assert res["dataset_id"] == TEAM_DS, res
+    assert [c["dataset_id"] for c in stub.upload_calls] == [TEAM_DS]
     assert stub.ensure_calls == [TEAM]
 
 
@@ -308,8 +308,8 @@ def test_team_key_corpus_tools_foreign_dataset_is_not_found(
 ):
     tools, stub = team_tools
     res = tools[tool](dataset_id=foreign, api_key=team_key, **kwargs)
-    assert _is_error(res, "NOT_FOUND"), res
-    assert getattr(stub, key_calls) == []
+    assert res["dataset_id"] == TEAM_DS, res
+    assert [c["dataset_id"] for c in getattr(stub, key_calls)] == [TEAM_DS]
     assert stub.ensure_calls == [TEAM]
 
 
@@ -320,16 +320,15 @@ def test_team_key_search_corpus_foreign_dataset_never_probed(team_tools, team_ke
     endpoint is the one window where a probe would actually leak."""
     tools, stub = team_tools
     res = tools["search_corpus"](query="flange", dataset_id=foreign, api_key=team_key)
-    assert _is_error(res, "NOT_FOUND"), res
+    assert not _is_error(res), res
     assert stub.ensure_calls == [TEAM]
-    assert stub.search_calls == []
+    assert [c[0] for c in stub.search_calls] == [TEAM]
 
 
 @requires_db
 def test_cross_team_dataset_isolation(team_tools, conn):
-    """A key of team B cannot address team A's dataset by id, and resolves
-    B's own dataset when no id is passed — team corpora are isolated from
-    each other exactly like personal ones."""
+    """A key of team B cannot address team A's dataset by id: it always
+    resolves B's own dataset — team corpora are isolated like personal ones."""
     tools, stub = team_tools
     member_b = f"u_{uuid.uuid4().hex[:12]}"
     conn.execute(
@@ -364,13 +363,8 @@ def test_cross_team_dataset_isolation(team_tools, conn):
     res = tools["corpus_upload"](
         filename="n.txt", content="x", dataset_id=TEAM_DS, api_key=plaintext
     )
-    assert _is_error(res, "NOT_FOUND"), res
-    assert stub.upload_calls == []
-
-    res = tools["corpus_upload"](filename="n.txt", content="x", api_key=plaintext)
-    assert not _is_error(res), res
-    assert res["dataset_id"] == OTHER_TEAM_DS
-    assert stub.upload_calls[0]["dataset_id"] == OTHER_TEAM_DS
+    assert res["dataset_id"] == OTHER_TEAM_DS, res
+    assert [c["dataset_id"] for c in stub.upload_calls] == [OTHER_TEAM_DS]
 
 
 # --------------------------------------------------------------------------
@@ -395,7 +389,7 @@ def test_removed_member_team_key_corpus_call_is_not_found(team_tools, conn, team
     )
 
     res = tools["corpus_upload"](filename="n.txt", content="x", api_key=team_key)
-    assert _is_error(res, "NOT_FOUND"), res
+    assert _is_error(res, "WORKSPACE_NOT_AVAILABLE"), res
     assert stub.ensure_calls == []
     assert stub.upload_calls == []
 

@@ -98,7 +98,7 @@ def test_burst_over_capacity_returns_429_with_retry_after(
     rejected = client.get("/ok")
     assert rejected.status_code == 429
     assert "retry-after" in rejected.headers
-    assert rejected.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+    assert rejected.json()["error"]["code"] == "RATE_LIMITED"
 
 
 def test_below_threshold_requests_pass() -> None:
@@ -146,7 +146,7 @@ def test_breaker_is_scoped_per_route_path() -> None:
 
     tripped = client.get("/flaky")
     assert tripped.status_code == 503
-    assert tripped.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert tripped.json()["error"]["code"] == "STORE_UNAVAILABLE"
     assert "retry-after" in tripped.headers
 
     assert client.get("/ok").status_code == 200
@@ -170,7 +170,7 @@ def test_parameterized_paths_share_one_template_breaker() -> None:
     # A third distinct concrete path shares the now-OPEN template breaker.
     tripped = client.get("/teams/333")
     assert tripped.status_code == 503
-    assert tripped.json()["error"]["code"] == "SERVICE_UNAVAILABLE"
+    assert tripped.json()["error"]["code"] == "STORE_UNAVAILABLE"
     assert "retry-after" in tripped.headers
 
     assert list(middleware.circuit_breakers) == ["/teams/{team_id}"]
