@@ -56,6 +56,13 @@ bash scripts/gate_local.sh             # full gate, including the image build
 bash scripts/gate_local.sh --only ruff # one step; --no-db skips the DB steps
 ```
 
+Turn on the tracked pre-push hook once per clone. It runs the fast gate and refuses the
+push when the gate fails:
+
+```bash
+git config core.hooksPath scripts/hooks
+```
+
 The steps are `ruff`, `secrets`, `collect`, `unit`, `memory-gates`, `platform-db`, `e2e`,
 `coverage`, `js` and `image`. Every step runs even if an earlier one fails. The output ends
 with a `== gate_local summary ==` block: one `PASS`, `FAIL` or `SKIP` line per step, the
@@ -65,7 +72,8 @@ commit, and the folder with the logs. Release evidence needs `mode: full`, `dirt
 What you need on the machine:
 
 - A `.venv` with `pip install -e ".[dev]"`.
-- `psql` and Apple Container, so the gate can start and remove a throwaway Postgres. Or
+- `psql` and a container runtime (`container` or `docker` on `PATH`), so the gate can start
+  and remove a throwaway Postgres. Or
   export `AGENTS_MEMORY_TEST_QA_DSN` plus the provisioning settings that
   `scripts/ci/run_memory_gates.sh` requires.
 - Node 20+ for the Workbench JavaScript syntax check.
@@ -77,7 +85,7 @@ The full step list, options and exit codes are in
 ### What the gate runs
 
 If you want to run the same checks by hand, this is the equivalent. It uses throwaway
-Postgres values only, never real secrets. In it, `$C` is the Apple Container CLI, `$PY` is
+Postgres values only, never real secrets. In it, `$C` is the container runtime (`container` or `docker`), `$PY` is
 `.venv/bin/python`, and `<floor>` is the coverage floor (`COV_FLOOR` in
 `scripts/gate_local.sh`).
 
@@ -95,7 +103,7 @@ export AGENTS_MEMORY_DSN=postgresql://am_app:ci_am_app_pw@127.0.0.1:55432/agents
 export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN AGENTS_MEMORY_REQUIRE_DB=1
 PATH="$PWD/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                # memory-gates step 1
 $PY -m pytest -q -m 'not e2e and not ragflow' tests extensions/platform extensions/testing
-$PY -m pytest -q -m e2e
+$PY -m pytest -q -rs -m 'e2e or ragflow'
 env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN -u AGENTS_MEMORY_REQUIRE_DB sh -c '
   .venv/bin/ruff check . && .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&
   .venv/bin/python -m pytest -p no:cacheprovider --collect-only -q &&

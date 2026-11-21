@@ -59,6 +59,9 @@ dev = [
     "pyyaml",
     # scripts/acceptance/ragflow_bootstrap.py sets RAGFlow's sign-up proof key in Redis.
     "redis",
+    # tests/ui (AM_UI_E2E=1) imports it directly, so a missing package fails instead of skipping;
+    # the browser itself comes from `playwright install chromium`.
+    "playwright",
 ]
 
 [tool.setuptools.packages.find]

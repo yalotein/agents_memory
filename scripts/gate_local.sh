@@ -9,9 +9,11 @@
 #   --only S   run one step: ruff secrets collect unit memory-gates platform-db e2e restore coverage js image
 # Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (DB-free unit floor, default 56),
 #      COV_COMBINED_FLOOR (unit + DB steps combined, default 87),
-#      C (Apple Container CLI), GATE_PG_PORT (default 55433; the restore drill uses the next port).
+#      C (container runtime; default `container` on PATH, else `docker`, else Apple Container's
+#      install path), GATE_PG_PORT (default 55433; the restore drill uses the next port).
 # DB steps use the caller's exported QA env when AGENTS_MEMORY_TEST_QA_DSN is
-# set; otherwise they start a throwaway Apple Container Postgres, removed on exit.
+# set; otherwise they start a throwaway Postgres container, removed on exit.
+# Pre-push: `git config core.hooksPath scripts/hooks` runs the --fast gate before each push.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -48,6 +50,8 @@ PY=${PY:-$repo_root/.venv/bin/python}
 COV_FLOOR=${COV_FLOOR:-56}  # measured DB-free unit TOTAL 58.18% on 2026-11-21 (P13 exit; 0.3.0 tenant/RLS code is DB-tested), minus 2
 COV_COMBINED_FLOOR=${COV_COMBINED_FLOOR:-87}  # measured unit+DB TOTAL 89.98% on 2026-11-21 (R8, QA slot 1), minus 2
 export PATH="$(dirname "$PY"):$PATH"  # run_memory_gates.sh calls bare `python`
+# run, exec, stop and rm take the same flags in Apple Container and Docker.
+C=${C:-$(command -v container || command -v docker || echo "$HOME/.codex/apple-container/Payload/bin/container")}
 
 commit=$(git rev-parse HEAD 2>/dev/null) || commit=none
 dirty=no
@@ -92,9 +96,8 @@ setup_db() {
     # The provision tests (tests/test_provision_postgres.py) need the owner DSN.
     export AGENTS_MEMORY_TEST_OWNER_DSN=${AGENTS_MEMORY_TEST_OWNER_DSN:-${SUPERUSER_DSN:-}}
     [ -n "${AGENTS_MEMORY_TEST_QA_DSN:-}" ] && { db_state=ok; return; }
-    C=${C:-$HOME/.codex/apple-container/Payload/bin/container}
     if [ ! -x "$C" ] || ! command -v psql >/dev/null 2>&1; then
-        db_state="no QA Postgres (set AGENTS_MEMORY_TEST_QA_DSN or install Apple Container + psql; or pass --no-db)"
+        db_state="no QA Postgres (set AGENTS_MEMORY_TEST_QA_DSN or install container or docker + psql; or pass --no-db)"
         return
     fi
     local port=${GATE_PG_PORT:-55433} i
@@ -106,10 +109,12 @@ setup_db() {
         db_state="could not start $gate_pg"; return
     fi
     # Throwaway values only; never real secrets.
-    export PGHOST=127.0.0.1 PGPORT=$port AM_MIGRATE_PW=gate_am_migrate_pw AM_APP_PW=gate_am_app_pw
+    export PGHOST=127.0.0.1 PGPORT=$port AM_MIGRATE_PW=gate_am_migrate_pw AM_APP_PW=gate_am_app_pw AM_MAINT_PW=gate_am_maint_pw
     export SUPERUSER_DSN="postgresql://gate_su:gate_su_pw@127.0.0.1:$port/agents_memory_qa"
     export AGENTS_MEMORY_MIGRATE_DSN="postgresql://am_migrate:gate_am_migrate_pw@127.0.0.1:$port/agents_memory_qa"
     export AGENTS_MEMORY_DSN="postgresql://am_app:gate_am_app_pw@127.0.0.1:$port/agents_memory_qa"
+    # The maintenance jobs (retention, index outbox, tenant moves) run as am_maint, as deployed.
+    export AGENTS_MEMORY_MAINT_DSN="postgresql://am_maint:gate_am_maint_pw@127.0.0.1:$port/agents_memory_qa"
     export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN AGENTS_MEMORY_TEST_OWNER_DSN=$SUPERUSER_DSN
     # Probe over TCP from the host: the image's init-time server is socket-only.
     for i in $(seq 60); do
@@ -119,7 +124,7 @@ setup_db() {
     psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1 || { db_state="$gate_pg not ready after 60 s"; return; }
     # Provision + migrate up front so --only platform-db / e2e work on a fresh DB.
     if ! { AM_PG_OWNER_DSN="$SUPERUSER_DSN" AM_APP_PASSWORD="$AM_APP_PW" AM_MIGRATE_PASSWORD="$AM_MIGRATE_PW" \
-            "$PY" -m extensions.memory.provision --database agents_memory_qa &&
+            AM_MAINT_PASSWORD="$AM_MAINT_PW" "$PY" -m extensions.memory.provision --database agents_memory_qa &&
            "$PY" -m extensions.memory.migrate; } >"$logdir/db-setup.log" 2>&1; then
         db_state="provisioning failed (see $logdir/db-setup.log)"; return
     fi
@@ -140,6 +145,11 @@ js_check() {
 # Prints only TOTAL (and any failure line) so the summary shows the combined figure.
 cov_check() { "$PY" -m coverage report --data-file="$cov_data" --fail-under="$COV_COMBINED_FLOOR" | tail -n 2; }
 
+# The image's four entry modules import and both apps build with no environment.
+image_smoke='import extensions.platform.app as p, extensions.platform.gateway.app as g
+import extensions.memory.retention_job, extensions.memory.ragflow_tenants_cli
+p.create_app(); g.create_app()'
+
 image_check() {
     local d rc
     d=$(mktemp -d) || return 1
@@ -153,6 +163,7 @@ image_check() {
         docker compose -f deploy/docker-compose.test.yml config --quiet &&
         docker build -f deploy/Dockerfile.platform -t agents-memory-platform:gate . &&
         docker run --rm --entrypoint ls agents-memory-platform:gate /app/ragflow/web/dist/index.html &&
+        docker run --rm --entrypoint python agents-memory-platform:gate -c "$image_smoke" &&
         docker compose -f deploy/docker-compose.test.yml build
     )
     rc=$?
@@ -160,6 +171,7 @@ image_check() {
     return $rc
 }
 
+rm -f "$logdir/e2e.log"  # the summary quotes its skip reasons, so never from an earlier run
 for step in $STEPS; do
     reason=$(skip_reason "$step")
     if [ -n "$reason" ]; then set_res "$step" SKIP "$reason"; continue; fi
@@ -172,13 +184,14 @@ for step in $STEPS; do
         secrets) run secrets "$PY" scripts/security/scan_secrets.py --tracked --fail-on-defaults ;;
         collect) run collect "$PY" -m pytest -p no:cacheprovider --collect-only -q ;;
         unit) run unit env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_TEST_OWNER_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN \
-            -u AGENTS_MEMORY_REQUIRE_DB COVERAGE_FILE="$cov_data" "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" \
+            -u AGENTS_MEMORY_MAINT_DSN -u AGENTS_MEMORY_REQUIRE_DB COVERAGE_FILE="$cov_data" "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" \
             --cov=extensions --cov-report=term --cov-fail-under="$COV_FLOOR" ;;
         memory-gates) run memory-gates env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" bash scripts/ci/run_memory_gates.sh ;;
         platform-db) run platform-db env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q \
             -m "not e2e and not ragflow" tests extensions/platform extensions/testing ;;
-        e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q -m e2e ;;
-        restore) run restore env C="${C:-$HOME/.codex/apple-container/Payload/bin/container}" \
+        e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q -rs \
+            -m "e2e or ragflow" ;;
+        restore) run restore env C="$C" \
             DRILL_PG_PORT=$((${GATE_PG_PORT:-55433} + 1)) PY="$PY" bash scripts/ci/restore_drill.sh ;;
         coverage) run coverage cov_check ;;
         js) run js js_check ;;
@@ -194,6 +207,8 @@ for step in $STEPS; do
     r_var="res_$(key "$step")"; d_var="det_$(key "$step")"
     [ "${!r_var}" = FAIL ] && result=FAIL
     echo "$step: ${!r_var}${!d_var:+ ${!d_var}}"
+    # Skipped live and browser tests name their reason here, so a silent skip cannot pass for a run.
+    [ "$step" = e2e ] && [ -f "$logdir/e2e.log" ] && grep '^SKIPPED' "$logdir/e2e.log" | sed 's/^/  /'
 done
 echo "result: $result"
 echo "logs: $logdir"

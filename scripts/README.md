@@ -46,6 +46,7 @@ The `test_*` files here are manual checks against live services, not pytest test
 | [gate_local.sh](gate_local.sh) | The local release gate: `bash scripts/gate_local.sh [--fast] [--no-db] [--only STEP]`. It runs every step even if an earlier one fails, and ends with a summary block. |
 | [acceptance/](acceptance/run.sh) | The live acceptance suite, the test that decides whether a release is ready: `bash scripts/acceptance/run.sh` (see [usage](../docs/usage/acceptance.md)). |
 | [ci/](ci/) | Gate and harness helpers (invoked from `scripts/gate_local.sh` or run by hand). |
+| [hooks/pre-push](hooks/pre-push) | Runs the fast gate before each push and refuses the push on failure. Enable with `git config core.hooksPath scripts/hooks`. |
 
 ## Secrets
 

@@ -69,11 +69,11 @@ decided in the
 | `unit` | `pytest -m "not e2e and not ragflow" --cov=extensions --cov-fail-under=$COV_FLOOR`, with the QA DSNs and `AGENTS_MEMORY_REQUIRE_DB` unset |
 | `memory-gates` | `scripts/ci/run_memory_gates.sh` (provision, migrate, `pytest extensions/memory extensions/auth`) |
 | `platform-db` | `pytest -m "not e2e and not ragflow" tests extensions/platform extensions/testing` |
-| `e2e` | `pytest -m e2e` |
+| `e2e` | `pytest -rs -m "e2e or ragflow"`; the summary quotes every skip reason under the `e2e` line, so a skipped live or browser test is visible. With `AM_UI_E2E=1` the browser suite imports Playwright directly, so a missing package is an error, not a skip |
 | `restore` | `scripts/ci/restore_drill.sh`: the database half of the [restore runbook](../usage/platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage) on its own throwaway Postgres on `GATE_PG_PORT + 1`; the restored dump must equal the source |
 | `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=extensions --cov-append`) |
 | `js` | `node --input-type=module --check` on every `extensions/memory/web/*.js` |
-| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f deploy/docker-compose.test.yml build` |
+| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, a `python -c` that imports the four entry modules (`extensions.platform.app`, `extensions.platform.gateway.app`, `extensions.memory.retention_job`, `extensions.memory.ragflow_tenants_cli`) and calls both `create_app()`, and `docker compose -f deploy/docker-compose.test.yml build` |
 
 The three DB steps (`memory-gates`, `platform-db`, `e2e`) run with
 `AGENTS_MEMORY_REQUIRE_DB=1`; `coverage` counts as a DB step for `--no-db`. Every step runs
@@ -90,20 +90,24 @@ even after an earlier one fails, and each writes `<step>.log` under
   the `unit` step leaves out.
 - `COV_COMBINED_FLOOR` (default 87) is the floor for the unit and DB steps together, which
   measured 89.98% on 2026-11-21, minus 2.
-- `PY` (default `.venv/bin/python`), `C` (the Apple Container CLI, default
-  `~/.codex/apple-container/Payload/bin/container`), `GATE_PG_PORT` (default 55433).
+- `PY` (default `.venv/bin/python`), `C` (the container runtime: `container` on `PATH`, else
+  `docker`, else `~/.codex/apple-container/Payload/bin/container`), `GATE_PG_PORT` (default 55433).
 - **Database.** With `AGENTS_MEMORY_TEST_QA_DSN` exported, the DB steps use your QA
   environment as it is. In that case also export `SUPERUSER_DSN`,
   `AGENTS_MEMORY_MIGRATE_DSN`, `AGENTS_MEMORY_DSN`, `PGHOST`, `PGPORT`, `AM_MIGRATE_PW` and
   `AM_APP_PW`, which `run_memory_gates.sh` requires. Otherwise the gate starts a throwaway
-  Apple Container `postgres:16` on `127.0.0.1:$GATE_PG_PORT` with throwaway credentials,
-  provisions and migrates it, and removes it on exit.
+  `postgres:16` container on `127.0.0.1:$GATE_PG_PORT` with throwaway credentials,
+  provisions the `am_app`, `am_migrate` and `am_maint` roles, migrates it, and removes it on
+  exit. `AGENTS_MEMORY_MAINT_DSN` points at `am_maint`, so the maintenance jobs' tests run
+  as the maintenance role, as deployed.
 
 ### Prerequisites
 
 - `.venv` with `pip install -e .[dev]`
 - `psql`
-- Apple Container, or an exported QA DSN (the `restore` step always needs Apple Container)
+- A container runtime (`container` or `docker`), or an exported QA DSN (the `restore` step
+  always needs a container runtime)
+- For the browser suite (`AM_UI_E2E=1`): `playwright install chromium` after the dev install
 - Node 20+ for the `js` step
 - Docker with the Compose plugin for the `image` step. If your Compose plugin is too old for
   the compose files, put a newer standalone `docker-compose` first on `PATH` behind a

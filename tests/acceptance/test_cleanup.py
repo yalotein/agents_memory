@@ -68,6 +68,7 @@ def test_sweep_zero_residue_and_foreign_orphan_untouched(qa_engine, tmp_path):
 
 
 def test_non_qa_owner_dsn_is_refused(monkeypatch, tmp_path):
+    monkeypatch.delenv("AGENTS_MEMORY_MAINT_DSN", raising=False)  # the gate sets it; test the fallback
     monkeypatch.setenv("AGENTS_MEMORY_MIGRATE_DSN", "postgresql://o:p@db.internal:5432/agents_memory")
     (tmp_path / "r-0123456789ab").mkdir()
     kit.Registry.open(tmp_path / "r-0123456789ab", nonce="0123456789ab")

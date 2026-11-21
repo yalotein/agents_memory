@@ -10,8 +10,6 @@ import pytest
 
 if os.environ.get("AM_UI_E2E") != "1":
     pytest.skip("browser suite: set AM_UI_E2E=1 with the live stack up", allow_module_level=True)
-pytest.importorskip("playwright.sync_api")
-
 from playwright.sync_api import expect
 
 from extensions.memory.error_catalog import CATALOG

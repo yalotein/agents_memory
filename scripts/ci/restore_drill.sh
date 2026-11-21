@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Dump-and-restore drill: the database half of the restore runbook
 # (docs/usage/platform-deployment.md, "Database backup and clean-target restore")
-# on a throwaway Postgres 16 in Apple Container, removed on exit.
+# on a throwaway Postgres 16 container, removed on exit.
 #
 # 1. Source: provision, migrate, custom-format dump, plain-dump fingerprint.
 # 2. Make the server fresh: drop the database and the three roles.
@@ -11,19 +11,19 @@
 # 5. The restored database dumps byte-equal to the source (owners, grants, rows).
 #
 # Usage: bash scripts/ci/restore_drill.sh
-# Env: PY (default <repo>/.venv/bin/python), C (Apple Container CLI),
+# Env: PY (default <repo>/.venv/bin/python), C (container runtime: `container` on PATH, else `docker`),
 #      DRILL_PG_PORT (default 55434). Throwaway credentials only; never real secrets.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 PY=${PY:-$repo_root/.venv/bin/python}
-C=${C:-$HOME/.codex/apple-container/Payload/bin/container}
+C=${C:-$(command -v container || command -v docker || echo "$HOME/.codex/apple-container/Payload/bin/container")}
 port=${DRILL_PG_PORT:-55434}
 name="am-drill-pg-$$"
 db=agents_memory
 
-[ -x "$C" ] || { echo "restore drill: needs Apple Container at $C (set C)"; exit 1; }
+[ -x "$C" ] || { echo "restore drill: needs container or docker at $C (set C)"; exit 1; }
 command -v psql >/dev/null || { echo "restore drill: needs psql"; exit 1; }
 work=$(mktemp -d)
 cleanup() { "$C" stop "$name" >/dev/null 2>&1; "$C" rm "$name" >/dev/null 2>&1; rm -rf "$work"; }

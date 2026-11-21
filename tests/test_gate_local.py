@@ -1,5 +1,7 @@
+import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,3 +73,52 @@ def test_coverage_step_reports_combined_data_against_its_floor(tmp_path):
     low = gate("90")
     assert low.returncode == 1, low.stdout
     assert "coverage: FAIL Coverage failure: total of 80 is less than fail-under=90" in low.stdout
+
+def _sandbox(tmp_path, logged="", stdout=""):
+    """A copy of the gate plus a fake PY that appends its argv and ``logged`` to ``calls``, then prints ``stdout``."""
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
+    calls = tmp_path / "calls"
+    fake_py = tmp_path / "fakepy"
+    fake_py.write_text(f'#!/bin/sh\necho "py $*{logged}" >> "{calls}"\nprintf %s "{stdout}"\n')
+    fake_py.chmod(0o755)
+    return calls, fake_py
+
+def test_db_setup_uses_container_on_path_and_provisions_the_maint_role(tmp_path):
+    calls, fake_py = _sandbox(tmp_path, logged=" maint=$AM_MAINT_PASSWORD dsn=$AGENTS_MEMORY_MAINT_DSN")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in ("container", "psql"):  # stand-ins that succeed and log
+        (bin_dir / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{calls}"\n')
+        (bin_dir / name).chmod(0o755)
+    r = subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "platform-db"],
+                       capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
+                       env={"PATH": f"{bin_dir}:/usr/bin:/bin", "PY": str(fake_py), "TMPDIR": str(tmp_path)})
+    log = calls.read_text()
+    assert r.returncode == 0, r.stdout + log
+    assert "container run -d --name am-gate-pg-" in log
+    provision = next(line for line in log.splitlines() if "extensions.memory.provision" in line)
+    assert "maint=gate_am_maint_pw dsn=postgresql://am_maint:gate_am_maint_pw@" in provision
+    tests = next(line for line in log.splitlines() if "pytest" in line)
+    assert "dsn=postgresql://am_maint:" in tests  # retention and the outbox run as am_maint
+    assert "container rm am-gate-pg-" in log  # removed on exit
+
+def test_e2e_step_selects_live_tests_and_quotes_skip_reasons(tmp_path):
+    calls, fake_py = _sandbox(tmp_path, stdout="SKIPPED [4] tests/ui/x.py:11: browser suite: set AM_UI_E2E=1\n"
+                                               "1 passed, 4 skipped\n")
+    r = subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "e2e"],
+                       capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
+                       env={"PATH": "/usr/bin:/bin", "PY": str(fake_py), "TMPDIR": str(tmp_path),
+                            "AGENTS_MEMORY_TEST_QA_DSN": "unused"})
+    assert r.returncode == 0, r.stdout
+    assert "-rs -m e2e or ragflow" in calls.read_text()
+    summary = r.stdout.split("== gate_local summary ==")[1]
+    assert "e2e: PASS 1 passed, 4 skipped\n  SKIPPED [4] tests/ui/x.py:11: browser suite" in summary
+
+def test_browser_suite_without_playwright_is_an_error_not_a_skip():
+    code = ("import sys; sys.modules['playwright'] = None; import pytest; "
+            "sys.exit(pytest.main(['-p', 'no:cacheprovider', '-q', '--collect-only', 'tests/ui']))")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, timeout=120,
+                       check=False, env={**os.environ, "AM_UI_E2E": "1"})
+    assert r.returncode == 2, r.stdout  # collection errors, not "no tests ran"
+    assert "ModuleNotFoundError" in r.stdout or "ImportError" in r.stdout

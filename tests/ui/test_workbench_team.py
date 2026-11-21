@@ -9,7 +9,7 @@ import pytest
 
 if os.environ.get("AM_UI_E2E") != "1":
     pytest.skip("browser suite: set AM_UI_E2E=1 with the live stack up", allow_module_level=True)
-pytest.importorskip("playwright.sync_api")
+import playwright.sync_api  # noqa: F401  # with AM_UI_E2E=1 a missing playwright is an error, not a skip
 
 from extensions.memory.error_catalog import CATALOG
 

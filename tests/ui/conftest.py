@@ -115,8 +115,9 @@ def seeded_annotations(ui_base_url, owner_key, member_key, seeded_document):
 
 @pytest.fixture(scope="session")
 def browser():
-    sync_api = pytest.importorskip("playwright.sync_api")
-    with sync_api.sync_playwright() as p:
+    from playwright.sync_api import sync_playwright  # a missing package is an error, not a skip
+
+    with sync_playwright() as p:
         launched = p.chromium.launch()
         yield launched
         launched.close()
