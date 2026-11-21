@@ -200,6 +200,8 @@ def retire_tenants(engine: sa.Engine, registry: Registry, env: Mapping[str, str]
     es_url = env.get("AM_ACCEPT_ES_URL") or ""
     deleted = 0
     for scope, user_id in rows:
+        if user_id:
+            registry.add_ragflow_user(user_id)  # on disk before the retire, so residue checks its index
         tenants.on_purge(scope)
         tenants.retire(scope, delete_user=True)  # raises unless the RAGFlow user is gone
         if es_url and user_id:
@@ -215,11 +217,20 @@ def _listed(index: Any, dataset_id: str) -> bool:
     return body.get("code") == 0 and bool(body.get("data"))
 
 
-def residue(engine: sa.Engine, registry: Registry, index: Any = None) -> dict[str, int]:
-    """Rows still present for the registered scopes, plus ``ragflow_datasets_left``.
+def indexes_left(es_url: str, user_ids: list[str]) -> int:
+    """How many ``ragflow_<user id>`` indexes Elasticsearch still holds (0 without ``es_url``)."""
+    if not es_url:
+        return 0
+    return sum(httpx.head(f"{es_url.rstrip('/')}/ragflow_{u}", timeout=30).status_code == 200 for u in user_ids)
+
+
+def residue(engine: sa.Engine, registry: Registry, index: Any = None, es_url: str = "") -> dict[str, int]:
+    """Rows still present for the registered scopes, plus ``ragflow_datasets_left`` and ``ragflow_indexes_left``.
 
     ``ragflow_datasets_left`` counts registered document datasets RAGFlow still lists
     (0 without ``index``); bound datasets show up as ``scope_datasets`` rows.
+    ``ragflow_indexes_left`` counts the retired tenants' indexes still in Elasticsearch
+    (``AM_ACCEPT_ES_URL``; 0 without it).
     """
     _check_engine(engine)
     ids = [*registry.teams(), *registry.tenants()]
@@ -235,6 +246,7 @@ def residue(engine: sa.Engine, registry: Registry, index: Any = None) -> dict[st
             out[table] = int(conn.execute(sa.text(sql), params).scalar_one())
     datasets = sorted({d for d, _ in registry.documents()})
     out["ragflow_datasets_left"] = sum(_listed(index, d) for d in datasets) if index is not None else 0
+    out["ragflow_indexes_left"] = indexes_left(es_url, registry.ragflow_users())
     return out
 
 
@@ -315,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.resume:
             out["tenants_retired"] = retire_tenants(engine, registry, env)
             out["swept"] = sweep(engine, registry, index)
-        out["residue"] = residue(engine, registry, index)
+        out["residue"] = residue(engine, registry, index, env.get("AM_ACCEPT_ES_URL") or "")
     except ForeignTenant as exc:
         print(json.dumps({"error": f"ForeignTenant: {exc}"}))
         return 1

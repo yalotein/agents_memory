@@ -86,7 +86,7 @@ counts and statuses only, never a token. Exit codes:
 
 | Command | What it does |
 |---|---|
-| `status [--json]` | Counts per status, plus `legacy`, `items_failed` (failed migration items) and `stuck_migrating` (migrating for more than 15 minutes). Needs only the database. |
+| `status [--json]` | Counts per status, plus `legacy`, `items_failed` (failed migration items), `stuck_migrating` (migrating for more than 15 minutes) and `tenants` (every tenant not yet retired; each holds its own `ragflow_<user id>` Elasticsearch index). With `AM_RAGFLOW_TENANT_LIMIT` set, the text output prints `tenants: <count>/<limit>` and the JSON carries `tenant_limit` (`null` when unset; a value that is not a positive integer exits 2). Needs only the database. |
 | `reconcile [--limit N]` | Provisions `pending` and `failed` workspaces, finishes `retiring` ones, and probes `active` ones: a revoked token is re-minted and a changed embedding model profile is re-applied. Prints one JSON line of counts. |
 | `rotate-token (--scope S \| --all) [--grace 60]` | Mints a new key, stores it, waits the grace seconds so in-flight calls finish, then deletes the old key. |
 | `rekey` | After you prepend a new key id to `AM_RAGFLOW_TOKEN_KEYS`, reseals every token under it and prints `{"resealed": N}`. Drop the old key id only after this. |

@@ -186,6 +186,8 @@ def test_retire_tenants_drops_es_index_with_url(owner_engine, registry, recordin
     _insert_tenant(owner_engine, TEAM, "active")
     assert cleanup.retire_tenants(owner_engine, registry, {"AM_ACCEPT_ES_URL": "http://127.0.0.1:1"}) == 1
     assert recording_tenants.es_calls == ["u" * 32]
+    assert registry.ragflow_users() == ["u" * 32]  # residue looks for this index (cleanup.indexes_left)
+    assert cleanup.residue(owner_engine, registry)["ragflow_indexes_left"] == 0
 
 
 @requires_db

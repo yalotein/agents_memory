@@ -120,8 +120,9 @@ coverage, and finally removes the container.
 
 A release tag needs the summary block of a full `bash scripts/gate_local.sh` run pasted
 into its changelog: mode full, `dirty=no`, result `PASS`, and the commit equal to the
-tagged commit. Since 0.2.2, a release also needs two passing runs of the
-[acceptance suite](usage/acceptance.md). A changelog that says no tests were run
+tagged commit. Since 0.2.2, a release also needs two passing runs in a row of the
+[acceptance suite](usage/acceptance.md), within at most three release runs of the tagged
+commit ([the release rule](usage/acceptance.md#the-release-rule)). A changelog that says no tests were run
 blocks the release. The checklist for each release is the
 [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record).
 

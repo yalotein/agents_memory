@@ -55,7 +55,8 @@ Resolved 2026-11-21 (rescue item R6), without a migration: the grants live in pr
   (16+: an owner holding `BYPASSRLS`), which some managed providers do not give; without it
   provisioning is unchanged.
 - `extensions/memory/_dsn.py` adds `AGENTS_MEMORY_MAINT_DSN` and `maint_dsn()`, which falls back
-  to the migration DSN. `retention_job`, `move_projections` and `ragflow_migrate` (shared by
+  to the migration DSN and then logs one warning that maintenance runs as the migration role
+  (tested in `extensions/memory/test_dsn_secrets.py`). `retention_job`, `move_projections` and `ragflow_migrate` (shared by
   `ragflow_migrate_chats` and `ragflow_tenants_cli`) use it, as does the acceptance cleanup
   (`scripts/acceptance/cleanup.py`) and the acceptance maintenance child env.
 - Compose: the `provision` service gets `AM_MAINT_PASSWORD` (written by

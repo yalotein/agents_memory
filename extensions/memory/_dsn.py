@@ -14,8 +14,11 @@ Three env vars:
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 APP_DSN_ENV = "AGENTS_MEMORY_DSN"
 MIGRATE_DSN_ENV = "AGENTS_MEMORY_MIGRATE_DSN"
@@ -70,4 +73,8 @@ def resolve_dsn(env_var: str, *, required: bool = True) -> str | None:
 
 def maint_dsn() -> str:
     """The maintenance DSN (am_maint), else the migration DSN for deployments without am_maint."""
-    return resolve_dsn(MAINT_DSN_ENV, required=False) or resolve_dsn(MIGRATE_DSN_ENV)
+    dsn = resolve_dsn(MAINT_DSN_ENV, required=False)
+    if dsn:
+        return dsn
+    log.warning("%s is not set: maintenance runs as the migration role (%s)", MAINT_DSN_ENV, MIGRATE_DSN_ENV)
+    return resolve_dsn(MIGRATE_DSN_ENV)

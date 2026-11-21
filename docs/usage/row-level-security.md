@@ -41,7 +41,8 @@ It owns nothing and cannot run DDL.
 
 These jobs connect over `AGENTS_MEMORY_MAINT_DSN`, and fall back to the owner DSN when it is
 unset: the retention job, `move_projections`, `ragflow_tenants_cli`, `ragflow_migrate`,
-`ragflow_migrate_chats` and the acceptance cleanup.
+`ragflow_migrate_chats` and the acceptance cleanup. The product jobs log a warning each time
+they fall back.
 
 `python -m extensions.memory.provision` creates the role and its grants when
 `AM_MAINT_PASSWORD` is set. It is idempotent, so re-run it after every upgrade. Granting

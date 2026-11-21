@@ -17,7 +17,7 @@ import sys
 from collections.abc import Callable, Mapping
 from pathlib import Path
 
-from scripts.acceptance import cleanup, kit, stack
+from scripts.acceptance import cleanup, kit, release, stack
 
 SCENARIOS = ("personas", "repros", "documents", "investigations", "assistant", "a2a", "retention", "login",
              "tenancy", "datasets")
@@ -138,7 +138,7 @@ def _cleanup(ctx: kit.Ctx, env: Mapping[str, str]) -> dict[str, int]:
             except Exception as exc:  # the sweep still runs; a live tenant row stays in residue
                 kit.check(ctx, "cleanup.retire_tenants", False, error=type(exc).__name__)
             cleanup.sweep(engine, ctx.registry, index)
-            return cleanup.residue(engine, ctx.registry, index)
+            return cleanup.residue(engine, ctx.registry, index, env.get("AM_ACCEPT_ES_URL") or "")
         finally:
             engine.dispose()
     except Exception as exc:  # recorded by type only; residue stays nonzero so the run fails
@@ -147,13 +147,29 @@ def _cleanup(ctx: kit.Ctx, env: Mapping[str, str]) -> dict[str, int]:
 
 
 def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
+    names = _selected(args)
+    selected = "all" if set(names) == set(SCENARIOS) else "partial"
+    if args.require == "all":  # before any spend, so a missing name never uses up a release run
+        missing = {n: m for n in names if (m := _missing(n, env, args.fleet))}
+        if missing:
+            print(json.dumps({"not_configured": missing}))
+            print(f"ACCEPTANCE FAIL not_configured={len(missing)} selected={selected}")
+            return 2
+    sha = release.commit() if selected == "all" and args.require == "all" else None
+    if sha:
+        past = release.history(args.evidence_dir, sha)
+        if release.verdict(past) != "retry":
+            print(f"ACCEPTANCE REFUSED commit={sha[:12]} release={release.verdict(past)}"
+                  f" attempt={len(past)}/{release.MAX_RUNS}")
+            return 1
     pre = stack.preflight(env)
     if not pre["ok"]:
         print(json.dumps(pre))
         print(f"ACCEPTANCE FAIL preflight problems={len(pre['problems'])}")
         return 1
-    names = _selected(args)
     ctx = kit.Ctx.new(evidence_dir=args.evidence_dir, budget=kit.Budget(args.max_model_calls, args.max_tokens))
+    if sha:
+        release.record(ctx.run_dir, sha, "incomplete")  # a killed run still counts against the commit
     ctx.secrets |= kit.secret_values_from(env)
     procs: list[subprocess.Popen] = []
     booted: dict[str, str] = {}
@@ -184,26 +200,40 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
             elif name in FLEET_SCENARIOS and args.fleet == "up" and not fleet_started:
                 results[name] = {"status": "fail", "error": "fleet_not_started"}
             else:
+                sizes = release.log_sizes(ctx.run_dir)
                 results[name] = _run_scenario(ctx, name, env, urls)
+                if results[name]["status"] != "pass":
+                    results[name]["faults"] = release.faults_since(ctx.run_dir, sizes)
     finally:
         for proc in procs:
             stack.stop(proc)
         if fleet_started:
             stack.fleet("down", env)
-        residue = _cleanup(ctx, env)
-        path = kit.write_evidence(ctx, residue=residue, scenarios=results)
+        kept = any(r.get("status") not in ("pass", "not_configured") for r in results.values())
+        residue = {} if kept else _cleanup(ctx, env)  # a failed run keeps its tenants and indexes to inspect
+        path = kit.write_evidence(ctx, residue=residue, scenarios=results, kept=kept)
         hits = kit.redaction_hits(ctx.run_dir, ctx.secrets)
     code = exit_code(results, require_all=args.require == "all", residue=residue, redaction=hits,
                      budget_exhausted=ctx.budget.exhausted)
     if hits:
         print("redaction hits: " + ", ".join(sorted({h["kind"] for h in hits})), file=sys.stderr)
+    if kept:
+        print(f"kept the run's data; clean up with: .venv/bin/python -m scripts.acceptance.cleanup"
+              f" --resume {ctx.run_id}", file=sys.stderr)
+    rule = "release=none"
+    if sha:
+        release.record(ctx.run_dir, sha, release.outcome(
+            results, other_failure=bool(any(residue.values()) or hits or ctx.budget.exhausted)))
+        past = release.history(args.evidence_dir, sha)
+        rule = f"release={release.verdict(past)} attempt={len(past)}/{release.MAX_RUNS}"
     used = ctx.budget.used
     shown = os.path.relpath(path.parent, kit.ROOT) if path.is_relative_to(kit.ROOT) else str(path.parent)
     print(f"ACCEPTANCE {'PASS' if code == 0 else 'FAIL'} run={ctx.run_id}"
-          f" scenarios={sum(r['status'] == 'pass' for r in results.values())}/{len(names)}"
+          f" scenarios={sum(r['status'] == 'pass' for r in results.values())}/{len(names)} selected={selected}"
           f" not_configured={sum(r['status'] == 'not_configured' for r in results.values())}"
           f" checks={len(ctx.checks)} model_calls={used['model_calls']}/{args.max_model_calls}"
-          f" tokens={used['tokens']}/{args.max_tokens} residue={sum(residue.values())} evidence={shown}")
+          f" tokens={used['tokens']}/{args.max_tokens} residue={'kept' if kept else sum(residue.values())} {rule}"
+          f" evidence={shown}")
     return code
 
 

@@ -15,17 +15,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 import httpx
 
 from . import ragflow_migrate as mig
 from . import ragflow_migrate_chats as mig_chats
+from ._dsn import read_secrets_env
 from .ragflow_admin import RagflowAdminError
 from .ragflow_index import RagflowIndex
 from .ragflow_migrate import _engine
-from .ragflow_tenants import RagflowTenants, status_counts, unavailable
+from .ragflow_tenants import STATUSES, RagflowTenants, status_counts, unavailable
 from .repo import MemoryRepo
+
+TENANT_LIMIT_ENV = "AM_RAGFLOW_TENANT_LIMIT"
 
 
 def _store() -> MemoryRepo:
@@ -107,10 +111,28 @@ def _migration(args: argparse.Namespace, store: MemoryRepo, tenants: RagflowTena
     return 1 if any(r.get("error") or r.get("action") == "refused" for r in results) else 0
 
 
+def _tenant_limit() -> int | None:
+    """``AM_RAGFLOW_TENANT_LIMIT``: tenants (one Elasticsearch index each) the deployment plans for."""
+    raw = (os.environ.get(TENANT_LIMIT_ENV) or read_secrets_env(TENANT_LIMIT_ENV) or "").strip()
+    if not raw:
+        return None
+    if not raw.isdigit() or int(raw) < 1:
+        raise LookupError(f"{TENANT_LIMIT_ENV} must be a positive integer")
+    return int(raw)
+
+
 def _run(args: argparse.Namespace, store: MemoryRepo) -> int:
     if args.cmd == "status":
         counts = status_counts(store)
-        print(json.dumps(counts) if args.json else "\n".join(f"{k}: {v}" for k, v in counts.items()))
+        limit = _tenant_limit()
+        # Every tenant not yet retired holds its own ragflow_<user id> index in Elasticsearch.
+        counts["tenants"] = sum(n for s, n in counts.items() if s in STATUSES and s != "retired")
+        counts["tenant_limit"] = limit
+        if args.json:
+            print(json.dumps(counts))
+        else:
+            shown = {**counts, "tenants": f"{counts['tenants']}/{limit}" if limit else counts["tenants"]}
+            print("\n".join(f"{k}: {v}" for k, v in shown.items() if k != "tenant_limit"))
         return 0
     tenants = RagflowTenants.from_env(store)
     if tenants is None:

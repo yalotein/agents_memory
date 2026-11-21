@@ -290,17 +290,26 @@ def test_purge_archived_team_calls_on_purge(tenants, conn):
     assert tenants.status_of("team_pp").status == "retiring"
 
 
-def test_cli_status_json(capsys, tenants, conn, repo):
+def test_cli_status_json(capsys, tenants, conn, repo, monkeypatch):
     def status() -> dict:
         assert ragflow_tenants_cli.main(["status", "--json"], store=repo) == 0
         return json.loads(capsys.readouterr().out)
 
+    monkeypatch.delenv("AM_RAGFLOW_TENANT_LIMIT", raising=False)
+    monkeypatch.setattr(ragflow_tenants_cli, "read_secrets_env", lambda name: None)
     before = status()
     _seed(tenants, conn, "u_cli", "active", token=True)
     after = status()
     assert set(after) == {"pending", "ready", "migrating", "active", "retiring", "retired", "failed",
-                          "legacy", "items_failed", "stuck_migrating"}
+                          "legacy", "items_failed", "stuck_migrating", "tenants", "tenant_limit"}
     assert after["active"] == before["active"] + 1 and after["failed"] == before["failed"]
+    assert after["tenants"] == before["tenants"] + 1 and after["tenant_limit"] is None
+    assert after["tenants"] == sum(after[s] for s in ("pending", "ready", "migrating", "active", "retiring", "failed"))
+    monkeypatch.setenv("AM_RAGFLOW_TENANT_LIMIT", "500")
+    assert ragflow_tenants_cli.main(["status"], store=repo) == 0
+    assert f"tenants: {after['tenants']}/500" in capsys.readouterr().out.splitlines()
+    monkeypatch.setenv("AM_RAGFLOW_TENANT_LIMIT", "lots")
+    assert ragflow_tenants_cli.main(["status"], store=repo) == 2
     assert ragflow_tenants_cli.main(["rotate-token"], store=repo) == 2  # usage: --scope or --all
 
 

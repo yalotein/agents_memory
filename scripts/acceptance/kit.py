@@ -143,6 +143,13 @@ class Registry:
         self._data.setdefault("processes", []).append({"name": name, "pid": pid, "started": started})
         self._save()
 
+    def add_ragflow_user(self, user_id: str) -> None:
+        """A retired tenant's RAGFlow user, so residue can look for its ``ragflow_<user id>`` index."""
+        self._add("ragflow_users", user_id)
+
+    def ragflow_users(self) -> list[str]:
+        return list(self._data.get("ragflow_users", []))
+
     def processes(self) -> list[dict]:
         return list(self._data.get("processes", []))
 
@@ -262,7 +269,7 @@ def redaction_hits(path: Path, secret_values: Iterable[str]) -> list[dict]:
     return hits
 
 
-def write_evidence(ctx: Ctx, *, residue: dict[str, int], scenarios: dict[str, dict]) -> Path:
+def write_evidence(ctx: Ctx, *, residue: dict[str, int], scenarios: dict[str, dict], kept: bool = False) -> Path:
     """Write ``<run_dir>/evidence.json`` (0600) and point ``<evidence_dir>/latest`` at the run."""
     path = ctx.run_dir / "evidence.json"
     budget = ctx.budget
@@ -271,6 +278,7 @@ def write_evidence(ctx: Ctx, *, residue: dict[str, int], scenarios: dict[str, di
         "budget": {"used": budget.used, "max_model_calls": budget.max_model_calls,
                    "max_tokens": budget.max_tokens, "exhausted": budget.exhausted},
         "residue": residue,
+        "kept": kept,
         "scenarios": scenarios,
         "checks": ctx.checks,
     }, indent=2, sort_keys=True))

@@ -142,19 +142,23 @@ equivalent of the steps is in
 
 `scripts/acceptance/run.sh` is the live acceptance suite. Since 0.2.2 it decides whether a
 release is good (the *release oracle*). Every tag needs `gate_local.sh` above plus two
-passes in a row of:
+passes in a row, within at most three release runs of the tagged commit, of:
 
 ```bash
 bash scripts/acceptance/run.sh --fleet up --require all
 ```
 
-Each pass must end in `ACCEPTANCE PASS ... scenarios=8/8 not_configured=0 ... residue=0`.
+Each pass must end in
+`ACCEPTANCE PASS ... scenarios=10/10 selected=all not_configured=0 ... residue=0`, and the
+second in `release=tag`. A failed run may be repeated only when every failed scenario
+names a provider fault the product logged; any other failure blocks the tag for that commit
+([the release rule](../usage/acceptance.md#the-release-rule)).
 
 The suite starts its own platform and gateway on free loopback ports, against the QA
-Postgres and RAGFlow. It drives four test personas over every surface in eight scenarios
+Postgres and RAGFlow. It drives four test personas over every surface in ten scenarios
 (`personas`, `repros`, `documents`, `investigations`, `assistant`, `a2a`, `retention`,
-`login`), caps model calls and tokens, and writes private, redacted evidence under
-`.acceptance/<run id>/`. Flags, exit codes, cost limits and the `secrets.env` names each
+`login`, `tenancy`, `datasets`), caps model calls and tokens, and writes private, redacted
+evidence under `.acceptance/<run id>/`. Flags, exit codes, cost limits and the `secrets.env` names each
 scenario needs are in [usage/acceptance.md](../usage/acceptance.md). Tests of the suite
 itself, which need no live services, are in `tests/acceptance/`.
 
