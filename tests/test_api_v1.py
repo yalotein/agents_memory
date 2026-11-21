@@ -259,6 +259,17 @@ def test_wrong_reauth_passwords_are_throttled_and_end_the_session(client, sessio
 
 
 @requires_db
+def test_sign_in_misses_alone_do_not_end_a_session(client, session_client, account):
+    # Anyone who knows the email can fill the throttle; that refuses re-auth but keeps the session.
+    wrong = {"email": account.email, "password": "not-the-password"}
+    for _ in range(10):
+        assert client.post("/am/v1/auth/session", json=wrong).status_code == 401
+    r = session_client.post("/am/v1/keys", json={"password": PW})
+    assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
+    assert session_client.get("/am/v1/me").status_code == 200
+
+
+@requires_db
 def test_reauth_and_sign_in_share_one_failure_count(client, session_client, account):  # NEW-012
     for _ in range(5):
         assert session_client.post("/am/v1/keys", json={"password": "not-the-password"}).status_code == 401

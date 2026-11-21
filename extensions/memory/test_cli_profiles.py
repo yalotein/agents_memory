@@ -100,7 +100,7 @@ def test_expired_session_is_no_credential(tmp_config):
     assert resolve_credential(_args(None), {}, load_profile("default")) is None
 
 
-def test_profile_and_workspace_fallbacks(tmp_config):
+def test_profile_and_workspace_fallbacks(tmp_config, capsys):
     p, ws = resolve_profile_and_workspace(_args(None), {"AM_PROFILE": "local", "AM_WORKSPACE": "team_x"})
     assert (p.name, p.mode, ws) == ("local", "local", "team_x")
     p, ws = resolve_profile_and_workspace(_args(None), {})
@@ -110,6 +110,9 @@ def test_profile_and_workspace_fallbacks(tmp_config):
     assert resolve_profile_and_workspace(_args(None), {"AM_WORKSPACE": "team_env"})[1] == "team_env"
     both = {"AGENTS_MEMORY_WORKSPACE_ID": "team_doc", "AM_WORKSPACE": "team_env"}  # MIFC-10: the Skill's name wins
     assert resolve_profile_and_workspace(_args(None), both)[1] == "team_doc"
+    assert "AM_WORKSPACE (team_env) differ; using team_doc" in capsys.readouterr().err  # no silent switch
+    resolve_profile_and_workspace(_args(None), {**both, "AM_WORKSPACE": "team_doc"})
+    assert capsys.readouterr().err == ""
 
 
 def test_save_profile_keeps_other_profiles_and_no_secrets(tmp_config):

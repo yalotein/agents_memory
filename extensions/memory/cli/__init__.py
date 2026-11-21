@@ -44,8 +44,9 @@ def _ctx(args: argparse.Namespace) -> Ctx:
     if args.as_user and profile.mode == "api":
         raise UsageError("--as needs the local profile (--profile local)")
     cred = auth.resolve_credential(args, env, profile) if profile.mode == "api" else None
-    return Ctx(json=args.json, lang=pick_cli_lang(args.lang, env), yes=args.yes, verbose=args.verbose, mode=profile.mode,
-               workspace=auth.chosen_workspace(args, env, profile), as_user=args.as_user or profile.identity,
+    lang = pick_cli_lang(args.lang, env)
+    return Ctx(json=args.json, lang=lang, yes=args.yes, verbose=args.verbose, mode=profile.mode,
+               workspace=auth.chosen_workspace(args, env, profile, lang), as_user=args.as_user or profile.identity,
                api_key=cred.secret if cred else None, url=profile.url, profile=profile.name)
 
 

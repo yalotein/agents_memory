@@ -110,7 +110,7 @@ EXISTS = FakeResponse({"code": 102, "message": "Provider Tongyi-Qianwen already 
     (FakeResponse({}, 502), "ragflow_unavailable", 2),
     (TIMEOUT, "provider_unavailable", 2),
 ])
-def test_provider_failure_retries_only_transient(response, reason, posts):
+def test_provider_failure_retries_only_transient(response, reason, posts, caplog):
     fake = (FakeHttpClient().script("PUT", "/providers", [FakeResponse(OK), EXISTS])
             .script("GET", "/providers/Tongyi-Qianwen/instances", [FakeResponse({"code": 0, "data": []})])
             .script("POST", "/providers/Tongyi-Qianwen/instances", [response, response]))
@@ -119,6 +119,16 @@ def test_provider_failure_retries_only_transient(response, reason, posts):
     assert e.value.code == "MODEL_UNAVAILABLE" and e.value.detail.details == {"reason": reason}
     assert "sk-embed" not in str(e.value)
     assert sum(m == "POST" for m, _, _ in fake.calls) == posts  # a key rejection is never retried
+    assert ("model profile failed after retry" in caplog.text) == (posts == 2)
+
+
+def test_a_fault_the_retry_absorbs_is_not_logged_as_final(caplog):
+    fake = (FakeHttpClient().script("PUT", "/providers", [FakeResponse(OK), EXISTS])
+            .script("GET", "/providers/Tongyi-Qianwen/instances", [FakeResponse({"code": 0, "data": []})])
+            .script("POST", "/providers/Tongyi-Qianwen/instances", [TIMEOUT, FakeResponse(OK)])
+            .script("PATCH", "/models/default", [FakeResponse(OK)]))
+    apply_model_profile(fake, ModelProfile(embedding=EMBED, chat=None))
+    assert "model profile not applied" in caplog.text and "failed after retry" not in caplog.text
 
 
 def test_provider_timeout_once_then_applied():

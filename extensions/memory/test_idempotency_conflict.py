@@ -63,7 +63,9 @@ def test_remember_same_key_different_content_conflicts(repo, personal_scope):
 def test_forgotten_content_replays_existing_id(repo, personal_scope):
     m = repo.record_memory(personal_scope, "gamma", idempotency_key="k5")
     repo.forget_by_id(personal_scope, m["memory_id"])
-    assert repo.record_memory(personal_scope, "other", idempotency_key="k5")["memory_id"] == m["memory_id"]
+    replay = repo.record_memory(personal_scope, "other", kind="fact", idempotency_key="k5")
+    # The stored row's state, so the caller sees "other" was not saved (no oracle on the forgotten text).
+    assert (replay["memory_id"], replay["status"], replay["kind"]) == (m["memory_id"], "forgotten", "note")
 
 
 def test_fingerprint_normalizes():

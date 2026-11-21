@@ -209,8 +209,9 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
             stack.stop(proc)
         if fleet_started:
             stack.fleet("down", env)
-        kept = any(r.get("status") not in ("pass", "not_configured") for r in results.values())
-        residue = {} if kept else _cleanup(ctx, env)  # a failed run keeps its tenants and indexes to inspect
+        # A failed release run keeps its tenants and indexes to inspect; any other run cleans up.
+        kept = bool(sha) and any(r.get("status") not in ("pass", "not_configured") for r in results.values())
+        residue = {} if kept else _cleanup(ctx, env)
         path = kit.write_evidence(ctx, residue=residue, scenarios=results, kept=kept)
         hits = kit.redaction_hits(ctx.run_dir, ctx.secrets)
     code = exit_code(results, require_all=args.require == "all", residue=residue, redaction=hits,
@@ -218,8 +219,9 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
     if hits:
         print("redaction hits: " + ", ".join(sorted({h["kind"] for h in hits})), file=sys.stderr)
     if kept:
+        where = "" if args.evidence_dir == _parser().get_default("evidence_dir") else f" --evidence-dir {args.evidence_dir}"
         print(f"kept the run's data; clean up with: .venv/bin/python -m scripts.acceptance.cleanup"
-              f" --resume {ctx.run_id}", file=sys.stderr)
+              f" --resume {ctx.run_id}{where}", file=sys.stderr)
     rule = "release=none"
     if sha:
         release.record(ctx.run_dir, sha, release.outcome(

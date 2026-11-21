@@ -1,9 +1,13 @@
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
 from extensions.memory._repo_test_support import requires_db
 from scripts.acceptance import cleanup, kit
+
+_REAL_DROP_ES_INDEX = cleanup._drop_es_index
 
 
 def test_sweep_order_is_fk_safe():
@@ -180,14 +184,43 @@ def test_retire_tenants_deletes_rows_and_skips_es_without_url(owner_engine, regi
     assert cleanup.residue(owner_engine, registry)["ragflow_tenants"] == 0 and recording_tenants.es_calls == []
 
 
+@pytest.fixture
+def es_stub():
+    """A tiny Elasticsearch: HEAD answers 200 for a held index, DELETE drops it."""
+    held = {f"/ragflow_{'u' * 32}"}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            self.send_response(200 if self.path in held else 404)
+            self.end_headers()
+
+        def do_DELETE(self):
+            held.discard(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", held
+    server.shutdown()
+
+
 @requires_db
-def test_retire_tenants_drops_es_index_with_url(owner_engine, registry, recording_tenants):
+def test_retire_tenants_drops_es_index_with_url(owner_engine, registry, recording_tenants, es_stub, monkeypatch):
+    url, held = es_stub
+    monkeypatch.setattr(cleanup, "_drop_es_index",
+                        lambda u, user_id: (recording_tenants.es_calls.append(user_id), _REAL_DROP_ES_INDEX(u, user_id)))
     registry.add_team(TEAM)
     _insert_tenant(owner_engine, TEAM, "active")
-    assert cleanup.retire_tenants(owner_engine, registry, {"AM_ACCEPT_ES_URL": "http://127.0.0.1:1"}) == 1
-    assert recording_tenants.es_calls == ["u" * 32]
+    assert cleanup.retire_tenants(owner_engine, registry, {"AM_ACCEPT_ES_URL": url}) == 1
+    assert recording_tenants.es_calls == ["u" * 32] and not held
     assert registry.ragflow_users() == ["u" * 32]  # residue looks for this index (cleanup.indexes_left)
-    assert cleanup.residue(owner_engine, registry)["ragflow_indexes_left"] == 0
+    assert cleanup.residue(owner_engine, registry, es_url=url)["ragflow_indexes_left"] == 0
+    held.add(f"/ragflow_{'u' * 32}")  # an index the retire left behind is residue
+    assert cleanup.residue(owner_engine, registry, es_url=url)["ragflow_indexes_left"] == 1
 
 
 @requires_db

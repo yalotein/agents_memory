@@ -18,10 +18,11 @@ from pathlib import Path
 from scripts.acceptance import kit
 
 MAX_RUNS = 3
-# The lines extensions/memory/ragflow_models.py::_fail logs for a transient provider fault.
+# The lines extensions/memory/ragflow_models.py::_apply_once_more logs when a transient provider
+# fault outlasts its retry; a fault the retry absorbed logs only "not applied" and does not count.
 PROVIDER_FAULTS = {
-    "provider_unavailable": "model profile not applied: provider_unavailable",
-    "ragflow_unavailable": "model profile not applied: ragflow_unavailable",
+    "provider_unavailable": "model profile failed after retry: provider_unavailable",
+    "ragflow_unavailable": "model profile failed after retry: ragflow_unavailable",
 }
 
 

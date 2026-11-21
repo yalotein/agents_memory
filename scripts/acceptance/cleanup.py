@@ -218,10 +218,12 @@ def _listed(index: Any, dataset_id: str) -> bool:
 
 
 def indexes_left(es_url: str, user_ids: list[str]) -> int:
-    """How many ``ragflow_<user id>`` indexes Elasticsearch still holds (0 without ``es_url``)."""
+    """How many ``ragflow_<user id>`` indexes Elasticsearch still holds (0 without ``es_url``).
+
+    Only a 404 counts as gone: a 401 from a secured cluster or a 5xx proves nothing."""
     if not es_url:
         return 0
-    return sum(httpx.head(f"{es_url.rstrip('/')}/ragflow_{u}", timeout=30).status_code == 200 for u in user_ids)
+    return sum(httpx.head(f"{es_url.rstrip('/')}/ragflow_{u}", timeout=30).status_code != 404 for u in user_ids)
 
 
 def residue(engine: sa.Engine, registry: Registry, index: Any = None, es_url: str = "") -> dict[str, int]:

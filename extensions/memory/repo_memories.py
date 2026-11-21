@@ -142,7 +142,7 @@ class _Memories:
                 memory_row = conn.execute(
                     text(
                         f"""
-                        SELECT id, created_at FROM {SCHEMA}.memories
+                        SELECT id, created_at, kind, status FROM {SCHEMA}.memories
                         WHERE event_id = :event_id
                           AND tenant = :tenant
                           AND user_id = :user_id
@@ -152,6 +152,8 @@ class _Memories:
                     ),
                     {**scope.as_params(), "event_id": event_id},
                 ).first()
+                # Report the stored row: a replay onto a forgotten memory says so (status 'forgotten').
+                kind, status = memory_row[2], memory_row[3]
             if created:
                 self._enqueue_index(conn, scope, event_id)
 

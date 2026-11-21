@@ -10,7 +10,7 @@ import pytest
 from scripts.acceptance import cleanup, main, release
 
 SHA = "a" * 40
-FAULT_LINE = "WARNING extensions.memory.ragflow_models model profile not applied: provider_unavailable\n"
+FAULT_LINE = "WARNING extensions.memory.ragflow_models model profile failed after retry: provider_unavailable\n"
 
 
 @pytest.mark.parametrize("history, expected", [
@@ -43,9 +43,10 @@ def test_faults_since_reads_only_new_log_lines(tmp_path):
     (tmp_path / "platform-1.log").write_text(FAULT_LINE)
     sizes = release.log_sizes(tmp_path)
     assert release.faults_since(tmp_path, sizes) == []
-    (tmp_path / "gateway-2.log").write_text("model profile not applied: ragflow_unavailable\n")  # started later
+    (tmp_path / "gateway-2.log").write_text("model profile failed after retry: ragflow_unavailable\n")  # started later
     with (tmp_path / "platform-1.log").open("a") as log:
         log.write("model profile not applied: provider_rejected\n")  # a key rejection is not a fault
+        log.write("model profile not applied: provider_unavailable\n")  # a fault the retry absorbed is not either
     assert release.faults_since(tmp_path, sizes) == ["ragflow_unavailable"]
 
 
@@ -118,6 +119,17 @@ def test_release_runs_stop_at_three_and_failed_runs_keep_their_data(tmp_path, ca
     assert code == 1 and line == f"ACCEPTANCE REFUSED commit={SHA[:12]} release=tag attempt=3/3"
 
 
+def test_only_a_failed_release_run_keeps_its_data(tmp_path, capsys, fake_run):
+    plan, calls = fake_run
+    plan["documents"] = "fail"
+    argv = ["--only", "documents", "--evidence-dir", str(tmp_path)]
+    assert main._run(main._parser().parse_args(argv), _env()) == 1
+    assert calls["cleanup"] == 1 and "residue=0" in capsys.readouterr().out  # a dev run cleans up
+    argv = ["--fleet", "existing", "--require", "all", "--evidence-dir", str(tmp_path)]
+    assert main._run(main._parser().parse_args(argv), _env()) == 1
+    assert calls["cleanup"] == 1 and f"--evidence-dir {tmp_path}" in capsys.readouterr().err
+
+
 def test_a_failure_without_a_provider_fault_blocks_the_commit(tmp_path, capsys, fake_run):
     plan, _ = fake_run
     plan["documents"] = "fail"
@@ -155,7 +167,7 @@ def test_require_all_stops_before_any_spend_when_a_name_is_missing(tmp_path, cap
 def test_indexes_left_counts_the_indexes_elasticsearch_still_holds():
     class Handler(BaseHTTPRequestHandler):
         def do_HEAD(self):
-            self.send_response(200 if self.path == "/ragflow_kept" else 404)
+            self.send_response({"/ragflow_kept": 200, "/ragflow_locked": 401}.get(self.path, 404))
             self.end_headers()
 
         def log_message(self, *args):
@@ -166,6 +178,7 @@ def test_indexes_left_counts_the_indexes_elasticsearch_still_holds():
     try:
         url = f"http://127.0.0.1:{server.server_port}/"
         assert cleanup.indexes_left(url, ["kept", "gone"]) == 1
+        assert cleanup.indexes_left(url, ["locked", "gone"]) == 1  # a secured cluster's 401 is not "gone"
         assert cleanup.indexes_left("", ["kept"]) == 0
     finally:
         server.shutdown()

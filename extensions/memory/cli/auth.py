@@ -181,11 +181,22 @@ def active_profile(args: argparse.Namespace, env: Mapping[str, str]) -> Profile:
     return load_profile(getattr(args, "profile", None) or env.get("AM_PROFILE") or "default")
 
 
-def chosen_workspace(args: argparse.Namespace, env: Mapping[str, str], profile: Profile) -> str | None:
-    """``--workspace``, ``$AGENTS_MEMORY_WORKSPACE_ID`` (``$AM_WORKSPACE`` also read), then the profile's;
-    ``None`` = personal. The Skill driver reads the same two names (MIFC-10)."""
-    return (getattr(args, "workspace", None) or env.get("AGENTS_MEMORY_WORKSPACE_ID") or env.get("AM_WORKSPACE")
-            or profile.workspace)
+_WORKSPACE_ENVS_DIFFER = {
+    "en": "warning: AGENTS_MEMORY_WORKSPACE_ID ({used}) and AM_WORKSPACE ({other}) differ; using {used}.",
+    "zh": "警告：AGENTS_MEMORY_WORKSPACE_ID（{used}）与 AM_WORKSPACE（{other}）不同；使用 {used}。",
+}
+
+
+def chosen_workspace(
+    args: argparse.Namespace, env: Mapping[str, str], profile: Profile, lang: str = "en"
+) -> str | None:
+    """``--workspace``, ``$AGENTS_MEMORY_WORKSPACE_ID``, ``$AM_WORKSPACE``, then the profile's;
+    ``None`` = personal. The Skill driver reads the same two names (MIFC-10); two different
+    values warn, since the older ``$AM_WORKSPACE`` used to win."""
+    flag, primary, legacy = getattr(args, "workspace", None), env.get("AGENTS_MEMORY_WORKSPACE_ID"), env.get("AM_WORKSPACE")
+    if not flag and primary and legacy and primary != legacy:
+        print(_WORKSPACE_ENVS_DIFFER["zh" if lang == "zh" else "en"].format(used=primary, other=legacy), file=sys.stderr)
+    return flag or primary or legacy or profile.workspace
 
 
 def resolve_profile_and_workspace(args: argparse.Namespace, env: Mapping[str, str]) -> tuple[Profile, str]:

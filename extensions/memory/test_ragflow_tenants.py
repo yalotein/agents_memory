@@ -308,8 +308,10 @@ def test_cli_status_json(capsys, tenants, conn, repo, monkeypatch):
     monkeypatch.setenv("AM_RAGFLOW_TENANT_LIMIT", "500")
     assert ragflow_tenants_cli.main(["status"], store=repo) == 0
     assert f"tenants: {after['tenants']}/500" in capsys.readouterr().out.splitlines()
-    monkeypatch.setenv("AM_RAGFLOW_TENANT_LIMIT", "lots")
-    assert ragflow_tenants_cli.main(["status"], store=repo) == 2
+    monkeypatch.setenv("AM_RAGFLOW_TENANT_LIMIT", "1,000")  # display-only: a typo warns, status still answers
+    assert ragflow_tenants_cli.main(["status", "--json"], store=repo) == 0
+    shown = capsys.readouterr()
+    assert json.loads(shown.out)["tenant_limit"] is None and "AM_RAGFLOW_TENANT_LIMIT" in shown.err
     assert ragflow_tenants_cli.main(["rotate-token"], store=repo) == 2  # usage: --scope or --all
 
 

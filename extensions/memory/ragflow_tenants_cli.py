@@ -112,12 +112,15 @@ def _migration(args: argparse.Namespace, store: MemoryRepo, tenants: RagflowTena
 
 
 def _tenant_limit() -> int | None:
-    """``AM_RAGFLOW_TENANT_LIMIT``: tenants (one Elasticsearch index each) the deployment plans for."""
+    """``AM_RAGFLOW_TENANT_LIMIT``: tenants (one Elasticsearch index each) the deployment plans for.
+
+    Display-only, so a bad value warns and shows no limit instead of failing ``status``."""
     raw = (os.environ.get(TENANT_LIMIT_ENV) or read_secrets_env(TENANT_LIMIT_ENV) or "").strip()
     if not raw:
         return None
     if not raw.isdigit() or int(raw) < 1:
-        raise LookupError(f"{TENANT_LIMIT_ENV} must be a positive integer")
+        print(f"warning: {TENANT_LIMIT_ENV} must be a positive integer; ignored", file=sys.stderr)
+        return None
     return int(raw)
 
 
@@ -125,7 +128,8 @@ def _run(args: argparse.Namespace, store: MemoryRepo) -> int:
     if args.cmd == "status":
         counts = status_counts(store)
         limit = _tenant_limit()
-        # Every tenant not yet retired holds its own ragflow_<user id> index in Elasticsearch.
+        # Tenants not yet retired; a pending or failed row may have no index yet, and a retired
+        # row's ragflow_<user id> index stays in Elasticsearch until it is dropped.
         counts["tenants"] = sum(n for s, n in counts.items() if s in STATUSES and s != "retired")
         counts["tenant_limit"] = limit
         if args.json:

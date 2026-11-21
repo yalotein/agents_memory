@@ -75,18 +75,19 @@ def _reauthenticate(
     if not password:
         raise invalid_field("password", "required")
     email = accounts.lookup(conn, [principal.user_id]).get(principal.user_id, {}).get("email") or principal.user_id
+    # Refused before any password is tried: the session stays, since anyone who knows the
+    # email can fill the same counters with sign-in misses.
+    failures.check(email, request)
     try:
-        failures.check(email, request)
+        accounts.check_password(conn, principal.user_id, password)
+    except accounts.InvalidCredentials:
+        failures.record(email, request)
         try:
-            accounts.check_password(conn, principal.user_id, password)
-        except accounts.InvalidCredentials:
-            failures.record(email, request)
-            failures.check(email, request)  # this miss tripped the throttle: RATE_LIMITED below
-            raise
-    except MemoryError as exc:
-        if exc.code is MemoryErrorCode.RATE_LIMITED:  # NEW-023: a guessing session ends here
+            failures.check(email, request)
+        except MemoryError:  # NEW-023: this session's own miss tripped the throttle, so it ends here
             accounts.revoke_session(conn, request.headers.get("authorization", "").partition(" ")[2].strip())
             conn.commit()
+            raise
         raise
 
 

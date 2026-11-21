@@ -82,7 +82,7 @@ ACCEPTANCE PASS|FAIL run=<id> scenarios=<passed>/<selected> selected=all|partial
 ```
 
 `selected=partial` means `--only` left scenarios out, so the run cannot be a release run.
-`residue=kept` means a scenario failed and the run kept its data (see
+`residue=kept` means a scenario of a release run failed and the run kept its data (see
 [Resuming a killed run](#resuming-a-killed-run)). The `release` field is explained in
 [the release rule](#the-release-rule).
 
@@ -99,9 +99,10 @@ A *release run* is `--require all` with every scenario selected, on a clean work
 
 - Each commit gets at most three release runs. The tag needs two passes in a row.
 - A failed release run may be followed by another only when every failed scenario names a
-  provider fault: a `model profile not applied: provider_unavailable` or
+  provider fault: a `model profile failed after retry: provider_unavailable` or
   `... ragflow_unavailable` line that the suite's platform or gateway logged while that
-  scenario ran. The codes are stored as `faults` on the scenario in `evidence.json`.
+  scenario ran. A fault the one retry absorbed (logged only as `model profile not applied`)
+  does not count. The codes are stored as `faults` on the scenario in `evidence.json`.
 - Any other failure blocks the tag for that commit: a failed scenario with no recorded fault,
   residue, a redaction hit, an exhausted budget, or a release run that never finished (for
   example one that was killed). Fix the cause in a new commit.
@@ -230,9 +231,10 @@ It prints `redaction ok`, or the kinds of secret it found and exits 1.
 
 ## Resuming a killed run
 
-A run in which a scenario failed skips cleanup on purpose: its personas, tenants, datasets
-and Elasticsearch indexes stay so you can inspect them (for example query the chunk a
-`0 citations` check missed). It prints the command below on stderr; run it when you are done.
+A release run in which a scenario failed skips cleanup on purpose: its personas, tenants,
+datasets and Elasticsearch indexes stay so you can inspect them (for example query the chunk a
+`0 citations` check missed). It prints the command below on stderr (with `--evidence-dir`
+when the run used another one); run it when you are done. Any other run cleans up as usual.
 
 The registry is written before every create, so you can also clean up after a run that was
 killed:

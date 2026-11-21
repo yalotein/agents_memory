@@ -178,7 +178,8 @@ their personal memory and team memberships stay theirs. Only `sk_am_` access key
   password each time.
   A wrong password is 401 `INVALID_CREDENTIALS`; it does not end the session. Ten wrong
   passwords for one account in 15 minutes make these calls answer 429 until the window passes,
-  and the tenth also revokes the session that sent it.
+  and the wrong password that reaches the limit also revokes the session that sent it. A call
+  refused because the limit was already reached (by sign-in misses, say) keeps its session.
 - A key may carry an expiry: `expires_days` (1-3650) on create, `--expires-days N` on the
   CLI. After it the key stops working, and `GET /am/v1/keys?include_revoked=true` lists it as
   `expired`. Rotation keeps the expiry.

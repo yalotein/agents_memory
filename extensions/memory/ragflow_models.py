@@ -113,7 +113,12 @@ def _apply_once_more(client: httpx.Client, entry: dict[str, str], model_type: st
     except MemoryError as exc:
         if exc.detail.details.get("reason") not in _RETRYABLE:
             raise
-        _apply(client, entry, model_type)  # safe to repeat: an existing instance is updated in place
+        try:
+            _apply(client, entry, model_type)  # safe to repeat: an existing instance is updated in place
+        except MemoryError as again:
+            # The acceptance release rule (scripts/acceptance/release.py) reads only this line.
+            log.warning("model profile failed after retry: %s", again.detail.details.get("reason"))
+            raise
 
 
 def apply_model_profile(client: httpx.Client, profile: ModelProfile | None) -> str:
