@@ -18,7 +18,8 @@ const ROUTES = [
 ];
 const byId = (id) => document.getElementById(id);
 const REFRESH_MS = 20000;
-const REFRESHED = /^#\/(workspaces|teams\/[^/]+|w\/[^/]+\/memory\b.*)$/;
+// An opened investigation is not reloaded: each load reruns recall (a model call when one is configured).
+const REFRESHED = /^#\/(workspaces|teams\/[^/]+|w\/[^/]+\/memory(?:\/(?:notes|investigations))?(?:\?.*)?)$/;
 let renderCount = 0;
 
 const signedIn = () => Boolean(state.gateway ? state.session : state.credential);
@@ -114,7 +115,7 @@ export async function render(options) {
   return undefined;
 }
 
-// Workspaces, Team and Memory reload every 20 s and when the tab shows again, unless the user is mid-edit.
+// Workspaces, Team and the Memory lists reload every 20 s and when the tab shows again, unless the user is mid-edit.
 function refresh() {
   if (document.hidden || !REFRESHED.test(location.hash) || !signedIn()) return;
   if (document.querySelector('dialog[open]') || document.activeElement?.closest('form')) return;

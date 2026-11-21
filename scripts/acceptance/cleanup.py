@@ -10,7 +10,7 @@ this run; anything else raises :class:`kit.ForeignTenant` before a DELETE or a r
 
     $PY -m scripts.acceptance.cleanup --resume <run_id>    # sweep a killed run, then measure
     $PY -m scripts.acceptance.cleanup --residue <run_id>   # measure only
-    $PY -m scripts.acceptance.cleanup --list-kept          # runs whose data is still there
+    $PY -m scripts.acceptance.cleanup --list-kept          # finished or killed runs whose data is still there
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from scripts.acceptance.kit import (
     ForeignTenant,
     Registry,
     assert_loopback_qa,
+    started_at,
 )
 
 S = "agents_memory"
@@ -259,8 +260,6 @@ def stop_processes(registry: Registry, timeout_s: float = 10) -> int:
     A pid whose start time differs was reused by another process and is left alone.
     Returns the number of processes signalled.
     """
-    from scripts.acceptance.stack import started_at
-
     live = [p["pid"] for p in registry.processes() if p.get("started") and started_at(p["pid"]) == p["started"]]
     for pid in live:
         with contextlib.suppress(ProcessLookupError):
@@ -302,14 +301,17 @@ CLEANED = "cleaned"  # written into a run dir once --resume leaves zero residue
 
 def kept_runs(evidence_dir: Path) -> list[str]:
     """Run ids whose data is still there: a failed release run that kept it (``evidence.json``
-    says ``kept``) or a run that never finished (no ``evidence.json``), not yet cleaned by --resume."""
+    says ``kept``), a run whose cleanup left residue, or a run that never finished (no
+    ``evidence.json``) and whose runner is gone; not yet cleaned by --resume."""
     out = []
     for registry in sorted(Path(evidence_dir).glob("*/registry.json")):
         run = registry.parent
         if run.is_symlink() or (run / CLEANED).exists():
             continue
-        evidence = run / "evidence.json"
-        if not evidence.is_file() or json.loads(evidence.read_text()).get("kept"):
+        if Registry(registry, json.loads(registry.read_text())).running():  # in progress, not kept
+            continue
+        evidence = json.loads((run / "evidence.json").read_text()) if (run / "evidence.json").is_file() else None
+        if evidence is None or evidence.get("kept") or any((evidence.get("residue") or {}).values()):
             out.append(run.name)
     return out
 
@@ -319,7 +321,7 @@ def main(argv: list[str] | None = None) -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--resume", metavar="RUN_ID", help="sweep a run's registry, then report residue")
     mode.add_argument("--residue", metavar="RUN_ID", help="report residue only")
-    mode.add_argument("--list-kept", action="store_true", help="list runs whose data was kept or never cleaned")
+    mode.add_argument("--list-kept", action="store_true", help="list runs whose data was kept, left as residue or never cleaned")
     parser.add_argument("--evidence-dir", type=Path, default=ROOT / ".acceptance")
     args = parser.parse_args(argv)
     if args.list_kept:
@@ -337,6 +339,9 @@ def main(argv: list[str] | None = None) -> int:
         registry = Registry.open(run_dir, nonce=run_id.rsplit("-", 1)[-1])
     except ForeignTenant as exc:
         print(json.dumps({"error": f"ForeignTenant: {exc}"}))
+        return 1
+    if args.resume and registry.running():  # never kill or sweep under a live runner
+        print(json.dumps({"error": "the run is still in progress"}))
         return 1
     out: dict[str, Any] = {}
     if args.resume:  # stop the killed run's platform/gateway before sweeping their rows

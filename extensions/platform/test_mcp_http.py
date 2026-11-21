@@ -84,3 +84,17 @@ def test_removed_member_pinned_key_gets_the_live_principal_answer(platform, remo
     me = platform.client.get("/am/v1/me", headers={"Authorization": f"Bearer {key}"})
     r = platform.client.post("/am/v1/mcp/", json=RPC, headers=_bearer(key))
     assert r.status_code == me.status_code == 404 and r.json()["error"]["code"] == me.json()["error"]["code"]
+
+
+@requires_db
+def test_a_tool_call_runs_under_the_request_id_the_caller_gets_back(platform, monkeypatch):
+    """A provider fault a tool logs names the request (scripts/acceptance/release.py attributes
+    faults by it), so the tool must run in the request's context, not the session manager's."""
+    from extensions.memory import server_auth
+    from extensions.memory.errors import REQUEST_ID
+
+    seen, guarded = [], server_auth._guarded
+    monkeypatch.setattr(server_auth, "_guarded", lambda *a, **kw: seen.append(REQUEST_ID.get()) or guarded(*a, **kw))
+    call = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_workspaces", "arguments": {}}}
+    r = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(_key(platform.alice)))
+    assert r.status_code == 200 and seen == [r.headers["x-request-id"]]

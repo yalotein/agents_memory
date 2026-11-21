@@ -74,6 +74,42 @@ def test_route_code_sees_the_request_id_it_answers_with() -> None:
     assert REQUEST_ID.get() == "-"  # reset once the request is done
 
 
+def test_a_well_formed_inbound_request_id_names_the_request() -> None:
+    """The gateway sends its own id, so a fault the platform logs names the id the caller got back;
+    anything else is replaced and never reaches a log line."""
+    from extensions.memory.errors import REQUEST_ID
+
+    app = create_app()
+
+    @app.get("/_test_rid")
+    def _rid():
+        return {"rid": REQUEST_ID.get()}
+
+    client, sent = TestClient(app), "0b6f2b1e-8a43-4a51-9a3c-2f1d5c6e7a80"
+    response = client.get("/_test_rid", headers={"X-Request-ID": sent})
+    assert response.json()["rid"] == response.headers["x-request-id"] == sent
+    for bad in ("x\nmodel profile failed after retry", sent.upper(), "{" + sent + "}"):
+        response = client.get("/_test_rid", headers={"X-Request-ID": bad})
+        assert response.json()["rid"] == response.headers["x-request-id"] != bad
+
+
+def test_an_in_process_tool_call_gets_its_own_request_id() -> None:
+    """stdio MCP and local ``am`` have no HTTP middleware: _guard names the call, then resets."""
+    from extensions.auth.apikey import Identity
+    from extensions.memory.errors import REQUEST_ID
+    from extensions.memory.server_auth import _guard, acting_as
+
+    class Resolver:
+        def resolve_workspace(self, identity, workspace_id):
+            return identity
+
+    seen = []
+    with acting_as(Identity(tenant="u1", user="u1")):
+        _guard(Resolver(), lambda identity: seen.append(REQUEST_ID.get()) or {})
+        _guard(Resolver(), lambda identity: seen.append(REQUEST_ID.get()) or {})
+    assert "-" not in seen and seen[0] != seen[1] and REQUEST_ID.get() == "-"
+
+
 def test_unexpected_error_is_english_and_logs_no_import_warning(caplog) -> None:
     client = TestClient(_build_app(), raise_server_exceptions=False)
     with caplog.at_level(logging.WARNING):

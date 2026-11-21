@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 import os
+import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -32,7 +33,7 @@ from . import teams
 from .db import SCHEMA
 from .envelope import auth_envelope as _auth_envelope
 from .error_catalog import error_body, hint, warning
-from .errors import MemoryError, MemoryErrorCode, ValidationError
+from .errors import REQUEST_ID, MemoryError, MemoryErrorCode, ValidationError
 from .keyring import KEY_ALIAS_ENV, Keyring
 from .repo import MemoryRepo, Scope
 from .scopes import scope_for
@@ -235,7 +236,19 @@ def _degraded_warning(result: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _guard(
+def _guard(resolver: KeyResolverProtocol, work: Callable[[Identity], dict[str, Any]], **kw: Any) -> dict[str, Any]:
+    """:func:`_guarded` under a request id: in process (stdio MCP, local ``am``) no HTTP middleware
+    set one, so the call gets its own and the log lines it writes (provider faults) name it."""
+    if REQUEST_ID.get() != "-":
+        return _guarded(resolver, work, **kw)
+    token = REQUEST_ID.set(str(uuid.uuid4()))
+    try:
+        return _guarded(resolver, work, **kw)
+    finally:
+        REQUEST_ID.reset(token)
+
+
+def _guarded(
     resolver: KeyResolverProtocol,
     work: Callable[[Identity], dict[str, Any]],
     *,

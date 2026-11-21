@@ -10,6 +10,7 @@ import sys
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from typing import Literal
+from uuid import uuid4
 
 import httpx
 from fastapi import Request
@@ -17,7 +18,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
 from extensions.memory.error_catalog import pick_lang
-from extensions.memory.errors import MemoryError, MemoryErrorCode
+from extensions.memory.errors import REQUEST_ID, MemoryError, MemoryErrorCode
 
 from ..rate_limit import _env_str_list, _proxy_nets, client_ip
 from .datasets import dataset_names, rewrite_dataset_names
@@ -88,6 +89,41 @@ class ClientAddress:
             CLIENT_ADDRESS.reset(token)
 
 
+class RequestId:
+    """ASGI middleware: one id per gateway request in ``REQUEST_ID``, returned as ``X-Request-ID``.
+
+    ``forward_request_id`` sends it upstream and the platform keeps a well-formed one, so a fault
+    the platform logs while serving a gateway request names the id the caller got back."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = str(uuid4())
+        token = REQUEST_ID.set(request_id)
+
+        async def stamped(message) -> None:
+            if message["type"] == "http.response.start":  # replaces the id a forwarded response carried
+                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"]
+                message = {**message, "headers": [*headers, (b"x-request-id", request_id.encode())]}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, stamped)
+        finally:
+            REQUEST_ID.reset(token)
+
+
+async def forward_request_id(outgoing: httpx.Request) -> None:
+    """httpx request hook: replace any caller-sent X-Request-ID with this gateway request's id."""
+    outgoing.headers.pop("x-request-id", None)
+    if REQUEST_ID.get() != "-":
+        outgoing.headers["x-request-id"] = REQUEST_ID.get()
+
+
 async def forward_client_address(outgoing: httpx.Request) -> None:
     """httpx request hook: replace any caller-sent X-Forwarded-For with the recorded peer."""
     address = CLIENT_ADDRESS.get()
@@ -136,7 +172,7 @@ def log_decision(
 def log_session(decision: Literal["session_open", "session_close"], request: Request, session, status: int) -> None:
     log_decision(decision=decision, code=None, scope="session", method=request.method, api_path=request.url.path,
                  workspace_id=session["workspace_id"] if session else None,
-                 account_id=session["account_id"] if session else None, status=status, request_id="-")
+                 account_id=session["account_id"] if session else None, status=status, request_id=REQUEST_ID.get())
 
 
 async def logged_dispatch(state, request: Request, api_path: str, dispatch: Callable[[], Awaitable[Response]]) -> Response:
@@ -169,7 +205,7 @@ async def logged_dispatch(state, request: Request, api_path: str, dispatch: Call
         workspace_id=session["workspace_id"] if session else None,
         account_id=session["account_id"] if session else None,
         status=response.status_code,
-        request_id=error.get("request_id") or "-",
+        request_id=REQUEST_ID.get(),
     )
     return response
 

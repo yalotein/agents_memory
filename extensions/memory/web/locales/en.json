@@ -162,6 +162,7 @@
   "memory.overflow": "{n} more open findings not listed",
   "memory.notShown": "{n} items not shown",
   "memory.sourcesTruncated": "Only the first 500 sources are shown.",
+  "memory.newestOnly": "Only the newest findings and ruled-out directions are shown.",
   "memory.unknownSource": "Unnamed source",
   "memory.locator": "at {where}",
   "memory.quoteRedacted": "Quote removed",

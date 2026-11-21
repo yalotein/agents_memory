@@ -221,6 +221,29 @@ console.log(JSON.stringify(out));
     assert calls["recall_investigation"]["with_items"] is True  # NEW-067: agents get no items unless they ask
 
 
+def test_a_source_goes_only_under_its_own_claim_and_capped_lists_say_so():
+    # 安全 (safe) is inside 不安全 (unsafe): the contradicting source must not land under 安全.
+    got = _screen("""
+await setLanguage('en');
+TOOLS.recall_investigation = () => ({ why: '', budget: { dropped: {}, fetch: { findings: { limit: 70, returned: 3 },
+  ruled_out: { limit: 70, returned: 1 } } }, items: { what_matters_now: [], still_open: [], overflow: 0,
+  decided: [{ summary: '安全', kind: 'finding' }] } });
+TOOLS.get_provenance = () => ({ truncated: false, provenance: [{ claim: '不安全', stance: 'contradict', source_ref: 'r.md', quote: 'leaks' }] });
+await show('#/w/team_a/memory/investigations/inv1');
+const after = (title) => {  // the text of the list that follows the block's heading
+  const find = (n) => (n.kids || []).find((k) => k.tag === 'h3' && k.textContent === title) ? n : (n.kids || []).map(find).find(Boolean);
+  const kids = find(view()).kids;
+  return kids[kids.findIndex((k) => k.tag === 'h3' && k.textContent === title) + 1].textContent;
+};
+const first = { decided: after('Decided'), other: after('Other sources'), text: view().textContent };
+TOOLS.list_ruled_out = () => ({ ruled_out: [], next_cursor: 'c2' });
+await show('#/w/team_a/memory/investigations/inv1');
+console.log(JSON.stringify({ ...first, capped: view().textContent }));
+""")
+    assert "leaks" not in got["decided"] and "leaks" in got["other"]
+    assert "Only the newest" not in got["text"] and "Only the newest" in got["capped"]
+
+
 def test_address_holds_workspace_and_the_bare_routes_redirect():
     got = _screen("""
 state.workspaceId = 'u1';
@@ -250,6 +273,19 @@ globalThis.tick(); await settle();
 console.log(JSON.stringify({ refreshed: calls.map(([name]) => name), updated: texts(view(), 'p').filter((p) => p.startsWith('Updated ')) }));
 """, prelude=tick)
     assert "recall_memory" in got["refreshed"] and len(got["updated"]) == 1
+
+
+def test_an_opened_investigation_is_not_reloaded():
+    # Each load reruns recall_investigation, a model call when one is configured.
+    tick = PRELUDE.replace("globalThis.setInterval = () => 0;", "globalThis.setInterval = (fn) => { globalThis.tick = fn; return 0; };")
+    got = _screen("""
+await setLanguage('en');
+await show('#/w/team_a/memory/investigations/inv1');
+calls.length = 0;
+globalThis.tick(); await settle();
+console.log(JSON.stringify(calls.map(([name]) => name)));
+""", prelude=tick)
+    assert got == []
 
 
 def test_annotations_read_dataset_and_document_from_the_address_and_the_app_bar_has_the_switcher():

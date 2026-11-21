@@ -3,6 +3,7 @@
 import hashlib
 import logging
 
+import httpx
 import pytest
 
 
@@ -126,3 +127,43 @@ async def test_unreachable_platform_is_store_unavailable(free_port):
         with pytest.raises(MemoryError) as raised:
             await platform_json(state, "GET", "/am/v1/workspaces", "credential")
     assert raised.value.code is MemoryErrorCode.STORE_UNAVAILABLE
+
+
+def test_a_fault_the_platform_logs_under_a_gateway_request_counts_for_it(gateway, tenant_rows, tmp_path, caplog):
+    """Entering a workspace: the gateway asks the platform for list_documents, whose first use of the
+    tenant times out twice; the gateway answers its own error. Both name one id, the one the caller got."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
+    from extensions.memory.errors import MemoryError
+    from extensions.memory.ragflow_models import ModelProfile, apply_model_profile
+    from extensions.platform.error_handlers import add_error_handlers
+    from scripts.acceptance import release
+
+    timeout = FakeResponse({"code": 101, "message": "Timeout accessing embedding model(m)."})
+    embedding = {"provider": "P", "instance": "i", "base_url": "https://p.example/v1", "api_key": "x", "model": "m"}
+    platform = FastAPI()
+    add_error_handlers(platform)  # the platform's own request-id middleware
+
+    @platform.post("/am/v1/tools/list_documents")
+    def list_documents():
+        fake = (FakeHttpClient().script("PUT", "/providers", [FakeResponse({"code": 0, "data": True})] * 2)
+                .script("POST", "/providers/P/instances", [timeout, timeout]))
+        try:
+            apply_model_profile(fake, ModelProfile(embedding=embedding, chat=None), "team_a")
+        except MemoryError:
+            return {"workspace_id": "team_a", "dataset_id": None, "warnings": [{"code": "DATASET_UNAVAILABLE"}]}
+
+    upstream = TestClient(platform)
+
+    def through_platform(g, request):
+        answer = upstream.post(request.url.path, content=request.content, headers=dict(request.headers))
+        return httpx.Response(answer.status_code, headers=answer.headers, content=answer.content)
+
+    gateway.on("/am/v1/tools/list_documents", through_platform)
+    tenant_rows("team_a", "active", "tok-a")
+    r = gateway.enter("team_a")
+    assert r.json()["error"]["code"] == "RAGFLOW_UNAVAILABLE" and r.json()["error"]["request_id"] == r.headers["X-Request-ID"]
+    (tmp_path / "platform-1.log").write_text(caplog.text)
+    assert release.faults(tmp_path, {r.headers["X-Request-ID"]}, {"team_a"}) == ["provider_unavailable"]

@@ -60,6 +60,33 @@ def test_faults_count_only_the_scenarios_own_requests_and_workspaces(tmp_path):
     assert release.faults(tmp_path, {"rid-1", "rid-2"}, {SCOPE, "team_1"}) == ["ragflow_unavailable"]
 
 
+def test_a_fault_on_a_cli_or_skill_success_counts_for_the_scenario(tmp_path, monkeypatch):
+    """A child's success carries no error body: the CLI prints the platform's id (--verbose), and an
+    in-process child (Skill, local am) logs its own fault on stderr, which the runner keeps."""
+    from scripts.acceptance import surfaces
+
+    ctx = kit.Ctx.new(evidence_dir=tmp_path, budget=kit.Budget(1, 1))
+    scope = f"acc.{ctx.nonce}.owner"
+    children = {
+        "cli": ('{"memories": []}', "request id: rid-cli\n"),
+        "skill": ('{"memories": [], "warnings": [{"code": "WORKSPACE_PREPARING"}]}',
+                  _fault(scope=scope, rid="rid-skill") + _fault(scope=scope, rid="-")),
+    }
+    argv_seen = []
+
+    def run(argv, child):
+        argv_seen.append(argv)
+        out, err = children["cli" if argv[0].endswith("/am") else "skill"]
+        return subprocess.CompletedProcess(argv, 0, out, err)
+
+    monkeypatch.setattr(surfaces, "_run", run)
+    surfaces.cli(ctx, {}, "http://platform.invalid", "k", "memory", "recall")
+    surfaces.skill(ctx, {}, "k", "recall-memory")
+    assert "--verbose" in argv_seen[0] and ctx.request_ids == ["rid-cli", "rid-skill"]
+    (ctx.run_dir / "platform-1.log").write_text(_fault(scope=scope, rid="rid-cli", code="ragflow_unavailable"))
+    assert release.faults(ctx.run_dir, set(ctx.request_ids), {scope}) == ["provider_unavailable", "ragflow_unavailable"]
+
+
 def test_commit_is_none_on_a_dirty_tree(tmp_path):
     def git(*args):
         subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
@@ -221,8 +248,9 @@ def test_require_all_stops_before_any_spend_when_a_name_is_missing(tmp_path, cap
 
 
 def test_list_kept_shows_kept_and_unfinished_runs_until_resumed(tmp_path, capsys):
-    for run, evidence in [("r1-kept", {"kept": True}), ("r2-clean", {"kept": False}), ("r3-killed", None),
-                          ("r4-resumed", {"kept": True})]:
+    for run, evidence in [("r1-kept", {"kept": True}), ("r2-clean", {"kept": False, "residue": {"memories": 0}}),
+                          ("r3-killed", None), ("r4-resumed", {"kept": True}),
+                          ("r5-residue", {"kept": False, "residue": {"ragflow_indexes_left": 1}})]:
         (tmp_path / run).mkdir()
         (tmp_path / run / "registry.json").write_text("{}")
         if evidence is not None:
@@ -230,7 +258,23 @@ def test_list_kept_shows_kept_and_unfinished_runs_until_resumed(tmp_path, capsys
     (tmp_path / "r4-resumed" / cleanup.CLEANED).touch()
     (tmp_path / "latest").symlink_to("r1-kept")
     assert cleanup.main(["--list-kept", "--evidence-dir", str(tmp_path)]) == 0
-    assert json.loads(capsys.readouterr().out) == {"kept": ["r1-kept", "r3-killed"]}
+    assert json.loads(capsys.readouterr().out) == {"kept": ["r1-kept", "r3-killed", "r5-residue"]}
+
+
+def test_a_run_in_progress_is_neither_listed_nor_resumable(tmp_path, capsys, monkeypatch):
+    """Its runner (here this test process) is alive: --resume would kill its platform and sweep its tenants."""
+    ctx = kit.Ctx.new(evidence_dir=tmp_path, budget=kit.Budget(1, 1))
+    assert cleanup.main(["--list-kept", "--evidence-dir", str(tmp_path)]) == 0
+    assert json.loads(capsys.readouterr().out) == {"kept": []}
+    monkeypatch.setattr(cleanup, "stop_processes", lambda registry: pytest.fail("stopped a live run's children"))
+    monkeypatch.setattr("scripts.acceptance.stack.read_secrets", lambda path: {})
+    assert cleanup.main(["--resume", ctx.run_id, "--evidence-dir", str(tmp_path)]) == 1
+    assert json.loads(capsys.readouterr().out) == {"error": "the run is still in progress"}
+    data = json.loads((ctx.run_dir / "registry.json").read_text())
+    data["runner"]["started"] = "Thu Jan  1 00:00:00 1970"  # the pid now belongs to another process
+    (ctx.run_dir / "registry.json").write_text(json.dumps(data))
+    assert cleanup.main(["--list-kept", "--evidence-dir", str(tmp_path)]) == 0
+    assert json.loads(capsys.readouterr().out) == {"kept": [ctx.run_id]}
 
 
 def test_indexes_left_counts_the_indexes_elasticsearch_still_holds():

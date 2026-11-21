@@ -9,12 +9,14 @@ request without a credential is still sent, so the platform answers its own 401.
 from __future__ import annotations
 
 import os
+import sys
 from typing import Any
 from urllib.parse import quote, urlencode
 
 import httpx
 
 from ..error_catalog import error_body
+from .messages import t
 from .printers import CliError, Ctx
 
 ORCHESTRATOR_URL_ENV = "AGENTS_MEMORY_ORCHESTRATOR_URL"
@@ -58,6 +60,9 @@ def call_api(method: str, path: str, ctx: Ctx, json: dict | None = None, *, bear
             fallback = "STORE_UNAVAILABLE" if resp.status_code >= 500 else "VALIDATION_ERROR"
             body = error_body(_STATUS_CODES.get(resp.status_code, fallback), details={"status": resp.status_code})
         raise CliError(body)
+    if ctx.verbose and resp.headers.get("X-Request-ID"):  # an error prints its id with the envelope
+        print(f"{t('label.request_id', 'zh' if ctx.lang == 'zh' else 'en')}{resp.headers['X-Request-ID']}",
+              file=sys.stderr)
     return body or {"ok": True}
 
 

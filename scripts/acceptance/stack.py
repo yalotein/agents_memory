@@ -18,7 +18,7 @@ from typing import Any, Literal
 
 import httpx
 
-from scripts.acceptance.kit import ROOT, Ctx, assert_loopback_qa
+from scripts.acceptance.kit import ROOT, Ctx, assert_loopback_qa, started_at
 
 # NO_PROXY keeps loopback calls direct: without it httpx on macOS uses the system proxy.
 ALWAYS = frozenset({"PATH", "HOME", "LANG", "NO_PROXY", "no_proxy"})
@@ -299,12 +299,6 @@ def boot_gateway(ctx: Ctx, platform_url: str, env: Mapping[str, str]) -> tuple[s
             "--host", "127.0.0.1", "--port", str(port)]
     return _boot(ctx, "gateway", argv, child_env("gateway", {"AM_PLATFORM_URL": platform_url}, base=env),
                  port, "/healthz")
-
-
-def started_at(pid: int) -> str:
-    """The process start time as ``ps`` prints it; empty when the pid is gone."""
-    out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False)
-    return out.stdout.strip()
 
 
 def stop(proc: subprocess.Popen) -> None:

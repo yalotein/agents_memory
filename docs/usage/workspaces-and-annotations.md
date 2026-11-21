@@ -211,8 +211,9 @@ No field asks for an id or for JSON. **Delete…** appears on your own annotatio
 a team owner, on every team-visible annotation. It asks for confirmation, and the message
 afterwards names the annotation that was deleted.
 
-**Memory.** This screen shows what you and your agents have recorded. It reloads every 20
-seconds and says when it last did.
+**Memory.** This screen shows what you and your agents have recorded. Notes and the
+investigations list reload every 20 seconds; an opened investigation loads once (each load
+reruns recall). The screen says when it last loaded.
 
 - The **Notes** tab lists your notes from all threads, newest first, and says how many of
   how many it shows; **Load more** adds 20 rows, up to 200. Filters: the search box (any
@@ -223,9 +224,11 @@ seconds and says when it last did.
 - The **Investigations** tab is read-only and pages by 20. Agents record investigations;
   opening one shows **What matters now**, **Still open**, **Decided** and **Ruled out** (with
   its date). Under each claim are its sources: whether the source supports, contradicts or
-  leaves the claim uncertain, the source title, where in the source, and the quote. Sources
-  that match no listed claim are under **Other sources**; **Summary of reasons** comes last.
-  When the summary had to leave items out, the screen says how many.
+  leaves the claim uncertain, the source title, where in the source, and the quote. A source
+  sits under a claim only when its claim text is the same (case and spacing aside); every
+  other source is under **Other sources**. **Summary of reasons** comes last.
+  When the summary had to leave items out, the screen says how many, and it says when only
+  the newest findings or ruled-out directions could be read.
 
 **Access keys.** A table of your keys shows the name, pinned workspace, creation time and
 expiry, with **Rotate** and **Revoke…** on each row (both ask first). **Create key…** asks for a

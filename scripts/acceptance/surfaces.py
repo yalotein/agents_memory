@@ -10,16 +10,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import subprocess
 import sys
+import tempfile
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
-from scripts.acceptance import kit, stack
+from scripts.acceptance import kit, release, stack
 
 SKILL_DRIVER = kit.ROOT / "extensions" / "claude-code-skills" / "agents-memory" / "memory_client.py"
 CHILD_TIMEOUT_S = 120
+REQUEST_ID_LINE = re.compile(r"^(?:request id: |请求 ID：)(\S+)$", re.MULTILINE)  # am --verbose (cli/messages.py)
 MCP_HEADERS = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
 
 
@@ -34,6 +37,20 @@ def _seen(ctx: kit.Ctx, answer: dict) -> dict:
     err = answer["body"].get("error")
     kit.saw(ctx, err.get("request_id") if isinstance(err, dict) else None)
     return answer
+
+
+def _child_log(ctx: kit.Ctx, kind: str, text: str) -> None:
+    """Keep a child's stderr in ``<kind>.log`` (redaction-scanned; release.faults reads it) and note
+    the request ids in it: platform answers (``am --verbose``) and the child's own in-process calls,
+    whose fault lines can only come from the request this scenario just made."""
+    if not text:
+        return
+    with (ctx.run_dir / f"{kind}.log").open("a") as log:
+        log.write(text)
+    for request_id in REQUEST_ID_LINE.findall(text):
+        kit.saw(ctx, request_id)
+    for m in release.FAULT_LINE.finditer(text):
+        kit.saw(ctx, m[3])
 
 
 def preparing(answer: dict) -> bool:
@@ -101,8 +118,12 @@ async def _stdio_call(env: dict[str, str], tool: str, args: Mapping, errlog: Any
 def mcp_stdio(ctx: kit.Ctx, env: Mapping[str, str], key: str, tool: str, args: Mapping) -> dict:
     """The same tool over a fresh ``python -m extensions.memory mcp serve``; the key is in its env."""
     child = stack.child_env("stdio", {"AGENTS_MEMORY_API_KEY": key, "PYTHONPATH": str(kit.ROOT)}, base=env)
-    with (ctx.run_dir / "stdio.log").open("a") as errlog:  # scanned by the redaction pass
-        return _seen(ctx, _answer(None, 0, asyncio.run(_stdio_call(child, tool, args, errlog))))
+    with tempfile.TemporaryFile("w+") as errlog:  # this call's stderr, kept in stdio.log by _child_log
+        try:
+            return _seen(ctx, _answer(None, 0, asyncio.run(_stdio_call(child, tool, args, errlog))))
+        finally:
+            errlog.seek(0)
+            _child_log(ctx, "stdio", errlog.read())
 
 
 def _run(argv: list[str], child: dict[str, str]) -> subprocess.CompletedProcess:
@@ -120,7 +141,9 @@ def cli(ctx: kit.Ctx, env: Mapping[str, str], platform_url: str | None, key: str
         over["AGENTS_MEMORY_ORCHESTRATOR_URL"] = platform_url
     if key:
         over["AGENTS_MEMORY_API_KEY"] = key
-    proc = _run([str(kit.ROOT / ".venv" / "bin" / "am"), *argv, "--json"], stack.child_env("cli", over, base=env))
+    proc = _run([str(kit.ROOT / ".venv" / "bin" / "am"), *argv, "--json", "--verbose"],
+                stack.child_env("cli", over, base=env))
+    _child_log(ctx, "cli", proc.stderr)
     return _seen(ctx, _answer(None, proc.returncode, _json(proc.stdout) or _json(proc.stderr)))
 
 
@@ -128,6 +151,7 @@ def skill(ctx: kit.Ctx, env: Mapping[str, str], key: str, *argv: str) -> dict:
     """The Skill driver (``memory_client.py``) with ``AGENTS_MEMORY_API_KEY`` in its env."""
     child = stack.child_env("skill", {"AGENTS_MEMORY_API_KEY": key}, base=env)
     proc = _run([sys.executable, str(SKILL_DRIVER), *argv], child)
+    _child_log(ctx, "skill", proc.stderr)  # the driver's in-process server logs here
     return _seen(ctx, _answer(None, proc.returncode, _json(proc.stdout) or _json(proc.stderr)))
 
 

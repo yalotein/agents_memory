@@ -162,6 +162,7 @@
   "memory.overflow": "另有 {n} 条未解决的发现未列出",
   "memory.notShown": "{n} 项未显示",
   "memory.sourcesTruncated": "仅显示前 500 个来源。",
+  "memory.newestOnly": "仅显示最新的结论和已排除方向。",
   "memory.unknownSource": "未命名来源",
   "memory.locator": "位置：{where}",
   "memory.quoteRedacted": "引文已移除",

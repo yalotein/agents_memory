@@ -16,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from extensions.memory.error_catalog import error_body, http_status, pick_lang
-from extensions.memory.errors import MemoryError, MemoryErrorCode
+from extensions.memory.errors import REQUEST_ID, MemoryError, MemoryErrorCode
 
 MAX_BODY_BYTES = 1024 * 1024  # bodies the gateway parses itself
 Scope = Literal["public", "session", "tenant", "dataset", "owned_chat", "owned_search", "deny"]
@@ -115,7 +115,7 @@ def gateway_error(
     so those bodies keep RAGFlow's ``{code, message, data}`` plus the ``error`` object.
     """
     lang = pick_lang(None, request.cookies.get("am_ui_language"))
-    body = error_body(code, lang, details, uuid4().hex)
+    body = error_body(code, lang, details, REQUEST_ID.get() if REQUEST_ID.get() != "-" else str(uuid4()))
     status = http_status(body["error"]["code"])
     if request.url.path.lstrip("/").startswith(("api/", "v1/")):
         body["error"]["details"].update(method=request.method, path=api_path_for(request.url.path))

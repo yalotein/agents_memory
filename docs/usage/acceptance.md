@@ -102,8 +102,13 @@ A *release run* is `--require all` with every scenario selected, on a clean work
   provider fault: a `model profile failed after retry: provider_unavailable` or
   `... ragflow_unavailable` line that the suite's platform or gateway logged for one of the
   run's workspaces (`scope=`) while serving one of that scenario's own requests
-  (`request_id=`, the `X-Request-ID` the scenario got back, or the `request_id` of an error a
-  CLI or Skill child printed). A fault of another tenant, or of background provisioning
+  (`request_id=`). The scenario's request ids are the `X-Request-ID` of every answer it got
+  (the gateway sends its own id to the platform, which keeps a well-formed one, so a fault
+  the platform logs while serving a gateway request names the gateway's id), the
+  `request_id` of an error a child printed, the ids `am --verbose` prints for its successes,
+  and the ids of fault lines a CLI, Skill or stdio MCP child logged itself (an in-process tool
+  call gets its own id; the runner keeps each child's stderr as `cli.log`, `skill.log` or
+  `stdio.log`). A fault of another tenant, or of background provisioning
   (`request_id=-`), does not count, and neither does a fault the one retry absorbed (logged
   only as `model profile not applied`). The codes are stored as `faults` on the scenario in
   `evidence.json`.
@@ -266,8 +271,11 @@ To see which runs still hold data, list them:
 .venv/bin/python -m scripts.acceptance.cleanup --list-kept   # {"kept": [run ids]}
 ```
 
-It lists every run under `--evidence-dir` that kept its data (`kept` in `evidence.json`) or
-never finished (no `evidence.json`), unless `--resume` has cleaned it.
+It lists every run under `--evidence-dir` that kept its data (`kept` in `evidence.json`),
+whose cleanup left residue (a non-zero `residue` count), or never finished (no
+`evidence.json`), unless `--resume` has cleaned it. A run whose runner is still alive (the
+registry records the runner's pid and start time) is in progress: it is not listed, and
+`--resume` refuses it with `{"error": "the run is still in progress"}`.
 
 ## Which `secrets.env` names enable each scenario
 

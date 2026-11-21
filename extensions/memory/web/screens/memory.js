@@ -148,16 +148,13 @@ function evidence(row) {
   ]);
 }
 
-// Each source goes to the claim with the same text, else to one that contains it or that it contains.
+// Each source goes to the claim with the same text (claim_id's normalization), else to Other sources:
+// a substring match would put the source of "unsafe" under "safe".
 function assignSources(claims, rows) {
   const byClaim = new Map(claims.map((c) => [c, []]));
   const other = new Map();
   for (const row of rows) {
-    const c = norm(row.claim);
-    const hit = claims.find((k) => norm(k) === c) || claims.find((k) => {
-      const n = norm(k);
-      return n && c && (n.includes(c) || c.includes(n));
-    });
+    const hit = claims.find((k) => norm(k) === norm(row.claim));
     if (hit !== undefined) byClaim.get(hit).push(row);
     else other.set(row.claim, [...(other.get(row.claim) || []), row]);
   }
@@ -167,7 +164,7 @@ function assignSources(claims, rows) {
 const block = (title, items) => [el('h3', { text: title }), items.length ? el('ul', { className: 'stack' }, items) : emptyState()];
 
 async function investigationDetail(panel, id) {
-  const [recall, { ruled_out: ruledOut }, provenance] = await Promise.all([
+  const [recall, { ruled_out: ruledOut, next_cursor: moreRuledOut }, provenance] = await Promise.all([
     callTool('recall_investigation', { investigation_id: id, budget_chars: EVIDENCE_BUDGET, with_items: true }),
     callTool('list_ruled_out', { investigation_id: id, limit: MAX_LIMIT }),
     callTool('get_provenance', { investigation_id: id }), // no claim: every source of the investigation
@@ -182,12 +179,16 @@ async function investigationDetail(panel, id) {
   ]);
   const badge = (key) => el('span', { text: ` ${t(key)}`, className: 'badge' });
   const dropped = Object.values((recall.budget && recall.budget.dropped) || {}).reduce((a, b) => a + b, 0);
+  // recall reads at most its fetch limit per table; a full fetch may have left older rows out.
+  const fetched = (recall.budget && recall.budget.fetch) || {};
+  const capped = Boolean(moreRuledOut) || ['findings', 'ruled_out'].some((k) => fetched[k] && fetched[k].returned >= fetched[k].limit);
   const otherItems = [...other].map(([text, rows]) => el('li', { className: 'stack' }, [el('p', { text }), el('ul', {}, rows.map(evidence))]));
   panel.append(el('section', { className: 'card stack' }, [
     el('a', { text: t('memory.backToList'), attrs: { href: inWorkspace('memory/investigations') } }),
     el('h2', { text: titles.get(id) || id }),
     dropped ? el('p', { className: 'note', text: t('memory.notShown', { n: dropped }) }) : null,
     provenance.truncated ? el('p', { className: 'note', text: t('memory.sourcesTruncated') }) : null,
+    capped ? el('p', { className: 'note', text: t('memory.newestOnly') }) : null,
     ...block(t('memory.whatMattersNow'), [
       ...now.map((f) => claim(f, (f.tags || []).map((tag) => badge(`memory.tag.${tag}`)))),
       ...(overflow ? [el('li', { text: t('memory.overflow', { n: overflow }), className: 'muted' })] : []),
@@ -215,7 +216,7 @@ export async function render(main, [, tab, id]) {
   main.append(
     el('div', { className: 'screen-head' }, [
       el('h1', { text: t('memory.title') }),
-      // The screen reloads every 20 s (app.js); this says when it last did.
+      // Notes and the list reload every 20 s (app.js), an opened investigation does not; this says when it loaded.
       el('p', { className: 'muted', text: t('memory.updated', { time: new Date().toLocaleTimeString(currentLanguage()) }) }),
     ]),
     el('div', { className: 'actions start', attrs: { role: 'tablist' } }, tabs),

@@ -110,6 +110,17 @@ async def _handle(request: Request, exc: Exception) -> JSONResponse:
     return render_error(request, code, details)
 
 
+def inbound_request_id(value: str | None) -> str:
+    """The caller's ``X-Request-ID`` when it is a canonical UUID (the gateway sends its own, so one
+    id names the request in both logs), else a fresh one; any other text never reaches a log line."""
+    try:
+        if value and str(uuid.UUID(value)) == value:
+            return value
+    except ValueError:
+        pass
+    return str(uuid.uuid4())
+
+
 def add_error_handlers(app: FastAPI) -> None:
     """Register the one handler set and the request-id middleware on ``app``."""
     handled = {MemoryError, RequestValidationError, StarletteHTTPException, RuntimeError, Exception}
@@ -119,7 +130,7 @@ def add_error_handlers(app: FastAPI) -> None:
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
-        request.state.request_id = str(uuid.uuid4())
+        request.state.request_id = inbound_request_id(request.headers.get("X-Request-ID"))
         token = REQUEST_ID.set(request.state.request_id)  # so log lines name the request they serve
         try:
             response = await call_next(request)

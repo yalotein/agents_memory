@@ -11,6 +11,7 @@ import json as _json
 import os
 import re
 import secrets as _secrets
+import subprocess
 import sys
 import time
 from collections.abc import Iterable, Mapping
@@ -75,6 +76,12 @@ class Budget:
         return {"model_calls": self._calls, "tokens": self._tokens}
 
 
+def started_at(pid: int) -> str:
+    """The process start time as ``ps`` prints it; empty when the pid is gone."""
+    out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, check=False)
+    return out.stdout.strip()
+
+
 def _write_private(path: Path, text: str) -> None:
     """Write ``text`` with mode 0600, fsync it, then atomically replace ``path``."""
     tmp = path.with_name(path.name + ".tmp")
@@ -95,7 +102,8 @@ class Registry:
         self._data = data
 
     @classmethod
-    def open(cls, run_dir: Path, nonce: str) -> Registry:
+    def open(cls, run_dir: Path, nonce: str, *, runner: int | None = None) -> Registry:
+        """The run's registry; a new one records ``runner`` (the runner's pid) and its start time."""
         path = Path(run_dir) / "registry.json"
         if path.exists():
             data = _json.loads(path.read_text())
@@ -104,8 +112,15 @@ class Registry:
             return cls(path, data)
         reg = cls(path, {"nonce": nonce, "users": [], "teams": [], "documents": [], "content_ids": [],
                          "processes": [], "dataset_rows": []})
+        if runner is not None:
+            reg._data["runner"] = {"pid": runner, "started": started_at(runner)}
         reg._save()
         return reg
+
+    def running(self) -> bool:
+        """True while the process that started this run is still alive (same pid, same start time)."""
+        runner = self._data.get("runner") or {}
+        return bool(runner.get("started")) and started_at(runner["pid"]) == runner["started"]
 
     def _save(self) -> None:
         _write_private(self.path, _json.dumps(self._data, sort_keys=True))
@@ -192,7 +207,7 @@ class Ctx:
         run_dir = evidence_dir / run_id
         run_dir.mkdir(mode=0o700)
         os.chmod(run_dir, 0o700)
-        return cls(nonce, run_id, run_dir, budget, Registry.open(run_dir, nonce))
+        return cls(nonce, run_id, run_dir, budget, Registry.open(run_dir, nonce, runner=os.getpid()))
 
 
 def check(ctx: Ctx, check_id: str, ok: bool, **facts: int | str | bool) -> bool:
@@ -246,7 +261,7 @@ def http(ctx: Ctx, method: str, url: str, *, bearer: str | None = None, cookies:
 
 def saw(ctx: Ctx, request_id: Any) -> None:
     """Note a request id the platform answered with, so a provider fault it logged counts for the scenario."""
-    if isinstance(request_id, str) and request_id:
+    if isinstance(request_id, str) and request_id and request_id != "-":  # "-": logged outside any request
         ctx.request_ids.append(request_id)
 
 

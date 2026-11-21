@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import io
+import json
 import re
 import subprocess
 import sys
@@ -105,6 +106,16 @@ def test_human_error_line_and_hint(fake_remote_error, capsys):
     assert main(["teams", "leave", TEAM, "--yes"]) == 7
     err = capsys.readouterr().err
     assert "error: A team needs at least one owner. [LAST_OWNER]" in err and "hint: " in err
+
+
+def test_verbose_prints_the_request_id_of_a_success_and_json_stays_the_body(monkeypatch, capsys):
+    # The acceptance runner attributes a provider fault the platform logged to the id it printed.
+    answer = httpx.Response(200, json={"summaries": []}, headers={"X-Request-ID": "rid-ok"})
+    monkeypatch.setattr(remote, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(lambda r: answer)))
+    assert main(["--json", "--verbose", "memory", "threads"]) == 0
+    captured = capsys.readouterr()
+    assert captured.err == "request id: rid-ok\n" and json.loads(captured.out) == {"summaries": []}
+    assert main(["--json", "memory", "threads"]) == 0 and capsys.readouterr().err == ""
 
 
 def test_unreachable_platform_is_exit4(monkeypatch, capsys):
