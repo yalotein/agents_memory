@@ -80,3 +80,15 @@ would only move the provider-check latency off the first request.
 > retry a key rejection. Add a test in `extensions/memory/test_ragflow_models.py` with a fake
 > client that fails once with a timeout message. Then run `bash scripts/acceptance/run.sh --fleet up
 > --require all` twice and record both run ids.
+
+## Observed in 0.3.1
+
+The 0.3.1 release ran five full acceptance runs on `aa1692f`; runs 4 and 5 passed consecutively
+([release 0.3.1](../changelogs/2026-11-21-release-0.3.1.md#release-gate)). Runs 1-3 failed
+persona setup with `model profile not applied: provider_unavailable`: the R5 retry fired, and the
+second attempt also timed out (`Timeout accessing embedding model`). Run 3 also failed
+`assistant.llm.retrieval` with 0 citations although the note parsed `DONE`, the index was
+refreshed 25 s earlier and the query embedding succeeded; both Elasticsearch searches returned 0
+chunks. That check failed in 5 of 32 recorded runs since 2026-11-20. Next time it fails, keep the
+tenant index (skip cleanup) and inspect the chunk's vector and `available_int` before deciding
+whether it is a provider fault.

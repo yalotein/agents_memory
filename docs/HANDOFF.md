@@ -7,7 +7,7 @@ where are we now, what is next, and what does done look like.
 
 ## Finishing
 
-None: 0.3.0 is tagged locally (`v0.3.0`, not pushed; owner items pending). The
+None: 0.3.1 is tagged locally (`v0.3.1`, not pushed; owner items pending). The
 [release rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
 ([plan folder](plans/2026-11-19-release-rescue/): 14 phases, 0.1.1 to 0.3.0) is Done on branch
 `rescue/2026-11-19` (worktree `../am-rescue`). It fixed the 2026-11-17 release candidate
@@ -16,9 +16,12 @@ found not pilot-ready: 204 of 204 findings mapped, 0 deferred.
 
 ## Where things stand
 
-**0.3.0** (`pyproject.toml` 0.3.0): Phases 9-13 shipped as one release (owner decision 23), with
-no 0.2.3 or 0.3.0-rc tags. Record: [release 0.3.0](changelogs/2026-11-20-release-0.3.0.md);
-operator steps: [upgrading to 0.3.0](usage/upgrading-to-0.3.md).
+**0.3.1** (`pyproject.toml` 0.3.1): the post-release closure of 0.3.0 (R1-R8 and one review fix;
+no migration). Record: [release 0.3.1](changelogs/2026-11-21-release-0.3.1.md); operator steps:
+[from 0.3.0 to 0.3.1](usage/upgrading-to-0.3.md#from-030-to-031). **0.3.0**: Phases 9-13 shipped as
+one release (owner decision 23), with no 0.2.3 or 0.3.0-rc tags. Record:
+[release 0.3.0](changelogs/2026-11-20-release-0.3.0.md); operator steps:
+[upgrading to 0.3.0](usage/upgrading-to-0.3.md).
 
 | Phase | Release | Result | Evidence |
 |---|---|---|---|
@@ -32,6 +35,7 @@ operator steps: [upgrading to 0.3.0](usage/upgrading-to-0.3.md).
 | 7 | 0.2.1 | done, `v0.2.1` tagged locally | [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) |
 | 8 | 0.2.2 | done, `v0.2.2` tagged locally | [Phase 8 closed](changelogs/2026-11-20-rescue-p8.md) |
 | 9-13 | 0.3.0 | done, `v0.3.0` tagged locally | [release 0.3.0](changelogs/2026-11-20-release-0.3.0.md) |
+| R1-R8 | 0.3.1 | done, `v0.3.1` tagged locally | [release 0.3.1](changelogs/2026-11-21-release-0.3.1.md) |
 
 - **Gate:** there is no hosted CI (owner decision 4); `bash scripts/gate_local.sh` (full mode)
   is the gate ([how it works](architecture/testing-and-development.md#local-gate)), and every
@@ -42,13 +46,18 @@ operator steps: [upgrading to 0.3.0](usage/upgrading-to-0.3.md).
   model calls, about 22.4k/80k tokens, redaction ok); tenant status `legacy 0`, `failed 0`. Both
   are pasted into the `### 0.3.0` block of the
   [release gate record](plans/2026-11-17-github-refresh.md#030); `v0.3.0` is tagged locally on
-  the records commit. Acceptance runs from this host are flaky on embedding-provider latency
+  the records commit. **0.3.1 (2026-11-21):** full gate `result: PASS` on `aa1692f` (dirty=no)
+  and, after three runs that failed on provider timeouts, two consecutive acceptance passes on it,
+  `20261121T050353Z-1a77f93f5182` and `20261121T050905Z-9ad57df30a9f` (10/10, residue 0, 8/20
+  model calls, redaction ok), pasted into the
+  [`### 0.3.1` block](plans/2026-11-17-github-refresh.md#031); `v0.3.1` is tagged locally on the
+  records commit. Acceptance runs from this host are flaky on embedding-provider latency
   ([issue](issues/2026-11-21-acceptance-provider-latency.md)): re-run until two consecutive
   passes.
 - **Owner actions that remain:**
   - Tick the `### 0.1.2` to `### 0.3.0` blocks of the
     [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record), review the
-    upgrade notes, and push the local tags (`v0.3.0` included).
+    upgrade notes, and push the local tags (`v0.3.0` and `v0.3.1` included); tick `### 0.3.1`.
   - Rotate the RAGFlow service API key (P0-10, owner decision 2) on every host that ran
     `0e8de3a` before deploying there
     ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)), or record a waiver
@@ -62,12 +71,12 @@ operator steps: [upgrading to 0.3.0](usage/upgrading-to-0.3.md).
 
 Open issues ([index](issues/README.md)):
 
-- [`acceptance-provider-latency`](issues/2026-11-21-acceptance-provider-latency.md) (low, from
-  the 0.3.0 release exit): acceptance runs fail on slow embedding-provider calls from the dev
-  host; make the provider route stable or retry a transient model-profile failure once.
-
-- [Member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md)
-  (low).
+- [`acceptance-provider-latency`](issues/2026-11-21-acceptance-provider-latency.md) (low): the
+  product retry is done (R5); acceptance still fails on slow embedding-provider calls from the dev
+  host (3 of 5 runs in 0.3.1), so a stable provider route remains. It also records an unexplained
+  `assistant.llm.retrieval` miss to inspect next time.
+- [`chat-client-root-agent-route`](issues/2026-11-21-chat-client-root-agent-route.md) (low, new):
+  `scripts/chat_with_agent.py` posts to the removed root `/agent` route.
 - [Secrets reachable in git history](issues/2026-09-04-git-history-secrets.md) (owner-gated
   rotation or waiver).
 - [Multirole review umbrella](issues/2026-10-03-multirole-review-followups.md) (small
@@ -81,7 +90,7 @@ The [Phase 13 exit check](plans/2026-11-19-release-rescue/phase-13-release-0.3.0
   `extensions/` prints nothing; `tests/test_aliases_removed.py` passes);
 - the package moved with no facade (no live reference to the old package path outside historical
   records) and the node ids, route tables, 26 MCP tools and `am --help` are unchanged by the move;
-- `am --version` prints `am 0.3.0 (<short sha>)`;
+- `am --version` prints `am 0.3.0 (<short sha>)` (0.3.1 since the closure release);
 - ruff, `pytest -m "not e2e"` and `scripts/ci/run_memory_gates.sh` are green, and
   `scripts/gate_local.sh` prints `result: PASS` (mode full, dirty=no) on the tagged commit;
 - two consecutive `run.sh --fleet up --require all` passes: 10/10 scenarios, residue 0;

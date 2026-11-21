@@ -429,6 +429,61 @@ runs 18-21 and 23 failed on provider timeouts, and runs 22, 24 and 25 passed
 ([issue](../issues/2026-11-21-acceptance-provider-latency.md)). `ragflow_tenants_cli status` was
 read on the QA database, not on a deployment; every deployment repeats it (upgrade step 3).
 
+### 0.3.1
+
+Post-release closure of 0.3.0 (R1-R8 and the closure-review fix); no migration. Upgrade notes:
+[from 0.3.0 to 0.3.1](../usage/upgrading-to-0.3.md#from-030-to-031). Changelog:
+[release 0.3.1](../changelogs/2026-11-21-release-0.3.1.md). The dev worker pastes the evidence
+below; only the owner ticks the boxes.
+
+- [ ] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged
+- [ ] Two consecutive runs of `run.sh --fleet up --require all` pass 10/10 with residue 0, and both run ids are recorded
+- [ ] The spend of each run is within 20 LLM calls and 80k tokens
+- [ ] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean
+- [ ] `ragflow_tenants_cli status --json` reports `legacy 0` on every deployment
+- [ ] The 0.3.1 upgrade section is reviewed
+- [ ] Owner approval: name, date
+
+Dev-worker evidence (2026-11-21, on `aa1692f`, main QA database at 0019, native RAGFlow `:9380`,
+admin `:9381`; log path shortened). The first gate on `d765b9a` (version bump) failed `ruff` and
+`image`; `aa1692f` fixed both (gate and test only). The records commit after `aa1692f` is
+docs-only and carries the local tag `v0.3.1`.
+
+```text
+== gate_local summary ==
+commit: aa1692f9ef8bc452b7cd3b5d1289387aa237731b dirty=no
+mode: full
+ruff: PASS
+secrets: PASS
+collect: PASS
+unit: PASS 1015 passed, 1177 skipped, 41 deselected, 17 warnings in 38.38s
+memory-gates: PASS 12 passed, 17 warnings in 6.58s
+platform-db: PASS 1047 passed, 19 skipped, 41 deselected, 17 warnings in 162.43s (0:02:42)
+e2e: PASS 14 passed, 19 skipped, 2200 deselected, 17 warnings in 4.37s
+coverage: PASS TOTAL                                                          10047    999    90%
+js: PASS 14 files
+image: PASS
+result: PASS
+logs: $TMPDIR/gate_local.aa1692f9ef8b
+== end gate_local summary ==
+```
+
+The `memory-gates` log has `1108 passed` for the memory gates before the rehearsal line.
+
+| Check | Output |
+|---|---|
+| run 4 | `ACCEPTANCE PASS run=20261121T050353Z-1a77f93f5182 scenarios=10/10 not_configured=0 checks=132 model_calls=8/20 tokens=22367/80000 residue=0` |
+| run 5 (consecutive) | `ACCEPTANCE PASS run=20261121T050905Z-9ad57df30a9f scenarios=10/10 not_configured=0 checks=132 model_calls=8/20 tokens=22408/80000 residue=0` |
+| `kit --scan` on both runs | `redaction ok`, `redaction ok` |
+| `scan_secrets.py --tracked --fail-on-defaults` | gate `secrets` step PASS |
+| `ragflow_tenants_cli status --json` (main QA database) | `legacy 0`, `failed 0`, `migrating 0`, `stuck_migrating 0`, `items_failed 0`; `active 20`, `pending 2`, `retiring 8`, `retired 1` |
+| `test_*` containers (Docker, Apple Container) | `0`, `0` |
+
+Runs 1-3 (`20261121T044859Z-00a0cf616854`, `20261121T045454Z-e634ff4a884a`,
+`20261121T050044Z-a91764993837`) failed on provider timeouts during persona setup; run 3 also had
+an unexplained `assistant.llm.retrieval` miss
+([release 0.3.1](../changelogs/2026-11-21-release-0.3.1.md#release-gate)).
+
 ## Execution log
 
 - 2026-11-17: Scanned repository status, remotes, tracked/untracked inventory, top-level docs,
