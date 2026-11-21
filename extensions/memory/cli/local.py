@@ -22,7 +22,7 @@ from extensions.auth.apikey import Identity
 
 from .. import db, keymint, retention, rls, teams
 from .. import workspace_datasets as wd
-from .._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
+from .._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
 from ..errors import MemoryError, MemoryErrorCode, MemoryStoreUnavailable
 from ..ragflow_index import RagflowIndex
 from ..repo import MemoryRepo
@@ -212,8 +212,9 @@ def _retention_set(a: Any, ctx: Ctx) -> dict:
 
 def _retention_run(a: Any, ctx: Ctx) -> dict:
     by, team = _validate_local_identity(ctx.as_user), _validate_team_id(a.team_id)
-    # Operator run over the owner DSN like retention_job (decision 16): an archived team has no members.
-    with _local_engine(MIGRATE_DSN_ENV) as engine:
+    # Operator run over retention_job's DSN (am_maint, else the owner): an archived team has no members.
+    maint = MAINT_DSN_ENV if resolve_dsn(MAINT_DSN_ENV, required=False) else MIGRATE_DSN_ENV
+    with _local_engine(maint) as engine:
         index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
         summary = retention.enforce_team_retention(engine, index, team=team, actor=by, dry_run=a.dry_run)
     return {key: summary[key] for key in RUN_KEYS}

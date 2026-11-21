@@ -154,8 +154,9 @@ PY
 ```
 
 The real run is `am --profile local --as ops --yes --json teams retention run <team-id>`.
-In local mode this verb runs over the owner DSN `AGENTS_MEMORY_MIGRATE_DSN`, like the
-all-teams job (an archived team has no members left); `--as` is only the recorded actor.
+In local mode this verb runs over the all-teams job's DSN, `AGENTS_MEMORY_MAINT_DSN` (else the
+owner DSN `AGENTS_MEMORY_MIGRATE_DSN`), because an archived team has no members left; `--as` is
+only the recorded actor. In Compose, run it in the `retention` service, which carries that DSN.
 
 ## RAGFlow provisioner
 
