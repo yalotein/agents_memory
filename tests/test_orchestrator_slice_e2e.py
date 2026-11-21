@@ -23,7 +23,6 @@ import _orchestrator_slice_support
 import pytest
 import sqlalchemy as _sa
 from _orchestrator_slice_support import (
-    _APP_URL,
     ACCESS_TOKEN,
     SUB,
     live_principal,
@@ -32,6 +31,7 @@ from _orchestrator_slice_support import (
 from fastapi.testclient import TestClient
 
 from extensions.auth.principal import principal_from_account
+from extensions.memory._repo_test_support import _OWNER_URL
 
 pytestmark = pytest.mark.e2e
 
@@ -48,26 +48,26 @@ def test_agent_persists_then_recalls_memory(client: TestClient) -> None:
 
     # 1. Persist: this interaction must land in the memory store.
     first = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": f"My favorite editor is {marker}", "session_id": thread_id},
+        json={"message": f"My favorite editor is {marker}", "thread_id": thread_id},
     )
     assert first.status_code == 200
     first_body = first.json()
-    assert first_body["principal_id"] == SUB
+    assert first_body["workspace_id"] == SUB
     assert first_body["thread_id"] == thread_id
-    assert first_body["recorded_memory_id"]
+    assert first_body["memory_id"]
     assert first_body["recalled"] == []
 
     # 2. Recall: the second request on the SAME thread must surface the marker.
     second = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": "What editor do I prefer?", "session_id": thread_id},
+        json={"message": "What editor do I prefer?", "thread_id": thread_id},
     )
     assert second.status_code == 200
     second_body = second.json()
-    assert marker in second_body["response"]
+    assert marker in second_body["reply"]
     assert any(marker in m["content"] for m in second_body["recalled"])
 
 
@@ -185,14 +185,14 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
 
     first = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": "When does the maintenance window begin?", "session_id": thread_id},
+        json={"message": "When does the maintenance window begin?", "thread_id": thread_id},
     )
     assert first.status_code == 200, first.text
     first_body = first.json()
     assert first_body["engine"] == "langgraph"
-    assert first_body["response"].endswith("[C2]")
+    assert first_body["reply"].endswith("[C2]")
     assert first_body["citations"] == [
         {
             "reference": "C2",
@@ -203,14 +203,14 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
             "score": 0.0,
         }
     ]
-    assert first_body["recorded_memory_id"]
+    assert first_body["memory_id"]
 
     second = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
         json={
             "message": "Repeat the schedule and remember my earlier question.",
-            "session_id": thread_id,
+            "thread_id": thread_id,
         },
     )
     assert second.status_code == 200, second.text
@@ -278,17 +278,17 @@ def test_llm_agent_failures_return_503_without_persisting_false_success(
     )
 
     response = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
-        json={"message": marker, "session_id": thread_id},
+        json={"message": marker, "thread_id": thread_id},
     )
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "MODEL_UNAVAILABLE"
     assert expected_detail not in response.text  # provider text stays server-side
-    assert "recorded_memory_id" not in response.json()
+    assert "memory_id" not in response.json()
 
-    engine = _sa.create_engine(
-        _APP_URL,
+    engine = _sa.create_engine(  # owner: reads committed rows past RLS
+        _OWNER_URL,
         future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )
@@ -313,31 +313,31 @@ def test_agent_recall_is_scoped_to_thread(client: TestClient) -> None:
     marker = f"thread-secret-{uuid.uuid4().hex[:8]}"
 
     first = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": f"remember {marker}", "session_id": str(uuid.uuid4())},
+        json={"message": f"remember {marker}", "thread_id": str(uuid.uuid4())},
     )
     assert first.status_code == 200
 
     other = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers=headers,
-        json={"message": "what do you remember?", "session_id": str(uuid.uuid4())},
+        json={"message": "what do you remember?", "thread_id": str(uuid.uuid4())},
     )
     assert other.status_code == 200
-    assert marker not in other.json()["response"]
+    assert marker not in other.json()["reply"]
 
 
 @requires_db
 def test_agent_requires_auth_even_with_dsn(client: TestClient) -> None:
-    resp = client.post("/agent", json={"message": "hi", "session_id": str(uuid.uuid4())})
+    resp = client.post("/am/v1/agent/messages", json={"message": "hi", "thread_id": str(uuid.uuid4())})
     assert resp.status_code == 401
 
 
 @requires_db
 def test_agent_missing_scope_is_fail_closed(client: TestClient) -> None:
     resp = client.post(
-        "/agent",
+        "/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
         json={"message": "no scope"},
     )

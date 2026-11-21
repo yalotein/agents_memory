@@ -15,6 +15,7 @@ import uvicorn
 
 from extensions.memory import accounts, cli
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from extensions.memory._repo_test_support import _OWNER_URL
 
 pytestmark = pytest.mark.e2e
 
@@ -24,8 +25,8 @@ except RuntimeError:
     _APP_URL = None
 
 requires_db = pytest.mark.skipif(
-    _APP_URL is None,
-    reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)",
+    _APP_URL is None or _OWNER_URL is None,
+    reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN and AGENTS_MEMORY_MIGRATE_DSN)",
 )
 
 
@@ -60,8 +61,8 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
     )
     api_thread = threading.Thread(target=api_server.run, daemon=True)
     api_thread.start()
-    engine = sa.create_engine(
-        _APP_URL,
+    engine = sa.create_engine(  # owner: seeds and checks committed rows past RLS
+        _OWNER_URL,
         future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )

@@ -173,14 +173,14 @@ def test_acceptance_defaults(tmp_path):
 
 def test_gen_secrets_appends_only_missing_generated_keys(tmp_path):
     target = tmp_path / "secrets.env"
-    target.write_text("A2A_ALPHA_KEY=sk_a2a_keepme\nRAGFLOW_LLM_API_KEY=sk-or-real-abc123\n")
+    target.write_text("A2A_ALPHA_KEY=a2a-keepme\nRAGFLOW_LLM_API_KEY=sk-or-real-abc123\n")
     target.chmod(0o600)
     out = subprocess.run(["sh", str(ROOT / "scripts" / "gen_secrets.sh")], env={"PATH": os.environ["PATH"],
                          "SECRETS_ENV": str(target)}, cwd=ROOT, capture_output=True, text=True, timeout=60,
                          check=False)
     assert out.returncode == 0, out.stderr[-300:]
     lines = dict(line.split("=", 1) for line in target.read_text().splitlines() if "=" in line)
-    assert lines["A2A_ALPHA_KEY"] == "sk_a2a_keepme" and lines["RAGFLOW_LLM_API_KEY"] == "sk-or-real-abc123"
+    assert lines["A2A_ALPHA_KEY"] == "a2a-keepme" and lines["RAGFLOW_LLM_API_KEY"] == "sk-or-real-abc123"
     assert lines["A2A_WEB_KEY"].startswith("sk_a2a_") and len(lines["A2A_WEB_KEY"]) == 7 + 48
     assert "OPENAI_BASE_URL" not in lines and "AM_PUBLIC_URL" not in lines  # non-generated example keys stay out
     assert lines["A2A_WEB_KEY"] not in out.stdout + out.stderr

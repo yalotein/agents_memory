@@ -352,6 +352,7 @@ def _patch_selftest_env(monkeypatch, cleanup_result=9, mint=None):
         "_resolve_app_dsn",
         lambda: "postgresql+psycopg://selftest:selftest@127.0.0.1:1/selftest",
     )
+    monkeypatch.setattr(selftest, "_resolve_owner_dsn", lambda: "postgresql+psycopg://owner:owner@127.0.0.1:1/selftest")
     monkeypatch.setattr(
         selftest,
         "_mint_selftest_key",

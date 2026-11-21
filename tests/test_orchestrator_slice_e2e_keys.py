@@ -7,7 +7,6 @@ import uuid
 import _orchestrator_slice_support
 import pytest
 from _orchestrator_slice_support import (
-    _APP_URL,
     requires_db,
 )
 from fastapi.testclient import TestClient
@@ -26,13 +25,14 @@ client = _orchestrator_slice_support.client
 import sqlalchemy as _sa
 
 from extensions.auth.apikey import generate_key as _generate_key
+from extensions.memory._repo_test_support import _OWNER_URL
 
 
 @requires_db
 def test_agent_persists_then_recalls_memory_via_sk_am_key(client: TestClient) -> None:
     """Same e2e contract as the JWT test, but authenticating with a Postgres sk_am_ key."""
-    engine = _sa.create_engine(
-        _APP_URL,
+    engine = _sa.create_engine(  # owner: seeds and cleans committed rows past RLS
+        _OWNER_URL,
         future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )
@@ -54,23 +54,22 @@ def test_agent_persists_then_recalls_memory_via_sk_am_key(client: TestClient) ->
     marker = f"skam-key-marker-{uuid.uuid4().hex[:8]}"
     try:
         first = client.post(
-            "/agent",
+            "/am/v1/agent/messages",
             headers=headers,
-            json={"message": f"remember the marker {marker}", "session_id": thread_id},
+            json={"message": f"remember the marker {marker}", "thread_id": thread_id},
         )
         assert first.status_code == 200
         body = first.json()
-        assert body["principal_id"] == tenant
-        assert body["sub"] == tenant
-        assert body["recorded_memory_id"]
+        assert body["workspace_id"] == tenant
+        assert body["memory_id"]
 
         second = client.post(
-            "/agent",
+            "/am/v1/agent/messages",
             headers=headers,
-            json={"message": "what is the marker?", "session_id": thread_id},
+            json={"message": "what is the marker?", "thread_id": thread_id},
         )
         assert second.status_code == 200
-        assert marker in second.json()["response"]
+        assert marker in second.json()["reply"]
         assert any(marker in m["content"] for m in second.json()["recalled"])
     finally:
         with engine.begin() as conn:
@@ -83,8 +82,8 @@ def test_agent_persists_then_recalls_memory_via_sk_am_key(client: TestClient) ->
 # M3 /agent team semantics: a REAL team key (membership seeded, so the        #
 # migration-0005 trigger approves the rows) drives /agent — a shared team    #
 # step where member B recalls member A's row on the same session and both    #
-# writes land in ONE event-log group. The management routes (/tenant,        #
-# /provision-key) still reject team keys with 403.                            #
+# writes land in ONE event-log group. POST /am/v1/keys still rejects team    #
+# keys with 403.                                                              #
 # --------------------------------------------------------------------------- #
 
 
@@ -95,9 +94,9 @@ def test_team_key_drives_agent_step_and_recalls_teammate_row(
     """Two members, two real team keys: member A persists a marker on a
     session; member B's step on the SAME session_id recalls it (shared team
     scope), both rows keep their authoring sub and share ONE event group —
-    while /tenant and /provision-key still answer 403 for the same key."""
-    engine = _sa.create_engine(
-        _APP_URL,
+    while POST /am/v1/keys still answers 403 for the same key."""
+    engine = _sa.create_engine(  # owner: seeds and cleans committed rows past RLS
+        _OWNER_URL,
         future=True,
         connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5},
     )
@@ -138,29 +137,26 @@ def test_team_key_drives_agent_step_and_recalls_teammate_row(
     try:
         # 1. Member A persists the marker on the shared team thread.
         first = client.post(
-            "/agent",
+            "/am/v1/agent/messages",
             headers={"Authorization": f"Bearer {keys[member_a]}"},
-            json={"message": f"remember the team marker {marker}", "session_id": thread_id},
+            json={"message": f"remember the team marker {marker}", "thread_id": thread_id},
         )
         assert first.status_code == 200
         first_body = first.json()
-        assert first_body["tenant_id"] == team
-        assert first_body["sub"] == member_a
-        assert first_body["principal_id"] == member_a
-        first_memory_id = first_body["recorded_memory_id"]
+        assert first_body["workspace_id"] == team
+        first_memory_id = first_body["memory_id"]
         assert first_memory_id
 
         # 2. Member B, on the SAME session, recalls A's row (team-wide recall).
         second = client.post(
-            "/agent",
+            "/am/v1/agent/messages",
             headers={"Authorization": f"Bearer {keys[member_b]}"},
-            json={"message": "what is the team marker?", "session_id": thread_id},
+            json={"message": "what is the team marker?", "thread_id": thread_id},
         )
         assert second.status_code == 200
         second_body = second.json()
-        assert second_body["tenant_id"] == team
-        assert second_body["sub"] == member_b
-        assert marker in second_body["response"]
+        assert second_body["workspace_id"] == team
+        assert marker in second_body["reply"]
         assert any(marker in m["content"] for m in second_body["recalled"])
 
         # 3. Both writes land in ONE event-log group for the team thread.
@@ -170,20 +166,16 @@ def test_team_key_drives_agent_step_and_recalls_teammate_row(
                     "SELECT investigation_id, user_id FROM agents_memory.memories "
                     "WHERE id IN (:a, :b)"
                 ),
-                {"a": first_memory_id, "b": second_body["recorded_memory_id"]},
+                {"a": first_memory_id, "b": second_body["memory_id"]},
             ).all()
         assert len(rows) == 2
         assert rows[0].investigation_id == rows[1].investigation_id
         assert {r.user_id for r in rows} == {member_a, member_b}
 
-        # 4. The management routes still reject the same team key with 403.
-        assert (
-            client.get("/tenant", headers={"Authorization": f"Bearer {keys[member_a]}"}).status_code
-            == 403
-        )
+        # 4. Personal-only key minting still rejects the same team key with 403.
         assert (
             client.post(
-                "/provision-key",
+                "/am/v1/keys",
                 json={},
                 headers={"Authorization": f"Bearer {keys[member_a]}"},
             ).status_code
