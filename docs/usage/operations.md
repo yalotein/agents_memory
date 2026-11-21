@@ -245,7 +245,8 @@ Every command is a dry run until `--apply` is given, and prints counts and ids o
    legacy ones stay `ready` and keep working on the shared tenant.
 2. **Dry run first.** `python -m extensions.memory.ragflow_tenants_cli migrate --all --json`
    prints, per workspace, the documents and bytes to copy, the memory projections skipped
-   (they live in the hidden memory datasets) and the chats and searches that read the legacy
+   (they live in the hidden memory datasets; a `<uuid>.txt` counts as a projection only when
+   its `meta_fields.event_id` is that uuid, so a user file with such a name is copied) and the chats and searches that read the legacy
    dataset. Publish these counts in the 0.3.0 changelog before the window (owner decision 11).
 3. **Apply inside the announced window** (owner decision 13):
    `migrate --all --apply --json [--settle-s 10]`. Per workspace: the tenant is provisioned,

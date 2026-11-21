@@ -6,7 +6,8 @@ into the workspace tenant while traffic stays on legacy (pass 1), freezes writes
 transaction: compare-and-set the ``scope_datasets`` binding, remap annotations, set ``active``.
 Progress is kept in ``agents_memory.ragflow_migration_items`` (0016), so a re-run resumes;
 ``copied``, ``skipped`` and ``deleted`` items are never redone. Memory projections
-(``<uuid>.txt``) are not copied: they live in the hidden memory datasets (P3-3).
+(``<uuid>.txt`` whose ``meta_fields.event_id`` is that uuid, as ``upsert_memory`` writes) are not
+copied: they live in the hidden memory datasets (P3-3). Any other document, whatever its name, is.
 ``rollback_scope`` reverses a cutover; ``purge_legacy`` deletes a verified legacy dataset.
 Every command is a dry run unless ``apply=True``; a dry run sends no write to RAGFlow or SQL.
 """
@@ -86,6 +87,12 @@ def _list(view: Any, path: str, key: str | None, **params: Any) -> list[dict]:
         if len(batch) < _PAGE:
             return rows
     raise RuntimeError(f"RAGFlow GET {path}: pagination guard tripped")
+
+
+def _is_projection(doc: dict) -> bool:
+    """A memory projection: the name and the projection writer's meta_fields agree (a user file can only match by name)."""
+    stem = _event_stem(doc.get("name", ""))
+    return stem is not None and (doc.get("meta_fields") or {}).get("event_id") == stem
 
 
 def _docs(view: Any, dataset_id: str) -> list[dict]:
@@ -189,7 +196,7 @@ def plan_scope(ctx: MigrateCtx, scope_id: str) -> MigrationPlan:
     if legacy is None:
         raise LookupError("the workspace has no legacy documents dataset")
     docs = _docs(ctx.index, legacy)
-    real = [d for d in docs if _event_stem(d.get("name", "")) is None]
+    real = [d for d in docs if not _is_projection(d)]
     chats, searches = _legacy_refs(ctx.index, legacy)
     return MigrationPlan(scope_id, legacy, len(real), sum(int(d.get("size") or 0) for d in real),
                          len(docs) - len(real), len(chats), len(searches))
@@ -202,7 +209,7 @@ def copy_documents(ctx: MigrateCtx, scope_id: str, source_ds: str, target_ds: st
     out = dict.fromkeys(("copied", "skipped", "failed", "deleted"), 0)
     with ctx.store._connect(tenant=None, user=None) as conn:
         items = {k: v for k, v in _items(conn, scope_id, "document").items() if not v["detail"].get("direction")}
-    source = [d for d in _docs(svc, source_ds) if _event_stem(d.get("name", "")) is None]
+    source = [d for d in _docs(svc, source_ds) if not _is_projection(d)]
     targets = _docs(tv, target_ds)
     for item in items.values():  # a half-done copy is redone from scratch
         if item["status"] in ("pending", "failed") and item["target_id"]:

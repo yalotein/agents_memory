@@ -118,6 +118,8 @@ def mig(repo, conn):
     ctx = MigrateCtx(repo, index, tenants, sleep=lambda s: None)
     ns = SimpleNamespace(ctx=ctx, repo=repo, conn=conn, svc=svc, native=native, tenants=tenants)
     ns.legacy_docs = lambda names: [svc.add_doc("ds-legacy", n) for n in names]
+    ns.projection = lambda: svc.add_doc("ds-legacy", f"{(e := str(uuid.uuid4()))}.txt",
+                                        meta_fields={"event_id": e, "wedge_tenant": SCOPE})
     ns.tenant_uploads = lambda: sorted(kw["files"]["file"][0] for m, p, kw in native.calls
                                        if m == "POST" and p.endswith("/documents"))
     ns.status = lambda: tenants.status_of(SCOPE).status
@@ -150,7 +152,8 @@ def _writes(fake: FakeHttpClient) -> list:
 
 
 def test_dry_run_writes_nothing(mig):
-    mig.legacy_docs(["a.pdf", "b.pdf", f"{uuid.uuid4()}.txt"])
+    mig.legacy_docs(["a.pdf", "b.pdf"])
+    mig.projection()
     admin_calls = len(mig.tenants.log)
     out = migrate_scope(mig.ctx, SCOPE, apply=False)
     assert out["plan"]["documents"] == 2 and out["plan"]["projections_skipped"] == 1
@@ -161,12 +164,24 @@ def test_dry_run_writes_nothing(mig):
 
 
 def test_two_pass_cutover(mig):
-    mig.legacy_docs(["a.pdf", "b.pdf", f"{uuid.uuid4()}.txt"])
+    mig.legacy_docs(["a.pdf", "b.pdf"])
+    mig.projection()
     out = migrate_scope(mig.ctx, SCOPE, apply=True, settle_s=0)
     assert out["status"] == "active" and mig.repo.bound_dataset_id(SCOPE) == "ds-native"
     assert mig.tenant_uploads() == ["a.pdf", "b.pdf"]
     assert out["pass1"]["copied"] == 2 and out["pass2"] == {"copied": 0, "skipped": 0, "failed": 0, "deleted": 0}
     assert sorted(mig.items().values()) == ["copied", "copied"] and mig.items("dataset") == {"ds-legacy": "copied"}
+
+
+def test_user_file_named_like_a_projection_is_copied_and_survives_purge(mig):
+    user = f"{uuid.uuid4()}.txt"  # no projection meta_fields: a real user file
+    mig.legacy_docs([user])
+    mig.projection()
+    assert migrate_scope(mig.ctx, SCOPE, apply=False)["plan"]["projections_skipped"] == 1
+    out = migrate_scope(mig.ctx, SCOPE, apply=True, settle_s=0)
+    assert out["status"] == "active" and mig.tenant_uploads() == [user]
+    assert purge_legacy(mig.ctx, SCOPE, apply=True)["action"] == "deleted"
+    assert mig.native.names("ds-native") == [user]
 
 
 def test_pass2_applies_source_deletions(mig):
