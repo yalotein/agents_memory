@@ -314,10 +314,21 @@ From 0.3.0, Postgres enforces workspace isolation for the application role `am_a
 `am_set_context` and the definer lookups without enabling anything; `0019_rls_enable` turns
 row-level security on for every `agents_memory` table except `schema_migrations`,
 `gateway_sessions`, `accounts`, `auth_tokens` and `auth_mail_log`. The table owner
-(`am_migrate`, the owner DSN) is not bound by the policies, so the maintenance jobs run over
-it. What the policies cover and what they do not:
+(`am_migrate`, the owner DSN) is not bound by the policies; the cross-tenant maintenance jobs
+run as `am_maint` (below). What the policies cover and what they do not:
 [Isolation enforcement](../architecture/team-shared-memory.md#isolation-enforcement).
 Migration details: [migrations README](../../extensions/memory/migrations/README.md#0019-enable-and-kill-switch).
+
+**Maintenance role.** `am_maint` has `BYPASSRLS`, DML on every `agents_memory` table and EXECUTE
+on its functions, but owns nothing and cannot run DDL. The retention job, `move_projections`,
+`ragflow_tenants_cli`, `ragflow_migrate`, `ragflow_migrate_chats` and the acceptance cleanup
+connect over `AGENTS_MEMORY_MAINT_DSN`; when it is unset they fall back to the owner DSN.
+`python -m extensions.memory.provision` creates the role and its grants when `AM_MAINT_PASSWORD`
+is set (idempotent, re-run after upgrading); `BYPASSRLS` needs a superuser owner DSN (Postgres
+16+: an owner holding `BYPASSRLS`). Compose: `python scripts/platform_deploy.py init` appends
+`AM_MAINT_PASSWORD` to `secrets.env`, and the next `up` provisions the role; the `retention` and
+`ragflow-tenants` services use it. Bare metal: run provision with `AM_MAINT_PASSWORD`, then set
+`AGENTS_MEMORY_MAINT_DSN=postgresql://am_maint:<password>@<host>:5432/agents_memory`.
 
 **Preflight: legacy keys.** An active personal key whose tenant is not its own user is refused
 by the database once RLS is on, and `0019` refuses to apply while any exist. This query, run

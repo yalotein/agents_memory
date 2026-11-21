@@ -2,7 +2,7 @@
 
 - **Recorded:** 2026-11-21 (rescue task
   [P12-8](../plans/2026-11-19-release-rescue/phase-12-rls.md#task-p12-8-kill-switch-gate-runbook-docs-and-030-rc3))
-- **Status:** open, low. Deferred from Phase 12; not scheduled.
+- **Status:** resolved 2026-11-21 (rescue item R6); see [Resolution](#resolution).
 - **Source:** [phase 12 plan](../plans/2026-11-19-release-rescue/phase-12-rls.md) and owner
   decision 16 (maintenance runs over the migration DSN).
 
@@ -40,3 +40,33 @@ a DSN swap: each module already builds its engine in one `_engine()` function.
 > `retention` and `ragflow-tenants` services, and the acceptance cleanup to the new DSN. Test
 > that `am_maint` sees every tenant's rows with RLS on and that `CREATE TABLE agents_memory.x`
 > fails for it. Update `docs/usage/operations.md#row-level-security` and `SECRETS.md`.
+
+## Resolution
+
+Resolved 2026-11-21 (rescue item R6), without a migration: the grants live in provisioning.
+
+- `extensions/memory/provision.py` creates `am_maint` when `AM_MAINT_PASSWORD` is set: `LOGIN`,
+  `BYPASSRLS`, `search_path = agents_memory`, `CONNECT`, DML on every table, `SELECT, USAGE` on
+  sequences and `EXECUTE` on functions (the triggers call the 0018 definer lookups), granted on
+  existing objects and by `am_migrate`'s default privileges on future ones. It owns nothing and
+  has no `CREATE`. Inheriting `am_app` was not enough: 0016 revokes `DELETE` on
+  `ragflow_tenants`, which the acceptance cleanup needs.
+- The role is optional because `BYPASSRLS` needs a superuser owner DSN on Postgres 15 and older
+  (16+: an owner holding `BYPASSRLS`), which some managed providers do not give; without it
+  provisioning is unchanged.
+- `extensions/memory/_dsn.py` adds `AGENTS_MEMORY_MAINT_DSN` and `maint_dsn()`, which falls back
+  to the migration DSN. `retention_job`, `move_projections` and `ragflow_migrate` (shared by
+  `ragflow_migrate_chats` and `ragflow_tenants_cli`) use it, as does the acceptance cleanup
+  (`scripts/acceptance/cleanup.py`) and the acceptance maintenance child env.
+- Compose: the `provision` service gets `AM_MAINT_PASSWORD` (written by
+  `scripts/platform_deploy.py init`, not `scripts/gen_secrets.sh`, which does not hold the
+  platform database passwords); the `retention` and `ragflow-tenants` services carry only the
+  maintenance DSN.
+- Not switched: the Skill selftest (it mints keys over the owner DSN and has no `_engine()`) and
+  `am --profile local` (its operator inventory keeps the owner DSN).
+- Tests: `tests/test_provision_postgres.py::test_maint_role_bypasses_rls_without_ddl` (real
+  QA Postgres: the role sees both scopes' `ragflow_tenants` rows with RLS on, deletes one,
+  and `CREATE TABLE` / `ALTER TABLE` fail with `InsufficientPrivilege`); the memory gates with
+  `AM_MAINT_PW` and `AGENTS_MEMORY_MAINT_DSN` set run the maintenance-job tests over `am_maint`.
+- Runbook: [`docs/usage/operations.md#row-level-security`](../usage/operations.md#row-level-security);
+  secrets: [`SECRETS.md`](../../SECRETS.md).

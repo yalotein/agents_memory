@@ -270,12 +270,14 @@ def index_from_env(env: dict[str, str]) -> Any:
 
 
 def owner_engine(env: dict[str, str]) -> sa.Engine:
-    """Engine over ``AGENTS_MEMORY_MIGRATE_DSN``; raises ``RuntimeError`` unless it is loopback QA."""
+    """Engine over ``AGENTS_MEMORY_MAINT_DSN`` (am_maint), else ``AGENTS_MEMORY_MIGRATE_DSN``;
+    raises ``RuntimeError`` unless it is loopback QA."""
     from extensions.memory import db
     from extensions.memory._dsn import to_sqlalchemy_url
 
-    dsn = env.get("AGENTS_MEMORY_MIGRATE_DSN", "")
-    assert_loopback_qa(dsn, "AGENTS_MEMORY_MIGRATE_DSN")
+    name = "AGENTS_MEMORY_MAINT_DSN" if env.get("AGENTS_MEMORY_MAINT_DSN") else "AGENTS_MEMORY_MIGRATE_DSN"
+    dsn = env.get(name, "")
+    assert_loopback_qa(dsn, name)
     return db.create_engine(to_sqlalchemy_url(dsn))
 
 

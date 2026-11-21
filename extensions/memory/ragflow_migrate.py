@@ -24,7 +24,7 @@ from typing import Any
 import sqlalchemy as sa
 
 from . import db
-from ._dsn import MIGRATE_DSN_ENV, resolve_dsn
+from ._dsn import maint_dsn
 from .move_projections import _event_stem
 from .ragflow_tenants import scope_lock
 
@@ -38,8 +38,8 @@ _STRANDED = (("agent", "/agents", "canvas", "title"), ("memory", "/memories", "m
 
 
 def _engine() -> sa.Engine:
-    """The owner (am_migrate) engine for the migration commands: they walk every scope (decision 16)."""
-    return db.create_engine(resolve_dsn(MIGRATE_DSN_ENV))
+    """The maintenance (am_maint) engine for the migration commands: they walk every scope."""
+    return db.create_engine(maint_dsn())
 
 
 @dataclass

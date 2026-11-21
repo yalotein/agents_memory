@@ -19,10 +19,10 @@ import pytest
 from sqlalchemy.engine import make_url
 
 from extensions.memory import _dsn as _memory_dsn
-from extensions.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV
+from extensions.memory._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV
 
 _TEST_QA_DSN_ENV = "AGENTS_MEMORY_TEST_QA_DSN"
-_DB_DSN_ENV_KEYS = frozenset({APP_DSN_ENV, MIGRATE_DSN_ENV})
+_DB_DSN_ENV_KEYS = frozenset({APP_DSN_ENV, MIGRATE_DSN_ENV, MAINT_DSN_ENV})
 _TEST_QA_DSN = os.environ.get(_TEST_QA_DSN_ENV, "").strip()
 
 
@@ -49,15 +49,16 @@ if _TEST_QA_DSN:
     )
     # A generic DSN cannot override the explicit QA target during tests.
     os.environ[APP_DSN_ENV] = _TEST_QA_DSN
-    _migrate_dsn = os.environ.get(MIGRATE_DSN_ENV, "").strip()
-    if _migrate_dsn:
-        _migrate_url = _parse_loopback_qa_dsn(_migrate_dsn, variable=MIGRATE_DSN_ENV)
-        if (
-            _migrate_url.host,
-            _migrate_url.port,
-            _migrate_url.database,
-        ) != (_test_qa_url.host, _test_qa_url.port, _test_qa_url.database):
-            raise RuntimeError(f"{MIGRATE_DSN_ENV} must target the same QA database")
+    for _dsn_env in (MIGRATE_DSN_ENV, MAINT_DSN_ENV):
+        _other_dsn = os.environ.get(_dsn_env, "").strip()
+        if _other_dsn:
+            _other_url = _parse_loopback_qa_dsn(_other_dsn, variable=_dsn_env)
+            if (
+                _other_url.host,
+                _other_url.port,
+                _other_url.database,
+            ) != (_test_qa_url.host, _test_qa_url.port, _test_qa_url.database):
+                raise RuntimeError(f"{_dsn_env} must target the same QA database")
 else:
     # Ordinary pytest must never inherit writable DB credentials from the
     # environment or secrets.env. DB-backed gates opt in with the validated QA

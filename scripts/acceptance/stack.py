@@ -36,9 +36,10 @@ CHILD_KINDS: dict[str, frozenset[str]] = {
     "stdio": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
     "cli": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_ORCHESTRATOR_URL",
                       "AM_PROFILE", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
-    # move_projections and ragflow_tenants_cli run over the owner DSN (decision 16) and route
-    # active workspaces through their own tenants.
-    "maintenance": frozenset({"AGENTS_MEMORY_MIGRATE_DSN", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}) | TENANT_NAMES,
+    # move_projections and ragflow_tenants_cli run over the maintenance DSN (am_maint, else the
+    # owner DSN) and route active workspaces through their own tenants.
+    "maintenance": frozenset({"AGENTS_MEMORY_MAINT_DSN", "AGENTS_MEMORY_MIGRATE_DSN", "RAGFLOW_BASE_URL",
+                              "RAGFLOW_API_KEY"}) | TENANT_NAMES,
     # The selftest mints and removes its throwaway key over the owner DSN (P12-5).
     "skill": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_MIGRATE_DSN", "AGENTS_MEMORY_API_KEY",
                         "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),

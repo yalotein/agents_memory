@@ -66,8 +66,6 @@ Open issues ([index](issues/README.md)):
   the 0.3.0 release exit): acceptance runs fail on slow embedding-provider calls from the dev
   host; make the provider route stable or retry a transient model-profile failure once.
 
-- [`rls-maint-role`](issues/2026-11-21-rls-maint-role.md) (low, from P12-8): a dedicated
-  `BYPASSRLS` maintenance role with DML only, instead of the owner DSN.
 - [Member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md)
   (low).
 - [Secrets reachable in git history](issues/2026-09-04-git-history-secrets.md) (owner-gated

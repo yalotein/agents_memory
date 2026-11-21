@@ -23,6 +23,8 @@
 #                                           runs DB-backed tests only when it is set
 #   AGENTS_MEMORY_REQUIRE_DB=1            - exported here: any DB-gated skip fails the run
 #   AM_MIGRATE_PW AM_APP_PW               - throwaway role passwords
+#   AM_MAINT_PW AGENTS_MEMORY_MAINT_DSN   - optional: provision am_maint and run the maintenance
+#                                           jobs' tests over it (else they use the migrate DSN)
 #
 # Usage:  bash scripts/ci/run_memory_gates.sh
 set -euo pipefail
@@ -41,7 +43,7 @@ export AGENTS_MEMORY_REQUIRE_DB=1
 
 echo "==> provisioning roles + agents_memory schema (superuser)"
 AM_PG_OWNER_DSN="$SUPERUSER_DSN" AM_APP_PASSWORD="$AM_APP_PW" AM_MIGRATE_PASSWORD="$AM_MIGRATE_PW" \
-    python -m extensions.memory.provision --reset-passwords \
+    AM_MAINT_PASSWORD="${AM_MAINT_PW:-}" python -m extensions.memory.provision --reset-passwords \
     --database "$(python -c 'import os,sqlalchemy as sa; print(sa.engine.make_url(os.environ["AGENTS_MEMORY_DSN"]).database)')"
 export AGENTS_MEMORY_TEST_OWNER_DSN="$SUPERUSER_DSN"
 # Test provisioning only (production roles are unchanged): owner-session fixtures switch to
