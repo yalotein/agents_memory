@@ -56,7 +56,8 @@ release changelog is the current record.
 
 ## Local gate
 
-There is no hosted CI; this was decided in the
+There is no hosted CI and there are no GitHub workflows. Hosted CI was retired in 0.1.2, as
+decided in the
 [release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md#owner-answers-2026-11-19).
 `bash scripts/gate_local.sh` is the gate. It runs these steps in order:
 
