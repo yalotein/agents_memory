@@ -245,23 +245,20 @@ To see them, run:
 python scripts/security/scan_secrets.py --refs HEAD --fail-on-defaults
 ```
 
-It reports findings, including an OpenRouter key in three old files and valid JWTs in an
-old plan document. The owner decided on 2026-09-04 to keep the history as it is, because
-this is a private repository with one maintainer. The protection is key rotation, not
-rewriting history. What remains:
+It still reports findings, but none of them grants access any more. On 2026-11-21 each value
+that could have been live was checked (values were never printed):
 
-1. **Rotate the exposed OpenRouter key at the provider.** This is required either way. Then
-   update `RAGFLOW_LLM_API_KEY` in `secrets.env` on every machine.
-2. **Scan history by hand.** There is no hosted CI, so run the `--refs HEAD` scan above
-   yourself. Each release tag needs the rotation, or an owner waiver recorded in the issue,
-   before it is cut (see the
-   [release gate record](docs/plans/2026-11-17-github-refresh.md#release-gate-record)).
-3. **Reopen the question before sharing.** If the repository ever gets more maintainers or
-   goes public, decide again whether to scrub history first.
+- The OpenRouter key from old files is revoked: the provider answers 401.
+- The hosted auth project those files point to no longer exists.
+- No running gateway accepts the old self-hosted auth tokens. agents-memory has used its own
+  accounts since 0.1.3.
+- Everything else is a published sample value from an upstream project, or a test-only key.
 
-Until rotation is confirmed, treat every value in history as compromised and do not share
-this repository outside the trusted circle. Details and the full scan breakdown:
-[the git history issue](docs/issues/2026-09-04-git-history-secrets.md).
+The owner recorded a waiver instead of rewriting history, and the repository stays private.
+If a self-hosted auth stack still uses the JWT secret from the old configuration in history,
+rotate that secret on that stack. Before the repository is shared more
+widely, decide again whether to scrub history. Details:
+[the git history issue](docs/issues/2026-09-04-git-history-secrets.md#resolution-2026-11-21).
 
 ## The older `.env.a2a.example`
 

@@ -203,7 +203,7 @@ Final gate before the push: full `scripts/gate_local.sh` PASS on `b843f83` (dirt
 
 
 - [x] RAGFlow service key: waiver recorded 2026-11-21 (see "Service key waiver" below) (ticked 2026-11-21 by Claude on the owner's instruction)
-- [ ] Historical exposed keys rotated, or an owner waiver recorded in docs/issues/2026-09-04-git-history-secrets.md (not ticked: the 2026-09-04 history-secrets issue still needs the owner's rotation or waiver decision)
+- [x] Historical exposed keys: waiver recorded 2026-11-21 in docs/issues/2026-09-04-git-history-secrets.md after checking each value (the OpenRouter key answers 401, the hosted Supabase project is gone) (ticked by Claude on the owner's instruction)
 - [x] `gh repo view --json visibility -q .visibility` = PRIVATE: date (ticked 2026-11-21 by Claude on the owner's instruction)
 - [x] Full `bash scripts/gate_local.sh` summary block pasted, mode full, dirty=no, result PASS, commit = the tagged sha (ticked 2026-11-21 by Claude on the owner's instruction)
 - [x] `.github/workflows/` absent on the tagged commit (owner decision 4) (ticked 2026-11-21 by Claude on the owner's instruction)
