@@ -70,7 +70,8 @@ Options and environment:
 
 - `--fast` skips `image`; `--no-db` skips the three DB steps; `--only STEP` runs one step. Any
   other argument prints usage.
-- `COV_FLOOR` (default 62, set in P1-5 from a measured 64%), `PY` (default `.venv/bin/python`),
+- `COV_FLOOR` (default 56, re-baselined at the P13 exit from a measured 58.18%: the 0.3.0 tenant,
+  dataset and RLS code is tested against the real QA database, which the `unit` step leaves out), `PY` (default `.venv/bin/python`),
   `C` (the Apple Container CLI, default `~/.codex/apple-container/Payload/bin/container`),
   `GATE_PG_PORT` (default 55433).
 - Database: with `AGENTS_MEMORY_TEST_QA_DSN` exported, the DB steps use the caller's QA
