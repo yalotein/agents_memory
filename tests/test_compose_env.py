@@ -124,3 +124,14 @@ def test_platform_and_reconcile_share_the_tenant_model_profile():
     # model_profile_from_env must yield one profile in both, or reconcile and the platform re-apply in turn.
     platform, tenants = _service_env("platform"), _service_env("ragflow-tenants")
     assert [n for n in MODEL_ENV if n not in platform or platform[n] != tenants.get(n)] == []
+
+
+def test_every_service_that_calls_ragflow_joins_its_docker_network():
+    """A dockerized RAGFlow is reachable only on its network: every RAGFlow caller must join it."""
+    base = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())["services"]
+    override = yaml.safe_load((ROOT / "docker-compose.platform.ragflow.yml").read_text())["services"]
+    callers = {name for name, svc in base.items()
+               if any("RAGFLOW" in key for key in (svc.get("environment") or {}))}
+    assert callers - {"gateway"} <= set(override), sorted(callers - set(override))
+    for name in callers & set(override):
+        assert "ragflow" in override[name]["networks"]

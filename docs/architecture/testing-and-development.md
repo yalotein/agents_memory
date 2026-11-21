@@ -191,7 +191,7 @@ documents. The agent is described in [`orchestrator.md`](orchestrator.md).
 ```bash
 bash scripts/start_all.sh          # launches the agent on :8009 (RAGFlow absent → warning, not failure)
 export AGENTS_MEMORY_API_KEY=...    # a personal access key (am keys create)
-python scripts/chat_with_agent.py   # CLI → POST {AGENT_URL}/agent with Authorization: Bearer <key>
+python scripts/chat_with_agent.py   # terminal chat → POST {AGENT_URL}/am/v1/agent/messages with your key
 bash scripts/stop_all.sh           # stops the agent it started (pidfile); --with-ragflow also tears down RAGFlow
 ```
 
@@ -204,17 +204,9 @@ What to expect:
 - The agent needs `AGENTS_MEMORY_DSN` (from the environment or `secrets.env`). Without it,
   `/health` still answers, but authenticated routes answer 503 `STORE_UNAVAILABLE`.
 - With RAGFlow up, document search works on the same endpoint.
-- **Known gap:** `scripts/chat_with_agent.py` still posts to the root `/agent` route, which
-  0.3.0 removed, so it gets 404. Until the script is updated, call the agent directly:
-
-  ```bash
-  curl -s http://127.0.0.1:8009/am/v1/agent/messages \
-    -H "Authorization: Bearer $AGENTS_MEMORY_API_KEY" -H "Content-Type: application/json" \
-    -d '{"thread_id": "demo", "message": "hello"}'
-  ```
-
-  The reply is JSON with `reply`, `recalled` and `memory_id`. Send a second message on the
-  same `thread_id` and `recalled` lists the first exchange.
+- The script prints the agent's reply and how many memories it recalled. The route answers
+  JSON with `reply`, `recalled` and `memory_id`; a second message in the same session lists
+  the first exchange under `recalled`.
 
 ## Path B: the three-agent A2A demo
 
@@ -277,7 +269,7 @@ The `Dockerfile` uses `python:3.11-slim`, exposes port 8000 and health-checks `/
 |--------|---------|
 | `scripts/start_all.sh` / `stop_all.sh` | start and stop the single-agent path |
 | `scripts/provision_postgres.py` | creates the database, roles and schema on any Postgres 13+ (`am_migrate` DDL role, `am_app` runtime role, `agents_memory` schema); safe to re-run. Run it once per environment, before `python -m extensions.memory.migrate`. It wraps `python -m extensions.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
-| `scripts/chat_with_agent.py` | terminal chat with the agent (`AGENTS_MEMORY_API_KEY` bearer); see the known gap in [Path A](#path-a-the-agent-and-its-memory) |
+| `scripts/chat_with_agent.py` | terminal chat with the agent (`AGENTS_MEMORY_API_KEY` bearer); sends each line to `POST /am/v1/agent/messages` |
 | `scripts/interactive_client.py` | REPL that drives the 3 demo agents |
 | `scripts/acceptance/run.sh` | the live acceptance suite, the release oracle — see [Release oracle](#release-oracle-the-live-acceptance-suite) |
 

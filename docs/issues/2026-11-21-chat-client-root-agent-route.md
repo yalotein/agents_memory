@@ -1,6 +1,6 @@
 # `scripts/chat_with_agent.py` still posts to the removed root `/agent` route
 
-Status: open, low. Recorded 2026-11-21 in the 0.3.1 closure review (finding F3); first noted as
+Status: resolved 2026-11-21, low. Recorded 2026-11-21 in the 0.3.1 closure review (finding F3); first noted as
 "not fixed" in the R7 entry of [release 0.3.0](../changelogs/2026-11-20-release-0.3.0.md#r7-readme-quick-start-tiers-on-a-fresh-clone-2026-11-21).
 
 ## What is wrong
@@ -27,3 +27,7 @@ keep the session file format. Alternatively delete the script and drop the two r
 ## Why recorded, not fixed
 
 Pre-existing since 0.3.0 and outside the 0.3.1 closure scope (the review left it as a skip).
+
+## Resolution
+
+Fixed on 2026-11-21 after the 0.3.1 tag, with a test that fails without the fix: the script posts `{thread_id, message}` to `POST /am/v1/agent/messages` (`send_message`), pinned by `tests/test_chat_with_agent.py`.

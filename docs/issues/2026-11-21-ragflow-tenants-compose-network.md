@@ -1,6 +1,6 @@
 # 2026-11-21: `ragflow-tenants` is not on RAGFlow's Docker network
 
-**Status:** open · **Priority:** medium · **Found by:** the plain-language docs review
+**Status:** resolved 2026-11-21 · **Priority:** medium · **Found by:** the plain-language docs review
 ([changelog](../changelogs/2026-11-21-plain-language-docs.md))
 
 ## Problem
@@ -17,3 +17,7 @@ Add `ragflow-tenants` to the override file with the same network entry as `reten
 an assertion to `tests/test_compose_env.py` that every service which talks to RAGFlow is on
 that network. Then remove the warning in
 [`docs/usage/ragflow-tenants.md`](../usage/ragflow-tenants.md).
+
+## Resolution
+
+Fixed on 2026-11-21 after the 0.3.1 tag, with a test that fails without the fix: `ragflow-tenants` joins the RAGFlow network in `docker-compose.platform.ragflow.yml`, and `tests/test_compose_env.py::test_every_service_that_calls_ragflow_joins_its_docker_network` checks every service that calls RAGFlow.

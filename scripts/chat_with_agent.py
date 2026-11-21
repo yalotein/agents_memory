@@ -6,7 +6,7 @@ Usage:
     python scripts/chat_with_agent.py [--session-id ID | --new-session]
 
 Session continuity: the client sends a ``session_id`` with every message to the
-backend ``/agent`` endpoint, and the orchestrator scopes memory per thread. The
+backend ``POST /am/v1/agent/messages`` route, and the orchestrator scopes memory per thread. The
 ``session_id`` sent here IS the backend ``thread_id`` (alias contract per M4) —
 reusing the same id resumes the same memory thread. The last session id is
 persisted at ``~/.config/agents_memory/session.json`` (mode 0600, beside
@@ -126,6 +126,16 @@ def resolve_api_key() -> str:
     return key
 
 
+def send_message(api_key: str, thread_id: str, message: str) -> requests.Response:
+    """Send one chat turn to the platform's agent route; the session id is the thread id."""
+    return requests.post(
+        f"{BASE_URL}/am/v1/agent/messages",
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"thread_id": thread_id, "message": message},
+        timeout=120,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     api_key = resolve_api_key()
@@ -154,38 +164,16 @@ def main(argv: list[str] | None = None) -> int:
 
             # Send the request
             try:
-                response = requests.post(
-                    f"{BASE_URL}/agent",
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    json={"message": user_input, "session_id": session_id},
-                    timeout=120,
-                )
+                response = send_message(api_key, session_id, user_input)
 
                 if response.status_code == 200:
                     result = response.json()
 
-                    # Current backend: the /agent endpoint returns, after auth +
-                    # tenant resolution, the orchestrator slice body {response,
-                    # recalled[], thread_id, ...}; the old placeholder returned
-                    # {status, note, echo}. Handle all shapes.
-                    if "answer" in result:
-                        answer = result.get("answer") or "No answer"
-                        print(f"{GREEN}Agent:{RESET} {answer}")
-                        trace = result.get("trace", "")
-                        if trace:
-                            print(f"{YELLOW}[Trace]{RESET} {trace[:100]}...")
-                    elif "response" in result:
-                        print(f"{GREEN}Agent:{RESET} {result.get('response')}")
-                        recalled = result.get("recalled") or []
-                        if recalled:
-                            print(f"{YELLOW}[Recalled {len(recalled)}]{RESET}")
-                    else:
-                        status = result.get("status", "ok")
-                        note = result.get("note", "")
-                        echo = result.get("echo", "")
-                        print(f"{GREEN}Agent[{status}]:{RESET} {echo}")
-                        if note:
-                            print(f"{YELLOW}[Note]{RESET} {note}")
+                    # POST /am/v1/agent/messages returns {reply, recalled[], citations[], ...}.
+                    print(f"{GREEN}Agent:{RESET} {result.get('reply') or 'No answer'}")
+                    recalled, cited = result.get("recalled") or [], result.get("citations") or []
+                    if recalled or cited:
+                        print(f"{YELLOW}[Recalled {len(recalled)}, cited {len(cited)}]{RESET}")
                 elif response.status_code == 401:
                     print(f"{RED}Unauthorized (401): the key is missing, revoked or expired.{RESET}")
                     print("Set AGENTS_MEMORY_API_KEY to a valid access key (am keys create).")

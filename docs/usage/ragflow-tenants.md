@@ -110,10 +110,9 @@ starts it. Schedule it from cron:
 `AM_COMPOSE_PROJECT_NAME`). Without it, Compose names the project after the directory and
 starts a separate, empty database instead of using yours.
 
-Known limit: `docker-compose.platform.ragflow.yml` attaches `platform`, `gateway` and
-`retention` to RAGFlow's Docker network, but not `ragflow-tenants`. With a Docker RAGFlow on
-its own network (`AM_PLATFORM_RAGFLOW_ADMIN_URL=http://ragflow-cpu:9381`), this job cannot
-reach RAGFlow until that service is added to the override.
+With a Docker RAGFlow on its own network (`AM_RAGFLOW_DOCKER_NETWORK` set), the override file
+`docker-compose.platform.ragflow.yml` puts this job on that network too, so it reaches
+`AM_PLATFORM_RAGFLOW_ADMIN_URL` (for example `http://ragflow-cpu:9381`).
 
 ### Reclaim the search index after `retire`
 
