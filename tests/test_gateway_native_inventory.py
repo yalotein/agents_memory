@@ -86,3 +86,9 @@ def test_denied_families_denied():
         assert policy.classify(method, policy.api_path_for(path)).scope == "deny", (method, path)
     for method, path in EXPECTED_TENANT:
         assert policy.classify(method, path).scope == "tenant", (method, path)
+
+
+def test_decoded_query_fragment_semicolon_and_control_characters_denied():
+    for path in ("/agents/a1/webhook?", "/agents/a1/webhook#", "/agents/..;/system/tokens",
+                 "/agents/a 1", "/agents/a\t1", "/agents/a\x7f1"):
+        assert policy.classify("GET", path).scope == "deny", path

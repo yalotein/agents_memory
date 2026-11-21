@@ -110,8 +110,9 @@ def _non_canonical(api_path: str) -> bool:
     # A trailing slash would let `(?:/.+)?` rules match a path RAGFlow routes differently.
     if not api_path.startswith("/") or "//" in api_path or (api_path != "/" and api_path.endswith("/")):
         return True
-    # A `%` left after the server's single decode means double encoding.
-    if any(ch in api_path for ch in ("\\", "%", "\x00")):
+    # A `%` left after the server's single decode means double encoding. A decoded `?`, `#` or `;`
+    # would split the path again upstream, and control characters have no place in a route.
+    if any(ch in "\\%?#;" or ord(ch) < 0x21 or ord(ch) == 0x7F for ch in api_path):
         return True
     return any(segment in {".", ".."} for segment in api_path.split("/"))
 
@@ -136,4 +137,8 @@ DENIED_FAMILIES: tuple[tuple[str, str], ...] = (
     ("POST", "/api/v1/dify/retrieval"), ("GET", "/api/v1/admin/users"),
     ("POST", "/api/v1/datasets"), ("DELETE", "/api/v1/datasets/ds-a"), ("GET", "/v1/document/download/x"),
     ("GET", "/api/v1/datasets/ds-a/%2e%2e/%2e%2e/system/tokens"), ("GET", "//api/v1/datasets"),
+    # An encoded `?` or `#` must not walk a denied route past its rule (R11).
+    ("POST", "/api/v1/agents/test_db_connection%3F"), ("POST", "/api/v1/agents/a1/webhook%3F"),
+    ("POST", "/api/v1/agents/a1/webhook%23"), ("POST", "/api/v1/chats/c1/completions%3F"),
+    ("DELETE", "/api/v1/datasets/ds-a%3F/x"), ("POST", "/api/v1/datasets/ds-a/documents%3Ftype=web%26x="),
 )

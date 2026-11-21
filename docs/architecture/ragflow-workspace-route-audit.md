@@ -43,8 +43,10 @@ For every `/api/*` and `/v1/*` request, the gateway checks in this order:
 1. **Is the route allowed?** `classify(method, api_path_for(path))` finds the rule. A `deny`
    result answers 403 `ROUTE_NOT_ALLOWED` with no call to RAGFlow. These are always denied:
    `OPTIONS`, every `/v1/*` path, and every non-canonical path (`//`, a trailing `/`, `.` or
-   `..` segments, a backslash, NUL, or a `%` left after one decode). Paths are
-   case-sensitive, so `/Datasets/ID` matches no rule.
+   `..` segments, a backslash, a `%` left after one decode, a decoded `?`, `#` or `;`, or any
+   control character or space). Paths are case-sensitive, so `/Datasets/ID` matches no rule.
+   The upstream URL is built from the re-quoted path, so a decoded character cannot start a
+   new query upstream.
 2. **Public routes.** A `public` route (`GET /language`) is forwarded without
    `Authorization` and without a session.
 3. **Is there a session?** No workspace cookie: 401 `NO_SESSION`.

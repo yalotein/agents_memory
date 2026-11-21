@@ -11,7 +11,7 @@ import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import httpx
 from fastapi import FastAPI, Request
@@ -341,7 +341,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         return await static(path, request)
 
     async def dispatch_platform(url_path: str, request: Request):
-        url = state.platform + url_path
+        url = state.platform + quote(url_path)
         headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
         # The Workbench acts with the session's credential only on allowlisted /am/v1 paths and only
         # when it says so (X-AM-Workbench: 1); a caller's own Authorization header always wins.
@@ -370,7 +370,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         rule = classify(request.method, api_path)
         if rule.scope == "deny":
             return gateway_error(request, "ROUTE_NOT_ALLOWED")
-        url = state.ragflow + url_path
+        url = state.ragflow + quote(url_path)
         headers = {
             k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS | {"authorization", "cookie"}
         }
