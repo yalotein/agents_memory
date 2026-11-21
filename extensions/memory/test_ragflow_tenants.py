@@ -294,6 +294,9 @@ def test_named_dataset_of_active_workspace_is_not_legacy(tenants, conn, repo):
     assert status_counts(repo)["legacy"] == before and "u_nd::ds::0123456789ab" not in legacy_scopes(repo)
     conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'ready' WHERE scope_id = 'u_nd'"))
     assert status_counts(repo)["legacy"] == before + 1 and "u_nd" in legacy_scopes(repo)  # the default binding only
+    for gone in ("retiring", "retired"):  # its own tenant is being or was retired: not in the shared tenant
+        conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = :s WHERE scope_id = 'u_nd'"), {"s": gone})
+        assert status_counts(repo)["legacy"] == before and "u_nd" not in legacy_scopes(repo)
 
 
 def test_model_profile_failure_parks_failed(tenants):
