@@ -135,6 +135,10 @@ def test_prompt_template_mcp_crud_round_trip_and_conflict(tools, api_key):
     assert tools["list_prompt_templates"](api_key=api_key)["templates"][0]["prompt"] == (
         "Return a short answer with citations."
     )
+    # MIFC-12: one field alone keeps the other; neither is a VALIDATION_ERROR.
+    renamed = tools["update_prompt_template"](template_id=template_id, name="Renamed", api_key=api_key)
+    assert (renamed["name"], renamed["prompt"]) == ("Renamed", "Return a short answer with citations.")
+    assert _is_error(tools["update_prompt_template"](template_id=template_id, api_key=api_key), "VALIDATION_ERROR")
     deleted = tools["delete_prompt_template"](template_id=template_id, api_key=api_key)
     assert deleted == {"template_id": template_id, "deleted": True, "already_deleted": False,
                        "owner_override": False, "workspace_id": USER}

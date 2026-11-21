@@ -113,6 +113,8 @@ class SalientSlice:
     # Bookkeeping for narration + tests.
     overflow: int = 0  # how many open findings were rolled up beyond top-N
     empty_axes: list[str] = field(default_factory=list)
+    # The same axes as codes, no English (I18N-10): each client picks the text in its own language.
+    items: dict[str, Any] = field(default_factory=dict)
 
     def to_debug_dict(self) -> dict[str, Any]:
         return {
@@ -363,6 +365,13 @@ def select_salient(
     top = ranked[:top_n]
     overflow = max(0, len(ranked) - top_n)
     what_matters_now = [_decorate_priority(f, is_contended(f)) for f in top]
+    items: dict[str, Any] = {
+        "what_matters_now": [{"summary": f.summary, "tags": _priority_tags(f, is_contended(f))} for f in top],
+        "decided": [{"summary": f.summary, "kind": "finding"} for f in decided_findings]
+        + [{"summary": r.direction, "kind": "ruled_out", "reason": r.reason} for r in ruled_out],
+        "still_open": [],
+        "overflow": overflow,
+    }
     if overflow:
         what_matters_now.append(f"(+{overflow} more open finding(s))")
 
@@ -384,6 +393,7 @@ def select_salient(
                 still_open.append(f"{f.summary} (no provenance recorded yet)")
             else:
                 still_open.append(f"{f.summary} (only uncertain/contradicting evidence)")
+            items["still_open"].append({"summary": f.summary, "gap": "weak_evidence" if cites else "no_provenance"})
 
     # --- why: REAL citations for contended / top conclusions --------------
     # Covers the contended open findings, the rest of the ranked top set, AND
@@ -439,17 +449,19 @@ def select_salient(
         why_items=why_items,
         overflow=overflow,
         empty_axes=empty_axes,
+        items=items,
     )
 
 
-def _decorate_priority(f: FindingRow, contended: bool) -> str:
-    """Label a priority finding with its salience driver (deterministic)."""
-    tags: list[str] = []
-    if contended:
-        tags.append("contested")
+def _priority_tags(f: FindingRow, contended: bool) -> list[str]:
+    """Salience drivers as codes: ``contested``, ``risk_high``, ``risk_critical``."""
     risk = str((f.detail or {}).get("risk", "")).lower()
-    if risk in ("high", "critical"):
-        tags.append(f"{risk} risk")
+    return (["contested"] if contended else []) + ([f"risk_{risk}"] if risk in ("high", "critical") else [])
+
+
+def _decorate_priority(f: FindingRow, contended: bool) -> str:
+    """Label a priority finding with its salience driver (deterministic; the legacy English string)."""
+    tags = [t.replace("risk_", "") + " risk" if t.startswith("risk_") else t for t in _priority_tags(f, contended)]
     return f"{f.summary}" + (f" [{', '.join(tags)}]" if tags else "")
 
 

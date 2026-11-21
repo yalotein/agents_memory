@@ -232,7 +232,8 @@ def test_malformed_key_id_is_not_found(personal, session_client):
 def test_a_key_cannot_mint_or_rotate_keys(personal, key_id):  # MSEC-07
     for r in (personal.post("/am/v1/keys", json={"password": PW}),
               personal.post(f"/am/v1/keys/{key_id}/rotate", json={"password": PW})):
-        assert r.status_code == 401 and r.json()["error"]["details"] == {"reason": "session_required"}
+        assert r.status_code == 403 and r.json()["error"]["code"] == "SESSION_REQUIRED"
+        assert "www-authenticate" not in r.headers  # the gateway keeps a session that lent this key (F13)
 
 
 @requires_db
@@ -246,12 +247,15 @@ def test_minting_asks_the_password_every_time(session_client):  # ruling F1
 
 
 @requires_db
-def test_wrong_reauth_passwords_are_throttled_per_account(session_client):  # a stolen session is no oracle
-    for _ in range(10):
+def test_wrong_reauth_passwords_are_throttled_and_end_the_session(client, session_client, account):
+    # A stolen session is no oracle: the miss that trips the throttle also revokes the session (NEW-023).
+    for _ in range(9):
         assert session_client.post("/am/v1/keys", json={"password": "not-the-password"}).status_code == 401
     r = session_client.post(f"/am/v1/keys/{uuid.uuid4()}/rotate", json={"password": "not-the-password"})
     assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED" and r.headers["retry-after"]
-    assert session_client.post("/am/v1/keys", json={"password": PW}).status_code == 429  # until the window passes
+    assert session_client.get("/am/v1/me").status_code == 401
+    good = {"email": account.email, "password": account.password}
+    assert client.post("/am/v1/auth/session", json=good).status_code == 429  # until the window passes
 
 
 @requires_db

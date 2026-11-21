@@ -157,11 +157,9 @@ class _Memories:
 
         if created:
             self._project_to_index(
-                "upsert_memory",
-                scope.tenant,
-                event_id,
-                content.strip(),
-                {"namespace": scope.namespace, "thread_id": scope.thread_id, "kind": kind, "status": status},
+                "upsert_memory", scope.tenant, event_id, content.strip(),
+                {"namespace": scope.namespace, "thread_id": scope.thread_id, "kind": kind, "status": status,
+                 "memory_id": str(memory_row[0])},  # a search_memory hit can be forgotten by it (MIFC-07)
                 user=scope.user_id,
             )
 

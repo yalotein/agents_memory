@@ -169,10 +169,11 @@ def test_send_failure_is_swallowed(conn, failing_mail, active_account, active_ac
 
 def test_invite_link_for_pending_plain_link_for_active(conn, rec_mail, pending_email, active_account_email):
     assert auth_links.send_invite(conn, email=pending_email, team_name="Lab", inviter="o@x.example",
-                                  ip="203.0.113.9", lang="zh-CN") is True
+                                  ip="203.0.113.9") is True
     assert auth_links.send_invite(conn, email=active_account_email, team_name="Lab", inviter="o@x.example",
-                                  ip="203.0.113.9", lang="en") is True
+                                  ip="203.0.113.9") is True
     pending_body, active_body = (m.get_content() for m in rec_mail)
+    assert "invited you" in pending_body and "邀请您加入" in pending_body  # both languages (I18N-11)
     assert "#/auth/invite?token=amt_" in pending_body and "Lab" in pending_body
     assert "http://127.0.0.1:18081/workbench#/workspaces" in active_body and "token=" not in active_body
     pending_id = accounts.find_by_email(conn, pending_email)["user_id"]
@@ -182,7 +183,7 @@ def test_invite_link_for_pending_plain_link_for_active(conn, rec_mail, pending_e
 def test_invite_without_mail_returns_false(conn, monkeypatch, pending_email):
     monkeypatch.setenv("MAIL_BACKEND", "none")
     assert auth_links.send_invite(conn, email=pending_email, team_name="Lab", inviter="o@x.example",
-                                  ip=None, lang="en") is False
+                                  ip=None) is False
 
 
 def test_operator_link_prints_when_unconfigured(conn, monkeypatch, active_account_email):

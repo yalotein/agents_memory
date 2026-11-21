@@ -35,7 +35,7 @@ CHILD_KINDS: dict[str, frozenset[str]] = {
                           "AM_RAGFLOW_WEB_DIST", "AM_COOKIE_SECURE", "AM_RAGFLOW_TOKEN_KEYS"}),
     "stdio": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "RAGFLOW_BASE_URL", "RAGFLOW_API_KEY"}),
     "cli": frozenset({"AGENTS_MEMORY_DSN", "AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_ORCHESTRATOR_URL",
-                      "AM_PROFILE", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
+                      "AM_PROFILE", "AGENTS_MEMORY_WORKSPACE_ID", "AM_WORKSPACE", "AM_LANG", "XDG_CONFIG_HOME"}),
     # move_projections and ragflow_tenants_cli run over the maintenance DSN (am_maint, else the
     # owner DSN) and route active workspaces through their own tenants.
     "maintenance": frozenset({"AGENTS_MEMORY_MAINT_DSN", "AGENTS_MEMORY_MIGRATE_DSN", "RAGFLOW_BASE_URL",

@@ -124,10 +124,10 @@ def request_link(
         _send(acct["email"], purpose, lang, {"link": link_for(purpose, token), "minutes": TTL_MINUTES[purpose]})
 
 
-def send_invite(
-    conn: sa.Connection, *, email: str, team_name: str, inviter: str, ip: str | None, lang: str
-) -> bool:
+def send_invite(conn: sa.Connection, *, email: str, team_name: str, inviter: str, ip: str | None) -> bool:
     """Mail a team invite: a set-password link for a pending account, the workspaces page for an active one.
+
+    In both languages: the reader did not ask for it and no account stores a language (I18N-11).
 
     Returns ``mail_sent``; RateLimited propagates. Commits before sending, like :func:`request_link`.
     """
@@ -144,11 +144,13 @@ def send_invite(
     if link is None:
         return False
     params = {"link": link, "minutes": TTL_MINUTES["invite"], "team": team_name, "inviter": inviter}
-    return _send(acct["email"], "invite", lang, params)
+    return _send(acct["email"], "invite", "both", params)
 
 
-def operator_link(conn: sa.Connection, *, email: str, purpose: str, lang: str = "en") -> str | None:
+def operator_link(conn: sa.Connection, *, email: str, purpose: str, lang: str = "both") -> str | None:
     """Issue a link for an existing account: mail it (None) when mail is configured, else return it.
+
+    The reader did not ask for this mail, so it is in both languages unless ``lang`` names one.
 
     AccountNotFound for a missing or disabled account, or a magic link for a non-active one.
     A MailSendError propagates so the operator sees the failure.

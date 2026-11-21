@@ -27,7 +27,6 @@ from extensions.memory import (
     team_lifecycle,
     teams,
 )
-from extensions.memory.error_catalog import pick_lang
 from extensions.memory.errors import MemoryError, MemoryErrorCode, ValidationError, invalid_field
 from extensions.memory.repo import MemoryRepo
 
@@ -131,9 +130,8 @@ def send_invite_mail(conn: sa.Connection, request: Request, *, email: str | None
     name = conn.execute(sa.text(f"SELECT display_name FROM {db.SCHEMA}.teams WHERE tenant = :t"),
                         {"t": team_id}).scalar()
     inviter = accounts.lookup(conn, [owner]).get(owner, {}).get("email") or owner
-    lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
     return auth_links.send_invite(conn, email=email, team_name=name or team_id, inviter=inviter,
-                                  ip=_mail_ip(request), lang=lang)
+                                  ip=_mail_ip(request))
 
 
 def create_router(*, engine, index, personal_identity) -> APIRouter:

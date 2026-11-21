@@ -339,6 +339,7 @@ class _Reads:
             provenance=prov_rows,
         )
         envelope = narrate(slice_) if use_llm else heuristic_narrative(slice_)
+        envelope["items"] = slice_.items  # deterministic codes, whichever narrative ran (I18N-10)
 
         budget: dict[str, Any] | None = None
         if budget_chars is not None:
@@ -356,6 +357,7 @@ class _Reads:
             decided=envelope["decided"],
             still_open=envelope["still_open"],
             why=envelope["why"],
+            items=envelope["items"],
             budget=budget,
             warnings=envelope.get("warnings", []),
         )

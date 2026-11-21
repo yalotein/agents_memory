@@ -51,7 +51,7 @@ function leaveOnError(error) {
     return true;
   }
   const lost = (error.code === 'WORKSPACE_NOT_AVAILABLE' && state.workspaceId)
-    || (error.status === 403 && error.code !== 'OWNER_REQUIRED');
+    || (error.status === 403 && !['OWNER_REQUIRED', 'SESSION_REQUIRED'].includes(error.code));
   if (!lost || location.hash === '#/workspaces') return false;
   toast(t('error.lostAccess'));
   navigate('#/workspaces');

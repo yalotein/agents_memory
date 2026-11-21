@@ -29,7 +29,7 @@ ME = "qa-cli"
 @pytest.fixture(autouse=True)
 def local_profile(tmp_path, monkeypatch):
     """Local mode for every call; no ambient key or credentials; rows of ``ME`` removed afterwards."""
-    for name in ("AGENTS_MEMORY_API_KEY", "AM_WORKSPACE", "AM_LANG"):
+    for name in ("AGENTS_MEMORY_API_KEY", "AM_WORKSPACE", "AGENTS_MEMORY_WORKSPACE_ID", "AM_LANG"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AM_PROFILE", "local")
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))

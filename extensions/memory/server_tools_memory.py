@@ -43,6 +43,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         thread_id: str = "default",
         tags: dict[str, Any] | None = None,
         workspace_id: str | None = None,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         return deps.guard(
             lambda ident: deps.repo.record_memory(
@@ -51,6 +52,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 kind=kind,
                 # T13: reserved audit-signal keys never enter the payload.
                 tags=_sanitize_tags(tags),
+                idempotency_key=idempotency_key,
             ),
             workspace_id=workspace_id,
         )
@@ -170,8 +172,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when looking for prior reasoning, preferences, facts or decisions related to the "
             "current question: semantic search over saved memories, not documents. Each hit "
-            "carries metadata (event_id, namespace, thread_id, kind); for namespace "
-            "investigation, thread_id is the investigation_id. "
+            "carries metadata (event_id, namespace, thread_id, kind, and memory_id for a memory, "
+            "which forget takes); for namespace investigation, thread_id is the investigation_id. "
             + SCOPE_SENTENCE
         ),
     )

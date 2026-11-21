@@ -60,6 +60,16 @@ def test_wrong_reauth_password_keeps_the_session(entered):
 
 
 @requires_db
+def test_key_sign_in_minting_keeps_the_session(entered):  # NEW-015, ruling F13
+    refused = b'{"error": {"code": "SESSION_REQUIRED"}}'
+    entered.on("/am/v1/keys", lambda g, request: httpx.Response(
+        403, headers={"content-type": "application/json"}, stream=httpx.ByteStream(refused)))
+    r = entered.client.post("/am/v1/keys", json={"password": "pw"}, headers={"X-AM-Workbench": "1", **SO})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "SESSION_REQUIRED"
+    assert entered.store.get(entered.cookie_value) is not None
+
+
+@requires_db
 def test_conf_json_names_the_workspace(entered):
     conf = entered.client.get("/conf.json").json()
     assert conf.items() >= {"workspaceName": "Team A", "workspaceKind": "team"}.items()

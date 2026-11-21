@@ -124,7 +124,7 @@ def test_legacy_codes_and_alias_warnings_gone():
 def no_http(tmp_path, monkeypatch):
     """No network, no DB and no user profile: an old spelling must fail in argparse, before any call."""
     for name in ("AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_KEY_ALIAS", "AGENTS_MEMORY_KEYRING",
-                 "AGENTS_MEMORY_TEAM_KEYRING", "AGENTS_MEMORY_DSN", "AM_PROFILE", "AM_WORKSPACE"):
+                 "AGENTS_MEMORY_TEAM_KEYRING", "AGENTS_MEMORY_DSN", "AM_PROFILE", "AM_WORKSPACE", "AGENTS_MEMORY_WORKSPACE_ID"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))

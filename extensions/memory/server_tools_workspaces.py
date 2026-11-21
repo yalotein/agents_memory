@@ -112,14 +112,14 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         name="update_prompt_template",
         description=(
             "Use when changing a template you created; team owners may update any template in "
-            "their team. "
+            "their team. Pass name, prompt or both; a field left out keeps its value. "
             + SCOPE_SENTENCE
         ),
     )
     def update_prompt_template(
         template_id: str,
-        name: str,
-        prompt: str,
+        name: str | None = None,
+        prompt: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:

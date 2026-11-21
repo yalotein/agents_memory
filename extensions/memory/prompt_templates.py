@@ -172,11 +172,15 @@ def update_template(
     identity: Identity,
     template_id: str,
     *,
-    name: str,
-    prompt: str,
+    name: str | None = None,
+    prompt: str | None = None,
 ) -> dict[str, Any]:
-    name, prompt = _validate(name, prompt)
+    """Change the name, the prompt or both; a field left out keeps its value (MIFC-12)."""
+    if name is None and prompt is None:
+        raise MemoryError("give name, prompt or both", code=MemoryErrorCode.VALIDATION_ERROR,
+                          details={"field": "name", "reason": "name_or_prompt_required"})
     row = _editable(conn, identity, template_id)
+    name, prompt = _validate(row.name if name is None else name, row.prompt if prompt is None else prompt)
     try:
         updated = conn.execute(
             text(

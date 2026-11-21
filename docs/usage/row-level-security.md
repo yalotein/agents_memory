@@ -134,11 +134,12 @@ psql "$AGENTS_MEMORY_MIGRATE_DSN" -Atc "select count(*) from agents_memory.claim
 
 ### Operator inventory
 
-The local CLI sets a checked context for each identity, so a view across all teams must run
-over the owner DSN:
+The local CLI sets a checked context for each identity, so `am --profile local --as <user>
+teams list` shows that user's own teams, as the API does. The view across all teams is an
+operator command that reads `AGENTS_MEMORY_MIGRATE_DSN` (the owner DSN):
 
 ```bash
-AGENTS_MEMORY_DSN="$AGENTS_MEMORY_MIGRATE_DSN" am --profile local --as <owner> teams list
+am admin teams list
 ```
 
 The acceptance preflight (`scripts/acceptance/run.sh --preflight`) also stops with exit 1 when

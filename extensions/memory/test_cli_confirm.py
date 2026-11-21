@@ -129,4 +129,24 @@ def test_workspaces_list_columns_localized(capsys):
                             "dataset_id": None, "is_default": True}]}
     print_result(rows, COLUMNS["workspaces.list"], _ctx("zh"))
     header = capsys.readouterr().out.splitlines()[0].split()
-    assert {"空间", "角色", "知识库"} <= set(header)
+    assert {"空间", "角色", "知识库", "类型", "默认"} <= set(header) and "is_default" not in header  # I18N-06
+
+
+def test_table_then_the_fields_beside_it(capsys):  # MIFC-11
+    print_result({"investigations": [{"id": "i1"}], "next_cursor": "c2", "workspace_id": "team_a"}, None, _ctx("en"))
+    out = capsys.readouterr().out.splitlines()
+    assert out[:2] == ["id", "i1"] and "next_cursor: c2" in out and "workspace_id: team_a" in out
+
+
+def test_warnings_in_chinese(capsys):  # I18N-06
+    from extensions.memory.error_catalog import warning
+
+    print_result({"hits": [], "warnings": [warning("RAGFLOW_UNCONFIGURED")]}, None, _ctx("zh"))
+    assert capsys.readouterr().err.strip() == "警告：未配置文档检索，结果为空。 [RAGFLOW_UNCONFIGURED]"
+
+
+def test_error_before_the_credential_resolves_is_localized(monkeypatch, capsys):  # I18N-06
+    monkeypatch.setenv("AM_LANG", "zh")
+    monkeypatch.setattr("sys.stdin", io.StringIO("\n"))
+    assert main(["--api-key-stdin", "workspaces", "list"]) == 3
+    assert "错误：部分输入无效。 [VALIDATION_ERROR]" in capsys.readouterr().err

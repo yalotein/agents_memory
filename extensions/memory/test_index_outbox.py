@@ -72,6 +72,7 @@ def test_a_confirmed_copy_settles_and_rebuild_skips_forgotten_memories(conn):
     kept = repo.record_memory(scope, content="keep me", kind="fact")
     gone = repo.record_memory(scope, content="forget me", kind="fact")
     assert len(index.upserts) == 2 and _outbox(conn) == []  # confirmed copies leave no row
+    assert index.upserts[0][3]["memory_id"] == kept["memory_id"]  # MIFC-07: a search hit can be forgotten
     repo.forget_by_id(scope, gone["memory_id"])
 
     again = _Index(fail=False)
@@ -79,7 +80,8 @@ def test_a_confirmed_copy_settles_and_rebuild_skips_forgotten_memories(conn):
         result = index_outbox.rebuild(conn, again, tenant=USER)
     assert result == {"queued": 1, "copied": 1, "failed": 0, "skipped": 0}
     assert again.upserts == [(USER, kept["event_id"], "keep me",
-                              {"namespace": "notes", "thread_id": "t1", "kind": "fact", "status": "active"})]
+                              {"namespace": "notes", "thread_id": "t1", "kind": "fact", "status": "active",
+                               "memory_id": kept["memory_id"]})]
 
 
 @requires_db

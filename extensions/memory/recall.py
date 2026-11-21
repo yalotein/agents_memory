@@ -192,6 +192,22 @@ def pack_envelope(
     )
     packed["decided"] = kept
 
+    # The coded twin of the axes (I18N-10) packs last, item by item, under the same budget.
+    if "items" in envelope:
+        dropped["items"] = 0
+        items = dict(envelope["items"])
+        for axis in ("what_matters_now", "still_open", "decided"):
+            kept_items = []
+            for item in items.get(axis) or []:
+                cost = _content_cost(item["summary"] + (item.get("reason") or ""))
+                if used + cost <= limit:
+                    kept_items.append(item)
+                    used += cost
+                else:
+                    dropped["items"] += 1
+            items[axis] = kept_items
+        packed["items"] = items
+
     report = {"limit": limit, "used": used, "dropped": dropped}
     return packed, report
 

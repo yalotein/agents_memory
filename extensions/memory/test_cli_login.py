@@ -31,7 +31,7 @@ world = _teams_api_support.world
 
 @pytest.fixture(autouse=True)
 def tmp_config(tmp_path, monkeypatch):
-    for name in ("AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_KEY_ALIAS", "AM_PROFILE", "AM_WORKSPACE", "AM_LANG"):
+    for name in ("AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_KEY_ALIAS", "AM_PROFILE", "AM_WORKSPACE", "AGENTS_MEMORY_WORKSPACE_ID", "AM_LANG"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))

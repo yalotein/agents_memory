@@ -182,8 +182,10 @@ def active_profile(args: argparse.Namespace, env: Mapping[str, str]) -> Profile:
 
 
 def chosen_workspace(args: argparse.Namespace, env: Mapping[str, str], profile: Profile) -> str | None:
-    """``--workspace``, ``$AM_WORKSPACE``, then the profile's; ``None`` = personal."""
-    return getattr(args, "workspace", None) or env.get("AM_WORKSPACE") or profile.workspace
+    """``--workspace``, ``$AGENTS_MEMORY_WORKSPACE_ID`` (``$AM_WORKSPACE`` also read), then the profile's;
+    ``None`` = personal. The Skill driver reads the same two names (MIFC-10)."""
+    return (getattr(args, "workspace", None) or env.get("AGENTS_MEMORY_WORKSPACE_ID") or env.get("AM_WORKSPACE")
+            or profile.workspace)
 
 
 def resolve_profile_and_workspace(args: argparse.Namespace, env: Mapping[str, str]) -> tuple[Profile, str]:
@@ -295,7 +297,7 @@ def mint(verb_id: str, args: argparse.Namespace, ctx: Ctx) -> dict:
     """
     saved = _load_store().get(ctx.profile) or {}
     if not saved.get("session") or _expired(saved.get("session_expires_at")):
-        raise CliError(error_body("UNAUTHORIZED", details={"reason": "session_required"}))
+        raise CliError(error_body("SESSION_REQUIRED"))
     method, path, body = remote.ROUTES[verb_id](args, ctx)
     return remote.call_api(method, path, ctx, {**(body or {}), "password": _read_password()},
                            bearer=saved["session"])

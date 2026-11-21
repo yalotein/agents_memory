@@ -86,7 +86,7 @@ now answer 404; see [Upgrading to 0.3](../usage/upgrading-to-0.3.md).
 | `POST /am/v1/auth/password-reset` | none | `{email}` | 202; mails a reset link |
 | `POST /am/v1/auth/password-reset/confirm` | none | `{token, password}` | a session |
 | `GET /am/v1/me` | Bearer | — | `{user_id, email, auth_method (session\|key), key_kind, pinned_workspace_id}` |
-| `POST /am/v1/keys` | Bearer (personal) | `{label?, host?, workspace_id?}` | mints a plaintext `sk_am_` key, returned once; 10 active keys per user, then **409** `KEY_LIMIT_REACHED` |
+| `POST /am/v1/keys` | `ams_` session | `{label?, host?, workspace_id?, expires_days?, password}` | mints a plaintext `sk_am_` key, returned once; a key gets **403** `SESSION_REQUIRED`; 10 active keys per user, then **409** `KEY_LIMIT_REACHED` |
 | `GET /am/v1/keys` | Bearer (personal) | `include_revoked?`, `limit`, `cursor` | `{keys: [...], next_cursor}`, metadata only; the plaintext is never stored or returned again |
 | `DELETE /am/v1/keys/{key_id}`, `POST /am/v1/keys/{key_id}/rotate` | Bearer (personal) | — | revoke, or replace with a new key |
 | `POST /am/v1/agent/messages` | Bearer | `{thread_id, message, workspace_id?, prompt_template_id?}` | `{thread_id, reply, citations, recalled, memory_id, engine, workspace_id, usage, warnings, replayed}` |

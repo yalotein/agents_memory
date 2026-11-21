@@ -39,6 +39,15 @@ def test_every_t_key_and_data_i18n_key_exists():
 def test_glossary_holds():
     assert not re.search(r"工作空间|工作区|文档集|调查工作台|邀请", " ".join(_d("zh").values()))
     assert not re.search(r"corpus|Workbench|\bSpace\b|Disconnect|[Ii]nvite", " ".join(_d("en").values()))
+    # The mail templates and the error catalog use the same words (I18N-11).
+    from extensions.memory.error_catalog import CATALOG, WARNINGS
+
+    mails = sorted((WEB.parent / "mail_templates").glob("*.txt"))
+    zh = [p.read_text() for p in mails if ".zh." in p.name] + [r["zh"] + r["hint_zh"] for r in CATALOG.values()]
+    en = [p.read_text() for p in mails if ".en." in p.name] + [r["en"] + r["hint_en"] for r in CATALOG.values()]
+    zh += [z for _, z in WARNINGS.values()]
+    assert len(mails) == 6 and not re.search(r"工作空间|工作区|召回|人为干预|代理人", " ".join(zh))
+    assert not re.search(r"\btenant\b|\bSpace\b", " ".join(en))
 
 
 def test_js_has_no_cjk_no_html_sinks_and_stays_small():

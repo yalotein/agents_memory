@@ -30,6 +30,10 @@ _ROWS = (
      "Sign in again in agents-memory.", "请在 agents-memory 中重新登录。"),
     ("PINNED_KEY_NOT_ALLOWED", 403, 5, "This key is pinned to one workspace and cannot do this.",
      "此密钥固定于一个空间，无法执行此操作。", "Use a personal access key, or sign in.", "请使用个人访问密钥或登录。"),
+    # 403, not 401: the credential is valid, so a gateway session that lent it is kept (ruling F13).
+    ("SESSION_REQUIRED", 403, 5, "Creating or rotating a key needs an email sign-in, not an access key.",
+     "创建或轮换密钥需要使用邮箱登录，不能使用访问密钥。", "Sign in with your email and password (am auth login), then retry.",
+     "请使用邮箱和密码登录（am auth login）后重试。"),
     ("OWNER_REQUIRED", 403, 5, "Only a team owner can do this.", "只有团队所有者可以执行此操作。",
      "Ask a team owner.", "请联系团队所有者。"),
     ("ROUTE_NOT_ALLOWED", 403, 5, "This RAGFlow feature is not available in agents-memory.",

@@ -65,6 +65,7 @@ from . import (
     server_tools_investigations,
     server_tools_memory,
     server_tools_workspaces,
+    tool_args,
 )
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .envelope import auth_envelope as _auth_envelope  # noqa: F401  (test_envelope.py pins it)
@@ -234,6 +235,7 @@ def build_server(
         server_tools_workspaces,
     ):
         family.register(mcp, deps)
+    tool_args.describe(mcp)
     return mcp
 
 

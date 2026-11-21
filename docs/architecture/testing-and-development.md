@@ -13,7 +13,7 @@ Ignore those: derive paths from the repo root, and use port **8009** for the age
 A root `pyproject.toml` makes the repo pip-installable:
 
 ```bash
-pip install -e .[dev]        # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn)
+pip install -e ".[dev]"      # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn)
 ruff check .                 # lint (ragflow/ excluded via [tool.ruff])
 pytest                       # testpaths: see pyproject.toml; ragflow/ excluded
 ```
@@ -103,7 +103,7 @@ even after an earlier one fails, and each writes `<step>.log` under
 
 ### Prerequisites
 
-- `.venv` with `pip install -e .[dev]`
+- `.venv` with `pip install -e ".[dev]"`
 - `psql`
 - A container runtime (`container` or `docker`), or an exported QA DSN (the `restore` step
   always needs a container runtime)

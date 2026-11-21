@@ -84,3 +84,33 @@ await api('/am/v1/me');
 console.log(JSON.stringify(sent.filter((s) => s.path === '/am/v1/me').map((s) => s.language)));
 """)
     assert got == ["zh"]
+
+
+WALK = """
+globalThis.Node = Node; Node.prototype.remove = function remove() {};  // ui.table and showAlert need both
+const texts = (n, tag) => [...(n.tag === tag ? [n.textContent] : []), ...(n.kids || []).flatMap((k) => texts(k, tag))];
+"""
+
+
+def test_key_sign_in_gets_no_create_or_rotate():  # NEW-015, ruling F13
+    got = _run(WALK + """
+state.credential = 'k'; state.me = { user_id: 'u1', auth_method: 'key' }; location.hash = '#/keys';
+globalThis.fetch = async () => reply(200, { keys: [{ key_id: 'k1', label: 'cli' }] });
+await render();
+const buttons = texts(document.getElementById('view'), 'button');
+state.me = { user_id: 'u1', auth_method: 'session' };
+await render();
+console.log(JSON.stringify({ key: buttons, session: texts(document.getElementById('view'), 'button') }));
+""")
+    assert "keys.create" not in got["key"] and "keys.rotate" not in got["key"] and "keys.revoke" in got["key"]
+    assert {"keys.create", "keys.rotate"} <= set(got["session"])
+
+
+def test_session_required_is_not_lost_access():  # a 403 SESSION_REQUIRED keeps the user on the screen
+    got = _run(WALK + """
+state.credential = 'k'; state.me = { user_id: 'u1' }; location.hash = '#/keys';
+globalThis.fetch = async () => reply(403, { error: { code: 'SESSION_REQUIRED', message: 'm' } });
+await render();
+console.log(JSON.stringify({ hash: location.hash, alert: texts(document.getElementById('view'), 'p') }));
+""")
+    assert got["hash"] == "#/keys" and got["alert"]

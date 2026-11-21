@@ -298,3 +298,24 @@ def test_narrate_citation_index_dedupes_and_orders():
         (2, "S", "support"),
         (3, "T", "support"),
     ]
+
+
+def test_items_carry_codes_not_english():  # I18N-10
+    from extensions.memory.recall import RuledOutRow
+
+    slice_ = _select(
+        findings=[FindingRow("缓存导致超时", "open", {"risk": "high"}, 0), FindingRow("回滚已完成", "decided", {}, 1),
+                  FindingRow("索引过期", "open", {}, 2)],
+        ruled_out=[RuledOutRow("网络抖动", "日志无丢包")],
+        provenance=[ProvenanceRow("索引过期", "contradict", "log-1", "q", seq=0)],
+    )
+    items = slice_.items
+    assert items["still_open"] == [{"summary": "缓存导致超时", "gap": "no_provenance"},
+                                   {"summary": "索引过期", "gap": "weak_evidence"}]
+    assert {"summary": "网络抖动", "kind": "ruled_out", "reason": "日志无丢包"} in items["decided"]
+    assert {i["summary"]: i["tags"] for i in items["what_matters_now"]}["缓存导致超时"] == ["risk_high"]
+    text = repr(items)
+    assert not any(w in text for w in ("provenance recorded", "Ruled out", "risk]", "more open"))
+    packed, report = pack_envelope({**heuristic_narrative(slice_), "items": items}, limit=40)
+    assert report["dropped"]["items"] > 0 and report["used"] <= 40  # packed last, under the same budget
+    assert packed["items"]["overflow"] == 0

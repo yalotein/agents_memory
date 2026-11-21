@@ -144,6 +144,8 @@
   "memory.status.decided": "Decided",
   "memory.status.closed": "Closed",
   "memory.status.resolved": "Resolved",
+  "memory.gap.no_provenance": "No source recorded yet",
+  "memory.gap.weak_evidence": "Only uncertain or contradicting sources",
   "memory.empty": "No notes yet.",
   "memory.firstPage": "First page",
   "memory.nextPage": "Next page",

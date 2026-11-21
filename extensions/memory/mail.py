@@ -77,14 +77,21 @@ def mail_configured() -> bool:
             and all(os.environ.get(var) for var in _REQUIRED.get(name, ())))
 
 
-def render(template: str, lang: str, params: dict) -> EmailMessage:
-    """Subject and body of ``<template>.<en|zh>.txt``; a missing param raises KeyError."""
-    lang = "zh" if str(lang or "").lower().startswith("zh") else "en"
+def _parts(template: str, lang: str, params: dict) -> tuple[str, str]:
     raw = (files(__package__) / "mail_templates" / f"{template}.{lang}.txt").read_text(encoding="utf-8")
     subject_line, _, body = raw.partition("\n\n")
+    return subject_line.removeprefix("Subject:").strip(), Template(body).substitute(params)
+
+
+def render(template: str, lang: str, params: dict) -> EmailMessage:
+    """Subject and body of ``<template>.<en|zh>.txt``; ``both`` joins the two, English first.
+
+    A missing param raises KeyError."""
+    langs = ("en", "zh") if lang == "both" else ("zh" if str(lang or "").lower().startswith("zh") else "en",)
+    parts = [_parts(template, one, params) for one in langs]
     msg = EmailMessage()
-    msg["Subject"] = subject_line.removeprefix("Subject:").strip()
-    msg.set_content(Template(body).substitute(params))
+    msg["Subject"] = " / ".join(subject for subject, _ in parts)
+    msg.set_content("\n\n---\n\n".join(body for _, body in parts))
     return msg
 
 

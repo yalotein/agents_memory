@@ -219,7 +219,8 @@ afterwards names the annotation that was deleted.
 expiry, with **Rotate** and **Revoke…** on each row (both ask first). **Create key…** asks for a
 name (required), a workspace to pin to ("Not pinned" is first; only team workspaces can
 be pinned) and an expiry (Never, 30, 90 or 365 days). Create and Rotate ask for your password
-every time; a browser signed in with an access key cannot create keys. The new key, or the replacement after **Rotate**, is shown once in a read-only
+every time; a browser signed in with an access key cannot create or rotate keys, so it shows
+neither button. The new key, or the replacement after **Rotate**, is shown once in a read-only
 field with **Copy**. It stays until you press **Saved it**. **Details** shows your account
 ID with **Copy**. Keys are for agents, the MCP server and the CLI; people sign in with
 email.
@@ -301,7 +302,7 @@ Agents choose a workspace per call; the server checks team membership on every r
 - **Which key to use.** A team key stays limited to its own team. Use a personal key to
   choose among your personal workspace and the teams you belong to.
 - **CLI.** `am workspaces list` shows the same directory. The global `--workspace <id>` flag
-  (or `AM_WORKSPACE`) fills in `workspace_id` on every data command, for example
+  (or `AGENTS_MEMORY_WORKSPACE_ID`) fills in `workspace_id` on every data command, for example
   `am --workspace <team-id> documents search coupling` or
   `am annotations list --workspace <team-id>`.
 - **Agent chat route.** `POST /am/v1/agent/messages` takes the same selector. A personal

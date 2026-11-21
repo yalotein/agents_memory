@@ -87,8 +87,10 @@ export async function render(main) {
     }
   };
   const created = async (key) => { await reload(); showOnce(slot, key); };
+  // A key sign-in cannot mint keys (SESSION_REQUIRED), so it gets neither Create nor Rotate (ruling F13).
+  const canMint = !(state.me && state.me.auth_method === 'key');
   const actions = (key) => el('div', { className: 'actions start' }, [
-    el('button', { text: t('keys.rotate'), attrs: { type: 'button' }, on: { click: () => keyDialog(
+    canMint && el('button', { text: t('keys.rotate'), attrs: { type: 'button' }, on: { click: () => keyDialog(
       t('keys.rotateTitle', { name: key.label }), [el('p', { text: t('keys.rotateBody') })], t('keys.rotate'),
       async ({ password }) => {
         const made = await api(`/am/v1/keys/${encodeURIComponent(key.key_id)}/rotate`, { method: 'POST', body: { password } });
@@ -117,7 +119,7 @@ export async function render(main) {
   main.append(
     el('div', { className: 'screen-head' }, [
       el('h1', { text: t('keys.title') }),
-      el('button', { text: t('keys.create'), className: 'primary', attrs: { type: 'button' }, on: { click: () => createDialog(created) } }),
+      canMint && el('button', { text: t('keys.create'), className: 'primary', attrs: { type: 'button' }, on: { click: () => createDialog(created) } }),
     ]),
     el('p', { className: 'muted', text: t('keys.intro') }),
     slot,

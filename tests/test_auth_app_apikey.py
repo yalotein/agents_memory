@@ -182,7 +182,7 @@ def test_keys_family_lists_but_cannot_mint_with_sk_am_key(pg_client):
     headers = {"Authorization": f"Bearer {key}"}
     try:
         prov = pg_client.post("/am/v1/keys", json={"label": "sibling", "password": "any-password-1"}, headers=headers)
-        assert prov.status_code == 401 and prov.json()["error"]["details"] == {"reason": "session_required"}
+        assert prov.status_code == 403 and prov.json()["error"]["code"] == "SESSION_REQUIRED"
 
         listed = pg_client.get("/am/v1/keys", headers=headers)
         assert listed.status_code == 200

@@ -48,9 +48,12 @@ MESSAGES: dict[str, dict[str, str]] = {
     # Labels carry their own separator: "error: msg" vs "错误：msg".
     "label.error": {"en": "error: ", "zh": "错误："},
     "label.hint": {"en": "hint: ", "zh": "提示："},
+    "label.warning": {"en": "warning: ", "zh": "警告："},
     "label.request_id": {"en": "request id: ", "zh": "请求 ID："},
     "empty.list": {"en": "Nothing here yet.", "zh": "暂无内容。"},
     "header.workspace": {"en": "Workspace", "zh": "空间"},
+    "header.workspace_id": {"en": "Workspace ID", "zh": "空间 ID"},
+    "header.kind": {"en": "Kind", "zh": "类型"},
     "header.role": {"en": "Role", "zh": "角色"},
     "header.dataset": {"en": "Dataset", "zh": "知识库"},
     "header.name": {"en": "Name", "zh": "名称"},

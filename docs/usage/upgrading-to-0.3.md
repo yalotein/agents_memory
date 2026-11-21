@@ -363,4 +363,4 @@ path must change:
   `docker-compose.platform.yml` needs the new `gateway` command.
 - Imports become `extensions.platform...`. Logger names (`langchain_agent`) are unchanged,
   so log filters keep working.
-- Reinstall an editable checkout (`pip install -e .[dev]`) so it sees the new path.
+- Reinstall an editable checkout (`pip install -e ".[dev]"`) so it sees the new path.

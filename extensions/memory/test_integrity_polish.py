@@ -234,6 +234,7 @@ def test_recall_budget_packs_long_citations(repo: MemoryRepo):
         "decided",
         "still_open",
         "why",
+        "items",  # I18N-10: the coded twin of the axes
         "budget",
     }
     assert d["budget"]["used"] <= 800
@@ -253,6 +254,7 @@ def test_recall_without_budget_keeps_legacy_envelope_shape(repo: MemoryRepo):
         "decided",
         "still_open",
         "why",
+        "items",  # I18N-10: the coded twin of the axes
     }
 
 

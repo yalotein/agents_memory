@@ -80,7 +80,7 @@ takes `workspace_id`.
 | `get_provenance` | investigation_id*, claim_id, claim |
 | `redact_quote` (destructive) | investigation_id*, provenance_id* |
 | `list_investigations` | since, until, limit, cursor |
-| `remember` | text*, kind=preference\|fact\|episode\|decision\|note\|summary, namespace, thread_id, tags |
+| `remember` | text*, kind=preference\|fact\|episode\|decision\|note\|summary, namespace, thread_id, tags, idempotency_key |
 | `recall_memory` | namespace, thread_id, contains, kind=preference\|fact\|episode\|decision\|note\|summary, since, until, all_threads, limit |
 | `forget` (destructive) | memory_id* |
 | `list_memory_threads` | since, until, limit, cursor |
@@ -95,7 +95,7 @@ takes `workspace_id`.
 | `list_workspaces` | - |
 | `list_prompt_templates` | - |
 | `create_prompt_template` | name*, prompt* |
-| `update_prompt_template` | template_id*, name*, prompt* |
+| `update_prompt_template` | template_id*, name, prompt |
 | `delete_prompt_template` (destructive) | template_id* |
 <!-- verbs:end -->
 

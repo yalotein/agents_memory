@@ -918,6 +918,17 @@
  },
  "remember": {
   "properties": {
+   "idempotency_key": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
+   },
    "kind": {
     "default": "note",
     "enum": [
@@ -1092,10 +1103,26 @@
  "update_prompt_template": {
   "properties": {
    "name": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
    },
    "prompt": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null
    },
    "template_id": {
     "type": "string"
@@ -1113,9 +1140,7 @@
    }
   },
   "required": [
-   "template_id",
-   "name",
-   "prompt"
+   "template_id"
   ],
   "type": "object"
  },

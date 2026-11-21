@@ -128,7 +128,7 @@ If the archive is refused, nothing changes:
 
 ### Purge the data
 
-An archived team no longer appears in `am teams list`, so a cron loop over that list skips
+An archived team no longer appears in `am admin teams list`, so a cron loop over that list skips
 it. Run enforcement on the archived team's id explicitly. The id is in the archive result, or
 you can look it up:
 

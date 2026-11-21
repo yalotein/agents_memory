@@ -42,7 +42,7 @@ Each setting has an order of sources. The first one that is set wins.
 | Setting | Order |
 |---|---|
 | Profile | `--profile`, then `$AM_PROFILE`, then `default` |
-| Workspace | `--workspace`, then `$AM_WORKSPACE`, then the profile's `workspace`, then `personal` |
+| Workspace | `--workspace`, then `$AGENTS_MEMORY_WORKSPACE_ID`, then the profile's `workspace`, then `personal` |
 | Access key (api mode) | `--api-key-stdin` (the first stdin line), then `$AGENTS_MEMORY_API_KEY`, then the keyring entry named by `$AGENTS_MEMORY_KEY_ALIAS` (the ring file is `$AGENTS_MEMORY_KEYRING`), then the profile key, then the profile session |
 
 To save a default workspace for the current profile, run `am workspaces use <id>`. It checks

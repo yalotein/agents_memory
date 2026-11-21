@@ -111,7 +111,7 @@ def _cmd_reset_password(args: argparse.Namespace) -> int:
 def _cmd_accounts_link(args: argparse.Namespace) -> int:
     try:
         with _local_store(tenant=None, user=None) as conn:
-            link = auth_links.operator_link(conn, email=args.email, purpose=args.purpose, lang=args.lang or "en")
+            link = auth_links.operator_link(conn, email=args.email, purpose=args.purpose, lang=args.lang or "both")
     except accounts.AccountNotFound:
         return _fail("account not found (or disabled; magic links need an active account)")
     except auth_links.RateLimited as exc:

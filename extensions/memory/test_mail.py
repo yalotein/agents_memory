@@ -78,6 +78,10 @@ def test_every_template_renders_in_both_languages():
     assert zh_tw != mail.render("magic", "fr", {"link": "l", "minutes": 15})["Subject"]
     with pytest.raises(KeyError):
         mail.render("invite", "en", {"link": "l", "minutes": 15})
+    both = mail.render("invite", "both", _PARAMS)  # I18N-11: English first, then Chinese
+    assert both["Subject"].startswith("You have been invited") and "agents-memory" in both["Subject"].split(" / ")[1]
+    body = both.get_content()
+    assert body.index("invited you") < body.index("邀请您加入") and body.count("https://x/l") == 2
 
 
 def test_recording_backend_receives_message(monkeypatch):

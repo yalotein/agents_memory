@@ -134,6 +134,12 @@ Maintenance jobs that must cross tenants use a third role, `am_maint`; see the
 `recall_investigation` returns a four-part envelope: `{what_matters_now, decided, still_open,
 why}` (see [`recall.py`](../../extensions/memory/recall.py)).
 
+- `items` repeats the first three parts as codes with no English text, so each client words
+  them in its reader's language: `what_matters_now: [{summary, tags}]` (`contested`,
+  `risk_high`, `risk_critical`), `decided: [{summary, kind}]` (`finding`, or `ruled_out` with
+  `reason`), `still_open: [{summary, gap}]` (`no_provenance` or `weak_evidence`) and `overflow`.
+  The English string lists stay for one release. `budget_chars` packs `items` last.
+
 - `why` carries **real citations**: source, quote and stance.
 - Each provenance claim attaches to its **single best-matching finding**, so near-duplicate
   findings do not collect the same quotes twice or get marked `contested` too often.

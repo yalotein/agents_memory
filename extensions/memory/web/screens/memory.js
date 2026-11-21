@@ -43,8 +43,8 @@ function deleteButton(note, section) {
   } } });
 }
 
-// shortcut: substring search over saved notes (recall_memory contains), because index hits from
-// search_memory carry no memory_id to delete by; switch to search_memory if ranked search is needed.
+// shortcut: substring search over saved notes (recall_memory contains), which needs no search index
+// (memory-only mode); search_memory hits carry metadata.memory_id if ranked search is wanted later.
 async function notesPanel(panel) {
   const search = formCard([
     el('input', { attrs: { name: 'query', type: 'search', value: view.query, 'aria-label': t('memory.search') } }),
@@ -71,11 +71,16 @@ async function investigationDetail(item) {
     callTool('recall_investigation', { investigation_id: item.id }),
     callTool('list_ruled_out', { investigation_id: item.id }),
   ]);
-  const finding = (text, status) => el('li', {}, [text, el('span', { text: t(`memory.status.${status}`), className: 'badge' })]);
+  // Words come from the codes in recall.items, in the reader's language (I18N-10).
+  const finding = (f, status) => el('li', {}, [
+    f.summary, el('span', { text: t(`memory.status.${status}`), className: 'badge' }),
+    f.gap ? el('span', { text: t(`memory.gap.${f.gap}`), className: 'muted' }) : null,
+  ]);
+  const { decided, still_open: open } = recall.items;
   return el('section', { className: 'card stack' }, [
     el('h2', { text: item.title || item.id }),
     el('h3', { text: t('memory.findings') }),
-    bulleted([...recall.decided.map((f) => finding(f, 'decided')), ...recall.still_open.map((f) => finding(f, 'open'))]),
+    bulleted([...decided.filter((f) => f.kind === 'finding').map((f) => finding(f, 'decided')), ...open.map((f) => finding(f, 'open'))]),
     el('h3', { text: t('memory.ruledOut') }),
     bulleted(ruledOut.map((r) => el('li', { text: r.reason ? `${r.direction}: ${r.reason}` : r.direction }))),
     el('h3', { text: t('memory.sources') }),

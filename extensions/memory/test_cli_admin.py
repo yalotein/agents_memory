@@ -32,7 +32,7 @@ world = _teams_api_support.world
 @pytest.fixture
 def cli_as(world, v1_app, tmp_path, monkeypatch):
     """Point the CLI at the app and return ``login(label) -> account`` that sets the env key."""
-    for name in ("AM_PROFILE", "AM_WORKSPACE", "AM_LANG"):
+    for name in ("AM_PROFILE", "AM_WORKSPACE", "AGENTS_MEMORY_WORKSPACE_ID", "AM_LANG"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))  # `auth login` saves a profile under ~/.config
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))
@@ -98,7 +98,7 @@ def test_invites_over_v1(cli_as, world, capsys):
 def test_keys_and_workspaces_over_v1(cli_as, world, capsys, monkeypatch):
     me = cli_as("cli-keys")
     assert main(["--json", "keys", "create", "--label", "p4-8"]) == 5  # a key cannot mint keys (MSEC-07)
-    assert "session_required" in capsys.readouterr().err
+    assert "SESSION_REQUIRED" in capsys.readouterr().err
     password = lambda: monkeypatch.setattr("sys.stdin", io.StringIO(f"{_teams_api_support.PW}\n"))
     password()
     _json(capsys, ["auth", "login", "--email", me.email])  # saves a session; every mint asks the password again

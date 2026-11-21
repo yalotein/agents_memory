@@ -67,18 +67,26 @@ def _reauthenticate(
     """A session (never a key) plus the account password; else UNAUTHORIZED / VALIDATION / INVALID_CREDENTIALS.
 
     Wrong passwords land in sign-in's own counters (same email and client-IP keys and limits),
-    so a stolen session is not a second password-guessing oracle."""
+    so a stolen session is not a second password-guessing oracle; the miss that trips that
+    throttle also revokes the presented session (NEW-023)."""
     principal, claims = auth
     if not claims.get("am_session"):
-        raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "session_required"})
+        raise MemoryError(code=MemoryErrorCode.SESSION_REQUIRED)
     if not password:
         raise invalid_field("password", "required")
     email = accounts.lookup(conn, [principal.user_id]).get(principal.user_id, {}).get("email") or principal.user_id
-    failures.check(email, request)
     try:
-        accounts.check_password(conn, principal.user_id, password)
-    except accounts.InvalidCredentials:
-        failures.record(email, request)
+        failures.check(email, request)
+        try:
+            accounts.check_password(conn, principal.user_id, password)
+        except accounts.InvalidCredentials:
+            failures.record(email, request)
+            failures.check(email, request)  # this miss tripped the throttle: RATE_LIMITED below
+            raise
+    except MemoryError as exc:
+        if exc.code is MemoryErrorCode.RATE_LIMITED:  # NEW-023: a guessing session ends here
+            accounts.revoke_session(conn, request.headers.get("authorization", "").partition(" ")[2].strip())
+            conn.commit()
         raise
 
 

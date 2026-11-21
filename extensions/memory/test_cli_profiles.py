@@ -22,7 +22,7 @@ from extensions.memory.cli.auth import (
 )
 
 ENV_NAMES = ("AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_KEY_ALIAS", "AGENTS_MEMORY_KEYRING",
-             "AGENTS_MEMORY_ORCHESTRATOR_URL", "AM_PROFILE", "AM_WORKSPACE")
+             "AGENTS_MEMORY_ORCHESTRATOR_URL", "AM_PROFILE", "AM_WORKSPACE", "AGENTS_MEMORY_WORKSPACE_ID")
 
 
 @pytest.fixture(autouse=True)
@@ -108,6 +108,8 @@ def test_profile_and_workspace_fallbacks(tmp_config):
     save_profile(Profile("default", "api", "http://h:1", "team_saved", None))
     assert resolve_profile_and_workspace(_args(None), {})[1] == "team_saved"
     assert resolve_profile_and_workspace(_args(None), {"AM_WORKSPACE": "team_env"})[1] == "team_env"
+    both = {"AGENTS_MEMORY_WORKSPACE_ID": "team_doc", "AM_WORKSPACE": "team_env"}  # MIFC-10: the Skill's name wins
+    assert resolve_profile_and_workspace(_args(None), both)[1] == "team_doc"
 
 
 def test_save_profile_keeps_other_profiles_and_no_secrets(tmp_config):
@@ -156,3 +158,14 @@ def test_profile_url_reaches_the_command(monkeypatch):
     save_profile(Profile("staging", "api", "http://staging.example:8009", None, None))
     assert main(["--profile", "staging", "auth", "whoami", "--json"]) == 0
     assert seen_urls == ["http://staging.example:8009/am/v1/me"]
+
+
+def test_mcp_serve_gets_the_resolved_key(monkeypatch):  # MIFC-04
+    from extensions.memory import server
+
+    seen = []
+    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "")  # empty counts as unset; teardown removes the key
+    monkeypatch.setattr(server, "main", lambda: seen.append(os.environ.get("AGENTS_MEMORY_API_KEY")))
+    monkeypatch.setattr("sys.stdin", io.StringIO("sk_am_piped\n"))
+    assert main(["--api-key-stdin", "mcp", "serve"]) == 0
+    assert seen == ["sk_am_piped"]

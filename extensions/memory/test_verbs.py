@@ -2,6 +2,7 @@
 
 import asyncio
 
+from extensions.memory import tool_args
 from extensions.memory.server import build_server
 from extensions.memory.verbs import TOOL_ORDER, VERBS, ArgSpec, arg_specs, by_mcp, tool_result
 
@@ -45,7 +46,8 @@ def test_by_mcp_resolves_known_and_rejects_unknown():
 def test_arg_specs_follow_live_schema():
     assert [a.name for a in arg_specs("record_finding")] == [
         "investigation_id", "summary", "detail", "status", "workspace_id", "idempotency_key"]
-    assert arg_specs("record_finding")[0] == ArgSpec("investigation_id", "string", True)
+    assert arg_specs("record_finding")[0] == ArgSpec(  # the description comes from the live schema too (MIFC-09)
+        "investigation_id", "string", True, description=tool_args.ARGS["investigation_id"])
 
 
 def test_tool_result_unwraps_structured_tuple():

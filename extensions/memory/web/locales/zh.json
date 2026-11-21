@@ -144,6 +144,8 @@
   "memory.status.decided": "已决定",
   "memory.status.closed": "已关闭",
   "memory.status.resolved": "已解决",
+  "memory.gap.no_provenance": "尚未记录来源",
+  "memory.gap.weak_evidence": "仅有不确定或相反的来源",
   "memory.empty": "暂无记忆。",
   "memory.firstPage": "第一页",
   "memory.nextPage": "下一页",

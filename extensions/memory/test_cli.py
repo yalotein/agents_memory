@@ -32,7 +32,7 @@ TEAM = "team_" + "0" * 32
 @pytest.fixture(autouse=True)
 def isolated_cli_env(tmp_path, monkeypatch):
     """No ambient key, profile, workspace or saved credentials leak into a test."""
-    for name in ("AGENTS_MEMORY_API_KEY", "AM_PROFILE", "AM_WORKSPACE", "AM_LANG"):
+    for name in ("AGENTS_MEMORY_API_KEY", "AM_PROFILE", "AM_WORKSPACE", "AGENTS_MEMORY_WORKSPACE_ID", "AM_LANG"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))
 

@@ -21,7 +21,7 @@ from sqlalchemy.exc import TimeoutError as SATimeoutError
 
 from extensions.auth.apikey import Identity
 
-from .. import db, keymint, retention, rls, teams
+from .. import accounts, db, keymint, retention, rls, teams
 from .. import workspace_datasets as wd
 from .._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
 from ..errors import MemoryError, MemoryErrorCode, MemoryStoreUnavailable
@@ -174,7 +174,16 @@ def _teams_create(a: Any, ctx: Ctx) -> dict:
 
 
 def _teams_list(a: Any, ctx: Ctx) -> dict:
-    """Every live team (operator view over the owner DSN, so a cron loop can cover all teams)."""
+    """The ``--as`` user's live teams with their role: the same rows and fields as ``GET /am/v1/teams`` (MIFC-08)."""
+    user = _validate_local_identity(ctx.as_user)
+    with _local_store(tenant=user, user=user) as conn:
+        rows = teams.list_teams_for_user(conn, user)
+    return {"teams": [{"team_id": r["team_id"], "name": r["display_name"], "role": r["role"]} for r in rows],
+            "next_cursor": None}
+
+
+def admin_teams_list(a: Any, ctx: Ctx) -> dict:
+    """``am admin teams list``: every live team (operator view over the owner DSN, so a cron loop covers all)."""
     with _owner_store() as conn:
         rows = teams.list_teams(conn)
     return {"teams": [{"team_id": r["tenant"], "name": r["display_name"], "members": r["member_count"],
@@ -186,8 +195,11 @@ def _members_list(a: Any, ctx: Ctx) -> dict:
     user, team = _validate_local_identity(ctx.as_user), _validate_team_id(a.team_id)
     with _local_store(tenant=team, user=user) as conn:
         rows = teams.list_members(conn, team)
-    return {"members": [{"user_id": r["user_id"], "role": r["role"], "added_at": r["created_at"]} for r in rows],
-            "next_cursor": None}
+        known = accounts.lookup(conn, [r["user_id"] for r in rows])
+    # The api route's fields (MIFC-08).
+    return {"members": [{"user_id": r["user_id"], "email": known.get(r["user_id"], {}).get("email"),
+                         "status": known.get(r["user_id"], {}).get("status"), "role": r["role"],
+                         "added_at": r["created_at"]} for r in rows], "next_cursor": None}
 
 
 def _members_add(a: Any, ctx: Ctx) -> dict:

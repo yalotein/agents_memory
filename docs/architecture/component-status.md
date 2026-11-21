@@ -216,7 +216,9 @@ Code: `extensions/memory/mail.py`, `extensions/memory/mail_templates/`,
   or `none`. The default is `none`: nothing is sent, the request reports
   `MAIL_NOT_CONFIGURED`, and the operator prints a link instead with
   `am --profile local accounts link <email> --purpose invite` (or `reset`, `magic`).
-- Messages use plain-text English and Chinese templates with fixed subjects.
+- Messages use plain-text English and Chinese templates with fixed subjects. A sign-in or reset
+  link the reader asked for follows the request language; an invite, and any link an operator
+  sends without `--lang`, holds both languages, English first (no account stores a language yet).
 - Invite links last 14 days, reset links 60 minutes and magic sign-in links 15 minutes. The
   `amt_` token sits in the URL fragment `#/auth/<purpose>?token=`. Only its SHA-256 is stored,
   a new token cancels older open ones of the same purpose, and redeeming is one atomic UPDATE.
@@ -719,7 +721,7 @@ Code: `pyproject.toml`, `setup.py`, `scripts/gate_local.sh`. Details:
 
 - `pyproject.toml` describes `agents-memory` 0.3.0 (`requires-python>=3.13`), finds packages
   with `include = ["extensions*"]`, and holds `[tool.ruff]` and `[tool.pytest.ini_options]`.
-  `pip install -e .[dev]` sets up development. `ragflow/` is excluded from ruff and pytest.
+  `pip install -e ".[dev]"` sets up development. `ragflow/` is excluded from ruff and pytest.
 - **Lint.** Ruff is pinned exactly (`ruff==0.16.9`). `[tool.ruff.lint] select` lists the
   413 default rules of 0.16.9, so an upgrade cannot quietly change the gate. Only `BLE001` is
   ignored, and bugbear's `extend-immutable-calls` allows FastAPI's `Depends`, `Query` and

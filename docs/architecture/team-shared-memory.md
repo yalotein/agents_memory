@@ -53,8 +53,8 @@ Every memory and document call runs in exactly one workspace. There are two ways
 
 1. **A personal key plus `workspace_id`.** Pass the team id as `workspace_id`. Leave it out,
    or pass `"personal"`, to use the personal workspace. The CLI fills it from `--workspace`,
-   then `$AM_WORKSPACE`, then the profile; the Skill's fallback CLI uses
-   `AGENTS_MEMORY_WORKSPACE_ID`.
+   then `$AGENTS_MEMORY_WORKSPACE_ID`, then the profile; the Skill's fallback CLI reads the
+   same variable.
 2. **A pinned key.** The key itself selects its team. It cannot select any other workspace.
 
 The default is always the personal workspace, so a team write is always a deliberate choice.

@@ -32,7 +32,7 @@ OUTBOX = f"{SCHEMA}.index_outbox"
 _SOURCES = f"""
     SELECT event_id, tenant, user_id, content AS body,
            jsonb_build_object('namespace', namespace, 'thread_id', thread_id,
-                              'kind', kind, 'status', status) AS meta
+                              'kind', kind, 'status', status, 'memory_id', id::text) AS meta
       FROM {SCHEMA}.memories WHERE status = 'active' AND content IS NOT NULL
     UNION ALL
     SELECT event_id, tenant, user_id, summary,

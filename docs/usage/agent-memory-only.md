@@ -20,7 +20,7 @@ Two terms used below:
 ```bash
 git clone https://github.com/yalotein/agents_memory.git
 cd agents_memory
-pip install -e .[dev]
+pip install -e ".[dev]"
 ./scripts/gen_secrets.sh    # creates secrets.env, which git ignores
 ```
 

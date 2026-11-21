@@ -49,7 +49,7 @@ hash), so save it right away as `AGENTS_MEMORY_API_KEY`.
 | `AGENTS_MEMORY_DSN` | The runtime connection string for the `am_app` role (`search_path=agents_memory`). The server uses it. |
 | `AGENTS_MEMORY_API_KEY` | The `sk_am_` key you just created. There is no seeded or demo key. |
 
-Also install the project, which brings in the `mcp` SDK: `pip install -e .[dev]`.
+Also install the project, which brings in the `mcp` SDK: `pip install -e ".[dev]"`.
 
 ## 2. Connect your assistant
 

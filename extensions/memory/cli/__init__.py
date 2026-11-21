@@ -51,8 +51,11 @@ def _ctx(args: argparse.Namespace) -> Ctx:
 
 def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
     if verb.id == "mcp.serve":
+        from ..server import API_KEY_ENV
         from ..server import main as serve
 
+        if ctx.api_key and not os.environ.get(API_KEY_ENV):  # the resolved key serves too (MIFC-04)
+            os.environ[API_KEY_ENV] = ctx.api_key
         serve()
         return 0
     if verb.id in admin_users.HANDLERS:  # operator commands: always local
@@ -63,6 +66,8 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
         auth.require_tty_for_plaintext(ctx)
     if verb.id == "admin.index_stats":
         result = local.index_stats(args, ctx)
+    elif verb.id == "admin.teams.list":  # operator view: always local
+        result = local.admin_teams_list(args, ctx)
     elif verb.mcp:
         call = local.call_tool if ctx.mode == "local" else remote.call_tool
         result = call(verb.mcp, tool_arguments(verb, args, ctx), ctx)
@@ -100,14 +105,26 @@ def _envelope(exc: Exception) -> dict:
     return error_body(code, details=details)
 
 
+def _lang_flag(argv: list[str]) -> str | None:
+    """``--lang`` read before the parser exists, so ``--help`` is in that language too."""
+    for i, word in enumerate(argv):
+        if word.startswith("--lang="):
+            return word.partition("=")[2]
+        if word == "--lang" and i + 1 < len(argv):
+            return argv[i + 1]
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
-    parser = build_parser()
+    parser = build_parser(lang=pick_cli_lang(_lang_flag(sys.argv[1:] if argv is None else argv), os.environ))
     # Building the tree builds a FastMCP server, which turns on INFO logging (one line per HTTP call).
     logging.getLogger().setLevel(logging.WARNING)
     ctx = Ctx()
     try:
         args = parser.parse_args(argv)
+        # Errors before the credential resolves (a bad key, no store) still speak the chosen language (I18N-06).
+        ctx = Ctx(json=args.json, lang=pick_cli_lang(args.lang, os.environ))
         if args.version:
             print(version_line())
             return 0

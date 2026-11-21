@@ -96,7 +96,7 @@ extra adds `langgraph>=1.2,<2`. Installing the package also installs the `am` co
 For development, install everything with:
 
 ```bash
-pip install -e .[dev]
+pip install -e ".[dev]"
 ```
 
 This adds the `agent` extra, the exactly pinned `ruff==0.16.9`, `pytest`, `pytest-asyncio`,

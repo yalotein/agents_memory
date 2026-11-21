@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import functools
 import importlib.metadata
 import json
 import subprocess
@@ -21,38 +20,38 @@ from typing import Any
 
 from ..error_catalog import error_body
 from ..verbs import VERBS, ArgSpec, Verb, arg_specs
-from . import admin_users, auth, local, remote
+from . import admin_users, auth, help_text, local, remote
 from .messages import Refused, confirm, confirm_typed
 from .printers import CliError
 
 GLOBAL_FLAGS = ("--profile", "--workspace", "--json", "--lang", "--yes/-y", "--api-key-stdin",
                 "--as", "--verbose", "--version")
 # Operator command outside the registry (contract section 5, auth.magic_link / password_reset).
-EXTRA_VERBS = (Verb("accounts.link", None, "accounts link"),)
+EXTRA_VERBS = (Verb("accounts.link", None, "accounts link"), Verb("admin.teams.list", None, "admin teams list"))
 _TYPES = {"integer": int, "number": float}
 _POSITIONAL_DEST = {"file": "filename"}  # documents upload <file> sends filename + content_base64
 _ROLE = ("member", "owner")
 
 
-def _globals(suppress: bool) -> argparse.ArgumentParser:
+def _globals(suppress: bool, lang: str = "en") -> argparse.ArgumentParser:
     """Global flags: real defaults on the root, ``SUPPRESS`` on every subcommand."""
     p = argparse.ArgumentParser(add_help=False)
 
     def d(value: Any) -> Any:
         return argparse.SUPPRESS if suppress else value
 
-    p.add_argument("--profile", default=d(None), help="Profile: 'default' (api) or 'local' "
-                   "(in process over AGENTS_MEMORY_DSN). Default $AM_PROFILE, then 'default'.")
-    p.add_argument("--workspace", default=d(None), metavar="ID",
-                   help="Workspace for this call ('personal' or a team id). Default $AM_WORKSPACE.")
-    p.add_argument("--json", action="store_true", default=d(False), help="Print JSON (errors as JSON on stderr).")
-    p.add_argument("--lang", choices=("en", "zh"), default=d(None), help="Language of human output.")
-    p.add_argument("-y", "--yes", action="store_true", default=d(False), help="Confirm destructive commands.")
-    p.add_argument("--api-key-stdin", action="store_true", default=d(False),
-                   help="Read the access key from the first stdin line.")
-    p.add_argument("--as", dest="as_user", default=d(None), metavar="USER", help="Local mode: act as this user.")
-    p.add_argument("--verbose", action="store_true", default=d(False), help="Print request ids and details.")
-    p.add_argument("--version", action="store_true", default=d(False), help="Print the version and git sha.")
+    def h(dest: str) -> str:
+        return help_text.text(help_text.GLOBAL_HELP, dest, lang)
+
+    p.add_argument("--profile", default=d(None), help=h("profile"))
+    p.add_argument("--workspace", default=d(None), metavar="ID", help=h("workspace"))
+    p.add_argument("--json", action="store_true", default=d(False), help=h("json"))
+    p.add_argument("--lang", choices=("en", "zh"), default=d(None), help=h("lang"))
+    p.add_argument("-y", "--yes", action="store_true", default=d(False), help=h("yes"))
+    p.add_argument("--api-key-stdin", action="store_true", default=d(False), help=h("api_key_stdin"))
+    p.add_argument("--as", dest="as_user", default=d(None), metavar="USER", help=h("as_user"))
+    p.add_argument("--verbose", action="store_true", default=d(False), help=h("verbose"))
+    p.add_argument("--version", action="store_true", default=d(False), help=h("version"))
     return p
 
 
@@ -85,36 +84,6 @@ def _key_days(raw: str) -> int:
 def _type(spec: ArgSpec) -> Any:
     return _json_value(spec.kind) if spec.kind in ("object", "array") else _TYPES.get(spec.kind)
 
-
-@functools.cache
-def _tool_help() -> dict[str, str]:
-    from ..server import build_server
-
-    tools = build_server(repo=object())._tool_manager.list_tools()
-    return {t.name: (t.description or "").split(". ")[0].rstrip(".") + "." for t in tools}
-
-
-CONTROL_HELP = {
-    "admin.index_stats": "Operator: projection index counters (local only).",
-    "auth.login": "Sign in and save an access key.", "auth.logout": "Revoke the saved key and sign out.",
-    "auth.whoami": "Show who the credential is.", "admin.users.create": "Operator: create an account.",
-    "admin.users.disable": "Operator: disable an account.",
-    "admin.users.reset_password": "Operator: reset a password.", "keys.list": "List your access keys.",
-    "keys.create": "Create an access key (--workspace pins it).", "keys.revoke": "Revoke access keys.",
-    "keys.rotate": "Replace a key with a new one.", "workspaces.use": "Check and select a workspace.",
-    "teams.create": "Create a team.", "teams.list": "List your teams.", "teams.show": "Show one team.",
-    "teams.delete": "Delete a team (archive, then purge).", "members.leave": "Leave a team.",
-    "teams.transfer": "Hand team ownership to a member.", "members.list": "List team members.",
-    "members.add": "Add a member by email or user id.", "members.update_role": "Change a member's role.",
-    "members.remove": "Remove a member.", "invites.create": "Invite an account.",
-    "invites.list": "List a team's invites, or your own.", "invites.revoke": "Revoke an invite.",
-    "invites.accept": "Accept an invite.", "invites.decline": "Decline an invite.",
-    "retention.show": "Show a team's retention policy.", "retention.set": "Set a team's retention policy.",
-    "retention.run": "Run retention (purges; --dry-run only counts).", "mcp.serve": "Serve MCP over stdio.",
-    "datasets.list": "List the workspace's datasets.", "datasets.create": "Create a named dataset (owner).",
-    "datasets.update": "Rename a dataset (owner).", "datasets.delete": "Delete a dataset and its annotations (owner).",
-    "accounts.link": "Operator: mail or print a one-time sign-in, invite or reset link.",
-}
 
 # verb id -> extra options: (flags, argparse kwargs).
 CONTROL_OPTIONS: dict[str, tuple[tuple[tuple[str, ...], dict], ...]] = {
@@ -150,9 +119,10 @@ def _add_positional(leaf: argparse.ArgumentParser, raw: str, specs: dict[str, Ar
     leaf.add_argument(_POSITIONAL_DEST.get(name, name), **kwargs)
 
 
-def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser) -> None:
-    help_text = _tool_help().get(verb.mcp, "") if verb.mcp else CONTROL_HELP.get(verb.id, "")
-    leaf = sub.add_parser(word, parents=[parent], help=help_text, description=help_text, allow_abbrev=False)
+def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser, lang: str) -> None:
+    summary = (help_text.text(help_text.TOOL_HELP, verb.mcp, lang) if verb.mcp
+               else help_text.text(help_text.CONTROL_HELP, verb.id, lang))
+    leaf = sub.add_parser(word, parents=[parent], help=summary, description=summary, allow_abbrev=False)
     leaf.set_defaults(_verb=verb, _node=leaf)
     specs = {s.name: s for s in arg_specs(verb.mcp)} if verb.mcp else {}
     taken = {_POSITIONAL_DEST.get(p.rstrip("?."), p.rstrip("?.")) for p in verb.positionals}
@@ -173,23 +143,24 @@ def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser) 
         admin_users.add_options(verb.id, leaf)
 
 
-def build_parser(verbs: tuple[Verb, ...] = VERBS) -> argparse.ArgumentParser:
-    """The whole ``am`` tree: one leaf per verb, one group per noun prefix."""
+def build_parser(verbs: tuple[Verb, ...] = VERBS, lang: str = "en") -> argparse.ArgumentParser:
+    """The whole ``am`` tree: one leaf per verb, one group per noun prefix; help text in ``lang``."""
     # No prefix matching: removed 0.1 flags (``--thread``, ``--api-key``) must not resolve to new ones.
     root = argparse.ArgumentParser(prog="am", description="agents-memory CLI: am <noun> <verb> [options]",
-                                   parents=[_globals(False)], allow_abbrev=False)
+                                   parents=[_globals(False, lang)], allow_abbrev=False)
     root.set_defaults(_verb=None, _node=root)
-    parent = _globals(True)
+    parent = _globals(True, lang)
     groups: dict[tuple[str, ...], Any] = {(): root.add_subparsers(metavar="<command>")}
     for verb in (*verbs, *EXTRA_VERBS):
         words = tuple(verb.cli_path.split())
         for depth in range(1, len(words)):
             if words[:depth] not in groups:
                 node = groups[words[:depth - 1]].add_parser(words[depth - 1], parents=[parent], allow_abbrev=False,
-                                                            help=f"{' '.join(words[:depth])} commands")
+                                                            help=help_text.text(help_text.GLOBAL_HELP, "commands", lang)
+                                                            .format(group=" ".join(words[:depth])))
                 node.set_defaults(_verb=None, _node=node)
                 groups[words[:depth]] = node.add_subparsers(metavar="<verb>")
-        _add_leaf(groups[words[:-1]], words[-1], verb, parent)
+        _add_leaf(groups[words[:-1]], words[-1], verb, parent, lang)
     return root
 
 

@@ -188,15 +188,29 @@ def test_removed_member_pinned_key_404(rls_on, personas, owner_engine):
 @pytest.fixture
 def two_teams(world):
     a = world.account("rls-cli")
-    return [world.team(a, name=f"RLS CLI {n}") for n in (1, 2)]
+    return a, [world.team(a, name=f"RLS CLI {n}") for n in (1, 2)]
 
 
-def test_cli_teams_list_local_uses_owner(rls_on, two_teams, capsys, monkeypatch):
+def test_cli_admin_teams_list_uses_owner(rls_on, two_teams, capsys, monkeypatch):
     monkeypatch.setenv("AM_PROFILE", "local")
     capsys.readouterr()
-    assert main(["--profile", "local", "--json", "teams", "list"]) == 0, capsys.readouterr().err
+    assert main(["--json", "admin", "teams", "list"]) == 0, capsys.readouterr().err
     listed = {t["team_id"] for t in json.loads(capsys.readouterr().out)["teams"]}
-    assert set(two_teams) <= listed
+    assert set(two_teams[1]) <= listed
+
+
+def test_cli_teams_list_local_is_the_as_users_own(rls_on, world, two_teams, capsys, monkeypatch):  # MIFC-08
+    other = world.account("rls-cli-other")
+    capsys.readouterr()
+    assert main(["--profile", "local", "--as", other.user_id, "--json", "teams", "list"]) == 0, capsys.readouterr().err
+    assert json.loads(capsys.readouterr().out) == {"teams": [], "next_cursor": None}
+    owner, teams = two_teams
+    assert main(["--profile", "local", "--as", owner.user_id, "--json", "teams", "list"]) == 0
+    rows = json.loads(capsys.readouterr().out)["teams"]
+    assert {r["team_id"] for r in rows} == set(teams) and all(set(r) == {"team_id", "name", "role"} for r in rows)
+    assert main(["--profile", "local", "--as", owner.user_id, "--json", "teams", "members", "list", teams[0]]) == 0
+    members = json.loads(capsys.readouterr().out)["members"]
+    assert [(m["user_id"], m["email"], m["status"]) for m in members] == [(owner.user_id, owner.email, "active")]
 
 
 def test_gateway_tenant_read_refuses_non_member(rls_on, personas, engine, owner_engine):

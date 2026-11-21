@@ -101,7 +101,7 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
 
 ## Common commands
 
-Root `pyproject.toml` makes the repo pip-installable (`pip install -e .[dev]`). Test config:
+Root `pyproject.toml` makes the repo pip-installable (`pip install -e ".[dev]"`). Test config:
 `pyproject.toml` `[tool.pytest.ini_options]`. Test roots and the gate: `bash scripts/gate_local.sh`
 ([testing-and-development](docs/architecture/testing-and-development.md#local-gate)). Current
 counts: the gate summary in the newest release changelog.
@@ -109,7 +109,7 @@ counts: the gate summary in the newest release changelog.
 Full picture: [`docs/architecture/testing-and-development.md`](docs/architecture/testing-and-development.md).
 
 ```bash
-pip install -e .[dev]                         # dev setup
+pip install -e ".[dev]"                       # dev setup
 ruff check . ; pytest                          # lint + test (config in pyproject.toml)
 bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, restore drill, JS, image (--fast skips image, --no-db skips DB)
 

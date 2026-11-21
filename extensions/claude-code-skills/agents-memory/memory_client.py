@@ -256,8 +256,10 @@ def main(argv: list[str] | None = None) -> int:
     specs = arg_specs(verb.mcp)
     args = {s.name: getattr(ns, s.name) for s in specs if getattr(ns, s.name) is not None}
     if any(s.name == "workspace_id" for s in specs) and "workspace_id" not in args:
-        if os.environ.get(WORKSPACE_ENV):
-            args["workspace_id"] = os.environ[WORKSPACE_ENV]
+        # The CLI's older name also works; the documented one wins (MIFC-10).
+        workspace = os.environ.get(WORKSPACE_ENV) or os.environ.get("AM_WORKSPACE")
+        if workspace:
+            args["workspace_id"] = workspace
         else:
             print("workspace: personal (default)", file=sys.stderr)
     try:

@@ -121,6 +121,7 @@ def test_destructive_with_yes_calls_the_tool(recording_session, capsys):
 
 def test_default_workspace_notice_on_stderr(monkeypatch, capsys, recording_session):
     monkeypatch.delenv("AGENTS_MEMORY_WORKSPACE_ID", raising=False)
+    monkeypatch.delenv("AM_WORKSPACE", raising=False)
     memory_client.main(["list-investigations"])
     assert "workspace: personal (default)" in capsys.readouterr().err
 
@@ -130,6 +131,13 @@ def test_workspace_env_is_sent_without_notice(monkeypatch, capsys, recording_ses
     assert memory_client.main(["list-investigations"]) == 0
     assert recording_session.args == {"workspace_id": "team-1"}
     assert "workspace:" not in capsys.readouterr().err
+
+
+def test_cli_workspace_name_also_works(monkeypatch, capsys, recording_session):  # MIFC-10
+    monkeypatch.delenv("AGENTS_MEMORY_WORKSPACE_ID", raising=False)
+    monkeypatch.setenv("AM_WORKSPACE", "team-2")
+    assert memory_client.main(["list-investigations"]) == 0
+    assert recording_session.args == {"workspace_id": "team-2"}
 
 
 def test_api_key_sent_by_env_only(monkeypatch, recording_session, capsys):
