@@ -215,8 +215,9 @@ must not be able to backdate the comparison.
 
 ## Agent app behind a reverse proxy — `AGENT_TRUSTED_PROXIES`
 
-The agent app (`:8009` by default) limits how many requests each client IP can make. The
-limiter is in `extensions/platform/rate_limit.py`. This section explains how it decides the
+The agent app (`:8009` by default) limits how many requests each caller can make: a request
+with a credential counts against that credential, any other request against the client IP.
+The limiter is in `extensions/platform/rate_limit.py`. This section explains how it decides the
 client IP when a reverse proxy sits in front of the app.
 
 By default the client IP is the address of whoever opened the connection

@@ -34,7 +34,7 @@ from __future__ import annotations
 import importlib
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 rl = importlib.import_module("extensions.platform.rate_limit")
@@ -56,6 +56,16 @@ def _build_app(config: rl.MiddlewareConfig) -> FastAPI:
     @app.get("/flaky")
     def flaky():
         raise RuntimeError("simulated handler bug")
+
+    @app.get("/_internal/info")
+    def internal_info():
+        return {"ok": True}
+
+    @app.get("/me")
+    def me(request: Request):
+        if request.headers.get("authorization") != "Bearer good":
+            raise HTTPException(401)
+        return {"ok": True}
 
     rl.add_rate_limiting(app, config)
     return app
@@ -127,7 +137,41 @@ def test_health_and_internal_routes_bypass_breaker() -> None:
 
     assert client.get("/flaky").status_code == 500  # trips the breaker
     assert client.get("/health").status_code == 200
-    assert client.get("/_internal/rate_limit_stats").status_code == 200
+    assert client.get("/_internal/info").status_code == 200
+
+
+def test_limiter_statistics_have_no_route() -> None:
+    """MSEC-09: per-caller counters are not served to anyone; tests read middleware.get_stats()."""
+    client = _quiet_client(_build_app(rl.MiddlewareConfig(ip_limit_per_minute=1)))
+    assert client.get("/_internal/rate_limit_stats").status_code == 404
+
+
+def test_platform_probes_are_never_limited(monkeypatch: pytest.MonkeyPatch) -> None:
+    """MCQ-01 / R7: with the shipped defaults the 30th fast /health was 429; probes are exempt now."""
+    for name in ("RATE_LIMIT_PER_SECOND", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_BURST_SIZE", "RATE_LIMIT_IP_PER_MINUTE"):
+        monkeypatch.delenv(name, raising=False)
+    from extensions.platform.app import create_app
+
+    client = TestClient(create_app())
+    assert [client.get("/health").status_code for _ in range(100)] == [200] * 100
+
+
+def test_limits_count_callers_not_places() -> None:
+    """Two credentials behind one address get two budgets; bearers refused with 401 are charged to the address,
+    so inventing bearers cannot dodge the per-address limit."""
+    client = _quiet_client(_build_app(rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=3)))
+    assert rl.MiddlewareConfig().rate_limit_enabled is False  # the shared bucket is off unless configured
+    for _ in range(3):
+        assert client.get("/me", headers={"Authorization": "Bearer good"}).status_code == 200
+    assert client.get("/me", headers={"Authorization": "Bearer good"}).json()["error"]["details"] == {
+        "limit_type": "credential"}
+    assert client.get("/ok").status_code == 200  # the address still has its own budget
+    for _ in range(2):
+        assert client.get("/me", headers={"Authorization": "Bearer other"}).status_code == 401
+    # The address spent its budget on three refused bearers: a fresh invented one is refused before auth.
+    assert client.get("/me", headers={"Authorization": "Bearer fresh"}).json()["error"]["details"] == {
+        "limit_type": "ip"}
+    assert client.get("/ok").status_code == 429
 
 
 def test_breaker_is_scoped_per_route_path() -> None:

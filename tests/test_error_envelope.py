@@ -155,8 +155,8 @@ def test_zh_accept_language_401(client):
 
 
 def test_rate_limited_code(rate_limited_client):  # ip limit 1/min
-    rate_limited_client.get("/health")
-    r = rate_limited_client.get("/health")
+    rate_limited_client.get("/no-such-route")  # /health is exempt from limits since MCQ-01
+    r = rate_limited_client.get("/no-such-route")
     assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
     assert "legacy_code" not in r.json()["error"]["details"]
     assert r.json()["error"]["request_id"] == r.headers["x-request-id"]

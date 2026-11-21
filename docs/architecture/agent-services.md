@@ -31,13 +31,22 @@ or the entry clients (Layer 1). Testing notes are in
 Files: `rate_limit.py` holds the middleware. It re-exports the limiter classes from
 `rate_limit_buckets.py` and the breaker from `circuit_breaker.py`.
 
-**What it checks, in order.** `RateLimitMiddleware` first applies a per-client-IP sliding
-window, then a global limit (a `TokenBucket` and a `SlidingWindowLimiter`, which must both
-pass, combined as `RateLimiter`), then passes the request on through a `CircuitBreaker`.
+**What it checks, in order.** `/health` and `/ready` pass straight through: probes are
+never limited and never meet a breaker. For any other request `RateLimitMiddleware` applies
+a per-caller sliding window, then the optional global limit (a `TokenBucket` and a
+`SlidingWindowLimiter`, which must both pass, combined as `RateLimiter`), then passes the
+request on through a `CircuitBreaker`.
 
+- **Per caller.** A request with an `Authorization` header counts against that credential
+  (keyed on its hash); any other request counts against the client IP. A request whose
+  credential the platform refuses with `401` also counts against its IP, and a credentialed
+  request from an IP that has spent its budget is refused, so inventing bearers does not
+  escape the per-IP limit. `details.limit_type` is `credential` or `ip`.
+- **The global bucket is shared by every caller and is off** unless `RATE_LIMIT_PER_SECOND`
+  is above 0.
 - A throttled request gets `429` with `X-RateLimit-*` and `Retry-After` headers.
 - A request that meets an open breaker gets `503`.
-- `add_rate_limiting(app, config)` also adds `GET /_internal/rate_limit_stats`.
+- There is no statistics route; code in the process calls `middleware.get_stats()`.
 
 **The circuit breaker.** It has three states: CLOSED, OPEN and HALF_OPEN. It opens after
 `failure_threshold` failures (default 5), moves from OPEN to HALF_OPEN after `timeout`
@@ -54,22 +63,28 @@ that peer is a trusted proxy:
 - The platform compose file sets it to `gateway`. The gateway forwards each browser's
   address in `X-Forwarded-For`.
 
-The per-IP table is a bounded LRU (`_MAX_IP_LIMITERS`). When it is full the oldest entry is
-dropped, so a full table never refuses a new IP with 429.
+A trusted proxy appends to `X-Forwarded-For`, so the client is the right-most entry that is
+not itself a trusted proxy; entries further left came from the client and are ignored.
+
+The per-caller table is a bounded LRU (`_MAX_IP_LIMITERS`). When it is full the oldest entry
+is dropped, so a full table never refuses a new caller with 429.
 
 **Defaults and settings.**
 
 | Limit | Default | Environment variable |
 |---|---|---|
-| global requests per second | 10 | `RATE_LIMIT_PER_SECOND` |
-| global requests per minute | 100 | `RATE_LIMIT_PER_MINUTE` |
-| burst size | 20 | `RATE_LIMIT_BURST_SIZE` |
-| requests per minute per IP | 50 | `RATE_LIMIT_IP_PER_MINUTE` |
+| global bucket, requests per second | off (0); 10 once switched on | `RATE_LIMIT_PER_SECOND` |
+| global bucket, requests per minute | 100 | `RATE_LIMIT_PER_MINUTE` |
+| global bucket, burst size | 20 | `RATE_LIMIT_BURST_SIZE` |
+| requests per minute per caller (credential or IP) | 50 | `RATE_LIMIT_IP_PER_MINUTE` |
 | trusted proxies | loopback only | `AGENT_TRUSTED_PROXIES` |
 
-Behind the gateway, all Workbench users can share one per-IP budget. For a multi-user
-deployment or the browser test suite, raise `RATE_LIMIT_IP_PER_MINUTE` and
-`RATE_LIMIT_PER_MINUTE`.
+The platform compose service passes all four `RATE_LIMIT_*` settings. Workbench requests
+carry the user's session as a bearer, so each signed-in user has their own budget. The
+browser test suite raises `RATE_LIMIT_IP_PER_MINUTE`.
+
+The gateway in front of the platform takes a browser's address from `X-Forwarded-For` only
+when its own peer is listed in `AM_GATEWAY_TRUSTED_PROXIES` (unset: no proxy is trusted).
 
 **Limits are per process.** All limiter, breaker and middleware state lives in one
 process's memory, as the module docstring in `rate_limit.py` says. Nothing is shared

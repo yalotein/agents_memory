@@ -135,3 +135,11 @@ def test_every_service_that_calls_ragflow_joins_its_docker_network():
     assert callers - {"gateway"} <= set(override), sorted(callers - set(override))
     for name in callers & set(override):
         assert "ragflow" in override[name]["networks"]
+
+
+def test_rate_limit_and_proxy_settings_reach_their_containers():
+    """MTO-03: a documented limit that never reaches the container leaves the operator's choice unused."""
+    platform = _service_env("platform")
+    names = ("RATE_LIMIT_PER_SECOND", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_BURST_SIZE", "RATE_LIMIT_IP_PER_MINUTE")
+    assert [n for n in names if platform.get(n, "").split(":-")[0] != "${" + n] == []
+    assert "AM_GATEWAY_TRUSTED_PROXIES" in _service_env("gateway")

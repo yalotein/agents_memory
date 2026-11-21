@@ -160,9 +160,11 @@ screens. Its branding says Workspace / 空间.
   `RAGFLOW_API_KEY` (see [RAGFlow tenant per workspace](#ragflow-tenant-per-workspace)). It
   writes one credential-free decision line per request, forwards the browser address as
   `X-Forwarded-For` (trusted only from `AGENT_TRUSTED_PROXIES`), and uses separate client pools
-  for short and streaming calls. The platform's rate limits follow the `RATE_LIMIT_*` settings,
-  including `RATE_LIMIT_IP_PER_MINUTE`, because all Workbench traffic shares the gateway's
-  address.
+  for short and streaming calls. Behind a TLS proxy it reads the browser address from
+  `X-Forwarded-For` only when the proxy is listed in `AM_GATEWAY_TRUSTED_PROXIES`. The
+  platform limits each caller (credential, else address) to `RATE_LIMIT_IP_PER_MINUTE`;
+  `/health` and `/ready` are never limited, and the shared bucket is off unless
+  `RATE_LIMIT_PER_SECOND` is above 0.
 
 Route-by-route behavior: [`ragflow-workspace-route-audit.md`](ragflow-workspace-route-audit.md).
 

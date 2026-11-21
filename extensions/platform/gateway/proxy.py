@@ -19,6 +19,7 @@ from starlette.background import BackgroundTask
 from extensions.memory.error_catalog import pick_lang
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
+from ..rate_limit import _env_str_list, _proxy_nets, client_ip
 from .datasets import dataset_names, rewrite_dataset_names
 from .ownership import (
     _is_chat_path,
@@ -66,20 +67,21 @@ def may_inject_identity(method: str, url_path: str, headers: Mapping[str, str]) 
             and IDENTITY_PATH_RE.fullmatch(url_path) is not None)
 
 
-# The browser's transport address, sent upstream as X-Forwarded-For so the platform keys its
-# per-IP rate limit per user (it trusts the header only from AGENT_TRUSTED_PROXIES).
-# shortcut: the gateway is the edge; behind a TLS proxy every user shares that proxy's address.
+# The browser's address, sent upstream as X-Forwarded-For so the platform keys its per-IP rate
+# limit per user (it trusts the header only from AGENT_TRUSTED_PROXIES). Behind a TLS proxy the
+# gateway takes it from X-Forwarded-For, but only when the peer is in AM_GATEWAY_TRUSTED_PROXIES.
 CLIENT_ADDRESS: ContextVar[str | None] = ContextVar("am_client_address", default=None)
 
 
 class ClientAddress:
-    """ASGI middleware: record the request's transport peer for ``forward_client_address``."""
+    """ASGI middleware: record the request's client address for ``forward_client_address``."""
 
     def __init__(self, app) -> None:
         self.app = app
+        self.trusted = _proxy_nets(_env_str_list("AM_GATEWAY_TRUSTED_PROXIES"))  # unset: trust no proxy header
 
     async def __call__(self, scope, receive, send) -> None:
-        token = CLIENT_ADDRESS.set((scope.get("client") or (None,))[0] if scope["type"] == "http" else None)
+        token = CLIENT_ADDRESS.set(client_ip(Request(scope), self.trusted) if scope["type"] == "http" else None)
         try:
             await self.app(scope, receive, send)
         finally:

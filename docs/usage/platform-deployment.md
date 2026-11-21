@@ -219,6 +219,13 @@ Keep Postgres and the platform API on loopback; Serve should target the gateway 
 configure Serve before the candidate is accepted, since that makes the application reachable
 to tailnet users.
 
+Behind Serve (or any TLS proxy) every browser reaches the gateway from the proxy's address.
+To keep one rate-limit budget per browser, list the proxy in `AM_GATEWAY_TRUSTED_PROXIES`
+in `secrets.env`: `127.0.0.1` for a proxy on the same host as a native gateway, or the
+proxy's address as the gateway container sees it under Compose. The gateway then takes the
+right-most address the proxy appended to `X-Forwarded-For`; from any other peer the header is
+ignored. Signed-in requests are limited per credential either way.
+
 To clean up after stopping an isolated acceptance deployment, use
 `sudo tailscale serve reset` only when the node has no other Serve services. On a shared
 node, remove only the entry created for this application and keep unrelated Serve

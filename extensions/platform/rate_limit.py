@@ -8,6 +8,8 @@ API 限流和熔断机制
 - 滑动窗口限流
 - 熔断器模式
 - 可信代理名单：仅当直连对端位于名单（IP/CIDR）内时才采信 X-Forwarded-For / X-Real-IP
+- 按调用方限流：带凭据的请求按凭据哈希计数，其余按客户端 IP 计数；/health、/ready 不限流；
+  全局共享桶默认关闭（RATE_LIMIT_PER_SECOND > 0 时开启）
 - IP 限流表为 LRU：表满时逐出最久未访问的条目，而不是拒绝新 IP
 - 熔断器按路由模板归一化（/teams/111 与 /teams/222 共用 /teams/{team_id} 的熔断器），
   熔断表同为 LRU：表满时逐出最久未访问的条目，而不是无限增长
@@ -22,6 +24,7 @@ API 限流和熔断机制
     需要引入外部共享存储（如 Redis），目前尚未实现。
 """
 
+import hashlib
 import ipaddress
 import logging
 import re
@@ -65,7 +68,8 @@ _MAX_IP_LIMITERS = 10_000
 _MAX_ROUTE_BREAKERS = 1_000
 
 # 不经过熔断器的路由：健康检查与内部端点不应被业务路由的失败拖垮。
-_BREAKER_EXEMPT_PATHS = frozenset({"/health"})
+# 探针（/health、/ready）也不计入任何限流：编排器的高频探测不能把服务判死（MCQ-01）。
+_BREAKER_EXEMPT_PATHS = frozenset({"/health", "/ready"})
 _BREAKER_EXEMPT_PREFIXES = ("/_internal/",)
 
 
@@ -135,9 +139,13 @@ def client_ip(request: Request, trusted_nets: list | None = None) -> str:
     peer = request.client.host if request.client else None
 
     if peer is not None and _is_trusted(peer, nets):
-        forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            return forwarded_for.split(",")[0].strip()
+        hops = [hop.strip() for hop in request.headers.get("X-Forwarded-For", "").split(",") if hop.strip()]
+        # Proxies append, so only entries right of the last trusted hop are vouched for; the left end is the client's own.
+        for hop in reversed(hops):
+            if not _is_trusted(hop, nets):
+                return hop
+        if hops:
+            return hops[0]
 
         real_ip = request.headers.get("X-Real-IP")
         if real_ip:
@@ -147,6 +155,11 @@ def client_ip(request: Request, trusted_nets: list | None = None) -> str:
         return peer
 
     return "unknown"
+
+
+def _credential_key(authorization: str) -> str:
+    """Limiter key for a presented credential: a hash, so the table never holds a bearer."""
+    return "credential:" + hashlib.sha256(authorization.encode()).hexdigest()[:32]
 
 
 def _is_trusted(host: str, nets: list) -> bool:
@@ -162,8 +175,9 @@ def _is_trusted(host: str, nets: list) -> bool:
 class MiddlewareConfig:
     """中间件配置"""
 
-    # 限流配置
-    rate_limit_enabled: bool = True
+    # 全局（所有调用方共享）令牌桶：默认关闭，仅当 RATE_LIMIT_PER_SECOND 设为大于 0 时开启——
+    # 共享桶会让少数人的突发请求把所有人 429（MCQ-01）。
+    rate_limit_enabled: bool = field(default_factory=lambda: _env_float("RATE_LIMIT_PER_SECOND", 0.0) > 0)
     rate_limit_per_second: float = field(
         default_factory=lambda: _env_float("RATE_LIMIT_PER_SECOND", DEFAULT_RATE_LIMIT_PER_SECOND)
     )
@@ -176,7 +190,7 @@ class MiddlewareConfig:
     circuit_breaker_failure_threshold: int = 5
     circuit_breaker_timeout: float = 60.0
 
-    # IP 限流
+    # 按调用方限流：带凭据的请求按凭据哈希计数，其余按客户端 IP 计数
     ip_limit_enabled: bool = True
     ip_limit_per_minute: int = field(default_factory=lambda: _env_int("RATE_LIMIT_IP_PER_MINUTE", 50))
 
@@ -237,18 +251,25 @@ class RateLimitMiddleware:
         Returns:
             Response
         """
-        # 获取客户端 IP
-        client_ip = self._get_client_ip(request)
+        raw_path = request.url.path
+        if raw_path in _BREAKER_EXEMPT_PATHS:  # probes: never limited, never behind a breaker
+            return await call_next(request)
 
-        # 检查 IP 限流
-        if self.config.ip_limit_enabled and not await self._check_ip_limit(client_ip):
-            return _limited(
-                request,
-                {"limit_type": "ip"},
-                {"X-RateLimit-Limit": str(self.config.ip_limit_per_minute), "X-RateLimit-Remaining": "0"},
-            )
+        ip = self._get_client_ip(request)
+        credential = request.headers.get("authorization")
+        ip_headers = {"X-RateLimit-Limit": str(self.config.ip_limit_per_minute), "X-RateLimit-Remaining": "0"}
+        if self.config.ip_limit_enabled:
+            if credential:
+                # A credential gets its own budget; an address that already spent its budget (on anonymous
+                # or refused-credential calls) cannot dodge it by inventing bearers.
+                if self._ip_exhausted(ip):
+                    return _limited(request, {"limit_type": "ip"}, ip_headers)
+                if not await self._check_ip_limit(_credential_key(credential)):
+                    return _limited(request, {"limit_type": "credential"}, ip_headers)
+            elif not await self._check_ip_limit(ip):
+                return _limited(request, {"limit_type": "ip"}, ip_headers)
 
-        # 检查全局限流
+        # 检查全局限流（默认关闭）
         if self.config.rate_limit_enabled and not await self.global_limiter.is_allowed():
             stats = self.global_limiter.get_stats()
             remaining = max(0, self.config.rate_limit_per_minute - stats["window_requests"])
@@ -258,9 +279,13 @@ class RateLimitMiddleware:
                 {"X-RateLimit-Limit": str(self.config.rate_limit_per_minute), "X-RateLimit-Remaining": str(remaining)},
             )
 
-        # 通过熔断器处理请求（健康检查与内部端点直接放行，不经熔断器；
-        # 豁免判断一律基于原始路径）
-        raw_path = request.url.path
+        response = await self._dispatch(request, call_next, raw_path)
+        if credential and response.status_code == 401 and self.config.ip_limit_enabled:
+            await self._check_ip_limit(ip)  # a refused credential counts against its address
+        return response
+
+    async def _dispatch(self, request: Request, call_next, raw_path: str) -> Response:
+        """通过熔断器处理请求（内部端点直接放行，不经熔断器；豁免判断一律基于原始路径）"""
         if self._is_breaker_exempt(raw_path):
             return await call_next(request)
 
@@ -268,8 +293,7 @@ class RateLimitMiddleware:
         # 未命中路由（404）退回原始路径。两种键都受 _MAX_ROUTE_BREAKERS 约束。
         breaker = self._get_breaker(self._resolve_breaker_scope(request))
         try:
-            response = await breaker.call(call_next, request)
-            return response
+            return await breaker.call(call_next, request)
         except CircuitBreakerOpenError:
             stats = breaker.get_stats()
             # The breaker opens on repeated 5xx from one route, almost always a dead store.
@@ -341,6 +365,11 @@ class RateLimitMiddleware:
         """获取客户端 IP（见模块函数 :func:`client_ip`）"""
         return client_ip(request, self._trusted_proxy_nets)
 
+    def _ip_exhausted(self, ip: str) -> bool:
+        """该地址本窗口的预算是否已用完（只读，不计数）"""
+        limiter = self.ip_limiters.get(ip)
+        return limiter is not None and limiter.get_request_count() >= limiter.max_requests
+
     async def _check_ip_limit(self, ip: str) -> bool:
         """检查 IP 限流（ip_limiters 为 LRU 表，容量上限见 _MAX_IP_LIMITERS）"""
         limiter = self.ip_limiters.get(ip)
@@ -394,13 +423,6 @@ def add_rate_limiting(app, config: MiddlewareConfig | None = None) -> RateLimitM
         ```
     """
     middleware = RateLimitMiddleware(config, app=app)
-
+    # No statistics route: per-caller counters are not public (MSEC-09); call middleware.get_stats() in process.
     app.middleware("http")(middleware)
-
-    # 添加统计端点
-    @app.get("/_internal/rate_limit_stats")
-    async def rate_limit_stats():
-        """获取限流统计"""
-        return middleware.get_stats()
-
     return middleware

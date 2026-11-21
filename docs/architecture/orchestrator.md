@@ -126,9 +126,8 @@ names the fields without echoing their values.
 ### Hardening middleware
 
 `create_app()` in `app.py` wires tracing and rate limiting, then always registers the error
-handlers. [`agent-services.md`](agent-services.md) describes all three. The middleware adds
-two unauthenticated internal routes: `GET /_internal/rate_limit_stats` and
-`GET /_internal/trace_info`.
+handlers. [`agent-services.md`](agent-services.md) describes all three. Tracing adds one
+unauthenticated internal route, `GET /_internal/trace_info`; rate limiting adds none.
 
 ### The agent step
 

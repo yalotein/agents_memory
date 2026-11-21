@@ -79,6 +79,12 @@ services:
       AM_PUBLIC_URL: ${AM_PUBLIC_URL:-http://127.0.0.1:18081}
       # Per-browser rate limits: trust X-Forwarded-For only from the gateway service.
       AGENT_TRUSTED_PROXIES: ${AGENT_TRUSTED_PROXIES:-gateway}
+      # Limits per caller (credential, else address); probes are exempt. RATE_LIMIT_PER_SECOND 0 keeps the
+      # shared all-callers bucket off.
+      RATE_LIMIT_PER_SECOND: ${RATE_LIMIT_PER_SECOND:-0}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-100}
+      RATE_LIMIT_BURST_SIZE: ${RATE_LIMIT_BURST_SIZE:-20}
+      RATE_LIMIT_IP_PER_MINUTE: ${RATE_LIMIT_IP_PER_MINUTE:-50}
       # Per-workspace RAGFlow tenants (0.3.0): key ring, email salt, provisioner, admin server, embedding profile.
       AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
@@ -111,6 +117,8 @@ services:
       AM_RAGFLOW_WEB_DIST: /app/ragflow/web/dist
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       AM_COOKIE_SECURE: ${AM_COOKIE_SECURE:-}
+      # A TLS proxy in front of the gateway: its X-Forwarded-For is honoured only from these addresses.
+      AM_GATEWAY_TRUSTED_PROXIES: ${AM_GATEWAY_TRUSTED_PROXIES:-}
       # Opens workspace tokens; the gateway holds no RAGFlow service key, salt or provisioner (ARCH-02).
       AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
       # Browser sessions live in Postgres (0015): they survive restarts and any worker count.
