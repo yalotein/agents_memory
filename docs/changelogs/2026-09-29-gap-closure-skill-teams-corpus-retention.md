@@ -70,4 +70,4 @@ Evidence: TDD red-first — 9 tests in
 residue 0** (incl. `ragflow_datasets_left` 0; rerun no-op proven; SKIP
 semantics when DSN/token absent). Suites: `extensions/memory` 533 passed;
 `extensions/memory` + `tests/extensions` sweep 564 passed, 3 skipped; ruff
-clean. Operator recipe: [`../usage/ragflow-live-tests.md`](../usage/ragflow-live-tests.md#team-corpus-retention-live-gate).
+clean. Operator recipe: [`../usage/ragflow-live-tests.md`](../usage/ragflow-live-tests.md#team-corpus-and-retention-live-checks).

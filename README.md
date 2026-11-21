@@ -161,7 +161,7 @@ The full list of docs is in the [documentation index](docs/index.md).
 
 ## Project status
 
-agents-memory 0.3.0 is the current release. The team workspace, document sharing,
+agents-memory 0.3.1 is the current release. The team workspace, document sharing,
 annotations and agent memory work end to end and are covered by a live acceptance suite.
 Some parts are still partial, such as the optional built-in assistant. The
 [component status page](docs/architecture/component-status.md) lists what is finished

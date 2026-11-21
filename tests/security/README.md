@@ -1,8 +1,8 @@
 # security
 
-Security-focused tests.
+Tests of the secret scanner in [`scripts/security/`](../../scripts/security/README.md).
 
-| Path | What it is |
+| File | What it is |
 | --- | --- |
-| [__init__.py](__init__.py) | File |
-| [test_scan_secrets.py](test_scan_secrets.py) | File |
+| [test_scan_secrets.py](test_scan_secrets.py) | Checks that the scanner flags the insecure fixture and real-looking keys, passes the clean fixture and placeholders, and never prints a full secret |
+| [__init__.py](__init__.py) | Package marker |

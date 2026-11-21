@@ -1,6 +1,7 @@
 """P5-2 (owner decision 7): identity is native; GoTrue and Supabase are gone."""
 
 import importlib.util
+import re
 import subprocess
 from pathlib import Path
 
@@ -38,4 +39,7 @@ def test_no_supabase_reference_outside_history():
         ":!ragflow", ":!docs/changelogs", ":!docs/review", ":!docs/plans", ":!docs/issues",
         ":!docs/learning", ":!docs/usage/20*", ":!tests/security", ":!scripts/security",
         ":!tests/test_no_supabase.py"], capture_output=True, text=True, cwd=REPO_ROOT, check=False)
-    assert out.stdout == ""
+    # An index that names this test file is not a Supabase reference.
+    hits = [line for line in out.stdout.splitlines()
+            if re.search("gotrue|supabase|jwt_verify", line.replace("test_no_supabase.py", ""), re.IGNORECASE)]
+    assert hits == []

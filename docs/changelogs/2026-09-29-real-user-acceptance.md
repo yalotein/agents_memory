@@ -37,7 +37,7 @@ real RAGFlow with a live index, real `:8009` HTTP service):
   one `SKIP:` line, exit 0. FAIL path verified: a failed check aborts into the
   runner's `finally`, cleanup still sweeps, exit 1.
 - Zero product bugs found — the T6 bug-fix lane closed empty. Operator recipe:
-  [`../usage/ragflow-live-tests.md`](../usage/ragflow-live-tests.md#real-user-scenario-acceptance-gate).
+  [`../usage/ragflow-live-tests.md`](../usage/acceptance.md).
 
 ## Recorded observations (contracts and hazards, not bugs)
 

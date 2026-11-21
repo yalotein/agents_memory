@@ -1,26 +1,45 @@
-# Shared-memory fit: RAGFlow as the team+personal memory middle platform (audit 2026-09-27)
+# Shared-memory fit audit (2026-09-27)
 
-**Verdict first:** `agents_memory` today is a **real, working per-individual memory platform**
-with RAGFlow positioned as its retrieval/corpus capability layer, but it is **not yet** a
-middle platform for *team + individual shared memory*, and two of the four requirements
-below are only partially met. The audit behind this doc was a 6-agent code read on
-2026-09-27 (plan: [`../plans/2026-09-27-ragflow-shared-memory-audit.md`](../plans/2026-09-27-ragflow-shared-memory-audit.md));
-every claim cites code that was re-verified during the write-up.
+This page is the record of an audit that asked whether agents-memory could serve as a
+shared memory platform for teams and individuals, backed by RAGFlow. Read it to understand
+why team memory, the document tools and recall budgets were built. The gaps it found have
+all been closed since; the first section says where each one stands today.
 
-Question under audit: *can agents_memory today serve as a RAGFlow-backed middle platform for
-team + individual shared memory during agent use, with files as first-class information
-carriers, and context compression?*
+The question was: *can agents-memory serve as a RAGFlow-backed platform for team and
+individual shared memory while agents work, with files as first-class carriers of
+information, and with context compression?* The audit was a code read by six agents on
+2026-09-27 (plan:
+[`../plans/2026-09-27-ragflow-shared-memory-audit.md`](../plans/2026-09-27-ragflow-shared-memory-audit.md)).
+Every claim cited code that was re-checked while writing it up.
 
-## Fit matrix
+## Where things stand today
+
+| # | Requirement | At the audit | Today (0.3.0) | Read more |
+|---|-------------|--------------|---------------|-----------|
+| 1 | Individual agent memory | Real | Real. 26 MCP tools, the `am` CLI and the HTTP API under `/am/v1`. | [Memory and persistence](memory-and-persistence.md) |
+| 2 | Team and shared memory | Absent | Real since 2026-09-28: teams, memberships, pinned keys, shared reads with author-only forget and redact. | [Team shared memory](team-shared-memory.md) |
+| 3 | Files as first-class carriers | Partial | Agents upload, parse, list and search documents (`upload_document`, `parse_document`, `list_documents`, `search_documents`); each workspace has its own RAGFlow tenant; documents can be annotated. Provenance rows still record a free-form `source_ref` and `locator`, not RAGFlow `dataset_id`/`document_id`/`chunk_id`. | [Document tools for agents](../usage/corpus-file-ingest.md) |
+| 4 | Context compression | Partial | `recall_investigation` takes a `budget_chars` budget (default 6000) and its database reads are capped. | [Component status](component-status.md) |
+
+The embedding-bind failure that blocked parsing at the time was fixed the same day
+([issue](../issues/2026-09-27-embedding-blocker-verification.md)).
+
+## What the audit found
+
+The rest of this page is the audit as written on 2026-09-27. File and line references,
+tool counts and module paths are as of that date and are not kept up to date. "The memory
+service" means the event-sourced memory layer in `extensions/memory/`.
+
+### Fit matrix
 
 | # | Requirement | Verdict | Evidence (file:line) |
 |---|-------------|---------|----------------------|
-| 1 | Individual agent memory | ✅ **REAL** | Event-sourced wedge in Postgres `agents_memory` schema — append-only `investigation_events` + projections, scope enforced in SQL on every read/write; 16-tool MCP surface (14 at audit time, +`redact_quote`/`list_investigations` in the same-day wedge fixes), `am` CLI, `/agent` orchestrator slice. Detail below. |
-| 2 | Team / shared memory | ❌ **ABSENT** | Identity is pinned to `tenant == user == sub` at three sites; no membership table or ACL anywhere in `extensions/`; the RAGFlow-native team model that could fill the gap is vendored but completely unwired. Detail below. |
-| 3 | Files as first-class carriers | 🟡 **PARTIAL** | Provenance model with redactable quotes + locators is real; best-effort write-through of memory events into per-tenant RAGFlow datasets is real but fake-tested and live-gated; agent-facing file ingest/retrieval tools were lost in the v0.27.2 sync; no structural provenance. Detail below. |
-| 4 | Context compression | 🟡 **PARTIAL** | `recall_investigation` ships a genuine four-axis deterministic compression; everything else on the agent path returns verbatim rows, and no token/char budget or session compaction exists anywhere in the app seam. Detail below. |
+| 1 | Individual agent memory | **Real** | Event-sourced memory service in Postgres `agents_memory` schema — append-only `investigation_events` + projections, scope enforced in SQL on every read/write; 16-tool MCP surface (14 at audit time, +`redact_quote`/`list_investigations` in the same-day memory service fixes), `am` CLI, `/agent` orchestrator slice. Detail below. |
+| 2 | Team / shared memory | **Absent** | Identity is pinned to `tenant == user == sub` at three sites; no membership table or ACL anywhere in `extensions/`; the RAGFlow-native team model that could fill the gap is vendored but completely unwired. Detail below. |
+| 3 | Files as first-class carriers | **Partial** | Provenance model with redactable quotes + locators is real; best-effort write-through of memory events into per-tenant RAGFlow datasets is real but fake-tested and live-gated; agent-facing file ingest/retrieval tools were lost in the v0.27.2 sync; no structural provenance. Detail below. |
+| 4 | Context compression | **Partial** | `recall_investigation` ships a genuine four-axis deterministic compression; everything else on the agent path returns verbatim rows, and no token/char budget or session compaction exists anywhere in the app seam. Detail below. |
 
-## 1. Individual agent memory — REAL
+### 1. Individual agent memory: real
 
 - **Event-sourced core.** Postgres schema `agents_memory` from three migrations:
   `extensions/memory/migrations/0001_initial.sql` (append-only `investigation_events` at
@@ -47,7 +66,7 @@ carriers, and context compression?*
   redacted quotes). **Fixed same-day:** citation quotes are now actually redactable via the
   `redact_quote` tool (at audit time the write path did not exist).
 
-## 2. Team / shared memory — ABSENT
+### 2. Team and shared memory: absent
 
 - **Identity = tenant = user everywhere.** Verified pins:
   `extensions/platform/auth/provisioning.py:30-35`
@@ -72,7 +91,7 @@ carriers, and context compression?*
   `TenantPermission.TEAM`). Nothing under `extensions/` calls any of it; the native
   account seam and RAGFlow's `user_tenant` world never meet.
 
-## 3. Files as first-class information carriers — PARTIAL
+### 3. Files as first-class information carriers: partial
 
 **Real:**
 
@@ -116,7 +135,7 @@ carriers, and context compression?*
   live test
   `tests/extensions/test_ragflow_index_live.py` self-skips without a key (`:60-63`).
 
-## 4. Context compression — PARTIAL
+### 4. Context compression: partial
 
 **Real:**
 
@@ -144,30 +163,31 @@ carriers, and context compression?*
   `extensions/`. RAPTOR index-time summarization is real
   (`ragflow/rag/svr/task_executor.py:1504`) but blocked by the embedding bug above.
 
-## Gaps at a glance
+### Gaps at a glance
 
 1. Team/shared memory: identity pins + no ACL; RAGFlow team model vendored but unwired.
 2. File ingest: agent-facing upload/parse tools lost in the v0.27.2 sync; no structural
    provenance; datasets minted `permission: "me"`.
 3. Embedding-bind failure blocks every real parse/verify path.
-4. Memory-wedge hygiene: `forget` never purges the RAGFlow index; `search_corpus` lacks
+4. Memory service hygiene: `forget` never purges the RAGFlow index; `search_corpus` lacks
    tenant↔dataset binding; recall caps are count-only with unlimited SQL reads. *(The replay
    orphaning of duplicate `claim_content` rows noted at audit time was fixed same-day.)*
 5. Demo/asset scripts target pre-v0.27.2 routes and another machine's paths.
 
-## Follow-up roadmap
+### Follow-up issues
 
-Recorded as bounded issues (see [`../issues/README.md`](../issues/README.md)):
+The audit recorded five bounded issues (index: [`../issues/README.md`](../issues/README.md)).
+All five are closed.
 
-| Order | Issue | Unblocks |
-|-------|-------|----------|
-| 1 | [`../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md`](../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md) | File ingest + retrieval as MCP tools (req 3) |
-| 2 | [`../issues/2026-09-27-embedding-blocker-verification.md`](../issues/2026-09-27-embedding-blocker-verification.md) | Every real RAGFlow path (reqs 3–4) |
-| 3 | [`../issues/2026-09-27-team-shared-memory-design.md`](../issues/2026-09-27-team-shared-memory-design.md) | Team shared memory (req 2) |
-| 4 | [`../issues/2026-09-27-memory-wedge-gaps.md`](../issues/2026-09-27-memory-wedge-gaps.md) | Trust + hygiene of the wedge (reqs 1, 3) |
-| 5 | [`../issues/2026-09-27-stale-demo-scripts.md`](../issues/2026-09-27-stale-demo-scripts.md) | Demo/verification tooling |
+| Order | Issue | Unblocked | Status |
+|-------|-------|-----------|--------|
+| 1 | [`../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md`](../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md) | File ingest and retrieval as MCP tools (req 3) | Resolved 2026-09-27 |
+| 2 | [`../issues/2026-09-27-embedding-blocker-verification.md`](../issues/2026-09-27-embedding-blocker-verification.md) | Every real RAGFlow path (reqs 3 and 4) | Resolved 2026-09-27 |
+| 3 | [`../issues/2026-09-27-team-shared-memory-design.md`](../issues/2026-09-27-team-shared-memory-design.md) | Team shared memory (req 2) | Built 2026-09-28 ([team shared memory](team-shared-memory.md)) |
+| 4 | [`../issues/2026-09-27-memory-wedge-gaps.md`](../issues/2026-09-27-memory-wedge-gaps.md) | Trust and hygiene of the memory service (reqs 1 and 3) | Resolved 2026-09-27 |
+| 5 | [`../issues/2026-09-27-stale-demo-scripts.md`](../issues/2026-09-27-stale-demo-scripts.md) | Demo and verification tooling | Resolved 2026-09-29 |
 
-Ordering rationale: the tool surface and the embedding fix are prerequisites for *any*
-file-based flow; team memory is a design decision that should land on top of a working
-RAGFlow seam; the wedge gaps are independent hygiene work; the demo scripts are needed to
-*show* any of it.
+The order followed from dependencies. The tool surface and the embedding fix came first,
+because every file-based flow needs them. Team memory was a design decision that had to
+sit on a working RAGFlow connection. The memory service gaps were independent clean-up, and
+the demo scripts were needed to show any of it.

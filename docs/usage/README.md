@@ -1,40 +1,43 @@
 # Usage
 
-User-facing and operator-facing guidance: commands, install flows, integrations, entry points,
-and day-to-day workflows. When a command, install path, integration, or workflow changes, update
-the relevant file here in the same change.
+How-to guides for people who install, run and use agents-memory. Find the task you want
+to do in the table below and open its page.
 
-## Index
+When a command, install step or workflow changes, update its page here in the same change.
 
-| Topic | Doc | Audience |
-|---|---|---|
-| Platform foundation deployment, first owner and team onboarding, and browser workbench (full release acceptance pending) | [platform-deployment.md](platform-deployment.md) | developers / operators |
-| RAGFlow Python SDK install, authentication, and cost boundaries | [`../../ragflow/sdk/python/README.md`](../../ragflow/sdk/python/README.md) | developers / Python integrators |
-| Dev setup, lint, test, ports | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) | developers |
-| A2A demo fleet (compose + scripted suite) — runnable today | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § A2A fleet | developers |
-| Single-agent `/agent` path — **partial, not release-accepted** (deterministic memory slice plus optional LangGraph and tenant-bound RAGFlow retrieval) | [`../architecture/component-status.md`](../architecture/component-status.md) + [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § single-agent path | developers |
-| Agent memory on its own: Postgres, an access key and the MCP server or `am`, with no RAGFlow | [agent-memory-only.md](agent-memory-only.md) | analysts / developers |
-| Analyst memory MCP workflow: one real investigation and its checks | [`../RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) | analysts / operators |
-| Browser Workbench first-use guide (memory tools, team sharing, and Agent start modes) | [`../../extensions/memory/web/guide.html`](../../extensions/memory/web/guide.html) | end users |
-| Native accounts: first account, invites and resets (one-time links), disabling, moving pre-0014 users (`am admin users`) | [accounts.md](accounts.md) | operators |
-| Secrets bootstrap and loading | [`../../SECRETS.md`](../../SECRETS.md) | everyone |
-| Provider keys: create, store, verify, rotate (DashScope, OpenRouter, Resend mail) | [`keys/`](keys/README.md) and [`keys/resend/`](keys/resend/README.md) | everyone |
-| Workspace document ingest via MCP (`upload_document`/`parse_document`/`list_documents`) | [`corpus-file-ingest.md`](corpus-file-ingest.md) | operators / agent integrators |
-| Sign-in (no key minted), personal/team workspace selection and persistent document annotations, including inside the RAGFlow document viewer; [named datasets](workspaces-and-annotations.md#datasets) per workspace | [`workspaces-and-annotations.md`](workspaces-and-annotations.md) | end users / agent integrators |
-| Using native RAGFlow pages from a Workspace | [`workspaces-and-annotations.md`](workspaces-and-annotations.md#using-ragflow-from-a-workspace) and [`../architecture/ragflow-workspace-route-audit.md`](../architecture/ragflow-workspace-route-audit.md) | end users / operators |
-| RAGFlow live tests (unskipped `test_ragflow_index_live.py`, tenant embedding bootstrap) | [`ragflow-live-tests.md`](ragflow-live-tests.md) | developers / operators |
-| Acceptance suite: the live release oracle (`scripts/acceptance/run.sh`), flags, exit codes, cost guards, provider-latency tolerance, private evidence, resume, per-scenario `secrets.env` names | [acceptance.md](acceptance.md) | developers / operators |
-| Where the retired live gates (team lead gates M2-M4, real-user gate, team corpus retention gate, stdio smoke) moved in the acceptance suite; install self-check: `run.sh --only investigations` | [`ragflow-live-tests.md`](ragflow-live-tests.md#team-corpus-and-retention-live-checks) | developers / operators |
-| Checked workspace + RAGFlow walkthrough video, demo data guidance, and coverage limits | [`demo-media-runbook.md`](demo-media-runbook.md) · [video and captions](../assets/demo-video/README.md) | end users / developers / operators |
-| Agent app rate limiting behind a reverse proxy (the `AGENT_TRUSTED_PROXIES` XFF allowlist) | [`ragflow-live-tests.md`](ragflow-live-tests.md#agent-app-behind-a-reverse-proxy--agent_trusted_proxies) | operators |
-| Upgrading from 0.2.x to 0.3.0 and from 0.3.0 to 0.3.1 (`am_maint` role, chat model in Compose, no migration): the four-step deploy order (backup, migrations through 0019, tenant status `legacy 0`, two acceptance passes), viewer annotations (rebuild the RAGFlow web bundle), tenants and migration (owner decisions 11-14, what the migration loses, ES shard cost, index drop), Agents, Memories and Files for members, datasets (0017 pre-flight, deploy and rollback order, owner decision 15), the row-level security kill switch (0018/0019, legacy-key preflight), the removed 0.2 aliases (old name, new name, what a 0.3.0 caller gets) and the `extensions/platform` module path | [upgrading-to-0.3.md](upgrading-to-0.3.md) | operators |
-| Upgrading from 0.1.x to 0.2.0: renamed names and their 0.3.0 removal, behavior changes, deploy order (backup, migrate 0011 to 0015, projection move, retention dry run) | [upgrading-to-0.2.md](upgrading-to-0.2.md) | operators |
-| Day-2 operations: CLI profiles and key precedence, all-teams retention job (cron), team deletion and purge, backup and restore, upgrading to 0.1.3 (projection move) and to 0.2.0-rc1 (renamed interface, aliases) and to 0.2.0-rc2 (gateway sessions in Postgres, rate-limit env), row-level security rollout and kill switch + secrets rotation runbook | [`operations.md`](operations.md) | operators |
+## Find the right guide
 
-> Before you promise a feature to a user, check
-> [component-status.md](../architecture/component-status.md): it says what is finished and
-> what is still partial. Known problems are tracked in [`../issues/`](../issues/README.md).
+| I want to... | Read |
+|---|---|
+| Set up agents-memory for a team: deploy it, create the first account, open the Workbench | [platform-deployment.md](platform-deployment.md) |
+| Get, store, check and rotate model and mail keys (DashScope, OpenRouter, Resend) | [keys/](keys/README.md) |
+| Understand each setting in `secrets.env` | [SECRETS.md](../../SECRETS.md) |
+| Create accounts, invite people, reset passwords, disable an account | [accounts.md](accounts.md) |
+| Use workspaces, teams, datasets and annotations in the browser, including RAGFlow's own pages | [workspaces-and-annotations.md](workspaces-and-annotations.md) |
+| Read the short first-use guide that the Workbench shows | [guide.html](../../extensions/memory/web/guide.html) |
+| Give an AI agent memory without RAGFlow (Postgres, an access key, MCP or `am`) | [agent-memory-only.md](agent-memory-only.md) |
+| Follow one real investigation that uses agent memory, step by step | [analyst guide](../RUNBOOK_ANALYST_DOGFOOD.md) |
+| Upload, parse and search workspace documents from an agent | [corpus-file-ingest.md](corpus-file-ingest.md) |
+| Set up the `am` command line: profiles, sign-in, which key it sends | [cli-profiles.md](cli-profiles.md) |
+| Schedule retention, or delete a team and purge its data | [retention.md](retention.md) |
+| Run it day to day: scheduled jobs, backups, secret rotation (start here) | [operations.md](operations.md) |
+| Set up the RAGFlow provisioner, look after workspace tenants, migrate pre-0.3.0 workspaces | [ragflow-tenants.md](ragflow-tenants.md) |
+| Roll out, check or switch off row-level security in Postgres | [row-level-security.md](row-level-security.md) |
+| Upgrade from 0.2.x to 0.3.0, or from 0.3.0 to 0.3.1 | [upgrading-to-0.3.md](upgrading-to-0.3.md) |
+| Upgrade from 0.1.x to 0.2.0 | [upgrading-to-0.2.md](upgrading-to-0.2.md) |
+| See the detailed 0.1.3, 0.2.0-rc1 and 0.2.0-rc2 upgrade steps | [upgrading-to-0.1.3-and-0.2-rc.md](upgrading-to-0.1.3-and-0.2-rc.md) |
+| Run the live acceptance suite before a release | [acceptance.md](acceptance.md) |
+| Run the RAGFlow tests against a real RAGFlow, or put the platform behind a reverse proxy | [ragflow-live-tests.md](ragflow-live-tests.md) |
+| Watch or re-record the demo video | [demo-media-runbook.md](demo-media-runbook.md) |
+| Set up a development machine, lint, test, or run the multi-agent demo | [Testing and development](../architecture/testing-and-development.md) |
+| Call RAGFlow from Python with its SDK | [RAGFlow Python SDK](../../ragflow/sdk/python/README.md) |
 
-## Also in this folder
+Before you promise a feature to a user, check
+[component-status.md](../architecture/component-status.md). It says what is finished and
+what is still partial, such as the single-agent `/agent` path. Known problems are tracked in
+[`../issues/`](../issues/README.md).
 
-- [2026-09-04-m7-deployment-validation.md](2026-09-04-m7-deployment-validation.md)
+## Older records in this folder
+
+- [2026-09-04-m7-deployment-validation.md](2026-09-04-m7-deployment-validation.md): the
+  deployment checks from September 2026, kept as a dated record.

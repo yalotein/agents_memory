@@ -48,7 +48,7 @@ Port deltas versus the `/tmp` originals:
   are preserved. No check matrix changed.
 - Temp keyrings/agent logs use `tempfile` instead of fixed `/tmp` paths.
 
-Docs: new section in [`usage/ragflow-live-tests.md`](../usage/ragflow-live-tests.md#team-shared-memory-live-lead-gates-m2m3m4)
+Docs: new section in [`usage/ragflow-live-tests.md`](../usage/ragflow-live-tests.md#team-corpus-and-retention-live-checks)
 (what each gate proves, run command, SKIP semantics, residue convention);
 index rows in [`usage/README.md`](../usage/README.md),
 [`architecture/testing-and-development.md`](../architecture/testing-and-development.md)

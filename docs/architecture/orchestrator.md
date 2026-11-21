@@ -1,22 +1,185 @@
-# Layer 2 — LangGraph/LangChain Orchestrator
+# Layer 2: the orchestrator
 
-> **Status:** 🟡 **front door real, agent implementation partial and not release-accepted.** The
-> auth/login seam, deterministic memory mode, and optional LangGraph recall/respond/persist mode
-> are implemented. The LangGraph mode retrieves workspace corpus passages and can request
-> additional read-only `ragflow_retrieval` calls; both go through `repo.search_corpus` on the
-> workspace index (rescue P10-7), not RAGFlow MCP. Hermetic contracts cover
-> tool-call bounds, server-fixed workspace retrieval, citation validation, and fail-closed behavior. Live
-> provider acceptance, durable checkpoints, and the full designed brain remain outstanding;
-> see [component status](component-status.md) and the [component status](component-status.md) and current [workspace route audit](ragflow-workspace-route-audit.md).
+This page describes the orchestrator, the platform's HTTP service that signs people in,
+checks every credential and runs agent steps. Read it if you work on the platform API or on
+the agent. The first half covers what runs today; the second half keeps the original design
+for the full LangGraph agent, which is not built yet.
 
-The intended orchestrator is the **stateful brain** of the platform: it sits between Claude Code skills
-(entry) and the RAGFlow MCP server (capability), runs the multi-agent graph, and **owns all
-memory**. This doc captures its intended design so that whoever vendors/writes it has the contract.
+**Status: the front door is real; the agent is partial.** Sign-in, access keys, the error
+envelope and a deterministic memory step all work and are tested. An optional model-backed
+LangGraph mode exists but has not passed live provider acceptance, and durable checkpoints
+and the full designed agent are still missing. See [component status](component-status.md)
+and the [workspace route audit](ragflow-workspace-route-audit.md).
 
-Sources: `ragflow/RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md` (master design, ~2,750 lines),
-`ragflow/how_to_start.md` §5, `ragflow/memory.md`, `ragflow/todo.md`.
+## Terms used on this page
 
-## Intended package layout (`ragflow/langchain_agent/`)
+- A **workspace** is where documents and memories live. Each person has a personal workspace,
+  and each team has one. In code a workspace is a *tenant*: `tenant_id` is the user id for a
+  personal workspace and the team id for a team.
+- An **access key** is a long-lived credential that starts with `sk_am_`. A *personal key*
+  acts for its owner. A *team key* (also called a *pinned key*) is fixed to one team
+  workspace.
+- A **session** is what signing in with email and password gives you: a token that starts
+  with `ams_` and lasts 8 hours.
+- A **principal** is the resolved identity behind a request: who the user is and which
+  workspace the request acts in.
+
+## The front door: what runs today
+
+The code lives in `extensions/platform/`.
+
+### Run it
+
+```bash
+python -m extensions.platform
+```
+
+This starts the app with uvicorn on `127.0.0.1:8009`. `AGENT_PORT` changes the port and
+`AGENT_HOST` changes the host; a host that is not loopback logs a warning, because the
+service speaks plain HTTP with no TLS.
+
+The only required setting is `AGENTS_MEMORY_DSN`, the Postgres connection string. It backs
+the key and session checks, the agent step and every management route. The service reads it
+from the environment or from `secrets.env`. Emailed links also need the mail settings
+(`MAIL_BACKEND`). The target Postgres version is **18.x** (verified on 18.4).
+
+Without `AGENTS_MEMORY_DSN`, the app still starts and `/health` answers, but every route that
+needs the database answers 503 `STORE_UNAVAILABLE`.
+
+The orchestrator on `:8009` is a different service from the RAGFlow backend (`:9380`) and
+the RAGFlow MCP server (`:9382`). The full port table is in
+[`repository-layout.md`](repository-layout.md).
+
+### How a request is authenticated
+
+Every authenticated route uses one resolver, `auth/live_principal.py`. It looks at the
+`Authorization: Bearer ...` header:
+
+| Bearer | What happens |
+|---|---|
+| `sk_am_…` (access key) | The key's sha256 hash is looked up in `agents_memory.api_keys` on every request. For a team key, the owner's team membership is checked live, so a removed member gets 404 at once. |
+| `ams_…` (session) | The session is checked in Postgres on every request (migration 0014), so a revoked session or a disabled account gets 401 at once. |
+| anything else | 401 `UNAUTHORIZED`, with no database or network call. |
+
+Identity is native: there is no external identity provider and no JWT.
+
+Routes use one of two checks built on that resolver:
+
+- `require_live_principal` accepts personal keys, team keys and sessions. It guards
+  `/am/v1/agent/messages`, `/am/v1/a2a/*`, `/am/v1/me` and the datasets routes.
+- `require_personal_identity` also refuses team keys, with `PINNED_KEY_NOT_ALLOWED` (403).
+  It guards the management routes: `/am/v1/keys*`, `/am/v1/teams*` and `/am/v1/invites*`.
+
+### Routes
+
+All product routes live under `/am/v1`. The 0.2 root aliases (`/login`, `/magic-link`,
+`/provision-key`, `/keys`, `/tenant`, `/agent` and the others) were removed in 0.3.0 and
+now answer 404; see [Upgrading to 0.3](../usage/upgrading-to-0.3.md).
+
+| Route | Auth | Body or params | Returns |
+|---|---|---|---|
+| `POST /am/v1/auth/session` | none | `{email, password}` | `{access_token (ams_), token_type, expires_at, user_id, email}` |
+| `DELETE /am/v1/auth/session` | session | — | 204; signs out (revokes the presented `ams_` session) |
+| `POST /am/v1/auth/magic-link` | none | `{email}` | 202; the link is mailed only to an active account |
+| `POST /am/v1/auth/magic-link/redeem` | none | `{token}` | a session, same body as sign-in |
+| `POST /am/v1/auth/password` | none | `{token, password}` | 204; redeems an invite or reset link |
+| `POST /am/v1/auth/password-reset` | none | `{email}` | 202; mails a reset link |
+| `POST /am/v1/auth/password-reset/confirm` | none | `{token, password}` | a session |
+| `GET /am/v1/me` | Bearer | — | `{user_id, email, auth_method (session\|key), key_kind, pinned_workspace_id}` |
+| `POST /am/v1/keys` | Bearer (personal) | `{label?, host?, workspace_id?}` | mints a plaintext `sk_am_` key, returned once; 10 active keys per user, then **409** `KEY_LIMIT_REACHED` |
+| `GET /am/v1/keys` | Bearer (personal) | `include_revoked?`, `limit`, `cursor` | `{keys: [...], next_cursor}`, metadata only; the plaintext is never stored or returned again |
+| `DELETE /am/v1/keys/{key_id}`, `POST /am/v1/keys/{key_id}/rotate` | Bearer (personal) | — | revoke, or replace with a new key |
+| `POST /am/v1/agent/messages` | Bearer | `{thread_id, message, workspace_id?, prompt_template_id?}` | `{thread_id, reply, citations, recalled, memory_id, engine, workspace_id, usage, warnings, replayed}` |
+| `GET /health` | none | — | `{"status": "ok", "service": "langchain-agent"}` |
+| `GET /ready` | none | — | `{"status": "ready", ...}`, or 503 when the schema or the RAGFlow tenant settings are missing |
+
+Sign-in rules: unknown email, a pending account and a wrong password all give the same 401;
+a disabled account is 403 (only after the password matched); 10 failed sign-ins for one
+email within 15 minutes give 429. Sessions have no refresh token: sign in again after
+8 hours.
+
+The app also mounts these route groups; their own docs describe them:
+
+- `/am/v1/teams*` and `/am/v1/invites*`: teams, members, invites, transfer and retention
+  ([accounts](../usage/accounts.md)).
+- `/am/v1/workspaces` and `/am/v1/workspaces/{workspace_id}/datasets*`: workspaces and named
+  datasets ([workspaces](../usage/workspaces-and-annotations.md)).
+- `/am/v1/tools` and `/am/v1/tools/{name}`: the memory tools over HTTP.
+- `/am/v1/mcp/`: remote MCP over streamable HTTP.
+- `/am/v1/a2a/peers*`: the Workbench relay to A2A peers ([multi-agent A2A](multi-agent-a2a.md)).
+
+### Errors
+
+Every route, the Web gateway and the MCP tools answer errors in one shape:
+
+```json
+{"error": {"code": "...", "message": "...", "message_zh": "...", "request_id": "...", "details": {}}}
+```
+
+The code, HTTP status, CLI exit code and English and Chinese text all come from one
+catalog, [`extensions/memory/error_catalog.py`](../../extensions/memory/error_catalog.py)
+(interface contract section 7). `message` follows `Accept-Language`, then the
+`am_ui_language` cookie, then English. `request_id` equals the `X-Request-ID` response
+header. A request that fails validation is a 400 `VALIDATION_ERROR` whose `details.fields`
+names the fields without echoing their values.
+
+### Hardening middleware
+
+`create_app()` in `app.py` wires tracing and rate limiting, then always registers the error
+handlers. [`agent-services.md`](agent-services.md) describes all three. The middleware adds
+two unauthenticated internal routes: `GET /_internal/rate_limit_stats` and
+`GET /_internal/trace_info`.
+
+### The agent step
+
+`POST /am/v1/agent/messages` runs one agent step (`orchestrator.run_agent_step`):
+
+1. Authenticate the caller and resolve the workspace. `workspace_id` may name a team the
+   caller belongs to, or `personal`; a team key always stays in its own team.
+2. Recall up to 10 memories scoped to `(principal, thread_id)` through the shared memory
+   repository, the same one the memory MCP server uses.
+3. Answer.
+4. Save the exchange as a memory (namespace `agent`, kind `episode`), so the next step on
+   the same thread recalls it.
+
+`AGENTS_MEMORY_AGENT_MODE` picks how step 3 answers:
+
+- `memory` (the default) answers deterministically, with no model call: it echoes the
+  message and lists the recalled memories.
+- `llm` runs a LangGraph recall, respond and persist graph. It also searches the workspace's
+  documents and lets the model ask for up to 3 more read-only `ragflow_retrieval` searches.
+  Both searches go through `repo.search_corpus` on the workspace's own index, not through
+  RAGFlow MCP. The model supplies only a question: it cannot choose datasets, list datasets
+  or chats, or change anything. Answers must cite recalled memories or passages. If RAGFlow
+  is down, the answer uses memory only and carries a warning.
+
+In `llm` mode the model settings come from `OPENAI_API_KEY` and `OPENAI_BASE_URL` (or
+`RAGFLOW_LLM_API_KEY` and `RAGFLOW_LLM_BASE_URL`), and the model from
+`AGENTS_MEMORY_AGENT_MODEL`. `AGENTS_MEMORY_AGENT_DEADLINE_S` caps one whole step (default
+60 seconds, clamped to 1-300). A model failure is 503 `MODEL_UNAVAILABLE`, never an empty
+answer. `prompt_template_id` works only in `llm` mode; in `memory` mode it is a 409
+`CONFLICT`.
+
+A team key may drive the agent step. Under a team key, recall covers the whole team, every
+saved memory keeps the writing member's `user_id`, and one `thread_id` is one conversation
+that every member sees. There are no private per-member threads inside a team. Details:
+[`agent-services.md`](agent-services.md#agent-step-under-a-team-key).
+
+The end-to-end test is `tests/test_orchestrator_slice_e2e.py`.
+
+## The original design (not built)
+
+The rest of this page records the intended full agent, so that whoever builds it has the
+contract. None of it is in this checkout: the intended package `ragflow/langchain_agent/`
+is absent. The sources are `ragflow/RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md` (the
+master design, about 2,750 lines), `ragflow/how_to_start.md` §5, `ragflow/memory.md` and
+`ragflow/todo.md`.
+
+In the design, the orchestrator is the stateful "brain" of the platform. It sits between
+Claude Code skills (the entry point) and the RAGFlow MCP server (the capabilities), runs a
+multi-agent graph, and owns all memory.
+
+### Intended package layout (`ragflow/langchain_agent/`)
 
 ```
 langchain_agent/
@@ -37,6 +200,7 @@ langchain_agent/
 ```
 
 Intended public API (`how_to_start.md` lines 235–262):
+
 ```python
 from enhanced_agent_runner import create_enhanced_agent
 from rls_memory import RlsMemory
@@ -54,150 +218,84 @@ result = await agent.run_agent_turn(jwt=..., session_id=..., message=..., debug=
 print(result["answer"])
 ```
 
-## Why the rework (problems in the prior implementation)
+### Problems the design set out to fix
 
-The proposal diagnoses the original `langchain_agent` and prescribes fixes:
+The proposal found four problems in the original `langchain_agent`:
 
-1. History stored via Postgres RLS (`RlsMemory`) instead of LangChain's
-   `BaseChatMessageHistory` → can't use `RunnableWithMessageHistory`, no semantic search/summary.
-   **Fix:** implement a Postgres `BaseChatMessageHistory`.
-2. Legacy `AgentExecutor` + `create_openai_tools_agent` instead of modern `create_agent` → no
-   checkpoint persistence, no time-travel, no state machine. **Fix:** migrate to `create_agent` +
-   `PostgresSaver` with a custom `AgentState` and `thread_id` config.
-3. RAG recall calls `ragflow_sessions_ask` directly → latency, no local caching/transparency.
-   **Fix:** local retrieval + vector cache.
-4. No long-term memory / summarization. **Fix:** add a `PostgresStore`-backed store.
+1. History was stored with Postgres row-level security (`RlsMemory`) instead of LangChain's
+   `BaseChatMessageHistory`, so it could not use `RunnableWithMessageHistory`, semantic
+   search or summaries. **Fix:** implement a Postgres `BaseChatMessageHistory`.
+2. It used the legacy `AgentExecutor` and `create_openai_tools_agent` instead of
+   `create_agent`, so it had no checkpoints, no time travel and no state machine. **Fix:**
+   move to `create_agent` plus `PostgresSaver`, with a custom `AgentState` and a
+   `thread_id` config.
+3. Recall called `ragflow_sessions_ask` directly, which was slow and gave no local cache or
+   visibility. **Fix:** local retrieval plus a vector cache.
+4. There was no long-term memory or summarization. **Fix:** add a `PostgresStore`-backed
+   store.
 
-## The three optimization phases
+### Planned optimization phases
 
-| Phase | Theme | What it adds | Target coverage |
+| Phase | Theme | What it adds | Target |
 |------:|-------|--------------|:---:|
-| **1** | State management / checkpointer | `BaseChatMessageHistory` standardization (1.1) + migrate to `create_agent`/`PostgresSaver` (1.2). Resumable checkpoints, time-travel debugging. Dual-mode: `create_checkpointer(use_postgres=False)` = `InMemorySaver` (dev) → `True` = `PostgresSaver` (Postgres). | 60→70% |
-| **2** | Query optimization | (a) query preprocessing/classification — skip retrieval for chitchat, rewrite query; (b) response quality validation — re-retrieve if relevance < 0.6 or faithfulness < 0.7; (c) degradation — on RAGFlow timeout use cache, on connection error fall back to pure-LLM. | 75% |
-| **3** | Vector caching | Qdrant (:6333) as a semantic result cache (24h TTL, version-tied invalidation, warming + incremental sync). **Reality:** qdrant-client 1.17 breaks on Python 3.10, so `vector_cache_v2.py` adds an automatic in-memory exact-match fallback. | hit rate > 60%, P50 −20% |
+| **1** | State and checkpoints | Standard `BaseChatMessageHistory` (1.1) and a move to `create_agent`/`PostgresSaver` (1.2): resumable checkpoints and time-travel debugging. `create_checkpointer(use_postgres=False)` gives `InMemorySaver` for development; `True` gives `PostgresSaver`. | coverage 60→70% |
+| **2** | Query quality | (a) Classify and rewrite queries, and skip retrieval for small talk. (b) Check answers and retrieve again if relevance < 0.6 or faithfulness < 0.7. (c) Degrade gracefully: on a RAGFlow timeout use the cache; on a connection error answer from the model alone. | coverage 75% |
+| **3** | Vector cache | Qdrant (`:6333`) as a semantic result cache: 24h TTL, invalidation tied to versions, warming and incremental sync. qdrant-client 1.17 breaks on Python 3.10, so `vector_cache_v2.py` adds an in-memory exact-match fallback. | hit rate > 60%, P50 −20% |
 
-The proposal also outlines Phase 0 (benchmarking), Phase 4 (long-term memory via Store, conversation
-summarization every 10 turns, user profiles, optional multi-agent team), and Phase 5 (production).
+The proposal also outlines Phase 0 (benchmarks), Phase 4 (long-term memory through a Store,
+a summary every 10 turns, user profiles and an optional multi-agent team) and Phase 5
+(production).
 
-## The multi-agent graph (target)
+### The planned multi-agent graph
 
-`todo.md` §4.2 specifies a minimal LangGraph graph, all nodes reusing the same RAGFlow MCP tools and
-the [memory layers](memory-and-persistence.md):
+`todo.md` §4.2 specifies a small LangGraph graph. Every node uses the same RAGFlow MCP tools
+and the same [memory layers](memory-and-persistence.md):
 
 ```
 Router → Ingestion → Retrieval → Writer → Verifier
 ```
 
-## Agent modes & destructive-tool gating
+### Planned agent modes and destructive-tool gating
 
-- **`AGENT_MODE`** = `openai-tools` (default, native tool-calling) or `react` (ReAct loop).
-- **Destructive-tool gating:** `ALLOW_DESTRUCTIVE_TOOLS=false` on the agent side; the MCP server has
-  the parallel `RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true`. Delete tools require both the env
-  allowlist **and** an explicit `confirm` argument.
+These settings belong to the design and are not read by the current platform:
 
-## Auth seam (REAL) — the orchestrator front door
+- `AGENT_MODE` is `openai-tools` (the default, native tool calling) or `react` (a ReAct
+  loop).
+- `ALLOW_DESTRUCTIVE_TOOLS=false` on the agent side, matched on the MCP server by
+  `RAGFLOW_MCP_ALLOW_DESTRUCTIVE_TOOLS=true`. A delete tool needs both settings **and** an
+  explicit `confirm` argument. `scripts/security/scan_destructive_mcp_tools.py` checks for
+  this pattern.
 
-> **This is the first piece of Layer 2 that actually runs.** The service owns sign-in and
-> verifies identity; a client just talks to the backend. Identity is native (owner decision 7,
-> rescue P5-2): no external identity provider, no JWT plane.
+### Planned standalone service
 
-**Where:** `extensions/platform/`
-- `auth/live_principal.py` — the one bearer resolver for every route. `Bearer sk_am_…` → the
-  hashed `api_keys` lookup plus a live membership check for team keys (a removed member gets
-  404 at once); `Bearer ams_…` → a native session (migration 0014) checked in Postgres on every
-  request, so a revoked session or a disabled account is 401 at once; any other bearer → 401
-  `UNAUTHORIZED` with no network call.
-- `app_routes_auth.py` — `/am/v1/auth/*`: email and password sign-in opens an 8-hour `ams_`
-  session (no refresh token), sign-out revokes it, one-time links (magic, reset, invite) go
-  through the mail adapter, and `GET /am/v1/me` answers `{user_id, email, auth_method
-  (session|key), key_kind, pinned_workspace_id}`.
+The proposal sketched the agent as its own service (`how_to_start.md` lines 201–229):
 
-**`create_app()` factory** (`app.py`) mounts the routes **and wires the existing hardening
-middleware** ([`agent-services.md`](agent-services.md)): `tracing.add_tracing`,
-`error_handlers.add_error_handlers`, and `rate_limit` (`rate_limit` re-exports
-`rate_limit_buckets` and `circuit_breaker`, and `tracing` re-exports `tracing_models`). Routes:
-
-| Route | Auth | Body / params | Returns |
-|---|---|---|---|
-| `POST /am/v1/auth/session` (alias `POST /login`) | none | `{email, password}` | `{access_token (ams_), token_type, expires_at, user_id, email}` |
-| `POST /am/v1/auth/magic-link` (alias `POST /magic-link`) | none | `{email}` | 202; the link is mailed to an active account |
-| `POST /am/v1/keys` (alias `POST /provision-key`) | **Bearer** (personal) | `{label?, host?}` | mints a plaintext `sk_am_` key (returned once); 10-active-key cap → **409** |
-| `GET /am/v1/keys` (alias `GET /keys`) | **Bearer** (personal) | `include_revoked?` | `{keys: [...]}` metadata only — plaintext is never stored or re-returned |
-| `GET /am/v1/me` (alias `GET /tenant`) | **Bearer** | — | `{user_id, email, auth_method, key_kind, pinned_workspace_id}` |
-| `POST /agent` | **Bearer** | `{message, session_id}` | M6 slice `{status, response, recalled, recorded_memory_id, …}` |
-| `GET /health` | none | — | `{"status": "ok", "service": "langchain-agent"}` |
-
-All Bearer routes go through `live_principal.require_live_principal`; a missing or unknown
-credential is 401.
-
-**Credential split (changed 2026-09-27: PostgreSQL-native auth is primary).** Every Bearer route
-now goes through `require_principal`, which dispatches on credential shape: **`Bearer sk_am_…`
-→ the Postgres key plane (primary)** — verified against `agents_memory.api_keys` via
-`AGENTS_MEMORY_DSN` (sha256 hash lookup, constant-time compare), yielding the principal with
-`tenant == user == key identity`; **`Bearer ams_…` → a native session**; any other Bearer is 401.
-`/provision-key` and the `/keys` family accept keys and sessions (a key holder manages siblings of
-its own `(tenant, user)` namespace — no trust boundary crossed), which keeps key management
-usable in Postgres-only deployments; `am --profile local --as <name> keys create` (DSN-direct) is
-the bootstrap that needs no server at all. **One error envelope (rescue P4-2):** every route,
-the Web gateway and the MCP tools answer
-`{"error": {code, message, message_zh, request_id, details}}`, with the code, HTTP status, CLI
-exit and EN/ZH text taken from the one catalog,
-[`extensions/memory/error_catalog.py`](../../extensions/memory/error_catalog.py) (contract
-section 7). `message` follows `Accept-Language`, then the `am_ui_language` cookie, then EN;
-`request_id` equals the `X-Request-ID` header; request validation is a 400 `VALIDATION_ERROR`
-whose `details.fields` names fields without echoing values. `create_app()` always registers the
-error handlers and wires tracing and rate limiting
-(the unwired `unified_cache` was deleted 2026-11-20). The wired middleware exposes two
-unauthenticated internals: `GET /_internal/rate_limit_stats` and `GET /_internal/trace_info`.
-
-**`POST /agent` runs the M6 minimal orchestrator slice, not the full brain.** It authenticates,
-resolves the tenant and the M4 canonical principal, then runs one deterministic, LLM-free agent
-step (`orchestrator.run_agent_step`): recall memories scoped `(principal_id, thread_id)` through the
-shared memory repo seam, compose the response from the recalled evidence, and persist the
-interaction. Fail-closed per M4: missing `session_id` scope → 400; unauthenticated → 401. The
-LangGraph runner (still design-stage, see the rest of this doc) later replaces the response
-composition behind the same recall/persist contract; the seam already gives it
-`claims`/`tenant_id`/`principal`. Verified end-to-end by `tests/test_orchestrator_slice_e2e.py`.
-
-**Run it:** `python -m extensions.platform` serves on `:8009` (uvicorn;
-`AGENT_PORT` overrides). Config from env: **`AGENTS_MEMORY_DSN` is the only required variable** —
-it backs the `sk_am_` key plane, the M6 recall/persist step, and the key-management routes.
-Emailed links need the mail settings (`MAIL_BACKEND`). Target Postgres: **18.x** (verified on 18.4).
-
-## FastAPI service (intended agent body — design)
-
-The auth seam above is the *real* front door; the **agent execution body** behind `POST /agent` is
-still design-only. The original proposal sketched a standalone agent service (`how_to_start.md`
-201–229):
 ```bash
 uvicorn api:app --host 0.0.0.0 --port 8000 --reload   # docs; the real seam uses 8009
 ```
-- `POST /chat` — the proposal's name for what is now `POST /agent` (body `{message, session_id}`,
-  header `Authorization: Bearer <jwt>`); the seam already authenticates it.
-- Integration modes (intended): standalone, mounted router (`app.mount("/agent", agent_router)`), or
-  direct `create_enhanced_agent(...)`.
 
-This `:8009` agent is **distinct** from RAGFlow backend `:9380` and the RAGFlow MCP server `:9382`.
-Ports: [`repository-layout.md`](repository-layout.md).
+- `POST /chat` is the proposal's name for what is now `POST /am/v1/agent/messages`.
+- Planned ways to run it: standalone, as a mounted router (`app.mount("/agent", agent_router)`),
+  or by calling `create_enhanced_agent(...)` directly.
 
-## How it owns memory & calls RAGFlow
+### Planned memory and capabilities
 
-- **Memory:** `PostgresSaver` (checkpoints), `PostgresStore` (long-term), and a custom
-  `interaction_events` audit table — all in Postgres.
-  Full model in [`memory-and-persistence.md`](memory-and-persistence.md).
-- **Capability (design):** loads RAGFlow tools via `load_mcp_tools` against RAGFlow MCP (:9382).
-  The shipped agent instead retrieves through `repo.search_corpus` with the workspace token.
-- **LLM:** OpenRouter (`anthropic/claude-sonnet-4-5`).
+- **Memory:** `PostgresSaver` for checkpoints, `PostgresStore` for long-term memory, and an
+  `interaction_events` audit table, all in Postgres. The full model is in
+  [`memory-and-persistence.md`](memory-and-persistence.md).
+- **Capabilities:** load RAGFlow tools with `load_mcp_tools` from RAGFlow MCP (`:9382`). The
+  shipped agent instead searches with `repo.search_corpus` and the workspace's own token.
+- **Model:** OpenRouter (`anthropic/claude-sonnet-4-5`).
 - **Skill contract:** accepts `{tenant_id,user_id,thread_id,task_type,inputs,ragflow.dataset_scope,
   output_policy}` and returns `{status,thread_id,answer_markdown,citations[],artifacts[]}`.
 
-## Status & open questions
+### Open questions
 
-- The **auth/login seam is implemented and tested** (see above); the orchestrator **agent body**
-  (LangGraph runner, memory, MCP capability) is **not in this checkout** — vendor or write it behind
-  the verified `POST /agent` route before Layer 2 actually answers.
-- Two roadmaps disagree on status; see [`overview.md`](overview.md). `todo.md` shows Phase 2 not
-  started and Phase 1 integration blocked by the RAGFlow embedding-bind error.
-- Open design questions (`todo.md`): artifact store choice, MVP write boundary, dataset-scope
-  routing, MCP auth mode, structured-output enforcement, `thread_id` ↔ RAGFlow conversation linkage.
-- Postgres checkpoint persistence needs `checkpoint_schema.sql` run manually.
+- Two roadmaps disagree about status; see [`overview.md`](overview.md). `todo.md` shows
+  Phase 2 not started and Phase 1 blocked by the RAGFlow embedding-bind error. That error was
+  resolved on 2026-09-27 by registering a default embedding model
+  ([RAGFlow live tests](../usage/ragflow-live-tests.md)).
+- Open design questions in `todo.md`: where artifacts are stored, how much the first version
+  may write, how to route by dataset scope, how MCP authenticates, how to enforce structured
+  output, and how a `thread_id` links to a RAGFlow conversation.
+- Postgres checkpoints need `checkpoint_schema.sql` to be run by hand.

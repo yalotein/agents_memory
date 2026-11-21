@@ -1,48 +1,70 @@
 # Demo media runbook
 
-The current end-to-end workspace walkthrough is available as a Chinese-captioned
-video in [`../assets/demo-video/README.md`](../assets/demo-video/README.md); the media files
-are GitHub Release assets (`demo-2026-11-17`). It was
-recorded against the running local agents-memory Workbench at
-`http://localhost:18082/workbench` and its integrated RAGFlow UI.
+This page is for anyone who wants to watch the demo video, or record a new one. It says
+what the video shows, how to reproduce the walkthrough, and how to keep demo data safe.
+
+## The video
+
+The current end-to-end walkthrough is a video with Chinese captions. Its page is
+[`../assets/demo-video/README.md`](../assets/demo-video/README.md). The media files are
+attached to the GitHub Release `demo-2026-11-17`, not stored in the repo.
+
+It was recorded against a local agents-memory Workbench at
+`http://localhost:18082/workbench` and the RAGFlow pages built into it. It keeps its native
+1440×900 resolution, with a higher-quality encode. Before the final cut, six unused demo
+workspaces and their datasets were removed from the throwaway owner, so only the recording
+team remains.
+
+What it shows, in order:
+
+1. The owner adds a member to a team, and the member confirms they can see the team.
+2. The owner's and the member's workspace lists, each showing Personal and the recording
+   team.
+3. A document uploaded and parsed in the team dataset, then checked three ways: RAGFlow's
+   Retrieval Test, a Chat answer with citations, and a Search App.
+4. The owner sees the same dataset.
+5. Chats are private to each account.
+6. The team member list and roles, and the Agent Canvas templates.
+7. One executed Agent workflow: a RAGFlow Agent runs Retrieval on the team dataset,
+   answers from the synthetic guide, and returns a source.
+8. An agents-memory investigation memory example, used through MCP and the CLI. It ends
+   with a short sign-off from the presenter.
+
+## What the video does not prove
+
+The video walks through paths that were tested. It is not a release certification of
+every feature in the README. In particular:
+
+- It does not certify every API, MCP tool, SDK surface, file format, or workflow operator.
+- The investigation-memory operations were run through MCP and summarized on a slide.
+  Investigation memory is separate from RAGFlow datasets and chat history.
+
+For what is finished and what is partial, see
+[`../architecture/component-status.md`](../architecture/component-status.md).
 
 ## Reproduce the walkthrough
 
-Use disposable owner and member identities, a new team workspace, and synthetic
-documents. Sign in through the Workbench with the agents-memory key, create a team,
-add the member by account identity, then sign in as that member and confirm the team
-appears in their workspace list. Upload and parse a document in the team dataset;
-verify it through Retrieval Test, a cited Chat answer, and a Search App. Return as
-the owner and confirm the same dataset is visible. The video also shows that chats
-are account-private, the team member list/role, Agent Canvas templates, and a
-separate agents-memory investigation memory example through MCP/CLI.
+Use throwaway owner and member accounts, a new team workspace, and made-up documents.
 
-The final Chinese video keeps the previously used demo team and removes six unused
-reserved demo workspaces and their generated datasets from the disposable demo owner.
-The opening shows the Owner adding a member, followed by the member confirming access.
-The owner and member workspace lists show Personal and the retained recording team. The
-video closes on the investigation-memory example with a short presenter sign-off. It keeps
-its native 1440×900 resolution and uses a higher-quality encode.
+1. Sign in to the Workbench with the agents-memory key, as the owner.
+2. Create a team, and add the member by their account.
+3. Sign in as the member. Check that the team appears in their workspace list.
+4. Upload a document to the team dataset and parse it.
+5. Check it with Retrieval Test, a Chat answer with citations, and a Search App.
+6. Sign in as the owner again. Check that the same dataset is visible.
 
-The video is a walkthrough of accepted paths, not a release certification of every
-README feature. It includes one executed Agent workflow: RAGFlow Agent invokes
-Retrieval on the team dataset, answers from the synthetic guide, and returns a source.
-This does not certify every API, MCP tool, SDK surface, file format, or workflow
-operator. Investigation-memory operations were exercised via MCP and summarized in a
-slide; they are distinct from RAGFlow datasets and chat history.
+For what workspaces, teams and datasets are, see
+[`workspaces-and-annotations.md`](workspaces-and-annotations.md).
 
 ## Demo data safety
 
-Use synthetic content and disposable identities. Do not place API keys, provider
-credentials, or private documents in recordings or documentation. Revoke temporary
-demo keys and remove disposable data when appropriate. The checked-in video uses a
-synthetic team guide; credentials are not shown.
+- Use made-up content and throwaway accounts. The checked-in video uses a synthetic team
+  guide, and no credentials appear in it.
+- Never put API keys, provider credentials, or private documents in recordings or docs.
+- When you are done, revoke temporary demo keys and remove the throwaway data.
+- Keep RAGFlow credentials in your secret store, never in source files or command
+  examples.
 
-For host-side scripts that call the local RAGFlow service, set `RAGFLOW_BASE_URL` to
-the actual deployed endpoint. In the recorded environment the host port was 19380;
-container-internal port mappings may differ. Keep RAGFlow credentials in the
-operator's secret store, never in source files or command examples.
-
-See [`workspaces-and-annotations.md`](workspaces-and-annotations.md) for workspace
-semantics and [`../architecture/component-status.md`](../architecture/component-status.md)
-for broader release status.
+Host-side scripts that call the local RAGFlow need `RAGFLOW_BASE_URL` set to the real
+deployed endpoint. In the recorded setup the host port was 19380; port mappings inside
+containers may differ.

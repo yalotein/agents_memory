@@ -13,6 +13,10 @@ services:
     networks:
       - default
       - ragflow
+  ragflow-tenants:
+    networks:
+      - default
+      - ragflow
 networks:
   ragflow:
     external: true

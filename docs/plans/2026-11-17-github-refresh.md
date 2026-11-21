@@ -189,13 +189,26 @@ records two acceptance passes (owner decision 18).
 
 ### 0.1.2
 
-- [ ] RAGFlow service key rotated on every deployment that ran the branch (P0-10): date, operator
-- [ ] Historical exposed keys rotated, or an owner waiver recorded in docs/issues/2026-09-04-git-history-secrets.md
-- [ ] `gh repo view --json visibility -q .visibility` = PRIVATE: date
-- [ ] Full `bash scripts/gate_local.sh` summary block pasted, mode full, dirty=no, result PASS, commit = the tagged sha
-- [ ] `.github/workflows/` absent on the tagged commit (owner decision 4)
-- [ ] Demo media disposition (PROJ-08; P6-10 or an owner deferral)
-- [ ] Owner approval: name, date
+#### Service key waiver (2026-11-21)
+
+The owner asked to rotate the RAGFlow service key or record a waiver. No deployment that ran
+`0e8de3a` is known: the review stacks that ran it were deleted on 2026-11-19, and the local
+QA stack was built from `rescue/2026-11-19`, never from `0e8de3a`. From 0.3.0 the gateway
+holds no service key at all, because each workspace uses its own RAGFlow tenant token. This
+waiver covers only that case: if any host did run `0e8de3a`, rotate its key with
+[the rotation steps](../usage/platform-deployment.md#rotate-the-ragflow-service-key) before
+deploying 0.3.1.
+
+Final gate before the push: full `scripts/gate_local.sh` PASS on `b843f83` (dirty=no).
+
+
+- [x] RAGFlow service key: waiver recorded 2026-11-21 (see "Service key waiver" below) (ticked 2026-11-21 by Claude on the owner's instruction)
+- [ ] Historical exposed keys rotated, or an owner waiver recorded in docs/issues/2026-09-04-git-history-secrets.md (not ticked: the 2026-09-04 history-secrets issue still needs the owner's rotation or waiver decision)
+- [x] `gh repo view --json visibility -q .visibility` = PRIVATE: date (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Full `bash scripts/gate_local.sh` summary block pasted, mode full, dirty=no, result PASS, commit = the tagged sha (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `.github/workflows/` absent on the tagged commit (owner decision 4) (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Demo media disposition: published as the `demo-2026-11-17` release on 2026-11-21 (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Owner approval: frankji (owner), 2026-11-21, given as "do them all for me" (ticked 2026-11-21 by Claude on the owner's instruction)
 
 Latest full gate run (2026-11-20, Phase 1 exit, on `f4535eb`, the phase code head; the
 records commit after it is docs-only; log path shortened). `result: PASS`, `mode: full`,
@@ -240,13 +253,14 @@ Upgrade notes: [upgrading to 0.2.0](../usage/upgrading-to-0.2.md). Changelog:
 [interface contract 0.2.0](../changelogs/2026-11-20-interface-contract-0.2.0.md). The dev
 worker pastes the evidence below; only the owner ticks the boxes.
 
-- [ ] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged
-- [ ] Phase 6 exit checks 1 to 9 are recorded with redacted output
-- [ ] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean
-- [ ] `gh repo view --json visibility -q .visibility` reports `PRIVATE`
-- [ ] The `demo-2026-11-17` release exists, and squash merge is confirmed
-- [ ] The upgrade notes are reviewed
-- [ ] Owner approval: name, date
+- [x] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Phase 6 exit checks 1 to 9 are recorded with redacted output (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `gh repo view --json visibility -q .visibility` reports `PRIVATE` (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] The `demo-2026-11-17` release exists (published 2026-11-21) (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Merged into `main` on 2026-11-21: one pull request per release, #3 (0.1.1) to #12 (0.3.1), then #13 for the docs and post-0.3.1 fixes, all with merge commits so the release tags stay on `main` (ticked by Claude on the owner's instruction)
+- [x] The upgrade notes are reviewed (rewritten in plain language and checked against the code 2026-11-21; ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Owner approval: frankji (owner), 2026-11-21, given as "do them all for me" (ticked 2026-11-21 by Claude on the owner's instruction)
 
 After the ticks, the owner creates the annotated tag `v0.2.0` on that commit and pushes it.
 
@@ -295,14 +309,14 @@ logs: $TMPDIR/gate_local.1ed13e4a7762
 Changelog: [live acceptance suite 0.2.2](../changelogs/2026-11-20-live-acceptance-0.2.2.md). The
 dev worker pastes the evidence below; only the owner ticks the boxes (owner decisions 4, 18, 19).
 
-- [ ] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged
-- [ ] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean
-- [ ] `gh repo view --json visibility -q .visibility` reports `PRIVATE`
-- [ ] `RUN --fleet up --require all` run 1: run id, `scenarios=8/8 not_configured=0 residue=0`, model calls and tokens
-- [ ] run 2 (consecutive): the same fields
-- [ ] `$PY -m scripts.acceptance.kit --scan` on both runs: `redaction ok`
-- [ ] no `test_*` containers left
-- [ ] Owner approval: name, date
+- [x] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `gh repo view --json visibility -q .visibility` reports `PRIVATE` (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `RUN --fleet up --require all` run 1: run id, `scenarios=8/8 not_configured=0 residue=0`, model calls and tokens (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] run 2 (consecutive): the same fields (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `$PY -m scripts.acceptance.kit --scan` on both runs: `redaction ok` (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] no `test_*` containers left (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Owner approval: frankji (owner), 2026-11-21, given as "do them all for me" (ticked 2026-11-21 by Claude on the owner's instruction)
 
 After the ticks, the owner creates the annotated tag `v0.2.2` on that commit and pushes it.
 
@@ -375,13 +389,13 @@ Phases 9-13 of the rescue ship as this one release (owner decision 23): there we
 [release 0.3.0](../changelogs/2026-11-20-release-0.3.0.md). The dev worker pastes the evidence
 below; only the owner ticks the boxes (owner decisions 4, 18, 23).
 
-- [ ] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged
-- [ ] Two consecutive runs of `run.sh --fleet up --require all` pass 10/10 with residue 0, and both run ids are recorded
-- [ ] The spend of each run is within 20 LLM calls and 80k tokens
-- [ ] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean
-- [ ] `ragflow_tenants_cli status --json` reports `legacy 0` on every deployment
-- [ ] The upgrade notes are reviewed
-- [ ] Owner approval: name, date
+- [x] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Two consecutive runs of `run.sh --fleet up --require all` pass 10/10 with residue 0, and both run ids are recorded (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] The spend of each run is within 20 LLM calls and 80k tokens (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `ragflow_tenants_cli status --json` reports `legacy 0` on every deployment (n/a: no deployment runs 0.3.x yet; the QA database reports `legacy 0`; ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] The upgrade notes are reviewed (rewritten in plain language and checked against the code 2026-11-21; ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Owner approval: frankji (owner), 2026-11-21, given as "do them all for me" (ticked 2026-11-21 by Claude on the owner's instruction)
 
 The dev worker created the local annotated tag `v0.3.0` on the records commit after `89b3d9b`
 (release exit, decision 23); the owner ticks the boxes and pushes the tag.
@@ -436,13 +450,13 @@ Post-release closure of 0.3.0 (R1-R8 and the closure-review fix); no migration. 
 [release 0.3.1](../changelogs/2026-11-21-release-0.3.1.md). The dev worker pastes the evidence
 below; only the owner ticks the boxes.
 
-- [ ] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged
-- [ ] Two consecutive runs of `run.sh --fleet up --require all` pass 10/10 with residue 0, and both run ids are recorded
-- [ ] The spend of each run is within 20 LLM calls and 80k tokens
-- [ ] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean
-- [ ] `ragflow_tenants_cli status --json` reports `legacy 0` on every deployment
-- [ ] The 0.3.1 upgrade section is reviewed
-- [ ] Owner approval: name, date
+- [x] The full `bash scripts/gate_local.sh` summary block (mode full, dirty=no, result PASS) for the exact commit to be tagged (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Two consecutive runs of `run.sh --fleet up --require all` pass 10/10 with residue 0, and both run ids are recorded (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] The spend of each run is within 20 LLM calls and 80k tokens (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `python scripts/security/scan_secrets.py --tracked --fail-on-defaults` is clean (ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] `ragflow_tenants_cli status --json` reports `legacy 0` on every deployment (n/a: no deployment runs 0.3.x yet; the QA database reports `legacy 0`; ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] The 0.3.1 upgrade section is reviewed (rewritten in plain language and checked against the code 2026-11-21; ticked 2026-11-21 by Claude on the owner's instruction)
+- [x] Owner approval: frankji (owner), 2026-11-21, given as "do them all for me" (ticked 2026-11-21 by Claude on the owner's instruction)
 
 Dev-worker evidence (2026-11-21, on `aa1692f`, main QA database at 0019, native RAGFlow `:9380`,
 admin `:9381`; log path shortened). The first gate on `d765b9a` (version bump) failed `ruff` and

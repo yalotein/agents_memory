@@ -150,7 +150,7 @@ claude mcp add --transport http agents-memory http://127.0.0.1:18080/am/v1/mcp/ 
 
 ## 项目状态
 
-当前版本是 agents-memory 0.3.0。团队空间、文档共享、批注和助手记忆已可端到端使用，
+当前版本是 agents-memory 0.3.1。团队空间、文档共享、批注和助手记忆已可端到端使用，
 并由一套真实环境验收测试覆盖。部分功能仍不完整，例如可选的内置助手。
 [组件状态页](docs/architecture/component-status.md)列出了哪些已完成、哪些尚未完成。
 

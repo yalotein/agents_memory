@@ -1,12 +1,14 @@
 # extensions
 
-Memory, auth, A2A, and the demo agent that sit beside the vendored RAGFlow tree.
+The Python code of agents-memory itself. It sits beside the vendored RAGFlow tree in
+[`ragflow/`](../ragflow/UPSTREAM.md), which is upstream code we change as little as
+possible.
 
-| Path | What it is |
+| Folder | What it is |
 | --- | --- |
-| [auth/](auth/) | The `sk_am_` API-key seam (key format, hashing, principal resolution) |
-| [claude-code-skills/](claude-code-skills/) | The agents-memory Skill for Claude Code |
-| [platform/](platform/) | Platform API on :8009, workspace gateway, A2A |
-| [memory/](memory/) | The MCP server, repository, migrations, `am` CLI and Workbench assets |
-| [testing/](testing/) | The A2A demo agent fleet and its skill contract |
-| [__init__.py](__init__.py) | Package marker for `extensions` |
+| [platform/](platform/) | The platform API on port `8009`, the workspace gateway in front of RAGFlow's web pages, and agent-to-agent (A2A) calls |
+| [memory/](memory/) | Agent memory and its Postgres store: the MCP server, the `am` command-line tool, database migrations and the Workbench web app |
+| [auth/](auth/) | Shared access-key checks: the `sk_am_` key format, hashing, and how a key maps to a user and workspace |
+| [claude-code-skills/](claude-code-skills/) | The agents-memory skill for Claude Code |
+| [testing/](testing/) | The A2A demo agent fleet and its skill list, used only by tests |
+| [__init__.py](__init__.py) | Marks `extensions` as a Python package |

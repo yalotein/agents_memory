@@ -1,7 +1,8 @@
 # sql
 
-SQL used by the demo agent tests.
+The database setup for the demo agent fleet. `docker-compose.test.yml` mounts this folder
+into the test Postgres container, which runs the script on first start.
 
-| Path | What it is |
+| File | What it does |
 | --- | --- |
-| [init.sql](init.sql) | File |
+| [init.sql](init.sql) | Creates the demo tables, such as agent messages and the A2A call log |
