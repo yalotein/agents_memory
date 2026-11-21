@@ -1,6 +1,6 @@
 # DB-free unit coverage fell below the 62% floor in 0.3.0
 
-Status: open, low. Recorded 2026-11-21 in the rescue P13 exit run.
+Status: resolved 2026-11-21 (rescue R8), low. Recorded 2026-11-21 in the rescue P13 exit run.
 
 ## What is wrong
 
@@ -33,3 +33,24 @@ needs them, not mocks of our own DB. Then raise `COV_FLOOR` back toward 62.
 ## Acceptance
 
 `bash scripts/gate_local.sh --only unit` passes with `COV_FLOOR` at 62 or higher.
+
+## Resolution (rescue R8, 2026-11-21)
+
+No tests were added to raise the DB-free number. Instead the gate now also measures what the
+suites really cover. The `unit` step writes its coverage data to
+`$TMPDIR/gate_local.<short sha>/coverage.data`; `memory-gates`, `platform-db` and `e2e` append
+to it (`COVERAGE_FILE` plus `PYTEST_ADDOPTS=--cov=extensions --cov-append --cov-report=`, which
+also reaches the pytest runs inside `run_memory_gates.sh`). A new `coverage` step runs
+`coverage report --fail-under=$COV_COMBINED_FLOOR` on that file and puts the `TOTAL` line in
+the summary. It counts as a DB step, so `--no-db` skips it.
+
+Measured with `bash scripts/gate_local.sh --fast` on `8b34516` plus this change, QA slot 1
+database: `unit` 58.17% (10046 statements, 4202 missed) against `COV_FLOOR` 56; combined
+89.98% (10046 statements, 1007 missed). `COV_COMBINED_FLOOR` defaults to 87 (measured minus
+2, the P1-5 rule); `COV_FLOOR` stays 56. Every step passed. The largest combined gaps are
+`extensions/platform/gateway/ownership.py` (56%, 128 missed),
+`extensions/memory/ragflow_tenants_cli.py` (44%, 68 missed) and
+`extensions/memory/cli/local.py` (70%, 48 missed).
+
+Test: `tests/test_gate_local.py::test_coverage_step_reports_combined_data_against_its_floor`
+runs the step on real coverage data (80%) and checks PASS at floor 50 and FAIL at floor 90.

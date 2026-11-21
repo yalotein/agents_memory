@@ -6,8 +6,9 @@
 # Usage: bash scripts/gate_local.sh [--fast] [--no-db] [--only STEP]
 #   --fast     skip the image step
 #   --no-db    skip the DB steps (memory-gates, platform-db, e2e)
-#   --only S   run one step: ruff secrets collect unit memory-gates platform-db e2e js image
-# Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (default 62),
+#   --only S   run one step: ruff secrets collect unit memory-gates platform-db e2e coverage js image
+# Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (DB-free unit floor, default 56),
+#      COV_COMBINED_FLOOR (unit + DB steps combined, default 87),
 #      C (Apple Container CLI), GATE_PG_PORT (default 55433).
 # DB steps use the caller's exported QA env when AGENTS_MEMORY_TEST_QA_DSN is
 # set; otherwise they start a throwaway Apple Container Postgres, removed on exit.
@@ -17,8 +18,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
 cd "$repo_root" || exit 1
 
-STEPS="ruff secrets collect unit memory-gates platform-db e2e js image"
-DB_STEPS="memory-gates platform-db e2e"
+STEPS="ruff secrets collect unit memory-gates platform-db e2e coverage js image"
+# coverage reports the data the unit and DB steps wrote, so it needs the DB steps.
+DB_STEPS="memory-gates platform-db e2e coverage"
 
 usage() { echo "usage: scripts/gate_local.sh [--fast] [--no-db] [--only STEP]" >&2; exit 2; }
 has() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -42,6 +44,7 @@ else mode="full"; fi
 
 PY=${PY:-$repo_root/.venv/bin/python}
 COV_FLOOR=${COV_FLOOR:-56}  # measured DB-free unit TOTAL 58.18% on 2026-11-21 (P13 exit; 0.3.0 tenant/RLS code is DB-tested), minus 2
+COV_COMBINED_FLOOR=${COV_COMBINED_FLOOR:-87}  # measured unit+DB TOTAL 89.98% on 2026-11-21 (R8, QA slot 1), minus 2
 export PATH="$(dirname "$PY"):$PATH"  # run_memory_gates.sh calls bare `python`
 
 commit=$(git rev-parse HEAD 2>/dev/null) || commit=none
@@ -50,13 +53,16 @@ dirty=no
 short=none; [ "$commit" != none ] && short=${commit:0:12}
 logdir="${TMPDIR:-/tmp}"; logdir="${logdir%/}/gate_local.$short"
 mkdir -p "$logdir" || exit 1
+# unit starts this data file; the DB steps append to it (PYTEST_ADDOPTS reaches run_memory_gates.sh).
+cov_data="$logdir/coverage.data"
+cov_append=(COVERAGE_FILE="$cov_data" PYTEST_ADDOPTS="--cov=extensions --cov-append --cov-report=")
 
 # Results live in res_<step> / det_<step> (bash 3.2 has no associative arrays).
 key() { echo "${1//-/_}"; }
 set_res() { printf -v "res_$(key "$1")" '%s' "$2"; printf -v "det_$(key "$1")" '%s' "$3"; }
 
 # Pytest-style steps report the log's last line on PASS; every step does on FAIL.
-LASTLINE_STEPS="unit memory-gates platform-db e2e js"
+LASTLINE_STEPS="unit memory-gates platform-db e2e coverage js"
 run() {
     local step=$1; shift
     local log="$logdir/$step.log" last
@@ -129,6 +135,9 @@ js_check() {
     return $bad
 }
 
+# Prints only TOTAL (and any failure line) so the summary shows the combined figure.
+cov_check() { "$PY" -m coverage report --data-file="$cov_data" --fail-under="$COV_COMBINED_FLOOR" | tail -n 2; }
+
 image_check() {
     local d rc
     d=$(mktemp -d) || return 1
@@ -161,12 +170,13 @@ for step in $STEPS; do
         secrets) run secrets "$PY" scripts/security/scan_secrets.py --tracked --fail-on-defaults ;;
         collect) run collect "$PY" -m pytest -p no:cacheprovider --collect-only -q ;;
         unit) run unit env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_TEST_OWNER_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN \
-            -u AGENTS_MEMORY_REQUIRE_DB "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" \
+            -u AGENTS_MEMORY_REQUIRE_DB COVERAGE_FILE="$cov_data" "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" \
             --cov=extensions --cov-report=term --cov-fail-under="$COV_FLOOR" ;;
-        memory-gates) run memory-gates env AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh ;;
-        platform-db) run platform-db env AGENTS_MEMORY_REQUIRE_DB=1 "$PY" -m pytest -p no:cacheprovider -q \
+        memory-gates) run memory-gates env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" bash scripts/ci/run_memory_gates.sh ;;
+        platform-db) run platform-db env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q \
             -m "not e2e and not ragflow" tests extensions/platform extensions/testing ;;
-        e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "$PY" -m pytest -p no:cacheprovider -q -m e2e ;;
+        e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q -m e2e ;;
+        coverage) run coverage cov_check ;;
         js) run js js_check ;;
         image) run image image_check ;;
     esac

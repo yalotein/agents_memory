@@ -47,3 +47,26 @@ def test_unit_step_fails_on_coverage_shortfall_even_with_exit_0(tmp_path):
                        env={"PATH": "/usr/bin:/bin", "PY": str(fake_py)})
     assert r.returncode == 1, r.stdout
     assert "unit: FAIL" in r.stdout and "result: FAIL" in r.stdout
+
+def test_coverage_step_reports_combined_data_against_its_floor(tmp_path):
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
+    (tmp_path / "half.py").write_text("def f(x):\n    if x:\n        return 1\n    return 2\n\nf(1)\n")
+    logdir = tmp_path / "gate_local.none"  # TMPDIR=tmp_path, no git -> commit none
+    logdir.mkdir()
+    subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-m", "coverage", "run",
+                    f"--data-file={logdir / 'coverage.data'}", "half.py"], cwd=tmp_path, check=True)
+    env = {"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path), "AGENTS_MEMORY_TEST_QA_DSN": "unused",
+           "PY": str(ROOT / ".venv" / "bin" / "python")}
+
+    def gate(floor):
+        return subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "coverage"],
+                              capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
+                              env={**env, "COV_COMBINED_FLOOR": floor})
+
+    ok = gate("50")  # 4 of 5 statements run = 80%
+    assert ok.returncode == 0, ok.stdout
+    assert "coverage: PASS TOTAL" in ok.stdout and "80%" in ok.stdout
+    low = gate("90")
+    assert low.returncode == 1, low.stdout
+    assert "coverage: FAIL Coverage failure: total of 80 is less than fail-under=90" in low.stdout
