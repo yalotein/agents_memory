@@ -22,6 +22,7 @@ The mail code is in `extensions/memory/mail.py`. Links and rate limits are in
 | `MAIL_FROM` | `"agents-memory <noreply@your-domain.example>"` | Not secret. Quote it: `<` and `>` are shell metacharacters. The domain must be verified in Resend |
 | `RESEND_API_KEY` | The `re_...` key | Secret |
 | `AM_PUBLIC_URL` | Public Workbench base URL (the gateway) | Not secret. Emailed links start with it |
+| `AM_AUTH_LINK_BASE` | Optional: the origin of the app that answers the links (agents-debate) | Not secret. When set, emailed links start with it instead of `AM_PUBLIC_URL` |
 
 ## Set up Resend
 

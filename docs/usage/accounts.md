@@ -105,8 +105,9 @@ password, and the account becomes `active`. Behind the scenes this is
 unknown link answers 400 `TOKEN_INVALID`.
 
 The token is stored only as a sha256 hash and travels in the URL fragment (after `#`), so
-it does not reach server logs. The start of the link is `AM_PUBLIC_URL` (default
-`http://127.0.0.1:18081`).
+it does not reach server logs. The start of the link is `AM_AUTH_LINK_BASE` when set (the
+agents-debate origin, which answers the same `#/auth/*` and `#/password` routes), else
+`AM_PUBLIC_URL` (default `http://127.0.0.1:18081`).
 
 **Print a link when email is not set up.** With no mail backend (`MAIL_BACKEND=none`, the
 default), print a one-time link and pass it on yourself:

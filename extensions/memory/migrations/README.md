@@ -42,6 +42,7 @@ policy allows them.
 | [0019_rls_enable.sql](0019_rls_enable.sql) | Enables row-level security on every table outside the exempt set after a policy and legacy-key preflight; repeats the claim_content tenant backfill. Kill switch: rollback/0019_rls_enable.down.sql |
 | [0020_key_expiry.sql](0020_key_expiry.sql) | Optional key expiry (`api_keys.expires_at`, read by `am_key_lookup` as `expired`) and the `password_reset` revoke reason. Rollback refuses while an active key has an expiry or a key was revoked by a password reset |
 | [0021_index_outbox.sql](0021_index_outbox.sql) | The `index_outbox` table: search-index copies still owed, retried by `python -m extensions.memory.index_outbox drain`. Rollback: after it, run `rebuild --workspace` for each workspace once 0021 is back |
+| [0022_debate_tenant.sql](0022_debate_tenant.sql) | `am_member_role(tenant, user)`: a member's role in a team that is not archived, for agents-debate's context gate. No grants: `agents-debate provision` grants EXECUTE to `ad_migrate`. Rollback: roll agents-debate's gate back first |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
 ## Rolling back

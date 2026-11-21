@@ -154,7 +154,7 @@ def ui_page(browser, ui_base_url):
 def operator_link(ui_base_url):
     """``operator_link(purpose)``: a one-time link for a fresh pending account, printed with MAIL_BACKEND=none."""
     email = f"ui-{secrets.token_hex(4)}@example.test"
-    env = {**os.environ, "MAIL_BACKEND": "none", "AM_PUBLIC_URL": ui_base_url}
+    env = {**os.environ, "MAIL_BACKEND": "none", "AM_PUBLIC_URL": ui_base_url, "AM_AUTH_LINK_BASE": ""}
     am = [sys.executable, "-m", "extensions.memory.cli", "--profile", "local"]
     subprocess.run([*am, "admin", "users", "create", "--email", email], check=True, env=env, capture_output=True)
 

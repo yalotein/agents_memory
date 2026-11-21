@@ -51,9 +51,21 @@ def test_normalize_email():
 
 def test_link_for_uses_public_url(monkeypatch):
     monkeypatch.delenv("AM_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("AM_AUTH_LINK_BASE", raising=False)
     assert accounts.link_for("amt_x") == "http://127.0.0.1:18081/workbench#/password?token=amt_x"
     monkeypatch.setenv("AM_PUBLIC_URL", "https://am.example.test/")
     assert accounts.link_for("amt_x") == "https://am.example.test/workbench#/password?token=amt_x"
+
+
+def test_auth_link_base_points_every_link_shape_at_the_debate_origin(monkeypatch):
+    from extensions.memory import auth_links
+
+    monkeypatch.setenv("AM_PUBLIC_URL", "https://am.example.test")
+    monkeypatch.setenv("AM_AUTH_LINK_BASE", "https://debate.example.test/")
+    base = "https://debate.example.test/workbench#/"
+    assert accounts.link_for("amt_x") == f"{base}password?token=amt_x"
+    for purpose in ("invite", "reset", "magic"):
+        assert auth_links.link_for(purpose, "amt_x") == f"{base}auth/{purpose}?token=amt_x"
 
 
 @requires_db

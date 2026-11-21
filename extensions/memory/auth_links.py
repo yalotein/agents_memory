@@ -14,7 +14,6 @@ Links and tokens are never logged and never returned over HTTP; only
 from __future__ import annotations
 
 import logging
-import os
 from typing import Literal
 
 import sqlalchemy as sa
@@ -70,13 +69,9 @@ def consume_token(conn: sa.Connection, *, token: str, purposes: tuple[str, ...])
     return {"user_id": row.user_id, "purpose": row.purpose}
 
 
-def _base_url() -> str:
-    return (os.environ.get(accounts.PUBLIC_URL_ENV) or accounts.DEFAULT_PUBLIC_URL).rstrip("/")
-
-
 def link_for(purpose: str, token: str) -> str:
     """The Workbench link; the token sits in the fragment."""
-    return f"{_base_url()}/workbench#/auth/{purpose}?token={token}"
+    return f"{accounts.link_base()}/workbench#/auth/{purpose}?token={token}"
 
 
 def check_and_log(conn: sa.Connection, *, email: str, ip: str | None, purpose: str) -> None:
@@ -144,7 +139,7 @@ def send_invite(
     if acct is not None and acct["status"] == "pending":
         link = link_for("invite", issue_token(conn, user_id=acct["user_id"], purpose="invite"))
     elif acct is not None and acct["status"] == "active":
-        link = f"{_base_url()}/workbench#/workspaces"
+        link = f"{accounts.link_base()}/workbench#/workspaces"
     conn.commit()
     if link is None:
         return False

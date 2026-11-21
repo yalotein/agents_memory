@@ -24,6 +24,7 @@ _DOMAIN = "p311.example.test"
 @pytest.fixture
 def conn(monkeypatch):
     monkeypatch.delenv("AM_PUBLIC_URL", raising=False)
+    monkeypatch.delenv("AM_AUTH_LINK_BASE", raising=False)
     eng = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
     clean = sa.text("DELETE FROM agents_memory.auth_mail_log")
     with eng.connect() as c:

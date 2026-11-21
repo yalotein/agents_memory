@@ -42,6 +42,7 @@ PASSWORD_MIN, PASSWORD_MAX = 12, 256
 SESSION_PREFIX = "ams_"
 TOKEN_PREFIX = "amt_"
 PUBLIC_URL_ENV = "AM_PUBLIC_URL"
+AUTH_LINK_BASE_ENV = "AM_AUTH_LINK_BASE"
 DEFAULT_PUBLIC_URL = "http://127.0.0.1:18081"
 
 _TTL = {"invite": INVITE_TTL_S, "reset": RESET_TTL_S, "magic": MAGIC_TTL_S}
@@ -371,7 +372,11 @@ def disable(conn: sa.Connection, user_id: str) -> dict:
     return {"user_id": user_id, "sessions_revoked": purposes.count("session"), "keys_revoked": keys}
 
 
+def link_base() -> str:
+    """Origin of every mailed or printed link: AM_AUTH_LINK_BASE (e.g. the debate origin), else AM_PUBLIC_URL."""
+    return (os.environ.get(AUTH_LINK_BASE_ENV) or os.environ.get(PUBLIC_URL_ENV) or DEFAULT_PUBLIC_URL).rstrip("/")
+
+
 def link_for(token: str) -> str:
     """The Workbench set-password link; the token travels only in the URL fragment."""
-    base = (os.environ.get(PUBLIC_URL_ENV) or DEFAULT_PUBLIC_URL).rstrip("/")
-    return f"{base}/workbench#/password?token={token}"
+    return f"{link_base()}/workbench#/password?token={token}"

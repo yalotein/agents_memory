@@ -12,7 +12,7 @@ COMPOSE_FILES = (
     "deploy/docker-compose.test.yml",
 )
 MAIL_VARS = ("MAIL_BACKEND", "MAIL_FROM", "RESEND_API_KEY", "SMTP_HOST", "SMTP_PORT",
-             "SMTP_USERNAME", "SMTP_PASSWORD", "AM_PUBLIC_URL")
+             "SMTP_USERNAME", "SMTP_PASSWORD", "AM_PUBLIC_URL", "AM_AUTH_LINK_BASE")
 
 
 def compose_variables(root: Path) -> set[str]:
