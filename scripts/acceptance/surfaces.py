@@ -29,6 +29,12 @@ def _answer(status: int | None, exit_: int | None, body: Any) -> dict:
     return {"status": status, "exit": exit_, "code": code, "body": body if isinstance(body, dict) else {}}
 
 
+def preparing(answer: dict) -> bool:
+    """The workspace tenant is not ready (an upload's error, or a listing's warning): retry once."""
+    warnings = answer["body"].get("warnings") or []
+    return "WORKSPACE_PREPARING" in {answer["code"], *(w.get("code") for w in warnings if isinstance(w, dict))}
+
+
 def _json(text: str) -> Any:
     """The JSON object that ends ``text`` (a child may print notices before it)."""
     text = text.strip()

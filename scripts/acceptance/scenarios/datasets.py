@@ -118,6 +118,8 @@ def _search(ctx: Ctx, platform: str, member: str, team: str, default: str, named
 def _foreign(ctx: Ctx, platform: str, keys: Mapping[str, str], team: str) -> None:
     """The outsider's own default dataset id is NOT_FOUND inside the member's team."""
     theirs = surfaces.mcp_remote(ctx, platform, keys["outsider"], "list_documents", {"limit": 1})
+    if surfaces.preparing(theirs):  # the first call provisions the tenant; a provider timeout parks it
+        theirs = surfaces.mcp_remote(ctx, platform, keys["outsider"], "list_documents", {"limit": 1})
     foreign = theirs["body"].get("dataset_id") or ""
     if not foreign:
         raise personas.SetupFailed("outsider has no default dataset")

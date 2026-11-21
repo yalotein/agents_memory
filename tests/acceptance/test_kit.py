@@ -164,3 +164,12 @@ def test_preflight_maintenance_clis_get_the_owner_dsn(monkeypatch):
     stack._projections(env)
     stack._tenancy(env)
     assert seen == [("extensions.memory.move_projections", "o"), ("extensions.memory.ragflow_tenants_cli", "o")]
+
+
+def test_preparing_matches_the_upload_error_and_the_listing_warning():
+    from scripts.acceptance import surfaces
+
+    assert surfaces.preparing({"code": "WORKSPACE_PREPARING", "body": {}})
+    assert surfaces.preparing({"code": None, "body": {"warnings": [{"code": "WORKSPACE_PREPARING"}]}})
+    assert not surfaces.preparing({"code": None, "body": {"warnings": [{"code": "RAGFLOW_UNCONFIGURED"}]}})
+    assert not surfaces.preparing({"code": "NOT_FOUND", "body": {}})

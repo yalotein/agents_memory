@@ -64,7 +64,10 @@ def _files(ctx: Ctx) -> dict[str, str]:
 
 def _upload(ctx: Ctx, platform: str, key: str, name: str, blob: str, workspace: str | None) -> str:
     args = {"filename": name, "content_base64": blob, **({"workspace_id": workspace} if workspace else {})}
-    body = personas._ok(f"upload {name}", surfaces.rpc(ctx, platform, key, "upload_document", args), 200)
+    answer = surfaces.rpc(ctx, platform, key, "upload_document", args)
+    if surfaces.preparing(answer):  # the first call provisions the tenant; a provider timeout parks it
+        answer = surfaces.rpc(ctx, platform, key, "upload_document", args)
+    body = personas._ok(f"upload {name}", answer, 200)
     doc = body.get("document") or {}
     if not doc.get("document_id"):
         raise personas.SetupFailed(f"upload {name}: warnings={[w.get('code') for w in body.get('warnings', [])]}")
