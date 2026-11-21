@@ -42,10 +42,21 @@ def test_workbench_header_injects_the_session_credential(entered):
 
 @requires_db
 def test_platform_401_on_an_injected_call_ends_the_session(entered):
-    entered.on("/am/v1/teams", lambda g, request: httpx.Response(401, json={}))
+    # The platform's UNAUTHORIZED always carries WWW-Authenticate (error_handlers.render_error).
+    entered.on("/am/v1/teams", lambda g, request: httpx.Response(401, json={}, headers={"WWW-Authenticate": "Bearer"}))
     r = entered.client.get("/am/v1/teams", headers={"X-AM-Workbench": "1"})
     assert r.status_code == 401 and r.json()["error"]["code"] == "NO_SESSION"
     assert entered.store.get(entered.cookie_value) is None
+
+
+@requires_db
+def test_wrong_reauth_password_keeps_the_session(entered):
+    refused = b'{"error": {"code": "INVALID_CREDENTIALS"}}'  # an unread stream: the gateway forwards with aiter_raw()
+    entered.on("/am/v1/keys", lambda g, request: httpx.Response(
+        401, headers={"content-type": "application/json"}, stream=httpx.ByteStream(refused)))
+    r = entered.client.post("/am/v1/keys", json={"password": "typo"}, headers={"X-AM-Workbench": "1", **SO})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "INVALID_CREDENTIALS"
+    assert entered.store.get(entered.cookie_value) is not None
 
 
 @requires_db

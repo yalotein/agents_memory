@@ -27,7 +27,7 @@ from collections.abc import Callable
 from typing import Literal
 
 import sqlalchemy as sa
-from fastapi import Depends, Header
+from fastapi import Depends, Header, Request
 
 from extensions.auth import apikey as sk_auth
 from extensions.auth import principal as auth_principal
@@ -75,8 +75,19 @@ def _resolve_session(credential: str) -> tuple[auth_principal.Principal, dict]:
 
 def require_live_principal(
     authorization: str | None = Header(None, alias="Authorization"),
+    request: Request = None,
 ) -> tuple[auth_principal.Principal, dict]:
-    """Bearer -> ``(Principal, claims)``, with a live membership check for team keys."""
+    """Bearer -> ``(Principal, claims)``, with a live membership check for team keys.
+
+    On success it sets ``request.state.authenticated``: the rate limiter charges the client
+    address for any bearer that did not authenticate."""
+    auth = _live_principal(authorization)
+    if request is not None:
+        request.state.authenticated = True
+    return auth
+
+
+def _live_principal(authorization: str | None) -> tuple[auth_principal.Principal, dict]:
     if not isinstance(authorization, str) or not authorization:
         raise _unauthorized("missing")
     scheme, _, credential = authorization.partition(" ")

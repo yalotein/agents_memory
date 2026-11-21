@@ -107,7 +107,7 @@ class McpHttpTransport:
                 except Exception as exc:
                     response = await _handle(request, exc)
                 else:
-                    scope.setdefault("state", {})[MCP_IDENTITY_STATE_KEY] = identity
+                    scope.setdefault("state", {}).update({MCP_IDENTITY_STATE_KEY: identity, "authenticated": True})
                     await self._app(scope, receive, send)
                     return
         await response(scope, receive, send)

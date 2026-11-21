@@ -246,6 +246,15 @@ def test_minting_asks_the_password_every_time(session_client):  # ruling F1
 
 
 @requires_db
+def test_wrong_reauth_passwords_are_throttled_per_account(session_client):  # a stolen session is no oracle
+    for _ in range(10):
+        assert session_client.post("/am/v1/keys", json={"password": "not-the-password"}).status_code == 401
+    r = session_client.post(f"/am/v1/keys/{uuid.uuid4()}/rotate", json={"password": "not-the-password"})
+    assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED" and r.headers["retry-after"]
+    assert session_client.post("/am/v1/keys", json={"password": PW}).status_code == 429  # until the window passes
+
+
+@requires_db
 def test_key_expiry_ends_the_key(app, session_client, engine):
     made = session_client.post("/am/v1/keys", json={"label": "short", "expires_days": 30, "password": PW}).json()
     assert made["expires_at"]

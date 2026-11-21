@@ -94,8 +94,10 @@ def drain(bind: sa.Engine | sa.Connection, index: Any, *, tenant: str | None = N
           batch: int = 100) -> dict[str, int]:
     """Copy every due row (of ``tenant`` when given); a failed copy backs off and stays.
 
-    A row whose source is gone, forgotten or redacted is dropped without a copy. Two drains
-    at once may copy one row twice; ``upsert_memory`` replaces, so that is harmless.
+    A row whose source is gone, forgotten or redacted is dropped without a copy, and its index
+    copy is deleted; the source is checked again after each copy, so a forget that lands while
+    the copy runs is not undone. Two drains at once may copy one row twice; ``upsert_memory``
+    replaces, so that is harmless.
     """
     counts = {"copied": 0, "failed": 0, "skipped": 0}
     while True:
@@ -107,19 +109,26 @@ def drain(bind: sa.Engine | sa.Connection, index: Any, *, tenant: str | None = N
                 " ORDER BY o.next_attempt_at LIMIT :n"), {"t": tenant, "n": batch}).all()
         for event_id, row_tenant, body, meta in rows:
             error: str | None = None
-            if body is None:
-                counts["skipped"] += 1
-            else:
-                try:  # the type only: exception text can carry URLs and hostnames
-                    if index.upsert_memory(row_tenant, str(event_id), body, dict(meta)) is not True:
+            try:  # the type only: exception text can carry URLs and hostnames
+                if body is not None and index.upsert_memory(row_tenant, str(event_id), body, dict(meta)) is not True:
+                    error = "no_success"
+                elif not _has_source(bind, event_id):  # gone, or forgotten/redacted while the copy ran
+                    body = None
+                    if index.delete_memory(row_tenant, str(event_id)) is not True:
                         error = "no_success"
-                except Exception as exc:
-                    error = type(exc).__name__
-                counts["failed" if error else "copied"] += 1
+            except Exception as exc:
+                error = type(exc).__name__
+            counts["failed" if error else "skipped" if body is None else "copied"] += 1
             with _tx(bind) as conn:
                 settle(conn, str(event_id), error)
         if len(rows) < batch:  # failed rows moved into the future, so the loop ends
             return counts
+
+
+def _has_source(bind: sa.Engine | sa.Connection, event_id: Any) -> bool:
+    with _tx(bind) as conn:
+        return conn.execute(sa.text(f"SELECT 1 FROM ({_SOURCES}) s WHERE s.event_id = :e"),
+                            {"e": event_id}).first() is not None
 
 
 def rebuild(bind: sa.Engine | sa.Connection, index: Any, *, tenant: str) -> dict[str, int]:

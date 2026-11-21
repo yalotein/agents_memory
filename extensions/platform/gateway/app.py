@@ -361,7 +361,9 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         if request.url.query:
             url += "?" + request.url.query
         response = await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
-        if lender is not None and response.status_code == 401:
+        # Only a refused bearer (UNAUTHORIZED, the one 401 with WWW-Authenticate) ends the session;
+        # a wrong re-auth password on /keys (INVALID_CREDENTIALS) leaves it signed in.
+        if lender is not None and response.status_code == 401 and "www-authenticate" in response.headers:
             await response.background()  # closes the upstream stream
             await store_call(state, "delete", lender)
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)

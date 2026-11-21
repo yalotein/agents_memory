@@ -86,6 +86,9 @@ skip_reason() {
     if [ -n "$only" ] && [ "$1" != "$only" ]; then echo "--only"
     elif [ $fast = 1 ] && [ "$1" = image ]; then echo "--fast"
     elif [ $nodb = 1 ] && has "$1" "$NODB_STEPS"; then echo "--no-db"
+    # A host with an external QA DSN may have no container runtime; the summary says the drill did not run.
+    elif [ "$1" = restore ] && { [ ! -x "$C" ] || ! command -v psql >/dev/null 2>&1; }; then
+        echo "restore drill needs container or docker plus psql (C=$C)"
     fi
 }
 

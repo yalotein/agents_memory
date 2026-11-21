@@ -8,7 +8,9 @@ API 限流和熔断机制
 - 滑动窗口限流
 - 熔断器模式
 - 可信代理名单：仅当直连对端位于名单（IP/CIDR）内时才采信 X-Forwarded-For / X-Real-IP
-- 按调用方限流：带凭据的请求按凭据哈希计数，其余按客户端 IP 计数；/health、/ready 不限流；
+- 按调用方限流：带 Bearer 凭据的请求按凭据（解析后的 token）哈希计数，其余按客户端 IP 计数；
+  凭据未通过认证（鉴权依赖未设置 request.state.authenticated）的请求同时计入客户端 IP；
+  /health 不限流，/ready 仅对可信代理与回环地址不限流；
   全局共享桶默认关闭（RATE_LIMIT_PER_SECOND > 0 时开启）
 - IP 限流表为 LRU：表满时逐出最久未访问的条目，而不是拒绝新 IP
 - 熔断器按路由模板归一化（/teams/111 与 /teams/222 共用 /teams/{team_id} 的熔断器），
@@ -68,7 +70,8 @@ _MAX_IP_LIMITERS = 10_000
 _MAX_ROUTE_BREAKERS = 1_000
 
 # 不经过熔断器的路由：健康检查与内部端点不应被业务路由的失败拖垮。
-# 探针（/health、/ready）也不计入任何限流：编排器的高频探测不能把服务判死（MCQ-01）。
+# /health 也不计入任何限流：编排器的高频探测不能把服务判死（MCQ-01）。/ready 每次都查库，
+# 只对可信代理与回环地址（编排器、网关 /healthz）豁免，其余调用方照常按 IP 限流。
 _BREAKER_EXEMPT_PATHS = frozenset({"/health", "/ready"})
 _BREAKER_EXEMPT_PREFIXES = ("/_internal/",)
 
@@ -157,9 +160,14 @@ def client_ip(request: Request, trusted_nets: list | None = None) -> str:
     return "unknown"
 
 
-def _credential_key(authorization: str) -> str:
-    """Limiter key for a presented credential: a hash, so the table never holds a bearer."""
-    return "credential:" + hashlib.sha256(authorization.encode()).hexdigest()[:32]
+def _credential_key(authorization: str | None) -> str | None:
+    """Limiter key for a bearer, parsed as ``require_live_principal`` parses it (so case and spacing
+    variants of one token share one budget); a hash, so the table never holds a bearer. None if not a bearer."""
+    scheme, _, token = (authorization or "").partition(" ")
+    token = token.strip()
+    if scheme.lower() != "bearer" or not token:
+        return None
+    return "credential:" + hashlib.sha256(token.encode()).hexdigest()[:32]
 
 
 def _is_trusted(host: str, nets: list) -> bool:
@@ -252,11 +260,11 @@ class RateLimitMiddleware:
             Response
         """
         raw_path = request.url.path
-        if raw_path in _BREAKER_EXEMPT_PATHS:  # probes: never limited, never behind a breaker
-            return await call_next(request)
-
         ip = self._get_client_ip(request)
-        credential = request.headers.get("authorization")
+        if raw_path == "/health" or (raw_path == "/ready" and self._is_probe_peer(ip)):
+            return await call_next(request)  # probes: never limited, never behind a breaker
+
+        credential = _credential_key(request.headers.get("authorization"))
         ip_headers = {"X-RateLimit-Limit": str(self.config.ip_limit_per_minute), "X-RateLimit-Remaining": "0"}
         if self.config.ip_limit_enabled:
             if credential:
@@ -264,7 +272,7 @@ class RateLimitMiddleware:
                 # or refused-credential calls) cannot dodge it by inventing bearers.
                 if self._ip_exhausted(ip):
                     return _limited(request, {"limit_type": "ip"}, ip_headers)
-                if not await self._check_ip_limit(_credential_key(credential)):
+                if not await self._check_ip_limit(credential):
                     return _limited(request, {"limit_type": "credential"}, ip_headers)
             elif not await self._check_ip_limit(ip):
                 return _limited(request, {"limit_type": "ip"}, ip_headers)
@@ -280,8 +288,8 @@ class RateLimitMiddleware:
             )
 
         response = await self._dispatch(request, call_next, raw_path)
-        if credential and response.status_code == 401 and self.config.ip_limit_enabled:
-            await self._check_ip_limit(ip)  # a refused credential counts against its address
+        if credential and self.config.ip_limit_enabled and not getattr(request.state, "authenticated", False):
+            await self._check_ip_limit(ip)  # a bearer that did not authenticate counts against its address
         return response
 
     async def _dispatch(self, request: Request, call_next, raw_path: str) -> Response:
@@ -364,6 +372,15 @@ class RateLimitMiddleware:
     def _get_client_ip(self, request: Request) -> str:
         """获取客户端 IP（见模块函数 :func:`client_ip`）"""
         return client_ip(request, self._trusted_proxy_nets)
+
+    def _is_probe_peer(self, ip: str) -> bool:
+        """Loopback (the container healthcheck) or a trusted proxy calling for itself (the gateway's /healthz)."""
+        try:
+            if ipaddress.ip_address(ip).is_loopback:
+                return True
+        except ValueError:
+            return False
+        return _is_trusted(ip, self._trusted_proxy_nets)
 
     def _ip_exhausted(self, ip: str) -> bool:
         """该地址本窗口的预算是否已用完（只读，不计数）"""

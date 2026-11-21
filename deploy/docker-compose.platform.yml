@@ -80,8 +80,8 @@ services:
       AM_AUTH_LINK_BASE: ${AM_AUTH_LINK_BASE:-}
       # Per-browser rate limits: trust X-Forwarded-For only from the gateway service.
       AGENT_TRUSTED_PROXIES: ${AGENT_TRUSTED_PROXIES:-gateway}
-      # Limits per caller (credential, else address); probes are exempt. RATE_LIMIT_PER_SECOND 0 keeps the
-      # shared all-callers bucket off.
+      # Limits per caller (credential, else address); /health, and /ready from loopback or the gateway,
+      # are exempt. RATE_LIMIT_PER_SECOND 0 keeps the shared all-callers bucket off.
       RATE_LIMIT_PER_SECOND: ${RATE_LIMIT_PER_SECOND:-0}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-100}
       RATE_LIMIT_BURST_SIZE: ${RATE_LIMIT_BURST_SIZE:-20}

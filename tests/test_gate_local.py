@@ -115,6 +115,15 @@ def test_e2e_step_selects_live_tests_and_quotes_skip_reasons(tmp_path):
     summary = r.stdout.split("== gate_local summary ==")[1]
     assert "e2e: PASS 1 passed, 4 skipped\n  SKIPPED [4] tests/ui/x.py:11: browser suite" in summary
 
+def test_restore_without_a_container_runtime_is_a_skip_not_a_failure(tmp_path):
+    _calls, fake_py = _sandbox(tmp_path)
+    r = subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "restore"],
+                       capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
+                       env={"PATH": "/usr/bin:/bin", "PY": str(fake_py), "TMPDIR": str(tmp_path),
+                            "C": str(tmp_path / "no-runtime"), "AGENTS_MEMORY_TEST_QA_DSN": "unused"})
+    assert r.returncode == 0, r.stdout
+    assert "restore: SKIP restore drill needs container or docker plus psql" in r.stdout
+
 def test_browser_suite_without_playwright_is_an_error_not_a_skip():
     code = ("import sys; sys.modules['playwright'] = None; import pytest; "
             "sys.exit(pytest.main(['-p', 'no:cacheprovider', '-q', '--collect-only', 'tests/ui']))")

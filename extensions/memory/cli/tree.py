@@ -74,6 +74,14 @@ def _json_value(kind: str):
     return parse
 
 
+def _key_days(raw: str) -> int:
+    """``--expires-days``: 1..3650, the bounds the HTTP route enforces (CreateKeyRequest)."""
+    days = int(raw)
+    if not 1 <= days <= 3650:
+        raise argparse.ArgumentTypeError("must be between 1 and 3650")
+    return days
+
+
 def _type(spec: ArgSpec) -> Any:
     return _json_value(spec.kind) if spec.kind in ("object", "array") else _TYPES.get(spec.kind)
 
@@ -117,7 +125,7 @@ CONTROL_OPTIONS: dict[str, tuple[tuple[tuple[str, ...], dict], ...]] = {
                   (("--limit",), {"type": int, "help": "Page size (default 50)."}),
                   (("--cursor",), {"help": "next_cursor of the previous page."})),
     "keys.create": ((("--label",), {"help": "Key label."}), (("--host",), {"help": "Host the key runs on."}),
-                    (("--expires-days",), {"type": int, "help": "Days until the key stops working."})),
+                    (("--expires-days",), {"type": _key_days, "help": "Days until the key stops working."})),
     "keys.revoke": ((("--all",), {"action": "store_true", "help": "Revoke every active key."}),),
     "members.add": ((("--role",), {"choices": _ROLE, "default": "member"}),),
     "invites.create": ((("--role",), {"choices": _ROLE, "default": "member"}),),

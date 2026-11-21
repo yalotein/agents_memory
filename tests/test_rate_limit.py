@@ -63,9 +63,19 @@ def _build_app(config: rl.MiddlewareConfig) -> FastAPI:
 
     @app.get("/me")
     def me(request: Request):
-        if request.headers.get("authorization") != "Bearer good":
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or token.strip() != "good":
             raise HTTPException(401)
+        request.state.authenticated = True  # what require_live_principal sets
         return {"ok": True}
+
+    @app.post("/redeem")
+    def redeem():  # like /auth/password: never reads Authorization, refuses a bad token with 400
+        raise HTTPException(400)
+
+    @app.get("/ready")
+    def ready():
+        return {"status": "ready"}
 
     rl.add_rate_limiting(app, config)
     return app
@@ -172,6 +182,28 @@ def test_limits_count_callers_not_places() -> None:
     assert client.get("/me", headers={"Authorization": "Bearer fresh"}).json()["error"]["details"] == {
         "limit_type": "ip"}
     assert client.get("/ok").status_code == 429
+
+
+def test_bearer_variants_share_one_budget_and_unauthenticated_bearers_charge_the_address() -> None:
+    """F1: case and spacing variants of one token are one budget; a bearer that did not authenticate is charged
+    to the address even when the route answers 400, not 401."""
+    client = _quiet_client(_build_app(rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=3)))
+    for header in ("Bearer good", "bearer good", "BEARER  good", "BeArEr good"):
+        client.get("/me", headers={"Authorization": header})
+    assert client.get("/me", headers={"Authorization": "Bearer good"}).json()["error"]["details"] == {
+        "limit_type": "credential"}
+    assert [client.post("/redeem", headers={"Authorization": f"Bearer x{i}"}).status_code for i in range(4)] == [
+        400, 400, 400, 429]
+    assert client.get("/ok").status_code == 429
+
+
+def test_ready_is_limited_for_untrusted_callers() -> None:
+    """/ready queries the database: only loopback and trusted proxies probe it without a limit."""
+    config = rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=2)
+    probe = TestClient(_build_app(config), client=("127.0.0.1", 5000))
+    assert [probe.get("/ready").status_code for _ in range(5)] == [200] * 5
+    public = _quiet_client(_build_app(config))
+    assert [public.get("/ready").status_code for _ in range(3)] == [200, 200, 429]
 
 
 def test_breaker_is_scoped_per_route_path() -> None:
@@ -316,3 +348,24 @@ async def test_ip_limiter_table_is_bounded(monkeypatch: pytest.MonkeyPatch) -> N
     assert len(middleware.ip_limiters) == 5
     # LRU keeps the five most recently seen IPs.
     assert list(middleware.ip_limiters) == [f"198.51.100.{i}" for i in range(15, 20)]
+
+
+def test_live_principal_marks_the_request_authenticated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without the mark every signed-in request would also spend its address's budget."""
+    from fastapi import Depends
+
+    from extensions.auth.apikey import Identity
+    from extensions.platform.auth import live_principal
+
+    monkeypatch.setattr(live_principal, "_resolve_key", lambda credential: Identity(tenant="u1", user="u1"))
+    app = FastAPI()
+
+    @app.get("/who")
+    def who(auth=Depends(live_principal.require_live_principal)):
+        return {"ok": True}
+
+    rl.add_rate_limiting(app, rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=2))
+    client = _quiet_client(app)
+    assert [client.get("/who", headers={"Authorization": f"Bearer sk_am_k{i}"}).status_code for i in range(3)] == [
+        200] * 3
+    assert client.get("/ok").status_code == 404  # the address budget is untouched: no route, not 429

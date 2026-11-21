@@ -20,11 +20,16 @@ class _Index:
     def __init__(self, *, fail: bool) -> None:
         self.fail = fail
         self.upserts: list[tuple] = []
+        self.deletes: list[tuple] = []
 
     def upsert_memory(self, tenant, event_id, text, meta_fields=None):
         if self.fail:
             raise RuntimeError("ragflow down")
         self.upserts.append((tenant, event_id, text, meta_fields))
+        return True
+
+    def delete_memory(self, tenant, event_id):
+        self.deletes.append((tenant, event_id))
         return True
 
 
@@ -85,6 +90,24 @@ def test_a_dropped_copy_whose_source_is_gone_is_cleared_without_a_copy(conn):
         index = _Index(fail=False)
         assert index_outbox.drain(conn, index, tenant=USER) == {"copied": 0, "failed": 0, "skipped": 1}
     assert index.upserts == [] and _outbox(conn) == []
+
+
+@requires_db
+def test_a_memory_forgotten_while_it_is_copied_is_taken_back_out(conn):
+    scope = Scope(tenant=USER, user_id=USER, namespace="notes", thread_id="t1")
+    made = MemoryRepo.bound(conn, index=_Index(fail=True)).record_memory(scope, content="forget me", kind="fact")
+    forgetter = MemoryRepo.bound(conn, index=_Index(fail=False))
+
+    class _Racing(_Index):
+        def upsert_memory(self, *args, **kwargs):
+            forgetter.forget_by_id(scope, made["memory_id"])  # the user forgets it while the copy runs
+            return super().upsert_memory(*args, **kwargs)
+
+    index = _Racing(fail=False)
+    with as_owner(conn):
+        _make_due(conn)
+        assert index_outbox.drain(conn, index, tenant=USER) == {"copied": 0, "failed": 0, "skipped": 1}
+    assert index.deletes == [(USER, made["event_id"])] and _outbox(conn) == []
 
 
 def test_drain_without_an_index_is_a_configuration_error(monkeypatch, capsys):

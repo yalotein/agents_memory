@@ -103,7 +103,9 @@ Without `--profile local`, `am` talks to the agents-memory API instead. Start it
 saved prompt commands under `am prompts`, need the API.
 
 The same API serves the Workbench at `http://127.0.0.1:8009/workbench`. Sign in with your
-access key to browse memories and manage keys. Without `RAGFLOW_API_KEY` it hides Annotations,
+access key to browse memories, list keys and revoke them. Creating or rotating a key needs an
+email sign-in plus the account password (see
+[Access keys and passwords](accounts.md#access-keys-and-passwords)). Without `RAGFLOW_API_KEY` it hides Annotations,
 Open and Datasets, and `GET /ready` answers `"mode": "memory_only"`.
 
 ## Next steps

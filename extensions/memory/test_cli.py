@@ -78,7 +78,10 @@ def test_no_command_prints_root_help(capsys):
                                        (["findings", "add", "x", "--status", "maybe"], 2),
                                        (["findings", "add", "x"], 2),          # --summary is required
                                        (["keys", "revoke"], 2),                # ids or --all
-                                       (["keys", "revoke", "k1", "--all"], 2)])
+                                       (["keys", "revoke", "k1", "--all"], 2),
+                                       (["keys", "create", "--expires-days", "0"], 2),   # 1..3650, as the API
+                                       (["keys", "create", "--expires-days", "-1"], 2),
+                                       (["keys", "create", "--expires-days", "3651"], 2)])
 def test_usage_errors_exit2_before_io(argv, code, no_network):
     assert main(argv) == code
 
