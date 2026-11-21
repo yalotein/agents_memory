@@ -143,16 +143,19 @@ writing anything:
 
 ```bash
 .venv/bin/python - <<'PY'
-from extensions.memory import retention
+from extensions.memory import db, retention
+from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.ragflow_index import RagflowIndex
-repo = MemoryRepo.from_env()
-print(retention.enforce_team_retention(repo._engine, RagflowIndex.from_env(bindings=repo),
+engine = db.create_engine(resolve_dsn(MIGRATE_DSN_ENV))  # owner DSN: "ops" is not a member
+print(retention.enforce_team_retention(engine, RagflowIndex.from_env(bindings=MemoryRepo(engine)),
                                        team="<team-id>", actor="ops"))
 PY
 ```
 
 The real run is `am --profile local --as ops --yes --json teams retention run <team-id>`.
+In local mode this verb runs over the owner DSN `AGENTS_MEMORY_MIGRATE_DSN`, like the
+all-teams job (an archived team has no members left); `--as` is only the recorded actor.
 
 ## RAGFlow provisioner
 

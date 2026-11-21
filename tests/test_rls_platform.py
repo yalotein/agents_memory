@@ -195,3 +195,18 @@ def test_cli_disable_revokes_keys_under_rls(rls_on, personas, owner_engine, caps
     with owner_engine.connect() as conn:
         assert conn.execute(sa.text("SELECT count(*) FROM agents_memory.api_keys WHERE sub = :u AND status = 'active'"),
                             {"u": b.user_id}).scalar() == 0
+
+
+def test_cli_retention_run_local_as_operator(rls_on, world, owner_engine, capsys, monkeypatch):
+    """The documented operator run (``--as ops``, not a member) covers the team over the owner DSN."""
+    from extensions.memory._retention_test_support import _seed_memory, _seed_policy
+
+    team = world.team(world.account("rls-ret"), name="RLS Retention")
+    with owner_engine.begin() as conn:
+        _seed_policy(conn, team=team, days=30)
+        _seed_memory(conn, tenant=team, user_id="u_rls_ret", age_days=90)
+    monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
+    capsys.readouterr()
+    argv = ["--profile", "local", "--as", "ops", "--json", "teams", "retention", "run", team, "--dry-run"]
+    assert main(argv) == 0, capsys.readouterr().err
+    assert json.loads(capsys.readouterr().out)["memories"] == 1
