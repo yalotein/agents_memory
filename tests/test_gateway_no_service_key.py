@@ -53,7 +53,7 @@ def test_legacy_binding_is_preparing(entered_legacy):
 
 
 def test_compose_gateway_has_no_service_key():
-    gw = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())["services"]["gateway"]["environment"]
+    gw = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())["services"]["gateway"]["environment"]
     assert "RAGFLOW_API_KEY" not in gw and "AM_RAGFLOW_TOKEN_KEYS" in gw
 
 

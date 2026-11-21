@@ -152,5 +152,5 @@ For the `A2A_*_KEY` values, edit `secrets.env` and the consumers in
 `config/test_agents.yaml` together. Then recreate the fleet:
 
 ```bash
-docker compose -f docker-compose.test.yml up -d --force-recreate
+docker compose -f deploy/docker-compose.test.yml up -d --force-recreate
 ```

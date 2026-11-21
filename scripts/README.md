@@ -24,7 +24,7 @@ All settings and passwords live in one git-ignored file, `secrets.env`. See
 | File | What it does |
 | --- | --- |
 | [chat_with_agent.py](chat_with_agent.py) | Interactive terminal chat client for the agent's `/agent` endpoint. Persists the last session id at `~/.config/agents_memory/session.json` (mode 0600) so consecutive runs share one memory thread; `--session-id` resumes a given id, `--new-session` rotates it. Import-safe (everything runs in `main()`). |
-| [interactive_client.py](interactive_client.py) (+ `interactive_client_state.py`) | Interactive multi-agent test client against the `docker-compose.test.yml` fleet: chat with Alpha/Beta/Gamma, slash commands (`/agents`, `/skills`, `/switch`, `/save`, ...), and A2A consultations. Exits with code 2 and a hint if the `A2A_*_KEY` env vars are unset or still placeholders. |
+| [interactive_client.py](interactive_client.py) (+ `interactive_client_state.py`) | Interactive multi-agent test client against the `deploy/docker-compose.test.yml` fleet: chat with Alpha/Beta/Gamma, slash commands (`/agents`, `/skills`, `/switch`, `/save`, ...), and A2A consultations. Exits with code 2 and a hint if the `A2A_*_KEY` env vars are unset or still placeholders. |
 
 ## Demos and provider checks
 

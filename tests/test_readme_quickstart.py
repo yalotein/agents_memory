@@ -33,4 +33,4 @@ def test_ragflow_starts_from_its_generated_env_file(readme):
 
 def test_a2a_demo_generates_secrets_before_starting_the_fleet():
     doc = (ROOT / "docs/architecture/testing-and-development.md").read_text(encoding="utf-8")
-    assert doc.index("./scripts/gen_secrets.sh") < doc.index("docker-compose.test.yml up")
+    assert doc.index("./scripts/gen_secrets.sh") < doc.index("deploy/docker-compose.test.yml up")

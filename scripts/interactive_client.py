@@ -6,7 +6,7 @@ discussion" scenario where you chat with several agents and they consult each
 other over A2A.
 
 Prerequisites — start the test fleet first:
-    docker compose -f docker-compose.test.yml up -d --build
+    docker compose -f deploy/docker-compose.test.yml up -d --build
 
 And load the A2A fleet keys (fail-fast exit 2 without them):
     ./scripts/gen_secrets.sh

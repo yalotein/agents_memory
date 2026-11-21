@@ -30,7 +30,7 @@ is not set up. The section below explains the database rule.
 | [test_agent_graph.py](test_agent_graph.py) | Optional graph scope ownership, citation boundaries and provider failures without paid calls |
 | [test_orchestrator_slice_e2e.py](test_orchestrator_slice_e2e.py), [test_orchestrator_slice_e2e_keys.py](test_orchestrator_slice_e2e_keys.py) | `POST /agent` saves memory and recalls it on the next call |
 | [test_a2a_boundary.py](test_a2a_boundary.py), [test_demo_chat_auth.py](test_demo_chat_auth.py) | A2A demo keys never work on the memory API, and each demo agent requires its own key |
-| [test_real_a2a.py](test_real_a2a.py) | A live check of the A2A fleet; start `docker-compose.test.yml` first |
+| [test_real_a2a.py](test_real_a2a.py) | A live check of the A2A fleet; start `deploy/docker-compose.test.yml` first |
 | [test_cli_auth_e2e.py](test_cli_auth_e2e.py), [test_chat_session_store.py](test_chat_session_store.py) | `am` sign-in and key lifecycle against a real API, and the chat client's saved session id |
 | [test_platform_deploy.py](test_platform_deploy.py) | Bootstrap preserves existing secrets, is repeatable and rejects weak/symlinked configuration |
 | [test_provision_postgres.py](test_provision_postgres.py), [test_migrate_packaging.py](test_migrate_packaging.py), [test_require_db_hook.py](test_require_db_hook.py) | Database setup, that migrations ship with the installed package, and the rule that turns database skips into failures in the gates |

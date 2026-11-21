@@ -101,7 +101,7 @@ reads its own capabilities, and lists every other agent as a peer with the base 
 
 **Keys are never in the YAML.** Each agent's key comes from an environment variable named
 after its id: `agent_alpha` uses `A2A_ALPHA_KEY`, `agent_beta` uses `A2A_BETA_KEY`, and so
-on. `docker-compose.test.yml` passes these from `secrets.env`. The `external_callers` list
+on. `deploy/docker-compose.test.yml` passes these from `secrets.env`. The `external_callers` list
 names callers that are not fleet agents, such as the platform relay `agent_web`
 (`A2A_WEB_KEY`); they get a key check but are not peers.
 
@@ -136,7 +136,7 @@ users and was deleted (see
 If a real `extensions/a2a/server.py` is ever added, update its entry in
 `component-status.md`.
 
-## Test environment (`docker-compose.test.yml`)
+## Test environment (`deploy/docker-compose.test.yml`)
 
 Three demo-agent containers and supporting services run on the `agents_test_network`
 bridge network:
@@ -164,9 +164,9 @@ Agents find each other by Docker DNS name on internal port 8000. Each one's heal
 
 ```bash
 source scripts/secrets.sh                                  # loads the A2A keys from secrets.env
-docker compose -f docker-compose.test.yml up -d --build
+docker compose -f deploy/docker-compose.test.yml up -d --build
 python tests/test_real_a2a.py                              # drive the live agents
-docker compose -f docker-compose.test.yml down -v
+docker compose -f deploy/docker-compose.test.yml down -v
 ```
 
 The compose file reads the keys from your shell, so load `secrets.env` first (or pass

@@ -121,7 +121,7 @@ _maybe_set AM_RAGFLOW_TOKEN_KEYS "k1:$(openssl rand -base64 32)"
 _maybe_set AM_RAGFLOW_TENANT_SALT "$(openssl rand -base64 32)"
 
 # --- A2A test-fleet Postgres password -----------------------------------------
-# Consumed by docker-compose.test.yml (POSTGRES_PASSWORD + each agent's
+# Consumed by deploy/docker-compose.test.yml (POSTGRES_PASSWORD + each agent's
 # DATABASE_URL). Hex like the service passwords below.
 _maybe_set A2A_FLEET_PG_PASSWORD "$(_gen_hex 24)"
 

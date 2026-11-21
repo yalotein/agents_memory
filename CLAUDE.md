@@ -110,9 +110,9 @@ ruff check . ; pytest                          # lint + test (config in pyprojec
 bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, JS, image (--fast skips image, --no-db skips DB)
 
 # A2A multi-agent test fleet — alpha:8010 beta:8011 gamma:8012 (loopback-only binds)
-docker compose -f docker-compose.test.yml up -d --build
+docker compose -f deploy/docker-compose.test.yml up -d --build
 python tests/test_real_a2a.py
-docker compose -f docker-compose.test.yml down -v
+docker compose -f deploy/docker-compose.test.yml down -v
 
 # Single-agent RAG path (needs RAGFlow :9380 + MCP :9382 already running)
 bash scripts/start_all.sh                     # launches the agent on :8009

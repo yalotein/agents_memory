@@ -58,7 +58,7 @@ The script prints what it created. On the first run every `created` value is `tr
   owner role does not own the `public` schema. On Postgres 15+ `PUBLIC` cannot create
   there anyway. On 13 and 14, ask the schema owner to run
   `REVOKE CREATE ON SCHEMA public FROM PUBLIC`.
-- **Docker.** `docker-compose.platform.yml` runs the same module as the one-shot
+- **Docker.** `deploy/docker-compose.platform.yml` runs the same module as the one-shot
   `provision` service before `migrate`.
 
 ## First account

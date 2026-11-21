@@ -61,7 +61,7 @@ class AgentState:
         """Return the per-agent API key from the environment, if set.
 
         Mapping: ``agent_alpha`` -> ``A2A_ALPHA_KEY`` (suffix after the leading
-        ``agent_`` is upper-cased; docker-compose.test.yml uses exactly this
+        ``agent_`` is upper-cased; deploy/docker-compose.test.yml uses exactly this
         scheme). Falls back to the bare ``<AGENT_ID-upper>`` form for ids that
         do not use the ``agent_`` prefix.
         """

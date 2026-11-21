@@ -74,7 +74,7 @@ local build is never shipped.
 
 `platform_deploy.py up` uses the default npm registry. To build through an npm mirror
 instead, build the image directly and pass `--build-arg NPM_REGISTRY=<mirror>` to
-`docker build -f Dockerfile.platform .`.
+`docker build -f deploy/Dockerfile.platform .`.
 
 ### Running the gateway natively
 
@@ -90,10 +90,10 @@ Then verify with `python scripts/platform_deploy.py check --native`. It needs no
 
 ### What runs, and on which ports
 
-The [Compose file](../../docker-compose.platform.yml) first creates the database roles and
+The [Compose file](../../deploy/docker-compose.platform.yml) first creates the database roles and
 schema, then runs the packaged SQL migrations as `am_migrate`, then starts the non-root
 platform process as `am_app`. The platform image uses
-[hashed runtime pins](../../requirements.platform.lock).
+[hashed runtime pins](../../deploy/requirements.platform.lock).
 
 | Service | Default host address | Settings |
 | --- | --- | --- |
@@ -283,7 +283,7 @@ from this host only.
 
    | Variable | Meaning |
    | --- | --- |
-   | `AM_RAGFLOW_DOCKER_NETWORK` | RAGFlow's Compose network. When it is set, `platform_deploy.py` also applies `docker-compose.platform.ragflow.yml`, which attaches the `platform`, `gateway` and `retention` services to it. |
+   | `AM_RAGFLOW_DOCKER_NETWORK` | RAGFlow's Compose network. When it is set, `platform_deploy.py` also applies `deploy/docker-compose.platform.ragflow.yml`, which attaches the `platform`, `gateway` and `retention` services to it. |
    | `AM_PLATFORM_RAGFLOW_URL` | RAGFlow's REST API as seen from inside the platform containers (default `http://host.docker.internal:9380`). |
    | `AM_PLATFORM_RAGFLOW_ADMIN_URL` | RAGFlow's admin server as seen from inside the containers (default `http://host.docker.internal:9381`). The Compose file passes it to the `platform` and `ragflow-tenants` services as `RAGFLOW_ADMIN_URL`. The RAGFlow container's admin server listens on all container interfaces, while its host port stays loopback-bound. |
 
@@ -509,7 +509,7 @@ trace ID; peer credentials are never returned.
 
 ### The demo fleet
 
-For the demo fleet (`docker-compose.test.yml`), `agent_web` is listed under
+For the demo fleet (`deploy/docker-compose.test.yml`), `agent_web` is listed under
 `external_callers` in `config/test_agents.yaml`. It is a key-only caller, never a call
 target, and it is allowed to call `agent_alpha`. Its key is `A2A_WEB_KEY` in `secrets.env`
 (`./scripts/gen_secrets.sh` creates it); put the same value in the peer's `api_key`.
@@ -521,7 +521,7 @@ receive an explicit environment list with no `env_file`: `A2A_ALPHA_KEY`, `A2A_B
 platform secrets. Start it with:
 
 ```bash
-docker compose --env-file secrets.env -f docker-compose.test.yml up -d --build
+docker compose --env-file secrets.env -f deploy/docker-compose.test.yml up -d --build
 ```
 
 ## Documents and RAGFlow
@@ -552,7 +552,7 @@ again whenever the key may have been exposed.
 2. Set `RAGFLOW_API_KEY` in `secrets.env` to the new value. Edit the file directly; do not
    paste the value into a shell history, a ticket or a log.
 3. Restart the platform with
-   `docker compose -f docker-compose.platform.yml up -d platform`, or restart the native
+   `docker compose -f deploy/docker-compose.platform.yml up -d platform`, or restart the native
    process.
 4. Delete every other token on the service tenant, including the old one.
 
@@ -589,7 +589,7 @@ trap 'rm -f -- "$backup_tmp"' EXIT
 # applies only when the source deployment uses the helper's default project.
 source_project=${AM_COMPOSE_PROJECT_NAME:-agents-memory-platform}
 if ! docker compose --project-name "$source_project" \
-  --env-file secrets.env -f docker-compose.platform.yml \
+  --env-file secrets.env -f deploy/docker-compose.platform.yml \
   exec -T postgres pg_dump -U am_admin -Fc agents_memory > "$backup_tmp"; then
   echo "pg_dump failed; temporary dump will be removed" >&2
   exit 1
@@ -672,24 +672,24 @@ while IFS= read -r existing_volume; do
   fi
 done <<< "$all_volume_names"
 docker compose --project-name "$project" --env-file secrets.env \
-  -f docker-compose.platform.yml up -d --wait --wait-timeout 180 postgres
+  -f deploy/docker-compose.platform.yml up -d --wait --wait-timeout 180 postgres
 docker compose --project-name "$project" --env-file secrets.env \
-  -f docker-compose.platform.yml exec -T postgres \
+  -f deploy/docker-compose.platform.yml exec -T postgres \
   dropdb --maintenance-db=postgres --if-exists -U am_admin agents_memory
 docker compose --project-name "$project" --env-file secrets.env \
-  -f docker-compose.platform.yml exec -T postgres \
+  -f deploy/docker-compose.platform.yml exec -T postgres \
   createdb --maintenance-db=postgres -U am_admin --owner=am_admin agents_memory
 cat "$backup_file" | docker compose --project-name "$project" \
-  --env-file secrets.env -f docker-compose.platform.yml exec -T postgres \
+  --env-file secrets.env -f deploy/docker-compose.platform.yml exec -T postgres \
   pg_restore --exit-on-error -U am_admin -d agents_memory
 docker compose --project-name "$project" --env-file secrets.env \
-  -f docker-compose.platform.yml up -d --build --wait --wait-timeout 180
+  -f deploy/docker-compose.platform.yml up -d --build --wait --wait-timeout 180
 platform_port=${AM_PLATFORM_PORT:-18080}
 gateway_port=${AM_GATEWAY_PORT:-18081}
 curl -fsS "http://127.0.0.1:$platform_port/ready" >/dev/null
 curl -fsS "http://127.0.0.1:$gateway_port/healthz" >/dev/null
 docker compose --project-name "$project" --env-file secrets.env \
-  -f docker-compose.platform.yml ps
+  -f deploy/docker-compose.platform.yml ps
 ```
 
 The script ends by listing the target's containers; they should be running and healthy.

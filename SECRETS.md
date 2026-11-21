@@ -73,7 +73,7 @@ Different parts of the system read `secrets.env` in different ways:
 |---|---|---|
 | Platform deploy (`scripts/platform_deploy.py`) | Passes the file to Docker Compose with `--env-file secrets.env` | Nothing; you do not need to source it first. |
 | Python scripts (`scripts/*.py`) and host runs of the platform | `os.environ` | Run `source scripts/secrets.sh`, then the script. |
-| A2A test fleet (`docker-compose.test.yml`) | Compose `${VAR}` interpolation from an explicit allowlist (no `env_file:`) | `docker compose --env-file secrets.env -f docker-compose.test.yml up -d --build` |
+| A2A test fleet (`deploy/docker-compose.test.yml`) | Compose `${VAR}` interpolation from an explicit allowlist (no `env_file:`) | `docker compose --env-file secrets.env -f deploy/docker-compose.test.yml up -d --build` |
 | A RAGFlow you run yourself | Reads `conf/service_conf.yaml` as is, with no `${ENV}` expansion | `source scripts/secrets.sh` renders `ragflow/conf/local.service_conf.yaml`, a git-ignored override that RAGFlow merges over its committed config. RAGFlow cannot read a `.env` file. |
 
 So one `KEY=VALUE` file is the source of truth for Compose and Python, and RAGFlow gets a

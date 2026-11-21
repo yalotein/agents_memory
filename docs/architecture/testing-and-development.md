@@ -72,7 +72,7 @@ decided in the
 | `e2e` | `pytest -m e2e` |
 | `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=extensions --cov-append`) |
 | `js` | `node --input-type=module --check` on every `extensions/memory/web/*.js` |
-| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f docker-compose.test.yml build` |
+| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f deploy/docker-compose.test.yml build` |
 
 The three DB steps (`memory-gates`, `platform-db`, `e2e`) run with
 `AGENTS_MEMORY_REQUIRE_DB=1`; `coverage` counts as a DB step for `--no-db`. Every step runs
@@ -175,7 +175,7 @@ fleet keys; provider keys stay placeholders for you to fill in. It never prints 
 The second command exports every setting into your shell and writes RAGFlow's local config
 file.
 
-`docker-compose.test.yml` takes its values from your shell, so run it after
+`deploy/docker-compose.test.yml` takes its values from your shell, so run it after
 `source scripts/secrets.sh`, or pass `--env-file secrets.env`. Run other compose stacks the
 same way: `docker compose --env-file secrets.env ...`. Full model:
 [`../../SECRETS.md`](../../SECRETS.md).
@@ -219,14 +219,14 @@ Run it after the [Secrets](#secrets-single-file) step above, in a shell where
 `source scripts/secrets.sh` has run:
 
 ```bash
-docker compose -f docker-compose.test.yml up -d --build   # alpha:8010 beta:8011 gamma:8012 + postgres/redis
+docker compose -f deploy/docker-compose.test.yml up -d --build   # alpha:8010 beta:8011 gamma:8012 + postgres/redis
 python scripts/interactive_client.py                       # REPL: /agents /skills /switch /trace /save /load
 python tests/test_real_a2a.py                              # scripted 7-test suite, writes JSON+MD reports
-docker compose -f docker-compose.test.yml down -v
+docker compose -f deploy/docker-compose.test.yml down -v
 ```
 
 - The first command builds and starts the three agents on `127.0.0.1:8010`, `8011` and
-  `8012`. `docker compose -f docker-compose.test.yml ps` should show them healthy.
+  `8012`. `docker compose -f deploy/docker-compose.test.yml ps` should show them healthy.
 - In `interactive_client.py`, a plain message goes to the current agent's `/chat`.
   Mentioning another agent's name sends that agent a direct A2A `ask_opinion`. Type `/help`
   for every command.
@@ -285,7 +285,7 @@ plan-writing convention for new work is in [`../plans/README.md`](../plans/READM
 |-----|--------|
 | `QUICK_START.md` | **replaced stub** (2026-06): no working content; points to the repo-root README. Ignore its old claims (it said port 8008; the live port is **8009**) |
 | `RAGFLOW_AGENT_TEST_GUIDE.md` | starting the RAGFlow backend, MCP and the agent by hand; creating datasets |
-| `REAL_ENVIRONMENT_TESTING_PLAN.md` | the original 6-phase plan that specified `demo_agent/`, `docker-compose.test.yml` and `/a2a/skills` |
+| `REAL_ENVIRONMENT_TESTING_PLAN.md` | the original 6-phase plan that specified `demo_agent/`, `deploy/docker-compose.test.yml` and `/a2a/skills` |
 | `REAL_TESTING_GUIDE.md` | a guide grounded in the code; endpoints with and without JWT; several agents |
 | `REAL_TESTING_SUMMARY.md` | the most complete runbook: RAGFlow, MCP and a self-hosted auth stack (since removed), manual and cross-agent memory tests |
 

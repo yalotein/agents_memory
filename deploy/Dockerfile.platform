@@ -9,7 +9,7 @@ RUN NODE_OPTIONS=--max-old-space-size=5120 VITE_BUILD_SOURCEMAP=false VITE_MINIF
 
 FROM python:3.13-slim
 WORKDIR /app
-COPY pyproject.toml setup.py README.md LICENSE NOTICE requirements.platform.lock ./
+COPY pyproject.toml setup.py README.md LICENSE NOTICE deploy/requirements.platform.lock ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.platform.lock
 COPY extensions ./extensions
 COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist

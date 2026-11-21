@@ -72,7 +72,7 @@ def test_ragflow_network_override_is_opt_in(tmp_path, monkeypatch):
     monkeypatch.setattr(platform_deploy.subprocess, "run", fake_run)
     monkeypatch.setattr(platform_deploy, "compose_version", lambda: (2, 29, 7))
     assert platform_deploy.main() == 0
-    override = ["-f", str(tmp_path / "docker-compose.platform.ragflow.yml")]
+    override = ["-f", str(tmp_path / "deploy/docker-compose.platform.ragflow.yml")]
     assert any(observed["command"][i : i + 2] == override for i in range(len(observed["command"]) - 1))
 
 
@@ -110,7 +110,7 @@ def test_platform_docker_context_ships_web_sources_not_build_output():
     rules = (platform_deploy.ROOT / ".dockerignore").read_text().splitlines()
     assert {"!ragflow/LICENSE", "!ragflow/web/", "!ragflow/docs/", "ragflow/web/node_modules", "ragflow/web/dist"} <= set(rules)
     assert not [r for r in rules if r.startswith("!ragflow/web/dist")]
-    assert "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist" in (platform_deploy.ROOT / "Dockerfile.platform").read_text()
+    assert "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist" in (platform_deploy.ROOT / "deploy/Dockerfile.platform").read_text()
     assert (platform_deploy.ROOT / "ragflow" / "LICENSE").is_file()
 
 

@@ -76,7 +76,7 @@ def configured_client(tmp_path, monkeypatch):
     """Reload the demo agent in *configured* mode and return a TestClient.
 
     Per-caller keys are sourced from per-agent ``A2A_<SUFFIX>_KEY`` env vars
-    (the same scheme docker-compose.test.yml uses), so this also proves the env
+    (the same scheme deploy/docker-compose.test.yml uses), so this also proves the env
     -> key-map wiring. The temp yaml supplies the agents + ACL.
     """
     cfg_path = tmp_path / "agents.yaml"

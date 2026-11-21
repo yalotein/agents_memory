@@ -1,11 +1,11 @@
 """
 真实环境 A2A 通信测试
 
-这个测试脚本与 docker-compose.test.yml 配合使用，
+这个测试脚本与 deploy/docker-compose.test.yml 配合使用，
 测试真实的多智能体环境中的 A2A 通信。
 
 运行前请先启动测试环境:
-    docker compose -f docker-compose.test.yml up -d --build
+    docker compose -f deploy/docker-compose.test.yml up -d --build
 
 运行测试:
     python tests/test_real_a2a.py
@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 import pytest
 
-# These tests drive a LIVE multi-agent fleet (docker-compose.test.yml).
+# These tests drive a LIVE multi-agent fleet (deploy/docker-compose.test.yml).
 # Mark the whole module e2e so `pytest -m "not e2e"` excludes it from unit runs.
 pytestmark = pytest.mark.e2e
 

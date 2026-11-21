@@ -7,9 +7,9 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILES = (
-    "docker-compose.platform.yml",
-    "docker-compose.platform.ragflow.yml",
-    "docker-compose.test.yml",
+    "deploy/docker-compose.platform.yml",
+    "deploy/docker-compose.platform.ragflow.yml",
+    "deploy/docker-compose.test.yml",
 )
 MAIL_VARS = ("MAIL_BACKEND", "MAIL_FROM", "RESEND_API_KEY", "SMTP_HOST", "SMTP_PORT",
              "SMTP_USERNAME", "SMTP_PASSWORD", "AM_PUBLIC_URL")
@@ -23,7 +23,7 @@ def compose_variables(root: Path) -> set[str]:
 
 
 def _service_env(service: str) -> dict:
-    compose = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())
+    compose = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())
     return compose["services"][service].get("environment") or {}
 
 
@@ -81,7 +81,7 @@ def test_provisioner_names_are_templated_in_section_3():
 
 
 def test_fleet_has_no_env_file_and_only_a2a_keys():
-    c = yaml.safe_load((ROOT / "docker-compose.test.yml").read_text())
+    c = yaml.safe_load((ROOT / "deploy/docker-compose.test.yml").read_text())
     assert all("env_file" not in s for s in c["services"].values())
     env = c["services"]["agent-alpha"]["environment"]
     names = {e.split("=", 1)[0] for e in env} if isinstance(env, list) else set(env)
@@ -94,7 +94,7 @@ TENANT_ENV = ("AM_RAGFLOW_TOKEN_KEYS", "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_PROVIS
 
 
 def test_ragflow_tenants_service_and_tenancy_env():
-    compose = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())
+    compose = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())
     svc = compose["services"]["ragflow-tenants"]
     assert svc["profiles"] == ["ops"] and svc["restart"] == "no"
     assert svc["command"] == ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
@@ -128,8 +128,8 @@ def test_platform_and_reconcile_share_the_tenant_model_profile():
 
 def test_every_service_that_calls_ragflow_joins_its_docker_network():
     """A dockerized RAGFlow is reachable only on its network: every RAGFlow caller must join it."""
-    base = yaml.safe_load((ROOT / "docker-compose.platform.yml").read_text())["services"]
-    override = yaml.safe_load((ROOT / "docker-compose.platform.ragflow.yml").read_text())["services"]
+    base = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())["services"]
+    override = yaml.safe_load((ROOT / "deploy/docker-compose.platform.ragflow.yml").read_text())["services"]
     callers = {name for name, svc in base.items()
                if any("RAGFLOW" in key for key in (svc.get("environment") or {}))}
     assert callers - {"gateway"} <= set(override), sorted(callers - set(override))
