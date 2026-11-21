@@ -330,7 +330,7 @@ def fleet_preexisting(env: Mapping[str, str]) -> bool:
 def fleet(action: Literal["up", "down"], env: Mapping[str, str]) -> bool:
     """Bring the A2A test fleet up (refused while any ``test_*`` container exists) or down."""
     compose = ["docker", "compose", "--env-file", str(ROOT / "secrets.env"), "-f",
-               str(ROOT / "docker-compose.test.yml")]
+               str(ROOT / "deploy/docker-compose.test.yml")]
     child = child_env("fleet", {}, base=env)
     if action == "up":
         if fleet_preexisting(env):

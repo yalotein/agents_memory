@@ -57,6 +57,8 @@ dev = [
     # in scripts/gate_local.sh).
     "pytest-cov",
     "pyyaml",
+    # scripts/acceptance/ragflow_bootstrap.py sets RAGFlow's sign-up proof key in Redis.
+    "redis",
 ]
 
 [tool.setuptools.packages.find]
@@ -195,6 +197,8 @@ testpaths = [
 ]
 norecursedirs = ["ragflow", ".git"]
 pythonpath = ["tests/_support"]
+# Repo-wide test policy (DB isolation, DB-skip report, free_port), loaded for every test path.
+addopts = ["-p", "agents_memory_policy"]
 asyncio_mode = "auto"
 markers = [
     "e2e: end-to-end tests requiring a live fleet/network",

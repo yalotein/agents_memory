@@ -17,8 +17,9 @@ keep the two in sync.
   of silently expanding it.
 - **Docs are for people and agents alike:** plain, natural language; the root README is a user onboarding page. See
   [`docs/practices/writing-docs.md`](docs/practices/writing-docs.md).
-- **Docs prose is English-only** across [`docs/`](docs/index.md); summarize non-English
-  sources in English (exact quotes excepted).
+- **Docs prose is English-only** across [`docs/`](docs/index.md) (the one exception is the
+  Chinese README, `docs/README_zh.md`); summarize non-English sources in English (exact
+  quotes excepted).
 - **Links and indexes:** citations are clickable links to real targets; update the nearest
   index for every changed docs aspect.
 - **Roles:** the technical lead defines milestone outcomes and acceptance evidence; the
@@ -68,6 +69,9 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
   pidfile first with a cmdline-exact `pgrep` fallback, and only `--with-ragflow` tears down
   RAGFlow/MCP (the loose `pkill` is confined to that branch). Behavior: `scripts/stop_all.sh`;
   walkthrough: `docs/architecture/testing-and-development.md:49`.
+- **Root layout.** The repo root holds only folders and the files a tool needs there
+  (Docker files are in `deploy/`, the settings template in `config/`, docs in `docs/`);
+  `tests/test_repository_layout.py` fails on a new loose root file.
 - **`ragflow/` is vendored** — change minimally, document local mods.
 
 ## Golden rules
@@ -83,7 +87,7 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
    changes update [`docs/usage/`](docs/usage/README.md).
 3. **No secrets** in plans, docs, or commits. All secrets live in one git-ignored file,
    `secrets.env` (root) — bootstrap with `./scripts/gen_secrets.sh`, load with
-   `source scripts/secrets.sh`. See [`SECRETS.md`](SECRETS.md). Never commit or quote
+   `source scripts/secrets.sh`. See [`docs/usage/secrets.md`](docs/usage/secrets.md). Never commit or quote
    `secrets.env`, `*.pem`, or any captured token; if a transcript/doc must reference one,
    redact to a placeholder.
 4. **Records at milestones.** Meaningful changes get a dated entry in
@@ -110,9 +114,9 @@ ruff check . ; pytest                          # lint + test (config in pyprojec
 bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, JS, image (--fast skips image, --no-db skips DB)
 
 # A2A multi-agent test fleet — alpha:8010 beta:8011 gamma:8012 (loopback-only binds)
-docker compose -f docker-compose.test.yml up -d --build
+docker compose -f deploy/docker-compose.test.yml up -d --build
 python tests/test_real_a2a.py
-docker compose -f docker-compose.test.yml down -v
+docker compose -f deploy/docker-compose.test.yml down -v
 
 # Single-agent RAG path (needs RAGFlow :9380 + MCP :9382 already running)
 bash scripts/start_all.sh                     # launches the agent on :8009

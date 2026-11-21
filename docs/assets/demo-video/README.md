@@ -2,7 +2,7 @@
 
 The videos and screenshots are published as assets of the `demo-2026-11-17` GitHub Release;
 only this README and the SRT caption files are tracked in git (see
-[CONTRIBUTING](../../../CONTRIBUTING.md)).
+[CONTRIBUTING](../../CONTRIBUTING.md)).
 
 - **Video:** [Chinese walkthrough, MP4](https://github.com/yalotein/agents_memory/releases/download/demo-2026-11-17/agents-memory-workspace.zh.mp4)
 - **Captions:** [Chinese subtitles, SRT](agents-memory-workspace.zh.srt)

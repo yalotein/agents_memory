@@ -211,9 +211,9 @@ def main() -> int:
         return 1
     command = ["docker", "compose", "--project-name", project_name,
                "--env-file", str(ROOT / "secrets.env"),
-               "-f", str(ROOT / "docker-compose.platform.yml")]
+               "-f", str(ROOT / "deploy/docker-compose.platform.yml")]
     if env.get("AM_RAGFLOW_DOCKER_NETWORK"):
-        command += ["-f", str(ROOT / "docker-compose.platform.ragflow.yml")]
+        command += ["-f", str(ROOT / "deploy/docker-compose.platform.ragflow.yml")]
     actions = {"check": ["config", "--quiet"],
                "up": ["up", "-d", "--build", "--wait", "--wait-timeout", "180"],
                "status": ["ps"], "down": ["down"],

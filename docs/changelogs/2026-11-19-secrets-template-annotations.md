@@ -1,6 +1,6 @@
 # 2026-11-19 secrets.env.example annotated by goal
 
-**What:** Rewrote [`secrets.env.example`](../../secrets.env.example) so a new user can tell what to fill:
+**What:** Rewrote [`secrets.env.example`](../../config/secrets.env.example) so a new user can tell what to fill:
 - a "What do I need?" table by goal (tests, memory only, team workspaces with documents, LLM assistant, sign-in, A2A fleet);
 - tags on every variable: GENERATED, YOU PROVIDE, INIT WRITES, DEFAULT OK, OPTIONAL, SECRET, NOT SECRET;
 - for each variable: the source, the format, and the behavior when it is empty.

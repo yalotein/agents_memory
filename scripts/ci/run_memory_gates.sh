@@ -19,7 +19,8 @@
 #                                           as AGENTS_MEMORY_TEST_OWNER_DSN for the provision tests
 #   AGENTS_MEMORY_MIGRATE_DSN             - am_migrate DSN (DDL)  -> used by migrate.py
 #   AGENTS_MEMORY_DSN                     - am_app DSN (runtime) -> used by the tests
-#   AGENTS_MEMORY_TEST_QA_DSN             - loopback QA am_app DSN; root conftest.py
+#   AGENTS_MEMORY_TEST_QA_DSN             - loopback QA am_app DSN; the policy plugin
+#                                           (tests/_support/agents_memory_policy.py)
 #                                           runs DB-backed tests only when it is set
 #   AGENTS_MEMORY_REQUIRE_DB=1            - exported here: any DB-gated skip fails the run
 #   AM_MIGRATE_PW AM_APP_PW               - throwaway role passwords

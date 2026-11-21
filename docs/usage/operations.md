@@ -16,7 +16,7 @@ set -a; . secrets.env; set +a
 This exports every value in `secrets.env` to the commands you run next. `source
 scripts/secrets.sh` does the same and also fills in a few defaults, such as
 `RAGFLOW_BASE_URL`; either works for the commands on these pages. See
-[`SECRETS.md`](../../SECRETS.md) for what each value is.
+[secrets guide](secrets.md) for what each value is.
 
 ## Jobs to schedule
 
@@ -152,5 +152,5 @@ For the `A2A_*_KEY` values, edit `secrets.env` and the consumers in
 `config/test_agents.yaml` together. Then recreate the fleet:
 
 ```bash
-docker compose -f docker-compose.test.yml up -d --force-recreate
+docker compose -f deploy/docker-compose.test.yml up -d --force-recreate
 ```

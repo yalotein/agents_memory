@@ -1,6 +1,6 @@
 # sql
 
-The database setup for the demo agent fleet. `docker-compose.test.yml` mounts this folder
+The database setup for the demo agent fleet. `deploy/docker-compose.test.yml` mounts this folder
 into the test Postgres container, which runs the script on first start.
 
 | File | What it does |

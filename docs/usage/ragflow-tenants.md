@@ -103,15 +103,16 @@ starts it. Schedule it from cron:
 
 ```cron
 # /etc/cron.d/agents-memory-ragflow-tenants: provision and check workspace tenants every 5 minutes
-*/5 * * * * root cd /opt/agents_memory && docker compose --project-name agents-memory-platform -f docker-compose.platform.yml --env-file secrets.env --profile ops run --rm ragflow-tenants >> /var/log/agents-memory-ragflow-tenants.log 2>&1
+*/5 * * * * root cd /opt/agents_memory && docker compose --project-name agents-memory-platform -f deploy/docker-compose.platform.yml --env-file secrets.env --profile ops run --rm ragflow-tenants >> /var/log/agents-memory-ragflow-tenants.log 2>&1
 ```
 
 `--project-name` must match the deployment's project (`agents-memory-platform`, or your
-`AM_COMPOSE_PROJECT_NAME`). Without it, Compose names the project after the directory and
-starts a separate, empty database instead of using yours.
+`AM_COMPOSE_PROJECT_NAME`). The Compose file defaults to `agents-memory-platform`; if your
+deployment uses another name and you leave this out, Compose starts a separate, empty database
+instead of using yours.
 
 With a Docker RAGFlow on its own network (`AM_RAGFLOW_DOCKER_NETWORK` set), the override file
-`docker-compose.platform.ragflow.yml` puts this job on that network too, so it reaches
+`deploy/docker-compose.platform.ragflow.yml` puts this job on that network too, so it reaches
 `AM_PLATFORM_RAGFLOW_ADMIN_URL` (for example `http://ragflow-cpu:9381`).
 
 ### Reclaim the search index after `retire`

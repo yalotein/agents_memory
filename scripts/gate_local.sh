@@ -147,11 +147,11 @@ image_check() {
         export A2A_ALPHA_KEY=gate-dummy-alpha A2A_BETA_KEY=gate-dummy-beta A2A_GAMMA_KEY=gate-dummy-gamma \
             A2A_FLEET_PG_PASSWORD=gate-dummy-fleet AM_POSTGRES_PASSWORD=gate-dummy-pg \
             AM_APP_PASSWORD=gate-dummy-app AM_MIGRATE_PASSWORD=gate-dummy-migrate AM_MAINT_PASSWORD=gate-dummy-maint
-        docker compose -f docker-compose.platform.yml config --quiet &&
-        docker compose -f docker-compose.test.yml config --quiet &&
-        docker build -f Dockerfile.platform -t agents-memory-platform:gate . &&
+        docker compose -f deploy/docker-compose.platform.yml config --quiet &&
+        docker compose -f deploy/docker-compose.test.yml config --quiet &&
+        docker build -f deploy/Dockerfile.platform -t agents-memory-platform:gate . &&
         docker run --rm --entrypoint ls agents-memory-platform:gate /app/ragflow/web/dist/index.html &&
-        docker compose -f docker-compose.test.yml build
+        docker compose -f deploy/docker-compose.test.yml build
     )
     rc=$?
     rm -rf "$d"

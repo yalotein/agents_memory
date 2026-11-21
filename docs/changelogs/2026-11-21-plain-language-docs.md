@@ -9,7 +9,7 @@ README and doc to read well for people as well as agents.
   rule, and `CLAUDE.md` and `AGENTS.md` point to it. Docs use plain sentences, explain each
   term once, keep commands and names exact, and leave out internal ids. The root README is
   an onboarding page. Dated records keep their original wording.
-- **README.** [`README.md`](../../README.md) and [`README_zh.md`](../../README_zh.md) (commit
+- **README.** [`README.md`](../../README.md) and [`README_zh.md`](../README_zh.md) (commit
   `323c469`) are now: what agents-memory is, what you can do with it, a simple diagram, one
   five-step Get started path for a team on Docker, and a "Where to go next" table. They went
   from 364 lines to about 170. The memory-only setup with Postgres and no RAGFlow moved to

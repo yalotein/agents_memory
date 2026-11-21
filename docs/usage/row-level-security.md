@@ -85,8 +85,8 @@ Do this in one maintenance window.
 ## Roll out with compose
 
 1. Run the [preflight](#preflight-legacy-keys).
-2. `docker compose -f docker-compose.platform.yml stop platform gateway`
-3. `docker compose -f docker-compose.platform.yml up -d --build`. The `migrate` service
+2. `docker compose -f deploy/docker-compose.platform.yml stop platform gateway`
+3. `docker compose -f deploy/docker-compose.platform.yml up -d --build`. The `migrate` service
    applies 0018 and 0019 before the platform starts. Nothing is re-provisioned: the existing
    volume, roles and keys are reused.
 

@@ -4,7 +4,7 @@
 #
 #     ./scripts/gen_secrets.sh
 #
-# - Creates <repo-root>/secrets.env from secrets.env.example if it doesn't exist.
+# - Creates <repo-root>/secrets.env from config/secrets.env.example if it doesn't exist.
 # - Backs up any existing secrets.env to secrets.env.bak first.
 # - Fills every AUTO-GENERATABLE secret IN PLACE with a fresh strong random,
 #   ONLY where the current value is still a CHANGEME/placeholder (so re-running
@@ -24,7 +24,7 @@ if [ -z "${ROOT}" ]; then
     ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 fi
 
-EXAMPLE="${ROOT}/secrets.env.example"
+EXAMPLE="${ROOT}/config/secrets.env.example"
 # SECRETS_ENV overrides the file path (tests point it at a scratch copy).
 TARGET="${SECRETS_ENV:-${ROOT}/secrets.env}"
 
@@ -43,7 +43,7 @@ else
         exit 1
     fi
     cp -f "${EXAMPLE}" "${TARGET}"
-    echo "Created secrets.env from secrets.env.example"
+    echo "Created secrets.env from config/secrets.env.example"
 fi
 
 # --- helpers -----------------------------------------------------------------
@@ -121,7 +121,7 @@ _maybe_set AM_RAGFLOW_TOKEN_KEYS "k1:$(openssl rand -base64 32)"
 _maybe_set AM_RAGFLOW_TENANT_SALT "$(openssl rand -base64 32)"
 
 # --- A2A test-fleet Postgres password -----------------------------------------
-# Consumed by docker-compose.test.yml (POSTGRES_PASSWORD + each agent's
+# Consumed by deploy/docker-compose.test.yml (POSTGRES_PASSWORD + each agent's
 # DATABASE_URL). Hex like the service passwords below.
 _maybe_set A2A_FLEET_PG_PASSWORD "$(_gen_hex 24)"
 

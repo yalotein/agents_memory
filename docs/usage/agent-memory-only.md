@@ -24,7 +24,7 @@ pip install -e .[dev]
 ./scripts/gen_secrets.sh    # creates secrets.env, which git ignores
 ```
 
-All settings live in `secrets.env`. [SECRETS.md](../../SECRETS.md) explains each one.
+All settings live in `secrets.env`. The [secrets guide](secrets.md) explains each one.
 
 ## 2. Prepare the database
 

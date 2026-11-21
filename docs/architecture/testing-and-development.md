@@ -3,7 +3,7 @@
 This page explains how to set up a development checkout, run the tests and the release
 gate, and bring up the platform's test paths: the agent with its memory, and the
 three-agent A2A demo. Read it before you change code or cut a release.
-[CONTRIBUTING](../../CONTRIBUTING.md) has the short checklist; this page has the detail.
+[CONTRIBUTING](../CONTRIBUTING.md) has the short checklist; this page has the detail.
 
 Some older plan docs (2024-12-20) use another developer's machine paths and port 8008.
 Ignore those: derive paths from the repo root, and use port **8009** for the agent.
@@ -24,7 +24,7 @@ passed!`. `pytest` runs the test roots below; without a test database, the DB-ba
 are reported as skipped.
 
 The full list of checks to run before you push is in
-[CONTRIBUTING "Before you push"](../../CONTRIBUTING.md#before-you-push).
+[CONTRIBUTING "Before you push"](../CONTRIBUTING.md#before-you-push).
 
 ## Test roots
 
@@ -56,7 +56,8 @@ release changelog is the current record.
 
 ## Local gate
 
-There is no hosted CI; this was decided in the
+There is no hosted CI and there are no GitHub workflows. Hosted CI was retired in 0.1.2, as
+decided in the
 [release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md#owner-answers-2026-11-19).
 `bash scripts/gate_local.sh` is the gate. It runs these steps in order:
 
@@ -71,7 +72,7 @@ There is no hosted CI; this was decided in the
 | `e2e` | `pytest -m e2e` |
 | `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=extensions --cov-append`) |
 | `js` | `node --input-type=module --check` on every `extensions/memory/web/*.js` |
-| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f docker-compose.test.yml build` |
+| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f deploy/docker-compose.test.yml build` |
 
 The three DB steps (`memory-gates`, `platform-db`, `e2e`) run with
 `AGENTS_MEMORY_REQUIRE_DB=1`; `coverage` counts as a DB step for `--no-db`. Every step runs
@@ -128,9 +129,9 @@ logs: <log directory>
 ```
 
 Release evidence needs `mode: full`, `dirty=no`, `result: PASS`, and `commit` equal to the
-tagged sha ([CONTRIBUTING "Releases"](../../CONTRIBUTING.md#releases)). The manual
+tagged sha ([CONTRIBUTING "Releases"](../CONTRIBUTING.md#releases)). The manual
 equivalent of the steps is in
-[CONTRIBUTING "What the gate runs"](../../CONTRIBUTING.md#what-the-gate-runs).
+[CONTRIBUTING "What the gate runs"](../CONTRIBUTING.md#what-the-gate-runs).
 
 ## Release oracle: the live acceptance suite
 
@@ -174,10 +175,10 @@ fleet keys; provider keys stay placeholders for you to fill in. It never prints 
 The second command exports every setting into your shell and writes RAGFlow's local config
 file.
 
-`docker-compose.test.yml` takes its values from your shell, so run it after
+`deploy/docker-compose.test.yml` takes its values from your shell, so run it after
 `source scripts/secrets.sh`, or pass `--env-file secrets.env`. Run other compose stacks the
 same way: `docker compose --env-file secrets.env ...`. Full model:
-[`../../SECRETS.md`](../../SECRETS.md).
+[secrets guide](../usage/secrets.md).
 
 There are **two separate test paths** below. They do not depend on each other; pick the one
 your task needs.
@@ -218,19 +219,20 @@ Run it after the [Secrets](#secrets-single-file) step above, in a shell where
 `source scripts/secrets.sh` has run:
 
 ```bash
-docker compose -f docker-compose.test.yml up -d --build   # alpha:8010 beta:8011 gamma:8012 + postgres/redis
+docker compose -f deploy/docker-compose.test.yml up -d --build   # alpha:8010 beta:8011 gamma:8012 + postgres/redis
 python scripts/interactive_client.py                       # REPL: /agents /skills /switch /trace /save /load
 python tests/test_real_a2a.py                              # scripted 7-test suite, writes JSON+MD reports
-docker compose -f docker-compose.test.yml down -v
+docker compose -f deploy/docker-compose.test.yml down -v
 ```
 
 - The first command builds and starts the three agents on `127.0.0.1:8010`, `8011` and
-  `8012`. `docker compose -f docker-compose.test.yml ps` should show them healthy.
+  `8012`. `docker compose -f deploy/docker-compose.test.yml ps` should show them healthy.
 - In `interactive_client.py`, a plain message goes to the current agent's `/chat`.
   Mentioning another agent's name sends that agent a direct A2A `ask_opinion`. Type `/help`
   for every command.
 - `tests/test_real_a2a.py` runs 7 tests against the live agents and writes
-  `test_report.json` and `test_report.md` to the repo root.
+  `test_report.json` and `test_report.md` to the system temp folder (it prints the paths;
+  set `REPORT_DIR` to change it).
 - The last command stops the fleet and deletes its volumes.
 
 ## Web UI: the RAGFlow front end as a dev server (:9222)
@@ -284,7 +286,7 @@ plan-writing convention for new work is in [`../plans/README.md`](../plans/READM
 |-----|--------|
 | `QUICK_START.md` | **replaced stub** (2026-06): no working content; points to the repo-root README. Ignore its old claims (it said port 8008; the live port is **8009**) |
 | `RAGFLOW_AGENT_TEST_GUIDE.md` | starting the RAGFlow backend, MCP and the agent by hand; creating datasets |
-| `REAL_ENVIRONMENT_TESTING_PLAN.md` | the original 6-phase plan that specified `demo_agent/`, `docker-compose.test.yml` and `/a2a/skills` |
+| `REAL_ENVIRONMENT_TESTING_PLAN.md` | the original 6-phase plan that specified `demo_agent/`, `deploy/docker-compose.test.yml` and `/a2a/skills` |
 | `REAL_TESTING_GUIDE.md` | a guide grounded in the code; endpoints with and without JWT; several agents |
 | `REAL_TESTING_SUMMARY.md` | the most complete runbook: RAGFlow, MCP and a self-hosted auth stack (since removed), manual and cross-agent memory tests |
 
@@ -294,7 +296,8 @@ plan-writing convention for new work is in [`../plans/README.md`](../plans/READM
   paths and port 8008. The agent runs on **8009**. Derive paths from the repo root, not from
   doc examples.
 - **DB tests skip.** `pytest` needs `AGENTS_MEMORY_TEST_QA_DSN` for the DB-backed suites;
-  without it those tests skip by design (root `conftest.py`). The gate's DB steps run them
+  without it those tests skip by design (the test policy plugin
+  `tests/_support/agents_memory_policy.py`). The gate's DB steps run them
   for real (see [Test roots](#test-roots)).
 - **Compose stops with "A2A_ALPHA_KEY is required".** The shell has not loaded
   `secrets.env`. Run `./scripts/gen_secrets.sh` once, then `source scripts/secrets.sh`, or

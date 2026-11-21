@@ -18,6 +18,8 @@ keys in git history were checked and waived: none of them works any more
 (`0e8de3a`) that the [2026-11-19 review](review/2026-11-19-release-candidate-review/README.md)
 found not pilot-ready: 204 of 204 findings mapped, 0 deferred.
 
+The repo root tidy-up is on branch `chore/root-layout` (not pushed yet): [record](changelogs/2026-11-21-root-layout.md).
+
 ## Where things stand
 
 **0.3.1** (`pyproject.toml` 0.3.1): the post-release closure of 0.3.0 (R1-R8 and one review fix;
@@ -68,7 +70,7 @@ one release (owner decision 23), with no 0.2.3 or 0.3.0-rc tags. Record:
     in [`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md).
   - Publish the `demo-2026-11-17` release with the six media files before the squash merge.
 - **Local setup:** `secrets.env` uses the annotated
-  [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
+  [`config/secrets.env.example`](../config/secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
 
 ## Next
@@ -162,7 +164,7 @@ provider key rotation
 ([`docs/issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)),
 OTel span export, Pigsty `public`-table drop. (The XFF trusted-proxy carve-out was lifted by
 the Wave 1 lane D fix — production proxy trust is now purely an ops config decision via
-`AGENT_TRUSTED_PROXIES`, documented in `secrets.env.example` and
+`AGENT_TRUSTED_PROXIES`, documented in `config/secrets.env.example` and
 [`docs/usage/ragflow-live-tests.md`](usage/ragflow-live-tests.md).)
 
 Previous arcs for history: the 17 review-low issues filed 2026-09-29 are all RESOLVED

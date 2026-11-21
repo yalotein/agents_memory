@@ -1,5 +1,10 @@
 # Upgrading to 0.3.0 and 0.3.1
 
+> **File locations changed on 2026-11-21.** The Dockerfile and the Docker Compose files moved
+> from the repository root into [`deploy/`](../../deploy/README.md), and `secrets.env.example`
+> moved into `config/`. If your checkout is newer than that, add `deploy/` to the compose file
+> paths in the commands below (for example `deploy/docker-compose.platform.yml`).
+
 This page is for operators who move a running deployment from 0.2.x to 0.3.0. It lists
 the steps in order, then explains each change and what it means for your users.
 

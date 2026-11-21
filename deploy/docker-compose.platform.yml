@@ -1,5 +1,8 @@
 # Reproducible platform/DB foundation. RAGFlow is an external capability layer;
 # this file alone does NOT claim the full README release scope is accepted.
+# Fixed project name: Compose would otherwise name it after this folder (deploy).
+# platform_deploy.py passes --project-name, which overrides this (AM_COMPOSE_PROJECT_NAME).
+name: agents-memory-platform
 services:
   postgres:
     image: postgres:16
@@ -17,8 +20,8 @@ services:
   # One-shot: database, roles and schema (extensions/memory/provision.py), idempotent.
   provision:
     build:
-      context: .
-      dockerfile: Dockerfile.platform
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
     command: ["python", "-m", "extensions.memory.provision"]
     environment:
       AM_PG_OWNER_DSN: postgresql://am_admin:${AM_POSTGRES_PASSWORD}@postgres:5432/postgres
@@ -31,8 +34,8 @@ services:
     restart: "no"
   migrate:
     build:
-      context: .
-      dockerfile: Dockerfile.platform
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
     command: ["python", "-m", "extensions.memory.migrate"]
     environment:
       AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
@@ -41,8 +44,8 @@ services:
         condition: service_completed_successfully
   platform:
     build:
-      context: .
-      dockerfile: Dockerfile.platform
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
     environment:
       AGENT_HOST: 0.0.0.0
       AGENT_PORT: 8009
@@ -65,7 +68,7 @@ services:
       # it contains server-side peer credentials and is never returned to UI.
       A2A_WEB_PEERS_JSON: ${AM_A2A_WEB_PEERS_JSON:-}
       A2A_WEB_CALLER_ID: ${AM_A2A_WEB_CALLER_ID:-agent_web}
-      # Mail for invites, password reset and magic links (secrets.env.example section 6).
+      # Mail for invites, password reset and magic links (config/secrets.env.example section 6).
       MAIL_BACKEND: ${MAIL_BACKEND:-none}
       MAIL_FROM: ${MAIL_FROM:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
@@ -100,8 +103,8 @@ services:
     restart: unless-stopped
   gateway:
     build:
-      context: .
-      dockerfile: Dockerfile.platform
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
     command: ["python", "-m", "uvicorn", "--factory", "extensions.platform.gateway.app:create_app", "--host", "0.0.0.0", "--port", "8010"]
     environment:
       AM_PLATFORM_URL: http://platform:8009
@@ -131,8 +134,8 @@ services:
   # `python scripts/platform_deploy.py retention`; never started by `up`.
   retention:
     build:
-      context: .
-      dockerfile: Dockerfile.platform
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
     profiles: ["ops"]
     command: ["python", "-m", "extensions.memory.retention_job", "--by", "ops-retention"]
     environment:
@@ -150,8 +153,8 @@ services:
   # probe tokens and model profiles. Run from cron (docs/usage/operations.md); never started by `up`.
   ragflow-tenants:
     build:
-      context: .
-      dockerfile: Dockerfile.platform
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
     profiles: ["ops"]
     command: ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
     environment:

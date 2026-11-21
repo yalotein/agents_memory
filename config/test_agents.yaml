@@ -1,5 +1,5 @@
 # agents_memory 真实测试环境 Agent 配置
-# 用于 docker-compose.test.yml
+# 用于 deploy/docker-compose.test.yml
 #
 # Keys are never in this file: each agent's key comes from its env var
 # (agent_alpha -> A2A_ALPHA_KEY, agent_web -> A2A_WEB_KEY) set in secrets.env.

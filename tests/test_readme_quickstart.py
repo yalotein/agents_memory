@@ -10,7 +10,7 @@ from scripts.platform_deploy import build_parser
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture(params=["README.md", "README_zh.md"])
+@pytest.fixture(params=["README.md", "docs/README_zh.md"])
 def readme(request):
     return (ROOT / request.param).read_text(encoding="utf-8")
 
@@ -33,4 +33,4 @@ def test_ragflow_starts_from_its_generated_env_file(readme):
 
 def test_a2a_demo_generates_secrets_before_starting_the_fleet():
     doc = (ROOT / "docs/architecture/testing-and-development.md").read_text(encoding="utf-8")
-    assert doc.index("./scripts/gen_secrets.sh") < doc.index("docker-compose.test.yml up")
+    assert doc.index("./scripts/gen_secrets.sh") < doc.index("deploy/docker-compose.test.yml up")

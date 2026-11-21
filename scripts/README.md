@@ -4,8 +4,8 @@ Command-line helpers for running, checking and testing agents-memory. Run them f
 repository root. They are grouped below by who uses them: operators, users, demos and
 provider checks, test and release gates, and secrets.
 
-All settings and passwords live in one git-ignored file, `secrets.env`. See
-[SECRETS.md](../SECRETS.md).
+All settings and passwords live in one git-ignored file, `secrets.env`. See the
+[secrets guide](../docs/usage/secrets.md).
 
 ## Deploy and operate
 
@@ -24,7 +24,7 @@ All settings and passwords live in one git-ignored file, `secrets.env`. See
 | File | What it does |
 | --- | --- |
 | [chat_with_agent.py](chat_with_agent.py) | Interactive terminal chat client for the agent's `/agent` endpoint. Persists the last session id at `~/.config/agents_memory/session.json` (mode 0600) so consecutive runs share one memory thread; `--session-id` resumes a given id, `--new-session` rotates it. Import-safe (everything runs in `main()`). |
-| [interactive_client.py](interactive_client.py) (+ `interactive_client_state.py`) | Interactive multi-agent test client against the `docker-compose.test.yml` fleet: chat with Alpha/Beta/Gamma, slash commands (`/agents`, `/skills`, `/switch`, `/save`, ...), and A2A consultations. Exits with code 2 and a hint if the `A2A_*_KEY` env vars are unset or still placeholders. |
+| [interactive_client.py](interactive_client.py) (+ `interactive_client_state.py`) | Interactive multi-agent test client against the `deploy/docker-compose.test.yml` fleet: chat with Alpha/Beta/Gamma, slash commands (`/agents`, `/skills`, `/switch`, `/save`, ...), and A2A consultations. Exits with code 2 and a hint if the `A2A_*_KEY` env vars are unset or still placeholders. |
 
 ## Demos and provider checks
 
@@ -51,6 +51,6 @@ The `test_*` files here are manual checks against live services, not pytest test
 
 | Path | What it does |
 | --- | --- |
-| [gen_secrets.sh](gen_secrets.sh) | Mints strong random values into the git-ignored root `secrets.env` (created from `secrets.env.example` if absent), filling only values that are still placeholders so re-runs never clobber real secrets. |
+| [gen_secrets.sh](gen_secrets.sh) | Mints strong random values into the git-ignored root `secrets.env` (created from `config/secrets.env.example` if absent), filling only values that are still placeholders so re-runs never clobber real secrets. |
 | [secrets.sh](secrets.sh) | Sourceable loader (`source scripts/secrets.sh`): exports every `KEY=VALUE` from `secrets.env` and renders the RAGFlow local config via `render_ragflow_conf.py`. |
 | [security/](security/) | The secret scanner, the startup secret check, and their test fixtures |

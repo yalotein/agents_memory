@@ -17,12 +17,13 @@
 # MACHINE test rig — do not reuse this file on a shared host or as a
 # deployment template.
 #
-# Usage (use `docker compose` (v2 plugin); fall back to `docker-compose` (v1) if absent):
-#   COMPOSE="docker compose"; $COMPOSE version >/dev/null 2>&1 || COMPOSE="docker-compose"
-#   $COMPOSE --env-file secrets.env -f docker-compose.test.yml up -d --build
-#   $COMPOSE -f docker-compose.test.yml logs -f
-#   $COMPOSE -f docker-compose.test.yml down -v
+# Usage, from the repo root (needs Docker Compose v2):
+#   docker compose --env-file secrets.env -f deploy/docker-compose.test.yml up -d --build
+#   docker compose -f deploy/docker-compose.test.yml logs -f
+#   docker compose -f deploy/docker-compose.test.yml down -v
 
+# Fixed project name: Compose would otherwise name it after this folder (deploy).
+name: agents-memory-test
 services:
   # ============================================
   # 测试 Agent 容器
@@ -30,7 +31,7 @@ services:
 
   agent-alpha:
     build:
-      context: .
+      context: ..
       dockerfile: extensions/testing/demo_agent/Dockerfile
     container_name: test_agent_alpha
     hostname: agent-alpha
@@ -39,7 +40,7 @@ services:
     # Explicit allowlist, no env_file: an agent receives the fleet A2A keys and
     # the fleet DB password only (never RAGFlow, LLM or platform secrets).
     # Values come from secrets.env: run compose with `--env-file secrets.env`
-    # or after `source scripts/secrets.sh`. See SECRETS.md.
+    # or after `source scripts/secrets.sh`. See docs/usage/secrets.md.
     environment:
       - AGENT_ID=agent_alpha
       - AGENT_NAME=Alpha
@@ -56,7 +57,7 @@ services:
       # Agent code is baked into the image at /app (see the Dockerfile COPY).
       # Do NOT bind-mount the source here: the image expects /app/main.py
       # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
-      - ./config:/app/config:ro
+      - ../config:/app/config:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -73,7 +74,7 @@ services:
 
   agent-beta:
     build:
-      context: .
+      context: ..
       dockerfile: extensions/testing/demo_agent/Dockerfile
     container_name: test_agent_beta
     hostname: agent-beta
@@ -82,7 +83,7 @@ services:
     # Explicit allowlist, no env_file: an agent receives the fleet A2A keys and
     # the fleet DB password only (never RAGFlow, LLM or platform secrets).
     # Values come from secrets.env: run compose with `--env-file secrets.env`
-    # or after `source scripts/secrets.sh`. See SECRETS.md.
+    # or after `source scripts/secrets.sh`. See docs/usage/secrets.md.
     environment:
       - AGENT_ID=agent_beta
       - AGENT_NAME=Beta
@@ -99,7 +100,7 @@ services:
       # Agent code is baked into the image at /app (see the Dockerfile COPY).
       # Do NOT bind-mount the source here: the image expects /app/main.py
       # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
-      - ./config:/app/config:ro
+      - ../config:/app/config:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -116,7 +117,7 @@ services:
 
   agent-gamma:
     build:
-      context: .
+      context: ..
       dockerfile: extensions/testing/demo_agent/Dockerfile
     container_name: test_agent_gamma
     hostname: agent-gamma
@@ -125,7 +126,7 @@ services:
     # Explicit allowlist, no env_file: an agent receives the fleet A2A keys and
     # the fleet DB password only (never RAGFlow, LLM or platform secrets).
     # Values come from secrets.env: run compose with `--env-file secrets.env`
-    # or after `source scripts/secrets.sh`. See SECRETS.md.
+    # or after `source scripts/secrets.sh`. See docs/usage/secrets.md.
     environment:
       - AGENT_ID=agent_gamma
       - AGENT_NAME=Gamma
@@ -142,7 +143,7 @@ services:
       # Agent code is baked into the image at /app (see the Dockerfile COPY).
       # Do NOT bind-mount the source here: the image expects /app/main.py
       # (CMD `uvicorn main:app`), so a /app/demo_agent mount would not be used.
-      - ./config:/app/config:ro
+      - ../config:/app/config:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -174,7 +175,7 @@ services:
     # compose network (agents via DATABASE_URL); nothing on the host needs it.
     volumes:
       - test_postgres_data:/var/lib/postgresql/data
-      - ./extensions/testing/demo_agent/sql:/docker-entrypoint-initdb.d:ro
+      - ../extensions/testing/demo_agent/sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "postgres"]
       interval: 10s

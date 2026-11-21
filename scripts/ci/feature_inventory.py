@@ -199,7 +199,7 @@ def advertised_web_inventory() -> list[dict]:
         "remote-install": "Linux backend/data; client needs no backend/database; authenticated private access; measured resource budget",
     }
     return [
-        entry("advertised", name, "README.md; README_zh.md", description)
+        entry("advertised", name, "README.md; docs/README_zh.md", description)
         for name, description in features.items()
     ]
 
