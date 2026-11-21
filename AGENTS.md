@@ -69,6 +69,9 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
   pidfile first with a cmdline-exact `pgrep` fallback, and only `--with-ragflow` tears down
   RAGFlow/MCP (the loose `pkill` is confined to that branch). Behavior: `scripts/stop_all.sh`;
   walkthrough: [`docs/architecture/testing-and-development.md`](docs/architecture/testing-and-development.md).
+- **Root layout.** The repo root holds only folders and the files a tool needs there
+  (Docker files are in `deploy/`, the settings template in `config/`, docs in `docs/`);
+  `tests/test_repository_layout.py` fails on a new loose root file.
 - **`ragflow/` is vendored** — change minimally, document local mods.
 
 ## Golden rules

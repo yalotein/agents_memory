@@ -58,6 +58,33 @@ def test_placeholders_and_root_helpers_are_gone():
     assert (ROOT / "tests/_support/ragflow_qa_support.py").is_file()
 
 
+# The repo root holds only these folders and the files a tool needs at the root.
+ROOT_DIRS = {"config", "deploy", "docs", "extensions", "ragflow", "scripts", "tests"}
+ROOT_FILES = {
+    ".dockerignore",  # Docker reads it from the build context, which is the repo root
+    ".gitattributes",
+    ".gitignore",
+    "AGENTS.md",  # coding-agent tools read these two from the root
+    "CLAUDE.md",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "pyproject.toml",
+    "setup.py",  # setuptools build shim; must sit next to pyproject.toml
+    "uv.lock",
+}
+
+
+def test_repo_root_holds_only_allowed_entries():
+    tracked = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+    dirs = {rel.split("/", 1)[0] for rel in tracked if "/" in rel}
+    files = {rel for rel in tracked if "/" not in rel}
+    assert dirs == ROOT_DIRS, "new root folder: add it to the layout doc and ROOT_DIRS, or move it"
+    assert files == ROOT_FILES, "loose root file: move it into a folder (see docs/architecture/repository-layout.md)"
+
+
 def test_product_files_exclude_ragflow_and_classify_tests():
     files = product_files()
     assert files and not any(p.relative_to(ROOT).parts[0] == "ragflow" for p in files)

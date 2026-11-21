@@ -50,4 +50,6 @@ file is dated and keeps the wording it had on that date.
 - [`usage/secrets.md`](usage/secrets.md): every setting in `secrets.env`.
 - At the repository root: [`README.md`](../README.md) and the coding-agent rules in
   [`CLAUDE.md`](../CLAUDE.md) and [`AGENTS.md`](../AGENTS.md). Those two files stay short
-  and point back here.
+  and point back here. Every other root folder has its own `README.md`, for example
+  [`deploy/`](../deploy/README.md) (Docker files) and [`config/`](../config/README.md);
+  [Repository layout](architecture/repository-layout.md) maps them all.

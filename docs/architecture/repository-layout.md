@@ -32,25 +32,39 @@ agents_memory/
 │   │                         and the workspace gateway (gateway/)
 │   └── testing/              demo_agent/ (reference A2A agent), a2a_skills_contract.py, A2A test fleet
 │
+├── config/                   Checked-in settings: secrets.env.example (the template for secrets.env)
+│                                and test_agents.yaml (A2A test fleet agents and access list)
+├── deploy/                   Docker files: docker-compose.platform.yml (the platform stack),
+│                                docker-compose.platform.ragflow.yml (joins a RAGFlow network),
+│                                Dockerfile.platform and its requirements.platform.lock,
+│                                docker-compose.test.yml (the 3-agent A2A test fleet, loopback only)
+├── docs/                     All docs: architecture/ (this folder), usage/, plans/, changelogs/,
+│                                issues/, learning/, practices/, review/, CONTRIBUTING.md,
+│                                README_zh.md (Chinese README). Map: docs/index.md
 ├── scripts/                  Operations: platform_deploy.py, start_all/stop_all, gen_secrets.sh and
 │                                secrets.sh, gate_local.sh, seed_demo_data.py, chat_with_agent.py,
 │                                interactive_client.py, acceptance/, ci/, security/
 ├── tests/                    Unit and contract suites (including tests/extensions, tests/security)
-│   └── _support/             Import-path helpers on the pytest `pythonpath` (ragflow_qa_support.py)
-├── config/test_agents.yaml   A2A agent registry and access list for the test fleet
-├── deploy/docker-compose.platform.yml  The platform stack: Postgres, migrations, API, gateway
-├── deploy/Dockerfile.platform       Image for the API and gateway (builds RAGFlow's web UI too)
-├── deploy/docker-compose.test.yml   The 3-agent A2A test fleet (ports published on loopback only)
-├── setup.py                  Keeps test_* modules out of the built wheel
-├── docs/                     architecture/ (this folder), usage/, plans/, changelogs/, issues/,
-│                                learning/, practices/, review/. Map: docs/index.md
-├── pyproject.toml            Packaging, ruff and pytest settings (Python >=3.13; `pip install -e .[dev]`)
-├── .gitignore  LICENSE (MPL-2.0)  NOTICE
+│   └── _support/             On the pytest `pythonpath`: ragflow_qa_support.py and
+│                                agents_memory_policy.py (the repo-wide test policy plugin)
+│
+├── README.md                 The front page (GitHub shows it)
+├── AGENTS.md  CLAUDE.md      Short rules for coding agents; their tools read them from the root
+├── pyproject.toml  setup.py  uv.lock   Packaging, ruff and pytest settings; setup.py keeps
+│                                test_* modules out of the built wheel
+├── .dockerignore             Docker builds use the repo root as their context
+├── .gitignore  .gitattributes  LICENSE (MPL-2.0)  NOTICE
+└── secrets.env               Your settings and passwords. Not in git; ./scripts/gen_secrets.sh
+                                creates it from config/secrets.env.example
 ```
+
+The root holds only folders and the files a tool needs at the root.
+`tests/test_repository_layout.py` fails if a new file lands there; put it in the folder it
+belongs to instead.
 
 **Rule of thumb:** `ragflow/` is *vendored*, meaning it is a copy of upstream RAGFlow. Treat it
 as upstream: keep local changes small and record each one in `ragflow/UPSTREAM.md`. The
-project's own code lives in `extensions/`, `scripts/`, `tests/` and `config/`.
+project's own code lives in `extensions/`, `scripts/`, `tests/`, `config/` and `deploy/`.
 
 RAGFlow's MCP server once had 49 tools added locally. That version survives only in git
 history. Its file-upload tools were rebuilt on the agents-memory MCP server instead (see
