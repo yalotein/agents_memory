@@ -159,12 +159,21 @@ def test_confidence_in_range_accepted(repo: MemoryRepo, ok):
 
 
 @requires_db
-def test_recall_fetch_limit_truncates_findings_and_reports(repo: MemoryRepo):
+def test_recall_fetch_limit_truncates_findings_and_reports(repo: MemoryRepo, conn: sa.Connection):
     limits = recall_fetch_limits()
     scope = _scope()
     repo.start_investigation(scope, title="long investigation")
     for i in range(limits["findings"] + 1):
         repo.record_finding(scope, summary=f"finding {i}", status="open")
+    with as_owner(conn):  # one test transaction shares now(); spread the rows a second apart
+        conn.execute(
+            text(
+                "UPDATE agents_memory.findings SET created_at = now()"
+                " + make_interval(secs => split_part(summary, ' ', 2)::int)"
+                " WHERE investigation_id = :inv"
+            ),
+            {"inv": scope.thread_id},
+        )
 
     out = repo.recall(scope, use_llm=False, budget_chars=DEFAULT_ENVELOPE_CHAR_BUDGET)
     d = out.to_dict()
@@ -175,9 +184,13 @@ def test_recall_fetch_limit_truncates_findings_and_reports(repo: MemoryRepo):
         "limit": limits["findings"],
         "returned": limits["findings"],
     }
-    # The 71st finding never reached the selection layer; the count rollup in
+    # The oldest finding never reached the selection layer; the count rollup in
     # what_matters_now reflects the FETCHED set (70), not the true total.
     assert any("more open finding" in item for item in d["what_matters_now"])
+    # Recall drops the oldest rows, not the newest.
+    unpacked = repo.recall(scope, use_llm=False).to_dict()
+    text_out = repr(unpacked)
+    assert f"finding {limits['findings']}'" in text_out and "finding 0'" not in text_out
 
 
 @requires_db

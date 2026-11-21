@@ -13,6 +13,7 @@ from .server_auth import (
     ToolDeps,
     _index_purge_result,
     _ns_scope,
+    _paged,
     _sanitize_tags,
 )
 
@@ -82,8 +83,10 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 raise ValidationError("limit must be 1..200", details={"field": "limit"})
             ns, thread = namespace, thread_id
             if thread is None and not all_threads:
-                latest = next((t for t in deps.repo.list_memories(_ns_scope(ident, "default", "default"))
-                               if ns is None or t["namespace"] == ns), None)
+                # Unpaged: the namespace's newest thread may sit past any page of all threads.
+                listing = _ns_scope(ident, "default", "default")
+                threads = deps.repo.list_memories(listing, limit=None)
+                latest = next((t for t in threads if ns is None or t["namespace"] == ns), None)
                 if latest is None and ns is None:
                     return {"namespace": None, "thread_id": None, "memories": []}
                 ns, thread = (latest["namespace"], latest["thread_id"]) if latest else (ns, "default")
@@ -136,25 +139,30 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when choosing where to recall: lists your memory namespaces and threads with "
             "counts and last activity. Optional since/until (ISO-8601, half-open) count only "
-            "activity in that window. "
+            "activity in that window. Newest first; limit is 1 to 200; pass next_cursor as "
+            "cursor for the next page. "
             + SCOPE_SENTENCE
         ),
     )
     def list_memory_threads(
         since: str | None = None,
         until: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
-        return deps.guard(
-            lambda ident: {
-                "summaries": deps.repo.list_memories(
-                    _ns_scope(ident, "default", "default"),
-                    since=since,
-                    until=until,
+        def _work(ident: Identity) -> dict[str, Any]:
+            scope = _ns_scope(ident, "default", "default")
+            return _paged(
+                "summaries",
+                limit,
+                cursor,
+                lambda n, offset: deps.repo.list_memories(
+                    scope, since=since, until=until, limit=n, offset=offset
                 ),
-            },
-            workspace_id=workspace_id,
-        )
+            )
+
+        return deps.guard(_work, workspace_id=workspace_id)
 
     # -- 15. search_memory --------------------------------------------------
     @mcp.tool(

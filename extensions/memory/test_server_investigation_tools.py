@@ -293,3 +293,25 @@ def test_list_investigations_happy_path(tools, api_key):
     # ties are plan-dependent.)
     for r in rows.values():
         assert r["last_activity"] and "T" in r["last_activity"]
+
+
+@requires_db
+def test_list_tools_page_with_limit_and_cursor(tools, api_key):
+    inv = _new_investigation_id()
+    for i in range(3):
+        started = _new_investigation_id() if i else inv
+        tools["start_investigation"](investigation_id=started, api_key=api_key)
+        tools["record_ruled_out"](investigation_id=inv, direction=f"path {i}", api_key=api_key)
+        tools["remember"](text=f"note {i}", thread_id=f"t{i}", api_key=api_key)
+    for name, key, args in (
+        ("list_investigations", "investigations", {}),
+        ("list_ruled_out", "ruled_out", {"investigation_id": inv}),
+        ("list_memory_threads", "summaries", {}),
+    ):
+        first = tools[name](limit=2, api_key=api_key, **args)
+        rest = tools[name](limit=2, cursor=first["next_cursor"], api_key=api_key, **args)
+        assert len(first[key]) == 2 and first["next_cursor"], name
+        assert len(rest[key]) == 1 and rest["next_cursor"] is None, name
+        assert rest[key][0] not in first[key], name
+        assert _is_error(tools[name](limit=0, api_key=api_key, **args)), name
+        assert _is_error(tools[name](cursor="!!", api_key=api_key, **args)), name

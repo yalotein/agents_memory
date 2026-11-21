@@ -450,8 +450,9 @@ class _Memories:
         *,
         since: str | None = None,
         until: str | None = None,
+        limit: int | None = 50, offset: int = 0,  # None: every row (LIMIT NULL)
     ) -> list[dict[str, Any]]:
-        """Return a summary of (namespace, thread_id) pairs that have memories.
+        """Return (namespace, thread_id) summaries, newest first, ``limit`` rows from ``offset``.
 
         Scoped by :func:`_read_filter`: a personal scope summarizes only its
         own rows; a shared (team) scope summarizes the union of all members'
@@ -482,10 +483,11 @@ class _Memories:
                     FROM {SCHEMA}.memories
                     WHERE {where_clause}
                     GROUP BY namespace, thread_id
-                    ORDER BY last_activity DESC
+                    ORDER BY last_activity DESC, namespace, thread_id
+                    LIMIT :limit OFFSET :offset
                     """
                 ),
-                params,
+                {**params, "limit": limit, "offset": offset},
             ).all()
         return [
             {

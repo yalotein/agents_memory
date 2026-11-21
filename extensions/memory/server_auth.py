@@ -7,6 +7,8 @@ Moved verbatim from :mod:`extensions.memory.server` (P2-1);
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -30,7 +32,7 @@ from . import teams
 from .db import SCHEMA
 from .envelope import auth_envelope as _auth_envelope
 from .error_catalog import error_body, hint, warning
-from .errors import MemoryError, MemoryErrorCode
+from .errors import MemoryError, MemoryErrorCode, ValidationError
 from .keyring import KEY_ALIAS_ENV, Keyring
 from .repo import MemoryRepo, Scope
 from .scopes import scope_for
@@ -309,6 +311,25 @@ def _scope(identity: Identity, investigation_id: str) -> Scope:
 def _ns_scope(identity: Identity, namespace: str, thread_id: str) -> Scope:
     """Build a general-memory scope from the authenticated identity."""
     return scope_for(identity, namespace=namespace, thread_id=thread_id)
+
+
+def _paged(
+    key: str, limit: int, cursor: str | None, fetch: Callable[[int, int], list]
+) -> dict[str, Any]:
+    """``{key: rows, next_cursor}`` for one page; the cursor is the urlsafe base64 offset the
+    control routes use. ``fetch(n, offset)`` reads ``limit + 1`` rows to detect a next page."""
+    if not 1 <= limit <= 200:
+        raise ValidationError("limit must be 1..200", details={"field": "limit"})
+    try:
+        offset = int(base64.urlsafe_b64decode(cursor.encode()).decode()) if cursor else 0
+    except (ValueError, binascii.Error, UnicodeDecodeError):
+        offset = -1
+    if offset < 0:
+        raise ValidationError("cursor is invalid", details={"field": "cursor"})
+    rows = fetch(limit + 1, offset)
+    more = len(rows) > limit
+    nxt = base64.urlsafe_b64encode(str(offset + limit).encode()).decode() if more else None
+    return {key: rows[:limit], "next_cursor": nxt}
 
 
 # Tag keys the server owns as audit signal (design §5 T13). A caller must

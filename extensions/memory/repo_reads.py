@@ -47,8 +47,10 @@ class _Reads:
         since: str | None = None,
         until: str | None = None,
         namespace: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
     ) -> list[dict[str, Any]]:
-        """List investigations visible in ``scope``.
+        """List investigations visible in ``scope``, newest first, ``limit`` rows from ``offset``.
 
         Listing happens before the caller has selected an ``investigation_id``,
         so only the ``Scope``'s owner dimensions matter here. The same
@@ -165,10 +167,11 @@ class _Reads:
                     LEFT JOIN provenance_counts p USING (investigation_id)
                     WHERE 1 = 1
                       {namespace_conditions}
-                    ORDER BY i.last_activity DESC
+                    ORDER BY i.last_activity DESC, i.investigation_id
+                    LIMIT :limit OFFSET :offset
                     """
                 ),
-                {**params, "start_verb": VERB_START},
+                {**params, "start_verb": VERB_START, "limit": limit, "offset": offset},
             ).all()
 
         return [
@@ -267,7 +270,7 @@ class _Reads:
                     WHERE {filter_sql}
                       AND investigation_id = :investigation_id
                       {window_conditions}
-                    ORDER BY created_at, id
+                    ORDER BY created_at DESC, id DESC
                     LIMIT :findings_limit
                     """
                 ),
@@ -281,7 +284,7 @@ class _Reads:
                     WHERE {filter_sql}
                       AND investigation_id = :investigation_id
                       {window_conditions}
-                    ORDER BY created_at, id
+                    ORDER BY created_at DESC, id DESC
                     LIMIT :ruled_limit
                     """
                 ),
@@ -302,13 +305,15 @@ class _Reads:
                     WHERE {prov_filter_sql}
                       AND p.investigation_id = :investigation_id
                       {prov_conditions}
-                    ORDER BY p.created_at, p.id
+                    ORDER BY p.created_at DESC, p.id DESC
                     LIMIT :prov_limit
                     """
                 ),
                 params,
             ).all()
 
+        # Fetched newest first so the LIMIT drops the oldest rows; seq stays oldest-first.
+        findings, ruled, prov = findings[::-1], ruled[::-1], prov[::-1]
         finding_rows = [
             FindingRow(summary=r.summary, status=r.status, detail=dict(r.detail or {}), seq=i)
             for i, r in enumerate(findings)
@@ -355,8 +360,10 @@ class _Reads:
             warnings=envelope.get("warnings", []),
         )
 
-    def what_have_we_ruled_out(self, scope: Scope) -> list[dict[str, Any]]:
-        """Scoped list of ruled-out directions with reasons."""
+    def what_have_we_ruled_out(
+        self, scope: Scope, *, limit: int = 50, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        """Scoped ruled-out directions with reasons, oldest first, ``limit`` from ``offset``."""
         filter_sql, filter_params = _read_filter(scope)
         with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             self._assert_exists(conn, scope)
@@ -366,10 +373,16 @@ class _Reads:
                     SELECT direction, reason, created_at FROM {SCHEMA}.ruled_out
                     WHERE {filter_sql}
                       AND investigation_id = :investigation_id
-                    ORDER BY created_at
+                    ORDER BY created_at, id
+                    LIMIT :limit OFFSET :offset
                     """
                 ),
-                {**filter_params, "investigation_id": scope.event_group_id()},
+                {
+                    **filter_params,
+                    "investigation_id": scope.event_group_id(),
+                    "limit": limit,
+                    "offset": offset,
+                },
             ).all()
         return [{"direction": d, "reason": r, "created_at": ts.isoformat()} for (d, r, ts) in rows]
 

@@ -145,6 +145,8 @@
   "memory.status.closed": "Closed",
   "memory.status.resolved": "Resolved",
   "memory.empty": "No notes yet.",
+  "memory.firstPage": "First page",
+  "memory.nextPage": "Next page",
   "keys.title": "Access keys",
   "keys.intro": "Access keys let agents, the MCP server and the CLI act as you. People sign in with email.",
   "keys.name": "Name",

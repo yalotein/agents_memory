@@ -76,14 +76,14 @@ takes `workspace_id`.
 | `record_ruled_out` | investigation_id*, direction*, reason, idempotency_key |
 | `record_claim_provenance` | investigation_id*, claim*, source_ref, quote, stance=support\|contradict\|uncertain, locator, source_version, source_title, source_metadata, patent_claim_no, confidence, jurisdiction, idempotency_key |
 | `recall_investigation` | investigation_id*, since, until, budget_chars |
-| `list_ruled_out` | investigation_id* |
+| `list_ruled_out` | investigation_id*, limit, cursor |
 | `get_provenance` | investigation_id*, claim_id, claim |
 | `redact_quote` (destructive) | investigation_id*, provenance_id* |
-| `list_investigations` | since, until |
+| `list_investigations` | since, until, limit, cursor |
 | `remember` | text*, kind=preference\|fact\|episode\|decision\|note\|summary, namespace, thread_id, tags |
 | `recall_memory` | namespace, thread_id, contains, kind=preference\|fact\|episode\|decision\|note\|summary, since, until, all_threads, limit |
 | `forget` (destructive) | memory_id* |
-| `list_memory_threads` | since, until |
+| `list_memory_threads` | since, until, limit, cursor |
 | `search_memory` | query*, top_k, min_score |
 | `upload_document` | filename*, content, content_base64, dataset_id |
 | `parse_document` | document_id*, dataset_id |

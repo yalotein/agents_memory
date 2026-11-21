@@ -7,7 +7,7 @@ import {
 } from '../ui.js';
 
 const KINDS = ['preference', 'fact', 'episode', 'decision', 'note', 'summary'];
-const view = { tab: 'notes', query: '', investigation: null }; // kept across re-renders
+const view = { tab: 'notes', query: '', investigation: null, cursor: null }; // kept across re-renders
 const rerender = () => navigate(location.hash);
 
 function addNoteDialog() {
@@ -84,8 +84,8 @@ async function investigationDetail(item) {
 }
 
 async function investigationsPanel(panel) {
-  // list_investigations takes no limit; the newest 20 are shown.
-  const items = (await callTool('list_investigations')).investigations.slice(0, 20);
+  const { investigations: items, next_cursor: next } = await callTool('list_investigations', { limit: 20, cursor: view.cursor || undefined });
+  const page = (cursor) => { view.cursor = cursor; view.investigation = null; rerender(); };
   panel.append(el('p', { className: 'note', text: t('memory.readOnly') }));
   if (!items.length) return void panel.append(emptyState());
   const open = (item) => { view.investigation = item; rerender(); };
@@ -97,6 +97,12 @@ async function investigationsPanel(panel) {
     { label: t('memory.ruledOut'), render: (i) => i.ruled_out_count },
     { label: t('memory.sources'), render: (i) => i.provenance_count },
   ], items)]));
+  if (view.cursor || next) {
+    panel.append(el('div', { className: 'actions start' }, [
+      view.cursor ? el('button', { text: t('memory.firstPage'), attrs: { type: 'button' }, on: { click: () => page(null) } }) : null,
+      next ? el('button', { text: t('memory.nextPage'), attrs: { type: 'button' }, on: { click: () => page(next) } }) : null,
+    ].filter(Boolean)));
+  }
   const chosen = view.investigation && items.find((i) => i.id === view.investigation.id);
   if (chosen) panel.append(await investigationDetail(chosen));
   return undefined;
@@ -114,6 +120,7 @@ export async function render(main) {
   main.append(
     el('div', { className: 'screen-head' }, [el('h1', { text: t('memory.title') }), workspaceSelect(() => {
       view.investigation = null;
+      view.cursor = null;
       rerender();
     })]),
     el('div', { className: 'actions start', attrs: { role: 'tablist' } }, tabs),

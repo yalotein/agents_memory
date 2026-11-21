@@ -145,6 +145,8 @@
   "memory.status.closed": "已关闭",
   "memory.status.resolved": "已解决",
   "memory.empty": "暂无记忆。",
+  "memory.firstPage": "第一页",
+  "memory.nextPage": "下一页",
   "keys.title": "访问密钥",
   "keys.intro": "访问密钥供智能体、MCP 服务和命令行以你的身份操作。人员请使用邮箱登录。",
   "keys.name": "名称",

@@ -14,6 +14,7 @@ from .server_auth import (
     ToolDeps,
     _index_purge_result,
     _ns_scope,
+    _paged,
     _scope,
 )
 
@@ -194,21 +195,28 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         name="list_ruled_out",
         description=(
             "Use when about to propose a new line of attack: lists the directions already "
-            "eliminated in this investigation, each with its reason. "
+            "eliminated in this investigation, each with its reason, oldest first. limit is 1 to "
+            "200; pass next_cursor as cursor for the next page. "
             + SCOPE_SENTENCE
         ),
     )
     def list_ruled_out(
         investigation_id: str,
+        limit: int = 50,
+        cursor: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
-        return deps.guard(
-            lambda ident: {
-                "investigation_id": investigation_id,
-                "ruled_out": deps.repo.what_have_we_ruled_out(_scope(ident, investigation_id)),
-            },
-            workspace_id=workspace_id,
-        )
+        def _work(ident: Identity) -> dict[str, Any]:
+            scope = _scope(ident, investigation_id)
+            page = _paged(
+                "ruled_out",
+                limit,
+                cursor,
+                lambda n, offset: deps.repo.what_have_we_ruled_out(scope, limit=n, offset=offset),
+            )
+            return {"investigation_id": investigation_id, **page}
+
+        return deps.guard(_work, workspace_id=workspace_id)
 
     # -- 7. get_provenance -------------------------------------------------
     @mcp.tool(
@@ -273,27 +281,31 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when starting a session, to find which investigation to resume with "
             "recall_investigation. Lists investigations newest first with counts and last "
             "activity. Optional since/until (ISO-8601, half-open) keep those active in that "
-            "window. "
+            "window. limit is 1 to 200; pass next_cursor as cursor for the next page. "
             + SCOPE_SENTENCE
         ),
     )
     def list_investigations(
         since: str | None = None,
         until: str | None = None,
+        limit: int = 50,
+        cursor: str | None = None,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
-        return deps.guard(
-            lambda ident: {
-                "investigations": deps.repo.list_investigations(
-                    # Listing happens before the caller picks an id, so the
-                    # scope's namespace/thread are a neutral placeholder; the
-                    # repo reads only (tenant, user, shared) — under a team
-                    # key the shared scope relaxes to the whole team.
-                    _ns_scope(ident, "default", "default"),
-                    since=since,
-                    until=until,
-                    namespace="investigation",
+        def _work(ident: Identity) -> dict[str, Any]:
+            # Listing happens before the caller picks an id, so the
+            # scope's namespace/thread are a neutral placeholder; the
+            # repo reads only (tenant, user, shared) — under a team
+            # key the shared scope relaxes to the whole team.
+            scope = _ns_scope(ident, "default", "default")
+            return _paged(
+                "investigations",
+                limit,
+                cursor,
+                lambda n, offset: deps.repo.list_investigations(
+                    scope, since=since, until=until, namespace="investigation",
+                    limit=n, offset=offset,
                 ),
-            },
-            workspace_id=workspace_id,
-        )
+            )
+
+        return deps.guard(_work, workspace_id=workspace_id)
