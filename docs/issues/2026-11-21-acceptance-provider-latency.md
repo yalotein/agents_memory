@@ -2,7 +2,8 @@
 
 - **Recorded:** 2026-11-21 (0.3.0 release exit of the
   [release rescue](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md))
-- **Status:** open, low. Test-environment reliability, not a product defect.
+- **Status:** open, low. Product side (option 3) done on 2026-11-21 (R5); the network side remains.
+  Test-environment reliability, not a product defect.
 - **Evidence:** the `### 0.3.0` block of the
   [release gate record](../plans/2026-11-17-github-refresh.md#030) and
   [release 0.3.0](../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21).
@@ -37,7 +38,42 @@ Release runs pass on the first two attempts. Options, cheapest first:
 3. Product: when a tenant's model-profile step fails transiently (`ragflow_unavailable`, or a
    provider check that timed out), retry it once before parking the tenant in `failed`.
 
-## Fix prompt
+## Product side done (R5, 2026-11-21)
+
+`apply_model_profile` in
+[`extensions/memory/ragflow_models.py`](../../extensions/memory/ragflow_models.py) now repeats a
+provider's whole recipe once when the failure is transient. A RAGFlow 5xx or transport error is
+`ragflow_unavailable`. A RAGFlow answer whose message reports a timeout or a dropped connection
+(for example `Timeout accessing embedding model(...)`, `Connection error`, `SSLEOFError`) is the
+new reason `provider_unavailable`. A key rejection stays `provider_rejected` and is never
+repeated. The repeat is safe: the provider already exists, so the instance is listed and updated
+in place, not duplicated. `unavailable()` in
+[`ragflow_tenants.py`](../../extensions/memory/ragflow_tenants.py) counts `provider_unavailable`
+as unavailable, so the reconciler reports it with RAGFlow outages, not as a failure.
+
+Effect: one slow provider check during a new workspace's first document call no longer parks the
+tenant in `failed`, so the caller gets the tenant instead of `503 WORKSPACE_PREPARING`. Two
+faults in a row still park it in `failed` with the retryable 503 and `Retry-After`; the next call
+or the reconciler provisions again. Tests:
+[`test_ragflow_models.py`](../../extensions/memory/test_ragflow_models.py)
+(`test_provider_failure_retries_only_transient`, `test_provider_timeout_once_then_applied`) and
+[`test_ragflow_tenants.py`](../../extensions/memory/test_ragflow_tenants.py)
+(`test_provider_timeout_is_retried_for_a_member_under_rls`: the real tenants module as `am_app`
+for a team member on the QA database, RAGFlow faked at the HTTP boundary).
+
+Not done: eager tenant provisioning at team create or first personal key. The first document call
+already provisions synchronously, and the retry covers the observed fault; eager provisioning
+would only move the provider-check latency off the first request.
+
+## What remains (host network)
+
+- Slow or dropped embedding calls during parse and `search_corpus` are not on the tenant path; the
+  product does not retry them (the acceptance suite absorbs one per step). Options 1 and 2 above
+  still apply on the dev host.
+- Not yet measured: two consecutive `bash scripts/acceptance/run.sh --fleet up --require all`
+  passes with the retry in place. Record both run ids here when they are run.
+
+## Fix prompt (original)
 
 > In `extensions/memory/ragflow_models.py`, `_apply` sends one POST for the provider instance.
 > Retry it once when RAGFlow's message shows a verification timeout or connection error. Never

@@ -85,7 +85,7 @@ _ROWS = (
      "Wait Retry-After seconds, then retry.", "请等待 Retry-After 指定的秒数后重试。"),
     # P8-6 row (P10-4 reuses it): details.reason is one of agent_graph.REASONS.
     # details.reason: assistant (P8-6) timeout|rate_limited|bad_response|tool_limit|citation_invalid;
-    # tenant model profile (P10-4) provider_rejected|ragflow_unavailable; both not_configured.
+    # tenant model profile (P10-4) provider_rejected|provider_unavailable|ragflow_unavailable; both not_configured.
     ("MODEL_UNAVAILABLE", 503, 4, "The model service is unavailable.", "模型服务暂不可用。",
      "See details.reason; retry later, or ask the operator to check the model settings.",
      "请查看 details.reason；稍后重试，或请运维人员检查模型配置。"),
