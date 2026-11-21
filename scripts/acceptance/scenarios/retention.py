@@ -58,14 +58,15 @@ def _setup(ctx: Ctx, env: Mapping[str, str], platform: str) -> tuple[dict[str, s
 
 
 def _store(env: Mapping[str, str]) -> tuple[sa.Engine, Any]:
-    """App-DSN engine and a bound RAGFlow index, as ``retention_job`` builds them."""
+    """Owner-DSN engine and a bound RAGFlow index, as ``retention_job`` builds them: under RLS
+    (0019) the app role sees no team rows without a member context (decision 16)."""
     from extensions.memory import db
     from extensions.memory._dsn import to_sqlalchemy_url
     from extensions.memory.ragflow_index import RagflowIndex
     from extensions.memory.repo import MemoryRepo
 
-    kit.assert_loopback_qa(env["AGENTS_MEMORY_DSN"], "AGENTS_MEMORY_DSN")
-    engine = db.create_engine(to_sqlalchemy_url(env["AGENTS_MEMORY_DSN"]))
+    kit.assert_loopback_qa(env["AGENTS_MEMORY_MIGRATE_DSN"], "AGENTS_MEMORY_MIGRATE_DSN")
+    engine = db.create_engine(to_sqlalchemy_url(env["AGENTS_MEMORY_MIGRATE_DSN"]))
     index = RagflowIndex(api_key=env["RAGFLOW_API_KEY"], base_url=env["RAGFLOW_BASE_URL"])
     index.attach_bindings(MemoryRepo(engine))
     return engine, index
