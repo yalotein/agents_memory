@@ -160,6 +160,25 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: "no"
+  # Ops one-shot (profile "ops"): retry the index copies that are still owed (index_outbox),
+  # run from cron every few minutes (docs/usage/operations.md); never started by `up`.
+  index-outbox:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.platform
+    profiles: ["ops"]
+    command: ["python", "-m", "extensions.memory.index_outbox", "drain"]
+    environment:
+      # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
+      AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
+      RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
+      RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
   # Ops one-shot (profile "ops"): provision pending workspace tenants, finish retirements,
   # probe tokens and model profiles. Run from cron (docs/usage/operations.md); never started by `up`.
   ragflow-tenants:

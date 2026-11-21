@@ -105,7 +105,8 @@ service" means the event-sourced memory layer in `extensions/memory/`.
   (`extensions/memory/ragflow_index.py:320-418`), keyed by `event_id` with a
   `wedge_tenant` metadata filter enforced on search (`:224-279`). It is fake-tested (stub
   index in `extensions/memory/test_ragflow_write_through.py`) and live-gated: with no
-  `RAGFLOW_API_KEY` the index degrades to a no-op (`ragflow_index.py:81`).
+  `RAGFLOW_API_KEY` the index degrades to a no-op (`ragflow_index.py:81`). Copies that fail
+  are retried from the `index_outbox` table (`extensions/memory/index_outbox.py`).
 - **Corpus retrieval proxy.** `search_corpus` proxies to RAGFlow's
   `/api/v1/retrieval` with a stable mock fallback when unconfigured
   (`extensions/memory/server.py:704-771`).

@@ -448,30 +448,27 @@ class RagflowIndex(DocumentOps):
             return False
 
     def _delete_memory_httpx(self, ds_id: str, event_id: str) -> bool:
-        # Find doc by name — the endpoint returns an error when the name
-        # doesn't exist, so we treat that as "already gone".
+        # Find doc by name. Only "not found" counts as already gone (RAGFlow answers an unknown
+        # name with "You don't own the document"); any HTTP error raises, so the caller retries.
         resp = self._client.get(f"/datasets/{ds_id}/documents", params={"name": f"{event_id}.txt"})
-        if resp.status_code == 200:
-            data = resp.json()
-            if data.get("code") != 0:
-                # RAGFlow returns an error when the document doesn't exist
-                msg = data.get("message", "")
-                if "don't own" in msg or "not own" in msg:
-                    return True  # already gone
-                raise RuntimeError(msg or "list documents failed")
-            docs = data.get("data", {}).get("docs", [])
-            if not docs:
+        resp.raise_for_status()
+        data = resp.json()
+        if data.get("code") != 0:
+            msg = data.get("message", "")
+            if "don't own" in msg or "not own" in msg:
                 return True  # already gone
-            doc_ids = [d["id"] for d in docs]
-            resp2 = self._client.request(
-                "DELETE", f"/datasets/{ds_id}/documents", json={"ids": doc_ids}
-            )
-            resp2.raise_for_status()
-            data2 = resp2.json()
-            if data2.get("code") != 0:
-                raise RuntimeError(data2.get("message", "delete documents failed"))
-            return True
-        # Non-200 response — treat as already gone
+            raise RuntimeError(msg or "list documents failed")
+        docs = data.get("data", {}).get("docs", [])
+        if not docs:
+            return True  # already gone
+        doc_ids = [d["id"] for d in docs]
+        resp2 = self._client.request(
+            "DELETE", f"/datasets/{ds_id}/documents", json={"ids": doc_ids}
+        )
+        resp2.raise_for_status()
+        data2 = resp2.json()
+        if data2.get("code") != 0:
+            raise RuntimeError(data2.get("message", "delete documents failed"))
         return True
 
 

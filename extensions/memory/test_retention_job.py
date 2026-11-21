@@ -95,7 +95,7 @@ def test_live_index_without_tenant_settings_cannot_report_success(monkeypatch, c
     assert "AM_RAGFLOW_TOKEN_KEYS" in capsys.readouterr().err
 
 
-MAINT = ["retention_job", "move_projections", "ragflow_tenants_cli", "ragflow_migrate", "ragflow_migrate_chats"]
+MAINT = ["retention_job", "index_outbox", "move_projections", "ragflow_tenants_cli", "ragflow_migrate", "ragflow_migrate_chats"]
 
 
 def _seed_policy_team(conn: sa.Connection, *, days: int) -> str:

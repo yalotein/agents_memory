@@ -174,3 +174,21 @@ def test_no_chunks_with_document_list_failure_remains_degraded():
 
     assert result["degraded"] is True
     assert result["reason"] == "ragflow_corpus_retrieval_failed"
+
+
+def test_delete_memory_http_error_is_not_already_gone():
+    """MCQ-02: a 503 on the lookup is a failed delete (retention keeps the row and retries)."""
+    gone = FakeResponse({"code": 102, "message": "You don't own the document e1.txt."})
+    client = (
+        FakeHttpClient()
+        .script("GET", "/datasets/ds-1/documents", [FakeResponse({}, 503)])
+        .script("GET", "/datasets/ds-2/documents", [gone, gone])
+    )
+    index = RagflowIndex("test-bearer", "http://ragflow.test")
+    index._datasets[(TENANT, "memory", "service")] = "ds-1"
+    index._datasets[(TENANT, "documents", "service")] = "ds-2"
+    index._client = client
+
+    assert index.delete_memory(TENANT, "e1") is False
+    index._datasets[(TENANT, "memory", "service")] = "ds-2"
+    assert index.delete_memory(TENANT, "e1") is True  # "not found" is the one already-gone answer

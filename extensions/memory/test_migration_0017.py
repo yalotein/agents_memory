@@ -162,5 +162,8 @@ def test_down_is_rerunnable_and_reapplies(migrate_conn):
     assert _has_column(migrate_conn, "workspace_id")
     if has_0018:
         migrate_conn.exec_driver_sql((_DIR / "0018_rls_prepare.sql").read_text())
+        # The 0018 down drops every am_ policy, 0021's too; 0019's preflight needs it back.
+        if migrate_conn.execute(sa.text("SELECT to_regclass('agents_memory.index_outbox')")).scalar():
+            migrate_conn.exec_driver_sql((_DIR / "0021_index_outbox.sql").read_text())
     if has_0019:
         migrate_conn.exec_driver_sql((_DIR / "0019_rls_enable.sql").read_text())

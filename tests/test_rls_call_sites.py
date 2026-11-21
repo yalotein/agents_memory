@@ -13,6 +13,7 @@ OPENERS = re.compile(r"(\w*eng\w*(\(\))?|engine_factory\(\)|\bbind)\.(connect|be
 ALLOW = {  # owner DSN (P12-5), the exempt gateway_sessions table, or the helpers themselves
     "extensions/memory/rls.py", "extensions/memory/repo_base.py", "extensions/memory/migrate.py",
     "extensions/memory/retention_job.py", "extensions/memory/move_projections.py",
+    "extensions/memory/index_outbox.py",
     "extensions/memory/ragflow_tenants_cli.py", "extensions/memory/ragflow_migrate.py",
     "extensions/memory/ragflow_migrate_chats.py",
     "extensions/platform/gateway/sessions.py",

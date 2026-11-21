@@ -20,12 +20,13 @@ scripts/secrets.sh` does the same and also fills in a few defaults, such as
 
 ## Jobs to schedule
 
-The platform has no built-in scheduler. Run these from cron or a systemd timer. Both are
+The platform has no built-in scheduler. Run these from cron or a systemd timer. All are
 compose services with the profile `ops`, so `up` never starts them.
 
 | Job | How often | What it does | Details |
 |---|---|---|---|
 | `python3 scripts/platform_deploy.py retention` | daily | deletes memories and documents older than each team's retention window, and purges archived teams | [retention](retention.md#scheduled-retention-enforcement) |
+| compose service `index-outbox` | every 5 minutes | retries the search-index copies of memories that failed or were dropped; `python -m extensions.memory.index_outbox status` shows the backlog and `rebuild --workspace <id>` copies one workspace again | [memory and persistence](../architecture/memory-and-persistence.md) |
 | compose service `ragflow-tenants` | every 5 minutes | creates RAGFlow tenants for new workspaces, finishes retirements, checks tokens | [tenants](ragflow-tenants.md#run-reconcile-every-few-minutes) |
 
 ## Tasks

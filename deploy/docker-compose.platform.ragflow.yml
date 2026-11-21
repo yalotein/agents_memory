@@ -13,6 +13,10 @@ services:
     networks:
       - default
       - ragflow
+  index-outbox:
+    networks:
+      - default
+      - ragflow
   ragflow-tenants:
     networks:
       - default

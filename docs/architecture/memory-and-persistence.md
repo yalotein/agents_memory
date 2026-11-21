@@ -102,8 +102,15 @@ as `(<scope>, 'memory')` and named `agent-memory::<scope>::memory`; nothing read
 - The gateway never pins the memory dataset, and `list_workspaces` never returns it.
 - `search_memory` reads only that dataset, and returns `[]` without calling RAGFlow when the
   dataset does not exist.
+- Every copy is owed through the `index_outbox` table (migration 0021), written in the same
+  transaction as the memory. The writing process tries the copy first and deletes the row
+  once RAGFlow confirms it; a failed, dropped or lost copy stays and
+  [`index_outbox`](../../extensions/memory/index_outbox.py) `drain` retries it with backoff
+  (the compose `index-outbox` ops service). `rebuild --workspace <id>` copies a whole
+  workspace again. Forgotten memories and redacted claims are never copied again.
 - `delete_memory` purges the copy from the memory dataset and from the documents dataset,
-  where copies lived before 0.1.3. The one-shot
+  where copies lived before 0.1.3. Only RAGFlow's "not found" answer counts as already
+  deleted; any other error is a failed delete, so retention keeps the row and retries. The one-shot
   [`move_projections`](../../extensions/memory/move_projections.py) moves those older copies
   ([upgrade notes](../usage/upgrading-to-0.1.3-and-0.2-rc.md#upgrading-to-013)).
 

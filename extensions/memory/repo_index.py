@@ -9,6 +9,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from . import index_outbox
 from .ragflow_index import acting
 
 # Keeps the original logger name so caplog filters and log routing are unchanged.
@@ -91,6 +92,21 @@ atexit.register(_shutdown_index_workers)
 class _IndexProjection:
     """Projects committed writes into the derived RAGFlow index."""
 
+    def _index_live(self) -> bool:
+        return self._index is not None and not getattr(self._index, "is_noop", False)
+
+    def _enqueue_index(self, conn: Any, scope: Any, event_id: str) -> None:
+        """Inside the write's transaction: the copy is owed until the outbox row is settled."""
+        if self._index_live():
+            index_outbox.enqueue(conn, tenant=scope.tenant, user=scope.user_id, event_id=str(event_id))
+
+    def _settle_outbox(self, tenant: str, user: str | None, event_id: str, error: str | None) -> None:
+        try:
+            with self._begin(tenant=tenant, user=user) as conn:
+                index_outbox.settle(conn, str(event_id), error)
+        except Exception as exc:  # the row stays, so the drain copies it again
+            logger.warning("index outbox settle for %s failed: %s", event_id, type(exc).__name__)
+
     def _project_to_index(
         self,
         fn_name: str,
@@ -106,10 +122,13 @@ class _IndexProjection:
         queue is capped (REL-04): when the pending count hits the cap the
         submission is dropped and counted instead of piling up in memory, and
         a warning is logged — under a sustained outage that is one warning per
-        dropped write, which is the honest operator signal.
+        dropped write, which is the honest operator signal. The write enqueued an outbox
+        row (RC-43): a confirmed copy deletes it, a failed one backs it off, and a dropped
+        or lost one stays for ``python -m extensions.memory.index_outbox drain``.
         """
-        if self._index is None or getattr(self._index, "is_noop", False):
+        if not self._index_live():
             return
+        tenant, event_id = args[0], args[1]
 
         if not _index_submit_or_drop():
             logger.warning(
@@ -125,10 +144,12 @@ class _IndexProjection:
                 # Under RLS a team's binding is readable only in the writing member's context.
                 succeeded = getattr(acting(self._index, user), fn_name)(*args, **kwargs) is True
                 _index_record_result(succeeded)
+                self._settle_outbox(tenant, user, event_id, None if succeeded else "no_success")
                 if not succeeded:
                     logger.warning("RAGFlow index projection %s returned no success", fn_name)
             except Exception as exc:
                 _index_record_result(False)
+                self._settle_outbox(tenant, user, event_id, type(exc).__name__)
                 logger.warning(
                     "RAGFlow index projection %s failed (best-effort): %s",
                     fn_name,
@@ -138,6 +159,9 @@ class _IndexProjection:
             finally:
                 _index_release()
 
+        if self._bind is not None:  # a bound (test) transaction's connection cannot cross threads
+            _run()
+            return
         try:
             _INDEX_WORKERS.submit(_run)
         except Exception:
@@ -153,7 +177,7 @@ class _IndexProjection:
         configured RAGFlow index.
         """
         stats: dict[str, int | str | bool] = _index_projection_stats()
-        stats["enabled"] = self._index is not None and not getattr(self._index, "is_noop", False)
+        stats["enabled"] = self._index_live()
         if not stats["enabled"]:
             stats["status"] = "disabled"
         elif stats["failed"] or stats["dropped"]:

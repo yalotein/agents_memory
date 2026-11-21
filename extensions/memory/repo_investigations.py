@@ -98,6 +98,7 @@ class _Investigations:
                         "status": status,
                     },
                 )
+                self._enqueue_index(conn, scope, event_id)
         if created:
             self._project_to_index(
                 "upsert_memory",
@@ -151,6 +152,7 @@ class _Investigations:
                         "reason": reason,
                     },
                 )
+                self._enqueue_index(conn, scope, event_id)
         if created:
             self._project_to_index(
                 "upsert_memory",
@@ -343,6 +345,7 @@ class _Investigations:
                 result["provenance_id"] = str(provenance_id)
                 result["content_id"] = content_id
                 result["source_id"] = source_id
+                self._enqueue_index(conn, scope, event_id)
 
         if created:
             self._project_to_index(

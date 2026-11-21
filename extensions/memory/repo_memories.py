@@ -152,6 +152,8 @@ class _Memories:
                     ),
                     {**scope.as_params(), "event_id": event_id},
                 ).first()
+            if created:
+                self._enqueue_index(conn, scope, event_id)
 
         if created:
             self._project_to_index(

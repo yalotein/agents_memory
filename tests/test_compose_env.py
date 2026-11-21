@@ -113,7 +113,7 @@ def test_ragflow_tenants_service_and_tenancy_env():
 def test_maintenance_services_use_the_maint_dsn():
     """Cross-tenant ops jobs run as am_maint (BYPASSRLS, no DDL), never as the owner or am_app."""
     assert _service_env("provision")["AM_MAINT_PASSWORD"].startswith("${AM_MAINT_PASSWORD:?")
-    for name in ("retention", "ragflow-tenants"):
+    for name in ("retention", "ragflow-tenants", "index-outbox"):
         env = _service_env(name)
         assert env["AGENTS_MEMORY_MAINT_DSN"].startswith("postgresql://am_maint:")
         assert "AGENTS_MEMORY_DSN" not in env and "AGENTS_MEMORY_MIGRATE_DSN" not in env

@@ -48,6 +48,7 @@ _ROWS: dict[str, str] = {
     "findings": "tenant = {s}",
     "ruled_out": "tenant = {s}",
     "memories": "tenant = {s}",
+    "index_outbox": "tenant = {s}",
     "investigation_events": "tenant = {s}",
     "claim_content": "",  # only captured ids, see _sweep_scope
     "api_keys": "tenant = {s} OR user_id = {s} OR sub = {s}",
