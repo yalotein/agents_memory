@@ -71,7 +71,7 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 | Built-in knowledge base (parsing / chunking / retrieval / chat UI) | ❌ bring your own | ❌ bring your own | 🟡 basic | ❌ bring your own | ✅ RAGFlow v0.27.2 |
 | Agent workflow canvas (48 operators / templates) | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ bundled RAGFlow |
 | Ready-to-use web UI | ❌ | 🟡 paid cloud | ✅ | ❌ | ✅ |
-| Multi-tenancy + API-key isolation | ✅ cloud | ✅ | 🟡 | ❌ | 🟡 per-workspace memory scopes; one shared RAGFlow tenant behind the gateway allowlist |
+| Multi-tenancy + API-key isolation | ✅ cloud | ✅ | 🟡 | ❌ | 🟡 per-workspace memory scopes; one RAGFlow tenant per workspace behind the gateway |
 | Event-sourced audit log | ❌ | 🟡 | ❌ | ❌ | ✅ |
 | Deployment | OSS + cloud | OSS (Graphiti) + cloud | OSS + cloud | SDK | ✅ fully self-hosted |
 
@@ -212,38 +212,40 @@ Then either wire the MCP server into your AI client:
 }
 ```
 
-or use the CLI (`am investigations list` / `am investigations recall <id>`, authenticated by the
-key you minted above; `am --help` lists the whole noun-verb command tree).
-For reusable prompts, run `am auth login` once, then use `am prompts list`,
+or use the CLI. Its default profile calls the platform API, so start the platform first with
+`python -m extensions.platform` (it serves `:8009`; `AGENTS_MEMORY_ORCHESTRATOR_URL` points the
+CLI elsewhere). Then `am investigations list` / `am investigations recall <id>` are
+authenticated by the key you minted above; `am --help` lists the whole noun-verb command tree.
+Without the platform, `am --profile local --as you investigations list` runs the same tools
+directly over `AGENTS_MEMORY_DSN`.
+For reusable prompts (platform running), use `am prompts list`,
 `am prompts create "Research" --prompt "Cite every factual claim."`,
 `am prompts update <template-id> --name ... --prompt ...`, and
 `am prompts delete <template-id>`. API clients can pass a saved template's
-`prompt_template_id` to model-backed `/agent`.
+`prompt_template_id` to model-backed `POST /am/v1/agent/messages`.
 Full analyst walkthrough:
 [`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md).
 
 ### (c) Single-agent RAG path — partial implementation, not release-accepted
 
-The `:8009` `POST /agent` endpoint has two paths. Its default mode recalls and
+The `:8009` `POST /am/v1/agent/messages` endpoint has two paths. Its default mode recalls and
 persists thread-scoped memory with a deterministic response. Optional
-`AGENTS_MEMORY_AGENT_MODE=llm` now retrieves passages from the authenticated
-tenant's RAGFlow dataset, asks the configured OpenAI-compatible model to answer
-from memory and corpus evidence, validates `[M#]`/`[C#]` citations, and returns
-source identifiers. With RAGFlow MCP configured, the model can also request
-additional read-only retrieval. The platform pins every request to the authenticated
-tenant's server-resolved dataset and caps results; it does not expose dataset listing
+`AGENTS_MEMORY_AGENT_MODE=llm` now retrieves passages from the workspace's RAGFlow
+datasets (the workspace's own RAGFlow tenant), asks the configured OpenAI-compatible model
+to answer from memory and corpus evidence, validates `[M#]`/`[C#]` citations, and returns
+source identifiers. The model can also request additional read-only retrieval through the
+same workspace index; it needs no RAGFlow MCP server. The platform pins every request to
+the selected workspace and caps results; it does not expose dataset listing
 or mutation tools to the model. Hermetic regressions cover the tool loop and
 cross-dataset rejection. The native RAGFlow Agent workflow is available in the
-workspace UI and demonstrated in the walkthrough. The agents-memory `/agent`
+workspace UI and demonstrated in the walkthrough. The agents-memory agent
 endpoint is a separate, optional orchestration path.
 
-`scripts/start_all.sh` checks that RAGFlow (:9380) and its MCP server (:9382) are
-already running before starting the :8009 authentication/orchestrator app; it
-does not start those services itself. `bash scripts/stop_all.sh` stops the app
+`scripts/start_all.sh` warns when RAGFlow (:9380) is not running, then starts the :8009
+platform app (`python -m extensions.platform`); it does not start RAGFlow itself. `bash scripts/stop_all.sh` stops the app
 process. The Workbench workspace gateway opens the native RAGFlow UI after
 authorized workspace selection. The walkthrough demonstrates shared documents,
-retrieval, cited chat, Search, and native Agent retrieval. The optional agents-memory
-`/agent` endpoint is a separate model-orchestration path. Implementation overview:
+retrieval, cited chat, Search, and native Agent retrieval. Implementation overview:
 [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
 
 ### (d) Team workspace in the browser
@@ -261,7 +263,12 @@ cd agents_memory
 python scripts/platform_deploy.py init        # platform passwords (values never printed)
 ```
 
-Edit `secrets.env`: set `RAGFLOW_API_KEY` and the RAGFlow network values. For a RAGFlow in
+Edit `secrets.env`: set `RAGFLOW_API_KEY`, the RAGFlow network values and the
+`RAGFLOW_PROVISIONER_EMAIL`/`RAGFLOW_PROVISIONER_PASSWORD` superuser that creates one RAGFlow
+tenant per workspace on the admin server `:9381` (create it once:
+[RAGFlow provisioner](docs/usage/operations.md#ragflow-provisioner)). RAGFlow Chats need a chat
+model: set `AM_AGENT_API_KEY` (your OpenRouter key) and `OPENROUTER_CHAT_MODEL`, and every
+workspace tenant gets them as its chat default. For a RAGFlow in
 Docker see [Self-hosted RAGFlow in Docker](docs/usage/platform-deployment.md#self-hosted-ragflow-in-docker);
 to register its service user and mint the key without SMTP see the
 [RAGFlow tenant bootstrap](docs/usage/ragflow-live-tests.md#one-time-tenant-bootstrap-ragflow-rest-only-no-restarts).

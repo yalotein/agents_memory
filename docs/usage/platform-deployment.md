@@ -209,6 +209,10 @@ server on port `9381`, signed in as the dedicated provisioner superuser from
 - On a Linux docker host, `host.docker.internal` reaches the host through the docker
   bridge, so a loopback bind is unreachable: set `ADMIN_SVR_HOST` to the docker bridge
   address (for example `172.17.0.1`), never `0.0.0.0` on a public interface.
+- Chat default: each new tenant gets the embedding model from `DASHSCOPE_*` and, when
+  `AM_AGENT_API_KEY` and `OPENROUTER_CHAT_MODEL` are set, that chat model. Without it RAGFlow
+  Chats answer `No default chat model for tenant`. The platform and the `ragflow-tenants`
+  reconcile job read the same values, and reconcile adds a changed profile to existing tenants.
 
 ## First owner and team
 

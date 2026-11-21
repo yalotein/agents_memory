@@ -1,9 +1,8 @@
 #!/bin/bash
 # Start the LangChain Agent (memory slice).
 #
-# The RAGFlow backend/MCP services are optional: start them only when
-# retrieval/RAG capability is needed; the agent's memory slice runs without
-# them.
+# The RAGFlow backend is optional: start it only when retrieval/RAG capability
+# is needed; the agent's memory slice runs without it.
 #
 # Usage:
 #   bash scripts/start_all.sh
@@ -44,9 +43,6 @@ activate_conda_env() {
         source "$CONDA_ACTIVATE" "$CONDA_ENV"
     fi
 }
-
-# RAGFlow MCP config
-export RAGFLOW_MCP_URL="http://127.0.0.1:9382/mcp/"
 
 # RAGFlow API config
 export RAGFLOW_API_URL="http://127.0.0.1:9380"
@@ -94,16 +90,9 @@ if ! check_service "RAGFlow backend" "http://127.0.0.1:9380/v1/system/version"; 
     echo -e "${YELLOW}For RAGFlow: cd $RAGFLOW_DIR && bash docker/launch_backend_service.sh${NC}"
 fi
 
-# 2. MCP service (optional: same as above)
-echo -n "Checking MCP service (9382)... "
-if ! check_service "MCP service" "http://127.0.0.1:9382/mcp/"; then
-    echo -e "${YELLOW}Warning: RAGFlow MCP service not running — RAGFlow tool calls unavailable, but the agent's memory slice can still start.${NC}"
-    echo -e "${YELLOW}For MCP: cd $RAGFLOW_DIR && python -u mcp/server/server.py --base-url http://127.0.0.1:9380 --host 127.0.0.1 --port 9382 --mode self-host --api-key ragflow-mcp-test-token${NC}"
-fi
-
 echo -e "\n${GREEN}Starting agent (memory slice; missing RAGFlow components only degrade retrieval)...${NC}\n"
 
-# 3. Activate the environment and start the agent (run from the repo root;
+# 2. Activate the environment and start the agent (run from the repo root;
 #    pyproject.toml lives there)
 cd "$REPO_ROOT"
 
@@ -154,7 +143,6 @@ echo -e "   Service status"
 echo -e "======================================${NC}"
 
 check_service "RAGFlow backend (9380)" "http://127.0.0.1:9380/v1/system/version" || true
-check_service "MCP service (9382)" "http://127.0.0.1:9382/mcp/" || true
 check_service "Agent (${LANGCHAIN_AGENT_PORT:-8009})" "http://127.0.0.1:${LANGCHAIN_AGENT_PORT:-8009}/health" || true
 
 echo ""

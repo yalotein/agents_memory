@@ -114,3 +114,13 @@ def test_maintenance_services_use_the_maint_dsn():
         env = _service_env(name)
         assert env["AGENTS_MEMORY_MAINT_DSN"].startswith("postgresql://am_maint:")
         assert "AGENTS_MEMORY_DSN" not in env and "AGENTS_MEMORY_MIGRATE_DSN" not in env
+
+
+MODEL_ENV = ("DASHSCOPE_API_KEY", "DASHSCOPE_BASE_URL", "DASHSCOPE_EMBED_MODEL", "RAGFLOW_LLM_API_KEY",
+             "RAGFLOW_LLM_BASE_URL", "RAGFLOW_LLM_FACTORY", "OPENROUTER_CHAT_MODEL")
+
+
+def test_platform_and_reconcile_share_the_tenant_model_profile():
+    # model_profile_from_env must yield one profile in both, or reconcile and the platform re-apply in turn.
+    platform, tenants = _service_env("platform"), _service_env("ragflow-tenants")
+    assert [n for n in MODEL_ENV if n not in platform or platform[n] != tenants.get(n)] == []
