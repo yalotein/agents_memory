@@ -23,7 +23,7 @@ from scripts.acceptance.kit import Ctx, check, envelope_problems
 
 REQUIRES = ("RAGFLOW_API_KEY", "RAGFLOW_BASE_URL")
 LABELS = ("owner", "member", "outsider")
-PARSE_DEADLINE_S = 120
+PARSE_DEADLINE_S = 180  # as datasets: one slow embedding call can take ~80 s from this host
 PROJECTION_RE = re.compile(r"^[0-9a-f-]{36}\.txt$")  # memory projections stay out of documents (FEAT-09)
 QUERY = "zebrafish cardiotoxicity assay exposure window"
 
@@ -79,12 +79,17 @@ def _parse_all(ctx: Ctx, platform: str, key: str, team: str, doc_ids: list[str])
     for doc_id in doc_ids:
         surfaces.rpc(ctx, platform, key, "parse_document", {"document_id": doc_id, "workspace_id": team})
     deadline = time.monotonic() + PARSE_DEADLINE_S
+    retried: set[str] = set()
     while True:
         listed = surfaces.rpc(ctx, platform, key, "list_documents", {"workspace_id": team})["body"]
         runs = {d["document_id"]: d["run"] for d in listed.get("documents") or []}
         done = sum(runs.get(d) == "DONE" for d in doc_ids)
-        if done == len(doc_ids) or time.monotonic() > deadline or any(runs.get(d) == "FAIL" for d in doc_ids):
+        failed = {d for d in doc_ids if runs.get(d) == "FAIL"}
+        if done == len(doc_ids) or time.monotonic() > deadline or failed & retried:
             return done
+        for doc_id in failed:  # one re-parse each, as datasets: the embedding provider drops a TLS read now and then
+            retried.add(doc_id)
+            surfaces.rpc(ctx, platform, key, "parse_document", {"document_id": doc_id, "workspace_id": team})
         time.sleep(3)
 
 
