@@ -66,7 +66,7 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 |---|:---:|:---:|:---:|:---:|:---:|
 | Conversational memory / user preferences | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Investigation-grade memory (findings / ruled-out / conclusions) | ❌ | 🟡 temporal graph approximates | ❌ | ❌ | ✅ native memory verbs |
-| Claim provenance (replayable audit chain) | ❌ | 🟡 partial | ❌ | ❌ | ✅ `provenance_for` |
+| Claim provenance (replayable audit chain) | ❌ | 🟡 partial | ❌ | ❌ | ✅ `get_provenance` |
 | Compressed recall (what matters / decided / still open) | ❌ | 🟡 | ❌ | ❌ | ✅ `recall_investigation` |
 | Built-in knowledge base (parsing / chunking / retrieval / chat UI) | ❌ bring your own | ❌ bring your own | 🟡 basic | ❌ bring your own | ✅ RAGFlow v0.27.2 |
 | Agent workflow canvas (48 operators / templates) | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ bundled RAGFlow |
@@ -110,8 +110,8 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 ### 5. Agent memory ⭐ the differentiator
 - **Investigation-grade memory verbs**: `start_investigation` → `record_finding` / `record_ruled_out` / `record_claim_provenance` → `recall_investigation`
 - **Compressed recall**: returns "what matters now / decided / still open / why" — not a raw transcript
-- **Defensible conclusions**: `provenance_for(claim)` returns the full evidence chain behind a conclusion
-- Ruled-out tracking: `what_have_we_ruled_out` prevents re-treading dead ends
+- **Defensible conclusions**: `get_provenance` returns the full evidence chain behind a conclusion
+- Ruled-out tracking: `list_ruled_out` prevents re-treading dead ends
 
 ### 6. MCP server
 - Use the memory tools directly in MCP-capable clients like **Claude Code / Cursor**

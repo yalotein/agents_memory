@@ -256,25 +256,22 @@ Notes:
   unrevocable via `revoke_key` (all three hardcode the literal today: `keymint.py:60,
   110, 132`). Team keys then count against the member's existing cap and appear in the
   member's own key list with the team `tenant` visible — no new key-management surface.
-- **`/provision-key`** gains an optional `team` field. With `team` set, the route (a)
-  derives the caller's sub from **`principal.user_id`** (not `principal.tenant_id` —
-  under a shared-scope identity the latter is the team; the same fix applies to `/keys`
-  and `DELETE /keys/{id}` at `app.py:485, 528, 548` and to the synthesized claims at
-  `app.py:196`); (b) asserts `memberships(team, principal.user_id)` exists — failure
-  returns the same 404-shaped response as an unknown team; (c) calls
-  `mint_key(sub=principal.user_id, tenant=team, user=principal.user_id,
-  tenant_origin='team')`. The SQL trigger is the backstop; the route maps its violation
-  to the identical 404 envelope.
-- **HTTP front door: live membership on every route (2026-11-20, P0-8).** Every
-  platform bearer goes through `auth/live_principal.py`, which calls the same
-  `KeyResolver.resolve` as the MCP `_guard` on every request. Team keys are accepted
-  on `/agent`, `/prompt-templates*`, `/a2a/*` and `/memory/tools` after a live
-  membership check on every request; a removed member gets 404; management routes
-  (`/tenant`, `/keys*`, `/provision-key`, `/teams*`, `/invites*`) return 403 for team
-  keys (`require_personal_identity`). The 403 still closes the confused-deputy mint
-  (`/provision-key` presented with a team key would otherwise mint a
-  `tenant == user == team_id` sibling that short-circuits every membership check) and
-  the removed-member `/tenant` oracle.
+- **Pinned keys.** A team key is a *pinned* key (`pinned_workspace_id` in the key list),
+  minted by `POST /am/v1/keys {workspace_id}` (CLI `am --workspace <team_id> keys
+  create`). The route derives the caller's sub from **`principal.user_id`** and asserts
+  `memberships(team, principal.user_id)`; a non-member gets the same 404 as an unknown
+  team, and the SQL trigger is the backstop.
+- **HTTP front door: live membership on every request.** Every platform bearer goes
+  through `auth/live_principal.py` (`require_live_principal`), which calls the same
+  `KeyResolver.resolve` as the MCP `_guard` on every request. Pinned keys work on
+  `/am/v1/agent/messages`, `/am/v1/a2a/*` and `/am/v1/tools/*`; a removed member gets
+  404. Management routes (`/am/v1/keys*`, `/am/v1/teams*`, `/am/v1/invites*` and the
+  root aliases) answer 403 `PINNED_KEY_NOT_ALLOWED`, which closes the confused-deputy
+  mint (a pinned key minting a `tenant == user == team_id` sibling).
+- **Remove or leave revokes pinned keys.** Removing a member, or the member leaving,
+  revokes that member's pinned keys for the team in the same transaction, with
+  `revoked_reason = 'membership_removed'` (column from migration 0013; migration 0011
+  backfilled keys left active by earlier removals).
 - **Workspace selection for agent messages (2026-11-20, P4-7).** `POST
   /am/v1/agent/messages` runs in the workspace chosen by a personal key plus
   `workspace_id` (`live_principal.resolve_workspace_for`, the same
@@ -299,8 +296,7 @@ Notes:
   shared-scope identities, map `Principal(principal_id=identity.user,
   tenant_id=identity.tenant, user_id=identity.user)` — the accountable human is the
   principal; the team is the namespace. Personal identities are byte-identical to
-  today. With the front door rejecting shared identities, this remap is
-  defense-in-depth for any future HTTP route that opts into team scopes.
+  today. HTTP routes that accept pinned keys use this mapping for attribution.
 
 ### 4.4 Read paths: one builder, one predicate helper, explicit surgery list
 
@@ -457,10 +453,10 @@ account table, with no external lookup and no admin key.
 | T1 | Forge or re-scope a shared key without membership | Direct SQL INSERT; `UPDATE` of `tenant`/`user_id` (am_app holds UPDATE for revoke); `ON CONFLICT DO UPDATE`; buggy route | Trigger on **INSERT OR UPDATE OF (tenant, user_id)**: team-shaped tenant ⇒ membership row required regardless of `tenant = user_id`; any other `tenant != user_id` rejected. Route pre-check for the clean 404 envelope | SQL (migration 0005) — acceptance check 3 |
 | T2 | Team-existence / membership oracle | Probe `/provision-key?team=…`; compare trigger messages; removed member hits `/tenant` | Uniform generic trigger message; route maps violations to the identical 404 shape; management routes return 403 for team keys and every HTTP bearer passes the live membership check (a removed member gets 404); `list_my_teams` returns only the caller's teams; team ids are unguessable | Routes + trigger + resolver |
 | T3 | Cross-scope read leak (team↔personal, team↔team) | Replay a memory_id/thread_id under another key | Scopes differ by `tenant` value; relaxed reads only drop the `user_id` conjunct *within* the authenticated tenant; the relaxation is one helper with an explicit 12-site allowlist (§4.4) | Repo predicate helper + isolation tests (acceptance checks 1–2) |
-| T4 | Removed member retains team access | Old team key still `active` | Membership exchange runs **per request in `KeyResolver.resolve`** — covering all 19 MCP tools, the corpus/search tools that never build a `Scope`, and the CLI. Deleting the membership row kills the key's team scope on the next request; an in-flight request completes (same semantics as key revocation today). Key revocation itself is not required | Resolver exchange |
+| T4 | Removed member retains team access | Old team key still `active` | Live membership on every HTTP route and MCP call, and pinned keys revoked at remove or leave. The exchange runs per request in `KeyResolver.resolve`; an in-flight request completes (same semantics as key revocation) | Resolver exchange + membership write path |
 | T5 | Teammate tampers with another's rows | `forget`/`redact` with a harvested memory_id | Author-only gates unchanged (row `user_id` must match caller) → NOT_FOUND. Owner override fetches the role **in the same transaction** as the row lookup and audits under a distinct repo-emitted verb | Repo write predicates + in-tx role check |
 | T6 | Forget/redact lag in derived stores | Semantic copy survives a forget/redact; redacted claim stays searchable by all members | `forget` purge is tenant-keyed → team dataset; M2 switches `event_id` to the lookup row (`repo.py:1525`), closing the 10k pre-scan skip; M2 extends the purge seam to `redact_quote`; store cascade is reader-agnostic | Existing wedge paths + M2 wiring |
-| T7 | Personal PII silently lands in team corpus | Ambiguous scope selection | Scope is key-bound; a personal key has no write path into a team tenant; uploading to a team corpus requires deliberately using the team key. Client docs state team corpus is member-visible | Design invariant + Skill/CLI docs |
+| T7 | Personal PII silently lands in team corpus | Ambiguous scope selection | Writing to a team requires an explicit `workspace_id` or a pinned key; the default workspace is personal. Client docs state team corpus is member-visible | Workspace resolver + Skill/CLI docs |
 | T8 | RAGFlow service-account blast radius | One RAGFlow key owns every dataset | Unchanged from today (accepted platform risk); team datasets add no new credential; wedge binding keeps cross-dataset probing NOT_FOUND | Existing binding |
 | T9 | Cross-member idempotency collision | Two members, same idempotency key | Idempotency keys are per `(tenant, user_id, …)` (unique index `0001:40-42`) — authors never share a key namespace | Existing schema |
 | T10 | uuid5 group-id guessing | Compute another scope's event group | Team ids are random uuid4 hex and every event read passes the resolver exchange | §4.4 |
@@ -478,7 +474,7 @@ revocation today).
 | Surface | Change | Notes |
 |---|---|---|
 | MCP (19 tools today, `TOOL_ORDER` `server.py:338-358`) | **+1 tool: `list_my_teams`** (teams the caller's identity belongs to, with role — implementable with a *personal* key via `WHERE user_id = :user`, honoring T2). All 19 existing tools: **no signature changes** — team access is a different key, not a new parameter; the `recall` tool *description* gains the team `cross_scope` sentence (M2) | Append to `TOOL_ORDER`; tool-list tests and `scripts/ci/smoke_live_stdio.py:70-90` (`EXPECTED_TOOL_ORDER`) updated in the same milestone |
-| HTTP API | `/provision-key` gains optional `team` field (+ membership assert, 404-shaped failure, `sub` from `principal.user_id`). Front door rejects shared-scope identities. Team admin routes (`POST /teams`, member management) **deferred** — v1 is CLI-first | `/keys` list shows team keys via the origin-filter fix (§4.3) |
+| HTTP API | `/provision-key` gains optional `team` field (+ membership assert, 404-shaped failure, `sub` from `principal.user_id`). Team admin routes (`POST /teams`, member management) **deferred** — v1 is CLI-first | `/keys` list shows team keys via the origin-filter fix (§4.3) |
 | CLI (`am`) | New: `am teams create / list / members / add-member / remove-member` (local-DSN admin verbs, M1). `am keys mint --team <id>`. Existing repo verbs gain `--team <id>` = client-side key selection (pick the configured key whose `tenant` matches), not a wire change. All inline `Scope(...)` sites and the `am investigations` bypass move to the shared `scope_for` builder | Resolver exchange covers CLI automatically (`cli.py:51,454,475` share `KeyResolver`) |
 | Claude Code Skill | No verb-shape changes. SKILL.md documents the two-key pattern (personal key + one team key per team) and when to use which; per-call key override already exists (`memory_client.py:202-204`). Parity matrix gains an explicit INTENTIONAL row for `list_my_teams` (MCP-only in v1) and the `am teams *` row (CLI-only) | Selftest key minting (`memory_client.py:432-445`) must move to `tenant == user` fixtures (§4.2 fallout) |
 

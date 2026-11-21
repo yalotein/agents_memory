@@ -168,3 +168,17 @@ def test_ragflow_logout_revokes_the_platform_session(gateway):
     last = gateway.platform_calls[-1]
     assert (last.method, last.url.path) == ("DELETE", "/am/v1/auth/session")
     assert last.headers["authorization"] == "Bearer ams_session_a"
+
+
+@requires_db
+def test_ragflow_logout_revokes_even_after_the_workspace_is_gone(gateway):  # user removed from team_a
+    r = gateway.put_session(bearer="ams_session_a", body={"workspace_id": "team_a"})
+    assert r.status_code == 200, r.text
+    sid = gateway.client.cookies["am_workspace_session"]
+    gateway.directory[:] = [w for w in gateway.directory if w["workspace_id"] != "team_a"]
+    r = gateway.client.post("/api/v1/auth/logout", headers=SO)
+    assert r.status_code == 200 and r.json()["data"] is True
+    assert gateway.store.get(sid) is None
+    last = gateway.platform_calls[-1]
+    assert (last.method, last.url.path) == ("DELETE", "/am/v1/auth/session")
+    assert last.headers["authorization"] == "Bearer ams_session_a"

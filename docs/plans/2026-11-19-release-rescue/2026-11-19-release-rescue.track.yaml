@@ -53,7 +53,9 @@ plan:
   open: 'owner: publish the demo-2026-11-17 release before the squash merge (README media links 404 until then), tick the ### 0.2.0 gate block, rotate host RAGFlow keys before deploy, push v0.2.0; not run: dockerized RAGFlow up/lsof (native RAGFlow holds :9380, multi-GB image), claude mcp add (writes user config)'
 - step: 'P7 remaining structure, docs truth, alias-removal ticket (0.2.1): phase-7-structure-docs.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P7-1 519d8d6, P7-2 71c0bb3, P7-3 55b63d9 done; review fixes e74c869 (RAGFlow logout revokes ams_ after workspace removal), d98ad4c (test_retention.py and test_rate_limit.py split under 500 lines); exit fix 2bf7366 (version 0.2.1); exit checks 1-5 pass on the main QA database; SUITE ruff clean, pytest 1652 passed 30 env skips 0 failed, memory gates 828; live: removed member logout 200 then ams_ 401, MCP tools/list 26 all in the parity doc; full gate_local.sh PASS on 2bf7366 (mode full, dirty=no); tag v0.2.1 (local); docs/changelogs/2026-11-20-rescue-p7.md'
+  open: 'owner release-record ticks, host RAGFlow key rotation before deploy, push tags; README tiers (a) and (d) not re-run (no quick-start command changed since the P6 fresh-clone run), tier (c) not run (partial, needs RAGFlow MCP :9382); size guard skips *_test.py, so scripts/interactive_test.py (563 lines) is unchecked; realuser harness mints with deprecated am keys mint (breaks at 0.3.0)'
 - step: 'P8 live acceptance suite and hardening (0.2.2): phase-8-live-acceptance.md'
   owner: dev worker
   status: pending

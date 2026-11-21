@@ -3,8 +3,8 @@
 > **Status:** ✅ protocol + test env work (the real implementation is the *demo agent*).
 > P3 hardening applied to the demo agent: per-caller `hmac.compare_digest` auth + ACL enforcement and
 > a single `/a2a/skills` source of truth.
-> 🟡 `extensions/a2a/` is an empty placeholder (no modules); the `server`/`registry`/`client`/`models`
-> modules its integration test imports are 📐 **absent**. See [`component-status.md`](component-status.md).
+> `extensions/a2a/` held only placeholders; the package was deleted in the release rescue (P7-1).
+> See [`component-status.md`](component-status.md).
 
 A2A is a lightweight HTTP/JSON protocol that lets agents call **each other directly** — a *lateral*
 channel beside the central orchestrator. Use it for low-latency cross-agent exchanges like

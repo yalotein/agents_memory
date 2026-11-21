@@ -411,12 +411,13 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return await local_language_patch(request)
         if not request.cookies.get(WORKSPACE_COOKIE):
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
-        workspace_session = request.state.workspace_session = await current_workspace_session(state, request)
         if request.method == "POST" and api_path == "/auth/logout":
-            await end_session(state, request.cookies.get(WORKSPACE_COOKIE, ""), workspace_session)
+            # Before the live workspace check: a removed member's ams_ token must still be revoked.
+            await end_session(state, request.cookies[WORKSPACE_COOKIE], await session_from_cookie(state, request))
             response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
             return response
+        workspace_session = request.state.workspace_session = await current_workspace_session(state, request)
         result = (
             ScopeResult(True)
             if rule.scope == "session"

@@ -112,7 +112,7 @@ connector, model-provider, tenant and admin operations are not workspace-scoped,
 refuses them with 403. Sessions expire after eight hours and survive gateway restarts and any
 worker count.
 
-Agents can call `list_accessible_workspaces` (Skill: `workspaces`) to get the same directory.
+Agents can call `list_workspaces` (Skill: `list-workspaces`) to get the same directory.
 Pass a returned `workspace_id` to scope-bound memory, investigation, corpus, prompt-template, and
 annotation calls. The server checks team membership on each request. Omitting `workspace_id`
 keeps the key's existing scope. A team key remains restricted to its own team; use a personal key

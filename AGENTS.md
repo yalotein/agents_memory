@@ -52,8 +52,8 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
 - **Separate agent surfaces.** RAGFlow's native Agent workflow is part of its UI/tool layer. The
   optional agents-memory `POST /agent` orchestration path is separate and has its own implementation
   status in [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
-  The `extensions/a2a/` package contains placeholders; the demo-skill contract is at
-  `extensions/testing/a2a_skills_contract.py`.
+  A2A is served by `extensions/custom_services/langchain_agent/a2a_web.py`; the demo-skill
+  contract is `extensions/testing/a2a_skills_contract.py`.
 - **Vendored engine.** RAGFlow is upstream v0.27.2; see [`ragflow/UPSTREAM.md`](ragflow/UPSTREAM.md).
   Some `ragflow/*.md` files describe historical upstream designs. Current repository status lives
   in [`docs/architecture/component-status.md`](docs/architecture/component-status.md).

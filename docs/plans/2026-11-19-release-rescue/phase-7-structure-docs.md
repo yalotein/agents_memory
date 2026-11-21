@@ -109,7 +109,7 @@
   - In `scripts/security/scan_secrets_rules.py`: `Sentinel` and
     `SENTINELS: tuple[Sentinel, ...]`, re-exported unchanged by `scan_secrets`.
 
-- [ ] **Step 1: Write the failing test.** Create `tests/test_repository_layout.py`. The rules:
+- [x] **Step 1: Write the failing test.** Create `tests/test_repository_layout.py`. The rules:
   - `product_files()` returns the tracked files from `git ls-files extensions scripts`, plus
     root `*.py`, with suffixes `.py .js .html .css .sh`.
   - `ragflow/` is excluded by construction.
@@ -149,7 +149,7 @@
     - `run_ragflow_mock_model_operator_e2e.py`: 509
     - `gate_team_corpus_retention.py`: 508
   - `run_workbench_browser_e2e.py` is deleted in P5-5 and must not appear.
-- [ ] **Step 2: Run it to verify it fails.**
+- [x] **Step 2: Run it to verify it fails.**
   `pytest -q tests/test_repository_layout.py`. The expected failures:
   - `test_placeholders_and_root_helpers_are_gone` fails on `extensions/a2a`.
   - `test_no_product_file_exceeds_500_lines` lists at least
@@ -158,7 +158,7 @@
 
   Any other offender outside `scripts/ci/` means an earlier split is incomplete. Fix it here
   with a pure-move split (see Step 3). Never add it to `KNOWN_EXCEPTIONS`.
-- [ ] **Step 3: Implement.** First record the node ids:
+- [x] **Step 3: Implement.** First record the node ids:
   `pytest --collect-only -q -m "not e2e" | grep '::' | sort > /tmp/p71-before.txt`.
   1. Run `git rm` on the four deleted files, then
      `git mv ragflow_qa_support.py tests/_support/`, then add the `pythonpath` line.
@@ -187,18 +187,18 @@
      `grep -rn "create_engine(" extensions` call sites as measured. Record the decision: each
      site builds its own process-local pool in under 10 lines, which affects neither size nor
      correctness, so it is not pursued.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   1. `pytest -q tests/test_repository_layout.py tests/test_ragflow_qa_support.py tests/security/test_scan_secrets.py`
      shows all passed.
   2. `pytest --collect-only -q -m "not e2e" | grep '::' | sort > /tmp/p71-after.txt && diff /tmp/p71-before.txt /tmp/p71-after.txt`
      shows only removed `tests/test_auto_commit_porcelain.py::` lines.
   3. Run **SUITE** and expect 0 failed. Live RAGFlow tests skip exactly as before.
-- [ ] **Step 5: Live check.**
+- [x] **Step 5: Live check.**
   - `python scripts/security/scan_secrets.py --tracked --fail-on-defaults; echo rc=$?` prints
     `rc=0`.
   - `git ls-files | grep -c -e '^extensions/a2a/' -e 'auto_commit' -e '^ragflow_qa_support.py$'`
     prints `0`.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
   `git add -A extensions/a2a extensions/claude-code-skills tests ragflow_qa_support.py scripts/security pyproject.toml AGENTS.md CLAUDE.md extensions/README.md docs/architecture docs/issues && git commit -m "chore(layout): drop a2a placeholder and auto_commit, move QA support under tests, add 500-line guard, close modularity record"`
 
 ### Task P7-2: Docs truth pass generated from the registry
@@ -253,7 +253,7 @@ INTE-11, IX-DOMA-01, IX-SKIL-12 and IX-CLI-12.   **Depends on:** P7-1
     - `am_paths(text: str) -> list[tuple[str, ...]]`
     - `doc_tool_names(text: str) -> list[tuple[str, str]]`, returning (token, line) pairs.
 
-- [ ] **Step 1: Write the failing test.**
+- [x] **Step 1: Write the failing test.**
   `render_parity_matrix()` renders one row per `Verb` in registry order where `v.mcp` is set.
   The columns are:
   `| Canonical id | MCP tool | Skill verb | CLI | HTTP | Destructive | Deprecated names (removed in 0.3.0) |`
@@ -316,13 +316,13 @@ INTE-11, IX-DOMA-01, IX-SKIL-12 and IX-CLI-12.   **Depends on:** P7-1
   ```
   If a non-tool token (a table or column name) trips the stem match, reword the doc, or add
   the token to a `NOT_TOOLS` frozenset in the test with a one-line reason.
-- [ ] **Step 2: Run it to verify it fails.**
+- [x] **Step 2: Run it to verify it fails.**
   `pytest -q tests/test_surface_parity.py -k doc tests/test_docs_cli_examples.py`. The
   expected failures:
   - `IndexError`, because the parity markers are absent.
   - Doc failures like `README.md: am keys mint` (if P6-9 left it) and
     `corpus-file-ingest.md: corpus_upload`.
-- [ ] **Step 3: Implement.**
+- [x] **Step 3: Implement.**
   1. Add the markers, then run
      `AM_WRITE_PARITY_DOC=1 pytest -q tests/test_surface_parity.py -k doc` once.
   2. Rewrite each failing doc line to the canonical name from contract section 8, for example:
@@ -342,14 +342,14 @@ INTE-11, IX-DOMA-01, IX-SKIL-12 and IX-CLI-12.   **Depends on:** P7-1
      revoked at remove or leave".
   5. Rewrite threat row T7: "writing to a team requires an explicit `workspace_id` or a pinned
      key; the default workspace is personal".
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   - `pytest -q tests/test_surface_parity.py tests/test_docs_cli_examples.py` shows all passed.
   - `AM_WRITE_PARITY_DOC=1 pytest -q tests/test_surface_parity.py && git diff --exit-code docs/architecture/tool-surface-parity.md`
     exits 0.
   - `grep -n "rejects shared-scope identities\|PUT /teams\|legacy \`/agent\`" docs/architecture/*.md docs/usage/*.md README*.md`
     prints nothing.
   - Run **SUITE** and expect 0 failed.
-- [ ] **Step 5: Live check.** Use a fresh clone against the local stack (Postgres in Apple
+- [x] **Step 5: Live check.** Use a fresh clone against the local stack (Postgres in Apple
   Container, RAGFlow :9380, platform :8009, gateway :18081):
   1. `git clone <execution-worktree> /tmp/am-fresh && cd /tmp/am-fresh`.
   2. Run the README "Quick start" commands verbatim, with secrets supplied through
@@ -358,7 +358,7 @@ INTE-11, IX-DOMA-01, IX-SKIL-12 and IX-CLI-12.   **Depends on:** P7-1
      `"kind": "personal"`.
   4. Run `am teams` (a bare group). It must print help and exit 0.
   5. Remove `/tmp/am-fresh` afterwards.
-- [ ] **Step 6: Commit.**
+- [x] **Step 6: Commit.**
   `git add docs/architecture docs/usage README.md README_zh.md docs/HANDOFF.md tests/test_surface_parity.py tests/test_docs_cli_examples.py tests/README.md && git commit -m "docs: generate the parity matrix from the verb registry and doc-test every am example"`
 
 ### Task P7-3: 0.3.0 alias-removal ticket and the 0.2.1 closure
@@ -439,20 +439,20 @@ P9-6 and P13-3, so no deferral issues are filed (owner decision 8, replaced).   
 **Interfaces:** Consumes the `VERBS` aliases and the contract section 8 table. Produces no
 code.
 
-- [ ] **Step 1: Write the failing test.** This task is docs only, so the check is a link and
+- [x] **Step 1: Write the failing test.** This task is docs only, so the check is a link and
   presence check:
   ```bash
   for s in remove-0.2-aliases; do
     grep -q "$s" docs/issues/README.md || echo "missing $s"; done
   ```
-- [ ] **Step 2: Run it to verify it fails.** It prints one `missing` line.
-- [ ] **Step 3: Implement.** Write the files above in English, with relative clickable links
+- [x] **Step 2: Run it to verify it fails.** It prints one `missing` line.
+- [x] **Step 3: Implement.** Write the files above in English, with relative clickable links
   and placeholders such as `<project-ref>` instead of real identifiers. Build the
   `remove-0.2-aliases` checklist from the code, not from memory:
   - `grep -rn "Deprecation" extensions/custom_services/langchain_agent/app_aliases.py`
   - `python -c "from extensions.memory.verbs import VERBS; print([a for v in VERBS for a in v.aliases])"`
   - the hidden aliases in `extensions/memory/cli/tree.py`
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   - The Step 1 loop prints nothing.
   - `python - <<'EOF'` resolves every relative `](...md` link in `docs/issues/README.md`,
     `docs/changelogs/README.md`, `docs/plans/README.md` and `docs/HANDOFF.md` to an existing
@@ -460,21 +460,21 @@ code.
   - Exit check 4 passes.
   - `grep -rn "sk_am_[A-Za-z0-9]\{8,\}" docs/issues docs/changelogs docs/HANDOFF.md` prints
     nothing.
-- [ ] **Step 5: Live check.** Not applicable, because this task is docs only.
-- [ ] **Step 6: Commit.**
+- [x] **Step 5: Live check.** Not applicable, because this task is docs only.
+- [x] **Step 6: Commit.**
   `git add docs/issues docs/changelogs docs/plans docs/HANDOFF.md && git commit -m "docs: 0.3.0 alias-removal ticket; close phases 0-7, next P8"`
 
 ## Phase exit
 
-- [ ] All five exit-check commands above give their expected output.
-- [ ] **SUITE** passes with `AGENTS_MEMORY_REQUIRE_DB=1`: 0 failed, and no DB-gated skips.
-- [ ] `bash scripts/gate_local.sh` prints `result: PASS` (mode full) on the phase head, and its summary is recorded in the closure changelog
+- [x] All five exit-check commands above give their expected output.
+- [x] **SUITE** passes with `AGENTS_MEMORY_REQUIRE_DB=1`: 0 failed, and no DB-gated skips.
+- [x] `bash scripts/gate_local.sh` prints `result: PASS` (mode full) on the phase head, and its summary is recorded in the closure changelog
   and in HANDOFF.
-- [ ] `component-status.md`, `repository-layout.md`, `docs/usage/README.md`,
+- [x] `component-status.md`, `repository-layout.md`, `docs/usage/README.md`,
   `docs/issues/README.md`, `docs/changelogs/README.md` and `docs/plans/README.md` match the
   tree.
-- [ ] The dated closure changelog exists and is indexed.
-- [ ] Every finding ID that phases 0-7 assign is fixed; the ids moved to phases 8-13 are
+- [x] The dated closure changelog exists and is indexed.
+- [x] Every finding ID that phases 0-7 assign is fixed; the ids moved to phases 8-13 are
   scheduled there.
 
 ## Deviations from skeleton

@@ -1,0 +1,87 @@
+"""Folder hygiene and the 500-line product-file guard (rescue task P7-1)."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MAX_LINES = 500
+SUFFIXES = {".py", ".js", ".html", ".css", ".sh"}
+MODULARITY_ISSUE = ROOT / "docs/issues/2026-10-03-modularity-target-structures.md"
+
+# CI harnesses still over the limit, each capped at its measured size (P7-1).
+KNOWN_EXCEPTIONS: dict[str, int] = {
+    "scripts/ci/smoke_live_stdio.py": 1227,
+    "scripts/ci/run_ragflow_deterministic_operator_e2e.py": 585,
+    "scripts/ci/run_ragflow_mock_model_operator_e2e.py": 509,
+}
+
+
+def _lines(path: Path) -> int:
+    return len(path.read_bytes().splitlines())
+
+
+def product_files() -> list[Path]:
+    """Tracked extensions/ and scripts/ files plus root *.py; ragflow/ is never listed."""
+    out = subprocess.run(
+        ["git", "ls-files", "extensions", "scripts", "*.py"],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.splitlines()
+    paths = [
+        ROOT / rel
+        for rel in out
+        if (rel.startswith(("extensions/", "scripts/")) or "/" not in rel)
+        and Path(rel).suffix in SUFFIXES
+    ]
+    return [p for p in paths if p.is_file()]
+
+
+def _is_test_file(path: Path) -> bool:
+    name = path.name
+    return (
+        name.startswith("test_")
+        or name.endswith("_test.py")
+        or name == "conftest.py"
+        or "_test_" in name
+    )
+
+
+def test_placeholders_and_root_helpers_are_gone():
+    assert not (ROOT / "extensions/a2a").exists()
+    assert not (ROOT / "extensions/claude-code-skills/auto_commit.py").exists()
+    assert not (ROOT / "ragflow_qa_support.py").exists()
+    assert (ROOT / "tests/_support/ragflow_qa_support.py").is_file()
+
+
+def test_product_files_exclude_ragflow_and_classify_tests():
+    files = product_files()
+    assert files and not any(p.relative_to(ROOT).parts[0] == "ragflow" for p in files)
+    for name in ("test_x.py", "x_test.py", "conftest.py", "_server_test_support.py"):
+        assert _is_test_file(Path(name))
+    assert not _is_test_file(Path("scan_secrets.py"))
+
+
+def test_no_product_file_exceeds_500_lines():
+    over = {
+        str(p.relative_to(ROOT)): _lines(p)
+        for p in product_files()
+        if not _is_test_file(p) and _lines(p) > MAX_LINES
+    }
+    assert {k: v for k, v in over.items() if k not in KNOWN_EXCEPTIONS} == {}
+
+
+def test_known_exceptions_are_ci_harnesses_under_their_ceiling():
+    issue = MODULARITY_ISSUE.read_text(encoding="utf-8")
+    for path, ceiling in KNOWN_EXCEPTIONS.items():
+        assert path.startswith("scripts/ci/")
+        n = _lines(ROOT / path)
+        assert MAX_LINES < n <= ceiling  # shrank under 500 -> delete the entry; grew -> split it
+        assert f"`{path}`" in issue.split("## Accepted exceptions")[1]
+
+
+def test_modularity_record_is_resolved():
+    assert "## Status: RESOLVED" in MODULARITY_ISSUE.read_text(encoding="utf-8")

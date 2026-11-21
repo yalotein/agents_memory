@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agents-memory"
-version = "0.2.0"
+version = "0.2.1"
 description = "Self-hosted RAG + multi-agent memory platform: vendored RAGFlow engine wrapped by a LangGraph/LangChain orchestrator with A2A agent-to-agent protocol and hardening modules."
 license = "MPL-2.0"
 license-files = ["LICENSE", "NOTICE"]
@@ -194,6 +194,7 @@ testpaths = [
     "extensions/claude-code-skills/agents-memory",
 ]
 norecursedirs = ["ragflow", ".git"]
+pythonpath = ["tests/_support"]
 asyncio_mode = "auto"
 markers = [
     "e2e: end-to-end tests requiring a live fleet/network",

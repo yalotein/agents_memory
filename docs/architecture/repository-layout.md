@@ -25,15 +25,14 @@ agents_memory/
 │   ├── memory/               ★ memory + provenance wedge: FastMCP server (29 tools, stdio), event-sourced
 │   │                         repo + migrations, `am` CLI, teams / retention / corpus verbs
 │   ├── auth/                 shared sk_am_ API-key seam (apikey.py, principal.py)
-│   ├── a2a/                  📐 design-only package (README/__init__; server/registry/client absent —
-│   │                         the demo-skill contract lives at testing/a2a_skills_contract.py)
-│   ├── claude-code-skills/   memory/ skill (SKILL.md + MCP-stdio client) + auto_commit.py
+│   ├── claude-code-skills/   memory/ skill (SKILL.md + MCP-stdio client)
 │   ├── custom_services/langchain_agent/    the :8009 FastAPI app: auth seam + /agent slice + hardening
 │   └── testing/              demo_agent/ (FastAPI reference A2A agent), a2a_skills_contract.py, test fleet
 │
 ├── scripts/                  ✅ ops: start_all/stop_all, gen_secrets.sh + secrets.sh, seed_demo_data.py,
 │                                chat_with_agent.py, interactive_test.py, ci/, security/
 ├── tests/                    ✅ unit + contract suites (incl. tests/extensions, tests/security)
+│   └── _support/             import-path helpers on the pytest `pythonpath` (ragflow_qa_support.py)
 ├── config/test_agents.yaml   ✅ A2A agent registry + ACL for the test env
 ├── docker-compose.test.yml   ✅ the 3-agent A2A test environment (loopback-only publishes)
 ├── setup.py                  ✅ wheel-hygiene override (keeps test_* modules out of the built wheel)
