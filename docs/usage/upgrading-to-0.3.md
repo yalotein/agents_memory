@@ -20,7 +20,8 @@ candidate to pass through: every section below applies to one upgrade. What ship
    `failed 0` before members use 0.3.0.
 4. Two consecutive acceptance passes:
    `bash scripts/acceptance/run.sh --fleet up --require all`, each with every scenario PASS and
-   `residue=0` ([acceptance](acceptance.md)). Only after that,
+   `residue=0` ([acceptance](acceptance.md); on a slow provider route see
+   [provider latency](acceptance.md#provider-latency)). Only after that,
    `ragflow_tenants_cli purge-legacy --all --apply`.
 
 Clients move off the 0.2 names ([Removed aliases](#removed-aliases-phase-13)) before step 2:

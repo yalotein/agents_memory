@@ -304,8 +304,10 @@ P5-5 still ships the Workbench part of FEAT-07 and P7-1 the folder hygiene of CO
 7. **Acceptance gate.** From 0.2.2 on (P8-13), every tag also needs two consecutive passes of `scripts/acceptance/run.sh --fleet up --require all` on the exact commit: every scenario PASS, residue 0, and spend within 20 LLM calls and 80k tokens. Record both run ids in the tag's `### <version>` block in `docs/plans/2026-11-17-github-refresh.md` (owner decision 18). Evidence holds HTTP codes, counts and run ids only.
 
 ## Status
-Done 2026-11-21: release 0.3.0 (tag `v0.3.0`, cut by the owner after the gate ticks) on branch
-`rescue/2026-11-19`. Record: [release 0.3.0](../../changelogs/2026-11-20-release-0.3.0.md).
+Done 2026-11-21: release 0.3.0 on branch `rescue/2026-11-19`, the local annotated tag `v0.3.0`
+on the release-exit records commit (not pushed). The release exit had a full `scripts/gate_local.sh` PASS on `89b3d9b`, two consecutive acceptance passes 10/10 at residue 0 (`20261121T031321Z-4010c8f06f2a`, `20261121T032054Z-bcaf6911f274`). Record:
+[release 0.3.0](../../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21). The owner
+ticks the gate block and pushes the tags.
 
 - **Phase 0 (0.1.1): done 2026-11-20.** All ten tasks plus one review fix (`36158e9`); exit check
   passed and `v0.1.1` is tagged locally. Evidence:
@@ -379,5 +381,7 @@ Done 2026-11-21: release 0.3.0 (tag `v0.3.0`, cut by the owner after the gate ti
   annotations, per-workspace RAGFlow tenants, named datasets, row-level security, alias removal
   and the `extensions/platform/` rename. Evidence:
   [release 0.3.0](../../changelogs/2026-11-20-release-0.3.0.md); gate block `### 0.3.0` in the
-  [release gate record](../2026-11-17-github-refresh.md#030). Open: owner gate ticks, the
-  `v0.3.0` tag, host key rotation before deploy and pushing the tags.
+  [release gate record](../2026-11-17-github-refresh.md#030). Release exit 2026-11-21:
+  full `scripts/gate_local.sh` PASS on `89b3d9b`, two consecutive acceptance passes 10/10 at residue 0 (`20261121T031321Z-4010c8f06f2a`, `20261121T032054Z-bcaf6911f274`); acceptance-suite fixes `c494bd5`, `bbde66d`, `929e6d8`, `89b3d9b`; `v0.3.0` tagged
+  locally. Open: owner gate ticks, host key rotation before deploy, pushing the tags, and
+  [`acceptance-provider-latency`](../../issues/2026-11-21-acceptance-provider-latency.md).

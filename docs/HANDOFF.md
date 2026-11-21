@@ -31,21 +31,24 @@ operator steps: [upgrading to 0.3.0](usage/upgrading-to-0.3.md).
 | 6 | 0.2.0 | done, `v0.2.0` tagged locally | [Phase 6 closed](changelogs/2026-11-20-rescue-p6.md) |
 | 7 | 0.2.1 | done, `v0.2.1` tagged locally | [Phase 7 closed](changelogs/2026-11-20-rescue-p7.md) |
 | 8 | 0.2.2 | done, `v0.2.2` tagged locally | [Phase 8 closed](changelogs/2026-11-20-rescue-p8.md) |
-| 9-13 | 0.3.0 | done; the owner tags `v0.3.0` | [release 0.3.0](changelogs/2026-11-20-release-0.3.0.md) |
+| 9-13 | 0.3.0 | done, `v0.3.0` tagged locally | [release 0.3.0](changelogs/2026-11-20-release-0.3.0.md) |
 
 - **Gate:** there is no hosted CI (owner decision 4); `bash scripts/gate_local.sh` (full mode)
   is the gate ([how it works](architecture/testing-and-development.md#local-gate)), and every
   tag also needs two consecutive passes of `bash scripts/acceptance/run.sh --fleet up --require
-  all` with residue 0 ([how](usage/acceptance.md)). The 0.3.0 gate summary and both acceptance
-  run ids go into the `### 0.3.0` block of the
-  [release gate record](plans/2026-11-17-github-refresh.md#030). The first gate run on the
-  release commit failed on pre-P13-4 defects listed there (secret-scan literal, Skill selftest,
-  vendored ledger path, DB tests under RLS, acceptance preflight without the owner DSN); the
-  release exit fixes them and repeats the gate and both acceptance passes before the tag.
+  all` with residue 0 ([how](usage/acceptance.md)). **0.3.0 release exit (2026-11-21):** full
+  gate `result: PASS` on `89b3d9b` (dirty=no) and two consecutive acceptance passes on it,
+  `20261121T031321Z-4010c8f06f2a` and `20261121T032054Z-bcaf6911f274` (10/10, residue 0, 8/20
+  model calls, about 22.4k/80k tokens, redaction ok); tenant status `legacy 0`, `failed 0`. Both
+  are pasted into the `### 0.3.0` block of the
+  [release gate record](plans/2026-11-17-github-refresh.md#030); `v0.3.0` is tagged locally on
+  the records commit. Acceptance runs from this host are flaky on embedding-provider latency
+  ([issue](issues/2026-11-21-acceptance-provider-latency.md)): re-run until two consecutive
+  passes.
 - **Owner actions that remain:**
   - Tick the `### 0.1.2` to `### 0.3.0` blocks of the
-    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record), create the
-    annotated tag `v0.3.0` and push the local tags.
+    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record), review the
+    upgrade notes, and push the local tags (`v0.3.0` included).
   - Rotate the RAGFlow service API key (P0-10, owner decision 2) on every host that ran
     `0e8de3a` before deploying there
     ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)), or record a waiver
@@ -58,6 +61,10 @@ operator steps: [upgrading to 0.3.0](usage/upgrading-to-0.3.md).
 ## Next
 
 Open issues ([index](issues/README.md)):
+
+- [`acceptance-provider-latency`](issues/2026-11-21-acceptance-provider-latency.md) (low, from
+  the 0.3.0 release exit): acceptance runs fail on slow embedding-provider calls from the dev
+  host; make the provider route stable or retry a transient model-profile failure once.
 
 - [`rls-maint-role`](issues/2026-11-21-rls-maint-role.md) (low, from P12-8): a dedicated
   `BYPASSRLS` maintenance role with DML only, instead of the owner DSN.
@@ -80,7 +87,8 @@ The [Phase 13 exit check](plans/2026-11-19-release-rescue/phase-13-release-0.3.0
 - ruff, `pytest -m "not e2e"` and `scripts/ci/run_memory_gates.sh` are green, and
   `scripts/gate_local.sh` prints `result: PASS` (mode full, dirty=no) on the tagged commit;
 - two consecutive `run.sh --fleet up --require all` passes: 10/10 scenarios, residue 0;
-- the owner has ticked the `### 0.3.0` block and tagged `v0.3.0`.
+- the owner has ticked the `### 0.3.0` block and pushed `v0.3.0` (tagged locally on the
+  release-exit records commit).
 
 ## History up to 2026-10-03
 

@@ -153,6 +153,21 @@ Worst-case spend per scenario (`--dry-run` prints the totals for the selection):
 | datasets | 0 | 0 | 2 | 0 |
 | **total** | 15 | 75000 | 6 | 1 |
 
+## Provider latency
+
+The documents, assistant and datasets scenarios parse real files, so every run depends on the
+embedding provider. From a host whose provider calls are slow now and then (one embedding call
+taking 75-155 s, a dropped TLS read, a 10 s provider-instance check that times out), the suite
+absorbs one fault per step and no more (0.3.0 release exit):
+
+- a parse wait is 180 s, and a document that ends in `FAIL` is re-parsed once;
+- a persona's first document call, which provisions its RAGFlow tenant, is retried once when it
+  answers `WORKSPACE_PREPARING` (an upload's error or a listing's warning).
+
+A search whose query embedding fails still fails its check, and a run that hits two faults in one
+step fails. Re-run; the release needs two consecutive passes. Record:
+[release 0.3.0](../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21).
+
 ## Evidence
 
 Each run writes `.acceptance/<run_id>/` (mode 0700, git-ignored) and points
@@ -196,7 +211,7 @@ process and is left alone.
 | investigations | `AGENTS_MEMORY_DSN` (the narrative leg also uses `AM_ACCEPT_LLM_MODEL`) |
 | assistant | `AM_ACCEPT_LLM_MODEL` and one of `OPENAI_API_KEY` / `RAGFLOW_LLM_API_KEY` |
 | a2a | `A2A_ALPHA_KEY`, `A2A_BETA_KEY`, `A2A_GAMMA_KEY`, `A2A_WEB_KEY`, plus `--fleet up` or `--fleet existing` |
-| retention | `RAGFLOW_API_KEY`, `RAGFLOW_BASE_URL` |
+| retention | `RAGFLOW_API_KEY`, `RAGFLOW_BASE_URL`, and the owner DSN `AGENTS_MEMORY_MIGRATE_DSN` (as `retention_job`; `personas` already requires it) |
 | login | `AGENTS_MEMORY_DSN` |
 | tenancy | `RAGFLOW_PROVISIONER_EMAIL`, `RAGFLOW_PROVISIONER_PASSWORD`, `AM_RAGFLOW_TOKEN_KEYS`, `AM_RAGFLOW_TENANT_SALT`, `RAGFLOW_API_KEY` (optional: `AM_ACCEPT_ES_URL`) |
 | datasets | the same names as `tenancy` |

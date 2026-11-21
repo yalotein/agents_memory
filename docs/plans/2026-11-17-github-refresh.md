@@ -383,53 +383,51 @@ below; only the owner ticks the boxes (owner decisions 4, 18, 23).
 - [ ] The upgrade notes are reviewed
 - [ ] Owner approval: name, date
 
-After the ticks, the owner creates the annotated tag `v0.3.0` on that commit and pushes it.
+The dev worker created the local annotated tag `v0.3.0` on the records commit after `89b3d9b`
+(release exit, decision 23); the owner ticks the boxes and pushes the tag.
 
-Dev-worker run (2026-11-21, P13-4, on `8581241`, the release commit; log path shortened):
-`result: FAIL`, so the boxes above stay open and the exit run must repeat both checks on the
-commit to be tagged. The same summary came from the gate's throwaway Postgres and from QA slot 2.
+Dev-worker evidence (2026-11-21, 0.3.0 release exit, on `89b3d9b`, main QA database at 0019,
+native RAGFlow `:9380`, admin `:9381`; log path shortened). The records commit after it is
+docs-only. The first run on `8581241` (P13-4) failed on defects that predate P13-4; the P9-P13
+exit runs fixed them ([release 0.3.0](../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21)).
 
 ```text
 == gate_local summary ==
-commit: 8581241153e5e92bdb30089bcd1dd14fd5870a6f dirty=no
+commit: 89b3d9bf793db0cb612eba09332f0ed5933c857c dirty=no
 mode: full
 ruff: PASS
-secrets: FAIL tests/test_secrets_derivation.py:183 <A2A default-key finding, redacted>
+secrets: PASS
 collect: PASS
-unit: FAIL 4 failed, 999 passed, 1165 skipped, 41 deselected, 17 warnings in 36.11s
-memory-gates: FAIL 103 failed, 961 passed, 18 warnings, 33 errors in 101.74s (0:01:41)
-platform-db: FAIL 71 failed, 902 passed, 19 skipped, 41 deselected, 17 warnings, 60 errors in 140.22s (0:02:20)
-e2e: FAIL 11 failed, 3 passed, 19 skipped, 2176 deselected, 17 warnings in 4.13s
+unit: PASS 1005 passed, 1172 skipped, 41 deselected, 17 warnings in 95.22s (0:01:35)
+memory-gates: PASS 12 passed, 17 warnings in 15.19s
+platform-db: PASS 1036 passed, 19 skipped, 41 deselected, 17 warnings in 333.40s (0:05:33)
+e2e: PASS 14 passed, 19 skipped, 2185 deselected, 17 warnings in 6.87s
 js: PASS 14 files
 image: PASS
-result: FAIL
-logs: $TMPDIR/gate_local.8581241153e5
+result: PASS
+logs: $TMPDIR/gate_local.89b3d9bf793d
 == end gate_local summary ==
 ```
 
-Why it failed (all in code that predates P13-4; P13-4 changed only docs, `pyproject.toml` and
-`uv.lock`):
+The `memory-gates` line shows the kill-switch rehearsal (the step's last line); its log has
+`1103 passed` for the memory gates before it.
 
-- `secrets`: a test literal in `tests/test_secrets_derivation.py` (added in `45ca26f`) matches
-  the scanner's A2A default-key pattern.
-- `unit`: `tests/test_memory_skill_selftest.py` (3 tests, the selftest exits 2 after the P13-1
-  and P13-2 surface changes) and `tests/test_vendored_ragflow.py::test_every_vendored_change_is_ledgered`
-  (the `ragflow/UPSTREAM.md` line added in P13-3 names `how_to_start.md` without its
-  `ragflow/` path).
-- `memory-gates`, `platform-db`, `e2e`: DB tests that seed through the application role without
-  a workspace context fail under RLS (`new row violates row-level security policy`, or the
-  checked context's `NOT_FOUND`), for example
-  `extensions/memory/test_ragflow_tenants.py::test_legacy_bound_scope_parks_ready`. The same
-  file fails the same way at `1c9a8d8` (P12-8).
+| Check | Output |
+|---|---|
+| run 1 | `ACCEPTANCE PASS run=20261121T031321Z-4010c8f06f2a scenarios=10/10 not_configured=0 checks=132 model_calls=8/20 tokens=22406/80000 residue=0` |
+| run 2 (consecutive) | `ACCEPTANCE PASS run=20261121T032054Z-bcaf6911f274 scenarios=10/10 not_configured=0 checks=132 model_calls=8/20 tokens=22418/80000 residue=0` |
+| `kit --scan` on both runs | `redaction ok`, `redaction ok` |
+| `scan_secrets.py --tracked --fail-on-defaults` | rc 0, `OK: no known insecure default secrets found.` |
+| `ragflow_tenants_cli status --json` (main QA database) | `legacy 0`, `failed 0`, `migrating 0`, `stuck_migrating 0`, `items_failed 0`; `active 20`, `pending 2`, `retiring 8`, `retired 1` |
+| `test_*` containers (Docker, Apple Container) | `0`, `0` |
 
-Acceptance: `run.sh --fleet up --require all` stopped at the preflight
-(`ACCEPTANCE FAIL preflight problems=2`: `move_projections --json` and
-`ragflow_tenants_cli status --json` gave no summary). The preflight runs both CLIs with the
-`stdio` child allowlist in `scripts/acceptance/stack.py`, which lacks
-`AGENTS_MEMORY_MIGRATE_DSN`; since `dd51994` these maintenance commands need the owner DSN and
-exit 1 without it. Run directly with that DSN on QA slot 2, `ragflow_tenants_cli status --json`
-reports `migrating 0`, `failed 0` and `legacy 40` (the slot holds test residue, not a
-deployment). No acceptance run id exists yet; `docker ps -a` shows 0 `test_*` containers.
+Before the two passes the release exit ran 23 other full runs on the same stack. They found two
+retention-scenario defects under 0019 and P13-1 (`c494bd5`, `bbde66d`). Most other failures came
+from the embedding provider, which was intermittently slow (75-155 s per call) or dropped TLS reads
+from this host. The suite now absorbs one such fault per step (`929e6d8`, `89b3d9b`). On `89b3d9b`,
+runs 18-21 and 23 failed on provider timeouts, and runs 22, 24 and 25 passed
+([issue](../issues/2026-11-21-acceptance-provider-latency.md)). `ragflow_tenants_cli status` was
+read on the QA database, not on a deployment; every deployment repeats it (upgrade step 3).
 
 ## Execution log
 

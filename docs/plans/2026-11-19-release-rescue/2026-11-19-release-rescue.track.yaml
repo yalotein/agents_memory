@@ -11,10 +11,12 @@ main:
     two acceptance passes per tag; every product file <= 500 lines; EN/ZH human surfaces
   owner: dev worker
   status: done
-  next_evidence: Done 2026-11-21 with release 0.3.0 (Phases 9-13 as one release, owner decision 23); evidence in
-    docs/changelogs/2026-11-20-release-0.3.0.md and the ### 0.3.0 gate block; owner ticks and the v0.3.0 tag pending
+  next_evidence: 'Done 2026-11-21 with release 0.3.0 (Phases 9-13 as one release, owner decision 23); release exit
+    gate_local.sh PASS on 89b3d9b, acceptance 20261121T031321Z-4010c8f06f2a and 20261121T032054Z-bcaf6911f274
+    10/10 residue 0, local tag v0.3.0; evidence in docs/changelogs/2026-11-20-release-0.3.0.md and the ### 0.3.0
+    gate block; owner ticks and pushing the tags pending'
 side_tracks: []
-updated_at: '2026-11-21T04:30:00Z'
+updated_at: '2026-11-21T03:35:00Z'
 plan:
 - step: 'P0 isolation hotfix on current names (0.1.1): phase-0-isolation.md'
   owner: dev worker
@@ -84,5 +86,5 @@ plan:
 - step: 'P13 alias removal, platform rename and 0.3.0: phase-13-release-0.3.0.md'
   owner: dev worker
   status: done
-  evidence: 'P13-1 a8a43e8, P13-2 d07e500, P13-3 4110da0, P13-4 8581241 (version 0.3.0, upgrade notes, changelog, ### 0.3.0 gate block, plan closure); exit run 2026-11-21 on the main QA database at 0019: fixes a9d374a (e2e suites on /am/v1 and the owner DSN, DB-free selftest, scanner-clean fixture), 44f8afa (COV_FLOOR 56, issue db-free-coverage-floor), 35d84a6 (retired workspace binding not legacy); items 1-4 pass: alias greps 0, aliases_removed 65 passed, custom_services 0, routes/tools 26/am --help identical, am 0.3.0, pytest not e2e 2156 passed 0 failed 32 env skips, memory 1096, e2e 14 passed, memory gates 1103 + rehearsal 12, full gate_local.sh PASS on 35d84a6 (dirty=no), status legacy 0 failed 0 migrating 0; live :8009/:18081 P13-1..P13-3 pass; record docs/changelogs/2026-11-20-rescue-p13.md'
-  open: 'two-pass acceptance, refreshed ### 0.3.0 gate block, owner ticks and v0.3.0 tag (0.3.0 release exit, decision 23); owner call on COV_FLOOR 56; host secrets.env lacks RAGFLOW_PROVISIONER_* (platform_deploy check); issue rls-maint-role'
+  evidence: 'P13-1 a8a43e8, P13-2 d07e500, P13-3 4110da0, P13-4 8581241 (version 0.3.0, upgrade notes, changelog, ### 0.3.0 gate block, plan closure); exit run 2026-11-21 on the main QA database at 0019: fixes a9d374a (e2e suites on /am/v1 and the owner DSN, DB-free selftest, scanner-clean fixture), 44f8afa (COV_FLOOR 56, issue db-free-coverage-floor), 35d84a6 (retired workspace binding not legacy); items 1-4 pass: alias greps 0, aliases_removed 65 passed, custom_services 0, routes/tools 26/am --help identical, am 0.3.0, pytest not e2e 2156 passed 0 failed 32 env skips, memory 1096, e2e 14 passed, memory gates 1103 + rehearsal 12, full gate_local.sh PASS on 35d84a6 (dirty=no), status legacy 0 failed 0 migrating 0; live :8009/:18081 P13-1..P13-3 pass; record docs/changelogs/2026-11-20-rescue-p13.md; 0.3.0 release exit 2026-11-21: acceptance fixes c494bd5 (retention owner DSN), bbde66d (retention team-tenant view, public summary), 929e6d8 (first document call retried once on WORKSPACE_PREPARING), 89b3d9b (parse wait 180 s + one re-parse); full gate_local.sh PASS on 89b3d9b (dirty=no); two consecutive acceptance passes 20261121T031321Z-4010c8f06f2a and 20261121T032054Z-bcaf6911f274 (10/10, 132 checks, 8/20 calls, 22406 and 22418/80000 tokens, residue 0, redaction ok); scan_secrets clean; tenants legacy 0 failed 0 migrating 0; 0 test_ containers; local annotated tag v0.3.0 on the records commit'
+  open: 'owner ticks of the ### 0.3.0 gate block and pushing v0.3.0; issue acceptance-provider-latency (3 of 8 full runs on 89b3d9b passed); owner call on COV_FLOOR 56; host secrets.env lacks RAGFLOW_PROVISIONER_* (platform_deploy check); issue rls-maint-role'

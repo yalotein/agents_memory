@@ -17,7 +17,7 @@ records of their time and are not current acceptance results.
 are unknown tools, stray arguments are `VALIDATION_ERROR`, and old CLI and Skill spellings exit 2.
 The platform package lives at `extensions/platform/` with no facade. Operator steps:
 [upgrading to 0.3.0](../usage/upgrading-to-0.3.md); record:
-[0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
+[0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md). Release exit 2026-11-21: full `scripts/gate_local.sh` PASS and two consecutive 10/10 acceptance passes at residue 0 on `89b3d9b`; local tag `v0.3.0` ([release exit](../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21)).
 
 **2026-11-20 member mode reopened (0.3.0, rescue P10-13):** each workspace has its own RAGFlow
 tenant, so the RAGFlow navbar and home page show Agents, Memories and Files to members again
