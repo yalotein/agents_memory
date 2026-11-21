@@ -13,7 +13,7 @@ CFG = r.LLMConfig(base_url="http://127.0.0.1:1/v1", api_key="k", model="m")
 
 @pytest.fixture
 def free_port() -> int:
-    # Local copy: the root conftest's free_port lands with P8-1; this one shadows it harmlessly.
+    # Local copy: the policy plugin's free_port lands with P8-1; this one shadows it harmlessly.
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]

@@ -1,4 +1,4 @@
-"""Root conftest reports DB-gated skips and fails them under AGENTS_MEMORY_REQUIRE_DB."""
+"""The repo pytest policy plugin reports DB-gated skips and fails them under AGENTS_MEMORY_REQUIRE_DB."""
 
 from __future__ import annotations
 
@@ -20,16 +20,15 @@ GATED = (
 
 @pytest.fixture
 def run(pytester, monkeypatch):
-    pytester.makeconftest((ROOT / "conftest.py").read_text())
     pytester.makepyfile(test_gated=GATED)
-    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(ROOT), str(ROOT / "tests/_support")]))
     for name in [n for n in os.environ if n.startswith("AGENTS_MEMORY_")]:
         monkeypatch.delenv(name)
 
     def _run(**env):
         for name, value in env.items():
             monkeypatch.setenv(name, value)
-        return pytester.runpytest_subprocess("-p", "no:cacheprovider", "-q")
+        return pytester.runpytest_subprocess("-p", "agents_memory_policy", "-p", "no:cacheprovider", "-q")
 
     return _run
 

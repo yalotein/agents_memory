@@ -295,7 +295,8 @@ plan-writing convention for new work is in [`../plans/README.md`](../plans/READM
   paths and port 8008. The agent runs on **8009**. Derive paths from the repo root, not from
   doc examples.
 - **DB tests skip.** `pytest` needs `AGENTS_MEMORY_TEST_QA_DSN` for the DB-backed suites;
-  without it those tests skip by design (root `conftest.py`). The gate's DB steps run them
+  without it those tests skip by design (the test policy plugin
+  `tests/_support/agents_memory_policy.py`). The gate's DB steps run them
   for real (see [Test roots](#test-roots)).
 - **Compose stops with "A2A_ALPHA_KEY is required".** The shell has not loaded
   `secrets.env`. Run `./scripts/gen_secrets.sh` once, then `source scripts/secrets.sh`, or

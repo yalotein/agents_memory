@@ -284,7 +284,7 @@ def write_evidence(ctx: Ctx, *, residue: dict[str, int], scenarios: dict[str, di
 
 
 def assert_loopback_qa(dsn: str, variable: str) -> None:
-    """Raise unless ``dsn`` is loopback and names a qa/test database (root conftest rule)."""
+    """Raise unless ``dsn`` is loopback and names a qa/test database (test policy plugin rule)."""
     try:
         url = make_url(dsn)
     except Exception as exc:  # any parse failure is the same refusal

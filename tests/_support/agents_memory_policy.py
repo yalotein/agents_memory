@@ -1,4 +1,5 @@
-"""Repo-root pytest policy hooks.
+"""Repo-wide pytest policy, loaded as a plugin by ``addopts = ["-p", "agents_memory_policy"]``
+in pyproject.toml, so it applies to every test path.
 
 Isolation policy: credential-endpoint tests open a DB connection even when
 keymint is mocked. They must never infer write permission from ``secrets.env``
