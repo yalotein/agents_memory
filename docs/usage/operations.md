@@ -205,8 +205,8 @@ Commands (`python -m extensions.memory.ragflow_tenants_cli`; exit 0 ok, 1 a scop
 2 usage or missing configuration, 4 the admin server or RAGFlow is unavailable):
 
 - `status [--json]`: counts per status, plus `legacy` (workspaces whose default documents
-  dataset is bound and whose tenant is not `active`; named datasets live in the workspace's own
-  tenant and never count), `items_failed` (failed migration items) and
+  dataset is bound and whose tenant is not `active`, `retiring` or `retired`; named datasets and
+  retired workspaces' leftover bindings live in a workspace's own tenant and never count), `items_failed` (failed migration items) and
   `stuck_migrating` (migrating for more than 15 minutes). Needs only the database.
 - `reconcile [--limit N]`: provisions `pending` and `failed` workspaces, finishes `retiring`
   ones, and probes `active` tokens (a revoked token is re-minted) and model profiles (a

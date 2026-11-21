@@ -84,4 +84,5 @@ plan:
 - step: 'P13 alias removal, platform rename and 0.3.0: phase-13-release-0.3.0.md'
   owner: dev worker
   status: done
-  evidence: 'P13-1 a8a43e8, P13-2 d07e500, P13-3 4110da0, P13-4 release 0.3.0 (version bump, upgrade notes, changelog, ### 0.3.0 gate block, plan closure)'
+  evidence: 'P13-1 a8a43e8, P13-2 d07e500, P13-3 4110da0, P13-4 8581241 (version 0.3.0, upgrade notes, changelog, ### 0.3.0 gate block, plan closure); exit run 2026-11-21 on the main QA database at 0019: fixes a9d374a (e2e suites on /am/v1 and the owner DSN, DB-free selftest, scanner-clean fixture), 44f8afa (COV_FLOOR 56, issue db-free-coverage-floor), 35d84a6 (retired workspace binding not legacy); items 1-4 pass: alias greps 0, aliases_removed 65 passed, custom_services 0, routes/tools 26/am --help identical, am 0.3.0, pytest not e2e 2156 passed 0 failed 32 env skips, memory 1096, e2e 14 passed, memory gates 1103 + rehearsal 12, full gate_local.sh PASS on 35d84a6 (dirty=no), status legacy 0 failed 0 migrating 0; live :8009/:18081 P13-1..P13-3 pass; record docs/changelogs/2026-11-20-rescue-p13.md'
+  open: 'two-pass acceptance, refreshed ### 0.3.0 gate block, owner ticks and v0.3.0 tag (0.3.0 release exit, decision 23); owner call on COV_FLOOR 56; host secrets.env lacks RAGFLOW_PROVISIONER_* (platform_deploy check); issue rls-maint-role'
