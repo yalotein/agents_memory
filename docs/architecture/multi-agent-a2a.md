@@ -180,8 +180,8 @@ walks through the whole demo.
   leaves it out of unit runs. It talks to the live agents at `localhost:8010/8011/8012` and
   checks: health in parallel, `list_agents`, point-to-point and chained `ask_opinion` (with a
   shared `trace_id`), a `/chat` conversation, 10 concurrent calls, and error handling. It
-  writes JSON and Markdown reports to the repo root (`test_report.json` and
-  `test_report.md`); set `REPORT_DIR` to write them elsewhere.
+  writes JSON and Markdown reports (`test_report.json` and `test_report.md`) to the
+  system temp folder and prints their paths; set `REPORT_DIR` to write them elsewhere.
 - The unit tests of the demo agent are in `extensions/testing/` (`test_demo_agent.py`,
   `test_demo_agent_ask.py`, `test_demo_agent_auth.py`).
 - An older in-process test, `extensions/testing/test_a2a_integration.py`, was deleted on

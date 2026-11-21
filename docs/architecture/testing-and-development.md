@@ -231,7 +231,8 @@ docker compose -f deploy/docker-compose.test.yml down -v
   Mentioning another agent's name sends that agent a direct A2A `ask_opinion`. Type `/help`
   for every command.
 - `tests/test_real_a2a.py` runs 7 tests against the live agents and writes
-  `test_report.json` and `test_report.md` to the repo root.
+  `test_report.json` and `test_report.md` to the system temp folder (it prints the paths;
+  set `REPORT_DIR` to change it).
 - The last command stops the fleet and deletes its volumes.
 
 ## Web UI: the RAGFlow front end as a dev server (:9222)

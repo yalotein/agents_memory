@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -505,11 +506,8 @@ async def main():
             details = r["details"][:80] + "..." if len(r["details"]) > 80 else r["details"]
             log(f"      {details}")
 
-    # 保存报告（写到 repo 根目录，可通过 REPORT_DIR 环境变量覆盖）
-    report_dir = os.environ.get(
-        "REPORT_DIR",
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-    )
+    # 保存报告（默认写到系统临时目录，不落在 repo 根目录；可通过 REPORT_DIR 环境变量覆盖）
+    report_dir = os.environ.get("REPORT_DIR", tempfile.gettempdir())
     report_path = os.path.join(report_dir, "test_report.json")
     await asyncio.to_thread(_write_json_report, report_path, total_count, success_count, total_duration)
     log(f"\n报告已保存到: {report_path}")
