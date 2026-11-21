@@ -98,7 +98,7 @@ def test_http_body_cannot_select_an_operator_key_or_alias():
             headers={"Authorization": "Bearer caller-key"},
         )
         assert r.status_code == 400 and value not in r.text
-        assert r.json()["error"]["details"] == {"field": arg, "reason": "unknown_argument"}
+        assert r.json()["error"]["details"] == {"fields": [{"field": arg, "reason": "unknown_argument"}]}
 
 
 def test_guard_maps_invalid_key_and_keeps_credentials_out_of_schema():
@@ -278,11 +278,13 @@ def _call_with(exc: Exception):
                                 headers={"Authorization": "Bearer caller-key"})
 
 
-def test_tool_error_is_400_validation_error():
+def test_raw_tool_error_is_500_internal_error():
+    # Argument errors come back from the server as VALIDATION_ERROR envelopes (MIFC-02);
+    # a ToolError that still escapes is unexpected.
     from mcp.server.fastmcp.exceptions import ToolError
 
     r = _call_with(ToolError("bad"))
-    assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert r.status_code == 500 and r.json()["error"]["code"] == "INTERNAL_ERROR"
 
 
 def test_runtime_error_is_503_store_unavailable():

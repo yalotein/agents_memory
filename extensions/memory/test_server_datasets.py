@@ -196,4 +196,4 @@ def test_list_workspaces_has_datasets(tools, team):
 
 def test_other_tools_reject_dataset_id(tools, team):
     out = tools.call("recall_memory", dataset_id="x", workspace_id=team.id)
-    assert out["error"]["code"] == "VALIDATION_ERROR" and out["error"]["details"]["field"] == "dataset_id"
+    assert out["error"]["code"] == "VALIDATION_ERROR" and out["error"]["details"]["fields"][0]["field"] == "dataset_id"

@@ -159,12 +159,12 @@ def _call(name, args):
 @pytest.mark.parametrize("arg", ["api_key", "key_alias"])
 def test_credential_argument_rejected(arg):
     err = _call("list_workspaces", {arg: "sk_am_x"})["error"]
-    assert err["code"] == "VALIDATION_ERROR" and err["details"] == {"field": arg, "reason": "unknown_argument"}
+    assert err["code"] == "VALIDATION_ERROR" and err["details"] == {"fields": [{"field": arg, "reason": "unknown_argument"}]}
 
 
 @pytest.mark.parametrize("name", sorted(set(TOOL_ORDER) - DATASET_TOOLS))
 def test_dataset_id_rejected_outside_the_six_tools(name):
-    assert _call(name, {"dataset_id": "ds_x"})["error"]["details"]["field"] == "dataset_id"
+    assert _call(name, {"dataset_id": "ds_x"})["error"]["details"]["fields"][0]["field"] == "dataset_id"
 
 
 @pytest.mark.parametrize("name,args,field", [
@@ -176,7 +176,7 @@ def test_dataset_id_rejected_outside_the_six_tools(name):
 ])
 def test_old_argument_names_rejected(name, args, field):
     err = _call(name, args)["error"]
-    assert err["code"] == "VALIDATION_ERROR" and err["details"]["field"] == field
+    assert err["code"] == "VALIDATION_ERROR" and err["details"]["fields"][0]["field"] == field
 
 
 @pytest.mark.parametrize("old", ["what_have_we_ruled_out", "provenance_for", "recall", "recall_latest",

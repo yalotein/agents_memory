@@ -76,3 +76,13 @@ def test_pinned_key_other_workspace_is_closed_code():
     with pytest.raises(MemoryError) as e:
         KeyResolver(object()).resolve_workspace(Identity(tenant="team_" + "a" * 32, user="u"), "team_" + "b" * 32)
     assert e.value.code.value in {"WORKSPACE_NOT_AVAILABLE", "PINNED_KEY_NOT_ALLOWED"}
+
+
+def test_validation_error_always_carries_details_fields():
+    # A raise site's singular ``field`` folds into the one documented shape; other details stay.
+    body = error_body("VALIDATION_ERROR", details={"field": "mode", "allowed": ["api"], "profile": "p"})
+    assert body["error"]["details"] == {"profile": "p", "fields": [{"field": "mode", "reason": "invalid",
+                                                                    "allowed": ["api"]}]}
+    assert MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "limit"}).to_envelope()[
+        "error"]["details"] == {"fields": [{"field": "limit", "reason": "invalid"}]}
+    assert error_body("NOT_FOUND", details={"field": "x"})["error"]["details"] == {"field": "x"}

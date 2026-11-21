@@ -1,7 +1,13 @@
 # Integrated tool-surface parity
 
 **Status:** Generated from `extensions/memory/verbs.py`; pinned by
-`tests/test_surface_parity.py`.
+`tests/test_surface_parity.py`. That test pins every tool's input schema (names, types,
+required marks, enums and defaults) against `tests/tool_schemas.golden.json`, the Workbench's
+`callTool` names and keys against those schemas, the CLI control routes against the platform's
+OpenAPI, and the `VALIDATION_ERROR` envelope (`details.fields`) as identical over HTTP and MCP.
+After a deliberate schema change, review the diff and run
+`AM_WRITE_SCHEMA_GOLDEN=1 pytest -q tests/test_surface_parity.py -k golden`. Scope checks are
+covered by the membership and workspace tests, not by this file.
 
 The product requirement for this implementation is that **new capabilities** introduced in the
 agents-memory workspace have equivalent operations and options through MCP, the Skill, the CLI

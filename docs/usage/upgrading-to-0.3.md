@@ -310,7 +310,7 @@ In 0.2.x, the old 0.1 names kept working for one release and printed a deprecati
 | Fields `tenant`, `tenant_id`, `team`, `sub`, `invitee_sub`, `display_name`, `response`, `recorded_memory_id` | `team_id`/`workspace_id`, `user_id`, `name`, `reply`, `memory_id` | only the root routes took them, and they answer 404 |
 | MCP tools `recall`, `recall_latest`, `list_my_memory`, `corpus_upload`, `corpus_parse`, `corpus_documents`, `search_corpus`, `list_accessible_workspaces`, `list_my_teams`, `what_have_we_ruled_out`, `provenance_for` | `recall_memory`, `list_memory_threads`, `upload_document`, `parse_document`, `list_documents`, `search_documents`, `list_workspaces`, `list_ruled_out`, `get_provenance` | unknown tool |
 | MCP `index_projection_stats` | `am admin index-stats` | unknown tool |
-| Arguments `api_key`, `key_alias`, `source`, `threshold`, `namespace`/`thread_id` on `forget`, `dataset_id` outside the six document and annotation tools | request identity, env or keyring; `source_ref`; `forget(memory_id)` | `VALIDATION_ERROR` with `details.field` |
+| Arguments `api_key`, `key_alias`, `source`, `threshold`, `namespace`/`thread_id` on `forget`, `dataset_id` outside the six document and annotation tools | request identity, env or keyring; `source_ref`; `forget(memory_id)` | `VALIDATION_ERROR` with `details.fields` |
 | `degraded: true` and `reason` in tool results | `warnings[]` | the flags are gone |
 | Codes `MEMORY_STORE_UNAVAILABLE`, `TEAM_NOT_FOUND`, `TEAM_KEY_NOT_ALLOWED`, `RATE_LIMIT_EXCEEDED` and `details.legacy_code` | `STORE_UNAVAILABLE`, `WORKSPACE_NOT_AVAILABLE`, `PINNED_KEY_NOT_ALLOWED`, `RATE_LIMITED` | only the new code; no `legacy_code` |
 | Warnings `DEPRECATED_NAME`, `IGNORED_ARGUMENT` | none | never emitted |

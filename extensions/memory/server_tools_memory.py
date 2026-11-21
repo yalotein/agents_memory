@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from extensions.auth.apikey import Identity
 
-from .errors import ValidationError
+from .errors import invalid_field
 from .ragflow_index import acting
 from .server_auth import (
     SCOPE_SENTENCE,
@@ -80,7 +80,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             if not 1 <= limit <= 200:
-                raise ValidationError("limit must be 1..200", details={"field": "limit"})
+                raise invalid_field("limit", "out_of_range")
             ns, thread = namespace, thread_id
             if thread is None and not all_threads:
                 # Unpaged: the namespace's newest thread may sit past any page of all threads.

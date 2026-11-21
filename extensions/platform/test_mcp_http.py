@@ -70,7 +70,7 @@ def test_call_runs_as_the_bearer_not_an_argument(platform):
     out = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(alice)).json()
     # 0.3.0: a credential argument is rejected outright (no longer ignored), never used.
     error = out["result"]["structuredContent"]["error"]
-    assert error["code"] == "VALIDATION_ERROR" and error["details"] == {"field": "api_key", "reason": "unknown_argument"}
+    assert error["code"] == "VALIDATION_ERROR" and error["details"] == {"fields": [{"field": "api_key", "reason": "unknown_argument"}]}
     assert platform.bob.user_id not in str(out) and bob not in str(out)
     call["params"]["arguments"] = {}
     out = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(alice)).json()

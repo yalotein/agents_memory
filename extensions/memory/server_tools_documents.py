@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from extensions.auth.apikey import Identity
 
-from .errors import MemoryError, MemoryErrorCode, ValidationError
+from .errors import MemoryError, MemoryErrorCode, ValidationError, invalid_field
 from .ragflow_index import scoped
 from .server_auth import SCOPE_SENTENCE, ToolDeps
 
@@ -266,7 +266,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
     ) -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             if offset < 0 or limit < 1:
-                raise ValidationError("offset must be >= 0 and limit >= 1", details={"field": "offset"})
+                raise invalid_field("offset" if offset < 0 else "limit", "out_of_range")
             _check_dataset(deps, ident, dataset_id)
             degraded = _corpus_gate(deps.index)
             if degraded is not None:

@@ -149,11 +149,20 @@ def _row(code: str) -> dict:
 def error_body(
     code: str, lang: Lang = "en", details: dict | None = None, request_id: str | None = None
 ) -> dict:
-    """``{"error": {code, message, message_zh, request_id, details}}``; unknown codes become INTERNAL_ERROR."""
+    """``{"error": {code, message, message_zh, request_id, details}}``; unknown codes become INTERNAL_ERROR.
+
+    ``VALIDATION_ERROR`` details always carry ``fields: [{field, reason, allowed?}]``.
+    """
     if code not in CATALOG:
         code = "INTERNAL_ERROR"
     row = CATALOG[code]
     details = dict(details or {})
+    if code == "VALIDATION_ERROR" and "field" in details and "fields" not in details:
+        # One shape on every surface: a singular field folds into details.fields.
+        item = {"field": details.pop("field"), "reason": details.pop("reason", "invalid")}
+        if "allowed" in details:
+            item["allowed"] = details.pop("allowed")
+        details["fields"] = [item]
     return {"error": {
         "code": code,
         "message": row["zh"] if lang == "zh" else row["en"],

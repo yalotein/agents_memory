@@ -16,7 +16,6 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, JSONResponse
-from mcp.server.fastmcp.exceptions import ToolError
 from starlette.concurrency import run_in_threadpool
 
 from extensions.auth.apikey import Identity
@@ -107,8 +106,6 @@ def create_tools_router(
             # These guarded tools perform synchronous Postgres/RAGFlow I/O.
             # FastMCP validates them but does not offload synchronous functions.
             return tool_result(await run_in_threadpool(run))
-        except ToolError as exc:
-            raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"tool": name}) from exc
         except RuntimeError as exc:
             raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
         except Exception as exc:

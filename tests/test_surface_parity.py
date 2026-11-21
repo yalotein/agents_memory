@@ -1,6 +1,8 @@
-"""HTTP RPC and CLI surface parity with the verb registry (no database needed)."""
+"""MCP, HTTP RPC, CLI and Workbench surface parity, read from the real artefacts (no database needed)."""
 
 import argparse
+import asyncio
+import json
 import os
 import re
 import shlex
@@ -10,18 +12,21 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
+from mcp.types import CallToolRequest, CallToolRequestParams
 
 from extensions.auth.apikey import AuthError, Identity
 from extensions.memory import server as server_mod
 from extensions.memory.cli.tree import GLOBAL_DESTS, build_parser
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.keyring import Keyring
+from extensions.memory.server_auth import acting_as
 from extensions.memory.verbs import TOOL_ORDER, VERBS, arg_specs
 from extensions.memory.web_api import create_tools_router
 from extensions.platform.error_handlers import add_error_handlers
 
 ROOT = Path(__file__).parents[1]
 PARITY_DOC = ROOT / "docs/architecture/tool-surface-parity.md"
+SCHEMA_GOLDEN = ROOT / "tests/tool_schemas.golden.json"
 VALID = {"Authorization": "Bearer valid-key"}
 BAD = {"Authorization": "Bearer not-a-key"}
 
@@ -73,9 +78,72 @@ def test_every_verb_has_an_rpc_route(rpc_client):
     assert r.status_code == 404 and r.json()["error"]["code"] == "UNKNOWN_TOOL"
 
 
-def test_workbench_is_absent_by_design():
-    js = "".join(p.read_text() for p in (ROOT / "extensions/memory/web").rglob("*.js"))
-    assert "renderOperation" not in js and "const groups" not in js
+def _strip_prose(node):
+    """A schema without the description/title prose (those are reworded freely)."""
+    if isinstance(node, dict):
+        return {k: _strip_prose(v) for k, v in node.items() if k not in ("description", "title")}
+    if isinstance(node, list):
+        return [_strip_prose(v) for v in node]
+    return node
+
+
+def test_tool_input_schemas_match_golden(rpc_client):
+    # Names, types, required marks, enums, bounds and defaults of every tool, as HTTP serves them.
+    tools = rpc_client.get("/am/v1/tools", headers=VALID).json()["tools"]
+    live = {t["name"]: _strip_prose(t["input_schema"]) for t in tools}
+    if os.environ.get("AM_WRITE_SCHEMA_GOLDEN"):
+        SCHEMA_GOLDEN.write_text(json.dumps(live, indent=1, sort_keys=True, ensure_ascii=False) + "\n")
+    assert list(live) == list(TOOL_ORDER)
+    assert live == json.loads(SCHEMA_GOLDEN.read_text()), \
+        "a tool schema changed: review it, then rerun with AM_WRITE_SCHEMA_GOLDEN=1"
+
+
+def test_workbench_tool_calls_match_schemas():
+    """Every ``callTool('name', {keys})`` in the Workbench names a tool and only its arguments."""
+    calls = []
+    for path in sorted((ROOT / "extensions/memory/web").rglob("*.js")):
+        for name, body in re.findall(r"callTool\('(\w+)',\s*\{(.*?)\}\)", path.read_text(), re.DOTALL):
+            # Object keys, shorthand included; `...spread` entries carry no literal key.
+            keys = re.findall(r"(?:^|[{,])\s*(\w+)\s*(?=[:,}]|$)", body)
+            calls.append((path.name, name, keys))
+    assert len(calls) >= 10, calls  # the regex still finds the screens' calls
+    for file, name, keys in calls:
+        assert name in TOOL_ORDER, (file, name)
+        assert set(keys) <= {a.name for a in arg_specs(name)}, (file, name, keys)
+
+
+def test_cli_control_routes_exist_on_the_platform():
+    """Every control verb the CLI sends (method and path) is a route the platform serves."""
+    from extensions.memory.cli.remote import ROUTES
+    from extensions.platform.app import create_app
+
+    served = {(m.upper(), re.sub(r"\{[^}/]+\}", "[^/]+", path))
+              for path, ops in create_app().openapi()["paths"].items() for m in ops}
+
+    class Args:
+        def __getattr__(self, _name):
+            return "x1"
+
+    for verb_id, route in ROUTES.items():
+        method, path, _body = route(Args(), SimpleNamespace(workspace="ws1"))
+        path = "/am/v1" + path.split("?")[0]
+        assert any(m == method and re.fullmatch(p, path) for m, p in served), (verb_id, method, path)
+
+
+@pytest.mark.parametrize("args,expected", [
+    ({"limit": "abc"}, [{"field": "limit", "reason": "int_parsing"}]),          # pydantic, before the tool
+    ({"limit": 999}, [{"field": "limit", "reason": "out_of_range"}]),           # the tool's own bound
+    ({"api_key": "sk_am_x"}, [{"field": "api_key", "reason": "unknown_argument"}]),
+])
+def test_validation_error_is_one_envelope_on_http_and_mcp(rpc_client, args, expected):
+    r = rpc_client.post("/am/v1/tools/recall_memory", json=args, headers=VALID)
+    assert r.status_code == 400 and r.json()["error"]["details"] == {"fields": expected}
+    assert str(args[next(iter(args))]) not in r.text  # the rejected value is never echoed
+    server = server_mod.build_server(repo=SimpleNamespace(), keyring=Keyring())
+    request = CallToolRequest(method="tools/call", params=CallToolRequestParams(name="recall_memory", arguments=args))
+    with acting_as(Identity(tenant="u", user="u")):
+        result = asyncio.run(server._mcp_server.request_handlers[CallToolRequest](request)).root
+    assert result.structuredContent["error"]["details"] == {"fields": expected}
 
 
 # --- CLI half (P4-8) --------------------------------------------------------

@@ -69,7 +69,7 @@ from . import (
 from ._dsn import APP_DSN_ENV, resolve_dsn
 from .envelope import auth_envelope as _auth_envelope  # noqa: F401  (test_envelope.py pins it)
 from .error_catalog import error_body
-from .errors import MemoryStoreUnavailable
+from .errors import MemoryStoreUnavailable, invalid_field
 from .keyring import Keyring
 from .ragflow_index import RagflowIndex
 from .repo import MemoryRepo
@@ -121,9 +121,14 @@ INSTRUCTIONS = (
 
 def _am_fastmcp_class():
     from mcp.server.fastmcp import FastMCP
+    from mcp.server.fastmcp.exceptions import ToolError
+    from pydantic import ValidationError as ArgumentError
 
     class AmFastMCP(FastMCP):
-        """FastMCP that rejects any argument outside the tool's schema (FastMCP drops extra keys)."""
+        """FastMCP whose argument failures are the catalog envelope, never raw pydantic text.
+
+        It also rejects any argument outside the tool's schema (FastMCP drops extra keys).
+        """
 
         resolver: KeyResolverProtocol
 
@@ -132,8 +137,16 @@ def _am_fastmcp_class():
             tool = self._tool_manager.get_tool(name)  # None: FastMCP raises ToolError("Unknown tool")
             unknown = sorted(set(arguments) - set(tool.parameters.get("properties", {}))) if tool else []
             if unknown:
-                return error_body("VALIDATION_ERROR", details={"field": unknown[0], "reason": "unknown_argument"})
-            return await super().call_tool(name, arguments)
+                return invalid_field(unknown[0], "unknown_argument").to_envelope()
+            try:
+                return await super().call_tool(name, arguments)
+            except ToolError as exc:
+                if not isinstance(exc.__cause__, ArgumentError):
+                    raise
+                # Names and pydantic reasons only: the error text would echo the rejected value.
+                fields = [{"field": str(e["loc"][0]) if e["loc"] else "arguments", "reason": e["type"]}
+                          for e in exc.__cause__.errors()]
+                return error_body("VALIDATION_ERROR", details={"fields": fields})
 
     return AmFastMCP
 
