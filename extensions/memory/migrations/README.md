@@ -1,14 +1,31 @@
 # migrations
 
-Ordered SQL migrations applied by the memory CLI.
+This folder holds the SQL files that build the agents-memory database schema, in order.
+Read it when you upgrade a database, check what a migration changed, or need to roll one
+back.
 
-| Path | What it is |
+`python -m extensions.memory.migrate` applies every top-level `*.sql` file here that the
+database has not seen yet, in file-name order, and records each one in the
+`schema_migrations` table. It connects with `AGENTS_MEMORY_MIGRATE_DSN`, the database
+owner role (`am_migrate`) that is allowed to change the schema.
+
+```bash
+python -m extensions.memory.migrate            # apply pending migrations
+python -m extensions.memory.migrate --status   # list applied and pending files only
+```
+
+A *workspace* below is a personal or team space whose data is kept apart from every other
+workspace. A *tenant* is the id that marks which workspace a row belongs to.
+*Row-level security* (RLS) is a Postgres feature that hides rows from a role unless a
+policy allows them.
+
+| File | What it adds |
 | --- | --- |
-| [0001_initial.sql](0001_initial.sql) | File |
-| [0002_general_memory.sql](0002_general_memory.sql) | File |
-| [0003_apikey_identity.sql](0003_apikey_identity.sql) | File |
-| [0004_sources_ref_version_uidx.sql](0004_sources_ref_version_uidx.sql) | File |
-| [0005_team_shared_memory.sql](0005_team_shared_memory.sql) | File |
+| [0001_initial.sql](0001_initial.sql) | The first schema: investigation events, findings, ruled-out ideas, sources, claim content and provenance, and API keys |
+| [0002_general_memory.sql](0002_general_memory.sql) | The `memories` table for general remember, recall and forget |
+| [0003_apikey_identity.sql](0003_apikey_identity.sql) | Records which account an API key was issued for; older keys are marked `legacy` |
+| [0004_sources_ref_version_uidx.sql](0004_sources_ref_version_uidx.sql) | A unique index so repeated citations of the same source reuse one row |
+| [0005_team_shared_memory.sql](0005_team_shared_memory.sql) | Teams and memberships, and the check that a team key is only issued to a member |
 | [0006_membership_events.sql](0006_membership_events.sql) | Membership audit events |
 | [0007_team_invites.sql](0007_team_invites.sql) | Team invitations |
 | [0008_team_policies.sql](0008_team_policies.sql) | Per-team retention policies |
@@ -25,64 +42,94 @@ Ordered SQL migrations applied by the memory CLI.
 | [0019_rls_enable.sql](0019_rls_enable.sql) | Enables row-level security on every table outside the exempt set after a policy and legacy-key preflight; repeats the claim_content tenant backfill. Kill switch: rollback/0019_rls_enable.down.sql |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
-Every migration from 0011 on has a hand-run `rollback/<name>.down.sql`. Run it with the owner
-DSN; it is never applied automatically, and `migrate.py` never discovers it (only top-level
-`*.sql` files are migrations).
+## Rolling back
+
+Every migration from 0011 on has a hand-run `rollback/<name>.down.sql`. Run it yourself with
+the owner DSN (`AGENTS_MEMORY_MIGRATE_DSN`). It is never applied automatically, and
+`migrate.py` never discovers it, because only top-level `*.sql` files are migrations.
+
+The three most recent migrations need extra care. The sections below explain each one.
 
 ## 0017 pre-flight and rollback order
 
-Before applying 0017, this query must return 0; otherwise the `ADD CONSTRAINT` fails and the
-whole migration run rolls back:
+Before you apply 0017, run this query. It must return 0:
 
 ```sql
 SELECT count(*) FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') > 0;
 ```
 
-Rollback order: delete every named dataset through
-`DELETE /am/v1/workspaces/{id}/datasets/{dataset_id}`, redeploy the rc1 platform and gateway
-(they ignore the extra columns), then run `rollback/0017_workspace_datasets.down.sql`. The down
-file refuses while any named dataset row exists. A renamed default dataset loses its name on
-rollback.
+If it returns more than 0, the `ADD CONSTRAINT` in 0017 fails and the whole migration run
+rolls back.
+
+To roll 0017 back, go in this order:
+
+1. Delete every named dataset through
+   `DELETE /am/v1/workspaces/{id}/datasets/{dataset_id}`.
+2. Redeploy a platform and gateway build from before 0017. Those builds ignore the extra
+   columns.
+3. Run `rollback/0017_workspace_datasets.down.sql`.
+
+The down file refuses to run while any named dataset row exists. A default dataset that was
+renamed loses its name on rollback.
 
 ## 0018 rollback
 
-0018 is inert for the previous build: it creates the RLS policies but enables none, so the
-platform keeps working after `python -m extensions.memory.migrate --to 0018_rls_prepare.sql`.
-`am_app` loses UPDATE on every column of `api_keys`, `team_invites` and `memberships` except the
-lifecycle columns (`status`, `revoked_at`, `revoked_reason`; `status`, `responded_at`; `role`).
-`auth_mail_log` joins the exempt tables listed in `extensions/memory/rls.py` (sign-in throttle,
-no workspace column).
+0018 prepares row-level security but turns none of it on. It creates the policies without
+enabling them, so the previous build keeps working after
+`python -m extensions.memory.migrate --to 0018_rls_prepare.sql`.
 
-Roll back only after the application is back on a pre-RLS build and 0019 is rolled back:
+0018 also narrows what the runtime role `am_app` may update. On `api_keys`, `team_invites`
+and `memberships`, `am_app` keeps UPDATE only on the lifecycle columns (`status`,
+`revoked_at`, `revoked_reason`; `status`, `responded_at`; `role`). And `auth_mail_log` joins
+the exempt tables listed in `extensions/memory/rls.py`, because it is a sign-in throttle with
+no workspace column.
+
+Roll 0018 back only after the application is back on a build from before RLS, and after 0019
+is rolled back:
 
 ```bash
 psql "$AGENTS_MEMORY_MIGRATE_DSN" -v ON_ERROR_STOP=1 -1 -f extensions/memory/migrations/rollback/0018_rls_prepare.down.sql
 ```
 
-The down file refuses while any `agents_memory` table has RLS enabled, drops every `am_*` policy,
-restores the 0005 trigger body, drops the helper functions, restores the table-level UPDATE
-grants, drops `team_invites_invitee_idx` and `claim_content.tenant`, and deletes the 0018
-`schema_migrations` row.
+The down file refuses while any `agents_memory` table has RLS enabled. Otherwise it:
+
+- drops every `am_*` policy and the helper functions,
+- restores the 0005 trigger body and the table-level UPDATE grants,
+- drops `team_invites_invitee_idx` and `claim_content.tenant`,
+- deletes the 0018 `schema_migrations` row.
 
 ## 0019 enable and kill switch
 
-0019 enables row-level security on every `agents_memory` table except `schema_migrations`,
-`gateway_sessions`, `accounts`, `auth_tokens` and `auth_mail_log` (sign-in, session-token,
-link-token and mail-throttle checks run before any workspace context exists). No table is
-`FORCE`d: the definer lookups and the owner DSN rely on owner bypass. The migration refuses when
-a non-exempt table has no `am_app` policy or when this query is above 0 (re-mint those keys
-first, owner decision 16):
+0019 turns row-level security on for every `agents_memory` table except `schema_migrations`,
+`gateway_sessions`, `accounts`, `auth_tokens` and `auth_mail_log`. Those tables are exempt
+because sign-in, session-token, link-token and mail-throttle checks run before any
+workspace is known.
+
+No table is `FORCE`d. The definer lookups and the owner DSN rely on the table owner
+bypassing RLS.
+
+The migration refuses to run in two cases:
+
+- a non-exempt table has no `am_app` policy, or
+- this query returns more than 0:
 
 ```sql
 SELECT count(*) FROM agents_memory.api_keys WHERE status = 'active' AND tenant <> user_id AND tenant !~ '^team_';
 ```
 
-The kill switch turns enforcement off without a redeploy; the application checks stay:
+Those rows are active personal keys whose tenant is not their own user. Replace them first:
+create a new key for each holder, hand it over and revoke the old one, as described in
+[Preflight: legacy keys](../../../docs/usage/row-level-security.md#preflight-legacy-keys).
+
+The kill switch turns RLS enforcement off without a redeploy. The application's own access
+checks stay on. To turn RLS off, and later back on:
 
 ```bash
 psql "$AGENTS_MEMORY_MIGRATE_DSN" -v ON_ERROR_STOP=1 -1 -f extensions/memory/migrations/rollback/0019_rls_enable.down.sql
 python -m extensions.memory.migrate   # re-applies 0019 (and its claim_content backfill)
 ```
 
-The down file disables RLS on every table that has it and deletes the 0019 `schema_migrations`
-row. With RLS off, `am_set_context` also stops checking membership.
+The down file disables RLS on every table that has it and deletes the 0019
+`schema_migrations` row. With RLS off, `am_set_context` also stops checking membership.
+For the full rollout and how to check it, see
+[Row-level security](../../../docs/usage/row-level-security.md).

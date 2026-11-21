@@ -1,231 +1,875 @@
-# Component Status & Reality Check
+# Component status
 
-**Current repository implementation status, updated 2026-11-21 (version 0.3.0).**
+This page says, for each part of agents-memory, what it is, whether it works today and where
+its code lives. Read it before you trust any other design doc: design pages describe intent,
+and this page describes the code in this repository. It is current for **version 0.3.0,
+updated 2026-11-21**.
 
-This matrix summarizes the code and user-facing paths present in this checkout. The architecture
-and vendor design documents describe intended or upstream behavior; component-specific rows below
-identify what this repository implements. Historical reviews and dated test counts are retained as
-records of their time and are not current acceptance results.
+The status words are explained in the [architecture README](README.md#status-words):
+**Working**, **Partial**, **Not in this checkout** and **Vendored** (copied from upstream
+RAGFlow). The [release history](#release-history) at the end keeps the dated status notes.
+Older reviews and test counts, such as the
+[2026-06-17 production-readiness review](../review/2026-06-17-production-readiness/README.md),
+are records of their date, not current results; read them together with the later fixes.
 
-> The [2026-06-17 production-readiness review](../review/2026-06-17-production-readiness/README.md)
-> is a historical review record; consult its findings and later remediation records together.
+## The current release
 
-## Status matrix
+`pyproject.toml` is at version 0.3.0. On 2026-11-21 the full local gate
+(`scripts/gate_local.sh`) passed, the live acceptance suite passed 10 of 10 scenarios twice in a
+row with nothing left behind, on commit `89b3d9b`, and the release was tagged `v0.3.0` locally
+([release exit](../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21)).
 
-**2026-11-21 release 0.3.0 (rescue Phases 9-13, owner decision 23):** `pyproject.toml` is
-0.3.0. Every 0.2 alias is gone: old root routes and gateway POSTs answer 404, retired MCP names
-are unknown tools, stray arguments are `VALIDATION_ERROR`, and old CLI and Skill spellings exit 2.
-The platform package lives at `extensions/platform/` with no facade. Operator steps:
-[upgrading to 0.3.0](../usage/upgrading-to-0.3.md); record:
-[0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md). Release exit 2026-11-21: full `scripts/gate_local.sh` PASS and two consecutive 10/10 acceptance passes at residue 0 on `89b3d9b`; local tag `v0.3.0` ([release exit](../changelogs/2026-11-20-release-0.3.0.md#release-exit-2026-11-21)).
+What 0.3.0 changed for anyone upgrading:
 
-**2026-11-20 member mode reopened (0.3.0, rescue P10-13):** each workspace has its own RAGFlow
-tenant, so the RAGFlow navbar and home page show Agents, Memories and Files to members again
-(owner decision 14). Members of a team share its tenant's agents, memories and files; an agent
-built by a removed member keeps running until an owner deletes it. The API-token and
-"Embed into site" dialogs, provider settings, connectors and MCP servers stay closed; the Workbench
-team screen and the guide say so in EN and ZH. [0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
+- **Old names are gone.** Every 0.2 alias was removed. Old root HTTP routes and gateway `POST`s
+  answer 404, retired MCP tool names are unknown tools, unexpected arguments are rejected with
+  `VALIDATION_ERROR`, and old CLI and Skill spellings exit with code 2.
+- **One tenant per workspace.** Each personal and team workspace has its own private space
+  (*tenant*) in RAGFlow.
+- **Several datasets per workspace**, **row-level security** in Postgres, and **annotations
+  inside RAGFlow's document viewer**.
+- **The platform package lives at `extensions/platform/`**, with no compatibility shim.
 
-**2026-11-20 structure and docs truth update (0.2.1, rescue Phase 7):** every product file is
-500 lines or fewer, enforced by `tests/test_repository_layout.py` (three CI harnesses listed as
-exceptions); the `extensions/a2a/` placeholder is gone;
-[`tool-surface-parity.md`](tool-surface-parity.md) is generated from the verb registry; and a
-RAGFlow logout through the gateway revokes the `ams_` session token even after the member was
-removed from the workspace. [Phase 7 record](../changelogs/2026-11-20-rescue-p7.md).
+Operator steps are in [Upgrading to 0.3](../usage/upgrading-to-0.3.md); the full record is the
+[0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
 
-**2026-11-20 ops and release update (0.2.0, rescue Phase 6):** `scripts/platform_deploy.py`
-has a preflight (`check`, `check --native`: Compose 2.20 or newer, required env, built UI),
-`create-user` for the first owner, `ragflow-env` for a loopback-bound dockerized RAGFlow and
-`retention`, which runs the compose `retention` service (profile `ops`) over every team with a
-policy. The platform serves the memory tools over authenticated streamable HTTP at
-`/am/v1/mcp/` (bearer only, 26 tools). The gateway writes one credential-free decision line per
-request, forwards the browser address as `X-Forwarded-For` (honored only from
-`AGENT_TRUSTED_PROXIES`), and uses separate short and streaming client pools. Native RAGFlow
-creates its RSA key on start, and `ragflow/UPSTREAM.md` ledgers every vendored change. Demo
-media are release assets. Exit checks 1-9 passed on a compose stack from a fresh clone.
-Evidence: [Phase 6 closed](../changelogs/2026-11-20-rescue-p6.md).
+## Status at a glance
 
-**2026-11-20 human surfaces update (0.2.0-rc2, rescue Phase 5):** gateway sessions live in
-Postgres (`agents_memory.gateway_sessions`, migration 0015) with sealed credentials and survive a
-gateway restart; a Workbench sign-in never mints a key. The Workbench is six bilingual task
-screens with a shared light/dark theme, one CSP-safe guide and two-way language sync with RAGFlow;
-RAGFlow member mode shows a workspace chip. The platform rate limits follow `RATE_LIMIT_*` env
-(`RATE_LIMIT_IP_PER_MINUTE` is new), because all Workbench traffic shares the gateway's address.
-Browser suite 16/16 in EN and ZH, light and dark. Evidence:
-[Phase 5 closed](../changelogs/2026-11-20-rescue-p5.md).
+Each name links to its details further down.
 
-**2026-11-20 interface v1 update (0.2.0-rc1, rescue Phase 4):** one verb registry
-(`extensions/memory/verbs.py`) and one bilingual error catalog (`extensions/memory/error_catalog.py`)
-drive MCP, HTTP, the CLI and the Skill. MCP lists 26 tools with no credential arguments (12 retired
-names stay callable with a `DEPRECATED_NAME` warning); HTTP serves `/am/v1/...` and every old root
-route is an alias with `Deprecation` and `Link` headers; the CLI is a noun-verb tree with profiles
-and confirmation on destructive commands; the Skill moved to
-`extensions/claude-code-skills/agents-memory/`. Aliases are removed in 0.3.0. The tool counts in the
-2026-11-13 paragraph below are historical. Evidence:
-[Phase 4 closed](../changelogs/2026-11-20-rescue-p4.md).
+### Sign-in, workspaces and the gateway
 
-**2026-11-17 walkthrough update:** the reviewed Chinese and English recordings demonstrate the
-Workbench-to-RAGFlow path: personal/team workspace entry, owner-managed membership, shared team
-documents, upload/parse, retrieval, cited chat, Search, and a configured Agent retrieval run.
+| Component | What it is | Status | Where |
+|-----------|------------|--------|-------|
+| [Workbench and workspace gateway](#workbench-and-workspace-gateway) | The web app people sign in to, and the proxy that opens RAGFlow's pages for one workspace at a time. | Working | `extensions/memory/web/`, `extensions/platform/gateway/` |
+| [Sign-in and the API front door](#sign-in-and-the-api-front-door) | Checks the access key or session token on every request and serves the agents-memory HTTP API. | Working | `extensions/platform/` |
+| [Native accounts](#native-accounts) | Email-and-password accounts, sessions, and invite and reset links. | Working | `extensions/memory/accounts.py` |
+| [Mail and one-time links](#mail-and-one-time-links) | Sends invite, reset and sign-in links by email, or prints them when mail is off. | Working; live mail not yet verified | `extensions/memory/mail.py`, `extensions/memory/auth_links.py` |
+| [Account provisioning](#account-provisioning) | How accounts come to exist: an operator or an invite creates them. | Working | `extensions/memory/accounts.py`, `extensions/memory/cli/admin_users.py` |
 
-**2026-11-16 workspace/RAGFlow update, superseded by the Nov 17 gateway policy below:** the native RAGFlow entry uses an agents-memory
-workspace session. The chooser shows each joined team, supports owner-only direct member adds and
-removals, refreshes membership lists, and restores the server-held agents-memory key after browser
-navigation. Team dataset files are shared by membership; chat records are filtered to the signed-in
-agents-memory account. Workbench language selection is applied to RAGFlow's `lng` locale before the
-RAGFlow app boots. The Nov 16 deployment used a narrower connector/provider policy. On Nov 17 the gateway passed native
-RAGFlow operations through with the service identity; the 2026-11-19 review reproduced a service-token
-leak and a removed member's team-file download through it, and the gateway now forwards only the
-allowlist in `gateway/policy.py` and returns 403 for everything else. Membership is checked live on
-every gateway request, so the first request after removal is denied even with warm caches. A response
-stream opened before removal runs until it ends.
-Browser checks covered workspace entry, member listing, personal chat-list loading, configuration-page
-loading, and English locale setup. The following walkthrough demonstrates chat, Search, and Agent retrieval.
+### Memory service
 
-**2026-11-13 workspace/annotation update:** agents-memory now exposes 29 MCP tools; the Skill
-driver maps all 29. A personal key can enumerate personal and joined-team workspaces and select
-one for scope-bound MCP-backed memory, corpus, prompt, and annotation operations, with membership
-checked on each request. For corpus access, the backend uses its configured RAGFlow service
-credential after that authorization; members do not log in to RAGFlow separately. Migration 0010
-adds persistent document annotations with private/team visibility. The Workbench is six task screens: Sign in, Workspaces, Team, Annotations, Memory and Access keys (rescue P5-4, P5-5); it has no tool console and no agent, A2A or prompt screens.
-Since rescue P9 (0.3.0) annotations render and are created inside the RAGFlow PDF, text and Markdown viewers: select text, Annotate, and the panel lists, creates and deletes notes through the gateway's `/am/v1/tools/*` identity injection ([`../changelogs/2026-11-20-release-0.3.0.md`](../changelogs/2026-11-20-release-0.3.0.md), [`../usage/workspaces-and-annotations.md#annotating-in-the-document-viewer`](../usage/workspaces-and-annotations.md#annotating-in-the-document-viewer)). The panel appears in every host of the shared previewers: the standalone viewer, the dataset chunk page, the dataflow result page and the Search result preview. The Phase 9 exit run checked each host live ([`../changelogs/2026-11-20-rescue-p9.md`](../changelogs/2026-11-20-rescue-p9.md)). See [`tool-surface-parity.md`](tool-surface-parity.md)
-and [`../plans/2026-11-13-team-dataset-workbench-annotations.md`](../plans/2026-11-13-team-dataset-workbench-annotations.md).
+| Component | What it is | Status | Where |
+|-----------|------------|--------|-------|
+| [MCP server](#mcp-server) | The 26 memory, document, annotation, workspace and prompt tools that AI assistants call. | Working | `extensions/memory/server.py` |
+| [Event store](#event-store) | The Postgres store: an append-only log of events plus tables rebuilt from it. | Working | `extensions/memory/repo.py` |
+| [Recall summaries](#recall-summaries) | Turns an investigation into a short summary: what matters now, what was decided, what is open, and why. | Working | `extensions/memory/recall.py` |
+| [Access keys](#access-keys) | The `sk_am_` keys that agents and scripts use, stored only as hashes. | Working | `extensions/auth/apikey.py`, `extensions/memory/keymint.py` |
+| [Command-line tool (`am`)](#command-line-tool-am) | The `am <noun> <verb>` CLI, generated from the same verb list as MCP. | Working | `extensions/memory/cli/` |
+| [Memory Skill](#memory-skill) | The Claude Code Skill that calls the MCP server. | Working | `extensions/claude-code-skills/agents-memory/` |
+| [Team shared memory](#team-shared-memory) | Teams, memberships, team keys and memory that every member can read. | Working | `extensions/memory/teams.py`, `extensions/memory/scopes.py` |
+| [Membership audit log](#membership-audit-log) | A record of every membership change, written by a database trigger. | Working | `extensions/memory/migrations/0006_membership_events.sql` |
+| [Team API and invites](#team-api-and-invites) | HTTP routes to create teams, invite people, change roles, and leave, transfer or delete a team. | Working | `extensions/platform/app_routes_teams.py`, `extensions/platform/app_routes_invites.py` |
+| [Several keys in one stdio server](#several-keys-in-one-stdio-server) | An optional keyring so one local MCP server can act with one of several named keys. | Working | `extensions/memory/keyring.py` |
+| [Retention policies](#retention-policies) | Per-team rules that delete old memories and documents. | Working | `extensions/memory/retention.py` |
+| [Row-level security](#row-level-security) | Postgres policies that stop one workspace from reading another's rows. | Working | `extensions/memory/rls.py` |
+| [RAGFlow tenant per workspace](#ragflow-tenant-per-workspace) | Gives each workspace its own RAGFlow tenant and API token. | Working | `extensions/memory/ragflow_tenants.py`, `extensions/platform/gateway/tenant_tokens.py` |
+| [Several datasets per workspace](#several-datasets-per-workspace) | A default document dataset plus up to 19 named ones per workspace. | Working | `extensions/memory/workspace_datasets.py` |
 
-Legend: ✅ implemented · 🟡 partial/stub · 📐 design-only (code absent) · 🔌 vendored
+### RAGFlow (vendored)
 
-| Component | Status | Where | Reality |
-|-----------|:------:|-------|---------|
-| Browser workspace chooser and RAGFlow gateway bridge | ✅ | `extensions/memory/web/`, `extensions/platform/gateway/`, [`ragflow-workspace-route-audit.md`](ragflow-workspace-route-audit.md) | The chooser lists accessible personal/team workspaces and opens the bound dataset in native RAGFlow. Team cards expose member listing; owners can directly add existing account IDs and remove members, while membership remains enforced by platform owner/member checks. An HttpOnly same-origin session retains agents-memory identity across browser navigation. Dataset/document/chunk routes and document ingest are workspace-scoped. Personal chats are account-marked and checked against accessible workspace datasets; saved Search apps are account-marked and limited to the selected dataset and its documents. RAGFlow API calls without a selected workspace are rejected; gateway errors keep RAGFlow's `{code, message, data}` shape plus the catalog `error` object, in the `am_ui_language` cookie's language (rescue P4-2). Dataset list/filter responses cannot enumerate unrelated datasets. In member mode the RAGFlow navbar shows a workspace chip after Home ("Team · <name>" or "Personal workspace") whose menu switches workspace and links to the Workbench Annotations, Memory and Workspaces screens, the `?` button opens the bilingual guide, and the avatar nickname reads `<account> · <workspace>` (rescue P5-8); Workbench branding says Workspace / 空间. The Workbench is six task screens: Sign in, Workspaces, Team, Annotations, Memory and Access keys (rescue P5-4, P5-5); it has no tool console and no agent, A2A or prompt screens. Since 2026-11-19 the gateway forwards only the allowlist in `gateway/policy.py`, each route scoped to the selected workspace or the caller's account, and returns 403 `ROUTE_NOT_ALLOWED` for every other RAGFlow route; membership is checked live on every request, so the first request after removal is denied even with warm caches, and a response stream opened before removal runs until it ends. The 2026-11-17 walkthrough demonstrates Search creation/completion and chat create/inference through the gateway. Sessions live in Postgres (`agents_memory.gateway_sessions`, migration 0015, rescue P5-1): the row key is the cookie's sha256 and the credential is sealed with AES-GCM under a key derived from the cookie, so sessions survive restarts and any worker count; 8 h, 5 per account, swept every 5 minutes; without `AGENTS_MEMORY_DSN` every session route answers 503 `STORE_UNAVAILABLE`. Since rescue P5-2 `PUT /workbench/session` opens a session from a personal key or an `ams_` session token and never mints a key (pinned keys 403; `POST` answers 404 since 0.3.0); a platform 401 on any call made with the session credential deletes the row (`NO_SESSION`), `DELETE` also revokes an `ams_` token, and the credential is lent only to allowlisted `/am/v1` paths that carry `X-AM-Workbench: 1` (root aliases never). The gateway must not expose its RAGFlow key to the browser. |
-| Reproducible platform/DB deployment foundation | 🟡 | `docker-compose.platform.yml`, `Dockerfile.platform`, `scripts/platform_deploy.py` | Added 2026-10-13. Healthy non-root API and private Postgres, DDL/DML role separation, migrations, `/ready`, hashed runtime pins and repeatable secret-preserving initialization. This is the deployment foundation for the agents-memory services; the workspace gateway connects this platform to the native RAGFlow deployment as described above. Since 0.2.0 (rescue Phase 6) the script also has a preflight, `create-user`, `ragflow-env` and a compose `retention` job. [Operator guide](../usage/platform-deployment.md). |
-| RAGFlow engine (`/v1` API, deepdoc, agent engine) | 🔌✅ | `ragflow/` | Vendored and present. |
-| RAGFlow **MCP server** (3 tools) | 🔌✅ | `ragflow/mcp/server/server.py` | **Replaced by upstream in the 2026-09-26 v0.27.2 sync (commit `7afd3f2`).** Now upstream's 3-tool server — `ragflow_retrieval`, `ragflow_list_datasets`, `ragflow_list_chats` — thin HTTP proxies to `/api/v1/*` (`server.py:553-707`). A former local 49-tool server (25 `ragflow_*` SDK + 24 `ragflow_web_*`, incl. PDF annotations) survives only in git history (`git show 6c0ec19:ragflow/mcp/server/server.py`) and was **not** rebased: restore-vs-replace was decided 2026-09-27 as **option (b)** — wrap the REST surface — so the lost file-ingest verbs now live on the platform's own MCP server (the "Memory + provenance wedge — MCP server" row below) instead of this vendored file. [`../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md`](../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md). |
-| RAGFlow **Memory feature** (vendored v0.27.2) | 🔌✅ | `ragflow/api/apps/restful_apis/memory_api.py`, `ragflow/api/db/services/memory_service.py` | **New with the v0.27.2 sync — present but NOT wired to the agents_memory auth seam.** 12 routes (`/memories` CRUD+config, `/messages` CRUD+search) with me/team permissions (`memory_service.py`), plus a native team model: `UserTenant` role owner/admin/normal (`api/db/db_models.py`), `TenantPermission.ME`/`TEAM` (`api/db/__init__.py`), and a KB visibility filter (`knowledgebase_service.py::_visibility_and_status_filter`). Upstream-auth only — the `am` key seam does not reach it. |
-| RAGFlow `rag/` module (embeddings, `task_executor`) | 🔌✅ | `ragflow/rag/` | Vendored and present. **Re-synced to upstream v0.27.2 on 2026-09-26** (see `ragflow/UPSTREAM.md`). Workspace retrieval and Agent retrieval are demonstrated in the 2026-11-17 walkthrough; this does not certify every parser, embedding provider, or deployment combination. |
-| RAGFlow relational metadata tables in a Pigsty Postgres `ragflow` schema | ✅ | external Pigsty Postgres | **Created 2026-06-23** via standalone `init_database_tables()` as the `ragflow` role with `DB_TYPE=postgres` and `search_path=ragflow`: 23 tables in `ragflow`, 0 leaked to `public` or `agents_memory`. This covers relational metadata only; vector store, object store, and Redis remain RAGFlow infra. |
-| RAGFlow Vue frontend (`knowledge/frontend-vue`) | 📐 | — | **Absent.** `LEGACY_NEXT.md`/`MIGRATION_VUE.md` claim a React→Vue migration; the tree still ships React `web/` and has no `knowledge/`. |
-| **LangGraph/LangChain orchestrator — agent body** | 🟡 | `extensions/platform/agent_graph.py` | Optional `AGENTS_MEMORY_AGENT_MODE=llm` recalls scoped memory, retrieves from the workspace corpus, and can request additional read-only `ragflow_retrieval` calls. Since rescue P10-7 both go through `repo.search_corpus` on the workspace index (routed to the workspace's RAGFlow tenant by `for_scope`); the platform's RAGFlow MCP retrieval adapter was deleted and RAGFlow MCP stays operator-only. The model supplies only a question; the workspace and result limit are fixed server-side, and dataset/chat listing or mutations are not exposed to the model. A degraded retrieval is a `RAGFLOW_UNAVAILABLE` warning and a memory-only answer. Hermetic tool-loop and citation regressions pass; live RAGFlow/model acceptance runs in the acceptance `assistant` scenario; durable graph checkpoints and the full designed brain remain absent. Default mode remains the deterministic memory slice. |
-| **Orchestrator slice behind `POST /am/v1/agent/messages`** (M6: `orchestrator.run_agent_step`) | 🟡 | `extensions/platform/orchestrator.py`, `app_routes_agent.py` | **Minimal real slice (2026-09-04).** `POST /am/v1/agent/messages` (the root `/agent` alias answers 404 since 0.3.0) runs one deterministic, LLM-free agent step: recall memories scoped `(principal_id, thread_id)` via the shared `MemoryRepo`/`Scope` seam → compose the response from the recalled evidence → `record_memory` the interaction (namespace `agent`, kind `episode`). Fail-closed per M4: unauthenticated → 401, missing `thread_id` → 400 `VALIDATION_ERROR`, DSN unset → closed 500. Proven by `tests/test_orchestrator_slice_e2e.py` (persist → recall against real Postgres, run by the local gate's DB steps). 🟡 not 🟢: deterministic echo + evidence only; the default mode has no LLM; the optional graph is described above and has not passed real-provider acceptance. |
-| **User-auth seam** (sign-in + identity verification + app front door) | ✅ | `extensions/platform/{auth/live_principal.py,app_routes_auth.py,app.py,__main__.py}` | **REAL & tested — native since 2026-11-20 (rescue P5-2, owner decision 7).** Identity lives in Postgres only: `Bearer sk_am_…` → hashed `api_keys` lookup plus a live membership check for team keys; `Bearer ams_…` → native session (0014) checked in Postgres on every request; any other bearer → 401 `UNAUTHORIZED` with no network call. The external identity provider, its JWT plane, root `/refresh` and its settings are gone. Team keys are accepted on `/am/v1/agent/messages`, `/am/v1/a2a/*` and `/am/v1/tools` (prompt templates are tools there); management routes return 403 for team keys. `/am/v1/me` reports `auth_method` `session` or `key`. `python -m extensions.platform` serves `:8009`. The agent **body** behind `/am/v1/agent/messages` is the M6 minimal slice 🟡. See [`orchestrator.md`](orchestrator.md#auth-seam-real--the-orchestrator-front-door). |
-| **Identity** (native accounts, 0.1.3) | ✅ | `extensions/memory/accounts.py`, `extensions/memory/migrations/0014_native_accounts.sql`, `extensions/memory/cli/admin_users.py`, `extensions/platform/app_routes_auth.py` | Added 2026-11-20 (rescue P3-10). Accounts live in `agents_memory.accounts` with stdlib scrypt hashes (N=2^15, r=8, p=3, per-password salt); `POST /login` opens an 8-hour `ams_` session stored as a sha256 row in `agents_memory.auth_tokens` and checked in Postgres on every request (`auth/live_principal.py`), so a revoked session or disabled account is 401 at once. One-time invite and reset links (`amt_`, hashed) are redeemed at `POST /auth/password`. Unknown email, pending account and wrong password are one 401; 10 failures per email in 15 minutes is 429 (process-local `auth/throttle.py`, one worker). Sign-up is operator or invite only: `am admin users create/disable/reset-password` over the host DSN. Every pre-0014 member and key holder is a pending account; `teams.add_member` needs an active or pending account. Since rescue P5-2 only `sk_am_` and `ams_` bearers are accepted; magic links use the mail adapter (P3-11). [Operator guide](../usage/accounts.md). |
-| **Mail adapter and one-time auth links** (0.1.3) | ✅ | `extensions/memory/mail.py`, `extensions/memory/mail_templates/`, `extensions/memory/auth_links.py`, `extensions/memory/cli/admin_users.py` | Added 2026-11-20 (rescue P3-11). `MAIL_BACKEND` is `resend` (HTTPS API), `smtp` (STARTTLS only, no implicit TLS on 465) or `none` (default: nothing is sent, `MAIL_NOT_CONFIGURED`, and the operator prints a link with `am accounts link <email> --purpose {invite,reset,magic} --local`). Plain-text en/zh templates with fixed subjects. Invite (14 days), reset (60 minutes) and magic (15 minutes) links put an `amt_` token in the URL fragment `#/auth/<purpose>?token=`; only its sha256 is stored, a new token voids older open ones of the same purpose, and redeem is one atomic UPDATE. Mail requests are rate-limited in Postgres (`agents_memory.auth_mail_log`): 5 per address and 20 per IP per hour, counted alike for unknown addresses, so the 429 point does not reveal accounts. Links are only sent to active accounts (invites: pending accounts get a set-password link, active ones the workspaces page). The HTTP routes that call this (`/auth/magic-link`, `/auth/password-reset`, invite mail) land in P4-5 and P4-6; resend and smtp are not yet live-verified on this machine. Runbook: [Resend key](../usage/keys/resend/README.md). |
-| Agent hardening: rate-limit / tracing / errors | ✅ | `extensions/platform/` | Present, importable package (`extensions.platform.*`), and **wired**: `create_app()` → `_wire_hardening` adds tracing and rate limiting (`app.state.wired_hardening`), then always registers the error handlers. **One error envelope (rescue P4-2):** HTTP routes, the Web gateway, MCP tools and the CLI render `{"error": {code, message, message_zh, request_id, details}}` from the one catalog `extensions/memory/error_catalog.py` (EN and ZH text, HTTP status, CLI exit); `Accept-Language`/`am_ui_language` pick `message`; request validation is 400 `VALIDATION_ERROR` with field names only; a removed member or foreign workspace is `WORKSPACE_NOT_AVAILABLE` (404); old codes travel as `details.legacy_code` during 0.2.x. Before that, the dead external-auth and `RAGFLOW_*` codes and lazy imports of absent siblings were removed, and the unwired `unified_cache` was **deleted 2026-11-20** (rescue P1-5, CODE-06). The unused `rate_limit`/`circuit_breaker`/`traced`/`span` decorators and demo `main` blocks were deleted and the modules split under 500 lines (`rate_limit_buckets.py`, `circuit_breaker.py`, `tracing_models.py`, re-exported) on 2026-11-20 (rescue P2-4). OTel span export is owner-gated — spans emit as structured INFO logs by design. **Hardened 2026-10-03:** the circuit breaker is scoped per route path with `/health`+`/_internal/*` exempt, `_state_history` and the per-IP limiter table are bounded, transitions log via the module logger. See [`agent-services.md`](agent-services.md). |
-| Packaging & tooling (`pyproject.toml`, lint/test config) | ✅ | `pyproject.toml` | **New (P1).** PEP 621 metadata (`agents-memory` 0.3.0, `requires-python>=3.13`) + setuptools `packages.find` (`include = ["extensions*"]`) + `[tool.ruff]` + `[tool.pytest.ini_options]`. `pip install -e .[dev]` is the dev setup; `ragflow/` is excluded from both ruff and pytest. **Ruff 0.16.9 (2026-09-29 sweep, W2):** exact pin `ruff==0.16.9`; `[tool.ruff.lint] select` explicitly enumerates the 413-rule 0.16.9 default set (machine-verified set-equal, so upgrades can't silently move the gate); only `BLE001` ignored (justified); bugbear `extend-immutable-calls` for FastAPI `Depends/Query/Path`; suites and `ruff check .` are run by `bash scripts/gate_local.sh` ([local gate](testing-and-development.md#local-gate)); see the gate summary in the newest release changelog — [`../changelogs/2026-09-29-issue-register-sweep.md`](../changelogs/2026-09-29-issue-register-sweep.md). **Test hygiene (2026-10-03 review-lows closure):** `filterwarnings` silences the four known deprecation classes (66→5 warnings, new ones now surface); `setup.py` `build_py` override keeps `test_*`/`conftest` out of the built wheel (pyproject-only mechanisms provably cannot exclude `.py` modules); `pytest-cov` in dev extras with a coverage ratchet enforced by the gate's `unit` step (`COV_FLOOR`, 62 since P1-5 of the rescue plan, 56 since the P13 exit because the 0.3.0 tenant/RLS code is DB-tested; plus a combined unit + DB floor in the gate's `coverage` step, `COV_COMBINED_FLOOR` 87 from a measured 89.98%; coverage omits `*/test_*.py`/`*/conftest.py` so the denominator is product code, TESTING-02). **No hosted CI since 0.1.2** (owner decision 4): `.github/workflows/` is removed and `scripts/gate_local.sh` is the gate. |
-| A2A **protocol** (wire format, auth, dispatch) | ✅ | `extensions/testing/demo_agent/main.py` | The real implementation lives in the *demo agent*. |
-| A2A demo-skill contract (was `SkillRegistry`) | ✅ | `extensions/testing/a2a_skills_contract.py` | **Demoted 2026-10-03** (review-lows closure): the dead `SkillRegistry`/`add_skills_endpoint`/six canned built-ins were deleted (zero live consumers); only `DEMO_A2A_SKILLS` + its getters remain, test-only, imported by the demo agent and the drift guard. The dead outbound `can_call` keys were removed from `config/test_agents.yaml` the same day (ACL is inbound-only). |
-| A2A test environment (3 agents + infra) | ✅ | `docker-compose.test.yml`, `tests/test_real_a2a.py` | Builds & runs; `test_real_a2a.py` drives it over HTTP. **Network posture hardened 2026-10-03:** agent ports loopback-bound (`127.0.0.1:8010-8012`), pg/redis publishes dropped (no host consumer), `POSTGRES_PASSWORD` wired from `A2A_FLEET_PG_PASSWORD` (generated by `scripts/gen_secrets.sh`) — no more `postgres:postgres` on `0.0.0.0`. Compose **build is a hard gate** (all three images): the `image` step of `scripts/gate_local.sh` runs `docker compose -f docker-compose.test.yml build`. |
-| Memory Skill | ✅ | `extensions/claude-code-skills/` | **Memory Skill generated from the verb registry (rescue P4-11):** `agents-memory/` — `memory_client.py` builds one subcommand per MCP verb in `extensions/memory/verbs.py` (the tool name with dashes) and one flag per schema argument; `test_memory_skill.py` pins verbs and flags to `VERBS`/`arg_specs` and the `SKILL.md` verbs block to `render_verb_table()`. Credentials reach the server only through its environment; destructive verbs need `--yes` (exit 3 with `CONFIRMATION_REQUIRED`); old Skill verbs exit 2 since 0.3.0. Skill verbs generated from the registry; pinned by `tests/test_surface_parity.py`. The live selftest moved to `scripts/ci/memory_skill_selftest.py` (tests: `tests/test_memory_skill_selftest.py`). Design: [`memory-skill-design.md`](memory-skill-design.md). |
-| RAGFlow **tenancy** (per-workspace tenants, ARCH-02) | ✅ | `extensions/memory/{ragflow_tenants.py,ragflow_admin.py,token_vault.py,ragflow_index.py}`, `extensions/platform/gateway/tenant_tokens.py`, `extensions/memory/migrations/0016_ragflow_tenants.sql` | **Per-workspace tenants since rescue P10 (0.3.0).** Every personal and team workspace has its own RAGFlow tenant (`agents_memory.ragflow_tenants`), created by the **provisioner superuser** (`RAGFLOW_PROVISIONER_EMAIL`/`RAGFLOW_PROVISIONER_PASSWORD`) on the loopback admin server; its API token is sealed with the `AM_RAGFLOW_TOKEN_KEYS` key ring. The platform's document, annotation and agent-retrieval calls (`RagflowIndex.for_scope`) and every gateway forward (`TenantTokens.route_for`) use only that token; any status other than `active` (a legacy or rolled-back binding included) answers 503 `WORKSPACE_PREPARING`. The shared-tenant path was retired in P10-12: the gateway holds no `RAGFLOW_API_KEY` and `/healthz` checks `token_keys`; platform `/ready` answers 503 without the key ring and salt. The **service key stays only for the hidden memory datasets**. Retiring a tenant (`ragflow_tenants_cli retire`) deletes its keys and user and prints the **index-drop step** (`DELETE $ES_URL/ragflow_<user_id>`) for the operator. `status --json` counts only default documents bindings as `legacy` (P10 exit fix `6a920ca`); a provisioning error, a model-profile failure included, parks the row in `failed` with `last_error` `<Type>:<reason>` (`1d1d312`). P10 exit (2026-11-21): the main QA database migrated 25 legacy scopes and purged their legacy datasets; `legacy 0`. Route audit: [`ragflow-workspace-route-audit.md`](ragflow-workspace-route-audit.md#tenancy-decision-arch-02). |
-| Several **document datasets per workspace** (ARCH-09, migration 0017) | ✅ | `extensions/memory/{scope_datasets.py,workspace_datasets.py,ragflow_documents.py}`, `extensions/platform/app_routes_datasets.py`, `extensions/platform/gateway/datasets.py`, `extensions/memory/web/screens/datasets.js` | **Since rescue P11 (0.3.0).** A workspace has its default documents dataset plus up to 19 named ones (limit 20, 409 `DATASET_LIMIT_REACHED`), stored as `scope_datasets` rows `<ws>::ds::<12 hex>` with the name in Postgres only. Create, rename and delete are owner-only (`/am/v1/workspaces/{id}/datasets`, `am datasets`, the Workbench **Datasets…** dialog); six MCP tools take an optional `dataset_id`, and without it list and search, the agent's retrieval included, cover every visible dataset. The gateway shows the Postgres names inside RAGFlow and keeps native create and delete at 403. Retention and the archived-team purge cover every dataset. Exit run 2026-11-21 under RLS: [`../changelogs/2026-11-20-rescue-p11.md`](../changelogs/2026-11-20-rescue-p11.md). |
-| User → RAGFlow **provisioning** | ✅ | `extensions/memory/accounts.py`, `extensions/memory/cli/admin_users.py` | Accounts are created by an operator (`am admin users create`) or by invite; there is no public sign-up and no external identity provider. A key or a native session is always provisioned (`/tenant` alias answers `provisioned: true`). The old `sub`→tenant provisioning module and the external login script were deleted in rescue P5-2. |
-| Demo seed + media toolchain | ✅ | `scripts/seed_demo_data.py`, [`../usage/demo-media-runbook.md`](../usage/demo-media-runbook.md) | **Retargeted + retired 2026-09-29 (sweep, lane A).** `seed_demo_data.py` rewritten to pure httpx against the v0.27.2 REST surface (env-only credentials, nonce-scoped dataset, `--keep`, `SEED_OK`/`SEED_FAIL`) — live green (3 docs → parse DONE → assistant → all deleted, zero residue). The browser-recorder toolchain (`capture_screenshots.py` / `record_hybrid.py` / `record_demo_video.py` / `record_one_take.sh` / `burn_cursor.py` / `ragflow_page_api.py`) The legacy browser-recorder scripts remain retired because their Vue-era capture flow is absent. The current manually recorded Chinese and English walkthrough media are GitHub Release assets (`demo-2026-11-17`), indexed by [`docs/assets/demo-video/README.md`](../assets/demo-video/README.md), and are covered by the [demo runbook](../usage/demo-media-runbook.md); this does not reactivate those recorder scripts. [`../issues/2026-09-27-stale-demo-scripts.md`](../issues/2026-09-27-stale-demo-scripts.md) RESOLVED — [`../changelogs/2026-09-29-issue-register-sweep.md`](../changelogs/2026-09-29-issue-register-sweep.md). |
-| Memory tables (checkpointer / store / `interaction_events`) | 📐 | — | DDL is owned by the (absent) orchestrator; only the Postgres host for them is present. |
-| **Memory + provenance wedge — MCP server** | ✅ | `extensions/memory/server.py` (`build_server`; auth core in `server_auth.py`, tools in five `server_tools_<family>.py` registrars since rescue P2-1) | **REAL & tested (pilot-ready).** FastMCP server, the standalone front door (Approach C). **26 canonical tools** (29 before rescue P4-4), none with a credential argument (keys come from the server environment since rescue P4-3), covering memory, corpus, annotations, workspace discovery, index status, and prompt templates (`start_investigation` … `get_provenance`, plus `redact_quote` and `list_investigations` since the 2026-09-27 wedge fixes — [`../changelogs/2026-09-27-personal-memory-wedge-fixes.md`](../changelogs/2026-09-27-personal-memory-wedge-fixes.md)) and the **corpus file-ingest trio** `upload_document`/`parse_document`/`list_documents` (2026-09-27, option (b) of the lost-MCP-tools restore — [`../usage/corpus-file-ingest.md`](../usage/corpus-file-ingest.md)); `search_documents` returns an honest `degraded` envelope when unconfigured (no fabricated mock results), and `list_workspaces` (team discovery, 2026-09-28 M3) is registered after the annotation tools; `TOOL_ORDER` in `server.py` is the order. **Gap closure 2026-09-27:** `forget` now purges the vector index (`index_purged`/`index_warning` honest envelope — live-verified); all four corpus tools bind the dataset server-side to the authenticated tenant (`ensure_dataset`; foreign ids → NOT_FOUND-shaped; `RAGFLOW_CORPUS_DATASET_ID` env removed — live-verified); `recall_investigation` takes a `budget_chars` budget (default 6000, `budget` block in the envelope). `recall_memory`/`recall_investigation`/`list_*` support `since`/`until` windows; `recall_memory` supports opt-in `cross_scope` (never crosses `tenant,user` — under a team key the boundary is the team). **Search-hit metadata + listing de-noise (2026-09-29 sweep, lane B):** `_search_httpx` sends `include_metadata: true` (v0.27.2 REST; the SDK can't), so `search_memory` hits carry a `metadata` block — `namespace`/`thread_id`/`event_id` where the wedge uploads them, `{}` otherwise; trace-back rule `namespace=="investigation"` ⇒ `metadata.thread_id` IS the investigation id — and `search_documents` hits expose `document_id`/`dataset_id` (corpus files honestly have no scope); `list_investigations` gained a repo-level `namespace` filter with the MCP tool defaulting to `namespace="investigation"` (de-noised). TDD + live 13/13 through the real index; suite: `pytest extensions/memory -q -m "not e2e"` (with `AGENTS_MEMORY_TEST_QA_DSN`), see the gate summary in the newest release changelog. Transports: stdio (local) and streamable HTTP at `/am/v1/mcp/` (team; rescue P6-7, `extensions/platform/mcp_http.py`, bearer-only live-principal auth, tool calls run as the bearer). `am mcp serve` (`python -m extensions.memory mcp serve`) serves over stdio. Auth + store + closed error envelope on every path. **Live stdio check:** the acceptance suite drives the real stdio subprocess per persona (the 2026-09 stdio smoke was retired in 0.2.2; the canonical tool order is pinned in `extensions/memory/test_server_index_stats.py`). See [`memory-and-persistence.md`](memory-and-persistence.md#the-memory--provenance-wedge-real). **0.1.3 annotations (rescue P3-4, P3-5):** annotations are read and deleted from Postgres only (no RAGFlow call, no `degraded` flag); `create_annotation` verifies the document in the bound dataset and writes nothing when RAGFlow is down; one moderation rule (author or team owner) with audited, idempotent deletes (`already_deleted`, `owner_override`). Evidence: [`../changelogs/2026-11-20-0.1.3-domain-data.md`](../changelogs/2026-11-20-0.1.3-domain-data.md). **0.2.0 names (rescue P4-4):** `tools/list` shows 26 canonical names from `verbs.py` (`list_ruled_out`, `get_provenance`, `recall_memory`, `list_memory_threads`, `upload_document`, `parse_document`, `list_documents`, `search_documents`, `list_workspaces`, and the unchanged rest); the 12 retired 0.1 names were removed in 0.3.0 and answer as unknown tools (list: [upgrading to 0.3.0](../usage/upgrading-to-0.3.md#removed-aliases-phase-13)); `forget` takes only `memory_id` (any namespace or thread); `get_provenance` matches by `claim_id` or normalized claim text and lists `NEAR_MATCHES` on a miss; the `investigation` namespace is reserved for the investigation verbs; index stats moved to `am admin index-stats`. Plan: [`../plans/2026-11-19-release-rescue/phase-4-interface-v1.md`](../plans/2026-11-19-release-rescue/phase-4-interface-v1.md). |
-| Memory wedge — **event-sourced store** (`investigation_events` + projections, `claim_provenance`, redactable `claim_content`, hashed `api_keys`) | ✅ | `extensions/memory/{repo.py,migrations/0001_initial.sql,migrate.py}` (`MemoryRepo` composes the `repo_*.py` mixins since rescue P2-2) | **New — REAL.** Append-only event log is source of truth; projections rebuilt in the same txn. Lives in the Postgres `agents_memory` schema (never `public`); **two roles** — `am_migrate` (DDL) vs `am_app` (DML-only, `search_path=agents_memory`). Hard invariants tested live: cross-tenant/cross-user isolation → NOT_FOUND, idempotent replay, DSN-down → structured `MemoryStoreUnavailable`. |
-| Memory wedge — **recall compression** (`recall_investigation` intelligence) | ✅ | `extensions/memory/recall.py` | **New — REAL.** Deterministic `select_salient` → four distinct axes (`what_matters_now`/`decided`/`still_open`/`why` with real citations) + optional injectable LLM narrative with a deterministic fallback (dormant — no key configured). Citation attachment assigns each claim to its single best-matching finding (no over-attach across near-duplicate findings). **Budgets + integrity 2026-09-27:** repo SELECTs carry LIMITs (10× headroom, deterministic tiebreak) and the envelope packs deterministically under `budget_chars` (honest `budget` report: limit/used/dropped/fetch); `sources` upserted by `(source_ref, source_version)` with `title`/`metadata` writes; `confidence ∈ [0,1]` validated; the LLM-narrative path is code-constrained to the deterministic `why` citations (out-of-range markers discard to the deterministic fallback). |
-| Memory wedge — **shared API-key auth** | ✅ | `extensions/auth/apikey.py`, `extensions/memory/keymint.py` | **New — REAL.** Constant-time `hmac.compare_digest`, `sk_am_` prefix, sha256-**hashed** storage, `KeyStatus` revocation, key→`(tenant,user)` `Identity`. `am` is the authenticator/trust boundary. `keymint.py` owns the **only** INSERT path into `api_keys` (`mint_key`/`revoke_key`/`list_keys`) and threads `sub`/`label`/`host` for audit. Per-user hard cap of 10 active provisioned keys (`MAX_ACTIVE_KEYS_PER_SUB`) — `mint_key` raises `KeyLimitExceeded`, `/provision-key` maps to HTTP 409. `list_keys` capped at 500 rows. `migrations/0003_apikey_identity.sql` adds `sub`, `label`, `host`, `revoked_at`, `tenant_origin` columns + `(sub)` index + the `sub IS NOT NULL OR tenant_origin='legacy'` CHECK. **Team keys (2026-09-28):** `mint_key` takes `tenant_origin ∈ {'provisioned','team'}` and the cap/revoke/list filters cover both origins — team keys count against the member's existing cap and are listed/revocable like personal keys (no second key-management surface). |
-| Memory wedge — **hard gates** | ✅ | `scripts/ci/run_memory_gates.sh` (the `memory-gates` step of `scripts/gate_local.sh`) | **New — REAL.** Stands up throwaway Postgres, provisions both roles, runs isolation + idempotency + DSN-down gates. **Secret-scan curation fix (2026-09-29 sweep, W1.5):** the tracked-file scan regressed when the v0.27.2 sync vendored upstream's default-password `conf/service_conf.yaml` — fixed scanner-side via the vendored-known-default scope mechanism (stale whitelist entry removed; live-secret checks stay global); `--tracked --fail-on-defaults` exits 0 again and `tests/security` 27 passed with regression guards; the advisory `history-secret-scan` refs job was retired with hosted CI in 0.1.2 (owner decision 4); run `scan_secrets.py --refs HEAD` by hand — [`../issues/2026-09-04-git-history-secrets.md`](../issues/2026-09-04-git-history-secrets.md). |
-| Memory wedge — **row-level security** (migrations 0018, 0019; SECU-10) | ✅ | `extensions/memory/rls.py`, `extensions/memory/migrations/0018_rls_prepare.sql`, `0019_rls_enable.sql` | **Enforced since 0.3.0 (rescue P12); kill switch documented.** Postgres policies on every `agents_memory` table outside `rls.RLS_EXEMPT_TABLES` bind `am_app`; every connection path sets a checked, transaction-local context through `rls.connect` / `am_set_context` (a refused context is `NOT_FOUND`); key and membership lookups before a tenant is known use definer functions; maintenance jobs run as `am_maint` (`BYPASSRLS`, DML, no DDL; `AGENTS_MEMORY_MAINT_DSN`, falling back to the owner DSN when it is unset, [resolved issue](../issues/2026-11-21-rls-maint-role.md)). The kill switch is the hand-run `rollback/0019_rls_enable.down.sql`, rehearsed by `scripts/ci/run_memory_gates.sh`; the acceptance preflight checks the roles (`stack.check_rls_roles`). Threat boundary and policy matrix: [`team-shared-memory.md#isolation-enforcement`](team-shared-memory.md#isolation-enforcement); runbook: [`../usage/operations.md#row-level-security`](../usage/operations.md#row-level-security). Memory index projections, the forget index purge and HTTP retention's index purge run as the acting member (`ragflow_index.acting`), so a team's memory binding resolves under 0019 ([resolved issue](../issues/2026-11-21-rls-index-projection-context.md)). Phase exit evidence: [rescue P12 record](../changelogs/2026-11-20-rescue-p12.md). |
-| **Acceptance suite** (the live release oracle) | ✅ | `scripts/acceptance/` (`run.sh`, `main.py`, `kit.py`, `scenarios/`), tests in `tests/acceptance/` | **REAL (0.2.2, rescue P8).** One entry point drives four throwaway personas (`owner`, `member`, `removed`, `outsider`) over `/am/v1`, remote MCP, stdio MCP, the CLI, the Skill and the gateway in eight scenarios (`personas`, `repros`, `documents`, `investigations`, `assistant`, `a2a`, `retention`, `login`), with a read-only `--dry-run` plan, a read-only `--preflight`, a hard model-call cap and a soft token cap, a write-ahead registry with guarded cleanup (residue 0), and private redacted evidence under `.acceptance/<run id>/`. From 0.2.2 every tag needs two consecutive `--fleet up --require all` passes (owner decision 18). It replaced the 2026-09 live gates (team lead gates M2-M4, the real-user gate and its kit, the corpus retention gate, the stdio smoke; owner decision 19). Recipe: [`../usage/acceptance.md`](../usage/acceptance.md); evidence: [`../changelogs/2026-11-20-live-acceptance-0.2.2.md`](../changelogs/2026-11-20-live-acceptance-0.2.2.md). |
-| Memory wedge — **CLI** (`am <noun> <verb>`, generated from `verbs.py`) | ✅ | `extensions/memory/cli/` (`tree.py` builds the tree, `remote.py` api mode, `local.py` local mode; `python -m extensions.memory` = `am`) | **REAL (rescue P4-8).** Noun-verb tree from the registry; every documented `am` line doc-tested by `tests/test_docs_cli_examples.py`. One leaf per registry verb: data-plane commands (`investigations start|list|recall`, `findings add`, `ruled-out add|list`, `provenance add|list|redact`, `memory remember|recall|threads|search|forget`, `documents upload|parse|list|search`, `annotations add|list|delete`, `workspaces list`, `prompts *`) take the MCP arguments as kebab-case flags (types, enums, `required` from the live schema) and the global `--workspace` fills `workspace_id`; control-plane commands (`auth`, `keys`, `teams` with `members`, `invites` and `retention`, `admin users`, `admin index-stats`, `accounts link`, `mcp serve`) follow the contract table. Global flags (`--profile`, `--workspace`, `--json`, `--lang`, `--yes/-y`, `--api-key-stdin`, `--as`, `--verbose`, `--version`) work before or after the verb. API mode calls `POST /am/v1/tools/{mcp}` and the `/am/v1` REST routes; `--profile local --as <user>` runs the same MCP tools in process under `acting_as` (live membership for `--workspace`) and the control plane over `AGENTS_MEMORY_DSN`. Exit codes come from the error catalog (usage 2, Ctrl-C 130). 0.1 spellings (`start`, `recall`, `remember`, `login`, `keys mint`, `teams add-member`, `teams retention enforce`, `--thread`, …) are rewritten with a stderr deprecation line until 0.3.0. **Profiles and credentials (rescue P4-9):** `cli/auth.py` reads `[profiles.<name>]` from `~/.config/agents_memory/config.toml` (no secrets) and keys/sessions from the 0600 `credentials.json`; key precedence is `--api-key-stdin`, `AGENTS_MEMORY_API_KEY`, the keyring alias, the profile key, then the profile session. `auth login` signs in through `/am/v1/auth/session`, reuses a saved key that still answers `/am/v1/me` or creates one, and prints the key id only; `keys create` prints a plaintext key only to a terminal or as `--json`; `workspaces use` saves the profile workspace; `AGENTS_MEMORY_DEMO_KEY` is no longer read. Runbook: [`../usage/operations.md#cli-profiles-and-credentials`](../usage/operations.md#cli-profiles-and-credentials). Confirmation prompts and EN/ZH output land in P4-10. The stdio MCP server is `am mcp serve`. Tests: `test_cli.py`, `test_cli_data.py` (local mode, real Postgres), `test_cli_admin.py` and `test_cli_login.py` (the real app), `test_cli_profiles.py`. Parity: [`four-surface-parity.md`](four-surface-parity.md). |
-| Memory wedge — **team shared memory** (teams/memberships, team keys, shared reads, owner override, team corpus) | ✅ | `extensions/memory/{teams.py,migrations/0005_team_shared_memory.sql,scopes.py,repo.py}`, `server.py::KeyResolver` | **M1–M4 REAL (2026-09-28).** The audit's last headline, implemented per [`team-shared-memory.md`](team-shared-memory.md): migration 0005 (`teams` + `memberships`, SQL trigger makes shared-scope keys unmintable/unre-scopable without membership); team keys (`tenant_origin='team'`) minted via `am --workspace <team_id> keys create` / `POST /am/v1/keys {workspace_id}`; per-request membership exchange in `KeyResolver.resolve` (removed member → uniform `WORKSPACE_NOT_AVAILABLE` since rescue P4-2, NOT_FOUND before); `Scope.shared` + `scopes.py::scope_for` + uuid5 team-scope event-group derivation; `_read_filter` shared reads across the enumerated 12-site read surface; author-only `forget`/`redact` + audited owner override (`memory_forgotten_owner_override` / `claim_content_redacted_owner_override`, in-tx role fetch, reserved-tag stripping), both purging the RAGFlow index; team corpus bound to the per-team dataset by id in `agents_memory.scope_datasets` (rescue P3-2, migration 0012; the legacy name `agent-memory::<team_id>` is read once as a backfill and a squatted name is never reused; foreign `dataset_id` → NOT_FOUND); MCP `list_workspaces`; Team keys are accepted on `/agent`, `/prompt-templates*`, `/a2a/*` and `/memory/tools` after a live membership check on every request; a removed member gets 404; management routes (`/tenant`, `/keys*`, `/provision-key`, `/teams*`, `/invites*`) return 403 for team keys. **Live gates: M1 16/16, M2 21/21, M3 14/14, M4 four-surface matrix 17/17** (two-member cross-recall, isolation, owner override, index purge, removed member; team corpus upload→parse→search cross-member; CLI `--team`; live HTTP `/provision-key` member-200/non-member-404/team-key-403; stdio two-key smoke — team round-trip, personal isolation, removed-member NOT_FOUND, residue 0). Suites green + ruff clean — suite sizes churn, so the command is the source of truth: `pytest -q -m "not e2e"` (default `testpaths`, memory included); see the gate summary in the newest release changelog. These live gates were retired in 0.2.2; the acceptance suite re-proves team reads, removal and the team corpus on every release. Evidence: [`../changelogs/2026-09-28-team-shared-memory.md`](../changelogs/2026-09-28-team-shared-memory.md). Also fixed en route: `ensure_dataset` single-flight (`ragflow_index.py` — a concurrent lookup-or-create race let RAGFlow dedupe the name to `<name>(1)`, splitting writes across two datasets). **A2A boundary proven + `user_tenant` decision (2026-09-29):** the wedge never resolves `sk_a2a_`-shaped fleet credentials — proof at both seams in `tests/test_a2a_boundary.py` (MCP `UNAUTHORIZED` prefix gate with no store lookup; HTTP never-200, never a resolved identity, generic auth envelope only); The 2026-09 `user_tenant` no-mirror decision was reviewed after the 2026-11-17 gateway integration: native UI access is now proxy-mediated through the agents-memory ACL and a server-held RAGFlow service identity, so no separate RAGFlow membership mirror was added — [`team-shared-memory.md`](team-shared-memory.md) §10. **0.1.3 dataset binding (rescue P3-2, P3-3):** each workspace resolves its RAGFlow dataset by the id stored in `scope_datasets` (0012), never by the mutable name, so a rename or a squatted name cannot redirect it; memory projections live in a hidden per-workspace memory dataset and `python -m extensions.memory.move_projections` moves legacy ones. Evidence: [`../changelogs/2026-11-20-0.1.3-domain-data.md`](../changelogs/2026-11-20-0.1.3-domain-data.md). **0.3.0 several datasets (rescue P11, ARCH-09):** one default plus named document datasets per workspace, at most 20 in total (migration 0017: named rows `('<ws>::ds::<key>', 'documents')` with Postgres-only names); owner-only create, rename and delete; the six document and annotation tools take an optional `dataset_id`, and list, search and agent retrieval cover every dataset when it is omitted. Evidence: [`../changelogs/2026-11-20-release-0.3.0.md`](../changelogs/2026-11-20-release-0.3.0.md#phase-11-several-datasets-per-workspace-arch-09). |
-| Memory wedge — **membership audit** (`membership_events`, migration 0006) | ✅ | `extensions/memory/migrations/0006_membership_events.sql`, `teams.py` | **REAL (2026-09-29, followups M1).** Single-writer AFTER trigger on `memberships` (INSERT / UPDATE OF role / DELETE) is the ONLY writer — direct SQL can never bypass the audit (0005 backstop philosophy); module verbs stamp `am.actor_sub` via `SET LOCAL`-equivalent GUC in-tx; revoke rows record `role = old_role`; `change_role` + CLI `remove-member --removed-by`. Evidence: live gate 11/11 (exact ledger), M2 HTTP gate's exact 4-row ledger — [`../changelogs/2026-09-29-team-followups.md`](../changelogs/2026-09-29-team-followups.md). |
-| Memory wedge — **self-serve team HTTP API + invites** (migration 0007) | ✅ | `extensions/platform/app.py`, `extensions/memory/migrations/0007_team_invites.sql` | **REAL (2026-09-29, followups M2).** Six routes on :8009: `POST /teams`, `POST /teams/{tenant}/invites`, `POST /invites/{id}/accept`, `POST /invites/{id}/decline`, `POST /teams/{tenant}/members/{sub}/role`, `DELETE /teams/{tenant}/members/{sub}` — personal principals only (`require_personal_identity`; team keys 403 at every management route), all failures closed to the identical 404 shape (T2), unaccepted invite grants nothing, invitee-only accept with pending-status race guard, last-owner demote/remove both 409. Evidence: live HTTP gate 22/22, residue 0 — [`../changelogs/2026-09-29-team-followups.md`](../changelogs/2026-09-29-team-followups.md). **Team delete (rescue P3-8, CRIT-06):** `team_lifecycle.archive_team` (owner-only, typed team name or id) archives the team now — keys revoked as `team_deleted`, pending invites revoked, memberships deleted (audited), 1-day policy; archived teams vanish from every team verb and listing. The next `am teams retention run` purges the team's rows and deletes both RAGFlow datasets and their bindings; the `investigation_events` ledger survives. Domain and CLI only; the HTTP route arrives in P4-6. Runbook: [`../usage/operations.md#team-deletion-and-purge`](../usage/operations.md#team-deletion-and-purge). **0.1.3 team lifecycle (rescue P3-6, P3-8, P3-9):** leave, transfer ownership, 14-day invite expiry, revoke reasons (0013), archive then purge, invite lists and idempotent invite answers. Evidence: [`../changelogs/2026-11-20-0.1.3-domain-data.md`](../changelogs/2026-11-20-0.1.3-domain-data.md). |
-| Memory wedge — **multi-key MCP hosting (keyring stdio mode)** | ✅ | `extensions/memory/keyring.py`, `server_auth.py::_guard` (re-exported by `server.py`) | **REAL (2026-09-29, followups M5).** Optional `AGENTS_MEMORY_KEYRING` alias map; resolution inside `_guard` from the environment only: `AGENTS_MEMORY_API_KEY`, then `AGENTS_MEMORY_KEY_ALIAS` over the keyring (0.2.0-rc1, P4-3: no tool schema takes `api_key` or `key_alias`; a stray per-call value is ignored with an `IGNORED_ARGUMENT` warning). **Trust note:** a single-operator convenience — any local stdio caller may use every alias; NOT a multi-tenant boundary. Evidence: 132 targeted green + live stdio gate — [`../changelogs/2026-09-29-team-followups.md`](../changelogs/2026-09-29-team-followups.md). |
-| Memory wedge — **per-team retention policies** (migration 0008) | ✅ | `extensions/memory/migrations/0008_team_policies.sql`, `retention.py`, `cli/local.py` | **REAL (2026-09-29, followups M6).** `team_policies` (`tenant pk`, `retention_days > 0`, `set_by`); owner-only set; `enforce` hard-deletes expired `memories` projections (age basis `created_at`) — the store's FIRST hard delete (`forget` stays soft-delete) — index-purge-FIRST per row with skip-and-retry-next-run on index failure; per-row `memory_retention_purged` (idempotency_key `retention:<memory_id>`) + `memory_retention_enforced` summary; append-only ledger retained. CLI `am teams retention set <team> --days N` / `enforce <team> --by`. **Corpus retention CLOSED 2026-09-29 (same-day gap closure):** enforcement now also purges expired team corpus documents via RAGFlow REST — document delete FIRST, then a `corpus_retention_purged` audit event per document (idempotency key `retention:<dataset_id>:<document_id>`), per-document skip+count+retry, summary `corpus_purged`/`corpus_failures`, no-policy team = zero enumeration calls, dataset always survives; age basis = RAGFlow document `create_time` (v0.27.2 epoch **milliseconds**, client-normalized ms→s; ingest time, not source-document time); `reference_time` is a deterministic-clock seam for live gates only — the CLI never exposes it. New lookup-only/purge client surface (`list_corpus_documents`, `delete_corpus_document`) and a persisted live gate, **25/25 ×2, residue 0** (rerun no-op proven; retired in 0.2.2 for the acceptance `retention` scenario). TDD: `test_retention_corpus.py` (9) + `tests/extensions/test_ragflow_index_corpus.py` (7). Evidence: [`../changelogs/2026-09-29-gap-closure-skill-teams-corpus-retention.md`](../changelogs/2026-09-29-gap-closure-skill-teams-corpus-retention.md); earlier M6 evidence: live gate with live RAGFlow index, all green, residue 0 — [`../changelogs/2026-09-29-team-followups.md`](../changelogs/2026-09-29-team-followups.md). **0.1.3 retention safety (rescue P3-7):** enforcement is a dry run by default in the library, documents are purged only with `document_retention_days`, annotations go with their document. Evidence: [`../changelogs/2026-11-20-0.1.3-domain-data.md`](../changelogs/2026-11-20-0.1.3-domain-data.md). |
+| Component | What it is | Status | Where |
+|-----------|------------|--------|-------|
+| [RAGFlow engine](#ragflow-engine) | The `/v1` API, document parsing (deepdoc), RAGFlow's agent engine and its `rag/` module. | Vendored, working | `ragflow/` |
+| [RAGFlow MCP server](#ragflow-mcp-server) | Upstream's MCP server with 3 tools. For operators only. | Vendored, working | `ragflow/mcp/server/server.py` |
+| [RAGFlow Memory feature](#ragflow-memory-feature) | RAGFlow's own memories and messages, separate from agents-memory's memory. | Vendored, working | `ragflow/api/apps/restful_apis/memory_api.py` |
+| [RAGFlow tables in Postgres](#ragflow-tables-in-postgres) | RAGFlow's relational tables in a `ragflow` schema of an external Pigsty Postgres. | Working | external Pigsty Postgres |
+| RAGFlow Vue frontend | A planned Vue rewrite of RAGFlow's web app (`knowledge/frontend-vue`). `LEGACY_NEXT.md` and `MIGRATION_VUE.md` describe a React-to-Vue migration, but the tree ships the React `web/` app and has no `knowledge/` folder. | Not in this checkout | none |
 
-## Known doc ↔ code drift (don't get tripped up)
+### Assistant and agent-to-agent (A2A)
 
-*Drift ledger re-verified line by line on 2026-09-04 (review-and-fix M1). Items removed
-below were re-checked against the code and deleted because they are fixed; kept items
-were re-confirmed still true.*
+| Component | What it is | Status | Where |
+|-----------|------------|--------|-------|
+| [Assistant, default mode](#assistant-default-mode) | `POST /am/v1/agent/messages`: one fixed step that recalls memory and records the exchange, with no LLM. | Partial | `extensions/platform/orchestrator.py` |
+| [Assistant, LLM mode](#assistant-llm-mode) | An optional LangGraph mode that also retrieves from the workspace's documents. | Partial | `extensions/platform/agent_graph.py` |
+| Assistant memory tables | The checkpointer, store and `interaction_events` tables of the original assistant design. Only the Postgres host for them exists; their schema belongs to the assistant core, which is not in this repository. | Not in this checkout | none |
+| [A2A protocol](#a2a-protocol-and-test-fleet) | The agent-to-agent wire format, auth and dispatch. The real implementation is the demo agent. | Working | `extensions/testing/demo_agent/main.py` |
+| [A2A demo-skill contract](#a2a-protocol-and-test-fleet) | The list of skills the demo agent advertises. Used only by tests. | Working | `extensions/testing/a2a_skills_contract.py` |
+| [A2A test fleet](#a2a-protocol-and-test-fleet) | Three demo agents plus infrastructure in Docker Compose. | Working | `docker-compose.test.yml`, `tests/test_real_a2a.py` |
 
-*This is a dated audit, not a current exhaustive inventory. Re-verified 2026-09-27 against the post-sync tree by the 6-agent audit
-([`docs/plans/2026-09-27-ragflow-shared-memory-audit.md`](../plans/2026-09-27-ragflow-shared-memory-audit.md));
-v0.27.2-sync drift is recorded as item 10 and in the status-matrix rows above.*
+### Deployment, tooling and tests
 
-1. **Machine-specific paths (mostly fixed).** `scripts/start_all.sh` and
-   `scripts/stop_all.sh` both compute `REPO_ROOT` via `git rev-parse --show-toplevel`
-   (with a `dirname` fallback) and honor `RAGFLOW_DIR` / `AGENT_DIR` / `CONDA_ENV` /
-   `CONDA_ACTIVATE` / `AGENT_PID_FILE` env overrides — no hardcoded
-   machine-specific paths remain in the run scripts (stop_all fixed 2026-09-04).
-   `tests/test_real_a2a.py`, `ragflow/how_to_start.md`, and
-   `ragflow/configure_timeout.sh` were re-checked 2026-09-04 and are clean too.
-   Still stale: historical plan docs under `docs/plans/` (pre-2026-08), which also
-   reference `$CONDA_PREFIX`. Adapt those before they run. This checkout is at
-   `$REPO_ROOT`.
-2. **Agent port 8008 vs 8009.** The **real** port is **8009** (`start_all.sh` exports
-   `AGENT_PORT=8009`, matching `__main__.py`; 8009 avoids a Patroni conflict). Stale
-   8008 references remain in historical plan docs (`REAL_TESTING_SUMMARY.md`,
-   `RAGFLOW_AGENT_TEST_GUIDE.md`, `REAL_TESTING_GUIDE.md`, the 2026-06-17 plans —
-   re-grepped 2026-10-03).
-   ~~`docs/architecture/testing-and-development.md:118` also cites a `QUICK_START.md`
-   that does not exist~~ **Corrected 2026-10-03 (was meta-drift):**
-   `docs/plans/QUICK_START.md` **exists** — as a 13-line *superseded* stub (memory-first
-   flip, 2026-06) that points at the repo-root README and carries no operational
-   content; `testing-and-development.md`'s plan-doc table now describes it as such. Re-confirmed 2026-09-04, corrected 2026-10-03.
-3. **`start_all.sh` doesn't start much.** It **precondition-checks** RAGFlow (:9380)
-   and MCP (:9382) and `exit 1`s with exact remediation steps if either is down, then
-   launches the :8009 agent app (verified alive + `/health` ==
-   `{"status":"ok"}` before reporting success, pidfile written for `stop_all.sh`).
-   The current `/agent` route includes a deterministic memory slice and an optional
-   LangGraph/corpus retrieval path; it remains partial and is not release-accepted.
-   See the current status row above and the deep-test plan for live-service gaps.
-4. ~~**Invalid Postgres DDL.**~~ **Fixed — removed 2026-09-04.** Re-checked
-   `extensions/testing/demo_agent/sql/init.sql`: it now uses valid Postgres DDL
-   (`SERIAL`, standalone `CREATE INDEX IF NOT EXISTS`, `ON CONFLICT DO NOTHING`).
-5. ~~**A2A auth is a prefix check only.**~~ **Fixed — removed 2026-09-04.** The demo
-   server now loads the `acl` block from `config/test_agents.yaml`
-   (`allowed_callers` → 403) and enforces per-caller keys with constant-time compare
-   once any auth/ACL config exists; the `sk_a2a_` prefix check is only a documented
-   fallback when nothing is configured.
-6. ~~**Two `/a2a/skills`, two "skill" concepts.**~~ **Fixed — removed 2026-09-04;
-   path corrected 2026-10-03.** The demo agent's `GET /a2a/skills` sources the canonical
-   list from `extensions/testing/a2a_skills_contract.py` (`get_demo_a2a_skills` — the
-   former `extensions/a2a/skills.py` was deleted 2026-10-03, zero live consumers), with
-   an in-file fallback kept explicitly in sync — a single source of truth.
-7. **External sign-in removed (2026-11-20, rescue P5-2).** The external login script, the
-   external identity broker and the JWT plane are deleted; sign-in is native (`POST /am/v1/auth/session`)
-   and `scripts/chat_with_agent.py` reads `AGENTS_MEMORY_API_KEY`.
-8. **The Phase-1 retrieval blocker is RESOLVED (2026-09-27).** Root cause: the tenant
-   model registry was empty, not the config render. In the vendored v0.27.2 tree,
-   `user_default_llm.default_models` no longer seeds tenant defaults (upstream
-   deprecated it; it only feeds the Builtin TEI path via `settings.EMBEDDING_CFG`, and
-   `init_superuser` runs only with `--init-superuser`), so the tenant's `embd_id` stayed
-   empty and `get_tenant_default_model_by_type` raised at
-   `tenant_model_service.py:196` — surfacing as `Fail to bind embedding model` in
-   `task_executor`. Fix (zero vendored-code changes, no restart): registered the
-   DashScope provider/instance/embedding model through RAGFlow's own REST API
-   (`PUT /providers`, `POST /providers/Tongyi-Qianwen/instances`,
-   `PATCH /models/default`) and set the tenant default to
-   `qwen3.7-text-embedding@dashscope@Tongyi-Qianwen`. Green run recorded 2026-09-27:
-   upload → parse (task done ~5s) → chunk → retrieval (similarity 0.417) against
-   `http://127.0.0.1:9380`; `tests/extensions/test_ragflow_index_live.py` passes
-   unskipped; `search_documents` returns real `ragflow_corpus` results. Two platform-seam
-   bugs sat behind it and are fixed in `extensions/memory/ragflow_index.py`
-   (the httpx upsert never triggered parse; retrieval metadata conditions sent the
-   legacy `eq` operator this tree does not normalize). See
-   [`../issues/2026-09-27-embedding-blocker-verification.md`](../issues/2026-09-27-embedding-blocker-verification.md)
-   and [`../changelogs/2026-09-27-embedding-blocker-fix.md`](../changelogs/2026-09-27-embedding-blocker-fix.md).
-9. **Conflicting "done" claims.** The optimization proposal's appendix says agent Phases 1–3 are
-   100% test-passing (author's env); `todo.md` shows the integration still blocked at Phase 1 and the
-   orchestrator (Phase 2) not started. Re-confirmed 2026-09-04.
-10. **v0.27.2 sync collateral (2026-09-27).** Commit `7afd3f2` (2026-09-26) replaced the
-    locally-extended 49-tool MCP server with upstream's 3-tool server (status matrix above) and
-    also deleted `ragflow/mcp_test/` (embedding-blocker repro records) and `ragflow/api/frontend.py`;
-    the REST layout moved from `api/apps/sdk/*` to `api/apps/restful_apis/*`. Anything citing the
-    old paths or the 49-tool count is stale. Restore-vs-replace for the lost MCP tools was
-    decided 2026-09-27: **option (b)** — the vendored server stays upstream's, and the lost
-    file-ingest verbs (now `upload_document`/`parse_document`/`list_documents`) were rebuilt as a thin
-    layer over `/api/v1/datasets/{id}/documents` on the platform's own MCP server (memory-wedge
-    MCP row below), unit-proven with the live run pending lead integration —
-    [`../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md`](../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md).
+| Component | What it is | Status | Where |
+|-----------|------------|--------|-------|
+| [Platform deployment](#platform-deployment) | The Docker Compose stack and `platform_deploy.py` script that run agents-memory's own services. RAGFlow is deployed separately. | Partial | `docker-compose.platform.yml`, `Dockerfile.platform`, `scripts/platform_deploy.py` |
+| [Hardening and errors](#hardening-and-errors) | Rate limiting, tracing and the one error format shared by every entry point. | Working | `extensions/platform/`, `extensions/memory/error_catalog.py` |
+| [Packaging and tooling](#packaging-and-tooling) | `pyproject.toml`, the lint and test settings, and the local release gate. | Working | `pyproject.toml`, `scripts/gate_local.sh` |
+| [Memory gates](#memory-gates) | Isolation and safety checks against a throwaway Postgres. | Working | `scripts/ci/run_memory_gates.sh` |
+| [Acceptance suite](#acceptance-suite) | The live end-to-end test that every release must pass. | Working | `scripts/acceptance/`, `tests/acceptance/` |
+| [Demo seed and media](#demo-seed-and-media) | A script that seeds demo data, and the recorded walkthrough videos. The old recorder scripts are retired. | Working | `scripts/seed_demo_data.py` |
+
+## Component details
+
+### Workbench and workspace gateway
+
+The *Workbench* is the agents-memory web app. It has six task screens: Sign in, Workspaces,
+Team, Annotations, Memory and Access keys. It has no tool console and no agent, A2A or prompt
+screens. Its branding says Workspace / 空间.
+
+- **Choosing a workspace.** The chooser lists the personal and team workspaces you can open,
+  and opens the workspace's dataset in RAGFlow's own pages. Team cards list the members.
+  Owners can add existing account IDs and remove members; the platform's owner and member
+  checks enforce this.
+- **The allowlist.** The gateway forwards only the RAGFlow routes listed in
+  `gateway/policy.py`, each scoped to the selected workspace or to the caller's account. Every
+  other RAGFlow route gets 403 `ROUTE_NOT_ALLOWED`. Calls without a selected workspace are
+  rejected, and dataset list and filter responses cannot reveal unrelated datasets. Dataset,
+  document and chunk routes and document ingest are all scoped to the workspace.
+- **Live membership.** Membership is checked on every request, so the first request after a
+  member is removed is denied, even with warm caches. A response stream that opened before the
+  removal runs until it ends. Signing out of RAGFlow through the gateway revokes the `ams_`
+  session token even after the member was removed.
+- **Private chats and Search.** Chats are marked with the account that made them and checked
+  against the workspaces that account can open. Saved Search apps are marked the same way and
+  limited to the selected dataset and its documents.
+- **What members see in RAGFlow.** Agents, Memories and Files are shared by everyone in the
+  workspace. An agent built by a removed member keeps running until an owner deletes it. The
+  API-token and "Embed into site" dialogs, provider settings, connectors and MCP servers stay
+  closed. The navbar shows a workspace chip after Home ("Team · <name>" or "Personal
+  workspace"); its menu switches workspace and links to the Workbench Annotations, Memory and
+  Workspaces screens. The `?` button opens the bilingual guide, and the avatar name reads
+  `<account> · <workspace>`. The Workbench language is applied to RAGFlow's `lng` locale before
+  RAGFlow starts, and language changes sync both ways.
+- **Annotations in the viewer.** Annotations appear inside RAGFlow's PDF, text and Markdown
+  viewers: select text, choose Annotate, and the panel lists, creates and deletes notes through
+  the gateway's `/am/v1/tools/*` identity injection. The panel appears wherever the shared
+  viewers are used: the standalone viewer, the dataset chunk page, the dataflow result page and
+  the Search result preview. See
+  [Annotating in the document viewer](../usage/workspaces-and-annotations.md#annotating-in-the-document-viewer).
+- **Errors.** Gateway errors keep RAGFlow's `{code, message, data}` shape and add the catalog
+  `error` object, in the language of the `am_ui_language` cookie.
+- **Sessions.** Browser sessions are stored in Postgres (`agents_memory.gateway_sessions`,
+  migration 0015). The row key is the SHA-256 of the cookie, and the credential is sealed with
+  AES-GCM under a key derived from the cookie. Sessions survive restarts and work with any
+  number of workers. They last 8 hours, at most 5 per account, and expired ones are swept every
+  5 minutes. Without `AGENTS_MEMORY_DSN`, every session route answers 503 `STORE_UNAVAILABLE`.
+- **Opening a session.** `PUT /workbench/session` opens a session from a personal key or an
+  `ams_` session token and never creates a key. Pinned (single-workspace) keys get 403, and
+  `POST` answers 404 since 0.3.0. If the platform answers 401 to any call made with the session
+  credential, the row is deleted (`NO_SESSION`). `DELETE` also revokes an `ams_` token. The
+  credential is lent only to allowlisted `/am/v1` paths that carry `X-AM-Workbench: 1`.
+- **Keys and traffic.** The gateway never shows a RAGFlow key to the browser, and it holds no
+  `RAGFLOW_API_KEY` (see [RAGFlow tenant per workspace](#ragflow-tenant-per-workspace)). It
+  writes one credential-free decision line per request, forwards the browser address as
+  `X-Forwarded-For` (trusted only from `AGENT_TRUSTED_PROXIES`), and uses separate client pools
+  for short and streaming calls. The platform's rate limits follow the `RATE_LIMIT_*` settings,
+  including `RATE_LIMIT_IP_PER_MINUTE`, because all Workbench traffic shares the gateway's
+  address.
+
+Route-by-route behavior: [`ragflow-workspace-route-audit.md`](ragflow-workspace-route-audit.md).
+
+### Sign-in and the API front door
+
+Every credential is checked in Postgres; there is no external identity provider, JWT or
+`/refresh` route any more. Code: `extensions/platform/{auth/live_principal.py,app_routes_auth.py,app.py,__main__.py}`.
+
+- `Bearer sk_am_…` is looked up by hash in `api_keys`; team keys also get a live membership
+  check.
+- `Bearer ams_…` is a native session (migration 0014), checked in Postgres on every request.
+- Any other bearer token gets 401 `UNAUTHORIZED` without a network call.
+- Team keys are accepted on `/am/v1/agent/messages`, `/am/v1/a2a/*` and `/am/v1/tools` (prompt
+  templates are tools there). Management routes return 403 for team keys.
+- `GET /am/v1/me` reports `auth_method` as `session` or `key`.
+- `python -m extensions.platform` serves the API on `:8009`.
+
+The assistant behind `/am/v1/agent/messages` is still partial; see
+[Assistant, default mode](#assistant-default-mode) and
+[`orchestrator.md`](orchestrator.md#the-front-door-what-runs-today).
+
+### Native accounts
+
+Code: `extensions/memory/accounts.py`, `extensions/memory/migrations/0014_native_accounts.sql`,
+`extensions/memory/cli/admin_users.py`, `extensions/platform/app_routes_auth.py`.
+
+- Accounts live in `agents_memory.accounts`. Passwords are hashed with the standard library's
+  scrypt (N=2^15, r=8, p=3) and a salt per password.
+- `POST /am/v1/auth/session` signs in and opens an 8-hour `ams_` session. Only its SHA-256 is
+  stored, in `agents_memory.auth_tokens`, and it is checked in Postgres on every request
+  (`auth/live_principal.py`). A revoked session or a disabled account gets 401 at once.
+- One-time invite and reset links carry an `amt_` token (stored hashed) and are redeemed at
+  `POST /am/v1/auth/password`.
+- An unknown email, a pending account and a wrong password all get the same 401. Ten failures
+  for one email within 15 minutes give 429. This counter lives in the process
+  (`auth/throttle.py`), so it assumes one worker.
+- There is no public sign-up: see [Account provisioning](#account-provisioning).
+- Members and key holders from before migration 0014 became pending accounts.
+  `teams.add_member` needs an active or pending account.
+
+Operator guide: [Accounts](../usage/accounts.md).
+
+### Mail and one-time links
+
+Code: `extensions/memory/mail.py`, `extensions/memory/mail_templates/`,
+`extensions/memory/auth_links.py`, `extensions/memory/cli/admin_users.py`.
+
+- `MAIL_BACKEND` is `resend` (HTTPS API), `smtp` (STARTTLS only; no implicit TLS on port 465)
+  or `none`. The default is `none`: nothing is sent, the request reports
+  `MAIL_NOT_CONFIGURED`, and the operator prints a link instead with
+  `am --profile local accounts link <email> --purpose invite` (or `reset`, `magic`).
+- Messages use plain-text English and Chinese templates with fixed subjects.
+- Invite links last 14 days, reset links 60 minutes and magic sign-in links 15 minutes. The
+  `amt_` token sits in the URL fragment `#/auth/<purpose>?token=`. Only its SHA-256 is stored,
+  a new token cancels older open ones of the same purpose, and redeeming is one atomic UPDATE.
+- Mail requests are rate-limited in Postgres (`agents_memory.auth_mail_log`): 5 per address and
+  20 per IP address per hour. Unknown addresses count the same way, so a 429 does not reveal
+  which accounts exist.
+- Links go only to active accounts. For invites, pending accounts get a set-password link and
+  active ones get the workspaces page.
+- The HTTP routes that send mail are `POST /am/v1/auth/magic-link`,
+  `POST /am/v1/auth/password-reset` and team invites.
+- When this was written (2026-11-20), the `resend` and `smtp` backends had not been checked
+  against a live mail service.
+
+Setup guide: [Resend key](../usage/keys/resend/README.md).
+
+### Account provisioning
+
+An operator creates accounts (`am admin users create`) or a person accepts an invite. There is
+no public sign-up and no external identity provider. Operators also have
+`am admin users disable` and `am admin users reset-password`, which work over the host's
+database connection. Anyone who presents a valid key or native session is already provisioned.
+The old module that created a RAGFlow tenant from a login `sub`, and the external login script,
+were deleted on 2026-11-20.
+
+### MCP server
+
+The MCP server is how AI assistants use agents-memory. It is built in
+`extensions/memory/server.py` (`build_server`), with authentication in `server_auth.py` and the
+tools in five `server_tools_<family>.py` files.
+
+- **Tools.** 26 tools cover memory, investigations, sources, documents, annotations, workspace
+  discovery and prompt templates. Their names and order come from `TOOL_ORDER` in
+  `extensions/memory/verbs.py` and are pinned by `extensions/memory/test_server_index_stats.py`.
+  No tool takes a credential argument; keys come from the server's environment. The 12 tool
+  names retired in 0.3.0 are unknown tools (list:
+  [Removed aliases](../usage/upgrading-to-0.3.md#removed-aliases)). Index statistics moved to
+  `am admin index-stats`.
+- **Transports.** Over stdio for local use: `am mcp serve` (`python -m extensions.memory mcp serve`).
+  Over streamable HTTP for teams at `/am/v1/mcp/` (`extensions/platform/mcp_http.py`): bearer
+  token only, and each tool call runs as the caller.
+- **Documents.** `upload_document`, `parse_document`, `list_documents` and `search_documents`
+  work on the caller's workspace. The dataset is chosen on the server (`ensure_dataset`), and a
+  foreign dataset id looks like NOT_FOUND. `RAGFLOW_CORPUS_DATASET_ID` is no longer read. When
+  RAGFlow is not configured, `search_documents` returns an honest `degraded` envelope rather
+  than fake results. `search_documents` hits include `document_id` and `dataset_id`. Six tools
+  take an optional `dataset_id`; see [Several datasets per workspace](#several-datasets-per-workspace).
+- **Memory.** `forget` takes only `memory_id` (any namespace or thread) and also removes the
+  memory from the search index, reporting `index_purged` or `index_warning`. `search_memory`
+  hits carry a `metadata` block (`namespace`, `thread_id`, `event_id`, or `{}`); when
+  `namespace` is `investigation`, `metadata.thread_id` is the investigation id.
+  `recall_memory` can opt in to `cross_scope`, which never crosses the `tenant,user` boundary
+  (under a team key the boundary is the team). The recall and list tools accept `since` and
+  `until` windows.
+- **Investigations.** `recall_investigation` takes a `budget_chars` limit (default 6000) and
+  reports a `budget` block. `list_investigations` defaults to `namespace="investigation"`, and
+  that namespace is reserved for the investigation tools. `get_provenance` matches by
+  `claim_id` or by normalized claim text and lists `NEAR_MATCHES` when nothing matches exactly.
+  `redact_quote` removes quoted text from a recorded source.
+- **Annotations.** Annotations are read and deleted from Postgres only (no RAGFlow call, no
+  `degraded` flag). `create_annotation` checks that the document is in the bound dataset and
+  writes nothing when RAGFlow is down. The author or a team owner can delete; deletes are
+  audited and idempotent (`already_deleted`, `owner_override`).
+- **Errors.** Every path returns the closed error envelope; see
+  [Hardening and errors](#hardening-and-errors).
+- **Tests.** `pytest extensions/memory -q -m "not e2e"` (set `AGENTS_MEMORY_TEST_QA_DSN` for the
+  database tests). The acceptance suite also starts the real stdio server for each test persona.
+
+More: [`memory-and-persistence.md`](memory-and-persistence.md#the-memory-and-provenance-service),
+[Document tools for agents](../usage/corpus-file-ingest.md) and
+[`tool-surface-parity.md`](tool-surface-parity.md).
+
+### Event store
+
+Code: `extensions/memory/{repo.py,migrations/0001_initial.sql,migrate.py}`. `MemoryRepo` is
+assembled from the `repo_*.py` mixins.
+
+- The store keeps investigation events (`investigation_events`) and tables rebuilt from them,
+  plus `claim_provenance`, redactable `claim_content` and hashed `api_keys`.
+- The append-only event log is the source of truth. The derived tables are rebuilt in the same
+  transaction.
+- Everything lives in the Postgres `agents_memory` schema, never `public`. Two roles split the
+  work: `am_migrate` changes the schema (DDL) and `am_app` only reads and writes rows (DML,
+  `search_path=agents_memory`). Maintenance jobs use a third role; see
+  [Row-level security](#row-level-security).
+- Tested against a real database: one tenant or user cannot see another's rows (NOT_FOUND),
+  replaying a write is idempotent, and a database outage raises a structured
+  `MemoryStoreUnavailable`.
+
+### Recall summaries
+
+Code: `extensions/memory/recall.py`.
+
+- `select_salient` picks the important records without an LLM and sorts them into four parts:
+  `what_matters_now`, `decided`, `still_open` and `why`, each with real citations.
+- An optional LLM can write a narrative on top. It is used only when an LLM key is configured,
+  and it may only cite what the deterministic `why` part cites; a narrative with an
+  out-of-range citation marker is discarded for the deterministic text.
+- Each claim is attached to the single finding that matches it best, so near-duplicate
+  findings do not all collect the same citation.
+- Database reads have limits (10 times headroom, with a fixed tiebreak), and the result is
+  packed under `budget_chars` with an honest `budget` report (limit, used, dropped, fetch).
+- `sources` are upserted by `(source_ref, source_version)` with their `title` and `metadata`,
+  and `confidence` must be between 0 and 1.
+
+### Access keys
+
+Code: `extensions/auth/apikey.py`, `extensions/memory/keymint.py`.
+
+- Keys start with `sk_am_`, are stored only as SHA-256 hashes, and are compared in constant time
+  (`hmac.compare_digest`). `KeyStatus` handles revocation, and a key resolves to a
+  `(tenant,user)` `Identity`.
+- `keymint.py` is the only code that inserts into `api_keys` (`mint_key`, `revoke_key`,
+  `list_keys`). It records `sub`, `label` and `host` for audit.
+- Each person can have at most 10 active keys (`MAX_ACTIVE_KEYS_PER_SUB`). Creating one more
+  raises `KeyLimitExceeded`, which the API returns as 409 `KEY_LIMIT_REACHED`. `list_keys`
+  returns at most 500 rows.
+- `migrations/0003_apikey_identity.sql` adds the `sub`, `label`, `host`, `revoked_at` and
+  `tenant_origin` columns, an index on `sub`, and the check
+  `sub IS NOT NULL OR tenant_origin='legacy'`.
+- Team keys use `tenant_origin='team'` (personal keys use `'provisioned'`). They count against
+  the member's own limit and are listed and revoked the same way.
+
+### Command-line tool (`am`)
+
+Code: `extensions/memory/cli/`. `tree.py` builds the command tree, `remote.py` is API mode and
+`local.py` is local mode. `python -m extensions.memory` is the same as `am`.
+
+- **Commands.** There is one command per verb in the registry. Data commands
+  (`investigations start|list|recall`, `findings add`, `ruled-out add|list`,
+  `provenance add|list|redact`, `memory remember|recall|threads|search|forget`,
+  `documents upload|parse|list|search`, `annotations add|list|delete`, `workspaces list`,
+  `prompts *`) take the MCP arguments as kebab-case flags, and the global `--workspace` fills
+  `workspace_id`. Control commands are `auth`, `keys`, `teams` (with `members`, `invites` and
+  `retention`), `datasets`, `admin users`, `admin index-stats`, `accounts link` and
+  `mcp serve`. Every documented `am` line is checked by `tests/test_docs_cli_examples.py`.
+- **Global flags** work before or after the command: `--profile`, `--workspace`, `--json`,
+  `--lang`, `--yes/-y`, `--api-key-stdin`, `--as`, `--verbose`, `--version`.
+- **Two modes.** API mode calls `POST /am/v1/tools/{mcp}` and the `/am/v1` REST routes.
+  `--profile local --as <user>` runs the same MCP tools in the process as that user (with a
+  live membership check for `--workspace`) and the control commands over `AGENTS_MEMORY_DSN`.
+- **Profiles and credentials.** `cli/auth.py` reads `[profiles.<name>]` from
+  `~/.config/agents_memory/config.toml` (no secrets there) and keys and sessions from
+  `credentials.json` (mode 0600). The key is taken from, in order: `--api-key-stdin`,
+  `AGENTS_MEMORY_API_KEY`, the keyring alias, the profile key, then the profile session.
+  `AGENTS_MEMORY_DEMO_KEY` is no longer read.
+- **Sign-in.** `am auth login` signs in through `/am/v1/auth/session`, reuses a saved key that
+  still answers `/am/v1/me` or creates one, and prints only the key id. `am keys create` prints a
+  plaintext key only to a terminal or with `--json`. `am workspaces use` saves the profile's
+  workspace.
+- **Safety and output.** Destructive commands ask for confirmation unless you pass `--yes`.
+  Output is in English or Chinese (`--lang`). Exit codes come from the error catalog (usage
+  errors 2, Ctrl-C 130). Old 0.1 spellings exit 2 since 0.3.0.
+- **Tests:** `test_cli.py`, `test_cli_data.py` (local mode, real Postgres), `test_cli_admin.py`
+  and `test_cli_login.py` (against the real app), `test_cli_profiles.py`.
+
+Guides: [CLI profiles](../usage/cli-profiles.md). Entry-point comparison:
+[`four-surface-parity.md`](four-surface-parity.md).
+
+### Memory Skill
+
+The Claude Code Skill lives in `extensions/claude-code-skills/agents-memory/`. Its
+`memory_client.py` builds one subcommand per MCP verb in `extensions/memory/verbs.py` (the
+tool name with dashes) and one flag per schema argument. `test_memory_skill.py` pins the
+commands and flags to `VERBS` and `arg_specs`, and the `SKILL.md` command block to
+`render_verb_table()`; `tests/test_surface_parity.py` checks them too.
+
+Credentials reach the server only through its environment. Destructive commands need `--yes`;
+without it they exit 3 with `CONFIRMATION_REQUIRED`. Old Skill command names exit 2 since 0.3.0.
+The live self-test is `scripts/ci/memory_skill_selftest.py` (tested by
+`tests/test_memory_skill_selftest.py`). Design: [`memory-skill-design.md`](memory-skill-design.md).
+
+### Team shared memory
+
+Code: `extensions/memory/{teams.py,migrations/0005_team_shared_memory.sql,scopes.py,repo.py}`
+and `server.py::KeyResolver`. Design: [`team-shared-memory.md`](team-shared-memory.md).
+
+- **Tables.** Migration 0005 adds `teams` and `memberships`. A SQL trigger makes it impossible
+  to create or re-scope a team key without a membership.
+- **Team keys** (`tenant_origin='team'`) are created with `am --workspace <team_id> keys create`
+  or `POST /am/v1/keys` with a `workspace_id`.
+- **Membership on every request.** `KeyResolver.resolve` checks membership each time. A removed
+  member gets `WORKSPACE_NOT_AVAILABLE` (404).
+- **Shared reads.** `Scope.shared`, `scopes.py::scope_for` and a uuid5 event-group id per team
+  scope let `_read_filter` return team rows on all 12 read paths.
+- **Forget and redact.** Only the author can forget or redact, except for an audited owner
+  override (`memory_forgotten_owner_override`, `claim_content_redacted_owner_override`). Both
+  also remove the item from the RAGFlow index.
+- **Team documents.** Each workspace's dataset is found by the id stored in
+  `agents_memory.scope_datasets` (migration 0012), never by its name, so renaming a dataset or
+  squatting its name cannot redirect it. The legacy name `agent-memory::<team_id>` is read once
+  to fill the table, and a squatted name is never reused. A foreign `dataset_id` gets NOT_FOUND.
+  Memory projections sit in a separate hidden dataset per workspace;
+  `python -m extensions.memory.move_projections` moves older ones.
+- **Discovery.** The MCP tool `list_workspaces` lists the workspaces a key can use.
+- **Boundaries.** The memory service never accepts `sk_a2a_` test-fleet credentials; this is
+  proven at both the MCP and HTTP entry points in `tests/test_a2a_boundary.py`. agents-memory
+  does not copy team membership into RAGFlow; the gateway checks membership and uses the
+  workspace tenant's token ([Documents in a team](team-shared-memory.md#documents-in-a-team)).
+- **Concurrency fix.** `ensure_dataset` in `ragflow_index.py` runs one lookup-or-create at a
+  time. A race used to let RAGFlow rename a duplicate to `<name>(1)` and split writes across two
+  datasets.
+
+The acceptance suite re-proves team reads, removal and team documents on every release.
+History: [team shared memory changelog](../changelogs/2026-09-28-team-shared-memory.md) and
+[domain data changes in 0.1.3](../changelogs/2026-11-20-0.1.3-domain-data.md).
+
+### Membership audit log
+
+Code: `extensions/memory/migrations/0006_membership_events.sql`, `teams.py`.
+
+- A single AFTER trigger on `memberships` (INSERT, UPDATE OF role, DELETE) is the only writer
+  of `membership_events`, so direct SQL cannot skip the audit.
+- The module functions record who acted by setting `am.actor_sub` inside the transaction.
+  Removal rows keep the old role (`role = old_role`). `change_role` changes a role; on the
+  command line use `am teams members role` and `am teams members remove`.
+
+Evidence: [team follow-ups](../changelogs/2026-09-29-team-followups.md).
+
+### Team API and invites
+
+The team routes are under `/am/v1` (migration 0007 adds invites):
+
+| Action | Route |
+|--------|-------|
+| Create a team | `POST /am/v1/teams` |
+| Add a member directly | `POST /am/v1/teams/{team_id}/members` |
+| Invite someone | `POST /am/v1/teams/{team_id}/invites` |
+| List or revoke invites | `GET /am/v1/invites`, `GET /am/v1/teams/{team_id}/invites`, `DELETE /am/v1/teams/{team_id}/invites/{invite_id}` |
+| Accept or decline | `POST /am/v1/invites/{invite_id}/accept`, `POST /am/v1/invites/{invite_id}/decline` |
+| Change a role | `PATCH /am/v1/teams/{team_id}/members/{user_id}` |
+| Remove a member, or leave | `DELETE /am/v1/teams/{team_id}/members/{user_id}`, `DELETE /am/v1/teams/{team_id}/members/me` |
+| Transfer ownership | `POST /am/v1/teams/{team_id}/transfer` |
+| Delete (archive) a team | `DELETE /am/v1/teams/{team_id}` |
+
+- Only personal credentials may call these routes (`require_personal_identity`); team keys get
+  403. Failures all return the same 404 shape, so they do not reveal which teams exist.
+- An invite grants nothing until it is accepted. Only the invitee can accept, with a guard
+  against two answers racing. Demoting or removing the last owner returns 409.
+- Invites expire after 14 days, revocations record a reason (migration 0013), and answering an
+  invite twice is harmless.
+- **Deleting a team** (`team_lifecycle.archive_team`, owner only, confirmed by typing the team
+  name or id) archives it at once: keys are revoked as `team_deleted`, pending invites are
+  revoked, memberships are deleted (audited) and a 1-day retention policy is set. Archived teams
+  disappear from every team command and listing. The next `am teams retention run` purges the
+  team's rows and deletes its RAGFlow datasets and their bindings; the `investigation_events`
+  ledger survives.
+
+Runbook: [Team deletion and purge](../usage/retention.md#team-deletion-and-purge). Evidence:
+[team follow-ups](../changelogs/2026-09-29-team-followups.md).
+
+### Several keys in one stdio server
+
+Code: `extensions/memory/keyring.py`, `server_auth.py::_guard` (re-exported by `server.py`).
+
+`AGENTS_MEMORY_KEYRING` points at an optional file that maps aliases to keys. `_guard` picks the
+key from the environment only: `AGENTS_MEMORY_API_KEY` first, then `AGENTS_MEMORY_KEY_ALIAS`
+looked up in the keyring. No tool takes `api_key` or `key_alias`; an unexpected argument is
+rejected with `VALIDATION_ERROR`.
+
+This is a convenience for one operator: any local stdio caller can use every alias. It is not a
+boundary between tenants.
+
+### Retention policies
+
+Code: `extensions/memory/migrations/0008_team_policies.sql`, `retention.py`, `cli/local.py`.
+Guide: [Retention](../usage/retention.md).
+
+- **Policy.** `team_policies` holds `tenant` (primary key), `retention_days > 0` and `set_by`.
+  Only an owner can set it: `am teams retention set <team> <days>`, with `--document-days` for
+  documents. `am teams retention show <team>` shows it. Over HTTP:
+  `PUT /am/v1/teams/{team_id}/retention`.
+- **Running it.** `am teams retention run <team>` purges (`--dry-run` only counts);
+  `POST /am/v1/teams/{team_id}/retention/runs` does the same over HTTP. The library function
+  is a dry run by default. `python scripts/platform_deploy.py retention` runs the compose
+  `retention` service (profile `ops`) for every team with a policy.
+- **Memories.** Expired `memories` rows (by `created_at`) are hard-deleted; this is the store's
+  only hard delete (`forget` is a soft delete). Each row is removed from the index first; if
+  that fails, the row is skipped and retried next run. Each purge writes a
+  `memory_retention_purged` event (idempotency key `retention:<memory_id>`), and each run
+  writes a `memory_retention_enforced` summary. The append-only ledger is kept.
+- **Documents** are purged only when `document_retention_days` is set, and annotations go with
+  their document. The document is deleted in RAGFlow first, then a `corpus_retention_purged`
+  event is written (idempotency key `retention:<dataset_id>:<document_id>`). Failures are
+  skipped, counted and retried; the summary reports `corpus_purged` and `corpus_failures`. A
+  team without a policy causes no RAGFlow calls, and the dataset itself is never deleted.
+- **Document age** is RAGFlow's `create_time`, which is in epoch milliseconds and converted to
+  seconds. It is the upload time, not the date of the original document. `reference_time` is a
+  fixed clock for live tests only; the CLI never exposes it.
+- **Tests:** `test_retention_corpus.py` and `tests/extensions/test_ragflow_index_corpus.py`
+  (the `list_corpus_documents` and `delete_corpus_document` client functions).
+
+### Row-level security
+
+Code: `extensions/memory/rls.py`, `extensions/memory/migrations/0018_rls_prepare.sql`,
+`0019_rls_enable.sql`. Enforced since 0.3.0.
+
+*Row-level security* is a Postgres feature that filters rows by policy, so a connection can only
+see the rows of the workspace it is acting for.
+
+- Policies on every `agents_memory` table outside `rls.RLS_EXEMPT_TABLES` apply to `am_app`.
+- Every connection sets a checked, transaction-local context through `rls.connect` /
+  `am_set_context`. A refused context results in `NOT_FOUND`.
+- Key and membership lookups that run before the tenant is known use definer functions.
+- Maintenance jobs run as `am_maint` (`BYPASSRLS`, DML only, no DDL), using
+  `AGENTS_MEMORY_MAINT_DSN`; when that is unset they fall back to the owner connection string.
+- Memory index projections, the `forget` index purge and HTTP retention's index purge run as the
+  acting member (`ragflow_index.acting`), so a team's memory dataset resolves under these
+  policies.
+- **Kill switch:** run `extensions/memory/migrations/rollback/0019_rls_enable.down.sql` by hand.
+  `scripts/ci/run_memory_gates.sh` rehearses it, and the acceptance preflight checks the roles
+  (`stack.check_rls_roles`).
+
+Threat boundary and policy matrix:
+[Isolation enforcement](team-shared-memory.md#isolation-enforcement). Runbook:
+[Row-level security](../usage/row-level-security.md). Evidence:
+[release record](../changelogs/2026-11-20-rescue-p12.md).
+
+### RAGFlow tenant per workspace
+
+Code: `extensions/memory/{ragflow_tenants.py,ragflow_admin.py,token_vault.py,ragflow_index.py}`,
+`extensions/platform/gateway/tenant_tokens.py`,
+`extensions/memory/migrations/0016_ragflow_tenants.sql`.
+
+- Every personal and team workspace has its own RAGFlow tenant (`agents_memory.ragflow_tenants`).
+  A dedicated RAGFlow admin account, the *provisioner* (`RAGFLOW_PROVISIONER_EMAIL`,
+  `RAGFLOW_PROVISIONER_PASSWORD`), creates tenants on the loopback admin server. Each tenant's
+  API token is sealed with the `AM_RAGFLOW_TOKEN_KEYS` key ring.
+- The platform's document, annotation and assistant-retrieval calls (`RagflowIndex.for_scope`)
+  and every gateway forward (`TenantTokens.route_for`) use only that token. Any status other
+  than `active`, including a legacy or rolled-back binding, answers 503 `WORKSPACE_PREPARING`.
+- The shared tenant is retired. The gateway holds no `RAGFLOW_API_KEY`, and its `/healthz`
+  checks `token_keys`. The platform's `/ready` answers 503 without the key ring and salt. The
+  service key is still used, but only for the hidden memory datasets.
+- Retiring a tenant (`ragflow_tenants_cli retire`) deletes its keys and user, then prints the
+  index cleanup for the operator to run (`DELETE $ES_URL/ragflow_<user_id>`).
+- `ragflow_tenants_cli status --json` counts only default document bindings as `legacy`. A
+  provisioning error, including a model-profile failure, parks the row in `failed` with
+  `last_error` set to `<Type>:<reason>`.
+- On 2026-11-21 the main QA database migrated 25 legacy workspaces, purged their legacy
+  datasets and reached `legacy 0`.
+
+Guide: [RAGFlow tenants](../usage/ragflow-tenants.md). Route audit:
+[tenancy decision](ragflow-workspace-route-audit.md#tenancy-decision).
+
+### Several datasets per workspace
+
+Code: `extensions/memory/{scope_datasets.py,workspace_datasets.py,ragflow_documents.py}`,
+`extensions/platform/app_routes_datasets.py`, `extensions/platform/gateway/datasets.py`,
+`extensions/memory/web/screens/datasets.js`. Added in 0.3.0 (migration 0017).
+
+- A workspace has its default documents dataset plus up to 19 named ones (20 in total). One
+  more gives 409 `DATASET_LIMIT_REACHED`.
+- Named datasets are `scope_datasets` rows `('<ws>::ds::<12 hex>', 'documents')`; their names
+  are stored only in Postgres.
+- Only owners can create, rename and delete: `/am/v1/workspaces/{id}/datasets`, `am datasets`,
+  or the Workbench **Datasets…** dialog.
+- Six document and annotation tools take an optional `dataset_id`. Without it, list and search
+  (including the assistant's retrieval) cover every dataset the caller can see.
+- Inside RAGFlow, the gateway shows the Postgres names and keeps RAGFlow's own create and delete
+  at 403.
+- Retention and the archived-team purge cover every dataset.
+
+Evidence (run under row-level security on 2026-11-21):
+[several datasets per workspace](../changelogs/2026-11-20-release-0.3.0.md#phase-11-several-datasets-per-workspace-arch-09).
+
+### RAGFlow engine
+
+`ragflow/` is upstream RAGFlow v0.27.2 (the `/v1` API, deepdoc parsing, the agent engine and
+the `rag/` module with embeddings and `task_executor`). It was re-synced to upstream on
+2026-09-26; `ragflow/UPSTREAM.md` records the version and every local change. The 2026-11-17
+walkthrough shows workspace retrieval and Agent retrieval working. That does not certify every
+parser, embedding provider or deployment combination.
+
+### RAGFlow MCP server
+
+`ragflow/mcp/server/server.py` is upstream's 3-tool server: `ragflow_retrieval`,
+`ragflow_list_datasets` and `ragflow_list_chats`, thin HTTP proxies to `/api/v1/*`. It is for
+operators only; agents-memory does not call it.
+
+Before the 2026-09-26 sync (commit `7afd3f2`), this file was a locally extended 49-tool server
+(25 `ragflow_*` SDK tools and 24 `ragflow_web_*` tools, including PDF annotations). That
+version survives only in git history (`git show 6c0ec19:ragflow/mcp/server/server.py`). It was
+not restored; instead, its file-upload tools were rebuilt on the agents-memory
+[MCP server](#mcp-server). Record:
+[lost MCP tools](../issues/2026-09-27-mcp-tools-lost-in-v0.27.2-sync.md).
+
+### RAGFlow Memory feature
+
+RAGFlow v0.27.2 has its own Memory feature (`ragflow/api/apps/restful_apis/memory_api.py`,
+`ragflow/api/db/services/memory_service.py`). It has 12 routes (`/memories` create, read,
+update, delete and config, and `/messages` create, read, update, delete and search) with
+"me" and "team" permissions. Its team model uses `UserTenant` roles owner, admin and normal
+(`api/db/db_models.py`), `TenantPermission.ME`/`TEAM` (`api/db/__init__.py`) and a dataset
+visibility filter (`knowledgebase_service.py::_visibility_and_status_filter`).
+
+It is separate from agents-memory's memory. agents-memory access keys do not reach it directly.
+In RAGFlow's pages, the gateway forwards the `/memories` and `/messages` routes with the
+workspace tenant's token (`gateway/policy.py`), so the members of a workspace share its RAGFlow
+Memories.
+
+### RAGFlow tables in Postgres
+
+On 2026-06-23, RAGFlow's relational tables were created in the `ragflow` schema of an external
+Pigsty Postgres. They were created with the standalone `init_database_tables()`, as the
+`ragflow` role, with `DB_TYPE=postgres` and `search_path=ragflow`: 23 tables in `ragflow`, none
+in `public` or `agents_memory`. This covers relational metadata only; the vector store, object
+store and Redis remain RAGFlow's own infrastructure.
+
+### Assistant, default mode
+
+`POST /am/v1/agent/messages` runs one fixed, LLM-free step (`orchestrator.run_agent_step` in
+`extensions/platform/orchestrator.py`, routed by `app_routes_agent.py`). The old root `/agent`
+route answers 404 since 0.3.0.
+
+1. Recall memories scoped to `(principal_id, thread_id)` through the shared `MemoryRepo` and
+   `Scope`.
+2. Build the answer from the recalled evidence.
+3. Save the exchange with `record_memory` (namespace `agent`, kind `episode`).
+
+It fails closed: no credential gives 401, a missing `thread_id` gives 400 `VALIDATION_ERROR`,
+and an unset database connection gives a closed 500. `tests/test_orchestrator_slice_e2e.py`
+proves the write and recall against real Postgres; the local gate runs it in its database
+steps. It is partial because it only echoes evidence. The default mode has no LLM, and the
+optional LLM mode below has not passed acceptance with a real provider.
+
+### Assistant, LLM mode
+
+Set `AGENTS_MEMORY_AGENT_MODE=llm` to use `extensions/platform/agent_graph.py`. It recalls
+scoped memory, retrieves from the workspace's documents, and can ask for more read-only
+`ragflow_retrieval` calls.
+
+- Both kinds of retrieval go through `repo.search_corpus` on the workspace index, routed to the
+  workspace's RAGFlow tenant by `for_scope`. The platform no longer calls RAGFlow's MCP server.
+- The model supplies only a question. The workspace and result limit are fixed on the server,
+  and the model cannot list datasets or chats or change anything.
+- If retrieval fails, the answer comes from memory only, with a `RAGFLOW_UNAVAILABLE` warning.
+- Offline tests cover the tool loop and citations. The live check is the acceptance suite's
+  `assistant` scenario. Durable graph checkpoints and the full designed assistant do not exist
+  yet. The default mode is still the fixed step above.
+
+### A2A protocol and test fleet
+
+- **Protocol.** The real A2A implementation is the demo agent,
+  `extensions/testing/demo_agent/main.py`. See [`multi-agent-a2a.md`](multi-agent-a2a.md).
+- **Demo-skill contract.** `extensions/testing/a2a_skills_contract.py` holds only
+  `DEMO_A2A_SKILLS` and its getters. It is used by the demo agent and by a drift test. The older
+  `SkillRegistry`, `add_skills_endpoint` and six built-in canned skills were deleted on
+  2026-10-03 because nothing used them. The same day, the unused outbound `can_call` keys were
+  removed from `config/test_agents.yaml`; the access list only controls who may call in.
+- **Test fleet.** `docker-compose.test.yml` builds and runs three agents, and
+  `tests/test_real_a2a.py` drives them over HTTP. Agent ports are bound to loopback only
+  (`127.0.0.1:8010-8012`), Postgres and Redis are not published to the host, and
+  `POSTGRES_PASSWORD` comes from `A2A_FLEET_PG_PASSWORD` (generated by `scripts/gen_secrets.sh`).
+  The `image` step of `scripts/gate_local.sh` runs
+  `docker compose -f docker-compose.test.yml build`, so all three images must build.
+
+### Platform deployment
+
+Code: `docker-compose.platform.yml`, `Dockerfile.platform`, `scripts/platform_deploy.py`.
+Guide: [Deployment](../usage/platform-deployment.md).
+
+Added 2026-10-13. It runs a healthy non-root API and a private Postgres, with separate roles for
+schema changes and data access, migrations, a `/ready` check, hashed runtime pins, and an
+initialization you can repeat without losing existing secrets. `platform_deploy.py` also has:
+
+- `check` and `check --native`: a preflight for Docker Compose 2.20 or newer, required settings
+  and a built UI.
+- `create-user`: creates the first owner.
+- `ragflow-env`: writes settings for a RAGFlow in Docker bound to loopback.
+- `retention`: runs retention for every team with a policy.
+
+It is marked partial because it deploys only agents-memory's own services; RAGFlow is deployed
+separately and connected through the workspace gateway.
+
+### Hardening and errors
+
+Code: `extensions/platform/` (importable as `extensions.platform.*`). See
+[`agent-services.md`](agent-services.md).
+
+- `create_app()` calls `_wire_hardening`, which adds tracing and rate limiting
+  (`app.state.wired_hardening`), then always registers the error handlers.
+- **One error format.** HTTP routes, the gateway, MCP tools and the CLI all return
+  `{"error": {code, message, message_zh, request_id, details}}` from one catalog,
+  `extensions/memory/error_catalog.py`, which holds the English and Chinese text, the HTTP
+  status and the CLI exit code. `Accept-Language` or `am_ui_language` choose the `message`
+  language. Request validation errors are 400 `VALIDATION_ERROR` and name only the fields. A
+  removed member or a foreign workspace gets `WORKSPACE_NOT_AVAILABLE` (404).
+- **Circuit breaker.** It is scoped per route path, with `/health` and `/_internal/*` exempt.
+  Its state history and the per-IP limiter table are bounded, and state changes are logged.
+- **Tracing.** Spans are written as structured INFO logs by design; exporting them to
+  OpenTelemetry needs an owner decision.
+- The helper modules are split under 500 lines (`rate_limit_buckets.py`, `circuit_breaker.py`,
+  `tracing_models.py`, re-exported). The unused cache module and decorators were deleted on
+  2026-11-20.
+
+### Packaging and tooling
+
+Code: `pyproject.toml`, `setup.py`, `scripts/gate_local.sh`. Details:
+[Tooling and runtimes](repository-layout.md#tooling-and-runtimes).
+
+- `pyproject.toml` describes `agents-memory` 0.3.0 (`requires-python>=3.13`), finds packages
+  with `include = ["extensions*"]`, and holds `[tool.ruff]` and `[tool.pytest.ini_options]`.
+  `pip install -e .[dev]` sets up development. `ragflow/` is excluded from ruff and pytest.
+- **Lint.** Ruff is pinned exactly (`ruff==0.16.9`). `[tool.ruff.lint] select` lists the
+  413 default rules of 0.16.9, so an upgrade cannot quietly change the gate. Only `BLE001` is
+  ignored, and bugbear's `extend-immutable-calls` allows FastAPI's `Depends`, `Query` and
+  `Path`.
+- **Tests.** `filterwarnings` hides four known third-party deprecation warnings, so new ones
+  show up. `setup.py` keeps `test_*` and `conftest` modules out of the built wheel, which
+  `pyproject.toml` settings alone cannot do.
+- **Coverage.** Coverage leaves out `*/test_*.py` and `*/conftest.py`, so it measures product
+  code. The gate's `unit` step needs at least `COV_FLOOR` (56) without a database, and its
+  `coverage` step needs at least `COV_COMBINED_FLOOR` (87, from a measured 89.98%) for unit and
+  database steps together.
+- **No hosted CI.** `.github/workflows/` was removed in 0.1.2. `bash scripts/gate_local.sh` is
+  the gate; see [local gate](testing-and-development.md#local-gate).
+
+### Memory gates
+
+`scripts/ci/run_memory_gates.sh` is the `memory-gates` step of `scripts/gate_local.sh`. It starts
+a throwaway Postgres, creates the roles, and runs the isolation, idempotency and
+database-outage gates, plus the row-level security rollback rehearsal.
+
+The gate's `secrets` step runs `scripts/security/scan_secrets.py --tracked --fail-on-defaults`.
+RAGFlow's vendored `conf/service_conf.yaml` contains upstream's default passwords; the scanner
+treats known vendored defaults as a separate scope, while checks for live secrets stay global.
+To scan git history, run `scan_secrets.py --refs HEAD` by hand
+([history secrets issue](../issues/2026-09-04-git-history-secrets.md)).
+
+### Acceptance suite
+
+Code: `scripts/acceptance/` (`run.sh`, `main.py`, `kit.py`, `scenarios/`), tests in
+`tests/acceptance/`. Guide: [Acceptance](../usage/acceptance.md).
+
+- One entry point creates four throwaway test users (`owner`, `member`, `removed`,
+  `outsider`) and drives them through `/am/v1`, remote MCP, stdio MCP, the CLI, the Skill and
+  the gateway.
+- It has ten scenarios: `personas`, `repros`, `documents`, `investigations`, `assistant`,
+  `a2a`, `retention`, `login`, `tenancy` and `datasets`.
+- `--dry-run` prints the plan and `--preflight` runs read-only checks. There is a hard cap on
+  model calls and a soft cap on tokens.
+- Everything it creates is written to a registry first and cleaned up afterwards (nothing
+  left behind), and redacted evidence is saved privately under `.acceptance/<run id>/`.
+- Every release tag needs two passes in a row with `--fleet up --require all`.
+- It replaced the separate live gates of 2026-09 (the team gates, the real-user gate, the
+  document retention gate and the stdio smoke test).
+
+Evidence: [live acceptance for 0.2.2](../changelogs/2026-11-20-live-acceptance-0.2.2.md).
+
+### Demo seed and media
+
+- `scripts/seed_demo_data.py` uses plain httpx against the RAGFlow v0.27.2 REST API. It reads
+  credentials only from the environment, uses a dataset with a unique name, keeps its data with
+  `--keep`, and prints `SEED_OK` or `SEED_FAIL`. On 2026-09-29 it ran green: 3 documents
+  parsed, an assistant answered, and everything was deleted afterwards.
+- The old browser-recorder scripts (`capture_screenshots.py`, `record_hybrid.py`,
+  `record_demo_video.py`, `record_one_take.sh`, `burn_cursor.py`, `ragflow_page_api.py`) stay
+  retired, because the Vue-era pages they recorded no longer exist.
+- The current English and Chinese walkthrough videos were recorded by hand. They are GitHub
+  Release assets (`demo-2026-11-17`), indexed in
+  [`docs/assets/demo-video/README.md`](../assets/demo-video/README.md) and described in the
+  [demo runbook](../usage/demo-media-runbook.md).
+
+Record: [stale demo scripts](../issues/2026-09-27-stale-demo-scripts.md) (resolved in the
+[2026-09-29 sweep](../changelogs/2026-09-29-issue-register-sweep.md)).
+
+## Things that catch people out
+
+Some older docs disagree with the code. These are the known cases.
+
+1. **Machine-specific paths in old plans.** `scripts/start_all.sh` and `scripts/stop_all.sh`
+   find the repo with `git rev-parse --show-toplevel` and accept the `RAGFLOW_DIR`,
+   `AGENT_DIR`, `CONDA_ENV`, `CONDA_ACTIVATE` and `AGENT_PID_FILE` overrides, so they run
+   anywhere. Plan docs under `docs/plans/` from before 2026-08 still use another developer's
+   paths and `$CONDA_PREFIX`; adapt them before you run anything from them.
+2. **Port 8008 versus 8009.** The API runs on **8009**: `start_all.sh` exports
+   `AGENT_PORT=8009`, matching `__main__.py`. Old plan docs (`REAL_TESTING_SUMMARY.md`,
+   `RAGFLOW_AGENT_TEST_GUIDE.md`, `REAL_TESTING_GUIDE.md` and the 2026-06-17 plans) still say
+   8008. `docs/plans/QUICK_START.md` is a 13-line superseded stub that points to the root
+   README.
+3. **`start_all.sh` starts only the API.** It checks whether the RAGFlow backend answers on
+   `http://127.0.0.1:9380/v1/system/version`. If not, it warns that retrieval is unavailable
+   and starts the API anyway, because the memory step works without RAGFlow. It then launches
+   the API on :8009, waits for `/health` to answer `{"status": "ok"}`, and writes a pidfile for
+   `stop_all.sh`. The assistant behind it is still partial; see
+   [Assistant, default mode](#assistant-default-mode).
+4. **Conflicting "done" claims in old roadmaps.** The optimization proposal's appendix says
+   assistant phases 1 to 3 pass all tests (in the author's environment), while `todo.md` shows
+   the integration blocked at phase 1 and the assistant not started. Neither is current; use
+   this page.
+5. **Stale RAGFlow paths and tool counts.** The 2026-09-26 sync (commit `7afd3f2`) replaced the
+   49-tool MCP server with upstream's 3-tool server, deleted `ragflow/mcp_test/` and
+   `ragflow/api/frontend.py`, and moved the REST code from `api/apps/sdk/*` to
+   `api/apps/restful_apis/*`. Anything that cites the old paths or the 49-tool count is out of
+   date.
+6. **Embedding failures in a new RAGFlow tenant.** In RAGFlow v0.27.2,
+   `user_default_llm.default_models` no longer sets a tenant's default models. A tenant with no
+   embedding model fails in `task_executor` with `Fail to bind embedding model`
+   (`get_tenant_default_model_by_type` raises). The fix is to register the provider and default
+   model through RAGFlow's REST API. On 2026-09-27 this was done for DashScope
+   (`qwen3.7-text-embedding@dashscope@Tongyi-Qianwen`), and two related bugs in
+   `extensions/memory/ragflow_index.py` were fixed. Today tenant provisioning sets the model
+   profile, and a failure parks the tenant in `failed`
+   ([RAGFlow tenant per workspace](#ragflow-tenant-per-workspace)). Record:
+   [embedding blocker fix](../changelogs/2026-09-27-embedding-blocker-fix.md).
 
 ## What this means for an agent working here
 
-- The run scripts are now portable: `start_all.sh` and `stop_all.sh` derive `REPO_ROOT` and take `RAGFLOW_DIR` /
-  `CONDA_ENV` overrides, and the agent listens on **8009**. If a *plan or design doc* still tells you
-  to run something under a previous developer's machine-specific paths or on port 8008,
-  **adapt it** and note the correction.
-- If you go looking for `ragflow/langchain_agent/` or a Vue frontend —
-  they aren't here. Decide whether your task needs them vendored/written first.
-- When you implement one of the 📐 items, **flip its status in this table** in the same change.
+- The run scripts are portable and the API listens on **8009**. If a plan or design doc tells
+  you to use another developer's paths or port 8008, adapt it and note the correction.
+- `ragflow/langchain_agent/` and a Vue frontend are not in this repository. Decide whether your
+  task needs them written or vendored first.
+- When you build something marked **Not in this checkout**, change its status on this page in
+  the same change.
+
+## Release history
+
+Dated status notes, newest first. Each links to its full record.
+
+- **2026-11-21, release 0.3.0.** Full `scripts/gate_local.sh` pass and two consecutive 10 of 10
+  acceptance passes with nothing left behind on `89b3d9b`; local tag `v0.3.0`. All 0.2 aliases
+  removed. [0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
+- **2026-11-20, member mode reopened (0.3.0).** Each workspace has its own RAGFlow tenant, so the
+  RAGFlow navbar and home page show Agents, Memories and Files to members again. The API-token
+  and "Embed into site" dialogs, provider settings, connectors and MCP servers stay closed, and
+  the Workbench team screen and the guide say so in English and Chinese.
+  [0.3.0 changelog](../changelogs/2026-11-20-release-0.3.0.md).
+- **2026-11-20, structure and docs (0.2.1).** Every product file is 500 lines or fewer, enforced
+  by `tests/test_repository_layout.py` (three CI harnesses are listed exceptions). The empty
+  `extensions/a2a/` placeholder was removed, and [`tool-surface-parity.md`](tool-surface-parity.md)
+  is generated from the verb registry. [Record](../changelogs/2026-11-20-rescue-p7.md).
+- **2026-11-20, operations (0.2.0).** `platform_deploy.py` gained the preflight, `create-user`,
+  `ragflow-env` and `retention`. The memory tools are served over authenticated streamable HTTP
+  at `/am/v1/mcp/` (26 tools). The gateway gained decision logging, `X-Forwarded-For` handling
+  and separate client pools. RAGFlow creates its RSA key on start, `ragflow/UPSTREAM.md` lists
+  every vendored change, and demo media became release assets. Exit checks 1 to 9 passed on a
+  compose stack from a fresh clone. [Record](../changelogs/2026-11-20-rescue-p6.md).
+- **2026-11-20, human surfaces (0.2.0-rc2).** Gateway sessions moved to Postgres (migration 0015)
+  and survive restarts; a Workbench sign-in never creates a key. The Workbench became six
+  bilingual task screens with a shared light and dark theme. The browser suite passed 16 of 16
+  in English and Chinese, light and dark. [Record](../changelogs/2026-11-20-rescue-p5.md).
+- **2026-11-20, interface v1 (0.2.0-rc1).** One verb registry (`extensions/memory/verbs.py`) and
+  one bilingual error catalog drive MCP, HTTP, the CLI and the Skill. MCP went from 29 to 26
+  tools; HTTP moved to `/am/v1/...`; the CLI became a noun-verb tree with profiles; the Skill
+  moved to `extensions/claude-code-skills/agents-memory/`. The old names stayed as aliases until
+  0.3.0. [Record](../changelogs/2026-11-20-rescue-p4.md).
+- **2026-11-19, gateway allowlist.** A review reproduced a leak of the service token and a
+  removed member downloading team files through the gateway, which until then forwarded every
+  native RAGFlow call with the service identity. Since then the gateway forwards only the
+  allowlist in `gateway/policy.py` and returns 403 for everything else, and checks membership
+  live on every request.
+- **2026-11-17, walkthrough.** Reviewed Chinese and English recordings show the Workbench-to-RAGFlow
+  path: entering personal and team workspaces, owner-managed membership, shared team documents,
+  upload and parsing, retrieval, chat with citations, Search, and an Agent retrieval run. Browser
+  checks covered workspace entry, member listing, loading personal chats and configuration
+  pages, and English locale setup.
+- **2026-11-16, workspace entry.** RAGFlow's pages began to use an agents-memory workspace
+  session. The chooser showed each joined team, owners could add and remove members, and the
+  server-held key was restored after browser navigation. Team dataset files were shared and
+  chats filtered to the signed-in account. This deployment used a narrower connector and
+  provider policy, later replaced by the allowlist above.
+- **2026-11-13, workspaces and annotations.** A personal key could list personal and team
+  workspaces and select one for memory, document, prompt and annotation operations, with
+  membership checked on each request. Migration 0010 added saved document annotations with
+  private or team visibility. MCP had 29 tools at that time. Plan:
+  [team datasets, Workbench and annotations](../plans/2026-11-13-team-dataset-workbench-annotations.md).

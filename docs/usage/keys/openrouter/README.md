@@ -1,7 +1,13 @@
 # OpenRouter key
 
-OpenRouter provides the chat model behind the assistant (`/agent` in `llm` mode), RAGFlow
-chat, and LLM-assisted recall. Verified on 2026-11-19 with model
+This guide is for whoever sets up agents-memory. It shows how to create an OpenRouter key,
+store it in `secrets.env` and check that it works.
+
+OpenRouter is a single API that gives access to many chat models. agents-memory uses it for
+three things: RAGFlow chat, LLM-assisted memory recall, and the built-in assistant (`/agent`
+in `llm` mode).
+
+The steps were last checked on 2026-11-19 with the model
 `deepseek/deepseek-v4.1-flash-1017`.
 
 ## What goes in `secrets.env`
@@ -15,12 +21,15 @@ chat, and LLM-assisted recall. Verified on 2026-11-19 with model
 
 ## Create the key
 
-OpenRouter has no CLI for creating keys. Create one at https://openrouter.ai/keys, preferably
-a dedicated key with a credit limit for testing. Paste the value into `secrets.env` yourself.
+OpenRouter has no CLI for creating keys. Create one at https://openrouter.ai/keys. For
+testing, use a dedicated key with a credit limit. Paste the value into `secrets.env`
+yourself, as `RAGFLOW_LLM_API_KEY`.
 
 ## Verify
 
-There are two checks: a free key check and a minimal paid model check. Neither prints the key.
+Run these two checks from the repository root. The first is free and checks only the key.
+The second makes one tiny paid call to the model in `OPENROUTER_CHAT_MODEL`. Neither prints
+the key.
 
 ```bash
 # 1. Key validity (free, no tokens)
@@ -39,9 +48,10 @@ print(\"CHAT_FAIL\", e.get(\"code\"), str(e.get(\"message\"))[:120]) if e else p
 # expected: CHAT_OK model=<your model> usage=<n>
 ```
 
-Reasoning models spend their first tokens on hidden reasoning. With a very small `max_tokens`
-(for example 5) the visible reply can be empty even though the call succeeded. Judge success
-by `CHAT_OK` and the token usage, or raise `max_tokens` to 64.
+The `expected` comments show what you should see. A reasoning model spends its first tokens
+on hidden reasoning, so with a very small `max_tokens` (for example 5) the visible reply can
+be empty even though the call worked. Judge success by `CHAT_OK` and the token count, or
+keep `max_tokens` at 64.
 
 ## Troubleshooting
 
@@ -55,4 +65,4 @@ by `CHAT_OK` and the token usage, or raise `max_tokens` to 64.
 ## Rotate or revoke
 
 Revoke the key at https://openrouter.ai/keys and create a new one. Replace
-`RAGFLOW_LLM_API_KEY` (and `AM_AGENT_API_KEY` if set), then rerun both checks.
+`RAGFLOW_LLM_API_KEY` (and `AM_AGENT_API_KEY` if you set it), then run both checks again.

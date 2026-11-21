@@ -1,111 +1,141 @@
-# Overview & Vision
+# Overview
 
-> For current implementation state, see [`component-status.md`](component-status.md). This overview
-> describes the product boundary and the implemented agents-memory → workspace → native RAGFlow path.
+This page gives the mental model of agents-memory: what it is, what its layers do, and the
+words the other docs use. Read it first if you are new to the code. For what works today, see
+[`component-status.md`](component-status.md).
 
-## What `agents_memory` is
+## What agents-memory is
 
-`agents_memory` is the account, team-membership, and shared-memory layer around a native RAGFlow
-workspace. A user signs in to agents-memory, chooses an accessible personal or team workspace, and
-enters RAGFlow's familiar UI through the workspace gateway. The gateway restores the verified
-agents-memory session and uses a server-held RAGFlow credential. Team dataset files are shared;
-chat and saved Search records are private to the signed-in agents-memory account.
+agents-memory adds accounts, teams and long-term memory around
+[RAGFlow](https://github.com/infiniflow/ragflow), an open-source document search and chat
+engine.
 
-## Product layers
+A person signs in to agents-memory and picks a *workspace*. A workspace is where documents and
+memories live: everyone has a personal workspace, and each team has one. agents-memory then
+opens RAGFlow's normal pages for that workspace through the *workspace gateway*.
 
-| Layer | Role | Where in the repo |
-|-------|------|------------------|
-| **Agents-memory entry and authorization** | Login, accessible workspace list, team membership, selected workspace session, and native RAGFlow gateway | `extensions/memory/web/`, `extensions/platform/gateway/`, `extensions/platform/app.py` |
-| **Agents-memory memory service** | Durable personal/team memory, provenance, corpus tools, workspace discovery, and persistent annotations through API, MCP, CLI, and Skill | `extensions/memory/`, `extensions/claude-code-skills/agents-memory/` |
-| **RAGFlow tool layer** | Native dataset/files, parsing, retrieval, Chat, Search, Agent workflows, and settings through the preserved RAGFlow UI and APIs | `ragflow/` (vendored) |
-| **Backing stores** | Postgres stores agents-memory identity, membership, events, and annotations; RAGFlow's configured stores hold datasets, parsed files, and indexes | `extensions/memory/migrations/`, RAGFlow deployment configuration |
+The gateway does two things on every request. It restores the person's verified agents-memory
+session, and it calls RAGFlow with a credential the server holds, so the browser never sees a
+RAGFlow key. Files in a team's datasets are shared with the team. Chats and saved Search
+records stay private to the person who made them, even inside a team workspace.
 
-The gateway keeps agents-memory as the membership authority. Dataset operations are bound to the
-selected workspace; since 0.3.0 each personal and team workspace has its own RAGFlow tenant and
-the gateway forwards every native RAGFlow call with that tenant's token, so members of a workspace
-share its Agents, Memories and Files and see no other workspace's. The bilingual
-walkthrough demonstrates team membership, shared-document upload and parsing, retrieval, cited
-chat, Search, and native Agent retrieval. The optional agents-memory `POST /agent` orchestration
-endpoint is separate from RAGFlow's native Agent interface.
+## The layers
+
+| Layer | What it does | Where in the repo |
+|-------|--------------|-------------------|
+| **Sign-in and access control** | Sign-in, the list of workspaces you can open, team membership, the session for the selected workspace, and the gateway into RAGFlow. | `extensions/memory/web/`, `extensions/platform/gateway/`, `extensions/platform/app.py` |
+| **Memory service** | Long-lived personal and team memory, the sources behind each conclusion, document tools, workspace discovery and saved annotations. Reached through the HTTP API, MCP, the `am` CLI and the Skill. | `extensions/memory/`, `extensions/claude-code-skills/agents-memory/` |
+| **RAGFlow** | Datasets and files, parsing, retrieval, Chat, Search, Agent workflows and settings, through RAGFlow's own pages and APIs. | `ragflow/` (vendored: a copy of upstream code) |
+| **Storage** | Postgres holds agents-memory accounts, membership, memory events and annotations. RAGFlow's own stores hold datasets, parsed files and search indexes. | `extensions/memory/migrations/`, RAGFlow deployment settings |
+
+agents-memory is always the authority on who belongs to which workspace. Each personal and
+team workspace has its own *tenant* in RAGFlow: a private space with its own data and its own
+API token. The gateway forwards every RAGFlow call with the selected workspace's tenant token.
+So the members of a workspace share its Agents, Memories and Files, and see nothing from any
+other workspace. This has been true since version 0.3.0.
+
+The recorded walkthrough (in English and Chinese) shows the whole path: team membership,
+uploading and parsing a shared document, retrieval, chat with citations, Search, and a RAGFlow
+Agent that retrieves from the workspace.
 
 ```text
-User → agents-memory login → choose Personal / Team A / Team B
+User → agents-memory sign-in → choose Personal / Team A / Team B
                                   ↓
-                    native RAGFlow UI (same-origin gateway)
+                    native RAGFlow pages (same-origin gateway)
                                   ↓
-              workspace dataset · shared files · personal Chats/Search
+              workspace dataset · shared files · private Chats and Search
 
 Workbench / MCP / CLI / Skill → agents-memory memory and annotation service → Postgres
-                                  ↘ RAGFlow-backed corpus operations
+                                  ↘ document operations in RAGFlow
 ```
 
-A2A is an optional agent-to-agent demo/test surface, separate from the workspace entry. See
-[`multi-agent-a2a.md`](multi-agent-a2a.md).
+Two optional pieces sit beside this path:
 
-## Core principle: Memory ≠ Artifact
+- **The agents-memory assistant** (`POST /am/v1/agent/messages`) answers from memory and can
+  retrieve from the workspace's documents. It is separate from RAGFlow's own Agent pages. See
+  [`orchestrator.md`](orchestrator.md).
+- **A2A** (agent-to-agent) is a demo and test protocol for agents calling each other. See
+  [`multi-agent-a2a.md`](multi-agent-a2a.md).
 
-The product keeps durable agents-memory records separate from RAGFlow documents and indexes:
+## Core rule: memory is not a document
 
-- **Memory** stores personal/team notes, findings, provenance, and annotations in Postgres.
-- **Documents and retrieval artifacts** live in the selected RAGFlow dataset and its configured
-  storage/index services.
-- **Memory projections** (the semantic copy of each memory, `<event_id>.txt`) live in a hidden
-  per-workspace RAGFlow dataset, bound by id as `(<scope>, 'memory')` in
-  `agents_memory.scope_datasets`. The gateway never pins it and `list_workspaces` never returns
-  it, so the separation is enforced, not a convention. Projections written before 0.1.3 are moved
-  once by `python -m extensions.memory.move_projections --apply`
-  ([`operations.md`](../usage/operations.md#upgrading-to-013)).
-- **Chat history** is private to the signed-in agents-memory account, including inside a team
-  workspace.
+agents-memory keeps its own records apart from RAGFlow's documents and indexes:
 
-See [`memory-and-persistence.md`](memory-and-persistence.md) and
+- **Memory** (personal and team notes, findings, their sources, and annotations) is stored in
+  Postgres.
+- **Documents and their search indexes** live in the selected RAGFlow dataset and RAGFlow's
+  storage and index services.
+- **Memory projections** are the searchable copy of each memory, one file per memory named
+  `<event_id>.txt`. They live in a hidden RAGFlow dataset, one per workspace, recorded as
+  `(<scope>, 'memory')` in `agents_memory.scope_datasets`. The gateway never opens this
+  dataset and `list_workspaces` never returns it, so the separation is enforced by code, not
+  by convention. If you upgrade from a version before 0.1.3, move older projections once with
+  `python -m extensions.memory.move_projections --apply` (see
+  [Upgrading to 0.1.3](../usage/upgrading-to-0.1.3-and-0.2-rc.md#upgrading-to-013)).
+- **Chat history** is private to the signed-in person, including inside a team workspace.
+
+More detail: [`memory-and-persistence.md`](memory-and-persistence.md) and
 [`team-shared-memory.md`](team-shared-memory.md).
 
 ## Identity model
 
-Agents-memory requests are authenticated by a personal key or verified account identity and resolved to a personal/team scope. The legacy agent API also uses these identifiers:
+Every request to agents-memory carries one of two credentials:
 
-- **`tenant_id`** — organization / company scope (optional in single-tenant mode).
-- **`user_id`** — stable end-user id. **Primary root (2026-09-27 decision): the `sk_am_`
-  API-key identity**, verified against the Postgres `agents_memory.api_keys` table — plain
-  PostgreSQL only; a locally minted identity string serves as `sub`
-  (`am --profile local --as <name> keys create`). People sign in with a native account
-  (email and password, `agents_memory.accounts`), which yields an `ams_` session token.
-- **`thread_id`** — one conversation/task thread. Recommended deterministic format:
-  `"<product>:<tenant_id>:<user_id>:<session_or_task_id>"`
-  (e.g. `claudecode:acme:user_42:chat_20260128_001`).
+- An **access key** that starts with `sk_am_`. Its hash is checked against the Postgres table
+  `agents_memory.api_keys`. An operator can create one locally with
+  `am --profile local --as <name> keys create`.
+- A **session token** that starts with `ams_`. A person gets one by signing in with email and
+  password to a native account (stored in `agents_memory.accounts`).
 
-This triple partitions the memory layers (checkpointer by `thread_id`, store by a namespace
-containing `tenant_id`+`user_id`) and flows through A2A headers (`X-Caller-Agent`,
-`X-Agent-API-Key`). Accounts are documented in [`../usage/accounts.md`](../usage/accounts.md);
-the Postgres-native path in [`orchestrator.md`](orchestrator.md#auth-seam-real-the-orchestrator-front-door).
+The credential is then resolved to a personal or team scope. Accounts are explained in
+[`../usage/accounts.md`](../usage/accounts.md), and the sign-in code path in
+[`orchestrator.md`](orchestrator.md#the-front-door-what-runs-today).
 
-## Historical design roadmaps
+The assistant and the A2A demo also use three identifiers:
 
-The vendored `ragflow/` directory contains two design-era roadmaps. Treat them as
-historical intent, not current integration status:
+- **`tenant_id`**: the organization or company scope (optional when there is only one).
+- **`user_id`**: a stable id for the person. It comes from the verified access key or session
+  above.
+- **`thread_id`**: one conversation or task. A deterministic format is recommended:
+  `"<product>:<tenant_id>:<user_id>:<session_or_task_id>"`, for example
+  `claudecode:acme:user_42:chat_20260128_001`.
 
-- **`ragflow/RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md`** — *agent-internal* optimization in
-  3 phases: (1) state management / checkpointer, (2) query optimization, (3) vector caching. Its
-  appendix claims Phases 1–3 are "100% test-passing" — **in the author's separate environment**.
-- **`ragflow/todo.md`** — a broader *MCP × skills × orchestrator* integration plan (Phases 0–4),
-  also written before the current agents-memory workspace gateway and memory service.
+These three values partition the memory layers: short-term state is keyed by `thread_id`, and
+long-term memory by a namespace that contains `tenant_id` and `user_id`. A2A calls carry the
+caller in the `X-Caller-Agent` and `X-Agent-API-Key` headers.
 
-Neither file is the status authority. For the current checkout, use
-[`component-status.md`](component-status.md); the proposal and `todo.md` remain design/history
-references. See [`orchestrator.md`](orchestrator.md) for the current implemented slice and gaps.
+## Older design roadmaps
+
+The `ragflow/` folder contains two design-era plans. They describe intent from before the
+current gateway and memory service, not today's status:
+
+- **`ragflow/RAGFLOW_LANGCHAIN_AGENT_OPTIMIZATION_PROPOSAL.md`** plans three phases of
+  assistant optimization: (1) state management with a checkpointer, (2) query optimization,
+  (3) vector caching. Its appendix says phases 1 to 3 are "100% test-passing", but that was in
+  the author's own environment.
+- **`ragflow/todo.md`** is a broader plan to integrate MCP, skills and the assistant
+  (phases 0 to 4).
+
+For current status, use [`component-status.md`](component-status.md). For what the assistant
+does today and what is missing, see [`orchestrator.md`](orchestrator.md).
 
 ## Glossary
 
 | Term | Meaning |
 |------|---------|
-| **RAGFlow** | The vendored open-source RAG engine; the capability/Artifact layer. |
-| **RAGFlow MCP server** | Upstream's 3-tool Model Context Protocol server (`ragflow/mcp/server/server.py`, port 9382): retrieval, dataset listing, and chat listing. |
-| **Orchestrator** | The LangChain service has a deterministic `/agent` memory slice and optional LangGraph/corpus retrieval path; durable graph state and the full multi-agent workflow remain incomplete. |
-| **Checkpointer** | LangGraph short-term state store (thread-scoped); `InMemorySaver` → `PostgresSaver`. |
-| **Store** | LangGraph long-term memory (cross-thread, namespaced); `InMemoryStore` → `PostgresStore`. |
-| **`interaction_events`** | Table from the earlier orchestrator design; the current memory service stores its own investigation events and projections. |
-| **A2A** | Agent-to-Agent HTTP protocol (`POST /a2a/call`, `X-Agent-API-Key`). |
-| **Memory Skill** | Claude Code integration that calls the agents-memory MCP server. The separate A2A demo-skill contract (`extensions/testing/a2a_skills_contract.py`) is test-only. |
-| **Provisioning** | An operator or an invite creates a native account; for `sk_am_` and `ams_` callers the presented credential is the provisioned identity. |
-| **Demo agent** | The reference A2A-capable FastAPI agent (`extensions/testing/demo_agent/`). |
+| **Workspace** | Where documents and memories live. Everyone has a personal workspace, and each team has one. |
+| **Team** | A group of accounts that share a workspace. Owners add and remove members. |
+| **Tenant** | A workspace's private space inside RAGFlow, with its own data and API token. |
+| **Dataset** | A RAGFlow collection of documents. A workspace has a default dataset and can have named ones. |
+| **Access key** | A credential that starts with `sk_am_`, used by agents and the CLI. |
+| **Session** | A signed-in browser or CLI login, identified by a token that starts with `ams_`. |
+| **RAGFlow** | The vendored open-source RAG engine. It stores, parses and searches documents. |
+| **RAGFlow MCP server** | Upstream RAGFlow's Model Context Protocol server with 3 tools: retrieval, dataset listing and chat listing (`ragflow/mcp/server/server.py`, port 9382). |
+| **Orchestrator** | The LangChain service behind `POST /am/v1/agent/messages`. By default it runs a fixed, memory-only step; an optional LangGraph mode also retrieves from the workspace's documents. Durable graph state and the full multi-agent workflow are not built yet. |
+| **Checkpointer** | LangGraph's short-term state, kept per thread: `InMemorySaver`, later `PostgresSaver`. |
+| **Store** | LangGraph's long-term memory, shared across threads and split by namespace: `InMemoryStore`, later `PostgresStore`. |
+| **`interaction_events`** | A table from the earlier assistant design. The current memory service keeps its own investigation events and projections instead. |
+| **A2A** | The agent-to-agent HTTP protocol (`POST /a2a/call`, `X-Agent-API-Key`). |
+| **Memory Skill** | The Claude Code integration that calls the agents-memory MCP server. The separate A2A demo-skill contract (`extensions/testing/a2a_skills_contract.py`) is used only by tests. |
+| **Provisioning** | Creating a native account, by an operator or through an invite. For `sk_am_` and `ams_` callers, the credential they present is their provisioned identity. |
+| **Demo agent** | The reference FastAPI agent that speaks A2A (`extensions/testing/demo_agent/`). |

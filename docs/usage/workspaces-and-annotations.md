@@ -1,193 +1,346 @@
 # Workspaces and document annotations
 
-This guide covers the workspace directory, team management in the browser, and persistent
-document annotations. The agents-memory MCP server and Skill use the same workspace checks,
-visibility defaults, and annotation fields. The browser app at `/workbench` is a set of task
-screens (Sign in, Workspaces, Team, Annotations, Memory, Access keys) in English and Chinese,
-light and dark; it has no tool console.
+This guide is for people who use agents-memory in a web browser. It shows how to sign in,
+pick a workspace, manage a team, organize documents into datasets and leave notes on
+documents. The second half covers the same features for AI agents, the `am` command line
+and the HTTP API.
+
+## Words used in this guide
+
+| Term | Meaning |
+| --- | --- |
+| **Workbench** | The agents-memory web app at `/workbench`. It has the screens Sign in, Workspaces, Team, Annotations, Memory and Access keys, in English and Chinese, light and dark. |
+| **Workspace** | Where your documents, notes and memories live. Everyone has a *personal* workspace, and each team has one *team* workspace. |
+| **Team** | A group of accounts that share a team workspace. Each member is an *owner* or a *member*; owners manage the team. |
+| **Dataset** | A collection of documents inside a workspace. RAGFlow parses and searches the documents in a dataset. |
+| **Tenant** | The private space RAGFlow keeps for each workspace, so one team never sees another team's files. |
+| **Session** | What you get when you sign in. It lasts up to 8 hours. |
+| **Access key** | A long-lived key (it starts with `sk_am_`) that agents, the MCP server and the CLI use instead of a password. A *pinned* key works in one team workspace only. |
+| **Annotation** | A note attached to a document: a quoted passage, a comment, or both. |
+| **Visibility** | Who can see an annotation: **Team members** (`team`) or **Only me** (`private`). |
+| **Web Gateway** | The address people open in the browser (port `18081`). It serves the Workbench and RAGFlow's pages, and keeps each workspace's documents apart. |
+
+The agents-memory MCP server and the Skill use the same workspace checks, visibility
+defaults and annotation fields as the Workbench.
 
 ## Sign in
 
-Open `http://<host>:18081/workbench` (the Web Gateway) and sign in with your email and password.
-The app calls `POST /am/v1/auth/session`, hands the returned session token to
-`PUT /workbench/session`, and forgets it; **no access key is created at sign-in**.
+Open `http://<host>:18081/workbench` and sign in with your email and password. There is no
+sign-up link: an operator or a team owner creates your account (see
+[accounts.md](accounts.md)). Signing in does not create an access key.
 
-- **Forgot password** and **Email me a sign-in link** swap the password field for one email field.
-  The answer is always the same neutral "we sent a link" text, whether or not the account exists.
-  Without mail configured the server answers 503 `MAIL_NOT_CONFIGURED`; an operator can print a
-  link instead with `am --profile local accounts link <email> --purpose reset` (or `--purpose magic`).
-- A link opens `#/auth/magic`, `#/auth/reset` or `#/auth/invite`. The app removes the token from
-  the address bar before any call. A reset or invite link asks for a new password (12 to 256
-  characters, typed twice). A used or expired link shows `LINK_INVALID` with a way back to Sign in.
-- **Use an access key instead** takes a personal access key. A pinned key cannot open a session
-  (403 `PINNED_KEY_NOT_ALLOWED`). There is no sign-up link: an operator or a team owner creates
-  the account ([accounts.md](accounts.md)).
+Other ways to get in:
 
-Sessions are stored in Postgres, so they survive a gateway restart. They end after 8 hours, at
-Sign out (`DELETE /workbench/session`, which also revokes the session token), or as soon as the
-platform rejects the credential (`NO_SESSION`).
+- **Forgot password** and **Email me a sign-in link** replace the password field with a
+  single email field. You always see the same neutral "we sent a link" message, whether or
+  not the account exists. If the server has no email set up, it answers 503
+  `MAIL_NOT_CONFIGURED`. An operator can then print a link for you with
+  `am --profile local accounts link <email> --purpose reset` (or `--purpose magic`).
+- **A link from an email** opens `#/auth/magic`, `#/auth/reset` or `#/auth/invite`. The app
+  removes the token from the address bar before it does anything else. A reset or invite
+  link asks you to type a new password twice (12 to 256 characters). A used or expired link
+  shows `LINK_INVALID` and a way back to Sign in.
+- **Use an access key instead** signs in with a personal access key. A pinned key cannot
+  open a session (403 `PINNED_KEY_NOT_ALLOWED`).
+
+Your session is stored in Postgres, so it survives a gateway restart. It ends after 8 hours,
+when you click **Sign out**, or as soon as the platform rejects your credential
+(`NO_SESSION`).
+
+What happens behind the scenes: the app calls `POST /am/v1/auth/session`, hands the returned
+session token to `PUT /workbench/session`, and then forgets it. Sign out calls
+`DELETE /workbench/session`, which also revokes the session token.
 
 ## Workspaces screen
 
-One card per workspace, personal first. A card shows the name, kind and your role, the member
-count (teams), and whether the dataset exists yet. **Open** enters the workspace: the gateway
-prepares or resolves its server-bound RAGFlow dataset on first entry (503 `RAGFLOW_UNAVAILABLE`
-if it cannot), then the browser goes to the native RAGFlow dataset page in the same origin.
-Switching workspaces re-uses the session's sealed credential and rotates the cookie. Team cards
-also link to **Manage team**. **Create team** asks for a name; you become its owner.
+This screen shows one card per workspace, with your personal workspace first. Each card
+shows the workspace name, its kind (personal or team), your role, the member count (for
+teams), whether its dataset exists yet, and how many datasets it has.
 
-**Gateway-absent mode.** The platform also serves the app on its own port (`:8009/workbench`).
-There you sign in with a personal access key (kept in the tab's memory only), and the cards
-show no Open button: opening a workspace in RAGFlow needs the gateway, and a note says so.
+- **Open** enters the workspace. On the first visit the gateway prepares the workspace's
+  RAGFlow dataset (or answers 503 `RAGFLOW_UNAVAILABLE` if RAGFlow cannot be reached). The
+  browser then opens RAGFlow's own dataset page, on the same address.
+- **Datasets…** lists the workspace's datasets. See [Datasets](#datasets).
+- **Manage team** (team cards only) opens the Team screen.
+- **Create team** asks for a name. You become the new team's owner.
+
+Switching to another workspace reuses your signed-in session and rotates the session cookie.
+
+**Without the gateway.** The platform also serves the Workbench on its own port
+(`:8009/workbench`). There you sign in with a personal access key, which is kept only in
+the tab's memory. The cards have no **Open** button, because opening a workspace in
+RAGFlow needs the gateway; a note on the screen says so.
 
 ## Team screen
 
-The roster lists each account (email, or account ID), its role and when it was added; your own
-row says "(you)". Every member can see the roster and the retention policy.
+The roster lists each member by email (or account ID), their role and when they were
+added. Your own row says "(you)". Every member can see the roster and the retention
+policy. The actions are:
 
-- **Add member** (owners): type an email. An existing account joins at once. An unknown email
-  becomes a pending account, shown with a **Pending** badge, and is mailed a set-password link;
-  with `MAIL_BACKEND=none`, print the link with
-  `am --profile local accounts link <email> --purpose reset`. **Details** reveals an Account ID
-  field for adding by id.
-- **Roles** (owners): choosing Owner on another row transfers ownership after a confirmation
-  (you become a member); choosing Member on another owner demotes them.
-- **Remove…** (owners) asks for confirmation. Removal is immediate and revokes that member's
-  pinned keys for the team in the same transaction; a re-added member mints new keys.
-- **Leave team** appears on your own row only. The last owner cannot leave (409 `LAST_OWNER`);
-  transfer ownership first.
-- **Data retention** (owners edit, members read): memory days, and document days (empty keeps
-  documents). **Run cleanup…** first shows a dry-run count, then deletes on confirmation.
-- **Delete team…** asks you to type the team name. The team is archived at once; its memories,
-  annotations and datasets are purged at the next cleanup.
+| Action | Who | What it does |
+| --- | --- | --- |
+| **Add member** | Owners | Type an email. An existing account joins at once. An unknown email becomes a *pending* account, shown with a **Pending** badge, and gets an email with a set-password link. **Details** shows an Account ID field for adding someone by id. |
+| **Role** | Owners | Choosing Owner on another member's row transfers ownership after a confirmation, and you become a member. Choosing Member on another owner demotes them. |
+| **Remove…** | Owners | Asks for confirmation, then removes the member at once. Their pinned keys for this team are revoked in the same step. If they are added back later, they create new keys. |
+| **Leave team** | You (your own row only) | The last owner cannot leave (409 `LAST_OWNER`). Transfer ownership first. |
+| **Data retention** | Owners edit, members read | How many days memories are kept, and how many days documents are kept (empty keeps documents). **Run cleanup…** first shows how much would be deleted, then deletes when you confirm. |
+| **Delete team…** | Owners | Asks you to type the team name. The team is archived at once. Its memories, annotations and datasets are purged at the next cleanup. |
 
-The Workspaces and Team screens reload every 20 seconds and when the tab becomes visible again,
-except while a dialog is open or you are typing in a form. A member who is removed loses the team
-card on the next reload.
+If email is not set up (`MAIL_BACKEND=none`), print the new member's set-password link with
+`am --profile local accounts link <email> --purpose reset` and send it to them yourself.
 
-## Annotations, Memory and Access keys screens
-
-Annotations and Memory act in the workspace chosen in the select at the top of the screen. It
-starts at the session's workspace (or your personal one); changing it does not change the gateway
-session or the workspace open in RAGFlow.
-
-**Annotations.** A select lists the documents of the workspace's dataset by file name (the first
-100), followed by the annotations on the chosen document. With no documents the screen says so.
-**New annotation** opens a dialog: document, quoted text, comment, visibility (team workspaces
-only; Team members by default, or Only me), and an optional **Position** with page, start and end
-character. Start and end must be filled together, and the end must come after the start. No field
-asks for an id or JSON. **Delete…** appears on your own annotations, and, for a team owner, on
-every team-visible annotation; it asks for confirmation and the toast names the annotation.
-
-**Memory.** The **Notes** tab lists your notes across all threads, newest 20 first, with a text
-search (a substring match on the note, so it works while RAGFlow is down), **Add note** (text and
-kind) and **Delete…** on each row. Deleting is soft: the content is removed and an audit record is
-kept. Rows carry no author, so Delete… shows on every row and the server enforces who may delete
-(the author, or a team owner); a refused delete shows the server's message on the screen. The
-**Investigations** tab is read-only: agents record investigations, and choosing one shows its
-findings (decided or open), the ruled-out directions and the sources summary.
-
-**Access keys.** A table of your keys: name, pinned workspace and created time, with **Rotate** and
-**Revoke…** on each row (both confirm first). **Create key…** asks for a required name and a
-workspace to pin to ("Not pinned" first; only team workspaces can be pinned). The new key, or the
-replacement after Rotate, is shown once in a read-only field with **Copy**; it stays until you
-press **Saved it**, which clears it. **Details** shows your account ID with Copy. Keys are for
-agents, the MCP server and the CLI; people sign in with email.
-
-**Not in the app, on purpose.** There is no tool console and no agent, A2A or prompt-template
-screen. Agents use the MCP tools, the Skill or the CLI for those; chat lives in RAGFlow **Chats**.
-
-RAGFlow document datasets are shared within a team. Chat records remain personal to the
-agents-memory account even when the user enters a team workspace. Choose Chinese or English in the
-header; the same locale is applied when RAGFlow loads.
-
-The gateway keeps the credential sealed in `agents_memory.gateway_sessions` and sets an HttpOnly,
-SameSite=Strict cookie that carries only a random id. It checks current workspace membership on proxied RAGFlow API requests and sends
-the configured RAGFlow key only from the server. The browser never receives that RAGFlow key. The
-gateway filters dataset lists, scopes dataset/document/chunk operations, validates global ingest
-requests against documents in the selected dataset, and checks global document/image IDs against
-that dataset. Personal chats use a server-hidden account marker and are checked against the
-account's current workspace memberships. Native RAGFlow Agent, Memory, global file, API-token,
-connector, model-provider, tenant and admin operations are not workspace-scoped, so the gateway
-refuses them with 403. Sessions expire after eight hours and survive gateway restarts and any
-worker count.
-
-Agents can call `list_workspaces` (Skill: `list-workspaces`) to get the same directory.
-Pass a returned `workspace_id` to scope-bound memory, investigation, corpus, prompt-template, and
-annotation calls. The server checks team membership on each request. Omitting `workspace_id`
-keeps the key's existing scope. A team key remains restricted to its own team; use a personal key
-to choose among personal and joined-team workspaces.
-
-From the CLI, `am workspaces list` shows the same directory, and the global `--workspace <id>`
-flag (or `AM_WORKSPACE`) fills `workspace_id` on every data command, for example
-`am --workspace <team-id> documents search coupling` or `am annotations list --workspace <team-id>`.
-
-The Workbench is the entry point and workspace chooser. The RAGFlow UI is the document work
-surface. Agents-memory remains authoritative for membership and persistent annotations; the
-RAGFlow dataset is the document-processing tool layer.
-
-`POST /am/v1/agent/messages` takes the same selector: a personal key plus `workspace_id` runs the
-turn in that team (live membership checked), and a pinned key always runs in its own team (any
-other `workspace_id` is 403 `PINNED_KEY_NOT_ALLOWED`). The response echoes `workspace_id`.
+The Workspaces and Team screens reload every 20 seconds, and when the tab becomes visible
+again. They do not reload while a dialog is open or while you are typing in a form. A
+member who is removed loses the team card on the next reload.
 
 ## Datasets
 
-From 0.3.0 a workspace holds one **default** document dataset plus up to 19 **named** ones: at
-most 20 document datasets per workspace, the default included (owner decision 15).
+A workspace holds one **default** dataset plus up to 19 **named** datasets: at most 20
+datasets per workspace, the default included.
 
-- **Default and named.** The default dataset is created on the workspace's first document call
-  and shows as "General" ("通用" in Chinese) until an owner renames it. It cannot be deleted
-  (409 `CONFLICT`). Named datasets are created by an owner; "General" is a reserved name.
-- **Owner-only writes.** Creating, renaming and deleting a named dataset are owner-only (403
-  `OWNER_REQUIRED` for a member; a pinned key gets 403 `PINNED_KEY_NOT_ALLOWED`). The 21st
-  dataset is 409 `DATASET_LIMIT_REACHED`. A delete asks for the dataset name, removes the RAGFlow
-  dataset first and then its annotations; it is irreversible and audited. Every member can list
-  and open every dataset of the workspace.
-- **Names live in agents-memory only.** Names (1 to 64 characters, unique per workspace,
-  case-insensitive) are stored in Postgres; RAGFlow keeps an opaque name, and the gateway shows
-  the Postgres name inside RAGFlow. Renaming in RAGFlow is not synced back. There is no
-  per-dataset retention: retention and team purges cover every dataset of the workspace.
-- **Routes and CLI.** `GET|POST /am/v1/workspaces/{workspace_id}/datasets`,
-  `PATCH|DELETE /am/v1/workspaces/{workspace_id}/datasets/{dataset_id}` (delete takes
-  `{"confirm_name": "<name>"}`). CLI: `am --workspace <team-id> datasets list`, and
-  `datasets create <name>`, `datasets rename <dataset-id> <name>` and
-  `datasets delete <dataset-id>` (it asks for the name; `--yes` skips the prompt).
-- **Selecting a dataset.** `upload_document`, `parse_document`, `list_documents`,
-  `search_documents`, `create_annotation` and `list_annotations` take an optional `dataset_id`
-  (CLI and Skill flag `--dataset-id`). It must be a dataset of the selected workspace (otherwise
-  `NOT_FOUND` with `details.object="dataset"`); `list_workspaces` returns each workspace's
-  `datasets[]`. Without it, uploads go to the default, listing and search cover every dataset of
-  the workspace, and parse and annotate find the document wherever it is. The agent's retrieval
-  searches every dataset too. When datasets use different embedding models, each is searched
-  separately and the result carries the `MIXED_EMBEDDINGS` warning.
-- **Workbench.** Each workspace card shows the dataset count and a **Datasets…** button. The dialog
-  lists the datasets with **Open** (enters the workspace with that dataset in RAGFlow); owners
-  also get **Create dataset**, **Rename** and **Delete dataset…** (type the name to confirm). On
-  the **Annotations** screen a dataset select ("All datasets" or one dataset) scopes the document
-  list, the annotations and new annotations.
+**In the Workbench.** Click **Datasets…** on a workspace card. The dialog lists the
+datasets, each with **Open**, which enters the workspace with that dataset open in RAGFlow.
+Owners also see **Create dataset**, **Rename** and **Delete dataset…** (type the name to
+confirm). On the **Annotations** screen, a dataset select ("All datasets" or one dataset)
+limits the document list, the annotations shown and new annotations to that choice.
+
+**The default dataset** is created the first time the workspace touches a document. It is
+shown as "General" ("通用" in Chinese) until an owner renames it. It cannot be deleted
+(409 `CONFLICT`), and "General" is a reserved name for named datasets.
+
+**Rules for named datasets:**
+
+- Only owners can create, rename or delete them. A member gets 403 `OWNER_REQUIRED`; a
+  pinned key gets 403 `PINNED_KEY_NOT_ALLOWED`. Every member can list and open every
+  dataset of the workspace.
+- Creating a 21st dataset fails with 409 `DATASET_LIMIT_REACHED`.
+- Deleting asks for the dataset name. It removes the RAGFlow dataset first and then its
+  annotations. It cannot be undone, and it is recorded in the audit log.
+- Names are 1 to 64 characters and unique within the workspace, ignoring case. They are
+  stored in Postgres only. RAGFlow keeps an internal name, and the gateway shows the
+  Postgres name inside RAGFlow's pages. Renaming a dataset inside RAGFlow is not copied
+  back.
+- There is no per-dataset retention. Retention and team purges cover every dataset of the
+  workspace.
+
+**From the API and the CLI.** The routes are `GET|POST /am/v1/workspaces/{workspace_id}/datasets`
+and `PATCH|DELETE /am/v1/workspaces/{workspace_id}/datasets/{dataset_id}`. A delete takes
+`{"confirm_name": "<name>"}`. On the command line:
+
+```bash
+am --workspace <team-id> datasets list
+am --workspace <team-id> datasets create <name>
+am --workspace <team-id> datasets rename <dataset-id> <name>
+am --workspace <team-id> datasets delete <dataset-id>   # asks for the name; --yes skips the prompt
+```
+
+**Choosing a dataset in agent tools.** `upload_document`, `parse_document`,
+`list_documents`, `search_documents`, `create_annotation` and `list_annotations` take an
+optional `dataset_id` (CLI and Skill flag `--dataset-id`). It must be a dataset of the
+selected workspace; otherwise the answer is `NOT_FOUND` with `details.object="dataset"`.
+`list_workspaces` returns each workspace's `datasets[]`. Without `dataset_id`:
+
+- uploads go to the default dataset;
+- listing and search cover every dataset of the workspace;
+- parse and annotate find the document in whichever dataset holds it.
+
+The agent's own retrieval searches every dataset too. When datasets use different embedding
+models, each is searched separately and the result carries the `MIXED_EMBEDDINGS` warning.
+
+## Annotating in the document viewer
+
+You can annotate documents directly in RAGFlow's PDF, text and Markdown previews, as long as
+you reached RAGFlow through the Web Gateway with a workspace selected. The annotation panel
+appears wherever RAGFlow previews a document: the document view, a dataset's chunk page,
+the dataflow result page and the Search result preview. The viewer reads the workspace
+once, when it opens, and saves notes through your gateway session.
+
+- **Create.** Select text in the document and choose **Annotate**. Write a **Comment** and
+  pick the visibility. **Team members** is the default in a team workspace. In a personal
+  workspace notes are always **Only me**, so the choice is not shown. Saving stores the
+  quote and its position.
+- **Browse.** The **Annotations** button opens a panel with the notes on this document. Each
+  row shows the author as **You** or **Teammate**, the visibility, the quote and the
+  comment; PDF rows also show the page. **Show in document** scrolls to the passage.
+- **Delete.** **Delete…** appears on your own notes. Workspace owners also see it on
+  team-visible notes by others. Deletes cannot be undone. Every delete is audited by action,
+  actor and ids; the audit record keeps no annotation content.
+- **Refresh.** The list refreshes every 15 seconds while the tab is visible, and right after
+  you create or delete a note.
+- **Keyboard.** Tab to **Annotations** and press Enter, then **New annotation**, type the
+  comment, and press Enter on **Save**. If you selected text and then clicked away, your
+  draft is restored in that form.
+- **Re-parsing.** Re-parsing a document keeps its notes. The preview shows the stored file,
+  and text notes re-attach by their quote (the match nearest the stored position wins).
+- **Old tabs.** A tab cannot save a note into another workspace. The workspace is fixed when
+  the viewer opens, and saving checks that the document belongs to that workspace.
+
+Known limits:
+
+- You cannot select an area, or select across PDF pages. Select text on one page at a time.
+- PDF notes without highlight rectangles (for example, notes written by an agent) are listed
+  as "Page N" with no highlight in the page.
+- Text and Markdown highlights need the CSS Custom Highlight API: Chrome 105+, Safari 17.2+
+  or Firefox 140+. Older browsers still list the notes in the panel.
+- When a `.md` file fails to load, the viewer shows no panel.
+- Authors show as **You** or **Teammate**, not by name.
+- Server messages in Traditional Chinese use the Simplified Chinese `message_zh` text.
+
+## Annotations, Memory and Access keys screens
+
+The Annotations and Memory screens work in the workspace chosen in the select at the top of
+the screen. It starts at your session's workspace (or your personal one). Changing it does
+not change your gateway session or the workspace open in RAGFlow.
+
+**Annotations.** Pick a document from the list of the workspace's documents (by file name,
+the first 100). The screen then lists the annotations on that document; with no documents,
+it says so. **New annotation** opens a dialog with:
+
+- the document, the quoted text and your comment;
+- the visibility (team workspaces only): **Team members** by default, or **Only me**;
+- an optional **Position**: page, start character and end character. Start and end must
+  be filled in together, and the end must come after the start.
+
+No field asks for an id or for JSON. **Delete…** appears on your own annotations and, for
+a team owner, on every team-visible annotation. It asks for confirmation, and the message
+afterwards names the annotation that was deleted.
+
+**Memory.** This screen shows what you and your agents have recorded.
+
+- The **Notes** tab lists your notes from all threads, newest 20 first. The search box
+  matches any part of the note text, so it works even while RAGFlow is down. **Add note**
+  takes the text and a kind. **Delete…** on a row removes the content and keeps an audit
+  record. Rows do not show an author, so **Delete…** appears on every row; the server
+  decides who may delete (the author, or a team owner) and shows its message if it refuses.
+- The **Investigations** tab is read-only. Agents record investigations; choosing one shows
+  its findings (decided or open), the directions ruled out, and a summary of the sources.
+
+**Access keys.** A table of your keys shows the name, pinned workspace and creation time,
+with **Rotate** and **Revoke…** on each row (both ask first). **Create key…** asks for a
+name (required) and a workspace to pin to ("Not pinned" is first; only team workspaces can
+be pinned). The new key, or the replacement after **Rotate**, is shown once in a read-only
+field with **Copy**. It stays until you press **Saved it**. **Details** shows your account
+ID with **Copy**. Keys are for agents, the MCP server and the CLI; people sign in with
+email.
+
+**Not in the Workbench, on purpose.** There is no tool console, and no agent, A2A
+(agent-to-agent) or prompt-template screen. Agents use the MCP tools, the Skill or the CLI
+for those. Chat lives in RAGFlow's **Chats** page.
+
+## Using RAGFlow from a Workspace
+
+After you open a workspace, you work in RAGFlow's own pages:
+
+- **Dataset → Files** to upload and parse shared documents;
+- **Search** to create a personal saved search over the selected dataset;
+- **Chats** to ask questions, with a personal chat history.
+
+Team members share the team's dataset files. Saved searches and chats are private to your
+agents-memory account, even inside a team workspace. A short task guide is linked from the
+RAGFlow navigation and from the Workbench.
+
+**A teammate's Search link answers 403.** In a team workspace the gateway lists only your
+own Search apps and checks the owner of every Search id (`/searches/<id>`, its completions,
+and the Search id in mindmap, recommendation and retrieval requests). Opening a link to a
+Search another member created returns 403 `OUTSIDE_WORKSPACE` from the gateway, not from
+RAGFlow, and the page shows no results. This is intended. The files are shared, so create
+your own Search over the same dataset to get the same answers.
+
+**Language.** The Workbench and RAGFlow follow the last language you chose in either one.
+
+- Choosing English or Chinese in the Workbench (`PUT /workbench/language`, 204) sets the
+  `am_ui_language` cookie, and RAGFlow loads in that language.
+- Choosing English or Simplified Chinese in RAGFlow sets the same cookie, so the Workbench
+  follows on its next load.
+- Choosing any other RAGFlow language (for example Traditional Chinese or Japanese) clears
+  the cookie. RAGFlow keeps that language; the Workbench reads Traditional Chinese as
+  Chinese and otherwise falls back to the browser language.
+
+Open Workbench tabs switch language together, without a reload.
+
+The Workbench is where you sign in and choose a workspace; RAGFlow's pages are where you
+work with documents. agents-memory stays the source of truth for team membership and
+annotations; the RAGFlow dataset is the layer that processes documents.
+
+## How the gateway keeps workspaces apart
+
+This section is for operators and reviewers who want to know what the gateway enforces.
+
+- **The session.** The gateway keeps your credential sealed in
+  `agents_memory.gateway_sessions` and sets an HttpOnly, SameSite=Strict cookie that holds
+  only a random id. Sessions expire after eight hours and survive gateway restarts and any
+  number of workers.
+- **The RAGFlow key.** The gateway sends the configured RAGFlow key only from the server.
+  The browser never receives it.
+- **Membership.** It checks your current workspace membership on every RAGFlow API request
+  it forwards.
+- **Datasets and documents.** It filters dataset lists and limits dataset, document and
+  chunk operations to the selected workspace. It checks global ingest requests against the
+  documents in the selected dataset, and checks global document and image ids against that
+  dataset.
+- **Chats.** Personal chats carry an account marker the browser cannot see, and are checked
+  against your current workspace memberships.
+- **Refused operations.** Native RAGFlow Agent, Memory, global file, API-token, connector,
+  model-provider, tenant and admin operations are not scoped to a workspace, so the gateway
+  refuses them with 403.
+
+For native operations, the gateway restores your verified agents-memory session and uses the
+configured RAGFlow service identity. Dataset operations use the selected workspace. The
+[RAGFlow Workspace route audit](../architecture/ragflow-workspace-route-audit.md) lists
+the implemented behavior route by route.
+
+## Workspaces for agents, the CLI and the API
+
+Agents choose a workspace per call; the server checks team membership on every request.
+
+- **MCP and the Skill.** `list_workspaces` (Skill: `list-workspaces`) returns the same
+  directory as the Workspaces screen. Pass a returned `workspace_id` to memory,
+  investigation, corpus, prompt-template and annotation calls. Leaving out `workspace_id`
+  keeps the key's existing scope.
+- **Which key to use.** A team key stays limited to its own team. Use a personal key to
+  choose among your personal workspace and the teams you belong to.
+- **CLI.** `am workspaces list` shows the same directory. The global `--workspace <id>` flag
+  (or `AM_WORKSPACE`) fills in `workspace_id` on every data command, for example
+  `am --workspace <team-id> documents search coupling` or
+  `am annotations list --workspace <team-id>`.
+- **Agent chat route.** `POST /am/v1/agent/messages` takes the same selector. A personal
+  key plus `workspace_id` runs the turn in that team, after a live membership check. A
+  pinned key always runs in its own team; any other `workspace_id` is 403
+  `PINNED_KEY_NOT_ALLOWED`. The response echoes `workspace_id`.
+
+`workspace_id` and `dataset_id` are selectors and confirmations, not grants. The server
+works out what the signed-in account may access and which dataset is bound to the
+workspace. A `dataset_id` you supply must match a dataset of that workspace.
 
 ## Save and retrieve annotations
 
-Annotations are attached to the selected workspace's server-bound dataset and a document id.
-Create one with a quote, a comment, or both. Team workspaces default to `team` visibility;
-personal workspaces are always `private`. In a team workspace, explicitly select `private` to
-keep an annotation visible only to its author. Listing returns team-visible annotations and the
-caller's own private annotations. Deletion is limited to the author; a team owner may also
-delete team-visible annotations (audited).
+This section describes annotations as agents and the API see them. The MCP tools are
+`create_annotation`, `list_annotations` and `delete_annotation`; the Skill has matching
+commands.
 
-Postgres owns annotations, so availability differs by operation:
+An annotation belongs to the selected workspace's dataset and a document id. Create one
+with a quote, a comment, or both, and a locator that says where the passage is (see
+[Locator format](#locator-format)).
 
-- Listing and deletion read Postgres only. They work while RAGFlow is down, and a dataset rebind
-  never hides annotations: each row keeps its `dataset_id` as information, not as a filter.
-- A list without `document_id` returns every annotation visible to you in the workspace.
-- Create needs RAGFlow to confirm that the document exists in the workspace dataset. An unknown
-  document returns `NOT_FOUND`; when RAGFlow cannot be reached the call returns `degraded: true`
-  and writes nothing. A workspace with no documents dataset returns `NOT_FOUND`; create never
-  creates a dataset.
-- The Skill's `list-annotations` takes `--document-id` as optional, like the MCP tool.
+- **Visibility.** Team workspaces default to `team`. Personal workspaces are always
+  `private`. In a team workspace, choose `private` to keep a note visible only to you.
+- **Listing** returns team-visible annotations plus your own private ones. Without a
+  `document_id`, it returns every annotation visible to you in the workspace. The Skill's
+  `list-annotations` takes `--document-id` as optional, like the MCP tool.
+- **Deleting** is limited to the author. A team owner may also delete team-visible
+  annotations; that is audited.
 
-The common MCP operations are `create_annotation`, `list_annotations`, and `delete_annotation`.
-The Skill commands are:
+Annotations are stored in Postgres, so what works depends on the operation:
+
+- Listing and deleting read Postgres only. They work while RAGFlow is down. Rebinding a
+  dataset never hides annotations: each row keeps its `dataset_id` for information, not as
+  a filter.
+- Creating needs RAGFlow to confirm that the document exists in the workspace dataset. An
+  unknown document returns `NOT_FOUND`. When RAGFlow cannot be reached, the call returns
+  `degraded: true` and saves nothing. A workspace with no documents dataset returns
+  `NOT_FOUND`; creating an annotation never creates a dataset.
+
+With the Skill:
 
 ```sh
 python extensions/claude-code-skills/agents-memory/memory_client.py list-workspaces
@@ -199,92 +352,23 @@ python extensions/claude-code-skills/agents-memory/memory_client.py list-annotat
   --workspace-id team_<id> --document-id <document-id>
 ```
 
-The `workspace_id` and `dataset_id` are selectors/confirmations, not grants. The server resolves
-the authenticated user's access and the dataset binding. An explicitly supplied dataset id must
-match the bound dataset.
-
-## Annotating in the document viewer
-
-The RAGFlow PDF, text and Markdown previewers show the same annotations, when you reach RAGFlow
-through the Web Gateway with a workspace selected. The viewer reads the workspace once, when it
-opens, and calls the annotation tools through the gateway session. The panel appears wherever
-RAGFlow previews a document: the document view, a dataset's chunk page, the dataflow result
-page and the Search result preview.
-
-- **Create.** Select text in the document and choose **Annotate**. Write a **Comment** and pick
-  the visibility: **Team members** is the default in a team workspace; personal workspaces are
-  always **Only me**, so the choice is not shown there. Save stores the quote and its position.
-- **Browse.** The **Annotations** button opens a panel with the notes on this document. Each row
-  shows the author as **You** or **Teammate**, the visibility, the quote and the comment; PDF rows
-  also show the page. **Show in document** scrolls to the passage.
-- **Delete.** **Delete…** appears on your own notes, and for workspace owners also on
-  team-visible notes by others. Deletes are **irreversible**. Every delete is audited by verb,
-  actor and ids; the audit row keeps no annotation content.
-- **Refresh.** The list refreshes every 15 seconds while the tab is visible, and right after
-  your own create or delete.
-- **Keyboard.** Tab to **Annotations** and press Enter, then **New annotation**, type the
-  comment, and press Enter on **Save**. A draft from a selection you clicked away from is
-  restored in that form.
-- **Re-parsing.** Re-parsing a document keeps its notes: the preview serves the stored file,
-  and text notes re-anchor by their quote (the nearest match to the stored offset wins).
-- **Stale tabs.** A tab cannot post into another workspace: the workspace is fixed when the
-  viewer opens, and create checks that the document belongs to that workspace.
-
-Known limits:
-
-- No area selection and no selection across PDF pages; select text on one page at a time.
-- PDF notes without rectangles (for example ones written by an agent) list as "Page N" with
-  no inline highlight.
-- Text and Markdown highlights use the CSS Custom Highlight API: Chrome 105+, Safari 17.2+ or
-  Firefox 140+. Older browsers still list the notes in the panel.
-- When a `.md` file fails to load, the viewer shows no panel.
-- Authors show as **You** or **Teammate**, not by name.
-- Server messages in Traditional Chinese use the Simplified Chinese `message_zh` text.
+The first command lists your workspaces and their ids. The second saves a team-visible note
+on page 2 of the document. The third lists the notes on that document that you can see.
 
 ## Locator format
 
-`locator` is a JSON object. The `quote` is authoritative: the viewer anchors a note by its
-quote first and treats the locator as a hint. `page` is a 1-based page number. `start_offset`
-and `end_offset` must be supplied together and are zero-based, half-open offsets into the text
-as the viewer renders it, counted in UTF-16 code units (as the browser counts them). Optional
-`rects` is a list of up to 50 page-relative rectangles; each rectangle has `x`, `y`, `width`,
-and `height`, normalized to the 0..1 page range, and requires `page`. PDF notes keep only
-`page` and `rects`. An empty locator is allowed for a document-level note.
+`locator` is a JSON object that says where a note's passage is. The `quote` comes first:
+the viewer finds a note by its quote and treats the locator only as a hint.
 
-Each `list_annotations` row carries two booleans: `mine` (the caller wrote it) and
-`can_delete` (the caller is its author, or a team owner and the row is team-visible). The
-viewer uses `can_delete` to show the delete control; the server enforces the same rule.
+| Field | Meaning |
+| --- | --- |
+| `page` | 1-based page number. |
+| `start_offset`, `end_offset` | Supplied together. Zero-based, half-open offsets into the text as the viewer shows it, counted in UTF-16 code units (as the browser counts them). |
+| `rects` | Optional list of up to 50 rectangles on the page. Each has `x`, `y`, `width` and `height`, scaled to the 0..1 page range, and needs `page`. |
 
-## Using RAGFlow from a Workspace
+PDF notes keep only `page` and `rects`. An empty locator is allowed for a note about the
+whole document.
 
-The native RAGFlow interface remains available after choosing a Workspace. Use **Dataset → Files**
-to upload and parse shared documents, **Search** to create a personal saved search over the selected
-dataset, and **Chats** to ask questions with a personal chat history. Team members share the team's
-dataset files; Search apps and chats are private to the agents-memory account. A short task guide is
-linked from the RAGFlow navigation and the Workbench.
-
-**A teammate's Search link answers 403.** In a team workspace the gateway lists only your own
-Search apps and owner-checks every Search id (`/searches/<id>`, its completions, and the
-Search id in mindmap, recommendation and retrieval requests). Opening a link to a Search
-another member created returns 403 `OUTSIDE_WORKSPACE` from the gateway, not from RAGFlow, and
-the page shows no results. This is intended: the dataset files are shared, so create your own
-Search over the same dataset to get the same answers.
-
-The workspace gateway restores the verified agents-memory session for native RAGFlow operations.
-Dataset operations use the selected Workspace; team dataset files are shared, while chats and saved
-Searches are private to the signed-in agents-memory account. The gateway uses the configured
-RAGFlow service identity for native operations. The 2026-11-17 walkthrough demonstrates chat,
-Search, and Agent retrieval through the workspace entry. See the [RAGFlow Workspace route
-audit](../architecture/ragflow-workspace-route-audit.md) for the implemented gateway behavior.
-
-**Language.** The language follows the last choice made in either UI. Choosing English or Chinese
-in the Workbench (`PUT /workbench/language`, 204) sets the `am_ui_language` cookie, and RAGFlow
-loads in that language. Choosing English or Simplified Chinese in RAGFlow sets the same cookie, so
-the Workbench follows on its next load. Any other RAGFlow language (for example Traditional
-Chinese or Japanese) clears the cookie: RAGFlow keeps it, and the Workbench reads Traditional
-Chinese as Chinese and otherwise falls back to the browser language. Open Workbench tabs switch
-together without a reload.
-
-The MCP server and Skill expose annotation create/list/delete operations. Supply a quote
-and document locator when creating an annotation; choose private or team visibility for the saved
-record.
+Each `list_annotations` row carries two booleans: `mine` (you wrote it) and `can_delete`
+(you are the author, or you are a team owner and the row is team-visible). The viewer uses
+`can_delete` to show the delete control; the server enforces the same rule.
