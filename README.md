@@ -14,13 +14,11 @@
 
 [中文文档](README_zh.md)
 
-> ℹ️ Demo media (screenshots, demo video) are produced **manually** — see
-> [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md). They show the
-> **web-UI path** (tier c below), which is still **not release-ready**. A partial
-> LangGraph path now retrieves tenant-bound corpus passages and validates citations,
-> but live provider acceptance and orchestrated tool execution remain incomplete.
-> The **A2A demo fleet** (tier a) and **memory MCP wedge** (tier b) have separate
-> runnable paths.
+> ℹ️ The manually recorded [workspace walkthrough](docs/assets/demo-video/README.md)
+> demonstrates agents-memory sign-in and workspace selection, shared team documents,
+> upload and parsing, retrieval, cited chat, Search, and native RAGFlow Agent retrieval.
+> It also shows a separate investigation-memory MCP/CLI example. See the
+> [`demo runbook`](docs/usage/demo-media-runbook.md) and [implementation status](docs/architecture/component-status.md).
 
 </div>
 
@@ -47,8 +45,14 @@ Think of it as:
 - 🔌 **An MCP server** — call memory and retrieval tools straight from Claude Code / Cursor
 - 🕸️ **A multi-agent foundation** — the A2A protocol lets agents collaborate, with tenancy and permission isolation built in
 
-Demo screenshots and the demo video are captured manually — the runbook:
+Demo screenshots and videos are captured manually — the runbook:
 [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md).
+Watch the [English walkthrough](docs/assets/demo-video/agents-memory-workspace.en.mp4) or
+[Chinese walkthrough](docs/assets/demo-video/agents-memory-workspace.zh.mp4); captions,
+screenshots, and exact coverage notes are in the
+[demo index](docs/assets/demo-video/README.md). The walkthrough covers team entry and
+sharing, document upload, retrieval, cited chat, Search Apps, a configured Agent retrieval
+workflow, and a separate MCP investigation-memory example.
 
 ## ✨ Why agents_memory?
 
@@ -65,9 +69,9 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 | Claim provenance (replayable audit chain) | ❌ | 🟡 partial | ❌ | ❌ | ✅ `provenance_for` |
 | Compressed recall (what matters / decided / still open) | ❌ | 🟡 | ❌ | ❌ | ✅ `recall_investigation` |
 | Built-in knowledge base (parsing / chunking / retrieval / chat UI) | ❌ bring your own | ❌ bring your own | 🟡 basic | ❌ bring your own | ✅ RAGFlow v0.27.2 |
-| Agent workflow canvas (48 operators / templates) | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ |
+| Agent workflow canvas (48 operators / templates) | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ bundled RAGFlow |
 | Ready-to-use web UI | ❌ | 🟡 paid cloud | ✅ | ❌ | ✅ |
-| Multi-tenancy + API-key isolation | ✅ cloud | ✅ | 🟡 | ❌ | ✅ built-in, self-hosted |
+| Multi-tenancy + API-key isolation | ✅ cloud | ✅ | 🟡 | ❌ | 🟡 per-workspace memory scopes; one shared RAGFlow tenant behind the gateway allowlist |
 | Event-sourced audit log | ❌ | 🟡 | ❌ | ❌ | ✅ |
 | Deployment | OSS + cloud | OSS (Graphiti) + cloud | OSS + cloud | SDK | ✅ fully self-hosted |
 
@@ -115,10 +119,17 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 
 ### 7. Platform
 - **Multi-tenancy + team collaboration**: member management, scoped permissions
+- **Workspace entry**: choose an accessible personal or team workspace; team members share its dataset files, while chat history is account-private
 - **Model management**: OpenAI-compatible endpoints and vendor factories, organized by chat / embedding / rerank / TTS
 - **Prompt template management**: personal/team-scoped templates are available through the Workbench, authenticated `/prompt-templates` API, `am prompts`, MCP, and the Memory Skill. Select one in the Workbench Assistant or pass `prompt_template_id` to model-backed `POST /agent` to apply it to a turn.
-- **Admin console**: service status, user management (enterprise extensions: whitelist, roles, monitoring)
-- **HTTP API + Python SDK**: everything is programmable; see the [RAGFlow Python SDK install and usage guide](ragflow/sdk/python/README.md)
+- **RAGFlow Admin console**: engine-level service and user management; enterprise extensions vary by deployment
+- **HTTP API + Python SDK**: agents-memory memory operations use its API/MCP/Skill surfaces; the vendored engine also provides the [RAGFlow Python SDK](ragflow/sdk/python/README.md)
+
+These workflow, Search, and chat capabilities are provided by the bundled RAGFlow engine.
+The workspace gateway connects agents-memory sign-in and workspace selection to the native
+RAGFlow UI. Dataset operations are scoped to the selected workspace, team dataset files are
+shared, and chats are private to the signed-in agents-memory account. The gateway uses the
+configured RAGFlow service identity for native RAGFlow operations.
 
 ## 🚀 Quick start
 
@@ -220,14 +231,17 @@ source identifiers. With RAGFlow MCP configured, the model can also request
 additional read-only retrieval. The platform pins every request to the authenticated
 tenant's server-resolved dataset and caps results; it does not expose dataset listing
 or mutation tools to the model. Hermetic regressions cover the tool loop and
-cross-dataset rejection, but live MCP/RAGFlow/model acceptance and the complete
-agent workflow remain outstanding, so tier c is still not release-ready.
+cross-dataset rejection. The native RAGFlow Agent workflow is available in the
+workspace UI and demonstrated in the walkthrough. The agents-memory `/agent`
+endpoint is a separate, optional orchestration path.
 
 `scripts/start_all.sh` checks that RAGFlow (:9380) and its MCP server (:9382) are
 already running before starting the :8009 authentication/orchestrator app; it
 does not start those services itself. `bash scripts/stop_all.sh` stops the app
-process. The separate RAGFlow UI and platform Workbench do not yet provide the
-missing integrated agent path. Status and implementation gaps:
+process. The Workbench workspace gateway opens the native RAGFlow UI after
+authorized workspace selection. The walkthrough demonstrates shared documents,
+retrieval, cited chat, Search, and native Agent retrieval. The optional agents-memory
+`/agent` endpoint is a separate model-orchestration path. Implementation overview:
 [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
 
 ## 🧠 How it works
@@ -235,18 +249,19 @@ missing integrated agent path. Status and implementation gaps:
 ```mermaid
 flowchart TB
     subgraph client["Your entry points"]
-        UI["Web UI (9222)"]
+        UI["Browser UI (workspace entry)"]
         CC["Claude Code / Cursor<br/>(MCP)"]
     end
     subgraph platform["agents_memory"]
         ORCH["LangChain orchestrator (8009)<br/>owns memory · auth · audit"]
         MEM["Memory wedge MCP (stdio)<br/>start_investigation / record_finding / recall"]
+        GW["Workspace gateway<br/>identity · membership · dataset scope"]
         RF["RAGFlow engine (9380) + RAGFlow MCP (9382)<br/>parse · retrieve · chat · agent"]
         A2A["A2A protocol<br/>agent ↔ agent"]
     end
     DB[("Supabase / Pigsty Postgres<br/>memory · tenancy · audit")]
 
-    UI --> RF
+    UI --> GW --> RF
     CC --> MEM
     ORCH --> RF
     ORCH --> DB
@@ -264,8 +279,8 @@ independently. Full architecture in
 
 The default `pytest` selection comes from `testpaths` in `pyproject.toml` —
 `tests/`, `extensions/testing/`, `extensions/custom_services/langchain_agent/`
-(`ragflow/` excluded). The memory wedge is **not** in `testpaths`; run it
-explicitly (572 passed, measured 2026-10-03).
+(`ragflow/` excluded). The memory wedge is **not** in `testpaths`; run it explicitly.
+Pass counts in dated changelogs are historical snapshots, not results for the current checkout.
 
 ```bash
 pip install -e .[dev]
@@ -280,9 +295,8 @@ python tests/test_real_a2a.py                           # end-to-end A2A suite
 
 ## 🗺️ Roadmap
 
-- [ ] Full orchestrated RAGFlow workflow beyond tenant-bound read-only retrieval, live corpus/model acceptance, and durable agent checkpoints
 - [ ] Stronger hybrid recall (vector + structured) for memory
-- [ ] One-click sign-in (Supabase GoTrue SSO channels)
+- [ ] Simplify agents-memory sign-in and workspace entry, with a persistent account session that carries into RAGFlow without manual key handling; keep API-key authentication for CLI and MCP
 - [ ] Admin monitoring dashboards (enterprise extension)
 - [ ] One-command full-stack Docker orchestration
 

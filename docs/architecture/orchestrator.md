@@ -6,7 +6,7 @@
 > additional read-only `ragflow_retrieval` calls through RAGFlow MCP. Hermetic contracts cover
 > tool-call bounds, tenant dataset pinning, citation validation, and fail-closed behavior. Live
 > provider/MCP acceptance, durable checkpoints, and the full designed brain remain outstanding;
-> see [component status](component-status.md) and the [test plan](../../in-depth%20test/plan.md).
+> see [component status](component-status.md) and the [component status](component-status.md) and current [workspace route audit](ragflow-workspace-route-audit.md).
 
 The intended orchestrator is the **stateful brain** of the platform: it sits between Claude Code skills
 (entry) and the RAGFlow MCP server (capability), runs the multi-agent graph, and **owns all

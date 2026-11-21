@@ -17,6 +17,7 @@ from extensions.auth.apikey import AuthError, Identity
 from extensions.memory import server as server_mod
 from extensions.memory.keyring import Keyring
 from extensions.memory.server import TOOL_ORDER, build_server
+from scripts.ci.smoke_live_stdio import EXPECTED_TOOL_ORDER
 
 _COUNTERS = {
     "status": "degraded",
@@ -38,6 +39,9 @@ class _AcceptAllResolver:
     def resolve(self, presented_key: str | None) -> Identity:
         return Identity(tenant="u_stats", user="u_stats")
 
+    def resolve_workspace(self, identity, workspace_id):
+        return identity
+
     def resolve_principal(self, presented_key: str | None):  # pragma: no cover
         raise NotImplementedError
 
@@ -48,6 +52,9 @@ class _RejectAllResolver:
 
     def resolve(self, presented_key: str | None) -> Identity:
         raise AuthError("malformed key", reason="bad_prefix")
+
+    def resolve_workspace(self, identity, workspace_id):
+        return identity
 
 
 def _server_with_counters_repo(monkeypatch, resolver_cls, **build_kwargs):
@@ -65,6 +72,7 @@ def test_tools_registered_in_canonical_order():
     assert names == list(TOOL_ORDER)
     assert names.count("index_projection_stats") == 1
     assert names[-1] == "delete_prompt_template"
+    assert EXPECTED_TOOL_ORDER == TOOL_ORDER
 
 
 def test_tool_returns_repo_counters(monkeypatch):

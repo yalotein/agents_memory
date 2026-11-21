@@ -6,8 +6,8 @@ incorporated.** This is the load-bearing decision record for team/shared memory:
 option choice, the identity/ACL model, the schema, and the seam changes an
 implementation must make. The milestones in §9 are the contract; all four landed per it —
 evidence: [`../changelogs/2026-09-28-team-shared-memory.md`](../changelogs/2026-09-28-team-shared-memory.md).
-(Design-time line references and tool counts below are against the 2026-09-27 tree; the
-MCP surface is 20 tools since M3's `list_my_teams` — see
+(Design-time line references and tool counts below are against the 2026-09-27 tree; at that
+time the MCP surface had 20 tools since M3's `list_my_teams` — see
 [`four-surface-parity.md`](four-surface-parity.md).)
 
 - Source issue: [`../issues/2026-09-27-team-shared-memory-design.md`](../issues/2026-09-27-team-shared-memory-design.md)
@@ -265,17 +265,16 @@ Notes:
   `mint_key(sub=principal.user_id, tenant=team, user=principal.user_id,
   tenant_origin='team')`. The SQL trigger is the backstop; the route maps its violation
   to the identical 404 envelope.
-- **HTTP front door rejects shared-scope identities in M1.** `require_principal`
-  returns 403 for any `sk_am_` identity with `tenant != user`. Team keys are therefore
-  **wedge/CLI-only credentials in v1**: a member mints team keys with their *personal*
-  credential, and no HTTP route (`/agent`, `/tenant`, `/keys`, `/provision-key`) ever
-  acts on a shared-scope principal. This one choke point closes the confused-deputy
-  mint (`/provision-key` presented with a team key would otherwise mint a
-  `tenant == user == team_id` sibling that short-circuits every membership check),
-  the removed-member `/tenant` oracle, and the `/agent` principal-confusion window in
-  one move. `orchestrator.run_agent_step` additionally raises on
-  `principal.tenant_id != principal.user_id` as belt-and-braces (it builds its `Scope`
-  directly at `orchestrator.py:61-66`, bypassing the wedge helpers).
+- **HTTP front door: live membership on every route (2026-11-20, P0-8).** Every
+  platform bearer goes through `auth/live_principal.py`, which calls the same
+  `KeyResolver.resolve` as the MCP `_guard` on every request. Team keys are accepted
+  on `/agent`, `/prompt-templates*`, `/a2a/*` and `/memory/tools` after a live
+  membership check on every request; a removed member gets 404; management routes
+  (`/tenant`, `/keys*`, `/provision-key`, `/teams*`, `/invites*`) return 403 for team
+  keys (`require_personal_identity`). The 403 still closes the confused-deputy mint
+  (`/provision-key` presented with a team key would otherwise mint a
+  `tenant == user == team_id` sibling that short-circuits every membership check) and
+  the removed-member `/tenant` oracle.
 - **`verify_key` / `Identity` are unchanged.** A team key resolves to
   `Identity(tenant=team_id, user=member_sub)` like any other key. Authentication knows
   nothing about teams.
@@ -432,7 +431,7 @@ No new machinery — this is the payoff for keeping the wedge as the only ACL:
 | # | Threat | Vector | Mitigation | Enforced at |
 |---|---|---|---|---|
 | T1 | Forge or re-scope a shared key without membership | Direct SQL INSERT; `UPDATE` of `tenant`/`user_id` (am_app holds UPDATE for revoke); `ON CONFLICT DO UPDATE`; buggy route | Trigger on **INSERT OR UPDATE OF (tenant, user_id)**: team-shaped tenant ⇒ membership row required regardless of `tenant = user_id`; any other `tenant != user_id` rejected. Route pre-check for the clean 404 envelope | SQL (migration 0005) — acceptance check 3 |
-| T2 | Team-existence / membership oracle | Probe `/provision-key?team=…`; compare trigger messages; removed member hits `/tenant` | Uniform generic trigger message; route maps violations to the identical 404 shape; front door rejects all shared-scope identities (no HTTP route answers team keys at all); `list_my_teams` returns only the caller's teams; team ids are unguessable | Routes + trigger + resolver |
+| T2 | Team-existence / membership oracle | Probe `/provision-key?team=…`; compare trigger messages; removed member hits `/tenant` | Uniform generic trigger message; route maps violations to the identical 404 shape; management routes return 403 for team keys and every HTTP bearer passes the live membership check (a removed member gets 404); `list_my_teams` returns only the caller's teams; team ids are unguessable | Routes + trigger + resolver |
 | T3 | Cross-scope read leak (team↔personal, team↔team) | Replay a memory_id/thread_id under another key | Scopes differ by `tenant` value; relaxed reads only drop the `user_id` conjunct *within* the authenticated tenant; the relaxation is one helper with an explicit 12-site allowlist (§4.4) | Repo predicate helper + isolation tests (acceptance checks 1–2) |
 | T4 | Removed member retains team access | Old team key still `active` | Membership exchange runs **per request in `KeyResolver.resolve`** — covering all 19 MCP tools, the corpus/search tools that never build a `Scope`, and the CLI. Deleting the membership row kills the key's team scope on the next request; an in-flight request completes (same semantics as key revocation today). Key revocation itself is not required | Resolver exchange |
 | T5 | Teammate tampers with another's rows | `forget`/`redact` with a harvested memory_id | Author-only gates unchanged (row `user_id` must match caller) → NOT_FOUND. Owner override fetches the role **in the same transaction** as the row lookup and audits under a distinct repo-emitted verb | Repo write predicates + in-tx role check |
@@ -441,7 +440,7 @@ No new machinery — this is the payoff for keeping the wedge as the only ACL:
 | T8 | RAGFlow service-account blast radius | One RAGFlow key owns every dataset | Unchanged from today (accepted platform risk); team datasets add no new credential; wedge binding keeps cross-dataset probing NOT_FOUND | Existing binding |
 | T9 | Cross-member idempotency collision | Two members, same idempotency key | Idempotency keys are per `(tenant, user_id, …)` (unique index `0001:40-42`) — authors never share a key namespace | Existing schema |
 | T10 | uuid5 group-id guessing | Compute another scope's event group | Team ids are random uuid4 hex and every event read passes the resolver exchange | §4.4 |
-| T11 | Principal confusion at `/agent` | Team key presented to the agent route | HTTP front door rejects shared-scope identities **in M1** (not M4 — the design's first draft left an M1→M4 window in which `/agent` would write episodes into the team tenant under undefined semantics); `run_agent_step` raises on `tenant_id != user_id` as belt-and-braces | `require_principal` + orchestrator guard |
+| T11 | Principal confusion at `/agent` | Team key presented to the agent route | Team keys are accepted on `/agent`, `/prompt-templates*`, `/a2a/*` and `/memory/tools` after a live membership check on every request; a removed member gets 404; management routes (`/tenant`, `/keys*`, `/provision-key`, `/teams*`, `/invites*`) return 403 for team keys. The step runs over the shared team scope with member attribution (M3) | `require_live_principal` / `require_personal_identity` |
 | T12 | Privilege escalation inside a team | Member self-promotes; last owner removed | Role changes only via owner-authenticated admin path (CLI in M1); last-owner DELETE/demote rejected in the membership write path | Membership write path (M1, with `am teams *`) |
 | T13 | Forged audit trail | Caller `tags` carrying `owner_override`/`actor_sub` land verbatim in the append-only event payload | Server strips reserved keys from caller tags; the real override is a distinct repo-emitted verb (T5) | Server tag sanitizer (M2) |
 
@@ -581,15 +580,14 @@ follow-ups") was the trigger of record for each.
   Evidence: live gate on the live RAGFlow index — all green, residue 0.
   Corpus/document retention remains deferred
   ([`../issues/2026-09-29-corpus-retention-deferred.md`](../issues/2026-09-29-corpus-retention-deferred.md)).
-- **RAGFlow `user_tenant` mirror** — *WON'T-DO-UNLESS (recorded 2026-09-29 —
-  a decision, not a gap).*
-  Unnecessary while the wedge is the only ACL and no native RAGFlow UI/API
-  access exists for end users: nothing under `extensions/` calls RAGFlow's
-  native `UserTenantRole`/`TenantPermission` model (§2), and all RAGFlow
-  access is mediated by the wedge under one service account. **Trigger
-  condition:** native RAGFlow UI/API access by end users is introduced — then
-  revisit per this design (the wedge ACL stays authoritative; a mirror would
-  only ever be a projection of wedge memberships, never a second grant path).
+- **RAGFlow `user_tenant` mirror** — the 2026-09-29 decision was reviewed after
+  the 2026-11-17 workspace gateway integration. End users now reach the native
+  RAGFlow UI through an agents-memory-authenticated session; the gateway sends
+  requests with one server-held RAGFlow service identity and enforces workspace
+  membership plus selected-dataset and account-private Chat/Search rules. This
+  is proxy-mediated access, not direct RAGFlow user authentication. Agents-memory
+  remains the membership authority, and the current integration does not add a
+  `user_tenant` mirror or a second membership grant path.
 
 ## 11. Untrusted-content contract (ruled 2026-10-03 — AI-05/AI-06)
 

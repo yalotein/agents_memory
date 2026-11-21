@@ -21,8 +21,8 @@ verifies credentials. The step scope is built by the one shared builder
 (``tenant_id != user_id``) yields a shared team scope: recall spans the whole
 team, every written row keeps the authoring member's ``user_id``, and all
 members' writes on one (team, namespace, thread) land in ONE event-log group
-(M3; the /agent route is the one HTTP entry that admits team keys,
-``require_agent_principal`` in :mod:`app`).
+(M3; /agent admits team keys after the live membership check in
+``auth.live_principal.require_live_principal``).
 """
 
 from __future__ import annotations

@@ -12,6 +12,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -61,6 +62,10 @@ def runbook_blocks() -> tuple[str, str]:
     return blocks[0], blocks[1]
 
 
+@unittest.skipUnless(
+    sys.platform.startswith("linux"),
+    "runbook snippets target GNU coreutils (mv -T, sha256sum) on the Linux deploy host",
+)
 class D05RunbookMockTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()

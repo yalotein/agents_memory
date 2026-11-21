@@ -14,14 +14,18 @@ the relevant file here in the same change.
 | A2A demo fleet (compose + scripted suite) — runnable today (README tier a) | [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § A2A fleet | developers |
 | Single-agent `/agent` path — **partial, not release-accepted** (deterministic memory slice plus optional LangGraph and tenant-bound RAGFlow retrieval) | [`../architecture/component-status.md`](../architecture/component-status.md) + [`../architecture/testing-and-development.md`](../architecture/testing-and-development.md) § single-agent path | developers |
 | Analyst memory MCP workflow (the flagship working path; README tier b) | [`../RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) | analysts / operators |
+| Browser Workbench first-use guide (memory tools, team sharing, and Agent start modes) | [`../../extensions/memory/web/guide.html`](../../extensions/memory/web/guide.html) | end users |
 | Supabase login, JWT minting, platform wiring | [`../SUPABASE_PIGSTY_INTEGRATION.md`](../SUPABASE_PIGSTY_INTEGRATION.md) | developers / operators |
 | Secrets bootstrap and loading | [`../../SECRETS.md`](../../SECRETS.md) | everyone |
+| Provider keys: create, store, verify, rotate (DashScope, OpenRouter) | [`keys/`](keys/README.md) | everyone |
 | Corpus file ingest via MCP (`corpus_upload`/`corpus_parse`/`corpus_documents`) | [`corpus-file-ingest.md`](corpus-file-ingest.md) | operators / agent integrators |
+| Personal/team workspace selection and persistent document annotations | [`workspaces-and-annotations.md`](workspaces-and-annotations.md) | end users / agent integrators |
+| Using native RAGFlow pages from a Workspace | [`workspaces-and-annotations.md`](workspaces-and-annotations.md#using-ragflow-from-a-workspace) and [`../architecture/ragflow-workspace-route-audit.md`](../architecture/ragflow-workspace-route-audit.md) | end users / operators |
 | RAGFlow live tests (unskipped `test_ragflow_index_live.py`, tenant embedding bootstrap) | [`ragflow-live-tests.md`](ragflow-live-tests.md) | developers / operators |
 | Team-shared-memory live lead gates (M2/M3/M4 under `scripts/ci/`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#team-shared-memory-live-lead-gates-m2m3m4) | developers / operators |
 | Real-user scenario acceptance gate (four personas, all four surfaces, `scripts/ci/gate_real_user_scenarios.py`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#real-user-scenario-acceptance-gate) | developers / operators |
 | Team corpus retention live gate (policy now covers the team corpus, `scripts/ci/gate_team_corpus_retention.py`) | [`ragflow-live-tests.md`](ragflow-live-tests.md#team-corpus-retention-live-gate) | developers / operators |
-| Demo data seeding + README screenshots/demo video (manual runbook replacing the retired recorder scripts) | [`demo-media-runbook.md`](demo-media-runbook.md) | developers / operators |
+| Checked workspace + RAGFlow walkthrough video, demo data guidance, and coverage limits | [`demo-media-runbook.md`](demo-media-runbook.md) · [video and captions](../assets/demo-video/README.md) | end users / developers / operators |
 | Agent app rate limiting behind a reverse proxy (the `AGENT_TRUSTED_PROXIES` XFF allowlist) | [`ragflow-live-tests.md`](ragflow-live-tests.md#agent-app-behind-a-reverse-proxy--agent_trusted_proxies) | operators |
 | Day-2 operations: scheduled retention enforcement (cron) + secrets rotation runbook | [`operations.md`](operations.md) | operators |
 

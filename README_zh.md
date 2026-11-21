@@ -14,9 +14,10 @@
 
 [English](README.md)
 
-> ℹ️ 演示素材（截图、演示视频）改为**手动**制作 —— 操作手册见
-> [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md)。素材展示的是
-> **Web UI 路径**（下述层级 c）仍**未达到发布验收**。目前已有部分 LangGraph 路径，可检索租户语料并校验引用；真实服务验收和编排工具执行仍未完成。**A2A 演示舰队**（层级 a）与**记忆 MCP 楔**（层级 b）各有独立可运行路径。
+> ℹ️ [工作空间演示视频](docs/assets/demo-video/README.md)展示 agents-memory 登录与空间选择、
+> 团队共享文档、上传和解析、检索、带引用聊天、Search，以及原生 RAGFlow Agent 检索。
+> 视频还展示了通过 MCP/CLI 操作调查记忆的独立示例。详情见[演示手册](docs/usage/demo-media-runbook.md)
+> 和[实现状态](docs/architecture/component-status.md)。
 
 </div>
 
@@ -41,8 +42,11 @@
 - 🔌 **MCP 服务器** —— 在 Claude Code / Cursor 里直接调用记忆与检索工具
 - 🕸️ **多智能体底座** —— A2A 协议让智能体互相协作，权限与租户隔离内建
 
-演示截图与演示视频为手动截取 —— 操作手册见
+演示截图与演示视频为手动录制 —— 操作手册见
 [`docs/usage/demo-media-runbook.md`](docs/usage/demo-media-runbook.md)。
+可观看[中文端到端视频](docs/assets/demo-video/agents-memory-workspace.zh.mp4)或
+[英文端到端视频](docs/assets/demo-video/agents-memory-workspace.en.mp4)；字幕、截图和
+[覆盖范围说明](docs/assets/demo-video/README.md)均已提供。
 
 ## ✨ 为什么选 agents_memory？
 
@@ -58,9 +62,9 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 | 结论证据链（provenance，可回放审计） | ❌ | 🟡 部分支持 | ❌ | ❌ | ✅ `provenance_for` |
 | 压缩召回（要点 / 已决定 / 仍开放） | ❌ | 🟡 | ❌ | ❌ | ✅ `recall_investigation` |
 | 内建知识库（解析 / 切块 / 检索 / 聊天 UI） | ❌ 需自配 | ❌ 需自配 | 🟡 基础 | ❌ 需自配 | ✅ RAGFlow v0.27.2 |
-| Agent 工作流画布（48 算子 / 模板） | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ |
+| Agent 工作流画布（48 个算子 / 模板） | ❌ | ❌ | ✅ | 🟡 LangGraph | ✅ 内置 RAGFlow |
 | 开箱即用 Web UI | ❌ | 🟡 付费云 | ✅ | ❌ | ✅ |
-| 多租户 + API Key 隔离 | ✅ 云版 | ✅ | 🟡 | ❌ | ✅ 自托管内建 |
+| 多租户 + API Key 隔离 | ✅ 云版 | ✅ | 🟡 | ❌ | 🟡 记忆按空间隔离；RAGFlow 为单一共享租户，由网关白名单限制 |
 | 事件溯源审计日志 | ❌ | 🟡 | ❌ | ❌ | ✅ |
 | 部署形态 | OSS + 云 | OSS(Graphiti) + 云 | OSS + 云 | SDK | ✅ 纯自托管 |
 
@@ -107,14 +111,17 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 
 ### 7. 平台能力
 - **多租户 + 团队协作**：成员管理、权限作用域
+- **工作空间入口**：选择有权访问的个人或团队空间；团队成员共享空间内的文档集文件，对话记录按账号隔离
 - **模型管理**：接入 OpenAI 兼容 API / 各家模型厂商，chat / embedding / rerank / TTS 分类管理
 - **提示词模板管理**：个人/团队模板可通过 Workbench、认证后的 `/prompt-templates` API、`am prompts`、MCP 和 Memory Skill 管理；在 Workbench 助手中选择模板，或向模型模式的 `POST /agent` 传入 `prompt_template_id`，即可将其用于本轮对话。
-- **Admin 后台**：服务状态、用户管理（企业版扩展：白名单、角色、监控）
-- **HTTP API + Python SDK**：全部功能可编程；参见 [RAGFlow Python SDK 安装与使用说明](ragflow/sdk/python/README.md)
+- **RAGFlow 管理后台**：引擎级服务和用户管理；企业扩展因部署而异
+- **HTTP API + Python SDK**：agents-memory 记忆操作通过其 API/MCP/Skill 提供；内置引擎另提供 [RAGFlow Python SDK](ragflow/sdk/python/README.md)
+
+上述工作流、搜索和聊天能力来自内置 RAGFlow 引擎。工作空间网关衔接 agents-memory 登录、空间选择与原生 RAGFlow UI。数据集操作限定在当前空间，团队成员共享文档，聊天记录按 agents-memory 账号隔离；原生 RAGFlow 操作使用服务端配置的 RAGFlow 身份。
 
 ## 🚀 快速开始
 
-当前仓库是一个**部分快照**：部分组件仍是设计稿。因此快速开始分为三个"诚实"层级 ——
+当前仓库是一个**部分快照**：部分组件仍是设计稿。因此快速开始分为三个层级 ——
 两个今天即可完整运行，一个明确标注暂不可运行。完整的"真实 vs 设计"对照见
 [`docs/architecture/component-status.md`](docs/architecture/component-status.md)。
 
@@ -138,17 +145,31 @@ python tests/test_real_a2a.py                         # 端到端 A2A 套件
 docker compose -f docker-compose.test.yml down        # 清理
 ```
 
-### （b）记忆 + 证据链楔 —— 可完整运行 ⭐
+### （b）记忆 + 证据链功能 —— 可运行 ⭐
 
 旗舰可用路径：基于 Postgres 的调查级记忆动词，以 MCP 服务器（Claude Code / Cursor）
 或 `am` CLI 两种方式提供。
 
 ```bash
 pip install -e .[dev]
-./scripts/gen_secrets.sh        # 生成 git-ignore 的 secrets.env —— 编辑它
-                                # （SUPABASE_URL / SUPABASE_ANON_KEY / DSN；字段见 SECRETS.md）
-python -m extensions.memory.migrate   # 建表（agents_memory schema）
+./scripts/gen_secrets.sh        # 生成被 Git 忽略的 secrets.env，然后填写数据库连接配置
+
+# 每个环境只需执行一次：创建 schema 和 am_migrate / am_app 数据库角色。
+# 前置条件及密码生成说明见脚本头部；已按该权限结构初始化的数据库可跳过。
+psql "$SUPERUSER_DSN" -v ON_ERROR_STOP=1 \
+     -v am_migrate_pw="$(openssl rand -hex 24)" \
+     -v am_app_pw="$(openssl rand -hex 24)" \
+     -f scripts/provision_schema.sql
+
+python -m extensions.memory.migrate   # 以 am_migrate 身份应用表结构迁移
+set -a; . secrets.env; set +a        # 导出 AGENTS_MEMORY_DSN
+am keys mint --local --identity you  # 创建个人 sk_am_ key；明文只显示一次
 ```
+
+`scripts/provision_schema.sql` 负责初始化 schema、角色和默认权限；迁移命令只创建表。
+`am keys mint --local --identity <name>` 直接通过 Postgres 创建 key（不需要编排器或 Supabase），
+数据库只保存 key 的哈希。将明文设置为 `AGENTS_MEMORY_API_KEY`，即可供 CLI 和 MCP 服务器使用。
+`am login` 是另一条可选路径：在第 c 层配置 GoTrue 后，通过 :8009 登录并经 HTTP 创建 key。
 
 然后把 MCP 服务器接入你的 AI 客户端：
 
@@ -165,7 +186,7 @@ python -m extensions.memory.migrate   # 建表（agents_memory schema）
 }
 ```
 
-或者使用 CLI（`am investigations` / `am recall`，用上面铸造的密钥认证；本地铸造见前文 `am keys mint --local --identity <名字>`）。
+或者使用 CLI（`am investigations` / `am recall`，用上面创建的密钥认证）。
 管理可复用提示词时，先执行一次 `am login`，然后使用 `am prompts list`、
 `am prompts create --name "研究" --prompt "为每个事实提供引用。"`、
 `am prompts update <template-id> --name ... --prompt ...` 和
@@ -174,34 +195,31 @@ python -m extensions.memory.migrate   # 建表（agents_memory schema）
 
 ### （c）单 Agent RAG 路径 —— 已有部分实现，尚未通过发布验收
 
-`:8009` 的 `POST /agent` 有两条路径：默认模式召回并持久化当前会话范围内的记忆，返回确定性回答；可选的 `AGENTS_MEMORY_AGENT_MODE=llm` 会从已认证租户绑定的 RAGFlow 数据集检索片段，结合记忆和语料调用已配置的 OpenAI 兼容模型，并验证 `[M#]`/`[C#]` 引用和来源标识。配置 RAGFlow MCP 后，模型还可以调用一个只读检索工具继续搜索；平台从服务端解析租户绑定的数据集并固定结果上限，不向模型开放数据集枚举或写操作。隔离代码回归已覆盖此工具循环和跨数据集拒绝，但真实 MCP/RAGFlow/模型验收仍未通过，完整 Agent 工作流也未完成，因此层级 c 尚未达到发布条件。
+`:8009` 的 `POST /agent` 有两条路径：默认模式召回并持久化当前会话范围内的记忆，返回确定性回答；可选的 `AGENTS_MEMORY_AGENT_MODE=llm` 会从已认证租户绑定的 RAGFlow 数据集检索片段，结合记忆和语料调用已配置的 OpenAI 兼容模型，并验证 `[M#]`/`[C#]` 引用和来源标识。配置 RAGFlow MCP 后，模型还可以调用一个只读检索工具继续搜索；平台从服务端解析租户绑定的数据集并固定结果上限，不向模型开放数据集枚举或写操作。隔离代码回归已覆盖此工具循环和跨数据集拒绝。原生 RAGFlow Agent 工作流可在工作空间 UI 中使用，并已在演示中展示。agents-memory 的 `/agent` 是另一条独立的可选编排路径。
 
 `scripts/start_all.sh` 会先检查 RAGFlow (:9380) 与其 MCP (:9382) 已在运行，再启动
 :8009 认证/编排器应用；它不会自行启动这两个服务。`bash scripts/stop_all.sh` 停止该
-应用进程。独立的 RAGFlow UI 和平台 Workbench 目前也没有补齐这一集成 Agent 路径。
+应用进程。Workbench 通过工作空间网关衔接 agents-memory 登录、空间选择与原生 RAGFlow UI。演示覆盖团队空间、共享文档上传与解析、检索、带引用聊天、Search 和 Agent 检索。团队成员共享空间内的文档，聊天记录按 agents-memory 账号隔离。
 实现状态与缺口见：[`docs/architecture/component-status.md`](docs/architecture/component-status.md)。
-
-<!-- 🎬 TODO(you): 可再录一段 30s demo 视频（推荐：终端里 Claude Code 调用 MCP + 浏览器 UI 联动）上传后贴到这里
-https://github.com/user-attachments/assets/<your-video-id>
--->
 
 ## 🧠 工作原理
 
 ```mermaid
 flowchart TB
     subgraph client["你的入口"]
-        UI["Web UI (9222)"]
+        UI["浏览器界面（工作空间入口）"]
         CC["Claude Code / Cursor<br/>(MCP)"]
     end
     subgraph platform["agents_memory"]
         ORCH["LangChain 编排器 (8009)<br/>owns memory · auth · audit"]
         MEM["记忆楔 MCP (stdio)<br/>start_investigation / record_finding / recall"]
+        GW["工作空间网关<br/>身份 · 成员关系 · 文档集范围"]
         RF["RAGFlow 引擎 (9380) + RAGFlow MCP (9382)<br/>解析 · 检索 · 对话 · Agent"]
         A2A["A2A 协议<br/>agent ↔ agent"]
     end
     DB[("Supabase / Pigsty Postgres<br/>记忆 · 租户 · 审计")]
 
-    UI --> RF
+    UI --> GW --> RF
     CC --> MEM
     ORCH --> RF
     ORCH --> DB
@@ -216,6 +234,10 @@ Supabase/Postgres；业务产物（解析后的文档、切块、向量）归 RA
 
 ## 🧪 测试
 
+默认 `pytest` 按 `pyproject.toml` 中的 `testpaths` 选择 `tests/`、`extensions/testing/` 和
+`extensions/custom_services/langchain_agent/`（不包含 `ragflow/`）。Memory 套件不在默认选择中，
+需单独运行。历史测试数量只代表对应日期的快照，不代表当前工作树的结果。
+
 ```bash
 pip install -e .[dev]
 ruff check .
@@ -226,12 +248,10 @@ python tests/test_real_a2a.py                           # 端到端 A2A 套件
 
 ## 🗺️ 路线图
 
-- [ ] LangGraph 编排器核心合入主分支
-- [ ] 补齐 RAGFlow 工具编排、真实语料/模型验收与 Agent 检查点持久化
-- [ ] 记忆召回的混合检索（向量 + 结构化）加强
-- [ ] 一键登录（Supabase GoTrue SSO 渠道）
-- [ ] Admin 监控面板（企业扩展）
-- [ ] Docker 一键全栈编排
+- [ ] 加强记忆混合召回，结合语义检索与结构化检索
+- [ ] 简化 agents-memory 登录与工作空间进入流程，让账号会话可持续衔接到 RAGFlow、无需手动管理 key；CLI 和 MCP 继续支持 API Key 认证
+- [ ] 提供可选的管理员监控面板，支持团队运营
+- [ ] 简化一键部署完整技术栈的流程，并清楚说明本地数据与外部依赖
 
 ## 🌍 社区与支持
 

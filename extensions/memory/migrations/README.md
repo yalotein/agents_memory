@@ -13,3 +13,5 @@ Ordered SQL migrations applied by the memory CLI.
 | [0007_team_invites.sql](0007_team_invites.sql) | Team invitations |
 | [0008_team_policies.sql](0008_team_policies.sql) | Per-team retention policies |
 | [0009_prompt_templates.sql](0009_prompt_templates.sql) | Tenant-scoped reusable prompt templates |
+| [0010_document_annotations.sql](0010_document_annotations.sql) | Personal/team-visible document highlights and annotations |
+| [0011_revoke_removed_member_keys.sql](0011_revoke_removed_member_keys.sql) | Revoke active team keys whose member was already removed (data-only backfill) |

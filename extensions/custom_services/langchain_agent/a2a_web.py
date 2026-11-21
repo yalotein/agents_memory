@@ -120,11 +120,11 @@ def _public_peer(peer: dict) -> dict:
     return {"id": peer["id"], "name": peer["name"], "allowed_actions": peer["allowed_actions"]}
 
 
-def create_router(require_agent_principal) -> APIRouter:
+def create_router(principal) -> APIRouter:
     router = APIRouter()
 
     @router.get("/a2a/peers")
-    def list_peers(auth=Depends(require_agent_principal)) -> dict:
+    def list_peers(auth=Depends(principal)) -> dict:
         principal, _claims = auth
         peers = [
             _public_peer(peer)
@@ -134,7 +134,7 @@ def create_router(require_agent_principal) -> APIRouter:
         return {"peers": peers}
 
     @router.get("/a2a/peers/{peer_id}/skills")
-    async def list_peer_skills(peer_id: str, auth=Depends(require_agent_principal)) -> dict:
+    async def list_peer_skills(peer_id: str, auth=Depends(principal)) -> dict:
         principal, _claims = auth
         peer = _peer_for_principal(peer_id, principal)
         try:
@@ -159,7 +159,7 @@ def create_router(require_agent_principal) -> APIRouter:
             raise HTTPException(status_code=502, detail="Could not retrieve A2A peer skills") from None
 
     @router.post("/a2a/call")
-    async def call_peer(body: A2ACallRequest, auth=Depends(require_agent_principal)) -> dict:
+    async def call_peer(body: A2ACallRequest, auth=Depends(principal)) -> dict:
         principal, _claims = auth
         peer = _peer_for_principal(body.peer_id, principal)
         if body.action not in peer["allowed_actions"]:

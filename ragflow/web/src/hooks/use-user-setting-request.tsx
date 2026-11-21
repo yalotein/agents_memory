@@ -414,7 +414,7 @@ export const useDeleteTenantUser = () => {
   return { data, loading, deleteTenantUser: mutateAsync };
 };
 
-export const useListTenant = () => {
+export const useListTenant = (enabled = true) => {
   const { data: tenantInfo } = useFetchTenantInfo();
   const tenantId = tenantInfo.tenant_id;
   const {
@@ -425,7 +425,7 @@ export const useListTenant = () => {
     queryKey: [UserSettingApiAction.ListTenant, tenantId],
     initialData: [],
     gcTime: 0,
-    enabled: !!tenantId,
+    enabled: enabled && !!tenantId,
     queryFn: async () => {
       const { data } = await listTenant();
 

@@ -14,8 +14,15 @@ and why **without reading the full diff**.
 
 ## Entries
 
-- *None yet — this convention starts 2026-09-04. See [`../plans/`](../plans/README.md) for work
-  in flight and git history for earlier changes.*
+- [2026-11-20 Rescue Phase 0 closed (0.1.1)](2026-11-20-rescue-p0.md): Phase 0 exit run on `36158e9`: local gates green (memory gates 603/0, 29/29 removed-member), live reproductions 1-4 refused (403/401), `v0.1.1` tagged locally; host key rotation is the owner's pre-deploy action.
+- [2026-11-19 Gateway deny-by-default hotfix (0.1.1)](2026-11-19-gateway-deny-by-default.md): Phase 0 isolation hotfix: RAGFlow routes outside the workspace allowlist return 403, live membership on every platform HTTP route, removed members' team keys revoked (0011), service key rotation runbook.
+- [2026-11-19 Release rescue plan](2026-11-19-release-rescue-plan.md): 14-phase plan (0.1.1 → 0.3.0) closing all 204 review, reproduction and interface-design findings.
+- [2026-11-19 secrets.env.example annotated by goal](2026-11-19-secrets-template-annotations.md): goal table, per-variable tags, 17 missing vars, shell-safe placeholder fix.
+- [2026-11-19 Release-candidate review](2026-11-19-release-candidate-review.md): review + live reproduction of the 2026-11-17 release branch; not pilot-ready.
+- [2026-11-17-ragflow-capability-repair.md](2026-11-17-ragflow-capability-repair.md) — restore workspace-owner access to shared RAGFlow model configuration
+- [2026-11-16-team-management-personal-chats-locale.md](2026-11-16-team-management-personal-chats-locale.md) — owner-managed team membership, personal RAGFlow chats, restored server session, locale handoff
+- [2026-11-16-ragflow-workspace-page-audit-guide.md](2026-11-16-ragflow-workspace-page-audit-guide.md) — workspace-scoped Search, clearer API denial messages, fail-closed entry, and a small Workspace guide link
+- [2026-11-13-workspaces-and-annotations.md](2026-11-13-workspaces-and-annotations.md) — workspace selection and persistent annotation slice
 
 ## Also in this folder
 

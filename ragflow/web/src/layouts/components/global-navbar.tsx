@@ -70,14 +70,24 @@ const menuItems = [
     name: 'header.memories',
     icon: MenuItemsIcon,
     icon_name: 'memory',
+    'data-testid': 'nav-memory',
   },
   {
     path: Routes.Files,
     name: 'header.fileManager',
     icon: MenuItemsIcon,
     icon_name: 'file',
+    'data-testid': 'nav-files',
   },
 ];
+
+// Workspace member mode (gateway conf.json sets workbenchUrl): hide families
+// the gateway denies, so no navigation lands on a 403 page.
+const memberHidden: string[] = [Routes.Agents, Routes.Memories, Routes.Files];
+const visibleMenuItems = (workbenchUrl?: string) =>
+  workbenchUrl
+    ? menuItems.filter(({ path }) => !memberHidden.includes(path))
+    : menuItems;
 
 function useActivePath() {
   const { pathname } = useLocation();
@@ -98,18 +108,19 @@ const DesktopNavbarWithAnchor = () => {
   const activePath = useActivePath();
   const appConf = useFetchAppConf();
   const navbarAnchorNamePrefix = useId().replace(/:/g, '');
+  const navItems = visibleMenuItems(appConf.workbenchUrl);
 
   const activePathAnchorName = `--${navbarAnchorNamePrefix}${activePath === Routes.Root ? '-root' : activePath.replace('/', '-')}`;
 
   const hasAnyActive = useMemo(
-    () => menuItems.some(({ path }) => path === activePath),
-    [activePath],
+    () => navItems.some(({ path }) => path === activePath),
+    [activePath, navItems],
   );
 
   return (
     <nav>
       <ul className="relative flex items-center p-1 bg-bg-card rounded-full border border-border-button">
-        {menuItems.map(({ path, name, icon: Icon, ...props }) => {
+        {navItems.map(({ path, name, icon: Icon, ...props }) => {
           const isActive = path === activePath;
           const anchorName = `--${navbarAnchorNamePrefix}${path === Routes.Root ? '-root' : path.replace('/', '-')}`;
 
@@ -148,6 +159,17 @@ const DesktopNavbarWithAnchor = () => {
             </a>
           </li>
         )}
+        {appConf.workbenchUrl && (
+          <li key="workspace-guide">
+            <a
+              href={`${appConf.workbenchUrl.replace(/\/$/, '')}/guide.html`}
+              data-testid="nav-workspace-guide"
+              className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
+            >
+              {t('header.workspaceGuide')}
+            </a>
+          </li>
+        )}
 
         <li
           className={cn(
@@ -173,11 +195,12 @@ const DesktopNavbarFallback = () => {
   const { t } = useTranslation();
   const activePath = useActivePath();
   const appConf = useFetchAppConf();
+  const navItems = visibleMenuItems(appConf.workbenchUrl);
 
   return (
     <nav>
       <ul className="flex items-center p-1 bg-bg-card rounded-full border border-border-button">
-        {menuItems.map(({ path, name, icon: Icon, ...props }) => {
+        {navItems.map(({ path, name, icon: Icon, ...props }) => {
           const isActive = path === activePath;
 
           return (
@@ -212,6 +235,18 @@ const DesktopNavbarFallback = () => {
               className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
             >
               {t('header.workbench')}
+            </a>
+          </li>
+        )}
+        {appConf.workbenchUrl && (
+          <li key="workspace-guide">
+            <a
+              href={`${appConf.workbenchUrl.replace(/\/$/, '')}/guide.html`}
+              data-testid="nav-workspace-guide"
+              aria-label={t('header.workspaceGuide')}
+              className="h-10 px-4 xl:px-6 text-sm xl:text-base inline-flex items-center justify-center whitespace-nowrap hover:text-current focus-visible:text-current rounded-full transition-all"
+            >
+              {t('header.workspaceGuide')}
             </a>
           </li>
         )}
@@ -272,6 +307,7 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
   const activePath = useActivePath();
   const appConf = useFetchAppConf();
   const [open, setOpen] = useState(false);
+  const navItems = visibleMenuItems(appConf.workbenchUrl);
 
   const close = () => setOpen(false);
 
@@ -299,7 +335,7 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
 
         <nav className="min-h-0 flex-1 overflow-y-auto py-3">
           <ul className="space-y-1">
-            {menuItems.map(({ path, name, icon_name, icon, ...props }) => (
+            {navItems.map(({ path, name, icon_name, icon, ...props }) => (
               <li key={path}>
                 <MobileNavItem
                   {...props}
@@ -320,6 +356,17 @@ export function MobileNavbar({ renderFooter }: MobileNavbarProps) {
                   className="flex w-full items-center gap-3.5 px-4 py-3.5 text-base text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary focus-visible:bg-bg-card focus-visible:text-text-primary"
                 >
                   <span className="truncate">{t('header.workbench')}</span>
+                </a>
+              </li>
+            )}
+            {appConf.workbenchUrl && (
+              <li key="workspace-guide">
+                <a
+                  href={`${appConf.workbenchUrl.replace(/\/$/, '')}/guide.html`}
+                  data-testid="nav-workspace-guide"
+                  className="flex w-full items-center gap-3.5 px-4 py-3.5 text-base text-text-secondary transition-colors hover:bg-bg-card hover:text-text-primary focus-visible:bg-bg-card focus-visible:text-text-primary"
+                >
+                  <span className="truncate">{t('header.workspaceGuide')}</span>
                 </a>
               </li>
             )}

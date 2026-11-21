@@ -137,7 +137,8 @@ export default {
       discord: 'Discord',
       github: 'GitHub',
       help: 'Help',
-      workbench: 'Investigations',
+      workbench: 'Workspace',
+      workspaceGuide: 'Workspace guide',
     },
     skills: {
       title: 'Skills',
@@ -481,6 +482,9 @@ Example: A 1 KB message with 1024-dim embedding uses ~9 KB. The 5 MB default lim
       details: 'Details',
       status: 'Status',
       task: 'Task',
+      conversationalModeShort: 'person-to-agent chat',
+      taskModeShort: 'one-time input/output',
+      webhookModeShort: 'HTTP request from an app',
       startDate: 'Start date',
       source: 'Source',
       fileName: 'File name',
@@ -3295,6 +3299,12 @@ This process aggregates variables from multiple branches into a single variable 
       mode: 'Mode',
       conversational: 'Conversational',
       task: 'Task',
+      conversationalModeDescription:
+        'Use this for a person chatting back and forth. The workflow can keep conversation context and show an opening greeting.',
+      taskModeDescription:
+        'Use this for a one-time job with defined inputs and outputs, such as processing a form or uploaded file.',
+      webhookModeDescription:
+        'Use this when another app or service should start the workflow by sending an HTTP request. Configure authentication and request fields below.',
       beginInputTip:
         'Input parameters defined here can be accessed by components in the downstream workflow.',
       query: 'Query variables',

@@ -88,6 +88,32 @@ Session shape (investigations are the unit of memory):
    driver passes that envelope through, so check the `degraded` flag before
    citing anything.
 
+   Before a team task, call `workspaces` to list the personal workspace and
+   joined teams. Pass the returned `workspace_id` as `--workspace-id` on
+   subsequent memory, prompt-template, and corpus commands. The server checks
+   team membership on every request; the id selects a scope but grants no access.
+   With a personal key, a member can use one key for personal and joined-team
+   data. Existing team keys continue to work but stay confined to their team.
+
+   Corpus file operations are available through the same scope-bound MCP tools:
+   `corpus-upload --filename report.pdf --file ./report.pdf`,
+   `corpus-parse --document-id <id>`, and
+   `corpus-documents [--page 1 --page-size 30]`. Upload and parse are separate:
+   parse after upload, then inspect the returned status before searching.
+   Persistent annotations use the same dataset/workspace scope:
+   `annotation-create --document-id <id> --quote "selected text" --body "why it matters"
+   --locator '{"page": 4, "start_offset": 12, "end_offset": 24}'`,
+   `annotation-list --document-id <id>`, and
+   `annotation-delete --annotation-id <uuid>`. Add `--workspace-id <id>` for a
+   team workspace. Team workspaces default annotations to team-visible; pass
+   `--visibility private` to keep one private. Personal annotations are always
+   private. `locator` uses a 1-based page, paired zero-based half-open character
+   offsets into extracted document text, and/or normalized page rectangles
+   (`x`, `y`, `width`, `height` each in the 0..1 range).
+   `index-projection-stats` reports whether the derived memory-search index is
+   enabled, busy, degraded, or idle; it does not certify the external index's
+   global health.
+
 7. **Reusable prompt templates.** Use `prompts-list`, `prompts-create --name ...
    --prompt ...`, `prompts-update --template-id ... --name ... --prompt ...`,
    and `prompts-delete --template-id ...` to manage personal/team templates over
@@ -95,37 +121,27 @@ Session shape (investigations are the unit of memory):
    Workbench Assistant or `/agent` request to apply it to a model-backed turn;
    the server keeps its evidence and citation policy after the custom prompt.
 
-## Team memory (the two-key pattern)
+## Team memory and workspace selection
 
-Since 2026-09-28 the store also has **team scopes**. An agent that works
-with a team holds **one personal key AND one team key per team** — the
-two never mix:
+Since 2026-09-28 the store also has **team scopes**. A personal key can now
+select one of the caller's joined team scopes with `workspace_id`:
 
-- **The key IS the scope.** A *team key* is a normal `sk_am_` key whose
-  tenant is the team id; you present it exactly like your personal key —
-  `AGENTS_MEMORY_API_KEY` env or `--api-key` per call. No verb takes a
-  scope parameter: under a team key every read/write lands in the team
-  namespace, under your personal key in your personal one, and
-  `--cross-scope` under a team key spans the **team's** namespaces only,
-  never your personal ones.
-- **Discover your teams** with `list-my-teams`: it lists the team id,
-  display name, and your role for every team your identity belongs to
-  (MCP tool `list_my_teams`, registered last, tool #20 — no args beyond
-  `--api-key`). Call it before selecting per-call keys.
-- **Minting.** Team management is CLI-admin: an owner runs
-  `am teams create` / `am teams add-member` (local-DSN verbs), then each
-  member mints their own team key with
-  `am keys mint --local --identity <name> --team <team-id>` (the identity
-  must have a live membership in the team) or `POST /provision-key?team=<id>`.
-  Keep the team key in the CLI team keyring (`$AGENTS_MEMORY_TEAM_KEYRING`,
-  default `~/.config/agents_memory/team_keys.json`) so
-  `am --team <id> <verb>` selects it client-side. The HTTP API otherwise
-  rejects team keys (403) in v1 — team keys are MCP/CLI-only credentials.
-- **Everything in the team scope is member-visible.** Under a team key,
+- **Select a workspace.** Call `workspaces` (MCP `list_accessible_workspaces`)
+  to see stable workspace ids and any existing bound corpus dataset. Add
+  `--workspace-id <id>` to scope-bound commands; MCP callers pass the same
+  `workspace_id` argument. The server verifies team membership for every call.
+  Omitting the selector preserves the credential's current scope.
+- **One key for joined teams.** A personal key can enter a joined team scope
+  without minting a separate key. Team keys remain supported for older clients,
+  but cannot switch to another team or personal scope.
+- **Legacy team keys.** Team keys remain supported for existing agents and
+  direct integrations. Team administration still uses the authenticated team
+  APIs; a personal key plus `workspace_id` is the preferred data-access flow.
+- **Everything in the team scope is member-visible.** In a selected team scope,
   investigations, general memory, provenance, and corpus files are
   readable by every member through the same verbs. Landing a file in the
-  team corpus is a deliberate act of using the team key — a personal key
-  has no write path into the team namespace.
+  team corpus is a deliberate act of selecting the team workspace; an
+  unverified team id is never sufficient to write there.
 - **Privacy gates survive.** `forget`/`redact-quote` stay author-only
   inside a team: a teammate's row collapses to NOT_FOUND for you. A team
   *owner* may override with an audited event
@@ -145,6 +161,8 @@ print the server's closed error envelope on stderr and exit 1.
 PY=.venv/bin/python
 SK=extensions/claude-code-skills/memory/memory_client.py
 
+$PY $SK workspaces
+# Add --workspace-id <team-id> to any scope-bound command after choosing a team.
 INV=$($PY $SK start --title "FTO: competitor X widget" | python -c "import sys,json;print(json.load(sys.stdin)['investigation_id'])")
 $PY $SK record-finding --investigation-id $INV --summary "claim 1 anticipated by ref A" --status open
 $PY $SK record-ruled-out --investigation-id $INV --direction "material swap" --reason "too costly"
@@ -199,17 +217,11 @@ exactly what any MCP host exercises), keeps identity handling in one audited
 place, and leaves the driver ~800 lines of stdlib glue with a single moving
 part — one subprocess per invocation.
 
-**No HTTP.** The HTTP API on :8009 is a different surface with its own auth
-wiring; a skill runtime already speaks MCP, so stdio is the fewer-parts path.
-Team keys are rejected at the HTTP front door in v1, so the two-key pattern
-stays entirely on this MCP/CLI plane.
-
-**Team scopes are key-bound, never a parameter.** A team scope is just a
-different `sk_am_` key; the skill's per-call key override
-(`--api-key`, `memory_client.py:202-204`) is the entire team mechanism —
-no verb signatures change, and a request can never name a scope the key
-was not granted. This mirrors the personal-key model on purpose; see
-`docs/architecture/team-shared-memory.md` (§3, §4.3).
+**Workspace selection is a checked parameter.** The `workspace_id` argument
+does not grant access by itself. The server resolves it against the caller's
+verified identity and checks live membership before using team scope. The
+MCP server remains the single auth and error-envelope boundary; the Skill
+passes the same selected id as the Workbench.
 
 **Failure contract.** The server never returns a raw traceback: results are
 `{...}` or `{"error": {code, message, details}}`. The driver surfaces the
@@ -235,10 +247,8 @@ specific member's memory. Contract: `docs/architecture/team-shared-memory.md`
 - Retrieval (`search-memory`/`search-corpus`) depends on RAGFlow being
   configured; unconfigured, both return the honest `degraded` envelope — check
   the flag before citing results.
-- The skill wraps all **16 personal-memory verbs** plus team discovery
-  (`list-my-teams` → MCP `list_my_teams`) in full parity for those sets;
-  the corpus-ingest trio (`corpus_upload`/`corpus_parse`/
-  `corpus_documents`) is MCP-only by design — see
-  `docs/architecture/four-surface-parity.md`. The naming
+- The skill wraps all **29 agents-memory MCP tools**, including personal/team
+  memory, corpus upload/parse/list/search, annotations, workspace discovery,
+  index projection status, and prompt templates. The naming
   collision between the investigation `recall` and the generic memory recall
   is resolved as `recall` vs `recall-memories`.

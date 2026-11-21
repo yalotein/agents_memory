@@ -24,7 +24,7 @@ def _load_secrets(path: Path) -> None:
         if not stripped or stripped.startswith("#") or "=" not in stripped:
             continue
         key, value = stripped.split("=", 1)
-        os.environ[key] = value
+        os.environ[key] = value.strip().strip("'\"")  # secrets.env quotes shell-unsafe values
 
 
 def _filled(name: str) -> bool:

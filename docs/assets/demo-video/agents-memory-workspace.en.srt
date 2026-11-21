@@ -1,0 +1,86 @@
+1
+00:00:00,250 --> 00:00:02,500
+After signing in, the Owner can manage team members
+from the team workspace card.
+
+2
+00:00:02,500 --> 00:00:04,500
+Enter a teammate’s account ID and select “Add member.”
+
+3
+00:00:04,500 --> 00:00:08,000
+The new member appears in the team member list.
+
+4
+00:00:08,000 --> 00:00:12,100
+Switch to the member account and confirm the team
+appears with the Member role.
+
+5
+00:00:12,160 --> 00:00:14,500
+Enter the team workspace and open its shared knowledge base.
+
+6
+00:00:14,500 --> 00:00:19,500
+In Files, upload the team document and start parsing it.
+
+7
+00:00:19,500 --> 00:00:25,200
+Parsing creates chunks for search and question answering.
+
+8
+00:00:25,300 --> 00:00:29,000
+Retrieval testing shows matching passages with
+vector and keyword similarity scores.
+
+9
+00:00:29,060 --> 00:00:37,320
+Create a Chat app and connect the team dataset.
+The app and conversations belong to its creator.
+
+10
+00:00:37,380 --> 00:00:58,680
+Ask Chat about the team guide, then review the
+answer and its citation to the source file.
+
+11
+00:00:58,700 --> 00:01:03,300
+Return to the workspace list to switch between Personal and team spaces.
+
+12
+00:01:03,300 --> 00:01:08,680
+The Owner’s Chat list does not show the app created by the member.
+
+13
+00:01:08,700 --> 00:01:22,640
+Open the Search app, connect the team dataset,
+and search its document passages.
+
+14
+00:01:22,680 --> 00:01:26,940
+Open the Agent workflow and confirm it uses the team dataset and Retrieval tool.
+
+15
+00:01:26,960 --> 00:01:31,340
+Run the workflow in RAGFlow; its Retrieval tool searches the team dataset.
+
+16
+00:01:31,360 --> 00:01:36,140
+This example uses RAGFlow’s default Chat model:
+openai/gpt-5.4-mini. agents-memory provides the
+entry point and workspace authorization.
+
+17
+00:01:36,160 --> 00:01:40,620
+The Agent answers “three business days” from the
+team guide and shows its source.
+
+18
+00:01:40,640 --> 00:01:54,900
+Investigation memory records findings, ruled-out options,
+claims, and evidence through MCP or CLI, then recalls
+them in a later session.
+
+19
+00:01:54,960 --> 00:01:57,960
+That’s the walkthrough. Thanks for watching.

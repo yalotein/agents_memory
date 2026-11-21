@@ -3,11 +3,16 @@
 body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
 header { padding: 20px 5vw; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 24px; }
 header span { color: var(--muted); flex: 1; }
+header a, .guide-link { color: var(--accent); }
 main { max-width: 1200px; margin: 36px auto; padding: 0 24px; }
 h1 { font-size: 26px; margin-top: 0; } h2 { font-size: 18px; }
 p { color: var(--muted); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; margin-bottom: 20px; }
 #connect-panel { max-width: 660px; margin: 60px auto; }
+#create-key-panel { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 16px; }
+#create-key-panel summary { color: var(--accent); cursor: pointer; }
+#new-key-panel { margin-top: 20px; }
+#new-key-panel button { margin: 10px 8px 0 0; }
 .columns { display: grid; grid-template-columns: 260px 1fr; gap: 20px; }
 label { display: block; margin-top: 16px; margin-bottom: 6px; }
 input, textarea, select { width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); padding: 12px; font: inherit; }
@@ -17,6 +22,11 @@ button:hover, button[aria-current="true"] { border-color: var(--accent); color: 
 button:disabled { cursor: wait; opacity: .6; }
 form > button { background: var(--accent); color: var(--bg); margin-top: 24px; }
 nav { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
+.guide-link { align-self: center; padding: 8px; }
+#group-help { border-color: var(--accent); }
+.guide { max-width: 900px; }
+.guide ol, .guide ul { padding-left: 24px; }
+.guide li { margin: 10px 0; }
 #operations button { width: 100%; text-align: left; margin-bottom: 8px; }
 .field-help { font-size: 13px; color: var(--muted); margin-top: 4px; }
 #result ul { padding-left: 22px; }
@@ -24,3 +34,43 @@ nav { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; }
 #status { min-height: 24px; }
 [hidden] { display: none !important; }
 @media (max-width: 720px) { .columns { grid-template-columns: 1fr; } header { flex-wrap: wrap; } main { padding: 0 14px; } }
+.workspace-switcher { display: flex; align-items: center; gap: 0.75rem; margin: 1rem 0; }
+.workspace-switcher label { font-weight: 600; }
+.workspace-switcher select { max-width: min(28rem, 100%); }
+.workspace-switcher { display: block; }
+.workspace-switcher-heading h1 { font-size: 22px; margin: 0; }
+.workspace-switcher-heading p { margin: 4px 0 0; }
+.workspace-kind-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--line); margin-top: 20px; }
+.workspace-kind-tabs button { border-radius: 7px 7px 0 0; border-bottom-color: transparent; }
+.workspace-kind-tabs button[aria-selected="true"] { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.workspace-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; padding: 18px 0 8px; }
+.workspace-option { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 92px; text-align: left; }
+.workspace-option strong { font-size: 16px; }
+.workspace-option span { color: var(--muted); font-size: 13px; }
+.workspace-option[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#workspace-picker-help { display: block; }
+.workspace-switcher { display: block; max-width: 960px; margin: 28px auto; }
+.workspace-switcher h1 { font-size: 24px; margin: 0 0 6px; }
+.workspace-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin-top: 24px; }
+.workspace-option { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 180px; padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.workspace-option h2 { margin: 0; font-size: 19px; }
+.workspace-option p { margin: 2px 0; }
+.workspace-option button { margin-top: auto; width: 100%; background: var(--accent); color: var(--bg); }
+.workspace-option button:disabled { cursor: wait; }
+.create-workspace-form { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 18px; }
+.create-workspace-form label { display: block; font-weight: 600; margin-bottom: 8px; }
+.create-workspace-form div { display: flex; gap: 8px; max-width: 620px; }
+.create-workspace-form input { flex: 1; min-width: 0; }
+.create-workspace-form small { display: block; color: var(--muted); margin-top: 8px; }
+.workspace-option > button { margin-top: 8px; }
+.team-members-panel { width: 100%; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+.team-members-panel h3 { margin: 4px 0 8px; font-size: 16px; }
+.team-members-panel ul { list-style: none; margin: 0; padding: 0; }
+.team-members-panel li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; overflow-wrap: anywhere; }
+.team-members-panel li button { width: auto; margin: 0; padding: 5px 10px; background: transparent; color: var(--text); }
+.team-add-member-form { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
+.team-add-member-form label { margin-top: 8px; }
+.team-add-member-form button { margin-top: 8px; width: 100%; }
+.team-add-member-form small { display: block; margin-top: 8px; color: var(--muted); }
+.language-picker { display: flex; align-items: center; gap: 8px; margin: 0; white-space: nowrap; }
+.language-picker select { width: auto; min-width: 112px; padding: 7px 10px; }

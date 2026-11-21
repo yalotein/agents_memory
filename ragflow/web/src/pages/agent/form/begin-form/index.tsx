@@ -26,9 +26,15 @@ import { useWatchFormChange } from './use-watch-change';
 import { WebHook } from './webhook';
 
 const ModeOptions = [
-  { value: AgentDialogueMode.Conversational, label: t('flow.conversational') },
-  { value: AgentDialogueMode.Task, label: t('flow.task') },
-  { value: AgentDialogueMode.Webhook, label: t('flow.webhook.name') },
+  {
+    value: AgentDialogueMode.Conversational,
+    label: `${t('flow.conversational')} · ${t('flow.conversationalModeShort')}`,
+  },
+  { value: AgentDialogueMode.Task, label: `${t('flow.task')} · ${t('flow.taskModeShort')}` },
+  {
+    value: AgentDialogueMode.Webhook,
+    label: `${t('flow.webhook.name')} · ${t('flow.webhookModeShort')}`,
+  },
 ];
 
 function BeginForm({ node }: INextOperatorForm) {
@@ -99,6 +105,11 @@ function BeginForm({ node }: INextOperatorForm) {
           name="mode"
           label={t('flow.mode')}
           tooltip={t('flow.modeTip')}
+          description={
+            mode === AgentDialogueMode.Webhook
+              ? t('flow.webhookModeDescription')
+              : t(`flow.${mode}ModeDescription`)
+          }
         >
           {(field) => (
             <RAGFlowSelect

@@ -29,6 +29,7 @@ class Server:
         return [
             SimpleNamespace(
                 name="start_investigation",
+                description="Create a new investigation in the current scope.",
                 inputSchema={
                     "properties": {"title": {"type": "string"}, "api_key": {}, "key_alias": {}},
                     "required": ["title", "api_key"],
@@ -70,6 +71,7 @@ def test_guard_maps_invalid_key_and_keeps_credentials_out_of_schema():
     assert r.status_code == 200
     assert "no-store" in r.headers["cache-control"]
     schema = r.json()["tools"][0]["schema"]
+    assert r.json()["tools"][0]["description"] == "Create a new investigation in the current scope."
     assert set(schema["properties"]) == {"title"}
     assert schema["required"] == ["title"]
 
@@ -110,6 +112,9 @@ def test_workbench_assets_do_not_allow_path_traversal():
     assert icon.status_code == 200
     assert icon.headers["content-type"].startswith("image/svg+xml")
     assert c.get("/workbench/secrets.env").status_code == 404
+    guide = c.get("/workbench/guide.html")
+    assert guide.status_code == 200
+    assert "多个账户共享记忆和文档" in guide.text
 
 
 def test_workbench_renderer_has_no_html_interpretation_sink():
@@ -127,6 +132,7 @@ def test_workbench_renderer_has_no_html_interpretation_sink():
     assert not [sink for sink in unsafe_sinks if sink in source]
     assert "node.textContent = text" in source
     assert "byId('status').textContent = message" in source
+    assert "operationDescriptions[name] || current.description" in source
 
 
 @pytest.mark.asyncio

@@ -38,6 +38,36 @@ Files kept from this project and not present upstream:
   before the latest additional regression and type repairs; reruns are required.
 - Full release work is tracked in the parent [execution plan](../docs/plans/2026-10-13-deep-test-execution.md).
 
+### 2026-11-19 workspace member mode
+
+Member mode means `appConf.workbenchUrl` is set; the gateway's `conf.json`
+always sets it, native `:9380` never does. Every edit below is gated by
+`appConf.workbenchUrl`; upstream behaviour is unchanged without it.
+
+- `web/src/layouts/components/global-navbar.tsx` — the three navbar renderers
+  hide Agents, Memories and Files; adds test ids `nav-memory` and `nav-files`.
+  Test: `web/src/layouts/components/__tests__/global-navbar.test.tsx`.
+- `web/src/pages/user-setting/sidebar/index.tsx` — the settings sidebar lists
+  Profile only.
+- `web/src/layouts/components/header.tsx` — skips the tenant list request and
+  points the avatar link at Profile.
+- `web/src/hooks/use-user-setting-request.tsx` — `useListTenant(enabled = true)`;
+  no `GET /tenants` (and no 403 toast) when disabled.
+- `web/src/pages/home/applications.tsx` — drops the Agents and Memories tabs.
+
+Earlier release edits ledgered here for the first time:
+
+- `web/src/layouts/components/global-navbar.tsx` — Workbench and Guide links
+  (shown only when `workbenchUrl` is set).
+- `web/src/locales/en.ts`, `web/src/locales/zh.ts` — strings for those links and
+  for the begin-form mode labels.
+- `web/src/pages/agent/form/begin-form/index.tsx` — mode options show a short
+  description next to each mode name.
+- `docker/docker-compose.yml` — `mem_limit: 6g` on the RAGFlow service.
+- `docs/references/http_api_reference.md`, `docs/release_notes.md` — broken
+  relative links repointed to existing pages.
+- `internal/harness/README.md` — LICENSE link path fixed.
+
 The tree is **no longer byte-identical to upstream**. The embedding-bind section
 below (2026-09-27) records a fix that did not touch vendored code; the local
 modifications landed after that. Per-file ledger, verified 2026-10-03 with

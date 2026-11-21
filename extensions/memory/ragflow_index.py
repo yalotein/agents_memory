@@ -51,6 +51,10 @@ class _NoOpRagflowIndex:
     def ensure_dataset(self, tenant: str) -> None:
         logger.debug("NoOpRagflowIndex.ensure_dataset(%r) — skipped", tenant)
 
+    def find_dataset(self, tenant: str) -> None:
+        """Read-only dataset lookup; the no-op index has no bound datasets."""
+        logger.debug("NoOpRagflowIndex.find_dataset(%r) — skipped", tenant)
+
     def search(
         self,
         tenant: str,
@@ -241,6 +245,34 @@ class RagflowIndex:
             except Exception as exc:
                 logger.warning("ensure_dataset(%r) failed: %s", tenant, exc)
                 return None
+
+    def find_dataset(self, tenant: str) -> str | None:
+        """Look up the dataset bound to *tenant* without creating one.
+
+        Workspace-directory reads must not provision an empty dataset as a side
+        effect. Existing cached bindings are safe to return; uncached bindings
+        are resolved by the deterministic dataset name and cached only if found.
+        """
+        if not tenant:
+            return None
+        cached = self._datasets.get(tenant)
+        if cached:
+            return cached
+        name = self._dataset_name(tenant)
+        try:
+            if self._using_sdk():
+                ds = self._client.get_dataset(name=name)  # type: ignore[union-attr]
+                ds_id = getattr(ds, "id", None) if ds is not None else None
+            elif self._using_httpx():
+                ds_id = self._find_dataset_httpx(name)
+            else:
+                return None
+            if ds_id:
+                self._datasets[tenant] = str(ds_id)
+                return str(ds_id)
+        except Exception as exc:
+            logger.warning("find_dataset(%r) failed: %s", tenant, exc)
+        return None
 
     def _ensure_dataset_httpx(self, name: str) -> str:
         """List-or-create via raw REST."""

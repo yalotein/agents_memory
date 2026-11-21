@@ -50,7 +50,11 @@ def source_inventory(root: Path = ROOT) -> list[dict]:
 
     for api in [
         "extensions/custom_services/langchain_agent/app.py",
-        "extensions/custom_services/langchain_agent/web_admin.py",
+        *(
+            f"extensions/custom_services/langchain_agent/app_routes_{name}.py"
+            for name in ("auth", "agent", "keys", "teams", "invites")
+        ),
+        "extensions/custom_services/langchain_agent/a2a_web.py",
         "extensions/memory/web_api.py",
     ]:
         for node in ast.walk(ast.parse((root / api).read_text())):
@@ -205,18 +209,6 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     entries = source_inventory() + cli_inventory() + advertised_web_inventory()
-    # The main app has a legacy duplicate member-list route, but it includes
-    # web_admin's router before registering that route. FastAPI therefore
-    # dispatches this path to web_admin first; report the effective source.
-    entries_by_id = {}
-    for item in entries:
-        if item["id"] == "http:GET /teams/{tenant}/members" and item["source"].endswith(
-            "/web_admin.py"
-        ):
-            entries_by_id[item["id"]] = item
-        else:
-            entries_by_id.setdefault(item["id"], item)
-    entries = list(entries_by_id.values())
     ids = [e["id"] for e in entries]
     if len(ids) != len(set(ids)):
         raise SystemExit("duplicate feature IDs; inventory cannot be accepted")

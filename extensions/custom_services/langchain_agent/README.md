@@ -10,7 +10,6 @@ LangChain agent service and its auth helpers.
 | [app.py](app.py) | Application and authenticated routes |
 | [agent_graph.py](agent_graph.py) | Optional model-backed recall/respond/persist graph; real-provider acceptance pending |
 | [ragflow_mcp.py](ragflow_mcp.py) | Tenant-bound, read-only RAGFlow MCP retrieval adapter |
-| [web_admin.py](web_admin.py) | Membership and retention management routes |
 | [a2a_web.py](a2a_web.py) | Authenticated Workbench gateway for operator-configured A2A peers |
 | [web_gateway.py](web_gateway.py) | Private same-origin RAGFlow UI and platform proxy |
 | [error_handlers.py](error_handlers.py) | File |

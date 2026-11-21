@@ -10,7 +10,7 @@ resolution-markers = [
 
 [[package]]
 name = "agents-memory"
-version = "0.1.0"
+version = "0.1.1"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -29,6 +29,7 @@ agent = [
     { name = "langgraph" },
 ]
 dev = [
+    { name = "langgraph" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
@@ -39,6 +40,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agents-memory", extras = ["agent"], marker = "extra == 'dev'" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "langgraph", marker = "extra == 'agent'", specifier = ">=1.2,<2" },

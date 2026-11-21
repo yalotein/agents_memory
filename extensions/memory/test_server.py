@@ -108,23 +108,11 @@ def test_registered_tool_list_leads_with_memory_verbs():
     # All memory verbs appear, in order, before anything else.
     assert names[: len(memory_verbs)] == memory_verbs
 
-    # search_corpus and search_memory exist and the corpus/retrieval block is
-    # strictly last among the retrieval verbs; team discovery and projection
-    # stats precede the reusable prompt-template management tools.
-    assert names[-5] == "index_projection_stats"
-    assert names[len(memory_verbs) :] == [
-        "search_memory",
-        "corpus_upload",
-        "corpus_parse",
-        "corpus_documents",
-        "search_corpus",
-        "list_my_teams",
-        "index_projection_stats",
-        "list_prompt_templates",
-        "create_prompt_template",
-        "update_prompt_template",
-        "delete_prompt_template",
-    ]
+    # Order invariants; TOOL_ORDER in server.py is the single source of order.
+    assert len(set(names)) == len(names) == 29
+    assert names.index("search_corpus") < names.index("create_annotation")
+    assert names.index("list_my_teams") < names.index("index_projection_stats")
+    assert names[-1] == "delete_prompt_template"
     assert names.count("search_memory") == 1
     assert names.count("search_corpus") == 1
     for verb in ("corpus_upload", "corpus_parse", "corpus_documents"):
@@ -1330,7 +1318,15 @@ def _removed_member_call(tools: dict, name: str, key: str) -> dict:
         "corpus_parse": lambda: tools["corpus_parse"](document_id="d", api_key=key),
         "corpus_documents": lambda: tools["corpus_documents"](api_key=key),
         "search_corpus": lambda: tools["search_corpus"](query="q", api_key=key),
+        "create_annotation": lambda: tools["create_annotation"](
+            document_id="d", body="b", api_key=key
+        ),
+        "list_annotations": lambda: tools["list_annotations"](document_id="d", api_key=key),
+        "delete_annotation": lambda: tools["delete_annotation"](
+            annotation_id=str(uuid.uuid4()), api_key=key
+        ),
         "list_my_teams": lambda: tools["list_my_teams"](api_key=key),
+        "list_accessible_workspaces": lambda: tools["list_accessible_workspaces"](api_key=key),
         "index_projection_stats": lambda: tools["index_projection_stats"](api_key=key),
         "list_prompt_templates": lambda: tools["list_prompt_templates"](api_key=key),
         "create_prompt_template": lambda: tools["create_prompt_template"](
@@ -1344,6 +1340,13 @@ def _removed_member_call(tools: dict, name: str, key: str) -> dict:
         ),
     }
     return calls[name]()
+
+
+def test_removed_member_gate_has_a_call_for_every_tool():
+    """No-DB drift guard: every registered tool has a removed-member call."""
+    stub = {name: (lambda **kw: kw) for name in TOOL_ORDER}
+    for name in TOOL_ORDER:
+        assert _removed_member_call(stub, name, "sk_am_x")["api_key"] == "sk_am_x"
 
 
 @pytest.mark.parametrize("tool_name", list(TOOL_ORDER))

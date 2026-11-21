@@ -5,6 +5,26 @@ Pickup brief for a reader with **no conversation context**. Status history lives
 [`changelogs/`](changelogs/README.md); this file answers: what are we finishing,
 where are we now, what is next, and what does done look like.
 
+## Current state (2026-11-20). Read this first; the sections below are history up to 2026-10-03
+
+- **Rescue in progress** on branch `rescue/2026-11-19` (worktree `../am-rescue`), following the
+  [rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md) (14 phases,
+  0.1.1 to 0.3.0). It fixes the 2026-11-17 release candidate (`0e8de3a`), which the
+  [review](review/2026-11-19-release-candidate-review/README.md) found not pilot-ready.
+- **Phase 0 (0.1.1 security hotfix) is done** and tagged `v0.1.1` locally (not pushed). The
+  gateway now denies every RAGFlow route outside its allowlist, membership is checked live on
+  every gateway and platform HTTP request, and removing a member revokes their team keys
+  (migration 0011). Evidence: [2026-11-20 Rescue Phase 0 closed](changelogs/2026-11-20-rescue-p0.md);
+  operator notes: [hotfix changelog](changelogs/2026-11-19-gateway-deny-by-default.md).
+- **Before deploying 0.1.1** to any host that ran `0e8de3a`, the owner rotates the RAGFlow
+  service API key ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)) and
+  applies migration 0011.
+- **Next:** Phase 1 (0.1.2): `scripts/gate_local.sh` replaces CI, honest gates. Open low issue:
+  [member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md).
+- **Local setup:** `secrets.env` uses the annotated
+  [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
+  OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
+
 ## What the team is trying to finish
 
 **Nothing — every planned arc is COMPLETE, RULED, and pushed to `origin/main` (HEAD

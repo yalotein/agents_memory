@@ -17,17 +17,9 @@ import pytest
 from extensions.memory import migrate
 
 # The real migrations/ chain, in lexicographic apply order.
-EXPECTED_MIGRATIONS = [
-    "0001_initial.sql",
-    "0002_general_memory.sql",
-    "0003_apikey_identity.sql",
-    "0004_sources_ref_version_uidx.sql",
-    "0005_team_shared_memory.sql",
-    "0006_membership_events.sql",
-    "0007_team_invites.sql",
-    "0008_team_policies.sql",
-    "0009_prompt_templates.sql",
-]
+EXPECTED_MIGRATIONS = sorted(
+    p.name for p in (Path(migrate.__file__).parent / "migrations").glob("*.sql")
+)
 
 
 @pytest.fixture
@@ -56,14 +48,14 @@ def _write_migration(pkg: Path, name: str, body: str = "-- test\nSELECT 1;\n") -
 # ---------------------------------------------------------------------------
 
 
-def test_discover_finds_all_nine_migrations_in_order() -> None:
+def test_discover_finds_every_packaged_migration_in_order() -> None:
     found = migrate._discover()
     names = [r.name for r in found]
     assert names == EXPECTED_MIGRATIONS
-    # Ordering is the apply order: lexicographic by filename, 0001 first.
+    # Ordering is the apply order: lexicographic by filename, 0001 first, and
+    # numbering is contiguous (no gaps, no duplicates).
     assert names == sorted(names)
-    assert names[0].startswith("0001_")
-    assert names[-1].startswith("0009_")
+    assert [int(n[:4]) for n in names] == list(range(1, len(names) + 1))
     # Every discovered resource is real, readable SQL.
     for resource in found:
         assert resource.read_text().strip()

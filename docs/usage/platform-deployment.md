@@ -26,8 +26,19 @@ The build places the production UI at `ragflow/web/dist`; the platform image
 packages that artifact for the gateway. The Compose project starts the API,
 private Postgres, and same-origin Web gateway. The UI defaults to
 `http://127.0.0.1:18081`; the API remains on loopback port 18080. The gateway
-proxies platform and RAGFlow requests while forwarding only the caller's
-credentials. It does not inject operator keys. These defaults are for local
+proxies platform requests with the caller's own credentials. For RAGFlow
+requests it keeps the caller's agents-memory key on the server, checks live
+workspace membership, and calls RAGFlow with the configured service key
+(`RAGFLOW_API_KEY`); the browser never receives that key. Only the routes the
+dataset, chat and search pages need are forwarded, each scoped to the selected
+workspace; every other RAGFlow route returns 403. The route table is
+`extensions/custom_services/langchain_agent/gateway/policy.py`; the
+page-by-page audit is
+[ragflow-workspace-route-audit.md](../architecture/ragflow-workspace-route-audit.md).
+Deployments that ran the 2026-11-17 pass-through gateway (`0e8de3a`) must rotate
+the RAGFlow service key; see
+[Rotate the RAGFlow service key](#rotate-the-ragflow-service-key).
+These defaults are for local
 acceptance; remote access requires an explicitly configured private ingress
 (for example, a Tailscale Serve endpoint) and separate remote-client checks.
 
@@ -160,8 +171,10 @@ complete account UX, cross-plane identity/ACL integration and release tests rema
 pending. Do not present it as complete owner acceptance yet.
 
 Corpus operations require a configured external RAGFlow and actual provider
-access. `AM_PLATFORM_RAGFLOW_URL` selects its URL; `RAGFLOW_API_KEY` is optional
-only for memory-only operation. Unconfigured corpus operations report degradation
+access. `AM_PLATFORM_RAGFLOW_URL` selects its URL. `RAGFLOW_API_KEY` is
+required for document operations and for workspace entry; without it,
+`POST /workbench/session` returns 503 and memory-only operation keeps working.
+Unconfigured corpus operations report degradation
 rather than fabricated retrieval. The private foundation database is distinct
 from pre-existing operator databases.
 
@@ -173,6 +186,27 @@ dataset and fixes page/result limits, so the model cannot choose dataset IDs or
 invoke dataset/chat mutations. The platform uses the existing server-side
 `RAGFLOW_API_KEY`. Keep the MCP endpoint private and reachable only from the
 platform service. Live MCP/model acceptance remains pending.
+
+## Rotate the RAGFlow service key
+
+The gateway calls RAGFlow with one service key, `RAGFLOW_API_KEY`. The
+2026-11-17 pass-through gateway (`0e8de3a`) let any signed-in member read and
+mint tokens on the service tenant, so every host that ran it must rotate the
+key. Rotate it again whenever the key may have been exposed.
+
+1. Sign in to RAGFlow at `:9380` as the service user and create a new API
+   token.
+2. Set `RAGFLOW_API_KEY` in `secrets.env` to the new value. Edit the file
+   directly; do not paste the value into a shell history, a ticket or a log.
+3. Restart the gateway and the platform:
+   `docker compose -f docker-compose.platform.yml up -d gateway platform`, or
+   restart the native processes.
+4. Delete every other token on the service tenant, including the old one.
+
+Check the result without printing either key: a request to
+`http://127.0.0.1:9380/api/v1/datasets` with the old key returns a RAGFlow
+authentication error, and the same request with the new key returns
+`"code":0`.
 
 ## Database backup and clean-target restore (partial coverage)
 
@@ -300,9 +334,7 @@ docker compose --project-name "$project" --env-file secrets.env \
 
 Before switching users to the target, check `/ready`, authenticate with a key
 that was valid in the source, and verify a known investigation and finding.
-Keep the source untouched until the target is validated. The tested flow in the
-[database restore report](../../in-depth%20test/results/2026-10-14-platform-db-restore.md)
-used two independent projects/volumes and different random database passwords.
+Keep the source untouched until the target is validated. A dated database-restore exercise used two independent projects/volumes and different random database passwords; its local QA report is not distributed with this repository. Restoring files/indexes and testing an operator-managed encrypted off-host backup remain outstanding.
 Restoring files/indexes and testing an operator-managed encrypted off-host
 backup remain outstanding.
 

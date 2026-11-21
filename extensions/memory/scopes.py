@@ -7,8 +7,9 @@
 never drift between call sites.
 
 The builder is deliberately **pure** — it performs no database check.
-Authorization already happened at ``KeyResolver.resolve`` (the membership
-exchange, design §4.3), and ``shared`` is derived from the identity shape
+Authorization already happened at ``KeyResolver.resolve`` on every surface:
+the MCP ``_guard`` and the platform's ``require_live_principal`` (the
+membership exchange, design §4.3), and ``shared`` is derived from the identity shape
 alone: a shared-scope (team) identity has ``tenant != user``.
 """
 
