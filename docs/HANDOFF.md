@@ -18,6 +18,8 @@ keys in git history were checked and waived: none of them works any more
 (`0e8de3a`) that the [2026-11-19 review](review/2026-11-19-release-candidate-review/README.md)
 found not pilot-ready: 204 of 204 findings mapped, 0 deferred.
 
+The repo root tidy-up is on branch `chore/root-layout` (not pushed yet): [record](changelogs/2026-11-21-root-layout.md).
+
 ## Where things stand
 
 **0.3.1** (`pyproject.toml` 0.3.1): the post-release closure of 0.3.0 (R1-R8 and one review fix;

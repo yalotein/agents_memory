@@ -37,3 +37,28 @@ checkout (or `docker rm -f` the `test_*` containers) before starting it again.
 test fleet, and with `--project-name`/`--env-file`/`--profile ops`; default `pytest` with
 the QA database and `AGENTS_MEMORY_REQUIRE_DB=1`: 2200 passed, 46 skipped, no DB skips;
 full `scripts/gate_local.sh` PASS on `2ce25fd` (dirty=no; unit 1028, memory gates 12, platform-db 1060, e2e 14, coverage 90%, image built from `deploy/Dockerfile.platform`).
+
+## Independent check (2026-11-21)
+
+A second pass checked the branch from the outside, as a new user would.
+
+- **Root.** Only the allowed files and folders are tracked at the root, and there is no
+  `.github/README.md`, so GitHub shows `README.md`.
+- **Old paths.** No current doc, script or test points at an old root path. The upgrade
+  guides for 0.2 and 0.3 still name the old files, because they describe those releases.
+- **Links.** Every relative link and `#anchor` in the tracked Markdown files (outside
+  `ragflow/`) resolves, and so does every link in a dated record that points at a moved file.
+- **Fresh clone.** `./scripts/gen_secrets.sh` and `platform_deploy.py init` work.
+  `platform_deploy.py check` reports only the RAGFlow settings that step 2 of the README
+  fills in, plus `MAIL_BACKEND=none`, all as documented. `docker compose config` passes
+  for the platform stack, the platform with the RAGFlow add-on, and the test fleet.
+- **A2A demo.** The fleet starts from `deploy/docker-compose.test.yml`, and
+  `tests/test_real_a2a.py` passes 14 of 14 checks. `down -v` leaves no `test_*` container.
+- **Fix.** `tests/test_real_a2a.py` wrote `test_report.json` and `test_report.md` to the
+  repo root, where git did not ignore them. It now writes them to the system temp folder
+  and prints the paths; `REPORT_DIR` still overrides the folder (`38ff0f8`).
+- **Acceptance.** `run.sh --fleet up --require all`: run `20261121T065514Z-a1bc5a3f0b88`
+  failed only `assistant.llm.ragflow_down`, a chat-model call that timed out
+  (`MODEL_UNAVAILABLE`, see the
+  [provider latency issue](../issues/2026-11-21-acceptance-provider-latency.md)). The retry,
+  run `20261121T070221Z-cacd72f0018c`, passed 10 of 10 scenarios with residue 0.
