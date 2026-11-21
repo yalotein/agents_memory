@@ -1,3 +1,4 @@
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 import { DataFlowSelect } from '@/components/data-pipeline-select';
 import { Button } from '@/components/ui/button';
 import sonnerMessage from '@/components/ui/message';
@@ -17,6 +18,7 @@ import {
   RunningStatus,
 } from '@/constants/knowledge';
 import { PermissionRole } from '@/constants/permission';
+import { useFetchAppConf } from '@/hooks/logic-hooks';
 import { useUpdateKnowledge } from '@/hooks/use-knowledge-request';
 import { IConnector, IDataset } from '@/interfaces/database/dataset';
 import { useDataSourceInfo } from '@/pages/user-setting/data-source/constant';
@@ -94,6 +96,7 @@ export default function DatasetSettings() {
     },
   });
   const { dataSourceInfo } = useDataSourceInfo();
+  const appConf = useFetchAppConf();
   const { knowledgeDetails, loading: datasetSettingLoading } =
     useFetchKnowledgeConfigurationOnMount(form);
   // const [pipelineData, setPipelineData] = useState<IDataPipelineNodeProps>();
@@ -307,13 +310,18 @@ export default function DatasetSettings() {
                     data={pipelineData}
                     handleLinkOrEditSubmit={handleLinkOrEditSubmit}
                   /> */}
-                    <Divider />
-                    <LinkDataSource
-                      data={sourceData}
-                      handleLinkOrEditSubmit={handleLinkOrEditSubmit}
-                      unbindFunc={unbindFunc}
-                      handleAutoParse={handleAutoParse}
-                    />
+                    {/* Member mode: /connectors is gateway-denied; wait for conf.json. */}
+                    {appConf.appName && !appConf.workbenchUrl && (
+                      <>
+                        <Divider />
+                        <LinkDataSource
+                          data={sourceData}
+                          handleLinkOrEditSubmit={handleLinkOrEditSubmit}
+                          unbindFunc={unbindFunc}
+                          handleAutoParse={handleAutoParse}
+                        />
+                      </>
+                    )}
                   </MainContainer>
                 </div>
 

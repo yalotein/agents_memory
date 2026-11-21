@@ -1,3 +1,4 @@
+// Modified by agents-memory; see ragflow/UPSTREAM.md
 /*
  *  Copyright 2026 The InfiniFlow Authors. All Rights Reserved.
  *
@@ -19,6 +20,7 @@ import DOMPurify from 'dompurify';
 import { isEmpty } from 'lodash';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useFetchAppConf } from '@/hooks/logic-hooks';
 import { useNavigatePage } from './logic-hooks/navigate-hooks';
 
 let isWarningVisible = false;
@@ -32,6 +34,9 @@ export const useWarnEmptyModel = (
   const { t } = useTranslation();
   const warnedRef = useRef(false);
   const { navigateToModelSetting } = useNavigatePage();
+  // Member mode: the gateway denies the model settings, so the reminder does not redirect.
+  const memberRef = useRef(false);
+  memberRef.current = !!useFetchAppConf().workbenchUrl;
 
   useEffect(() => {
     if (
@@ -58,7 +63,7 @@ export const useWarnEmptyModel = (
         showCancel: false,
         onOk() {
           isWarningVisible = false;
-          navigateToModelSetting();
+          if (!memberRef.current) navigateToModelSetting();
         },
       });
     }

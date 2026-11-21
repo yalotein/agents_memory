@@ -117,6 +117,13 @@ Rescue tasks (2026-11-20):
   member mode reopens Agents, Memories and Files (P10-13)" below.
 - `ragflow/how_to_start.md` — platform links point at `extensions/platform/`; why: the platform
   package moved there (P13-3, CODE-10).
+- `ragflow/web/src/pages/dataset/setting/python/index.tsx`,
+  `ragflow/web/src/hooks/use-warn-empty-model.tsx`,
+  `ragflow/web/src/pages/dataset/setting/python/member-mode.test.tsx` (added),
+  `ragflow/web/src/hooks/__tests__/use-warn-empty-model.test.tsx` (added) — member mode hides the
+  dataset settings data-source control and the no-model reminder no longer redirects to the model
+  settings; why: the gateway denies `/connectors` and `/providers`, so both were dead ends (R4).
+  Detail: "2026-11-21 member mode dataset settings (R4)" below.
 
 ### 2026-10-13 deployment verification corrections
 
@@ -192,6 +199,20 @@ returns.
   environment, because a loopback bind inside the container is unreachable through the published
   port; that port is bound to `${RAGFLOW_BIND_HOST:-127.0.0.1}` (P6-3).
 - Tests: `tests/test_vendored_ragflow.py`, `tests/extensions/test_ragflow_cross_tenant_live.py`.
+
+### 2026-11-21 member mode dataset settings (R4)
+
+Both edits are gated by `appConf.workbenchUrl`; upstream behavior is unchanged without it.
+
+- `web/src/pages/dataset/setting/python/index.tsx` — the data-source section (`Divider` and
+  `LinkDataSource`, whose modal lists `GET /connectors` on mount) renders only once `conf.json`
+  has loaded and member mode is off; gating on `workbenchUrl` alone still sent one
+  `GET /connectors` before `conf.json` arrived.
+  The Go-backend variant (`setting/go/`) is not served by agents-memory and is unchanged.
+  Test: `web/src/pages/dataset/setting/python/member-mode.test.tsx`.
+- `web/src/hooks/use-warn-empty-model.tsx` — in member mode the "add an embedding model and
+  LLM" reminder's OK only closes it; it no longer opens `/user-setting/model`, whose
+  `/providers` calls the gateway denies. Test: `web/src/hooks/__tests__/use-warn-empty-model.test.tsx`.
 
 ### 2026-11-20 member mode reopens Agents, Memories and Files (P10-13)
 
