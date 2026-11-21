@@ -1,4 +1,7 @@
-# 2026-09-04 — Git history contains reachable secrets (M5, owner-gated)
+# 2026-09-04 — Git history contains reachable secrets (M5)
+
+**Status:** resolved 2026-11-21 by checking every live-shaped value and recording an owner
+waiver for the rest. See [Resolution (2026-11-21)](#resolution-2026-11-21).
 
 ## What is wrong
 
@@ -115,3 +118,36 @@ Issue stays **OPEN** — owner action (rotation) remains outstanding.
 Rotation needs the owner's provider account; history rewrite is destructive and
 coordinated. Tracked as M5 in
 [`../plans/2026-09-04-review-and-fix/`](../plans/2026-09-04-review-and-fix/2026-09-04-review-and-fix.md).
+
+## Resolution (2026-11-21)
+
+The owner asked to fix this ("fix them too"). Every value in history that could still grant
+access was tested against its service. No value was printed; only HTTP codes and DNS results
+were recorded.
+
+**Scan.** `python scripts/security/scan_secrets.py --refs HEAD --fail-on-defaults` on `main`
+(`2fd6cb6`) reports 74 findings. The values that could be live are the same as on
+2026-09-29: one OpenRouter key (in three old blobs), seven JWTs, and two Supabase
+publishable keys. The other findings are published defaults from upstream RAGFlow and
+Supabase, or test-only A2A keys (`sk_a2a_..._test`). The extra A2A findings since 2026-09-29
+are test fixtures added by the 0.2.x work.
+
+| Value | Check | Result |
+|---|---|---|
+| OpenRouter key (3 blobs, 1 distinct key) | `GET https://openrouter.ai/api/v1/key` with the key | **401**: revoked |
+| Hosted Supabase project (publishable keys, project URL, test JWT) | DNS lookup and `GET /rest/v1/` | **no DNS record**: the project no longer exists |
+| Self-hosted Supabase JWTs (`anon`, `service_role`, `authenticated`; 6 tokens in `supabase-project/.env*` and `REAL_TESTING_SUMMARY.md`) | `GET /rest/v1/` on every host and port named in those files | no Supabase gateway answers. The one `authenticated` token expired on 2026-07-05. The others expire in 2027 and 2032 |
+| Upstream defaults (RAGFlow, Supabase) and test A2A keys | not secrets | published sample values, not used by any deployment |
+
+**Decision: waiver, no history rewrite.** No live credential remains in history.
+agents-memory has not used Supabase since 0.1.3. Rewriting history would change every
+commit id, break every clone and the release tags merged on 2026-11-21, and would not remove
+the copies GitHub keeps for pull requests. The repository stays private.
+
+**One condition.** The self-hosted Supabase tokens are signed with the JWT secret of the
+Supabase instance they came from. If any Supabase instance still runs with that JWT secret,
+for example a Pigsty Supabase set up from the 2026-06 `supabase-project` configuration,
+rotate its JWT secret there. That instance is outside this repository.
+
+**Reopen this issue if** the repository goes public or gains maintainers outside the
+trusted circle. Then decide again whether to scrub history with `git filter-repo`.
