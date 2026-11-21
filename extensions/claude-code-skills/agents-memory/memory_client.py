@@ -77,11 +77,14 @@ def _content_to_obj(result: Any) -> dict[str, Any] | None:
     return None
 
 
-def _check_result(tool: str, obj: dict[str, Any] | None) -> dict[str, Any]:
-    """Raise :class:`ToolError` on the closed error envelope; pass success through."""
+def _check_result(tool: str, obj: dict[str, Any] | None, is_error: bool = False) -> dict[str, Any]:
+    """Raise :class:`ToolError` on the closed error envelope or an MCP ``isError`` result; pass success through."""
     if isinstance(obj, dict) and "error" in obj:
         payload = obj["error"] if isinstance(obj["error"], dict) else {"message": obj["error"]}
         raise ToolError(tool, payload)
+    if is_error:  # an error outside the envelope (e.g. the MCP framework's own text) is still an error
+        message = obj.get("_raw_text", json.dumps(obj)) if isinstance(obj, dict) else "tool error"
+        raise ToolError(tool, {"code": "INTERNAL_ERROR", "message": message})
     if obj is None:
         raise ToolError(tool, {"code": "INTERNAL_ERROR", "message": "empty tool result"})
     return obj
@@ -150,7 +153,7 @@ class MemorySession:
 
     async def call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         result = await asyncio.wait_for(self._session.call_tool(tool, args), timeout=self._timeout)
-        return _check_result(tool, _content_to_obj(result))
+        return _check_result(tool, _content_to_obj(result), bool(getattr(result, "isError", False)))
 
 
 def call_tool(

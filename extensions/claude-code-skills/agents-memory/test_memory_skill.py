@@ -10,6 +10,7 @@ tests live in ``scripts/ci/memory_skill_selftest.py`` and
 from __future__ import annotations
 
 import argparse
+import asyncio
 import importlib.util
 import json
 import os
@@ -218,6 +219,21 @@ def test_check_result_raises_tool_error_on_error_envelope():
         memory_client._check_result("recall_investigation", {"error": {"code": "NOT_FOUND", "message": "x"}})
     assert excinfo.value.code == "NOT_FOUND"
     assert "recall_investigation" in str(excinfo.value)
+
+
+def test_is_error_text_result_is_a_tool_error_with_its_message():  # NEW-014
+    block = type("B", (), {"text": "Error executing tool recall_investigation: boom"})()
+    result = type("R", (), {"structuredContent": None, "content": [block], "isError": True})()
+
+    class _Session:
+        async def call_tool(self, tool, args):
+            return result
+
+    session = memory_client.MemorySession()
+    session._session = _Session()
+    with pytest.raises(memory_client.ToolError) as excinfo:
+        asyncio.run(session.call("recall_investigation", {}))
+    assert excinfo.value.code == "INTERNAL_ERROR" and excinfo.value.payload["message"].endswith("boom")
 
 
 def test_session_env_pins_pythonpath():
