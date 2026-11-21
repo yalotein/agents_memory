@@ -128,6 +128,8 @@ setup_db() {
     # Provision + migrate up front so --only platform-db / e2e work on a fresh DB.
     if ! { AM_PG_OWNER_DSN="$SUPERUSER_DSN" AM_APP_PASSWORD="$AM_APP_PW" AM_MIGRATE_PASSWORD="$AM_MIGRATE_PW" \
             AM_MAINT_PASSWORD="$AM_MAINT_PW" "$PY" -m extensions.memory.provision --database agents_memory_qa &&
+           # Test-only, as run_memory_gates.sh: owner fixtures SET LOCAL ROLE am_app.
+           psql "$SUPERUSER_DSN" -qc 'GRANT am_app TO am_migrate' &&
            "$PY" -m extensions.memory.migrate; } >"$logdir/db-setup.log" 2>&1; then
         db_state="provisioning failed (see $logdir/db-setup.log)"; return
     fi
