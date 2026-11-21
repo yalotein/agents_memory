@@ -263,6 +263,13 @@ dataset, and **Chats** to ask questions with a personal chat history. Team membe
 dataset files; Search apps and chats are private to the agents-memory account. A short task guide is
 linked from the RAGFlow navigation and the Workbench.
 
+**A teammate's Search link answers 403.** In a team workspace the gateway lists only your own
+Search apps and owner-checks every Search id (`/searches/<id>`, its completions, and the
+Search id in mindmap, recommendation and retrieval requests). Opening a link to a Search
+another member created returns 403 `OUTSIDE_WORKSPACE` from the gateway, not from RAGFlow, and
+the page shows no results. This is intended: the dataset files are shared, so create your own
+Search over the same dataset to get the same answers.
+
 The workspace gateway restores the verified agents-memory session for native RAGFlow operations.
 Dataset operations use the selected Workspace; team dataset files are shared, while chats and saved
 Searches are private to the signed-in agents-memory account. The gateway uses the configured
