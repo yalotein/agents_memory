@@ -185,7 +185,7 @@ class RagflowTenants:
                 if sealed is None:
                     sealed = self.vault.seal(scope_id, self.admin.mint_key(row.ragflow_email))
                 token = self.vault.open(scope_id, sealed)
-                sha = self._with_client(token, lambda c: apply_model_profile(c, self.profile))
+                sha = self._with_client(token, lambda c: apply_model_profile(c, self.profile, scope_id))
             except Exception as exc:  # every provisioning error parks the row in failed
                 self._exec(f"UPDATE {_T} SET status = 'failed', attempts = attempts + 1, last_error = :err,"
                            " token_sealed = :t, ragflow_user_id = :u,"
@@ -334,7 +334,7 @@ class RagflowTenants:
         else:
             outcome = "ok"
         if self.profile is not None and row.model_profile_sha != profile_sha(self.profile):
-            sha = self._with_client(token, lambda c: apply_model_profile(c, self.profile))
+            sha = self._with_client(token, lambda c: apply_model_profile(c, self.profile, row.scope_id))
             self._exec(f"UPDATE {_T} SET model_profile_sha = :sha WHERE scope_id = :s", s=row.scope_id, sha=sha)
             outcome = "reprofiled"
         return outcome

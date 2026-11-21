@@ -181,6 +181,7 @@ class Ctx:
     registry: Registry
     secrets: set[str] = field(default_factory=set)
     checks: list[dict] = field(default_factory=list)
+    request_ids: list[str] = field(default_factory=list)  # every platform answer's id, in order (release.faults)
 
     @classmethod
     def new(cls, *, evidence_dir: Path, budget: Budget) -> Ctx:
@@ -234,12 +235,19 @@ def http(ctx: Ctx, method: str, url: str, *, bearer: str | None = None, cookies:
         hdrs["Authorization"] = f"Bearer {bearer}"
     for attempt in (0, 1):
         resp = httpx.request(method, url, headers=hdrs, cookies=dict(cookies or {}), json=json, timeout=60)
+        saw(ctx, resp.headers.get("X-Request-ID"))
         retry_after = resp.headers.get("Retry-After", "")
         if (attempt or resp.status_code != 429 or "/am/v1/auth/" in url
                 or not retry_after.isdigit() or int(retry_after) > 5):
             return resp
         time.sleep(int(retry_after))
     return resp
+
+
+def saw(ctx: Ctx, request_id: Any) -> None:
+    """Note a request id the platform answered with, so a provider fault it logged counts for the scenario."""
+    if isinstance(request_id, str) and request_id:
+        ctx.request_ids.append(request_id)
 
 
 def secret_values_from(env: Mapping[str, str]) -> set[str]:

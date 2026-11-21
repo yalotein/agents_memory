@@ -12,6 +12,7 @@ import argparse
 import importlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
@@ -156,20 +157,21 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
             print(f"ACCEPTANCE FAIL not_configured={len(missing)} selected={selected}")
             return 2
     sha = release.commit() if selected == "all" and args.require == "all" else None
-    if sha:
-        past = release.history(args.evidence_dir, sha)
-        if release.verdict(past) != "retry":
-            print(f"ACCEPTANCE REFUSED commit={sha[:12]} release={release.verdict(past)}"
-                  f" attempt={len(past)}/{release.MAX_RUNS}")
-            return 1
     pre = stack.preflight(env)
     if not pre["ok"]:
         print(json.dumps(pre))
         print(f"ACCEPTANCE FAIL preflight problems={len(pre['problems'])}")
         return 1
     ctx = kit.Ctx.new(evidence_dir=args.evidence_dir, budget=kit.Budget(args.max_model_calls, args.max_tokens))
-    if sha:
-        release.record(ctx.run_dir, sha, "incomplete")  # a killed run still counts against the commit
+    if sha:  # counted in the QA database before the first scenario, so a killed run still counts
+        ledger = release.ledger_engine(env)
+        row, past = release.claim(ledger, sha, ctx.run_id)
+        if row is None:
+            ledger.dispose()
+            shutil.rmtree(ctx.run_dir)  # nothing ran; leave no run directory behind
+            print(f"ACCEPTANCE REFUSED commit={sha[:12]} release={release.verdict(past)}"
+                  f" attempt={len(past)}/{release.MAX_RUNS}")
+            return 1
     ctx.secrets |= kit.secret_values_from(env)
     procs: list[subprocess.Popen] = []
     booted: dict[str, str] = {}
@@ -200,10 +202,11 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
             elif name in FLEET_SCENARIOS and args.fleet == "up" and not fleet_started:
                 results[name] = {"status": "fail", "error": "fleet_not_started"}
             else:
-                sizes = release.log_sizes(ctx.run_dir)
+                seen = len(ctx.request_ids)
                 results[name] = _run_scenario(ctx, name, env, urls)
-                if results[name]["status"] != "pass":
-                    results[name]["faults"] = release.faults_since(ctx.run_dir, sizes)
+                if results[name]["status"] != "pass":  # only faults on this scenario's own requests
+                    results[name]["faults"] = release.faults(
+                        ctx.run_dir, set(ctx.request_ids[seen:]), {*ctx.registry.tenants(), *ctx.registry.teams()})
     finally:
         for proc in procs:
             stack.stop(proc)
@@ -224,9 +227,12 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
               f" --resume {ctx.run_id}{where}", file=sys.stderr)
     rule = "release=none"
     if sha:
-        release.record(ctx.run_dir, sha, release.outcome(
-            results, other_failure=bool(any(residue.values()) or hits or ctx.budget.exhausted)))
-        past = release.history(args.evidence_dir, sha)
+        try:
+            release.record(ledger, row, release.outcome(
+                results, other_failure=bool(any(residue.values()) or hits or ctx.budget.exhausted)))
+            past = release.history(ledger, sha)
+        finally:
+            ledger.dispose()
         rule = f"release={release.verdict(past)} attempt={len(past)}/{release.MAX_RUNS}"
     used = ctx.budget.used
     shown = os.path.relpath(path.parent, kit.ROOT) if path.is_relative_to(kit.ROOT) else str(path.parent)

@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass
 
 import httpx
 
-from .errors import MemoryError, MemoryErrorCode
+from .errors import REQUEST_ID, MemoryError, MemoryErrorCode
 
 log = logging.getLogger(__name__)
 
@@ -106,7 +106,7 @@ def _apply(client: httpx.Client, entry: dict[str, str], model_type: str) -> None
         "model_type": model_type})
 
 
-def _apply_once_more(client: httpx.Client, entry: dict[str, str], model_type: str) -> None:
+def _apply_once_more(client: httpx.Client, entry: dict[str, str], model_type: str, scope: str) -> None:
     """``_apply``, repeated once on a transient failure; never on a key rejection."""
     try:
         _apply(client, entry, model_type)
@@ -116,16 +116,18 @@ def _apply_once_more(client: httpx.Client, entry: dict[str, str], model_type: st
         try:
             _apply(client, entry, model_type)  # safe to repeat: an existing instance is updated in place
         except MemoryError as again:
-            # The acceptance release rule (scripts/acceptance/release.py) reads only this line.
-            log.warning("model profile failed after retry: %s", again.detail.details.get("reason"))
+            # The acceptance release rule (scripts/acceptance/release.py) reads only this line and
+            # attributes it by scope and request id (REQUEST_ID is "-" outside a platform request).
+            log.warning("model profile failed after retry: %s scope=%s request_id=%s",
+                        again.detail.details.get("reason"), scope, REQUEST_ID.get())
             raise
 
 
-def apply_model_profile(client: httpx.Client, profile: ModelProfile | None) -> str:
-    """Apply the embedding (and chat) default with the tenant's own token client; returns the sha."""
+def apply_model_profile(client: httpx.Client, profile: ModelProfile | None, scope: str = "-") -> str:
+    """Apply the embedding (and chat) default with ``scope``'s own token client; returns the sha."""
     if profile is None:
         raise _fail("not_configured")
-    _apply_once_more(client, profile.embedding, "embedding")
+    _apply_once_more(client, profile.embedding, "embedding", scope)
     if profile.chat:
-        _apply_once_more(client, profile.chat, "chat")
+        _apply_once_more(client, profile.chat, "chat", scope)
     return profile_sha(profile)

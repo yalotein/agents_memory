@@ -89,6 +89,7 @@ persona setup with `model profile not applied: provider_unavailable`: the R5 ret
 second attempt also timed out (`Timeout accessing embedding model`). Run 3 also failed
 `assistant.llm.retrieval` with 0 citations although the note parsed `DONE`, the index was
 refreshed 25 s earlier and the query embedding succeeded; both Elasticsearch searches returned 0
-chunks. That check failed in 5 of 32 recorded runs since 2026-11-20. Next time it fails, keep the
-tenant index (skip cleanup) and inspect the chunk's vector and `available_int` before deciding
-whether it is a provider fault.
+chunks. That check failed in 5 of 32 recorded runs since 2026-11-20. Next time it fails in a
+release run, the run keeps the tenant index by itself
+([Resuming a killed run](../usage/acceptance.md#resuming-a-killed-run)); inspect the chunk's
+vector and `available_int` before deciding whether it is a provider fault.

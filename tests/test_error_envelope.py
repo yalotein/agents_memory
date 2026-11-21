@@ -59,6 +59,21 @@ def test_unexpected_error_returns_closed_envelope() -> None:
     assert error["request_id"] == response.headers["x-request-id"]
 
 
+def test_route_code_sees_the_request_id_it_answers_with() -> None:
+    """A sync route (threadpool) reads the id the response carries, so its log lines can name it."""
+    from extensions.memory.errors import REQUEST_ID
+
+    app = create_app()
+
+    @app.get("/_test_rid")
+    def _rid():
+        return {"rid": REQUEST_ID.get()}
+
+    response = TestClient(app).get("/_test_rid")
+    assert response.json()["rid"] == response.headers["x-request-id"] != "-"
+    assert REQUEST_ID.get() == "-"  # reset once the request is done
+
+
 def test_unexpected_error_is_english_and_logs_no_import_warning(caplog) -> None:
     client = TestClient(_build_app(), raise_server_exceptions=False)
     with caplog.at_level(logging.WARNING):

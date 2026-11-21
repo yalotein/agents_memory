@@ -3,27 +3,39 @@
 A release run selects every scenario, uses ``--require all`` and runs on a clean tree. Each
 commit gets at most :data:`MAX_RUNS` of them, and the tag needs two passes in a row. A failed
 run may be followed by another only when every failed scenario names a provider fault that
-the product logged while that scenario ran (:data:`PROVIDER_FAULTS`); any other failure, or
-a run that never finished, blocks the tag for that commit. Each release run writes
-``<run_dir>/release.json`` before its first scenario, so a killed run still counts.
+the product logged for one of the run's workspaces while serving one of that scenario's
+requests (:func:`faults`); any other failure, or a run that never finished, blocks the tag
+for that commit.
+
+The runs are counted in :data:`LEDGER`, a table in the QA database the runner already uses
+(``AGENTS_MEMORY_MIGRATE_DSN``), keyed by commit: a fresh ``--evidence-dir`` or a deleted
+``.acceptance/`` does not reset the count. :func:`claim` checks the count and records the new
+run under one advisory lock, so two runs started together cannot both pass the check; the
+row is written before the first scenario, so a killed run still counts.
 """
 
 from __future__ import annotations
 
-import json
+import re
 import subprocess
-import time
+from collections.abc import Mapping
 from pathlib import Path
+
+import sqlalchemy as sa
 
 from scripts.acceptance import kit
 
 MAX_RUNS = 3
-# The lines extensions/memory/ragflow_models.py::_apply_once_more logs when a transient provider
+# The line extensions/memory/ragflow_models.py::_apply_once_more logs when a transient provider
 # fault outlasts its retry; a fault the retry absorbed logs only "not applied" and does not count.
-PROVIDER_FAULTS = {
-    "provider_unavailable": "model profile failed after retry: provider_unavailable",
-    "ragflow_unavailable": "model profile failed after retry: ragflow_unavailable",
-}
+# Background provisioning logs request_id=-, which no scenario request carries.
+FAULT_LINE = re.compile(r"model profile failed after retry: (provider_unavailable|ragflow_unavailable)"
+                        r" scope=(\S+) request_id=(\S+)")
+LEDGER = "am_acceptance.release_runs"
+_DDL = ("CREATE SCHEMA IF NOT EXISTS am_acceptance",
+        (f"CREATE TABLE IF NOT EXISTS {LEDGER} (id bigserial PRIMARY KEY, sha text NOT NULL, run_id text NOT NULL,"
+         " outcome text NOT NULL DEFAULT 'incomplete', started timestamptz NOT NULL DEFAULT now())"))
+_LOCK = 7_261_696_301  # one advisory lock for every claim (it also covers the first CREATE)
 
 
 def commit(root: Path = kit.ROOT) -> str | None:
@@ -38,19 +50,14 @@ def commit(root: Path = kit.ROOT) -> str | None:
     return None if dirty else sha
 
 
-def log_sizes(run_dir: Path) -> dict[str, int]:
-    """Bytes in each of the run's ``*.log`` files now; :func:`faults_since` reads what follows."""
-    return {p.name: p.stat().st_size for p in Path(run_dir).glob("*.log")}
-
-
-def faults_since(run_dir: Path, sizes: dict[str, int]) -> list[str]:
-    """Provider-fault codes logged after ``sizes`` was taken, by any process of the run."""
+def faults(run_dir: Path, request_ids: set[str], scopes: set[str]) -> list[str]:
+    """Provider-fault codes any process of the run logged for a workspace in ``scopes``
+    while serving a request in ``request_ids``; another tenant's or a background fault is not one."""
     found: set[str] = set()
     for path in Path(run_dir).glob("*.log"):
-        with path.open("rb") as log:
-            log.seek(sizes.get(path.name, 0))
-            text = log.read().decode(errors="replace")
-        found |= {code for code, line in PROVIDER_FAULTS.items() if line in text}
+        for m in FAULT_LINE.finditer(path.read_text(errors="replace")):
+            if m[2] in scopes and m[3] in request_ids:
+                found.add(m[1])
     return sorted(found)
 
 
@@ -75,16 +82,43 @@ def verdict(history: list[str]) -> str:
     return "retry" if len(history) + need <= MAX_RUNS else "blocked"
 
 
-def history(evidence_dir: Path, sha: str) -> list[str]:
+def ledger_engine(env: Mapping[str, str]) -> sa.Engine:
+    """Engine over ``AGENTS_MEMORY_MIGRATE_DSN`` (it may create the ledger schema); loopback QA only."""
+    from extensions.memory import db
+    from extensions.memory._dsn import to_sqlalchemy_url
+
+    dsn = env.get("AGENTS_MEMORY_MIGRATE_DSN", "")
+    kit.assert_loopback_qa(dsn, "AGENTS_MEMORY_MIGRATE_DSN")
+    return db.create_engine(to_sqlalchemy_url(dsn))
+
+
+def _history(conn: sa.Connection, sha: str) -> list[str]:
+    return list(conn.execute(sa.text(f"SELECT outcome FROM {LEDGER} WHERE sha = :c ORDER BY id"),
+                             {"c": sha}).scalars())
+
+
+def claim(engine: sa.Engine, sha: str, run_id: str) -> tuple[int | None, list[str]]:
+    """``(ledger row, history)`` with the new run counted as ``incomplete``, or ``(None, history)``
+    when the verdict refuses another run; check and insert happen under one lock."""
+    with engine.begin() as conn:
+        conn.execute(sa.text("SELECT pg_advisory_xact_lock(:k)"), {"k": _LOCK})
+        for ddl in _DDL:
+            conn.execute(sa.text(ddl))
+        past = _history(conn, sha)
+        if verdict(past) != "retry":
+            return None, past
+        row = conn.execute(sa.text(f"INSERT INTO {LEDGER} (sha, run_id) VALUES (:c, :r) RETURNING id"),
+                           {"c": sha, "r": run_id}).scalar_one()
+    return row, [*past, "incomplete"]
+
+
+def record(engine: sa.Engine, row: int, result: str) -> None:
+    """Set the claimed run's outcome."""
+    with engine.begin() as conn:
+        conn.execute(sa.text(f"UPDATE {LEDGER} SET outcome = :o WHERE id = :i"), {"o": result, "i": row})
+
+
+def history(engine: sa.Engine, sha: str) -> list[str]:
     """Outcomes of the release runs recorded for ``sha``, oldest first (``incomplete`` if killed)."""
-    records = [json.loads(p.read_text()) for p in Path(evidence_dir).glob("*/release.json")
-               if not p.parent.is_symlink()]  # ``latest`` points at a run already counted
-    mine = sorted((r for r in records if r.get("commit") == sha), key=lambda r: r.get("started", 0))
-    return [r.get("outcome", "incomplete") for r in mine]
-
-
-def record(run_dir: Path, sha: str, result: str) -> None:
-    """Write the run's outcome for ``sha``; the first write stamps its start, which orders :func:`history`."""
-    path = Path(run_dir) / "release.json"
-    started = json.loads(path.read_text())["started"] if path.is_file() else time.time_ns()
-    kit._write_private(path, json.dumps({"commit": sha, "outcome": result, "started": started}))
+    with engine.connect() as conn:
+        return _history(conn, sha)

@@ -10,6 +10,7 @@ this run; anything else raises :class:`kit.ForeignTenant` before a DELETE or a r
 
     $PY -m scripts.acceptance.cleanup --resume <run_id>    # sweep a killed run, then measure
     $PY -m scripts.acceptance.cleanup --residue <run_id>   # measure only
+    $PY -m scripts.acceptance.cleanup --list-kept          # runs whose data is still there
 """
 
 from __future__ import annotations
@@ -296,13 +297,34 @@ def owner_engine(env: dict[str, str]) -> sa.Engine:
     return db.create_engine(to_sqlalchemy_url(dsn))
 
 
+CLEANED = "cleaned"  # written into a run dir once --resume leaves zero residue
+
+
+def kept_runs(evidence_dir: Path) -> list[str]:
+    """Run ids whose data is still there: a failed release run that kept it (``evidence.json``
+    says ``kept``) or a run that never finished (no ``evidence.json``), not yet cleaned by --resume."""
+    out = []
+    for registry in sorted(Path(evidence_dir).glob("*/registry.json")):
+        run = registry.parent
+        if run.is_symlink() or (run / CLEANED).exists():
+            continue
+        evidence = run / "evidence.json"
+        if not evidence.is_file() or json.loads(evidence.read_text()).get("kept"):
+            out.append(run.name)
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.acceptance.cleanup")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--resume", metavar="RUN_ID", help="sweep a run's registry, then report residue")
     mode.add_argument("--residue", metavar="RUN_ID", help="report residue only")
+    mode.add_argument("--list-kept", action="store_true", help="list runs whose data was kept or never cleaned")
     parser.add_argument("--evidence-dir", type=Path, default=ROOT / ".acceptance")
     args = parser.parse_args(argv)
+    if args.list_kept:
+        print(json.dumps({"kept": kept_runs(args.evidence_dir)}))
+        return 0
     from scripts.acceptance.stack import derive, read_secrets
 
     env = derive({**read_secrets(ROOT / "secrets.env"), **os.environ})
@@ -339,7 +361,11 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         engine.dispose()
     print(json.dumps(out))
-    return 0 if not any(out["residue"].values()) else 1
+    if any(out["residue"].values()):
+        return 1
+    if args.resume:
+        (run_dir / CLEANED).touch(mode=0o600)
+    return 0
 
 
 if __name__ == "__main__":

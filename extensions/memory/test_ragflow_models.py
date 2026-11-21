@@ -154,3 +154,19 @@ def test_default_rejected():
 def test_catalog_row():
     row = CATALOG["MODEL_UNAVAILABLE"]
     assert row["http"] == 503 and row["exit"] == 4 and row["zh"]
+
+
+def test_the_final_fault_line_names_its_scope_and_request(caplog):
+    from extensions.memory.errors import REQUEST_ID
+
+    fake = (FakeHttpClient().script("PUT", "/providers", [FakeResponse(OK), EXISTS])
+            .script("GET", "/providers/Tongyi-Qianwen/instances", [FakeResponse({"code": 0, "data": []})])
+            .script("POST", "/providers/Tongyi-Qianwen/instances", [TIMEOUT, TIMEOUT]))
+    token = REQUEST_ID.set("rid-1")
+    try:
+        with pytest.raises(MemoryError):
+            apply_model_profile(fake, PROFILE, "team_x")
+    finally:
+        REQUEST_ID.reset(token)
+    # scripts/acceptance/release.py attributes the fault to a scenario by these two fields.
+    assert "failed after retry: provider_unavailable scope=team_x request_id=rid-1" in caplog.text

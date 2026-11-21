@@ -29,6 +29,13 @@ def _answer(status: int | None, exit_: int | None, body: Any) -> dict:
     return {"status": status, "exit": exit_, "code": code, "body": body if isinstance(body, dict) else {}}
 
 
+def _seen(ctx: kit.Ctx, answer: dict) -> dict:
+    """A child's answer, after noting the request id of the platform error it reports (kit.saw)."""
+    err = answer["body"].get("error")
+    kit.saw(ctx, err.get("request_id") if isinstance(err, dict) else None)
+    return answer
+
+
 def preparing(answer: dict) -> bool:
     """The workspace tenant is not ready (an upload's error, or a listing's warning): retry once."""
     warnings = answer["body"].get("warnings") or []
@@ -95,7 +102,7 @@ def mcp_stdio(ctx: kit.Ctx, env: Mapping[str, str], key: str, tool: str, args: M
     """The same tool over a fresh ``python -m extensions.memory mcp serve``; the key is in its env."""
     child = stack.child_env("stdio", {"AGENTS_MEMORY_API_KEY": key, "PYTHONPATH": str(kit.ROOT)}, base=env)
     with (ctx.run_dir / "stdio.log").open("a") as errlog:  # scanned by the redaction pass
-        return _answer(None, 0, asyncio.run(_stdio_call(child, tool, args, errlog)))
+        return _seen(ctx, _answer(None, 0, asyncio.run(_stdio_call(child, tool, args, errlog))))
 
 
 def _run(argv: list[str], child: dict[str, str]) -> subprocess.CompletedProcess:
@@ -114,14 +121,14 @@ def cli(ctx: kit.Ctx, env: Mapping[str, str], platform_url: str | None, key: str
     if key:
         over["AGENTS_MEMORY_API_KEY"] = key
     proc = _run([str(kit.ROOT / ".venv" / "bin" / "am"), *argv, "--json"], stack.child_env("cli", over, base=env))
-    return _answer(None, proc.returncode, _json(proc.stdout) or _json(proc.stderr))
+    return _seen(ctx, _answer(None, proc.returncode, _json(proc.stdout) or _json(proc.stderr)))
 
 
 def skill(ctx: kit.Ctx, env: Mapping[str, str], key: str, *argv: str) -> dict:
     """The Skill driver (``memory_client.py``) with ``AGENTS_MEMORY_API_KEY`` in its env."""
     child = stack.child_env("skill", {"AGENTS_MEMORY_API_KEY": key}, base=env)
     proc = _run([sys.executable, str(SKILL_DRIVER), *argv], child)
-    return _answer(None, proc.returncode, _json(proc.stdout) or _json(proc.stderr))
+    return _seen(ctx, _answer(None, proc.returncode, _json(proc.stdout) or _json(proc.stderr)))
 
 
 def gateway(ctx: kit.Ctx, gateway_url: str, method: str, path: str, *, cookie: str | None = None,

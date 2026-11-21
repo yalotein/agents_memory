@@ -20,7 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from extensions.auth import apikey
 from extensions.memory import accounts, auth_links, keymint, mail, team_invites, teams
 from extensions.memory.error_catalog import error_body, http_status, pick_lang
-from extensions.memory.errors import MemoryError
+from extensions.memory.errors import REQUEST_ID, MemoryError
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +120,10 @@ def add_error_handlers(app: FastAPI) -> None:
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
         request.state.request_id = str(uuid.uuid4())
-        response = await call_next(request)
+        token = REQUEST_ID.set(request.state.request_id)  # so log lines name the request they serve
+        try:
+            response = await call_next(request)
+        finally:
+            REQUEST_ID.reset(token)
         response.headers["X-Request-ID"] = request.state.request_id
         return response

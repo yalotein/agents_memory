@@ -105,9 +105,11 @@ def test_resume_stops_children_of_a_killed_runner(monkeypatch, tmp_path):
     [proc] = json.loads((tmp_path / run_id / "registry.json").read_text())["processes"]
     os.kill(proc["pid"], 0)  # the child outlived its runner
     monkeypatch.setenv("AGENTS_MEMORY_MIGRATE_DSN", os.environ["AGENTS_MEMORY_TEST_QA_DSN"])
+    assert cleanup.kept_runs(tmp_path) == [run_id]  # killed: no evidence.json, data still there
     assert cleanup.main(["--resume", run_id, "--evidence-dir", str(tmp_path)]) == 0
     with pytest.raises(ProcessLookupError):
         os.kill(proc["pid"], 0)
+    assert cleanup.kept_runs(tmp_path) == []  # zero residue marked it cleaned
 
 
 # -- P10-11: workspace tenants -------------------------------------------------------------

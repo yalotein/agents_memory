@@ -13,6 +13,7 @@ these on failure.
 from __future__ import annotations
 
 import uuid
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
@@ -23,6 +24,8 @@ from .error_catalog import CATALOG, Lang, error_body
 # The closed code set is exactly the catalog's (P4-2); text, statuses and exits live there.
 MemoryErrorCode = Enum("MemoryErrorCode", {code: code for code in CATALOG}, type=str)
 MemoryErrorCode.__doc__ = "Closed set of error codes: exactly ``error_catalog.CATALOG``."
+# The platform request being served ("-" outside one); set by the platform's request-id middleware.
+REQUEST_ID: ContextVar[str] = ContextVar("am_request_id", default="-")
 
 
 @dataclass

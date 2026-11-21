@@ -100,18 +100,27 @@ A *release run* is `--require all` with every scenario selected, on a clean work
 - Each commit gets at most three release runs. The tag needs two passes in a row.
 - A failed release run may be followed by another only when every failed scenario names a
   provider fault: a `model profile failed after retry: provider_unavailable` or
-  `... ragflow_unavailable` line that the suite's platform or gateway logged while that
-  scenario ran. A fault the one retry absorbed (logged only as `model profile not applied`)
-  does not count. The codes are stored as `faults` on the scenario in `evidence.json`.
+  `... ragflow_unavailable` line that the suite's platform or gateway logged for one of the
+  run's workspaces (`scope=`) while serving one of that scenario's own requests
+  (`request_id=`, the `X-Request-ID` the scenario got back, or the `request_id` of an error a
+  CLI or Skill child printed). A fault of another tenant, or of background provisioning
+  (`request_id=-`), does not count, and neither does a fault the one retry absorbed (logged
+  only as `model profile not applied`). The codes are stored as `faults` on the scenario in
+  `evidence.json`.
 - Any other failure blocks the tag for that commit: a failed scenario with no recorded fault,
   residue, a redaction hit, an exhausted budget, or a release run that never finished (for
   example one that was killed). Fix the cause in a new commit.
 
-Each release run writes `release.json` (commit, outcome, start time) in its run directory
-before its first scenario, and the runner counts these files under `--evidence-dir`. After a
-run, `release=tag` means the commit has its two passes, `release=retry` that another run may
-still bring them, and `release=blocked` that it cannot. A fourth run, or any run after
-`tag` or `blocked`, is refused before the preflight.
+The runs are counted in the QA database, not in the evidence folder: the table
+`am_acceptance.release_runs` (commit, run id, outcome, start time) in the database of
+`AGENTS_MEMORY_MIGRATE_DSN`, which the runner creates on first use. A fresh `--evidence-dir` or
+a deleted `.acceptance/` does not reset the count. Right after the preflight the runner
+checks the count and records the new run as `incomplete` under one Postgres advisory lock,
+so two release runs started together cannot both pass the check; the second one sees the
+first as unfinished and is refused. After a run, `release=tag` means the commit has its two
+passes, `release=retry` that another run may still bring them, and `release=blocked` that it
+cannot. A fourth run, or any run after `tag` or `blocked`, is refused after the preflight and
+before any scenario, and leaves no run directory.
 
 ## Exit codes
 
@@ -211,8 +220,7 @@ Each run writes a directory `.acceptance/<run_id>/` (mode 0700, git-ignored) and
   this run are accepted.
 - `platform-<port>.log`, `gateway-<port>.log` (0600): the output of the processes the run
   started.
-- `release.json` (0600), release runs only: the commit, the outcome and the start time
-  ([the release rule](#the-release-rule)).
+- `cleaned`, once `cleanup --resume` has left the run with zero residue.
 
 `evidence.json` also says whether the run `kept` its data. Residue includes
 `ragflow_indexes_left`: the retired tenants' `ragflow_<user id>` indexes Elasticsearch still
@@ -250,7 +258,16 @@ killed:
    start time differs now belongs to another process, so it is left alone.
 2. It retires the run's RAGFlow tenants and reports the count as `tenants_retired`.
 3. It sweeps everything the registry lists (`swept`), then reports what is left
-   (`residue`).
+   (`residue`). At zero residue it writes `cleaned` into the run directory.
+
+To see which runs still hold data, list them:
+
+```bash
+.venv/bin/python -m scripts.acceptance.cleanup --list-kept   # {"kept": [run ids]}
+```
+
+It lists every run under `--evidence-dir` that kept its data (`kept` in `evidence.json`) or
+never finished (no `evidence.json`), unless `--resume` has cleaned it.
 
 ## Which `secrets.env` names enable each scenario
 
