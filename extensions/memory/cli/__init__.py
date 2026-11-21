@@ -70,6 +70,8 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
         if verb.id not in local.CONTROL:
             raise UsageError(f"'am {verb.cli_path}' needs an api profile (it is not available in local mode)")
         result = local.CONTROL[verb.id](args, ctx)
+    elif verb.id in ("keys.create", "keys.rotate"):
+        result = auth.mint(verb.id, args, ctx)
     else:
         result = remote.control(verb.id, args, ctx)
     if verb.id == "keys.list" and not ctx.json:

@@ -23,7 +23,7 @@ from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.ragflow_tenants import tenant_email
 from extensions.memory.token_vault import TokenVault
 from extensions.platform import _teams_api_support
-from extensions.platform._teams_api_support import World
+from extensions.platform._teams_api_support import PW, World
 from extensions.platform.gateway.tenant_tokens import TenantTokens
 
 pytestmark = requires_db
@@ -118,6 +118,20 @@ def test_ready_has_a_memory_only_mode(rls_on, world, monkeypatch):
     assert r.status_code == 503 and r.json()["error"]["details"]["reason"] == "tenancy_not_configured"
 
 
+def test_ready_fails_closed_when_rls_does_not_bind(rls_on, world, owner_engine, monkeypatch):  # MSEC-05
+    from extensions.platform import app as app_module
+
+    monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
+    monkeypatch.delenv("AM_RLS_OPTIONAL", raising=False)
+    client = TestClient(world.app)
+    assert client.get("/ready").status_code == 200
+    monkeypatch.setitem(vars(app_module._db_engine), "_engine", owner_engine)  # the owner bypasses RLS
+    r = client.get("/ready")
+    assert r.status_code == 503 and r.json()["error"]["details"]["reason"] == "rls_inactive"
+    monkeypatch.setenv("AM_RLS_OPTIONAL", "1")
+    assert client.get("/ready").status_code == 200
+
+
 def test_personal_remember_and_recall(rls_on, personas):
     a, b, _c, _team, client = personas
     ca, cb = client(a), client(b)
@@ -145,7 +159,9 @@ def test_owner_team_routes(rls_on, personas):
     assert team in {t["team_id"] for t in cb.get("/am/v1/teams").json()["teams"]}
     datasets = ca.get(f"/am/v1/workspaces/{team}/datasets")
     assert datasets.status_code == 200 and [d["is_default"] for d in datasets.json()["datasets"]] == [True]
-    pinned = cb.post("/am/v1/keys", json={"workspace_id": team})
+    session = cb.post("/am/v1/auth/session", json={"email": b.email, "password": PW}).json()["access_token"]
+    sb = TestClient(cb.app, headers={"Authorization": f"Bearer {session}"})  # minting needs a session (MSEC-07)
+    pinned = sb.post("/am/v1/keys", json={"workspace_id": team, "password": PW})
     assert pinned.status_code == 201, pinned.text
 
 

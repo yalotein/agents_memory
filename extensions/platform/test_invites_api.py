@@ -92,15 +92,22 @@ def test_invite_needs_exactly_one_of_email_and_user_id(owner, bob, team_id):
 def test_add_member_by_email_existing_and_new(owner, team_id, world, engine, mail_recorder):
     carol = world.account("carol")
     disabled = world.account("disabled", status="disabled")
+    # An existing account is only invited (MSEC-08): 202, no membership until it accepts.
     r = owner.post(f"/am/v1/teams/{team_id}/members", json={"email": carol.email.upper()})
-    assert r.status_code == 201 and r.json()["user_id"] == carol.user_id and r.json()["account_status"] == "active"
+    assert r.status_code == 202 and r.json()["user_id"] == carol.user_id and "account_status" not in r.json()
+    assert r.headers["location"] == f"/am/v1/invites/{r.json()['invite_id']}"
     newcomer = world.email("newcomer")
     r = owner.post(f"/am/v1/teams/{team_id}/members", json={"email": newcomer})
     assert r.status_code == 201 and r.json()["account_status"] == "pending"
     with engine.connect() as conn:
         assert accounts.find_by_email(conn, newcomer)["status"] == "pending"
-    assert [m.to for m in mail_recorder.messages()] == [newcomer]
+    assert [m.to for m in mail_recorder.messages()] == [carol.email, newcomer]
     r = owner.post(f"/am/v1/teams/{team_id}/members", json={"user_id": disabled.user_id})
     assert r.status_code == 404 and r.json()["error"]["code"] == "USER_NOT_FOUND"
-    roster = owner.get(f"/am/v1/teams/{team_id}/members").json()["members"]
-    assert {m["user_id"]: m["status"] for m in roster}[carol.user_id] == "active"
+    roster = {m["user_id"]: m["status"] for m in owner.get(f"/am/v1/teams/{team_id}/members").json()["members"]}
+    assert carol.user_id not in roster and roster[accounts_id(engine, newcomer)] == "pending"
+
+
+def accounts_id(engine, email: str) -> str:
+    with engine.connect() as conn:
+        return accounts.find_by_email(conn, email)["user_id"]

@@ -32,6 +32,7 @@ from __future__ import annotations
 import inspect
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
@@ -70,6 +71,7 @@ def _write_keyring(tmp_path, mapping) -> str:
     """Persist a keyring JSON file and return its path."""
     path = tmp_path / "keyring.json"
     path.write_text(json.dumps(mapping), encoding="utf-8")
+    path.chmod(0o600)  # from_file refuses a file group or others can read
     return str(path)
 
 
@@ -106,6 +108,7 @@ def test_keyring_resolve_unknown_alias_raises_not_found():
 def test_keyring_malformed_json_raises_validation_error(tmp_path):
     path = tmp_path / "broken.json"
     path.write_text("{not json", encoding="utf-8")
+    path.chmod(0o600)
     with pytest.raises(MemoryError) as exc_info:
         Keyring.from_file(path)
     assert exc_info.value.detail.code == MemoryErrorCode.VALIDATION_ERROR
@@ -114,9 +117,19 @@ def test_keyring_malformed_json_raises_validation_error(tmp_path):
 def test_keyring_non_string_map_raises_validation_error(tmp_path):
     path = tmp_path / "list.json"
     path.write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
+    path.chmod(0o600)
     with pytest.raises(MemoryError) as exc_info:
         Keyring.from_file(path)
     assert exc_info.value.detail.code == MemoryErrorCode.VALIDATION_ERROR
+
+
+@pytest.mark.parametrize("mode", [0o640, 0o604])
+def test_keyring_readable_by_group_or_others_is_refused(tmp_path, mode):
+    path = Path(_write_keyring(tmp_path, {"alice": "sk_am_x"}))
+    path.chmod(mode)
+    with pytest.raises(MemoryError) as exc_info:
+        Keyring.from_file(path)
+    assert exc_info.value.detail.details["reason"] == "keyring_permissions"
 
 
 def test_lazy_keyring_loads_on_first_use(tmp_path, monkeypatch):
@@ -372,6 +385,7 @@ def test_malformed_keyring_file_is_closed_envelope_not_traceback(
 ):
     path = tmp_path / "broken.json"
     path.write_text("{not json", encoding="utf-8")
+    path.chmod(0o600)
     monkeypatch.setenv(KEYRING_PATH_ENV, str(path))
     _use_alias(monkeypatch, "alice")
 

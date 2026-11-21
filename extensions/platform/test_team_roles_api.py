@@ -31,7 +31,7 @@ OWNER_ONLY = [("POST", "/am/v1/teams/{t}/members", {"user_id": "sub-role-known"}
 @pytest.fixture
 def team_with_member(world):
     owner, member, outsider = world.client("role-owner"), world.client("role-member"), world.client("role-out")
-    known = world.account("role-known")
+    known = world.client("role-known")
     team = world.team(owner, name="Role Team", members=(member,))
     subs = {"{t}": team, "sub-role-known": known.user_id, "sub-role-owner": owner.user_id,
             "sub-role-member": member.user_id}
@@ -88,9 +88,10 @@ def test_member_reads_team_roster_and_retention(team_with_member):
 def test_owner_role_transfer_remove_and_retention(team_with_member):
     t = team_with_member
     r = t.owner.post(t.fmt("/am/v1/teams/{t}/members"), json={"user_id": t.known.user_id})
-    assert r.status_code == 201 and r.json() == {"user_id": t.known.user_id, "role": "member",
-                                                 "account_status": "active"}
-    assert r.headers["location"] == t.fmt(f"/am/v1/teams/{{t}}/members/{t.known.user_id}")
+    iid = r.json()["invite_id"]  # an existing account is invited and joins on accept (MSEC-08)
+    assert r.status_code == 202 and r.json() == {"user_id": t.known.user_id, "role": "member", "invite_id": iid}
+    assert r.headers["location"] == f"/am/v1/invites/{iid}"
+    assert t.known.post(f"/am/v1/invites/{iid}/accept").status_code == 200
     r = t.owner.patch(t.fmt(f"/am/v1/teams/{{t}}/members/{t.known.user_id}"), json={"role": "owner"})
     assert r.status_code == 200 and r.json() == {"user_id": t.known.user_id, "role": "owner"}
     assert t.owner.delete(t.fmt(f"/am/v1/teams/{{t}}/members/{t.known.user_id}")).status_code == 204

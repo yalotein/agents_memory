@@ -167,13 +167,33 @@ The person sets a password through the link and then signs in under the same `us
 their personal memory and team memberships stay theirs. Only `sk_am_` access keys and
 `ams_` session tokens are accepted as bearer tokens; anything else gets 401.
 
+## Access keys and passwords
+
+- Creating or rotating a key (`POST /am/v1/keys`, `POST /am/v1/keys/{key_id}/rotate`) needs an
+  `ams_` session and the account password in the body (`password`), on every call. A key
+  cannot create keys: it gets 401 `UNAUTHORIZED` with `details.reason` `session_required`.
+  `am keys create` and `am keys rotate <key-id>` use the session `am auth login` saved and ask for the
+  password each time.
+- A key may carry an expiry: `expires_days` (1-3650) on create, `--expires-days N` on the
+  CLI. After it the key stops working, and `GET /am/v1/keys?include_revoked=true` lists it as
+  `expired`. Rotation keeps the expiry.
+- Setting a new password through a reset link revokes every active key of the account
+  (`revoked_reason` `password_reset`), as well as its sessions and open links. Redeeming an
+  invite link revokes no keys.
+- Sign-in allows 10 failed attempts per email and client address in 15 minutes, and 100 per
+  email from any address; past that it answers 429.
+
 ## Team membership
 
 Owners add people to a team in the Workbench ([Team screen](workspaces-and-annotations.md#team-screen)),
 with `POST /am/v1/teams/{team_id}/members`, or with `am teams members add <team-id> <email>`.
 
-- An email with no account becomes a `pending` account, and the person is emailed an invite
-  link (or you print one with `am accounts link <email> --purpose invite`).
+- An email with no account becomes a `pending` account that joins at once (201), and the
+  person is emailed an invite link (or you print one with
+  `am accounts link <email> --purpose invite`).
+- An account that already exists is only invited: the answer is 202 with an `invite_id`, and
+  the person joins when they accept the invite (`POST /am/v1/invites/{invite_id}/accept`, or
+  `am teams invites accept <invite-id>`). Nobody is put into a team without saying yes.
 - An account id that is unknown or disabled, or the email of a disabled account, answers
   404 `USER_NOT_FOUND` (CLI exit 6).
 

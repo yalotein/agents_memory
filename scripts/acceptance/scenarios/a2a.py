@@ -46,9 +46,7 @@ def _setup(ctx: Ctx, env: Mapping[str, str], platform: str, users: Mapping[str, 
     if personas._ok("create team", surfaces.from_response(resp), 201).get("team_id") != team:
         raise personas.SetupFailed("create team: unexpected team id")
     for label in ("member", "removed"):
-        resp = kit.http(ctx, "POST", f"{platform}/am/v1/teams/{team}/members", bearer=keys["owner"],
-                        json={"user_id": users[label]})
-        personas._ok(f"add {label}", surfaces.from_response(resp), 201)
+        personas.add_member(ctx, platform, team, keys["owner"], users[label], keys[label], f"add {label}")
     resp = kit.http(ctx, "DELETE", f"{platform}/am/v1/teams/{team}/members/{users['removed']}",
                     bearer=keys["owner"])
     if resp.status_code != 204:

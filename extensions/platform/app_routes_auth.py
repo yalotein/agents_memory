@@ -17,8 +17,9 @@ from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 from . import rate_limit
 from .auth import live_principal, throttle
 
-# 10 failed logins per normalized email per 15 minutes; then 429 even with the right password.
-LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S = 10, 900
+# 10 failed logins per normalized email and client IP per 15 minutes, and 100 per email from any
+# address (MSEC-10: a stranger cannot lock an account out from one address); then 429.
+LOGIN_FAILURE_LIMIT, LOGIN_EMAIL_LIMIT, LOGIN_FAILURE_WINDOW_S = 10, 100, 900
 NONE: dict = {"x-am-credentials": []}
 PERSONAL: dict = {"x-am-credentials": ["personal"]}
 BOTH: dict = {"x-am-credentials": ["personal", "pinned"]}
@@ -97,20 +98,22 @@ def create_router(*, personal_identity) -> APIRouter:
     """Build the ``/am/v1`` identity router; ``personal_identity`` is ``require_personal_identity``."""
     router = APIRouter()
     failures = throttle.KeyedWindow(LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S)
+    email_failures = throttle.KeyedWindow(LOGIN_EMAIL_LIMIT, LOGIN_FAILURE_WINDOW_S)
 
     @router.post("/auth/session", openapi_extra=NONE)
-    def create_session(body: LoginRequest) -> dict:
+    def create_session(body: LoginRequest, request: Request) -> dict:
         """Native email/password sign-in: opens an 8-hour ``ams_`` session (no refresh token).
 
         Unknown email, pending account and wrong password are one 401; a disabled
-        account is 403 (only after the password verified); 10 failures per email in
-        15 minutes is 429.
+        account is 403 (only after the password verified); 10 failures per email and
+        client IP, or 100 per email, in 15 minutes is 429.
         """
         try:
-            key = accounts.normalize_email(body.email)
+            email = accounts.normalize_email(body.email)
         except ValueError:
-            key = body.email.strip().casefold()
-        wait = failures.blocked(key)
+            email = body.email.strip().casefold()
+        key = f"{email}\0{rate_limit.client_ip(request)}"
+        wait = failures.blocked(key) or email_failures.blocked(email)
         if wait is not None:
             raise MemoryError(code=MemoryErrorCode.RATE_LIMITED, details={"retry_after": wait})
         # InvalidCredentials, AccountDisabled and a dead store render through the error handlers.
@@ -120,6 +123,7 @@ def create_router(*, personal_identity) -> APIRouter:
                 conn.commit()
         except accounts.InvalidCredentials:
             failures.record_failure(key)
+            email_failures.record_failure(email)
             raise
         return session_body(session)
 
@@ -139,7 +143,7 @@ def create_router(*, personal_identity) -> APIRouter:
 
     @router.post("/auth/password", status_code=204, openapi_extra=NONE)
     def set_password(body: SetPasswordRequest):
-        """Redeem a one-time invite or reset link: set the password, activate the account."""
+        """Redeem a one-time invite or reset link: set the password, activate the account; a reset revokes keys."""
         try:
             with _no_context() as conn:
                 accounts.set_password_with_token(conn, body.token, body.password)
@@ -171,12 +175,15 @@ def create_router(*, personal_identity) -> APIRouter:
     def confirm_password_reset(body: SetPasswordRequest) -> dict:
         """Consume a reset or invite link, set the password (activating a pending account), sign in.
 
+        A reset link also revokes every active key of the user.
+
         A weak password rolls the transaction back, so the link stays usable.
         """
         with _no_context() as conn:
-            user_id = auth_links.consume_token(conn, token=body.token, purposes=("reset", "invite"))["user_id"]
-            try:
-                accounts.set_password(conn, user_id, body.password)
+            link = auth_links.consume_token(conn, token=body.token, purposes=("reset", "invite"))
+            user_id = link["user_id"]
+            try:  # a reset also revokes the user's keys (MSEC-07)
+                accounts.set_password(conn, user_id, body.password, revoke_keys=link["purpose"] == "reset")
             except accounts.AccountNotFound as exc:  # disabled since the link was sent
                 raise auth_links.LinkInvalid() from exc
             session = _open_session(conn, user_id)

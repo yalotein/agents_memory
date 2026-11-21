@@ -15,9 +15,11 @@ from extensions.memory.server import KeyResolver
 from extensions.platform import _provision_key_support
 from extensions.platform._provision_key_support import (
     ACCESS_TOKEN,
+    PASSWORD,
     SUB,
     _session,
     requires_db,
+    trust_password,
 )
 from extensions.platform.app import create_app
 from extensions.platform.auth import live_principal
@@ -44,13 +46,14 @@ def test_provision_key_integration_creates_verifiable_key(
     # Restore real keymint for this test.
     monkeypatch.undo()
     monkeypatch.setattr(live_principal, "_resolve_session", _session)
+    trust_password(monkeypatch)
 
     app = create_app()
     test_client = TestClient(app)
 
     resp = test_client.post(
         "/am/v1/keys",
-        json={"label": "integration", "host": "test-host"},
+        json={"label": "integration", "host": "test-host", "password": PASSWORD},
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
 
@@ -97,13 +100,14 @@ def test_key_http_lifecycle_uses_real_database(
 
     monkeypatch.undo()
     monkeypatch.setattr(live_principal, "_resolve_session", _session)
+    trust_password(monkeypatch)
     test_client = TestClient(create_app())
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
     key_id: str | None = None
     try:
         minted = test_client.post(
             "/am/v1/keys",
-            json={"label": "http-lifecycle"},
+            json={"label": "http-lifecycle", "password": PASSWORD},
             headers=headers,
         )
         assert minted.status_code == 201
@@ -267,7 +271,7 @@ def _trigger_dbapi_error() -> Any:
     return sa.exc.DBAPIError(
         "INSERT INTO agents_memory.api_keys ...",
         {},
-        Exception("shared-scope key requires membership"),
+        Exception("shared-scope key rejected"),
     )
 
 
@@ -285,9 +289,9 @@ def test_provision_key_team_non_member_gets_same_404_as_unknown_team(
     _seed_team(engine, team, members=[])  # team exists; SUB is NOT a member
     try:
         unknown_team = _unique_team()  # never seeded
-        member_resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_SESSION_HEADERS)
+        member_resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_SESSION_HEADERS)
         unknown_resp = client.post(
-            "/am/v1/keys", json={"workspace_id": unknown_team}, headers=_SESSION_HEADERS
+            "/am/v1/keys", json={"workspace_id": unknown_team, "password": PASSWORD}, headers=_SESSION_HEADERS
         )
 
         assert member_resp.status_code == 404
@@ -314,7 +318,7 @@ def test_provision_key_team_member_mints_team_key(
     try:
         resp = client.post(
             "/am/v1/keys",
-            json={"workspace_id": team, "label": "team-key"},
+            json={"workspace_id": team, "label": "team-key", "password": PASSWORD},
             headers=_SESSION_HEADERS,
         )
 
@@ -344,9 +348,9 @@ def test_provision_key_team_trigger_violation_maps_to_same_404(
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     mint_mock.side_effect = _trigger_dbapi_error()
     try:
-        member_resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_SESSION_HEADERS)
+        member_resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_SESSION_HEADERS)
         unknown_resp = client.post(
-            "/am/v1/keys", json={"workspace_id": _unique_team()}, headers=_SESSION_HEADERS
+            "/am/v1/keys", json={"workspace_id": _unique_team(), "password": PASSWORD}, headers=_SESSION_HEADERS
         )
 
         assert member_resp.status_code == 404
@@ -370,7 +374,7 @@ def test_provision_key_unrelated_db_error_stays_500(
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     mint_mock.side_effect = sa.exc.OperationalError("INSERT ...", {}, Exception("connection reset"))
     try:
-        resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_SESSION_HEADERS)
+        resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_SESSION_HEADERS)
         # Any other database error is the store being unavailable (no SQL text leaks).
         assert resp.status_code == 503
         assert resp.json()["error"]["code"] == "STORE_UNAVAILABLE"
@@ -392,6 +396,7 @@ def test_provision_key_team_integration_mints_resolvable_team_key(
     # Restore real keymint for this test.
     monkeypatch.undo()
     monkeypatch.setattr(live_principal, "_resolve_session", _session)
+    trust_password(monkeypatch)
     import sqlalchemy as sa
 
     team = _unique_team()
@@ -399,7 +404,7 @@ def test_provision_key_team_integration_mints_resolvable_team_key(
     key_id = None
     try:
         test_client = TestClient(create_app())
-        resp = test_client.post("/am/v1/keys", json={"workspace_id": team}, headers=_SESSION_HEADERS)
+        resp = test_client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_SESSION_HEADERS)
         assert resp.status_code == 201
         body = resp.json()
         plaintext = body["api_key"]

@@ -51,6 +51,23 @@ def _secret(ctx: kit.Ctx, value: str) -> str:
     return value
 
 
+def add_member(ctx: kit.Ctx, platform_url: str, team_id: str, owner_key: str, user_id: str, member_key: str,
+               step: str = "add member") -> None:
+    """The owner adds an existing account (202: an invite) and the account accepts it (MSEC-08)."""
+    resp = kit.http(ctx, "POST", f"{platform_url}/am/v1/teams/{team_id}/members", bearer=owner_key,
+                    json={"user_id": user_id})
+    invite = _ok(step, surfaces.from_response(resp), 202)["invite_id"]
+    resp = kit.http(ctx, "POST", f"{platform_url}/am/v1/invites/{invite}/accept", bearer=member_key)
+    _ok(f"{step} accept", surfaces.from_response(resp), 200)
+
+
+def pinned_key(ctx: kit.Ctx, env: Mapping[str, str], user_id: str, team_id: str, label: str) -> str:
+    """A key pinned to ``team_id``, minted by the operator CLI (a key cannot mint keys, MSEC-07)."""
+    body = _ok(f"pinned key {label}", surfaces.cli(ctx, env, None, None, "--profile", "local", "--as", user_id,
+                                                   "--workspace", team_id, "keys", "create", "--label", label))
+    return _secret(ctx, body["api_key"])
+
+
 def setup(ctx: kit.Ctx, env: Mapping[str, str], platform_url: str, gateway_url: str) -> Cast:
     """Register and key the four users, create the team, add ``member`` and ``removed``,
     mint their pinned keys and open a gateway session for ``removed`` in the team."""
@@ -71,14 +88,8 @@ def setup(ctx: kit.Ctx, env: Mapping[str, str], platform_url: str, gateway_url: 
     if _ok("create team", surfaces.from_response(resp), 201).get("team_id") != team_id:
         raise SetupFailed("create team: unexpected team id")
     for label in ("member", "removed"):
-        resp = kit.http(ctx, "POST", f"{platform_url}/am/v1/teams/{team_id}/members", bearer=keys["owner"],
-                        json={"user_id": users[label]})
-        _ok(f"add {label}", surfaces.from_response(resp), 201)
-    pinned = {}
-    for label in ("member", "removed"):
-        resp = kit.http(ctx, "POST", f"{platform_url}/am/v1/keys", bearer=keys[label],
-                        json={"label": "acc-pinned", "workspace_id": team_id})
-        pinned[label] = _secret(ctx, _ok(f"pinned key {label}", surfaces.from_response(resp), 201)["api_key"])
+        add_member(ctx, platform_url, team_id, keys["owner"], users[label], keys[label], f"add {label}")
+    pinned = {label: pinned_key(ctx, env, users[label], team_id, "acc-pinned") for label in ("member", "removed")}
     opened = surfaces.gateway(ctx, gateway_url, "PUT", "/workbench/session", bearer=keys["removed"],
                               json={"workspace_id": team_id})
     _ok("gateway session removed", opened, 200)

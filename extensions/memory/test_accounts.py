@@ -114,6 +114,21 @@ def test_invite_token_is_one_time_and_activates(conn):
 
 
 @requires_db
+def test_reset_link_revokes_keys_and_invite_link_does_not(conn):  # MSEC-07
+    uid = accounts.create_account(conn, email="k@example.com")["user_id"]
+    with rls.context(conn, tenant=uid, user=uid):
+        key_id = keymint.mint_key(conn, sub=uid, tenant=uid, user=uid)[1]
+    # No caller context, as on the /auth routes: the revoke sets the user's own.
+    accounts.set_password_with_token(conn, accounts.issue_token(conn, uid, "invite"), PW)
+    assert owner_seed(_key)(conn, key_id) == ("active", None)
+    accounts.set_password_with_token(conn, accounts.issue_token(conn, uid, "reset"), "pw-new-0123456789")
+    assert owner_seed(_key)(conn, key_id) == ("revoked", "password_reset")
+    accounts.check_password(conn, uid, "pw-new-0123456789")
+    with pytest.raises(accounts.InvalidCredentials):
+        accounts.check_password(conn, uid, PW)
+
+
+@requires_db
 def test_expired_and_magic_tokens_cannot_set_passwords(conn):
     u = accounts.create_account(conn, email="e@example.com")
     expired = accounts.issue_token(conn, u["user_id"], "reset")

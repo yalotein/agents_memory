@@ -13,6 +13,7 @@ with the same hashing, prefix, and schema contract.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -46,6 +47,7 @@ def mint_key(
     host: str | None = None,
     agent_id: str | None = None,
     tenant_origin: str = "provisioned",
+    expires_at: datetime | None = None,
 ) -> tuple[str, str]:
     """Insert a new ``sk_am_`` key and return ``(plaintext, key_id)``.
 
@@ -55,6 +57,7 @@ def mint_key(
     never in the scope isolation fields.  ``tenant_origin`` distinguishes
     personal provisioned keys ('provisioned', the default) from team keys
     ('team'); the 0005 trigger enforces the matching membership for team keys.
+    ``expires_at`` (0020) ends the key at that time; ``None`` never expires.
 
     Raises ``KeyLimitExceeded`` if the caller already has
     :data:`MAX_ACTIVE_KEYS_PER_SUB` active keys across both origins, and
@@ -65,7 +68,7 @@ def mint_key(
             f"""
             SELECT COUNT(*) FROM {SCHEMA}.api_keys
             WHERE sub = :sub AND tenant_origin IN ('provisioned', 'team')
-              AND status = 'active'
+              AND status = 'active' AND (expires_at IS NULL OR expires_at > now())
             """
         ),
         {"sub": sub},
@@ -87,9 +90,9 @@ def mint_key(
         text(
             f"""
             INSERT INTO {SCHEMA}.api_keys
-                (id, key_hash, tenant, user_id, sub, label, host, status, tenant_origin)
+                (id, key_hash, tenant, user_id, sub, label, host, status, tenant_origin, expires_at)
             VALUES
-                (:id, :key_hash, :tenant, :user_id, :sub, :label, :host, 'active', :tenant_origin)
+                (:id, :key_hash, :tenant, :user_id, :sub, :label, :host, 'active', :tenant_origin, :expires_at)
             """
         ),
         {
@@ -101,6 +104,7 @@ def mint_key(
             "label": label_value,
             "host": host,
             "tenant_origin": tenant_origin,
+            "expires_at": expires_at,
         },
     )
     return plaintext, key_id
@@ -140,7 +144,7 @@ def revoke_key(conn: sa.Connection, key_id: str, sub: str, *, reason: str = "use
 
 
 def rotate_key(conn: sa.Connection, *, key_id: str, sub: str) -> tuple[dict, str]:
-    """Replace an active key with a new one of the same label, host and pin; one transaction.
+    """Replace an active key with a new one of the same label, host, pin and expiry; one transaction.
 
     The old row is revoked with ``revoked_reason='rotated'`` first, so the swap never
     trips the active-key cap. Returns ``({key_id, label, pinned_workspace_id, replaces},
@@ -152,9 +156,9 @@ def rotate_key(conn: sa.Connection, *, key_id: str, sub: str) -> tuple[dict, str
     old = conn.execute(
         text(
             f"""
-            SELECT tenant, user_id, label, host, tenant_origin FROM {SCHEMA}.api_keys
+            SELECT tenant, user_id, label, host, tenant_origin, expires_at FROM {SCHEMA}.api_keys
             WHERE id = :key_id AND sub = :sub AND tenant_origin IN ('provisioned', 'team')
-              AND status = 'active'
+              AND status = 'active' AND (expires_at IS NULL OR expires_at > now())
             FOR UPDATE
             """
         ),
@@ -164,7 +168,7 @@ def rotate_key(conn: sa.Connection, *, key_id: str, sub: str) -> tuple[dict, str
         raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key"})
     plaintext, new_id = mint_key(
         conn, sub=sub, tenant=old.tenant, user=old.user_id, label=old.label, host=old.host,
-        tenant_origin=old.tenant_origin,
+        tenant_origin=old.tenant_origin, expires_at=old.expires_at,
     )
     pinned = old.tenant if old.tenant_origin == "team" else None
     return {"key_id": new_id, "label": old.label, "pinned_workspace_id": pinned, "replaces": key_id}, plaintext
@@ -181,16 +185,18 @@ def list_keys(
     """Return the caller's provisioned and team keys (no plaintext — metadata only), newest first.
 
     One page of at most ``limit`` rows from ``offset``. ``pinned_workspace_id``
-    is the team of a pinned (team-origin) key and ``None`` for a personal key.
+    is the team of a pinned (team-origin) key and ``None`` for a personal key. An active key
+    past ``expires_at`` is listed with status ``expired`` (and only with ``include_revoked``).
     """
     conditions = ["sub = :sub", "tenant_origin IN ('provisioned', 'team')"]
     if not include_revoked:
-        conditions.append("status = 'active'")
+        conditions.append("status = 'active' AND (expires_at IS NULL OR expires_at > now())")
     where_clause = " AND ".join(conditions)
     rows = conn.execute(
         text(
             f"""
-            SELECT id, tenant, tenant_origin, label, host, status, created_at, revoked_at, revoked_reason
+            SELECT id, tenant, tenant_origin, label, host, created_at, revoked_at, revoked_reason, expires_at,
+                   CASE WHEN status = 'active' AND expires_at <= now() THEN 'expired' ELSE status END AS status
             FROM {SCHEMA}.api_keys
             WHERE {where_clause}
             ORDER BY created_at DESC, id
@@ -208,6 +214,7 @@ def list_keys(
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
             "revoked_reason": r.revoked_reason,
+            "expires_at": r.expires_at.isoformat() if r.expires_at else None,
             "pinned_workspace_id": r.tenant if r.tenant_origin == "team" else None,
         }
         for r in rows

@@ -30,6 +30,8 @@ from sqlalchemy import text
 
 from extensions.auth.apikey import hash_key
 
+from . import rls
+
 SCHEMA = "agents_memory"
 SESSION_TTL_S = 8 * 3600
 INVITE_TTL_S = 14 * 86400  # contract invites.create: 14 days; the one source for invite links
@@ -289,21 +291,28 @@ def issue_token(conn: sa.Connection, user_id: str, purpose: Literal["invite", "r
     return _new_token(conn, user_id, purpose, TOKEN_PREFIX, _TTL[purpose])[0]
 
 
-def consume_token(conn: sa.Connection, token: str, purposes: tuple[str, ...]) -> str:
-    """Mark a live token used and return its user_id, atomically; else InvalidToken."""
-    uid = conn.execute(
+def _consume(conn: sa.Connection, token: str, purposes: tuple[str, ...]):
+    row = conn.execute(
         text(f"""UPDATE {SCHEMA}.auth_tokens SET consumed_at = now()
                  WHERE token_hash = :h AND purpose = ANY(:p) AND purpose <> 'session'
-                   AND consumed_at IS NULL AND expires_at > now() RETURNING user_id"""),
+                   AND consumed_at IS NULL AND expires_at > now() RETURNING user_id, purpose"""),
         {"h": hash_key(str(token)), "p": list(purposes)},
-    ).scalar()
-    if uid is None:
+    ).first()
+    if row is None:
         raise InvalidToken()
-    return uid
+    return row
 
 
-def set_password(conn: sa.Connection, user_id: str, password: str) -> None:
-    """Set the password and activate; revokes sessions and open invite/reset/magic links."""
+def consume_token(conn: sa.Connection, token: str, purposes: tuple[str, ...]) -> str:
+    """Mark a live token used and return its user_id, atomically; else InvalidToken."""
+    return _consume(conn, token, purposes).user_id
+
+
+def set_password(conn: sa.Connection, user_id: str, password: str, *, revoke_keys: bool = False) -> None:
+    """Set the password and activate; revokes sessions and open invite/reset/magic links.
+
+    ``revoke_keys`` (a password reset, MSEC-07) also revokes the user's active keys.
+    """
     pw_hash = hash_password(password)
     done = conn.execute(
         text(f"""UPDATE {SCHEMA}.accounts SET password_hash = :h, status = 'active', password_set_at = now()
@@ -317,14 +326,33 @@ def set_password(conn: sa.Connection, user_id: str, password: str) -> None:
              " AND consumed_at IS NULL AND purpose IN ('session', 'invite', 'reset', 'magic')"),
         {"u": user_id},
     )
+    if revoke_keys:
+        _revoke_keys(conn, user_id, "password_reset")
 
 
 def set_password_with_token(conn: sa.Connection, token: str, password: str) -> str:
-    """Redeem an invite or reset link; a weak password leaves the link unused."""
+    """Redeem an invite or reset link; a weak password leaves the link unused. A reset revokes keys."""
     _check_length(password)
-    user_id = consume_token(conn, token, ("invite", "reset"))
-    set_password(conn, user_id, password)
-    return user_id
+    row = _consume(conn, token, ("invite", "reset"))
+    set_password(conn, row.user_id, password, revoke_keys=row.purpose == "reset")
+    return row.user_id
+
+
+def check_password(conn: sa.Connection, user_id: str, password: str) -> None:
+    """InvalidCredentials unless ``password`` is the active account's (re-auth before a key mint)."""
+    row = _row(conn, "user_id = :u AND status = 'active'", {"u": user_id})
+    if not verify_password(password, row.password_hash if row is not None else None):
+        raise InvalidCredentials()
+
+
+def _revoke_keys(conn: sa.Connection, user_id: str, reason: str) -> int:
+    """Revoke every active key the user holds or issued; the user's context lets the RLS policy match."""
+    with rls.context(conn, tenant=None, user=user_id):
+        return conn.execute(
+            text(f"""UPDATE {SCHEMA}.api_keys SET status = 'revoked', revoked_at = now(), revoked_reason = :r
+                     WHERE (user_id = :u OR sub = :u) AND status = 'active'"""),
+            {"u": user_id, "r": reason},
+        ).rowcount
 
 
 def disable(conn: sa.Connection, user_id: str) -> dict:
@@ -339,11 +367,7 @@ def disable(conn: sa.Connection, user_id: str) -> dict:
              " WHERE user_id = :u AND consumed_at IS NULL RETURNING purpose"),
         {"u": user_id},
     ).scalars().all()
-    keys = conn.execute(
-        text(f"""UPDATE {SCHEMA}.api_keys SET status = 'revoked', revoked_at = now(), revoked_reason = 'account_disabled'
-                 WHERE (user_id = :u OR sub = :u) AND status = 'active'"""),
-        {"u": user_id},
-    ).rowcount
+    keys = _revoke_keys(conn, user_id, "account_disabled")
     return {"user_id": user_id, "sessions_revoked": purposes.count("session"), "keys_revoked": keys}
 
 

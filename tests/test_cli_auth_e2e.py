@@ -9,11 +9,12 @@ import threading
 import time
 import uuid
 
+import httpx
 import pytest
 import sqlalchemy as sa
 import uvicorn
 
-from extensions.memory import accounts, cli
+from extensions.memory import accounts, cli, keymint
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory._repo_test_support import _OWNER_URL
 
@@ -96,7 +97,13 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
         team_id = run("teams", "create", "remote CLI retention QA")["team_id"]
         assert [t["team_id"] for t in run("teams", "list")["teams"]] == [team_id]
         assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]
-        assert run("teams", "members", "add", team_id, member_sub)["user_id"] == member_sub
+        added = run("teams", "members", "add", team_id, member_sub)  # an existing account: invited (MSEC-08)
+        assert added["user_id"] == member_sub
+        with engine.begin() as conn:
+            member_key, _ = keymint.mint_key(conn, sub=member_sub, tenant=member_sub, user=member_sub)
+        accepted = httpx.post(f"http://127.0.0.1:{api_port}/am/v1/invites/{added['invite_id']}/accept",
+                              headers={"Authorization": f"Bearer {member_key}"}, timeout=10)
+        assert accepted.status_code == 200, accepted.text
         assert {m["user_id"] for m in run("teams", "members", "list", team_id)["members"]} == {sub, member_sub}
         run("teams", "members", "remove", team_id, member_sub, "--yes")
         assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]
@@ -175,6 +182,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
                     {"t": team_id},
                 )
         with engine.begin() as conn:  # auth_tokens cascade with the account
+            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :m"), {"m": member_sub})
             conn.execute(
                 sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:u)"),
                 {"u": [sub, member_sub]},

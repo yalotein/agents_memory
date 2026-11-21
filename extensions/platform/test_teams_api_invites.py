@@ -10,6 +10,7 @@ import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
 from extensions.platform import _teams_api_support
+from extensions.platform._provision_key_support import PASSWORD, trust_password
 from extensions.platform._teams_api_support import (
     _NOT_FOUND_BODY,
     SUB_A,
@@ -234,6 +235,7 @@ def test_unaccepted_invite_grants_no_team_key(
     # Restore the real keymint/app seam for this integration test.
     monkeypatch.undo()
     monkeypatch.setattr(live_principal, "_resolve_session", _verify)
+    trust_password(monkeypatch)
 
     client = TestClient(create_app())
     team: str | None = None
@@ -251,7 +253,7 @@ def test_unaccepted_invite_grants_no_team_key(
         invite_id = resp.json()["invite_id"]
 
         # Not a member yet: the mint refusal is the closed team-not-found 404.
-        resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_headers(TOKEN_B))
+        resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_headers(TOKEN_B))
         assert resp.status_code == 404
         assert _closed(resp) == _NOT_FOUND_BODY
 
@@ -259,7 +261,7 @@ def test_unaccepted_invite_grants_no_team_key(
         assert resp.status_code == 200
 
         # After accept the membership exists and the team key mints.
-        resp = client.post("/am/v1/keys", json={"workspace_id": team}, headers=_headers(TOKEN_B))
+        resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_headers(TOKEN_B))
         assert resp.status_code == 201
         body = resp.json()
         assert body["pinned_workspace_id"] == team

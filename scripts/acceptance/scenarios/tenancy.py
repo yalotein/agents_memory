@@ -50,9 +50,7 @@ def _setup(ctx: Ctx, env: Mapping[str, str], platform: str) -> tuple[dict[str, s
         if personas._ok(f"create team {name}", surfaces.from_response(resp), 201).get("team_id") != team:
             raise personas.SetupFailed(f"create team {name}: unexpected team id")
         for label in members:
-            resp = kit.http(ctx, "POST", f"{platform}/am/v1/teams/{team}/members", bearer=keys["owner"],
-                            json={"user_id": users[label]})
-            personas._ok(f"add {label}", surfaces.from_response(resp), 201)
+            personas.add_member(ctx, platform, team, keys["owner"], users[label], keys[label], f"add {label}")
         teams.append(team)
     return keys, users, teams[0], teams[1]
 

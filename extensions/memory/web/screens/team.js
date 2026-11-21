@@ -90,8 +90,8 @@ function addMember(ctx) {
     const body = userId.trim() ? { user_id: userId.trim() } : { email: email.trim() };
     const added = await api(`${ctx.base}/members`, { method: 'POST', body: { ...body, role: 'member' } });
     const who = body.email || added.user_id;
-    toast(added.account_status === 'pending' && body.email
-      ? t('team.invited', { email: body.email }) : t('team.added.toast', { who, team: ctx.team.name }));
+    // An existing account joins only after it accepts (202 with invite_id); a new one gets a set-password link.
+    toast(added.invite_id ? t('team.joinAsked', { who, team: ctx.team.name }) : t('team.invited', { email: body.email }));
     navigate(location.hash);
   });
 }

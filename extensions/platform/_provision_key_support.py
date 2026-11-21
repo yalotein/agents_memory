@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
 
 from extensions.auth.principal import principal_from_account
-from extensions.memory import keymint
+from extensions.memory import accounts, keymint
 from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
 from extensions.platform.app import create_app
 from extensions.platform.auth import live_principal
@@ -20,12 +20,24 @@ from extensions.platform.auth import live_principal
 SUB = "sub-provision-test"
 ACCESS_TOKEN = "ams_valid-test-token"  # a native session token for SUB
 TEAM_KEY = "team_" + "d" * 32  # well-formed team id, never seeded → unknown team
+PASSWORD = "pw-provision-test"  # the password the patched check accepts (minting asks for it)
+
+
+def _check_password(conn, user_id: str, password: str) -> None:
+    if password != PASSWORD:
+        raise accounts.InvalidCredentials()
+
+
+def trust_password(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fixed session users have no stored password: accept :data:`PASSWORD` for them."""
+    monkeypatch.setattr(accounts, "check_password", _check_password)
 
 
 @pytest.fixture
 def app(monkeypatch: pytest.MonkeyPatch):
     """App with the session lookup and keymint patched so these tests never reach Postgres."""
     monkeypatch.setattr(live_principal, "_resolve_session", _session)
+    trust_password(monkeypatch)
     mint_mock = Mock(
         return_value=("sk_am_test_plaintext_key", "key-id-1"),
     )

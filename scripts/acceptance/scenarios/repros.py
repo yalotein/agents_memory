@@ -101,12 +101,8 @@ def _setup(ctx: Ctx, env: Mapping[str, str], wire: _Wire, platform: str, gateway
     if personas._ok("create team", surfaces.from_response(resp), 201).get("team_id") != team:
         raise personas.SetupFailed("create team: unexpected team id")
     for label in ("member", "removed"):
-        resp = wire.send("POST", f"{platform}/am/v1/teams/{team}/members", bearer=keys["owner"],
-                         json={"user_id": users[label]})
-        personas._ok(f"add {label}", surfaces.from_response(resp), 201)
-    resp = wire.send("POST", f"{platform}/am/v1/keys", bearer=keys["removed"],
-                     json={"label": "acc-repros-pinned", "workspace_id": team})
-    pinned = personas._secret(ctx, personas._ok("pinned key", surfaces.from_response(resp), 201)["api_key"])
+        personas.add_member(ctx, platform, team, keys["owner"], users[label], keys[label], f"add {label}")
+    pinned = personas.pinned_key(ctx, env, users["removed"], team, "acc-repros-pinned")
     resp = wire.send("PUT", f"{gateway}/workbench/session", bearer=keys["member"], json={"workspace_id": team})
     opened = personas._ok("member session", surfaces.from_response(resp), 200)
     cookie = resp.cookies.get(WORKSPACE_COOKIE)

@@ -16,6 +16,7 @@ from extensions.memory import keymint
 from extensions.platform import _provision_key_support
 from extensions.platform._provision_key_support import (
     ACCESS_TOKEN,
+    PASSWORD,
     SUB,
     TEAM_KEY,
 )
@@ -33,7 +34,7 @@ db_conn = _provision_key_support.db_conn
 def test_provision_key_returns_plaintext_once(client: TestClient) -> None:
     resp = client.post(
         "/am/v1/keys",
-        json={"label": "claude-code", "host": "host-a"},
+        json={"label": "claude-code", "host": "host-a", "password": PASSWORD},
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
 
@@ -82,7 +83,7 @@ def test_provision_key_returns_409_when_per_user_cap_hit(
     try:
         resp = client.post(
             "/am/v1/keys",
-            json={},
+            json={"password": PASSWORD},
             headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
         )
         assert resp.status_code == 409
@@ -177,7 +178,7 @@ def test_personal_key_still_authenticates_at_provision_key(
     """The 403 gate is scoped to shared identities: personal keys mint as before."""
     resp = client.post(
         "/am/v1/keys",
-        json={"label": "personal"},
+        json={"label": "personal", "password": PASSWORD},
         headers={"Authorization": f"Bearer {ACCESS_TOKEN}"},
     )
     assert resp.status_code == 201

@@ -93,6 +93,14 @@ am --profile local --as <name> keys create --json
 Without `--json`, a run that is not on a terminal exits 3 (`VALIDATION_ERROR`) before it sends
 any request.
 
+Over an api profile, `am keys create` and `am keys rotate <key-id>` need the session that
+`am auth login` saved, and they ask for the password every time (the first stdin line when
+stdin is not a terminal). A key alone cannot create keys. `--expires-days N` makes the key
+stop working after N days.
+
+A keyring file (`$AGENTS_MEMORY_KEYRING`) must be readable by its owner only
+(`chmod 600`); a file that group or others can read is refused with `VALIDATION_ERROR`.
+
 ## Destructive commands ask first
 
 These commands print a one-line impact before they send any request:

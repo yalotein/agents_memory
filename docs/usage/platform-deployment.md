@@ -168,7 +168,7 @@ different project name addresses a different stack and a different data volume.
 | Endpoint | Served by | What it checks |
 | --- | --- | --- |
 | `GET /health` | platform | The process is alive. |
-| `GET /ready` | platform | The necessary database tables, using the runtime role. With `RAGFLOW_API_KEY` empty it answers `200` with `"mode": "memory_only"` (documents are off; the Workbench hides their screens). Otherwise it answers `503` `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) when `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is missing, and `"mode": "full"` when ready. |
+| `GET /ready` | platform | The necessary database tables, using the runtime role, and that row-level security binds that role: `503` `STORE_UNAVAILABLE` (`rls_inactive`) when RLS is off or the role has `BYPASSRLS`, unless `AM_RLS_OPTIONAL=1`. With `RAGFLOW_API_KEY` empty it answers `200` with `"mode": "memory_only"` (documents are off; the Workbench hides their screens). Otherwise it answers `503` `RAGFLOW_UNAVAILABLE` (`tenancy_not_configured`) when `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is missing, and `"mode": "full"` when ready. |
 | `GET /healthz` | gateway | See below. |
 
 `/health` and `/ready` stay at the platform root, unversioned. Neither claims that RAGFlow,
@@ -407,7 +407,8 @@ platform. The main route groups are:
 - Identity: `POST|DELETE /am/v1/auth/session`, `/am/v1/auth/password`, magic-link and
   password-reset links, and `GET /am/v1/me`.
 - Access keys: `/am/v1/keys`, `DELETE /am/v1/keys/{key_id}` and
-  `POST /am/v1/keys/{key_id}/rotate`.
+  `POST /am/v1/keys/{key_id}/rotate`. Creating and rotating need a session plus the password
+  ([Access keys and passwords](accounts.md#access-keys-and-passwords)).
 - Workspaces: `GET /am/v1/workspaces`.
 - Tool calls: `GET /am/v1/tools` and `POST /am/v1/tools/{name}`.
 - Team, invite, retention, agent-message and A2A routes.

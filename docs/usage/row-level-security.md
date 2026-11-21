@@ -103,6 +103,11 @@ This disables row-level security on every table and deletes the 0019 `schema_mig
 `am_set_context` stops checking membership. The application's own checks keep working: the
 live principal and the `KeyResolver` membership check on every request.
 
+With RLS off, the platform's `GET /ready` answers `503` with `details.reason` `rls_inactive`
+(it also does when the `AGENTS_MEMORY_DSN` role has `BYPASSRLS`), so a load balancer stops
+sending traffic. To keep serving while the switch is pulled, set `AM_RLS_OPTIONAL=1` on the
+platform and remove it when RLS is back.
+
 To turn RLS back on, run `python -m extensions.memory.migrate`.
 `scripts/ci/run_memory_gates.sh` rehearses this round trip on every gate run.
 

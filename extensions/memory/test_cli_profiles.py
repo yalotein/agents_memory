@@ -66,6 +66,7 @@ def _env(env_key: str | None, alias: str | None, ring=None) -> dict:
 def _ring(tmp_path, keys: dict) -> object:
     path = tmp_path / "ring.json"
     path.write_text(json.dumps(keys))
+    path.chmod(0o600)
     return path
 
 

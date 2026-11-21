@@ -93,7 +93,7 @@ ROUTES: dict[str, Any] = {
     "auth.whoami": lambda a, c: ("GET", "/me", None),
     "keys.list": lambda a, c: ("GET", "/keys" + _query(include_revoked=a.include_revoked, limit=a.limit,
                                                        cursor=a.cursor), None),
-    "keys.create": lambda a, c: ("POST", "/keys", {"label": a.label, "host": a.host,
+    "keys.create": lambda a, c: ("POST", "/keys", {"label": a.label, "host": a.host, "expires_days": a.expires_days,
                                                     "workspace_id": None if c.workspace in (None, "personal") else c.workspace}),
     "keys.rotate": lambda a, c: ("POST", f"/keys/{_seg(a.key_id)}/rotate", None),
     "datasets.list": lambda a, c: ("GET", _ds(c), None),

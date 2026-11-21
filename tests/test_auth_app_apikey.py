@@ -174,22 +174,19 @@ def test_me_with_sk_am_key(pg_client):
 
 
 @requires_db
-def test_keys_family_accepts_sk_am_key(pg_client):
-    """POST and GET /am/v1/keys work for a key-authenticated identity (own sub only)."""
+def test_keys_family_lists_but_cannot_mint_with_sk_am_key(pg_client):
+    """GET /am/v1/keys works for a key-authenticated identity; POST refuses it (a key cannot mint keys, MSEC-07)."""
     engine = _engine()
     tenant = f"t-skam-{_uuid.uuid4().hex[:8]}"
     key = _mint_db_key(engine, tenant)
     headers = {"Authorization": f"Bearer {key}"}
     try:
-        prov = pg_client.post("/am/v1/keys", json={"label": "sibling"}, headers=headers)
-        assert prov.status_code == 201, prov.text
-        assert prov.json()["api_key"].startswith("sk_am_")
-        assert prov.json()["pinned_workspace_id"] is None
+        prov = pg_client.post("/am/v1/keys", json={"label": "sibling", "password": "any-password-1"}, headers=headers)
+        assert prov.status_code == 401 and prov.json()["error"]["details"] == {"reason": "session_required"}
 
         listed = pg_client.get("/am/v1/keys", headers=headers)
         assert listed.status_code == 200
-        labels = {k["label"] for k in listed.json()["keys"]}
-        assert "sibling" in labels
+        assert "sibling" not in {k["label"] for k in listed.json()["keys"]}
     finally:
         with engine.begin() as conn:
             conn.execute(
@@ -314,8 +311,10 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
             json={"user_id": member, "role": "member"},
             headers=owner_headers,
         )
-        assert added.status_code == 201, added.text
+        assert added.status_code == 202, added.text  # an existing account is invited (MSEC-08)
         assert {k: added.json()[k] for k in ("user_id", "role")} == {"user_id": member, "role": "member"}
+        accepted = pg_client.post(f"/am/v1/invites/{added.json()['invite_id']}/accept", headers=member_headers)
+        assert accepted.status_code == 200, accepted.text
         duplicate = pg_client.post(
             f"/am/v1/teams/{team}/members",
             json={"user_id": member, "role": "member"},

@@ -226,18 +226,30 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     def add_member(
         team_id: str, body: AccountRef, request: Request, response: Response, auth=Depends(personal_identity)
     ) -> dict:
-        """Add an account by email or id (owner); an unknown email gets a pending account and an invite mail."""
+        """Add an account by email or id (owner).
+
+        An unknown email becomes a pending account, joins at once and gets an invite mail (201).
+        An account that already exists is invited and joins only when it accepts (202, MSEC-08).
+        """
         owner = auth[0].user_id
         with team_connect(engine(), team_id, owner) as conn:
             require_owner(conn, team_id, owner)
             user_id, email, created = resolve_account(conn, body)
-            teams.add_member(conn, team=team_id, user_id=user_id, role=body.role, created_by=owner)
-            status = accounts.lookup(conn, [user_id])[user_id]["status"]
             if created:
-                send_invite_mail(conn, request, email=email, team_id=team_id, owner=owner)
+                teams.add_member(conn, team=team_id, user_id=user_id, role=body.role, created_by=owner)
+            else:
+                if not accounts.exists(conn, user_id):
+                    raise teams.UserNotFoundError(user_id)
+                invite = teams.create_invite(conn, team=team_id, invitee_sub=user_id, role=body.role,
+                                             invited_by=owner)
+            send_invite_mail(conn, request, email=email, team_id=team_id, owner=owner)
             conn.commit()
+        if not created:
+            response.status_code = 202
+            response.headers["Location"] = f"/am/v1/invites/{invite['invite_id']}"
+            return {"user_id": user_id, "role": body.role, "invite_id": invite["invite_id"]}
         response.headers["Location"] = f"/am/v1/teams/{team_id}/members/{user_id}"
-        return {"user_id": user_id, "role": body.role, "account_status": status}
+        return {"user_id": user_id, "role": body.role, "account_status": "pending"}
 
     @router.delete("/teams/{team_id}/members/me", status_code=204, openapi_extra=PERSONAL)
     def leave_team(team_id: str, auth=Depends(personal_identity)):

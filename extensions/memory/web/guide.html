@@ -27,7 +27,7 @@
         <h2>Team</h2>
         <p>“Manage team” lists the members. Every member can see the list; only an Owner can add or remove members, change roles or transfer ownership.</p>
         <ol>
-          <li>Add a member by email. If no account uses that email yet, the person is added as Pending and receives a set-password link. Under “Details” you can add an existing account by its Account ID instead.</li>
+          <li>Add a member by email. If no account uses that email yet, the person is added as Pending and receives a set-password link. An existing account is asked to join and becomes a member once the person accepts. Under “Details” you can add an existing account by its Account ID instead.</li>
           <li>Removing a member takes effect at once, and their pinned keys for this workspace are revoked.</li>
           <li>A member can leave a team. The Owner can set data retention, run a cleanup and delete the team; cleanup and deletion are irreversible.</li>
         </ol>
@@ -55,6 +55,7 @@
       <section class="card" id="guide-en-keys">
         <h2>Access keys</h2>
         <p>Access keys let agents, the MCP server and the <code>am</code> CLI act as you. A key can be a Pinned key, fixed to one Team workspace. A new key is shown only once: copy it and keep it out of chats and code repositories.</p>
+        <p>Creating or rotating a key asks for your password every time. A key can have an expiry (30, 90 or 365 days) and stops working after it; resetting your password revokes all your keys.</p>
         <p>“Rotate” replaces a key and the old one stops working at once. “Revoke” stops a key at once. The screen also shows your Account ID, which an Owner needs to add you to a team.</p>
       </section>
       <section class="card" id="guide-en-language">
@@ -79,7 +80,7 @@
         <h2>团队</h2>
         <p>“管理团队”列出全部成员。每位成员都能查看名单；只有所有者可以添加或移除成员、修改角色或转让所有权。</p>
         <ol>
-          <li>按邮箱添加成员。如果该邮箱还没有账户，对方会以“待激活”状态加入，并收到设置密码的链接。也可以在“详情”中按账户 ID 添加已有账户。</li>
+          <li>按邮箱添加成员。如果该邮箱还没有账户，对方会以“待激活”状态加入，并收到设置密码的链接。已有账户会收到加入请求，对方接受后才成为成员。也可以在“详情”中按账户 ID 添加已有账户。</li>
           <li>移除成员立即生效，该成员在此空间的固定空间密钥会被撤销。</li>
           <li>成员可以退出团队。所有者可以设置数据保留期限、执行清理和删除团队；清理和删除都不可恢复。</li>
         </ol>
@@ -107,6 +108,7 @@
       <section class="card" id="guide-zh-keys">
         <h2>访问密钥</h2>
         <p>访问密钥让智能体、MCP 服务和 <code>am</code> 命令行以你的身份操作。密钥可以是固定空间密钥，绑定到一个团队空间。新密钥只显示一次：请立即复制，不要发到聊天或代码仓库中。</p>
+        <p>创建或轮换密钥时每次都需要输入密码。密钥可以设置有效期（30、90 或 365 天），到期后停止工作；重置密码会撤销你的全部密钥。</p>
         <p>“轮换”会替换密钥，旧密钥立即失效。“撤销”会让密钥立即停止工作。此页面还显示你的账户 ID，所有者把你加入团队时需要它。</p>
       </section>
       <section class="card" id="guide-zh-language">

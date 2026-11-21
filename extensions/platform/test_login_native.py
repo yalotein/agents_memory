@@ -89,6 +89,25 @@ def test_eleventh_failure_is_429_with_retry_after(client, account):
 
 
 @requires_db
+def test_failures_count_per_address_with_a_higher_cap_per_email(account, monkeypatch):  # MSEC-10
+    from extensions.platform import app_routes_auth
+
+    monkeypatch.setattr(app_routes_auth, "LOGIN_EMAIL_LIMIT", 12)
+    monkeypatch.delattr("extensions.platform.app._db_engine._engine", raising=False)
+    app = create_app()
+    there, here = (TestClient(app, client=(ip, 5000)) for ip in ("203.0.113.7", "198.51.100.9"))
+    wrong = {"email": account.email, "password": "wrong-password-1"}
+    for _ in range(10):
+        assert there.post("/am/v1/auth/session", json=wrong).status_code == 401
+    assert there.post("/am/v1/auth/session", json=wrong).status_code == 429
+    good = {"email": account.email, "password": account.password}
+    assert here.post("/am/v1/auth/session", json=good).status_code == 200  # a stranger cannot lock the owner out
+    for _ in range(2):
+        assert here.post("/am/v1/auth/session", json=wrong).status_code == 401
+    assert here.post("/am/v1/auth/session", json=good).status_code == 429  # the per-email cap still holds
+
+
+@requires_db
 def test_disabled_account_is_403_and_its_session_401(client, account, engine):
     token = client.post("/am/v1/auth/session", json={"email": account.email, "password": account.password}).json()["access_token"]
     with engine.begin() as c:

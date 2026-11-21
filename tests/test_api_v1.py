@@ -198,21 +198,21 @@ def test_routes_table_contains_team_admin(app):
 
 
 @requires_db
-def test_create_key_201_location_and_pin(personal, team_id):
-    r = personal.post("/am/v1/keys", json={"label": "ci", "workspace_id": team_id})
+def test_create_key_201_location_and_pin(session_client, team_id):
+    r = session_client.post("/am/v1/keys", json={"label": "ci", "workspace_id": team_id, "password": PW})
     assert r.status_code == 201 and r.headers["location"] == f"/am/v1/keys/{r.json()['key_id']}"
     assert r.json()["pinned_workspace_id"] == team_id and r.json()["api_key"].startswith("sk_am_")
 
 
 @requires_db
-def test_create_key_for_foreign_workspace_is_closed(personal):
-    r = personal.post("/am/v1/keys", json={"workspace_id": f"team_{uuid.uuid4().hex}"})
+def test_create_key_for_foreign_workspace_is_closed(session_client):
+    r = session_client.post("/am/v1/keys", json={"workspace_id": f"team_{uuid.uuid4().hex}", "password": PW})
     assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
 
 
 @requires_db
-def test_delete_204_and_rotate_marks_reason(personal, key_id):
-    new = personal.post(f"/am/v1/keys/{key_id}/rotate")
+def test_delete_204_and_rotate_marks_reason(personal, session_client, key_id):
+    new = session_client.post(f"/am/v1/keys/{key_id}/rotate", json={"password": PW})
     assert new.status_code == 201 and new.json()["replaces"] == key_id
     assert new.headers["location"] == f"/am/v1/keys/{new.json()['key_id']}"
     rows = personal.get("/am/v1/keys", params={"include_revoked": True}).json()["keys"]
@@ -222,9 +222,56 @@ def test_delete_204_and_rotate_marks_reason(personal, key_id):
 
 
 @requires_db
-def test_malformed_key_id_is_not_found(personal):
-    for r in (personal.delete("/am/v1/keys/not-a-uuid"), personal.post("/am/v1/keys/not-a-uuid/rotate")):
+def test_malformed_key_id_is_not_found(personal, session_client):
+    for r in (personal.delete("/am/v1/keys/not-a-uuid"),
+              session_client.post("/am/v1/keys/not-a-uuid/rotate", json={"password": PW})):
         assert r.status_code == 404 and r.json()["error"]["code"] == "NOT_FOUND"
+
+
+@requires_db
+def test_a_key_cannot_mint_or_rotate_keys(personal, key_id):  # MSEC-07
+    for r in (personal.post("/am/v1/keys", json={"password": PW}),
+              personal.post(f"/am/v1/keys/{key_id}/rotate", json={"password": PW})):
+        assert r.status_code == 401 and r.json()["error"]["details"] == {"reason": "session_required"}
+
+
+@requires_db
+def test_minting_asks_the_password_every_time(session_client):  # ruling F1
+    r = session_client.post("/am/v1/keys", json={"label": "no-pw"})
+    assert r.status_code == 400 and r.json()["error"]["details"]["fields"][0]["field"] == "password"
+    r = session_client.post("/am/v1/keys", json={"label": "bad-pw", "password": "not-the-password"})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "INVALID_CREDENTIALS"
+    assert session_client.post("/am/v1/keys", json={"password": PW}).status_code == 201
+    assert session_client.post("/am/v1/keys", json={"password": "not-the-password"}).status_code == 401
+
+
+@requires_db
+def test_key_expiry_ends_the_key(app, session_client, engine):
+    made = session_client.post("/am/v1/keys", json={"label": "short", "expires_days": 30, "password": PW}).json()
+    assert made["expires_at"]
+    assert _as(app, made["api_key"]).get("/am/v1/me").status_code == 200
+    with engine.begin() as c:
+        c.execute(sa.text("UPDATE agents_memory.api_keys SET expires_at = now() - interval '1 second' WHERE id = :i"),
+                  {"i": made["key_id"]})
+    r = _as(app, made["api_key"]).get("/am/v1/me")
+    assert r.status_code == 401 and r.json()["error"]["code"] == "UNAUTHORIZED"
+    assert made["key_id"] not in {k["key_id"] for k in session_client.get("/am/v1/keys").json()["keys"]}
+    listed = session_client.get("/am/v1/keys", params={"include_revoked": True}).json()["keys"]
+    assert {k["key_id"]: k["status"] for k in listed}[made["key_id"]] == "expired"
+    r = session_client.post(f"/am/v1/keys/{made['key_id']}/rotate", json={"password": PW})
+    assert r.status_code == 404
+
+
+@requires_db
+def test_password_reset_revokes_keys(client, account, key_id, engine, mail_recorder):
+    client.post("/am/v1/auth/password-reset", json={"email": account.email})
+    r = client.post("/am/v1/auth/password-reset/confirm",
+                    json={"token": mail_recorder.token(purpose="reset"), "password": "new-password-123"})
+    assert r.status_code == 200
+    with engine.connect() as c:
+        row = c.execute(sa.text("SELECT status, revoked_reason FROM agents_memory.api_keys WHERE id = :i"),
+                        {"i": key_id}).one()
+    assert tuple(row) == ("revoked", "password_reset")
 
 
 @requires_db

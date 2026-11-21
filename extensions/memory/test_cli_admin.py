@@ -34,6 +34,7 @@ def cli_as(world, v1_app, tmp_path, monkeypatch):
     """Point the CLI at the app and return ``login(label) -> account`` that sets the env key."""
     for name in ("AM_PROFILE", "AM_WORKSPACE", "AM_LANG"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))  # `auth login` saves a profile under ~/.config
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))
     client = TestClient(v1_app)
     monkeypatch.setattr(remote, "http_client", lambda: client)
@@ -56,14 +57,16 @@ def _json(capsys, argv: list[str]) -> dict:
 
 @requires_db
 def test_team_lifecycle_over_v1(cli_as, world, capsys):
-    other = world.account("cli-member")
+    other = world.client("cli-member")
     me = cli_as("cli-owner")
     assert _json(capsys, ["auth", "whoami"])["user_id"] == me.user_id
     team = _json(capsys, ["teams", "create", "CLI Team"])["team_id"]
     world.teams.append(team)
     assert [t["team_id"] for t in _json(capsys, ["teams", "list"])["teams"]] == [team]
     assert _json(capsys, ["teams", "show", team])["role"] == "owner"
-    assert _json(capsys, ["teams", "members", "add", team, other.email])["user_id"] == other.user_id
+    added = _json(capsys, ["teams", "members", "add", team, other.email])  # existing account: invited
+    assert added["user_id"] == other.user_id
+    assert other.post(f"/am/v1/invites/{added['invite_id']}/accept").status_code == 200
     assert {m["user_id"] for m in _json(capsys, ["teams", "members", "list", team])["members"]} == {
         me.user_id, other.user_id}
     assert _json(capsys, ["teams", "members", "role", team, other.user_id, "owner"])["role"] == "owner"
@@ -92,10 +95,17 @@ def test_invites_over_v1(cli_as, world, capsys):
 
 
 @requires_db
-def test_keys_and_workspaces_over_v1(cli_as, world, capsys):
+def test_keys_and_workspaces_over_v1(cli_as, world, capsys, monkeypatch):
     me = cli_as("cli-keys")
-    made = _json(capsys, ["keys", "create", "--label", "p4-8"])
-    assert made["api_key"].startswith("sk_am_") and made["label"] == "p4-8"
+    assert main(["--json", "keys", "create", "--label", "p4-8"]) == 5  # a key cannot mint keys (MSEC-07)
+    assert "session_required" in capsys.readouterr().err
+    password = lambda: monkeypatch.setattr("sys.stdin", io.StringIO(f"{_teams_api_support.PW}\n"))
+    password()
+    _json(capsys, ["auth", "login", "--email", me.email])  # saves a session; every mint asks the password again
+    password()
+    made = _json(capsys, ["keys", "create", "--label", "p4-8", "--expires-days", "30"])
+    assert made["api_key"].startswith("sk_am_") and made["label"] == "p4-8" and made["expires_at"]
+    password()
     rotated = _json(capsys, ["keys", "rotate", made["key_id"]])
     listed = {k["key_id"] for k in _json(capsys, ["keys", "list"])["keys"]}
     assert rotated["key_id"] in listed and made["key_id"] not in listed

@@ -253,10 +253,14 @@ def create_app() -> FastAPI:
             with rls.connect(_db_engine(), tenant=None, user=None) as conn:
                 conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.api_keys WHERE false"))
                 conn.execute(sa.text(f"SELECT 1 FROM {db.SCHEMA}.teams WHERE false"))
+                rls_active, bypass = conn.execute(sa.text(rls.RLS_ROLES_SQL)).one()
         except Exception as exc:
             raise MemoryError(
                 code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "schema_not_ready"}
             ) from exc
+        # Fail closed when row-level security does not bind the runtime role (kill switch, BYPASSRLS).
+        if (not rls_active or bypass) and os.environ.get("AM_RLS_OPTIONAL") != "1":
+            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "rls_inactive"})
         if not os.environ.get("RAGFLOW_API_KEY"):
             # Memory-only: with no key `RagflowIndex.from_env` is the no-op index, so documents
             # answer RAGFLOW_UNCONFIGURED and tenancy is not needed.

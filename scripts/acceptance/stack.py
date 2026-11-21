@@ -207,13 +207,10 @@ def _ragflow(env: Mapping[str, str]) -> dict[str, Any]:
     return facts
 
 
-RLS_ROLES_SQL = ("SELECT row_security_active('agents_memory.memories'), "
-                 "(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)")
-
-
 def check_rls_roles(app_dsn: str, owner_dsn: str) -> list[str]:
     """Empty when RLS binds the app role and not the owner (0019 applied, kill switch not pulled)."""
     from extensions.memory import db
+    from extensions.memory.rls import RLS_ROLES_SQL
 
     facts: dict[str, tuple[bool, bool] | None] = {}
     for name, dsn in (("app", app_dsn), ("owner", owner_dsn)):

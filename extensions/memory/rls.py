@@ -20,6 +20,10 @@ RLS_EXEMPT_TABLES: frozenset[str] = frozenset(
     {"schema_migrations", "gateway_sessions", "accounts", "auth_tokens", "auth_mail_log"}
 )
 
+# (RLS binds the current role on memories, the current role has BYPASSRLS): /ready and the preflight.
+RLS_ROLES_SQL = ("SELECT row_security_active('agents_memory.memories'), "
+                 "(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)")
+
 
 def set_context(conn: sa.Connection, *, tenant: str | None, user: str | None) -> None:
     """Set the checked transaction-local context; a refused context is the catalog NOT_FOUND."""

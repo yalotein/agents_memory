@@ -57,8 +57,10 @@ def seeded_team(ui_base_url, owner_key, member_key):
         made.raise_for_status()
         team_id = made.json()["team_id"]
         try:
-            owner.post(f"/am/v1/teams/{team_id}/members",
-                       json={"user_id": me.json()["user_id"], "role": "member"}).raise_for_status()
+            invited = owner.post(f"/am/v1/teams/{team_id}/members",  # an existing account: 202 invite
+                                 json={"user_id": me.json()["user_id"], "role": "member"})
+            invited.raise_for_status()
+            member.post(f"/am/v1/invites/{invited.json()['invite_id']}/accept").raise_for_status()
             yield {"team_id": team_id, "name": name, "member_user_id": me.json()["user_id"],
                    "member_label": me.json().get("email") or me.json()["user_id"]}
         finally:

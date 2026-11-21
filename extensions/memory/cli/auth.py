@@ -238,7 +238,7 @@ def login(args: argparse.Namespace, ctx: Ctx) -> int:
         key_id, api_key = saved["key_id"], saved["api_key"]
     else:
         host = getattr(args, "host", None) or remote.platform_url(ctx)  # the platform this key was minted on
-        made = remote.call_api("POST", "/keys", ctx, {"label": _CLI_KEY_LABEL, "host": host},
+        made = remote.call_api("POST", "/keys", ctx, {"label": _CLI_KEY_LABEL, "host": host, "password": password},
                                bearer=session["access_token"])
         key_id, api_key = made["key_id"], made["api_key"]
     store[ctx.profile] = {"api_key": api_key, "key_id": key_id, "session": session["access_token"],
@@ -286,6 +286,19 @@ def use_workspace(args: argparse.Namespace, ctx: Ctx) -> int:
     save_profile(replace(load_profile(ctx.profile), workspace=result["workspace_id"]))
     print_result({**result, "profile": ctx.profile}, None, ctx)
     return 0
+
+
+def mint(verb_id: str, args: argparse.Namespace, ctx: Ctx) -> dict:
+    """``keys create`` / ``keys rotate`` over the API: the saved session plus the password, asked every time.
+
+    The platform refuses a key here (a key cannot mint keys), so ``am auth login`` must have run.
+    """
+    saved = _load_store().get(ctx.profile) or {}
+    if not saved.get("session") or _expired(saved.get("session_expires_at")):
+        raise CliError(error_body("UNAUTHORIZED", details={"reason": "session_required"}))
+    method, path, body = remote.ROUTES[verb_id](args, ctx)
+    return remote.call_api(method, path, ctx, {**(body or {}), "password": _read_password()},
+                           bearer=saved["session"])
 
 
 def require_tty_for_plaintext(ctx: Ctx) -> None:

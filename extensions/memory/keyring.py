@@ -67,7 +67,8 @@ class Keyring:
     def from_file(cls, path: str | os.PathLike[str]) -> Keyring:
         """Load ``{"alias": "sk_am_..."}`` from ``path``.
 
-        Raises :class:`MemoryError` with ``VALIDATION_ERROR`` when the file
+        Raises :class:`MemoryError` with ``VALIDATION_ERROR`` when group or
+        others can access the file, when it
         does not parse as JSON or is not a ``str -> str`` object — the server
         maps that onto the closed envelope at its choke point, so a broken
         config file never becomes a client-visible traceback.
@@ -75,6 +76,12 @@ class Keyring:
         p = Path(path)
         if not p.is_file():
             return cls()
+        if p.stat().st_mode & 0o077:  # as ssh does for private keys: owner-only or refuse
+            raise MemoryError(
+                "keyring file is readable by group or others; run chmod 600 on it",
+                code=MemoryErrorCode.VALIDATION_ERROR,
+                details={"path": str(p), "reason": "keyring_permissions"},
+            )
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:

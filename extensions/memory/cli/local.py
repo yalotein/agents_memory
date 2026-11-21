@@ -12,6 +12,7 @@ import asyncio
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import sqlalchemy as sa
@@ -135,12 +136,15 @@ def _keys_list(a: Any, ctx: Ctx) -> dict:
 def _keys_create(a: Any, ctx: Ctx) -> dict:
     user = _validate_local_identity(ctx.as_user)
     team = None if ctx.workspace in (None, "personal") else _validate_team_id(ctx.workspace)
+    expires_at = datetime.now(UTC) + timedelta(days=a.expires_days) if a.expires_days else None
     with _local_store(tenant=user, user=user) as conn:
         if team is not None:
             teams.assert_membership(conn, team=team, user_id=user)
         plaintext, key_id = keymint.mint_key(conn, sub=user, tenant=team or user, user=user, label=a.label,
-                                             host=a.host, tenant_origin="team" if team else "provisioned")
-    return {"key_id": key_id, "api_key": plaintext, "label": a.label, "pinned_workspace_id": team}
+                                             host=a.host, tenant_origin="team" if team else "provisioned",
+                                             expires_at=expires_at)
+    return {"key_id": key_id, "api_key": plaintext, "label": a.label, "pinned_workspace_id": team,
+            "expires_at": expires_at.isoformat() if expires_at else None}
 
 
 def _keys_revoke(a: Any, ctx: Ctx) -> dict:

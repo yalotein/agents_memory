@@ -79,7 +79,7 @@ policy. The actions are:
 
 | Action | Who | What it does |
 | --- | --- | --- |
-| **Add member** | Owners | Type an email. An existing account joins at once. An unknown email becomes a *pending* account, shown with a **Pending** badge, and gets an email with a set-password link. **Details** shows an Account ID field for adding someone by id. |
+| **Add member** | Owners | Type an email. An existing account is asked to join and becomes a member once it accepts. An unknown email becomes a *pending* account, shown with a **Pending** badge, and gets an email with a set-password link. **Details** shows an Account ID field for adding someone by id. |
 | **Role** | Owners | Choosing Owner on another member's row transfers ownership after a confirmation, and you become a member. Choosing Member on another owner demotes them. |
 | **Remove…** | Owners | Asks for confirmation, then removes the member at once. Their pinned keys for this team are revoked in the same step. If they are added back later, they create new keys. |
 | **Leave team** | You (your own row only) | The last owner cannot leave (409 `LAST_OWNER`). Transfer ownership first. |
@@ -215,10 +215,11 @@ afterwards names the annotation that was deleted.
 - The **Investigations** tab is read-only. Agents record investigations; choosing one shows
   its findings (decided or open), the directions ruled out, and a summary of the sources.
 
-**Access keys.** A table of your keys shows the name, pinned workspace and creation time,
-with **Rotate** and **Revoke…** on each row (both ask first). **Create key…** asks for a
-name (required) and a workspace to pin to ("Not pinned" is first; only team workspaces can
-be pinned). The new key, or the replacement after **Rotate**, is shown once in a read-only
+**Access keys.** A table of your keys shows the name, pinned workspace, creation time and
+expiry, with **Rotate** and **Revoke…** on each row (both ask first). **Create key…** asks for a
+name (required), a workspace to pin to ("Not pinned" is first; only team workspaces can
+be pinned) and an expiry (Never, 30, 90 or 365 days). Create and Rotate ask for your password
+every time; a browser signed in with an access key cannot create keys. The new key, or the replacement after **Rotate**, is shown once in a read-only
 field with **Copy**. It stays until you press **Saved it**. **Details** shows your account
 ID with **Copy**. Keys are for agents, the MCP server and the CLI; people sign in with
 email.

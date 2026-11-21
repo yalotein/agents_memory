@@ -29,26 +29,43 @@ function showOnce(slot, created) {
   input.select();
 }
 
-function createDialog(onCreated) {
+// Minting and rotating ask for the password every time (the platform checks it on each call).
+function keyDialog(title, fields, submitLabel, send) {
   const cancel = el('button', { text: t('common.cancel'), attrs: { type: 'button' } });
   const dialog = el('dialog', {}, [formCard([
-    el('h2', { text: t('keys.create') }),
-    field(t('keys.name'), { name: 'label', required: true, maxlength: 256, autocomplete: 'off' }),
-    el('label', { text: t('keys.pinned') }, [el('select', { attrs: { name: 'workspace_id' } }, [
-      el('option', { text: t('keys.notPinned'), attrs: { value: '' } }),
-      ...teams().map((w) => el('option', { text: workspaceLabel(w), attrs: { value: w.workspace_id } })),
-    ])]),
-    el('div', { className: 'actions' }, [cancel, submitButton(t('keys.create'))]),
-  ], async ({ label, workspace_id: workspaceId }) => {
-    const created = await api('/am/v1/keys', { method: 'POST', body: { label: label.trim(), workspace_id: workspaceId || undefined } });
+    el('h2', { text: title }),
+    ...fields,
+    field(t('signin.password'), { name: 'password', type: 'password', required: true, autocomplete: 'current-password' }),
+    el('div', { className: 'actions' }, [cancel, submitButton(submitLabel)]),
+  ], async (values) => {
+    const done = await send(values);
     dialog.close();
-    await onCreated(created);
+    await done();
   }, 'stack')]);
   cancel.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog);
   dialog.showModal();
   dialog.querySelector('input').focus();
+}
+
+function createDialog(onCreated) {
+  keyDialog(t('keys.create'), [
+    field(t('keys.name'), { name: 'label', required: true, maxlength: 256, autocomplete: 'off' }),
+    el('label', { text: t('keys.pinned') }, [el('select', { attrs: { name: 'workspace_id' } }, [
+      el('option', { text: t('keys.notPinned'), attrs: { value: '' } }),
+      ...teams().map((w) => el('option', { text: workspaceLabel(w), attrs: { value: w.workspace_id } })),
+    ])]),
+    el('label', { text: t('keys.expires') }, [el('select', { attrs: { name: 'expires_days' } }, [
+      el('option', { text: t('keys.never'), attrs: { value: '' } }),
+      ...[30, 90, 365].map((n) => el('option', { text: t('keys.days', { n }), attrs: { value: String(n) } })),
+    ])]),
+  ], t('keys.create'), async ({ label, workspace_id: workspaceId, expires_days: days, password }) => {
+    const created = await api('/am/v1/keys', { method: 'POST', body: {
+      label: label.trim(), workspace_id: workspaceId || undefined, expires_days: days ? Number(days) : undefined, password,
+    } });
+    return () => onCreated(created);
+  });
 }
 
 function pinnedLabel(id) {
@@ -71,10 +88,13 @@ export async function render(main) {
   };
   const created = async (key) => { await reload(); showOnce(slot, key); };
   const actions = (key) => el('div', { className: 'actions start' }, [
-    el('button', { text: t('keys.rotate'), attrs: { type: 'button' }, on: { click: () => act(async () => {
-      if (!await confirmDialog({ title: t('keys.rotateTitle', { name: key.label }), body: t('keys.rotateBody'), confirmLabel: t('keys.rotate') })) return;
-      await created(await api(`/am/v1/keys/${encodeURIComponent(key.key_id)}/rotate`, { method: 'POST' }));
-    }) } }),
+    el('button', { text: t('keys.rotate'), attrs: { type: 'button' }, on: { click: () => keyDialog(
+      t('keys.rotateTitle', { name: key.label }), [el('p', { text: t('keys.rotateBody') })], t('keys.rotate'),
+      async ({ password }) => {
+        const made = await api(`/am/v1/keys/${encodeURIComponent(key.key_id)}/rotate`, { method: 'POST', body: { password } });
+        return () => act(() => created(made));
+      },
+    ) } }),
     el('button', { text: t('keys.revoke'), className: 'danger', attrs: { type: 'button' }, on: { click: () => act(async () => {
       if (!await confirmDialog({ title: t('keys.revokeTitle', { name: key.label }), body: t('keys.revokeBody'), confirmLabel: t('keys.revoke') })) return;
       await api(`/am/v1/keys/${encodeURIComponent(key.key_id)}`, { method: 'DELETE' });
@@ -87,6 +107,7 @@ export async function render(main) {
       { label: t('keys.name'), render: (k) => k.label || '' },
       { label: t('keys.pinned'), render: (k) => pinnedLabel(k.pinned_workspace_id) },
       { label: t('keys.created'), render: (k) => (k.created_at ? new Date(k.created_at).toLocaleString() : '') },
+      { label: t('keys.expires'), render: (k) => (k.expires_at ? new Date(k.expires_at).toLocaleDateString() : t('keys.never')) },
       { label: t('team.actions'), render: actions },
     ], keys) : emptyState(t('keys.empty')));
   }

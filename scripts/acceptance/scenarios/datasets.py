@@ -49,9 +49,7 @@ def _setup(ctx: Ctx, env: Mapping[str, str], platform: str) -> tuple[dict[str, s
                     json={"name": f"acc datasets {ctx.nonce}"}, headers={"Idempotency-Key": idem})
     if personas._ok("create team", surfaces.from_response(resp), 201).get("team_id") != team:
         raise personas.SetupFailed("create team: unexpected team id")
-    resp = kit.http(ctx, "POST", f"{platform}/am/v1/teams/{team}/members", bearer=keys["owner"],
-                    json={"user_id": users["member"]})
-    personas._ok("add member", surfaces.from_response(resp), 201)
+    personas.add_member(ctx, platform, team, keys["owner"], users["member"], keys["member"])
     return keys, users, team
 
 
