@@ -6,9 +6,10 @@
 # 1. Source: provision, migrate, custom-format dump, plain-dump fingerprint.
 # 2. Make the server fresh: drop the database and the three roles.
 # 3. Prove the order matters: pg_restore before the roles exist must fail.
-# 4. Runbook order: provision (roles), dropdb, createdb, pg_restore --exit-on-error,
-#    then provision + migrate as the final `up` does.
-# 5. The restored database dumps byte-equal to the source (owners, grants, rows).
+# 4. Runbook order: provision (roles), dropdb, createdb, REVOKE CONNECT FROM PUBLIC,
+#    pg_restore --exit-on-error, then provision + migrate as the final `up` does.
+# 5. The restored database dumps byte-equal to the source (owners, grants, rows), and
+#    PUBLIC cannot connect to it (database ACLs are not in the dump).
 #
 # Usage: bash scripts/ci/restore_drill.sh
 # Env: PY (default <repo>/.venv/bin/python), C (container runtime: `container` on PATH, else `docker`),
@@ -64,10 +65,11 @@ if pg pg_restore --exit-on-error -U am_admin -d "$db" /tmp/am.dump >/dev/null 2>
 fi
 pg dropdb -U am_admin "$db"
 
-echo "== runbook order: provision, dropdb, createdb, pg_restore, then up (provision + migrate)"
+echo "== runbook order: provision, dropdb, createdb, revoke, pg_restore, then up (provision + migrate)"
 "$PY" -m extensions.memory.provision --database "$db" >/dev/null
 pg dropdb --maintenance-db=postgres --if-exists -U am_admin "$db"
 pg createdb --maintenance-db=postgres -U am_admin --owner=am_admin "$db"
+pg psql -q -U am_admin -d postgres -c "REVOKE CONNECT ON DATABASE $db FROM PUBLIC"
 pg pg_restore --exit-on-error -U am_admin -d "$db" /tmp/am.dump
 provision_and_migrate
 fingerprint "$work/restored.sql"
@@ -76,4 +78,7 @@ if ! cmp -s "$work/source.sql" "$work/restored.sql"; then
     diff "$work/source.sql" "$work/restored.sql" | head -20
     echo "restore drill: FAIL restored database differs from the source"; exit 1
 fi
-echo "restore drill: PASS $rows migrations, restored dump equals the source"
+if [ "$(pg psql -qtA -U am_admin -d postgres -c "select has_database_privilege('public', '$db', 'CONNECT')")" != f ]; then
+    echo "restore drill: FAIL PUBLIC can connect to the restored database"; exit 1
+fi
+echo "restore drill: PASS $rows migrations, restored dump equals the source, PUBLIC cannot connect"

@@ -264,6 +264,7 @@ exec {shlex.quote(real_mv)} "$@"
             next(i for i, call in enumerate(log) if call.startswith("compose ") and "run --rm provision" in call),
             next(i for i, call in enumerate(log) if "dropdb --maintenance-db=postgres" in call),
             next(i for i, call in enumerate(log) if "createdb --maintenance-db=postgres" in call),
+            next(i for i, call in enumerate(log) if "REVOKE CONNECT ON DATABASE agents_memory FROM PUBLIC" in call),
             next(i for i, call in enumerate(log) if "pg_restore --exit-on-error" in call),
             next(
                 i

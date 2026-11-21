@@ -696,6 +696,11 @@ docker compose --project-name "$project" --env-file secrets.env \
 docker compose --project-name "$project" --env-file secrets.env \
   -f deploy/docker-compose.platform.yml exec -T postgres \
   createdb --maintenance-db=postgres -U am_admin --owner=am_admin agents_memory
+# A new database lets PUBLIC connect, and the dump does not carry database ACLs:
+# close it again as provision does when it creates the database.
+docker compose --project-name "$project" --env-file secrets.env \
+  -f deploy/docker-compose.platform.yml exec -T postgres \
+  psql -q -U am_admin -d postgres -c 'REVOKE CONNECT ON DATABASE agents_memory FROM PUBLIC'
 cat "$backup_file" | docker compose --project-name "$project" \
   --env-file secrets.env -f deploy/docker-compose.platform.yml exec -T postgres \
   pg_restore --exit-on-error -U am_admin -d agents_memory
@@ -718,7 +723,7 @@ A dated database-restore exercise used two independent projects and volumes with
 random database passwords; its local QA report is not distributed with this repository. The
 `restore` step of `scripts/gate_local.sh` runs the database half of this script on a fresh
 throwaway Postgres every time the gate runs, and fails unless the restored database dumps
-equal to the source.
+equal to the source and PUBLIC cannot connect to it.
 Restoring files and indexes, and testing an operator-managed encrypted off-host backup,
 are still outstanding.
 
