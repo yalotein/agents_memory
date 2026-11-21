@@ -75,6 +75,24 @@ def _mail_ip(request: Request) -> str | None:
         return None
 
 
+class LoginThrottle:
+    """Wrong-password counters shared by sign-in and key re-auth, so neither adds guesses to the other."""
+
+    def __init__(self) -> None:
+        self.pair = throttle.KeyedWindow(LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S)
+        self.email = throttle.KeyedWindow(LOGIN_EMAIL_LIMIT, LOGIN_FAILURE_WINDOW_S)
+
+    def check(self, email: str, request: Request) -> None:
+        """RATE_LIMITED while the email and client IP, or the email alone, is over its limit."""
+        wait = self.pair.blocked(f"{email}\0{rate_limit.client_ip(request)}") or self.email.blocked(email)
+        if wait is not None:
+            raise MemoryError(code=MemoryErrorCode.RATE_LIMITED, details={"retry_after": wait})
+
+    def record(self, email: str, request: Request) -> None:
+        self.pair.record_failure(f"{email}\0{rate_limit.client_ip(request)}")
+        self.email.record_failure(email)
+
+
 def _no_context():
     """Sign-in, session and link routes touch only the RLS-exempt account tables."""
     return rls.connect(live_principal.engine(), tenant=None, user=None)
@@ -94,11 +112,9 @@ def _request_link(request: Request, email: str, purpose: str) -> Response:
     return Response(content="{}", status_code=202, media_type="application/json")
 
 
-def create_router(*, personal_identity) -> APIRouter:
+def create_router(*, personal_identity, failures: LoginThrottle) -> APIRouter:
     """Build the ``/am/v1`` identity router; ``personal_identity`` is ``require_personal_identity``."""
     router = APIRouter()
-    failures = throttle.KeyedWindow(LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S)
-    email_failures = throttle.KeyedWindow(LOGIN_EMAIL_LIMIT, LOGIN_FAILURE_WINDOW_S)
 
     @router.post("/auth/session", openapi_extra=NONE)
     def create_session(body: LoginRequest, request: Request) -> dict:
@@ -112,18 +128,14 @@ def create_router(*, personal_identity) -> APIRouter:
             email = accounts.normalize_email(body.email)
         except ValueError:
             email = body.email.strip().casefold()
-        key = f"{email}\0{rate_limit.client_ip(request)}"
-        wait = failures.blocked(key) or email_failures.blocked(email)
-        if wait is not None:
-            raise MemoryError(code=MemoryErrorCode.RATE_LIMITED, details={"retry_after": wait})
+        failures.check(email, request)
         # InvalidCredentials, AccountDisabled and a dead store render through the error handlers.
         try:
             with _no_context() as conn:
                 session = accounts.login(conn, body.email, body.password)
                 conn.commit()
         except accounts.InvalidCredentials:
-            failures.record_failure(key)
-            email_failures.record_failure(email)
+            failures.record(email, request)
             raise
         return session_body(session)
 

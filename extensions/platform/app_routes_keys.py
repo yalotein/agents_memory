@@ -9,15 +9,14 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from extensions.memory import accounts, keymint, rls, teams
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
 
 from .app import Page, page_params
-from .app_routes_auth import LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S
-from .auth import throttle
+from .app_routes_auth import LoginThrottle
 
 PERSONAL: dict = {"x-am-credentials": ["personal"]}
 
@@ -62,31 +61,31 @@ def _closed_on_trigger(exc: sa.exc.DBAPIError) -> MemoryError:
     return MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
 
 
-def _reauthenticate(conn: sa.Connection, auth: tuple, password: str | None, failures: throttle.KeyedWindow) -> None:
+def _reauthenticate(
+    conn: sa.Connection, auth: tuple, password: str | None, failures: LoginThrottle, request: Request
+) -> None:
     """A session (never a key) plus the account password; else UNAUTHORIZED / VALIDATION / INVALID_CREDENTIALS.
 
-    Wrong passwords count per account like sign-in's (10 per 15 minutes, then 429), so a stolen
-    session is not a password-guessing oracle."""
+    Wrong passwords land in sign-in's own counters (same email and client-IP keys and limits),
+    so a stolen session is not a second password-guessing oracle."""
     principal, claims = auth
     if not claims.get("am_session"):
         raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "session_required"})
     if not password:
         raise invalid_field("password", "required")
-    wait = failures.blocked(principal.user_id)
-    if wait is not None:
-        raise MemoryError(code=MemoryErrorCode.RATE_LIMITED, details={"retry_after": wait})
+    email = accounts.lookup(conn, [principal.user_id]).get(principal.user_id, {}).get("email") or principal.user_id
+    failures.check(email, request)
     try:
         accounts.check_password(conn, principal.user_id, password)
     except accounts.InvalidCredentials:
-        failures.record_failure(principal.user_id)
+        failures.record(email, request)
         raise
 
 
-def create_router(*, engine, personal_identity) -> APIRouter:
+def create_router(*, engine, personal_identity, failures: LoginThrottle) -> APIRouter:
     """Build the key router over the injected engine factory and auth dependency."""
     _db_engine = engine
     router = APIRouter()
-    reauth_failures = throttle.KeyedWindow(LOGIN_FAILURE_LIMIT, LOGIN_FAILURE_WINDOW_S)
 
     @router.get("/keys", openapi_extra=PERSONAL)
     def list_keys(
@@ -102,7 +101,9 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         return page.wrap(rows, "keys")
 
     @router.post("/keys", status_code=201, openapi_extra=PERSONAL)
-    def create_key(body: CreateKeyRequest, response: Response, auth=Depends(personal_identity)) -> dict:
+    def create_key(
+        body: CreateKeyRequest, request: Request, response: Response, auth=Depends(personal_identity)
+    ) -> dict:
         """Mint a personal key, or a key pinned to ``workspace_id``; the plaintext is returned once.
 
         Needs an ``ams_`` session and ``password``. Pinning asserts membership first;
@@ -113,7 +114,7 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         expires_at = datetime.now(UTC) + timedelta(days=body.expires_days) if body.expires_days else None
         try:
             with rls.connect(_db_engine(), tenant=principal.tenant_id, user=user_id) as conn:
-                _reauthenticate(conn, auth, body.password, reauth_failures)
+                _reauthenticate(conn, auth, body.password, failures, request)
                 if team:
                     teams.assert_membership(conn, team=team, user_id=user_id)
                 plaintext, key_id = keymint.mint_key(
@@ -140,7 +141,7 @@ def create_router(*, engine, personal_identity) -> APIRouter:
 
     @router.post("/keys/{key_id}/rotate", status_code=201, openapi_extra=PERSONAL)
     def rotate_key(
-        response: Response, body: RotateKeyRequest | None = None,
+        request: Request, response: Response, body: RotateKeyRequest | None = None,
         key_id: str = Path(..., description="The key id."), auth=Depends(personal_identity),
     ) -> dict:
         """Replace a key with a new one (same label, host, pin and expiry); the old one is revoked as ``rotated``.
@@ -150,7 +151,7 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         principal, _claims = auth
         try:
             with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:
-                _reauthenticate(conn, auth, (body or RotateKeyRequest()).password, reauth_failures)
+                _reauthenticate(conn, auth, (body or RotateKeyRequest()).password, failures, request)
                 row, plaintext = keymint.rotate_key(conn, key_id=key_id, sub=principal.user_id)
                 conn.commit()
         except sa.exc.DBAPIError as exc:

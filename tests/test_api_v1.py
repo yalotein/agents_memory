@@ -255,6 +255,17 @@ def test_wrong_reauth_passwords_are_throttled_per_account(session_client):  # a 
 
 
 @requires_db
+def test_reauth_and_sign_in_share_one_failure_count(client, session_client, account):  # NEW-012
+    for _ in range(5):
+        assert session_client.post("/am/v1/keys", json={"password": "not-the-password"}).status_code == 401
+    wrong = {"email": account.email, "password": "not-the-password"}
+    for _ in range(5):
+        assert client.post("/am/v1/auth/session", json=wrong).status_code == 401
+    good = {"email": account.email, "password": account.password}
+    assert client.post("/am/v1/auth/session", json=good).status_code == 429
+
+
+@requires_db
 def test_key_expiry_ends_the_key(app, session_client, engine):
     made = session_client.post("/am/v1/keys", json={"label": "short", "expires_days": 30, "password": PW}).json()
     assert made["expires_at"]

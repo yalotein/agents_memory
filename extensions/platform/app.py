@@ -295,9 +295,10 @@ def create_app() -> FastAPI:
     # Factories are lambdas so monkeypatching app._db_engine / _memory_repo / RagflowIndex still works.
     engine = lambda: _db_engine()
     personal = live_principal.require_personal_identity
+    login_failures = app_routes_auth.LoginThrottle()  # sign-in and key re-auth share one count
     modules = [
-        app_routes_auth.create_router(personal_identity=personal),
-        app_routes_keys.create_router(engine=engine, personal_identity=personal),
+        app_routes_auth.create_router(personal_identity=personal, failures=login_failures),
+        app_routes_keys.create_router(engine=engine, personal_identity=personal, failures=login_failures),
         create_tools_router(live_principal.require_identity),
         app_routes_teams.create_router(
             engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
