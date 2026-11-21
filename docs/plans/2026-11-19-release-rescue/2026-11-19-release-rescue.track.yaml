@@ -11,10 +11,10 @@ main:
     two acceptance passes per tag; every product file <= 500 lines; EN/ZH human surfaces
   owner: dev worker
   status: in_progress
-  next_evidence: Phase 1 (0.1.2) adds scripts/gate_local.sh and retires CI; Phase 0 closed
-    with tag v0.1.1
+  next_evidence: Phase 2 (structure splits, P2-1 first); Phase 1 exit passed 2026-11-20 with a
+    full-mode scripts/gate_local.sh PASS on f4535eb; v0.1.2 waits for the owner gate-record ticks
 side_tracks: []
-updated_at: '2026-11-20T00:00:00Z'
+updated_at: '2026-11-20T12:00:00Z'
 plan:
 - step: 'P0 isolation hotfix on current names (0.1.1): phase-0-isolation.md'
   owner: dev worker
@@ -23,7 +23,9 @@ plan:
   open: 'owner rotates the RAGFlow service key on deployment hosts before deploy; issue 2026-11-20-member-mode-dataset-settings'
 - step: 'P1 local gate and honest gates, CI retired (0.1.2): phase-1-ci-honest-gates.md'
   owner: dev worker
-  status: pending
+  status: done
+  evidence: 'P1-1..P1-6 done (375c54a, b089534, 71c1954, 24c1f0d, f95d032, 9a98099, 29fca66; exit fixes d68b9d0, f4535eb); full gate_local.sh PASS on f4535eb (mode full, dirty=no); docs/changelogs/2026-11-20-rescue-p1.md'
+  open: 'owner ticks the 0.1.2 release gate record (rotation or waiver, visibility, workflows removed, approval), then v0.1.2 is tagged after a gate rerun on the tagged sha; gh run list check pending a push'
 - step: 'P2 structure before rewrites (internal): phase-2-structure.md'
   owner: dev worker
   status: pending

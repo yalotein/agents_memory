@@ -140,3 +140,11 @@ their prompt:
 
 See the command block in [`CLAUDE.md`](CLAUDE.md) and the full guide in
 [`docs/architecture/testing-and-development.md`](docs/architecture/testing-and-development.md).
+
+Test config: `pyproject.toml` `[tool.pytest.ini_options]`. Test roots and the gate: `bash scripts/gate_local.sh`
+([testing-and-development](docs/architecture/testing-and-development.md#local-gate)). Current
+counts: the gate summary in the newest release changelog.
+
+```bash
+bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, JS, image (--fast skips image, --no-db skips DB)
+```

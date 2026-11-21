@@ -107,3 +107,38 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             and item.name.split("[")[0] not in _PROVISION_KEY_DSN_FREE
         ):
             item.add_marker(skip)
+
+
+# DB-gated skips are counted in every run; AGENTS_MEMORY_REQUIRE_DB=1 makes any of them fatal.
+_REQUIRE_DB_ENV = "AGENTS_MEMORY_REQUIRE_DB"
+_DB_SKIP_RE = re.compile(r"QA (database|target)|AGENTS_MEMORY_TEST_QA_DSN")
+_db_skips: list[str] = []
+
+
+def _require_db() -> bool:
+    return os.environ.get(_REQUIRE_DB_ENV, "").strip() == "1"
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if _require_db() and not _TEST_QA_DSN:
+        raise pytest.UsageError(f"{_REQUIRE_DB_ENV}=1 needs {_TEST_QA_DSN_ENV}")
+
+
+def pytest_runtest_logreport(report: pytest.TestReport) -> None:
+    if report.skipped and _DB_SKIP_RE.search(str(report.longrepr)):
+        _db_skips.append(report.nodeid)
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    if _require_db() and _db_skips:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_terminal_summary(terminalreporter) -> None:
+    if not _db_skips:
+        return
+    terminalreporter.write_line(
+        f"agents_memory: {len(_db_skips)} DB-backed test(s) skipped (set {_TEST_QA_DSN_ENV})"
+    )
+    if _require_db():
+        terminalreporter.write_line(f"{_REQUIRE_DB_ENV}=1: failing the session")

@@ -5,39 +5,72 @@ Pickup brief for a reader with **no conversation context**. Status history lives
 [`changelogs/`](changelogs/README.md); this file answers: what are we finishing,
 where are we now, what is next, and what does done look like.
 
-## Current state (2026-11-20). Read this first; the sections below are history up to 2026-10-03
+## What we are finishing
 
-- **Rescue in progress** on branch `rescue/2026-11-19` (worktree `../am-rescue`), following the
-  [rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md) (14 phases,
-  0.1.1 to 0.3.0). It fixes the 2026-11-17 release candidate (`0e8de3a`), which the
-  [review](review/2026-11-19-release-candidate-review/README.md) found not pilot-ready.
-- **Phase 0 (0.1.1 security hotfix) is done** and tagged `v0.1.1` locally (not pushed). The
-  gateway now denies every RAGFlow route outside its allowlist, membership is checked live on
+The [release rescue plan](plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
+([plan folder](plans/2026-11-19-release-rescue/): one file per phase, 14 phases, 0.1.1 to
+0.3.0), executed on branch `rescue/2026-11-19` (worktree `../am-rescue`). It fixes the
+2026-11-17 release candidate (`0e8de3a`), which the
+[2026-11-19 review](review/2026-11-19-release-candidate-review/README.md) found not
+pilot-ready.
+
+- **Phase 0 (0.1.1 security hotfix): done 2026-11-20**, tagged `v0.1.1` locally (not pushed).
+  The gateway denies every RAGFlow route outside its allowlist, membership is checked live on
   every gateway and platform HTTP request, and removing a member revokes their team keys
-  (migration 0011). Evidence: [2026-11-20 Rescue Phase 0 closed](changelogs/2026-11-20-rescue-p0.md);
-  operator notes: [hotfix changelog](changelogs/2026-11-19-gateway-deny-by-default.md).
-- **Before deploying 0.1.1** to any host that ran `0e8de3a`, the owner rotates the RAGFlow
-  service API key ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)) and
-  applies migration 0011.
-- **Next:** Phase 1 (0.1.2): `scripts/gate_local.sh` replaces CI, honest gates. Open low issue:
-  [member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md).
+  (migration 0011). Evidence: [Phase 0 closed](changelogs/2026-11-20-rescue-p0.md); operator
+  notes: [hotfix changelog](changelogs/2026-11-19-gateway-deny-by-default.md). Before deploying
+  0.1.1 to any host that ran `0e8de3a`, the owner rotates the RAGFlow service API key
+  ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)) and applies 0011.
+- **Phase 1 (0.1.2): exit passed 2026-11-20, not tagged yet.** There is no hosted CI any more
+  (owner decision 4): `bash scripts/gate_local.sh` is the gate
+  ([how it works](architecture/testing-and-development.md#local-gate)); its full run on
+  `f4535eb` printed `result: PASS` (mode full, dirty=no). Records:
+  [Phase 1 changelog](changelogs/2026-11-19-ci-green-and-test-honesty.md),
+  [exit record](changelogs/2026-11-20-rescue-p1.md).
 - **Local setup:** `secrets.env` uses the annotated
   [`secrets.env.example`](../secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
 
-## What the team is trying to finish
+## Open gate
 
-**Nothing — every planned arc is COMPLETE, RULED, and pushed to `origin/main` (HEAD
-`6860470`, 2026-10-03).** The team shared-memory arc (M1–M4 base 2026-09-28, follow-ups
-M1–M8 2026-09-29), the 2026-10-03 multirole review remediation (Waves 1–3, 29 findings
-dispositioned, all 7 confirmed Highs fixed), and the Wave-4 owner rulings (2026-10-03:
-retention scheduling, secrets rotation runbook, untrusted-content contract, performance
-scope, CQ-03 scheduling) are landed, live-verified, and recorded. Single sources of truth:
-[`docs/plans/2026-09-28-team-shared-memory-followups.md`](plans/2026-09-28-team-shared-memory-followups.md),
-[`docs/review/2026-10-03-multirole-review/README.md`](review/2026-10-03-multirole-review/README.md),
-and [`docs/changelogs/2026-10-03-wave4-owner-rulings.md`](changelogs/2026-10-03-wave4-owner-rulings.md).
+The 0.1.2 release gate: the
+[release gate record](plans/2026-11-17-github-refresh.md#release-gate-record). It needs a full
+`bash scripts/gate_local.sh` run with `mode: full`, `dirty=no`, `result: PASS` and
+`commit` equal to the tagged sha, plus the owner's ticks for key rotation (or a waiver in
+[`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)),
+repository visibility, `.github/workflows/` absent, and approval. The last full run (on
+`f4535eb`, the Phase 1 code head) passed; after the owner ticks, rerun it on the sha to be
+tagged and tag `v0.1.2`.
 
-## Where things stand (2026-10-03)
+## Next action
+
+The first unchecked task in Phase 2:
+[P2-1, split `server.py` into an auth core and tool-family registrars](plans/2026-11-19-release-rescue/phase-2-structure.md#task-p2-1-split-serverpy-into-auth-core-and-tool-family-registrars-one-membership-check).
+Open low issues:
+[member mode dataset settings leftovers](issues/2026-11-20-member-mode-dataset-settings.md),
+[gateway `/workbench/` redirect](issues/2026-11-20-workbench-trailing-slash-redirect.md).
+
+## Done means
+
+- Reproductions 1-4 of the
+  [review](review/2026-11-19-release-candidate-review/README.md#bugs-reproduced-by-running-the-code)
+  fail live (403 or 401/404, never `code 0` or 200).
+- The full local gate is green: `bash scripts/gate_local.sh` prints `result: PASS` with
+  `mode: full` and `dirty=no` on the release commit.
+- The [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record) is complete.
+
+## History up to 2026-10-03
+
+On 2026-10-03 every planned arc of that time (team shared memory M1-M8, the multirole review
+remediation Waves 1-3, the Wave-4 owner rulings) was recorded as complete and pushed to
+`origin/main` (`6860470`). The 2026-11-19 review later found the 2026-11-17 release candidate
+not pilot-ready, which is why the rescue above exists. The sections below are kept as history;
+sources:
+[`plans/2026-09-28-team-shared-memory-followups.md`](plans/2026-09-28-team-shared-memory-followups.md),
+[`review/2026-10-03-multirole-review/README.md`](review/2026-10-03-multirole-review/README.md),
+[`changelogs/2026-10-03-wave4-owner-rulings.md`](changelogs/2026-10-03-wave4-owner-rulings.md).
+
+### Where things stood (2026-10-03)
 
 - **Committed and pushed.** The zero-commit invariant ended 2026-10-03 with owner sign-off
   (PM-01 RESOLVED): the whole arc since 2026-09-26 landed on `origin/main` as `782eac1`
@@ -46,9 +79,7 @@ and [`docs/changelogs/2026-10-03-wave4-owner-rulings.md`](changelogs/2026-10-03-
   Constraints below.
 - **Review remediation Waves 1–3 DONE.** 7/7 confirmed Highs fixed (front-door bind, XFF
   throttle bypass, CI compose gate, packaged migrations, e2e tests that couldn't fail,
-  upstream ledger, repository layout), 22 Medium/Low fixed or recorded. Suites **860 passed,
-  4 skipped**; `ruff check extensions tests scripts` clean (0.16.9); coverage floor 46 on a
-  product-code denominator (measured 48.35%). Changelogs:
+  upstream ledger, repository layout), 22 Medium/Low fixed or recorded. Changelogs:
   [Wave 1](changelogs/2026-10-03-review-wave1-fixes.md) /
   [Wave 2](changelogs/2026-10-03-review-wave2-fixes.md) /
   [Wave 3](changelogs/2026-10-03-review-wave3-fixes.md).
@@ -63,7 +94,7 @@ and [`docs/changelogs/2026-10-03-wave4-owner-rulings.md`](changelogs/2026-10-03-
   **provider rotation remains the one owner-gated action**
   ([`docs/issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md)).
 
-## What is next
+### What was next (2026-10-03)
 
 **All Wave-4 rulings are made (2026-10-03) — one scheduled plan and the owner's manual
 actions remain.** Per
@@ -130,8 +161,8 @@ mid-wave were root-caused to parallel-lane contention (11 consecutive green runs
 - Keep `ragflow/` changes minimal (local mods are ledgered in
   [`ragflow/UPSTREAM.md`](../ragflow/UPSTREAM.md)); secrets live only in the git-ignored
   root `secrets.env` (never commit or quote it).
-- **Commit discipline (post-2026-10-03):** work is committed and pushed to `origin/main`.
-  Commit per plan with a matching changelog entry; keep the tree deployable — CI runs the
-  suites, lint, coverage floor, compose build, and the history-secret advisory scan on
-  every push.
+- **Commit discipline:** commit per plan task with a matching changelog entry at each
+  milestone; keep the tree deployable. There is no hosted CI: run `bash scripts/gate_local.sh`
+  (lint, secret scan, suites, coverage floor, real-Postgres gates, image build) before a phase
+  merges or a tag is cut.
 - Any citation of the final four-surface matrix must mention **sub-teamkey-e2e**.

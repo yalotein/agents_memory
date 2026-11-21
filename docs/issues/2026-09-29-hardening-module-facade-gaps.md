@@ -1,6 +1,13 @@
 # Hardening modules (cache / tracing / error handlers) are façade-grade, not production-grade
 
-## Status: RESOLVED 2026-10-03 (lane of docs/plans/2026-10-03-review-lows-closure.md)
+## Status: RESOLVED (rescue P1-5)
+
+The 2026-10-03 resolution below left the dead `SUPABASE_*` / `RAGFLOW_*` error
+mappings and the unwired `unified_cache` module in place (CODE-06). Rescue P1-5
+(2026-11-20) deleted both, made the error envelope text English, and removed the
+`redis` dev dependency; the cache tests named below were deleted with the module.
+
+### Earlier resolution 2026-10-03 (lane of docs/plans/2026-10-03-review-lows-closure.md)
 
 D1 (cache + app facades) scope, all verified green on 2026-10-03:
 

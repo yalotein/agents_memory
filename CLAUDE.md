@@ -95,37 +95,17 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · wirin
 
 ## Common commands
 
-Root `pyproject.toml` makes the repo pip-installable (`pip install -e .[dev]`); ruff +
-pytest config live there — verbatim from `[tool.pytest.ini_options]`:
-
-```toml
-testpaths = [
-    "tests",
-    "extensions/testing",
-    # Credential-endpoint tests (provision-key / keys / magic-link) live next to
-    # the app they test, inside the langchain_agent package.
-    "extensions/custom_services/langchain_agent",
-]
-asyncio_mode = "auto"
-markers = [
-    "e2e: end-to-end tests requiring a live fleet/network",
-]
-```
-
-`ragflow/` is excluded (both ruff and pytest). Note the memory wedge is **not** in
-`testpaths` — its suite only runs when invoked explicitly (572 passed measured
-2026-10-03 across `pytest extensions/memory -q -m "not e2e"`):
-
-```bash
-pytest extensions/memory          # memory-wedge unit suite
-bash scripts/ci/run_memory_gates.sh  # hard gates vs a throwaway Postgres, CI-identical
-```
+Root `pyproject.toml` makes the repo pip-installable (`pip install -e .[dev]`). Test config:
+`pyproject.toml` `[tool.pytest.ini_options]`. Test roots and the gate: `bash scripts/gate_local.sh`
+([testing-and-development](docs/architecture/testing-and-development.md#local-gate)). Current
+counts: the gate summary in the newest release changelog.
 
 Full picture: [`docs/architecture/testing-and-development.md`](docs/architecture/testing-and-development.md).
 
 ```bash
 pip install -e .[dev]                         # dev setup
 ruff check . ; pytest                          # lint + test (config in pyproject.toml)
+bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, JS, image (--fast skips image, --no-db skips DB)
 
 # A2A multi-agent test fleet — alpha:8010 beta:8011 gamma:8012 (loopback-only binds)
 docker compose -f docker-compose.test.yml up -d --build

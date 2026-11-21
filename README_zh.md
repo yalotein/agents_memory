@@ -38,7 +38,7 @@
 
 - 🗂️ **团队知识库** —— 拖入 PDF / Word / PPT / 网页，秒级解析成可检索知识
 - 💬 **有记忆的聊天助手** —— 每个回答都带引用溯源，可点击核查
-- 🕵️ **调查工作台** —— 记录发现、排除项、结论依据，下次打开接着查
+- 🕵️ **调查** —— 通过 MCP、`am` 命令行或 Skill 记录发现、排除项、结论依据，下次打开接着查
 - 🔌 **MCP 服务器** —— 在 Claude Code / Cursor 里直接调用记忆与检索工具
 - 🕸️ **多智能体底座** —— A2A 协议让智能体互相协作，权限与租户隔离内建
 
@@ -113,7 +113,7 @@ RAG 引擎（[RAGFlow](https://github.com/infiniflow/ragflow)）开箱即用地�
 - **多租户 + 团队协作**：成员管理、权限作用域
 - **工作空间入口**：选择有权访问的个人或团队空间；团队成员共享空间内的文档集文件，对话记录按账号隔离
 - **模型管理**：接入 OpenAI 兼容 API / 各家模型厂商，chat / embedding / rerank / TTS 分类管理
-- **提示词模板管理**：个人/团队模板可通过 Workbench、认证后的 `/prompt-templates` API、`am prompts`、MCP 和 Memory Skill 管理；在 Workbench 助手中选择模板，或向模型模式的 `POST /agent` 传入 `prompt_template_id`，即可将其用于本轮对话。
+- **提示词模板管理**：个人/团队模板可通过认证后的 `/prompt-templates` API、`am prompts`、MCP 和 Memory Skill 管理；向模型模式的 `POST /agent` 传入 `prompt_template_id`，即可将其用于本轮对话。
 - **RAGFlow 管理后台**：引擎级服务和用户管理；企业扩展因部署而异
 - **HTTP API + Python SDK**：agents-memory 记忆操作通过其 API/MCP/Skill 提供；内置引擎另提供 [RAGFlow Python SDK](ragflow/sdk/python/README.md)
 
@@ -190,7 +190,7 @@ am keys mint --local --identity you  # 创建个人 sk_am_ key；明文只显示
 管理可复用提示词时，先执行一次 `am login`，然后使用 `am prompts list`、
 `am prompts create --name "研究" --prompt "为每个事实提供引用。"`、
 `am prompts update <template-id> --name ... --prompt ...` 和
-`am prompts delete <template-id>`。Workbench 助手可以选择已保存的模板；API 客户端可在模型模式的 `/agent` 请求中传入 `prompt_template_id`。
+`am prompts delete <template-id>`。API 客户端可在模型模式的 `/agent` 请求中传入已保存模板的 `prompt_template_id`。
 分析师完整上手手册：[`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md)。
 
 ### （c）单 Agent RAG 路径 —— 已有部分实现，尚未通过发布验收

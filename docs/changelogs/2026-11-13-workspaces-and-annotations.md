@@ -25,4 +25,6 @@ that earlier service stopped. Connecting with an existing `sk_am_` key does not 
 
 Evidence: Python compile checks, `node --check extensions/memory/web/app.js`, and `git diff --check` passed. No tests were run. The built RAGFlow assets are reused; the Vite build was not completed.
 
+Tests added (rescue P1-3): `test_annotations.py`, `test_server_annotations.py`, `test_migration_0010.py`, `test_server_workspaces.py`, `test_server_membership_gate.py`. They exposed one shipped defect, fixed in the same change: `extensions/memory/__init__.py` imported `from __future__ import annotations`, which bound the package attribute `annotations` to the `__future__` feature, so `server.py`'s `from . import annotations` picked it up and every `create_annotation`/`list_annotations`/`delete_annotation` MCP call that reached the store returned `INTERNAL_ERROR`.
+
 Plan: [`../plans/2026-11-13-team-dataset-workbench-annotations.md`](../plans/2026-11-13-team-dataset-workbench-annotations.md).

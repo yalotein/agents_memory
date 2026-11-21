@@ -1,6 +1,6 @@
 # Modularity target structures — six product files over 870 lines (CQ-03)
 
-## Status: OPEN
+## Status: OPEN — executing (rescue plan)
 
 Filed by the [2026-10-03 multirole review](../review/2026-10-03-multirole-review/README.md);
 register ID **CQ-03**, severity **Medium** (code-quality dimension; evidence:
@@ -16,17 +16,26 @@ this file IS the record; nothing below is fixed now.
 
 ## Verified sizes (date-stamped)
 
-`wc -l` re-verified on the 2026-10-03 mid-Wave-3 working tree (counts move as concurrent
-lanes land; the register counts predate Wave 3):
+The [release rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md)
+executes these splits. `wc -l` re-measured 2026-11-20 on `rescue/2026-11-19` (Phase 1 head);
+"2026-10-03" is the original register measurement, "0e8de3a" the release candidate.
 
-| File | Register (2026-10-03 AM) | Verified now | Structure evidence |
-|---|---|---|---|
-| `extensions/memory/repo.py` | 1869 | **1946** | class/def inventory read in full |
-| `extensions/memory/cli.py` | 1747 | **1747** | class/def inventory read in full |
-| `extensions/memory/server.py` | 1398 | **1434** | class/def inventory read in full |
-| `extensions/claude-code-skills/memory/memory_client.py` | 1039 | **1039** | register path `extensions/memory/memory_client.py` is stale — actual location verified |
-| `extensions/custom_services/langchain_agent/app.py` | 1007 | **1031** | class/def inventory read in full |
-| `extensions/memory/recall.py` | 880 | **880** | class/def inventory read in full |
+| File | 2026-10-03 | Now (2026-11-20) | Status | Owner task |
+|---|---|---|---|---|
+| `extensions/custom_services/langchain_agent/web_gateway.py` | — | **5** (1049 at 0e8de3a) | done: split into the `gateway/` package | P0-2 |
+| `extensions/custom_services/langchain_agent/app.py` | 1007 | **256** (1308 at 0e8de3a) | done: split into `app_routes_*.py` | P0-7 |
+| `extensions/custom_services/langchain_agent/unified_cache.py` | — | **deleted** (763 at 0e8de3a) | done: unwired dead code removed | P1-5 |
+| `extensions/memory/server.py` | 1398 | **1757** | open | P2-1 |
+| `extensions/memory/repo.py` | 1869 | **2014** | open | P2-2 |
+| `extensions/memory/cli.py` | 1747 | **1863** | open | P2-3 |
+| `extensions/custom_services/langchain_agent/rate_limit.py` | — | **889** | open | P2-4 |
+| `extensions/custom_services/langchain_agent/tracing.py` | — | **674** | open | P2-4 |
+| `extensions/memory/ragflow_index.py` | — | **975** | open | P3-1 |
+| `extensions/claude-code-skills/memory/memory_client.py` | 1039 | **1126** | open | P4-11 |
+
+`extensions/memory/recall.py` (880 on 2026-10-03) is 217 lines now and no longer needs a split.
+The target structures below are the 2026-10-03 design; where a rescue task names a different
+layout, the task wins.
 
 ## Carve-out: Wave-3 lane Q already owns CQ-01 + CQ-02
 

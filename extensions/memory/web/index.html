@@ -13,7 +13,7 @@
   <main>
     <section id="connect-panel" class="card">
       <h1 data-i18n="connect-title">连接到你的记忆工作区</h1>
-      <p data-i18n="connect-help">访问密钥在工作台的“账户与密钥”中创建和管理。首次使用时，可以用已有账户登录并创建个人密钥；登录后也能在“账户与密钥”创建团队密钥。密钥只保存在当前标签页，不会写入浏览器存储。</p>
+      <p data-i18n="connect-help">用账户登录即可创建个人访问密钥，或粘贴已有密钥。密钥只保存在当前标签页。</p>
       <form id="connect-form"><label for="access-key" data-i18n="access-key">访问密钥</label><input id="access-key" type="password" autocomplete="off" required><button data-i18n="connect-button">连接</button></form>
       <details id="create-key-panel">
         <summary data-i18n="create-key-summary">我还没有访问密钥：登录并创建一个</summary>
@@ -37,15 +37,6 @@
           <small data-i18n="team-membership-help">个人空间会自动提供；团队成员由 owner 管理。owner 添加你后，团队会自动出现在列表中。</small>
         </form>
       </section>
-      <div id="workspace-tools" hidden>
-      <nav aria-label="工作台"><button data-group="investigation" data-i18n="nav-investigation">调查</button><button data-group="memory" data-i18n="nav-memory">长期记忆</button><button data-group="assistant" data-i18n="nav-assistant">助手</button><button data-group="agents" data-i18n="nav-agents">Agent 互联</button><button data-group="prompts" data-i18n="nav-prompts">提示词模板</button><button data-group="corpus" data-i18n="nav-documents">文档</button><button data-group="annotations" data-i18n="nav-annotations">批注</button><button data-group="team" data-i18n="nav-team">团队共享</button><button data-group="keys" data-i18n="nav-keys">账户与密钥</button></nav>
-      <section id="group-help" class="card" aria-live="polite"></section>
-      <div class="columns">
-        <aside class="card"><h2 id="group-title">调查</h2><div id="operations"></div></aside>
-        <section class="card"><h1 id="operation-title">开始调查</h1><p id="operation-help" class="field-help"></p><form id="operation-form"></form></section>
-      </div>
-      <section id="result-panel" class="card" hidden><h2>结果</h2><div id="result"></div></section>
-      </div>
     </section>
     <p id="status" role="status" aria-live="polite"></p>
   </main>

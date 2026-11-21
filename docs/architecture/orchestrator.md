@@ -155,8 +155,8 @@ its own `(tenant, user)` namespace — no trust boundary crossed), which keeps k
 usable in Postgres-only deployments; `am keys mint --local --identity <name>` (DSN-direct) is
 the bootstrap that needs no server at all. **Three error shapes coexist:** FastAPI's default
 `{"detail": …}`, the login-family `{"error": {"message", "status"}}`, and the closed
-`{"error": {…}}` envelope. **`unified_cache` is present but unwired** — `create_app()` wires
-tracing, error handlers, and rate limiting only. The wired middleware exposes two
+`{"error": {…}}` envelope. `create_app()` wires tracing, error handlers, and rate limiting
+(the unwired `unified_cache` was deleted 2026-11-20). The wired middleware exposes two
 unauthenticated internals: `GET /_internal/rate_limit_stats` and `GET /_internal/trace_info`.
 
 **`POST /agent` runs the M6 minimal orchestrator slice, not the full brain.** It authenticates,

@@ -1,0 +1,184 @@
+#!/usr/bin/env bash
+# The local release gate (owner decision 4: no hosted CI). Runs every step even
+# after an earlier one fails, logs each step, and ends stdout with a summary
+# block that release changelogs paste verbatim.
+#
+# Usage: bash scripts/gate_local.sh [--fast] [--no-db] [--only STEP]
+#   --fast     skip the image step
+#   --no-db    skip the DB steps (memory-gates, platform-db, e2e)
+#   --only S   run one step: ruff secrets collect unit memory-gates platform-db e2e js image
+# Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (default 62),
+#      C (Apple Container CLI), GATE_PG_PORT (default 55433).
+# DB steps use the caller's exported QA env when AGENTS_MEMORY_TEST_QA_DSN is
+# set; otherwise they start a throwaway Apple Container Postgres, removed on exit.
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$here/.." && pwd)"
+cd "$repo_root" || exit 1
+
+STEPS="ruff secrets collect unit memory-gates platform-db e2e js image"
+DB_STEPS="memory-gates platform-db e2e"
+
+usage() { echo "usage: scripts/gate_local.sh [--fast] [--no-db] [--only STEP]" >&2; exit 2; }
+has() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
+
+fast=0 nodb=0 only=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --fast) fast=1 ;;
+        --no-db) nodb=1 ;;
+        --only) [ $# -ge 2 ] && has "$2" "$STEPS" || usage; only=$2; shift ;;
+        *) usage ;;
+    esac
+    shift
+done
+
+if [ -n "$only" ]; then mode="only:$only"
+elif [ $fast = 1 ] && [ $nodb = 1 ]; then mode="fast,no-db"
+elif [ $fast = 1 ]; then mode="fast"
+elif [ $nodb = 1 ]; then mode="no-db"
+else mode="full"; fi
+
+PY=${PY:-$repo_root/.venv/bin/python}
+COV_FLOOR=${COV_FLOOR:-62}  # measured unit TOTAL 64% on 2026-11-20 (P1-5), minus 2
+export PATH="$(dirname "$PY"):$PATH"  # run_memory_gates.sh calls bare `python`
+
+commit=$(git rev-parse HEAD 2>/dev/null) || commit=none
+dirty=no
+[ "$commit" != none ] && [ -n "$(git status --porcelain 2>/dev/null)" ] && dirty=yes
+short=none; [ "$commit" != none ] && short=${commit:0:12}
+logdir="${TMPDIR:-/tmp}"; logdir="${logdir%/}/gate_local.$short"
+mkdir -p "$logdir" || exit 1
+
+# Results live in res_<step> / det_<step> (bash 3.2 has no associative arrays).
+key() { echo "${1//-/_}"; }
+set_res() { printf -v "res_$(key "$1")" '%s' "$2"; printf -v "det_$(key "$1")" '%s' "$3"; }
+
+# Pytest-style steps report the log's last line on PASS; every step does on FAIL.
+LASTLINE_STEPS="unit memory-gates platform-db e2e js"
+run() {
+    local step=$1; shift
+    local log="$logdir/$step.log" last
+    echo "==> $step"
+    if "$@" 2>&1 | tee "$log"; then
+        last=""; has "$step" "$LASTLINE_STEPS" && last=$(tail -n 1 "$log")
+        set_res "$step" PASS "$last"
+    else
+        set_res "$step" FAIL "$(tail -n 1 "$log")"
+    fi
+}
+
+skip_reason() {
+    if [ -n "$only" ] && [ "$1" != "$only" ]; then echo "--only"
+    elif [ $fast = 1 ] && [ "$1" = image ]; then echo "--fast"
+    elif [ $nodb = 1 ] && has "$1" "$DB_STEPS"; then echo "--no-db"
+    fi
+}
+
+db_state=""  # "" = not tried, ok, or the failure detail
+gate_pg=""
+cleanup_pg() { [ -n "$gate_pg" ] && { "$C" stop "$gate_pg"; "$C" rm "$gate_pg"; } >/dev/null 2>&1; }
+setup_db() {
+    [ -n "${AGENTS_MEMORY_TEST_QA_DSN:-}" ] && { db_state=ok; return; }
+    C=${C:-$HOME/.codex/apple-container/Payload/bin/container}
+    if [ ! -x "$C" ] || ! command -v psql >/dev/null 2>&1; then
+        db_state="no QA Postgres (set AGENTS_MEMORY_TEST_QA_DSN or install Apple Container + psql; or pass --no-db)"
+        return
+    fi
+    local port=${GATE_PG_PORT:-55433} i
+    "$C" system start >/dev/null 2>&1
+    gate_pg="am-gate-pg-$$"
+    trap cleanup_pg EXIT
+    if ! "$C" run -d --name "$gate_pg" -e POSTGRES_USER=gate_su -e POSTGRES_PASSWORD=gate_su_pw \
+        -e POSTGRES_DB=agents_memory_qa -p "127.0.0.1:$port:5432" postgres:16 >/dev/null; then
+        db_state="could not start $gate_pg"; return
+    fi
+    # Throwaway values only; never real secrets.
+    export PGHOST=127.0.0.1 PGPORT=$port AM_MIGRATE_PW=gate_am_migrate_pw AM_APP_PW=gate_am_app_pw
+    export SUPERUSER_DSN="postgresql://gate_su:gate_su_pw@127.0.0.1:$port/agents_memory_qa"
+    export AGENTS_MEMORY_MIGRATE_DSN="postgresql://am_migrate:gate_am_migrate_pw@127.0.0.1:$port/agents_memory_qa"
+    export AGENTS_MEMORY_DSN="postgresql://am_app:gate_am_app_pw@127.0.0.1:$port/agents_memory_qa"
+    export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN
+    # Probe over TCP from the host: the image's init-time server is socket-only.
+    for i in $(seq 60); do
+        psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1 && break
+        sleep 1
+    done
+    psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1 || { db_state="$gate_pg not ready after 60 s"; return; }
+    # Provision + migrate up front so --only platform-db / e2e work on a fresh DB.
+    if ! { psql "$SUPERUSER_DSN" -q -v ON_ERROR_STOP=1 -v am_migrate_pw="$AM_MIGRATE_PW" \
+            -v am_app_pw="$AM_APP_PW" -f scripts/ci/provision_test_db.sql &&
+           "$PY" -m extensions.memory.migrate; } >"$logdir/db-setup.log" 2>&1; then
+        db_state="provisioning failed (see $logdir/db-setup.log)"; return
+    fi
+    db_state=ok
+}
+
+js_check() {
+    local n=0 bad=0 f
+    while IFS= read -r f; do
+        n=$((n + 1))
+        # `node --check file.js` exits 0 on a broken ES module under Node 22+ module detection.
+        node --input-type=module --check < "$f" || { echo "syntax error: $f"; bad=1; }
+    done < <(find extensions/memory/web -name '*.js' | sort)
+    echo "$n files"
+    return $bad
+}
+
+image_check() {
+    local d rc
+    d=$(mktemp -d) || return 1
+    git clone -q --depth 1 "file://$repo_root" "$d/src" || { rm -rf "$d"; return 1; }
+    (
+        cd "$d/src" || exit 1
+        export A2A_ALPHA_KEY=gate-dummy-alpha A2A_BETA_KEY=gate-dummy-beta A2A_GAMMA_KEY=gate-dummy-gamma \
+            A2A_FLEET_PG_PASSWORD=gate-dummy-fleet AM_POSTGRES_PASSWORD=gate-dummy-pg \
+            AM_APP_PASSWORD=gate-dummy-app AM_MIGRATE_PASSWORD=gate-dummy-migrate
+        docker compose -f docker-compose.platform.yml config --quiet &&
+        docker compose -f docker-compose.test.yml config --quiet &&
+        docker build -f Dockerfile.platform -t agents-memory-platform:gate . &&
+        docker run --rm --entrypoint ls agents-memory-platform:gate /app/ragflow/web/dist/index.html &&
+        docker compose -f docker-compose.test.yml build
+    )
+    rc=$?
+    rm -rf "$d"
+    return $rc
+}
+
+for step in $STEPS; do
+    reason=$(skip_reason "$step")
+    if [ -n "$reason" ]; then set_res "$step" SKIP "$reason"; continue; fi
+    if has "$step" "$DB_STEPS"; then
+        [ -z "$db_state" ] && setup_db
+        if [ "$db_state" != ok ]; then set_res "$step" FAIL "$db_state"; continue; fi
+    fi
+    case "$step" in
+        ruff) run ruff "$PY" -m ruff check . ;;
+        secrets) run secrets "$PY" scripts/security/scan_secrets.py --tracked --fail-on-defaults ;;
+        collect) run collect "$PY" -m pytest -p no:cacheprovider --collect-only -q ;;
+        unit) run unit env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN \
+            -u AGENTS_MEMORY_REQUIRE_DB "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" \
+            --cov=extensions --cov-report=term --cov-fail-under="$COV_FLOOR" ;;
+        memory-gates) run memory-gates env AGENTS_MEMORY_REQUIRE_DB=1 bash scripts/ci/run_memory_gates.sh ;;
+        platform-db) run platform-db env AGENTS_MEMORY_REQUIRE_DB=1 "$PY" -m pytest -p no:cacheprovider -q \
+            -m "not e2e and not ragflow" tests extensions/custom_services/langchain_agent extensions/testing ;;
+        e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "$PY" -m pytest -p no:cacheprovider -q -m e2e ;;
+        js) run js js_check ;;
+        image) run image image_check ;;
+    esac
+done
+
+result=PASS
+echo "== gate_local summary =="
+echo "commit: $commit dirty=$dirty"
+echo "mode: $mode"
+for step in $STEPS; do
+    r_var="res_$(key "$step")"; d_var="det_$(key "$step")"
+    [ "${!r_var}" = FAIL ] && result=FAIL
+    echo "$step: ${!r_var}${!d_var:+ ${!d_var}}"
+done
+echo "result: $result"
+echo "logs: $logdir"
+echo "== end gate_local summary =="
+[ $result = PASS ]

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from extensions.memory.web_api import create_router
 
 WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
+WEB = WORKBENCH_APP.parent
 
 
 class Server:
@@ -132,7 +133,6 @@ def test_workbench_renderer_has_no_html_interpretation_sink():
     assert not [sink for sink in unsafe_sinks if sink in source]
     assert "node.textContent = text" in source
     assert "byId('status').textContent = message" in source
-    assert "operationDescriptions[name] || current.description" in source
 
 
 @pytest.mark.asyncio
@@ -168,3 +168,17 @@ async def test_blocking_memory_tool_does_not_block_other_requests():
         finally:
             release.set()
             await operation
+
+
+def test_workbench_has_no_tool_console():
+    app, index = WORKBENCH_APP.read_text(), (WEB / "index.html").read_text()
+    for gone in ("workspace-tools", "data-group", "operation-form", "renderOperation",
+                 "renderGroup", "renderResult", "const management", "catalog", "a2a", "'/agent'"):
+        assert gone not in app and gone not in index, gone
+    assert "Account & keys" not in app and "账户与密钥" not in app + index
+    assert "api('/memory/tools/list_accessible_workspaces', {})" in app
+
+
+def test_guide_does_not_describe_the_console():
+    guide = (WEB / "guide.html").read_text()
+    assert "更多 MCP 工具" not in guide and "记忆工作台里的功能" not in guide and "Agent links" not in guide

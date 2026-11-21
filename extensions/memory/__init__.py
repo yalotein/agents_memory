@@ -12,6 +12,7 @@ Everything is namespaced by ``(tenant, user_id, investigation_id)`` and lives in
 the Supabase Postgres ``agents_memory`` schema — never ``public``, never SQLite.
 """
 
-from __future__ import annotations
-
+# No ``from __future__ import annotations`` here: it would bind the package
+# attribute ``annotations`` and shadow the ``annotations`` submodule on
+# ``from . import annotations``.
 __all__ = ["errors", "repo", "server"]

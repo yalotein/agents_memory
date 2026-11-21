@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the agents_memory hard-gate tests (cross-tenant isolation + idempotency +
-# DSN-down) against a Postgres, the SAME way CI does. Used by:
-#   * .github/workflows/ci.yml  (memory-gates job, Postgres service container)
+# DSN-down) against a Postgres. Used by:
+#   * scripts/gate_local.sh     (memory-gates step)
 #   * a developer locally        (point it at any throwaway Postgres)
 #
 # It is deliberately self-contained: provision roles+schema, apply migrations as
@@ -13,6 +13,9 @@
 #   SUPERUSER_DSN                         - superuser DSN for provisioning
 #   AGENTS_MEMORY_MIGRATE_DSN             - am_migrate DSN (DDL)  -> used by migrate.py
 #   AGENTS_MEMORY_DSN                     - am_app DSN (runtime) -> used by the tests
+#   AGENTS_MEMORY_TEST_QA_DSN             - loopback QA am_app DSN; root conftest.py
+#                                           runs DB-backed tests only when it is set
+#   AGENTS_MEMORY_REQUIRE_DB=1            - exported here: any DB-gated skip fails the run
 #   AM_MIGRATE_PW AM_APP_PW               - throwaway role passwords
 #
 # Usage:  bash scripts/ci/run_memory_gates.sh
@@ -27,6 +30,8 @@ cd "$repo_root"
 : "${AGENTS_MEMORY_DSN:?set AGENTS_MEMORY_DSN (am_app)}"
 : "${AM_MIGRATE_PW:?set AM_MIGRATE_PW}"
 : "${AM_APP_PW:?set AM_APP_PW}"
+: "${AGENTS_MEMORY_TEST_QA_DSN:?set AGENTS_MEMORY_TEST_QA_DSN (loopback QA am_app DSN)}"
+export AGENTS_MEMORY_REQUIRE_DB=1
 
 echo "==> provisioning roles + agents_memory schema (superuser)"
 psql "$SUPERUSER_DSN" \

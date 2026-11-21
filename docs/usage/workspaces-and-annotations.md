@@ -1,9 +1,9 @@
 # Workspaces and document annotations
 
 This guide covers the new workspace directory and persistent document annotations. The
-Workbench, agents-memory MCP, and agents-memory Skill use the same workspace checks, visibility
-defaults, and annotation fields. The Workbench presents forms; MCP and Skill use structured
-arguments.
+agents-memory MCP server and Skill use the same workspace checks, visibility defaults, and
+annotation fields. The Workbench is the workspace chooser: it lists workspaces, shows team
+members and creates teams. It has no tool console; task screens arrive in 0.2.0.
 
 ## Choose and enter a workspace
 
@@ -106,6 +106,6 @@ RAGFlow service identity for native operations. The 2026-11-17 walkthrough demon
 Search, and Agent retrieval through the workspace entry. See the [RAGFlow Workspace route
 audit](../architecture/ragflow-workspace-route-audit.md) for the implemented gateway behavior.
 
-The Workbench, MCP server, and Skill expose annotation create/list/delete operations. Supply a quote
+The MCP server and Skill expose annotation create/list/delete operations. Supply a quote
 and document locator when creating an annotation; choose private or team visibility for the saved
 record.

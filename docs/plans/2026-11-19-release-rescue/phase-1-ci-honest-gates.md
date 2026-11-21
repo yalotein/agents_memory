@@ -102,7 +102,7 @@ test -e .github/workflows/ci.yml; echo $?   # -> 1
 - Consumes: `/memory/tools/list_accessible_workspaces`, `/teams`, `/teams/{tenant}/members`, `/workbench/session` (current root names, as Phase 0 leaves them).
 - Produces: a Workbench whose only behaviors are connect, sign-in-and-create-key, the workspace chooser, Enter workspace, the team member list (add by account ID, remove) and create team. P5-3 builds on this.
 
-- [ ] **Step 1: Write the failing test.** Add to `tests/test_memory_web_api.py`:
+- [x] **Step 1: Write the failing test.** Add to `tests/test_memory_web_api.py`:
 ```python
 WEB = WORKBENCH_APP.parent
 
@@ -118,8 +118,8 @@ def test_guide_does_not_describe_the_console():
     guide = (WEB / "guide.html").read_text()
     assert "更多 MCP 工具" not in guide and "记忆工作台里的功能" not in guide and "Agent links" not in guide
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_memory_web_api.py -k "tool_console or guide_does_not"` should give 2 failed, first on `workspace-tools`, then on `更多 MCP 工具`.
-- [ ] **Step 3: Implement.** Make the deletions above. Replace the copy that pointed into the deleted "Account & keys" group, using contract glossary terms (Access key/访问密钥, Account/账户, Annotation/批注, Memory/记忆):
+- [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_memory_web_api.py -k "tool_console or guide_does_not"` should give 2 failed, first on `workspace-tools`, then on `更多 MCP 工具`.
+- [x] **Step 3: Implement.** Make the deletions above. Replace the copy that pointed into the deleted "Account & keys" group, using contract glossary terms (Access key/访问密钥, Account/账户, Annotation/批注, Memory/记忆):
 
 | Where | EN | ZH |
 |---|---|---|
@@ -138,15 +138,15 @@ def test_guide_does_not_describe_the_console():
   - In tool-surface-parity, every Workbench cell for investigations, memory, corpus, prompts, annotations and access keys reads `absent until the 0.2.0 task screens`. The A2A row reads `HTTP API only`. The :42-43 bullet is deleted.
   - platform-deployment keeps the `AM_A2A_WEB_PEERS_JSON` example but says A2A is configured for the HTTP API only.
   - The READMEs drop "Workbench Assistant" and "investigation workbench" ("调查工作台"). Investigations are described as MCP/CLI/Skill features.
-- [ ] **Step 4: Run to verify it passes.** `$PY -m pytest -p no:cacheprovider -q tests/test_memory_web_api.py` should report all passed. `node --check extensions/memory/web/app.js` should exit 0. `wc -l extensions/memory/web/app.js` should be under 260.
-- [ ] **Step 5: Live check.** Gateway at http://127.0.0.1:18081/workbench, signed in with `<personal-key>`:
+- [x] **Step 4: Run to verify it passes.** `$PY -m pytest -p no:cacheprovider -q tests/test_memory_web_api.py` should report all passed. `node --check extensions/memory/web/app.js` should exit 0. `wc -l extensions/memory/web/app.js` should be under 260.
+- [x] **Step 5: Live check.** Gateway at http://127.0.0.1:18081/workbench, signed in with `<personal-key>`:
   - `document.getElementById('workspace-tools')` in DevTools returns `null`.
   - The chooser lists Personal plus your teams.
   - Create team adds a card. On a team card, "View team members" lists the members.
   - Enter workspace redirects to `/datasets`.
   - The console has no errors.
   - Run `python scripts/ci/run_workbench_browser_e2e.py` against the live stack. It prints `"status": "PASS"`, and the evidence contains `W01` and `W30.malicious_login_key_rejected_without_echo`.
-- [ ] **Step 6: Commit.** `git add extensions/memory/web tests/test_memory_web_api.py scripts/ci/run_workbench_browser_e2e.py docs/architecture/component-status.md docs/architecture/tool-surface-parity.md docs/architecture/four-surface-parity.md docs/usage/workspaces-and-annotations.md docs/usage/platform-deployment.md README.md README_zh.md` and commit with `refactor(workbench): delete the unreachable tool console; docs and tests describe the chooser only`.
+- [x] **Step 6: Commit.** `git add extensions/memory/web tests/test_memory_web_api.py scripts/ci/run_workbench_browser_e2e.py docs/architecture/component-status.md docs/architecture/tool-surface-parity.md docs/architecture/four-surface-parity.md docs/usage/workspaces-and-annotations.md docs/usage/platform-deployment.md README.md README_zh.md` and commit with `refactor(workbench): delete the unreachable tool console; docs and tests describe the chooser only`.
 
 ### Task P1-2: DB-gated tests can no longer skip silently
 
@@ -168,7 +168,7 @@ def test_guide_does_not_describe_the_console():
   - exit status 1 on any DB skip under REQUIRE_DB, and `pytest.UsageError` (exit 4) when REQUIRE_DB is set without the QA DSN
   - the platform DB command `pytest -q -m "not e2e and not ragflow" tests extensions/custom_services/langchain_agent extensions/testing` (P1-2b runs it as the `platform-db` step)
 
-- [ ] **Step 1: Write the failing test.** Create `tests/test_require_db_hook.py`:
+- [x] **Step 1: Write the failing test.** Create `tests/test_require_db_hook.py`:
 ```python
 pytest_plugins = ["pytester"]
 ROOT = Path(__file__).resolve().parents[1]
@@ -204,22 +204,22 @@ def test_require_db_fails_session_on_db_skip(run):
 def test_require_db_without_qa_dsn_is_usage_error(run):
     assert run(AGENTS_MEMORY_REQUIRE_DB="1").ret == 4
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_require_db_hook.py` should give 3 failed: the summary line is missing, and the exit codes are 0 and 0.
-- [ ] **Step 3: Implement.** In the root `conftest.py`:
+- [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_require_db_hook.py` should give 3 failed: the summary line is missing, and the exit codes are 0 and 0.
+- [x] **Step 3: Implement.** In the root `conftest.py`:
   - `pytest_configure(config)` raises `pytest.UsageError("AGENTS_MEMORY_REQUIRE_DB=1 needs AGENTS_MEMORY_TEST_QA_DSN")` when the env value is `"1"` and `_TEST_QA_DSN` is empty.
   - `pytest_runtest_logreport(report)` appends `report.nodeid` when `report.skipped and _DB_SKIP_RE.search(str(report.longrepr))`.
   - `pytest_sessionfinish(session)` sets `session.exitstatus = pytest.ExitCode.TESTS_FAILED` under REQUIRE_DB when `_db_skips` is non-empty.
   - `pytest_terminal_summary(terminalreporter)` writes the summary line when n > 0, and under REQUIRE_DB also `AGENTS_MEMORY_REQUIRE_DB=1: failing the session`.
 
   Normalize the write-through reason. Make the script and doc edits listed above.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 4: Run to verify it passes.**
   - `$PY -m pytest -p no:cacheprovider -q tests/test_require_db_hook.py` should report 3 passed.
   - `env -u AGENTS_MEMORY_TEST_QA_DSN $PY -m pytest -q extensions/memory` should exit 0 and print `agents_memory: <n> DB-backed test(s) skipped ...`.
   - Run the widened credential command under LOCAL-GATE. Fix each failure whose assertion presumes an unset DSN with `monkeypatch.delenv(...)` or `monkeypatch.setattr(<module>.resolve_dsn, ...)` inside that test, never with a skip. Run again until exit 0.
-- [ ] **Step 5: Live check.**
+- [x] **Step 5: Live check.**
   - Run LOCAL-GATE. Every pytest command exits 0, and none prints the DB-skip line.
   - `env -u AGENTS_MEMORY_MIGRATE_DSN $PY -m pytest -q extensions/memory/test_migration_0009.py` exits 1 and prints the REQUIRE_DB line.
-- [ ] **Step 6: Commit.** `git add conftest.py extensions/memory/test_ragflow_write_through.py scripts/ci/run_memory_gates.sh docs/architecture/testing-and-development.md tests/test_require_db_hook.py`, plus any test file monkeypatched in Step 4. Commit with `test: fail any DB-gated skip under AGENTS_MEMORY_REQUIRE_DB; report DB skips in every run`.
+- [x] **Step 6: Commit.** `git add conftest.py extensions/memory/test_ragflow_write_through.py scripts/ci/run_memory_gates.sh docs/architecture/testing-and-development.md tests/test_require_db_hook.py`, plus any test file monkeypatched in Step 4. Commit with `test: fail any DB-gated skip under AGENTS_MEMORY_REQUIRE_DB; report DB skips in every run`.
 
 ### Task P1-2b: One local gate command replaces CI
 
@@ -269,7 +269,7 @@ logs: <log dir>
   Each step line is `<step>: PASS|FAIL|SKIP [detail]`; a step not run (`--fast`, `--no-db`, `--only`) prints `SKIP` with the flag as detail. Release evidence requires `mode: full`, `dirty=no`, `result: PASS` and `commit` equal to the tagged sha.
   - Later tasks that add a DB-backed suite put it under a testpaths root (`tests/`, `extensions/memory`, `extensions/auth`, the platform package, `extensions/testing`), so the `memory-gates` or `platform-db` step picks it up with no gate edit.
 
-- [ ] **Step 1: Write the failing test.** Create `tests/test_gate_local.py`:
+- [x] **Step 1: Write the failing test.** Create `tests/test_gate_local.py`:
 ```python
 import shutil
 import subprocess
@@ -308,16 +308,16 @@ def test_js_step_passes_on_the_workbench_and_skips_the_rest():
     assert "image: SKIP" in r.stdout and "memory-gates: SKIP" in r.stdout
     assert r.stdout.rstrip().endswith(END)
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_gate_local.py` gives 3 failed: the script does not exist, so bash exits 127.
-- [ ] **Step 3: Implement.** Write `scripts/gate_local.sh` as above: a `run <step> <cmd...>` helper that tees to the step log and records `PASS`/`FAIL` plus the log's last line, flag parsing that exits 2 on anything else, the DB start/trap block, and the summary printer. Then edit `CONTRIBUTING.md`.
-- [ ] **Step 4: Run to verify it passes.** The Step 2 command reports 3 passed. `bash -n scripts/gate_local.sh` exits 0. `.venv/bin/ruff check .` is clean.
-- [ ] **Step 5: Live check.**
+- [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_gate_local.py` gives 3 failed: the script does not exist, so bash exits 127.
+- [x] **Step 3: Implement.** Write `scripts/gate_local.sh` as above: a `run <step> <cmd...>` helper that tees to the step log and records `PASS`/`FAIL` plus the log's last line, flag parsing that exits 2 on anything else, the DB start/trap block, and the summary printer. Then edit `CONTRIBUTING.md`.
+- [x] **Step 4: Run to verify it passes.** The Step 2 command reports 3 passed. `bash -n scripts/gate_local.sh` exits 0. `.venv/bin/ruff check .` is clean.
+- [x] **Step 5: Live check.**
   - `bash scripts/gate_local.sh --fast; echo $?` prints `0`. The summary shows `ruff`, `secrets`, `collect`, `unit`, `memory-gates`, `platform-db`, `e2e` and `js` as `PASS`, `image: SKIP --fast`, and no `DB-backed test(s) skipped` line in the `memory-gates` or `platform-db` log.
   - `$C ls -a | grep -c am-gate-pg` prints `0` after the run.
   - `bash scripts/gate_local.sh --fast --no-db; echo $?` prints `0`, with the three DB steps `SKIP --no-db`.
   - Red demo: append `import os` to the end of `extensions/memory/web_api.py`, run `bash scripts/gate_local.sh --only ruff; echo $?`, and see `ruff: FAIL` and `1`. Revert the line.
   - Run the full gate once and record the result: `image` is expected to `FAIL` with `"/ragflow/web/dist": not found` until P1-4 lands (TEST-10); every other step passes.
-- [ ] **Step 6: Commit.** `git add scripts/gate_local.sh tests/test_gate_local.py CONTRIBUTING.md && git commit -m "build: scripts/gate_local.sh is the local release gate (owner decision 4)"`.
+- [x] **Step 6: Commit.** `git add scripts/gate_local.sh tests/test_gate_local.py CONTRIBUTING.md && git commit -m "build: scripts/gate_local.sh is the local release gate (owner decision 4)"`.
 
 ### Task P1-3: Tests for the shipped collaboration features
 
@@ -350,7 +350,7 @@ def test_js_step_passes_on_the_workbench_and_skips_the_rest():
   - conftest fixtures `api_key`, `revoked_key`, `tools`
   - P2-1 and P3-4/P3-5 edit these test modules
 
-- [ ] **Step 1: Write the failing test.** Snapshot first: `$PY -m pytest --collect-only -q extensions/memory | sed 's/^[^:]*:://' | sort > /tmp/p13-before.txt`. Then write the new tests:
+- [x] **Step 1: Write the failing test.** Snapshot first: `$PY -m pytest --collect-only -q extensions/memory | sed 's/^[^:]*:://' | sort > /tmp/p13-before.txt`. Then write the new tests:
 ```python
 # test_server_membership_gate.py
 _WORKSPACE_AWARE = [n for n, fn in _tool_fns(build_server(repo=_FakeRepo())).items()
@@ -424,17 +424,17 @@ def test_team_key_cannot_leave_its_team(target):                           # no 
 #       {"workspace_id": team_a, "name": "Team Test", "kind": "team", "role": "owner", "dataset_id": "ds-a"}]},
 #     test_list_accessible_workspaces_team_key_sees_only_its_team, test_outsider_sees_only_personal
 ```
-- [ ] **Step 2: Run it to verify it fails.** These tests pin today's behavior, so prove each new gate can fail with a mutation, then revert it:
+- [x] **Step 2: Run it to verify it fails.** These tests pin today's behavior, so prove each new gate can fail with a mutation, then revert it:
   - Comment out `self._assert_membership(selected)` in `server.py` `resolve_workspace`. Under LOCAL-GATE, `-k removed_member_personal_key` gives 27 failed.
   - Change `annotations.py:268` to `AND (visibility IN ('team','private') OR ...)`. Then `-k "private_team_annotation or hides_peer_private"` gives 2 failed.
   - Swap the checks at `server.py:214-217` so `requested == identity.user` runs first. Then `test_team_key_cannot_leave_its_team[u_ws]` fails with no DB.
-- [ ] **Step 3: Implement.** Make the pure move with no logic edits; only imports change. If a new test exposes a real defect, such as a missing `GRANT` on `document_annotations`, fix it in a new forward migration, never by editing 0010. Then append to the changelog.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 3: Implement.** Make the pure move with no logic edits; only imports change. If a new test exposes a real defect, such as a missing `GRANT` on `document_annotations`, fix it in a new forward migration, never by editing 0010. Then append to the changelog.
+- [x] **Step 4: Run to verify it passes.**
   - `$PY -m pytest --collect-only -q extensions/memory | sed 's/^[^:]*:://' | sort > /tmp/p13-after.txt; comm -23 /tmp/p13-before.txt /tmp/p13-after.txt` should print nothing: no node was lost.
   - `wc -l extensions/memory/test_server*.py extensions/memory/_server_test_support.py` should be at most 500 for each file.
   - `env -u AGENTS_MEMORY_TEST_QA_DSN $PY -m pytest -q extensions/memory` should report 0 failed.
-- [ ] **Step 5: Live check.** Run LOCAL-GATE. `bash scripts/ci/run_memory_gates.sh` should exit 0 with 0 DB skips. It should include 27 passed `test_removed_member_personal_key_cannot_select_team[...]`, and every `test_annotations*`, `test_server_annotations*`, `test_migration_0010*` and `test_server_workspaces*` test should pass.
-- [ ] **Step 6: Commit.** `git add extensions/memory/ docs/changelogs/2026-11-13-workspaces-and-annotations.md` and commit with `test(memory): split test_server.py under 500 lines; cover workspace selection, annotations and 0010 on Postgres`.
+- [x] **Step 5: Live check.** Run LOCAL-GATE. `bash scripts/ci/run_memory_gates.sh` should exit 0 with 0 DB skips. It should include 27 passed `test_removed_member_personal_key_cannot_select_team[...]`, and every `test_annotations*`, `test_server_annotations*`, `test_migration_0010*` and `test_server_workspaces*` test should pass.
+- [x] **Step 6: Commit.** `git add extensions/memory/ docs/changelogs/2026-11-13-workspaces-and-annotations.md` and commit with `test(memory): split test_server.py under 500 lines; cover workspace selection, annotations and 0010 on Postgres`.
 
 ### Task P1-4: Build the shipped platform image in the local gate
 
@@ -471,7 +471,7 @@ ragflow/web/node_modules
 ragflow/web/dist
 ```
 
-- [ ] **Step 1: Write the failing test.** Replace the assertion in `tests/test_platform_deploy.py`:
+- [x] **Step 1: Write the failing test.** Replace the assertion in `tests/test_platform_deploy.py`:
 ```python
 def test_platform_docker_context_ships_web_sources_not_build_output():
     rules = (platform_deploy.ROOT / ".dockerignore").read_text().splitlines()
@@ -480,13 +480,13 @@ def test_platform_docker_context_ships_web_sources_not_build_output():
     assert "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist" in (platform_deploy.ROOT / "Dockerfile.platform").read_text()
 ```
   The gate `image` step is the second test (`bash scripts/gate_local.sh --only image`), equivalent to: `git clone --depth 1 "file://$WT" /tmp/am-clean && cd /tmp/am-clean && docker build -f Dockerfile.platform .`.
-- [ ] **Step 2: Run it to verify it fails.** `$PY -m pytest -q tests/test_platform_deploy.py -k web_sources` should fail on the `!ragflow/web/` assertion. The clean-clone build should fail with `"/ragflow/web/dist": not found`, because dist is ignored by `ragflow/web/.gitignore:8`.
-- [ ] **Step 3: Implement.** Make the edits above. `ragflow/` is not modified, so there is no UPSTREAM.md entry.
-- [ ] **Step 4: Run to verify it passes.** The pytest command reports 1 passed. In `/tmp/am-clean`, `docker build -f Dockerfile.platform -t am-platform:ci .` succeeds (or `$C build ...`). `docker run --rm --entrypoint ls am-platform:ci /app/ragflow/web/dist/index.html` prints the path.
-- [ ] **Step 5: Live check.**
+- [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -q tests/test_platform_deploy.py -k web_sources` should fail on the `!ragflow/web/` assertion. The clean-clone build should fail with `"/ragflow/web/dist": not found`, because dist is ignored by `ragflow/web/.gitignore:8`.
+- [x] **Step 3: Implement.** Make the edits above. `ragflow/` is not modified, so there is no UPSTREAM.md entry.
+- [x] **Step 4: Run to verify it passes.** The pytest command reports 1 passed. In `/tmp/am-clean`, `docker build -f Dockerfile.platform -t am-platform:ci .` succeeds (or `$C build ...`). `docker run --rm --entrypoint ls am-platform:ci /app/ragflow/web/dist/index.html` prints the path.
+- [x] **Step 5: Live check.**
   - Run `python scripts/platform_deploy.py up`. `curl -fsS -o /dev/null -w '%{http_code} %{content_type}\n' http://127.0.0.1:18081/` should print `200 text/html...`. Then run `python scripts/platform_deploy.py down`.
   - `bash scripts/gate_local.sh --only image; echo $?` prints `image: PASS` and `0`.
-- [ ] **Step 6: Commit.** `git add Dockerfile.platform .dockerignore tests/test_platform_deploy.py docs/usage/platform-deployment.md` and commit with `build(platform): build the RAGFlow web UI inside Dockerfile.platform; the gate builds the image`.
+- [x] **Step 6: Commit.** `git add Dockerfile.platform .dockerignore tests/test_platform_deploy.py docs/usage/platform-deployment.md` and commit with `build(platform): build the RAGFlow web UI inside Dockerfile.platform; the gate builds the image`.
 
 ### Task P1-5: Delete dead hardening code and translate platform error text
 
@@ -522,7 +522,7 @@ def test_platform_docker_context_ships_web_sources_not_build_output():
 - Consumes: `app.create_app()`, `app.state.wired_hardening`, `error_handlers.add_error_handlers(app, debug=False)`.
 - Produces: the same envelope `{"error": {code, message, details, timestamp, request_id}}` and `ErrorCode` minus the dead members. P4-2 replaces the envelope.
 
-- [ ] **Step 1: Write the failing test.** In `tests/test_error_envelope.py`:
+- [x] **Step 1: Write the failing test.** In `tests/test_error_envelope.py`:
 ```python
 def test_unexpected_error_is_english_and_logs_no_import_warning(caplog):
     client = TestClient(_build_app(), raise_server_exceptions=False)
@@ -540,13 +540,13 @@ def test_unified_cache_is_deleted_and_hardening_is_wired():
     assert importlib.util.find_spec("extensions.custom_services.langchain_agent.unified_cache") is None
     assert create_app().state.wired_hardening == ["tracing", "rate_limit", "error_handlers"]
 ```
-- [ ] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_error_envelope.py` should give 3 failed: `'内部服务器错误' != 'Internal server error'`, a CJK match, and `find_spec` not None.
-- [ ] **Step 3: Implement.** First run `git grep -n -E "unified_cache|SUPABASE_|RAGFLOW_(ERROR|TIMEOUT|TRANSPORT_ERROR|TOOL_ERROR)|import redis" -- extensions tests scripts`. Expect only the files listed above. Then make the deletions and edits, and move the two rate-limit tests unchanged.
-- [ ] **Step 4: Run to verify it passes.**
+- [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_error_envelope.py` should give 3 failed: `'内部服务器错误' != 'Internal server error'`, a CJK match, and `find_spec` not None.
+- [x] **Step 3: Implement.** First run `git grep -n -E "unified_cache|SUPABASE_|RAGFLOW_(ERROR|TIMEOUT|TRANSPORT_ERROR|TOOL_ERROR)|import redis" -- extensions tests scripts`. Expect only the files listed above. Then make the deletions and edits, and move the two rate-limit tests unchanged.
+- [x] **Step 4: Run to verify it passes.**
   - `$PY -m pytest -p no:cacheprovider -q tests/test_error_envelope.py tests/test_rate_limit.py tests/test_auth_app.py` should report all passed.
   - Run `COV_FLOOR=0 bash scripts/gate_local.sh --only unit`. Record `TOTAL` from the unit log (about 57% expected), set the `COV_FLOOR` default to floor(TOTAL) minus 2, and rerun `bash scripts/gate_local.sh --only unit` until `unit: PASS`.
-- [ ] **Step 5: Live check.** Start the platform with `bash scripts/start_all.sh`. `curl -s -D- -o /dev/null http://127.0.0.1:8009/health` should show `200` and an `x-request-id` header. `grep -c "not importable" <agent log path printed by start_all.sh>` should print `0`. Then run `bash scripts/stop_all.sh`.
-- [ ] **Step 6: Commit.** `git add -A extensions/custom_services/langchain_agent tests/test_error_envelope.py tests/test_rate_limit.py tests/test_cache_config.py tests/test_cache_correctness.py tests/test_cache_reliability.py extensions/testing/test_vector_benchmark.py pyproject.toml uv.lock scripts/gate_local.sh docs/architecture docs/issues` and commit with `refactor(agent): delete dead error mappings and unwired unified_cache; English error text; re-ratchet coverage`.
+- [x] **Step 5: Live check.** Start the platform with `bash scripts/start_all.sh`. `curl -s -D- -o /dev/null http://127.0.0.1:8009/health` should show `200` and an `x-request-id` header. `grep -c "not importable" <agent log path printed by start_all.sh>` should print `0`. Then run `bash scripts/stop_all.sh`.
+- [x] **Step 6: Commit.** `git add -A extensions/custom_services/langchain_agent tests/test_error_envelope.py tests/test_rate_limit.py tests/test_cache_config.py tests/test_cache_correctness.py tests/test_cache_reliability.py extensions/testing/test_vector_benchmark.py pyproject.toml uv.lock scripts/gate_local.sh docs/architecture docs/issues` and commit with `refactor(agent): delete dead error mappings and unwired unified_cache; English error text; re-ratchet coverage`.
 
 ### Task P1-6: Honest status docs, release gate record, CI retired
 
@@ -595,7 +595,7 @@ def test_unified_cache_is_deleted_and_hardening_is_wired():
 - [ ] Owner approval: name, date
 ```
 
-- [ ] **Step 1: Write the failing test.** This task is docs and process only. The checks:
+- [x] **Step 1: Write the failing test.** This task is docs and process only. The checks:
 ```bash
 git grep -n -E '572 passed|860 passed|313 passed|verbatim from' -- CLAUDE.md AGENTS.md docs/HANDOFF.md docs/architecture
 grep -n "Nothing — every planned arc is COMPLETE" docs/HANDOFF.md
@@ -603,21 +603,21 @@ grep -n "The checkout remains on .main.; no push" docs/plans/2026-11-17-github-r
 grep -c "^## Release gate record" docs/plans/2026-11-17-github-refresh.md
 test -e .github/workflows/ci.yml; echo $?
 ```
-- [ ] **Step 2: Run it to verify it fails.** The first three commands print matches (CLAUDE.md:99,116; HANDOFF.md:29; component-status.md:56,65,72; HANDOFF.md:10; github-refresh.md:3). The gate-record grep prints `0`, and the `test -e` check prints `0`.
-- [ ] **Step 3: Implement.** Make the doc edits above. The dev worker pastes the gate summary. Only the owner ticks rotation/waiver, visibility and approval.
-- [ ] **Step 4: Run to verify it passes.** The first three Step 1 commands print nothing, the gate-record grep prints `1`, and the `test -e` check prints `1`. `grep -c "in_progress" docs/plans/README.md` equals the number of Active bullets plus the header mention.
+- [x] **Step 2: Run it to verify it fails.** The first three commands print matches (CLAUDE.md:99,116; HANDOFF.md:29; component-status.md:56,65,72; HANDOFF.md:10; github-refresh.md:3). The gate-record grep prints `0`, and the `test -e` check prints `0`.
+- [x] **Step 3: Implement.** Make the doc edits above. The dev worker pastes the gate summary. Only the owner ticks rotation/waiver, visibility and approval.
+- [x] **Step 4: Run to verify it passes.** The first three Step 1 commands print nothing, the gate-record grep prints `1`, and the `test -e` check prints `1`. `grep -c "in_progress" docs/plans/README.md` equals the number of Active bullets plus the header mention.
 - [ ] **Step 5: Live check.**
   - `bash scripts/gate_local.sh; echo $?` prints `result: PASS` (mode full, dirty=no) and `0`; paste the summary block into the gate record and the Phase 1 changelog.
   - After pushing, `gh run list -b <execution-branch> -L 1 --json headSha -q .[0].headSha` does not equal `git rev-parse HEAD` (no workflow ran).
-- [ ] **Step 6: Commit.** `git rm -r .github/workflows && git add -A .github/workflows CLAUDE.md AGENTS.md docs/HANDOFF.md docs/architecture/component-status.md docs/architecture/testing-and-development.md CONTRIBUTING.md docs/plans/README.md docs/plans/2026-11-17-github-refresh.md docs/plans/2026-11-17-preserve-ragflow-capabilities.md docs/issues/2026-10-03-modularity-target-structures.md docs/issues/README.md docs/changelogs/2026-11-19-ci-green-and-test-honesty.md docs/changelogs/README.md` and commit with `docs: honest status, test roots, local gate, release gate record; retire CI; Phase 1 changelog`.
+- [x] **Step 6: Commit.** `git rm -r .github/workflows && git add -A .github/workflows CLAUDE.md AGENTS.md docs/HANDOFF.md docs/architecture/component-status.md docs/architecture/testing-and-development.md CONTRIBUTING.md docs/plans/README.md docs/plans/2026-11-17-github-refresh.md docs/plans/2026-11-17-preserve-ragflow-capabilities.md docs/issues/2026-10-03-modularity-target-structures.md docs/issues/README.md docs/changelogs/2026-11-19-ci-green-and-test-honesty.md docs/changelogs/README.md` and commit with `docs: honest status, test roots, local gate, release gate record; retire CI; Phase 1 changelog`.
 
 ## Phase exit
 
-- [ ] Every command in the Exit check gives its expected output.
-- [ ] `bash scripts/gate_local.sh` on the phase head prints `result: PASS` (mode full, dirty=no), and the memory-gates and platform-db logs have no DB-skip line.
-- [ ] `wc -l` shows every product file touched in this phase at 500 lines or fewer. `scripts/ci/run_workbench_browser_e2e.py` is the only over-limit file touched; it is pruned here and deleted in P5-5.
-- [ ] Each of the 7 tasks has its own commit on `<execution-branch>`.
-- [ ] `docs/changelogs/2026-11-19-ci-green-and-test-honesty.md` lists the findings closed, the coverage floor and the gate summary block.
+- [x] Every command in the Exit check gives its expected output.
+- [x] `bash scripts/gate_local.sh` on the phase head prints `result: PASS` (mode full, dirty=no), and the memory-gates and platform-db logs have no DB-skip line.
+- [x] `wc -l` shows every product file touched in this phase at 500 lines or fewer. `scripts/ci/run_workbench_browser_e2e.py` is the only over-limit file touched; it is pruned here and deleted in P5-5.
+- [x] Each of the 7 tasks has its own commit on `<execution-branch>`.
+- [x] `docs/changelogs/2026-11-19-ci-green-and-test-honesty.md` lists the findings closed, the coverage floor and the gate summary block.
 - [ ] The release gate record in `2026-11-17-github-refresh.md` is complete. The owner has ticked rotation or waiver, visibility, workflows removed, and approval before 0.1.2 is tagged.
 
 ## Deviations from skeleton

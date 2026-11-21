@@ -15,9 +15,7 @@ requires-python = ">=3.13"
 # also imports pydantic. The auth seam (auth/jwt_verify.py) imports PyJWT at
 # module top-level for HS256 verification, and the GoTrue broker + provisioning
 # (auth/gotrue.py, auth/provisioning.py) import httpx at module top-level for
-# the outbound Supabase calls — so both are core runtime deps. redis is a lazy
-# import inside a function in unified_cache.py, so it is NOT a core dependency
-# (see [dev]).
+# the outbound Supabase calls — so both are core runtime deps.
 #
 # The agents_memory memory wedge (extensions/memory/, extensions/auth/) adds
 # three runtime deps: sqlalchemy (2.x Core/engine for the Postgres repo over the
@@ -57,11 +55,10 @@ dev = [
     "ruff==0.16.9",
     "pytest",
     "pytest-asyncio",
-    # Coverage measurement for the CI floor on extensions/ (see the
-    # --cov-fail-under step in .github/workflows/ci.yml).
+    # Coverage measurement for the gate floor on extensions/ (see COV_FLOOR
+    # in scripts/gate_local.sh).
     "pytest-cov",
     "pyyaml",
-    "redis",
 ]
 
 [tool.setuptools.packages.find]

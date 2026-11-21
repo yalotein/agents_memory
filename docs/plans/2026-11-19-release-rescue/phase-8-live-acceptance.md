@@ -954,12 +954,12 @@ def test_no_sk_test_key_and_no_prefix_bypass(monkeypatch, load_state):
         monkeypatch.delenv(v, raising=False)
     st = load_state(agent_id="agent_alpha", config=None)
     assert st.verify_caller("agent_alpha", "sk_test_key") is False
-    assert st.verify_caller("agent_x", "sk_a2a_anything") is False
+    assert st.verify_caller("agent_x", "sk_a2a_anything_CHANGEME") is False
 
 def test_external_caller_registered_from_env(monkeypatch, load_state):
-    monkeypatch.setenv("A2A_WEB_KEY", "sk_a2a_web_123")
+    monkeypatch.setenv("A2A_WEB_KEY", "sk_a2a_web_CHANGEME")
     st = load_state(agent_id="agent_alpha")                # the repo config/test_agents.yaml
-    assert st.verify_caller("agent_web", "sk_a2a_web_123") and st.caller_allowed("agent_web")
+    assert st.verify_caller("agent_web", "sk_a2a_web_CHANGEME") and st.caller_allowed("agent_web")
     assert "agent_web" not in st.other_agents
 ```
 ```python

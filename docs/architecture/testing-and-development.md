@@ -12,15 +12,100 @@
 A root `pyproject.toml` makes the repo pip-installable. The dev workflow:
 
 ```bash
-pip install -e .[dev]        # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn, redis)
+pip install -e .[dev]        # core (fastapi, pydantic, requests, mcp<2, …) + dev (ruff, pytest, httpx, pyyaml, uvicorn)
 ruff check .                 # lint (ragflow/ excluded via [tool.ruff])
-pytest                       # testpaths = ["tests", "extensions/testing", "extensions/custom_services/langchain_agent"]; ragflow/ excluded
+pytest                       # testpaths: see pyproject.toml; ragflow/ excluded
 ```
 
+The full pre-push command list lives in [CONTRIBUTING "Before you push"](../../CONTRIBUTING.md#before-you-push).
+
 Installing the package makes the hardening modules importable as
-`extensions.custom_services.langchain_agent.*` (the package `__init__` keeps `unified_cache`
-stdlib-only on import). Note `extensions/testing/test_vector_benchmark.py` still imports the legacy
-bare `langchain_agent.*` names, so those imports do not yet resolve — see below.
+`extensions.custom_services.langchain_agent.*`.
+
+## Test roots
+
+`pyproject.toml` `[tool.pytest.ini_options]` is the source of truth. A bare `pytest` collects:
+
+| Root | Holds |
+|---|---|
+| `tests/` (including `tests/extensions/` and `tests/security/`) | platform, gateway, deployment, RAGFlow index and secret-scanner tests |
+| `extensions/memory` | the memory wedge: repo, MCP server, CLI, migrations, Workbench API |
+| `extensions/auth` | key-auth library (no test modules today; kept as a root so new ones are collected) |
+| `extensions/custom_services/langchain_agent` | platform app routes, credential endpoints, gateway sessions |
+| `extensions/testing` | A2A demo-agent contract and benchmarks |
+
+Run explicitly (not in `testpaths`): `pytest extensions/claude-code-skills/memory` (the memory
+Skill client). `ragflow/` is excluded.
+
+DB-backed tests run only when `AGENTS_MEMORY_TEST_QA_DSN` points at a loopback QA database;
+without it they skip and the run prints `agents_memory: N DB-backed test(s) skipped`. With
+`AGENTS_MEMORY_REQUIRE_DB=1`, any DB skip fails the run, and a run without the DSN stops at
+startup with exit code 4. The gate sets `AGENTS_MEMORY_REQUIRE_DB=1` for its DB steps, so a DB
+skip fails the gate. Markers: `e2e` (live fleet or network) and `ragflow` (a reachable RAGFlow).
+Suite sizes change often, so docs do not quote counts; the gate summary in the newest release
+changelog is the current record.
+
+## Local gate
+
+There is no hosted CI (owner decision 4 of the
+[rescue plan](../plans/2026-11-19-release-rescue/2026-11-19-release-rescue.md#owner-answers-2026-11-19)).
+`bash scripts/gate_local.sh` is the gate. Steps, in order:
+
+| Step | Runs |
+|---|---|
+| `ruff` | `ruff check .` |
+| `secrets` | `scripts/security/scan_secrets.py --tracked --fail-on-defaults` |
+| `collect` | `pytest --collect-only -q` |
+| `unit` | `pytest -m "not e2e and not ragflow" --cov=extensions --cov-fail-under=$COV_FLOOR`, with the QA DSNs and `AGENTS_MEMORY_REQUIRE_DB` unset |
+| `memory-gates` | `scripts/ci/run_memory_gates.sh` (provision, migrate, `pytest extensions/memory extensions/auth`) |
+| `platform-db` | `pytest -m "not e2e and not ragflow" tests extensions/custom_services/langchain_agent extensions/testing` |
+| `e2e` | `pytest -m e2e` |
+| `js` | `node --input-type=module --check` on every `extensions/memory/web/*.js` |
+| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f docker-compose.test.yml build` |
+
+The three DB steps run with `AGENTS_MEMORY_REQUIRE_DB=1`. Every step runs even after an earlier
+one fails; each writes `<step>.log` under `$TMPDIR/gate_local.<short sha>/`.
+
+Options and environment:
+
+- `--fast` skips `image`; `--no-db` skips the three DB steps; `--only STEP` runs one step. Any
+  other argument prints usage.
+- `COV_FLOOR` (default 62, set in P1-5 from a measured 64%), `PY` (default `.venv/bin/python`),
+  `C` (the Apple Container CLI, default `~/.codex/apple-container/Payload/bin/container`),
+  `GATE_PG_PORT` (default 55433).
+- Database: with `AGENTS_MEMORY_TEST_QA_DSN` exported, the DB steps use the caller's QA
+  environment as is (the external-DSN path; also export `SUPERUSER_DSN`,
+  `AGENTS_MEMORY_MIGRATE_DSN`, `AGENTS_MEMORY_DSN`, `PGHOST`, `PGPORT`, `AM_MIGRATE_PW` and
+  `AM_APP_PW`, which `run_memory_gates.sh` requires). Otherwise the gate starts a throwaway
+  Apple Container `postgres:16` on `127.0.0.1:$GATE_PG_PORT` with throwaway credentials,
+  provisions and migrates it, and removes it on exit.
+
+Prerequisites: `.venv` with `pip install -e .[dev]`; `psql`; Apple Container (or an exported
+QA DSN); Node 20+ for the `js` step; Docker with the Compose plugin 2.24.1 or newer for the
+`image` step (older plugins reject the long-form `env_file` in `docker-compose.test.yml`).
+With an older plugin, put a newer standalone `docker-compose` first on `PATH` behind a
+`docker` shim; if buildx is older than 0.17, also export `COMPOSE_BAKE=false DOCKER_BUILDKIT=0`
+(the Phase 1 exit run used Compose 5.0.2 this way).
+
+Exit codes: `0` every step passed or was skipped, `1` at least one step failed, `2` usage error.
+
+Output ends with a summary block that release changelogs paste verbatim:
+
+```text
+== gate_local summary ==
+commit: <full sha> dirty=no
+mode: full
+ruff: PASS
+...
+image: PASS
+result: PASS
+logs: <log directory>
+== end gate_local summary ==
+```
+
+Release evidence needs `mode: full`, `dirty=no`, `result: PASS`, and `commit` equal to the
+tagged sha ([CONTRIBUTING "Releases"](../../CONTRIBUTING.md#releases)). The manual equivalent of
+the steps is in [CONTRIBUTING "What the gate runs"](../../CONTRIBUTING.md#what-the-gate-runs).
 
 ## Secrets (single file)
 
@@ -105,22 +190,6 @@ Per-session memory is an in-process dict (last 5 turns) — the Postgres tables 
 provisioned but never written to. `Dockerfile` is `python:3.11-slim`, `EXPOSE 8000`, healthcheck on
 `/health`.
 
-## Vector cache benchmark
-
-`extensions/testing/test_vector_benchmark.py` is a pytest module benchmarking the
-[agent-services](agent-services.md) cache (`unified_cache`): `@cached` speedup, and a 100-op
-concurrency test. (The standalone `__main__` runner and the 9 tests targeting the absent
-`vector_cache_v2`/orchestrator core were deleted 2026-10-03, Wave 3 TESTING-03 — they could never
-run in this checkout.)
-
-```bash
-pytest extensions/testing/test_vector_benchmark.py
-```
-The remaining tests exercise the real `extensions.custom_services.langchain_agent.unified_cache`.
-The deleted cases' design targets (embedding latency, cache hit-rate, Qdrant) remain outside
-this benchmark. The current `/agent` path is partial; see [component-status.md](component-status.md)
-and the in-depth test plan for its implemented and unaccepted behavior.
-
 ## Dev scripts reference
 
 | Script | Purpose |
@@ -153,8 +222,9 @@ truth. (For the *plan-writing convention* going forward, see [`../plans/README.m
 - Older plan docs (2024-12-20) use a previous developer's machine-specific paths and port
   8008 — the live agent port is **8009**; Kong (Supabase) uses 8000. Derive paths from the
   repo root, not from doc examples.
-- `pytest` needs `AGENTS_MEMORY_DSN` for the DB-backed suites; without it those tests skip
-  by design (root `conftest.py`). The CI `memory-gates` job runs them for real.
+- `pytest` needs `AGENTS_MEMORY_TEST_QA_DSN` for the DB-backed suites; without it those tests
+  skip by design (root `conftest.py`). The gate's DB steps run them for real (see
+  [Test roots](#test-roots)).
 - `docker-compose.test.yml` uses long-form `env_file`, which requires Docker Compose
   **≥ 2.24.1** (recorded during M7 validation; see
   [`../changelogs/2026-09-04-deployment-validation-m7.md`](../changelogs/2026-09-04-deployment-validation-m7.md)).

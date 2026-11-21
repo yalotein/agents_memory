@@ -41,7 +41,7 @@ Think of it as:
 
 - 🗂️ **A team knowledge base** — drop in PDFs / Word / PPT / web pages, parsed into searchable knowledge in seconds
 - 💬 **Chat assistants with memory** — every answer carries citations you can click and verify
-- 🕵️ **An investigation workbench** — record findings, ruled-out directions, and the basis for conclusions; pick the thread up next session
+- 🕵️ **Investigations** — record findings, ruled-out directions, and the basis for conclusions through MCP, the `am` CLI or the Skill; pick the thread up next session
 - 🔌 **An MCP server** — call memory and retrieval tools straight from Claude Code / Cursor
 - 🕸️ **A multi-agent foundation** — the A2A protocol lets agents collaborate, with tenancy and permission isolation built in
 
@@ -121,7 +121,7 @@ out of the box with a full RAG engine ([RAGFlow](https://github.com/infiniflow/r
 - **Multi-tenancy + team collaboration**: member management, scoped permissions
 - **Workspace entry**: choose an accessible personal or team workspace; team members share its dataset files, while chat history is account-private
 - **Model management**: OpenAI-compatible endpoints and vendor factories, organized by chat / embedding / rerank / TTS
-- **Prompt template management**: personal/team-scoped templates are available through the Workbench, authenticated `/prompt-templates` API, `am prompts`, MCP, and the Memory Skill. Select one in the Workbench Assistant or pass `prompt_template_id` to model-backed `POST /agent` to apply it to a turn.
+- **Prompt template management**: personal/team-scoped templates are available through the authenticated `/prompt-templates` API, `am prompts`, MCP, and the Memory Skill. Pass `prompt_template_id` to model-backed `POST /agent` to apply it to a turn.
 - **RAGFlow Admin console**: engine-level service and user management; enterprise extensions vary by deployment
 - **HTTP API + Python SDK**: agents-memory memory operations use its API/MCP/Skill surfaces; the vendored engine also provides the [RAGFlow Python SDK](ragflow/sdk/python/README.md)
 
@@ -215,8 +215,8 @@ minted above).
 For reusable prompts, run `am login` once, then use `am prompts list`,
 `am prompts create --name "Research" --prompt "Cite every factual claim."`,
 `am prompts update <template-id> --name ... --prompt ...`, and
-`am prompts delete <template-id>`. The Workbench Assistant can select a saved
-template; API clients can pass its `prompt_template_id` to model-backed `/agent`.
+`am prompts delete <template-id>`. API clients can pass a saved template's
+`prompt_template_id` to model-backed `/agent`.
 Full analyst walkthrough:
 [`docs/RUNBOOK_ANALYST_DOGFOOD.md`](docs/RUNBOOK_ANALYST_DOGFOOD.md).
 

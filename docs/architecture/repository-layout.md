@@ -39,7 +39,7 @@ agents_memory/
 ├── setup.py                  ✅ wheel-hygiene override (keeps test_* modules out of the built wheel)
 ├── docs/                     ✅ architecture/ (this), usage/, plans/, changelogs/, issues/, learning/,
 │                                practices/, review/ — map: docs/index.md
-├── .github/workflows/ci.yml  ✅ CI gates (memory gates, compose build, coverage ratchet, secret scan)
+├── scripts/gate_local.sh     ✅ the local release gate (no hosted CI): ruff, secret scan, suites, coverage, real-Postgres gates, image
 ├── pyproject.toml            ✅ PEP 621 packaging + ruff + pytest config (python >=3.13; `pip install -e .[dev]`)
 ├── .gitignore  LICENSE (MPL-2.0)  NOTICE
 ```
@@ -67,7 +67,7 @@ plus `[tool.ruff]` and `[tool.pytest.ini_options]`; `setup.py` exists only as a 
 override (keeps `test_*`/`conftest` out of the built wheel). Core runtime dependencies:
 `fastapi`, `pydantic`, `pyjwt`, `httpx`, `requests`, `sqlalchemy>=2`, `psycopg[binary]>=3`,
 `mcp>=1.2,<2`. The dev setup is `pip install -e .[dev]` (adds the pinned `ruff==0.16.9`,
-`pytest`, `pytest-asyncio`, `pytest-cov`, `pyyaml`, `uvicorn`, `redis`); the distribution also
+`pytest`, `pytest-asyncio`, `pytest-cov`, `pyyaml`, `uvicorn`); the distribution also
 exposes the `am` console script (`extensions.memory.cli:main`). Verified invocation from a
 local checkout:
 

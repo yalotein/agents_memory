@@ -9,4 +9,3 @@ Test doubles and the demo A2A agent.
 | [test_apikey.py](test_apikey.py) | File |
 | [test_demo_agent.py](test_demo_agent.py) | File |
 | [test_demo_agent_auth.py](test_demo_agent_auth.py) | File |
-| [test_vector_benchmark.py](test_vector_benchmark.py) | File |

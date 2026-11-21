@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Date** | 2026-11-17 |
-| **Status** | `In progress` |
+| **Status** | Superseded by owner decision 1 (deny-by-default gateway, rescue Phase 0) |
 | **Related** | [`2026-11-16-ragflow-workspace-page-audit-guide.md`](2026-11-16-ragflow-workspace-page-audit-guide.md), [`../architecture/ragflow-workspace-route-audit.md`](../architecture/ragflow-workspace-route-audit.md) |
 
 ## Goal

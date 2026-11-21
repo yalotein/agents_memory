@@ -462,3 +462,23 @@ def test_state_transition_logs_via_module_logger(capsys: pytest.CaptureFixture) 
     asyncio.run(run())
 
     assert "[CircuitBreaker" not in capsys.readouterr().out
+
+
+def test_rate_limit_override(monkeypatch):
+    monkeypatch.setenv("RATE_LIMIT_PER_SECOND", "25")
+    monkeypatch.setenv("RATE_LIMIT_PER_MINUTE", "250")
+    monkeypatch.setenv("RATE_LIMIT_BURST_SIZE", "50")
+    cfg = rl.RateLimitConfig()
+    assert cfg.requests_per_second == 25.0
+    assert cfg.requests_per_minute == 250
+    assert cfg.burst_size == 50
+
+
+def test_rate_limit_unset_preserves_default(monkeypatch):
+    monkeypatch.delenv("RATE_LIMIT_PER_SECOND", raising=False)
+    monkeypatch.delenv("RATE_LIMIT_PER_MINUTE", raising=False)
+    monkeypatch.delenv("RATE_LIMIT_BURST_SIZE", raising=False)
+    cfg = rl.RateLimitConfig()
+    assert cfg.requests_per_second == rl.DEFAULT_RATE_LIMIT_PER_SECOND == 10.0
+    assert cfg.requests_per_minute == rl.DEFAULT_RATE_LIMIT_PER_MINUTE == 100
+    assert cfg.burst_size == rl.DEFAULT_RATE_LIMIT_BURST == 20

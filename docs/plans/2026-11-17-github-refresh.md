@@ -1,6 +1,6 @@
 # GitHub refresh plan
 
-**Status:** Documentation reconciliation complete; local candidate branch is prepared for final independent tree review. The checkout remains on `main`; no push has been made.
+**Status:** Branch pushed to origin; CI was red at 0e8de3a and is retired (owner decision 4); release gated by the record below.
 **Repository:** `yalotein/agents_memory` (`origin`); local checkout is `main` at `1fc9fa9`.
 **Goal:** Prepare a new branch whose committed tree represents the complete, usable, current
 agents-memory project, with current implementation and documentation aligned and no accidental
@@ -178,6 +178,62 @@ loss of finished work.
   supported flows and known gaps.
 - No push occurs until the user reviews and approves the concrete branch candidate.
 
+## Release gate record
+
+Owner decision 4 of the
+[rescue plan](2026-11-19-release-rescue/2026-11-19-release-rescue.md#owner-answers-2026-11-19)
+retired hosted CI, so this checklist gates every tag from 0.1.2 on. The dev worker pastes the
+gate summary; only the owner ticks rotation or waiver, visibility, workflows removed and
+approval. P6-11 reuses this list for 0.2.0; from 0.2.2 each tag's `### <version>` block also
+records two acceptance passes (owner decision 18).
+
+### 0.1.2
+
+- [ ] RAGFlow service key rotated on every deployment that ran the branch (P0-10): date, operator
+- [ ] Historical exposed keys rotated, or an owner waiver recorded in docs/issues/2026-09-04-git-history-secrets.md
+- [ ] `gh repo view --json visibility -q .visibility` = PRIVATE: date
+- [ ] Full `bash scripts/gate_local.sh` summary block pasted, mode full, dirty=no, result PASS, commit = the tagged sha
+- [ ] `.github/workflows/` absent on the tagged commit (owner decision 4)
+- [ ] Demo media disposition (PROJ-08; P6-10 or an owner deferral)
+- [ ] Owner approval: name, date
+
+Latest full gate run (2026-11-20, Phase 1 exit, on `f4535eb`, the phase code head; the
+records commit after it is docs-only; log path shortened). `result: PASS`, `mode: full`,
+`dirty=no`. The image step ran with Compose 5.0.2 because the host plugin is 2.15.1 (see
+[Local gate](../architecture/testing-and-development.md#local-gate)). A 0.1.2 tag needs this
+run repeated on the tagged sha once the owner boxes above are ticked.
+
+```text
+== gate_local summary ==
+commit: f4535eb5597c118732ee3bd414d965969af78425 dirty=no
+mode: full
+ruff: PASS
+secrets: PASS
+collect: PASS
+unit: PASS 597 passed, 594 skipped, 24 deselected, 20 warnings in 11.69s
+memory-gates: PASS 660 passed, 17 warnings in 30.13s
+platform-db: PASS 516 passed, 15 skipped, 24 deselected, 20 warnings in 15.77s
+e2e: PASS 11 passed, 1 skipped, 1203 deselected, 17 warnings in 2.67s
+js: PASS 1 files
+image: PASS
+result: PASS
+logs: $TMPDIR/gate_local.f4535eb5597c
+== end gate_local summary ==
+```
+
+Why it failed (both outside the product code):
+
+- `secrets`: five lines in the rescue plan's
+  [phase 6](2026-11-19-release-rescue/phase-6-ops-release.md) (lines 264, 302) and
+  [phase 8](2026-11-19-release-rescue/phase-8-live-acceptance.md) (lines 957, 960, 962) files
+  quote known default credential literals in their planned test code. The plan text needs a
+  placeholder form the scanner accepts.
+- `image`: the local Docker Compose plugin is v2.15.1, which rejects the long-form `env_file` in
+  `docker-compose.test.yml` (2.24.1 or newer is required). With Compose 5.0.2 the
+  `Dockerfile.platform` build and the `/app/ragflow/web/dist/index.html` check passed; the test
+  stack build then needs buildx 0.17 or newer, or `COMPOSE_BAKE=false DOCKER_BUILDKIT=0`, with
+  which it passed.
+
 ## Execution log
 
 - 2026-11-17: Scanned repository status, remotes, tracked/untracked inventory, top-level docs,
@@ -200,3 +256,15 @@ loss of finished work.
   remain unclassified. The current checkout remains on `main`, its index is unchanged, and nothing
   was pushed. An independent blank-context agent is performing the final candidate-to-worktree
   path/blob/mode comparison before user review.
+- 2026-11-20: Rescue Phase 0 (0.1.1) exit run on `36158e9`: ruff clean; 1176 tests collected;
+  no-DB unit run 609 passed, 0 failed (coverage 63.61%); default pytest with the QA database
+  1149 passed, 0 failed; memory gates 603 passed; removed-member gate 29/29; live
+  reproductions 1-4 refused (403 on 1-3, 401 on 4). `v0.1.1` tagged locally, not pushed.
+  Evidence: [Phase 0 closed](../changelogs/2026-11-20-rescue-p0.md).
+- 2026-11-20: Rescue Phase 1 (0.1.2) tasks committed: P1-2 `375c54a`, P1-1 `b089534`, P1-2b
+  `71c1954`, P1-3 `24c1f0d`, P1-5 `f95d032`, P1-4 `9a98099`, then P1-6 (this record, CI
+  retired). Full `scripts/gate_local.sh` on `9a98099`: ruff, collect, unit (597 passed,
+  coverage 64.46%, floor 62), memory-gates (660 passed), platform-db (516 passed), e2e
+  (11 passed) and js PASS with no DB-skip line in the DB steps; secrets and image FAIL (see
+  the release gate record). Nothing pushed. Evidence:
+  [Phase 1 changelog](../changelogs/2026-11-19-ci-green-and-test-honesty.md).
