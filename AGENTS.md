@@ -152,5 +152,5 @@ Test config: `pyproject.toml` `[tool.pytest.ini_options]`. Test roots and the ga
 counts: the gate summary in the newest release changelog.
 
 ```bash
-bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, JS, image (--fast skips image, --no-db skips DB)
+bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, restore drill, JS, image (--fast skips image, --no-db skips DB)
 ```

@@ -151,6 +151,9 @@ services:
       AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
       RAGFLOW_BASE_URL: ${AM_PLATFORM_RAGFLOW_URL:-http://host.docker.internal:9380}
       RAGFLOW_API_KEY: ${RAGFLOW_API_KEY:-}
+      # Workspace documents are deleted with the workspace's own tenant token.
+      AM_RAGFLOW_TOKEN_KEYS: ${AM_RAGFLOW_TOKEN_KEYS:-}
+      AM_RAGFLOW_TENANT_SALT: ${AM_RAGFLOW_TENANT_SALT:-}
     extra_hosts:
       - host.docker.internal:host-gateway
     depends_on:
@@ -174,6 +177,8 @@ services:
       RAGFLOW_PROVISIONER_EMAIL: ${RAGFLOW_PROVISIONER_EMAIL:-}
       RAGFLOW_PROVISIONER_PASSWORD: ${RAGFLOW_PROVISIONER_PASSWORD:-}
       RAGFLOW_ADMIN_URL: ${AM_PLATFORM_RAGFLOW_ADMIN_URL:-http://host.docker.internal:9381}
+      # Retiring a tenant drops its chunk index here; empty prints the drop command instead.
+      AM_RAGFLOW_ES_URL: ${AM_RAGFLOW_ES_URL:-}
       DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
       DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-}
       DASHSCOPE_EMBED_MODEL: ${DASHSCOPE_EMBED_MODEL:-}

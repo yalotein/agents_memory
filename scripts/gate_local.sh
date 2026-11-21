@@ -5,11 +5,11 @@
 #
 # Usage: bash scripts/gate_local.sh [--fast] [--no-db] [--only STEP]
 #   --fast     skip the image step
-#   --no-db    skip the DB steps (memory-gates, platform-db, e2e)
-#   --only S   run one step: ruff secrets collect unit memory-gates platform-db e2e coverage js image
+#   --no-db    skip the DB steps (memory-gates, platform-db, e2e, restore)
+#   --only S   run one step: ruff secrets collect unit memory-gates platform-db e2e restore coverage js image
 # Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (DB-free unit floor, default 56),
 #      COV_COMBINED_FLOOR (unit + DB steps combined, default 87),
-#      C (Apple Container CLI), GATE_PG_PORT (default 55433).
+#      C (Apple Container CLI), GATE_PG_PORT (default 55433; the restore drill uses the next port).
 # DB steps use the caller's exported QA env when AGENTS_MEMORY_TEST_QA_DSN is
 # set; otherwise they start a throwaway Apple Container Postgres, removed on exit.
 set -uo pipefail
@@ -18,9 +18,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
 cd "$repo_root" || exit 1
 
-STEPS="ruff secrets collect unit memory-gates platform-db e2e coverage js image"
+STEPS="ruff secrets collect unit memory-gates platform-db e2e restore coverage js image"
 # coverage reports the data the unit and DB steps wrote, so it needs the DB steps.
 DB_STEPS="memory-gates platform-db e2e coverage"
+# restore starts its own throwaway Postgres, so --no-db skips it without the gate's DB.
+NODB_STEPS="$DB_STEPS restore"
 
 usage() { echo "usage: scripts/gate_local.sh [--fast] [--no-db] [--only STEP]" >&2; exit 2; }
 has() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -62,7 +64,7 @@ key() { echo "${1//-/_}"; }
 set_res() { printf -v "res_$(key "$1")" '%s' "$2"; printf -v "det_$(key "$1")" '%s' "$3"; }
 
 # Pytest-style steps report the log's last line on PASS; every step does on FAIL.
-LASTLINE_STEPS="unit memory-gates platform-db e2e coverage js"
+LASTLINE_STEPS="unit memory-gates platform-db e2e restore coverage js"
 run() {
     local step=$1; shift
     local log="$logdir/$step.log" last
@@ -79,7 +81,7 @@ run() {
 skip_reason() {
     if [ -n "$only" ] && [ "$1" != "$only" ]; then echo "--only"
     elif [ $fast = 1 ] && [ "$1" = image ]; then echo "--fast"
-    elif [ $nodb = 1 ] && has "$1" "$DB_STEPS"; then echo "--no-db"
+    elif [ $nodb = 1 ] && has "$1" "$NODB_STEPS"; then echo "--no-db"
     fi
 }
 
@@ -176,6 +178,8 @@ for step in $STEPS; do
         platform-db) run platform-db env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q \
             -m "not e2e and not ragflow" tests extensions/platform extensions/testing ;;
         e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q -m e2e ;;
+        restore) run restore env C="${C:-$HOME/.codex/apple-container/Payload/bin/container}" \
+            DRILL_PG_PORT=$((${GATE_PG_PORT:-55433} + 1)) PY="$PY" bash scripts/ci/restore_drill.sh ;;
         coverage) run coverage cov_check ;;
         js) run js js_check ;;
         image) run image image_check ;;

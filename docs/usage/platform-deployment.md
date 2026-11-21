@@ -641,8 +641,8 @@ To restore, use a **separate fresh deployment**:
    defaults.
 
 The script checks the digest before it starts Postgres or runs any destructive command. It
-then starts only the target Postgres, replaces its empty database from the dump, and starts
-the rest of the stack:
+then starts only the target Postgres, creates the roles the dump names, replaces its empty
+database from the dump, and starts the rest of the stack:
 
 ```bash
 set -euo pipefail
@@ -686,6 +686,10 @@ while IFS= read -r existing_volume; do
 done <<< "$all_volume_names"
 docker compose --project-name "$project" --env-file secrets.env \
   -f deploy/docker-compose.platform.yml up -d --wait --wait-timeout 180 postgres
+# Create the roles the dump's owners and grants name. Roles belong to the whole
+# server, so they survive the dropdb below.
+docker compose --project-name "$project" --env-file secrets.env \
+  -f deploy/docker-compose.platform.yml run --rm provision
 docker compose --project-name "$project" --env-file secrets.env \
   -f deploy/docker-compose.platform.yml exec -T postgres \
   dropdb --maintenance-db=postgres --if-exists -U am_admin agents_memory
@@ -711,7 +715,10 @@ valid on the source, and verify a known investigation and finding. Keep the sour
 untouched until the target is validated.
 
 A dated database-restore exercise used two independent projects and volumes with different
-random database passwords; its local QA report is not distributed with this repository.
+random database passwords; its local QA report is not distributed with this repository. The
+`restore` step of `scripts/gate_local.sh` runs the database half of this script on a fresh
+throwaway Postgres every time the gate runs, and fails unless the restored database dumps
+equal to the source.
 Restoring files and indexes, and testing an operator-managed encrypted off-host backup,
 are still outstanding.
 

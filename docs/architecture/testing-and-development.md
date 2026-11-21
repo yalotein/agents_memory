@@ -70,6 +70,7 @@ decided in the
 | `memory-gates` | `scripts/ci/run_memory_gates.sh` (provision, migrate, `pytest extensions/memory extensions/auth`) |
 | `platform-db` | `pytest -m "not e2e and not ragflow" tests extensions/platform extensions/testing` |
 | `e2e` | `pytest -m e2e` |
+| `restore` | `scripts/ci/restore_drill.sh`: the database half of the [restore runbook](../usage/platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage) on its own throwaway Postgres on `GATE_PG_PORT + 1`; the restored dump must equal the source |
 | `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=extensions --cov-append`) |
 | `js` | `node --input-type=module --check` on every `extensions/memory/web/*.js` |
 | `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, and `docker compose -f deploy/docker-compose.test.yml build` |
@@ -81,7 +82,7 @@ even after an earlier one fails, and each writes `<step>.log` under
 
 ### Options and settings
 
-- `--fast` skips `image`; `--no-db` skips the three DB steps and `coverage`; `--only STEP`
+- `--fast` skips `image`; `--no-db` skips the three DB steps, `restore` and `coverage`; `--only STEP`
   runs one step. Any other argument prints usage.
 - `COV_FLOOR` (default 56) is the coverage floor for the DB-free `unit` step. It was set on
   2026-11-21 from a measured 58.18%, minus 2; it is lower than before because the 0.3.0
@@ -102,7 +103,7 @@ even after an earlier one fails, and each writes `<step>.log` under
 
 - `.venv` with `pip install -e .[dev]`
 - `psql`
-- Apple Container, or an exported QA DSN
+- Apple Container, or an exported QA DSN (the `restore` step always needs Apple Container)
 - Node 20+ for the `js` step
 - Docker with the Compose plugin for the `image` step. If your Compose plugin is too old for
   the compose files, put a newer standalone `docker-compose` first on `PATH` behind a

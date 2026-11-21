@@ -33,6 +33,7 @@ def test_js_step_passes_on_the_workbench_and_skips_the_rest():
     assert r.returncode == 0, r.stdout
     assert "js: PASS" in r.stdout and "result: PASS" in r.stdout
     assert "image: SKIP" in r.stdout and "memory-gates: SKIP" in r.stdout
+    assert "restore: SKIP --only" in r.stdout  # the dump-and-restore drill is a gate step
     assert r.stdout.rstrip().endswith(END)
 
 def test_unit_step_fails_on_coverage_shortfall_even_with_exit_0(tmp_path):

@@ -111,7 +111,7 @@ Full picture: [`docs/architecture/testing-and-development.md`](docs/architecture
 ```bash
 pip install -e .[dev]                         # dev setup
 ruff check . ; pytest                          # lint + test (config in pyproject.toml)
-bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, JS, image (--fast skips image, --no-db skips DB)
+bash scripts/gate_local.sh                    # the release gate: ruff, unit, real-Postgres gates, restore drill, JS, image (--fast skips image, --no-db skips DB)
 
 # A2A multi-agent test fleet — alpha:8010 beta:8011 gamma:8012 (loopback-only binds)
 docker compose -f deploy/docker-compose.test.yml up -d --build

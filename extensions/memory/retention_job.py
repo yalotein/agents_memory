@@ -2,7 +2,8 @@
 
 Runs a real (not dry) :func:`retention.enforce_team_retention` for every team
 with a policy row, archived teams included, and prints one JSON summary. Exit
-code 0 when no team failed, 1 otherwise, 2 on a usage error. The compose
+code 0 when no team failed, 1 otherwise, 2 on a usage error or when RAGFlow is
+configured without the tenant key ring and salt. The compose
 ``retention`` ops service and ``scripts/platform_deploy.py retention`` run it;
 operator guide: ``docs/usage/operations.md``.
 """
@@ -77,6 +78,10 @@ def main(argv: list[str] | None = None) -> int:
         index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
         if getattr(index, "is_noop", False):
             print(f"warning: {WARNINGS['RAGFLOW_UNCONFIGURED'][0]} [RAGFLOW_UNCONFIGURED]", file=sys.stderr)
+        elif index.tenants is None:  # a live index without tenants cannot reach workspace documents
+            print("error: RAGFLOW_API_KEY is set but AM_RAGFLOW_TOKEN_KEYS or AM_RAGFLOW_TENANT_SALT "
+                  "is not; retention cannot run", file=sys.stderr)
+            return 2
         summary = enforce_all(engine, index, actor=args.by)
     finally:
         engine.dispose()

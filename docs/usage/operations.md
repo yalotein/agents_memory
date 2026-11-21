@@ -92,16 +92,15 @@ For later releases, see [upgrading to 0.2.0](upgrading-to-0.2.md) and
 Postgres and RAGFlow together hold one state: Postgres stores the dataset ids, and RAGFlow
 stores the documents. Back them up in the same maintenance window.
 
-1. Dump the `agents_memory` schema only:
-   `pg_dump -n agents_memory "<owner dsn>" > agents_memory.sql`.
+1. Dump Postgres with the one runbook,
+   [database backup and clean-target restore](platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage).
 2. In the same window, snapshot RAGFlow's MySQL database and its MinIO object store. The
    documents and both datasets of each workspace live there.
 
 Restore in this order:
 
-1. **Postgres first.** Load the dump into a database that has no `agents_memory` schema:
-   `psql "<owner dsn>" -f agents_memory.sql`. Then apply any newer migrations with
-   `python -m extensions.memory.migrate`.
+1. **Postgres first.** Follow the same runbook. It creates the roles before it loads the
+   dump, and `scripts/gate_local.sh` runs the same order as its `restore` drill.
 2. **RAGFlow next.** Restore MySQL and MinIO from the matching snapshot, then start RAGFlow.
 3. **Check the bindings.** Rerun
    `.venv/bin/python -m extensions.memory.move_projections --apply --json` and expect

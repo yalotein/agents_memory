@@ -82,6 +82,19 @@ def test_bad_actor_is_a_usage_error() -> None:
     assert main(["--by", "bad id"]) == 2
 
 
+def test_live_index_without_tenant_settings_cannot_report_success(monkeypatch, capsys) -> None:
+    """RAGFlow configured but no key ring or salt: exit 2 before any team runs (MTO-01)."""
+    from extensions.memory import retention_job
+
+    monkeypatch.setenv("RAGFLOW_API_KEY", "throwaway-test-key")
+    monkeypatch.delenv("AM_RAGFLOW_TOKEN_KEYS", raising=False)
+    monkeypatch.delenv("AM_RAGFLOW_TENANT_SALT", raising=False)
+    monkeypatch.setattr(retention_job, "_engine", lambda: sa.create_engine("sqlite://"))
+    monkeypatch.setattr(retention_job, "enforce_all", lambda *a, **k: {"teams": [], "purged": 0, "failed": []})
+    assert main(["--by", "ops-retention"]) == 2
+    assert "AM_RAGFLOW_TOKEN_KEYS" in capsys.readouterr().err
+
+
 MAINT = ["retention_job", "move_projections", "ragflow_tenants_cli", "ragflow_migrate", "ragflow_migrate_chats"]
 
 

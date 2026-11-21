@@ -134,6 +134,14 @@ def test_explicit_moderator_knobs_win(tmp_path):
     assert got == {"provider": "anthropic", "model": "claude-3-5-haiku", "key": "sk-ant-real"}
 
 
+def test_blank_moderator_provider_means_off(tmp_path):
+    env = _scratch(
+        tmp_path,
+        "RAGFLOW_LLM_API_KEY=sk-or-real-abc123\nOPENROUTER_CHAT_MODEL=openai/gpt-6-luna\nMODERATOR_LLM_PROVIDER=\n",
+    )
+    assert _source_moderator(env) == {"provider": "", "model": "", "key": ""}
+
+
 def _source_vars(env_file: Path, *names: str) -> dict[str, str]:
     sandbox = env_file.parent
     (sandbox / "scripts").mkdir(exist_ok=True)

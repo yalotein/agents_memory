@@ -117,9 +117,15 @@ With a Docker RAGFlow on its own network (`AM_RAGFLOW_DOCKER_NETWORK` set), the 
 
 ### Reclaim the search index after `retire`
 
-RAGFlow never drops a deleted tenant's chunk index. `retire` prints an index-drop line,
-`curl -X DELETE "$ES_URL/ragflow_<ragflow user id>"`. Run it against the RAGFlow
-Elasticsearch (or the matching OpenSearch or Infinity table) to reclaim the space.
+RAGFlow never drops a deleted tenant's chunk index. Set `AM_RAGFLOW_ES_URL` to the RAGFlow
+Elasticsearch or OpenSearch URL (credentials in the URL) and `retire`, by hand or from
+`reconcile`, drops `ragflow_<ragflow user id>` after it deletes the RAGFlow user and prints
+`"index_drop": "dropped"`. A failed drop leaves the tenant `retiring` with its status in
+`last_error`, so the next `reconcile` tries again.
+
+Without `AM_RAGFLOW_ES_URL` (or with an Infinity doc engine), `retire` prints an index-drop
+line, `curl -X DELETE "$ES_URL/ragflow_<ragflow user id>"`. Run it yourself, or drop the
+matching Infinity table, to reclaim the space.
 
 ## Migrating workspaces to their own tenants
 

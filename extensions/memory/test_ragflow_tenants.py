@@ -248,6 +248,22 @@ def test_retire_creates_dataset_then_deletes_user(tenants, conn):
     assert tenants.retire("team_p", delete_user=True)["user_deleted"]  # re-run: the user is already gone
 
 
+def test_retire_drops_the_index_before_retired(tenants, conn, monkeypatch):
+    """With AM_RAGFLOW_ES_URL the tenant's chunk index goes too; a failed drop keeps it retiring (MTO-10)."""
+    _seed(tenants, conn, "team_p", "active", token=True)
+    tenants.es_url = "http://es.test"
+    calls, answers = [], [503, 200]
+    monkeypatch.setattr("extensions.memory.ragflow_tenants.httpx.delete",
+                        lambda url, **kw: calls.append(url) or SimpleNamespace(status_code=answers.pop(0)))
+    with pytest.raises(Exception, match="index drop"):
+        tenants.retire("team_p", delete_user=True)
+    row = tenants.status_of("team_p")
+    assert (row.status, row.last_error) == ("retiring", "RagflowAdminError:503")
+    out = tenants.retire("team_p", delete_user=True)  # reconcile's retry: the user is already gone
+    assert out["index_drop"] == "dropped" and tenants.status_of("team_p").status == "retired"
+    assert calls == ["http://es.test/ragflow_rf-team_p"] * 2
+
+
 def test_status_not_cached(tenants, conn):
     tenants.request_tenant("u_c")
     assert tenants.token_for("u_c") == "ragflow-tok"

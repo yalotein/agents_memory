@@ -29,6 +29,7 @@ from .ragflow_models import ModelProfile, apply_model_profile, model_profile_fro
 from .token_vault import TokenVault
 
 SALT_ENV = "AM_RAGFLOW_TENANT_SALT"
+ES_URL_ENV = "AM_RAGFLOW_ES_URL"  # RAGFlow's Elasticsearch, where retire drops the tenant's chunk index
 STATUSES = ("pending", "ready", "migrating", "active", "retiring", "retired", "failed")
 _T = "agents_memory.ragflow_tenants"
 _COLS = "scope_id, status, ragflow_email, ragflow_user_id, token_sealed, model_profile_sha, attempts, last_error"
@@ -105,8 +106,9 @@ def status_counts(store: Any) -> dict[str, int]:
 
 class RagflowTenants:
     def __init__(self, store: Any, *, admin: RagflowAdmin | None, vault: TokenVault, salt: bytes,
-                 api_url: str, profile: ModelProfile | None) -> None:
+                 api_url: str, profile: ModelProfile | None, es_url: str | None = None) -> None:
         self.store, self.admin, self.vault, self.profile = store, admin, vault, profile
+        self.es_url = (es_url or "").strip().rstrip("/") or None
         self._salt = salt
         self._api = api_url.rstrip("/") + "/api/v1"
         self._tokens: dict[str, str] = {}
@@ -119,7 +121,8 @@ class RagflowTenants:
         if vault is None or not salt:
             return None
         return cls(store, admin=RagflowAdmin.from_env(), vault=vault, salt=salt.encode(),
-                   api_url=os.environ.get("RAGFLOW_BASE_URL") or DEFAULT_API_URL, profile=model_profile_from_env())
+                   api_url=os.environ.get("RAGFLOW_BASE_URL") or DEFAULT_API_URL, profile=model_profile_from_env(),
+                   es_url=os.environ.get(ES_URL_ENV))
 
     # -- reads -------------------------------------------------------------------------
     # Request-time reads and lifecycle writes run in the scope's own context with the caller's
@@ -260,11 +263,25 @@ class RagflowTenants:
                 self._record(scope_id, exc)
                 raise
             user_deleted = delete_user
+        index = f"ragflow_{row.ragflow_user_id}" if row.ragflow_user_id else None
+        drop = f'curl -X DELETE "$ES_URL/{index}"' if index else None
+        if user_deleted and index and self.es_url:  # before 'retired', so a failed drop is retried
+            try:
+                self._drop_index(index)
+            except (RagflowAdminError, httpx.HTTPError) as exc:
+                self._record(scope_id, exc)
+                raise
+            drop = "dropped"
         if user_deleted:
             self._exec(f"UPDATE {_T} SET status = 'retired', last_error = NULL, status_changed_at = now()"
                        " WHERE scope_id = :s AND status <> 'retired'", s=scope_id)
-        drop = f'curl -X DELETE "$ES_URL/ragflow_{row.ragflow_user_id}"' if row.ragflow_user_id else None
         return {"keys_deleted": keys_deleted, "user_deleted": user_deleted, "index_drop": drop}
+
+    def _drop_index(self, index: str) -> None:
+        """RAGFlow never drops a deleted tenant's chunk index; an index already gone is fine."""
+        status = httpx.delete(f"{self.es_url}/{index}", timeout=30).status_code
+        if status not in (200, 404):
+            raise RagflowAdminError(status, "Elasticsearch index drop")
 
     def rotate_token(self, scope_id: str, *, grace_s: int = 60) -> None:
         """Mint and store a new key, then delete the old one after ``grace_s`` seconds."""

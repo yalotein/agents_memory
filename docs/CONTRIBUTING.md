@@ -101,6 +101,7 @@ env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_D
   .venv/bin/python -m pytest -p no:cacheprovider --collect-only -q &&
   .venv/bin/python -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" --cov=extensions --cov-report=term --cov-fail-under=<floor>'
 $C stop am-qa-pg && $C rm am-qa-pg
+C=$C DRILL_PG_PORT=55434 bash scripts/ci/restore_drill.sh   # restore step: own container, removed on exit
 ```
 
 The block starts a Postgres 16 container on `127.0.0.1:55432`, runs the memory gates, the

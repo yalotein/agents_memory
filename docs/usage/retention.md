@@ -53,7 +53,9 @@ The job prints one JSON document with three fields:
 | `purged` | memories plus documents deleted, over all teams |
 | `failed` | `[{"team", "error"}]`; the error is an exception type or `failures`, and messages are never echoed |
 
-It exits 0 when `failed` is empty and 1 otherwise.
+It exits 0 when `failed` is empty and 1 otherwise. It exits 2 without running any team when
+`RAGFLOW_API_KEY` is set but `AM_RAGFLOW_TOKEN_KEYS` or `AM_RAGFLOW_TENANT_SALT` is not,
+because it could not reach any workspace's documents.
 
 Without `RAGFLOW_API_KEY` the job warns `RAGFLOW_UNCONFIGURED` on stderr. Every expired memory
 then stays for the next run and is counted as an index failure.

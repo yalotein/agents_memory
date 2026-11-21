@@ -788,9 +788,8 @@ Record: [stale demo scripts](../issues/2026-09-27-stale-demo-scripts.md) (resolv
 Some older docs disagree with the code. These are the known cases.
 
 1. **Machine-specific paths in old plans.** `scripts/start_all.sh` and `scripts/stop_all.sh`
-   find the repo with `git rev-parse --show-toplevel` and accept the `RAGFLOW_DIR`,
-   `AGENT_DIR`, `CONDA_ENV`, `CONDA_ACTIVATE` and `AGENT_PID_FILE` overrides, so they run
-   anywhere. Plan docs under `docs/plans/` from before 2026-08 still use another developer's
+   find the repo with `git rev-parse --show-toplevel` and accept the `RAGFLOW_DIR`, `PY`
+   (default `.venv/bin/python`) and `AGENT_PID_FILE` overrides, so they run anywhere. Plan docs under `docs/plans/` from before 2026-08 still use another developer's
    paths and `$CONDA_PREFIX`; adapt them before you run anything from them.
 2. **Port 8008 versus 8009.** The API runs on **8009**: `start_all.sh` exports
    `AGENT_PORT=8009`, matching `__main__.py`. Old plan docs (`REAL_TESTING_SUMMARY.md`,

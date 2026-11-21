@@ -260,6 +260,8 @@ exec {shlex.quote(real_mv)} "$@"
                 if call.startswith("compose ")
                 and "up -d --wait --wait-timeout 180 postgres" in call
             ),
+            # roles first: the dump's owners and grants name them (MTO-02)
+            next(i for i, call in enumerate(log) if call.startswith("compose ") and "run --rm provision" in call),
             next(i for i, call in enumerate(log) if "dropdb --maintenance-db=postgres" in call),
             next(i for i, call in enumerate(log) if "createdb --maintenance-db=postgres" in call),
             next(i for i, call in enumerate(log) if "pg_restore --exit-on-error" in call),

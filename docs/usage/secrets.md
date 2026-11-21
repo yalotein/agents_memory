@@ -108,9 +108,9 @@ It also fills a few convenience values when you have not set them:
 | `OPENAI_BASE_URL` | `RAGFLOW_LLM_BASE_URL`, but only when the key above was derived. A key and its base URL must belong to the same provider. |
 | `AM_ACCEPT_LLM_MODEL` | `OPENROUTER_CHAT_MODEL` |
 | `RAGFLOW_BASE_URL` | `http://127.0.0.1:9380` |
-| `MODERATOR_LLM_PROVIDER` | `openrouter` (an empty value is also replaced) |
-| `MODERATOR_LLM_MODEL` | `OPENROUTER_CHAT_MODEL` |
-| `MODERATOR_LLM_API_KEY` | `RAGFLOW_LLM_API_KEY` |
+| `MODERATOR_LLM_PROVIDER` | `openrouter` only when the line is absent; `MODERATOR_LLM_PROVIDER=` (blank) turns the flow-control model off |
+| `MODERATOR_LLM_MODEL` | `OPENROUTER_CHAT_MODEL`, unless the provider is blank |
+| `MODERATOR_LLM_API_KEY` | `RAGFLOW_LLM_API_KEY`, unless the provider is blank |
 
 The acceptance runner reads `secrets.env` itself and applies the same `AM_ACCEPT_LLM_MODEL`
 and `RAGFLOW_BASE_URL` defaults. The `MODERATOR_LLM_*` settings choose the flow-control
@@ -152,6 +152,7 @@ each workspace its own RAGFlow *tenant* (a private space inside RAGFlow).
 | `RAGFLOW_API_KEY` | API key of the RAGFlow service account. It starts with `ragflow-`. Keep it empty until you have a real key: any non-empty value is sent as a token. |
 | `RAGFLOW_PROVISIONER_EMAIL`, `RAGFLOW_PROVISIONER_PASSWORD` | The dedicated RAGFlow admin account that creates one tenant per workspace. Create it once; see [RAGFlow provisioner](ragflow-tenants.md#ragflow-provisioner). |
 | `RAGFLOW_BASE_URL`, `RAGFLOW_ADMIN_URL` | Where host runs reach RAGFlow (defaults `http://127.0.0.1:9380` and `http://127.0.0.1:9381`). Docker runs use `AM_PLATFORM_RAGFLOW_URL` and `AM_PLATFORM_RAGFLOW_ADMIN_URL` instead. |
+| `AM_RAGFLOW_ES_URL` | Optional. RAGFlow's Elasticsearch or OpenSearch URL, credentials in the URL. When set, retiring a workspace tenant drops its chunk index; see [Reclaim the search index](ragflow-tenants.md#reclaim-the-search-index-after-retire). |
 
 `AM_RAGFLOW_TOKEN_KEYS` and `AM_RAGFLOW_TENANT_SALT` are generated for you. Never change the
 salt once workspaces exist: a new salt maps every workspace to a different tenant. The
