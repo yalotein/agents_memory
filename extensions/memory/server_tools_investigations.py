@@ -223,9 +223,10 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         name="get_provenance",
         description=(
             "Use when answering with citations: returns every source, stance, locator and "
-            "unredacted quote recorded for one claim. Pass exactly one of claim_id (from "
+            "unredacted quote recorded for one claim. Pass claim_id (from "
             "record_claim_provenance) or claim; claim text ignores case and spacing, and a miss "
-            "lists near matches in warnings. "
+            "lists near matches in warnings. Pass neither for every claim of the investigation "
+            "(at most 500 rows; truncated says when more exist). "
             + SCOPE_SENTENCE
         ),
     )

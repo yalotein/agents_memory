@@ -66,15 +66,9 @@ class _Memories:
         if scope.namespace == "investigation":  # reserved for the investigation verbs
             raise ValidationError("namespace 'investigation' is reserved", details={"field": "namespace"})
         if kind not in self._MEMORY_KINDS:
-            raise ValidationError(
-                f"kind must be one of {sorted(self._MEMORY_KINDS)}",
-                details={"field": "kind"},
-            )
+            raise ValidationError(f"kind must be one of {sorted(self._MEMORY_KINDS)}", details={"field": "kind"})
         if status not in {"active", "forgotten"}:
-            raise ValidationError(
-                "status must be 'active' or 'forgotten'",
-                details={"field": "status"},
-            )
+            raise ValidationError("status must be 'active' or 'forgotten'", details={"field": "status"})
 
         tags = tags or {}
         payload = {
@@ -201,8 +195,11 @@ class _Memories:
         since: str | None = None,
         until: str | None = None,
         cross_scope: bool = False,
-    ) -> list[dict[str, Any]]:
+        with_total: bool = False,
+    ) -> Any:
         """Return active memories scoped to the namespace/thread, newest first.
+
+        ``with_total`` returns ``(rows, total)``, total counting every match before ``limit``.
 
         Optional half-open time window ``[since, until)`` (ISO-8601; ``since``
         inclusive, ``until`` exclusive; naive values read as UTC). Default
@@ -246,7 +243,8 @@ class _Memories:
                 text(
                     f"""
                     SELECT m.id, m.namespace, m.thread_id, m.kind, m.content,
-                           m.tags, m.status, m.event_id, m.created_at
+                           m.tags, m.status, m.event_id, m.created_at,
+                           m.user_id, count(*) OVER () AS total
                     FROM {SCHEMA}.memories m
                     WHERE {where_clause}
                     ORDER BY m.created_at DESC, m.id DESC
@@ -256,7 +254,7 @@ class _Memories:
                 {**params, "limit": limit},
             ).all()
 
-        return [
+        out = [
             {
                 "memory_id": str(r.id),
                 "namespace": r.namespace,
@@ -266,10 +264,12 @@ class _Memories:
                 "tags": r.tags,
                 "status": r.status,
                 "event_id": str(r.event_id),
+                "author_user_id": r.user_id,  # the Workbench hides Delete where forget would refuse
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
             for r in rows
         ]
+        return (out, rows[0].total if rows else 0) if with_total else out
 
     def forget_by_id(self, scope: Scope, memory_id: str) -> dict[str, Any]:
         """Forget a memory located by id within ``scope.tenant``, in any namespace or thread.

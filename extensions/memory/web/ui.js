@@ -97,17 +97,24 @@ export function workspaceLabel(workspace) {
     : `${t('workspace.team')} · ${workspace.name || workspace.workspace_id}`;
 }
 
-export function workspaceSelect(onChange) {
+// Fills the one workspace switcher in the app bar (MUI-05), personal first.
+export function fillWorkspaceSelect(select) {
   const ordered = [...state.workspaces].sort((a, b) => (b.kind === 'personal') - (a.kind === 'personal'));
-  const select = el('select', { attrs: { 'aria-label': t('nav.workspaces') } }, ordered.map((w) => el('option', {
+  select.replaceChildren(...ordered.map((w) => el('option', {
     text: workspaceLabel(w), attrs: { value: w.workspace_id, selected: w.workspace_id === state.workspaceId },
   })));
-  select.addEventListener('change', () => {
-    state.workspaceId = select.value;
-    if (onChange) onChange(select.value);
-  });
-  return select;
+  select.value = state.workspaceId || '';
 }
+
+// The query part of the address, and an address built from a path and the non-empty params.
+export const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] || '');
+export function hashFor(path, params = {}) {
+  const query = String(new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')));
+  return query ? `${path}?${query}` : path;
+}
+
+// The address of a screen inside a workspace: #/w/<workspace>/<rest>.
+export const inWorkspace = (rest, params) => hashFor(`#/w/${encodeURIComponent(state.workspaceId || '')}/${rest}`, params);
 
 export function setTitle(key) {
   document.title = `agents-memory · ${t(key)}`;

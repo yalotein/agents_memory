@@ -2,7 +2,7 @@
 import { ApiError, api, loadAccount, probeDocuments, probeGateway, state } from './api.js';
 import { currentLanguage, errorText, initI18n, setLanguage, t } from './i18n.js';
 import { currentTheme, initTheme, setTheme } from './theme.js';
-import { el, showAlert, toast } from './ui.js';
+import { el, fillWorkspaceSelect, inWorkspace, showAlert, toast } from './ui.js';
 
 const ROUTES = [
   [/^#\/signin$/, './screens/signin.js', { public: true }],
@@ -10,13 +10,15 @@ const ROUTES = [
   [/^#\/auth\/(magic|reset|invite)(?:\?.*)?$/, './screens/signin.js', { public: true, entry: 'renderLink' }],
   [/^#\/workspaces$/, './screens/workspaces.js'],
   [/^#\/teams\/([^/]+)$/, './screens/team.js'],
-  [/^#\/annotations$/, './screens/annotations.js'],
-  [/^#\/memory$/, './screens/memory.js'],
+  // Screens inside a workspace keep it in the address (MUI-05); the bare forms redirect there.
+  [/^#\/(annotations|memory)$/, null, { redirect: true }],
+  [/^#\/w\/([^/?]+)\/annotations(?:\?.*)?$/, './screens/annotations.js', { workspace: true }],
+  [/^#\/w\/([^/?]+)\/memory(?:\/(notes|investigations)(?:\/([^/?]+))?)?(?:\?.*)?$/, './screens/memory.js', { workspace: true }],
   [/^#\/keys$/, './screens/keys.js'],
 ];
 const byId = (id) => document.getElementById(id);
 const REFRESH_MS = 20000;
-const REFRESHED = /^#\/(workspaces|teams\/[^/]+)$/;
+const REFRESHED = /^#\/(workspaces|teams\/[^/]+|w\/[^/]+\/memory\b.*)$/;
 let renderCount = 0;
 
 const signedIn = () => Boolean(state.gateway ? state.session : state.credential);
@@ -29,13 +31,21 @@ export function navigate(hash) {
 function renderHeader() {
   const on = signedIn();
   byId('nav').hidden = !on;
-  byId('nav').querySelector('a[href="#/annotations"]').hidden = !state.documents;
+  byId('nav').querySelector('a[data-section="annotations"]').hidden = !state.documents;
+  // Workspace screens link straight to the chosen workspace, so Back never meets a redirect.
+  for (const link of byId('nav').querySelectorAll('a[data-workspace]')) {
+    link.setAttribute('href', state.workspaceId ? inWorkspace(link.dataset.section) : `#/${link.dataset.section}`);
+  }
+  const switcher = byId('workspace');
+  switcher.hidden = !on || !state.workspaces.length;
+  if (!switcher.hidden) fillWorkspaceSelect(switcher);
   byId('sign-out').hidden = !on;
   const who = (state.me && (state.me.email || state.me.user_id)) || '';
   byId('identity').textContent = who;
   byId('identity').hidden = !on || !who;
+  const section = (/^#\/(?:w\/[^/]+\/)?([a-z]+)/.exec(location.hash) || [])[1];
   for (const link of byId('nav').querySelectorAll('a')) {
-    if (location.hash.startsWith(link.getAttribute('href'))) link.setAttribute('aria-current', 'page');
+    if (link.dataset.section === section) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   }
   byId('language').value = currentLanguage();
@@ -53,6 +63,7 @@ function leaveOnError(error) {
   const lost = (error.code === 'WORKSPACE_NOT_AVAILABLE' && state.workspaceId)
     || (error.status === 403 && !['OWNER_REQUIRED', 'SESSION_REQUIRED'].includes(error.code));
   if (!lost || location.hash === '#/workspaces') return false;
+  state.workspaceId = null; // the Workspaces screen picks the account's current one again
   toast(t('error.lostAccess'));
   navigate('#/workspaces');
   return true;
@@ -66,6 +77,17 @@ export async function render(options) {
   if (!found) return navigate('#/workspaces');
   const [match, module, opts] = found;
   if (!opts.public && !signedIn()) return navigate('#/signin');
+  if (opts.redirect) {
+    if (!state.workspaceId) return navigate('#/workspaces');
+    return location.replace(inWorkspace(match[1]));
+  }
+  if (opts.workspace) {
+    try {
+      state.workspaceId = decodeURIComponent(match[1]);
+    } catch {
+      return navigate('#/workspaces');
+    }
+  }
   renderHeader();
   const view = byId('view');
   const ticket = ++renderCount;
@@ -92,11 +114,19 @@ export async function render(options) {
   return undefined;
 }
 
-// Workspaces and Team reload every 20 s and when the tab shows again, unless the user is mid-edit.
+// Workspaces, Team and Memory reload every 20 s and when the tab shows again, unless the user is mid-edit.
 function refresh() {
   if (document.hidden || !REFRESHED.test(location.hash) || !signedIn()) return;
   if (document.querySelector('dialog[open]') || document.activeElement?.closest('form')) return;
   render({ quiet: true });
+}
+
+// The app-bar switcher: a workspace screen moves to the same section of the new workspace.
+function switchWorkspace(id) {
+  state.workspaceId = id;
+  const here = /^#\/w\/[^/]+\/(annotations|memory(?:\/(?:notes|investigations))?)/.exec(location.hash);
+  if (here) navigate(inWorkspace(here[1]));
+  else renderHeader();
 }
 
 async function signOut() {
@@ -127,6 +157,7 @@ async function boot() {
   }
   byId('language').addEventListener('change', (event) => setLanguage(event.target.value));
   byId('theme').addEventListener('change', (event) => setTheme(event.target.value));
+  byId('workspace').addEventListener('change', (event) => switchWorkspace(event.target.value));
   byId('sign-out').addEventListener('click', signOut);
   window.addEventListener('hashchange', () => render());
   setInterval(refresh, REFRESH_MS);

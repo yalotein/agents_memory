@@ -15,7 +15,7 @@ TOOL_HELP: dict[str, tuple[str, str]] = {
     "record_claim_provenance": ("Pin a claim to its source and quote.", "把一条主张与其来源和引文绑定。"),
     "recall_investigation": ("Show an investigation's compressed state.", "显示一项调查的压缩状态。"),
     "list_ruled_out": ("List the directions ruled out.", "列出已排除的方向。"),
-    "get_provenance": ("Show the sources recorded for one claim.", "显示一条主张记录的来源。"),
+    "get_provenance": ("Show the sources recorded for one claim, or for every claim.", "显示一条主张或全部主张记录的来源。"),
     "redact_quote": ("Redact a cited quote (the link stays).", "抹除一条引文（保留关联）。"),
     "list_investigations": ("List investigations, newest first.", "按时间倒序列出调查。"),
     "remember": ("Save a memory.", "保存一条记忆。"),

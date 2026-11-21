@@ -245,3 +245,26 @@ def test_get_provenance_by_claim_id_and_normalized_claim(repo: MemoryRepo):
     assert near["provenance"] == [] and near["warnings"][0]["code"] == "NEAR_MATCHES"
     assert near["warnings"][0]["details"]["candidates"] == [
         {"claim_id": rec["claim_id"], "claim": "Claim  1 Reads On Ref A"}]
+
+
+@requires_db
+def test_get_provenance_without_a_claim_lists_the_investigation(repo: MemoryRepo, monkeypatch):  # RC-48, MUI-01
+    import pytest
+
+    from extensions.memory import repo_reads
+    from extensions.memory.errors import ValidationError
+
+    scope = _scope()
+    repo.start_investigation(scope)
+    repo.record_claim_provenance(scope, claim="first claim", source_ref="a.pdf", source_title="Report A", stance="support")
+    repo.record_claim_provenance(scope, claim="second claim", source_ref="b.pdf", stance="contradict", quote="q")
+    every = repo.get_provenance(scope)
+    assert sorted((r["claim"], r["source_title"]) for r in every["provenance"]) == [("first claim", "Report A"),
+                                                                                    ("second claim", None)]
+    assert (every["claim_id"], every["truncated"]) == (None, False)
+    assert "truncated" not in repo.get_provenance(scope, claim="first claim")
+    monkeypatch.setattr(repo_reads, "ALL_PROVENANCE_CAP", 1)
+    capped = repo.get_provenance(scope)
+    assert (len(capped["provenance"]), capped["truncated"]) == (1, True)
+    with pytest.raises(ValidationError):
+        repo.get_provenance(scope, claim="first claim", claim_id="x")

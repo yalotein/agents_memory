@@ -12,11 +12,12 @@
   <header class="topbar">
     <a class="brand" href="#/workspaces" data-i18n="app.name">agents-memory</a>
     <nav id="nav" hidden>
-      <a href="#/workspaces" data-i18n="nav.workspaces">Workspaces</a>
-      <a href="#/annotations" data-i18n="nav.annotations">Annotations</a>
-      <a href="#/memory" data-i18n="nav.memory">Memory</a>
-      <a href="#/keys" data-i18n="nav.keys">Access keys</a>
+      <a href="#/workspaces" data-section="workspaces" data-i18n="nav.workspaces">Workspaces</a>
+      <a href="#/annotations" data-section="annotations" data-workspace data-i18n="nav.annotations">Annotations</a>
+      <a href="#/memory" data-section="memory" data-workspace data-i18n="nav.memory">Memory</a>
+      <a href="#/keys" data-section="keys" data-i18n="nav.keys">Access keys</a>
     </nav>
+    <select id="workspace" aria-label="Workspaces" data-i18n-aria-label="nav.workspaces" hidden></select>
     <span id="identity" class="chip" hidden></span>
     <label class="picker"><span data-i18n="lang.label">Language</span>
       <select id="language"><option value="en">English</option><option value="zh">中文</option></select>

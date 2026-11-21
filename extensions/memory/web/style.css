@@ -31,7 +31,7 @@ main { max-width: 1120px; margin: 0 auto; padding: 0 24px 48px; }
 .alert { color: var(--danger); }
 label { display: block; margin: 12px 0 4px; }
 input, select, textarea { width: 100%; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-.picker select { width: auto; padding: 4px 8px; }
+.picker select, #workspace { width: auto; padding: 4px 8px; }
 button { font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button:disabled { cursor: not-allowed; opacity: 0.6; }

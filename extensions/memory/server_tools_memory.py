@@ -65,7 +65,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "topic: returns active memories in one namespace and thread, newest first. Omit "
             "thread_id for the most recently active thread (in namespace, when given). Optional "
             "contains, kind and since/until (ISO-8601, half-open). all_threads=true reads all "
-            "your namespaces and threads at once. limit is 1 to 200. "
+            "your namespaces and threads. limit is 1 to 200; total counts every match. "
             + SCOPE_SENTENCE
         ),
     )
@@ -90,22 +90,25 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 threads = deps.repo.list_memories(listing, limit=None)
                 latest = next((t for t in threads if ns is None or t["namespace"] == ns), None)
                 if latest is None and ns is None:
-                    return {"namespace": None, "thread_id": None, "memories": []}
+                    return {"namespace": None, "thread_id": None, "memories": [], "total": 0}
                 ns, thread = (latest["namespace"], latest["thread_id"]) if latest else (ns, "default")
             ns = ns or "default"
             thread = thread or "default"
+            memories, total = deps.repo.recall_memories(
+                _ns_scope(ident, ns, thread),
+                query=contains,
+                kind=kind,
+                limit=limit,
+                since=since,
+                until=until,
+                cross_scope=all_threads,
+                with_total=True,
+            )
             return {
                 "namespace": None if all_threads else ns,
                 "thread_id": None if all_threads else thread,
-                "memories": deps.repo.recall_memories(
-                    _ns_scope(ident, ns, thread),
-                    query=contains,
-                    kind=kind,
-                    limit=limit,
-                    since=since,
-                    until=until,
-                    cross_scope=all_threads,
-                ),
+                "memories": memories,
+                "total": total,
             }
 
         return deps.guard(_work, workspace_id)

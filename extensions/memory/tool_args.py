@@ -67,7 +67,7 @@ ARGS: dict[str, str] = {
 
 BY_TOOL: dict[tuple[str, str], str] = {
     ("start_investigation", "investigation_id"): "Omit to open a new investigation; pass an id to resume it.",
-    ("get_provenance", "claim"): "The claim text (case and spacing ignored); pass this or claim_id.",
+    ("get_provenance", "claim"): "The claim text (case and spacing ignored); pass this, claim_id, or neither for all.",
     ("list_annotations", "document_id"): "Only annotations on this document; omit for all.",
     ("search_memory", "query"): "What to look for in saved memories (semantic search).",
     ("update_prompt_template", "name"): "New name; omit to keep it.",

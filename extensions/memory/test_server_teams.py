@@ -258,6 +258,10 @@ def test_forget_non_owner_teammate_is_not_found(tools, conn):
         text="A's claim", namespace="default", thread_id="t1", api_key=key_author
     )
     assert not _is_error(remembered), remembered
+    tools["remember"](text="A's second claim", namespace="default", thread_id="t2", api_key=key_author)
+    # The rows name their author and the match count, so the Workbench hides Delete here (RC-48, MUI-04).
+    seen = tools["recall_memory"](all_threads=True, limit=1, api_key=key_teammate)
+    assert (seen["total"], len(seen["memories"]), seen["memories"][0]["author_user_id"]) == (2, 1, author)
 
     res = tools["forget"](
         memory_id=remembered["memory_id"],

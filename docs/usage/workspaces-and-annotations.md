@@ -188,9 +188,15 @@ Known limits:
 
 ## Annotations, Memory and Access keys screens
 
-The Annotations and Memory screens work in the workspace chosen in the select at the top of
-the screen. It starts at your session's workspace (or your personal one). Changing it does
+The Annotations and Memory screens work in the workspace chosen in the **Workspaces** select
+in the top bar. It starts at your session's workspace (or your personal one). Changing it does
 not change your gateway session or the workspace open in RAGFlow.
+
+The address holds what you look at, so a reload or a shared link opens the same view:
+`#/w/<workspace>/annotations?dataset=<id>&document=<id>`, `#/w/<workspace>/memory/notes`
+with the filters, `#/w/<workspace>/memory/investigations` and
+`#/w/<workspace>/memory/investigations/<id>`. The short forms `#/annotations` and `#/memory`
+open the current workspace.
 
 **Annotations.** Pick a document from the list of the workspace's documents (by file name,
 the first 100). The screen then lists the annotations on that document; with no documents,
@@ -205,15 +211,21 @@ No field asks for an id or for JSON. **Delete…** appears on your own annotatio
 a team owner, on every team-visible annotation. It asks for confirmation, and the message
 afterwards names the annotation that was deleted.
 
-**Memory.** This screen shows what you and your agents have recorded.
+**Memory.** This screen shows what you and your agents have recorded. It reloads every 20
+seconds and says when it last did.
 
-- The **Notes** tab lists your notes from all threads, newest 20 first. The search box
-  matches any part of the note text, so it works even while RAGFlow is down. **Add note**
-  takes the text and a kind. **Delete…** on a row removes the content and keeps an audit
-  record. Rows do not show an author, so **Delete…** appears on every row; the server
-  decides who may delete (the author, or a team owner) and shows its message if it refuses.
-- The **Investigations** tab is read-only. Agents record investigations; choosing one shows
-  its findings (decided or open), the directions ruled out, and a summary of the sources.
+- The **Notes** tab lists your notes from all threads, newest first, and says how many of
+  how many it shows; **Load more** adds 20 rows, up to 200. Filters: the search box (any
+  part of the note text, so it works even while RAGFlow is down), the kind and the thread.
+  Each row shows the thread and the tags. **Add note** takes the text and a kind.
+  **Delete…** removes the content and keeps an audit record. It appears on your own notes
+  and, for a team owner, on every note in the team workspace: the same rule the server uses.
+- The **Investigations** tab is read-only and pages by 20. Agents record investigations;
+  opening one shows **What matters now**, **Still open**, **Decided** and **Ruled out** (with
+  its date). Under each claim are its sources: whether the source supports, contradicts or
+  leaves the claim uncertain, the source title, where in the source, and the quote. Sources
+  that match no listed claim are under **Other sources**; **Summary of reasons** comes last.
+  When the summary had to leave items out, the screen says how many.
 
 **Access keys.** A table of your keys shows the name, pinned workspace, creation time and
 expiry, with **Rotate** and **Revoke…** on each row (both ask first). **Create key…** asks for a
