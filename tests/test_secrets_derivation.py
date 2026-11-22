@@ -108,6 +108,8 @@ def _source_moderator(env_file: Path) -> dict[str, str]:
         text=True,
         timeout=60,
         check=False,
+        # Only PATH and HOME: a shell that sourced an older secrets.sh must not leak its exports.
+        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", "")},
     )
     lines = out.stdout.splitlines()
     assert len(lines) == 3, out.stderr[-300:]
