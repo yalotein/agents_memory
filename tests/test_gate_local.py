@@ -352,10 +352,16 @@ def _ad_contract(tmp_path, ad_root, **env):
 def test_ad_contract_without_an_agents_debate_checkout_is_a_named_skip(tmp_path):  # row 8.4
     r = _ad_contract(tmp_path, tmp_path / "no-ad", C="/bin/sh")
     assert r.returncode == 0, r.stdout
-    assert (
-        "ad-contract: SKIP SKIPPED: AGENTS_MEMORY_TEST_QA_DSN (no agents_debate checkout"
-        in r.stdout
-    )
+    assert "ad-contract: SKIP SKIPPED: GATE_AD_ROOT (no agents_debate checkout" in r.stdout
+    # A checkout but no container runtime names C, the setting that is missing (NEW-294).
+    ad = tmp_path / "ad"
+    (ad / "scripts").mkdir(parents=True)
+    (ad / "scripts" / "gate_contract.sh").touch()
+    (ad / ".venv" / "bin").mkdir(parents=True)
+    _stub(ad / ".venv" / "bin", "python", "exit 0")
+    r = _ad_contract(tmp_path, ad, C=str(tmp_path / "no-runtime"))
+    assert r.returncode == 0, r.stdout
+    assert "ad-contract: SKIP SKIPPED: C (the contract test needs container or docker" in r.stdout
 
 
 def test_ad_contract_runs_agents_debate_contract_script_against_this_checkout(tmp_path):

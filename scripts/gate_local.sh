@@ -92,9 +92,9 @@ skip_reason() {
     elif [ "$1" = restore ] && { [ ! -x "$C" ] || ! command -v psql >/dev/null 2>&1; }; then
         echo "restore drill needs container or docker plus psql (C=$C)"
     elif [ "$1" = ad-contract ] && { [ ! -f "$AD_ROOT/scripts/gate_contract.sh" ] || [ ! -x "$AD_ROOT/.venv/bin/python" ]; }; then
-        echo "SKIPPED: AGENTS_MEMORY_TEST_QA_DSN (no agents_debate checkout with scripts/gate_contract.sh and a .venv at $AD_ROOT; set GATE_AD_ROOT)"
+        echo "SKIPPED: GATE_AD_ROOT (no agents_debate checkout with scripts/gate_contract.sh and a .venv at $AD_ROOT; set GATE_AD_ROOT)"
     elif [ "$1" = ad-contract ] && [ ! -x "$C" ]; then
-        echo "SKIPPED: AGENTS_MEMORY_TEST_QA_DSN (the contract test needs container or docker; C=$C)"
+        echo "SKIPPED: C (the contract test needs container or docker; C=$C)"
     fi
 }
 
