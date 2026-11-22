@@ -54,12 +54,21 @@ from .repo_models import (  # noqa: F401  (re-export: callers import these from 
     Scope,
     _parse_time_window,
 )
+from .repo_provenance import _Provenance
 from .repo_reads import _Reads
 from .repo_redact import _Redact
 
 
 class MemoryRepo(
-    _Base, _IndexProjection, _Investigations, _Reads, _Redact, _Documents, _Memories, _MemoryForget
+    _Base,
+    _IndexProjection,
+    _Investigations,
+    _Reads,
+    _Provenance,
+    _Redact,
+    _Documents,
+    _Memories,
+    _MemoryForget,
 ):
     """Repository over the agents_memory schema.
 

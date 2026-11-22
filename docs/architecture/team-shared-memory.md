@@ -348,7 +348,7 @@ For a team key, `principal_from_identity` makes the member the accountable princ
 | Key to principal mapping | `principal_from_identity` in `agents_memory/auth/principal.py` |
 | Scope builder | `scope_for` in `agents_memory/memory/scopes.py` |
 | Shared read filter, event group id | `_read_filter` and `Scope.event_group_id` in `agents_memory/memory/repo_models.py` |
-| Owner override | `agents_memory/memory/repo_memories.py` (forget), `agents_memory/memory/repo_redact.py` (redact) |
+| Owner override | `agents_memory/memory/repo_memories_forget.py` (forget), `agents_memory/memory/repo_redact.py` (redact) |
 | Team HTTP routes | `agents_memory/platform/app_routes_teams.py`, `app_routes_invites.py`, `app_routes_keys.py` |
 | Per-workspace RAGFlow tenants | `agents_memory/memory/ragflow_tenants.py`, `RagflowIndex.for_scope` in `agents_memory/memory/ragflow_index.py` |
 | Row-level security | `agents_memory/memory/rls.py`, migrations `0018_rls_prepare.sql` and `0019_rls_enable.sql` |

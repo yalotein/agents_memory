@@ -293,7 +293,7 @@ def test_get_provenance_without_a_claim_lists_the_investigation(
 ):  # RC-48, MUI-01
     import pytest
 
-    from agents_memory.memory import repo_reads
+    from agents_memory.memory import repo_provenance
     from agents_memory.memory.errors import ValidationError
 
     scope = _scope()
@@ -311,7 +311,7 @@ def test_get_provenance_without_a_claim_lists_the_investigation(
     ]
     assert (every["claim_id"], every["truncated"]) == (None, False)
     assert "truncated" not in repo.get_provenance(scope, claim="first claim")
-    monkeypatch.setattr(repo_reads, "ALL_PROVENANCE_CAP", 1)
+    monkeypatch.setattr(repo_provenance, "ALL_PROVENANCE_CAP", 1)
     capped = repo.get_provenance(scope)
     assert (len(capped["provenance"]), capped["truncated"]) == (1, True)
     with pytest.raises(ValidationError):
