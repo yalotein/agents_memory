@@ -37,12 +37,25 @@ the three-layer system; agents_debate is its tenant.
   agents_debate's `tests/contract/test_memory_front_door.py` (through its
   `scripts/gate_contract.sh`) against this checkout, from the agents_debate checkout at
   `GATE_AD_ROOT`; without one it is a named skip.
+- **Wave 8 (agents_memory side).** `recall_investigation` takes `narrative` (default true;
+  false skips the model so a caller with a time budget gets the plain wording). The Workbench
+  evidence view puts a published debate's source under its claim (a bounded label pattern
+  anchored on the stance). `secrets.sh` no longer exports `MODERATOR_LLM_*`. The
+  `extensions/platform/app.py` marker is gone (the `extensions` alias stays). The gate's
+  `ad-contract` step runs agents_debate's memory contract test against this checkout, names the
+  agents_debate commit it tested, and makes the result `INCOMPLETE` when it cannot run
+  (`GATE_AD_ROOT=none` opts out).
 - **Gate.** The image step removes the image a rebuild replaced; a Postgres container that will
   not start shows its own log.
 
 ## Evidence
 
-`bash scripts/gate_local.sh` (full mode) on `eb657a58`, dirty=no, run by the coordinator:
+Wave 8: `GATE_AD_ROOT=<agents_debate review branch> bash scripts/gate_local.sh` on `fbc29138`,
+dirty=no, run by the coordinator: unit 1143 passed; memory-gates 12; platform-db 1186; e2e 14;
+restore PASS; ad-contract PASS 8 passed (agents_debate `630c0d3ececf` dirty=no); coverage 90%;
+js 8; image PASS; result PASS.
+
+Earlier: `bash scripts/gate_local.sh` (full mode) on `eb657a58`, dirty=no, run by the coordinator:
 ruff, lock, secrets, collect PASS; unit 1139 passed; memory-gates 12 passed; platform-db 1182
 passed; e2e 14 passed; restore drill PASS (24 migrations, dump equals source, PUBLIC cannot
 connect); coverage 90%; js 8 passed (keyboard walk); image PASS; result PASS. agents_debate's
@@ -54,3 +67,6 @@ tier-2 gate runs against this checkout.
   `extensions.*` alias works from a checkout only and goes away in a later release.
 - An editable install needs `uv sync` (or `pip install -e .`) again for the `am` entry point.
 - Migration 0024 fills `claim_id` for existing claims.
+- Deploy this platform before agents_debate: agents_debate sends `narrative` and an older
+  platform refuses every memory call with `MEMORY_CONTRACT_MISMATCH`.
+- A host without an agents_debate checkout runs the gate with `GATE_AD_ROOT=none`.
