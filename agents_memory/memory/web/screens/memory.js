@@ -154,13 +154,16 @@ function evidence(row) {
 // Each source goes to the claim with the same text (claim_id's normalization), else to Other sources:
 // a substring match would put the source of "unsafe" under "safe". agents_debate's summary leads with
 // "[A1 agreed] Lin (support): " and its source names the bare claim, so the text after that prefix counts too.
-const unlabelled = (text) => String(text || '').replace(/^\s*\[[^\]]*\]\s+[^:]*\([^)]*\):\s/, '');
+// Bounded and anchored on the stances publish writes: a seat name may hold ':', and no input backtracks long.
+const LABEL = /^\s*\[[^\]\n]{1,80}\]\s.{1,120}? \((?:support|oppose|neutral)\):\s/;
 function assignSources(claims, rows) {
   const byClaim = new Map(claims.map((c) => [c, []]));
+  const keys = claims.map((c) => [c, norm(c), norm(String(c || '').replace(LABEL, ''))]);
   const other = new Map();
   for (const row of rows) {
-    const hit = claims.find((k) => norm(k) === norm(row.claim) || norm(unlabelled(k)) === norm(row.claim));
-    if (hit !== undefined) byClaim.get(hit).push(row);
+    const want = norm(row.claim);
+    const hit = keys.find(([, plain, bare]) => plain === want || bare === want);
+    if (hit !== undefined) byClaim.get(hit[0]).push(row);
     else other.set(row.claim, [...(other.get(row.claim) || []), row]);
   }
   return { byClaim, other };

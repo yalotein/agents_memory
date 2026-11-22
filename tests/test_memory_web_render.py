@@ -315,3 +315,35 @@ console.log(JSON.stringify({ calls, hidden: switcher.hidden, options: switcher.k
     assert (
         got["combos"] == 2
     )  # dataset and document; the workspace switcher lives in the app bar only
+
+
+def test_a_seat_name_with_a_colon_still_finds_its_claim():
+    got = _screen("""
+await setLanguage('en');
+TOOLS.recall_investigation = () => ({ why: '', budget: { dropped: {} }, items: { what_matters_now: [],
+  still_open: [], overflow: 0,
+  decided: [{ summary: '[A1 agreed] Dr: Lin (oppose): Cost: rises', kind: 'finding' }] } });
+TOOLS.get_provenance = () => ({ truncated: false, provenance: [{ claim: 'Cost: rises', stance: 'support',
+  source_ref: 'r.md', quote: 'up 4%' }] });
+await show('#/w/team_a/memory/investigations/inv1');
+console.log(JSON.stringify({ h3: texts(view(), 'h3'), quotes: texts(view(), 'blockquote') }));
+""")
+    assert got["quotes"] == ["up 4%"]
+    assert "Other sources" not in got["h3"]
+
+
+def test_a_hostile_summary_does_not_stall_the_evidence_view():
+    # 16k characters that made the old label pattern backtrack quadratically, once per source.
+    got = _screen("""
+await setLanguage('en');
+const hostile = '[x] ' + '('.repeat(16000);
+TOOLS.recall_investigation = () => ({ why: '', budget: { dropped: {} }, items: { what_matters_now: [],
+  still_open: [], overflow: 0, decided: [{ summary: hostile, kind: 'finding' }] } });
+TOOLS.get_provenance = () => ({ truncated: false, provenance: ['a', 'b', 'c'].map((claim) => ({ claim,
+  stance: 'support', source_ref: 'r.md', quote: null })) });
+const started = performance.now();
+await show('#/w/team_a/memory/investigations/inv1');
+console.log(JSON.stringify({ ms: performance.now() - started, h3: texts(view(), 'h3') }));
+""")
+    assert "Other sources" in got["h3"]
+    assert got["ms"] < 200, got["ms"]
