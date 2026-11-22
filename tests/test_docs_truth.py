@@ -64,3 +64,20 @@ def test_a2a_docs_call_the_relay_frozen_not_the_product_layer():
         problems += [f"{rel}: forbidden {p!r}" for p in A2A_FORBIDDEN.get(rel, []) if p in text]
         problems += [f"{rel}: missing {p!r}" for p in A2A_REQUIRED.get(rel, []) if p not in text]
     assert not problems, problems
+
+
+MCP_DOCS = [
+    "README.md",
+    "docs/README_zh.md",
+    "docs/usage/platform-deployment.md",
+    "agents_memory/claude-code-skills/agents-memory/SKILL.md",
+]
+
+
+def test_claude_mcp_add_lines_read_the_key_from_the_environment():  # review F4
+    # A double-quoted or literal key is saved in plaintext in Claude Code's config.
+    safe = "--header 'Authorization: Bearer ${AGENTS_MEMORY_API_KEY}'"
+    for rel in MCP_DOCS:
+        text = (ROOT / rel).read_text()
+        headers = [line for line in text.splitlines() if "--header" in line]
+        assert headers and all(safe in line for line in headers), (rel, headers)

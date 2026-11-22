@@ -120,13 +120,17 @@ python scripts/platform_deploy.py create-user --email you@example.com
 
 ### 5. 连接你的 AI 助手（可选）
 
-在 Workbench 中打开 **Access keys**（访问密钥）并创建一个密钥。然后把 agents-memory
-添加到你的助手中。以 Claude Code 为例：
+在 Workbench 中打开 **Access keys**（访问密钥）并创建一个密钥。把它放进启动助手的
+shell 的环境变量 `AGENTS_MEMORY_API_KEY` 中。然后把 agents-memory 添加到你的助手中。
+以 Claude Code 为例：
 
 ```bash
 claude mcp add --transport http agents-memory http://127.0.0.1:18080/am/v1/mcp/ \
-  --header "Authorization: Bearer <your-key>"
+  --header 'Authorization: Bearer ${AGENTS_MEMORY_API_KEY}'
 ```
+
+请保留单引号：Claude Code 会按原样保存 `${AGENTS_MEMORY_API_KEY}`，并在连接时读取该变量，
+因此密钥不会写入它的配置文件。
 
 现在你的助手可以检索空间中的文档，并保存调查笔记。
 [分析师指南](RUNBOOK_ANALYST_DOGFOOD.md)（英文）演示了一次完整的使用过程。
