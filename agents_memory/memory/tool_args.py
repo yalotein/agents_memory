@@ -50,6 +50,7 @@ ARGS: dict[str, str] = {
     "provenance_id": "The citation's id, from record_claim_provenance or get_provenance.",
     "budget_chars": "Size bound in characters; the least important items are dropped whole.",
     "with_items": "Also return items: the axes again as codes (tags, kind, gap) for a client that words them itself.",
+    "narrative": "False skips the model and words the summary deterministically, which is faster.",
     "text": "What to remember, in plain words.",
     "tags": 'Labels as a JSON object, for example {"topic": "pricing"}.',
     "contains": "Only memories whose text contains this.",

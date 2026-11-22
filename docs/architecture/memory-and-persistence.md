@@ -142,6 +142,8 @@ why}` (see [`recall.py`](../../agents_memory/memory/recall.py)).
   `risk_high`, `risk_critical`), `decided: [{summary, kind}]` (`finding`, or `ruled_out` with
   `reason`), `still_open: [{summary, gap}]` (`no_provenance` or `weak_evidence`) and `overflow`.
   The English string lists stay for one release. `budget_chars` packs `items` last.
+- With `narrative=false`, recall skips the model even when one is configured and words the
+  envelope deterministically (agents_debate sends it to stay inside its recall budget).
 
 - `why` carries **real citations**: source, quote and stance.
 - Each provenance claim attaches to its **single best-matching finding**, so near-duplicate

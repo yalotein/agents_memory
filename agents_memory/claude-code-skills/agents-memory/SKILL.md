@@ -75,7 +75,7 @@ takes `workspace_id`.
 | `record_finding` | investigation_id*, summary*, detail, status=open\|decided\|closed\|resolved, idempotency_key |
 | `record_ruled_out` | investigation_id*, direction*, reason, idempotency_key |
 | `record_claim_provenance` | investigation_id*, claim*, source_ref, quote, stance=support\|contradict\|uncertain, locator, source_version, source_title, source_metadata, patent_claim_no, confidence, jurisdiction, idempotency_key |
-| `recall_investigation` | investigation_id*, since, until, budget_chars, with_items |
+| `recall_investigation` | investigation_id*, since, until, budget_chars, with_items, narrative |
 | `list_ruled_out` | investigation_id*, limit, cursor |
 | `get_provenance` | investigation_id*, claim_id, claim |
 | `redact_quote` (destructive) | investigation_id*, provenance_id* |

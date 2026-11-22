@@ -153,6 +153,20 @@ def test_recall_investigation_returns_compression(tools, api_key):
 
 
 @requires_db
+def test_recall_investigation_narrative_false_skips_the_model(tools, api_key, monkeypatch):
+    # A configured model that refuses at once: the default asks it (and falls back), false does not.
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-model-key")
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:9/v1")
+    inv = _new_investigation_id()
+    tools["start_investigation"](investigation_id=inv, api_key=api_key)
+    tools["record_finding"](investigation_id=inv, summary="a", status="open", api_key=api_key)
+    asked = tools["recall_investigation"](investigation_id=inv, api_key=api_key)
+    assert [w["code"] for w in asked["warnings"]] == ["NARRATIVE_FALLBACK"]
+    plain = tools["recall_investigation"](investigation_id=inv, narrative=False, api_key=api_key)
+    assert not _is_error(plain) and "warnings" not in plain
+
+
+@requires_db
 def test_what_have_we_ruled_out_happy_path(tools, api_key):
     inv = _new_investigation_id()
     tools["start_investigation"](investigation_id=inv, api_key=api_key)

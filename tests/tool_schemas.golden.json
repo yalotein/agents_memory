@@ -499,6 +499,10 @@
    "investigation_id": {
     "type": "string"
    },
+   "narrative": {
+    "default": true,
+    "type": "boolean"
+   },
    "since": {
     "anyOf": [
      {

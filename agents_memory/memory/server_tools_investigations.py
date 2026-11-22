@@ -177,11 +177,13 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         until: str | None = None,
         budget_chars: int = DEFAULT_ENVELOPE_CHAR_BUDGET,
         with_items: bool = False,
+        narrative: bool = True,
         workspace_id: str | None = None,
     ) -> dict[str, Any]:
         return deps.guard(
             lambda ident: deps.repo.recall(
                 _scope(ident, investigation_id),
+                use_llm=narrative,
                 since=since,
                 until=until,
                 budget_chars=budget_chars,
