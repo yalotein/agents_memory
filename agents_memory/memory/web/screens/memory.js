@@ -166,11 +166,24 @@ function assignSources(claims, rows) {
 
 const block = (title, items) => [el('h3', { text: title }), items.length ? el('ul', { className: 'stack' }, items) : emptyState()];
 
+// Opened by its address, the title is not known yet, and only list_investigations returns it.
+// shortcut: reads at most 5 pages of 200 (the 1000 most recently active); give that tool an id filter if more.
+async function lookUpTitle(id) {
+  let cursor;
+  for (let page = 0; page < 5 && !titles.has(id); page += 1) {
+    const { investigations, next_cursor: next } = await callTool('list_investigations', { limit: MAX_LIMIT, cursor });
+    for (const i of investigations) titles.set(i.id, i.title);
+    if (!next) return;
+    cursor = next;
+  }
+}
+
 async function investigationDetail(panel, id) {
   const [recall, { ruled_out: ruledOut, next_cursor: moreRuledOut }, provenance] = await Promise.all([
     callTool('recall_investigation', { investigation_id: id, budget_chars: EVIDENCE_BUDGET, with_items: true }),
     callTool('list_ruled_out', { investigation_id: id, limit: MAX_LIMIT }),
     callTool('get_provenance', { investigation_id: id }), // no claim: every source of the investigation
+    titles.has(id) ? null : lookUpTitle(id),
   ]);
   const { what_matters_now: now, still_open: open, decided, overflow } = recall.items;
   const findings = decided.filter((f) => f.kind === 'finding');

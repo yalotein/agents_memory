@@ -131,7 +131,7 @@ globalThis.fetch = async (path, init = {}) => {
   if (!path.startsWith('/am/v1/tools/')) return reply(404, {});
   const name = path.slice(13);
   calls.push([name, JSON.parse(init.body)]);
-  return reply(200, TOOLS[name]());
+  return reply(200, TOOLS[name](JSON.parse(init.body)));
 };
 location.replace = (hash) => { location.hash = hash; };
 state.credential = 'k'; state.me = { user_id: 'u1' };

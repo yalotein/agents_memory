@@ -164,6 +164,31 @@ console.log(JSON.stringify(out));
     )  # NEW-067: agents get no items unless they ask
 
 
+def test_an_investigation_opened_by_its_address_shows_its_title():
+    # Only list_investigations returns titles: page it until the id turns up, once.
+    got = _screen("""
+TOOLS.list_investigations = ({ cursor }) => (cursor
+  ? { investigations: [{ id: 'inv9', title: 'Deep one' }], next_cursor: null }
+  : { investigations: [{ id: 'inv1', title: 'Pricing' }], next_cursor: 'c2' });
+const title = () => texts(view(), 'h2').at(-1);
+await show('#/w/team_a/memory/investigations/inv9');
+const deep = { title: title(), lists: calls.filter(([n]) => n === 'list_investigations').map(([, a]) => a) };
+await show('#/w/team_a/memory/investigations/inv9');
+const again = calls.filter(([n]) => n === 'list_investigations').length;
+await show('#/w/team_a/memory/investigations/gone');
+console.log(JSON.stringify({ deep, again, gone: title() }));
+""")
+    assert got["deep"] == {
+        "title": "Deep one",
+        "lists": [
+            {"limit": 200, "workspace_id": "team_a"},
+            {"limit": 200, "cursor": "c2", "workspace_id": "team_a"},
+        ],
+    }
+    assert got["again"] == 0  # known now
+    assert got["gone"] == "gone"  # not found: the id, as before
+
+
 def test_a_source_goes_only_under_its_own_claim_and_capped_lists_say_so():
     # 安全 (safe) is inside 不安全 (unsafe): the contradicting source must not land under 安全.
     got = _screen("""
