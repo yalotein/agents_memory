@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -350,9 +351,11 @@ def _ad_contract(tmp_path, ad_root, **env):
 
 
 def test_ad_contract_without_an_agents_debate_checkout_is_a_named_skip(tmp_path):  # row 8.4
+    # A skip for a missing setting is not a pass: the result is INCOMPLETE and the exit non-zero.
     r = _ad_contract(tmp_path, tmp_path / "no-ad", C="/bin/sh")
-    assert r.returncode == 0, r.stdout
+    assert r.returncode == 1, r.stdout
     assert "ad-contract: SKIP SKIPPED: GATE_AD_ROOT (no agents_debate checkout" in r.stdout
+    assert "result: INCOMPLETE" in r.stdout
     # A checkout but no container runtime names C, the setting that is missing (NEW-294).
     ad = tmp_path / "ad"
     (ad / "scripts").mkdir(parents=True)
@@ -360,8 +363,15 @@ def test_ad_contract_without_an_agents_debate_checkout_is_a_named_skip(tmp_path)
     (ad / ".venv" / "bin").mkdir(parents=True)
     _stub(ad / ".venv" / "bin", "python", "exit 0")
     r = _ad_contract(tmp_path, ad, C=str(tmp_path / "no-runtime"))
-    assert r.returncode == 0, r.stdout
+    assert r.returncode == 1, r.stdout
     assert "ad-contract: SKIP SKIPPED: C (the contract test needs container or docker" in r.stdout
+
+
+def test_a_host_opts_out_of_ad_contract_with_gate_ad_root_none(tmp_path):
+    r = _ad_contract(tmp_path, "none", C="/bin/sh")
+    assert r.returncode == 0, r.stdout
+    assert "ad-contract: SKIP GATE_AD_ROOT=none (this host opted out" in r.stdout
+    assert "result: PASS" in r.stdout
 
 
 def test_ad_contract_runs_agents_debate_contract_script_against_this_checkout(tmp_path):
@@ -371,11 +381,17 @@ def test_ad_contract_runs_agents_debate_contract_script_against_this_checkout(tm
     _stub(ad / ".venv" / "bin", "python", "exit 0")
     seen = tmp_path / "seen"
     _stub(ad / "scripts", "gate_contract.sh", f'env > "{seen}"\necho "8 passed in 1.00s"')
+    git = ["git", "-C", str(ad), "-c", "user.name=t", "-c", "user.email=t@example.org"]
+    subprocess.run(["git", "init", "-q", str(ad)], check=True)
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-qm", "ad"], check=True)
     gate = tmp_path / "am"
     gate.mkdir()
     r = _ad_contract(gate, ad, C="/bin/sh", GATE_PG_PORT="60000", AGENTS_MEMORY_TEST_QA_DSN="x")
     assert r.returncode == 0, r.stdout
-    assert "ad-contract: PASS 8 passed in 1.00s" in r.stdout
+    assert re.search(
+        r"ad-contract: PASS 8 passed in 1.00s \(agents_debate [0-9a-f]{12} dirty=no\)", r.stdout
+    ), r.stdout
     env = dict(line.split("=", 1) for line in seen.read_text().splitlines() if "=" in line)
     assert (env["AD_GATE_AM_ROOT"], env["AD_GATE_PG_PORT"]) == (str(gate), "60001")
     assert env["PY"] == str(ad / ".venv" / "bin" / "python")

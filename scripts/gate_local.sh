@@ -11,7 +11,9 @@
 #      COV_COMBINED_FLOOR (unit + DB steps combined, default 87),
 #      C (container runtime; default `container` on PATH, else `docker`, else Apple Container's
 #      install path), GATE_PG_PORT (default 55433; the restore drill, then ad-contract, use the next port),
-#      GATE_AD_ROOT (an agents_debate checkout with its .venv; default ../agents_debate).
+#      GATE_AD_ROOT (an agents_debate checkout with its .venv; default ../agents_debate;
+#      `none` opts a host with no checkout out of ad-contract, a visible SKIP that does not block).
+# A step skipped for a missing setting ("SKIPPED: <key>") is not a pass: the result is INCOMPLETE.
 # DB steps use the caller's exported QA env when AGENTS_MEMORY_TEST_QA_DSN is
 # set; otherwise they start a throwaway Postgres container, removed on exit.
 # Pre-push: `git config core.hooksPath scripts/hooks` runs the --fast gate before each push.
@@ -89,13 +91,23 @@ skip_reason() {
     elif [ $fast = 1 ] && [ "$1" = image ]; then echo "--fast"
     elif [ $nodb = 1 ] && has "$1" "$NODB_STEPS"; then echo "--no-db"
     # A host with an external QA DSN may have no container runtime; the summary says the drill did not run.
-    elif [ "$1" = restore ] && { [ ! -x "$C" ] || ! command -v psql >/dev/null 2>&1; }; then
+    elif [ "$1" = restore ] && { ! command -v "$C" >/dev/null 2>&1 || ! command -v psql >/dev/null 2>&1; }; then
         echo "restore drill needs container or docker plus psql (C=$C)"
+    elif [ "$1" = ad-contract ] && [ "$AD_ROOT" = none ]; then
+        echo "GATE_AD_ROOT=none (this host opted out of agents_debate's contract test)"
     elif [ "$1" = ad-contract ] && { [ ! -f "$AD_ROOT/scripts/gate_contract.sh" ] || [ ! -x "$AD_ROOT/.venv/bin/python" ]; }; then
-        echo "SKIPPED: GATE_AD_ROOT (no agents_debate checkout with scripts/gate_contract.sh and a .venv at $AD_ROOT; set GATE_AD_ROOT)"
-    elif [ "$1" = ad-contract ] && [ ! -x "$C" ]; then
+        echo "SKIPPED: GATE_AD_ROOT (no agents_debate checkout with scripts/gate_contract.sh and a .venv at $AD_ROOT; set GATE_AD_ROOT, or GATE_AD_ROOT=none to opt out)"
+    elif [ "$1" = ad-contract ] && ! command -v "$C" >/dev/null 2>&1; then
         echo "SKIPPED: C (the contract test needs container or docker; C=$C)"
     fi
+}
+
+# The agents_debate commit the contract test ran from, for the ad-contract detail line.
+ad_commit() {
+    local c d=no
+    c=$(git -C "$AD_ROOT" rev-parse --short=12 HEAD 2>/dev/null) || { echo "agents_debate commit unknown"; return; }
+    [ -n "$(git -C "$AD_ROOT" status --porcelain 2>/dev/null)" ] && d=yes
+    echo "agents_debate $c dirty=$d"
 }
 
 db_state=""  # "" = not tried, ok, or the failure detail
@@ -105,7 +117,7 @@ setup_db() {
     # The provision tests (tests/test_provision_postgres.py) need the owner DSN.
     export AGENTS_MEMORY_TEST_OWNER_DSN=${AGENTS_MEMORY_TEST_OWNER_DSN:-${SUPERUSER_DSN:-}}
     [ -n "${AGENTS_MEMORY_TEST_QA_DSN:-}" ] && { db_state=ok; return; }
-    if [ ! -x "$C" ] || ! command -v psql >/dev/null 2>&1; then
+    if ! command -v "$C" >/dev/null 2>&1 || ! command -v psql >/dev/null 2>&1; then
         db_state="no QA Postgres (set AGENTS_MEMORY_TEST_QA_DSN or install container or docker + psql; or pass --no-db)"
         return
     fi
@@ -257,7 +269,8 @@ for step in $STEPS; do
         # restore drill's port; the two run one after the other.
         ad-contract) run ad-contract env -i PATH="$PATH" HOME="${HOME:-}" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" \
             C="$C" PY="$AD_ROOT/.venv/bin/python" AD_GATE_AM_ROOT="$repo_root" \
-            AD_GATE_PG_PORT=$((${GATE_PG_PORT:-55433} + 1)) bash "$AD_ROOT/scripts/gate_contract.sh" ;;
+            AD_GATE_PG_PORT=$((${GATE_PG_PORT:-55433} + 1)) bash "$AD_ROOT/scripts/gate_contract.sh"
+            set_res ad-contract "$res_ad_contract" "$det_ad_contract ($(ad_commit))" ;;
         coverage) run coverage cov_check ;;
         js) run js js_check ;;
         image) run image image_check ;;
@@ -271,6 +284,7 @@ echo "mode: $mode"
 for step in $STEPS; do
     r_var="res_$(key "$step")"; d_var="det_$(key "$step")"
     [ "${!r_var}" = FAIL ] && result=FAIL
+    case "${!r_var} ${!d_var}" in "SKIP SKIPPED: "*) [ $result = PASS ] && result=INCOMPLETE ;; esac
     echo "$step: ${!r_var}${!d_var:+ ${!d_var}}"
     # Skipped live and browser tests name their reason here, so a silent skip cannot pass for a run.
     [ "$step" = e2e ] && [ -f "$logdir/e2e.log" ] && grep '^SKIPPED' "$logdir/e2e.log" | sed 's/^/  /'

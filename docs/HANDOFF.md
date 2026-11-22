@@ -13,7 +13,9 @@ of agents_debate. Done: Wave 2 and rows 8.5, 10.3, 10.4, 10.6, 10.7 and 9.3
 ([record](changelogs/2026-11-22-three-layer-rescue.md)); full gate PASS on `eb657a58`. Wave 8
 rows 8.1-8.4 are built in agents_debate (branch `rescue/w8-memory`: it reads and writes memory
 only through this platform's HTTP front door); its contract test runs in this gate too (step
-`ad-contract`, from `GATE_AD_ROOT`; branch `rescue/am-w8-contract`). The plan and its findings register live
+`ad-contract`, from `GATE_AD_ROOT`; branch `rescue/am-w8-contract`) whenever an agents_debate
+checkout with a `.venv` and a container runtime are present; without them the result is
+`INCOMPLETE`, unless `GATE_AD_ROOT=none` opts the host out. The plan and its findings register live
 in agents_debate (`docs/plans/2026-11-21-three-layer-rescue/`).
 
 **Before that:** 0.3.1 is released. On 2026-11-21 the branch `rescue/2026-11-19` and the tags `v0.1.1` to
