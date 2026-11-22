@@ -114,33 +114,11 @@ def _source_moderator(env_file: Path) -> dict[str, str]:
     return dict(zip(("provider", "model", "key"), lines))
 
 
-def test_moderator_knobs_default_to_the_openrouter_choice(tmp_path):
+def test_no_moderator_knobs_are_exported(tmp_path):
+    # agents_debate reads no model key any more, so secrets.sh derives none for it.
     env = _scratch(
         tmp_path,
         "RAGFLOW_LLM_API_KEY=sk-or-real-abc123\nOPENROUTER_CHAT_MODEL=openai/gpt-6-luna\n",
-    )
-    got = _source_moderator(env)
-    assert got == {
-        "provider": "openrouter",
-        "model": "openai/gpt-6-luna",
-        "key": "sk-or-real-abc123",
-    }
-
-
-def test_explicit_moderator_knobs_win(tmp_path):
-    env = _scratch(
-        tmp_path,
-        "RAGFLOW_LLM_API_KEY=sk-or-real-abc123\nOPENROUTER_CHAT_MODEL=openai/gpt-6-luna\n"
-        "MODERATOR_LLM_PROVIDER=anthropic\nMODERATOR_LLM_MODEL=claude-3-5-haiku\nMODERATOR_LLM_API_KEY=sk-ant-real\n",
-    )
-    got = _source_moderator(env)
-    assert got == {"provider": "anthropic", "model": "claude-3-5-haiku", "key": "sk-ant-real"}
-
-
-def test_blank_moderator_provider_means_off(tmp_path):
-    env = _scratch(
-        tmp_path,
-        "RAGFLOW_LLM_API_KEY=sk-or-real-abc123\nOPENROUTER_CHAT_MODEL=openai/gpt-6-luna\nMODERATOR_LLM_PROVIDER=\n",
     )
     assert _source_moderator(env) == {"provider": "", "model": "", "key": ""}
 

@@ -108,13 +108,9 @@ It also fills a few convenience values when you have not set them:
 | `OPENAI_BASE_URL` | `RAGFLOW_LLM_BASE_URL`, but only when the key above was derived. A key and its base URL must belong to the same provider. |
 | `AM_ACCEPT_LLM_MODEL` | `OPENROUTER_CHAT_MODEL` |
 | `RAGFLOW_BASE_URL` | `http://127.0.0.1:9380` |
-| `MODERATOR_LLM_PROVIDER` | `openrouter` only when the line is absent; `MODERATOR_LLM_PROVIDER=` (blank) turns the flow-control model off |
-| `MODERATOR_LLM_MODEL` | `OPENROUTER_CHAT_MODEL`, unless the provider is blank |
-| `MODERATOR_LLM_API_KEY` | `RAGFLOW_LLM_API_KEY`, unless the provider is blank |
 
 The acceptance runner reads `secrets.env` itself and applies the same `AM_ACCEPT_LLM_MODEL`
-and `RAGFLOW_BASE_URL` defaults. The `MODERATOR_LLM_*` settings choose the flow-control
-model for the `agents_debate` tooling; none of them is a secret except the key.
+and `RAGFLOW_BASE_URL` defaults.
 
 ## Settings you fill in
 
