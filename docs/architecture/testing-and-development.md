@@ -67,13 +67,13 @@ decided in the
 | `lock` | `uv lock --check`, then a fresh `uv export --frozen --extra agent --no-dev --no-emit-project` must equal `deploy/requirements.platform.lock`, so the image lock cannot drift from `uv.lock` |
 | `secrets` | `scripts/security/scan_secrets.py --tracked --fail-on-defaults` |
 | `collect` | `pytest --collect-only -q` |
-| `unit` | `pytest -m "not e2e and not ragflow" --cov=agents_memory --cov-fail-under=$COV_FLOOR`, with the QA DSNs and `AGENTS_MEMORY_REQUIRE_DB` unset |
+| `unit` | `pytest -m "not e2e and not ragflow and not browser" --cov=agents_memory --cov-fail-under=$COV_FLOOR`, with the QA DSNs and `AGENTS_MEMORY_REQUIRE_DB` unset |
 | `memory-gates` | `scripts/ci/run_memory_gates.sh` (provision, migrate, `pytest agents_memory/memory agents_memory/auth`) |
-| `platform-db` | `pytest -m "not e2e and not ragflow" tests agents_memory/platform agents_memory/testing` |
+| `platform-db` | `pytest -m "not e2e and not ragflow and not browser" tests agents_memory/platform agents_memory/testing` |
 | `e2e` | `pytest -rs -m "e2e or ragflow"`; the summary quotes every skip reason under the `e2e` line, so a skipped live or browser test is visible. With `AM_UI_E2E=1` the browser suite imports Playwright directly, so a missing package is an error, not a skip |
 | `restore` | `scripts/ci/restore_drill.sh`: the database half of the [restore runbook](../usage/platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage) on its own throwaway Postgres on `GATE_PG_PORT + 1`; the restored dump must equal the source |
 | `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=agents_memory --cov-append`) |
-| `js` | `node --input-type=module --check` on every `agents_memory/memory/web/*.js` |
+| `js` | `node --input-type=module --check` on every `agents_memory/memory/web/*.js`, then the keyboard walk: `pytest -m browser tests/test_workbench_keyboard_walk.py` runs the static Workbench in Chromium against a mocked API, in en and zh, light and dark, at 1440 and 390 px. On every screen Tab must reach every shown control with a visible focus ring, text must meet WCAG AA contrast and no raw locale key may show; the new-key dialog must refuse Escape, keep focus inside and close only on "I saved it", leaving no key on the page. If Chromium cannot start the step fails with `Playwright or its Chromium is missing`; it never skips |
 | `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, a `python -c` that imports the four entry modules (`agents_memory.platform.app`, `agents_memory.platform.gateway.app`, `agents_memory.memory.retention_job`, `agents_memory.memory.ragflow_tenants_cli`) and calls both `create_app()`, and `docker compose -f deploy/docker-compose.test.yml build`. Each tag the step builds (`agents-memory-platform:gate` and the test stack's images) is looked up before the build; the image a rebuild replaced is removed after it, unless a container still uses it, so gate runs do not pile up dangling images |
 
 The three DB steps (`memory-gates`, `platform-db`, `e2e`) run with
@@ -110,7 +110,8 @@ even after an earlier one fails, and each writes `<step>.log` under
 - `uv` on `PATH` for the `lock` step
 - A container runtime (`container` or `docker`), or an exported QA DSN (the `restore` step
   always needs a container runtime)
-- For the browser suite (`AM_UI_E2E=1`): `playwright install chromium` after the dev install
+- Chromium for Playwright (`.venv/bin/python -m playwright install chromium` after the dev
+  install) for the `js` step's keyboard walk and the browser suite (`AM_UI_E2E=1`)
 - Node 20+ for the `js` step
 - Docker with the Compose plugin for the `image` step. If your Compose plugin is too old for
   the compose files, put a newer standalone `docker-compose` first on `PATH` behind a

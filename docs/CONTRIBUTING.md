@@ -76,7 +76,9 @@ What you need on the machine:
   and remove a throwaway Postgres. Or
   export `AGENTS_MEMORY_TEST_QA_DSN` plus the provisioning settings that
   `scripts/ci/run_memory_gates.sh` requires.
-- Node 20+ for the Workbench JavaScript syntax check.
+- Node 20+ for the Workbench JavaScript syntax check, and Chromium for Playwright
+  (`.venv/bin/python -m playwright install chromium`) for its keyboard walk. Without it the
+  `js` step fails; it never skips.
 - Docker with the Compose plugin 2.24.1 or newer for the image step (`--fast` skips it).
 
 The full step list, options and exit codes are in
@@ -102,21 +104,22 @@ export AGENTS_MEMORY_MIGRATE_DSN=postgresql://am_migrate:ci_am_migrate_pw@127.0.
 export AGENTS_MEMORY_DSN=postgresql://am_app:ci_am_app_pw@127.0.0.1:55432/agents_memory_qa
 export AGENTS_MEMORY_TEST_QA_DSN=$AGENTS_MEMORY_DSN AGENTS_MEMORY_REQUIRE_DB=1
 PATH="$PWD/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                # memory-gates step 1
-$PY -m pytest -q -m 'not e2e and not ragflow' tests agents_memory/platform agents_memory/testing
+$PY -m pytest -q -m 'not e2e and not ragflow and not browser' tests agents_memory/platform agents_memory/testing
 $PY -m pytest -q -rs -m 'e2e or ragflow'
 env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN -u AGENTS_MEMORY_REQUIRE_DB sh -c '
   .venv/bin/ruff check . && .venv/bin/ruff format --check . && uv lock --check &&
   uv export --frozen --extra agent --no-dev --no-emit-project | diff deploy/requirements.platform.lock - &&
   .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&
   .venv/bin/python -m pytest -p no:cacheprovider --collect-only -q &&
-  .venv/bin/python -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" --cov=agents_memory --cov-report=term --cov-fail-under=<floor>'
+  .venv/bin/python -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow and not browser" --cov=agents_memory --cov-report=term --cov-fail-under=<floor>'
+$PY -m pytest -q -m browser tests/test_workbench_keyboard_walk.py   # js step: the keyboard walk
 $C stop am-qa-pg && $C rm am-qa-pg
 C=$C DRILL_PG_PORT=55434 bash scripts/ci/restore_drill.sh   # restore step: own container, removed on exit
 ```
 
 The block starts a Postgres 16 container on `127.0.0.1:55432`, runs the memory gates, the
-database-backed and end-to-end tests, then lint, the secret scan and the unit tests with
-coverage, and finally removes the container.
+database-backed and end-to-end tests, then lint, the secret scan, the unit tests with
+coverage and the Workbench keyboard walk, and finally removes the container.
 
 ### Releases
 

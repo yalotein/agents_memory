@@ -142,6 +142,9 @@ setup_db() {
     db_state=ok
 }
 
+# Chromium must start for the keyboard walk; without it the step fails on this line, never skips.
+walk_probe='from playwright.sync_api import sync_playwright
+with sync_playwright() as p: p.chromium.launch().close()'
 js_check() {
     local n=0 bad=0 f
     while IFS= read -r f; do
@@ -150,7 +153,13 @@ js_check() {
         node --input-type=module --check < "$f" || { echo "syntax error: $f"; bad=1; }
     done < <(find agents_memory/memory/web -name '*.js' | sort)
     echo "$n files"
-    return $bad
+    [ $bad = 0 ] || return 1
+    # The keyboard walk of the Workbench (review F5): Chromium against the static app, mocked API.
+    "$PY" -c "$walk_probe" >/dev/null 2>&1 || {
+        echo "Playwright or its Chromium is missing: uv sync --extra dev, then $PY -m playwright install chromium"
+        return 1
+    }
+    "$PY" -m pytest -p no:cacheprovider -q -m browser tests/test_workbench_keyboard_walk.py
 }
 
 # Lint, then the formatter's check: code is wrapped at line-length and E501 caps the rest (MCQ-11).
@@ -228,11 +237,11 @@ for step in $STEPS; do
         secrets) run secrets "$PY" scripts/security/scan_secrets.py --tracked --fail-on-defaults ;;
         collect) run collect "$PY" -m pytest -p no:cacheprovider --collect-only -q ;;
         unit) run unit env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_TEST_OWNER_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN \
-            -u AGENTS_MEMORY_MAINT_DSN -u AGENTS_MEMORY_REQUIRE_DB COVERAGE_FILE="$cov_data" "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" \
+            -u AGENTS_MEMORY_MAINT_DSN -u AGENTS_MEMORY_REQUIRE_DB COVERAGE_FILE="$cov_data" "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow and not browser" \
             --cov=agents_memory --cov-report=term --cov-fail-under="$COV_FLOOR" ;;
         memory-gates) run memory-gates env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" bash scripts/ci/run_memory_gates.sh ;;
         platform-db) run platform-db env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q \
-            -m "not e2e and not ragflow" tests agents_memory/platform agents_memory/testing ;;
+            -m "not e2e and not ragflow and not browser" tests agents_memory/platform agents_memory/testing ;;
         e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q -rs \
             -m "e2e or ragflow" ;;
         restore) run restore env C="$C" \

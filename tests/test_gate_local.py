@@ -307,3 +307,29 @@ def test_image_step_removes_the_images_a_rebuild_replaced(tmp_path):  # NEW-195
     assert "docker image rm sha256:old-agents-memory-test-agent-alpha" in log
     assert "kept sha256:old-agents-memory-test-agent-alpha (in use)" in r.stdout
     assert "image rm sha256:pg" not in log and "image rm sha256:new" not in log
+
+
+def test_js_step_fails_with_a_clear_line_when_chromium_is_missing(tmp_path):  # review F5
+    calls, fake_py = _sandbox(tmp_path)
+    fake_py.write_text(f'#!/bin/sh\necho "py $*" >> "{calls}"\nexit 1\n')  # Chromium cannot start
+    web = tmp_path / "agents_memory" / "memory" / "web"
+    web.mkdir(parents=True)
+    (web / "ok.js").write_text("export const a = 1;\n")
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "js"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+        env={**os.environ, "PY": str(fake_py), "TMPDIR": str(tmp_path)},
+    )
+    assert r.returncode == 1, r.stdout
+    assert "js: FAIL Playwright or its Chromium is missing: uv sync --extra dev" in r.stdout
+    assert "pytest" not in calls.read_text()  # the walk never ran, and nothing was skipped
+
+
+def test_unit_and_platform_db_leave_the_browser_walk_to_the_js_step():
+    gate = GATE.read_text()
+    assert gate.count('-m "not e2e and not ragflow and not browser"') == 2
+    assert "-m browser tests/test_workbench_keyboard_walk.py" in gate

@@ -59,9 +59,10 @@ dev = [
     "pyyaml",
     # scripts/acceptance/ragflow_bootstrap.py sets RAGFlow's sign-up proof key in Redis.
     "redis",
-    # tests/ui (AM_UI_E2E=1) imports it directly, so a missing package fails instead of skipping;
-    # the browser itself comes from `playwright install chromium`.
-    "playwright",
+    # The gate's js step (tests/test_workbench_keyboard_walk.py) and tests/ui (AM_UI_E2E=1) import it
+    # directly, so a missing package fails instead of skipping; the browser itself comes from
+    # `playwright install chromium`.
+    "playwright>=1.65,<2",
 ]
 
 [tool.setuptools.packages.find]
@@ -226,6 +227,8 @@ markers = [
     # (RAGFLOW_API_KEY + RAGFLOW_BASE_URL); used by
     # tests/extensions/test_ragflow_index_live.py.
     "ragflow: live integration tests requiring a reachable RAGFlow instance",
+    # tests/test_workbench_keyboard_walk.py: Chromium against the static Workbench; the gate's js step.
+    "browser: the Playwright keyboard walk of the Workbench (needs Chromium; never skipped)",
 ]
 
 # Keep known, message-anchored third-party deprecations under pytest.
