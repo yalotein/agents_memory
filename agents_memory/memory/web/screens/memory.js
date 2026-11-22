@@ -152,12 +152,14 @@ function evidence(row) {
 }
 
 // Each source goes to the claim with the same text (claim_id's normalization), else to Other sources:
-// a substring match would put the source of "unsafe" under "safe".
+// a substring match would put the source of "unsafe" under "safe". agents_debate's summary leads with
+// "[A1 agreed] Lin (support): " and its source names the bare claim, so the text after that prefix counts too.
+const unlabelled = (text) => String(text || '').replace(/^\s*\[[^\]]*\]\s+[^:]*\([^)]*\):\s/, '');
 function assignSources(claims, rows) {
   const byClaim = new Map(claims.map((c) => [c, []]));
   const other = new Map();
   for (const row of rows) {
-    const hit = claims.find((k) => norm(k) === norm(row.claim));
+    const hit = claims.find((k) => norm(k) === norm(row.claim) || norm(unlabelled(k)) === norm(row.claim));
     if (hit !== undefined) byClaim.get(hit).push(row);
     else other.set(row.claim, [...(other.get(row.claim) || []), row]);
   }

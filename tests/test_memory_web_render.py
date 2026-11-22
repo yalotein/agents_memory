@@ -214,6 +214,21 @@ console.log(JSON.stringify({ ...first, capped: view().textContent }));
     assert "Only the newest" not in got["text"] and "Only the newest" in got["capped"]
 
 
+def test_a_debate_source_goes_under_its_labelled_claim():
+    # agents_debate publishes the bare claim; the finding summary carries "[A1 agreed] Lin (support): ".
+    got = _screen("""
+await setLanguage('en');
+TOOLS.recall_investigation = () => ({ why: '', budget: { dropped: {} }, items: { what_matters_now: [],
+  still_open: [], overflow: 0, decided: [{ summary: '[A1 agreed] Lin (support): Cost:  rises', kind: 'finding' }] } });
+TOOLS.get_provenance = () => ({ truncated: false, provenance: [{ claim: 'cost: rises', stance: 'support',
+  source_ref: 'r.md', quote: 'up 4%' }] });
+await show('#/w/team_a/memory/investigations/inv1');
+console.log(JSON.stringify({ h3: texts(view(), 'h3'), quotes: texts(view(), 'blockquote') }));
+""")
+    assert got["quotes"] == ["up 4%"]
+    assert "Other sources" not in got["h3"]
+
+
 def test_address_holds_workspace_and_the_bare_routes_redirect():
     got = _screen("""
 state.workspaceId = 'u1';
