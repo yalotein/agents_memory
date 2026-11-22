@@ -95,8 +95,10 @@ export async function setLanguage(lang) {
 // Dates in the interface language, 24-hour, as design 31 rule 14 shows them ("21 Nov 2026, 15:02").
 export function formatDate(iso, { time = true } = {}) {
   if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return String(iso);
   const options = { day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) };
-  return new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en-GB', options).format(new Date(iso));
+  return new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en-GB', options).format(date);
 }
 
 export function errorText(error) {

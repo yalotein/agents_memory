@@ -92,26 +92,72 @@ console.log(JSON.stringify({ homes, head, team, personal: tabs }));
     ]  # no members, no documents
 
 
-def test_dates_follow_the_chosen_language():  # NEW-069 (keys.js and team.js), MUI-14
+def test_dates_follow_the_chosen_language():  # NEW-069 (all Workbench date/time sites), MUI-14
     got = _screen("""
 process.env.TZ = 'UTC';
 const answer = { '/am/v1/keys?limit=200': { keys: [{ key_id: 'k1', label: 'cli',
-  created_at: '2026-11-21T15:02:00Z' }] },
+  created_at: '2026-11-21T15:02:00Z', expires_at: '2026-12-31T00:00:00Z' }] },
   '/am/v1/teams/team_a': { team_id: 'team_a', name: 'A', role: 'member', retention_days: 30 },
   '/am/v1/teams/team_a/members?limit=200': { members: [{ user_id: 'u1', role: 'member',
     added_at: '2026-11-21T15:02:00Z' }] } };
+TOOLS.recall_memory = () => ({ total: 1, memories: [{ memory_id: 'm1', content: 'mine', kind: 'fact',
+  namespace: 'agent', thread_id: 't1', tags: {}, author_user_id: 'u1', created_at: '2026-11-21T15:02:00Z' }] });
+TOOLS.list_documents = () => ({ documents: [{ document_id: 'doc1', name: 'a.txt' }] });
+TOOLS.list_annotations = () => ({ annotations: [{ annotation_id: 'a1', quote: 'q', body: 'b',
+  visibility: 'team', author_user_id: 'u1', created_at: '2026-11-21T15:02:00Z' }] });
 const tools = globalThis.fetch;
 globalThis.fetch = async (path, init) => (answer[path] ? reply(200, answer[path]) : tools(path, init));
+const timeLocales = [];
+const origTime = Date.prototype.toLocaleTimeString;
+Date.prototype.toLocaleTimeString = function toLocaleTimeString(loc, ...rest) {
+  timeLocales.push(loc ?? null);
+  return origTime.call(this, loc, ...rest);
+};
 const out = {};
 for (const lang of ['en', 'zh']) {
+  timeLocales.length = 0;
   await setLanguage(lang);
   await show('#/keys'); const keys = view().textContent;
-  await show('#/w/team_a/members'); out[lang] = { keys, team: view().textContent };
+  await show('#/w/team_a/members'); const team = view().textContent;
+  await show('#/w/team_a/memory/notes'); const notes = view().textContent;
+  await show('#/w/team_a/memory/investigations/inv1'); const inv = view().textContent;
+  await show('#/w/team_a/annotations'); const annotations = view().textContent;
+  out[lang] = { keys, team, notes, inv, annotations, timeLocales: [...timeLocales] };
 }
 console.log(JSON.stringify(out));
 """)
-    assert "21 Nov 2026, 15:02" in got["en"]["keys"] and "21 Nov 2026" in got["en"]["team"]
-    assert "2026年11月21日 15:02" in got["zh"]["keys"] and "2026年11月21日" in got["zh"]["team"]
+    en, zh = got["en"], got["zh"]
+    assert "21 Nov 2026, 15:02" in en["keys"] and "31 Dec 2026" in en["keys"]
+    assert "21 Nov 2026" in en["team"]
+    assert "21 Nov 2026, 15:02" in en["notes"] and "Updated " in en["notes"]
+    assert "(1 Nov 2026)" in en["inv"]
+    assert "21 Nov 2026, 15:02" in en["annotations"]
+    assert en["timeLocales"] == ["en-GB", "en-GB"]
+    assert "2026年11月21日 15:02" in zh["keys"] and "2026年12月31日" in zh["keys"]
+    assert "2026年11月21日" in zh["team"]
+    assert "2026年11月21日 15:02" in zh["notes"] and "更新于 " in zh["notes"]
+    assert "(2026年11月1日)" in zh["inv"]
+    assert "2026年11月21日 15:02" in zh["annotations"]
+    assert zh["timeLocales"] == ["zh-CN", "zh-CN"]
+
+
+def test_malformed_timestamp_does_not_hide_healthy_rows():
+    got = _screen("""
+process.env.TZ = 'UTC';
+const answer = { '/am/v1/keys?limit=200': { keys: [
+  { key_id: 'k1', label: 'good-key', created_at: '2026-11-21T15:02:00Z', expires_at: '2026-12-31T00:00:00Z' },
+  { key_id: 'k2', label: 'bad-ts-key', created_at: 'not-a-date', expires_at: 'also-bad' },
+] } };
+const tools = globalThis.fetch;
+globalThis.fetch = async (path, init) => (answer[path] ? reply(200, answer[path]) : tools(path, init));
+await setLanguage('en');
+await show('#/keys');
+console.log(JSON.stringify({ text: view().textContent }));
+""")
+    text = got["text"]
+    assert "good-key" in text and "21 Nov 2026, 15:02" in text and "31 Dec 2026" in text
+    assert "bad-ts-key" in text and "not-a-date" in text and "also-bad" in text
+    assert "unavailable" not in text.lower()
 
 
 def test_one_toast_pattern_and_counts_take_a_plural():  # MUI-13, MUI-14
