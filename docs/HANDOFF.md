@@ -7,7 +7,15 @@ where are we now, what is next, and what does done look like.
 
 ## Finishing
 
-None: 0.3.1 is released. On 2026-11-21 the branch `rescue/2026-11-19` and the tags `v0.1.1` to
+**The three-layer rescue (2026-11-21 onward).** Branch `rescue/2026-11-21-memory-hardening`
+(worktree `../am-review`), not pushed: agents_memory as the memory layer and identity provider
+of agents_debate. Done: Wave 2 and rows 8.5, 10.3, 10.4, 10.6, 10.7 and 9.3
+([record](changelogs/2026-11-22-three-layer-rescue.md)); full gate PASS on `eb657a58`. Left:
+Wave 8 rows 8.1-8.4 (agents_debate reads and writes memory only through this platform's HTTP
+front door, with one contract test run by both gates). The plan and its findings register live
+in agents_debate (`docs/plans/2026-11-21-three-layer-rescue/`).
+
+**Before that:** 0.3.1 is released. On 2026-11-21 the branch `rescue/2026-11-19` and the tags `v0.1.1` to
 `v0.3.1` were pushed and merged into `main` (pull requests #3 to #13), the `demo-2026-11-17`
 release was published, and the release records were ticked with a service-key waiver. The old
 keys in git history were checked and waived: none of them works any more

@@ -1,0 +1,52 @@
+# 2026-11-22 · Three-layer rescue: agents_memory rows
+
+Branch `rescue/2026-11-21-memory-hardening` (off `main` 5677bdf1), not pushed. The plan,
+findings and rulings live in agents_debate's records (its branch
+`review/2026-11-21-three-layer-review`: `docs/review/2026-11-21-three-layer-review/` and
+`docs/plans/2026-11-21-three-layer-rescue/`). agents_memory is the memory layer and the identity provider of
+the three-layer system; agents_debate is its tenant.
+
+## What changed
+
+- **Wave 2, hardening (2026-11-21).** Gateway deny rules hold against an encoded `?` or `#`;
+  rate limits per caller, probes exempt; readiness checks memory only; key rules; retention,
+  restore and index drift no longer fail quietly; recall reads the newest rows; one error
+  envelope. Migrations 0020 (key expiry), 0021 (index outbox), 0022 (agents_debate tenant:
+  `am_member_role`).
+- **Row 8.5.** The Workbench evidence view: an investigation shows its sources, quotes and
+  stance; the address holds the screen.
+- **Row 10.4.** Saved per-account language (migration 0023), opt-in recall items, idempotency
+  keys, bilingual CLI and recall text.
+- **Row 10.7.** Release acceptance: at most three runs per commit, a recorded provider fault or
+  a blocked tag, a failed run keeps its tenant.
+- **Row 10.3.** The Workbench restyled with the shared red tokens (byte-identical copy of the
+  debate app's sheet), light and dark, one-row app bar, stacked cards on a phone, a new key shown
+  in a dialog that closes only on "I saved it", one toast pattern, dates in the chosen language.
+  A keyboard and contrast walk (9 screens, sign-in, account menu, key dialog; en and zh, light
+  and dark, 1440 and 390 wide) runs in the gate's `js` step and fails when the browser is
+  missing. Rulings: restyle, not a Vue rebuild; design 31's button styles.
+- **Row 10.6.** The import package is `agents_memory` (a checkout-only `extensions` alias and a
+  marker file keep older callers running); one shared store and RAGFlow index, closed on
+  shutdown; one claim id (migration 0024); fixtures out of the wheel; a lock file generated from
+  `uv.lock` with a gate check; `requests` dropped; line-length rule on; files over 500 lines
+  split; the event log documented as an audit trail.
+- **Row 9.3.** The relay is frozen and no longer called the product's A2A layer; remote agents
+  join debates through agents_debate's A2A 1.0 seats. Deferred findings:
+  [frozen A2A relay](../issues/2026-11-22-frozen-a2a-relay.md).
+- **Gate.** The image step removes the image a rebuild replaced; a Postgres container that will
+  not start shows its own log.
+
+## Evidence
+
+`bash scripts/gate_local.sh` (full mode) on `eb657a58`, dirty=no, run by the coordinator:
+ruff, lock, secrets, collect PASS; unit 1139 passed; memory-gates 12 passed; platform-db 1182
+passed; e2e 14 passed; restore drill PASS (24 migrations, dump equals source, PUBLIC cannot
+connect); coverage 90%; js 8 passed (keyboard walk); image PASS; result PASS. agents_debate's
+tier-2 gate runs against this checkout.
+
+## Upgrade notes
+
+- Import `agents_memory.*` (for example `python -m agents_memory.memory.migrate`); the
+  `extensions.*` alias works from a checkout only and goes away in a later release.
+- An editable install needs `uv sync` (or `pip install -e .`) again for the `am` entry point.
+- Migration 0024 fills `claim_id` for existing claims.
