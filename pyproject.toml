@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agents-memory"
 version = "0.3.1"
-description = "Self-hosted RAG + multi-agent memory platform: vendored RAGFlow engine wrapped by a LangGraph/LangChain orchestrator with A2A agent-to-agent protocol and hardening modules."
+description = "Self-hosted RAG + multi-agent memory platform: vendored RAGFlow engine wrapped by a LangGraph/LangChain orchestrator with hardening modules."
 license = "MPL-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"

@@ -2,7 +2,9 @@
 
 The A2A demo agent and the tests around it. *A2A* (agent-to-agent) is the protocol the demo
 agents use to call each other. Nothing in this folder ships in the product; it exists so the
-A2A path and the shared key check can be tested with real processes.
+A2A path and the shared key check can be tested with real processes. The dialect is private
+(not A2A 1.0) and the fleet is frozen: no new features
+([record](../../docs/issues/2026-11-22-frozen-a2a-relay.md)).
 
 | Files | What they are |
 | --- | --- |

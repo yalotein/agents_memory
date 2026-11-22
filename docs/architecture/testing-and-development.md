@@ -223,8 +223,8 @@ What to expect:
 ## Path B: the three-agent A2A demo
 
 This path runs the agent-to-agent channel on its own: three demo agents, no document search,
-and in-memory chat history. It works today. The protocol is described in
-[`multi-agent-a2a.md`](multi-agent-a2a.md).
+and in-memory chat history. It works today. The dialect is private, not A2A 1.0, and the
+fleet is frozen (no new features); it is described in [`multi-agent-a2a.md`](multi-agent-a2a.md).
 
 Run it after the [Secrets](#secrets-single-file) step above, in a shell where
 `source scripts/secrets.sh` has run:

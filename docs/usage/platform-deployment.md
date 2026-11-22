@@ -477,6 +477,10 @@ gateway.
 A2A (agent-to-agent) lets the platform call other agents over HTTP. It is configured for
 the HTTP API only; the Workbench has no A2A screen.
 
+**Frozen.** This relay speaks a private 0.1 dialect, not the public A2A 1.0 protocol, and it
+is not the product's A2A layer: remote agents join debates through agents_debate. It gets
+no new features; see [the frozen relay record](../issues/2026-11-22-frozen-a2a-relay.md).
+
 Peers are listed in the private `AM_A2A_WEB_PEERS_JSON` setting in `secrets.env`, which the
 Compose file passes to the platform as `A2A_WEB_PEERS_JSON`. Each entry holds the peer URL,
 a per-caller credential, the allowed actions and the allowed users and workspaces. Peer

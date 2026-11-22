@@ -107,7 +107,7 @@ The app also mounts these route groups; their own docs describe them:
   datasets ([workspaces](../usage/workspaces-and-annotations.md)).
 - `/am/v1/tools` and `/am/v1/tools/{name}`: the memory tools over HTTP.
 - `/am/v1/mcp/`: remote MCP over streamable HTTP.
-- `/am/v1/a2a/peers*`: the Workbench relay to A2A peers ([multi-agent A2A](multi-agent-a2a.md)).
+- `/am/v1/a2a/peers*`: the frozen relay to private-dialect A2A peers ([multi-agent A2A](multi-agent-a2a.md)).
 
 ### Errors
 

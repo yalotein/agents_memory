@@ -54,8 +54,9 @@ Two optional pieces sit beside this path:
 - **The agents-memory assistant** (`POST /am/v1/agent/messages`) answers from memory and can
   retrieve from the workspace's documents. It is separate from RAGFlow's own Agent pages. See
   [`orchestrator.md`](orchestrator.md).
-- **A2A** (agent-to-agent) is a demo and test protocol for agents calling each other. See
-  [`multi-agent-a2a.md`](multi-agent-a2a.md).
+- **The private A2A relay and demo fleet** (agent-to-agent) are a frozen test protocol for
+  agents calling each other. They are not the product's A2A layer: remote agents join debates
+  through agents_debate's A2A 1.0 seats. See [`multi-agent-a2a.md`](multi-agent-a2a.md).
 
 ## Core rule: memory is not a document
 
@@ -135,7 +136,7 @@ does today and what is missing, see [`orchestrator.md`](orchestrator.md).
 | **Checkpointer** | LangGraph's short-term state, kept per thread: `InMemorySaver`, later `PostgresSaver`. |
 | **Store** | LangGraph's long-term memory, shared across threads and split by namespace: `InMemoryStore`, later `PostgresStore`. |
 | **`interaction_events`** | A table from the earlier assistant design. The current memory service keeps its own investigation events and projections instead. |
-| **A2A** | The agent-to-agent HTTP protocol (`POST /a2a/call`, `X-Agent-API-Key`). |
+| **A2A** | Here: the frozen private 0.1 agent-to-agent dialect of the demo fleet and relay (`POST /a2a/call`, `X-Agent-API-Key`), not the public A2A 1.0 protocol. |
 | **Memory Skill** | The Claude Code integration that calls the agents-memory MCP server. The separate A2A demo-skill contract (`agents_memory/testing/a2a_skills_contract.py`) is used only by tests. |
 | **Provisioning** | Creating a native account, by an operator or through an invite. For `sk_am_` and `ams_` callers, the credential they present is their provisioned identity. |
 | **Demo agent** | The reference FastAPI agent that speaks A2A (`agents_memory/testing/demo_agent/`). |

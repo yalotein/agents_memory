@@ -1,4 +1,4 @@
-"""Gateway docs must describe the deny-by-default RAGFlow policy, not the old pass-through."""
+"""Docs must describe the deny-by-default RAGFlow gateway and the frozen private A2A relay."""
 
 from pathlib import Path
 
@@ -36,4 +36,31 @@ def test_gateway_docs_match_the_deny_by_default_policy():
         text = (ROOT / rel).read_text()
         problems += [f"{rel}: forbidden {p!r}" for p in FORBIDDEN.get(rel, []) if p in text]
         problems += [f"{rel}: missing {p!r}" for p in REQUIRED.get(rel, []) if p not in text]
+    assert not problems, problems
+
+
+# Row 9.3 (ruling B24): the private relay and demo fleet are frozen, not the product's A2A layer.
+A2A_FORBIDDEN = {
+    "CLAUDE.md": ["an A2A agent-to-agent protocol", "A2A is served by"],
+    "AGENTS.md": ["an A2A agent-to-agent protocol", "A2A is served by"],
+    "pyproject.toml": ["A2A agent-to-agent protocol"],
+    "docs/architecture/overview.md": ["The agent-to-agent HTTP protocol"],
+}
+A2A_REQUIRED = {
+    "CLAUDE.md": ["2026-11-22-frozen-a2a-relay.md"],
+    "AGENTS.md": ["2026-11-22-frozen-a2a-relay.md"],
+    "docs/architecture/multi-agent-a2a.md": ["**Status: frozen.**", "not the product's A2A layer"],
+    "docs/architecture/component-status.md": ["2026-11-22-frozen-a2a-relay.md"],
+    "docs/usage/platform-deployment.md": ["2026-11-22-frozen-a2a-relay.md"],
+    "docs/issues/README.md": ["2026-11-22-frozen-a2a-relay.md"],
+    "docs/issues/2026-11-22-frozen-a2a-relay.md": ["EXCH-11"],
+}
+
+
+def test_a2a_docs_call_the_relay_frozen_not_the_product_layer():
+    problems = []
+    for rel in sorted(set(A2A_FORBIDDEN) | set(A2A_REQUIRED)):
+        text = (ROOT / rel).read_text()
+        problems += [f"{rel}: forbidden {p!r}" for p in A2A_FORBIDDEN.get(rel, []) if p in text]
+        problems += [f"{rel}: missing {p!r}" for p in A2A_REQUIRED.get(rel, []) if p not in text]
     assert not problems, problems

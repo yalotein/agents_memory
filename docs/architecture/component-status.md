@@ -91,9 +91,10 @@ Each name links to its details further down.
 | [Assistant, default mode](#assistant-default-mode) | `POST /am/v1/agent/messages`: one fixed step that recalls memory and records the exchange, with no LLM. | Partial | `agents_memory/platform/orchestrator.py` |
 | [Assistant, LLM mode](#assistant-llm-mode) | An optional LangGraph mode that also retrieves from the workspace's documents. | Partial | `agents_memory/platform/agent_graph.py` |
 | Assistant memory tables | The checkpointer, store and `interaction_events` tables of the original assistant design. Only the Postgres host for them exists; their schema belongs to the assistant core, which is not in this repository. | Not in this checkout | none |
-| [A2A protocol](#a2a-protocol-and-test-fleet) | The agent-to-agent wire format, auth and dispatch. The real implementation is the demo agent. | Working | `agents_memory/testing/demo_agent/main.py` |
-| [A2A demo-skill contract](#a2a-protocol-and-test-fleet) | The list of skills the demo agent advertises. Used only by tests. | Working | `agents_memory/testing/a2a_skills_contract.py` |
-| [A2A test fleet](#a2a-protocol-and-test-fleet) | Three demo agents plus infrastructure in Docker Compose. | Working | `deploy/docker-compose.test.yml`, `tests/test_real_a2a.py` |
+| [A2A protocol](#a2a-protocol-and-test-fleet) | A private 0.1 agent-to-agent dialect (not A2A 1.0): wire format, auth and dispatch. The real implementation is the demo agent. Frozen; not the product's A2A layer. | Working (frozen) | `agents_memory/testing/demo_agent/main.py` |
+| [A2A relay](#a2a-protocol-and-test-fleet) | `/am/v1/a2a/peers*`: lets a signed-in user call an allowlisted peer of the private dialect. Frozen. | Working (frozen) | `agents_memory/platform/a2a_web.py` |
+| [A2A demo-skill contract](#a2a-protocol-and-test-fleet) | The list of skills the demo agent advertises. Used only by tests. | Working (frozen) | `agents_memory/testing/a2a_skills_contract.py` |
+| [A2A test fleet](#a2a-protocol-and-test-fleet) | Three demo agents plus infrastructure in Docker Compose. | Working (frozen) | `deploy/docker-compose.test.yml`, `tests/test_real_a2a.py` |
 
 ### Deployment, tooling and tests
 
@@ -670,7 +671,12 @@ scoped memory, retrieves from the workspace's documents, and can ask for more re
 
 ### A2A protocol and test fleet
 
-- **Protocol.** The real A2A implementation is the demo agent,
+- **Frozen.** The relay, the demo agent and the fleet speak a private 0.1 dialect and are not
+  the product's A2A layer; remote agents join debates through agents_debate's A2A 1.0 seats.
+  They get no new features and no new callers; security fixes still land and their tests
+  still run. The findings deferred with them, EXCH-11 among them, are in
+  [`2026-11-22-frozen-a2a-relay.md`](../issues/2026-11-22-frozen-a2a-relay.md).
+- **Protocol.** The real implementation of the private dialect is the demo agent,
   `agents_memory/testing/demo_agent/main.py`. See [`multi-agent-a2a.md`](multi-agent-a2a.md).
 - **Demo-skill contract.** `agents_memory/testing/a2a_skills_contract.py` holds only
   `DEMO_A2A_SKILLS` and its getters. It is used by the demo agent and by a drift test. The older

@@ -63,7 +63,7 @@ Workbench / MCP / CLI / Skill → agents-memory service → Postgres
 | [`orchestrator.md`](orchestrator.md) | The LangGraph/LangChain assistant: its design, the three planned optimization phases, its modes and the FastAPI front door. |
 | [`memory-and-persistence.md`](memory-and-persistence.md) | The memory model, identity, table schemas and where each piece of state is stored. |
 | [`agent-services.md`](agent-services.md) | The hardening modules: rate limiting, tracing and error handling. |
-| [`multi-agent-a2a.md`](multi-agent-a2a.md) | The agent-to-agent (A2A) protocol, the agent registry and access list, the demo agent and its tests. |
+| [`multi-agent-a2a.md`](multi-agent-a2a.md) | The frozen private agent-to-agent dialect and relay (not the product's A2A layer), the agent registry and access list, the demo agent and its tests. |
 | [`testing-and-development.md`](testing-and-development.md) | How to run the code and the tests, the scripts, the older plan docs and common pitfalls. |
 
 ## Suggested reading order

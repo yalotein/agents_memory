@@ -31,7 +31,7 @@ lives in the modular docs under [`docs/`](docs/index.md).
 `agents_memory` — a self-hosted RAG + multi-agent **memory platform**: vendored RAGFlow
 (capability layer, via MCP) + a designed LangGraph/LangChain orchestrator that **owns
 memory** + a Postgres backing store with native accounts and access keys (any Postgres:
-plain, Pigsty or managed) + an A2A agent-to-agent protocol.
+plain, Pigsty or managed).
 Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accounts:
 [`docs/usage/accounts.md`](docs/usage/accounts.md).
 
@@ -55,8 +55,10 @@ Model: [`docs/architecture/overview.md`](docs/architecture/overview.md) · accou
 - **Separate agent surfaces.** RAGFlow's native Agent workflow is part of its UI/tool layer. The
   optional agents-memory `POST /agent` orchestration path is separate and has its own implementation
   status in [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
-  A2A is served by `agents_memory/platform/a2a_web.py`; the demo-skill
-  contract is `agents_memory/testing/a2a_skills_contract.py`.
+  The agent-to-agent relay (`agents_memory/platform/a2a_web.py`) and the demo fleet
+  (`agents_memory/testing/`) speak a private 0.1 dialect, not A2A 1.0. They are **frozen**
+  and are not the product's A2A layer: remote agents join debates through agents_debate's
+  A2A 1.0 seats. See [`docs/issues/2026-11-22-frozen-a2a-relay.md`](docs/issues/2026-11-22-frozen-a2a-relay.md).
 - **Vendored engine.** RAGFlow is upstream v0.27.2; see [`ragflow/UPSTREAM.md`](ragflow/UPSTREAM.md).
   Some `ragflow/*.md` files describe historical upstream designs. Current repository status lives
   in [`docs/architecture/component-status.md`](docs/architecture/component-status.md).
