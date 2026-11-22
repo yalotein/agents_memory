@@ -91,8 +91,7 @@ class Keyring:
                 details={"path": str(p)},
             ) from exc
         if not isinstance(data, dict) or not all(
-            isinstance(alias, str) and isinstance(key, str)
-            for alias, key in data.items()
+            isinstance(alias, str) and isinstance(key, str) for alias, key in data.items()
         ):
             raise MemoryError(
                 "keyring file must be a JSON object mapping alias -> sk_am_ key",

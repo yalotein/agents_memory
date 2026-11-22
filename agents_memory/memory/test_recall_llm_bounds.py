@@ -29,7 +29,9 @@ def test_body_caps_tokens_and_prompt():
 def test_refused_connection_falls_back_with_warning(free_port):
     cfg = r.LLMConfig(base_url=f"http://127.0.0.1:{free_port}/v1", api_key="k", model="m")
     out = r.narrate(SalientSlice("inv-1"), config=cfg)
-    assert out["what_matters_now"] and [w["code"] for w in out["warnings"]] == ["NARRATIVE_FALLBACK"]
+    assert out["what_matters_now"] and [w["code"] for w in out["warnings"]] == [
+        "NARRATIVE_FALLBACK"
+    ]
     assert str(free_port) not in json.dumps(out)
 
 
@@ -39,7 +41,9 @@ def test_invalid_citation_falls_back_with_warning():
 
 
 def test_no_model_configured_is_not_a_fallback():
-    out = r.narrate(SalientSlice("inv-1"), config=r.LLMConfig(base_url=None, api_key=None, model="m"))
+    out = r.narrate(
+        SalientSlice("inv-1"), config=r.LLMConfig(base_url=None, api_key=None, model="m")
+    )
     assert "warnings" not in out
 
 

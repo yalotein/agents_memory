@@ -117,7 +117,8 @@ def _drop_new_rows(conn, tenant_id: str, before: dict[str, set[str]]) -> None:
             cur.execute("delete from tenant_model_instance where provider_id=%s", (pid,))
             cur.execute("delete from tenant_model_provider where id=%s", (pid,))
         cur.execute(
-            "select llm_name from tenant_llm where tenant_id=%s and llm_factory='MinerU' and llm_name like 'mineru-from-env%%'",
+            "select llm_name from tenant_llm where tenant_id=%s and llm_factory='MinerU' and "
+            "llm_name like 'mineru-from-env%%'",
             (tenant_id,),
         )
         for (name,) in cur.fetchall():

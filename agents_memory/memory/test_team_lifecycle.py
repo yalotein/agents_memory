@@ -122,7 +122,10 @@ def crew(conn: sa.Connection) -> tuple[str, str, str]:
 def test_remove_member_reports_keys_and_reason(conn: sa.Connection, crew) -> None:
     team, owner, bob = crew
     _, k = _mint(conn, sub=bob, tenant=team, tenant_origin="team")
-    assert teams.remove_member(conn, team=team, user_id=bob, actor=owner) == {"removed": True, "keys_revoked": 1}
+    assert teams.remove_member(conn, team=team, user_id=bob, actor=owner) == {
+        "removed": True,
+        "keys_revoked": 1,
+    }
     assert _key(conn, k) == ("revoked", "membership_removed")
 
 
@@ -130,7 +133,11 @@ def test_remove_member_reports_keys_and_reason(conn: sa.Connection, crew) -> Non
 def test_member_can_leave_and_team_keys_are_revoked(conn: sa.Connection, crew) -> None:
     team, _, bob = crew
     _, k = _mint(conn, sub=bob, tenant=team, tenant_origin="team")
-    assert team_lifecycle.leave_team(conn, team=team, user_id=bob) == {"team_id": team, "user_id": bob, "keys_revoked": 1}
+    assert team_lifecycle.leave_team(conn, team=team, user_id=bob) == {
+        "team_id": team,
+        "user_id": bob,
+        "keys_revoked": 1,
+    }
     assert _key(conn, k) == ("revoked", "membership_removed")
 
 
@@ -177,16 +184,24 @@ def test_expired_invite_is_not_found_and_can_be_reissued(conn: sa.Connection, cr
     team, owner, _ = crew
     invitee = f"sub-c-{uuid.uuid4().hex[:12]}"
     # am_app may not UPDATE expires_at (0018 column grants), so the invite is written already expired.
-    inv = {"invite_id": str(conn.execute(
-        text("INSERT INTO agents_memory.team_invites (tenant, invitee_sub, role, invited_by, expires_at)"
-             " VALUES (:t, :s, 'member', :by, now() - interval '1 second') RETURNING id"),
-        {"t": team, "s": invitee, "by": owner},
-    ).scalar_one())}
+    inv = {
+        "invite_id": str(
+            conn.execute(
+                text(
+                    "INSERT INTO agents_memory.team_invites (tenant, invitee_sub, role, invited_by, expires_at)"
+                    " VALUES (:t, :s, 'member', :by, now() - interval '1 second') RETURNING id"
+                ),
+                {"t": team, "s": invitee, "by": owner},
+            ).scalar_one()
+        )
+    }
     with pytest.raises(teams.InviteNotFoundError):
         teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=invitee, accept=True)
     with pytest.raises(teams.InviteNotFoundError):
         teams.revoke_invite(conn, invite_id=inv["invite_id"], actor_sub=owner, team=team)
-    again = teams.create_invite(conn, team=team, invitee_sub=invitee, role="member", invited_by=owner)
+    again = teams.create_invite(
+        conn, team=team, invitee_sub=invitee, role="member", invited_by=owner
+    )
     assert again["invite_id"] != inv["invite_id"]
     old = conn.execute(
         text("SELECT status FROM agents_memory.team_invites WHERE id = :i"), {"i": inv["invite_id"]}
@@ -214,10 +229,14 @@ def test_add_member_requires_an_account(conn: sa.Connection) -> None:
     owner, known, _ = _subs("acct")
     team = teams.create_team(conn, display_name="acct", created_by=owner)["tenant"]
     with pytest.raises(teams.UserNotFoundError):
-        teams.add_member(conn, team=team, user_id=f"nobody-{uuid.uuid4().hex[:8]}", created_by=owner)
+        teams.add_member(
+            conn, team=team, user_id=f"nobody-{uuid.uuid4().hex[:8]}", created_by=owner
+        )
     _mint(conn, sub=known, tenant=known)  # mint_key ensures a pending account
     assert teams.add_member(conn, team=team, user_id=known, created_by=owner)["role"] == "member"
-    disabled = accounts.create_account(conn, email=f"{uuid.uuid4().hex[:10]}@example.com")["user_id"]
+    disabled = accounts.create_account(conn, email=f"{uuid.uuid4().hex[:10]}@example.com")[
+        "user_id"
+    ]
     accounts.disable(conn, disabled)
     with pytest.raises(teams.UserNotFoundError):
         teams.add_member(conn, team=team, user_id=disabled, created_by=owner)
@@ -256,15 +275,35 @@ def acme(conn: sa.Connection) -> tuple[str, str, str]:
 def test_archive_revokes_access_and_schedules_purge(conn: sa.Connection, acme) -> None:
     team, owner, bob = acme
     _, bob_key = _mint(conn, sub=bob, tenant=team, tenant_origin="team")
-    teams.create_invite(conn, team=team, invitee_sub=f"sub-carol-{uuid.uuid4().hex[:8]}", role="member", invited_by=owner)
+    teams.create_invite(
+        conn,
+        team=team,
+        invitee_sub=f"sub-carol-{uuid.uuid4().hex[:8]}",
+        role="member",
+        invited_by=owner,
+    )
     out = team_lifecycle.archive_team(conn, team_id=team, confirm_name=" Acme Pilot　", by=owner)
-    keys = ("archived", "revoked_keys", "revoked_invites", "removed_members", "retention_days", "document_retention_days")
+    keys = (
+        "archived",
+        "revoked_keys",
+        "revoked_invites",
+        "removed_members",
+        "retention_days",
+        "document_retention_days",
+    )
     assert {k: out[k] for k in keys} == {
-        "archived": True, "revoked_keys": 1, "revoked_invites": 1,
-        "removed_members": 2, "retention_days": 1, "document_retention_days": 1,
+        "archived": True,
+        "revoked_keys": 1,
+        "revoked_invites": 1,
+        "removed_members": 2,
+        "retention_days": 1,
+        "document_retention_days": 1,
     }
     assert out["team_id"] == team and out["archived_at"]
-    assert _key(conn, bob_key) == ("revoked", "team_deleted") and teams.list_teams_for_user(conn, bob) == []
+    assert (
+        _key(conn, bob_key) == ("revoked", "team_deleted")
+        and teams.list_teams_for_user(conn, bob) == []
+    )
     assert team not in {t["tenant"] for t in teams.list_teams(conn)}
     assert _membership_events(conn, team, action="revoke", actor=owner) == 2
     _accounts(conn, "sub-d-archive")
@@ -300,5 +339,7 @@ def test_member_cannot_archive(conn: sa.Connection, acme) -> None:
     with pytest.raises(teams.OwnerRequiredError):
         team_lifecycle.archive_team(conn, team_id=team, confirm_name="Acme Pilot", by=bob)
     with pytest.raises(teams.TeamNotFoundError):
-        team_lifecycle.archive_team(conn, team_id=team, confirm_name="Acme Pilot", by="sub-stranger")
+        team_lifecycle.archive_team(
+            conn, team_id=team, confirm_name="Acme Pilot", by="sub-stranger"
+        )
     assert _archived_at(conn, team) is None

@@ -96,7 +96,9 @@ def normalize_confirm_name(value: str) -> str:
     return unicodedata.normalize("NFC", value or "").strip(_CONFIRM_STRIP)
 
 
-def archive_team(conn: sa.Connection, *, team_id: str, confirm_name: str, by: str) -> dict[str, Any]:
+def archive_team(
+    conn: sa.Connection, *, team_id: str, confirm_name: str, by: str
+) -> dict[str, Any]:
     """Archive a team now; the next retention run purges its data.
 
     Owner-only, confirmed by typing the team name (or id). In one transaction:

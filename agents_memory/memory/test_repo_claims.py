@@ -111,17 +111,13 @@ def test_redact_claim_content_without_quote_is_not_found(repo: MemoryRepo):
     """A provenance row recorded with no quote has nothing to redact."""
     scope = _scope()
     repo.start_investigation(scope)
-    pid = repo.record_claim_provenance(scope, claim="c", stance="uncertain")[
-        "provenance_id"
-    ]
+    pid = repo.record_claim_provenance(scope, claim="c", stance="uncertain")["provenance_id"]
     with pytest.raises(InvestigationNotFound):
         repo.redact_claim_content(scope, provenance_id=pid)
 
 
 @requires_db
-def test_record_memory_replay_does_not_orphan_claim_content(
-    repo: MemoryRepo, conn: sa.Connection
-):
+def test_record_memory_replay_does_not_orphan_claim_content(repo: MemoryRepo, conn: sa.Connection):
     """Replay must not insert an orphan duplicate claim_content row (PII).
 
     The memories projection is idempotent on (event_id), but the claim_content
@@ -135,7 +131,9 @@ def test_record_memory_replay_does_not_orphan_claim_content(
 
     with as_owner(conn):
         n = conn.execute(
-            sa.text("SELECT count(*) FROM agents_memory.claim_content WHERE content = 'sensitive preference'")
+            sa.text(
+                "SELECT count(*) FROM agents_memory.claim_content WHERE content = 'sensitive preference'"
+            )
         ).scalar_one()
         assert n == 1
 
@@ -176,7 +174,9 @@ def test_idempotent_finding_replay_is_noop(repo: MemoryRepo, conn: sa.Connection
 
 
 @requires_db
-def test_concurrent_idempotent_finding_replay_is_single_event(engine: sa.Engine, owner_engine: sa.Engine):
+def test_concurrent_idempotent_finding_replay_is_single_event(
+    engine: sa.Engine, owner_engine: sa.Engine
+):
     """Concurrent retries across independent DB transactions create one fact."""
     scope = _scope(user=f"u_{uuid.uuid4().hex[:12]}")  # committed rows: a scope no other test reads
     key = f"concurrent-finding-{uuid.uuid4()}"
@@ -271,7 +271,9 @@ def test_concurrent_idempotent_finding_replay_is_single_event(engine: sa.Engine,
 
 
 @requires_db
-def test_concurrent_idempotent_memory_replay_has_no_orphan_content(engine: sa.Engine, owner_engine: sa.Engine):
+def test_concurrent_idempotent_memory_replay_has_no_orphan_content(
+    engine: sa.Engine, owner_engine: sa.Engine
+):
     """Concurrent remember retries create one projection and one PII row."""
     scope = _scope(user=f"u_{uuid.uuid4().hex[:12]}", namespace="default")
     key = f"concurrent-memory-{uuid.uuid4()}"
@@ -280,11 +282,10 @@ def test_concurrent_idempotent_memory_replay_has_no_orphan_content(engine: sa.En
     barrier = Barrier(workers)
 
     try:
+
         def write_same_memory() -> dict[str, str]:
             barrier.wait(timeout=10)
-            return MemoryRepo(engine).record_memory(
-                scope, content, idempotency_key=key
-            )
+            return MemoryRepo(engine).record_memory(scope, content, idempotency_key=key)
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
             results = list(pool.map(lambda _index: write_same_memory(), range(workers)))

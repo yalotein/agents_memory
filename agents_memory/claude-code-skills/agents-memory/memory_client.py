@@ -82,7 +82,9 @@ def _check_result(tool: str, obj: dict[str, Any] | None, is_error: bool = False)
     if isinstance(obj, dict) and "error" in obj:
         payload = obj["error"] if isinstance(obj["error"], dict) else {"message": obj["error"]}
         raise ToolError(tool, payload)
-    if is_error:  # an error outside the envelope (e.g. the MCP framework's own text) is still an error
+    if (
+        is_error
+    ):  # an error outside the envelope (e.g. the MCP framework's own text) is still an error
         message = obj.get("_raw_text", json.dumps(obj)) if isinstance(obj, dict) else "tool error"
         raise ToolError(tool, {"code": "INTERNAL_ERROR", "message": message})
     if obj is None:
@@ -156,9 +158,7 @@ class MemorySession:
         return _check_result(tool, _content_to_obj(result), bool(getattr(result, "isError", False)))
 
 
-def call_tool(
-    tool: str, args: dict[str, Any], *, timeout: float = 60.0
-) -> dict[str, Any]:
+def call_tool(tool: str, args: dict[str, Any], *, timeout: float = 60.0) -> dict[str, Any]:
     """One fresh server session, one tool call. The key reaches the server only through its env."""
     env = dict(os.environ)
 
@@ -189,7 +189,12 @@ def _json_value(kind: str):
     return parse
 
 
-_TYPES = {"integer": int, "number": float, "object": _json_value("object"), "array": _json_value("array")}
+_TYPES = {
+    "integer": int,
+    "number": float,
+    "object": _json_value("object"),
+    "array": _json_value("array"),
+}
 
 
 def _flag(name: str) -> str:
@@ -219,7 +224,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="verb", required=True, metavar="<verb>")
     for skill, verb in _SKILL_VERBS.items():
-        p = sub.add_parser(skill, help=f"MCP tool {verb.mcp}" + (" (destructive)" if verb.destructive else ""))
+        p = sub.add_parser(
+            skill, help=f"MCP tool {verb.mcp}" + (" (destructive)" if verb.destructive else "")
+        )
         for spec in arg_specs(verb.mcp):
             _add_arg(p, spec)
         if verb.destructive:

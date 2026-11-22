@@ -32,7 +32,9 @@ class _Alias(importlib.abc.MetaPathFinder, importlib.abc.Loader):
 
     def create_module(self, spec):
         module = importlib.import_module(spec.loader_state.name)  # the real module object
-        spec.loader_state = module.__spec__  # importlib overwrites __spec__; exec_module restores it
+        spec.loader_state = (
+            module.__spec__
+        )  # importlib overwrites __spec__; exec_module restores it
         return module
 
     def exec_module(self, module):

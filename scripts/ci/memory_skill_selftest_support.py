@@ -11,7 +11,11 @@ from pathlib import Path
 from typing import Any
 
 SKILL_CLIENT = (
-    Path(__file__).resolve().parents[2] / "agents_memory" / "claude-code-skills" / "agents-memory" / "memory_client.py"
+    Path(__file__).resolve().parents[2]
+    / "agents_memory"
+    / "claude-code-skills"
+    / "agents-memory"
+    / "memory_client.py"
 )
 
 
@@ -224,7 +228,12 @@ def _honest_retrieval(obj: dict[str, Any]) -> tuple[bool, str]:
     carry EMPTY results; a live answer must carry a results list (and for the
     corpus, the ``ragflow_corpus`` source tag)."""
     codes = [w.get("code") for w in obj.get("warnings") or []]
-    if set(codes) & {"RAGFLOW_UNAVAILABLE", "RAGFLOW_UNCONFIGURED", "DATASET_UNAVAILABLE", "WORKSPACE_PREPARING"}:
+    if set(codes) & {
+        "RAGFLOW_UNAVAILABLE",
+        "RAGFLOW_UNCONFIGURED",
+        "DATASET_UNAVAILABLE",
+        "WORKSPACE_PREPARING",
+    }:
         return obj.get("results") == [], f"degraded: {', '.join(codes)}"
     if "results" not in obj:
         return False, "no results key"

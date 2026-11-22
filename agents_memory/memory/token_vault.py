@@ -28,7 +28,9 @@ def parse_key_ring(value: str) -> tuple[dict[str, bytes], str]:
     for entry in value.split(","):
         kid, sep, encoded = entry.strip().partition(":")
         if not sep or not _KID_RE.match(kid):
-            raise ValueError(f"{KEYS_ENV}: each entry must be '<kid>:<base64>' with kid [a-z0-9]{{1,8}}")
+            raise ValueError(
+                f"{KEYS_ENV}: each entry must be '<kid>:<base64>' with kid [a-z0-9]{{1,8}}"
+            )
         if kid in keys:
             raise ValueError(f"{KEYS_ENV}: duplicate key id {kid!r}")
         try:
@@ -69,7 +71,9 @@ class TokenVault:
             raise ValueError("sealed token has an unknown key id")
         try:
             blob = base64.b64decode(encoded, validate=True)
-            return aead.decrypt(blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], scope_id.encode()).decode()
+            return aead.decrypt(
+                blob[:_NONCE_BYTES], blob[_NONCE_BYTES:], scope_id.encode()
+            ).decode()
         except (binascii.Error, InvalidTag, ValueError):
             raise ValueError("sealed token does not open for this scope") from None
 

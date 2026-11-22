@@ -60,7 +60,9 @@ def display_name(row: dict, lang: Lang) -> str:
     return row.get("name") or DEFAULT_DATASET_NAME[lang]
 
 
-def _tx(bind: sa.Engine | sa.Connection, identity: Identity) -> AbstractContextManager[sa.Connection]:
+def _tx(
+    bind: sa.Engine | sa.Connection, identity: Identity
+) -> AbstractContextManager[sa.Connection]:
     """One step in the workspace's checked RLS context (a non-member is refused there too)."""
     return _batch_scope(bind, tenant=identity.tenant, user=identity.user)
 
@@ -88,7 +90,10 @@ def _require_owner(conn: sa.Connection, identity: Identity) -> None:
 
 
 def _lock(conn: sa.Connection, ws: str) -> None:
-    conn.execute(sa.text("SELECT pg_advisory_xact_lock(hashtextextended('am.datasets:' || :ws, 0))"), {"ws": ws})
+    conn.execute(
+        sa.text("SELECT pg_advisory_xact_lock(hashtextextended('am.datasets:' || :ws, 0))"),
+        {"ws": ws},
+    )
 
 
 def _name_holder(conn: sa.Connection, ws: str, name: str) -> str | None:
@@ -112,12 +117,18 @@ def _check_room(conn: sa.Connection, identity: Identity, name: str) -> None:
         raise _err("CONFLICT", dataset_id=holder)
 
 
-def _audit(conn: sa.Connection, identity: Identity, verb: str, dataset_id: str, key: str, **extra: Any) -> None:
+def _audit(
+    conn: sa.Connection, identity: Identity, verb: str, dataset_id: str, key: str, **extra: Any
+) -> None:
     ws = identity.tenant
     _append_audit(
-        conn, tenant=ws, user_id=identity.user,
+        conn,
+        tenant=ws,
+        user_id=identity.user,
         investigation_id=str(uuid.uuid5(uuid.NAMESPACE_URL, f"dataset:{ws}:{dataset_id}")),
-        verb=verb, payload={"dataset_id": dataset_id, **extra}, idempotency_key=key,
+        verb=verb,
+        payload={"dataset_id": dataset_id, **extra},
+        idempotency_key=key,
     )
 
 
@@ -132,14 +143,18 @@ def list_datasets(bind: sa.Engine | sa.Connection, identity: Identity) -> list[d
         return [_public(r) for r in sd.list_workspace_datasets(conn, [identity.tenant])]
 
 
-def create_dataset(bind: sa.Engine | sa.Connection, index: Any, identity: Identity, *, name: str) -> dict:
+def create_dataset(
+    bind: sa.Engine | sa.Connection, index: Any, identity: Identity, *, name: str
+) -> dict:
     """Create a named dataset in RAGFlow and bind it; owner only, at most 20 per workspace."""
     name = validate_name(name)
     ws = identity.tenant
     with _tx(bind, identity) as conn:
         _check_room(conn, identity, name)
     key = secrets.token_hex(6)
-    scoped = acting(index, identity.user).for_scope(ws, write=True)  # WORKSPACE_PREPARING propagates; nothing written yet
+    scoped = acting(index, identity.user).for_scope(
+        ws, write=True
+    )  # WORKSPACE_PREPARING propagates; nothing written yet
     try:
         if scoped.ensure_dataset(ws) is None:  # the default exists first, so it stays first
             raise RuntimeError("default_dataset_unavailable")
@@ -149,8 +164,14 @@ def create_dataset(bind: sa.Engine | sa.Connection, index: Any, identity: Identi
     try:
         with _tx(bind, identity) as conn:
             _check_room(conn, identity, name)
-            if not sd.insert_workspace_dataset(conn, workspace_id=ws, key=key, dataset_id=new_id,
-                                               name=name, created_by=identity.user):
+            if not sd.insert_workspace_dataset(
+                conn,
+                workspace_id=ws,
+                key=key,
+                dataset_id=new_id,
+                name=name,
+                created_by=identity.user,
+            ):
                 raise _err("CONFLICT")
             _audit(conn, identity, VERB_CREATED, new_id, f"{VERB_CREATED}:{new_id}")
     except MemoryError:
@@ -168,24 +189,37 @@ def _drop_created(scoped: Any, ws: str, dataset_id: str, key: str) -> None:
     logger.warning("dataset cleanup for %r left RAGFlow dataset %s", ws, dataset_id)
 
 
-def rename_dataset(bind: sa.Engine | sa.Connection, identity: Identity, dataset_id: str, *, name: str) -> dict:
+def rename_dataset(
+    bind: sa.Engine | sa.Connection, identity: Identity, dataset_id: str, *, name: str
+) -> dict:
     """Rename a dataset of the workspace in Postgres only; owner only."""
     with _tx(bind, identity) as conn:
         _require_owner(conn, identity)
         name = validate_name(name)
-        row = sd.rename_workspace_dataset(conn, workspace_id=identity.tenant, dataset_id=dataset_id, name=name)
-        _audit(conn, identity, VERB_RENAMED, dataset_id, f"{VERB_RENAMED}:{dataset_id}:{uuid.uuid4()}")
+        row = sd.rename_workspace_dataset(
+            conn, workspace_id=identity.tenant, dataset_id=dataset_id, name=name
+        )
+        _audit(
+            conn, identity, VERB_RENAMED, dataset_id, f"{VERB_RENAMED}:{dataset_id}:{uuid.uuid4()}"
+        )
     return {"workspace_id": identity.tenant, **_public(row)}
 
 
 def delete_dataset(
-    bind: sa.Engine | sa.Connection, index: Any, identity: Identity, dataset_id: str, *, confirm_name: str
+    bind: sa.Engine | sa.Connection,
+    index: Any,
+    identity: Identity,
+    dataset_id: str,
+    *,
+    confirm_name: str,
 ) -> dict:
     """Delete a named dataset, confirmed by its name: RAGFlow first, then the row and its annotations."""
     ws = identity.tenant
     with _tx(bind, identity) as conn:
         _require_owner(conn, identity)
-        row = sd.get_workspace_dataset(conn, ws, dataset_id) if isinstance(dataset_id, str) else None
+        row = (
+            sd.get_workspace_dataset(conn, ws, dataset_id) if isinstance(dataset_id, str) else None
+        )
         if row is None:
             raise _err("NOT_FOUND", object="dataset")
         if row["is_default"]:
@@ -205,6 +239,12 @@ def delete_dataset(
     with _tx(bind, identity) as conn:
         _require_owner(conn, identity)
         deleted = sd.delete_workspace_dataset(conn, workspace_id=ws, dataset_id=row["dataset_id"])
-        _audit(conn, identity, VERB_DELETED, row["dataset_id"], f"{VERB_DELETED}:{row['dataset_id']}",
-               annotations_deleted=deleted)
+        _audit(
+            conn,
+            identity,
+            VERB_DELETED,
+            row["dataset_id"],
+            f"{VERB_DELETED}:{row['dataset_id']}",
+            annotations_deleted=deleted,
+        )
     return {"dataset_id": row["dataset_id"], "deleted": True, "annotations_deleted": deleted}

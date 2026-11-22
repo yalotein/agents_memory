@@ -49,11 +49,15 @@ def issue_token(conn: sa.Connection, *, user_id: str, purpose: str) -> str:
     if purpose not in TTL_MINUTES:
         raise ValueError(f"unknown token purpose: {purpose}")
     conn.execute(
-        text(f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now()"
-             " WHERE user_id = :u AND purpose = :p AND consumed_at IS NULL"),
+        text(
+            f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now()"
+            " WHERE user_id = :u AND purpose = :p AND consumed_at IS NULL"
+        ),
         {"u": user_id, "p": purpose},
     )
-    return accounts._new_token(conn, user_id, purpose, accounts.TOKEN_PREFIX, TTL_MINUTES[purpose] * 60)[0]
+    return accounts._new_token(
+        conn, user_id, purpose, accounts.TOKEN_PREFIX, TTL_MINUTES[purpose] * 60
+    )[0]
 
 
 def consume_token(conn: sa.Connection, *, token: str, purposes: tuple[str, ...]) -> dict:
@@ -82,18 +86,24 @@ def check_and_log(conn: sa.Connection, *, email: str, ip: str | None, purpose: s
     if ip is not None:
         checks.append(("ip = CAST(:v AS inet)", ip, PER_IP_PER_HOUR))
     for where, value, limit in checks:
-        row = conn.execute(text(f"""
+        row = conn.execute(
+            text(f"""
             SELECT count(*) AS n,
                    ceil(extract(epoch FROM min(created_at) + interval '1 hour' - now()))::int AS retry
             FROM {SCHEMA}.auth_mail_log WHERE {where} AND created_at > now() - interval '1 hour'"""),
-            {"v": value}).one()
+            {"v": value},
+        ).one()
         if row.n >= limit:
             raise RateLimited(min(max(row.retry or 1, 1), 3600))
     conn.execute(
-        text(f"INSERT INTO {SCHEMA}.auth_mail_log (email_norm, ip, purpose) VALUES (:e, CAST(:ip AS inet), :p)"),
+        text(
+            f"INSERT INTO {SCHEMA}.auth_mail_log (email_norm, ip, purpose) VALUES (:e, CAST(:ip AS inet), :p)"
+        ),
         {"e": norm, "ip": ip, "p": purpose},
     )
-    conn.execute(text(f"DELETE FROM {SCHEMA}.auth_mail_log WHERE created_at < now() - interval '1 day'"))
+    conn.execute(
+        text(f"DELETE FROM {SCHEMA}.auth_mail_log WHERE created_at < now() - interval '1 day'")
+    )
 
 
 def _send(to: str, template: str, lang: str, params: dict) -> bool:
@@ -106,7 +116,12 @@ def _send(to: str, template: str, lang: str, params: dict) -> bool:
 
 
 def request_link(
-    conn: sa.Connection, *, email: str, purpose: Literal["magic", "reset"], ip: str | None, lang: str
+    conn: sa.Connection,
+    *,
+    email: str,
+    purpose: Literal["magic", "reset"],
+    ip: str | None,
+    lang: str,
 ) -> None:
     """Mail a magic or reset link to an active account; unknown emails get the same silence.
 
@@ -119,13 +134,24 @@ def request_link(
         raise mail.MailNotConfigured("mail is not configured")
     check_and_log(conn, email=email, ip=ip, purpose=purpose)
     acct = accounts.find_by_email(conn, email)
-    token = issue_token(conn, user_id=acct["user_id"], purpose=purpose) if acct and acct["status"] == "active" else None
+    token = (
+        issue_token(conn, user_id=acct["user_id"], purpose=purpose)
+        if acct and acct["status"] == "active"
+        else None
+    )
     conn.commit()
     if token is not None:
-        _send(acct["email"], purpose, acct["language"] or lang, {"link": link_for(purpose, token), "minutes": TTL_MINUTES[purpose]})
+        _send(
+            acct["email"],
+            purpose,
+            acct["language"] or lang,
+            {"link": link_for(purpose, token), "minutes": TTL_MINUTES[purpose]},
+        )
 
 
-def send_invite(conn: sa.Connection, *, email: str, team_name: str, inviter: str, ip: str | None) -> bool:
+def send_invite(
+    conn: sa.Connection, *, email: str, team_name: str, inviter: str, ip: str | None
+) -> bool:
     """Mail a team invite: a set-password link for a pending account, the workspaces page for an active one.
 
     In the reader's saved language, else both: the reader did not ask for it (I18N-11).
@@ -148,7 +174,9 @@ def send_invite(conn: sa.Connection, *, email: str, team_name: str, inviter: str
     return _send(acct["email"], "invite", acct["language"] or "both", params)
 
 
-def operator_link(conn: sa.Connection, *, email: str, purpose: str, lang: str = "both") -> str | None:
+def operator_link(
+    conn: sa.Connection, *, email: str, purpose: str, lang: str = "both"
+) -> str | None:
     """Issue a link for an existing account: mail it (None) when mail is configured, else return it.
 
     In the reader's saved language, else ``lang`` (both unless the operator names one).
@@ -157,7 +185,11 @@ def operator_link(conn: sa.Connection, *, email: str, purpose: str, lang: str = 
     A MailSendError propagates so the operator sees the failure.
     """
     acct = accounts.find_by_email(conn, email)
-    if acct is None or acct["status"] == "disabled" or (purpose == "magic" and acct["status"] != "active"):
+    if (
+        acct is None
+        or acct["status"] == "disabled"
+        or (purpose == "magic" and acct["status"] != "active")
+    ):
         raise accounts.AccountNotFound(email)
     configured = mail.mail_configured()
     if configured:
@@ -166,6 +198,11 @@ def operator_link(conn: sa.Connection, *, email: str, purpose: str, lang: str = 
     if not configured:
         return link
     conn.commit()
-    params = {"link": link, "minutes": TTL_MINUTES[purpose], "team": "agents-memory", "inviter": "The operator"}
+    params = {
+        "link": link,
+        "minutes": TTL_MINUTES[purpose],
+        "team": "agents-memory",
+        "inviter": "The operator",
+    }
     mail.send_mail(acct["email"], purpose, acct["language"] or lang, params)
     return None

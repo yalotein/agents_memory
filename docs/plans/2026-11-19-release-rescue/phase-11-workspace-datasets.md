@@ -103,51 +103,117 @@ git tag --list v0.3.0-rc2                               # v0.3.0-rc2
 # test_migration_0017.py  (DDL inside a rolled-back transaction on the QA database)
 T = "team_" + "a" * 32
 K = "0123456789ab"
+
+
 def test_generated_columns(conn):
-    _ins(conn, T, "documents", "ds-def"); _ins(conn, T, "memory", "ds-mem"); _ins(conn, f"{T}::ds::{K}", "documents", "ds-n")
-    assert _cols(conn, "ds-def") == (T, True) and _cols(conn, "ds-mem") == (T, False) and _cols(conn, "ds-n") == (T, False)
+    _ins(conn, T, "documents", "ds-def")
+    _ins(conn, T, "memory", "ds-mem")
+    _ins(conn, f"{T}::ds::{K}", "documents", "ds-n")
+    assert (
+        _cols(conn, "ds-def") == (T, True)
+        and _cols(conn, "ds-mem") == (T, False)
+        and _cols(conn, "ds-n") == (T, False)
+    )
+
+
 def test_named_row_must_be_documents(conn):
-    with pytest.raises(sa.exc.IntegrityError): _ins(conn, f"{T}::ds::{K}", "memory", "ds-x")
-@pytest.mark.parametrize("scope_id", [f"{T}::memory", f"{T}::ds::NOTHEX123456", f"{T}::ds::{K}::x", f"::ds::{K}", f"{T}::xx::{K}"])
+    with pytest.raises(sa.exc.IntegrityError):
+        _ins(conn, f"{T}::ds::{K}", "memory", "ds-x")
+
+
+@pytest.mark.parametrize(
+    "scope_id",
+    [f"{T}::memory", f"{T}::ds::NOTHEX123456", f"{T}::ds::{K}::x", f"::ds::{K}", f"{T}::xx::{K}"],
+)
 def test_key_shape_rejected(conn, scope_id):
-    with pytest.raises(sa.exc.IntegrityError): _ins(conn, scope_id, "documents", "ds-bad")
+    with pytest.raises(sa.exc.IntegrityError):
+        _ins(conn, scope_id, "documents", "ds-bad")
+
+
 def test_single_colon_tenant_classified(conn):
-    _ins(conn, "org:a", "documents", "d1"); _ins(conn, f"org:a::ds::{K}", "documents", "d2")
+    _ins(conn, "org:a", "documents", "d1")
+    _ins(conn, f"org:a::ds::{K}", "documents", "d2")
     assert {_cols(conn, d)[0] for d in ("d1", "d2")} == {"org:a"}
+
+
 @pytest.mark.parametrize("name", [" x", "x ", "", "a" * 65, "a\tb", "a\x00b"])
 def test_name_check(conn, name):
-    with pytest.raises(sa.exc.IntegrityError): _ins(conn, f"{T}::ds::{K}", "documents", "ds-n", name=name)
+    with pytest.raises(sa.exc.IntegrityError):
+        _ins(conn, f"{T}::ds::{K}", "documents", "ds-n", name=name)
+
+
 def test_name_unique_per_workspace_case_insensitive(conn):
     _ins(conn, f"{T}::ds::{K}", "documents", "ds-1", name="Contracts")
-    with pytest.raises(sa.exc.IntegrityError): _ins(conn, f"{T}::ds::ba9876543210", "documents", "ds-2", name="contracts")
+    with pytest.raises(sa.exc.IntegrityError):
+        _ins(conn, f"{T}::ds::ba9876543210", "documents", "ds-2", name="contracts")
+
+
 def test_reapply_is_noop(migrate_conn):
-    migrate_conn.exec_driver_sql(UP); migrate_conn.exec_driver_sql(UP)
+    migrate_conn.exec_driver_sql(UP)
+    migrate_conn.exec_driver_sql(UP)
+
+
 def test_down_refuses_while_named_rows_exist(migrate_conn):
     _ins(migrate_conn, f"{T}::ds::{K}", "documents", "ds-n")
-    with pytest.raises(sa.exc.DBAPIError, match="named datasets exist"): migrate_conn.exec_driver_sql(DOWN)
+    with pytest.raises(sa.exc.DBAPIError, match="named datasets exist"):
+        migrate_conn.exec_driver_sql(DOWN)
+
+
 def test_down_is_rerunnable_and_reapplies(migrate_conn):
-    migrate_conn.exec_driver_sql(DOWN); migrate_conn.exec_driver_sql(DOWN); migrate_conn.exec_driver_sql(UP)
+    migrate_conn.exec_driver_sql(DOWN)
+    migrate_conn.exec_driver_sql(DOWN)
+    migrate_conn.exec_driver_sql(UP)
     assert _has_column(migrate_conn, "workspace_id")
+
+
 # test_scope_datasets_multi.py
 def test_list_default_first_then_name_memory_hidden(conn):
-    sd.bind_dataset(conn, T, "ds-def"); sd.bind_dataset(conn, T, "ds-mem", purpose="memory")
-    sd.insert_workspace_dataset(conn, workspace_id=T, key="0000000000bb", dataset_id="ds-b", name="beta", created_by="u")
-    sd.insert_workspace_dataset(conn, workspace_id=T, key="0000000000aa", dataset_id="ds-a", name="Alpha", created_by="u")
-    assert [r["dataset_id"] for r in sd.list_workspace_datasets(conn, [T])] == ["ds-def", "ds-a", "ds-b"]
-def test_insert_conflicts_return_false(conn): ...      # same name (any case) -> False; same dataset_id -> False
-def test_count_includes_default(conn): ...             # default + 2 named -> 3; memory row not counted
+    sd.bind_dataset(conn, T, "ds-def")
+    sd.bind_dataset(conn, T, "ds-mem", purpose="memory")
+    sd.insert_workspace_dataset(
+        conn, workspace_id=T, key="0000000000bb", dataset_id="ds-b", name="beta", created_by="u"
+    )
+    sd.insert_workspace_dataset(
+        conn, workspace_id=T, key="0000000000aa", dataset_id="ds-a", name="Alpha", created_by="u"
+    )
+    assert [r["dataset_id"] for r in sd.list_workspace_datasets(conn, [T])] == [
+        "ds-def",
+        "ds-a",
+        "ds-b",
+    ]
+
+
+def test_insert_conflicts_return_false(
+    conn,
+): ...  # same name (any case) -> False; same dataset_id -> False
+def test_count_includes_default(conn): ...  # default + 2 named -> 3; memory row not counted
 def test_rename_clash_is_conflict(conn):
-    with pytest.raises(MemoryError) as e: sd.rename_workspace_dataset(conn, workspace_id=T, dataset_id="ds-b", name="ALPHA")
+    with pytest.raises(MemoryError) as e:
+        sd.rename_workspace_dataset(conn, workspace_id=T, dataset_id="ds-b", name="ALPHA")
     assert e.value.code == "CONFLICT" and e.value.details["dataset_id"] == "ds-a"
-def test_default_can_be_renamed(conn): ...             # rename ds-def -> name set, is_default still True
+
+
+def test_default_can_be_renamed(conn): ...  # rename ds-def -> name set, is_default still True
 def test_delete_default_refused(conn):
-    with pytest.raises(MemoryError) as e: sd.delete_workspace_dataset(conn, workspace_id=T, dataset_id="ds-def")
+    with pytest.raises(MemoryError) as e:
+        sd.delete_workspace_dataset(conn, workspace_id=T, dataset_id="ds-def")
     assert e.value.details["reason"] == "default_dataset"
+
+
 def test_delete_removes_only_that_datasets_annotations(conn):
-    _annotation(conn, T, "ds-a", "d1"); _annotation(conn, T, "ds-b", "d2"); _annotation(conn, T, "ds-def", "d3")
+    _annotation(conn, T, "ds-a", "d1")
+    _annotation(conn, T, "ds-b", "d2")
+    _annotation(conn, T, "ds-def", "d3")
     assert sd.delete_workspace_dataset(conn, workspace_id=T, dataset_id="ds-a") == 1
-    assert _annotation_datasets(conn, T) == {"ds-b", "ds-def"} and sd.get_workspace_dataset(conn, T, "ds-a") is None
-def test_foreign_workspace_row_is_invisible(conn): ... # get_workspace_dataset(OTHER, "ds-a") is None
+    assert (
+        _annotation_datasets(conn, T) == {"ds-b", "ds-def"}
+        and sd.get_workspace_dataset(conn, T, "ds-a") is None
+    )
+
+
+def test_foreign_workspace_row_is_invisible(
+    conn,
+): ...  # get_workspace_dataset(OTHER, "ds-a") is None
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_migration_0017.py extensions/memory/test_scope_datasets_multi.py`. Expected: `FileNotFoundError` for `0017_workspace_datasets.sql` and `AttributeError: module 'extensions.memory.scope_datasets' has no attribute 'insert_workspace_dataset'`.
 - [x] **Step 3: Implement.**
@@ -225,44 +291,111 @@ def test_foreign_workspace_row_is_invisible(conn): ... # get_workspace_dataset(O
 ```python
 # test_ragflow_datasets.py
 T, K = "team_" + "a" * 32, "0123456789ab"
+
+
 def test_create_posts_opaque_name_and_default_chunk_method(tenant_index):
-    idx, fake = tenant_index(script={("POST", "/datasets"): [FakeResponse({"code": 0, "data": {"id": "ds-n"}})]})
+    idx, fake = tenant_index(
+        script={("POST", "/datasets"): [FakeResponse({"code": 0, "data": {"id": "ds-n"}})]}
+    )
     assert idx.create_documents_dataset(T, K) == "ds-n"
     body = fake.calls[0][2]["json"]
-    assert body == {"name": f"agent-memory::{T}::ds::{K}", "chunk_method": idx._chunk_method, "permission": "me"}
-def test_create_uses_workspace_token_not_service_key(tenant_index): ...  # the service-key client records no call
+    assert body == {
+        "name": f"agent-memory::{T}::ds::{K}",
+        "chunk_method": idx._chunk_method,
+        "permission": "me",
+    }
+
+
+def test_create_uses_workspace_token_not_service_key(
+    tenant_index,
+): ...  # the service-key client records no call
 def test_create_lost_response_deletes_orphan_by_exact_name(tenant_index):
-    idx, fake = tenant_index(script={("POST", "/datasets"): [FakeResponse({}, 504)],
-        ("GET", "/datasets"): [FakeResponse({"code": 0, "data": [{"id": "ds-orphan"}]})],
-        ("DELETE", "/datasets"): [FakeResponse({"code": 0, "data": {"success_count": 1}})]})
-    with pytest.raises(RuntimeError, match="dataset_create_failed"): idx.create_documents_dataset(T, K)
+    idx, fake = tenant_index(
+        script={
+            ("POST", "/datasets"): [FakeResponse({}, 504)],
+            ("GET", "/datasets"): [FakeResponse({"code": 0, "data": [{"id": "ds-orphan"}]})],
+            ("DELETE", "/datasets"): [FakeResponse({"code": 0, "data": {"success_count": 1}})],
+        }
+    )
+    with pytest.raises(RuntimeError, match="dataset_create_failed"):
+        idx.create_documents_dataset(T, K)
     assert fake.calls[1][2]["params"]["name"] == f"agent-memory::{T}::ds::{K}"
     assert fake.calls[2][2]["json"] == {"ids": ["ds-orphan"]}
+
+
 @pytest.mark.parametrize("ds", ["", ["ds-a", "ds-b"], "ds-def", "ds-foreign"])
 def test_delete_refuses_empty_list_default_or_unbound(bound_index, ds):
-    idx, fake = bound_index                       # T binds ds-def (default) and ds-n (named)
-    with pytest.raises(ValueError): idx.delete_named_dataset(T, ds)
+    idx, fake = bound_index  # T binds ds-def (default) and ds-n (named)
+    with pytest.raises(ValueError):
+        idx.delete_named_dataset(T, ds)
     assert fake.calls == []
-def test_delete_partial_success_is_done(bound_index): ...      # code 0 + "errors": [...] -> True
-def test_delete_just_created_needs_matching_name(bound_index): ...  # created_key K, GET name mismatch -> ValueError
+
+
+def test_delete_partial_success_is_done(bound_index): ...  # code 0 + "errors": [...] -> True
+def test_delete_just_created_needs_matching_name(
+    bound_index,
+): ...  # created_key K, GET name mismatch -> ValueError
 def test_search_one_call_when_embeddings_match(tenant_index):
-    idx, fake = tenant_index(script={("POST", "/retrieval"): [FakeResponse({"code": 0, "data": {"chunks": [
-        {"content": "a", "document_id": "d1", "dataset_id": "ds-def", "similarity": 0.4},
-        {"content": "b", "document_id": "d2", "dataset_id": "ds-n", "similarity": 0.9}]}})]})
+    idx, fake = tenant_index(
+        script={
+            ("POST", "/retrieval"): [
+                FakeResponse(
+                    {
+                        "code": 0,
+                        "data": {
+                            "chunks": [
+                                {
+                                    "content": "a",
+                                    "document_id": "d1",
+                                    "dataset_id": "ds-def",
+                                    "similarity": 0.4,
+                                },
+                                {
+                                    "content": "b",
+                                    "document_id": "d2",
+                                    "dataset_id": "ds-n",
+                                    "similarity": 0.9,
+                                },
+                            ]
+                        },
+                    }
+                )
+            ]
+        }
+    )
     out = idx.search_corpus(T, "q", dataset_ids=["ds-def", "ds-n"])
-    assert len(fake.calls) == 1 and fake.calls[0][2]["json"]["dataset_ids"] == ["ds-def", "ds-n"] and out["warnings"] == []
+    assert (
+        len(fake.calls) == 1
+        and fake.calls[0][2]["json"]["dataset_ids"] == ["ds-def", "ds-n"]
+        and out["warnings"] == []
+    )
+
+
 def test_mixed_embeddings_fall_back_per_dataset(tenant_index):
     # call 1 -> {"code": 102, "message": "Datasets use different embedding models: [...]"}; calls 2 and 3 per dataset
     out = idx.search_corpus(T, "q", top_k=2, dataset_ids=["ds-def", "ds-n"])
     assert [c[2]["json"]["dataset_ids"] for c in fake.calls[1:]] == [["ds-def"], ["ds-n"]]
-    assert [h["document_id"] for h in out["results"]] == ["d2", "d1"] and out["warnings"][0]["code"] == "MIXED_EMBEDDINGS"
-def test_ownership_102_is_degraded_not_fallback(tenant_index): ...  # "You don't own the dataset x." -> degraded, 1 call
-def test_no_chunk_found_counts_as_empty_in_fallback(tenant_index): ...  # per-dataset 102 "No chunk found!..." -> []
-def test_memory_chunks_filtered_across_datasets(tenant_index): ...      # chunk with document_metadata.event_id dropped
-def test_empty_selection_makes_no_call(tenant_index): ...              # dataset_ids=[] -> results [], fake.calls == []
+    assert [h["document_id"] for h in out["results"]] == ["d2", "d1"] and out["warnings"][0][
+        "code"
+    ] == "MIXED_EMBEDDINGS"
+
+
+def test_ownership_102_is_degraded_not_fallback(
+    tenant_index,
+): ...  # "You don't own the dataset x." -> degraded, 1 call
+def test_no_chunk_found_counts_as_empty_in_fallback(
+    tenant_index,
+): ...  # per-dataset 102 "No chunk found!..." -> []
+def test_memory_chunks_filtered_across_datasets(
+    tenant_index,
+): ...  # chunk with document_metadata.event_id dropped
+def test_empty_selection_makes_no_call(
+    tenant_index,
+): ...  # dataset_ids=[] -> results [], fake.calls == []
 # tests/extensions/test_ragflow_index_live.py
 @pytest.mark.e2e
-def test_second_dataset_create_search_delete(live_tenant_index, live_repo): ...
+def test_second_dataset_create_search_delete(live_tenant_index, live_repo):
+    ...
     # create (key from secrets.token_hex(6)), chunk_method equals the default's, upload + parse "o2.txt",
     # search over [default, named] returns a hit with dataset_id == named, delete -> GET /datasets?id= is non-zero
 ```
@@ -305,36 +438,77 @@ def test_owner_creates_named_dataset(conn, team, fake_index):
     out = wd.create_dataset(conn.engine, fake_index, team.owner, name=" Contracts ")
     assert out["name"] == "Contracts" and out["is_default"] is False
     assert fake_index.created == [(team.id, ANY_HEX12)] and fake_index.ensured == [team.id]
-    assert _verbs(conn, team.id) == ["dataset_created"] and "Contracts" not in json.dumps(_payloads(conn, team.id))
+    assert _verbs(conn, team.id) == ["dataset_created"] and "Contracts" not in json.dumps(
+        _payloads(conn, team.id)
+    )
+
+
 def test_member_is_owner_required_and_ragflow_untouched(conn, team, fake_index):
-    with pytest.raises(MemoryError) as e: wd.create_dataset(conn.engine, fake_index, team.member, name="x")
+    with pytest.raises(MemoryError) as e:
+        wd.create_dataset(conn.engine, fake_index, team.member, name="x")
     assert e.value.code == "OWNER_REQUIRED" and fake_index.created == []
-def test_non_member_is_closed(conn, team, fake_index): ...        # outsider -> WORKSPACE_NOT_AVAILABLE
-def test_personal_workspace_owner_is_the_user(conn, personal, fake_index): ...   # create succeeds
+
+
+def test_non_member_is_closed(conn, team, fake_index): ...  # outsider -> WORKSPACE_NOT_AVAILABLE
+def test_personal_workspace_owner_is_the_user(conn, personal, fake_index): ...  # create succeeds
 @pytest.mark.parametrize("name", ["General", "general", "通用"])
 def test_reserved_names_conflict_without_ragflow(conn, team, fake_index, name):
-    with pytest.raises(MemoryError) as e: wd.create_dataset(conn.engine, fake_index, team.owner, name=name)
+    with pytest.raises(MemoryError) as e:
+        wd.create_dataset(conn.engine, fake_index, team.owner, name=name)
     assert e.value.details["reason"] == "reserved_name" and fake_index.created == []
-def test_twenty_first_is_limit_reached(conn, team, fake_index): ...   # default + 19 rows seeded -> DATASET_LIMIT_REACHED, no create
+
+
+def test_twenty_first_is_limit_reached(
+    conn, team, fake_index
+): ...  # default + 19 rows seeded -> DATASET_LIMIT_REACHED, no create
 def test_limit_rechecked_under_lock(conn, team, fake_index, monkeypatch):
-    _seed_named(conn, team.id, 18)                       # default + 18 = 19: the pre-check passes
-    fake_index.on_create = lambda: _seed_named(conn, team.id, 1)   # a concurrent insert lands before transaction 2
-    with pytest.raises(MemoryError) as e: wd.create_dataset(conn.engine, fake_index, team.owner, name="Twenty-one")
-    assert e.value.code == "DATASET_LIMIT_REACHED" and fake_index.deleted == [(team.id, "ds-new-1", ANY_HEX12)]
-def test_owner_demoted_mid_create_is_refused_and_cleaned(conn, team, fake_index): ...  # OWNER_REQUIRED; RAGFlow dataset deleted
-def test_rename_is_postgres_only(conn, team, fake_index): ...     # name changes; fake_index.calls == []
+    _seed_named(conn, team.id, 18)  # default + 18 = 19: the pre-check passes
+    fake_index.on_create = lambda: _seed_named(
+        conn, team.id, 1
+    )  # a concurrent insert lands before transaction 2
+    with pytest.raises(MemoryError) as e:
+        wd.create_dataset(conn.engine, fake_index, team.owner, name="Twenty-one")
+    assert e.value.code == "DATASET_LIMIT_REACHED" and fake_index.deleted == [
+        (team.id, "ds-new-1", ANY_HEX12)
+    ]
+
+
+def test_owner_demoted_mid_create_is_refused_and_cleaned(
+    conn, team, fake_index
+): ...  # OWNER_REQUIRED; RAGFlow dataset deleted
+def test_rename_is_postgres_only(
+    conn, team, fake_index
+): ...  # name changes; fake_index.calls == []
 def test_delete_needs_matching_name_and_cleans_up(conn, team, fake_index):
     ds = wd.create_dataset(conn.engine, fake_index, team.owner, name="Café")["dataset_id"]
     _annotation(conn, team.id, ds, "d1")
-    with pytest.raises(MemoryError) as e: wd.delete_dataset(conn.engine, fake_index, team.owner, ds, confirm_name="cafe")
-    assert e.value.code == "VALIDATION_ERROR" and e.value.details["fields"][0]["field"] == "confirm_name"
-    out = wd.delete_dataset(conn.engine, fake_index, team.owner, ds, confirm_name="Café")   # NFD input matches
+    with pytest.raises(MemoryError) as e:
+        wd.delete_dataset(conn.engine, fake_index, team.owner, ds, confirm_name="cafe")
+    assert (
+        e.value.code == "VALIDATION_ERROR"
+        and e.value.details["fields"][0]["field"] == "confirm_name"
+    )
+    out = wd.delete_dataset(
+        conn.engine, fake_index, team.owner, ds, confirm_name="Café"
+    )  # NFD input matches
     assert out["annotations_deleted"] == 1 and sd.get_workspace_dataset(conn, team.id, ds) is None
-def test_delete_default_is_conflict(conn, team, fake_index): ...   # details.reason == "default_dataset", no RAGFlow call
-def test_delete_foreign_id_is_not_found_without_ragflow(conn, team, other_team, fake_index): ...  # details.object == "dataset"
-def test_ragflow_failure_changes_nothing(conn, team, fake_index): ...   # delete_named_dataset -> False: RAGFLOW_UNAVAILABLE, row and annotations kept
-def test_retry_after_crash_window_completes(conn, team, fake_index): ... # RAGFlow already gone -> True -> row deleted
-def test_preparing_tenant_is_503(conn, team, fake_index): ...          # for_scope raises WORKSPACE_PREPARING; no row written
+
+
+def test_delete_default_is_conflict(
+    conn, team, fake_index
+): ...  # details.reason == "default_dataset", no RAGFlow call
+def test_delete_foreign_id_is_not_found_without_ragflow(
+    conn, team, other_team, fake_index
+): ...  # details.object == "dataset"
+def test_ragflow_failure_changes_nothing(
+    conn, team, fake_index
+): ...  # delete_named_dataset -> False: RAGFLOW_UNAVAILABLE, row and annotations kept
+def test_retry_after_crash_window_completes(
+    conn, team, fake_index
+): ...  # RAGFlow already gone -> True -> row deleted
+def test_preparing_tenant_is_503(
+    conn, team, fake_index
+): ...  # for_scope raises WORKSPACE_PREPARING; no row written
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_workspace_datasets.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.workspace_datasets'`.
 - [x] **Step 3: Implement.**
@@ -406,35 +580,80 @@ def test_preparing_tenant_is_503(conn, team, fake_index): ...          # for_sco
 # test_datasets_api.py
 @requires_db
 def test_owner_lifecycle(team_api):
-    r = team_api.owner.post(team_api.fmt("/am/v1/workspaces/{t}/datasets"), json={"name": "Contracts"})
-    assert r.status_code == 201 and r.headers["location"].endswith("/datasets/" + r.json()["dataset_id"])
+    r = team_api.owner.post(
+        team_api.fmt("/am/v1/workspaces/{t}/datasets"), json={"name": "Contracts"}
+    )
+    assert r.status_code == 201 and r.headers["location"].endswith(
+        "/datasets/" + r.json()["dataset_id"]
+    )
     ds = r.json()["dataset_id"]
-    names = [d["name"] for d in team_api.member.get(team_api.fmt("/am/v1/workspaces/{t}/datasets")).json()["datasets"]]
+    names = [
+        d["name"]
+        for d in team_api.member.get(team_api.fmt("/am/v1/workspaces/{t}/datasets")).json()[
+            "datasets"
+        ]
+    ]
     assert names == [None, "Contracts"]
-    assert team_api.owner.patch(team_api.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"name": "Deals"}).json()["name"] == "Deals"
-    assert team_api.owner.request("DELETE", team_api.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"confirm_name": "Deals"}).status_code == 204
-WRITES = [("POST", "/am/v1/workspaces/{t}/datasets", {"name": "x"}),
-          ("PATCH", "/am/v1/workspaces/{t}/datasets/{ds}", {"name": "y"}),
-          ("DELETE", "/am/v1/workspaces/{t}/datasets/{ds}", {"confirm_name": "Named"})]
+    assert (
+        team_api.owner.patch(
+            team_api.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"name": "Deals"}
+        ).json()["name"]
+        == "Deals"
+    )
+    assert (
+        team_api.owner.request(
+            "DELETE",
+            team_api.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"),
+            json={"confirm_name": "Deals"},
+        ).status_code
+        == 204
+    )
+
+
+WRITES = [
+    ("POST", "/am/v1/workspaces/{t}/datasets", {"name": "x"}),
+    ("PATCH", "/am/v1/workspaces/{t}/datasets/{ds}", {"name": "y"}),
+    ("DELETE", "/am/v1/workspaces/{t}/datasets/{ds}", {"confirm_name": "Named"}),
+]
+
+
 @requires_db
 @pytest.mark.parametrize("method,path,body", WRITES)
 def test_member_owner_required(team_api, method, path, body):
     r = team_api.member.request(method, team_api.fmt(path), json=body)
     assert r.status_code == 403 and r.json()["error"]["code"] == "OWNER_REQUIRED"
+
+
 @requires_db
-@pytest.mark.parametrize("method,path,body", WRITES + [("GET", "/am/v1/workspaces/{t}/datasets", None)])
-def test_outsider_closed(team_api, method, path, body): ...       # 404 WORKSPACE_NOT_AVAILABLE
+@pytest.mark.parametrize(
+    "method,path,body", WRITES + [("GET", "/am/v1/workspaces/{t}/datasets", None)]
+)
+def test_outsider_closed(team_api, method, path, body): ...  # 404 WORKSPACE_NOT_AVAILABLE
 @requires_db
-def test_pinned_key_reads_but_cannot_write(team_api): ...          # GET 200; POST 403 PINNED_KEY_NOT_ALLOWED
+def test_pinned_key_reads_but_cannot_write(
+    team_api,
+): ...  # GET 200; POST 403 PINNED_KEY_NOT_ALLOWED
 @requires_db
-def test_reserved_name_and_limit(team_api): ...                    # "General" -> 409 CONFLICT reserved_name; 21st -> 409 DATASET_LIMIT_REACHED
+def test_reserved_name_and_limit(
+    team_api,
+): ...  # "General" -> 409 CONFLICT reserved_name; 21st -> 409 DATASET_LIMIT_REACHED
 @requires_db
-def test_delete_default_and_wrong_confirm(team_api): ...           # default -> 409 default_dataset; wrong name -> 400 fields confirm_name
+def test_delete_default_and_wrong_confirm(
+    team_api,
+): ...  # default -> 409 default_dataset; wrong name -> 400 fields confirm_name
 @requires_db
-def test_personal_alias(personal_api): ...                         # POST /am/v1/workspaces/personal/datasets -> 201
+def test_personal_alias(personal_api): ...  # POST /am/v1/workspaces/personal/datasets -> 201
+
+
 # test_web_gateway_identity.py (rows added to the existing parametrize table)
-("GET", "/am/v1/workspaces/team_a/datasets", True), ("DELETE", "/am/v1/workspaces/team_a/datasets/ds-n", True),
-("GET", "/am/v1/workspaces/team_a/datasets/ds-n/documents", False), ("GET", "/am/v1/workspaces/team_a", False),
+(
+    ("GET", "/am/v1/workspaces/team_a/datasets", True),
+    ("DELETE", "/am/v1/workspaces/team_a/datasets/ds-n", True),
+)
+(
+    ("GET", "/am/v1/workspaces/team_a/datasets/ds-n/documents", False),
+    ("GET", "/am/v1/workspaces/team_a", False),
+)
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/custom_services/langchain_agent/test_datasets_api.py extensions/custom_services/langchain_agent/test_route_table.py extensions/custom_services/langchain_agent/test_live_principal.py tests/test_web_gateway_identity.py`. Expected: 404 `NOT_FOUND {object: "route"}` for every dataset route, a route-table diff with the four new pairs, and `assert False is True` on the identity rows.
 - [x] **Step 3: Implement** as tabled. Each route declares `openapi_extra={"x-am-credentials": [...]}`. Domain `MemoryError`s go through the P4-2 handlers. The 201 sets `Location`.
@@ -490,32 +709,77 @@ def test_personal_alias(personal_api): ...                         # POST /am/v1
 def test_dataset_id_only_on_dataset_tools():
     s = _schemas()
     assert {n for n, t in s.items() if "dataset_id" in t.inputSchema["properties"]} == DATASET_TOOLS
-    assert [n for n, t in s.items() if {"api_key", "key_alias", "tenant"} & t.inputSchema["properties"].keys()] == []
+    assert [
+        n
+        for n, t in s.items()
+        if {"api_key", "key_alias", "tenant"} & t.inputSchema["properties"].keys()
+    ] == []
     assert len(s) == 26
+
+
 # test_server_datasets.py  (real Postgres; team with default ds-def and named ds-n; recording stub index)
 def test_search_without_selector_covers_visible_set(tools, team):
     tools.call("search_documents", query="q", workspace_id=team.id)
     assert tools.index.searches[-1]["dataset_ids"] == ["ds-def", "ds-n"]
-def test_search_with_selector_is_narrowed(tools, team): ...          # dataset_id="ds-n" -> ["ds-n"]
-@pytest.mark.parametrize("tool,args", [("search_documents", {"query": "q"}), ("list_documents", {}),
-    ("upload_document", {"filename": "a.txt", "content": "x"}), ("parse_document", {"document_id": "d1"}),
-    ("create_annotation", {"document_id": "d1", "body": "b"}), ("list_annotations", {})])
+
+
+def test_search_with_selector_is_narrowed(tools, team): ...  # dataset_id="ds-n" -> ["ds-n"]
+@pytest.mark.parametrize(
+    "tool,args",
+    [
+        ("search_documents", {"query": "q"}),
+        ("list_documents", {}),
+        ("upload_document", {"filename": "a.txt", "content": "x"}),
+        ("parse_document", {"document_id": "d1"}),
+        ("create_annotation", {"document_id": "d1", "body": "b"}),
+        ("list_annotations", {}),
+    ],
+)
 def test_foreign_dataset_is_not_found_without_ragflow(tools, team, other_team, tool, args):
     out = tools.call(tool, dataset_id=other_team.default_ds, workspace_id=team.id, **args)
-    assert out["error"]["code"] == "NOT_FOUND" and out["error"]["details"]["object"] == "dataset" and tools.index.calls == []
-def test_memory_dataset_id_is_not_visible(tools, team): ...          # (team, 'memory') id -> NOT_FOUND
-def test_search_never_creates(tools, fresh_team): ...                # no binding -> results [] and no POST /datasets
-def test_list_documents_spans_datasets_with_paging(tools, team): ... # 3 docs in ds-def, 2 in ds-n; offset 2, limit 2 -> [def#3, n#1]
+    assert (
+        out["error"]["code"] == "NOT_FOUND"
+        and out["error"]["details"]["object"] == "dataset"
+        and tools.index.calls == []
+    )
+
+
+def test_memory_dataset_id_is_not_visible(tools, team): ...  # (team, 'memory') id -> NOT_FOUND
+def test_search_never_creates(
+    tools, fresh_team
+): ...  # no binding -> results [] and no POST /datasets
+def test_list_documents_spans_datasets_with_paging(
+    tools, team
+): ...  # 3 docs in ds-def, 2 in ds-n; offset 2, limit 2 -> [def#3, n#1]
 def test_create_annotation_locates_document_in_named_dataset(tools, team):
     tools.index.exists = {("ds-def", "d9"): False, ("ds-n", "d9"): True}
-    assert tools.call("create_annotation", document_id="d9", body="b", workspace_id=team.id)["dataset_id"] == "ds-n"
+    assert (
+        tools.call("create_annotation", document_id="d9", body="b", workspace_id=team.id)[
+            "dataset_id"
+        ]
+        == "ds-n"
+    )
+
+
 def test_list_annotations_filters_by_dataset(tools, team): ...
 def test_list_workspaces_has_datasets(tools, team):
-    ws = next(w for w in tools.call("list_workspaces")["workspaces"] if w["workspace_id"] == team.id)
-    assert ws["dataset_id"] == "ds-def" and [d["dataset_id"] for d in ws["datasets"]] == ["ds-def", "ds-n"]
+    ws = next(
+        w for w in tools.call("list_workspaces")["workspaces"] if w["workspace_id"] == team.id
+    )
+    assert ws["dataset_id"] == "ds-def" and [d["dataset_id"] for d in ws["datasets"]] == [
+        "ds-def",
+        "ds-n",
+    ]
+
+
 def test_other_tools_still_ignore_dataset_id(tools, team):
     out = tools.call("recall_memory", dataset_id="x", workspace_id=team.id)
-    assert out["warnings"][0]["code"] == "IGNORED_ARGUMENT" and out["warnings"][0]["details"]["argument"] == "dataset_id"
+    assert (
+        out["warnings"][0]["code"] == "IGNORED_ARGUMENT"
+        and out["warnings"][0]["details"]["argument"] == "dataset_id"
+    )
+
+
 # test_agent_graph_datasets.py
 def test_agent_recall_searches_visible_set(recording_repo, principal):
     run_graph(recording_repo, principal, "question")
@@ -569,24 +833,33 @@ def test_agent_recall_searches_visible_set(recording_repo, principal):
 ```python
 # test_cli_admin.py  (TestClient(create_app()) injected through cli.remote.http_client)
 def test_datasets_create_list_rename_delete(cli, owner_profile, team):
-    ds = json.loads(cli("--json", "--workspace", team.id, "datasets", "create", "Contracts").stdout)["dataset_id"]
+    ds = json.loads(
+        cli("--json", "--workspace", team.id, "datasets", "create", "Contracts").stdout
+    )["dataset_id"]
     out = cli("--lang", "zh", "--workspace", team.id, "datasets", "list").stdout
     assert "通用" in out and "Contracts" in out
     assert cli("--workspace", team.id, "datasets", "rename", ds, "Deals").returncode == 0
     r = cli("--workspace", team.id, "datasets", "delete", ds, stdin=None, tty=False)
     assert r.returncode == 3 and "CONFIRMATION_REQUIRED" in r.stderr
     assert cli("--workspace", team.id, "--yes", "datasets", "delete", ds).returncode == 0
-def test_datasets_delete_typed_name_on_tty(cli, owner_profile, team): ...   # typed "Deals" -> 0; typed "x" -> 3
-def test_member_create_exits_5(cli, member_profile, team): ...              # OWNER_REQUIRED -> exit 5
-def test_limit_exits_7(cli, owner_profile, team_with_20): ...               # DATASET_LIMIT_REACHED -> exit 7
+
+
+def test_datasets_delete_typed_name_on_tty(
+    cli, owner_profile, team
+): ...  # typed "Deals" -> 0; typed "x" -> 3
+def test_member_create_exits_5(cli, member_profile, team): ...  # OWNER_REQUIRED -> exit 5
+def test_limit_exits_7(cli, owner_profile, team_with_20): ...  # DATASET_LIMIT_REACHED -> exit 7
 # test_cli_data.py
 def test_documents_search_dataset_id_flag(cli_local, team):
     cli_local("--workspace", team.id, "documents", "search", "q", "--dataset-id", "ds-n")
     assert cli_local.index.searches[-1]["dataset_ids"] == ["ds-n"]
-def test_dataset_id_flag_only_on_six_commands(): ...   # build_parser(): "--dataset-id" in exactly the six leaves
+
+
+def test_dataset_id_flag_only_on_six_commands(): ...  # build_parser(): "--dataset-id" in exactly the six leaves
 # test_memory_skill.py
-def test_dataset_id_visible_on_six_verbs(): ...        # --help of search-documents lists --dataset-id; recall-memory does not
-def test_skill_word_budget(): assert len(SKILL.read_text().split()) <= 900
+def test_dataset_id_visible_on_six_verbs(): ...  # --help of search-documents lists --dataset-id; recall-memory does not
+def test_skill_word_budget():
+    assert len(SKILL.read_text().split()) <= 900
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_cli_admin.py extensions/memory/test_cli_data.py extensions/claude-code-skills/agents-memory/test_memory_skill.py -k "dataset or word_budget"`. Expected: `argument noun: invalid choice: 'datasets'` (exit 2), and the Skill help without `--dataset-id`.
 - [x] **Step 3: Implement** as listed. Human output uses the P4-10 printer. `--json` output prints the v1 bodies unchanged and is not localized.
@@ -626,22 +899,44 @@ def test_skill_word_budget(): assert len(SKILL.read_text().split()) <= 900
 # test_retention_datasets.py
 def test_documents_purged_in_every_dataset(conn, team):
     _policy(conn, team, document_days=DAYS)
-    idx = CorpusStubIndex(per_dataset={"ds-def": [_doc("d1", old=True)], "ds-n": [_doc("d2", old=True), _doc("d3")]})
+    idx = CorpusStubIndex(
+        per_dataset={"ds-def": [_doc("d1", old=True)], "ds-n": [_doc("d2", old=True), _doc("d3")]}
+    )
     s = retention.enforce_team_retention(conn, idx, team=team, actor=OWNER, dry_run=False)
-    assert (s["datasets"], s["documents"], s["corpus_purged"]) == (2, 2, 2) and idx.deleted == {("ds-def", "d1"), ("ds-n", "d2")}
+    assert (s["datasets"], s["documents"], s["corpus_purged"]) == (2, 2, 2) and idx.deleted == {
+        ("ds-def", "d1"),
+        ("ds-n", "d2"),
+    }
+
+
 def test_orphan_sweep_is_per_dataset(conn, team):
-    _annotation(conn, team, "ds-def", "d1"); _annotation(conn, team, "ds-n", "d9")   # d9 listed only in ds-n
+    _annotation(conn, team, "ds-def", "d1")
+    _annotation(conn, team, "ds-n", "d9")  # d9 listed only in ds-n
     idx = CorpusStubIndex(per_dataset={"ds-def": [_doc("d1")], "ds-n": [_doc("d9")]})
     retention.enforce_team_retention(conn, idx, team=team, actor=OWNER, dry_run=False)
     assert _annotation_docs(conn, team) == {"d1", "d9"}
-def test_incomplete_listing_skips_that_datasets_sweep(conn, team): ...  # ds-n complete=False: its orphan kept; ds-def orphan purged
-def test_dry_run_counts_aged_annotations_once(conn, team): ...         # 1 aged annotation, 2 datasets -> annotations_purged == 1
-def test_deleted_named_dataset_is_skipped(conn, team): ...             # listing None for ds-n -> failures 0, ds-def still processed
+
+
+def test_incomplete_listing_skips_that_datasets_sweep(
+    conn, team
+): ...  # ds-n complete=False: its orphan kept; ds-def orphan purged
+def test_dry_run_counts_aged_annotations_once(
+    conn, team
+): ...  # 1 aged annotation, 2 datasets -> annotations_purged == 1
+def test_deleted_named_dataset_is_skipped(
+    conn, team
+): ...  # listing None for ds-n -> failures 0, ds-def still processed
 def test_archived_purge_deletes_and_unbinds_named_rows(conn, archived_team):
     s = retention.enforce_team_retention(conn, idx, team=archived_team, actor="ops", dry_run=False)
-    assert s["datasets_deleted"] == 3 and _rows_for_workspace(conn, archived_team) == 0   # default, named, memory
+    assert (
+        s["datasets_deleted"] == 3 and _rows_for_workspace(conn, archived_team) == 0
+    )  # default, named, memory
     assert idx.on_purge_calls == [archived_team]
-def test_archived_purge_keeps_rows_when_a_delete_fails(conn, archived_team): ...  # ds-n delete False -> its row kept, on_purge not called
+
+
+def test_archived_purge_keeps_rows_when_a_delete_fails(
+    conn, archived_team
+): ...  # ds-n delete False -> its row kept, on_purge not called
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention_datasets.py`. Expected: `KeyError: 'datasets'`, `ds-n` never listed (`idx.deleted == {("ds-def", "d1")}`), and a `::ds::` row left after the purge.
 - [x] **Step 3: Implement.**
@@ -677,27 +972,71 @@ def test_archived_purge_keeps_rows_when_a_delete_fails(conn, archived_team): ...
 ```python
 # tests/test_gateway_datasets.py
 def test_list_shows_postgres_names(entered):
-    entered.platform.datasets = [{"dataset_id": "ds-a", "name": None, "is_default": True}, {"dataset_id": "ds-a2", "name": "Contracts", "is_default": False}]
-    entered.upstream.reply("GET", "/api/v1/datasets", {"code": 0, "data": [{"id": "ds-a", "name": "agent-memory::team_a"},
-        {"id": "ds-a2", "name": "agent-memory::team_a::ds::0123456789ab"}]})
-    assert [d["name"] for d in entered.client.get("/api/v1/datasets").json()["data"]] == ["General", "Contracts"]
+    entered.platform.datasets = [
+        {"dataset_id": "ds-a", "name": None, "is_default": True},
+        {"dataset_id": "ds-a2", "name": "Contracts", "is_default": False},
+    ]
+    entered.upstream.reply(
+        "GET",
+        "/api/v1/datasets",
+        {
+            "code": 0,
+            "data": [
+                {"id": "ds-a", "name": "agent-memory::team_a"},
+                {"id": "ds-a2", "name": "agent-memory::team_a::ds::0123456789ab"},
+            ],
+        },
+    )
+    assert [d["name"] for d in entered.client.get("/api/v1/datasets").json()["data"]] == [
+        "General",
+        "Contracts",
+    ]
     entered.client.cookies.set("am_ui_language", "zh")
     assert entered.client.get("/api/v1/datasets").json()["data"][0]["name"] == "通用"
-def test_detail_shows_postgres_name(entered): ...           # GET /api/v1/datasets/ds-a2 -> data.name == "Contracts"
+
+
+def test_detail_shows_postgres_name(
+    entered,
+): ...  # GET /api/v1/datasets/ds-a2 -> data.name == "Contracts"
 def test_unknown_id_name_untouched(entered): ...
 def test_open_named_dataset(entered):
-    r = entered.client.put("/workbench/session", json={"workspace_id": "team_a", "dataset_id": "ds-a2"}, headers=SAME_ORIGIN_WB)
+    r = entered.client.put(
+        "/workbench/session",
+        json={"workspace_id": "team_a", "dataset_id": "ds-a2"},
+        headers=SAME_ORIGIN_WB,
+    )
     assert r.status_code == 200 and r.json()["dataset_id"] == "ds-a2"
     assert entered.client.get("/api/v1/datasets/ds-a2/documents").status_code == 200
-def test_open_foreign_dataset_is_404(entered): ...          # dataset_id "ds-b" -> 404, error.code NOT_FOUND, details.object "dataset"
-@pytest.mark.parametrize("method,path", [("POST", "/api/v1/datasets"), ("DELETE", "/api/v1/datasets"),
-    ("DELETE", "/api/v1/datasets/ds-a2"), ("DELETE", "/api/v1/datasets/ds-a2/")])
+
+
+def test_open_foreign_dataset_is_404(
+    entered,
+): ...  # dataset_id "ds-b" -> 404, error.code NOT_FOUND, details.object "dataset"
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("POST", "/api/v1/datasets"),
+        ("DELETE", "/api/v1/datasets"),
+        ("DELETE", "/api/v1/datasets/ds-a2"),
+        ("DELETE", "/api/v1/datasets/ds-a2/"),
+    ],
+)
 def test_create_and_delete_stay_denied(entered, method, path):
     r = entered.client.request(method, path, json={"ids": ["ds-a2"]}, headers=SAME_ORIGIN)
-    assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED" and entered.upstream.calls == []
-def test_put_named_dataset_strips_name(entered): ...        # forwarded body lacks "name" and "permission"
-def test_removed_member_denied_on_first_request(entered): ...   # 403 OUTSIDE_WORKSPACE, then 401 NO_SESSION
-def test_platform_error_fails_closed(entered): ...          # /am/v1/.../datasets 500 -> 503 in {code, message, data} shape
+    assert (
+        r.status_code == 403
+        and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
+        and entered.upstream.calls == []
+    )
+
+
+def test_put_named_dataset_strips_name(entered): ...  # forwarded body lacks "name" and "permission"
+def test_removed_member_denied_on_first_request(
+    entered,
+): ...  # 403 OUTSIDE_WORKSPACE, then 401 NO_SESSION
+def test_platform_error_fails_closed(
+    entered,
+): ...  # /am/v1/.../datasets 500 -> 503 in {code, message, data} shape
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `AGENTS_MEMORY_REQUIRE_DB=1 AGENTS_MEMORY_TEST_QA_DSN=<qa dsn> $PY -m pytest -q tests/test_gateway_datasets.py`. Expected: the opaque `agent-memory::...` names come back, and the PUT with `dataset_id` returns 400 `VALIDATION_ERROR` for an unknown field. The denial cases already pass, because P10-8 added them; they pin the rule for this phase.
 - [x] **Step 3: Implement** as listed. The rewrite runs only on 200 responses with code 0. The deny rows stay in `policy.RULES` unchanged.
@@ -748,30 +1087,55 @@ def test_platform_error_fails_closed(entered): ...          # /am/v1/.../dataset
 ```python
 # tests/test_memory_web_i18n.py
 def test_dataset_keys_in_both_locales():
-    for k in ["datasets.title", "datasets.default", "datasets.create", "datasets.rename", "datasets.delete",
-              "datasets.deleteType", "annotations.dataset", "annotations.allDatasets"]:
-        assert k in _d("en") and k in _d("zh"), k   # P5-3 loader
-    assert (_d("en")["datasets.default"], _d("zh")["datasets.default"]) == (DEFAULT_DATASET_NAME["en"], DEFAULT_DATASET_NAME["zh"])
+    for k in [
+        "datasets.title",
+        "datasets.default",
+        "datasets.create",
+        "datasets.rename",
+        "datasets.delete",
+        "datasets.deleteType",
+        "annotations.dataset",
+        "annotations.allDatasets",
+    ]:
+        assert k in _d("en") and k in _d("zh"), k  # P5-3 loader
+    assert (_d("en")["datasets.default"], _d("zh")["datasets.default"]) == (
+        DEFAULT_DATASET_NAME["en"],
+        DEFAULT_DATASET_NAME["zh"],
+    )
+
+
 # tests/test_memory_web_api.py
 def test_datasets_screen_is_served(client):
     assert client.get("/workbench/screens/datasets.js").status_code == 200
+
+
 # tests/ui/test_workbench_datasets.py
 @pytest.mark.e2e
 @pytest.mark.parametrize("lang", ["en", "zh"])
 def test_owner_creates_renames_opens_and_deletes(ui_page, seeded_team, owner_key, lang):
-    page = ui_page(lang, "light", owner_key); page.goto("#/workspaces")
+    page = ui_page(lang, "light", owner_key)
+    page.goto("#/workspaces")
     page.get_by_role("button", name=LOCALE[lang]["datasets.button"]).first.click()
-    page.get_by_role("button", name=LOCALE[lang]["datasets.create"]).click(); page.get_by_label(LOCALE[lang]["datasets.name"]).fill("Contracts")
-    ...                                                       # row "Contracts" appears; Rename -> "Deals"
+    page.get_by_role("button", name=LOCALE[lang]["datasets.create"]).click()
+    page.get_by_label(LOCALE[lang]["datasets.name"]).fill("Contracts")
+    ...  # row "Contracts" appears; Rename -> "Deals"
     page.get_by_role("button", name=LOCALE[lang]["datasets.delete"]).click()
     confirm = page.get_by_role("dialog").get_by_role("button", name=LOCALE[lang]["datasets.delete"])
-    assert confirm.is_disabled(); page.get_by_label(LOCALE[lang]["datasets.deleteType"]).fill("Deals"); confirm.click()
+    assert confirm.is_disabled()
+    page.get_by_label(LOCALE[lang]["datasets.deleteType"]).fill("Deals")
+    confirm.click()
+
+
 @pytest.mark.e2e
 def test_member_sees_list_without_write_buttons(ui_page, seeded_team, member_key): ...
 @pytest.mark.e2e
-def test_reserved_name_shows_catalog_conflict(ui_page, seeded_team, owner_key): ...   # "General" -> alert with CONFLICT message
+def test_reserved_name_shows_catalog_conflict(
+    ui_page, seeded_team, owner_key
+): ...  # "General" -> alert with CONFLICT message
 @pytest.mark.e2e
-def test_open_named_dataset_lands_on_its_files(ui_page, seeded_team, owner_key): ...  # URL ends /dataset/files/<named id>
+def test_open_named_dataset_lands_on_its_files(
+    ui_page, seeded_team, owner_key
+): ...  # URL ends /dataset/files/<named id>
 @pytest.mark.e2e
 def test_annotations_dataset_select_filters(ui_page, seeded_team, seeded_document, owner_key): ...
 ```

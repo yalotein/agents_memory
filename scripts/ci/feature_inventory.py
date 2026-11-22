@@ -196,7 +196,8 @@ def advertised_web_inventory() -> list[dict]:
         "full-agent": "Model-backed agent reasoning and persistent memory; deterministic echo is insufficient",
         "a2a": "Multi-agent authenticated skill/chat execution and boundary failures",
         "local-install": "Fresh isolated Linux x86_64 self-hosted deployment using published instructions",
-        "remote-install": "Linux backend/data; client needs no backend/database; authenticated private access; measured resource budget",
+        "remote-install": "Linux backend/data; client needs no backend/database; authenticated "
+        "private access; measured resource budget",
     }
     return [
         entry("advertised", name, "README.md; docs/README_zh.md", description)

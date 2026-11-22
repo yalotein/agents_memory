@@ -213,5 +213,10 @@ def test_delete_needs_no_index(conn, repo, team):
     res = _tools(repo, _NoOpRagflowIndex())["delete_annotation"](
         annotation_id=saved["annotation_id"], api_key=team_key
     )
-    assert res == {"annotation_id": saved["annotation_id"], "deleted": True, "already_deleted": False,
-                   "owner_override": False, "workspace_id": team}
+    assert res == {
+        "annotation_id": saved["annotation_id"],
+        "deleted": True,
+        "already_deleted": False,
+        "owner_override": False,
+        "workspace_id": team,
+    }

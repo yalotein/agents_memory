@@ -38,7 +38,9 @@ def _store() -> MemoryRepo:
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="ragflow_tenants_cli", description="Per-workspace RAGFlow tenants.")
+    p = argparse.ArgumentParser(
+        prog="ragflow_tenants_cli", description="Per-workspace RAGFlow tenants."
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status").add_argument("--json", action="store_true")
     sub.add_parser("reconcile").add_argument("--limit", type=int, default=50)
@@ -92,11 +94,19 @@ def _migration(args: argparse.Namespace, store: MemoryRepo, tenants: RagflowTena
                     if any(s["reason"] == "ragflow_error" for s in r["skipped"]):
                         r["error"] = "chats_failed"
             elif args.cmd == "rollback":
-                results.append(mig.rollback_scope(ctx, scope, apply=args.apply, settle_s=args.settle_s))
+                results.append(
+                    mig.rollback_scope(ctx, scope, apply=args.apply, settle_s=args.settle_s)
+                )
             else:
                 results.append(mig.purge_legacy(ctx, scope, apply=args.apply))
-        except (LookupError, RuntimeError, httpx.HTTPError) as exc:  # one broken scope never stops --all
-            if results and results[-1].get("scope_id") == scope:  # the chats step failed after the cutover
+        except (
+            LookupError,
+            RuntimeError,
+            httpx.HTTPError,
+        ) as exc:  # one broken scope never stops --all
+            if (
+                results and results[-1].get("scope_id") == scope
+            ):  # the chats step failed after the cutover
                 results[-1]["error"] = f"chats:{type(exc).__name__}"
             else:
                 results.append({"scope_id": scope, "error": type(exc).__name__})
@@ -135,7 +145,10 @@ def _run(args: argparse.Namespace, store: MemoryRepo) -> int:
         if args.json:
             print(json.dumps(counts))
         else:
-            shown = {**counts, "tenants": f"{counts['tenants']}/{limit}" if limit else counts["tenants"]}
+            shown = {
+                **counts,
+                "tenants": f"{counts['tenants']}/{limit}" if limit else counts["tenants"],
+            }
             print("\n".join(f"{k}: {v}" for k, v in shown.items() if k != "tenant_limit"))
         return 0
     tenants = RagflowTenants.from_env(store)

@@ -41,34 +41,47 @@ class DatasetsStubIndex(CorpusStubIndex):
     A ``None`` listing stands for a dataset deleted out of band.
     """
 
-    def __init__(self, per_dataset: dict[str, list[dict] | None], *, incomplete: set[str] = frozenset()):
+    def __init__(
+        self, per_dataset: dict[str, list[dict] | None], *, incomplete: set[str] = frozenset()
+    ):
         super().__init__([])
         self.per_dataset = {k: None if v is None else list(v) for k, v in per_dataset.items()}
         self.incomplete = set(incomplete)
         self.deleted: set[tuple[str, str]] = set()
         self.on_purge_calls: list[str] = []
-        self.tenants = SimpleNamespace(on_purge=lambda scope, user=None: self.on_purge_calls.append(scope))
+        self.tenants = SimpleNamespace(
+            on_purge=lambda scope, user=None: self.on_purge_calls.append(scope)
+        )
 
     def list_corpus_documents(self, tenant: str, *, dataset_id: str, **_kw) -> dict | None:
         docs = self.per_dataset.get(dataset_id)
         if docs is None:
             return None
-        return {"dataset_id": dataset_id, "documents": list(docs), "complete": dataset_id not in self.incomplete}
+        return {
+            "dataset_id": dataset_id,
+            "documents": list(docs),
+            "complete": dataset_id not in self.incomplete,
+        }
 
     def delete_corpus_document(self, dataset_id: str, document_id: str) -> bool:
         self.deleted.add((dataset_id, document_id))
-        self.per_dataset[dataset_id] = [d for d in self.per_dataset[dataset_id] if d["document_id"] != document_id]
+        self.per_dataset[dataset_id] = [
+            d for d in self.per_dataset[dataset_id] if d["document_id"] != document_id
+        ]
         return True
 
 
 def _d(document_id: str, *, old: bool = False) -> dict:
-    return _doc(document_id, name=document_id, create_time=_expired_epoch() if old else _fresh_epoch())
+    return _doc(
+        document_id, name=document_id, create_time=_expired_epoch() if old else _fresh_epoch()
+    )
 
 
 @owner_seed
 def _rows_for_workspace(conn: sa.Connection, team: str) -> int:
     return conn.execute(
-        sa.text("SELECT count(*) FROM agents_memory.scope_datasets WHERE workspace_id = :t"), {"t": team}
+        sa.text("SELECT count(*) FROM agents_memory.scope_datasets WHERE workspace_id = :t"),
+        {"t": team},
     ).scalar_one()
 
 
@@ -148,12 +161,16 @@ def test_deleted_named_dataset_is_skipped(conn, team):
     assert s["failures"] == 0 and s["documents"] == 1 and idx.deleted == {(ds_def, "d1")}
 
 
-def test_archived_purge_deletes_and_unbinds_named_rows(conn, archived_team):  # the job runs as the owner
+def test_archived_purge_deletes_and_unbinds_named_rows(
+    conn, archived_team
+):  # the job runs as the owner
     t, ds_def, ds_n, ds_mem = archived_team
     idx = DatasetsStubIndex({ds_def: [_d("d1")], ds_n: [_d("d2")]})
     with as_owner(conn):
         s = retention.enforce_team_retention(conn, idx, team=t, actor="ops", dry_run=False)
-        assert s["datasets_deleted"] == 3 and _rows_for_workspace(conn, t) == 0  # default, named, memory
+        assert (
+            s["datasets_deleted"] == 3 and _rows_for_workspace(conn, t) == 0
+        )  # default, named, memory
         assert sorted(idx.deleted_datasets) == sorted([ds_def, ds_n, ds_mem])
         assert idx.on_purge_calls == [t]
 
@@ -165,4 +182,7 @@ def test_archived_purge_keeps_rows_when_a_delete_fails(conn, archived_team):
     with as_owner(conn):
         s = retention.enforce_team_retention(conn, idx, team=t, actor="ops", dry_run=False)
         assert s["datasets_deleted"] == 2 and idx.on_purge_calls == []
-        assert scope_datasets.get_workspace_dataset(conn, t, ds_n) is not None and _rows_for_workspace(conn, t) == 1
+        assert (
+            scope_datasets.get_workspace_dataset(conn, t, ds_n) is not None
+            and _rows_for_workspace(conn, t) == 1
+        )

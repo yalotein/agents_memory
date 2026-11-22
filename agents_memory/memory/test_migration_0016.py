@@ -51,20 +51,30 @@ def _email() -> str:
     return f"am-{uuid.uuid4().hex}@agents-memory.invalid"
 
 
-def _insert_tenant(c, scope_id: str, *, status: str = "pending", token_sealed: str | None = None,
-                   email: str | None = None) -> None:
+def _insert_tenant(
+    c,
+    scope_id: str,
+    *,
+    status: str = "pending",
+    token_sealed: str | None = None,
+    email: str | None = None,
+) -> None:
     c.execute(
-        sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, status, token_sealed) "
-                "VALUES (:s, :e, :st, :t)"),
+        sa.text(
+            "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, status, token_sealed) "
+            "VALUES (:s, :e, :st, :t)"
+        ),
         {"s": scope_id, "e": email or _email(), "st": status, "t": token_sealed},
     )
 
 
 def _table_count(c) -> int:
-    return c.execute(sa.text(
-        "SELECT count(*) FROM pg_tables WHERE schemaname = 'agents_memory' "
-        "AND tablename IN ('ragflow_tenants', 'ragflow_migration_items')"
-    )).scalar_one()
+    return c.execute(
+        sa.text(
+            "SELECT count(*) FROM pg_tables WHERE schemaname = 'agents_memory' "
+            "AND tablename IN ('ragflow_tenants', 'ragflow_migration_items')"
+        )
+    ).scalar_one()
 
 
 @requires_db
@@ -76,31 +86,47 @@ def test_status_and_email_checks(conn):
     with pytest.raises(IntegrityError), conn.begin_nested():
         _insert_tenant(conn, "")
     _insert_tenant(conn, "u_ok")
-    row = conn.execute(sa.text(
-        "SELECT status, attempts FROM agents_memory.ragflow_tenants WHERE scope_id = 'u_ok'")).one()
+    row = conn.execute(
+        sa.text(
+            "SELECT status, attempts FROM agents_memory.ragflow_tenants WHERE scope_id = 'u_ok'"
+        )
+    ).one()
     assert tuple(row) == ("pending", 0)
 
 
 @requires_db
 def test_items_accept_deleted_status(conn):
-    conn.execute(sa.text(
-        "INSERT INTO agents_memory.ragflow_migration_items (scope_id, kind, source_id, status) "
-        "VALUES ('u_items', 'document', 'doc-1', 'deleted')"))
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.ragflow_migration_items (scope_id, kind, source_id, status) "
+            "VALUES ('u_items', 'document', 'doc-1', 'deleted')"
+        )
+    )
     with pytest.raises(IntegrityError), conn.begin_nested():
-        conn.execute(sa.text(
-            "INSERT INTO agents_memory.ragflow_migration_items (scope_id, kind, source_id, pass) "
-            "VALUES ('u_items', 'document', 'doc-2', 3)"))
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.ragflow_migration_items (scope_id, kind, source_id, pass) "
+                "VALUES ('u_items', 'document', 'doc-2', 3)"
+            )
+        )
     with pytest.raises(IntegrityError), conn.begin_nested():
-        conn.execute(sa.text(
-            "INSERT INTO agents_memory.ragflow_migration_items (scope_id, kind, source_id) "
-            "VALUES ('u_items', 'memory', 'm-1')"))
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.ragflow_migration_items (scope_id, kind, source_id) "
+                "VALUES ('u_items', 'memory', 'm-1')"
+            )
+        )
 
 
 @requires_db
 def test_am_app_cannot_delete_tenants(conn):
     _insert_tenant(conn, "u_del")
     conn.execute(sa.text("SET LOCAL ROLE am_app"))  # a grant check: the module runs as the owner
-    conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'retired' WHERE scope_id = 'u_del'"))
+    conn.execute(
+        sa.text(
+            "UPDATE agents_memory.ragflow_tenants SET status = 'retired' WHERE scope_id = 'u_del'"
+        )
+    )
     with pytest.raises(sa.exc.ProgrammingError, match="permission denied"):
         conn.execute(sa.text("DELETE FROM agents_memory.ragflow_tenants WHERE scope_id = 'u_del'"))
 
@@ -124,9 +150,16 @@ def test_down_refuses_with_tokens(migrate_conn, status, token):
 def test_down_drops_when_clean(migrate_conn):
     _insert_tenant(migrate_conn, "u_gone", status="retired")
     # A live QA database holds active tenants; retire them inside this rolled-back transaction.
-    migrate_conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET token_sealed = NULL, status = 'retired'"))
+    migrate_conn.execute(
+        sa.text("UPDATE agents_memory.ragflow_tenants SET token_sealed = NULL, status = 'retired'")
+    )
     migrate_conn.exec_driver_sql(DOWN)
     assert _table_count(migrate_conn) == 0
-    assert migrate_conn.execute(sa.text(
-        "SELECT count(*) FROM agents_memory.schema_migrations WHERE filename = '0016_ragflow_tenants.sql'"
-    )).scalar_one() == 0
+    assert (
+        migrate_conn.execute(
+            sa.text(
+                "SELECT count(*) FROM agents_memory.schema_migrations WHERE filename = '0016_ragflow_tenants.sql'"
+            )
+        ).scalar_one()
+        == 0
+    )

@@ -45,8 +45,24 @@ from .ragflow_migrate import (
 
 _FOLDER = " ".join(LABELS["MIGRATED_CHAT_HISTORY"])
 # Service-tenant ids and model rows mean nothing in the workspace tenant; RAGFlow fills its defaults.
-_DROP = frozenset({"id", "tenant_id", "created_by", "create_time", "create_date", "update_time", "update_date",
-                   "status", "kb_names", "dataset_ids", "llm_id", "tenant_llm_id", "rerank_id", "tenant_rerank_id"})
+_DROP = frozenset(
+    {
+        "id",
+        "tenant_id",
+        "created_by",
+        "create_time",
+        "create_date",
+        "update_time",
+        "update_date",
+        "status",
+        "kb_names",
+        "dataset_ids",
+        "llm_id",
+        "tenant_llm_id",
+        "rerank_id",
+        "tenant_rerank_id",
+    }
+)
 
 
 def _members(ctx: MigrateCtx, scope_id: str) -> list[str]:
@@ -54,9 +70,14 @@ def _members(ctx: MigrateCtx, scope_id: str) -> list[str]:
     if not scope_id.startswith("team_"):
         return [scope_id]
     with ctx.store._connect(tenant=None, user=None) as conn:
-        return list(conn.execute(sa.text(
-            "SELECT user_id FROM agents_memory.memberships WHERE tenant = :t ORDER BY user_id"),
-            {"t": scope_id}).scalars())
+        return list(
+            conn.execute(
+                sa.text(
+                    "SELECT user_id FROM agents_memory.memberships WHERE tenant = :t ORDER BY user_id"
+                ),
+                {"t": scope_id},
+            ).scalars()
+        )
 
 
 def _owner(record: dict, markers: dict[str, str]) -> str | None:
@@ -68,13 +89,28 @@ def _status(items: dict[str, dict], source_id: str) -> str | None:
     return (items.get(source_id) or {}).get("status")
 
 
-def _recreate(ctx: MigrateCtx, scope_id: str, tv: Any, kind: str, source_id: str, path: str, key: str,
-              body: dict, items: dict[str, dict]) -> None:
+def _recreate(
+    ctx: MigrateCtx,
+    scope_id: str,
+    tv: Any,
+    kind: str,
+    source_id: str,
+    path: str,
+    key: str,
+    body: dict,
+    items: dict[str, dict],
+) -> None:
     target = None
     if _status(items, source_id) == "pending":  # a crash after the POST left one behind
         claimed = {i["target_id"] for i in items.values() if i["target_id"]}
-        target = next((r["id"] for r in _list(tv, path, key)
-                       if r.get("name") == body["name"] and r["id"] not in claimed), None)
+        target = next(
+            (
+                r["id"]
+                for r in _list(tv, path, key)
+                if r.get("name") == body["name"] and r["id"] not in claimed
+            ),
+            None,
+        )
     if target is None:
         _put_item(ctx, scope_id, kind, source_id, status="pending")
         data = _ok(tv._client.post(path, json=body), f"POST {path}")
@@ -99,7 +135,10 @@ def export_history(ctx: MigrateCtx, chat: dict, member_scope: str, *, apply: boo
     title = str(plain.get("name") or "chat")
     lines = [f"# {title}", ""]
     for session in sessions:
-        lines += [f"## {session.get('name') or session.get('id')} {session.get('create_date') or ''}".rstrip(), ""]
+        lines += [
+            f"## {session.get('name') or session.get('id')} {session.get('create_date') or ''}".rstrip(),
+            "",
+        ]
         for msg in session.get("messages") or []:
             lines += [f"**{msg.get('role', '')}**:", "", str(msg.get("content") or ""), ""]
     # RAGFlow creates the folders named in a "/"-separated upload filename under the Files root.
@@ -116,10 +155,21 @@ def migrate_chats(ctx: MigrateCtx, scope_id: str, old_ds: str, new_ds: str, *, a
     search_marks = {workspace_owner_marker("search", u): u for u in members}
     with ctx.store._connect(tenant=None, user=None) as conn:
         done = {kind: _items(conn, scope_id, kind) for kind in ("chat", "search", "chat_history")}
-        docs = {s: i["target_id"] for s, i in _items(conn, scope_id, "document").items()
-                if i["status"] in ("copied", "skipped") and i["target_id"] and not i["detail"].get("direction")}
+        docs = {
+            s: i["target_id"]
+            for s, i in _items(conn, scope_id, "document").items()
+            if i["status"] in ("copied", "skipped")
+            and i["target_id"]
+            and not i["detail"].get("direction")
+        }
     chats, searches = _legacy_refs(ctx.index, old_ds)
-    out: dict[str, Any] = {"chats": 0, "searches": 0, "exported": 0, "unattributed": 0, "skipped": []}
+    out: dict[str, Any] = {
+        "chats": 0,
+        "searches": 0,
+        "exported": 0,
+        "unattributed": 0,
+        "skipped": [],
+    }
     tv = _tenant_view(ctx, scope_id) if apply else None
     for chat in chats:
         if set(chat.get("dataset_ids") or []) - {old_ds}:
@@ -135,9 +185,13 @@ def migrate_chats(ctx: MigrateCtx, scope_id: str, old_ds: str, new_ds: str, *, a
                 strip_chat_owner({"data": body}, chat_owner_marker(owner))
             try:
                 if apply:
-                    _recreate(ctx, scope_id, tv, "chat", chat["id"], "/chats", "chats", body, done["chat"])
+                    _recreate(
+                        ctx, scope_id, tv, "chat", chat["id"], "/chats", "chats", body, done["chat"]
+                    )
                 out["chats"] += 1
-            except RuntimeError:  # RAGFlow refused this chat; the item stays pending and a re-run retries
+            except (
+                RuntimeError
+            ):  # RAGFlow refused this chat; the item stays pending and a re-run retries
                 out["skipped"].append({"id": chat["id"], "reason": "ragflow_error"})
         if _status(done["chat_history"], chat["id"]) in ("copied", "skipped"):
             continue
@@ -146,8 +200,14 @@ def migrate_chats(ctx: MigrateCtx, scope_id: str, old_ds: str, new_ds: str, *, a
             continue
         file_id = export_history(ctx, chat, owner, apply=apply)
         if apply:
-            _put_item(ctx, scope_id, "chat_history", chat["id"], target_id=file_id,
-                      status="copied" if file_id else "skipped")
+            _put_item(
+                ctx,
+                scope_id,
+                "chat_history",
+                chat["id"],
+                target_id=file_id,
+                status="copied" if file_id else "skipped",
+            )
         out["exported"] += 1 if file_id or not apply else 0
     for search in searches:
         config = dict(search.get("search_config") or {})
@@ -165,12 +225,26 @@ def migrate_chats(ctx: MigrateCtx, scope_id: str, old_ds: str, new_ds: str, *, a
             config["doc_ids"] = [docs[d] for d in config["doc_ids"] if d in docs]
         if "chat_id" in config:
             config["chat_id"] = ""  # a service-tenant model row; the tenant default answers
-        body = {"name": search["name"], "description": search.get("description") or "", "search_config": config}
+        body = {
+            "name": search["name"],
+            "description": search.get("description") or "",
+            "search_config": config,
+        }
         if personal:
             strip_search_owner_from_record(body, workspace_owner_marker("search", owner))
         try:
             if apply:
-                _recreate(ctx, scope_id, tv, "search", search["id"], "/searches", "search_apps", body, done["search"])
+                _recreate(
+                    ctx,
+                    scope_id,
+                    tv,
+                    "search",
+                    search["id"],
+                    "/searches",
+                    "search_apps",
+                    body,
+                    done["search"],
+                )
             out["searches"] += 1
         except RuntimeError:
             out["skipped"].append({"id": search["id"], "reason": "ragflow_error"})
@@ -182,4 +256,7 @@ def cutover_pair(ctx: MigrateCtx, scope_id: str) -> tuple[str, str] | None:
     bound = ctx.store.bound_dataset_id(scope_id)
     with ctx.store._connect(tenant=None, user=None) as conn:
         datasets = _items(conn, scope_id, "dataset")
-    return next(((legacy, bound) for legacy, i in datasets.items() if bound and i["target_id"] == bound), None)
+    return next(
+        ((legacy, bound) for legacy, i in datasets.items() if bound and i["target_id"] == bound),
+        None,
+    )

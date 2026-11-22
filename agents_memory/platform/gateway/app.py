@@ -11,7 +11,7 @@ import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import quote, urlencode
 
 import httpx
 from fastapi import FastAPI, Request
@@ -19,10 +19,21 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from agents_memory.memory.errors import MemoryError, MemoryErrorCode, invalid_field
-from agents_memory.memory.token_vault import TokenVault
 
-from .datasets import authorize_dataset, prepare_dataset
-from .ownership import authorize_owned_chat, authorize_owned_search, authorize_tenant
+from .datasets import prepare_dataset
+from .http_rules import (
+    AUTHORIZERS,
+    LANGUAGE_CODES,
+    NOT_BUILT_PAGE,
+    ROOT_PLATFORM_PATHS,
+    _cookie_secure,
+    _is_ragflow_path,
+    _vault_from_env,
+    check_health,
+    cross_origin_refusal,
+    same_origin,
+    set_language_cookie,
+)
 from .policy import ScopeResult, api_path_for, classify, gateway_error, read_json
 from .proxy import (
     HOP_HEADERS,
@@ -61,78 +72,6 @@ logger = logging.getLogger(__name__)
 NO_STORE = {"Cache-Control": "no-store"}
 
 ROOT = Path(__file__).resolve().parents[3]
-LANGUAGE_CODES = {"en": "en", "zh": "zh", "zh-Hans": "zh"}
-# The platform's unversioned routes; everything under /am/ and /workbench goes to the platform too.
-ROOT_PLATFORM_PATHS = {"/health", "/ready"}
-HEALTH_TIMEOUT_S = 3
-NOT_BUILT_PAGE = (
-    '<!doctype html><html><head><meta charset="utf-8"><title>Documents are not set up</title></head><body>'
-    "<h1>Documents are not set up on this server</h1><p>The RAGFlow web app is not built here. "
-    'Memory, workspaces and access keys work in the <a href="/workbench">Workbench</a>.</p>'
-    '<p lang="zh">此服务器未设置文档：这里没有构建 RAGFlow 网页应用。记忆、空间和访问密钥请在 '
-    '<a href="/workbench">Workbench</a> 中使用。</p></body></html>'
-)
-
-
-def _is_ragflow_path(url_path: str) -> bool:
-    # lstrip: `//api/...` must reach classify (and its non-canonical deny), not the static files.
-    return url_path.lstrip("/").startswith(("api/", "v1/"))
-
-
-def _cookie_secure(request: Request) -> bool:
-    return (
-        os.environ.get("AM_COOKIE_SECURE", "").lower() == "true"
-        or (not os.environ.get("AM_COOKIE_SECURE") and request.url.scheme == "https")
-        or request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip() == "https"
-    )
-
-
-def set_language_cookie(response, request: Request, language: str | None) -> None:
-    """Set the Workbench/RAGFlow UI language cookie; ``None`` deletes it."""
-    if language is None:
-        response.delete_cookie(LANGUAGE_COOKIE, path="/", samesite="strict")
-        return
-    response.set_cookie(
-        LANGUAGE_COOKIE,
-        language,
-        max_age=365 * 24 * 60 * 60,
-        secure=_cookie_secure(request),
-        samesite="strict",
-        path="/",
-    )
-
-
-def same_origin(request: Request) -> bool:
-    """Browser-origin check for state-changing requests; non-browser clients send neither header."""
-    if request.method in {"GET", "HEAD"}:
-        return True
-    site = request.headers.get("sec-fetch-site")
-    if site is not None:
-        return site == "same-origin"
-    origin = request.headers.get("origin")
-    if origin is not None:
-        return urlsplit(origin).netloc == request.headers.get("host", "")
-    return True
-
-
-def cross_origin_refusal(request: Request) -> JSONResponse:
-    return gateway_error(request, "ROUTE_NOT_ALLOWED", {"reason": "cross_origin"})
-
-
-AUTHORIZERS = {
-    "dataset": authorize_dataset,
-    "owned_chat": authorize_owned_chat,
-    "owned_search": authorize_owned_search,
-    "tenant": authorize_tenant,
-}
-
-
-def _vault_from_env() -> TokenVault | None:
-    """The workspace-token key ring; ``None`` when ``AM_RAGFLOW_TOKEN_KEYS`` is missing or does not parse."""
-    try:
-        return TokenVault.from_env()
-    except ValueError:  # the message names the variable only; /healthz reports `token_keys`
-        return None
 
 
 def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
@@ -146,12 +85,22 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         async with AsyncExitStack() as stack:
             # Short pool for membership/directory/ownership/platform calls; long pool for forwarded streams.
             limits = httpx.Limits(max_connections=200, max_keepalive_connections=50)
-            app.state.client, app.state.stream_client = [await stack.enter_async_context(httpx.AsyncClient(
-                timeout=httpx.Timeout(read_s, connect=5), limits=limits, follow_redirects=False,
-                event_hooks={"request": [forward_client_address, forward_request_id]})) for read_s in (10, 180)]
+            app.state.client, app.state.stream_client = [
+                await stack.enter_async_context(
+                    httpx.AsyncClient(
+                        timeout=httpx.Timeout(read_s, connect=5),
+                        limits=limits,
+                        follow_redirects=False,
+                        event_hooks={"request": [forward_client_address, forward_request_id]},
+                    )
+                )
+                for read_s in (10, 180)
+            ]
             store = session_store if session_store is not None else PgSessionStore.from_env()
             app.state.sessions = store
-            app.state.tenant_tokens = TenantTokens(store.engine, _vault_from_env()) if store is not None else None
+            app.state.tenant_tokens = (
+                TenantTokens(store.engine, _vault_from_env()) if store is not None else None
+            )
             app.state.workspace_directory_inflight = {}
             sweeper = asyncio.create_task(sweep_loop(store)) if store is not None else None
             try:
@@ -177,8 +126,11 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
     async def framework_error_response(request: Request, exc: StarletteHTTPException):
         if exc.status_code == 405:
             return gateway_error(request, "METHOD_NOT_ALLOWED")
-        return gateway_error(request, "NOT_FOUND" if exc.status_code == 404 else "INTERNAL_ERROR",
-                             {"object": "route"} if exc.status_code == 404 else None)
+        return gateway_error(
+            request,
+            "NOT_FOUND" if exc.status_code == 404 else "INTERNAL_ERROR",
+            {"object": "route"} if exc.status_code == 404 else None,
+        )
 
     @app.put("/workbench/language")
     async def set_workbench_language(request: Request):
@@ -211,7 +163,10 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         if not session:
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
         directory = await ends_session_on_401(
-            state, session_id, workspace_directory(state, credential_for(state, session_id, session)))
+            state,
+            session_id,
+            workspace_directory(state, credential_for(state, session_id, session)),
+        )
         if await store_call(state, "get", session_id) is None:  # swept or signed out meanwhile
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
         workspace = find_workspace(directory, session["workspace_id"])
@@ -225,9 +180,15 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         if not same_origin(request):
             return cross_origin_refusal(request)
         require_store(state)
-        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
-            refusal = gateway_error(request, "VALIDATION_ERROR",
-                                    {"fields": [{"field": "content-type", "reason": "expected_application_json"}]})
+        if (
+            request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            != "application/json"
+        ):
+            refusal = gateway_error(
+                request,
+                "VALIDATION_ERROR",
+                {"fields": [{"field": "content-type", "reason": "expected_application_json"}]},
+            )
             refusal.status_code = 415
             return refusal
         try:
@@ -239,8 +200,12 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         workspace_id = body.get("workspace_id")
         if workspace_id is not None and (not isinstance(workspace_id, str) or not workspace_id):
             raise invalid_field("workspace_id", "invalid")
-        wanted = body.get("dataset_id")  # open one named dataset; it must be visible in the workspace
-        if wanted is not None and (workspace_id is None or not isinstance(wanted, str) or not wanted):
+        wanted = body.get(
+            "dataset_id"
+        )  # open one named dataset; it must be visible in the workspace
+        if wanted is not None and (
+            workspace_id is None or not isinstance(wanted, str) or not wanted
+        ):
             raise invalid_field("dataset_id", "invalid")
 
         prior_id = request.cookies.get(WORKSPACE_COOKIE, "")
@@ -249,7 +214,9 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         lender = None  # the session whose sealed credential is re-used; its 401 ends it
         if scheme.lower() == "bearer" and credential:
             if not credential.startswith(("sk_am_", "ams_")):
-                raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "credential_kind"})
+                raise MemoryError(
+                    code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "credential_kind"}
+                )
         elif request.headers.get(WORKBENCH_HEADER) == "1" and prior_id:
             prior = await session_from_cookie(state, request)
             if not prior:
@@ -258,12 +225,16 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         else:
             raise MemoryError(code=MemoryErrorCode.UNAUTHORIZED, details={"reason": "missing"})
 
-        me = await ends_session_on_401(state, lender, platform_json(state, "GET", "/am/v1/me", credential))
+        me = await ends_session_on_401(
+            state, lender, platform_json(state, "GET", "/am/v1/me", credential)
+        )
         if me.get("pinned_workspace_id"):
             raise MemoryError(code=MemoryErrorCode.PINNED_KEY_NOT_ALLOWED)
         account_id = me.get("user_id")
         if not isinstance(account_id, str) or not account_id:
-            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "account_check_failed"})
+            raise MemoryError(
+                code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "account_check_failed"}
+            )
         directory = await ends_session_on_401(state, lender, workspace_directory(state, credential))
         workspace = find_workspace(directory, workspace_id)
         if not workspace:
@@ -315,23 +286,7 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
     @app.get("/healthz")
     async def healthz():
         """Gateway health: dist, the workspace-token key ring, RAGFlow ping and platform ``/ready``, 3 s each."""
-
-        async def answers(url: str) -> bool:
-            try:
-                response = await state.client.get(url, timeout=HEALTH_TIMEOUT_S)
-                await response.aclose()
-            except httpx.HTTPError:
-                return False
-            return response.status_code == 200
-
-        ragflow_ok, platform_ok = await asyncio.gather(
-            answers(f"{state.ragflow}/api/v1/system/ping"), answers(f"{state.platform}/ready")
-        )
-        checks = {"dist": (web / "index.html").is_file(), "token_keys": _vault_from_env() is not None,
-                  "ragflow": ragflow_ok, "platform": platform_ok}
-        failed = [name for name, ok in checks.items() if not ok]
-        if failed:
-            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"failed": failed})
+        await check_health(state, web)
         return JSONResponse({"status": "ok"}, headers={"Cache-Control": "no-store"})
 
     @app.api_route(
@@ -340,7 +295,9 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
     async def route(path: str, request: Request):
         url_path = "/" + path
         if _is_ragflow_path(url_path):  # never a platform path; every final decision is logged
-            return await logged_dispatch(state, request, api_path_for(url_path), lambda: dispatch_ragflow(url_path, request))
+            return await logged_dispatch(
+                state, request, api_path_for(url_path), lambda: dispatch_ragflow(url_path, request)
+            )
         if request.cookies.get(WORKSPACE_COOKIE) and not same_origin(request):
             return cross_origin_refusal(request)
         if url_path.startswith("/workbench") and request.method not in {"GET", "HEAD"}:
@@ -356,17 +313,25 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
         # The Workbench acts with the session's credential only on allowlisted /am/v1 paths and only
         # when it says so (X-AM-Workbench: 1); a caller's own Authorization header always wins.
         lender = None
-        if request.cookies.get(WORKSPACE_COOKIE) and may_inject_identity(request.method, url_path, request.headers):
+        if request.cookies.get(WORKSPACE_COOKIE) and may_inject_identity(
+            request.method, url_path, request.headers
+        ):
             session = await session_from_cookie(state, request)
             if session:
                 lender = request.cookies[WORKSPACE_COOKIE]
                 headers["authorization"] = f"Bearer {credential_for(state, lender, session)}"
         if request.url.query:
             url += "?" + request.url.query
-        response = await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
+        response = await forward(
+            state, request, url, headers, body=None, workspace_session=None, api_path=None
+        )
         # Only a refused bearer (UNAUTHORIZED, the one 401 with WWW-Authenticate) ends the session;
         # a wrong re-auth password on /keys (INVALID_CREDENTIALS) leaves it signed in.
-        if lender is not None and response.status_code == 401 and "www-authenticate" in response.headers:
+        if (
+            lender is not None
+            and response.status_code == 401
+            and "www-authenticate" in response.headers
+        ):
             await response.background()  # closes the upstream stream
             await store_call(state, "delete", lender)
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
@@ -375,7 +340,10 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
     async def dispatch_ragflow(url_path: str, request: Request):
         """Deny by default: only `policy.RULES` routes reach RAGFlow, each under its scope."""
         if not (web / "index.html").is_file():
-            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "ragflow_web_not_built"})
+            raise MemoryError(
+                code=MemoryErrorCode.RAGFLOW_UNAVAILABLE,
+                details={"reason": "ragflow_web_not_built"},
+            )
         if request.cookies.get(WORKSPACE_COOKIE):
             if not same_origin(request):
                 return cross_origin_refusal(request)
@@ -386,12 +354,16 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return gateway_error(request, "ROUTE_NOT_ALLOWED")
         url = state.ragflow + quote(url_path)
         headers = {
-            k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS | {"authorization", "cookie"}
+            k: v
+            for k, v in request.headers.items()
+            if k.lower() not in HOP_HEADERS | {"authorization", "cookie"}
         }
         if rule.scope == "public":
             if request.url.query:
                 url += "?" + request.url.query
-            response = await forward(state, request, url, headers, body=None, workspace_session=None, api_path=None)
+            response = await forward(
+                state, request, url, headers, body=None, workspace_session=None, api_path=None
+            )
             if "set-cookie" in response.headers:
                 del response.headers["set-cookie"]
             return response
@@ -402,19 +374,28 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             raise MemoryError(code=MemoryErrorCode.NO_SESSION)
         if request.method == "POST" and api_path == "/auth/logout":
             # Before the live workspace check: a removed member's ams_ token must still be revoked.
-            await end_session(state, request.cookies[WORKSPACE_COOKIE], await session_from_cookie(state, request))
-            response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
+            await end_session(
+                state, request.cookies[WORKSPACE_COOKIE], await session_from_cookie(state, request)
+            )
+            response = JSONResponse(
+                {"code": 0, "data": True}, headers={"Cache-Control": "no-store"}
+            )
             response.delete_cookie(WORKSPACE_COOKIE, path="/", httponly=True, samesite="strict")
             return response
-        workspace_session = request.state.workspace_session = await current_workspace_session(state, request)
+        workspace_session = request.state.workspace_session = await current_workspace_session(
+            state, request
+        )
         route = workspace_session["route"] = await state.tenant_tokens.route_for(
-            workspace_session["workspace_id"], workspace_session["account_id"])
+            workspace_session["workspace_id"], workspace_session["account_id"]
+        )
         if route.mode == "preparing":  # no upstream call for a scope that is not on its own tenant
             return gateway_error(request, "WORKSPACE_PREPARING", headers={"Retry-After": "5"})
         result = (
             ScopeResult(True)
             if rule.scope == "session"
-            else await AUTHORIZERS[rule.scope](state, request, workspace_session, rule.path_regex.fullmatch(api_path))
+            else await AUTHORIZERS[rule.scope](
+                state, request, workspace_session, rule.path_regex.fullmatch(api_path)
+            )
         )
         if result.response is not None:
             return result.response
@@ -424,8 +405,16 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             url += "?" + urlencode(result.query)
         elif request.url.query:
             url += "?" + request.url.query
-        return await forward(state, request, url, headers, body=result.body, workspace_session=workspace_session,
-                             api_path=api_path, route=route)
+        return await forward(
+            state,
+            request,
+            url,
+            headers,
+            body=result.body,
+            workspace_session=workspace_session,
+            api_path=api_path,
+            route=route,
+        )
 
     async def local_language_patch(request: Request):
         """`PATCH /users/me` is never forwarded: only a language change is answered, locally."""
@@ -439,21 +428,27 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
             return gateway_error(request, "ROUTE_NOT_ALLOWED")
         language = body["language"]
         response = JSONResponse({"code": 0, "data": True}, headers={"Cache-Control": "no-store"})
-        set_language_cookie(response, request, LANGUAGE_CODES.get(language) if isinstance(language, str) else None)
+        set_language_cookie(
+            response, request, LANGUAGE_CODES.get(language) if isinstance(language, str) else None
+        )
         return response
 
     async def static(path: str, request: Request):
         if request.method not in {"GET", "HEAD"}:
             raise MemoryError(code=MemoryErrorCode.METHOD_NOT_ALLOWED)
         if path in {"login", "login-next"}:
-            return RedirectResponse("/workbench", status_code=307, headers={"Cache-Control": "no-store"})
+            return RedirectResponse(
+                "/workbench", status_code=307, headers={"Cache-Control": "no-store"}
+            )
         if (
             not request.cookies.get(WORKSPACE_COOKIE)
             and (not path or not Path(path).suffix)
             and path != "workbench"
             and not path.startswith("workbench/")
         ):
-            return RedirectResponse("/workbench", status_code=307, headers={"Cache-Control": "no-store"})
+            return RedirectResponse(
+                "/workbench", status_code=307, headers={"Cache-Control": "no-store"}
+            )
         if path == "conf.json":
             config_path = web / "conf.json"
             if config_path.is_file():
@@ -464,9 +459,16 @@ def create_app(session_store: PgSessionStore | None = None) -> FastAPI:
                 if isinstance(config, dict):
                     config.setdefault("workbenchUrl", "/workbench")
                     cookie = request.cookies.get(WORKSPACE_COOKIE)
-                    session = await store_call(state, "get", cookie) if cookie and state.sessions else None
+                    session = (
+                        await store_call(state, "get", cookie)
+                        if cookie and state.sessions
+                        else None
+                    )
                     if session:
-                        config.update(workspaceName=session["workspace_name"], workspaceKind=session["workspace_kind"])
+                        config.update(
+                            workspaceName=session["workspace_name"],
+                            workspaceKind=session["workspace_kind"],
+                        )
                     return JSONResponse(config, headers={"Cache-Control": "no-store"})
         target = (web / path).resolve()
         if not target.is_relative_to(web):

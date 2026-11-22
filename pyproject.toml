@@ -138,6 +138,8 @@ select = [
     "FLY002",
     "I001",
     "N999",
+    # Not in ruff's default set: the 500-line file rule means the same thing everywhere (MCQ-11).
+    "E501",
     "PERF101", "PERF102", "PERF402",
     "E722", "E902", "W605",
     "D419",
@@ -184,7 +186,16 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # A byte-identical copy of the shared design repo's script (tests/test_workbench_tokens.py pins it).
-"scripts/design/contrast_check.py" = ["C408"]
+"scripts/design/contrast_check.py" = ["C408", "E501"]
+
+[tool.ruff.lint.pycodestyle]
+# `ruff format` wraps code at line-length (100); E501 caps what it cannot wrap (long strings,
+# comments, URLs) at 120, so no file meets the 500-line rule with long lines.
+max-line-length = 120
+
+[tool.ruff.format]
+# The byte-identical design script is never reformatted.
+exclude = ["scripts/design/contrast_check.py"]
 
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's declarative parameter defaults are not mutable-call bugs; listing

@@ -86,7 +86,11 @@ def _session(token: str) -> tuple:
     """``live_principal._resolve_session`` for the one known token."""
     if token != ACCESS_TOKEN:
         raise live_principal._unauthorized("session")
-    return principal_from_account(SUB), {"sub": SUB, "email": "provision-test@example.com", "am_session": True}
+    return principal_from_account(SUB), {
+        "sub": SUB,
+        "email": "provision-test@example.com",
+        "am_session": True,
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -157,5 +161,3 @@ def db_conn(engine: Any):
     finally:
         trans.rollback()
         connection.close()
-
-

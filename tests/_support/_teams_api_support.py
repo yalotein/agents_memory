@@ -39,6 +39,7 @@ def _closed(resp: Any) -> dict:
     """The error envelope without its per-request ``request_id``."""
     return {k: v for k, v in resp.json()["error"].items() if k != "request_id"}
 
+
 _TOKENS = {
     TOKEN_A: SUB_A,
     TOKEN_B: SUB_B,
@@ -51,7 +52,11 @@ def _verify(token: str) -> tuple:
     """``live_principal._resolve_session`` over the fixed tokens above."""
     if token not in _TOKENS:
         raise live_principal._unauthorized("session")
-    return principal_from_account(_TOKENS[token]), {"sub": _TOKENS[token], "email": None, "am_session": True}
+    return principal_from_account(_TOKENS[token]), {
+        "sub": _TOKENS[token],
+        "email": None,
+        "am_session": True,
+    }
 
 
 @pytest.fixture
@@ -84,7 +89,6 @@ def team_key_client(app: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
 def _headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-
 
 
 # --------------------------------------------------------------------------- #
@@ -122,8 +126,9 @@ def owner_engine() -> Any:
     from _repo_test_support import _OWNER_URL
 
     assert _OWNER_URL is not None
-    eng = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory",
-                                                     "connect_timeout": 5})
+    eng = sa.create_engine(
+        _OWNER_URL, connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5}
+    )
     yield eng
     eng.dispose()
 
@@ -208,9 +213,7 @@ def _unseed_team(engine: Any, team: str) -> None:
                 ),
                 {"ids": content_ids},
             )
-        conn.execute(
-            sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": team}
-        )
+        conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": team})
         conn.execute(
             sa.text("DELETE FROM agents_memory.team_invites WHERE tenant = :t"), {"t": team}
         )
@@ -221,17 +224,15 @@ def _unseed_team(engine: Any, team: str) -> None:
             sa.text("DELETE FROM agents_memory.membership_events WHERE tenant = :t"),
             {"t": team},
         )
-        if conn.execute(
-            sa.text("SELECT to_regclass('agents_memory.team_policies')")
-        ).scalar() is not None:
+        if (
+            conn.execute(sa.text("SELECT to_regclass('agents_memory.team_policies')")).scalar()
+            is not None
+        ):
             conn.execute(
                 sa.text("DELETE FROM agents_memory.team_policies WHERE tenant = :t"),
                 {"t": team},
             )
-        conn.execute(
-            sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team}
-        )
-
+        conn.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team})
 
 
 # --------------------------------------------------------------------------- #
@@ -272,7 +273,9 @@ class World:
 
         email = self.email(label)
         with self.engine.begin() as conn:
-            user = accounts.create_account(conn, email=email, password=PW if status != "pending" else None)
+            user = accounts.create_account(
+                conn, email=email, password=PW if status != "pending" else None
+            )
             if status == "disabled":
                 accounts.disable(conn, user["user_id"])
         self.users.append(user["user_id"])
@@ -284,7 +287,9 @@ class World:
 
         acct = self.account(label)
         with self.engine.begin() as conn:
-            key, _ = keymint.mint_key(conn, sub=acct.user_id, tenant=acct.user_id, user=acct.user_id)
+            key, _ = keymint.mint_key(
+                conn, sub=acct.user_id, tenant=acct.user_id, user=acct.user_id
+            )
         client = TestClient(self.app, headers={"Authorization": f"Bearer {key}"})
         client.user_id, client.email = acct.user_id, acct.email
         return client
@@ -295,8 +300,9 @@ class World:
         with self.engine.begin() as conn:
             team = teams.create_team(conn, display_name=name, created_by=owner.user_id)["tenant"]
             for member in members:
-                teams.add_member(conn, team=team, user_id=member.user_id, role="member",
-                                 created_by=owner.user_id)
+                teams.add_member(
+                    conn, team=team, user_id=member.user_id, role="member", created_by=owner.user_id
+                )
         self.teams.append(team)
         return team
 
@@ -306,13 +312,23 @@ class World:
         for team in self.teams:
             _unseed_team(self.engine, team)
         with self.engine.begin() as conn:
-            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE sub = ANY(:u)"), {"u": self.users})
-            conn.execute(sa.text("DELETE FROM agents_memory.team_invites WHERE invited_by = ANY(:u)"),
-                         {"u": self.users})
-            conn.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:u) OR email = ANY(:e)"),
-                         {"u": self.users, "e": self.emails})
-            conn.execute(sa.text("DELETE FROM agents_memory.auth_mail_log WHERE email_norm = ANY(:e)"),
-                         {"e": self.emails})
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE sub = ANY(:u)"), {"u": self.users}
+            )
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.team_invites WHERE invited_by = ANY(:u)"),
+                {"u": self.users},
+            )
+            conn.execute(
+                sa.text(
+                    "DELETE FROM agents_memory.accounts WHERE user_id = ANY(:u) OR email = ANY(:e)"
+                ),
+                {"u": self.users, "e": self.emails},
+            )
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.auth_mail_log WHERE email_norm = ANY(:e)"),
+                {"e": self.emails},
+            )
 
 
 @pytest.fixture
@@ -322,8 +338,9 @@ def world(v1_app: Any, engine: Any):
     from _repo_test_support import _OWNER_URL
 
     assert _OWNER_URL is not None
-    owner = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory",
-                                                       "connect_timeout": 5})
+    owner = sa.create_engine(
+        _OWNER_URL, connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5}
+    )
     made = World(v1_app, owner)
     yield made
     made.cleanup()
@@ -339,4 +356,6 @@ def mail_recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setitem(mail.BACKENDS, "record", raw.append)
     monkeypatch.setenv("MAIL_BACKEND", "record")
     monkeypatch.setenv("MAIL_FROM", "am <no-reply@example.com>")
-    return SimpleNamespace(raw=raw, messages=lambda: [SimpleNamespace(to=m["To"], body=m.get_content()) for m in raw])
+    return SimpleNamespace(
+        raw=raw, messages=lambda: [SimpleNamespace(to=m["To"], body=m.get_content()) for m in raw]
+    )

@@ -38,8 +38,12 @@ class MailSendError(Exception):
 
 
 def _send_resend(msg: EmailMessage) -> None:
-    payload = {"from": str(msg["From"]), "to": [str(msg["To"])], "subject": str(msg["Subject"]),
-               "text": msg.get_content()}
+    payload = {
+        "from": str(msg["From"]),
+        "to": [str(msg["To"])],
+        "subject": str(msg["Subject"]),
+        "text": msg.get_content(),
+    }
     headers = {"Authorization": f"Bearer {os.environ.get('RESEND_API_KEY', '')}"}
     try:
         with httpx.Client(transport=_TRANSPORT, timeout=10) as client:
@@ -54,7 +58,9 @@ def _send_smtp(msg: EmailMessage) -> None:
     # shortcut: STARTTLS only, no implicit TLS on 465; add it when an operator's relay needs it.
     user = os.environ.get("SMTP_USERNAME", "")
     try:
-        with smtplib.SMTP(os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT") or 587), timeout=10) as smtp:
+        with smtplib.SMTP(
+            os.environ["SMTP_HOST"], int(os.environ.get("SMTP_PORT") or 587), timeout=10
+        ) as smtp:
             smtp.starttls(context=ssl.create_default_context())
             if user:
                 smtp.login(user, os.environ.get("SMTP_PASSWORD", ""))
@@ -73,12 +79,17 @@ def _backend() -> str:
 def mail_configured() -> bool:
     """MAIL_BACKEND names a backend, MAIL_FROM is set, and the backend's own settings are set."""
     name = _backend()
-    return (name in BACKENDS and bool(os.environ.get("MAIL_FROM"))
-            and all(os.environ.get(var) for var in _REQUIRED.get(name, ())))
+    return (
+        name in BACKENDS
+        and bool(os.environ.get("MAIL_FROM"))
+        and all(os.environ.get(var) for var in _REQUIRED.get(name, ()))
+    )
 
 
 def _parts(template: str, lang: str, params: dict) -> tuple[str, str]:
-    raw = (files(__package__) / "mail_templates" / f"{template}.{lang}.txt").read_text(encoding="utf-8")
+    raw = (files(__package__) / "mail_templates" / f"{template}.{lang}.txt").read_text(
+        encoding="utf-8"
+    )
     subject_line, _, body = raw.partition("\n\n")
     return subject_line.removeprefix("Subject:").strip(), Template(body).substitute(params)
 
@@ -87,7 +98,11 @@ def render(template: str, lang: str, params: dict) -> EmailMessage:
     """Subject and body of ``<template>.<en|zh>.txt``; ``both`` joins the two, English first.
 
     A missing param raises KeyError."""
-    langs = ("en", "zh") if lang == "both" else ("zh" if str(lang or "").lower().startswith("zh") else "en",)
+    langs = (
+        ("en", "zh")
+        if lang == "both"
+        else ("zh" if str(lang or "").lower().startswith("zh") else "en",)
+    )
     parts = [_parts(template, one, params) for one in langs]
     msg = EmailMessage()
     msg["Subject"] = " / ".join(subject for subject, _ in parts)
@@ -107,10 +122,17 @@ def send_mail(to: str, template: str, lang: str, params: dict) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m agents_memory.memory.mail")
-    parser.add_argument("--test-send", metavar="TO", required=True, help="Send the magic-link template to TO.")
+    parser.add_argument(
+        "--test-send", metavar="TO", required=True, help="Send the magic-link template to TO."
+    )
     args = parser.parse_args(argv)
     try:
-        send_mail(args.test_send, "magic", "en", {"link": "https://example.invalid/test-link", "minutes": 15})
+        send_mail(
+            args.test_send,
+            "magic",
+            "en",
+            {"link": "https://example.invalid/test-link", "minutes": 15},
+        )
     except MailNotConfigured:
         print("error: mail is not configured [MAIL_NOT_CONFIGURED]", file=sys.stderr)
         return EXIT_MAIL_NOT_CONFIGURED

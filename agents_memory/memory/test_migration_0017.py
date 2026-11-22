@@ -49,13 +49,16 @@ def _cols(conn, dataset_id):
 
 
 def _has_column(conn, column):
-    return conn.execute(
-        sa.text(
-            "SELECT 1 FROM information_schema.columns WHERE table_schema = 'agents_memory'"
-            " AND table_name = 'scope_datasets' AND column_name = :c"
-        ),
-        {"c": column},
-    ).first() is not None
+    return (
+        conn.execute(
+            sa.text(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = 'agents_memory'"
+                " AND table_name = 'scope_datasets' AND column_name = :c"
+            ),
+            {"c": column},
+        ).first()
+        is not None
+    )
 
 
 @pytest.fixture(scope="module")
@@ -95,7 +98,8 @@ def test_named_row_must_be_documents(conn):
 
 @requires_db
 @pytest.mark.parametrize(
-    "scope_id", [f"{T}::memory", f"{T}::ds::NOTHEX123456", f"{T}::ds::{K}::x", f"::ds::{K}", f"{T}::xx::{K}"]
+    "scope_id",
+    [f"{T}::memory", f"{T}::ds::NOTHEX123456", f"{T}::ds::{K}::x", f"::ds::{K}", f"{T}::xx::{K}"],
 )
 def test_key_shape_rejected(conn, scope_id):
     with pytest.raises(sa.exc.IntegrityError):
@@ -146,15 +150,20 @@ def test_down_refuses_while_named_rows_exist(migrate_conn):
 @requires_migrate_db
 def test_down_is_rerunnable_and_reapplies(migrate_conn):
     # 0018's scope_datasets policy depends on workspace_id: roll 0019 and 0018 back first when applied.
-    has_0018, has_0019 = (migrate_conn.execute(sa.text(
-        "SELECT 1 FROM agents_memory.schema_migrations WHERE filename = :f"), {"f": f}).first()
-        for f in ("0018_rls_prepare.sql", "0019_rls_enable.sql"))
+    has_0018, has_0019 = (
+        migrate_conn.execute(
+            sa.text("SELECT 1 FROM agents_memory.schema_migrations WHERE filename = :f"), {"f": f}
+        ).first()
+        for f in ("0018_rls_prepare.sql", "0019_rls_enable.sql")
+    )
     if has_0019:
         migrate_conn.exec_driver_sql((_DIR / "rollback" / "0019_rls_enable.down.sql").read_text())
     if has_0018:
         migrate_conn.exec_driver_sql((_DIR / "rollback" / "0018_rls_prepare.down.sql").read_text())
     # A live QA database holds committed named datasets; drop them inside this rolled-back transaction.
-    migrate_conn.execute(sa.text("DELETE FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') > 0"))
+    migrate_conn.execute(
+        sa.text("DELETE FROM agents_memory.scope_datasets WHERE strpos(scope_id, '::') > 0")
+    )
     migrate_conn.exec_driver_sql(DOWN)
     migrate_conn.exec_driver_sql(DOWN)
     assert not _has_column(migrate_conn, "workspace_id")
@@ -163,7 +172,9 @@ def test_down_is_rerunnable_and_reapplies(migrate_conn):
     if has_0018:
         migrate_conn.exec_driver_sql((_DIR / "0018_rls_prepare.sql").read_text())
         # The 0018 down drops every am_ policy, 0021's too; 0019's preflight needs it back.
-        if migrate_conn.execute(sa.text("SELECT to_regclass('agents_memory.index_outbox')")).scalar():
+        if migrate_conn.execute(
+            sa.text("SELECT to_regclass('agents_memory.index_outbox')")
+        ).scalar():
             migrate_conn.exec_driver_sql((_DIR / "0021_index_outbox.sql").read_text())
     if has_0019:
         migrate_conn.exec_driver_sql((_DIR / "0019_rls_enable.sql").read_text())

@@ -200,7 +200,9 @@ def _removed_member_call(tools: dict, name: str, key: str) -> dict:
         "forget": lambda: tools["forget"](memory_id=str(uuid.uuid4()), api_key=key),
         "list_memory_threads": lambda: tools["list_memory_threads"](api_key=key),
         "search_memory": lambda: tools["search_memory"](query="q", api_key=key),
-        "upload_document": lambda: tools["upload_document"](filename="f.txt", content="x", api_key=key),
+        "upload_document": lambda: tools["upload_document"](
+            filename="f.txt", content="x", api_key=key
+        ),
         "parse_document": lambda: tools["parse_document"](document_id="d", api_key=key),
         "list_documents": lambda: tools["list_documents"](api_key=key),
         "search_documents": lambda: tools["search_documents"](query="q", api_key=key),

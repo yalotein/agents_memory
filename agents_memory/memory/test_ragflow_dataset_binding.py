@@ -22,7 +22,9 @@ pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]
 
 T = "team_" + "a" * 32
 C = "team_" + "c" * 32
-MISS = FakeResponse({"code": 102, "message": f"User 'x' lacks permission for dataset 'agent-memory::{T}'"})
+MISS = FakeResponse(
+    {"code": 102, "message": f"User 'x' lacks permission for dataset 'agent-memory::{T}'"}
+)
 
 
 def _index(repo, fake):
@@ -57,14 +59,25 @@ def test_repo_construction_attaches_bindings(conn):
 def test_unbound_scope_never_looks_up_the_legacy_name(repo):
     """P10-12: the legacy ``<prefix>::<scope>`` backfill is gone; only the stored binding counts."""
     fake = FakeHttpClient()
-    assert _index(repo, fake).find_dataset(T, bind=False) is None and _index(repo, fake).find_dataset(T) is None
+    assert (
+        _index(repo, fake).find_dataset(T, bind=False) is None
+        and _index(repo, fake).find_dataset(T) is None
+    )
     assert fake.calls == [] and repo.bound_dataset_id(T) is None
 
 
 def test_new_scope_creates_and_binds(repo):
-    fake = FakeHttpClient().script("GET", "/datasets", [MISS]).script("POST", "/datasets", [_created("ds-new")])
+    fake = (
+        FakeHttpClient()
+        .script("GET", "/datasets", [MISS])
+        .script("POST", "/datasets", [_created("ds-new")])
+    )
     assert _index(repo, fake).ensure_dataset(T) == "ds-new" == repo.bound_dataset_id(T)
-    assert _posts(fake)[0][2]["json"] == {"name": f"agent-memory::{T}", "chunk_method": "one", "permission": "me"}
+    assert _posts(fake)[0][2]["json"] == {
+        "name": f"agent-memory::{T}",
+        "chunk_method": "one",
+        "permission": "me",
+    }
 
 
 def test_find_never_creates(repo):
@@ -134,7 +147,9 @@ def test_concurrent_ensure_dataset_creates_once(repo):
 
 
 def test_delete_dataset_reports_failure(repo):
-    fake = FakeHttpClient().script("DELETE", "/datasets", [FakeResponse({"code": 102, "message": "nope"})])
+    fake = FakeHttpClient().script(
+        "DELETE", "/datasets", [FakeResponse({"code": 102, "message": "nope"})]
+    )
     assert _index(repo, fake).delete_dataset("ds-1") is False
 
 
@@ -146,7 +161,9 @@ def test_delete_dataset_already_gone_is_success(repo):
 
 def test_corpus_listing_reports_complete(repo):
     repo.bind_dataset(T, "ds-1")
-    docs = [{"id": f"doc-{n}", "name": f"{n}.txt", "run": "DONE", "chunk_count": 1} for n in range(3)]
+    docs = [
+        {"id": f"doc-{n}", "name": f"{n}.txt", "run": "DONE", "chunk_count": 1} for n in range(3)
+    ]
     page = FakeResponse({"code": 0, "data": {"total": 3, "docs": docs}})
     fake = FakeHttpClient().script("GET", "/datasets/ds-1/documents", [page])
     result = _index(repo, fake).list_corpus_documents(T)
@@ -166,7 +183,11 @@ def test_upsert_memory_targets_memory_dataset(repo):
     fake = (
         FakeHttpClient()
         .script("POST", "/datasets", [_created("ds-mem")])
-        .script("GET", "/datasets/ds-mem/documents", [_ok({"docs": []}), _ok({"docs": [{"run": "DONE"}]})])
+        .script(
+            "GET",
+            "/datasets/ds-mem/documents",
+            [_ok({"docs": []}), _ok({"docs": [{"run": "DONE"}]})],
+        )
         .script("POST", "/datasets/ds-mem/documents", [_ok([{"id": "doc-1"}])])
         .script("PUT", "/datasets/ds-mem/documents/doc-1", [_ok()])
         .script("POST", "/datasets/ds-mem/documents/parse", [_ok()])
@@ -206,7 +227,11 @@ def test_download_document_returns_bytes_or_none(repo):
         FakeHttpClient()
         .script("GET", "/datasets/ds-1/documents/d1", [FakeResponse({}, 200, b"text")])
         .script("GET", "/datasets/ds-1/documents/d2", [FakeResponse({}, 404)])
-        .script("GET", "/datasets/ds-1/documents/d3", [FakeResponse({}, 200, b"{}", {"content-type": "application/json"})])
+        .script(
+            "GET",
+            "/datasets/ds-1/documents/d3",
+            [FakeResponse({}, 200, b"{}", {"content-type": "application/json"})],
+        )
     )
     idx = _index(repo, fake)
     assert idx.download_document("ds-1", "d1") == b"text"

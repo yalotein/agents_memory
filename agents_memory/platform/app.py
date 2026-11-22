@@ -147,7 +147,11 @@ class Page:
     def wrap(self, rows: list[dict], key: str) -> dict:
         """``{key: rows[:limit], next_cursor}``; callers fetch ``limit + 1`` rows to detect a next page."""
         more = len(rows) > self.limit
-        cursor = base64.urlsafe_b64encode(str(self.offset + self.limit).encode()).decode() if more else None
+        cursor = (
+            base64.urlsafe_b64encode(str(self.offset + self.limit).encode()).decode()
+            if more
+            else None
+        )
         return {key: rows[: self.limit], "next_cursor": cursor}
 
 
@@ -183,7 +187,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     vars(_tools_server).pop("_server", None)
     repo = vars(_memory_repo).pop("_repo", None)
     if repo is not None:
-        dispose_server_resources(repo, getattr(repo, "_index", None))  # the engine pool and the index's HTTP client
+        dispose_server_resources(
+            repo, getattr(repo, "_index", None)
+        )  # the engine pool and the index's HTTP client
     engine = vars(_db_engine).pop("_engine", None)
     if engine is not None:
         engine.dispose()
@@ -283,7 +289,9 @@ def create_app() -> FastAPI:
             ) from exc
         # Fail closed when row-level security does not bind the runtime role (kill switch, BYPASSRLS).
         if (not rls_active or bypass) and os.environ.get("AM_RLS_OPTIONAL") != "1":
-            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "rls_inactive"})
+            raise MemoryError(
+                code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "rls_inactive"}
+            )
         if not os.environ.get("RAGFLOW_API_KEY"):
             # Memory-only: with no key `RagflowIndex.from_env` is the no-op index, so documents
             # answer RAGFLOW_UNCONFIGURED and tenancy is not needed.
@@ -294,12 +302,15 @@ def create_app() -> FastAPI:
         from agents_memory.memory.token_vault import TokenVault
 
         try:
-            tenancy = TokenVault.from_env() is not None and bool(os.environ.get(SALT_ENV, "").strip())
+            tenancy = TokenVault.from_env() is not None and bool(
+                os.environ.get(SALT_ENV, "").strip()
+            )
         except ValueError:  # an unparseable key ring
             tenancy = False
         if not tenancy:
             raise MemoryError(
-                code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "tenancy_not_configured"}
+                code=MemoryErrorCode.RAGFLOW_UNAVAILABLE,
+                details={"reason": "tenancy_not_configured"},
             )
         return {"status": "ready", "service": SERVICE_NAME, "mode": "full"}
 
@@ -321,7 +332,9 @@ def create_app() -> FastAPI:
     login_failures = app_routes_auth.LoginThrottle()  # sign-in and key re-auth share one count
     modules = [
         app_routes_auth.create_router(personal_identity=personal, failures=login_failures),
-        app_routes_keys.create_router(engine=engine, personal_identity=personal, failures=login_failures),
+        app_routes_keys.create_router(
+            engine=engine, personal_identity=personal, failures=login_failures
+        ),
         create_tools_router(live_principal.require_identity, lambda: _tools_server()),
         app_routes_teams.create_router(
             engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
@@ -329,11 +342,14 @@ def create_app() -> FastAPI:
         app_routes_invites.create_router(engine=engine, personal_identity=personal),
         # shortcut: one RagflowIndex per write request (as the retention run); share one if creates get hot.
         app_routes_datasets.create_router(
-            engine=engine, index=lambda: RagflowIndex.from_env(bindings=MemoryRepo(engine=_db_engine())),
+            engine=engine,
+            index=lambda: RagflowIndex.from_env(bindings=MemoryRepo(engine=_db_engine())),
             principal=live_principal.require_live_principal,
         ),
         app_routes_agent.create_router(
-            engine=engine, repo=lambda: _memory_repo(), live_principal=live_principal.require_live_principal
+            engine=engine,
+            repo=lambda: _memory_repo(),
+            live_principal=live_principal.require_live_principal,
         ),
         a2a_web.create_router(live_principal.require_live_principal),
     ]
@@ -353,7 +369,9 @@ def _add_bearer_auth(app: FastAPI) -> None:
     def openapi() -> dict:
         if app.openapi_schema is None:
             spec = build()
-            spec.setdefault("components", {})["securitySchemes"] = {"bearerAuth": {"type": "http", "scheme": "bearer"}}
+            spec.setdefault("components", {})["securitySchemes"] = {
+                "bearerAuth": {"type": "http", "scheme": "bearer"}
+            }
             for item in spec.get("paths", {}).values():
                 for op in item.values():
                     if op.get("x-am-credentials"):

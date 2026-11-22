@@ -20,10 +20,13 @@ def owner_conn(owner_engine: sa.Engine):
 
 
 def _tables(conn: sa.Connection) -> list:
-    return conn.execute(sa.text(
-        "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c"
-        " JOIN pg_namespace n ON n.oid = c.relnamespace"
-        " WHERE n.nspname = 'agents_memory' AND c.relkind = 'r'")).all()
+    return conn.execute(
+        sa.text(
+            "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c"
+            " JOIN pg_namespace n ON n.oid = c.relnamespace"
+            " WHERE n.nspname = 'agents_memory' AND c.relkind = 'r'"
+        )
+    ).all()
 
 
 def test_every_table_enforces_rls_except_exempt(owner_conn):
@@ -42,22 +45,42 @@ def test_pre_context_tables_are_exempt_and_readable(owner_conn, engine):
 
 def test_every_rls_table_has_an_am_app_policy(owner_conn):
     enforced = {r.relname for r in _tables(owner_conn) if r.relrowsecurity}
-    covered = set(owner_conn.execute(sa.text(
-        "SELECT tablename FROM pg_policies WHERE schemaname = 'agents_memory' AND 'am_app'::name = ANY(roles)"
-    )).scalars())
+    covered = set(
+        owner_conn.execute(
+            sa.text(
+                "SELECT tablename FROM pg_policies WHERE schemaname = 'agents_memory' AND 'am_app'::name = ANY(roles)"
+            )
+        ).scalars()
+    )
     assert enforced and enforced <= covered
 
 
 def test_am_app_cannot_bypass(owner_conn):
-    assert owner_conn.execute(sa.text(
-        "SELECT rolbypassrls FROM pg_roles WHERE rolname = 'am_app'")).scalar() is False
-    assert owner_conn.execute(sa.text(
-        "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
-        " WHERE n.nspname = 'agents_memory' AND c.relowner = 'am_app'::regrole")).scalar() == 0
+    assert (
+        owner_conn.execute(
+            sa.text("SELECT rolbypassrls FROM pg_roles WHERE rolname = 'am_app'")
+        ).scalar()
+        is False
+    )
+    assert (
+        owner_conn.execute(
+            sa.text(
+                "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+                " WHERE n.nspname = 'agents_memory' AND c.relowner = 'am_app'::regrole"
+            )
+        ).scalar()
+        == 0
+    )
 
 
 def test_no_null_tenant_referenced_content(owner_conn):
-    assert owner_conn.execute(sa.text(
-        "SELECT count(*) FROM agents_memory.claim_content c WHERE c.tenant IS NULL AND ("
-        " EXISTS (SELECT 1 FROM agents_memory.memories m WHERE m.content_id = c.id)"
-        " OR EXISTS (SELECT 1 FROM agents_memory.claim_provenance p WHERE p.content_id = c.id))")).scalar() == 0
+    assert (
+        owner_conn.execute(
+            sa.text(
+                "SELECT count(*) FROM agents_memory.claim_content c WHERE c.tenant IS NULL AND ("
+                " EXISTS (SELECT 1 FROM agents_memory.memories m WHERE m.content_id = c.id)"
+                " OR EXISTS (SELECT 1 FROM agents_memory.claim_provenance p WHERE p.content_id = c.id))"
+            )
+        ).scalar()
+        == 0
+    )

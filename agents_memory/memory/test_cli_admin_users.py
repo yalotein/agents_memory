@@ -32,7 +32,9 @@ def qa_env():
     eng = sa.create_engine(_APP_URL, connect_args={"connect_timeout": 5})
     try:
         with eng.begin() as c:
-            c.execute(sa.text("DELETE FROM agents_memory.accounts WHERE email = ANY(:e)"), {"e": emails})
+            c.execute(
+                sa.text("DELETE FROM agents_memory.accounts WHERE email = ANY(:e)"), {"e": emails}
+            )
     finally:
         eng.dispose()
 
@@ -74,12 +76,16 @@ def test_create_claims_a_pending_user_id(capsys, qa_env):
     try:
         with eng.begin() as c:
             accounts.ensure_pending(c, legacy)
-        assert main(["admin", "users", "create", "--email", email, "--user-id", legacy, "--json"]) == 0
+        assert (
+            main(["admin", "users", "create", "--email", email, "--user-id", legacy, "--json"]) == 0
+        )
         body = json.loads(capsys.readouterr().out)
         assert body["user_id"] == legacy and body["link"].count("token=amt_") == 1
     finally:
         with eng.begin() as c:
-            c.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = :u"), {"u": legacy})
+            c.execute(
+                sa.text("DELETE FROM agents_memory.accounts WHERE user_id = :u"), {"u": legacy}
+            )
         eng.dispose()
 
 

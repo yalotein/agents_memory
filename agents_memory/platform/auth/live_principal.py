@@ -65,12 +65,19 @@ def _unauthorized(reason: str) -> MemoryDomainError:
 
 def _resolve_session(credential: str) -> tuple[auth_principal.Principal, dict]:
     # A dead or unset store propagates (STORE_UNAVAILABLE via the error handlers).
-    with rls.connect(engine(), tenant=None, user=None) as conn:  # accounts and auth_tokens are RLS-exempt
+    with rls.connect(
+        engine(), tenant=None, user=None
+    ) as conn:  # accounts and auth_tokens are RLS-exempt
         who = accounts.verify_session(conn, credential)
     if who is None:
         raise _unauthorized("session")
     principal = auth_principal.principal_from_account(who["user_id"])
-    return principal, {"sub": who["user_id"], "email": who["email"], "language": who["language"], "am_session": True}
+    return principal, {
+        "sub": who["user_id"],
+        "email": who["email"],
+        "language": who["language"],
+        "am_session": True,
+    }
 
 
 def require_live_principal(

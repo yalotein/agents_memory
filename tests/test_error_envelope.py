@@ -23,9 +23,7 @@ from fastapi.testclient import TestClient
 from agents_memory.memory.errors import MemoryError
 
 app_module = importlib.import_module("agents_memory.platform.app")
-error_handlers = importlib.import_module(
-    "agents_memory.platform.error_handlers"
-)
+error_handlers = importlib.import_module("agents_memory.platform.error_handlers")
 create_app = app_module.create_app
 
 
@@ -126,10 +124,7 @@ def test_error_handlers_source_has_no_cjk_text() -> None:
 
 
 def test_unified_cache_is_deleted_and_hardening_is_wired() -> None:
-    assert (
-        importlib.util.find_spec("agents_memory.platform.unified_cache")
-        is None
-    )
+    assert importlib.util.find_spec("agents_memory.platform.unified_cache") is None
     app = create_app()
     assert app.state.wired_hardening == ["tracing", "rate_limit"]
     assert MemoryError in app.exception_handlers
@@ -168,11 +163,19 @@ def account():
     with engine.begin() as conn:
         email = f"envelope-{_uuid.uuid4().hex[:10]}@example.com"
         user = accounts.create_account(conn, email=email, password="pw-0123456789")
-        key, _ = keymint.mint_key(conn, sub=user["user_id"], tenant=user["user_id"], user=user["user_id"])
-    yield SimpleNamespace(email=email, user_id=user["user_id"], headers={"Authorization": f"Bearer {key}"})
+        key, _ = keymint.mint_key(
+            conn, sub=user["user_id"], tenant=user["user_id"], user=user["user_id"]
+        )
+    yield SimpleNamespace(
+        email=email, user_id=user["user_id"], headers={"Authorization": f"Bearer {key}"}
+    )
     with engine.begin() as conn:
-        conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :u"), {"u": user["user_id"]})
-        conn.execute(sa.text("DELETE FROM agents_memory.accounts WHERE user_id = :u"), {"u": user["user_id"]})
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :u"), {"u": user["user_id"]}
+        )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.accounts WHERE user_id = :u"), {"u": user["user_id"]}
+        )
     engine.dispose()
 
 
@@ -188,13 +191,21 @@ def rate_limited_client(monkeypatch):
 def test_validation_is_400_with_fields_and_no_values(client, account):
     r = client.post("/am/v1/teams", json={"name": {"k": "SECRET-123"}}, headers=account.headers)
     assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert r.json()["error"]["details"]["fields"][0]["field"] == "name" and "SECRET-123" not in r.text
+    assert (
+        r.json()["error"]["details"]["fields"][0]["field"] == "name" and "SECRET-123" not in r.text
+    )
 
 
 @requires_db
 def test_wrong_password_is_401_invalid_credentials(client, account):
-    r = client.post("/am/v1/auth/session", json={"email": account.email, "password": "wrong-password-1"})
-    assert r.status_code == 401 and r.json()["error"]["code"] == "INVALID_CREDENTIALS" and account.email not in r.text
+    r = client.post(
+        "/am/v1/auth/session", json={"email": account.email, "password": "wrong-password-1"}
+    )
+    assert (
+        r.status_code == 401
+        and r.json()["error"]["code"] == "INVALID_CREDENTIALS"
+        and account.email not in r.text
+    )
 
 
 def test_zh_accept_language_401(client):

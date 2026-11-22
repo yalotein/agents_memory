@@ -44,7 +44,9 @@ def enforce_all(bind: sa.Engine | sa.Connection, index: Any, *, actor: str) -> d
     failed: list[dict[str, str]] = []
     for team in team_ids:
         try:
-            summary = retention.enforce_team_retention(bind, index, team=team, actor=actor, dry_run=False)
+            summary = retention.enforce_team_retention(
+                bind, index, team=team, actor=actor, dry_run=False
+            )
         except Exception as exc:  # the type is reported, the message never is
             failed.append({"team": team, "error": type(exc).__name__})
             continue
@@ -77,10 +79,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
         if getattr(index, "is_noop", False):
-            print(f"warning: {WARNINGS['RAGFLOW_UNCONFIGURED'][0]} [RAGFLOW_UNCONFIGURED]", file=sys.stderr)
+            print(
+                f"warning: {WARNINGS['RAGFLOW_UNCONFIGURED'][0]} [RAGFLOW_UNCONFIGURED]",
+                file=sys.stderr,
+            )
         elif index.tenants is None:  # a live index without tenants cannot reach workspace documents
-            print("error: RAGFLOW_API_KEY is set but AM_RAGFLOW_TOKEN_KEYS or AM_RAGFLOW_TENANT_SALT "
-                  "is not; retention cannot run", file=sys.stderr)
+            print(
+                "error: RAGFLOW_API_KEY is set but AM_RAGFLOW_TOKEN_KEYS or AM_RAGFLOW_TENANT_SALT "
+                "is not; retention cannot run",
+                file=sys.stderr,
+            )
             return 2
         summary = enforce_all(engine, index, actor=args.by)
     finally:

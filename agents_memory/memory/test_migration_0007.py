@@ -54,9 +54,7 @@ requires_migrate_db = pytest.mark.skipif(
     reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)",
 )
 
-MIGRATION_0007 = (
-    Path(__file__).resolve().parent / "migrations" / "0007_team_invites.sql"
-)
+MIGRATION_0007 = Path(__file__).resolve().parent / "migrations" / "0007_team_invites.sql"
 
 # Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
 pytestmark = pytest.mark.usefixtures("conn_as_owner")
@@ -113,9 +111,7 @@ def _insert_invite(
 def _invite_count(conn: sa.Connection, *, team_id: str, status: str | None = None) -> int:
     if status is None:
         row = conn.execute(
-            sa.text(
-                "SELECT COUNT(*) FROM agents_memory.team_invites WHERE tenant = :t"
-            ),
+            sa.text("SELECT COUNT(*) FROM agents_memory.team_invites WHERE tenant = :t"),
             {"t": team_id},
         )
     else:
@@ -238,9 +234,7 @@ def test_second_pending_invite_for_same_pair_is_rejected(conn: sa.Connection) ->
     _insert_invite(conn, team_id=team_id, invitee_sub=invitee, role="member", invited_by=owner)
 
     with pytest.raises(sa.exc.IntegrityError), conn.begin_nested():
-        _insert_invite(
-            conn, team_id=team_id, invitee_sub=invitee, role="owner", invited_by=owner
-        )
+        _insert_invite(conn, team_id=team_id, invitee_sub=invitee, role="owner", invited_by=owner)
 
     assert _invite_count(conn, team_id=team_id) == 1
 
@@ -278,9 +272,7 @@ def test_team_delete_cascades_invites(conn: sa.Connection) -> None:
     _insert_invite(conn, team_id=team_id, invitee_sub=invitee, role="member", invited_by=owner)
     assert _invite_count(conn, team_id=team_id) == 1
 
-    conn.execute(
-        sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team_id}
-    )
+    conn.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team_id})
 
     assert _invite_count(conn, team_id=team_id) == 0
 

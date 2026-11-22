@@ -44,7 +44,9 @@ def migrate_conn(migrate_engine):
         connection.close()
 
 
-def _insert(conn, *, tenant="team_mig0010", visibility="team", quote="q", body="", document_id="doc"):
+def _insert(
+    conn, *, tenant="team_mig0010", visibility="team", quote="q", body="", document_id="doc"
+):
     with conn.begin_nested():
         conn.execute(
             sa.text(
@@ -55,8 +57,14 @@ def _insert(conn, *, tenant="team_mig0010", visibility="team", quote="q", body="
                 VALUES (:id, :tenant, 'u_mig', 'ds', :doc, :quote, :body, :vis)
                 """
             ),
-            {"id": str(uuid.uuid4()), "tenant": tenant, "doc": document_id,
-             "quote": quote, "body": body, "vis": visibility},
+            {
+                "id": str(uuid.uuid4()),
+                "tenant": tenant,
+                "doc": document_id,
+                "quote": quote,
+                "body": body,
+                "vis": visibility,
+            },
         )
 
 
@@ -73,7 +81,12 @@ def test_0010_accepts_a_valid_team_row(conn):
         {"quote": None, "body": "   "},
         {"document_id": "x" * 257},
     ],
-    ids=["team-outside-team-tenant", "unknown-visibility", "blank-quote-and-body", "long-document-id"],
+    ids=[
+        "team-outside-team-tenant",
+        "unknown-visibility",
+        "blank-quote-and-body",
+        "long-document-id",
+    ],
 )
 @requires_db
 def test_0010_rejects_invalid_rows(conn, row):

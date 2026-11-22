@@ -1,4 +1,6 @@
-"""Split from ``test_orchestrator_slice_e2e.py`` (500-line limit); shared helpers and fixtures in ``_orchestrator_slice_support``."""
+"""Split from ``test_orchestrator_slice_e2e.py`` (500-line limit); shared helpers and fixtures in
+``_orchestrator_slice_support``.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +17,6 @@ pytestmark = pytest.mark.e2e
 
 # Shared fixtures, re-bound so pytest collects them in this module.
 client = _orchestrator_slice_support.client
-
 
 
 # --------------------------------------------------------------------------- #

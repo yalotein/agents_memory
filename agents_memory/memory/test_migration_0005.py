@@ -64,9 +64,7 @@ requires_migrate_db = pytest.mark.skipif(
 
 TRIGGER_MESSAGE = "shared-scope key rejected"
 
-MIGRATION_0005 = (
-    Path(__file__).resolve().parent / "migrations" / "0005_team_shared_memory.sql"
-)
+MIGRATION_0005 = Path(__file__).resolve().parent / "migrations" / "0005_team_shared_memory.sql"
 
 
 def _team_id() -> str:
@@ -105,9 +103,7 @@ def _insert_api_key(
     )
 
 
-def _seed_team_with_member(
-    conn: sa.Connection, *, team_id: str, member: str, creator: str
-) -> None:
+def _seed_team_with_member(conn: sa.Connection, *, team_id: str, member: str, creator: str) -> None:
     conn.execute(
         sa.text(
             """
@@ -176,9 +172,7 @@ def test_update_personal_key_tenant_to_team_without_membership_raises(
     key_id = _personal_key_id(migrate_conn)
     with pytest.raises(sa.exc.DBAPIError, match=TRIGGER_MESSAGE):
         migrate_conn.execute(
-            sa.text(
-                "UPDATE agents_memory.api_keys SET tenant = :team WHERE id = :id"
-            ),
+            sa.text("UPDATE agents_memory.api_keys SET tenant = :team WHERE id = :id"),
             {"team": _team_id(), "id": key_id},
         )
 
@@ -229,9 +223,7 @@ def test_both_failure_arms_raise_the_same_generic_message(
     for tenant in (_team_id(), f"t_plain_{uuid.uuid4().hex}"):
         sp = conn.begin_nested()
         try:
-            _insert_api_key(
-                conn, tenant=tenant, user_id=f"u_{uuid.uuid4().hex}"
-            )
+            _insert_api_key(conn, tenant=tenant, user_id=f"u_{uuid.uuid4().hex}")
         except sa.exc.DBAPIError as exc:
             # Compare the raised message itself; the driver-appended CONTEXT
             # (which plpgsql line raised) differs by arm but is a function of
@@ -255,9 +247,7 @@ def test_personal_key_inserts_fine(conn: sa.Connection) -> None:
     _insert_api_key(conn, tenant=personal_tenant, user_id=personal_tenant)
 
     row = conn.execute(
-        sa.text(
-            "SELECT tenant, user_id FROM agents_memory.api_keys WHERE tenant = :t"
-        ),
+        sa.text("SELECT tenant, user_id FROM agents_memory.api_keys WHERE tenant = :t"),
         {"t": personal_tenant},
     ).first()
     assert row is not None
@@ -303,9 +293,7 @@ def test_team_key_inserts_with_membership(conn: sa.Connection) -> None:
         f"team_{uuid.uuid4().hex}x",  # 33 chars, too long
     ],
 )
-def test_teams_check_rejects_malformed_tenant(
-    conn: sa.Connection, bad_tenant: str
-) -> None:
+def test_teams_check_rejects_malformed_tenant(conn: sa.Connection, bad_tenant: str) -> None:
     with pytest.raises(sa.exc.IntegrityError):
         conn.execute(
             sa.text(

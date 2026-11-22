@@ -142,8 +142,13 @@ def client_ip(request: Request, trusted_nets: list | None = None) -> str:
     peer = request.client.host if request.client else None
 
     if peer is not None and _is_trusted(peer, nets):
-        hops = [hop.strip() for hop in request.headers.get("X-Forwarded-For", "").split(",") if hop.strip()]
-        # Proxies append, so only entries right of the last trusted hop are vouched for; the left end is the client's own.
+        hops = [
+            hop.strip()
+            for hop in request.headers.get("X-Forwarded-For", "").split(",")
+            if hop.strip()
+        ]
+        # Proxies append, so only entries right of the last trusted hop are vouched for; the left
+        # end is the client's own.
         for hop in reversed(hops):
             if not _is_trusted(hop, nets):
                 return hop
@@ -185,7 +190,9 @@ class MiddlewareConfig:
 
     # 全局（所有调用方共享）令牌桶：默认关闭，仅当 RATE_LIMIT_PER_SECOND 设为大于 0 时开启——
     # 共享桶会让少数人的突发请求把所有人 429（MCQ-01）。
-    rate_limit_enabled: bool = field(default_factory=lambda: _env_float("RATE_LIMIT_PER_SECOND", 0.0) > 0)
+    rate_limit_enabled: bool = field(
+        default_factory=lambda: _env_float("RATE_LIMIT_PER_SECOND", 0.0) > 0
+    )
     rate_limit_per_second: float = field(
         default_factory=lambda: _env_float("RATE_LIMIT_PER_SECOND", DEFAULT_RATE_LIMIT_PER_SECOND)
     )
@@ -200,7 +207,9 @@ class MiddlewareConfig:
 
     # 按调用方限流：带凭据的请求按凭据哈希计数，其余按客户端 IP 计数
     ip_limit_enabled: bool = True
-    ip_limit_per_minute: int = field(default_factory=lambda: _env_int("RATE_LIMIT_IP_PER_MINUTE", 50))
+    ip_limit_per_minute: int = field(
+        default_factory=lambda: _env_int("RATE_LIMIT_IP_PER_MINUTE", 50)
+    )
 
     # 可信代理名单（IP 或 CIDR，逗号分隔，经 AGENT_TRUSTED_PROXIES 配置）：
     # 仅当直连对端（request.client.host）位于名单内时才采信 X-Forwarded-For /
@@ -265,7 +274,10 @@ class RateLimitMiddleware:
             return await call_next(request)  # probes: never limited, never behind a breaker
 
         credential = _credential_key(request.headers.get("authorization"))
-        ip_headers = {"X-RateLimit-Limit": str(self.config.ip_limit_per_minute), "X-RateLimit-Remaining": "0"}
+        ip_headers = {
+            "X-RateLimit-Limit": str(self.config.ip_limit_per_minute),
+            "X-RateLimit-Remaining": "0",
+        }
         if self.config.ip_limit_enabled:
             if credential:
                 # A credential gets its own budget; an address that already spent its budget (on anonymous
@@ -284,12 +296,21 @@ class RateLimitMiddleware:
             return _limited(
                 request,
                 {"limit_type": "global", **stats},
-                {"X-RateLimit-Limit": str(self.config.rate_limit_per_minute), "X-RateLimit-Remaining": str(remaining)},
+                {
+                    "X-RateLimit-Limit": str(self.config.rate_limit_per_minute),
+                    "X-RateLimit-Remaining": str(remaining),
+                },
             )
 
         response = await self._dispatch(request, call_next, raw_path)
-        if credential and self.config.ip_limit_enabled and not getattr(request.state, "authenticated", False):
-            await self._check_ip_limit(ip)  # a bearer that did not authenticate counts against its address
+        if (
+            credential
+            and self.config.ip_limit_enabled
+            and not getattr(request.state, "authenticated", False)
+        ):
+            await self._check_ip_limit(
+                ip
+            )  # a bearer that did not authenticate counts against its address
         return response
 
     async def _dispatch(self, request: Request, call_next, raw_path: str) -> Response:
@@ -305,7 +326,9 @@ class RateLimitMiddleware:
         except CircuitBreakerOpenError:
             stats = breaker.get_stats()
             # The breaker opens on repeated 5xx from one route, almost always a dead store.
-            response = render_error(request, "STORE_UNAVAILABLE", {"reason": "circuit_open", **stats})
+            response = render_error(
+                request, "STORE_UNAVAILABLE", {"reason": "circuit_open", **stats}
+            )
             response.headers["Retry-After"] = str(int(stats["time_until_retry"]))
             return response
 

@@ -47,15 +47,20 @@ class CreateTeamRequest(BaseModel):
 class DeleteTeamRequest(BaseModel):
     """Typed confirmation for archiving a team."""
 
-    confirm_name: str = Field(..., max_length=256, description="The team name (or id), typed to confirm.")
+    confirm_name: str = Field(
+        ..., max_length=256, description="The team name (or id), typed to confirm."
+    )
 
 
 class AccountRef(BaseModel):
     """Exactly one of ``email`` / ``user_id`` names the account."""
 
-    email: str | None = Field(None, max_length=320, description="Account email; an unknown one becomes pending.")
-    user_id: str | None = Field(None, min_length=1, max_length=256, pattern=USER_ID_PATTERN,
-                                description="Account id.")
+    email: str | None = Field(
+        None, max_length=320, description="Account email; an unknown one becomes pending."
+    )
+    user_id: str | None = Field(
+        None, min_length=1, max_length=256, pattern=USER_ID_PATTERN, description="Account id."
+    )
     role: Literal["owner", "member"] = Field("member", description="Membership role.")
 
 
@@ -68,21 +73,27 @@ class RoleRequest(BaseModel):
 class TransferRequest(BaseModel):
     """The member who becomes the owner."""
 
-    user_id: str = Field(..., min_length=1, max_length=256, description="The new owner's account id.")
+    user_id: str = Field(
+        ..., min_length=1, max_length=256, description="The new owner's account id."
+    )
 
 
 class RetentionRequest(BaseModel):
     """A team's retention policy; ``document_retention_days`` null keeps documents."""
 
     retention_days: int = Field(..., ge=1, description="Memory retention window in days.")
-    document_retention_days: int | None = Field(None, ge=1, description="Document window; null keeps documents.")
+    document_retention_days: int | None = Field(
+        None, ge=1, description="Document window; null keeps documents."
+    )
 
 
 class RetentionRunRequest(BaseModel):
     """A retention run: a dry run by default; a real run repeats the team id."""
 
     dry_run: bool = Field(True, description="Only count what would be purged.")
-    confirm_team_id: str | None = Field(None, max_length=64, description="The team id, required for a real run.")
+    confirm_team_id: str | None = Field(
+        None, max_length=64, description="The team id, required for a real run."
+    )
 
 
 def require_owner(conn: sa.Connection, team_id: str, user_id: str) -> None:
@@ -115,7 +126,11 @@ def resolve_account(conn: sa.Connection, body: AccountRef) -> tuple[str, str | N
     if (body.email is None) == (body.user_id is None):
         raise invalid_field("email", "exactly_one_of", other="user_id")
     if body.user_id is not None:
-        return body.user_id, accounts.lookup(conn, [body.user_id]).get(body.user_id, {}).get("email"), False
+        return (
+            body.user_id,
+            accounts.lookup(conn, [body.user_id]).get(body.user_id, {}).get("email"),
+            False,
+        )
     try:
         user_id, created = accounts.ensure_by_email(conn, body.email)
     except ValueError as exc:
@@ -123,15 +138,19 @@ def resolve_account(conn: sa.Connection, body: AccountRef) -> tuple[str, str | N
     return user_id, accounts.normalize_email(body.email), created
 
 
-def send_invite_mail(conn: sa.Connection, request: Request, *, email: str | None, team_id: str, owner: str) -> bool:
+def send_invite_mail(
+    conn: sa.Connection, request: Request, *, email: str | None, team_id: str, owner: str
+) -> bool:
     """Mail the invite (P3-11); commits ``conn`` first. RateLimited propagates and nothing commits."""
     if email is None:
         return False
-    name = conn.execute(sa.text(f"SELECT display_name FROM {db.SCHEMA}.teams WHERE tenant = :t"),
-                        {"t": team_id}).scalar()
+    name = conn.execute(
+        sa.text(f"SELECT display_name FROM {db.SCHEMA}.teams WHERE tenant = :t"), {"t": team_id}
+    ).scalar()
     inviter = accounts.lookup(conn, [owner]).get(owner, {}).get("email") or owner
-    return auth_links.send_invite(conn, email=email, team_name=name or team_id, inviter=inviter,
-                                  ip=_mail_ip(request))
+    return auth_links.send_invite(
+        conn, email=email, team_name=name or team_id, inviter=inviter, ip=_mail_ip(request)
+    )
 
 
 def create_router(*, engine, index, personal_identity) -> APIRouter:
@@ -147,19 +166,30 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
     ) -> dict:
         """Create a team (caller is owner); a replayed ``Idempotency-Key`` returns 200 and the same body."""
         user_id = auth[0].user_id
-        team_id = f"team_{uuid.uuid5(uuid.NAMESPACE_URL, f'{user_id}:{idempotency_key}').hex}" \
-            if idempotency_key else None
+        team_id = (
+            f"team_{uuid.uuid5(uuid.NAMESPACE_URL, f'{user_id}:{idempotency_key}').hex}"
+            if idempotency_key
+            else None
+        )
         with rls.connect(engine(), tenant=user_id, user=user_id) as conn:
-            prior = team_id and conn.execute(
-                sa.text(f"SELECT display_name, created_by FROM {db.SCHEMA}.teams WHERE tenant = :t"), {"t": team_id}
-            ).first()
+            prior = (
+                team_id
+                and conn.execute(
+                    sa.text(
+                        f"SELECT display_name, created_by FROM {db.SCHEMA}.teams WHERE tenant = :t"
+                    ),
+                    {"t": team_id},
+                ).first()
+            )
             if prior:
                 if prior.created_by != user_id:
                     raise MemoryError(code=MemoryErrorCode.CONFLICT)
                 name = prior.display_name
                 response.status_code = 200
             else:
-                made = teams.create_team(conn, display_name=body.name, created_by=user_id, tenant=team_id)
+                made = teams.create_team(
+                    conn, display_name=body.name, created_by=user_id, tenant=team_id
+                )
                 team_id, name = made["tenant"], made["display_name"]
             conn.commit()
         response.headers["Location"] = f"/am/v1/teams/{team_id}"
@@ -171,9 +201,11 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         with rls.connect(engine(), tenant=auth[0].tenant_id, user=auth[0].user_id) as conn:
             rows = teams.list_teams_for_user(conn, auth[0].user_id)
         # shortcut: pages the caller's full team list in Python; move to SQL if users join hundreds of teams.
-        rows = rows[page.offset: page.offset + page.limit + 1]
-        return page.wrap([{"team_id": r["team_id"], "name": r["display_name"], "role": r["role"]} for r in rows],
-                         "teams")
+        rows = rows[page.offset : page.offset + page.limit + 1]
+        return page.wrap(
+            [{"team_id": r["team_id"], "name": r["display_name"], "role": r["role"]} for r in rows],
+            "teams",
+        )
 
     @router.get("/teams/{team_id}", openapi_extra=PERSONAL)
     def get_team(team_id: str, auth=Depends(personal_identity)) -> dict:
@@ -192,37 +224,57 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
             if row is None:
                 raise MemoryError(code=MemoryErrorCode.WORKSPACE_NOT_AVAILABLE)
             dataset_id = scope_datasets.bound_dataset_id(conn, team_id, "documents")
-        return {"team_id": team_id, "name": row.display_name, "role": row.role, "dataset_id": dataset_id,
-                "retention_days": row.retention_days, "document_retention_days": row.document_retention_days,
-                "created_at": row.created_at.isoformat()}
+        return {
+            "team_id": team_id,
+            "name": row.display_name,
+            "role": row.role,
+            "dataset_id": dataset_id,
+            "retention_days": row.retention_days,
+            "document_retention_days": row.document_retention_days,
+            "created_at": row.created_at.isoformat(),
+        }
 
     @router.delete("/teams/{team_id}", status_code=204, openapi_extra=PERSONAL)
     def delete_team(team_id: str, body: DeleteTeamRequest, auth=Depends(personal_identity)):
         """Archive the team now (owner); the next retention run purges its data."""
         try:
             with team_connect(engine(), team_id, auth[0].user_id) as conn:
-                team_lifecycle.archive_team(conn, team_id=team_id, confirm_name=body.confirm_name,
-                                            by=auth[0].user_id)
+                team_lifecycle.archive_team(
+                    conn, team_id=team_id, confirm_name=body.confirm_name, by=auth[0].user_id
+                )
                 conn.commit()
         except ValidationError as exc:  # the only one archive_team raises: the name does not match
             raise invalid_field("confirm_name", "mismatch") from exc
         return Response(status_code=204)
 
     @router.get("/teams/{team_id}/members", openapi_extra=PERSONAL)
-    def list_members(team_id: str, auth=Depends(personal_identity), page: Page = Depends(page_params)) -> dict:
+    def list_members(
+        team_id: str, auth=Depends(personal_identity), page: Page = Depends(page_params)
+    ) -> dict:
         """The roster with email and account status (one accounts query per page)."""
         with team_connect(engine(), team_id, auth[0].user_id) as conn:
             # shortcut: pages the full roster in Python; move to SQL for teams of thousands.
-            rows = teams.list_members(conn, team_id)[page.offset: page.offset + page.limit + 1]
+            rows = teams.list_members(conn, team_id)[page.offset : page.offset + page.limit + 1]
             known = accounts.lookup(conn, [r["user_id"] for r in rows])
-        members = [{"user_id": r["user_id"], "email": known.get(r["user_id"], {}).get("email"),
-                    "status": known.get(r["user_id"], {}).get("status"), "role": r["role"],
-                    "added_at": r["created_at"]} for r in rows]
+        members = [
+            {
+                "user_id": r["user_id"],
+                "email": known.get(r["user_id"], {}).get("email"),
+                "status": known.get(r["user_id"], {}).get("status"),
+                "role": r["role"],
+                "added_at": r["created_at"],
+            }
+            for r in rows
+        ]
         return page.wrap(members, "members")
 
     @router.post("/teams/{team_id}/members", status_code=201, openapi_extra=PERSONAL)
     def add_member(
-        team_id: str, body: AccountRef, request: Request, response: Response, auth=Depends(personal_identity)
+        team_id: str,
+        body: AccountRef,
+        request: Request,
+        response: Response,
+        auth=Depends(personal_identity),
     ) -> dict:
         """Add an account by email or id (owner).
 
@@ -234,12 +286,15 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
             require_owner(conn, team_id, owner)
             user_id, email, created = resolve_account(conn, body)
             if created:
-                teams.add_member(conn, team=team_id, user_id=user_id, role=body.role, created_by=owner)
+                teams.add_member(
+                    conn, team=team_id, user_id=user_id, role=body.role, created_by=owner
+                )
             else:
                 if not accounts.exists(conn, user_id):
                     raise teams.UserNotFoundError(user_id)
-                invite = teams.create_invite(conn, team=team_id, invitee_sub=user_id, role=body.role,
-                                             invited_by=owner)
+                invite = teams.create_invite(
+                    conn, team=team_id, invitee_sub=user_id, role=body.role, invited_by=owner
+                )
             send_invite_mail(conn, request, email=email, team_id=team_id, owner=owner)
             conn.commit()
         if not created:
@@ -258,7 +313,9 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         return Response(status_code=204)
 
     @router.patch("/teams/{team_id}/members/{user_id}", openapi_extra=PERSONAL)
-    def change_member_role(team_id: str, user_id: str, body: RoleRequest, auth=Depends(personal_identity)) -> dict:
+    def change_member_role(
+        team_id: str, user_id: str, body: RoleRequest, auth=Depends(personal_identity)
+    ) -> dict:
         """Change a member's role (owner); demoting the last owner is 409 ``LAST_OWNER``."""
         caller = auth[0].user_id
         with team_connect(engine(), team_id, caller) as conn:
@@ -283,7 +340,9 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         caller = auth[0].user_id
         with team_connect(engine(), team_id, caller) as conn:
             require_owner(conn, team_id, caller)
-            result = team_lifecycle.transfer_ownership(conn, team=team_id, from_user=caller, to_user=body.user_id)
+            result = team_lifecycle.transfer_ownership(
+                conn, team=team_id, from_user=caller, to_user=body.user_id
+            )
             conn.commit()
         return result
 
@@ -292,23 +351,38 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         """The team's retention policy (any member)."""
         with team_connect(engine(), team_id, auth[0].user_id) as conn:
             policy = retention.get_team_retention(conn, team=team_id, actor=auth[0].user_id)
-        return {"team_id": team_id, "retention_days": policy["retention_days"],
-                "document_retention_days": policy["document_retention_days"]}
+        return {
+            "team_id": team_id,
+            "retention_days": policy["retention_days"],
+            "document_retention_days": policy["document_retention_days"],
+        }
 
     @router.put("/teams/{team_id}/retention", openapi_extra=PERSONAL)
-    def set_retention(team_id: str, body: RetentionRequest, auth=Depends(personal_identity)) -> dict:
+    def set_retention(
+        team_id: str, body: RetentionRequest, auth=Depends(personal_identity)
+    ) -> dict:
         """Set the retention policy (owner)."""
         caller = auth[0].user_id
         with team_connect(engine(), team_id, caller) as conn:
             require_owner(conn, team_id, caller)
-            policy = retention.set_team_retention(conn, team=team_id, days=body.retention_days, actor=caller,
-                                                  document_days=body.document_retention_days)
+            policy = retention.set_team_retention(
+                conn,
+                team=team_id,
+                days=body.retention_days,
+                actor=caller,
+                document_days=body.document_retention_days,
+            )
             conn.commit()
-        return {"team_id": team_id, "retention_days": policy["retention_days"],
-                "document_retention_days": policy["document_retention_days"]}
+        return {
+            "team_id": team_id,
+            "retention_days": policy["retention_days"],
+            "document_retention_days": policy["document_retention_days"],
+        }
 
     @router.post("/teams/{team_id}/retention/runs", openapi_extra=PERSONAL)
-    def run_retention(team_id: str, body: RetentionRunRequest | None = None, auth=Depends(personal_identity)) -> dict:
+    def run_retention(
+        team_id: str, body: RetentionRunRequest | None = None, auth=Depends(personal_identity)
+    ) -> dict:
         """Run retention (owner): a dry run by default; a real run needs ``confirm_team_id == team_id``."""
         body = body or RetentionRunRequest()
         caller = auth[0].user_id
@@ -320,7 +394,9 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
         attach = getattr(idx, "attach_bindings", None)
         if attach:  # resolve the team's dataset by its stored id (0012)
             attach(MemoryRepo(engine=engine()))
-        summary = retention.enforce_team_retention(engine(), idx, team=team_id, actor=caller, dry_run=body.dry_run)
+        summary = retention.enforce_team_retention(
+            engine(), idx, team=team_id, actor=caller, dry_run=body.dry_run
+        )
         return {key: summary[key] for key in RUN_KEYS}
 
     return router

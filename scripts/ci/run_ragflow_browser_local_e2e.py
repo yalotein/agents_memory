@@ -37,7 +37,10 @@ class _FixtureHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/fixture":
             type(self).fixture_hits += 1
-            body = b"<!doctype html><html><head><title>QA fixture</title></head><body><main>Browser local fixture verified</main></body></html>"
+            body = (
+                b"<!doctype html><html><head><title>QA fixture</title></head>"
+                b"<body><main>Browser local fixture verified</main></body></html>"
+            )
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))

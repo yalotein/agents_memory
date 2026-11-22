@@ -103,8 +103,11 @@ def test_degraded_corpus_retrieval_is_a_warning_and_a_memory_only_answer(monkeyp
         "reason": "ragflow_corpus_retrieval_failed",
         "results": [],
     }
-    monkeypatch.setattr(agent_graph, "_reply_with_ragflow_tools",
-                        lambda *a, **k: pytest.fail("no tool path after an outage"))
+    monkeypatch.setattr(
+        agent_graph,
+        "_reply_with_ragflow_tools",
+        lambda *a, **k: pytest.fail("no tool path after an outage"),
+    )
     result = run_graph_step(
         principal(), "thread", "Question", repo, reply=lambda *args: "Memory-only answer"
     )

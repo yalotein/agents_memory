@@ -35,7 +35,10 @@ def conn(monkeypatch):
         finally:
             c.rollback()
             c.execute(clean)
-            c.execute(sa.text("DELETE FROM agents_memory.accounts WHERE email LIKE :d"), {"d": f"%@{_DOMAIN}"})
+            c.execute(
+                sa.text("DELETE FROM agents_memory.accounts WHERE email LIKE :d"),
+                {"d": f"%@{_DOMAIN}"},
+            )
             c.commit()
     eng.dispose()
 
@@ -82,13 +85,16 @@ def rec_mail(monkeypatch) -> list:
 def failing_mail(monkeypatch) -> None:
     def fail(_msg):
         raise mail.MailSendError("provider said no")
+
     _use_backend(monkeypatch, fail)
 
 
 def _open_tokens(conn, user_id: str, purpose: str) -> int:
     return conn.execute(
-        sa.text("SELECT count(*) FROM agents_memory.auth_tokens WHERE user_id = :u AND purpose = :p"
-                " AND consumed_at IS NULL AND expires_at > now()"),
+        sa.text(
+            "SELECT count(*) FROM agents_memory.auth_tokens WHERE user_id = :u AND purpose = :p"
+            " AND consumed_at IS NULL AND expires_at > now()"
+        ),
         {"u": user_id, "p": purpose},
     ).scalar()
 
@@ -97,10 +103,15 @@ def test_token_is_single_use_and_purpose_bound(conn, active_account):
     t = auth_links.issue_token(conn, user_id=active_account, purpose="magic")
     with pytest.raises(auth_links.LinkInvalid):
         auth_links.consume_token(conn, token=t, purposes=("reset",))
-    assert auth_links.consume_token(conn, token=t, purposes=("magic",)) == {"user_id": active_account, "purpose": "magic"}
+    assert auth_links.consume_token(conn, token=t, purposes=("magic",)) == {
+        "user_id": active_account,
+        "purpose": "magic",
+    }
     with pytest.raises(auth_links.LinkInvalid):
         auth_links.consume_token(conn, token=t, purposes=("magic",))
-    stored = conn.execute(sa.text("SELECT count(*) FROM agents_memory.auth_tokens WHERE token_hash = :t"), {"t": t})
+    stored = conn.execute(
+        sa.text("SELECT count(*) FROM agents_memory.auth_tokens WHERE token_hash = :t"), {"t": t}
+    )
     assert stored.scalar() == 0  # only the hash is stored
 
 
@@ -109,15 +120,26 @@ def test_expired_and_superseded_tokens_are_invalid(conn, active_account):
     new = auth_links.issue_token(conn, user_id=active_account, purpose="reset")
     with pytest.raises(auth_links.LinkInvalid):
         auth_links.consume_token(conn, token=old, purposes=("reset",))
-    conn.execute(sa.text("UPDATE agents_memory.auth_tokens SET expires_at = now() - interval '1 second'"
-                         " WHERE user_id = :u"), {"u": active_account})
+    conn.execute(
+        sa.text(
+            "UPDATE agents_memory.auth_tokens SET expires_at = now() - interval '1 second'"
+            " WHERE user_id = :u"
+        ),
+        {"u": active_account},
+    )
     with pytest.raises(auth_links.LinkInvalid):
         auth_links.consume_token(conn, token=new, purposes=("reset",))
 
 
-def test_request_link_sends_only_for_active_accounts(conn, rec_mail, active_account_email, pending_email):
-    auth_links.request_link(conn, email=active_account_email.upper(), purpose="magic", ip="203.0.113.9", lang="en")
-    auth_links.request_link(conn, email="nobody@x.example", purpose="magic", ip="203.0.113.9", lang="en")
+def test_request_link_sends_only_for_active_accounts(
+    conn, rec_mail, active_account_email, pending_email
+):
+    auth_links.request_link(
+        conn, email=active_account_email.upper(), purpose="magic", ip="203.0.113.9", lang="en"
+    )
+    auth_links.request_link(
+        conn, email="nobody@x.example", purpose="magic", ip="203.0.113.9", lang="en"
+    )
     auth_links.request_link(conn, email=pending_email, purpose="magic", ip="203.0.113.9", lang="en")
     assert [m["To"] for m in rec_mail] == [active_account_email]
     body = rec_mail[0].get_content()
@@ -129,9 +151,13 @@ def test_request_link_sends_only_for_active_accounts(conn, rec_mail, active_acco
 def test_address_limit_is_the_same_for_unknown_emails(conn, rec_mail, active_account_email):
     for email in (active_account_email, "nobody@x.example"):
         for i in range(5):
-            auth_links.request_link(conn, email=email, purpose="reset", ip=f"203.0.113.{i}", lang="en")
+            auth_links.request_link(
+                conn, email=email, purpose="reset", ip=f"203.0.113.{i}", lang="en"
+            )
         with pytest.raises(auth_links.RateLimited) as e:
-            auth_links.request_link(conn, email=email, purpose="reset", ip="203.0.113.99", lang="en")
+            auth_links.request_link(
+                conn, email=email, purpose="reset", ip="203.0.113.99", lang="en"
+            )
         assert 0 < e.value.retry_after <= 3600 and e.value.code == "RATE_LIMITED"
         conn.rollback()
     assert len(rec_mail) == 5
@@ -139,51 +165,92 @@ def test_address_limit_is_the_same_for_unknown_emails(conn, rec_mail, active_acc
 
 def test_ip_limit(conn, rec_mail):
     for i in range(20):
-        auth_links.request_link(conn, email=f"nobody{i}@x.example", purpose="magic", ip="198.51.100.7", lang="en")
+        auth_links.request_link(
+            conn, email=f"nobody{i}@x.example", purpose="magic", ip="198.51.100.7", lang="en"
+        )
     with pytest.raises(auth_links.RateLimited):
-        auth_links.request_link(conn, email="nobody20@x.example", purpose="magic", ip="198.51.100.7", lang="en")
+        auth_links.request_link(
+            conn, email="nobody20@x.example", purpose="magic", ip="198.51.100.7", lang="en"
+        )
     conn.rollback()
-    auth_links.request_link(conn, email="nobody20@x.example", purpose="magic", ip="198.51.100.8", lang="en")
+    auth_links.request_link(
+        conn, email="nobody20@x.example", purpose="magic", ip="198.51.100.8", lang="en"
+    )
 
 
 def test_old_log_rows_are_pruned(conn, rec_mail):
-    conn.execute(sa.text("INSERT INTO agents_memory.auth_mail_log (email_norm, purpose, created_at)"
-                         " VALUES ('old@x.example', 'magic', now() - interval '2 days')"))
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.auth_mail_log (email_norm, purpose, created_at)"
+            " VALUES ('old@x.example', 'magic', now() - interval '2 days')"
+        )
+    )
     auth_links.request_link(conn, email="nobody@x.example", purpose="magic", ip=None, lang="en")
-    emails = conn.execute(sa.text("SELECT email_norm FROM agents_memory.auth_mail_log")).scalars().all()
+    emails = (
+        conn.execute(sa.text("SELECT email_norm FROM agents_memory.auth_mail_log")).scalars().all()
+    )
     assert emails == ["nobody@x.example"]
 
 
 def test_unconfigured_writes_nothing(conn, monkeypatch, active_account_email):
     monkeypatch.setenv("MAIL_BACKEND", "none")
     with pytest.raises(mail.MailNotConfigured):
-        auth_links.request_link(conn, email=active_account_email, purpose="magic", ip="203.0.113.9", lang="en")
+        auth_links.request_link(
+            conn, email=active_account_email, purpose="magic", ip="203.0.113.9", lang="en"
+        )
     assert conn.execute(sa.text("SELECT count(*) FROM agents_memory.auth_mail_log")).scalar() == 0
 
 
 def test_send_failure_is_swallowed(conn, failing_mail, active_account, active_account_email):
-    assert auth_links.request_link(
-        conn, email=active_account_email, purpose="magic", ip="203.0.113.9", lang="en") is None
+    assert (
+        auth_links.request_link(
+            conn, email=active_account_email, purpose="magic", ip="203.0.113.9", lang="en"
+        )
+        is None
+    )
     assert _open_tokens(conn, active_account, "magic") == 1
 
 
-def test_invite_link_for_pending_plain_link_for_active(conn, rec_mail, pending_email, active_account_email):
-    assert auth_links.send_invite(conn, email=pending_email, team_name="Lab", inviter="o@x.example",
-                                  ip="203.0.113.9") is True
-    assert auth_links.send_invite(conn, email=active_account_email, team_name="Lab", inviter="o@x.example",
-                                  ip="203.0.113.9") is True
+def test_invite_link_for_pending_plain_link_for_active(
+    conn, rec_mail, pending_email, active_account_email
+):
+    assert (
+        auth_links.send_invite(
+            conn, email=pending_email, team_name="Lab", inviter="o@x.example", ip="203.0.113.9"
+        )
+        is True
+    )
+    assert (
+        auth_links.send_invite(
+            conn,
+            email=active_account_email,
+            team_name="Lab",
+            inviter="o@x.example",
+            ip="203.0.113.9",
+        )
+        is True
+    )
     pending_body, active_body = (m.get_content() for m in rec_mail)
-    assert "invited you" in pending_body and "邀请您加入" in pending_body  # both languages (I18N-11)
+    assert (
+        "invited you" in pending_body and "邀请您加入" in pending_body
+    )  # both languages (I18N-11)
     assert "#/auth/invite?token=amt_" in pending_body and "Lab" in pending_body
-    assert "http://127.0.0.1:18081/workbench#/workspaces" in active_body and "token=" not in active_body
+    assert (
+        "http://127.0.0.1:18081/workbench#/workspaces" in active_body
+        and "token=" not in active_body
+    )
     pending_id = accounts.find_by_email(conn, pending_email)["user_id"]
     assert _open_tokens(conn, pending_id, "invite") == 1
 
 
 def test_invite_without_mail_returns_false(conn, monkeypatch, pending_email):
     monkeypatch.setenv("MAIL_BACKEND", "none")
-    assert auth_links.send_invite(conn, email=pending_email, team_name="Lab", inviter="o@x.example",
-                                  ip=None) is False
+    assert (
+        auth_links.send_invite(
+            conn, email=pending_email, team_name="Lab", inviter="o@x.example", ip=None
+        )
+        is False
+    )
 
 
 def test_operator_link_prints_when_unconfigured(conn, monkeypatch, active_account_email):
@@ -204,12 +271,15 @@ def test_cli_accounts_link_prints_one_link(conn, monkeypatch, capsys, active_acc
     monkeypatch.setenv("AGENTS_MEMORY_DSN", _APP_URL)
     assert main(["accounts", "link", active_account_email, "--purpose", "magic"]) == 0
     out = capsys.readouterr().out.strip().splitlines()
-    assert len(out) == 1 and out[0].startswith("http://127.0.0.1:18081/workbench#/auth/magic?token=amt_")
+    assert len(out) == 1 and out[0].startswith(
+        "http://127.0.0.1:18081/workbench#/auth/magic?token=amt_"
+    )
     assert main(["accounts", "link", "nobody@x.example", "--purpose", "magic"]) == 1
 
 
 def test_mail_uses_the_saved_language_then_the_request_language_then_both(  # NEW-059, I18N-11
-        conn, rec_mail, active_account, active_account_email, pending_email):
+    conn, rec_mail, active_account, active_account_email, pending_email
+):
     pending = accounts.find_by_email(conn, pending_email)["user_id"]
     auth_links.request_link(conn, email=active_account_email, purpose="reset", ip=None, lang="en")
     auth_links.request_link(conn, email=active_account_email, purpose="magic", ip=None, lang="both")
@@ -217,14 +287,20 @@ def test_mail_uses_the_saved_language_then_the_request_language_then_both(  # NE
     accounts.set_language(conn, pending, "en")
     conn.commit()
     auth_links.request_link(conn, email=active_account_email, purpose="reset", ip=None, lang="en")
-    auth_links.send_invite(conn, email=pending_email, team_name="Lab", inviter="o@x.example", ip=None)
+    auth_links.send_invite(
+        conn, email=pending_email, team_name="Lab", inviter="o@x.example", ip=None
+    )
     auth_links.operator_link(conn, email=active_account_email, purpose="magic")
     subjects = [m["Subject"] for m in rec_mail]
     assert subjects[0] == "Reset your agents-memory password"  # the request language
-    assert subjects[1] == "Your agents-memory sign-in link / 您的 agents-memory 登录链接"  # none: both
+    assert (
+        subjects[1] == "Your agents-memory sign-in link / 您的 agents-memory 登录链接"
+    )  # none: both
     assert subjects[2] == "重置您的 agents-memory 密码"  # the saved language beats the request
     assert subjects[4] == "您的 agents-memory 登录链接"  # and the operator's default of both
     invite = rec_mail[3].get_content()
-    assert "invited you" in invite and "邀请您加入" not in invite  # an invite to a person who chose English
+    assert (
+        "invited you" in invite and "邀请您加入" not in invite
+    )  # an invite to a person who chose English
     with pytest.raises(ValueError):
         accounts.set_language(conn, active_account, "fr")

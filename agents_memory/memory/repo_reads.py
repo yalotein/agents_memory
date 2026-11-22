@@ -34,7 +34,9 @@ def claim_id(claim: str) -> str:
 
 
 _claim_id = claim_id  # get_provenance's ``claim_id`` parameter shadows the function
-ALL_PROVENANCE_CAP = 500  # get_provenance with no claim: the Workbench evidence view reads one investigation
+ALL_PROVENANCE_CAP = (
+    500  # get_provenance with no claim: the Workbench evidence view reads one investigation
+)
 
 
 class _Reads:
@@ -346,7 +348,9 @@ class _Reads:
         )
         envelope = narrate(slice_) if use_llm else heuristic_narrative(slice_)
         if with_items:
-            envelope["items"] = slice_.items  # deterministic codes, whichever narrative ran (I18N-10)
+            envelope["items"] = (
+                slice_.items
+            )  # deterministic codes, whichever narrative ran (I18N-10)
 
         budget: dict[str, Any] | None = None
         if budget_chars is not None:
@@ -415,15 +419,21 @@ class _Reads:
         structural provenance row stays).
         """
         if claim_id is not None and claim is not None:
-            raise ValidationError("pass at most one of claim_id or claim", details={"field": "claim_id"})
+            raise ValidationError(
+                "pass at most one of claim_id or claim", details={"field": "claim_id"}
+            )
         if claim is not None and not claim.strip():
             raise ValidationError("claim must be non-empty", details={"field": "claim"})
         cid = _claim_id(claim) if claim is not None else claim_id
         cap = ALL_PROVENANCE_CAP if cid is None else None  # LIMIT NULL: no limit for one claim
         match_sql = "" if cid is None else "AND p.claim_id = :claim_id"
         filter_sql, filter_params = _read_filter(scope, alias="p.")
-        params = {**filter_params, "investigation_id": scope.event_group_id(), "claim_id": cid,
-                  "cap": None if cap is None else cap + 1}
+        params = {
+            **filter_params,
+            "investigation_id": scope.event_group_id(),
+            "claim_id": cid,
+            "cap": None if cap is None else cap + 1,
+        }
         with self._connect(tenant=scope.tenant, user=scope.user_id) as conn:
             self._assert_exists(conn, scope)
             rows = conn.execute(

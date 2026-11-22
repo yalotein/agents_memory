@@ -43,7 +43,10 @@ def test_native_overrides_cover_services_and_both_providers():
     assert models["rerank_model"]["name"] == "qwen3.7-text-rerank"
     assert models["vision_model"]["name"] == "qwen3.8-flash"
     assert models["embedding_model"]["api_key"] == "ds-secret"
-    assert models["embedding_model"]["base_url"] == "https://ws123.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+    assert (
+        models["embedding_model"]["base_url"]
+        == "https://ws123.cn-beijing.maas.aliyuncs.com/compatible-mode/v1"
+    )
     assert "or-secret" in models["chat_model"]["api_key"]
 
 
@@ -77,13 +80,23 @@ def test_embedding_provider_selector_defaults_to_dashscope_and_can_pick_openrout
         "RAGFLOW_LLM_API_KEY": "sk-or-real-looking-0123456789",
         "OPENROUTER_EMBED_MODEL": "google/gemini-embedding-2",
     }
-    default = _renderer().build_native_overrides(dict(base))["user_default_llm"]["default_models"]["embedding_model"]
+    default = _renderer().build_native_overrides(dict(base))["user_default_llm"]["default_models"][
+        "embedding_model"
+    ]
     assert default["factory"] == "Tongyi-Qianwen" and default["name"] == "qwen3.7-text-embedding"
 
-    picked = _renderer().build_native_overrides({**base, "RAGFLOW_EMBED_PROVIDER": "openrouter"})["user_default_llm"]["default_models"]["embedding_model"]
+    picked = _renderer().build_native_overrides({**base, "RAGFLOW_EMBED_PROVIDER": "openrouter"})[
+        "user_default_llm"
+    ]["default_models"]["embedding_model"]
     assert picked["factory"] == "OpenRouter" and picked["name"] == "google/gemini-embedding-2"
     assert picked["base_url"].startswith("https://openrouter.ai")
 
     # Rerank has no OpenRouter client in this RAGFlow tree, so it stays on DashScope.
-    rerank = _renderer().build_native_overrides({**base, "RAGFLOW_EMBED_PROVIDER": "openrouter", "DASHSCOPE_RERANK_MODEL": "qwen3.7-text-rerank"})["user_default_llm"]["default_models"]["rerank_model"]
+    rerank = _renderer().build_native_overrides(
+        {
+            **base,
+            "RAGFLOW_EMBED_PROVIDER": "openrouter",
+            "DASHSCOPE_RERANK_MODEL": "qwen3.7-text-rerank",
+        }
+    )["user_default_llm"]["default_models"]["rerank_model"]
     assert rerank["factory"] == "Tongyi-Qianwen"

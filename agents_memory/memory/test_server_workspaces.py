@@ -78,8 +78,11 @@ def test_selected_team_write_is_visible_to_teammate(tools, conn):
     writer_personal = _seed_team_key(conn, writer, writer)
     reader_team = _seed_team_key(conn, team, reader)
     res = tools["remember"](
-        text="selected team note", namespace="ws", thread_id="t1",
-        api_key=writer_personal, workspace_id=team,
+        text="selected team note",
+        namespace="ws",
+        thread_id="t1",
+        api_key=writer_personal,
+        workspace_id=team,
     )
     assert not _is_error(res), res
     res = tools["recall_memory"](namespace="ws", thread_id="t1", api_key=reader_team)
@@ -97,12 +100,31 @@ def test_list_accessible_workspaces_personal_key(repo, conn):
     _seed_membership(conn, team_a, user, role="owner")
     key = _seed_team_key(conn, user, user)
     res = _ws_tools(repo, {team_a: "ds-a"})["list_workspaces"](api_key=key)
-    assert res == {"current_workspace_id": user, "workspaces": [
-        {"workspace_id": user, "name": None, "kind": "personal", "role": "owner", "dataset_id": None,
-         "ragflow_status": "preparing", "is_default": True, "datasets": []},
-        {"workspace_id": team_a, "name": "Team Test", "kind": "team", "role": "owner", "dataset_id": "ds-a",
-         "ragflow_status": "ready", "is_default": False, "datasets": []},
-    ]}
+    assert res == {
+        "current_workspace_id": user,
+        "workspaces": [
+            {
+                "workspace_id": user,
+                "name": None,
+                "kind": "personal",
+                "role": "owner",
+                "dataset_id": None,
+                "ragflow_status": "preparing",
+                "is_default": True,
+                "datasets": [],
+            },
+            {
+                "workspace_id": team_a,
+                "name": "Team Test",
+                "kind": "team",
+                "role": "owner",
+                "dataset_id": "ds-a",
+                "ragflow_status": "ready",
+                "is_default": False,
+                "datasets": [],
+            },
+        ],
+    }
 
 
 @requires_db

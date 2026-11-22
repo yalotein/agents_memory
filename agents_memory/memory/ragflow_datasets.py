@@ -33,7 +33,9 @@ class DatasetOps:
         try:
             return self._create_dataset(name)
         except Exception as exc:
-            logger.warning("create_documents_dataset(%r) failed: %s", workspace_id, type(exc).__name__)
+            logger.warning(
+                "create_documents_dataset(%r) failed: %s", workspace_id, type(exc).__name__
+            )
         try:
             resp = self._client.get("/datasets", params={"name": name})
             resp.raise_for_status()
@@ -44,7 +46,9 @@ class DatasetOps:
             logger.warning("orphan cleanup for %r failed: %s", workspace_id, type(exc).__name__)
         raise RuntimeError("dataset_create_failed")
 
-    def delete_named_dataset(self, workspace_id: str, dataset_id: str, *, created_key: str | None = None) -> bool:
+    def delete_named_dataset(
+        self, workspace_id: str, dataset_id: str, *, created_key: str | None = None
+    ) -> bool:
         """Delete one named dataset of ``workspace_id``; never the default, never ``delete_all``.
 
         ``ValueError`` (before the DELETE) when the id is not a non-empty ``str`` or is neither a
@@ -52,10 +56,16 @@ class DatasetOps:
         """
         if not isinstance(dataset_id, str) or not dataset_id:
             raise ValueError("dataset_id must be a non-empty string")
-        row = self._bindings.workspace_dataset(workspace_id, dataset_id, user=self._user) if self._bindings is not None else None
+        row = (
+            self._bindings.workspace_dataset(workspace_id, dataset_id, user=self._user)
+            if self._bindings is not None
+            else None
+        )
         if not (row and not row["is_default"]) and not (
-                created_key is not None
-                and self._dataset_name_of(dataset_id) == self.opaque_dataset_name(workspace_id, created_key)):
+            created_key is not None
+            and self._dataset_name_of(dataset_id)
+            == self.opaque_dataset_name(workspace_id, created_key)
+        ):
             raise ValueError("dataset_id is not a named dataset of this workspace")
         try:
             resp = self._client.request("DELETE", "/datasets", json={"ids": [dataset_id]})
@@ -65,10 +75,18 @@ class DatasetOps:
             logger.warning("delete_named_dataset(%r) failed: %s", workspace_id, type(exc).__name__)
             return False
         if data.get("code") == 0:
-            errors = (data.get("data") or {}).get("errors") if isinstance(data.get("data"), dict) else None
+            errors = (
+                (data.get("data") or {}).get("errors")
+                if isinstance(data.get("data"), dict)
+                else None
+            )
             if errors:
-                logger.warning("delete_named_dataset(%r): %d %s errors", workspace_id, len(errors),
-                               type(errors[0]).__name__)
+                logger.warning(
+                    "delete_named_dataset(%r): %d %s errors",
+                    workspace_id,
+                    len(errors),
+                    type(errors[0]).__name__,
+                )
             return True
         # The token is the workspace's own and the id came from its row: gone already.
         if "lacks permission" in str(data.get("message", "")):
@@ -87,7 +105,9 @@ class DatasetOps:
             logger.warning("dataset name lookup failed: %s", type(exc).__name__)
             return None
 
-    def _retrieve(self, body: dict[str, Any], dataset_ids: list[str]) -> tuple[list[dict], list[dict]]:
+    def _retrieve(
+        self, body: dict[str, Any], dataset_ids: list[str]
+    ) -> tuple[list[dict], list[dict]]:
         """One ``/retrieval`` over ``dataset_ids``; per dataset when their embeddings differ.
 
         Returns ``(chunks, warnings)``; raises ``_RetrievalError`` with the first payload on

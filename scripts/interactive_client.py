@@ -275,7 +275,9 @@ Usage:
 
     elif command == "/trace":
         session.show_trace = not session.show_trace
-        print_colored(f"Trace ID display: {'enabled' if session.show_trace else 'disabled'}", "system")
+        print_colored(
+            f"Trace ID display: {'enabled' if session.show_trace else 'disabled'}", "system"
+        )
         return True
 
     elif command == "/save":

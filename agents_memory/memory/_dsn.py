@@ -64,9 +64,7 @@ def resolve_dsn(env_var: str, *, required: bool = True) -> str | None:
     raw = os.environ.get(env_var) or read_secrets_env(env_var)
     if not raw:
         if required:
-            raise RuntimeError(
-                f"{env_var} is not set (checked environment and secrets.env)."
-            )
+            raise RuntimeError(f"{env_var} is not set (checked environment and secrets.env).")
         return None
     return to_sqlalchemy_url(raw)
 
@@ -76,5 +74,7 @@ def maint_dsn() -> str:
     dsn = resolve_dsn(MAINT_DSN_ENV, required=False)
     if dsn:
         return dsn
-    log.warning("%s is not set: maintenance runs as the migration role (%s)", MAINT_DSN_ENV, MIGRATE_DSN_ENV)
+    log.warning(
+        "%s is not set: maintenance runs as the migration role (%s)", MAINT_DSN_ENV, MIGRATE_DSN_ENV
+    )
     return resolve_dsn(MIGRATE_DSN_ENV)

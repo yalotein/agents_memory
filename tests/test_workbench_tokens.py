@@ -1,4 +1,6 @@
-"""The Workbench look (row 10.3, RC-49): the shared design tokens, their contrast check, and a stylesheet that uses only them."""
+"""The Workbench look (row 10.3, RC-49): the shared design tokens, their contrast check, and a
+stylesheet that uses only them.
+"""
 
 import hashlib
 import re
@@ -28,7 +30,9 @@ def test_tokens_and_contrast_script_are_the_shared_files_byte_for_byte():
 
 
 def test_tokens_are_the_values_the_contrast_script_passes():
-    run = subprocess.run([sys.executable, "-I", str(CHECK)], capture_output=True, text=True, check=False)
+    run = subprocess.run(
+        [sys.executable, "-I", str(CHECK)], capture_output=True, text=True, check=False
+    )
     assert run.returncode == 0 and "failures: 0" in run.stdout, run.stdout[-500:]
     css = (WEB / "tokens.css").read_text()
     dark = _block(css, ":root")
@@ -40,7 +44,9 @@ def test_tokens_are_the_values_the_contrast_script_passes():
         for name, hexvalue in re.findall(r'(\w+)="(#[0-9A-Fa-f]{6})"', table):
             prop = "--ds-" + re.sub(r"(?<!^)([A-Z])", r"-\1", name).lower()
             value = values[prop]
-            while value.startswith("var("):  # stanceOppose = textPrimary, stanceNeutral = textSecondary
+            while value.startswith(
+                "var("
+            ):  # stanceOppose = textPrimary, stanceNeutral = textSecondary
                 value = values[value[4:-1]]
             assert value.upper() == hexvalue.upper(), (theme, prop)
             checked += 1
@@ -50,7 +56,9 @@ def test_tokens_are_the_values_the_contrast_script_passes():
 def test_stylesheet_uses_only_defined_tokens_and_square_corners():
     css = (WEB / "style.css").read_text()
     tokens = set(_block((WEB / "tokens.css").read_text(), ":root"))
-    assert not re.search(r":[^;{}]*(#[0-9A-Fa-f]{3,8}\b|rgba?\(|hsla?\()", css)  # no colour outside tokens.css
+    assert not re.search(
+        r":[^;{}]*(#[0-9A-Fa-f]{3,8}\b|rgba?\(|hsla?\()", css
+    )  # no colour outside tokens.css
     assert set(re.findall(r"var\((--ds-[\w-]+)\)", css)) <= tokens
     assert not re.search(r"border-radius:(?!\s*var\(--ds-radius\))", css)
     assert not re.search(r"opacity:", css)  # disabled is a token colour, never dimmed
@@ -70,6 +78,10 @@ def test_pages_apply_the_theme_before_the_first_paint():
 def test_fonts_are_self_hosted_with_their_licence():
     css = (WEB / "style.css").read_text()
     files = re.findall(r'url\("/workbench/(fonts/[\w.-]+)"\)', css)
-    assert {"fonts/inter-regular.woff2", "fonts/inter-bold.woff2", "fonts/space-grotesk-bold.woff2"} == set(files)
+    assert {
+        "fonts/inter-regular.woff2",
+        "fonts/inter-bold.woff2",
+        "fonts/space-grotesk-bold.woff2",
+    } == set(files)
     assert all((WEB / f).read_bytes()[:4] == b"wOF2" for f in files)
     assert "SIL Open Font License" in (WEB / "fonts" / "OFL.txt").read_text()

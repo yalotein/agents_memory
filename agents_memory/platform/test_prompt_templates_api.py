@@ -143,7 +143,10 @@ def test_agent_rejects_template_when_default_memory_mode_is_selected(monkeypatch
     # Contract section 7: prompt templates outside model-backed mode are a CONFLICT.
     assert response.status_code == 409
     assert response.json()["error"] == {
-        **response.json()["error"], "code": "CONFLICT", "details": {"reason": "agent_mode"}}
+        **response.json()["error"],
+        "code": "CONFLICT",
+        "details": {"reason": "agent_mode"},
+    }
 
 
 @requires_db
@@ -219,17 +222,25 @@ def test_prompt_template_routes_persist_and_isolate_real_database(monkeypatch):
     template_id = None
     try:
         with _as(identity) as conn:
-            template_id = prompt_templates.create_template(conn, identity, "QA", "Use only cited evidence.")[
-                "template_id"]
+            template_id = prompt_templates.create_template(
+                conn, identity, "QA", "Use only cited evidence."
+            )["template_id"]
             conn.commit()
         with _as(identity) as conn:
-            assert prompt_templates.list_templates(conn, identity)["templates"][0]["template_id"] == template_id
+            assert (
+                prompt_templates.list_templates(conn, identity)["templates"][0]["template_id"]
+                == template_id
+            )
         with _as(other_identity) as conn:
             assert prompt_templates.list_templates(conn, other_identity)["templates"] == []
         # The other identity cannot select it either.
         foreign = other_client.post(
             "/am/v1/agent/messages",
-            json={"message": "Question", "thread_id": "qa-thread", "prompt_template_id": template_id},
+            json={
+                "message": "Question",
+                "thread_id": "qa-thread",
+                "prompt_template_id": template_id,
+            },
         )
         assert foreign.status_code == 404
         agent_response = owner_client.post(
@@ -305,9 +316,7 @@ def test_cli_prompt_template_crud_over_real_http_and_postgres(monkeypatch, tmp_p
         assert server.started
 
         assert (
-            memory_cli.main(
-                ["prompts", "create", "CLI QA", "--prompt", "Use evidence.", "--json"]
-            )
+            memory_cli.main(["prompts", "create", "CLI QA", "--prompt", "Use evidence.", "--json"])
             == 0
         )
         created = json.loads(capsys.readouterr().out)

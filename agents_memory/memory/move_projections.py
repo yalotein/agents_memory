@@ -73,9 +73,7 @@ def _move_scope(conn: sa.Connection, index: Any, scope: str, apply: bool, s: dic
     if not listing.get("complete", True):
         s["failures"] += 1  # a partial listing: rerun once RAGFlow lists everything
     ds = listing["dataset_id"]
-    candidates = {
-        stem: d for d in listing["documents"] if (stem := _event_stem(d.get("name", "")))
-    }
+    candidates = {stem: d for d in listing["documents"] if (stem := _event_stem(d.get("name", "")))}
     if not candidates:
         return
     ids = list(candidates)
@@ -111,7 +109,12 @@ def move_projections(bind: sa.Engine | sa.Connection, index: Any, *, apply: bool
             return move_projections(conn, index, apply=apply)
     conn = bind
     s: dict[str, Any] = {
-        "scopes": 0, "bound": 0, "moved": 0, "deleted_stale": 0, "failures": 0, "skipped_active": 0,
+        "scopes": 0,
+        "bound": 0,
+        "moved": 0,
+        "deleted_stale": 0,
+        "failures": 0,
+        "skipped_active": 0,
         "unbound_with_annotations": [],
     }
     scopes = sorted(r[0] for r in conn.execute(sa.text(_SCOPES_SQL)) if r[0])

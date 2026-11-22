@@ -200,7 +200,11 @@ def _seed_team(conn: sa.Connection, *, team: str, owner: str = OWNER) -> None:
 
 @owner_seed
 def _seed_policy(
-    conn: sa.Connection, *, team: str, days: int = DAYS, document_days: int | None = DAYS,
+    conn: sa.Connection,
+    *,
+    team: str,
+    days: int = DAYS,
+    document_days: int | None = DAYS,
     dataset: str | None = DATASET,
 ) -> None:
     """Seed the policy and, unless ``dataset`` is None, bind the team's default documents dataset."""
@@ -243,9 +247,7 @@ def test_enforce_purges_expired_corpus_document_and_audits(
     _seed_policy(conn, team=team)
     expired = _doc("doc_expired", name="expired-memo.txt", create_time=_expired_epoch())
     fresh = _doc("doc_fresh", name="fresh-memo.txt", create_time=_fresh_epoch())
-    index = CorpusStubIndex(
-        [expired, fresh], probe_conn=conn, probe_tenant=team
-    )
+    index = CorpusStubIndex([expired, fresh], probe_conn=conn, probe_tenant=team)
 
     summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
@@ -321,9 +323,7 @@ def test_enforce_reference_time_drives_corpus_age(conn: sa.Connection) -> None:
 
 @requires_db
 @pytest.mark.parametrize("mode", ["false", "raise"])
-def test_enforce_corpus_failure_skips_and_next_run_retries(
-    conn: sa.Connection, mode: str
-) -> None:
+def test_enforce_corpus_failure_skips_and_next_run_retries(conn: sa.Connection, mode: str) -> None:
     team = _team_id()
     _seed_team(conn, team=team)
     _seed_policy(conn, team=team)

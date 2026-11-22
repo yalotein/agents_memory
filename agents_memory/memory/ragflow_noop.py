@@ -41,10 +41,17 @@ class _NoOpRagflowIndex:
         logger.debug("NoOpRagflowIndex.search(%r, %r) — skipped", tenant, question)
         return []
 
-    def search_corpus(self, tenant: str, question: str, top_k: int = 5, **kwargs: Any) -> dict[str, Any]:
+    def search_corpus(
+        self, tenant: str, question: str, top_k: int = 5, **kwargs: Any
+    ) -> dict[str, Any]:
         if not tenant:
             raise ValueError("tenant is required")
-        return {"degraded": True, "reason": "ragflow_index_not_configured", "results": [], "warnings": []}
+        return {
+            "degraded": True,
+            "reason": "ragflow_index_not_configured",
+            "results": [],
+            "warnings": [],
+        }
 
     def create_documents_dataset(self, workspace_id: str, key: str) -> None:
         logger.debug("NoOpRagflowIndex.create_documents_dataset(%r) — skipped", workspace_id)

@@ -30,6 +30,7 @@ Environment:
 Exit status: 0 on success (prints a ``SEED_OK`` evidence line), 1 on any
 failure (prints ``SEED_FAIL`` with the reason; the cleanup sweep still runs).
 """
+
 from __future__ import annotations
 
 import argparse
@@ -243,8 +244,10 @@ def main() -> int:
 
     api_key = os.environ.get("RAGFLOW_API_KEY", "")
     if not api_key:
-        print("SEED_FAIL: RAGFLOW_API_KEY is not set — source scripts/secrets.sh and "
-              "export it per the recipe in the module docstring")
+        print(
+            "SEED_FAIL: RAGFLOW_API_KEY is not set — source scripts/secrets.sh and "
+            "export it per the recipe in the module docstring"
+        )
         return 1
     base_url = os.environ.get("RAGFLOW_BASE_URL", "http://127.0.0.1:9380").rstrip("/")
 
@@ -261,8 +264,7 @@ def main() -> int:
         doc_ids = seed.upload_documents()
         states = seed.parse_and_wait(doc_ids)
         for state in states:
-            print(f"parse state: {state['name']} run={state['run']} "
-                  f"chunks={state['chunk_count']}")
+            print(f"parse state: {state['name']} run={state['run']} chunks={state['chunk_count']}")
         failed = [s for s in states if s["run"] != "DONE" or s["chunk_count"] < 1]
         if failed:
             raise SeedError(f"documents not DONE with chunks: {failed}")
@@ -272,9 +274,11 @@ def main() -> int:
         chat_id = seed.create_assistant(assistant_name)
         print(f"chat assistant created: {chat_id} ({assistant_name})")
 
-        print(f"SEED_OK nonce={nonce} dataset={ds_id} documents={len(states)} "
-              f"chunks={sum(s['chunk_count'] for s in states)} chat={chat_id} "
-              f"cleanup={'skipped (--keep)' if args.keep else 'pending'}")
+        print(
+            f"SEED_OK nonce={nonce} dataset={ds_id} documents={len(states)} "
+            f"chunks={sum(s['chunk_count'] for s in states)} chat={chat_id} "
+            f"cleanup={'skipped (--keep)' if args.keep else 'pending'}"
+        )
     except SeedError as exc:
         print(f"SEED_FAIL: {exc}")
         return 1

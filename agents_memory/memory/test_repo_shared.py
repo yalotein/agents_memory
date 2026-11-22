@@ -41,8 +41,11 @@ def test_shared_reads_unite_team_members_on_every_relaxed_path(
     repo.record_finding(scope_a, summary="Team finding by A", status="decided")
     repo.record_ruled_out(scope_a, direction="swap material", reason="cost")
     repo.record_claim_provenance(
-        scope_a, claim="Team finding by A holds up", source_ref="S",
-        stance="support", quote="the quote",
+        scope_a,
+        claim="Team finding by A holds up",
+        source_ref="S",
+        stance="support",
+        quote="the quote",
     )
     repo.record_memory(mem_a, content="team memory by A", kind="note")
 
@@ -64,88 +67,83 @@ def test_shared_reads_unite_team_members_on_every_relaxed_path(
     assert [h["content"] for h in hits] == ["team memory by A"]
 
     summaries = repo.list_memories(mem_b)
-    assert [
-        (s["namespace"], s["thread_id"], s["memory_count"]) for s in summaries
-    ] == [("default", "thread-1", 1)]
+    assert [(s["namespace"], s["thread_id"], s["memory_count"]) for s in summaries] == [
+        ("default", "thread-1", 1)
+    ]
 
     investigations = repo.list_investigations(scope_b)
     row = next(i for i in investigations if i["id"] == inv)
-    assert (row["title"], row["finding_count"], row["ruled_out_count"],
-            row["provenance_count"]) == ("Team FTO sweep", 1, 1, 1)
+    assert (
+        row["title"],
+        row["finding_count"],
+        row["ruled_out_count"],
+        row["provenance_count"],
+    ) == ("Team FTO sweep", 1, 1, 1)
 
 
 @requires_db
-def test_shared_reads_exclude_personal_rows_both_directions(
-    repo: MemoryRepo, conn: sa.Connection
-):
+def test_shared_reads_exclude_personal_rows_both_directions(repo: MemoryRepo, conn: sa.Connection):
     team = _seed_team(conn, {"u_a": "owner", "u_b": "member"})
 
     # A's personal investigation + personal memory.
     pers_inv = str(uuid.uuid4())
     repo.start_investigation(
-        Scope(tenant="u_a", user_id="u_a", namespace="investigation",
-              thread_id=pers_inv),
+        Scope(tenant="u_a", user_id="u_a", namespace="investigation", thread_id=pers_inv),
         title="personal investigation",
     )
     repo.record_memory(
         Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="pt"),
-        content="personal note", kind="note",
+        content="personal note",
+        kind="note",
     )
 
     # A's team investigation + team memory.
     team_inv = str(uuid.uuid4())
-    repo.start_investigation(_team_scope(team, "u_a", "investigation", team_inv),
-                             title="team investigation")
-    repo.record_memory(_team_scope(team, "u_a", "default", "tt"),
-                       content="team note", kind="note")
+    repo.start_investigation(
+        _team_scope(team, "u_a", "investigation", team_inv), title="team investigation"
+    )
+    repo.record_memory(_team_scope(team, "u_a", "default", "tt"), content="team note", kind="note")
 
     # B's team scope must NOT see A's personal rows.
     with pytest.raises(InvestigationNotFound):
-        repo.what_have_we_ruled_out(
-            _team_scope(team, "u_b", "investigation", pers_inv)
-        )
+        repo.what_have_we_ruled_out(_team_scope(team, "u_b", "investigation", pers_inv))
     assert repo.recall_memories(_team_scope(team, "u_b", "default", "pt")) == []
 
     # A's personal scope must NOT see A's own team rows.
     with pytest.raises(InvestigationNotFound):
         repo.what_have_we_ruled_out(
-            Scope(tenant="u_a", user_id="u_a", namespace="investigation",
-                  thread_id=team_inv)
+            Scope(tenant="u_a", user_id="u_a", namespace="investigation", thread_id=team_inv)
         )
-    assert repo.recall_memories(
-        Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="tt")
-    ) == []
+    assert (
+        repo.recall_memories(
+            Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="tt")
+        )
+        == []
+    )
     personal_listing = repo.list_memories(
         Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="x")
     )
-    assert [(s["namespace"], s["thread_id"]) for s in personal_listing] == [
-        ("default", "pt")
-    ]
+    assert [(s["namespace"], s["thread_id"]) for s in personal_listing] == [("default", "pt")]
 
 
 @requires_db
-def test_shared_reads_isolated_between_two_teams(
-    repo: MemoryRepo, conn: sa.Connection
-):
+def test_shared_reads_isolated_between_two_teams(repo: MemoryRepo, conn: sa.Connection):
     team_1 = _seed_team(conn, {"u_a": "owner"})
     team_2 = _seed_team(conn, {"u_a": "member"})
 
     inv_1 = str(uuid.uuid4())
-    repo.start_investigation(_team_scope(team_1, "u_a", "investigation", inv_1),
-                             title="team 1 investigation")
-    repo.record_memory(_team_scope(team_1, "u_a", "default", "t1-thread"),
-                       content="team 1 note", kind="note")
+    repo.start_investigation(
+        _team_scope(team_1, "u_a", "investigation", inv_1), title="team 1 investigation"
+    )
+    repo.record_memory(
+        _team_scope(team_1, "u_a", "default", "t1-thread"), content="team 1 note", kind="note"
+    )
 
     # Same user, other team: nothing of team 1 leaks.
     with pytest.raises(InvestigationNotFound):
-        repo.recall(_team_scope(team_2, "u_a", "investigation", inv_1),
-                    use_llm=False)
-    assert repo.recall_memories(
-        _team_scope(team_2, "u_a", "default", "t1-thread")
-    ) == []
-    assert repo.list_memories(
-        _team_scope(team_2, "u_a", "default", "anything")
-    ) == []
+        repo.recall(_team_scope(team_2, "u_a", "investigation", inv_1), use_llm=False)
+    assert repo.recall_memories(_team_scope(team_2, "u_a", "default", "t1-thread")) == []
+    assert repo.list_memories(_team_scope(team_2, "u_a", "default", "anything")) == []
 
 
 @requires_db
@@ -165,9 +163,7 @@ def test_shared_forget_by_non_author_member_collapses_not_found(
 
 
 @requires_db
-def test_shared_forget_owner_override(
-    repo: MemoryRepo, conn: sa.Connection
-):
+def test_shared_forget_owner_override(repo: MemoryRepo, conn: sa.Connection):
     team = _seed_team(conn, {"u_a": "member", "u_b": "owner"})
     scope_a = _team_scope(team, "u_a", "default", "thread-1")
     scope_b = _team_scope(team, "u_b", "default", "thread-1")
@@ -176,7 +172,12 @@ def test_shared_forget_owner_override(
     out = repo.forget_memory(scope_b, recorded["memory_id"])
 
     assert set(out.keys()) == {
-        "memory_id", "status", "event_id", "owner_override", "deleted", "already_deleted"
+        "memory_id",
+        "status",
+        "event_id",
+        "owner_override",
+        "deleted",
+        "already_deleted",
     }
     assert out["memory_id"] == recorded["memory_id"]
     assert out["status"] == "forgotten"
@@ -250,9 +251,7 @@ def test_shared_redact_by_non_author_member_collapses_not_found(
 
 
 @requires_db
-def test_shared_redact_owner_override(
-    repo: MemoryRepo, conn: sa.Connection
-):
+def test_shared_redact_owner_override(repo: MemoryRepo, conn: sa.Connection):
     team = _seed_team(conn, {"u_a": "member", "u_b": "owner"})
     inv = str(uuid.uuid4())
     scope_a = _team_scope(team, "u_a", "investigation", inv)

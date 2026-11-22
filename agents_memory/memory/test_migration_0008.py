@@ -62,9 +62,7 @@ requires_migrate_db = pytest.mark.skipif(
     reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)",
 )
 
-MIGRATION_0008 = (
-    Path(__file__).resolve().parent / "migrations" / "0008_team_policies.sql"
-)
+MIGRATION_0008 = Path(__file__).resolve().parent / "migrations" / "0008_team_policies.sql"
 
 
 def _team_id() -> str:
@@ -87,9 +85,7 @@ def _seed_team(conn: sa.Connection, *, team_id: str, creator: str) -> None:
     )
 
 
-def _insert_policy(
-    conn: sa.Connection, *, team_id: str, days: int, set_by: str
-) -> None:
+def _insert_policy(conn: sa.Connection, *, team_id: str, days: int, set_by: str) -> None:
     conn.execute(
         sa.text(
             """
@@ -122,7 +118,13 @@ def test_team_policies_ddl_shape(conn: sa.Connection) -> None:
         )
     }
     # 0013 adds document_retention_days (nullable); 0008 owns the other four.
-    assert set(columns) == {"tenant", "retention_days", "set_by", "updated_at", "document_retention_days"}
+    assert set(columns) == {
+        "tenant",
+        "retention_days",
+        "set_by",
+        "updated_at",
+        "document_retention_days",
+    }
     assert columns["tenant"].data_type == "text"
     assert columns["tenant"].is_nullable == "NO"
     assert columns["retention_days"].data_type == "integer"
@@ -148,9 +150,7 @@ def test_team_policies_ddl_shape(conn: sa.Connection) -> None:
     # Exactly one FK, to teams(tenant), ON DELETE CASCADE ('c'). regclass
     # renders relative to the pinned search_path, so resolve the expected
     # name through the same session.
-    expected_target = conn.execute(
-        sa.text("SELECT 'agents_memory.teams'::regclass::text")
-    ).scalar()
+    expected_target = conn.execute(sa.text("SELECT 'agents_memory.teams'::regclass::text")).scalar()
     fk_rows = conn.execute(
         sa.text(
             """
@@ -189,9 +189,7 @@ def test_team_policies_ddl_shape(conn: sa.Connection) -> None:
 
 @requires_db
 @pytest.mark.parametrize("bad_days", [0, -1])
-def test_retention_days_check_rejects_non_positive(
-    conn: sa.Connection, bad_days: int
-) -> None:
+def test_retention_days_check_rejects_non_positive(conn: sa.Connection, bad_days: int) -> None:
     team_id, owner = _team_id(), _sub()
     _seed_team(conn, team_id=team_id, creator=owner)
     with pytest.raises(sa.exc.IntegrityError), conn.begin_nested():
@@ -214,9 +212,7 @@ def test_updated_at_trigger_fires_on_update(conn: sa.Connection) -> None:
         {"tenant": team_id, "set_by": owner},
     )
     before = conn.execute(
-        sa.text(
-            "SELECT updated_at FROM agents_memory.team_policies WHERE tenant = :t"
-        ),
+        sa.text("SELECT updated_at FROM agents_memory.team_policies WHERE tenant = :t"),
         {"t": team_id},
     ).scalar_one()
     assert (before is not None) and before.tzinfo is not None
@@ -234,8 +230,7 @@ def test_updated_at_trigger_fires_on_update(conn: sa.Connection) -> None:
 
     after = conn.execute(
         sa.text(
-            "SELECT retention_days, updated_at FROM agents_memory.team_policies "
-            "WHERE tenant = :t"
+            "SELECT retention_days, updated_at FROM agents_memory.team_policies WHERE tenant = :t"
         ),
         {"t": team_id},
     ).one()
@@ -251,9 +246,7 @@ def test_team_delete_cascades_policy_row(conn: sa.Connection) -> None:
     _insert_policy(conn, team_id=team_id, days=30, set_by=owner)
     assert (
         conn.execute(
-            sa.text(
-                "SELECT 1 FROM agents_memory.team_policies WHERE tenant = :t"
-            ),
+            sa.text("SELECT 1 FROM agents_memory.team_policies WHERE tenant = :t"),
             {"t": team_id},
         ).first()
         is not None
@@ -266,9 +259,7 @@ def test_team_delete_cascades_policy_row(conn: sa.Connection) -> None:
 
     assert (
         conn.execute(
-            sa.text(
-                "SELECT 1 FROM agents_memory.team_policies WHERE tenant = :t"
-            ),
+            sa.text("SELECT 1 FROM agents_memory.team_policies WHERE tenant = :t"),
             {"t": team_id},
         ).first()
         is None

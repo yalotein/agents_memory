@@ -31,7 +31,14 @@ world = _teams_api_support.world
 
 @pytest.fixture(autouse=True)
 def tmp_config(tmp_path, monkeypatch):
-    for name in ("AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_KEY_ALIAS", "AM_PROFILE", "AM_WORKSPACE", "AGENTS_MEMORY_WORKSPACE_ID", "AM_LANG"):
+    for name in (
+        "AGENTS_MEMORY_API_KEY",
+        "AGENTS_MEMORY_KEY_ALIAS",
+        "AM_PROFILE",
+        "AM_WORKSPACE",
+        "AGENTS_MEMORY_WORKSPACE_ID",
+        "AM_LANG",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv(remote.CREDENTIALS_PATH_ENV, str(tmp_path / "credentials.json"))
@@ -51,9 +58,13 @@ def cli_platform(world, v1_app, monkeypatch):
 
     def key_count(email: str) -> int:
         with world.engine.connect() as conn:
-            return conn.execute(sa.text(
-                "SELECT count(*) FROM agents_memory.api_keys k JOIN agents_memory.accounts a "
-                "ON a.user_id = k.sub WHERE a.email = :e AND k.status = 'active'"), {"e": email}).scalar_one()
+            return conn.execute(
+                sa.text(
+                    "SELECT count(*) FROM agents_memory.api_keys k JOIN agents_memory.accounts a "
+                    "ON a.user_id = k.sub WHERE a.email = :e AND k.status = 'active'"
+                ),
+                {"e": email},
+            ).scalar_one()
 
     return SimpleNamespace(account=world.account, key_count=key_count, world=world)
 
@@ -63,7 +74,9 @@ def no_network(monkeypatch):
     def refuse(request):
         raise AssertionError(f"unexpected request {request.method} {request.url}")
 
-    monkeypatch.setattr(remote, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(refuse)))
+    monkeypatch.setattr(
+        remote, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(refuse))
+    )
 
 
 def _saved(tmp_config) -> dict:
@@ -85,7 +98,11 @@ def test_login_prints_key_id_not_secret_and_reuses(cli_platform, stdin, capsys, 
     assert key_id in capsys.readouterr().out
     assert cli_platform.key_count(email) == keys_before == 1
     saved = _saved(tmp_config)["default"]
-    assert saved["key_id"] == key_id and saved["api_key"].startswith("sk_am_") and saved["session"].startswith("ams_")
+    assert (
+        saved["key_id"] == key_id
+        and saved["api_key"].startswith("sk_am_")
+        and saved["session"].startswith("ams_")
+    )
     assert stat.S_IMODE(os.stat(tmp_config / "credentials.json").st_mode) == 0o600
     assert "sk_am_" not in (tmp_config / ".config/agents_memory/config.toml").read_text()
     # The saved key now drives every command with no flag or env.
@@ -94,7 +111,9 @@ def test_login_prints_key_id_not_secret_and_reuses(cli_platform, stdin, capsys, 
 
 
 @requires_db
-def test_login_mints_a_new_key_when_the_saved_one_is_revoked(cli_platform, stdin, capsys, tmp_config):
+def test_login_mints_a_new_key_when_the_saved_one_is_revoked(
+    cli_platform, stdin, capsys, tmp_config
+):
     email = cli_platform.account("cli-relogin").email
     stdin(f"{PW}\n")
     assert main(["--json", "auth", "login", "--email", email]) == 0
@@ -163,12 +182,16 @@ def test_login_in_local_mode_is_a_usage_error(no_network):
 
 
 @requires_db
-def test_login_records_the_platform_url_as_the_key_host(cli_platform, stdin, capsys, tmp_config, monkeypatch):
+def test_login_records_the_platform_url_as_the_key_host(
+    cli_platform, stdin, capsys, tmp_config, monkeypatch
+):
     monkeypatch.setenv(remote.ORCHESTRATOR_URL_ENV, "http://platform.example:8009/")
     email = cli_platform.account("cli-host").email
     stdin(f"{PW}\n")
     assert main(["--json", "auth", "login", "--email", email]) == 0
     key_id = json.loads(capsys.readouterr().out)["key_id"]
     with cli_platform.world.engine.connect() as conn:
-        host = conn.execute(sa.text("SELECT host FROM agents_memory.api_keys WHERE id = :i"), {"i": key_id}).scalar_one()
+        host = conn.execute(
+            sa.text("SELECT host FROM agents_memory.api_keys WHERE id = :i"), {"i": key_id}
+        ).scalar_one()
     assert host == "http://platform.example:8009"

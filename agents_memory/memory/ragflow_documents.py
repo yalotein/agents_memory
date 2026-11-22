@@ -44,7 +44,12 @@ class DocumentOps(DatasetOps):
         if dataset_ids is None:
             ds_id = self.find_dataset(tenant)  # a search never creates a dataset
             if ds_id is None:
-                return {"degraded": True, "reason": "ragflow_dataset_unavailable", "results": [], "warnings": []}
+                return {
+                    "degraded": True,
+                    "reason": "ragflow_dataset_unavailable",
+                    "results": [],
+                    "warnings": [],
+                }
             dataset_ids = [ds_id]
         if not dataset_ids:
             return {"degraded": False, "results": [], "warnings": []}
@@ -64,9 +69,11 @@ class DocumentOps(DatasetOps):
                 # RAGFlow reports a healthy empty dataset as code 102 "No chunk found"; that is
                 # an empty corpus only once the documents endpoint confirms no documents.
                 payload = err.payload
-                if not (payload.get("code") == 102
-                        and "no chunk found" in str(payload.get("message", "")).lower()
-                        and all(self._dataset_is_empty(ds) for ds in dataset_ids)):
+                if not (
+                    payload.get("code") == 102
+                    and "no chunk found" in str(payload.get("message", "")).lower()
+                    and all(self._dataset_is_empty(ds) for ds in dataset_ids)
+                ):
                     raise
                 return {"degraded": False, "results": [], "warnings": []}
             results = [
@@ -85,10 +92,17 @@ class DocumentOps(DatasetOps):
             return {"degraded": False, "results": results, "warnings": warnings}
         except Exception as exc:
             logger.warning("search_corpus(%r) failed: %s", tenant, type(exc).__name__)
-            return {"degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": [], "warnings": []}
+            return {
+                "degraded": True,
+                "reason": "ragflow_corpus_retrieval_failed",
+                "results": [],
+                "warnings": [],
+            }
 
     def _dataset_is_empty(self, ds_id: str) -> bool:
-        documents = self._client.get(f"/datasets/{ds_id}/documents", params={"page": 1, "page_size": 1})
+        documents = self._client.get(
+            f"/datasets/{ds_id}/documents", params={"page": 1, "page_size": 1}
+        )
         documents.raise_for_status()
         payload = documents.json()
         data = payload.get("data") or {}

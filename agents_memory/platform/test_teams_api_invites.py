@@ -100,7 +100,9 @@ def test_invite_failures_share_one_404_envelope(client: TestClient, owner_engine
         failures.append(
             client.post(f"/am/v1/invites/{uuid.uuid4()}/accept", headers=_headers(TOKEN_C))
         )
-        failures.append(client.post(f"/am/v1/invites/{invite_c}/decline", headers=_headers(TOKEN_B)))
+        failures.append(
+            client.post(f"/am/v1/invites/{invite_c}/decline", headers=_headers(TOKEN_B))
+        )
 
         # Accept-after-decline: D declines, then tries to accept — the invitee's own conflict (P4-6).
         resp = client.post(
@@ -109,21 +111,35 @@ def test_invite_failures_share_one_404_envelope(client: TestClient, owner_engine
             headers=_headers(TOKEN_A),
         )
         invite_d = resp.json()["invite_id"]
-        assert client.post(f"/am/v1/invites/{invite_d}/decline", headers=_headers(TOKEN_D)).status_code == 200
+        assert (
+            client.post(f"/am/v1/invites/{invite_d}/decline", headers=_headers(TOKEN_D)).status_code
+            == 200
+        )
         conflicts = [client.post(f"/am/v1/invites/{invite_d}/accept", headers=_headers(TOKEN_D))]
 
         # Double-accept is idempotent (P3-9) with the same body; decline-after-accept conflicts.
         first = client.post(f"/am/v1/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
         again = client.post(f"/am/v1/invites/{invite_c}/accept", headers=_headers(TOKEN_C))
         assert first.status_code == again.status_code == 200 and first.json() == again.json()
-        conflicts.append(client.post(f"/am/v1/invites/{invite_c}/decline", headers=_headers(TOKEN_C)))
-        assert [(r.status_code, r.json()["error"]["code"]) for r in conflicts] == [(409, "CONFLICT")] * 2
+        conflicts.append(
+            client.post(f"/am/v1/invites/{invite_c}/decline", headers=_headers(TOKEN_C))
+        )
+        assert [(r.status_code, r.json()["error"]["code"]) for r in conflicts] == [
+            (409, "CONFLICT")
+        ] * 2
 
         assert all(resp.status_code == 404 for resp in failures)
         assert [_closed(resp) for resp in failures[:2]] == [_NOT_FOUND_BODY] * 2
-        assert {str(_closed(resp)) for resp in failures[2:]} == {str({
-            "code": "NOT_FOUND", "message": "Not found.", "message_zh": "未找到。",
-            "details": {"object": "invite"}})}
+        assert {str(_closed(resp)) for resp in failures[2:]} == {
+            str(
+                {
+                    "code": "NOT_FOUND",
+                    "message": "Not found.",
+                    "message_zh": "未找到。",
+                    "details": {"object": "invite"},
+                }
+            )
+        }
     finally:
         if team is not None:
             _unseed_team(owner_engine, team)
@@ -174,9 +190,7 @@ def test_last_owner_guards_over_http(client: TestClient, owner_engine: Any) -> N
 
 
 @requires_db
-def test_non_member_target_gets_member_not_found(
-    client: TestClient, owner_engine: Any
-) -> None:
+def test_non_member_target_gets_member_not_found(client: TestClient, owner_engine: Any) -> None:
     """The caller IS an owner, so the team-existence envelope doesn't apply;
     the missing target membership is a plain member-not-found 404."""
     team: str | None = None
@@ -253,7 +267,11 @@ def test_unaccepted_invite_grants_no_team_key(
         invite_id = resp.json()["invite_id"]
 
         # Not a member yet: the mint refusal is the closed team-not-found 404.
-        resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_headers(TOKEN_B))
+        resp = client.post(
+            "/am/v1/keys",
+            json={"workspace_id": team, "password": PASSWORD},
+            headers=_headers(TOKEN_B),
+        )
         assert resp.status_code == 404
         assert _closed(resp) == _NOT_FOUND_BODY
 
@@ -261,7 +279,11 @@ def test_unaccepted_invite_grants_no_team_key(
         assert resp.status_code == 200
 
         # After accept the membership exists and the team key mints.
-        resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_headers(TOKEN_B))
+        resp = client.post(
+            "/am/v1/keys",
+            json={"workspace_id": team, "password": PASSWORD},
+            headers=_headers(TOKEN_B),
+        )
         assert resp.status_code == 201
         body = resp.json()
         assert body["pinned_workspace_id"] == team
@@ -292,14 +314,23 @@ def test_web_roster_and_retention_preserve_membership_and_owner_boundaries(clien
         assert {row["user_id"] for row in roster.json()["members"]} == {SUB_A, SUB_B}
         assert client.get(f"/am/v1/teams/{team}/members", headers=outsider).status_code == 404
         assert client.get(f"/am/v1/teams/{team}/retention", headers=outsider).status_code == 404
-        assert client.put(f"/am/v1/teams/{team}/retention", headers=member,
-                          json={"retention_days": 30}).status_code == 403
-        changed = client.put(f"/am/v1/teams/{team}/retention", headers=owner,
-                             json={"retention_days": 30, "actor": SUB_C})
+        assert (
+            client.put(
+                f"/am/v1/teams/{team}/retention", headers=member, json={"retention_days": 30}
+            ).status_code
+            == 403
+        )
+        changed = client.put(
+            f"/am/v1/teams/{team}/retention",
+            headers=owner,
+            json={"retention_days": 30, "actor": SUB_C},
+        )
         assert changed.status_code == 200
         with owner_engine.connect() as conn:  # a body "actor" is ignored: the caller is recorded
-            set_by = conn.execute(sa.text("SELECT set_by FROM agents_memory.team_policies WHERE tenant = :t"),
-                                  {"t": team}).scalar_one()
+            set_by = conn.execute(
+                sa.text("SELECT set_by FROM agents_memory.team_policies WHERE tenant = :t"),
+                {"t": team},
+            ).scalar_one()
         assert set_by == SUB_A
         policy = client.get(f"/am/v1/teams/{team}/retention", headers=member)
         assert policy.status_code == 200

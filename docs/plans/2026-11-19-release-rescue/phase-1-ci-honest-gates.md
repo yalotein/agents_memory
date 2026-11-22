@@ -106,17 +106,33 @@ test -e .github/workflows/ci.yml; echo $?   # -> 1
 ```python
 WEB = WORKBENCH_APP.parent
 
+
 def test_workbench_has_no_tool_console():
     app, index = WORKBENCH_APP.read_text(), (WEB / "index.html").read_text()
-    for gone in ("workspace-tools", "data-group", "operation-form", "renderOperation",
-                 "renderGroup", "renderResult", "const management", "catalog", "a2a", "'/agent'"):
+    for gone in (
+        "workspace-tools",
+        "data-group",
+        "operation-form",
+        "renderOperation",
+        "renderGroup",
+        "renderResult",
+        "const management",
+        "catalog",
+        "a2a",
+        "'/agent'",
+    ):
         assert gone not in app and gone not in index, gone
     assert "Account & keys" not in app and "账户与密钥" not in app + index
     assert "api('/memory/tools/list_accessible_workspaces', {})" in app
 
+
 def test_guide_does_not_describe_the_console():
     guide = (WEB / "guide.html").read_text()
-    assert "更多 MCP 工具" not in guide and "记忆工作台里的功能" not in guide and "Agent links" not in guide
+    assert (
+        "更多 MCP 工具" not in guide
+        and "记忆工作台里的功能" not in guide
+        and "Agent links" not in guide
+    )
 ```
 - [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_memory_web_api.py -k "tool_console or guide_does_not"` should give 2 failed, first on `workspace-tools`, then on `更多 MCP 工具`.
 - [x] **Step 3: Implement.** Make the deletions above. Replace the copy that pointed into the deleted "Account & keys" group, using contract glossary terms (Access key/访问密钥, Account/账户, Annotation/批注, Memory/记忆):
@@ -172,11 +188,14 @@ def test_guide_does_not_describe_the_console():
 ```python
 pytest_plugins = ["pytester"]
 ROOT = Path(__file__).resolve().parents[1]
-DEAD_QA = "postgresql://am_app:x@127.0.0.1:1/agents_memory_qa"   # valid shape, never connected
-GATED = ('import pytest\n'
-         '@pytest.mark.skip(reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)")\n'
-         'def test_db(): pass\n'
-         'def test_plain(): pass\n')
+DEAD_QA = "postgresql://am_app:x@127.0.0.1:1/agents_memory_qa"  # valid shape, never connected
+GATED = (
+    "import pytest\n"
+    '@pytest.mark.skip(reason="requires explicit loopback QA database (AGENTS_MEMORY_TEST_QA_DSN)")\n'
+    "def test_db(): pass\n"
+    "def test_plain(): pass\n"
+)
+
 
 @pytest.fixture
 def run(pytester, monkeypatch):
@@ -185,21 +204,28 @@ def run(pytester, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(ROOT))
     for name in [n for n in os.environ if n.startswith("AGENTS_MEMORY_")]:
         monkeypatch.delenv(name)
+
     def _run(**env):
         for name, value in env.items():
             monkeypatch.setenv(name, value)
         return pytester.runpytest_subprocess("-p", "no:cacheprovider", "-q")
+
     return _run
+
 
 def test_db_skip_is_reported(run):
     result = run(AGENTS_MEMORY_TEST_QA_DSN=DEAD_QA)
     assert result.ret == 0
-    result.stdout.fnmatch_lines(["agents_memory: 1 DB-backed test(s) skipped (set AGENTS_MEMORY_TEST_QA_DSN)"])
+    result.stdout.fnmatch_lines(
+        ["agents_memory: 1 DB-backed test(s) skipped (set AGENTS_MEMORY_TEST_QA_DSN)"]
+    )
+
 
 def test_require_db_fails_session_on_db_skip(run):
     result = run(AGENTS_MEMORY_TEST_QA_DSN=DEAD_QA, AGENTS_MEMORY_REQUIRE_DB="1")
     assert result.ret == 1
     result.stdout.fnmatch_lines(["*AGENTS_MEMORY_REQUIRE_DB=1*"])
+
 
 def test_require_db_without_qa_dsn_is_usage_error(run):
     assert run(AGENTS_MEMORY_REQUIRE_DB="1").ret == 4
@@ -279,14 +305,22 @@ ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "scripts" / "gate_local.sh"
 END = "== end gate_local summary =="
 
+
 def _gate(root, *args):
-    return subprocess.run(["bash", str(root / "scripts" / "gate_local.sh"), *args],
-                          capture_output=True, text=True, cwd=root, timeout=120)
+    return subprocess.run(
+        ["bash", str(root / "scripts" / "gate_local.sh"), *args],
+        capture_output=True,
+        text=True,
+        cwd=root,
+        timeout=120,
+    )
+
 
 def test_unknown_flag_is_usage_error():
     r = _gate(ROOT, "--bogus")
     assert r.returncode == 2
     assert "usage: scripts/gate_local.sh [--fast] [--no-db] [--only STEP]" in r.stderr
+
 
 def test_js_step_fails_on_broken_es_module(tmp_path):
     (tmp_path / "scripts").mkdir()
@@ -300,6 +334,7 @@ def test_js_step_fails_on_broken_es_module(tmp_path):
     assert "js: FAIL" in r.stdout and "result: FAIL" in r.stdout
     assert "mode: only:js" in r.stdout and "commit: none" in r.stdout
     assert r.stdout.rstrip().endswith(END)
+
 
 def test_js_step_passes_on_the_workbench_and_skips_the_rest():
     r = _gate(ROOT, "--only", "js")
@@ -353,69 +388,107 @@ def test_js_step_passes_on_the_workbench_and_skips_the_rest():
 - [x] **Step 1: Write the failing test.** Snapshot first: `$PY -m pytest --collect-only -q extensions/memory | sed 's/^[^:]*:://' | sort > /tmp/p13-before.txt`. Then write the new tests:
 ```python
 # test_server_membership_gate.py
-_WORKSPACE_AWARE = [n for n, fn in _tool_fns(build_server(repo=_FakeRepo())).items()
-                    if "workspace_id" in inspect.signature(fn).parameters]
+_WORKSPACE_AWARE = [
+    n
+    for n, fn in _tool_fns(build_server(repo=_FakeRepo())).items()
+    if "workspace_id" in inspect.signature(fn).parameters
+]
 
-def test_workspace_aware_set_is_tool_order_minus_discovery():           # no DB
-    assert set(TOOL_ORDER) - set(_WORKSPACE_AWARE) == {"list_my_teams", "list_accessible_workspaces"}
+
+def test_workspace_aware_set_is_tool_order_minus_discovery():  # no DB
+    assert set(TOOL_ORDER) - set(_WORKSPACE_AWARE) == {
+        "list_my_teams",
+        "list_accessible_workspaces",
+    }
     assert len(_WORKSPACE_AWARE) == 27
+
 
 @pytest.mark.parametrize("tool_name", _WORKSPACE_AWARE)
 @requires_db
 def test_removed_member_personal_key_cannot_select_team(tools, conn, tool_name):
     team, member = _new_team_tenant(), f"u_{uuid.uuid4().hex[:12]}"
-    _seed_team(conn, team); _seed_membership(conn, team, member)
+    _seed_team(conn, team)
+    _seed_membership(conn, team, member)
     personal_key = _seed_team_key(conn, member, member)
     _remove_membership(conn, team, member)
     selected = {n: functools.partial(fn, workspace_id=team) for n, fn in tools.items()}
     res = _removed_member_call(selected, tool_name, personal_key)
-    assert res["error"] == {**res["error"], "code": "NOT_FOUND", "message": "no memory scope for this identity"}
+    assert res["error"] == {
+        **res["error"],
+        "code": "NOT_FOUND",
+        "message": "no memory scope for this identity",
+    }
+
 
 # test_annotations.py: owner u_ann_o, author u_ann_a, peer u_ann_p in one fresh team
 @requires_db
-def test_team_annotation_defaults_to_team_and_peer_sees_it(conn): ...
+def test_team_annotation_defaults_to_team_and_peer_sees_it(conn):
+    ...
     # saved["visibility"] == "team"; peer list ids == [saved["annotation_id"]]
+
+
 # test_private_team_annotation_visible_only_to_author   peer list == [], author list has 1 row
 # test_non_author_delete_is_not_found_and_row_survives  exc.value.code is MemoryErrorCode.NOT_FOUND
 # test_owner_cannot_delete_member_annotation            Identity(team, "u_ann_o") -> NOT_FOUND (P3-5 flips this)
 # test_author_delete_then_repeat_is_not_found           == {"annotation_id": id, "deleted": True}, then NOT_FOUND
 # test_other_team_never_sees_annotation                 same dataset and document under a second team -> []
 # test_list_is_scoped_to_dataset_id                     dataset_id="ds-other" -> []
-def test_personal_scope_rejects_team_visibility():                          # no DB, conn=None
+def test_personal_scope_rejects_team_visibility():  # no DB, conn=None
     with pytest.raises(MemoryError) as exc:
-        annotations.create_annotation(None, Identity("u_solo", "u_solo"), dataset_id="ds",
-                                      document_id="doc-1", body="b", visibility="team")
+        annotations.create_annotation(
+            None,
+            Identity("u_solo", "u_solo"),
+            dataset_id="ds",
+            document_id="doc-1",
+            body="b",
+            visibility="team",
+        )
     assert exc.value.code is MemoryErrorCode.VALIDATION_ERROR
+
+
 # test_delete_rejects_non_uuid ("not-a-uuid" -> VALIDATION_ERROR); test_empty_quote_and_body_rejected
+
 
 # test_server_annotations.py: build_server(repo=repo, index=_StubIndex({TEAM: "ds-team"}))
 @requires_db
-def test_foreign_dataset_id_is_not_found_and_writes_nothing(conn, repo): ...
+def test_foreign_dataset_id_is_not_found_and_writes_nothing(conn, repo):
+    ...
     # error code NOT_FOUND; error.details.dataset_id == "ds-foreign"; 0 rows for tenant TEAM
+
+
 # test_personal_key_selects_member_team_for_annotation  workspace_id=TEAM -> visibility "team", dataset "ds-team"
 # test_personal_key_cannot_select_foreign_team          create/list/delete with workspace_id=OTHER -> NOT_FOUND each
 # test_mcp_list_hides_peer_private
+
 
 # test_migration_0010.py: local migrate_engine/migrate_conn fixtures (pattern of test_migration_0009.py:51-67)
 @requires_db
 def test_0010_rejects_team_visibility_outside_team_tenant(conn):
     with pytest.raises(sa.exc.IntegrityError) as exc:
-        _insert(conn, tenant="u_solo", visibility="team")                   # wraps conn.begin_nested()
+        _insert(conn, tenant="u_solo", visibility="team")  # wraps conn.begin_nested()
     assert exc.value.orig.sqlstate == "23514"
+
+
 # also 23514 for: visibility="public"; quote=None with body="   "; document_id="x" * 257
 # test_migration_0010_is_idempotent(migrate_conn): execute the file text twice, no error
 
+
 # test_server_workspaces.py
-def test_blank_or_current_workspace_returns_same_identity():               # no DB
+def test_blank_or_current_workspace_returns_same_identity():  # no DB
     me, resolver = Identity("u_ws", "u_ws"), KeyResolver(None)
     assert resolver.resolve_workspace(me, None) is me
-    assert resolver.resolve_workspace(me, "  ") is me and resolver.resolve_workspace(me, "u_ws") is me
+    assert (
+        resolver.resolve_workspace(me, "  ") is me and resolver.resolve_workspace(me, "u_ws") is me
+    )
+
 
 @pytest.mark.parametrize("target", ["team_other", "u_ws"])
-def test_team_key_cannot_leave_its_team(target):                           # no DB
+def test_team_key_cannot_leave_its_team(target):  # no DB
     with pytest.raises(MemoryError) as exc:
         KeyResolver(None).resolve_workspace(Identity("team_a", "u_ws"), target)
     assert exc.value.code is MemoryErrorCode.NOT_FOUND
+
+
 # DB: test_personal_key_selects_member_team (f" {team} " -> Identity(team, user)),
 #     test_personal_key_non_member_team_is_not_found, test_personal_key_removed_member_team_is_not_found,
 #     test_selected_team_write_is_visible_to_teammate (remember with workspace_id=team; teammate team key recall finds it),
@@ -475,9 +548,18 @@ ragflow/web/dist
 ```python
 def test_platform_docker_context_ships_web_sources_not_build_output():
     rules = (platform_deploy.ROOT / ".dockerignore").read_text().splitlines()
-    assert {"!ragflow/LICENSE", "!ragflow/web/", "!ragflow/docs/", "ragflow/web/node_modules", "ragflow/web/dist"} <= set(rules)
+    assert {
+        "!ragflow/LICENSE",
+        "!ragflow/web/",
+        "!ragflow/docs/",
+        "ragflow/web/node_modules",
+        "ragflow/web/dist",
+    } <= set(rules)
     assert not [r for r in rules if r.startswith("!ragflow/web/dist")]
-    assert "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist" in (platform_deploy.ROOT / "Dockerfile.platform").read_text()
+    assert (
+        "COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist"
+        in (platform_deploy.ROOT / "Dockerfile.platform").read_text()
+    )
 ```
   The gate `image` step is the second test (`bash scripts/gate_local.sh --only image`), equivalent to: `git clone --depth 1 "file://$WT" /tmp/am-clean && cd /tmp/am-clean && docker build -f Dockerfile.platform .`.
 - [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -q tests/test_platform_deploy.py -k web_sources` should fail on the `!ragflow/web/` assertion. The clean-clone build should fail with `"/ragflow/web/dist": not found`, because dist is ignored by `ragflow/web/.gitignore:8`.
@@ -532,12 +614,18 @@ def test_unexpected_error_is_english_and_logs_no_import_warning(caplog):
     assert response.json()["error"]["message"] == "Internal server error"
     assert not [r for r in caplog.records if "not importable" in r.getMessage()]
 
+
 def test_error_handlers_source_has_no_cjk_text_and_no_dead_codes():
     assert not re.search(r"[一-鿿]", Path(error_handlers.__file__).read_text())
-    assert not [c.name for c in error_handlers.ErrorCode if c.name.startswith(("SUPABASE_", "RAGFLOW_"))]
+    assert not [
+        c.name for c in error_handlers.ErrorCode if c.name.startswith(("SUPABASE_", "RAGFLOW_"))
+    ]
+
 
 def test_unified_cache_is_deleted_and_hardening_is_wired():
-    assert importlib.util.find_spec("extensions.custom_services.langchain_agent.unified_cache") is None
+    assert (
+        importlib.util.find_spec("extensions.custom_services.langchain_agent.unified_cache") is None
+    )
     assert create_app().state.wired_hardening == ["tracing", "rate_limit", "error_handlers"]
 ```
 - [x] **Step 2: Run it to verify it fails.** `$PY -m pytest -p no:cacheprovider -q tests/test_error_envelope.py` should give 3 failed: `'内部服务器错误' != 'Internal server error'`, a CJK match, and `find_spec` not None.

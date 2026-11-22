@@ -51,9 +51,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
     memory_id: str | None = None
 
     async with MemorySession(env=_session_env(plaintext)) as session:
-        obj = await _call_step(
-            steps, "list-baseline", session, "list_investigations", {}
-        )
+        obj = await _call_step(steps, "list-baseline", session, "list_investigations", {})
         if obj is not None:
             rows = obj.get("investigations") or []
             _record(
@@ -63,9 +61,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
                 f"{len(rows)} investigations for the fresh throwaway identity",
             )
 
-        obj = await _call_step(
-            steps, "list-my-teams", session, "list_workspaces", {}
-        )
+        obj = await _call_step(steps, "list-my-teams", session, "list_workspaces", {})
         if obj is not None:
             rows = [w for w in obj.get("workspaces") or [] if w.get("kind") == "team"]
             _record(
@@ -277,9 +273,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             else "no ruled-out directions recalled",
         )
 
-        obj = await _call_step(
-            steps, "list-after", session, "list_investigations", {}
-        )
+        obj = await _call_step(steps, "list-after", session, "list_investigations", {})
         if obj is not None:
             rows = obj.get("investigations") or []
             mine = next((r for r in rows if r.get("id") == inv_id), None)
@@ -331,9 +325,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             else "note missing under cross_scope",
         )
 
-        obj = await _call_step(
-            steps, "list-my-memory", session, "list_memory_threads", {}
-        )
+        obj = await _call_step(steps, "list-my-memory", session, "list_memory_threads", {})
         rows = (obj or {}).get("summaries") or []
         mine = next((r for r in rows if r.get("namespace") == SELFTEST_NOTE_NS), None)
         _record(
@@ -345,9 +337,7 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
             else "namespace missing from the summaries",
         )
 
-        obj = await _call_step(
-            steps, "recall-latest", session, "recall_memory", {}
-        )
+        obj = await _call_step(steps, "recall-latest", session, "recall_memory", {})
         if obj is not None:
             latest_rows = obj.get("memories") or []
             _record(
@@ -397,7 +387,9 @@ async def _selftest_roundtrip(plaintext: str, steps: list[tuple[str, bool, str]]
                 f"status={obj.get('status')!r}",
             )
 
-        obj = await _call_step(steps, "recall-after-forget", session, "recall_memory", dict(note_scope))
+        obj = await _call_step(
+            steps, "recall-after-forget", session, "recall_memory", dict(note_scope)
+        )
         rows = (obj or {}).get("memories") or []
         _record(
             steps,

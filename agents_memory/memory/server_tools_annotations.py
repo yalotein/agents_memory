@@ -34,8 +34,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when highlighting or commenting on a document: pass document_id, the verbatim "
             "quote and/or a body. locator (optional): page, page rectangles or text offsets as "
             "hints; the viewer anchors by quote. visibility: team in a team workspace, else "
-            "private. Checks the document exists first. "
-            + DATASET_SENTENCE + SCOPE_SENTENCE
+            "private. Checks the document exists first. " + DATASET_SENTENCE + SCOPE_SENTENCE
         ),
     )
     def create_annotation(
@@ -54,7 +53,9 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 return {"degraded": True, "reason": degraded}
             index = _view(deps.index, ident.tenant, write=True, user=ident.user)
             # Read-only: never creates a dataset; the document must be confirmed before the write.
-            ds = _locate_document(index, _search_dataset_ids(deps, ident, dataset_id, index=index), document_id)
+            ds = _locate_document(
+                index, _search_dataset_ids(deps, ident, dataset_id, index=index), document_id
+            )
             if ds is None:
                 return {
                     "degraded": True,
@@ -83,7 +84,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when reviewing comments on documents: lists team-visible annotations plus your "
             "private ones, for one document_id or all. Works while document search is down. "
-            + DATASET_SENTENCE + SCOPE_SENTENCE
+            + DATASET_SENTENCE
+            + SCOPE_SENTENCE
         ),
     )
     def list_annotations(
@@ -112,8 +114,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         name="delete_annotation",
         description=(
             "Irreversible. Use when an annotation you created should be removed. Team owners may "
-            "delete team-visible annotations; this is audited. "
-            + SCOPE_SENTENCE
+            "delete team-visible annotations; this is audited. " + SCOPE_SENTENCE
         ),
     )
     def delete_annotation(

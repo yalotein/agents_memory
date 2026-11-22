@@ -51,8 +51,14 @@ def _cmd_create(args: argparse.Namespace) -> int:
     password = _read_password() if args.password_stdin else None
     try:
         with _local_store(tenant=None, user=None) as conn:
-            acct = accounts.create_account(conn, email=args.email, password=password, user_id=args.user_id)
-            token = None if password is not None else accounts.issue_token(conn, acct["user_id"], "invite")
+            acct = accounts.create_account(
+                conn, email=args.email, password=password, user_id=args.user_id
+            )
+            token = (
+                None
+                if password is not None
+                else accounts.issue_token(conn, acct["user_id"], "invite")
+            )
     except accounts.EmailTaken:
         return _fail("email already has an account")
     except accounts.AccountNotFound:
@@ -79,8 +85,12 @@ def _cmd_disable(args: argparse.Namespace) -> int:  # confirmed by tree.confirm_
         return _fail(str(exc))
     if result is None:
         return _fail("account not found")
-    _emit(args, result, f"Disabled {user_id}: {result['sessions_revoked']} sessions and "
-                        f"{result['keys_revoked']} keys revoked.")
+    _emit(
+        args,
+        result,
+        f"Disabled {user_id}: {result['sessions_revoked']} sessions and "
+        f"{result['keys_revoked']} keys revoked.",
+    )
     return 0
 
 
@@ -97,21 +107,33 @@ def _cmd_reset_password(args: argparse.Namespace) -> int:
             else:
                 token = accounts.issue_token(conn, user_id, "reset")
     except accounts.AccountNotFound:
-        return _fail("account not found (an account needs an email first: am admin users create --user-id)")
+        return _fail(
+            "account not found (an account needs an email first: am admin users create --user-id)"
+        )
     except ValueError as exc:  # WeakPassword or a malformed --email
         return _fail(str(exc))
     if token is None:
-        _emit(args, {"user_id": user_id, "password_set": True}, f"Password set for {user_id}; its sessions were revoked.")
+        _emit(
+            args,
+            {"user_id": user_id, "password_set": True},
+            f"Password set for {user_id}; its sessions were revoked.",
+        )
     else:
         link = accounts.link_for(token)
-        _emit(args, {"user_id": user_id, "link": link}, f"Reset link (valid 1 hour, shown once): {link}")
+        _emit(
+            args,
+            {"user_id": user_id, "link": link},
+            f"Reset link (valid 1 hour, shown once): {link}",
+        )
     return 0
 
 
 def _cmd_accounts_link(args: argparse.Namespace) -> int:
     try:
         with _local_store(tenant=None, user=None) as conn:
-            link = auth_links.operator_link(conn, email=args.email, purpose=args.purpose, lang=args.lang or "both")
+            link = auth_links.operator_link(
+                conn, email=args.email, purpose=args.purpose, lang=args.lang or "both"
+            )
     except accounts.AccountNotFound:
         return _fail("account not found (or disabled; magic links need an active account)")
     except auth_links.RateLimited as exc:
@@ -132,14 +154,22 @@ def add_options(verb_id: str, parser: argparse.ArgumentParser) -> None:
     """The options of ``admin users *`` and ``accounts link`` (global flags come from the tree)."""
     if verb_id == "admin.users.create":
         parser.add_argument("--email", required=True, help="The new account's email.")
-        parser.add_argument("--user-id", default=None, help="Claim this pending (pre-0014) user id instead of a new id.")
+        parser.add_argument(
+            "--user-id",
+            default=None,
+            help="Claim this pending (pre-0014) user id instead of a new id.",
+        )
     elif verb_id == "accounts.link":
         parser.add_argument("email", help="The account's email.")
         parser.add_argument("--purpose", required=True, choices=sorted(auth_links.TTL_MINUTES))
     else:
         _who(parser)
     if verb_id in ("admin.users.create", "admin.users.reset_password"):
-        parser.add_argument("--password-stdin", action="store_true", help="Read the password from the first stdin line.")
+        parser.add_argument(
+            "--password-stdin",
+            action="store_true",
+            help="Read the password from the first stdin line.",
+        )
 
 
 HANDLERS = {

@@ -88,9 +88,7 @@ def test_sources_upserted_by_ref_and_version(repo: MemoryRepo, conn: sa.Connecti
 def test_sources_rows_differ_by_version_and_by_scope(repo: MemoryRepo, conn: sa.Connection):
     scope = _scope()
     repo.start_investigation(scope, title="versions")
-    base = repo.record_claim_provenance(
-        scope, claim="c", source_ref="US1", source_version="v1"
-    )
+    base = repo.record_claim_provenance(scope, claim="c", source_ref="US1", source_version="v1")
     # A different source_version is a DIFFERENT source row.
     other_version = repo.record_claim_provenance(
         scope, claim="c", source_ref="US1", source_version="v2"
@@ -107,9 +105,7 @@ def test_sources_rows_differ_by_version_and_by_scope(repo: MemoryRepo, conn: sa.
     # the uniqueness key is scoped per investigation.
     scope2 = _scope()
     repo.start_investigation(scope2, title="other investigation")
-    cross = repo.record_claim_provenance(
-        scope2, claim="c", source_ref="US1", source_version="v1"
-    )
+    cross = repo.record_claim_provenance(scope2, claim="c", source_ref="US1", source_version="v1")
     assert cross["source_id"] != base["source_id"]
     assert _count_sources(conn, scope2) == 1
 
@@ -200,9 +196,7 @@ def test_recall_fetch_limit_truncates_provenance_and_reports(repo: MemoryRepo):
     repo.start_investigation(scope, title="heavy provenance")
     repo.record_finding(scope, summary="claim X", status="open")
     for i in range(limits["provenance"] + 1):
-        repo.record_claim_provenance(
-            scope, claim="claim X", stance="support", quote=f"quote {i}"
-        )
+        repo.record_claim_provenance(scope, claim="claim X", stance="support", quote=f"quote {i}")
 
     out = repo.recall(scope, use_llm=False, budget_chars=DEFAULT_ENVELOPE_CHAR_BUDGET)
     d = out.to_dict()

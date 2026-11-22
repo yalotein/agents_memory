@@ -211,8 +211,8 @@ agent = create_enhanced_agent(
     settings=Settings(),
     memory=RlsMemory(...),
     ragflow=RagflowMcpClient(...),
-    use_cache=True,      # Phase 3 vector cache
-    use_postgres=True,   # Phase 1 Postgres checkpointer
+    use_cache=True,  # Phase 3 vector cache
+    use_postgres=True,  # Phase 1 Postgres checkpointer
 )
 result = await agent.run_agent_turn(jwt=..., session_id=..., message=..., debug=True)
 print(result["answer"])

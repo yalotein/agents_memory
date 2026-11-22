@@ -31,9 +31,13 @@ def test_deadline_caps_call_timeout_and_expires():
     assert e.value.reason == "timeout"
 
 
-@pytest.mark.parametrize("raw,want", [(None, 60.0), ("0", 1.0), ("999", 300.0), ("abc", 60.0), ("12", 12.0)])
+@pytest.mark.parametrize(
+    "raw,want", [(None, 60.0), ("0", 1.0), ("999", 300.0), ("abc", 60.0), ("12", 12.0)]
+)
 def test_deadline_seconds(raw, want):
-    assert g.deadline_seconds({} if raw is None else {"AGENTS_MEMORY_AGENT_DEADLINE_S": raw}) == want
+    assert (
+        g.deadline_seconds({} if raw is None else {"AGENTS_MEMORY_AGENT_DEADLINE_S": raw}) == want
+    )
 
 
 def test_add_usage_counts_calls_without_usage_field():
@@ -52,7 +56,9 @@ def test_llm_reply_recovered_by_exact_prefix():
 @pytest.fixture
 def conn():
     """An owner transaction switched to am_app (row-level security applies), rolled back."""
-    engine = sa.create_engine(_support._OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"})
+    engine = sa.create_engine(
+        _support._OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"}
+    )
     connection = engine.connect()
     trans = connection.begin()
     connection.execute(sa.text("SET LOCAL ROLE am_app"))
@@ -71,14 +77,20 @@ def repo(conn):
 
 @pytest.fixture
 def team_principal(conn):
-    team = _support._seed_team(conn, {"sub-budget": "owner"})  # a real member: the context gate admits it
-    return Principal(principal_id="sub-budget", tenant_id=team, user_id="sub-budget", auth_method="api_key")
+    team = _support._seed_team(
+        conn, {"sub-budget": "owner"}
+    )  # a real member: the context gate admits it
+    return Principal(
+        principal_id="sub-budget", tenant_id=team, user_id="sub-budget", auth_method="api_key"
+    )
 
 
 @_support.owner_seed
 def _memory_count(conn, principal) -> int:
-    return conn.execute(sa.text("SELECT count(*) FROM agents_memory.memories WHERE tenant = :t"),
-                        {"t": principal.tenant_id}).scalar()
+    return conn.execute(
+        sa.text("SELECT count(*) FROM agents_memory.memories WHERE tenant = :t"),
+        {"t": principal.tenant_id},
+    ).scalar()
 
 
 @requires_db
@@ -87,7 +99,9 @@ def test_memory_mode_replay_returns_same_row_without_write(conn, repo, team_prin
     a = o.run_agent_step(team_principal, "t1", "hello", repo, idempotency_key="agent:K")
     n = _memory_count(conn, team_principal)
     b = o.run_agent_step(team_principal, "t1", "hello", repo, idempotency_key="agent:K")
-    assert b["recorded_memory_id"] == a["recorded_memory_id"] and b["replayed"] and not a["replayed"]
+    assert (
+        b["recorded_memory_id"] == a["recorded_memory_id"] and b["replayed"] and not a["replayed"]
+    )
     assert _memory_count(conn, team_principal) == n == 1
 
 
@@ -97,14 +111,22 @@ def test_replay_with_other_message_conflicts(repo, team_principal, monkeypatch):
     o.run_agent_step(team_principal, "t2", "one", repo, idempotency_key="agent:K2")
     with pytest.raises(MemoryError) as e:
         o.run_agent_step(team_principal, "t2", "two", repo, idempotency_key="agent:K2")
-    assert e.value.code.value == "CONFLICT" and e.value.detail.details["object"] == "idempotency_key"
+    assert (
+        e.value.code.value == "CONFLICT" and e.value.detail.details["object"] == "idempotency_key"
+    )
 
 
 @requires_db
 def test_llm_mode_replay_returns_stored_reply_without_model_call(repo, team_principal, monkeypatch):
     monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "llm")
-    first = g.run_graph_step(team_principal, "t4", "q", repo, reply=lambda m, mem, corpus: "first answer",
-                             idempotency_key="agent:K4")
+    first = g.run_graph_step(
+        team_principal,
+        "t4",
+        "q",
+        repo,
+        reply=lambda m, mem, corpus: "first answer",
+        idempotency_key="agent:K4",
+    )
     monkeypatch.setattr(g, "_reply", lambda *a, **k: pytest.fail("model called on replay"))
     again = o.run_agent_step(team_principal, "t4", "q", repo, idempotency_key="agent:K4")
     assert again["response"] == "first answer" and again["replayed"]
@@ -117,15 +139,27 @@ def test_llm_mode_ragflow_down_is_warning(conn, team_principal, free_port):
     index = RagflowIndex(api_key="closed-port", base_url=f"http://127.0.0.1:{free_port}")
     down = MemoryRepo.bound(conn, index=index)
     with _support.as_owner(conn):  # seeds bypass RLS
-        down.bind_dataset(team_principal.tenant_id, "ds-behind-closed-port")  # resolution succeeds, retrieval fails
+        down.bind_dataset(
+            team_principal.tenant_id, "ds-behind-closed-port"
+        )  # resolution succeeds, retrieval fails
     # P10-12: documents are served only from the workspace's own active tenant (same closed port).
     vault = TokenVault({"k1": b"k" * 32}, "k1")
-    index.attach_tenants(RagflowTenants(down, admin=None, vault=vault, salt=b"s", api_url=index._base_url, profile=None))
+    index.attach_tenants(
+        RagflowTenants(
+            down, admin=None, vault=vault, salt=b"s", api_url=index._base_url, profile=None
+        )
+    )
     scope = team_principal.tenant_id
     with _support.as_owner(conn):
-        conn.execute(sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
-                             " VALUES (:s, :e, :t, 'active')"),
-                     {"s": scope, "e": tenant_email(scope, b"s"), "t": vault.seal(scope, "tok")})
-    out = g.run_graph_step(team_principal, "t3", "q", down, reply=lambda m, mem, corpus: "memory only answer")
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
+                " VALUES (:s, :e, :t, 'active')"
+            ),
+            {"s": scope, "e": tenant_email(scope, b"s"), "t": vault.seal(scope, "tok")},
+        )
+    out = g.run_graph_step(
+        team_principal, "t3", "q", down, reply=lambda m, mem, corpus: "memory only answer"
+    )
     assert out["corpus"] == [] and [w["code"] for w in out["warnings"]] == ["RAGFLOW_UNAVAILABLE"]
     assert out["response"] == "memory only answer" and out["usage"]["model_calls"] == 0

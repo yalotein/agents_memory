@@ -150,9 +150,7 @@ class CircuitBreaker:
         self.state = new_state
         self._state_history.append((new_state, time.time()))
 
-        logger.info(
-            "[CircuitBreaker:%s] %s -> %s", self.name, old_state.value, new_state.value
-        )
+        logger.info("[CircuitBreaker:%s] %s -> %s", self.name, old_state.value, new_state.value)
 
     def get_state(self) -> CircuitState:
         """获取当前状态"""

@@ -83,9 +83,7 @@ class LastOwnerError(Exception):
     """T12: removing (or demoting) the team's last owner is rejected."""
 
     def __init__(self, team: str, user_id: str) -> None:
-        super().__init__(
-            f"cannot remove the team's last owner: {user_id} (team {team})"
-        )
+        super().__init__(f"cannot remove the team's last owner: {user_id} (team {team})")
         self.team = team
         self.user_id = user_id
 
@@ -320,9 +318,7 @@ def change_role(
     return {"tenant": team, "user_id": user_id, "role": role}
 
 
-def remove_member(
-    conn: sa.Connection, *, team: str, user_id: str, actor: str
-) -> dict[str, Any]:
+def remove_member(conn: sa.Connection, *, team: str, user_id: str, actor: str) -> dict[str, Any]:
     """Delete one membership, refusing to remove the team's last owner (T12).
 
     The target row's role and the owner count are read on the same connection

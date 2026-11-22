@@ -26,12 +26,32 @@ from agents_memory.auth.apikey import Identity
 from agents_memory.memory.server import build_server
 
 CANONICAL = [
-    "start_investigation", "record_finding", "record_ruled_out", "record_claim_provenance",
-    "recall_investigation", "list_ruled_out", "get_provenance", "redact_quote", "list_investigations",
-    "remember", "recall_memory", "forget", "list_memory_threads", "search_memory",
-    "upload_document", "parse_document", "list_documents", "search_documents",
-    "create_annotation", "list_annotations", "delete_annotation", "list_workspaces",
-    "list_prompt_templates", "create_prompt_template", "update_prompt_template", "delete_prompt_template",
+    "start_investigation",
+    "record_finding",
+    "record_ruled_out",
+    "record_claim_provenance",
+    "recall_investigation",
+    "list_ruled_out",
+    "get_provenance",
+    "redact_quote",
+    "list_investigations",
+    "remember",
+    "recall_memory",
+    "forget",
+    "list_memory_threads",
+    "search_memory",
+    "upload_document",
+    "parse_document",
+    "list_documents",
+    "search_documents",
+    "create_annotation",
+    "list_annotations",
+    "delete_annotation",
+    "list_workspaces",
+    "list_prompt_templates",
+    "create_prompt_template",
+    "update_prompt_template",
+    "delete_prompt_template",
 ]
 
 

@@ -55,8 +55,13 @@ _SOURCES = f"""
 
 def enqueue(conn: sa.Connection, *, tenant: str, user: str, event_id: str) -> None:
     """Record that ``event_id`` needs an index copy (inside the write's transaction)."""
-    conn.execute(sa.text(f"INSERT INTO {OUTBOX} (event_id, tenant, user_id) VALUES (:e, :t, :u)"
-                         " ON CONFLICT (event_id) DO NOTHING"), {"e": event_id, "t": tenant, "u": user})
+    conn.execute(
+        sa.text(
+            f"INSERT INTO {OUTBOX} (event_id, tenant, user_id) VALUES (:e, :t, :u)"
+            " ON CONFLICT (event_id) DO NOTHING"
+        ),
+        {"e": event_id, "t": tenant, "u": user},
+    )
 
 
 def settle(conn: sa.Connection, event_id: str, error: str | None) -> None:
@@ -64,10 +69,14 @@ def settle(conn: sa.Connection, event_id: str, error: str | None) -> None:
     if error is None:
         conn.execute(sa.text(f"DELETE FROM {OUTBOX} WHERE event_id = :e"), {"e": event_id})
         return
-    conn.execute(sa.text(
-        f"UPDATE {OUTBOX} SET attempts = attempts + 1, last_error = :err,"
-        " next_attempt_at = now() + interval '1 minute' * least(power(2, attempts), 360)"
-        " WHERE event_id = :e"), {"e": event_id, "err": error[:200]})
+    conn.execute(
+        sa.text(
+            f"UPDATE {OUTBOX} SET attempts = attempts + 1, last_error = :err,"
+            " next_attempt_at = now() + interval '1 minute' * least(power(2, attempts), 360)"
+            " WHERE event_id = :e"
+        ),
+        {"e": event_id, "err": error[:200]},
+    )
 
 
 @contextmanager
@@ -83,15 +92,23 @@ def _tx(bind: sa.Engine | sa.Connection) -> Iterator[sa.Connection]:
 def status(bind: sa.Engine | sa.Connection) -> dict[str, Any]:
     """Backlog: rows waiting, rows that failed at least once, rows due now, the oldest row."""
     with _tx(bind) as conn:
-        row = conn.execute(sa.text(
-            f"SELECT count(*), count(*) FILTER (WHERE attempts > 0),"
-            f" count(*) FILTER (WHERE next_attempt_at <= now()), min(created_at) FROM {OUTBOX}")).one()
-    return {"pending": row[0], "failing": row[1], "due": row[2],
-            "oldest": row[3].isoformat() if row[3] else None}
+        row = conn.execute(
+            sa.text(
+                f"SELECT count(*), count(*) FILTER (WHERE attempts > 0),"
+                f" count(*) FILTER (WHERE next_attempt_at <= now()), min(created_at) FROM {OUTBOX}"
+            )
+        ).one()
+    return {
+        "pending": row[0],
+        "failing": row[1],
+        "due": row[2],
+        "oldest": row[3].isoformat() if row[3] else None,
+    }
 
 
-def drain(bind: sa.Engine | sa.Connection, index: Any, *, tenant: str | None = None,
-          batch: int = 100) -> dict[str, int]:
+def drain(
+    bind: sa.Engine | sa.Connection, index: Any, *, tenant: str | None = None, batch: int = 100
+) -> dict[str, int]:
     """Copy every due row (of ``tenant`` when given); a failed copy backs off and stays.
 
     A row whose source is gone, forgotten or redacted is dropped without a copy, and its index
@@ -102,17 +119,26 @@ def drain(bind: sa.Engine | sa.Connection, index: Any, *, tenant: str | None = N
     counts = {"copied": 0, "failed": 0, "skipped": 0}
     while True:
         with _tx(bind) as conn:
-            rows = conn.execute(sa.text(
-                f"SELECT o.event_id, o.tenant, s.body, s.meta FROM {OUTBOX} o"
-                f" LEFT JOIN ({_SOURCES}) s ON s.event_id = o.event_id"
-                " WHERE o.next_attempt_at <= now() AND (CAST(:t AS text) IS NULL OR o.tenant = :t)"
-                " ORDER BY o.next_attempt_at LIMIT :n"), {"t": tenant, "n": batch}).all()
+            rows = conn.execute(
+                sa.text(
+                    f"SELECT o.event_id, o.tenant, s.body, s.meta FROM {OUTBOX} o"
+                    f" LEFT JOIN ({_SOURCES}) s ON s.event_id = o.event_id"
+                    " WHERE o.next_attempt_at <= now() AND (CAST(:t AS text) IS NULL OR o.tenant = :t)"
+                    " ORDER BY o.next_attempt_at LIMIT :n"
+                ),
+                {"t": tenant, "n": batch},
+            ).all()
         for event_id, row_tenant, body, meta in rows:
             error: str | None = None
             try:  # the type only: exception text can carry URLs and hostnames
-                if body is not None and index.upsert_memory(row_tenant, str(event_id), body, dict(meta)) is not True:
+                if (
+                    body is not None
+                    and index.upsert_memory(row_tenant, str(event_id), body, dict(meta)) is not True
+                ):
                     error = "no_success"
-                elif not _has_source(bind, event_id):  # gone, or forgotten/redacted while the copy ran
+                elif not _has_source(
+                    bind, event_id
+                ):  # gone, or forgotten/redacted while the copy ran
                     body = None
                     if index.delete_memory(row_tenant, str(event_id)) is not True:
                         error = "no_success"
@@ -127,17 +153,25 @@ def drain(bind: sa.Engine | sa.Connection, index: Any, *, tenant: str | None = N
 
 def _has_source(bind: sa.Engine | sa.Connection, event_id: Any) -> bool:
     with _tx(bind) as conn:
-        return conn.execute(sa.text(f"SELECT 1 FROM ({_SOURCES}) s WHERE s.event_id = :e"),
-                            {"e": event_id}).first() is not None
+        return (
+            conn.execute(
+                sa.text(f"SELECT 1 FROM ({_SOURCES}) s WHERE s.event_id = :e"), {"e": event_id}
+            ).first()
+            is not None
+        )
 
 
 def rebuild(bind: sa.Engine | sa.Connection, index: Any, *, tenant: str) -> dict[str, int]:
     """Re-enqueue every indexed row of ``tenant`` as due now, then drain that workspace."""
     with _tx(bind) as conn:
-        queued = conn.execute(sa.text(
-            f"INSERT INTO {OUTBOX} (event_id, tenant, user_id, next_attempt_at)"
-            f" SELECT event_id, tenant, user_id, now() FROM ({_SOURCES}) s WHERE s.tenant = :t"
-            " ON CONFLICT (event_id) DO UPDATE SET next_attempt_at = now()"), {"t": tenant}).rowcount
+        queued = conn.execute(
+            sa.text(
+                f"INSERT INTO {OUTBOX} (event_id, tenant, user_id, next_attempt_at)"
+                f" SELECT event_id, tenant, user_id, now() FROM ({_SOURCES}) s WHERE s.tenant = :t"
+                " ON CONFLICT (event_id) DO UPDATE SET next_attempt_at = now()"
+            ),
+            {"t": tenant},
+        ).rowcount
     return {"queued": queued, **drain(bind, index, tenant=tenant)}
 
 
@@ -158,7 +192,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("status", help="print the backlog")
     sub.add_parser("drain", help="retry every due copy")
     sub.add_parser("rebuild", help="copy every row of one workspace again").add_argument(
-        "--workspace", required=True, help="the workspace id (a user id or team_<32 hex>)")
+        "--workspace", required=True, help="the workspace id (a user id or team_<32 hex>)"
+    )
     try:
         args = parser.parse_args(argv)
     except SystemExit as exc:
@@ -174,10 +209,15 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
         if getattr(index, "is_noop", False):
-            print("error: RAGFLOW_API_KEY is not set; there is no index to copy into", file=sys.stderr)
+            print(
+                "error: RAGFLOW_API_KEY is not set; there is no index to copy into", file=sys.stderr
+            )
             return 2
-        result = (rebuild(engine, index, tenant=args.workspace) if args.action == "rebuild"
-                  else drain(engine, index))
+        result = (
+            rebuild(engine, index, tenant=args.workspace)
+            if args.action == "rebuild"
+            else drain(engine, index)
+        )
     finally:
         engine.dispose()
     print(json.dumps(result))

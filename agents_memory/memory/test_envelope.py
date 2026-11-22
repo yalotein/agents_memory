@@ -18,9 +18,15 @@ _UNAUTHORIZED_EN = "Sign-in required, or the access key is not valid."
 
 def test_auth_envelope_shape_is_the_catalog_unauthorized_body():
     res = auth_envelope(AuthError("bad key", reason="unknown"))
-    assert res == {"error": {
-        "code": "UNAUTHORIZED", "message": _UNAUTHORIZED_EN, "message_zh": "需要登录，或访问密钥无效。",
-        "request_id": None, "details": {"reason": "unknown"}}}
+    assert res == {
+        "error": {
+            "code": "UNAUTHORIZED",
+            "message": _UNAUTHORIZED_EN,
+            "message_zh": "需要登录，或访问密钥无效。",
+            "request_id": None,
+            "details": {"reason": "unknown"},
+        }
+    }
     # The hint names the env var a client should set (Review Focus 5).
     assert "AGENTS_MEMORY_API_KEY" in hint("UNAUTHORIZED", "en")
 

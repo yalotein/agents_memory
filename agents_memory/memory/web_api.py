@@ -38,7 +38,7 @@ PRIVATE_HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; "
-                               "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'",
 }
 
 
@@ -121,8 +121,10 @@ def create_tools_router(
             listed = await server().list_tools()
         except RuntimeError as exc:  # e.g. AGENTS_MEMORY_DSN unset
             raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE) from exc
-        catalog = [{"name": t.name, "description": t.description or "", "input_schema": t.inputSchema}
-                   for t in listed]
+        catalog = [
+            {"name": t.name, "description": t.description or "", "input_schema": t.inputSchema}
+            for t in listed
+        ]
         return JSONResponse({"tools": catalog}, headers=PRIVATE_HEADERS)
 
     @router.post("/tools/{mcp}", openapi_extra=both)
@@ -135,7 +137,9 @@ def create_tools_router(
         async for chunk in request.stream():
             size += len(chunk)
             if size > MAX_BODY_BYTES:
-                raise MemoryError(code=MemoryErrorCode.PAYLOAD_TOO_LARGE, details={"limit_bytes": MAX_BODY_BYTES})
+                raise MemoryError(
+                    code=MemoryErrorCode.PAYLOAD_TOO_LARGE, details={"limit_bytes": MAX_BODY_BYTES}
+                )
             chunks.append(chunk)
         try:
             arguments = json.loads(b"".join(chunks))

@@ -35,17 +35,23 @@ MCP_HDR = {"accept": "application/json, text/event-stream", "content-type": "app
 
 @pytest.fixture(scope="module")
 def owner_engine():
-    eng = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory",
-                                                     "connect_timeout": 5})
+    eng = sa.create_engine(
+        _OWNER_URL, connect_args={"options": "-csearch_path=agents_memory", "connect_timeout": 5}
+    )
     yield eng
     eng.dispose()
 
 
 @pytest.fixture(scope="module")
-def rls_on(owner_engine):  # before 0019 it switches RLS on for the module; after 0019 it changes nothing
+def rls_on(
+    owner_engine,
+):  # before 0019 it switches RLS on for the module; after 0019 it changes nothing
     with owner_engine.begin() as c:
-        already = c.execute(sa.text(
-            "SELECT relrowsecurity FROM pg_class WHERE oid = 'agents_memory.memories'::regclass")).scalar()
+        already = c.execute(
+            sa.text(
+                "SELECT relrowsecurity FROM pg_class WHERE oid = 'agents_memory.memories'::regclass"
+            )
+        ).scalar()
         if not already:
             set_rls_tables(c, enabled=True)
     yield
@@ -59,17 +65,28 @@ def world(v1_app, owner_engine):
     made = World(v1_app, owner_engine)
     yield made
     with owner_engine.begin() as conn:
-        for table, col in (("scope_datasets", "workspace_id"), ("ragflow_tenants", "scope_id"),
-                           ("memories", "tenant"), ("investigation_events", "tenant")):
-            conn.execute(sa.text(f"DELETE FROM agents_memory.{table} WHERE {col} = ANY(:w)"),
-                         {"w": made.teams + made.users})
+        for table, col in (
+            ("scope_datasets", "workspace_id"),
+            ("ragflow_tenants", "scope_id"),
+            ("memories", "tenant"),
+            ("investigation_events", "tenant"),
+        ):
+            conn.execute(
+                sa.text(f"DELETE FROM agents_memory.{table} WHERE {col} = ANY(:w)"),
+                {"w": made.teams + made.users},
+            )
     made.cleanup()
 
 
 def _key(world, acct, tenant=None) -> str:
     with world.engine.begin() as conn:
-        key, _ = keymint.mint_key(conn, sub=acct.user_id, tenant=tenant or acct.user_id, user=acct.user_id,
-                                  tenant_origin="team" if tenant else "provisioned")
+        key, _ = keymint.mint_key(
+            conn,
+            sub=acct.user_id,
+            tenant=tenant or acct.user_id,
+            user=acct.user_id,
+            tenant_origin="team" if tenant else "provisioned",
+        )
     return key
 
 
@@ -82,7 +99,9 @@ def personas(world):
         sd.bind_dataset(conn, team, f"ds-rls-{uuid.uuid4().hex[:12]}")
 
     def client(acct, tenant=None):
-        return TestClient(world.app, headers={"Authorization": f"Bearer {_key(world, acct, tenant)}"})
+        return TestClient(
+            world.app, headers={"Authorization": f"Bearer {_key(world, acct, tenant)}"}
+        )
 
     return a, b, c, team, client
 
@@ -95,7 +114,10 @@ def test_personal_routes(rls_on, personas, world):
     a, _b, _c, team, client = personas
     ca = client(a)
     assert ca.get("/ready").status_code in (200, 503)  # 503 only for the RAGFlow tenancy half
-    assert ca.get("/ready").json().get("error", {}).get("details", {}).get("reason") != "schema_not_ready"
+    assert (
+        ca.get("/ready").json().get("error", {}).get("details", {}).get("reason")
+        != "schema_not_ready"
+    )
     assert ca.get("/am/v1/me").json()["email"] == a.email
     assert len(ca.get("/am/v1/keys").json()["keys"]) == 1
     assert team in {t["team_id"] for t in ca.get("/am/v1/teams").json()["teams"]}
@@ -103,8 +125,12 @@ def test_personal_routes(rls_on, personas, world):
     assert made.status_code == 201, made.text
     world.teams.append(made.json()["team_id"])
     assert ca.get(f"/am/v1/teams/{world.teams[-1]}").status_code == 200
-    assert ca.request("DELETE", f"/am/v1/teams/{world.teams[-1]}",
-                      json={"confirm_name": "RLS Made"}).status_code == 204
+    assert (
+        ca.request(
+            "DELETE", f"/am/v1/teams/{world.teams[-1]}", json={"confirm_name": "RLS Made"}
+        ).status_code
+        == 204
+    )
 
 
 def test_ready_has_a_memory_only_mode(rls_on, world, monkeypatch):
@@ -113,19 +139,27 @@ def test_ready_has_a_memory_only_mode(rls_on, world, monkeypatch):
     monkeypatch.delenv("AM_RAGFLOW_TOKEN_KEYS", raising=False)
     r = client.get("/ready")
     assert r.status_code == 200 and r.json()["mode"] == "memory_only"
-    monkeypatch.setenv("RAGFLOW_API_KEY", "ragflow-test-key")  # documents on: tenancy is required again
+    monkeypatch.setenv(
+        "RAGFLOW_API_KEY", "ragflow-test-key"
+    )  # documents on: tenancy is required again
     r = client.get("/ready")
-    assert r.status_code == 503 and r.json()["error"]["details"]["reason"] == "tenancy_not_configured"
+    assert (
+        r.status_code == 503 and r.json()["error"]["details"]["reason"] == "tenancy_not_configured"
+    )
 
 
-def test_ready_fails_closed_when_rls_does_not_bind(rls_on, world, owner_engine, monkeypatch):  # MSEC-05
+def test_ready_fails_closed_when_rls_does_not_bind(
+    rls_on, world, owner_engine, monkeypatch
+):  # MSEC-05
     from agents_memory.platform import app as app_module
 
     monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
     monkeypatch.delenv("AM_RLS_OPTIONAL", raising=False)
     client = TestClient(world.app)
     assert client.get("/ready").status_code == 200
-    monkeypatch.setitem(vars(app_module._db_engine), "_engine", owner_engine)  # the owner bypasses RLS
+    monkeypatch.setitem(
+        vars(app_module._db_engine), "_engine", owner_engine
+    )  # the owner bypasses RLS
     r = client.get("/ready")
     assert r.status_code == 503 and r.json()["error"]["details"]["reason"] == "rls_inactive"
     monkeypatch.setenv("AM_RLS_OPTIONAL", "1")
@@ -158,9 +192,15 @@ def test_owner_team_routes(rls_on, personas):
     assert accepted.status_code == 200, accepted.text
     assert team in {t["team_id"] for t in cb.get("/am/v1/teams").json()["teams"]}
     datasets = ca.get(f"/am/v1/workspaces/{team}/datasets")
-    assert datasets.status_code == 200 and [d["is_default"] for d in datasets.json()["datasets"]] == [True]
-    session = cb.post("/am/v1/auth/session", json={"email": b.email, "password": PW}).json()["access_token"]
-    sb = TestClient(cb.app, headers={"Authorization": f"Bearer {session}"})  # minting needs a session (MSEC-07)
+    assert datasets.status_code == 200 and [
+        d["is_default"] for d in datasets.json()["datasets"]
+    ] == [True]
+    session = cb.post("/am/v1/auth/session", json={"email": b.email, "password": PW}).json()[
+        "access_token"
+    ]
+    sb = TestClient(
+        cb.app, headers={"Authorization": f"Bearer {session}"}
+    )  # minting needs a session (MSEC-07)
     pinned = sb.post("/am/v1/keys", json={"workspace_id": team, "password": PW})
     assert pinned.status_code == 201, pinned.text
 
@@ -175,12 +215,18 @@ def test_removed_member_pinned_key_404(rls_on, personas, owner_engine):
     _a, _b, c, team, client = personas
     cc = client(c, team)
     with owner_engine.begin() as conn:
-        conn.execute(sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),
-                     {"t": team, "u": c.user_id})
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),
+            {"t": team, "u": c.user_id},
+        )
     r = cc.post("/am/v1/agent/messages", json={"message": "hi"})
     assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
-    call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "list_workspaces", "arguments": {}}}
+    call = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "list_workspaces", "arguments": {}},
+    }
     r = cc.post("/am/v1/mcp/", json=call, headers=MCP_HDR)
     assert r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
 
@@ -199,26 +245,53 @@ def test_cli_admin_teams_list_uses_owner(rls_on, two_teams, capsys, monkeypatch)
     assert set(two_teams[1]) <= listed
 
 
-def test_cli_teams_list_local_is_the_as_users_own(rls_on, world, two_teams, capsys, monkeypatch):  # MIFC-08
+def test_cli_teams_list_local_is_the_as_users_own(
+    rls_on, world, two_teams, capsys, monkeypatch
+):  # MIFC-08
     other = world.account("rls-cli-other")
     capsys.readouterr()
-    assert main(["--profile", "local", "--as", other.user_id, "--json", "teams", "list"]) == 0, capsys.readouterr().err
+    assert main(["--profile", "local", "--as", other.user_id, "--json", "teams", "list"]) == 0, (
+        capsys.readouterr().err
+    )
     assert json.loads(capsys.readouterr().out) == {"teams": [], "next_cursor": None}
     owner, teams = two_teams
     assert main(["--profile", "local", "--as", owner.user_id, "--json", "teams", "list"]) == 0
     rows = json.loads(capsys.readouterr().out)["teams"]
-    assert {r["team_id"] for r in rows} == set(teams) and all(set(r) == {"team_id", "name", "role"} for r in rows)
-    assert main(["--profile", "local", "--as", owner.user_id, "--json", "teams", "members", "list", teams[0]]) == 0
+    assert {r["team_id"] for r in rows} == set(teams) and all(
+        set(r) == {"team_id", "name", "role"} for r in rows
+    )
+    assert (
+        main(
+            [
+                "--profile",
+                "local",
+                "--as",
+                owner.user_id,
+                "--json",
+                "teams",
+                "members",
+                "list",
+                teams[0],
+            ]
+        )
+        == 0
+    )
     members = json.loads(capsys.readouterr().out)["members"]
-    assert [(m["user_id"], m["email"], m["status"]) for m in members] == [(owner.user_id, owner.email, "active")]
+    assert [(m["user_id"], m["email"], m["status"]) for m in members] == [
+        (owner.user_id, owner.email, "active")
+    ]
 
 
 def test_gateway_tenant_read_refuses_non_member(rls_on, personas, engine, owner_engine):
     a, _b, _c, team, _client = personas
     with owner_engine.begin() as conn:
-        conn.execute(sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed,"
-                             " status) VALUES (:s, :e, :t, 'active')"),
-                     {"s": team, "e": tenant_email(team, b"rls-test"), "t": VAULT.seal(team, "tok-t")})
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed,"
+                " status) VALUES (:s, :e, :t, 'active')"
+            ),
+            {"s": team, "e": tenant_email(team, b"rls-test"), "t": VAULT.seal(team, "tok-t")},
+        )
     tokens = TenantTokens(engine, VAULT)
     route = asyncio.run(tokens.route_for(team, a.user_id))
     assert route.mode == "native" and route.token == "tok-t"
@@ -231,11 +304,20 @@ def test_cli_disable_revokes_keys_under_rls(rls_on, personas, owner_engine, caps
     _a, b, _c, _team, client = personas
     client(b)  # mints B's personal key
     monkeypatch.setenv("AM_PROFILE", "local")
-    assert main(["admin", "users", "disable", "--email", b.email, "--yes", "--json"]) == 0, capsys.readouterr().err
+    assert main(["admin", "users", "disable", "--email", b.email, "--yes", "--json"]) == 0, (
+        capsys.readouterr().err
+    )
     assert json.loads(capsys.readouterr().out)["keys_revoked"] == 1
     with owner_engine.connect() as conn:
-        assert conn.execute(sa.text("SELECT count(*) FROM agents_memory.api_keys WHERE sub = :u AND status = 'active'"),
-                            {"u": b.user_id}).scalar() == 0
+        assert (
+            conn.execute(
+                sa.text(
+                    "SELECT count(*) FROM agents_memory.api_keys WHERE sub = :u AND status = 'active'"
+                ),
+                {"u": b.user_id},
+            ).scalar()
+            == 0
+        )
 
 
 def test_cli_retention_run_local_as_operator(rls_on, world, owner_engine, capsys, monkeypatch):
@@ -248,12 +330,25 @@ def test_cli_retention_run_local_as_operator(rls_on, world, owner_engine, capsys
         _seed_memory(conn, tenant=team, user_id="u_rls_ret", age_days=90)
     monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
     capsys.readouterr()
-    argv = ["--profile", "local", "--as", "ops", "--json", "teams", "retention", "run", team, "--dry-run"]
+    argv = [
+        "--profile",
+        "local",
+        "--as",
+        "ops",
+        "--json",
+        "teams",
+        "retention",
+        "run",
+        team,
+        "--dry-run",
+    ]
     assert main(argv) == 0, capsys.readouterr().err
     assert json.loads(capsys.readouterr().out)["memories"] == 1
 
 
-def test_cli_retention_run_in_the_compose_retention_service(rls_on, world, owner_engine, capsys, monkeypatch):
+def test_cli_retention_run_in_the_compose_retention_service(
+    rls_on, world, owner_engine, capsys, monkeypatch
+):
     """The 0.2 upgrade dry run (``run --rm retention am --profile local ...``): that service carries
     only ``AGENTS_MEMORY_MAINT_DSN``, so the verb must run over it."""
     import os
@@ -270,6 +365,17 @@ def test_cli_retention_run_in_the_compose_retention_service(rls_on, world, owner
     for name in (MIGRATE_DSN_ENV, APP_DSN_ENV, "RAGFLOW_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     capsys.readouterr()
-    argv = ["--profile", "local", "--as", "ops-retention", "--json", "teams", "retention", "run", team, "--dry-run"]
+    argv = [
+        "--profile",
+        "local",
+        "--as",
+        "ops-retention",
+        "--json",
+        "teams",
+        "retention",
+        "run",
+        team,
+        "--dry-run",
+    ]
     assert main(argv) == 0, capsys.readouterr().err
     assert json.loads(capsys.readouterr().out)["memories"] == 1

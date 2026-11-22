@@ -56,8 +56,12 @@ def test_remember_recall_forget_happy_path(tools, api_key):
 
 @requires_db
 def test_remember_replay_with_idempotency_key_is_one_memory(tools, api_key):  # MIFC-06
-    first = tools["remember"](text="retry-safe note", thread_id="idem", idempotency_key="k-1", api_key=api_key)
-    again = tools["remember"](text="retry-safe note", thread_id="idem", idempotency_key="k-1", api_key=api_key)
+    first = tools["remember"](
+        text="retry-safe note", thread_id="idem", idempotency_key="k-1", api_key=api_key
+    )
+    again = tools["remember"](
+        text="retry-safe note", thread_id="idem", idempotency_key="k-1", api_key=api_key
+    )
     assert not _is_error(first) and again["memory_id"] == first["memory_id"]
     assert len(tools["recall_memory"](thread_id="idem", api_key=api_key)["memories"]) == 1
 

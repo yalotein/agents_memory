@@ -107,7 +107,9 @@ def provision(
             raise RuntimeError(f"Postgres 13 or newer is required (server_version_num={version})")
         created["app_role"] = _ensure_role(cur, app_role, app_password, reset_passwords)
         created["migrate_role"] = _ensure_role(cur, migrate_role, migrate_password, reset_passwords)
-        cur.execute(sql.SQL("ALTER ROLE {} SET search_path = {}").format(app, sql.Identifier(SCHEMA)))
+        cur.execute(
+            sql.SQL("ALTER ROLE {} SET search_path = {}").format(app, sql.Identifier(SCHEMA))
+        )
         exists = cur.execute("SELECT 1 FROM pg_database WHERE datname = %s", (database,)).fetchone()
         created["database"] = not exists
         if not exists:
@@ -119,7 +121,9 @@ def provision(
             maint = sql.Identifier(maint_role)
             created["maint_role"] = _ensure_role(cur, maint_role, maint_password, reset_passwords)
             cur.execute(sql.SQL("ALTER ROLE {} BYPASSRLS").format(maint))
-            cur.execute(sql.SQL("ALTER ROLE {} SET search_path = {}").format(maint, sql.Identifier(SCHEMA)))
+            cur.execute(
+                sql.SQL("ALTER ROLE {} SET search_path = {}").format(maint, sql.Identifier(SCHEMA))
+            )
             cur.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(db, maint))
 
     try:
@@ -143,12 +147,16 @@ def provision(
         schema = sql.Identifier(SCHEMA)
         cur.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(schema))
         cur.execute(sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(schema, app))
-        cur.execute(sql.SQL(
-            "ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
-        ).format(schema, app))
-        cur.execute(sql.SQL(
-            "ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT SELECT, USAGE ON SEQUENCES TO {}"
-        ).format(schema, app))
+        cur.execute(
+            sql.SQL(
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO {}"
+            ).format(schema, app)
+        )
+        cur.execute(
+            sql.SQL(
+                "ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT SELECT, USAGE ON SEQUENCES TO {}"
+            ).format(schema, app)
+        )
         if maint_password is not None:  # existing objects now, future ones by default privileges
             for stmt in (
                 "GRANT USAGE ON SCHEMA {s} TO {r}",
@@ -174,17 +182,26 @@ def provision(
             warnings.append("public schema CREATE not revoked (not owner)")
 
     order = ("database", "app_role", "migrate_role", "maint_role", "schema")
-    return {"database": database, "created": {k: created[k] for k in order if k in created}, "warnings": warnings}
+    return {
+        "database": database,
+        "created": {k: created[k] for k in order if k in created},
+        "warnings": warnings,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m agents_memory.memory.provision", description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(
+        prog="python -m agents_memory.memory.provision", description=__doc__.splitlines()[0]
+    )
     parser.add_argument("--database", default="agents_memory")
     parser.add_argument("--app-role", default="am_app")
     parser.add_argument("--migrate-role", default="am_migrate")
     parser.add_argument("--maint-role", default="am_maint")
-    parser.add_argument("--reset-passwords", action="store_true",
-                        help="set the passwords of roles that already exist")
+    parser.add_argument(
+        "--reset-passwords",
+        action="store_true",
+        help="set the passwords of roles that already exist",
+    )
     args = parser.parse_args(argv)
     env = {}
     for name in ("AM_PG_OWNER_DSN", "AM_APP_PASSWORD", "AM_MIGRATE_PASSWORD"):
@@ -194,9 +211,13 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     try:
         result = provision(
-            env["AM_PG_OWNER_DSN"], database=args.database, app_role=args.app_role,
-            migrate_role=args.migrate_role, app_password=env["AM_APP_PASSWORD"],
-            migrate_password=env["AM_MIGRATE_PASSWORD"], maint_role=args.maint_role,
+            env["AM_PG_OWNER_DSN"],
+            database=args.database,
+            app_role=args.app_role,
+            migrate_role=args.migrate_role,
+            app_password=env["AM_APP_PASSWORD"],
+            migrate_password=env["AM_MIGRATE_PASSWORD"],
+            maint_role=args.maint_role,
             maint_password=os.environ.get("AM_MAINT_PASSWORD", "").strip() or None,
             reset_passwords=args.reset_passwords,
         )

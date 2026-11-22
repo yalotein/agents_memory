@@ -32,8 +32,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when the analyst frames a new multi-session question, or to re-attach to one. "
             "Leave investigation_id empty to open a new investigation; the server returns a fresh "
             "id to reuse in later calls. Pass an existing id to resume; re-opening is a safe "
-            "no-op. "
-            + SCOPE_SENTENCE
+            "no-op. " + SCOPE_SENTENCE
         ),
     )
     def start_investigation(
@@ -67,8 +66,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when the conversation reaches a conclusion or working hypothesis: propose "
             "recording it and let the analyst confirm. Keep summary short and put nuance in "
             "detail. status open marks a live thread; decided, closed or resolved marks it "
-            "settled. "
-            + SCOPE_SENTENCE
+            "settled. " + SCOPE_SENTENCE
         ),
     )
     def record_finding(
@@ -123,8 +121,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when the analyst relies on a specific source: propose pinning the claim to that source with "
             "the verbatim quote and a stance (support, contradict or uncertain). Add locator "
             "(page, figure, table) when known. The quote can be redacted later; the link "
-            "persists. "
-            + SCOPE_SENTENCE
+            "persists. " + SCOPE_SENTENCE
         ),
     )
     def record_claim_provenance(
@@ -199,8 +196,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when about to propose a new line of attack: lists the directions already "
             "eliminated in this investigation, each with its reason, oldest first. limit is 1 to "
-            "200; pass next_cursor as cursor for the next page. "
-            + SCOPE_SENTENCE
+            "200; pass next_cursor as cursor for the next page. " + SCOPE_SENTENCE
         ),
     )
     def list_ruled_out(
@@ -229,8 +225,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "unredacted quote recorded for one claim. Pass claim_id (from "
             "record_claim_provenance) or claim; claim text ignores case and spacing, and a miss "
             "lists near matches in warnings. Pass neither for every claim of the investigation "
-            "(at most 500 rows; truncated says when more exist). "
-            + SCOPE_SENTENCE
+            "(at most 500 rows; truncated says when more exist). " + SCOPE_SENTENCE
         ),
     )
     def get_provenance(
@@ -243,7 +238,9 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             lambda ident: {
                 "investigation_id": investigation_id,
                 "claim": claim,
-                **deps.repo.get_provenance(_scope(ident, investigation_id), claim_id=claim_id, claim=claim),
+                **deps.repo.get_provenance(
+                    _scope(ident, investigation_id), claim_id=claim_id, claim=claim
+                ),
             },
             workspace_id=workspace_id,
         )
@@ -255,8 +252,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Soft: content redacted, audit row kept. Use when a cited quote must be forgotten: "
             "pass the provenance_id from record_claim_provenance or get_provenance. The "
             "claim-to-source link stays and the search index copy is purged. Idempotent. A team "
-            "owner may redact a member's citation (audited). "
-            + SCOPE_SENTENCE
+            "owner may redact a member's citation (audited). " + SCOPE_SENTENCE
         ),
     )
     def redact_quote(
@@ -273,7 +269,11 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             )
             # T6: the quote's index copy is keyed by the provenance record
             # event — purge it exactly like forget reports its purge.
-            result.update(_index_purge_result(acting(deps.index, ident.user), ident.tenant, result.get("event_id")))
+            result.update(
+                _index_purge_result(
+                    acting(deps.index, ident.user), ident.tenant, result.get("event_id")
+                )
+            )
             return result
 
         return deps.guard(_work, workspace_id)
@@ -307,8 +307,12 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 limit,
                 cursor,
                 lambda n, offset: deps.repo.list_investigations(
-                    scope, since=since, until=until, namespace="investigation",
-                    limit=n, offset=offset,
+                    scope,
+                    since=since,
+                    until=until,
+                    namespace="investigation",
+                    limit=n,
+                    offset=offset,
                 ),
             )
 

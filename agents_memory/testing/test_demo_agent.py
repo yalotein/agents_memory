@@ -31,7 +31,9 @@ VALID_HEADERS = {
 @pytest.fixture(autouse=True)
 def registered_caller(monkeypatch):
     # Read at test time: other modules reload demo_main and replace agent_state.
-    monkeypatch.setitem(demo_main.agent_state.caller_keys, "agent_test_caller", VALID_HEADERS["X-Agent-API-Key"])
+    monkeypatch.setitem(
+        demo_main.agent_state.caller_keys, "agent_test_caller", VALID_HEADERS["X-Agent-API-Key"]
+    )
 
 
 def test_unknown_action_returns_400_failed():

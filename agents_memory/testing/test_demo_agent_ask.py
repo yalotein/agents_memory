@@ -50,9 +50,22 @@ def _start_fleet(tmp_path: Path, can_be_called_by: dict[str, list[str]]):
         }
         procs.append(
             subprocess.Popen(
-                [sys.executable, "-m", "uvicorn", "main:app", "--host", "127.0.0.1",
-                 "--port", str(ports[a]), "--log-level", "warning"],
-                cwd=DEMO_DIR, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                [
+                    sys.executable,
+                    "-m",
+                    "uvicorn",
+                    "main:app",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(ports[a]),
+                    "--log-level",
+                    "warning",
+                ],
+                cwd=DEMO_DIR,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
             )
         )
     deadline = time.time() + 30
@@ -71,8 +84,11 @@ def _start_fleet(tmp_path: Path, can_be_called_by: dict[str, list[str]]):
 def fleet(tmp_path_factory):
     ports, procs = _start_fleet(
         tmp_path_factory.mktemp("fleet"),
-        {"alpha": ["agent_beta", "agent_gamma"], "beta": ["agent_alpha", "agent_gamma"],
-         "gamma": ["agent_alpha", "agent_beta"]},
+        {
+            "alpha": ["agent_beta", "agent_gamma"],
+            "beta": ["agent_alpha", "agent_gamma"],
+            "gamma": ["agent_alpha", "agent_beta"],
+        },
     )
     yield ports
     for p in procs:
@@ -94,11 +110,15 @@ def _ask(ports, source, body, trace=None, key=None):
     headers = {"X-Agent-API-Key": key if key is not None else KEYS[source]}
     if trace:
         headers["X-Trace-ID"] = trace
-    return httpx.post(f"http://127.0.0.1:{ports[source]}/a2a/ask", json=body, headers=headers, timeout=20)
+    return httpx.post(
+        f"http://127.0.0.1:{ports[source]}/a2a/ask", json=body, headers=headers, timeout=20
+    )
 
 
 def test_agent_initiated_call_alpha_to_beta_succeeds(fleet):
-    r = _ask(fleet, "alpha", {"target": "agent_beta", "action": "ask_opinion", "params": {}}, "tr-1")
+    r = _ask(
+        fleet, "alpha", {"target": "agent_beta", "action": "ask_opinion", "params": {}}, "tr-1"
+    )
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "success"
@@ -108,7 +128,9 @@ def test_agent_initiated_call_alpha_to_beta_succeeds(fleet):
 
 def test_chain_alpha_beta_gamma_propagates_trace(fleet):
     inner = {"target": "agent_gamma", "action": "ask_opinion", "params": {}}
-    r = _ask(fleet, "alpha", {"target": "agent_beta", "action": "ask_peer", "params": inner}, "tr-chain")
+    r = _ask(
+        fleet, "alpha", {"target": "agent_beta", "action": "ask_peer", "params": inner}, "tr-chain"
+    )
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["status"] == "success" and body["trace_id"] == "tr-chain"
@@ -128,5 +150,7 @@ def test_ask_requires_the_agents_own_key(fleet):
     body = {"target": "agent_beta", "action": "ask_opinion", "params": {}}
     no_key = httpx.post(f"http://127.0.0.1:{fleet['alpha']}/a2a/ask", json=body, timeout=20)
     assert no_key.status_code == 401
-    assert _ask(fleet, "alpha", body, key=KEYS["beta"]).status_code == 401  # a peer's key is not alpha's
+    assert (
+        _ask(fleet, "alpha", body, key=KEYS["beta"]).status_code == 401
+    )  # a peer's key is not alpha's
     assert _ask(fleet, "alpha", body).status_code == 200

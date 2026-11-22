@@ -77,27 +77,52 @@ def test_team_key_rejected_with_403_at_every_team_route(
     for resp in responses:
         assert resp.status_code == 403
 
-    assert team_key_client.get(f"/am/v1/teams/{TEAM_KEY}/members", headers=headers).status_code == 403
-    assert team_key_client.get(f"/am/v1/teams/{TEAM_KEY}/retention", headers=headers).status_code == 403
-    assert team_key_client.put(
-        f"/am/v1/teams/{TEAM_KEY}/retention", json={"retention_days": 30}, headers=headers).status_code == 403
+    assert (
+        team_key_client.get(f"/am/v1/teams/{TEAM_KEY}/members", headers=headers).status_code == 403
+    )
+    assert (
+        team_key_client.get(f"/am/v1/teams/{TEAM_KEY}/retention", headers=headers).status_code
+        == 403
+    )
+    assert (
+        team_key_client.put(
+            f"/am/v1/teams/{TEAM_KEY}/retention", json={"retention_days": 30}, headers=headers
+        ).status_code
+        == 403
+    )
 
 
 def test_team_routes_require_auth(client: TestClient) -> None:
     assert client.post("/am/v1/teams", json={"name": "n"}).status_code == 401
-    assert client.post(f"/am/v1/teams/{TEAM_KEY}/invites", json={"user_id": SUB_B}).status_code == 401
+    assert (
+        client.post(f"/am/v1/teams/{TEAM_KEY}/invites", json={"user_id": SUB_B}).status_code == 401
+    )
     assert client.post(f"/am/v1/invites/{uuid.uuid4()}/accept").status_code == 401
     assert client.post(f"/am/v1/invites/{uuid.uuid4()}/decline").status_code == 401
-    assert client.patch(f"/am/v1/teams/{TEAM_KEY}/members/{SUB_B}", json={"role": "member"}).status_code == 401
+    assert (
+        client.patch(
+            f"/am/v1/teams/{TEAM_KEY}/members/{SUB_B}", json={"role": "member"}
+        ).status_code
+        == 401
+    )
     assert client.delete(f"/am/v1/teams/{TEAM_KEY}/members/{SUB_B}").status_code == 401
     assert client.get(f"/am/v1/teams/{TEAM_KEY}/members").status_code == 401
     assert client.get(f"/am/v1/teams/{TEAM_KEY}/retention").status_code == 401
-    assert client.put(f"/am/v1/teams/{TEAM_KEY}/retention", json={"retention_days": 30}).status_code == 401
+    assert (
+        client.put(f"/am/v1/teams/{TEAM_KEY}/retention", json={"retention_days": 30}).status_code
+        == 401
+    )
 
 
 def test_invalid_retention_window_rejected_before_db(client: TestClient):
-    assert client.put(f"/am/v1/teams/{TEAM_KEY}/retention", json={"retention_days": 0},
-                      headers=_headers(TOKEN_A)).status_code == 400
+    assert (
+        client.put(
+            f"/am/v1/teams/{TEAM_KEY}/retention",
+            json={"retention_days": 0},
+            headers=_headers(TOKEN_A),
+        ).status_code
+        == 400
+    )
 
 
 @requires_db
@@ -106,9 +131,7 @@ def test_full_team_lifecycle_over_http(client: TestClient, owner_engine: Any) ->
     of every success response."""
     team: str | None = None
     try:
-        resp = client.post(
-            "/am/v1/teams", json={"name": "M2 Crew"}, headers=_headers(TOKEN_A)
-        )
+        resp = client.post("/am/v1/teams", json={"name": "M2 Crew"}, headers=_headers(TOKEN_A))
         assert resp.status_code == 201
         body = resp.json()
         assert _TEAM_ID_RE.match(body["team_id"])
@@ -148,9 +171,7 @@ def test_full_team_lifecycle_over_http(client: TestClient, owner_engine: Any) ->
 
 
 @requires_db
-def test_decline_over_http_writes_no_membership(
-    client: TestClient, owner_engine: Any
-) -> None:
+def test_decline_over_http_writes_no_membership(client: TestClient, owner_engine: Any) -> None:
     team: str | None = None
     import sqlalchemy as sa
 
@@ -171,8 +192,7 @@ def test_decline_over_http_writes_no_membership(
         with owner_engine.connect() as conn:
             membership = conn.execute(
                 sa.text(
-                    "SELECT 1 FROM agents_memory.memberships "
-                    "WHERE tenant = :t AND user_id = :u"
+                    "SELECT 1 FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"
                 ),
                 {"t": team, "u": SUB_B},
             ).first()
@@ -249,8 +269,6 @@ def test_audit_rows_carry_http_actor_subs(client: TestClient, owner_engine: Any)
             _unseed_team(owner_engine, team)
 
 
-
-
 # --------------------------------------------------------------------------- #
 # /am/v1/teams (P4-6): create, Idempotency-Key and list                       #
 # --------------------------------------------------------------------------- #
@@ -266,10 +284,20 @@ def test_create_team_201_and_idempotency_key(world) -> None:
     b = personal.post("/am/v1/teams", json={"name": "QA"}, headers={"Idempotency-Key": "k-1"})
     world.teams.append(a.json()["team_id"])
     assert (a.status_code, b.status_code) == (201, 200) and a.json() == b.json()
-    assert a.json() == {"team_id": a.json()["team_id"], "name": "QA", "role": "owner", "created_by": personal.user_id}
+    assert a.json() == {
+        "team_id": a.json()["team_id"],
+        "name": "QA",
+        "role": "owner",
+        "created_by": personal.user_id,
+    }
     assert a.headers["location"] == f"/am/v1/teams/{a.json()['team_id']}"
-    other = world.client("create-other").post("/am/v1/teams", json={"name": "QA"}, headers={"Idempotency-Key": "k-1"})
+    other = world.client("create-other").post(
+        "/am/v1/teams", json={"name": "QA"}, headers={"Idempotency-Key": "k-1"}
+    )
     world.teams.append(other.json()["team_id"])
     assert other.status_code == 201 and other.json()["team_id"] != a.json()["team_id"]
     listed = personal.get("/am/v1/teams").json()
-    assert listed == {"teams": [{"team_id": a.json()["team_id"], "name": "QA", "role": "owner"}], "next_cursor": None}
+    assert listed == {
+        "teams": [{"team_id": a.json()["team_id"], "name": "QA", "role": "owner"}],
+        "next_cursor": None,
+    }

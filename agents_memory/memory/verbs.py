@@ -50,10 +50,18 @@ VERBS: tuple[Verb, ...] = (
     _v("findings.record", "record_finding", "findings add", "investigation_id"),
     _v("ruled_out.record", "record_ruled_out", "ruled-out add", "investigation_id"),
     _v("provenance.record", "record_claim_provenance", "provenance add", "investigation_id"),
-    _v("investigations.recall", "recall_investigation", "investigations recall", "investigation_id"),
+    _v(
+        "investigations.recall", "recall_investigation", "investigations recall", "investigation_id"
+    ),
     _v("ruled_out.list", "list_ruled_out", "ruled-out list", "investigation_id"),
     _v("provenance.get", "get_provenance", "provenance list", "investigation_id"),
-    _v("provenance.redact", "redact_quote", "provenance redact", "investigation_id, provenance_id", True),
+    _v(
+        "provenance.redact",
+        "redact_quote",
+        "provenance redact",
+        "investigation_id, provenance_id",
+        True,
+    ),
     _v("investigations.list", "list_investigations", "investigations list"),
     _v("memory.remember", "remember", "memory remember", "text"),
     _v("memory.recall", "recall_memory", "memory recall"),
@@ -142,9 +150,16 @@ def arg_specs(mcp: str) -> tuple[ArgSpec, ...]:
         if name in CREDENTIAL_ARGS:
             continue
         branch = next((b for b in prop.get("anyOf", ()) if b.get("type") != "null"), prop)
-        specs.append(ArgSpec(
-            name, branch.get("type", "string"), name in required, tuple(branch.get("enum", ())),
-            prop.get("default"), prop.get("description", "")))
+        specs.append(
+            ArgSpec(
+                name,
+                branch.get("type", "string"),
+                name in required,
+                tuple(branch.get("enum", ())),
+                prop.get("default"),
+                prop.get("description", ""),
+            )
+        )
     return tuple(specs)
 
 

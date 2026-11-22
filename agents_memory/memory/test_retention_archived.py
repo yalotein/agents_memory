@@ -29,8 +29,13 @@ from agents_memory.memory.test_retention_corpus import (
 )
 
 _TABLES = (
-    "memories", "claim_provenance", "sources", "findings", "ruled_out",
-    "prompt_templates", "document_annotations",
+    "memories",
+    "claim_provenance",
+    "sources",
+    "findings",
+    "ruled_out",
+    "prompt_templates",
+    "document_annotations",
 )
 
 
@@ -85,7 +90,9 @@ def _archived_team(conn: sa.Connection) -> tuple[str, CorpusStubIndex, list[str]
     scope_datasets.bind_dataset(conn, team, datasets[0], "documents")
     scope_datasets.bind_dataset(conn, team, datasets[1], "memory")
     _annotation(conn, team, "doc-1", dataset_id=datasets[0])
-    index = CorpusStubIndex([_doc("doc-1", name="d", create_time=_fresh_epoch())], dataset_id=datasets[0])
+    index = CorpusStubIndex(
+        [_doc("doc-1", name="d", create_time=_fresh_epoch())], dataset_id=datasets[0]
+    )
     team_lifecycle.archive_team(conn, team_id=team, confirm_name=team, by=OWNER)
     return team, index, datasets
 
@@ -95,11 +102,14 @@ def test_archived_team_purged_completely(conn: sa.Connection) -> None:
     team, index, datasets = _archived_team(conn)
     s = retention.enforce_team_retention(conn, index, team=team, actor="ops", dry_run=False)
     assert s["archived"] and s["datasets_deleted"] == 2 and s["failures"] == 0
-    assert s["memories"] == 1 and s["documents"] == 1 and s["failures"] == 0 and s["rows_purged"] == 3
+    assert (
+        s["memories"] == 1 and s["documents"] == 1 and s["failures"] == 0 and s["rows_purged"] == 3
+    )
     assert _tenant_rows(conn, team) == 0 and scope_datasets.bound_datasets(conn, team) == {}
     assert index.deleted_datasets == datasets
     ledger = conn.execute(
-        sa.text("SELECT count(*) FROM agents_memory.investigation_events WHERE tenant = :t"), {"t": team}
+        sa.text("SELECT count(*) FROM agents_memory.investigation_events WHERE tenant = :t"),
+        {"t": team},
     ).scalar_one()
     assert ledger > 0  # the audit ledger survives the purge
     again = retention.enforce_team_retention(conn, index, team=team, actor="ops", dry_run=False)
@@ -113,8 +123,15 @@ def test_archived_dry_run_touches_nothing(conn: sa.Connection) -> None:
     s = retention.enforce_team_retention(conn, index, team=team, actor="ops")
     assert s["archived"] and s["dry_run"] and s["memories"] == 1 and s["documents"] == 1
     assert s["rows_purged"] == before - 1 and s["datasets_deleted"] == 2  # would-be counts
-    assert _tenant_rows(conn, team) == before and index.deleted_datasets == [] and index.delete_calls == []
-    assert scope_datasets.bound_datasets(conn, team) == {"documents": datasets[0], "memory": datasets[1]}
+    assert (
+        _tenant_rows(conn, team) == before
+        and index.deleted_datasets == []
+        and index.delete_calls == []
+    )
+    assert scope_datasets.bound_datasets(conn, team) == {
+        "documents": datasets[0],
+        "memory": datasets[1],
+    }
 
 
 @requires_db
@@ -125,7 +142,12 @@ def test_dataset_delete_failure_keeps_binding(conn: sa.Connection) -> None:
     assert s["datasets_deleted"] == 1 and _tenant_rows(conn, team) == 0
     assert scope_datasets.bound_datasets(conn, team) == {"memory": datasets[1]}
     index.fail_datasets = set()
-    assert retention.enforce_team_retention(conn, index, team=team, actor="ops", dry_run=False)["datasets_deleted"] == 1
+    assert (
+        retention.enforce_team_retention(conn, index, team=team, actor="ops", dry_run=False)[
+            "datasets_deleted"
+        ]
+        == 1
+    )
     assert scope_datasets.bound_datasets(conn, team) == {}
 
 

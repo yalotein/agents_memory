@@ -20,10 +20,7 @@ A2A_KEY_ENV_VARS = {
     "agent_gamma": "A2A_GAMMA_KEY",
 }
 
-API_KEYS = {
-    agent_id: os.environ.get(env_var, "")
-    for agent_id, env_var in A2A_KEY_ENV_VARS.items()
-}
+API_KEYS = {agent_id: os.environ.get(env_var, "") for agent_id, env_var in A2A_KEY_ENV_VARS.items()}
 
 COLORS = {
     "user": "\033[94m",  # blue
@@ -131,5 +128,3 @@ def log(message: str, level: str = "INFO"):
 def get_agent_color(agent_id: str) -> str:
     """Map an agent id to its color name."""
     return agent_id.replace("agent_", "")
-
-

@@ -87,7 +87,7 @@ DENY_RULE = RouteRule(frozenset(), re.compile(r"(?!)"), "deny")
 def api_path_for(url_path: str) -> str:
     """Strip only a leading ``/api/v1``; ``/v1/*`` stays as is and is denied."""
     if url_path == "/api/v1" or url_path.startswith("/api/v1/"):
-        return url_path[len("/api/v1"):] or "/"
+        return url_path[len("/api/v1") :] or "/"
     return url_path
 
 
@@ -100,9 +100,13 @@ async def read_json(request: Request):
     async for chunk in request.stream():
         size += len(chunk)
         if size > MAX_BODY_BYTES:
-            raise MemoryError(code=MemoryErrorCode.PAYLOAD_TOO_LARGE, details={"limit_bytes": MAX_BODY_BYTES})
+            raise MemoryError(
+                code=MemoryErrorCode.PAYLOAD_TOO_LARGE, details={"limit_bytes": MAX_BODY_BYTES}
+            )
         chunks.append(chunk)
-    request._body = b"".join(chunks)  # Starlette's own cache: request.json() and a later forward reuse it
+    request._body = b"".join(
+        chunks
+    )  # Starlette's own cache: request.json() and a later forward reuse it
     return await request.json()
 
 
@@ -115,7 +119,9 @@ def gateway_error(
     so those bodies keep RAGFlow's ``{code, message, data}`` plus the ``error`` object.
     """
     lang = pick_lang(None, request.cookies.get("am_ui_language"))
-    body = error_body(code, lang, details, REQUEST_ID.get() if REQUEST_ID.get() != "-" else str(uuid4()))
+    body = error_body(
+        code, lang, details, REQUEST_ID.get() if REQUEST_ID.get() != "-" else str(uuid4())
+    )
     status = http_status(body["error"]["code"])
     if request.url.path.lstrip("/").startswith(("api/", "v1/")):
         body["error"]["details"].update(method=request.method, path=api_path_for(request.url.path))
@@ -125,7 +131,11 @@ def gateway_error(
 
 def _non_canonical(api_path: str) -> bool:
     # A trailing slash would let `(?:/.+)?` rules match a path RAGFlow routes differently.
-    if not api_path.startswith("/") or "//" in api_path or (api_path != "/" and api_path.endswith("/")):
+    if (
+        not api_path.startswith("/")
+        or "//" in api_path
+        or (api_path != "/" and api_path.endswith("/"))
+    ):
         return True
     # A `%` left after the server's single decode means double encoding. A decoded `?`, `#` or `;`
     # would split the path again upstream, and control characters have no place in a route.
@@ -146,16 +156,29 @@ def classify(method: str, api_path: str) -> RouteRule:
 # One (method, path) probe per denied RAGFlow family; the tests and the route audit use it.
 DENIED_FAMILIES: tuple[tuple[str, str], ...] = (
     ("POST", "/api/v1/file/rm"),
-    ("GET", "/api/v1/document/get/doc-a"), ("GET", "/api/v1/system/tokens"), ("POST", "/api/v1/system/tokens"),
-    ("DELETE", "/api/v1/system/tokens/t1"), ("GET", "/api/v1/tenants"), ("GET", "/api/v1/providers"),
-    ("PATCH", "/api/v1/models/default"), ("POST", "/api/v1/mcp/servers"), ("GET", "/api/v1/connectors"),
+    ("GET", "/api/v1/document/get/doc-a"),
+    ("GET", "/api/v1/system/tokens"),
+    ("POST", "/api/v1/system/tokens"),
+    ("DELETE", "/api/v1/system/tokens/t1"),
+    ("GET", "/api/v1/tenants"),
+    ("GET", "/api/v1/providers"),
+    ("PATCH", "/api/v1/models/default"),
+    ("POST", "/api/v1/mcp/servers"),
+    ("GET", "/api/v1/connectors"),
     ("POST", "/api/v1/agents_openai/a1/chat/completions"),
     ("POST", "/api/v1/chats_openai/c1/chat/completions"),
-    ("POST", "/api/v1/dify/retrieval"), ("GET", "/api/v1/admin/users"),
-    ("POST", "/api/v1/datasets"), ("DELETE", "/api/v1/datasets/ds-a"), ("GET", "/v1/document/download/x"),
-    ("GET", "/api/v1/datasets/ds-a/%2e%2e/%2e%2e/system/tokens"), ("GET", "//api/v1/datasets"),
+    ("POST", "/api/v1/dify/retrieval"),
+    ("GET", "/api/v1/admin/users"),
+    ("POST", "/api/v1/datasets"),
+    ("DELETE", "/api/v1/datasets/ds-a"),
+    ("GET", "/v1/document/download/x"),
+    ("GET", "/api/v1/datasets/ds-a/%2e%2e/%2e%2e/system/tokens"),
+    ("GET", "//api/v1/datasets"),
     # An encoded `?` or `#` must not walk a denied route past its rule (R11).
-    ("POST", "/api/v1/agents/test_db_connection%3F"), ("POST", "/api/v1/agents/a1/webhook%3F"),
-    ("POST", "/api/v1/agents/a1/webhook%23"), ("POST", "/api/v1/chats/c1/completions%3F"),
-    ("DELETE", "/api/v1/datasets/ds-a%3F/x"), ("POST", "/api/v1/datasets/ds-a/documents%3Ftype=web%26x="),
+    ("POST", "/api/v1/agents/test_db_connection%3F"),
+    ("POST", "/api/v1/agents/a1/webhook%3F"),
+    ("POST", "/api/v1/agents/a1/webhook%23"),
+    ("POST", "/api/v1/chats/c1/completions%3F"),
+    ("DELETE", "/api/v1/datasets/ds-a%3F/x"),
+    ("POST", "/api/v1/datasets/ds-a/documents%3Ftype=web%26x="),
 )

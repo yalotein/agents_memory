@@ -158,7 +158,12 @@ def test_limiter_statistics_have_no_route() -> None:
 
 def test_platform_probes_are_never_limited(monkeypatch: pytest.MonkeyPatch) -> None:
     """MCQ-01 / R7: with the shipped defaults the 30th fast /health was 429; probes are exempt now."""
-    for name in ("RATE_LIMIT_PER_SECOND", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_BURST_SIZE", "RATE_LIMIT_IP_PER_MINUTE"):
+    for name in (
+        "RATE_LIMIT_PER_SECOND",
+        "RATE_LIMIT_PER_MINUTE",
+        "RATE_LIMIT_BURST_SIZE",
+        "RATE_LIMIT_IP_PER_MINUTE",
+    ):
         monkeypatch.delenv(name, raising=False)
     from agents_memory.platform.app import create_app
 
@@ -169,31 +174,42 @@ def test_platform_probes_are_never_limited(monkeypatch: pytest.MonkeyPatch) -> N
 def test_limits_count_callers_not_places() -> None:
     """Two credentials behind one address get two budgets; bearers refused with 401 are charged to the address,
     so inventing bearers cannot dodge the per-address limit."""
-    client = _quiet_client(_build_app(rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=3)))
-    assert rl.MiddlewareConfig().rate_limit_enabled is False  # the shared bucket is off unless configured
+    client = _quiet_client(
+        _build_app(rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=3))
+    )
+    assert (
+        rl.MiddlewareConfig().rate_limit_enabled is False
+    )  # the shared bucket is off unless configured
     for _ in range(3):
         assert client.get("/me", headers={"Authorization": "Bearer good"}).status_code == 200
-    assert client.get("/me", headers={"Authorization": "Bearer good"}).json()["error"]["details"] == {
-        "limit_type": "credential"}
+    assert client.get("/me", headers={"Authorization": "Bearer good"}).json()["error"][
+        "details"
+    ] == {"limit_type": "credential"}
     assert client.get("/ok").status_code == 200  # the address still has its own budget
     for _ in range(2):
         assert client.get("/me", headers={"Authorization": "Bearer other"}).status_code == 401
     # The address spent its budget on three refused bearers: a fresh invented one is refused before auth.
-    assert client.get("/me", headers={"Authorization": "Bearer fresh"}).json()["error"]["details"] == {
-        "limit_type": "ip"}
+    assert client.get("/me", headers={"Authorization": "Bearer fresh"}).json()["error"][
+        "details"
+    ] == {"limit_type": "ip"}
     assert client.get("/ok").status_code == 429
 
 
 def test_bearer_variants_share_one_budget_and_unauthenticated_bearers_charge_the_address() -> None:
     """F1: case and spacing variants of one token are one budget; a bearer that did not authenticate is charged
     to the address even when the route answers 400, not 401."""
-    client = _quiet_client(_build_app(rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=3)))
+    client = _quiet_client(
+        _build_app(rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=3))
+    )
     for header in ("Bearer good", "bearer good", "BEARER  good", "BeArEr good"):
         client.get("/me", headers={"Authorization": header})
-    assert client.get("/me", headers={"Authorization": "Bearer good"}).json()["error"]["details"] == {
-        "limit_type": "credential"}
-    assert [client.post("/redeem", headers={"Authorization": f"Bearer x{i}"}).status_code for i in range(4)] == [
-        400, 400, 400, 429]
+    assert client.get("/me", headers={"Authorization": "Bearer good"}).json()["error"][
+        "details"
+    ] == {"limit_type": "credential"}
+    assert [
+        client.post("/redeem", headers={"Authorization": f"Bearer x{i}"}).status_code
+        for i in range(4)
+    ] == [400, 400, 400, 429]
     assert client.get("/ok").status_code == 429
 
 
@@ -357,15 +373,23 @@ def test_live_principal_marks_the_request_authenticated(monkeypatch: pytest.Monk
     from agents_memory.auth.apikey import Identity
     from agents_memory.platform.auth import live_principal
 
-    monkeypatch.setattr(live_principal, "_resolve_key", lambda credential: Identity(tenant="u1", user="u1"))
+    monkeypatch.setattr(
+        live_principal, "_resolve_key", lambda credential: Identity(tenant="u1", user="u1")
+    )
     app = FastAPI()
 
     @app.get("/who")
     def who(auth=Depends(live_principal.require_live_principal)):
         return {"ok": True}
 
-    rl.add_rate_limiting(app, rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=2))
+    rl.add_rate_limiting(
+        app, rl.MiddlewareConfig(circuit_breaker_enabled=False, ip_limit_per_minute=2)
+    )
     client = _quiet_client(app)
-    assert [client.get("/who", headers={"Authorization": f"Bearer sk_am_k{i}"}).status_code for i in range(3)] == [
-        200] * 3
-    assert client.get("/ok").status_code == 404  # the address budget is untouched: no route, not 429
+    assert [
+        client.get("/who", headers={"Authorization": f"Bearer sk_am_k{i}"}).status_code
+        for i in range(3)
+    ] == [200] * 3
+    assert (
+        client.get("/ok").status_code == 404
+    )  # the address budget is untouched: no route, not 429

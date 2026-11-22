@@ -79,7 +79,9 @@ def principal_from_account(user_id: str) -> Principal:
     if not user_id or not str(user_id).strip():
         raise AuthError("session has no account", reason="missing_sub")
     user_id = str(user_id)
-    return Principal(principal_id=user_id, tenant_id=user_id, user_id=user_id, auth_method="session")
+    return Principal(
+        principal_id=user_id, tenant_id=user_id, user_id=user_id, auth_method="session"
+    )
 
 
 def principal_from_identity(identity: Identity) -> Principal:

@@ -24,7 +24,9 @@ pytestmark = requires_db
 @pytest.fixture
 def conn():
     # The owner opens the rolled-back transaction so seeds can bypass RLS; the code under test runs as am_app.
-    engine = sa.create_engine(_support._OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"})
+    engine = sa.create_engine(
+        _support._OWNER_URL, connect_args={"options": "-csearch_path=agents_memory"}
+    )
     connection = engine.connect()
     trans = connection.begin()
     try:
@@ -40,8 +42,14 @@ def conn():
 def principal(conn):
     team = _seed_team(conn, {"u-agent-ds": "owner"})
     owner_seed(sd.bind_dataset)(conn, team, "ds-def")
-    owner_seed(sd.insert_workspace_dataset)(conn, workspace_id=team, key=uuid.uuid4().hex[:12], dataset_id="ds-n",
-                                name="Named", created_by="u-agent-ds")
+    owner_seed(sd.insert_workspace_dataset)(
+        conn,
+        workspace_id=team,
+        key=uuid.uuid4().hex[:12],
+        dataset_id="ds-n",
+        name="Named",
+        created_by="u-agent-ds",
+    )
     return SimpleNamespace(tenant_id=team, user_id="u-agent-ds")
 
 
@@ -52,15 +60,29 @@ def recording_repo(conn):
 
     def search_corpus(tenant, question, *, top_k=5, dataset_ids=None, document_ids=None, user=None):
         repo.search_calls.append({"tenant": tenant, "dataset_ids": dataset_ids, "user": user})
-        return {"degraded": False, "results": [{"source_ref": "o2.txt", "document_id": "d1",
-                                                "dataset_id": "ds-n", "content": "named", "score": 0.9}]}
+        return {
+            "degraded": False,
+            "results": [
+                {
+                    "source_ref": "o2.txt",
+                    "document_id": "d1",
+                    "dataset_id": "ds-n",
+                    "content": "named",
+                    "score": 0.9,
+                }
+            ],
+        }
 
     repo.search_corpus = search_corpus
     return repo
 
 
 def test_agent_recall_searches_visible_set(recording_repo, principal):
-    out = run_graph_step(principal, "t-ds", "question", recording_repo, reply=lambda m, mem, corpus: "answer [C1]")
+    out = run_graph_step(
+        principal, "t-ds", "question", recording_repo, reply=lambda m, mem, corpus: "answer [C1]"
+    )
     assert recording_repo.search_calls[0]["dataset_ids"] == ["ds-def", "ds-n"]
-    assert recording_repo.search_calls[0]["user"] == "u-agent-ds"  # a team's rows need the member's RLS context
+    assert (
+        recording_repo.search_calls[0]["user"] == "u-agent-ds"
+    )  # a team's rows need the member's RLS context
     assert out["citations"][0]["dataset_id"] == "ds-n"

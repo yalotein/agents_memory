@@ -139,7 +139,10 @@ def test_parse_document_triggers_then_polls_to_done() -> None:
         .script(
             "GET",
             f"/datasets/{DS}/documents",
-            [FakeResponse(_status_payload("RUNNING")), FakeResponse(_status_payload("DONE", chunk_count=3))],
+            [
+                FakeResponse(_status_payload("RUNNING")),
+                FakeResponse(_status_payload("DONE", chunk_count=3)),
+            ],
         )
     )
     idx = _make_index(fake)
@@ -186,13 +189,10 @@ def test_parse_document_surfaces_failed_status() -> None:
 
 
 def test_parse_document_times_out_still_running_with_bounded_poll() -> None:
-    fake = (
-        FakeHttpClient()
-        .script(
-            "POST",
-            f"/datasets/{DS}/documents/parse",
-            [FakeResponse({"code": 0, "data": {"success_count": 1}})],
-        )
+    fake = FakeHttpClient().script(
+        "POST",
+        f"/datasets/{DS}/documents/parse",
+        [FakeResponse({"code": 0, "data": {"success_count": 1}})],
     )
     # Always-RUNNING status: re-script the GET queue before each pop so the
     # poll never runs dry, then count calls to prove the bound.
@@ -325,10 +325,20 @@ def test_list_corpus_documents_paginates_bound_dataset() -> None:
         "data": {
             "total": 3,
             "docs": [
-                {"id": "doc-1", "name": "a.txt", "run": "DONE", "chunk_count": 2,
-                 "create_time": 1_700_000_000_000},
-                {"id": "doc-2", "name": "b.txt", "run": "DONE", "chunk_count": 1,
-                 "create_time": 1_700_100_000_000},
+                {
+                    "id": "doc-1",
+                    "name": "a.txt",
+                    "run": "DONE",
+                    "chunk_count": 2,
+                    "create_time": 1_700_000_000_000,
+                },
+                {
+                    "id": "doc-2",
+                    "name": "b.txt",
+                    "run": "DONE",
+                    "chunk_count": 1,
+                    "create_time": 1_700_100_000_000,
+                },
             ],
         },
     }
@@ -337,14 +347,18 @@ def test_list_corpus_documents_paginates_bound_dataset() -> None:
         "data": {
             "total": 3,
             "docs": [
-                {"id": "doc-3", "name": "c.txt", "run": "FAIL", "chunk_count": 0,
-                 "create_time": 1_700_200_000_000},
+                {
+                    "id": "doc-3",
+                    "name": "c.txt",
+                    "run": "FAIL",
+                    "chunk_count": 0,
+                    "create_time": 1_700_200_000_000,
+                },
             ],
         },
     }
-    fake = (
-        FakeHttpClient()
-        .script("GET", f"/datasets/{DS}/documents", [FakeResponse(page1), FakeResponse(page2)])
+    fake = FakeHttpClient().script(
+        "GET", f"/datasets/{DS}/documents", [FakeResponse(page1), FakeResponse(page2)]
     )
     idx = _bound_index(fake)
 
@@ -353,12 +367,30 @@ def test_list_corpus_documents_paginates_bound_dataset() -> None:
     assert result == {
         "dataset_id": DS,
         "documents": [
-            {"document_id": "doc-1", "name": "a.txt", "run": "DONE", "chunk_count": 2,
-             "create_time": 1_700_000_000.0, "meta_fields": {}},
-            {"document_id": "doc-2", "name": "b.txt", "run": "DONE", "chunk_count": 1,
-             "create_time": 1_700_100_000.0, "meta_fields": {}},
-            {"document_id": "doc-3", "name": "c.txt", "run": "FAIL", "chunk_count": 0,
-             "create_time": 1_700_200_000.0, "meta_fields": {}},
+            {
+                "document_id": "doc-1",
+                "name": "a.txt",
+                "run": "DONE",
+                "chunk_count": 2,
+                "create_time": 1_700_000_000.0,
+                "meta_fields": {},
+            },
+            {
+                "document_id": "doc-2",
+                "name": "b.txt",
+                "run": "DONE",
+                "chunk_count": 1,
+                "create_time": 1_700_100_000.0,
+                "meta_fields": {},
+            },
+            {
+                "document_id": "doc-3",
+                "name": "c.txt",
+                "run": "FAIL",
+                "chunk_count": 0,
+                "create_time": 1_700_200_000.0,
+                "meta_fields": {},
+            },
         ],
         "complete": True,
     }
@@ -375,15 +407,17 @@ def test_list_corpus_documents_leaves_seconds_values_untouched() -> None:
         "data": {
             "total": 1,
             "docs": [
-                {"id": "doc-1", "name": "a.txt", "run": "DONE", "chunk_count": 1,
-                 "create_time": 1_700_000_000.0},
+                {
+                    "id": "doc-1",
+                    "name": "a.txt",
+                    "run": "DONE",
+                    "chunk_count": 1,
+                    "create_time": 1_700_000_000.0,
+                },
             ],
         },
     }
-    fake = (
-        FakeHttpClient()
-        .script("GET", f"/datasets/{DS}/documents", [FakeResponse(page)])
-    )
+    fake = FakeHttpClient().script("GET", f"/datasets/{DS}/documents", [FakeResponse(page)])
     idx = _bound_index(fake)
 
     result = idx.list_corpus_documents(_TENANT)
@@ -401,9 +435,8 @@ def test_list_corpus_documents_unattached_index_fails_closed() -> None:
 
 
 def test_list_corpus_documents_returns_none_on_error() -> None:
-    fake = (
-        FakeHttpClient()
-        .script("GET", f"/datasets/{DS}/documents", [FakeResponse({"code": 100, "message": "nope"})])
+    fake = FakeHttpClient().script(
+        "GET", f"/datasets/{DS}/documents", [FakeResponse({"code": 100, "message": "nope"})]
     )
     idx = _bound_index(fake)
     assert idx.list_corpus_documents(_TENANT) is None

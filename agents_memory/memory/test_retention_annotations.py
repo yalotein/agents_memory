@@ -36,7 +36,12 @@ from agents_memory.memory.test_retention_corpus import (
 
 @owner_seed
 def _annotation(
-    conn: sa.Connection, team: str, document_id: str, *, dataset_id: str = DATASET, age_days: int = 0
+    conn: sa.Connection,
+    team: str,
+    document_id: str,
+    *,
+    dataset_id: str = DATASET,
+    age_days: int = 0,
 ) -> None:
     conn.execute(
         sa.text(
@@ -45,8 +50,14 @@ def _annotation(
             " visibility, created_at) "
             "VALUES (:id, :t, :a, :ds, :doc, 'note', 'team', now() - make_interval(days => :age))"
         ),
-        {"id": str(uuid.uuid4()), "t": team, "a": OWNER, "ds": dataset_id,
-         "doc": document_id, "age": age_days},
+        {
+            "id": str(uuid.uuid4()),
+            "t": team,
+            "a": OWNER,
+            "ds": dataset_id,
+            "doc": document_id,
+            "age": age_days,
+        },
     )
 
 
@@ -71,10 +82,12 @@ def test_purges_annotations_of_expired_document(conn: sa.Connection) -> None:
     _seed_policy(conn, team=team, document_days=DAYS)
     _annotation(conn, team, "doc-old")
     _annotation(conn, team, "doc-new")
-    index = CorpusStubIndex([
-        _doc("doc-old", name="old", create_time=_expired_epoch()),
-        _doc("doc-new", name="new", create_time=_fresh_epoch()),
-    ])
+    index = CorpusStubIndex(
+        [
+            _doc("doc-old", name="old", create_time=_expired_epoch()),
+            _doc("doc-new", name="new", create_time=_fresh_epoch()),
+        ]
+    )
 
     dry = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR)
     assert dry["dry_run"] is True and dry["documents"] == 1
@@ -94,7 +107,9 @@ def test_aged_annotations_purged_with_noop_index(conn: sa.Connection) -> None:
     _annotation(conn, team, "doc-a", age_days=40)
     _annotation(conn, team, "doc-b", age_days=1)
 
-    s = retention.enforce_team_retention(conn, NoopCorpusIndex(), team=team, actor=ACTOR, dry_run=False)
+    s = retention.enforce_team_retention(
+        conn, NoopCorpusIndex(), team=team, actor=ACTOR, dry_run=False
+    )
 
     assert s["annotations_purged"] == 1
     assert _annotation_docs(conn, team) == ["doc-b"]
@@ -108,14 +123,19 @@ def test_orphan_sweep_only_when_listing_complete(conn: sa.Connection, complete: 
     _seed_policy(conn, team=team)
     _annotation(conn, team, "doc-gone")
     _annotation(conn, team, "doc-live")
-    index = CorpusStubIndex([_doc("doc-live", name="l", create_time=_fresh_epoch())], complete=complete)
+    index = CorpusStubIndex(
+        [_doc("doc-live", name="l", create_time=_fresh_epoch())], complete=complete
+    )
 
     s = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     if complete:
         assert s["annotations_purged"] == 1 and _annotation_docs(conn, team) == ["doc-live"]
     else:
-        assert s["annotations_purged"] == 0 and _annotation_docs(conn, team) == ["doc-gone", "doc-live"]
+        assert s["annotations_purged"] == 0 and _annotation_docs(conn, team) == [
+            "doc-gone",
+            "doc-live",
+        ]
 
 
 @requires_db

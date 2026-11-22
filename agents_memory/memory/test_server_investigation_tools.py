@@ -137,7 +137,10 @@ def test_recall_investigation_returns_compression(tools, api_key):
     assert "events" not in res and "timeline" not in res
     # NEW-067: items (the axes again as codes) only when a client asks, packed under the same budget.
     coded = tools["recall_investigation"](investigation_id=inv, with_items=True, api_key=api_key)
-    assert {i["kind"] for i in coded["items"]["decided"]} == {"finding", "ruled_out"} and "items" in coded["budget"]["dropped"]
+    assert {i["kind"] for i in coded["items"]["decided"]} == {
+        "finding",
+        "ruled_out",
+    } and "items" in coded["budget"]["dropped"]
     assert any("decided thing" in s for s in res["decided"])
     assert any("open thing" in s for s in res["what_matters_now"])
     # Ruled-out door is settled, and lives in `decided` (not `why` counts).

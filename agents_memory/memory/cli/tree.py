@@ -24,10 +24,22 @@ from . import admin_users, auth, help_text, local, remote
 from .messages import Refused, confirm, confirm_typed
 from .printers import CliError
 
-GLOBAL_FLAGS = ("--profile", "--workspace", "--json", "--lang", "--yes/-y", "--api-key-stdin",
-                "--as", "--verbose", "--version")
+GLOBAL_FLAGS = (
+    "--profile",
+    "--workspace",
+    "--json",
+    "--lang",
+    "--yes/-y",
+    "--api-key-stdin",
+    "--as",
+    "--verbose",
+    "--version",
+)
 # Operator command outside the registry (contract section 5, auth.magic_link / password_reset).
-EXTRA_VERBS = (Verb("accounts.link", None, "accounts link"), Verb("admin.teams.list", None, "admin teams list"))
+EXTRA_VERBS = (
+    Verb("accounts.link", None, "accounts link"),
+    Verb("admin.teams.list", None, "admin teams list"),
+)
 _TYPES = {"integer": int, "number": float}
 _POSITIONAL_DEST = {"file": "filename"}  # documents upload <file> sends filename + content_base64
 _ROLE = ("member", "owner")
@@ -48,7 +60,9 @@ def _globals(suppress: bool, lang: str = "en") -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", default=d(False), help=h("json"))
     p.add_argument("--lang", choices=("en", "zh"), default=d(None), help=h("lang"))
     p.add_argument("-y", "--yes", action="store_true", default=d(False), help=h("yes"))
-    p.add_argument("--api-key-stdin", action="store_true", default=d(False), help=h("api_key_stdin"))
+    p.add_argument(
+        "--api-key-stdin", action="store_true", default=d(False), help=h("api_key_stdin")
+    )
     p.add_argument("--as", dest="as_user", default=d(None), metavar="USER", help=h("as_user"))
     p.add_argument("--verbose", action="store_true", default=d(False), help=h("verbose"))
     p.add_argument("--version", action="store_true", default=d(False), help=h("version"))
@@ -87,19 +101,32 @@ def _type(spec: ArgSpec) -> Any:
 
 # verb id -> extra options: (flags, argparse kwargs).
 CONTROL_OPTIONS: dict[str, tuple[tuple[tuple[str, ...], dict], ...]] = {
-    "auth.login": ((("--email",), {"help": "Account email (prompted when absent)."}),
-                   (("--host",), {"help": argparse.SUPPRESS})),
-    "auth.logout": ((("--keep-key",), {"action": "store_true", "help": "Keep the saved key valid."}),),
-    "keys.list": ((("--include-revoked",), {"action": "store_true", "help": "Include revoked keys."}),
-                  (("--limit",), {"type": int, "help": "Page size (default 50)."}),
-                  (("--cursor",), {"help": "next_cursor of the previous page."})),
-    "keys.create": ((("--label",), {"help": "Key label."}), (("--host",), {"help": "Host the key runs on."}),
-                    (("--expires-days",), {"type": _key_days, "help": "Days until the key stops working."})),
+    "auth.login": (
+        (("--email",), {"help": "Account email (prompted when absent)."}),
+        (("--host",), {"help": argparse.SUPPRESS}),
+    ),
+    "auth.logout": (
+        (("--keep-key",), {"action": "store_true", "help": "Keep the saved key valid."}),
+    ),
+    "keys.list": (
+        (("--include-revoked",), {"action": "store_true", "help": "Include revoked keys."}),
+        (("--limit",), {"type": int, "help": "Page size (default 50)."}),
+        (("--cursor",), {"help": "next_cursor of the previous page."}),
+    ),
+    "keys.create": (
+        (("--label",), {"help": "Key label."}),
+        (("--host",), {"help": "Host the key runs on."}),
+        (("--expires-days",), {"type": _key_days, "help": "Days until the key stops working."}),
+    ),
     "keys.revoke": ((("--all",), {"action": "store_true", "help": "Revoke every active key."}),),
     "members.add": ((("--role",), {"choices": _ROLE, "default": "member"}),),
     "invites.create": ((("--role",), {"choices": _ROLE, "default": "member"}),),
-    "retention.set": ((("--document-days",), {"type": int, "help": "Purge documents after N days."}),),
-    "retention.run": ((("--dry-run",), {"action": "store_true", "help": "Only count what would go."}),),
+    "retention.set": (
+        (("--document-days",), {"type": int, "help": "Purge documents after N days."}),
+    ),
+    "retention.run": (
+        (("--dry-run",), {"action": "store_true", "help": "Only count what would go."}),
+    ),
 }
 
 
@@ -122,9 +149,14 @@ def _add_positional(leaf: argparse.ArgumentParser, raw: str, specs: dict[str, Ar
 
 
 def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser, lang: str) -> None:
-    summary = (help_text.text(help_text.TOOL_HELP, verb.mcp, lang) if verb.mcp
-               else help_text.text(help_text.CONTROL_HELP, verb.id, lang))
-    leaf = sub.add_parser(word, parents=[parent], help=summary, description=summary, allow_abbrev=False)
+    summary = (
+        help_text.text(help_text.TOOL_HELP, verb.mcp, lang)
+        if verb.mcp
+        else help_text.text(help_text.CONTROL_HELP, verb.id, lang)
+    )
+    leaf = sub.add_parser(
+        word, parents=[parent], help=summary, description=summary, allow_abbrev=False
+    )
     leaf.set_defaults(_verb=verb, _node=leaf)
     specs = {s.name: s for s in arg_specs(verb.mcp)} if verb.mcp else {}
     taken = {_POSITIONAL_DEST.get(p.rstrip("?."), p.rstrip("?.")) for p in verb.positionals}
@@ -135,10 +167,19 @@ def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser, 
             continue
         flag = "--" + spec.name.replace("_", "-")
         if spec.kind == "boolean":
-            leaf.add_argument(flag, dest=spec.name, action="store_true", default=None, help=spec.description)
+            leaf.add_argument(
+                flag, dest=spec.name, action="store_true", default=None, help=spec.description
+            )
             continue
-        leaf.add_argument(flag, dest=spec.name, type=_type(spec), choices=spec.enum or None,
-                          required=spec.required, default=None, help=spec.description)
+        leaf.add_argument(
+            flag,
+            dest=spec.name,
+            type=_type(spec),
+            choices=spec.enum or None,
+            required=spec.required,
+            default=None,
+            help=spec.description,
+        )
     for flags, kwargs in CONTROL_OPTIONS.get(verb.id, ()):
         leaf.add_argument(*flags, **kwargs)
     if verb.id.startswith(("admin.users.", "accounts.")):
@@ -148,8 +189,12 @@ def _add_leaf(sub: Any, word: str, verb: Verb, parent: argparse.ArgumentParser, 
 def build_parser(verbs: tuple[Verb, ...] = VERBS, lang: str = "en") -> argparse.ArgumentParser:
     """The whole ``am`` tree: one leaf per verb, one group per noun prefix; help text in ``lang``."""
     # No prefix matching: removed 0.1 flags (``--thread``, ``--api-key``) must not resolve to new ones.
-    root = argparse.ArgumentParser(prog="am", description="agents-memory CLI: am <noun> <verb> [options]",
-                                   parents=[_globals(False, lang)], allow_abbrev=False)
+    root = argparse.ArgumentParser(
+        prog="am",
+        description="agents-memory CLI: am <noun> <verb> [options]",
+        parents=[_globals(False, lang)],
+        allow_abbrev=False,
+    )
     root.set_defaults(_verb=None, _node=root)
     parent = _globals(True, lang)
     groups: dict[tuple[str, ...], Any] = {(): root.add_subparsers(metavar="<command>")}
@@ -157,9 +202,14 @@ def build_parser(verbs: tuple[Verb, ...] = VERBS, lang: str = "en") -> argparse.
         words = tuple(verb.cli_path.split())
         for depth in range(1, len(words)):
             if words[:depth] not in groups:
-                node = groups[words[:depth - 1]].add_parser(words[depth - 1], parents=[parent], allow_abbrev=False,
-                                                            help=help_text.text(help_text.GLOBAL_HELP, "commands", lang)
-                                                            .format(group=" ".join(words[:depth])))
+                node = groups[words[: depth - 1]].add_parser(
+                    words[depth - 1],
+                    parents=[parent],
+                    allow_abbrev=False,
+                    help=help_text.text(help_text.GLOBAL_HELP, "commands", lang).format(
+                        group=" ".join(words[:depth])
+                    ),
+                )
                 node.set_defaults(_verb=None, _node=node)
                 groups[words[:depth]] = node.add_subparsers(metavar="<verb>")
         _add_leaf(groups[words[:-1]], words[-1], verb, parent, lang)
@@ -193,15 +243,27 @@ def confirm_destructive(verb: Verb, args: argparse.Namespace, ctx: Any) -> None:
         return
     if verb.id == "datasets.delete":
         tty = not ctx.json and sys.stdin.isatty()
-        if not (ctx.yes or tty):  # refuse before the name lookup: no request without a confirmation path
+        if not (
+            ctx.yes or tty
+        ):  # refuse before the name lookup: no request without a confirmation path
             raise Refused("impact.datasets.delete")
         args.confirm_name = _dataset_name(args, ctx)
         if not ctx.json:
-            confirm_typed("impact.datasets.delete", args.confirm_name, ctx.lang, yes=ctx.yes, tty=tty,
-                          name=args.confirm_name)
+            confirm_typed(
+                "impact.datasets.delete",
+                args.confirm_name,
+                ctx.lang,
+                yes=ctx.yes,
+                tty=tty,
+                name=args.confirm_name,
+            )
         return
     if verb.id == "keys.revoke":
-        key, kw = ("impact.keys.revoke_all", {}) if args.all else ("impact.keys.revoke", {"ids": ", ".join(args.key_id)})
+        key, kw = (
+            ("impact.keys.revoke_all", {})
+            if args.all
+            else ("impact.keys.revoke", {"ids": ", ".join(args.key_id)})
+        )
     elif verb.id == "auth.logout":
         key, kw = "impact.auth.logout", {"id": auth.saved_key_id(ctx.profile) or "-"}
     else:
@@ -229,8 +291,11 @@ def _dataset_name(args: argparse.Namespace, ctx: Any) -> str:
 
 def tool_arguments(verb: Verb, args: argparse.Namespace, ctx: Any) -> dict:
     """The MCP arguments of a data-plane command: given options, stdin and file reads, and the workspace."""
-    out = {s.name: getattr(args, s.name) for s in arg_specs(verb.mcp)
-           if getattr(args, s.name, None) is not None}
+    out = {
+        s.name: getattr(args, s.name)
+        for s in arg_specs(verb.mcp)
+        if getattr(args, s.name, None) is not None
+    }
     if verb.id == "memory.remember" and out.get("text") == "-":
         out["text"] = sys.stdin.read().strip()
     if verb.id == "documents.upload" and "content" not in out and "content_base64" not in out:
@@ -250,9 +315,14 @@ def version_line() -> str:
     except importlib.metadata.PackageNotFoundError:
         version = "unknown"
     try:
-        sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=Path(__file__).resolve().parents[3],
-                             capture_output=True, text=True, timeout=5, check=False).stdout.strip()
+        sha = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=Path(__file__).resolve().parents[3],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        ).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         sha = ""
     return f"am {version} ({sha or 'unknown'})"
-

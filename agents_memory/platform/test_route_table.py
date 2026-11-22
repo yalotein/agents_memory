@@ -96,9 +96,18 @@ def test_app_module_is_under_500_lines():
 
 
 EXEMPT = {
-    "/health", "/ready", "/login", "/auth/password", "/magic-link",
-    "/workbench", "/workbench/{asset:path}", "/am/v1/auth/password", "/am/v1/auth/magic-link",
-    "/am/v1/auth/magic-link/redeem", "/am/v1/auth/password-reset", "/am/v1/auth/password-reset/confirm",
+    "/health",
+    "/ready",
+    "/login",
+    "/auth/password",
+    "/magic-link",
+    "/workbench",
+    "/workbench/{asset:path}",
+    "/am/v1/auth/password",
+    "/am/v1/auth/magic-link",
+    "/am/v1/auth/magic-link/redeem",
+    "/am/v1/auth/password-reset",
+    "/am/v1/auth/password-reset/confirm",
 }
 # Signing in is unauthenticated; signing out (DELETE on the same path) is not.
 EXEMPT_ROUTES = {("POST", "/am/v1/auth/session")}
@@ -146,7 +155,10 @@ def test_every_authenticated_route_depends_on_require_live_principal():
     for route in _api_routes(create_app()):
         for method in route.methods:
             if not _exempt(method, route.path):
-                assert require_live_principal in _dependency_calls(route.dependant), (method, route.path)
+                assert require_live_principal in _dependency_calls(route.dependant), (
+                    method,
+                    route.path,
+                )
 
 
 def test_removed_member_table_covers_every_live_route():

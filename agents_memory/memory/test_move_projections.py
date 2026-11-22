@@ -18,7 +18,10 @@ from agents_memory.memory import scope_datasets
 from agents_memory.memory.move_projections import main, move_projections
 from agents_memory.memory.repo import MemoryRepo
 
-pytestmark = [requires_db, pytest.mark.usefixtures("conn_as_owner")]  # the mover runs over the owner DSN
+pytestmark = [
+    requires_db,
+    pytest.mark.usefixtures("conn_as_owner"),
+]  # the mover runs over the owner DSN
 
 TEAM = "team_" + uuid.uuid4().hex
 TEAM2 = "team_" + uuid.uuid4().hex
@@ -92,7 +95,9 @@ def mem(conn):
     scopes: dict[str, object] = {}
 
     def remember(tenant: str, text: str) -> str:
-        scope = _scope(tenant, namespace="notes")  # "investigation" is reserved for the investigation verbs
+        scope = _scope(
+            tenant, namespace="notes"
+        )  # "investigation" is reserved for the investigation verbs
         row = repo.record_memory(scope, text)
         scopes[row["event_id"]] = (scope, row["memory_id"])
         return row["event_id"]

@@ -63,7 +63,7 @@ decided in the
 
 | Step | Runs |
 |---|---|
-| `ruff` | `ruff check .` |
+| `ruff` | `ruff check .` (with `E501` at 120 columns), then `ruff format --check .` (code wrapped at 100) |
 | `lock` | `uv lock --check`, then a fresh `uv export --frozen --extra agent --no-dev --no-emit-project` must equal `deploy/requirements.platform.lock`, so the image lock cannot drift from `uv.lock` |
 | `secrets` | `scripts/security/scan_secrets.py --tracked --fail-on-defaults` |
 | `collect` | `pytest --collect-only -q` |

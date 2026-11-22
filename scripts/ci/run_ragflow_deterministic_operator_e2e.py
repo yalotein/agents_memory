@@ -357,7 +357,7 @@ async def _run_loop() -> dict[str, Any]:
     )
     if result != 3 or loop_runs != 4 or message != "Loop count: 3":
         raise AssertionError(
-            f"Loop workflow mismatch: counter={result!r}, iterations={loop_runs}, message={message!r}, events={events!r}"
+            f"Loop mismatch: counter={result!r}, iterations={loop_runs}, message={message!r}, events={events!r}"
         )
     if any(event.get("event") == "workflow_failed" for event in events):
         raise AssertionError("Loop Canvas emitted workflow_failed")
@@ -516,15 +516,15 @@ async def _run() -> dict[str, Any]:
         {"name": "Gamma", "score": 0.76, "omit": "z"},
     ]
     expected_selected = [{"name": row["name"], "score": row["score"]} for row in expected_rows]
-    expected_aggregate = expected_selected
-    expected_message = 'Split result: ["alpha", "beta", "gamma"]; counter=42; top=[{"name": "Alpha", "score": 0.95}, {"name": "Beta", "score": 0.88}, {"name": "Gamma", "score": 0.76}]'
+    top = json.dumps(expected_selected)
+    expected_message = f'Split result: ["alpha", "beta", "gamma"]; counter=42; top={top}'
     if split_result != ["alpha", "beta", "gamma"]:
         raise AssertionError(f"StringTransform result mismatch: {split_result!r}")
     if rows.output("result") != expected_rows:
         raise AssertionError(f"ListOperations result mismatch: {rows.output('result')!r}")
     if selected.output("result") != expected_selected:
         raise AssertionError(f"DataOperations result mismatch: {selected.output('result')!r}")
-    if aggregate.output("top_rows") != expected_aggregate:
+    if aggregate.output("top_rows") != expected_selected:
         raise AssertionError(
             f"VariableAggregator result mismatch: {aggregate.output('top_rows')!r}"
         )

@@ -59,7 +59,7 @@ def test_message_table_has_both_languages():
 
 @pytest.mark.parametrize("verb", DESTRUCTIVE, ids=lambda v: v.cli_path)
 def test_non_tty_without_yes_exits_3_before_io(verb, no_network, capsys):  # noqa: F811
-    assert main(_argv_for(verb)) == 3                        # no_network fails the test on any request
+    assert main(_argv_for(verb)) == 3  # no_network fails the test on any request
     assert "[CONFIRMATION_REQUIRED]" in capsys.readouterr().err
 
 
@@ -86,7 +86,10 @@ def test_zh_refusal_line(monkeypatch, no_network, capsys):  # noqa: F811
     monkeypatch.setenv("AM_LANG", "zh")
     assert main(["keys", "revoke", "--all"]) == 3
     err = capsys.readouterr().err
-    assert "这将撤销此账户的所有有效访问密钥。" in err and "错误：此操作需要确认。 [CONFIRMATION_REQUIRED]" in err
+    assert (
+        "这将撤销此账户的所有有效访问密钥。" in err
+        and "错误：此操作需要确认。 [CONFIRMATION_REQUIRED]" in err
+    )
     assert "提示：" in err
 
 
@@ -94,12 +97,18 @@ def test_json_never_localized(monkeypatch, fake_remote_error, capsys):  # noqa: 
     monkeypatch.setenv("AM_LANG", "zh")
     fake_remote_error("LAST_OWNER")
     main(["--json", "teams", "leave", TEAM, "--yes"])
-    assert json.loads(capsys.readouterr().err)["error"]["message"] == "A team needs at least one owner."
+    assert (
+        json.loads(capsys.readouterr().err)["error"]["message"]
+        == "A team needs at least one owner."
+    )
 
 
 def test_cjk_width_alignment(capsys):
-    print_result({"workspaces": [{"name": "评审团队", "role": "owner"}, {"name": "QA", "role": "member"}]},
-                 [("name", "header.workspace"), ("role", "header.role")], _ctx("zh"))
+    print_result(
+        {"workspaces": [{"name": "评审团队", "role": "owner"}, {"name": "QA", "role": "member"}]},
+        [("name", "header.workspace"), ("role", "header.role")],
+        _ctx("zh"),
+    )
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("空间")
     # The second column starts at the same display column on every row.
@@ -111,8 +120,15 @@ def test_empty_list_localized(capsys):
     assert capsys.readouterr().out.strip() == "暂无内容。"
 
 
-@pytest.mark.parametrize("lang_env,want", [({"LANG": "zh_CN.UTF-8"}, "zh"), ({"LANG": "en_US"}, "en"),
-                                           ({"AM_LANG": "zh", "LANG": "en_US"}, "zh"), ({}, "en")])
+@pytest.mark.parametrize(
+    "lang_env,want",
+    [
+        ({"LANG": "zh_CN.UTF-8"}, "zh"),
+        ({"LANG": "en_US"}, "en"),
+        ({"AM_LANG": "zh", "LANG": "en_US"}, "zh"),
+        ({}, "en"),
+    ],
+)
 def test_pick_cli_lang(lang_env, want):
     assert pick_cli_lang(None, lang_env) == want
 
@@ -129,15 +145,31 @@ def test_json_refusal_is_one_envelope(no_network, capsys):  # noqa: F811
 def test_workspaces_list_columns_localized(capsys):
     from agents_memory.memory.cli.printers import COLUMNS
 
-    rows = {"workspaces": [{"workspace_id": "u1", "name": None, "kind": "personal", "role": "owner",
-                            "dataset_id": None, "is_default": True}]}
+    rows = {
+        "workspaces": [
+            {
+                "workspace_id": "u1",
+                "name": None,
+                "kind": "personal",
+                "role": "owner",
+                "dataset_id": None,
+                "is_default": True,
+            }
+        ]
+    }
     print_result(rows, COLUMNS["workspaces.list"], _ctx("zh"))
     header = capsys.readouterr().out.splitlines()[0].split()
-    assert {"空间", "角色", "知识库", "类型", "默认"} <= set(header) and "is_default" not in header  # I18N-06
+    assert {"空间", "角色", "知识库", "类型", "默认"} <= set(
+        header
+    ) and "is_default" not in header  # I18N-06
 
 
 def test_table_then_the_fields_beside_it(capsys):  # MIFC-11
-    print_result({"investigations": [{"id": "i1"}], "next_cursor": "c2", "workspace_id": "team_a"}, None, _ctx("en"))
+    print_result(
+        {"investigations": [{"id": "i1"}], "next_cursor": "c2", "workspace_id": "team_a"},
+        None,
+        _ctx("en"),
+    )
     out = capsys.readouterr().out.splitlines()
     assert out[:2] == ["id", "i1"] and "next_cursor: c2" in out and "workspace_id: team_a" in out
 
@@ -146,7 +178,9 @@ def test_warnings_in_chinese(capsys):  # I18N-06
     from agents_memory.memory.error_catalog import warning
 
     print_result({"hits": [], "warnings": [warning("RAGFLOW_UNCONFIGURED")]}, None, _ctx("zh"))
-    assert capsys.readouterr().err.strip() == "警告：未配置文档检索，结果为空。 [RAGFLOW_UNCONFIGURED]"
+    assert (
+        capsys.readouterr().err.strip() == "警告：未配置文档检索，结果为空。 [RAGFLOW_UNCONFIGURED]"
+    )
 
 
 def test_error_before_the_credential_resolves_is_localized(monkeypatch, capsys):  # I18N-06

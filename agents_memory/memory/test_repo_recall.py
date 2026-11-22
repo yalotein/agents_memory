@@ -135,9 +135,7 @@ def test_recall_memories_window_boundaries(repo: MemoryRepo, conn: sa.Connection
     for content, ts in (("m0", _T0), ("m1", _T1), ("m2", _T2), ("m3", _T3)):
         _insert_memory_at(conn, scope, content=content, created_at=ts)
 
-    contents = lambda **kw: {
-        m["content"] for m in repo.recall_memories(scope, **kw)
-    }
+    contents = lambda **kw: {m["content"] for m in repo.recall_memories(scope, **kw)}
     assert contents(since="2026-09-21") == {"m1", "m2", "m3"}
     assert contents(until="2026-09-22") == {"m0", "m1"}
     assert contents(since="2026-09-21", until="2026-09-22") == {"m1"}
@@ -154,8 +152,6 @@ def test_recall_memories_window_boundaries(repo: MemoryRepo, conn: sa.Connection
     ],
     ids=["bad-since", "bad-until", "reversed"],
 )
-
-
 @requires_db
 def test_recall_memories_window_rejects_bad_bounds(repo: MemoryRepo, kwargs):
     scope = _scope(namespace="work")
@@ -167,12 +163,18 @@ def test_recall_memories_window_rejects_bad_bounds(repo: MemoryRepo, kwargs):
 def test_recall_memories_cross_scope_unions_namespaces(repo: MemoryRepo, conn: sa.Connection):
     """cross_scope=True unions all of the caller's namespaces/threads."""
     base = {"tenant": "u_a", "user_id": "u_a"}
-    _insert_memory_at(conn, Scope(**base, namespace="default", thread_id="t1"),
-                      content="personal", created_at=_T1)
-    _insert_memory_at(conn, Scope(**base, namespace="agent", thread_id="s1"),
-                      content="episode", created_at=_T1)
-    _insert_memory_at(conn, Scope(**base, namespace="project-x", thread_id="p1"),
-                      content="project", created_at=_T1)
+    _insert_memory_at(
+        conn, Scope(**base, namespace="default", thread_id="t1"), content="personal", created_at=_T1
+    )
+    _insert_memory_at(
+        conn, Scope(**base, namespace="agent", thread_id="s1"), content="episode", created_at=_T1
+    )
+    _insert_memory_at(
+        conn,
+        Scope(**base, namespace="project-x", thread_id="p1"),
+        content="project",
+        created_at=_T1,
+    )
 
     exact = Scope(**base, namespace="default", thread_id="t1")
     assert [m["content"] for m in repo.recall_memories(exact)] == ["personal"]
@@ -181,16 +183,16 @@ def test_recall_memories_cross_scope_unions_namespaces(repo: MemoryRepo, conn: s
 
 
 @requires_db
-def test_recall_memories_cross_scope_still_isolates_users(
-    repo: MemoryRepo, conn: sa.Connection
-):
+def test_recall_memories_cross_scope_still_isolates_users(repo: MemoryRepo, conn: sa.Connection):
     """Cross-scope unions namespaces but NEVER crosses (tenant, user)."""
     team = _seed_team(conn, {"u_a": "member", "u_b": "member"})
     a = {"tenant": team, "user_id": "u_a"}
-    _insert_memory_at(conn, Scope(**a, namespace="default", thread_id="t1"),
-                      content="A personal", created_at=_T1)
-    _insert_memory_at(conn, Scope(**a, namespace="agent", thread_id="s1"),
-                      content="A episode", created_at=_T1)
+    _insert_memory_at(
+        conn, Scope(**a, namespace="default", thread_id="t1"), content="A personal", created_at=_T1
+    )
+    _insert_memory_at(
+        conn, Scope(**a, namespace="agent", thread_id="s1"), content="A episode", created_at=_T1
+    )
     b_scope = Scope(tenant=team, user_id="u_b", namespace="default", thread_id="t1")
 
     assert repo.recall_memories(b_scope, cross_scope=True) == []
@@ -203,10 +205,8 @@ def test_recall_investigation_since_window_filters_compression_inputs(
     """Weekly-delta: recall(since=...) compresses only in-window activity."""
     scope = _scope()
     repo.start_investigation(scope)
-    _insert_finding_at(conn, scope, summary="old settled finding",
-                       status="decided", created_at=_T0)
-    _insert_finding_at(conn, scope, summary="new settled finding",
-                       status="decided", created_at=_T3)
+    _insert_finding_at(conn, scope, summary="old settled finding", status="decided", created_at=_T0)
+    _insert_finding_at(conn, scope, summary="new settled finding", status="decided", created_at=_T3)
 
     both = repo.recall(scope)
     assert any("old settled finding" in s for s in both.decided)
@@ -237,10 +237,7 @@ def test_list_investigations_since_window(repo: MemoryRepo, conn: sa.Connection)
     listing = Scope(tenant="u_a", user_id="u_a", namespace="default", thread_id="listing")
     all_ids = {r["id"] for r in repo.list_investigations(listing)}
     assert all_ids == {inv_old, inv_new}
-    windowed = {
-        r["id"]
-        for r in repo.list_investigations(listing, since="2026-09-21")
-    }
+    windowed = {r["id"] for r in repo.list_investigations(listing, since="2026-09-21")}
     assert windowed == {inv_new}
 
 

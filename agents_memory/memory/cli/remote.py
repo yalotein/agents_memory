@@ -22,8 +22,15 @@ from .printers import CliError, Ctx
 ORCHESTRATOR_URL_ENV = "AGENTS_MEMORY_ORCHESTRATOR_URL"
 ORCHESTRATOR_URL_DEFAULT = "http://127.0.0.1:8009"
 CREDENTIALS_PATH_ENV = "AGENTS_MEMORY_CREDENTIALS"
-_STATUS_CODES = {401: "UNAUTHORIZED", 403: "OWNER_REQUIRED", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED",
-                 409: "CONFLICT", 413: "PAYLOAD_TOO_LARGE", 429: "RATE_LIMITED"}
+_STATUS_CODES = {
+    401: "UNAUTHORIZED",
+    403: "OWNER_REQUIRED",
+    404: "NOT_FOUND",
+    405: "METHOD_NOT_ALLOWED",
+    409: "CONFLICT",
+    413: "PAYLOAD_TOO_LARGE",
+    429: "RATE_LIMITED",
+}
 
 
 def http_client() -> httpx.Client:
@@ -40,7 +47,9 @@ def platform_url(ctx: Ctx) -> str:
     return (ctx.url or _orchestrator_url()).rstrip("/")
 
 
-def call_api(method: str, path: str, ctx: Ctx, json: dict | None = None, *, bearer: str | None = None) -> dict:
+def call_api(
+    method: str, path: str, ctx: Ctx, json: dict | None = None, *, bearer: str | None = None
+) -> dict:
     """One ``/am/v1`` request; an error status raises :class:`CliError` with the catalog envelope."""
     base, token = platform_url(ctx), bearer or ctx.api_key
     headers = {"Accept-Language": "en" if ctx.json else ctx.lang}
@@ -49,20 +58,29 @@ def call_api(method: str, path: str, ctx: Ctx, json: dict | None = None, *, bear
     try:
         resp = http_client().request(method, f"{base}/am/v1{path}", json=json, headers=headers)
     except httpx.TransportError as exc:
-        raise CliError(error_body("STORE_UNAVAILABLE", details={"reason": "platform_unreachable",
-                                                                "url": base})) from exc
+        raise CliError(
+            error_body("STORE_UNAVAILABLE", details={"reason": "platform_unreachable", "url": base})
+        ) from exc
     try:
         body = resp.json() if resp.content else {}
     except ValueError:
         body = {}
     if resp.status_code >= 400:
-        if not (isinstance(body, dict) and isinstance(body.get("error"), dict) and body["error"].get("code")):
+        if not (
+            isinstance(body, dict)
+            and isinstance(body.get("error"), dict)
+            and body["error"].get("code")
+        ):
             fallback = "STORE_UNAVAILABLE" if resp.status_code >= 500 else "VALIDATION_ERROR"
-            body = error_body(_STATUS_CODES.get(resp.status_code, fallback), details={"status": resp.status_code})
+            body = error_body(
+                _STATUS_CODES.get(resp.status_code, fallback), details={"status": resp.status_code}
+            )
         raise CliError(body)
     if ctx.verbose and resp.headers.get("X-Request-ID"):  # an error prints its id with the envelope
-        print(f"{t('label.request_id', 'zh' if ctx.lang == 'zh' else 'en')}{resp.headers['X-Request-ID']}",
-              file=sys.stderr)
+        print(
+            f"{t('label.request_id', 'zh' if ctx.lang == 'zh' else 'en')}{resp.headers['X-Request-ID']}",
+            file=sys.stderr,
+        )
     return body or {"ok": True}
 
 
@@ -84,7 +102,11 @@ def _account(user: str, role: str | None) -> dict:
 
 
 def _query(**params: Any) -> str:
-    kept = {k: str(v).lower() if isinstance(v, bool) else v for k, v in params.items() if v not in (None, False)}
+    kept = {
+        k: str(v).lower() if isinstance(v, bool) else v
+        for k, v in params.items()
+        if v not in (None, False)
+    }
     return f"?{urlencode(kept)}" if kept else ""
 
 
@@ -97,44 +119,99 @@ def _ds(c: Ctx, dataset_id: str | None = None) -> str:
 ROUTES: dict[str, Any] = {
     "auth.whoami": lambda a, c: ("GET", "/me", None),
     "auth.language_set": lambda a, c: ("PATCH", "/me", {"language": a.language}),
-    "keys.list": lambda a, c: ("GET", "/keys" + _query(include_revoked=a.include_revoked, limit=a.limit,
-                                                       cursor=a.cursor), None),
-    "keys.create": lambda a, c: ("POST", "/keys", {"label": a.label, "host": a.host, "expires_days": a.expires_days,
-                                                    "workspace_id": None if c.workspace in (None, "personal") else c.workspace}),
+    "keys.list": lambda a, c: (
+        "GET",
+        "/keys" + _query(include_revoked=a.include_revoked, limit=a.limit, cursor=a.cursor),
+        None,
+    ),
+    "keys.create": lambda a, c: (
+        "POST",
+        "/keys",
+        {
+            "label": a.label,
+            "host": a.host,
+            "expires_days": a.expires_days,
+            "workspace_id": None if c.workspace in (None, "personal") else c.workspace,
+        },
+    ),
     "keys.rotate": lambda a, c: ("POST", f"/keys/{_seg(a.key_id)}/rotate", None),
     "datasets.list": lambda a, c: ("GET", _ds(c), None),
     "datasets.create": lambda a, c: ("POST", _ds(c), {"name": a.name}),
     "datasets.update": lambda a, c: ("PATCH", _ds(c, a.dataset_id), {"name": a.name}),
-    "datasets.delete": lambda a, c: ("DELETE", _ds(c, a.dataset_id), {"confirm_name": a.confirm_name}),
+    "datasets.delete": lambda a, c: (
+        "DELETE",
+        _ds(c, a.dataset_id),
+        {"confirm_name": a.confirm_name},
+    ),
     "teams.create": lambda a, c: ("POST", "/teams", {"name": a.name}),
     "teams.list": lambda a, c: ("GET", "/teams", None),
     "teams.show": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}", None),
-    "teams.delete": lambda a, c: ("DELETE", f"/teams/{_seg(a.team_id)}", {"confirm_name": a.team_id}),
+    "teams.delete": lambda a, c: (
+        "DELETE",
+        f"/teams/{_seg(a.team_id)}",
+        {"confirm_name": a.team_id},
+    ),
     "members.leave": lambda a, c: ("DELETE", f"/teams/{_seg(a.team_id)}/members/me", None),
-    "teams.transfer": lambda a, c: ("POST", f"/teams/{_seg(a.team_id)}/transfer", {"user_id": a.user_id}),
+    "teams.transfer": lambda a, c: (
+        "POST",
+        f"/teams/{_seg(a.team_id)}/transfer",
+        {"user_id": a.user_id},
+    ),
     "members.list": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}/members", None),
-    "members.add": lambda a, c: ("POST", f"/teams/{_seg(a.team_id)}/members", _account(a.user, a.role)),
-    "members.update_role": lambda a, c: ("PATCH", f"/teams/{_seg(a.team_id)}/members/{_seg(a.user_id)}",
-                                         {"role": a.role}),
-    "members.remove": lambda a, c: ("DELETE", f"/teams/{_seg(a.team_id)}/members/{_seg(a.user_id)}", None),
-    "invites.create": lambda a, c: ("POST", f"/teams/{_seg(a.team_id)}/invites", _account(a.user_id, a.role)),
-    "invites.list": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}/invites" if a.team_id else "/invites", None),
-    "invites.revoke": lambda a, c: ("DELETE", f"/teams/{_seg(a.team_id)}/invites/{_seg(a.invite_id)}", None),
+    "members.add": lambda a, c: (
+        "POST",
+        f"/teams/{_seg(a.team_id)}/members",
+        _account(a.user, a.role),
+    ),
+    "members.update_role": lambda a, c: (
+        "PATCH",
+        f"/teams/{_seg(a.team_id)}/members/{_seg(a.user_id)}",
+        {"role": a.role},
+    ),
+    "members.remove": lambda a, c: (
+        "DELETE",
+        f"/teams/{_seg(a.team_id)}/members/{_seg(a.user_id)}",
+        None,
+    ),
+    "invites.create": lambda a, c: (
+        "POST",
+        f"/teams/{_seg(a.team_id)}/invites",
+        _account(a.user_id, a.role),
+    ),
+    "invites.list": lambda a, c: (
+        "GET",
+        f"/teams/{_seg(a.team_id)}/invites" if a.team_id else "/invites",
+        None,
+    ),
+    "invites.revoke": lambda a, c: (
+        "DELETE",
+        f"/teams/{_seg(a.team_id)}/invites/{_seg(a.invite_id)}",
+        None,
+    ),
     "invites.accept": lambda a, c: ("POST", f"/invites/{_seg(a.invite_id)}/accept", None),
     "invites.decline": lambda a, c: ("POST", f"/invites/{_seg(a.invite_id)}/decline", None),
     "retention.show": lambda a, c: ("GET", f"/teams/{_seg(a.team_id)}/retention", None),
-    "retention.set": lambda a, c: ("PUT", f"/teams/{_seg(a.team_id)}/retention",
-                                   {"retention_days": a.days, "document_retention_days": a.document_days}),
-    "retention.run": lambda a, c: ("POST", f"/teams/{_seg(a.team_id)}/retention/runs",
-                                   {"dry_run": a.dry_run, "confirm_team_id": None if a.dry_run else a.team_id}),
+    "retention.set": lambda a, c: (
+        "PUT",
+        f"/teams/{_seg(a.team_id)}/retention",
+        {"retention_days": a.days, "document_retention_days": a.document_days},
+    ),
+    "retention.run": lambda a, c: (
+        "POST",
+        f"/teams/{_seg(a.team_id)}/retention/runs",
+        {"dry_run": a.dry_run, "confirm_team_id": None if a.dry_run else a.team_id},
+    ),
 }
 
 
 def control(verb_id: str, args: Any, ctx: Ctx) -> dict:
     """Run one control-plane command over ``/am/v1``."""
     if verb_id == "keys.revoke":
-        ids = args.key_id or [k["key_id"] for k in call_api("GET", "/keys?limit=200", ctx).get("keys", [])
-                              if k.get("status") == "active"]
+        ids = args.key_id or [
+            k["key_id"]
+            for k in call_api("GET", "/keys?limit=200", ctx).get("keys", [])
+            if k.get("status") == "active"
+        ]
         for key_id in ids:
             call_api("DELETE", f"/keys/{_seg(key_id)}", ctx)
         return {"revoked": ids}
@@ -143,6 +220,10 @@ def control(verb_id: str, args: Any, ctx: Ctx) -> dict:
         match = next((w for w in spaces if w.get("workspace_id") == args.workspace_id), None)
         if match is None:
             raise CliError(error_body("WORKSPACE_NOT_AVAILABLE"))
-        return {"workspace_id": match["workspace_id"], "name": match.get("name"), "role": match.get("role")}
+        return {
+            "workspace_id": match["workspace_id"],
+            "name": match.get("name"),
+            "role": match.get("role"),
+        }
     method, path, body = ROUTES[verb_id](args, ctx)
     return call_api(method, path, ctx, body)

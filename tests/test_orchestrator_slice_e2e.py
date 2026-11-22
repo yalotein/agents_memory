@@ -39,7 +39,6 @@ pytestmark = pytest.mark.e2e
 client = _orchestrator_slice_support.client
 
 
-
 @requires_db
 def test_agent_persists_then_recalls_memory(client: TestClient) -> None:
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
@@ -91,12 +90,16 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
         def search_corpus(self, resolved_tenant, question, *, top_k):
             index_calls.append((resolved_tenant, question, top_k))
             if question == "find maintenance details":  # the model's tool call
-                return {"results": [{
-                    "source_ref": "maintenance-details.md",
-                    "document_id": "doc-qa-2",
-                    "dataset_id": f"tenant-dataset-{resolved_tenant}",
-                    "content": "Detailed maintenance notes confirm the 02:00 UTC window.",
-                }]}
+                return {
+                    "results": [
+                        {
+                            "source_ref": "maintenance-details.md",
+                            "document_id": "doc-qa-2",
+                            "dataset_id": f"tenant-dataset-{resolved_tenant}",
+                            "content": "Detailed maintenance notes confirm the 02:00 UTC window.",
+                        }
+                    ]
+                }
             return {
                 "degraded": False,
                 "results": [
@@ -180,7 +183,10 @@ def test_llm_agent_http_path_retrieves_corpus_validates_citations_and_persists(
     monkeypatch.setattr(
         live_principal,
         "_resolve_session",
-        lambda token: (principal_from_account(tenant), {"sub": tenant, "email": "qa@example.com", "am_session": True}),
+        lambda token: (
+            principal_from_account(tenant),
+            {"sub": tenant, "email": "qa@example.com", "am_session": True},
+        ),
     )
     headers = {"Authorization": f"Bearer {ACCESS_TOKEN}"}
 
@@ -274,7 +280,10 @@ def test_llm_agent_failures_return_503_without_persisting_false_success(
     monkeypatch.setattr(
         live_principal,
         "_resolve_session",
-        lambda token: (principal_from_account(tenant), {"sub": tenant, "email": "failure-qa@example.com", "am_session": True}),
+        lambda token: (
+            principal_from_account(tenant),
+            {"sub": tenant, "email": "failure-qa@example.com", "am_session": True},
+        ),
     )
 
     response = client.post(
@@ -330,7 +339,9 @@ def test_agent_recall_is_scoped_to_thread(client: TestClient) -> None:
 
 @requires_db
 def test_agent_requires_auth_even_with_dsn(client: TestClient) -> None:
-    resp = client.post("/am/v1/agent/messages", json={"message": "hi", "thread_id": str(uuid.uuid4())})
+    resp = client.post(
+        "/am/v1/agent/messages", json={"message": "hi", "thread_id": str(uuid.uuid4())}
+    )
     assert resp.status_code == 401
 
 
@@ -344,16 +355,22 @@ def test_agent_missing_scope_is_fail_closed(client: TestClient) -> None:
     assert resp.status_code == 400
 
 
-
 # --- P10-7: agent retrieval goes through the workspace index (no RAGFlow MCP adapter) ---
 
-CHUNK = {"source_ref": "notes.md", "document_id": "doc-ws-2", "dataset_id": "ds-team_a",
-         "content": "The release moved to Friday.", "score": 0.8}
+CHUNK = {
+    "source_ref": "notes.md",
+    "document_id": "doc-ws-2",
+    "dataset_id": "ds-team_a",
+    "content": "The release moved to Friday.",
+    "score": 0.8,
+}
 
 
 class StubRepo:
     def __init__(self, search_corpus):
-        self.search_corpus = lambda t, q, top_k=5, dataset_ids=None, user=None: search_corpus(t, q, top_k)
+        self.search_corpus = lambda t, q, top_k=5, dataset_ids=None, user=None: search_corpus(
+            t, q, top_k
+        )
         self.writes: list[dict[str, Any]] = []
 
     def visible_dataset_ids(self, _tenant, *, user=None):
@@ -404,12 +421,23 @@ def llm_tool_call_once(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
                 return Response({"role": "assistant", "content": "Memory-only answer."})
             if json["messages"][-1].get("role") == "tool":
                 return Response({"role": "assistant", "content": "It moved to Friday [C1]"})
-            call = {"id": "call-1", "type": "function", "function": {
-                "name": "ragflow_retrieval", "arguments": '{"question": "<model question>"}'}}
+            call = {
+                "id": "call-1",
+                "type": "function",
+                "function": {
+                    "name": "ragflow_retrieval",
+                    "arguments": '{"question": "<model question>"}',
+                },
+            }
             return Response({"role": "assistant", "tool_calls": [call]})
 
-    monkeypatch.setattr(agent_graph, "load_llm_config", lambda: LLMConfig(
-        base_url="https://model.invalid/v1", api_key="model-test-key", model="test-model"))
+    monkeypatch.setattr(
+        agent_graph,
+        "load_llm_config",
+        lambda: LLMConfig(
+            base_url="https://model.invalid/v1", api_key="model-test-key", model="test-model"
+        ),
+    )
     monkeypatch.setattr(agent_graph.httpx, "Client", lambda **_kwargs: Client())
     return requests
 
@@ -418,8 +446,12 @@ def test_tool_retrieval_uses_workspace_search(llm_tool_call_once) -> None:
     from agents_memory.platform.agent_graph import run_graph_step
 
     calls: list[tuple[str, str, int]] = []
-    repo = StubRepo(lambda t, q, top_k=5: calls.append((t, q, top_k)) or (
-        {"results": [CHUNK]} if q == "<model question>" else {"results": []}))
+    repo = StubRepo(
+        lambda t, q, top_k=5: (
+            calls.append((t, q, top_k))
+            or ({"results": [CHUNK]} if q == "<model question>" else {"results": []})
+        )
+    )
     out = run_graph_step(_principal("team_a"), "th1", "what changed?", repo)
     assert calls[-1] == ("team_a", "<model question>", 5)
     assert out["citations"] == [{"reference": "C1", **CHUNK}]
@@ -429,8 +461,13 @@ def test_tool_retrieval_uses_workspace_search(llm_tool_call_once) -> None:
 def test_degraded_retrieval_is_a_warning_not_a_failure(llm_tool_call_once) -> None:
     from agents_memory.platform.agent_graph import run_graph_step
 
-    repo = StubRepo(lambda t, q, top_k=5: {
-        "degraded": True, "reason": "ragflow_corpus_retrieval_failed", "results": []})
+    repo = StubRepo(
+        lambda t, q, top_k=5: {
+            "degraded": True,
+            "reason": "ragflow_corpus_retrieval_failed",
+            "results": [],
+        }
+    )
     out = run_graph_step(_principal("team_a"), "th1", "what changed?", repo)
     assert out["response"] == "Memory-only answer."
     assert [w["code"] for w in out["warnings"]] == ["RAGFLOW_UNAVAILABLE"]

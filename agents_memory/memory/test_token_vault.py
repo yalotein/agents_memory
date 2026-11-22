@@ -35,7 +35,9 @@ def test_tamper_and_unknown_kid_raise():
 def test_old_key_opens_and_needs_rekey():
     old = TokenVault({"k0": K0}, "k0").seal("u_a", "t")
     v = TokenVault({"k1": K1, "k0": K0}, "k1")
-    assert v.open("u_a", old) == "t" and v.needs_rekey(old) and not v.needs_rekey(v.seal("u_a", "t"))
+    assert (
+        v.open("u_a", old) == "t" and v.needs_rekey(old) and not v.needs_rekey(v.seal("u_a", "t"))
+    )
 
 
 def test_from_env(monkeypatch):

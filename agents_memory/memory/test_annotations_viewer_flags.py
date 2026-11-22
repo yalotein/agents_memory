@@ -38,8 +38,9 @@ def _as(conn, who):
 
 def _new(conn, who, vis):
     with _as(conn, who):
-        return annotations.create_annotation(conn, who, dataset_id="ds", document_id="doc-1",
-                                             body=vis, visibility=vis)["annotation_id"]
+        return annotations.create_annotation(
+            conn, who, dataset_id="ds", document_id="doc-1", body=vis, visibility=vis
+        )["annotation_id"]
 
 
 def _rows(conn, who):
@@ -50,7 +51,11 @@ def _rows(conn, who):
 
 def test_rows_flag_mine_and_can_delete(conn):
     owner, member = _team(conn)
-    m_team, m_priv, o_team = _new(conn, member, "team"), _new(conn, member, "private"), _new(conn, owner, "team")
+    m_team, m_priv, o_team = (
+        _new(conn, member, "team"),
+        _new(conn, member, "private"),
+        _new(conn, owner, "team"),
+    )
     o, m = _rows(conn, owner), _rows(conn, member)
     assert m_priv not in o
     assert (o[m_team]["mine"], o[m_team]["can_delete"]) == (False, True)
@@ -80,8 +85,12 @@ def test_demoted_owner_loses_can_delete(conn):
     owner, member = _team(conn)
     aid = _new(conn, member, "team")
     with as_owner(conn):
-        conn.execute(sa.text("UPDATE agents_memory.memberships SET role='member' WHERE tenant=:t AND user_id=:u"),
-                     {"t": owner.tenant, "u": OWNER})
+        conn.execute(
+            sa.text(
+                "UPDATE agents_memory.memberships SET role='member' WHERE tenant=:t AND user_id=:u"
+            ),
+            {"t": owner.tenant, "u": OWNER},
+        )
     assert _rows(conn, owner)[aid]["can_delete"] is False
 
 
@@ -100,5 +109,9 @@ def test_tool_rows_carry_flags_and_removed_member_gets_nothing(conn, repo):
     (row,) = tools["list_annotations"](document_id="doc-1", api_key=key_a)["annotations"]
     assert (row["mine"], row["can_delete"]) == (True, True)
     _remove_membership(conn, team, a)
-    assert _is_error(tools["list_annotations"](document_id="doc-1", api_key=key_a), "WORKSPACE_NOT_AVAILABLE")
-    assert _is_error(tools["delete_annotation"](annotation_id=aid, api_key=key_a), "WORKSPACE_NOT_AVAILABLE")
+    assert _is_error(
+        tools["list_annotations"](document_id="doc-1", api_key=key_a), "WORKSPACE_NOT_AVAILABLE"
+    )
+    assert _is_error(
+        tools["delete_annotation"](annotation_id=aid, api_key=key_a), "WORKSPACE_NOT_AVAILABLE"
+    )

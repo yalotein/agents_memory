@@ -424,7 +424,9 @@ async def test_07_error_handling():
 # ============== 主程序 ==============
 
 
-def _write_json_report(report_path: str, total_count: int, success_count: int, total_duration: float) -> None:
+def _write_json_report(
+    report_path: str, total_count: int, success_count: int, total_duration: float
+) -> None:
     """Sync JSON report writer — runs in a worker thread off the async loop."""
     with open(report_path, "w") as f:
         json.dump(
@@ -442,7 +444,9 @@ def _write_json_report(report_path: str, total_count: int, success_count: int, t
         )
 
 
-def _write_md_report(md_report_path: str, total_count: int, success_count: int, total_duration: float) -> None:
+def _write_md_report(
+    md_report_path: str, total_count: int, success_count: int, total_duration: float
+) -> None:
     """Sync Markdown report writer — runs in a worker thread off the async loop."""
     with open(md_report_path, "w") as f:
         f.write("# A2A 真实环境测试报告\n\n")
@@ -509,12 +513,16 @@ async def main():
     # 保存报告（默认写到系统临时目录，不落在 repo 根目录；可通过 REPORT_DIR 环境变量覆盖）
     report_dir = os.environ.get("REPORT_DIR", tempfile.gettempdir())
     report_path = os.path.join(report_dir, "test_report.json")
-    await asyncio.to_thread(_write_json_report, report_path, total_count, success_count, total_duration)
+    await asyncio.to_thread(
+        _write_json_report, report_path, total_count, success_count, total_duration
+    )
     log(f"\n报告已保存到: {report_path}")
 
     # 生成 Markdown 报告
     md_report_path = os.path.join(report_dir, "test_report.md")
-    await asyncio.to_thread(_write_md_report, md_report_path, total_count, success_count, total_duration)
+    await asyncio.to_thread(
+        _write_md_report, md_report_path, total_count, success_count, total_duration
+    )
     log(f"Markdown 报告已保存到: {md_report_path}")
 
     return success_count == total_count

@@ -27,8 +27,18 @@ from agents_memory.memory.scopes import scope_for
 
 def test_scope_rejects_empty_dimensions():
     for kwargs in (
-        {"tenant": "", "user_id": "u", "namespace": "investigation", "thread_id": str(uuid.uuid4())},
-        {"tenant": "t", "user_id": "  ", "namespace": "investigation", "thread_id": str(uuid.uuid4())},
+        {
+            "tenant": "",
+            "user_id": "u",
+            "namespace": "investigation",
+            "thread_id": str(uuid.uuid4()),
+        },
+        {
+            "tenant": "t",
+            "user_id": "  ",
+            "namespace": "investigation",
+            "thread_id": str(uuid.uuid4()),
+        },
         {"tenant": "t", "user_id": "u", "namespace": "investigation", "thread_id": ""},
     ):
         with pytest.raises(ValidationError):
@@ -87,19 +97,18 @@ def test_scope_event_group_id_personal_formula_is_byte_identical():
     # shared=False keeps the legacy uuid5 input verbatim — every existing
     # personal event group survives the M1 change untouched.
     s = Scope(tenant="t", user_id="u", namespace="default", thread_id="thread-1")
-    assert s.event_group_id() == str(
-        uuid.uuid5(uuid.NAMESPACE_DNS, "t:u:default:thread-1")
-    )
+    assert s.event_group_id() == str(uuid.uuid5(uuid.NAMESPACE_DNS, "t:u:default:thread-1"))
 
 
 def test_scope_event_group_id_shared_drops_user_id():
     s = Scope(
-        tenant="team_x", user_id="member_a", namespace="default",
-        thread_id="thread-1", shared=True,
+        tenant="team_x",
+        user_id="member_a",
+        namespace="default",
+        thread_id="thread-1",
+        shared=True,
     )
-    assert s.event_group_id() == str(
-        uuid.uuid5(uuid.NAMESPACE_DNS, "team_x:default:thread-1")
-    )
+    assert s.event_group_id() == str(uuid.uuid5(uuid.NAMESPACE_DNS, "team_x:default:thread-1"))
 
 
 def test_scope_event_group_id_shared_unites_team_members_in_one_group():
@@ -107,18 +116,22 @@ def test_scope_event_group_id_shared_unites_team_members_in_one_group():
     # SINGLE event-log group (design §4.5: without this, list_investigations
     # would show two permanent groups for one thread).
     member_a = Scope(
-        tenant="team_x", user_id="member_a", namespace="default",
-        thread_id="thread-1", shared=True,
+        tenant="team_x",
+        user_id="member_a",
+        namespace="default",
+        thread_id="thread-1",
+        shared=True,
     )
     member_b = Scope(
-        tenant="team_x", user_id="member_b", namespace="default",
-        thread_id="thread-1", shared=True,
+        tenant="team_x",
+        user_id="member_b",
+        namespace="default",
+        thread_id="thread-1",
+        shared=True,
     )
     assert member_a.event_group_id() == member_b.event_group_id()
     # The personal formula would have split them per author.
-    personal = Scope(
-        tenant="team_x", user_id="member_a", namespace="default", thread_id="thread-1"
-    )
+    personal = Scope(tenant="team_x", user_id="member_a", namespace="default", thread_id="thread-1")
     assert personal.event_group_id() != member_a.event_group_id()
 
 
@@ -140,7 +153,10 @@ def test_scope_for_personal_identity_is_not_shared():
     identity = Identity(tenant="user_a", user="user_a")
     s = scope_for(identity, "default", "thread-1")
     assert (s.tenant, s.user_id, s.namespace, s.thread_id) == (
-        "user_a", "user_a", "default", "thread-1",
+        "user_a",
+        "user_a",
+        "default",
+        "thread-1",
     )
     assert s.shared is False
 
@@ -163,8 +179,16 @@ def test_scope_for_team_identity_sets_shared():
 def test_repo_modules_stay_under_500_lines_and_keep_the_facade():
     for path in Path(repo_module.__file__).parent.glob("repo*.py"):
         assert len(path.read_text().splitlines()) <= 500, path.name
-    assert {"start_investigation", "recall", "redact_claim_content", "search_corpus",
-            "corpus_dataset_id", "record_memory", "forget_memory", "index_projection_stats"} <= set(dir(MemoryRepo))
+    assert {
+        "start_investigation",
+        "recall",
+        "redact_claim_content",
+        "search_corpus",
+        "corpus_dataset_id",
+        "record_memory",
+        "forget_memory",
+        "index_projection_stats",
+    } <= set(dir(MemoryRepo))
     assert MemoryRepo.VERB_MEMORY == "memory_recorded"
 
 

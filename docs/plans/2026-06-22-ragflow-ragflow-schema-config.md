@@ -44,7 +44,7 @@ There are **two independent switches** and **both** must be set — a common foo
 `ragflow/api/settings.py:51`:
 ```python
 DATABASE_TYPE = os.getenv("DB_TYPE", "mysql")
-DATABASE      = decrypt_database_config(name=DATABASE_TYPE)   # reads the YAML section named by DB_TYPE
+DATABASE = decrypt_database_config(name=DATABASE_TYPE)  # reads the YAML section named by DB_TYPE
 ```
 - `DB_TYPE` defaults to `mysql`. To use Postgres you **must export `DB_TYPE=postgres`** in the RAGFlow
   backend's environment. This is read at import time and drives:

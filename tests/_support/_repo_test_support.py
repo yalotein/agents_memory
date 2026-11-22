@@ -90,9 +90,15 @@ class in_context:
 
 def set_rls_tables(conn: sa.Connection, *, enabled: bool) -> list[str]:
     """ENABLE or DISABLE row-level security on every non-exempt table (owner connection)."""
-    names = conn.execute(sa.text(
-        "SELECT tablename FROM pg_tables WHERE schemaname = 'agents_memory' ORDER BY tablename"
-    )).scalars().all()
+    names = (
+        conn.execute(
+            sa.text(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'agents_memory' ORDER BY tablename"
+            )
+        )
+        .scalars()
+        .all()
+    )
     names = [n for n in names if n not in RLS_EXEMPT_TABLES]
     mode = "ENABLE" if enabled else "DISABLE"
     for name in names:
@@ -100,7 +106,12 @@ def set_rls_tables(conn: sa.Connection, *, enabled: bool) -> list[str]:
     return names
 
 
-def _scope(tenant: str | None = None, user: str = "u_a", namespace: str = "investigation", thread_id: str | None = None) -> Scope:
+def _scope(
+    tenant: str | None = None,
+    user: str = "u_a",
+    namespace: str = "investigation",
+    thread_id: str | None = None,
+) -> Scope:
     # A personal tenant is its user (the only identity am_set_context accepts outside a team).
     return Scope(
         tenant=tenant or user,
@@ -164,8 +175,13 @@ def _insert_memory_at(
                 (:eid, :g, :t, :u, 'memory_recorded', 1, '{}'::jsonb, :ts)
             """
         ),
-        {"eid": event_id, "g": scope.event_group_id(), "t": scope.tenant,
-         "u": scope.user_id, "ts": created_at},
+        {
+            "eid": event_id,
+            "g": scope.event_group_id(),
+            "t": scope.tenant,
+            "u": scope.user_id,
+            "ts": created_at,
+        },
     )
     conn.execute(
         sa.text(
@@ -177,8 +193,16 @@ def _insert_memory_at(
                 (:t, :u, :g, :ns, :tid, 'note', :c, :eid, 'active', :ts)
             """
         ),
-        {"t": scope.tenant, "u": scope.user_id, "g": scope.event_group_id(),
-         "ns": ns, "tid": tid, "c": content, "eid": event_id, "ts": created_at},
+        {
+            "t": scope.tenant,
+            "u": scope.user_id,
+            "g": scope.event_group_id(),
+            "ns": ns,
+            "tid": tid,
+            "c": content,
+            "eid": event_id,
+            "ts": created_at,
+        },
     )
 
 
@@ -203,8 +227,13 @@ def _insert_finding_at(
                 (:eid, :g, :t, :u, 'finding_recorded', 1, '{}'::jsonb, :ts)
             """
         ),
-        {"eid": event_id, "g": scope.event_group_id(), "t": scope.tenant,
-         "u": scope.user_id, "ts": created_at},
+        {
+            "eid": event_id,
+            "g": scope.event_group_id(),
+            "t": scope.tenant,
+            "u": scope.user_id,
+            "ts": created_at,
+        },
     )
     conn.execute(
         sa.text(
@@ -216,8 +245,15 @@ def _insert_finding_at(
                 (:g, :t, :u, :eid, :s, :st, :ts)
             """
         ),
-        {"g": scope.event_group_id(), "t": scope.tenant, "u": scope.user_id,
-         "eid": event_id, "s": summary, "st": status, "ts": created_at},
+        {
+            "g": scope.event_group_id(),
+            "t": scope.tenant,
+            "u": scope.user_id,
+            "eid": event_id,
+            "s": summary,
+            "st": status,
+            "ts": created_at,
+        },
     )
 
 
@@ -259,8 +295,11 @@ def _seed_team(conn: sa.Connection, members: dict[str, str]) -> str:
 
 def _team_scope(team: str, user: str, namespace: str, thread_id: str) -> Scope:
     return Scope(
-        tenant=team, user_id=user, namespace=namespace,
-        thread_id=thread_id, shared=True,
+        tenant=team,
+        user_id=user,
+        namespace=namespace,
+        thread_id=thread_id,
+        shared=True,
     )
 
 

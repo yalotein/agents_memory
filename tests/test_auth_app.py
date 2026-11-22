@@ -108,11 +108,15 @@ def test_agent_second_request_recalls_first(client):
     token = _mint(sub="bob")
     headers = {"Authorization": f"Bearer {token}"}
     first = client.post(
-        "/am/v1/agent/messages", headers=headers, json={"message": "I prefer Vim", "thread_id": "s-1"}
+        "/am/v1/agent/messages",
+        headers=headers,
+        json={"message": "I prefer Vim", "thread_id": "s-1"},
     )
     assert first.status_code == 200
     second = client.post(
-        "/am/v1/agent/messages", headers=headers, json={"message": "what editor?", "thread_id": "s-1"}
+        "/am/v1/agent/messages",
+        headers=headers,
+        json={"message": "what editor?", "thread_id": "s-1"},
     )
     assert second.status_code == 200
     # The first interaction was persisted and is recalled into the second response.
@@ -168,5 +172,3 @@ def test_hardening_middleware_wired(client):
     assert "rate_limit" in wired
     # The error envelope is not optional hardening: create_app always registers it.
     assert client.get("/no-such-route").json()["error"]["code"] == "NOT_FOUND"
-
-

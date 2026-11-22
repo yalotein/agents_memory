@@ -102,12 +102,7 @@ def _contested_count(slice_) -> int:
 
 
 def _quote_occurrences(slice_, quote: str) -> int:
-    return sum(
-        1
-        for (_concl, cites) in slice_.why_items
-        for c in cites
-        if c.quote == quote
-    )
+    return sum(1 for (_concl, cites) in slice_.why_items for c in cites if c.quote == quote)
 
 
 def test_near_duplicate_findings_do_not_over_attach_quote():
@@ -214,14 +209,11 @@ def test_distinct_findings_each_keep_their_own_citation():
     assert {c.source_ref for c in by_concl["polymorph affects dissolution rate"]} == {"S-B"}
 
 
-
 @requires_db
 def test_provenance_for_includes_created_at(repo: MemoryRepo):
     scope = _scope()
     repo.start_investigation(scope)
-    repo.record_claim_provenance(
-        scope, claim="c", source_ref="S", stance="support", quote="q"
-    )
+    repo.record_claim_provenance(scope, claim="c", source_ref="S", stance="support", quote="q")
     rows = repo.provenance_for(scope, "c")
     assert len(rows) == 1
     assert rows[0]["created_at"] and "T" in rows[0]["created_at"]
@@ -230,6 +222,7 @@ def test_provenance_for_includes_created_at(repo: MemoryRepo):
 # --------------------------------------------------------------------------
 # Idempotency replay
 # --------------------------------------------------------------------------
+
 
 @requires_db
 def test_get_provenance_by_claim_id_and_normalized_claim(repo: MemoryRepo):
@@ -244,8 +237,8 @@ def test_get_provenance_by_claim_id_and_normalized_claim(repo: MemoryRepo):
     near = repo.get_provenance(scope, claim="claim 1 reads")
     assert near["provenance"] == [] and near["warnings"][0]["code"] == "NEAR_MATCHES"
     assert near["warnings"][0]["details"]["candidates"] == [
-        {"claim_id": rec["claim_id"], "claim": "Claim  1 Reads On Ref A"}]
-
+        {"claim_id": rec["claim_id"], "claim": "Claim  1 Reads On Ref A"}
+    ]
 
 
 @requires_db
@@ -260,7 +253,9 @@ def test_non_ascii_claims_are_found_by_their_returned_id(repo: MemoryRepo):  # M
 
 
 @requires_db
-def test_get_provenance_without_a_claim_lists_the_investigation(repo: MemoryRepo, monkeypatch):  # RC-48, MUI-01
+def test_get_provenance_without_a_claim_lists_the_investigation(
+    repo: MemoryRepo, monkeypatch
+):  # RC-48, MUI-01
     import pytest
 
     from agents_memory.memory import repo_reads
@@ -268,11 +263,17 @@ def test_get_provenance_without_a_claim_lists_the_investigation(repo: MemoryRepo
 
     scope = _scope()
     repo.start_investigation(scope)
-    repo.record_claim_provenance(scope, claim="first claim", source_ref="a.pdf", source_title="Report A", stance="support")
-    repo.record_claim_provenance(scope, claim="second claim", source_ref="b.pdf", stance="contradict", quote="q")
+    repo.record_claim_provenance(
+        scope, claim="first claim", source_ref="a.pdf", source_title="Report A", stance="support"
+    )
+    repo.record_claim_provenance(
+        scope, claim="second claim", source_ref="b.pdf", stance="contradict", quote="q"
+    )
     every = repo.get_provenance(scope)
-    assert sorted((r["claim"], r["source_title"]) for r in every["provenance"]) == [("first claim", "Report A"),
-                                                                                    ("second claim", None)]
+    assert sorted((r["claim"], r["source_title"]) for r in every["provenance"]) == [
+        ("first claim", "Report A"),
+        ("second claim", None),
+    ]
     assert (every["claim_id"], every["truncated"]) == (None, False)
     assert "truncated" not in repo.get_provenance(scope, claim="first claim")
     monkeypatch.setattr(repo_reads, "ALL_PROVENANCE_CAP", 1)

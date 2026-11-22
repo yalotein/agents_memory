@@ -79,7 +79,9 @@ class McpHttpTransport:
         server.settings.streamable_http_path = "/"
         server.settings.max_request_body_size = MAX_BODY_BYTES
         # Safe: this mount accepts only bearer keys, never cookies, so DNS rebinding gains nothing.
-        server.settings.transport_security = TransportSecuritySettings(enable_dns_rebinding_protection=False)
+        server.settings.transport_security = TransportSecuritySettings(
+            enable_dns_rebinding_protection=False
+        )
         _install_call_handler(server)
         app = server.streamable_http_app()
         async with server.session_manager.run():
@@ -102,12 +104,16 @@ class McpHttpTransport:
             else:
                 try:
                     identity = await run_in_threadpool(
-                        lambda: live_principal.require_identity(live_principal.require_live_principal(authorization))
+                        lambda: live_principal.require_identity(
+                            live_principal.require_live_principal(authorization)
+                        )
                     )
                 except Exception as exc:
                     response = await _handle(request, exc)
                 else:
-                    scope.setdefault("state", {}).update({MCP_IDENTITY_STATE_KEY: identity, "authenticated": True})
+                    scope.setdefault("state", {}).update(
+                        {MCP_IDENTITY_STATE_KEY: identity, "authenticated": True}
+                    )
                     await self._app(scope, receive, send)
                     return
         await response(scope, receive, send)

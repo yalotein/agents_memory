@@ -34,8 +34,16 @@ def seeded_team(team_id, owner, world):
 @requires_db
 def test_delete_team_requires_exact_name_then_204(owner, team_id):
     r = owner.request("DELETE", f"/am/v1/teams/{team_id}", json={"confirm_name": "acme pilot"})
-    assert r.status_code == 400 and r.json()["error"]["details"]["fields"][0]["field"] == "confirm_name"
-    assert owner.request("DELETE", f"/am/v1/teams/{team_id}", json={"confirm_name": "Acme Pilot"}).status_code == 204
+    assert (
+        r.status_code == 400
+        and r.json()["error"]["details"]["fields"][0]["field"] == "confirm_name"
+    )
+    assert (
+        owner.request(
+            "DELETE", f"/am/v1/teams/{team_id}", json={"confirm_name": "Acme Pilot"}
+        ).status_code
+        == 204
+    )
     assert owner.get(f"/am/v1/teams/{team_id}").json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
     assert team_id not in [t["team_id"] for t in owner.get("/am/v1/teams").json()["teams"]]
 
@@ -44,10 +52,21 @@ def test_delete_team_requires_exact_name_then_204(owner, team_id):
 def test_retention_run_dry_by_default_and_confirm_required(owner, seeded_team):
     dry = owner.post(f"/am/v1/teams/{seeded_team}/retention/runs", json={})
     assert dry.status_code == 200 and dry.json()["dry_run"] is True and dry.json()["memories"] >= 1
-    assert set(dry.json()) == {"dry_run", "cutoff", "memories", "documents", "annotations_purged", "failures"}
+    assert set(dry.json()) == {
+        "dry_run",
+        "cutoff",
+        "memories",
+        "documents",
+        "annotations_purged",
+        "failures",
+    }
     real = owner.post(f"/am/v1/teams/{seeded_team}/retention/runs", json={"dry_run": False})
     assert real.status_code == 400 and real.json()["error"]["code"] == "CONFIRMATION_REQUIRED"
-    real = owner.post(f"/am/v1/teams/{seeded_team}/retention/runs",
-                      json={"dry_run": False, "confirm_team_id": seeded_team})
+    real = owner.post(
+        f"/am/v1/teams/{seeded_team}/retention/runs",
+        json={"dry_run": False, "confirm_team_id": seeded_team},
+    )
     # The index copy goes first, so without RAGFlow the row stays and counts as a failure.
-    assert real.status_code == 200 and real.json()["dry_run"] is False and real.json()["memories"] == 1
+    assert (
+        real.status_code == 200 and real.json()["dry_run"] is False and real.json()["memories"] == 1
+    )

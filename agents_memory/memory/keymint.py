@@ -167,11 +167,22 @@ def rotate_key(conn: sa.Connection, *, key_id: str, sub: str) -> tuple[dict, str
     if old is None or not revoke_key(conn, key_id, sub, reason="rotated"):
         raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key"})
     plaintext, new_id = mint_key(
-        conn, sub=sub, tenant=old.tenant, user=old.user_id, label=old.label, host=old.host,
-        tenant_origin=old.tenant_origin, expires_at=old.expires_at,
+        conn,
+        sub=sub,
+        tenant=old.tenant,
+        user=old.user_id,
+        label=old.label,
+        host=old.host,
+        tenant_origin=old.tenant_origin,
+        expires_at=old.expires_at,
     )
     pinned = old.tenant if old.tenant_origin == "team" else None
-    return {"key_id": new_id, "label": old.label, "pinned_workspace_id": pinned, "replaces": key_id}, plaintext
+    return {
+        "key_id": new_id,
+        "label": old.label,
+        "pinned_workspace_id": pinned,
+        "replaces": key_id,
+    }, plaintext
 
 
 def list_keys(

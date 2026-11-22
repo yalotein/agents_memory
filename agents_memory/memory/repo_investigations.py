@@ -74,7 +74,11 @@ class _Investigations:
         payload = {"summary": summary, "status": status, "has_detail": bool(detail)}
         with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             event_id, created = self._append_event(
-                conn, scope, VERB_FINDING, payload, idempotency_key,
+                conn,
+                scope,
+                VERB_FINDING,
+                payload,
+                idempotency_key,
                 {"summary": summary, "status": status, "detail": detail},
             )
             if created:
@@ -129,7 +133,11 @@ class _Investigations:
         payload = {"direction": direction, "has_reason": bool(reason)}
         with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             event_id, created = self._append_event(
-                conn, scope, VERB_RULED_OUT, payload, idempotency_key,
+                conn,
+                scope,
+                VERB_RULED_OUT,
+                payload,
+                idempotency_key,
                 {"direction": direction, "reason": reason},
             )
             if created:
@@ -231,7 +239,11 @@ class _Investigations:
         }
         with self._begin(tenant=scope.tenant, user=scope.user_id) as conn:
             event_id, created = self._append_event(
-                conn, scope, VERB_PROVENANCE, payload, idempotency_key,
+                conn,
+                scope,
+                VERB_PROVENANCE,
+                payload,
+                idempotency_key,
                 {"claim": claim, "stance": stance, "source_ref": source_ref, "quote": quote},
             )
             result: dict[str, Any] = {

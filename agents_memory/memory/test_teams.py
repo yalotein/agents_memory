@@ -89,9 +89,7 @@ def test_create_team_inserts_team_and_owner_membership(conn: sa.Connection) -> N
 
     assert teams.TEAM_ID_RE.match(result["tenant"])
     row = conn.execute(
-        sa.text(
-            "SELECT display_name, created_by FROM agents_memory.teams WHERE tenant = :t"
-        ),
+        sa.text("SELECT display_name, created_by FROM agents_memory.teams WHERE tenant = :t"),
         {"t": result["tenant"]},
     ).one()
     assert row.display_name == "Wedge Crew"
@@ -137,9 +135,7 @@ def test_list_teams_reports_member_counts(conn: sa.Connection) -> None:
     member = _sub()
     solo = teams.create_team(conn, display_name="Solo", created_by=creator)
     pair = teams.create_team(conn, display_name="Pair", created_by=creator)
-    _add_member(
-        conn, team=pair["tenant"], user_id=member, created_by=creator
-    )
+    _add_member(conn, team=pair["tenant"], user_id=member, created_by=creator)
 
     rows = {row["tenant"]: row for row in teams.list_teams(conn)}
 
@@ -202,9 +198,7 @@ def test_add_member_inserts_role_and_granter(conn: sa.Connection) -> None:
 def test_add_member_defaults_to_member_role(conn: sa.Connection) -> None:
     creator, member = _sub(), _sub()
     team = teams.create_team(conn, display_name="Default Role", created_by=creator)
-    result = _add_member(
-        conn, team=team["tenant"], user_id=member, created_by=creator
-    )
+    result = _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     assert result["role"] == "member"
     rows = {row["user_id"]: row for row in teams.list_members(conn, team["tenant"])}
@@ -224,9 +218,7 @@ def test_add_member_duplicate_raises(conn: sa.Connection) -> None:
     _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     with pytest.raises(teams.MembershipExistsError):
-        _add_member(
-            conn, team=team["tenant"], user_id=member, created_by=creator
-        )
+        _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
 
 # --------------------------------------------------------------------------- #
@@ -336,9 +328,7 @@ def test_change_role_updates_role_and_returns_result(conn: sa.Connection) -> Non
     team = teams.create_team(conn, display_name="Promote", created_by=creator)
     _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
-    result = teams.change_role(
-        conn, team=team["tenant"], user_id=member, role="owner", actor=actor
-    )
+    result = teams.change_role(conn, team=team["tenant"], user_id=member, role="owner", actor=actor)
 
     assert result == {"tenant": team["tenant"], "user_id": member, "role": "owner"}
     row = conn.execute(
@@ -359,20 +349,12 @@ def test_change_role_round_trip_writes_two_role_change_events(
 ) -> None:
     creator, member, actor = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Round Trip", created_by=creator)
-    _add_member(
-        conn, team=team["tenant"], user_id=member, role="owner", created_by=creator
-    )
+    _add_member(conn, team=team["tenant"], user_id=member, role="owner", created_by=creator)
 
-    teams.change_role(
-        conn, team=team["tenant"], user_id=member, role="member", actor=actor
-    )
-    teams.change_role(
-        conn, team=team["tenant"], user_id=member, role="owner", actor=actor
-    )
+    teams.change_role(conn, team=team["tenant"], user_id=member, role="member", actor=actor)
+    teams.change_role(conn, team=team["tenant"], user_id=member, role="owner", actor=actor)
 
-    rows = _audit_events(
-        conn, tenant=team["tenant"], subject_sub=member, action="role_change"
-    )
+    rows = _audit_events(conn, tenant=team["tenant"], subject_sub=member, action="role_change")
     # Same-transaction rows tie on created_at (now() is transaction time) and
     # id is a random uuid, so ordering is nondeterministic — compare as a set.
     assert sorted((row.role, row.old_role) for row in rows) == [
@@ -389,17 +371,13 @@ def test_change_role_rejects_unknown_role(conn: sa.Connection, bad_role: str) ->
     _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
     with pytest.raises(ValueError, match="role"):
-        teams.change_role(
-            conn, team=team["tenant"], user_id=member, role=bad_role, actor=creator
-        )
+        teams.change_role(conn, team=team["tenant"], user_id=member, role=bad_role, actor=creator)
 
 
 @requires_db
 def test_change_role_unknown_team_raises(conn: sa.Connection) -> None:
     with pytest.raises(teams.TeamNotFoundError):
-        teams.change_role(
-            conn, team=_team_id(), user_id=_sub(), role="owner", actor=_sub()
-        )
+        teams.change_role(conn, team=_team_id(), user_id=_sub(), role="owner", actor=_sub())
 
 
 @requires_db
@@ -407,9 +385,7 @@ def test_change_role_unknown_membership_raises(conn: sa.Connection) -> None:
     team = teams.create_team(conn, display_name="Ghost Role", created_by=_sub())
 
     with pytest.raises(teams.MembershipNotFoundError):
-        teams.change_role(
-            conn, team=team["tenant"], user_id=_sub(), role="owner", actor=_sub()
-        )
+        teams.change_role(conn, team=team["tenant"], user_id=_sub(), role="owner", actor=_sub())
 
 
 @requires_db
@@ -421,18 +397,13 @@ def test_change_role_last_owner_demotion_is_rejected_and_row_remains(
     team = teams.create_team(conn, display_name="Last Owner Demote", created_by=creator)
 
     with pytest.raises(teams.LastOwnerError):
-        teams.change_role(
-            conn, team=team["tenant"], user_id=creator, role="member", actor=actor
-        )
+        teams.change_role(conn, team=team["tenant"], user_id=creator, role="member", actor=actor)
 
     rows = teams.list_members(conn, team["tenant"])
     assert [(row["user_id"], row["role"]) for row in rows] == [(creator, "owner")]
     # The guard runs before the mutation: no audit row for the rejected demote.
     assert (
-        _audit_events(
-            conn, tenant=team["tenant"], subject_sub=creator, action="role_change"
-        )
-        == []
+        _audit_events(conn, tenant=team["tenant"], subject_sub=creator, action="role_change") == []
     )
 
 
@@ -440,13 +411,9 @@ def test_change_role_last_owner_demotion_is_rejected_and_row_remains(
 def test_change_role_demote_with_co_owner_is_allowed(conn: sa.Connection) -> None:
     creator, co_owner, actor = _sub(), _sub(), _sub()
     team = teams.create_team(conn, display_name="Demote", created_by=creator)
-    _add_member(
-        conn, team=team["tenant"], user_id=co_owner, role="owner", created_by=creator
-    )
+    _add_member(conn, team=team["tenant"], user_id=co_owner, role="owner", created_by=creator)
 
-    teams.change_role(
-        conn, team=team["tenant"], user_id=creator, role="member", actor=actor
-    )
+    teams.change_role(conn, team=team["tenant"], user_id=creator, role="member", actor=actor)
 
     rows = {row["user_id"]: row["role"] for row in teams.list_members(conn, team["tenant"])}
     assert rows == {creator: "member", co_owner: "owner"}
@@ -482,9 +449,7 @@ def test_create_team_writes_one_grant_event(conn: sa.Connection) -> None:
     creator = _sub()
     team = teams.create_team(conn, display_name="Audit Create", created_by=creator)
 
-    rows = _audit_events(
-        conn, tenant=team["tenant"], subject_sub=creator, action="grant"
-    )
+    rows = _audit_events(conn, tenant=team["tenant"], subject_sub=creator, action="grant")
     assert len(rows) == 1
     assert rows[0].actor_sub == creator
     assert rows[0].role == "owner"
@@ -505,9 +470,7 @@ def test_add_member_writes_one_grant_event_with_granter_as_actor(
         created_by=granter,
     )
 
-    rows = _audit_events(
-        conn, tenant=team["tenant"], subject_sub=member, action="grant"
-    )
+    rows = _audit_events(conn, tenant=team["tenant"], subject_sub=member, action="grant")
     assert len(rows) == 1
     assert rows[0].actor_sub == granter
     assert rows[0].role == "owner"
@@ -528,19 +491,11 @@ def test_audit_events_record_each_actor_within_one_transaction(
         _sub(),
     )
     team = teams.create_team(conn, display_name="Audit Actors", created_by=creator)
-    _add_member(
-        conn, team=team["tenant"], user_id=member_a, created_by=granter_a
-    )
-    _add_member(
-        conn, team=team["tenant"], user_id=member_b, created_by=granter_b
-    )
+    _add_member(conn, team=team["tenant"], user_id=member_a, created_by=granter_a)
+    _add_member(conn, team=team["tenant"], user_id=member_b, created_by=granter_b)
 
-    rows_a = _audit_events(
-        conn, tenant=team["tenant"], subject_sub=member_a, action="grant"
-    )
-    rows_b = _audit_events(
-        conn, tenant=team["tenant"], subject_sub=member_b, action="grant"
-    )
+    rows_a = _audit_events(conn, tenant=team["tenant"], subject_sub=member_a, action="grant")
+    rows_b = _audit_events(conn, tenant=team["tenant"], subject_sub=member_b, action="grant")
     assert [row.actor_sub for row in rows_a] == [granter_a]
     assert [row.actor_sub for row in rows_b] == [granter_b]
 
@@ -551,13 +506,9 @@ def test_change_role_writes_one_role_change_event(conn: sa.Connection) -> None:
     team = teams.create_team(conn, display_name="Audit Role", created_by=creator)
     _add_member(conn, team=team["tenant"], user_id=member, created_by=creator)
 
-    teams.change_role(
-        conn, team=team["tenant"], user_id=member, role="owner", actor=actor
-    )
+    teams.change_role(conn, team=team["tenant"], user_id=member, role="owner", actor=actor)
 
-    rows = _audit_events(
-        conn, tenant=team["tenant"], subject_sub=member, action="role_change"
-    )
+    rows = _audit_events(conn, tenant=team["tenant"], subject_sub=member, action="role_change")
     assert len(rows) == 1
     assert rows[0].actor_sub == actor
     assert rows[0].role == "owner"
@@ -572,9 +523,7 @@ def test_remove_member_writes_one_revoke_event(conn: sa.Connection) -> None:
 
     teams.remove_member(conn, team=team["tenant"], user_id=member, actor=remover)
 
-    rows = _audit_events(
-        conn, tenant=team["tenant"], subject_sub=member, action="revoke"
-    )
+    rows = _audit_events(conn, tenant=team["tenant"], subject_sub=member, action="revoke")
     assert len(rows) == 1
     assert rows[0].actor_sub == remover
     assert rows[0].role == "member"
@@ -591,9 +540,4 @@ def test_remove_member_last_owner_guard_writes_no_revoke_event(
     with pytest.raises(teams.LastOwnerError):
         teams.remove_member(conn, team=team["tenant"], user_id=creator, actor=actor)
 
-    assert (
-        _audit_events(
-            conn, tenant=team["tenant"], subject_sub=creator, action="revoke"
-        )
-        == []
-    )
+    assert _audit_events(conn, tenant=team["tenant"], subject_sub=creator, action="revoke") == []

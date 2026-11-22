@@ -35,8 +35,14 @@ def test_invitee_lists_and_accept_is_idempotent(owner, bob, team_id):
     r = owner.post(f"/am/v1/teams/{team_id}/invites", json={"user_id": bob.user_id})
     iid = r.json()["invite_id"]
     assert r.status_code == 201 and r.headers["location"] == f"/am/v1/invites/{iid}"
-    assert r.json()["user_id"] == bob.user_id and r.json()["mail_sent"] is False and r.json()["expires_at"]
-    assert [i["invite_id"] for i in owner.get(f"/am/v1/teams/{team_id}/invites").json()["invites"]] == [iid]
+    assert (
+        r.json()["user_id"] == bob.user_id
+        and r.json()["mail_sent"] is False
+        and r.json()["expires_at"]
+    )
+    assert [
+        i["invite_id"] for i in owner.get(f"/am/v1/teams/{team_id}/invites").json()["invites"]
+    ] == [iid]
     mine = bob.get("/am/v1/invites").json()["invites"]
     assert [(i["invite_id"], i["team_name"]) for i in mine] == [(iid, "Acme Pilot")]
     first = bob.post(f"/am/v1/invites/{iid}/accept")
@@ -50,7 +56,9 @@ def test_invitee_lists_and_accept_is_idempotent(owner, bob, team_id):
 
 @requires_db
 def test_owner_revokes_invite(owner, bob, team_id):
-    iid = owner.post(f"/am/v1/teams/{team_id}/invites", json={"user_id": bob.user_id}).json()["invite_id"]
+    iid = owner.post(f"/am/v1/teams/{team_id}/invites", json={"user_id": bob.user_id}).json()[
+        "invite_id"
+    ]
     assert owner.delete(f"/am/v1/teams/{team_id}/invites/{iid}").status_code == 204
     assert bob.get("/am/v1/invites").json()["invites"] == []
     assert bob.post(f"/am/v1/invites/{iid}/accept").status_code == 404
@@ -74,8 +82,13 @@ def test_rate_limited_invite_is_not_created(owner, team_id, world, engine, mail_
     email = world.email("limited")
     with engine.begin() as conn:
         for _ in range(5):
-            conn.execute(sa.text("INSERT INTO agents_memory.auth_mail_log (email_norm, purpose)"
-                                 " VALUES (:e, 'invite')"), {"e": email})
+            conn.execute(
+                sa.text(
+                    "INSERT INTO agents_memory.auth_mail_log (email_norm, purpose)"
+                    " VALUES (:e, 'invite')"
+                ),
+                {"e": email},
+            )
     r = owner.post(f"/am/v1/teams/{team_id}/invites", json={"email": email})
     assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
     assert owner.get(f"/am/v1/teams/{team_id}/invites").json()["invites"] == []
@@ -94,7 +107,11 @@ def test_add_member_by_email_existing_and_new(owner, team_id, world, engine, mai
     disabled = world.account("disabled", status="disabled")
     # An existing account is only invited (MSEC-08): 202, no membership until it accepts.
     r = owner.post(f"/am/v1/teams/{team_id}/members", json={"email": carol.email.upper()})
-    assert r.status_code == 202 and r.json()["user_id"] == carol.user_id and "account_status" not in r.json()
+    assert (
+        r.status_code == 202
+        and r.json()["user_id"] == carol.user_id
+        and "account_status" not in r.json()
+    )
     assert r.headers["location"] == f"/am/v1/invites/{r.json()['invite_id']}"
     newcomer = world.email("newcomer")
     r = owner.post(f"/am/v1/teams/{team_id}/members", json={"email": newcomer})
@@ -104,7 +121,10 @@ def test_add_member_by_email_existing_and_new(owner, team_id, world, engine, mai
     assert [m.to for m in mail_recorder.messages()] == [carol.email, newcomer]
     r = owner.post(f"/am/v1/teams/{team_id}/members", json={"user_id": disabled.user_id})
     assert r.status_code == 404 and r.json()["error"]["code"] == "USER_NOT_FOUND"
-    roster = {m["user_id"]: m["status"] for m in owner.get(f"/am/v1/teams/{team_id}/members").json()["members"]}
+    roster = {
+        m["user_id"]: m["status"]
+        for m in owner.get(f"/am/v1/teams/{team_id}/members").json()["members"]
+    }
     assert carol.user_id not in roster and roster[accounts_id(engine, newcomer)] == "pending"
 
 

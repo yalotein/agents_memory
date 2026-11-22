@@ -148,7 +148,9 @@ def status() -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="migrate")
     parser.add_argument("--status", action="store_true", help="list applied/pending only")
-    parser.add_argument("--to", metavar="FILENAME", help="apply pending files up to and including FILENAME")
+    parser.add_argument(
+        "--to", metavar="FILENAME", help="apply pending files up to and including FILENAME"
+    )
     args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     try:
         if args.status:

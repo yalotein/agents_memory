@@ -19,7 +19,9 @@ def personal_scope():
 def _conflict(fn):
     with pytest.raises(MemoryError) as e:
         fn()
-    assert e.value.code.value == "CONFLICT" and e.value.detail.details == {"object": "idempotency_key"}
+    assert e.value.code.value == "CONFLICT" and e.value.detail.details == {
+        "object": "idempotency_key"
+    }
 
 
 @requires_db
@@ -32,7 +34,9 @@ def test_same_key_same_request_replays(repo, inv_scope):
 @requires_db
 def test_finding_same_summary_different_detail_conflicts(repo, inv_scope):
     repo.record_finding(inv_scope, summary="s", detail={"a": 1}, idempotency_key="k2")
-    _conflict(lambda: repo.record_finding(inv_scope, summary="s", detail={"a": 2}, idempotency_key="k2"))
+    _conflict(
+        lambda: repo.record_finding(inv_scope, summary="s", detail={"a": 2}, idempotency_key="k2")
+    )
 
 
 @requires_db
@@ -46,10 +50,18 @@ def test_start_and_provenance_conflict_on_different_request(repo, inv_scope):
     repo.start_investigation(inv_scope, title="t", idempotency_key="k6")
     repo.start_investigation(inv_scope, title="t", idempotency_key="k6")
     _conflict(lambda: repo.start_investigation(inv_scope, title="u", idempotency_key="k6"))
-    p = repo.record_claim_provenance(inv_scope, claim="c", source_ref="r", quote="q", idempotency_key="k7")
-    again = repo.record_claim_provenance(inv_scope, claim="c", source_ref="r", quote="q", idempotency_key="k7")
+    p = repo.record_claim_provenance(
+        inv_scope, claim="c", source_ref="r", quote="q", idempotency_key="k7"
+    )
+    again = repo.record_claim_provenance(
+        inv_scope, claim="c", source_ref="r", quote="q", idempotency_key="k7"
+    )
     assert again["provenance_id"] == p["provenance_id"]
-    _conflict(lambda: repo.record_claim_provenance(inv_scope, claim="c", source_ref="r", quote="z", idempotency_key="k7"))
+    _conflict(
+        lambda: repo.record_claim_provenance(
+            inv_scope, claim="c", source_ref="r", quote="z", idempotency_key="k7"
+        )
+    )
 
 
 @requires_db
@@ -65,7 +77,11 @@ def test_forgotten_content_replays_existing_id(repo, personal_scope):
     repo.forget_by_id(personal_scope, m["memory_id"])
     replay = repo.record_memory(personal_scope, "other", kind="fact", idempotency_key="k5")
     # The stored row's state, so the caller sees "other" was not saved (no oracle on the forgotten text).
-    assert (replay["memory_id"], replay["status"], replay["kind"]) == (m["memory_id"], "forgotten", "note")
+    assert (replay["memory_id"], replay["status"], replay["kind"]) == (
+        m["memory_id"],
+        "forgotten",
+        "note",
+    )
 
 
 def test_fingerprint_normalizes():

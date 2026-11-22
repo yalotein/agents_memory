@@ -35,9 +35,19 @@ class Ctx:
 
 # verb id -> table columns (field, header or message key); other verbs show their own fields.
 COLUMNS: dict[str, list[tuple[str, str]]] = {
-    "workspaces.list": [("workspace_id", "header.workspace_id"), ("name", "header.workspace"), ("kind", "header.kind"),
-                        ("role", "header.role"), ("dataset_id", "header.dataset"), ("is_default", "header.default")],
-    "datasets.list": [("dataset_id", "header.dataset"), ("name", "header.name"), ("is_default", "header.default")],
+    "workspaces.list": [
+        ("workspace_id", "header.workspace_id"),
+        ("name", "header.workspace"),
+        ("kind", "header.kind"),
+        ("role", "header.role"),
+        ("dataset_id", "header.dataset"),
+        ("is_default", "header.default"),
+    ],
+    "datasets.list": [
+        ("dataset_id", "header.dataset"),
+        ("name", "header.name"),
+        ("is_default", "header.default"),
+    ],
 }
 
 
@@ -84,7 +94,9 @@ def print_result(obj: dict, columns: list[tuple[str, str]] | None, ctx: Ctx) -> 
         table = [headers] + [[_cell(r.get(k)) for k, _ in cols] for r in rows]
         widths = [max(display_width(line[i]) for line in table) for i in range(len(cols))]
         for line in table:
-            print("  ".join(c + " " * (w - display_width(c)) for c, w in zip(line, widths)).rstrip())
+            print(
+                "  ".join(c + " " * (w - display_width(c)) for c, w in zip(line, widths)).rstrip()
+            )
     # The fields beside the list (next_cursor, namespace, workspace_id ...) follow the table (MIFC-11).
     for key, value in body.items():
         if key != lists[0] and value is not None:

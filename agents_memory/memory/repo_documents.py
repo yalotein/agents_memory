@@ -35,7 +35,9 @@ class _Documents:
         if self._index is None or getattr(self._index, "is_noop", False):
             return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
         try:
-            results = acting(self._index, user).search(tenant, question, top_k=top_k, threshold=threshold)
+            results = acting(self._index, user).search(
+                tenant, question, top_k=top_k, threshold=threshold
+            )
             return {"degraded": False, "results": results}
         except Exception as exc:
             logger.warning("search_index failed for tenant %r: %s", tenant, exc)
@@ -60,9 +62,15 @@ class _Documents:
         """
         if self._index is None or getattr(self._index, "is_noop", False):
             return {"degraded": True, "reason": "ragflow_index_not_configured", "results": []}
-        narrow = {k: v for k, v in (("dataset_ids", dataset_ids), ("document_ids", document_ids)) if v is not None}
+        narrow = {
+            k: v
+            for k, v in (("dataset_ids", dataset_ids), ("document_ids", document_ids))
+            if v is not None
+        }
         try:
-            return scoped(self._index, tenant, write=False, user=user).search_corpus(tenant, question, top_k=top_k, **narrow)
+            return scoped(self._index, tenant, write=False, user=user).search_corpus(
+                tenant, question, top_k=top_k, **narrow
+            )
         except Exception as exc:
             if getattr(exc, "code", None) == MemoryErrorCode.WORKSPACE_PREPARING:
                 return {"degraded": True, "reason": "workspace_preparing", "results": []}
@@ -87,18 +95,23 @@ class _Documents:
 
     # Binding reads run in the workspace's own context. A personal workspace is its own user;
     # a team workspace needs the caller's ``user`` or it fails closed once RLS is on.
-    def bound_dataset_id(self, scope_id: str, purpose: str = "documents", *, user: str | None = None) -> str | None:
+    def bound_dataset_id(
+        self, scope_id: str, purpose: str = "documents", *, user: str | None = None
+    ) -> str | None:
         """Return the RAGFlow dataset id bound to ``scope_id`` (0012), or ``None``."""
         with self._connect(tenant=scope_id, user=user or scope_id) as conn:
             return scope_datasets.bound_dataset_id(conn, scope_id, purpose)
 
-    def bind_dataset(self, scope_id: str, dataset_id: str, purpose: str = "documents", *,
-                     user: str | None = None) -> None:
+    def bind_dataset(
+        self, scope_id: str, dataset_id: str, purpose: str = "documents", *, user: str | None = None
+    ) -> None:
         """Bind ``dataset_id`` to ``scope_id``; the first writer wins on either key."""
         with self._begin(tenant=scope_id, user=user or scope_id) as conn:
             scope_datasets.bind_dataset(conn, scope_id, dataset_id, purpose)
 
-    def workspace_datasets(self, workspace_ids: Sequence[str], *, user: str | None = None) -> list[dict]:
+    def workspace_datasets(
+        self, workspace_ids: Sequence[str], *, user: str | None = None
+    ) -> list[dict]:
         """Every documents dataset of ``workspace_ids`` (0017), the default first per workspace."""
         rows: list[dict] = []
         for ws in sorted(set(workspace_ids)):  # one context per workspace
@@ -110,7 +123,9 @@ class _Documents:
         """Ids of every documents dataset of ``workspace_id``, the default first; never creates."""
         return [row["dataset_id"] for row in self.workspace_datasets([workspace_id], user=user)]
 
-    def workspace_dataset(self, workspace_id: str, dataset_id: str, *, user: str | None = None) -> dict | None:
+    def workspace_dataset(
+        self, workspace_id: str, dataset_id: str, *, user: str | None = None
+    ) -> dict | None:
         """The documents dataset ``dataset_id`` of ``workspace_id``, or ``None``."""
         with self._connect(tenant=workspace_id, user=user or workspace_id) as conn:
             return scope_datasets.get_workspace_dataset(conn, workspace_id, dataset_id)

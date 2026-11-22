@@ -90,8 +90,16 @@ SCHEMA = "agents_memory"
 logger = logging.getLogger(__name__)
 
 # The tools whose dataset_id selects a visible dataset; every other tool rejects it (ARCH-09).
-DATASET_TOOLS = frozenset({"upload_document", "parse_document", "list_documents", "search_documents",
-                           "create_annotation", "list_annotations"})
+DATASET_TOOLS = frozenset(
+    {
+        "upload_document",
+        "parse_document",
+        "list_documents",
+        "search_documents",
+        "create_annotation",
+        "list_annotations",
+    }
+)
 
 _NAMES = {v.id: v.mcp for v in VERBS if v.mcp}  # verb id -> current MCP name (P4-4 renames flow in)
 INSTRUCTIONS = (
@@ -135,8 +143,12 @@ def _am_fastmcp_class():
 
         async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
             arguments = dict(arguments or {})
-            tool = self._tool_manager.get_tool(name)  # None: FastMCP raises ToolError("Unknown tool")
-            unknown = sorted(set(arguments) - set(tool.parameters.get("properties", {}))) if tool else []
+            tool = self._tool_manager.get_tool(
+                name
+            )  # None: FastMCP raises ToolError("Unknown tool")
+            unknown = (
+                sorted(set(arguments) - set(tool.parameters.get("properties", {}))) if tool else []
+            )
             if unknown:
                 return invalid_field(unknown[0], "unknown_argument").to_envelope()
             try:
@@ -145,8 +157,10 @@ def _am_fastmcp_class():
                 if not isinstance(exc.__cause__, ArgumentError):
                     raise
                 # Names and pydantic reasons only: the error text would echo the rejected value.
-                fields = [{"field": str(e["loc"][0]) if e["loc"] else "arguments", "reason": e["type"]}
-                          for e in exc.__cause__.errors()]
+                fields = [
+                    {"field": str(e["loc"][0]) if e["loc"] else "arguments", "reason": e["type"]}
+                    for e in exc.__cause__.errors()
+                ]
                 return error_body("VALIDATION_ERROR", details={"fields": fields})
 
     return AmFastMCP

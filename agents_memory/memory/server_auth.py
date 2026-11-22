@@ -44,8 +44,10 @@ API_KEY_ENV = "AGENTS_MEMORY_API_KEY"
 
 CALLER_IDENTITY: ContextVar[Identity | None] = ContextVar("CALLER_IDENTITY", default=None)
 
-SCOPE_SENTENCE = ("Acts in the selected workspace (workspace_id; default: the key's workspace). "
-                  "In a team workspace results include all members' items.")
+SCOPE_SENTENCE = (
+    "Acts in the selected workspace (workspace_id; default: the key's workspace). "
+    "In a team workspace results include all members' items."
+)
 
 
 @contextmanager
@@ -185,8 +187,14 @@ class ToolDeps:
         *,
         scoped: bool = True,
     ) -> dict[str, Any]:
-        return _guard(self.resolver, work, keyring=self.keyring, workspace_id=workspace_id,
-                      env_credentials=self.env_credentials, scoped=scoped)
+        return _guard(
+            self.resolver,
+            work,
+            keyring=self.keyring,
+            workspace_id=workspace_id,
+            env_credentials=self.env_credentials,
+            scoped=scoped,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -236,7 +244,9 @@ def _degraded_warning(result: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
-def _guard(resolver: KeyResolverProtocol, work: Callable[[Identity], dict[str, Any]], **kw: Any) -> dict[str, Any]:
+def _guard(
+    resolver: KeyResolverProtocol, work: Callable[[Identity], dict[str, Any]], **kw: Any
+) -> dict[str, Any]:
     """:func:`_guarded` under a request id: in process (stdio MCP, local ``am``) no HTTP middleware
     set one, so the call gets its own and the log lines it writes (provider faults) name it."""
     if REQUEST_ID.get() != "-":

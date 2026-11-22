@@ -8,10 +8,14 @@ import pytest
 from agents_memory.platform.gateway import policy
 
 APPS = Path(__file__).resolve().parents[1] / "ragflow/api/apps"
-DECORATOR = re.compile(r'@(manager|legacy_v1_manager)\.route\(\s*"([^"]+)"\s*,\s*methods=\[([^\]]*)\]')
+DECORATOR = re.compile(
+    r'@(manager|legacy_v1_manager)\.route\(\s*"([^"]+)"\s*,\s*methods=\[([^\]]*)\]'
+)
 
 # Reviewed by hand against the RULES table in phase-0-isolation.md (P0-2).
-EXPECTED_ALLOWED = {tuple(line.split(" ", 1)) for line in """
+EXPECTED_ALLOWED = {
+    tuple(line.split(" ", 1))
+    for line in """
 POST /auth/logout
 POST /chat/audio/speech
 POST /chat/audio/transcription
@@ -127,7 +131,8 @@ GET /thumbnails
 GET /users/me
 PATCH /users/me
 GET /users/me/models
-""".strip().splitlines()}
+""".strip().splitlines()
+}
 
 
 def inventory() -> set[tuple[str, str]]:
@@ -145,15 +150,34 @@ def inventory() -> set[tuple[str, str]]:
     return pairs
 
 
-@pytest.mark.parametrize("method,path,scope", [
-    ("POST", "/retrieval", "tenant"), ("GET", "/datasets", "tenant"), ("GET", "/documents/d1", "tenant"),
-    ("GET", "/files", "tenant"), ("GET", "/system/tokens", "deny"), ("POST", "/chats_openai/c1/chat/completions", "deny"),
-    ("POST", "/chats/c1/completions", "deny"), ("GET", "/agents", "tenant"), ("DELETE", "/datasets/ds1", "deny"),
-    ("POST", "/agents/a1/webhook", "deny"), ("POST", "/agents/test_db_connection", "deny"), ("PATCH", "/files/f1", "deny"),
-    ("OPTIONS", "/datasets", "deny"), ("GET", "/datasets/ds1/../../system/tokens", "deny"), ("GET", "/datasets//x", "deny"),
-    ("GET", "/datasets/ds1%2Fx", "deny"), ("GET", "/language", "public"), ("PATCH", "/users/me", "session"),
-    ("POST", "/datasets/ds1/search", "tenant"), ("PUT", "/datasets/ds1", "dataset"), ("GET", "/thumbnails", "tenant"),
-    ("PUT", "/chats/c1/sessions/s1", "owned_chat"), ("POST", "/searches/s1/completion", "owned_search")])
+@pytest.mark.parametrize(
+    "method,path,scope",
+    [
+        ("POST", "/retrieval", "tenant"),
+        ("GET", "/datasets", "tenant"),
+        ("GET", "/documents/d1", "tenant"),
+        ("GET", "/files", "tenant"),
+        ("GET", "/system/tokens", "deny"),
+        ("POST", "/chats_openai/c1/chat/completions", "deny"),
+        ("POST", "/chats/c1/completions", "deny"),
+        ("GET", "/agents", "tenant"),
+        ("DELETE", "/datasets/ds1", "deny"),
+        ("POST", "/agents/a1/webhook", "deny"),
+        ("POST", "/agents/test_db_connection", "deny"),
+        ("PATCH", "/files/f1", "deny"),
+        ("OPTIONS", "/datasets", "deny"),
+        ("GET", "/datasets/ds1/../../system/tokens", "deny"),
+        ("GET", "/datasets//x", "deny"),
+        ("GET", "/datasets/ds1%2Fx", "deny"),
+        ("GET", "/language", "public"),
+        ("PATCH", "/users/me", "session"),
+        ("POST", "/datasets/ds1/search", "tenant"),
+        ("PUT", "/datasets/ds1", "dataset"),
+        ("GET", "/thumbnails", "tenant"),
+        ("PUT", "/chats/c1/sessions/s1", "owned_chat"),
+        ("POST", "/searches/s1/completion", "owned_search"),
+    ],
+)
 def test_classify(method, path, scope):
     assert policy.classify(method, path).scope == scope
 
@@ -174,7 +198,9 @@ def test_allowlist_matches_vendored_route_inventory():
     pairs = inventory()
     assert len(pairs) == 309  # unique (method, path) pairs
     assert len(EXPECTED_ALLOWED) == 115 and len(EXPECTED_TENANT) == 48
-    assert {(m, p) for m, p in pairs if policy.classify(m, p).scope != "deny"} == EXPECTED_ALLOWED | EXPECTED_TENANT
+    assert {
+        (m, p) for m, p in pairs if policy.classify(m, p).scope != "deny"
+    } == EXPECTED_ALLOWED | EXPECTED_TENANT
     assert all(
         r.scope == "deny" or any(m in r.methods and r.path_regex.fullmatch(p) for m, p in pairs)
         for r in policy.RULES

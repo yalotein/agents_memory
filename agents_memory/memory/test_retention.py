@@ -91,9 +91,7 @@ class FlakyRetentionIndex:
 
     is_noop = False
 
-    def __init__(
-        self, fail_events: set[str], *, raise_instead: bool = False
-    ) -> None:
+    def __init__(self, fail_events: set[str], *, raise_instead: bool = False) -> None:
         self.fail_events = set(fail_events)
         self.raise_instead = raise_instead
         self.delete_calls: list[dict] = []
@@ -186,12 +184,20 @@ def test_set_team_retention_owner_inserts_and_upserts(conn: sa.Connection) -> No
         )
 
         first = retention.set_team_retention(conn, team=team, days=30, actor=OWNER)
-        assert first == {"team": team, "retention_days": 30,
-                         "document_retention_days": None, "set_by": OWNER}
+        assert first == {
+            "team": team,
+            "retention_days": 30,
+            "document_retention_days": None,
+            "set_by": OWNER,
+        }
 
         second = retention.set_team_retention(conn, team=team, days=7, actor=second_owner)
-        assert second == {"team": team, "retention_days": 7,
-                          "document_retention_days": None, "set_by": second_owner}
+        assert second == {
+            "team": team,
+            "retention_days": 7,
+            "document_retention_days": None,
+            "set_by": second_owner,
+        }
 
         row = conn.execute(
             sa.text(
@@ -230,9 +236,7 @@ def test_set_team_retention_update_bumps_updated_at(conn: sa.Connection) -> None
             {"tenant": team, "owner": OWNER},
         )
         stale = conn.execute(
-            sa.text(
-                "SELECT updated_at FROM agents_memory.team_policies WHERE tenant = :t"
-            ),
+            sa.text("SELECT updated_at FROM agents_memory.team_policies WHERE tenant = :t"),
             {"t": team},
         ).scalar_one()
 
@@ -284,9 +288,7 @@ def test_set_team_retention_outsider_and_unknown_team_same_closed_envelope(
         with pytest.raises(MemoryError) as excinfo:
             retention.set_team_retention(conn, team=target, days=30, actor=actor)
         detail = excinfo.value.detail
-        envelopes.append(
-            (detail.code, detail.message, detail.details, type(excinfo.value))
-        )
+        envelopes.append((detail.code, detail.message, detail.details, type(excinfo.value)))
 
     assert len({e[0] for e in envelopes}) == 1  # one code ...
     assert len({e[1] for e in envelopes}) == 1  # ... one message ...
@@ -296,9 +298,7 @@ def test_set_team_retention_outsider_and_unknown_team_same_closed_envelope(
     # And nothing leaked into the policy table.
     assert (
         conn.execute(
-            sa.text(
-                "SELECT 1 FROM agents_memory.team_policies WHERE tenant = :t"
-            ),
+            sa.text("SELECT 1 FROM agents_memory.team_policies WHERE tenant = :t"),
             {"t": team},
         ).first()
         is None
@@ -307,9 +307,7 @@ def test_set_team_retention_outsider_and_unknown_team_same_closed_envelope(
 
 @requires_db
 @pytest.mark.parametrize("bad_days", [None, 0, -5, "abc"])
-def test_set_team_retention_validates_days(
-    conn: sa.Connection, bad_days: object
-) -> None:
+def test_set_team_retention_validates_days(conn: sa.Connection, bad_days: object) -> None:
     team = _team_id()
     _seed_team(conn, team=team, owner=OWNER)
 
@@ -333,7 +331,11 @@ def test_set_team_retention_rejects_non_team_tenant(conn: sa.Connection) -> None
 # P3-7: dry run by default, documents opt-in, document window setter.
 # --------------------------------------------------------------------------
 
-_RETENTION_VERBS = ("memory_retention_purged", "memory_retention_enforced", "corpus_retention_purged")
+_RETENTION_VERBS = (
+    "memory_retention_purged",
+    "memory_retention_enforced",
+    "corpus_retention_purged",
+)
 
 
 @owner_seed
@@ -359,7 +361,14 @@ def test_default_is_dry_run_no_writes(conn: sa.Connection) -> None:
 
     assert s["dry_run"] is True and s["memories"] == 1
     # 0.3.0: the summary keys kept for the root retention alias are gone (P13-1).
-    assert {"purged", "corpus_purged", "corpus_failures", "index_noop", "batches", "index_failures"}.isdisjoint(s)
+    assert {
+        "purged",
+        "corpus_purged",
+        "corpus_failures",
+        "index_noop",
+        "batches",
+        "index_failures",
+    }.isdisjoint(s)
     assert s["cutoff"] is not None
     assert index.delete_calls == []
     assert len(_memory_rows(conn, tenant=team)) == 1

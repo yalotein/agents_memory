@@ -59,7 +59,9 @@ def test_private_team_annotation_visible_only_to_author(conn, team):
 def test_non_author_delete_is_not_found_and_row_survives(conn, team):
     saved = _create(conn, Identity(team, "u_ann_a"))
     with pytest.raises(MemoryError) as exc:
-        _ann.delete_annotation(conn, Identity(team, "u_ann_p"), annotation_id=saved["annotation_id"])
+        _ann.delete_annotation(
+            conn, Identity(team, "u_ann_p"), annotation_id=saved["annotation_id"]
+        )
     assert exc.value.code is MemoryErrorCode.NOT_FOUND
     assert _ids(conn, Identity(team, "u_ann_a")) == [saved["annotation_id"]]
 
@@ -68,7 +70,9 @@ def test_non_author_delete_is_not_found_and_row_survives(conn, team):
 def test_owner_deletes_member_team_annotation(conn, team):
     # P3-5 owner moderation: owners may delete team-visible annotations (audited).
     saved = _create(conn, Identity(team, "u_ann_a"))
-    res = _ann.delete_annotation(conn, Identity(team, "u_ann_o"), annotation_id=saved["annotation_id"])
+    res = _ann.delete_annotation(
+        conn, Identity(team, "u_ann_o"), annotation_id=saved["annotation_id"]
+    )
     assert res["deleted"] is True and res["owner_override"] is True
     assert _ids(conn, Identity(team, "u_ann_a")) == []
 
@@ -111,22 +115,32 @@ def test_list_ignores_dataset_id_and_filters_document(conn, team):
 def test_personal_scope_rejects_team_visibility():
     with pytest.raises(MemoryError) as exc:
         annotations.create_annotation(
-            None, Identity("u_solo", "u_solo"), dataset_id="ds",
-            document_id="doc-1", body="b", visibility="team",
+            None,
+            Identity("u_solo", "u_solo"),
+            dataset_id="ds",
+            document_id="doc-1",
+            body="b",
+            visibility="team",
         )
     assert exc.value.code is MemoryErrorCode.VALIDATION_ERROR
 
 
 def test_delete_rejects_non_uuid():
     with pytest.raises(MemoryError) as exc:
-        annotations.delete_annotation(None, Identity("u_solo", "u_solo"), annotation_id="not-a-uuid")
+        annotations.delete_annotation(
+            None, Identity("u_solo", "u_solo"), annotation_id="not-a-uuid"
+        )
     assert exc.value.code is MemoryErrorCode.VALIDATION_ERROR
 
 
 def test_empty_quote_and_body_rejected():
     with pytest.raises(MemoryError) as exc:
         annotations.create_annotation(
-            None, Identity("u_solo", "u_solo"), dataset_id="ds",
-            document_id="doc-1", quote="   ", body="  ",
+            None,
+            Identity("u_solo", "u_solo"),
+            dataset_id="ds",
+            document_id="doc-1",
+            quote="   ",
+            body="  ",
         )
     assert exc.value.code is MemoryErrorCode.VALIDATION_ERROR

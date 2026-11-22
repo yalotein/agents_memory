@@ -31,8 +31,11 @@ _DOMAIN_ERRORS = (
     (accounts.InvalidCredentials, "INVALID_CREDENTIALS", None),
     (accounts.AccountDisabled, "ACCOUNT_DISABLED", None),
     (accounts.InvalidToken, "TOKEN_INVALID", None),
-    (accounts.WeakPassword, "VALIDATION_ERROR",
-     lambda e: {"fields": [{"field": "password", "reason": "length"}]}),
+    (
+        accounts.WeakPassword,
+        "VALIDATION_ERROR",
+        lambda e: {"fields": [{"field": "password", "reason": "length"}]},
+    ),
     (mail.MailNotConfigured, "MAIL_NOT_CONFIGURED", None),
     (apikey.AuthError, "UNAUTHORIZED", lambda e: {"reason": e.reason}),
     (teams.TeamNotFoundError, "WORKSPACE_NOT_AVAILABLE", None),
@@ -45,7 +48,11 @@ _DOMAIN_ERRORS = (
     (teams.UserNotFoundError, "USER_NOT_FOUND", None),
     (keymint.KeyLimitExceeded, "KEY_LIMIT_REACHED", None),
     # Only connectivity failures are retryable 503s; a DataError/IntegrityError is a bug (500).
-    ((sa.exc.OperationalError, sa.exc.InterfaceError, sa.exc.TimeoutError), "STORE_UNAVAILABLE", None),
+    (
+        (sa.exc.OperationalError, sa.exc.InterfaceError, sa.exc.TimeoutError),
+        "STORE_UNAVAILABLE",
+        None,
+    ),
 )
 
 
@@ -104,8 +111,12 @@ async def _handle(request: Request, exc: Exception) -> JSONResponse:
     if code == "INTERNAL_ERROR" or code == "STORE_UNAVAILABLE":
         # The type only: exception text can carry SQL, DSNs or request values.
         logger.error(
-            "request failed: %s %s -> %s (%s) request_id=%s", request.method, request.url.path,
-            code, type(exc).__name__, getattr(request.state, "request_id", None),
+            "request failed: %s %s -> %s (%s) request_id=%s",
+            request.method,
+            request.url.path,
+            code,
+            type(exc).__name__,
+            getattr(request.state, "request_id", None),
         )
     return render_error(request, code, details)
 
@@ -124,7 +135,9 @@ def inbound_request_id(value: str | None) -> str:
 def add_error_handlers(app: FastAPI) -> None:
     """Register the one handler set and the request-id middleware on ``app``."""
     handled = {MemoryError, RequestValidationError, StarletteHTTPException, RuntimeError, Exception}
-    handled.update(c for cls, _, _ in _DOMAIN_ERRORS for c in (cls if isinstance(cls, tuple) else (cls,)))
+    handled.update(
+        c for cls, _, _ in _DOMAIN_ERRORS for c in (cls if isinstance(cls, tuple) else (cls,))
+    )
     for cls in handled:
         app.add_exception_handler(cls, _handle)
 

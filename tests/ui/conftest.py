@@ -57,12 +57,18 @@ def seeded_team(ui_base_url, owner_key, member_key):
         made.raise_for_status()
         team_id = made.json()["team_id"]
         try:
-            invited = owner.post(f"/am/v1/teams/{team_id}/members",  # an existing account: 202 invite
-                                 json={"user_id": me.json()["user_id"], "role": "member"})
+            invited = owner.post(
+                f"/am/v1/teams/{team_id}/members",  # an existing account: 202 invite
+                json={"user_id": me.json()["user_id"], "role": "member"},
+            )
             invited.raise_for_status()
             member.post(f"/am/v1/invites/{invited.json()['invite_id']}/accept").raise_for_status()
-            yield {"team_id": team_id, "name": name, "member_user_id": me.json()["user_id"],
-                   "member_label": me.json().get("email") or me.json()["user_id"]}
+            yield {
+                "team_id": team_id,
+                "name": name,
+                "member_user_id": me.json()["user_id"],
+                "member_label": me.json().get("email") or me.json()["user_id"],
+            }
         finally:
             owner.request("DELETE", f"/am/v1/teams/{team_id}", json={"confirm_name": name})
 
@@ -78,10 +84,19 @@ def seeded_document(ui_base_url, owner_key, seeded_team):
     """One text file uploaded to the seeded team's dataset: ``{document_id, name}`` (needs RAGFlow)."""
     name = f"ui-doc-{secrets.token_hex(3)}.txt"
     with _client(ui_base_url, owner_key) as owner:
-        made = _tool(owner, "upload_document", filename=name, content="UI fixture text.",
-                     workspace_id=seeded_team["team_id"])
+        made = _tool(
+            owner,
+            "upload_document",
+            filename=name,
+            content="UI fixture text.",
+            workspace_id=seeded_team["team_id"],
+        )
     document = made.get("document") or pytest.fail(f"upload degraded: {made.get('reason')}")
-    return {"document_id": document["document_id"], "name": document["name"], "team_id": seeded_team["team_id"]}
+    return {
+        "document_id": document["document_id"],
+        "name": document["name"],
+        "team_id": seeded_team["team_id"],
+    }
 
 
 @pytest.fixture
@@ -92,12 +107,26 @@ def seeded_viewer_documents(ui_base_url, owner_key, seeded_team, tmp_path):
     build_pdf(tmp_path / "viewer.pdf", ["alpha beta gamma delta", "The viewer annotation fixture."])
     tag, team = secrets.token_hex(3), seeded_team["team_id"]
     with _client(ui_base_url, owner_key) as owner:
-        pdf = _tool(owner, "upload_document", filename=f"ui-viewer-{tag}.pdf", workspace_id=team,
-                    content_base64=base64.b64encode((tmp_path / "viewer.pdf").read_bytes()).decode())
-        txt = _tool(owner, "upload_document", filename=f"ui-viewer-{tag}.txt", workspace_id=team,
-                    content="alpha beta gamma delta\nThe viewer annotation fixture.\n")
-    ids = [(made.get("document") or pytest.fail(f"upload degraded: {made.get('reason')}"))["document_id"]
-           for made in (pdf, txt)]
+        pdf = _tool(
+            owner,
+            "upload_document",
+            filename=f"ui-viewer-{tag}.pdf",
+            workspace_id=team,
+            content_base64=base64.b64encode((tmp_path / "viewer.pdf").read_bytes()).decode(),
+        )
+        txt = _tool(
+            owner,
+            "upload_document",
+            filename=f"ui-viewer-{tag}.txt",
+            workspace_id=team,
+            content="alpha beta gamma delta\nThe viewer annotation fixture.\n",
+        )
+    ids = [
+        (made.get("document") or pytest.fail(f"upload degraded: {made.get('reason')}"))[
+            "document_id"
+        ]
+        for made in (pdf, txt)
+    ]
     return {"pdf_id": ids[0], "txt_id": ids[1]}
 
 
@@ -105,11 +134,16 @@ def seeded_viewer_documents(ui_base_url, owner_key, seeded_team, tmp_path):
 def seeded_annotations(ui_base_url, owner_key, member_key, seeded_document):
     """An owner team row, a member team row and a member private row on the seeded document."""
     tag = secrets.token_hex(3)
-    doc = {"document_id": seeded_document["document_id"], "workspace_id": seeded_document["team_id"]}
+    doc = {
+        "document_id": seeded_document["document_id"],
+        "workspace_id": seeded_document["team_id"],
+    }
     with _client(ui_base_url, owner_key) as owner, _client(ui_base_url, member_key) as member:
         _tool(owner, "create_annotation", body=f"owner team {tag}", visibility="team", **doc)
         _tool(member, "create_annotation", body=f"member team {tag}", visibility="team", **doc)
-        _tool(member, "create_annotation", body=f"member private {tag}", visibility="private", **doc)
+        _tool(
+            member, "create_annotation", body=f"member private {tag}", visibility="private", **doc
+        )
     return {"member_private_body": f"member private {tag}", **seeded_document}
 
 
@@ -132,8 +166,10 @@ def ui_page(browser, ui_base_url):
         context = browser.new_context(locale="zh-CN" if lang == "zh" else "en-US")
         contexts.append(context)
         lng = "zh-Hans" if lang == "zh" else "en"
-        context.add_init_script(f"localStorage.setItem('lng', {json.dumps(lng)});"
-                                f"localStorage.setItem('ragflow-ui-theme', {json.dumps(theme)});")
+        context.add_init_script(
+            f"localStorage.setItem('lng', {json.dumps(lng)});"
+            f"localStorage.setItem('ragflow-ui-theme', {json.dumps(theme)});"
+        )
         page = context.new_page()
         page.goto(f"{ui_base_url}/workbench#/signin")
         if key:
@@ -154,13 +190,28 @@ def ui_page(browser, ui_base_url):
 def operator_link(ui_base_url):
     """``operator_link(purpose)``: a one-time link for a fresh pending account, printed with MAIL_BACKEND=none."""
     email = f"ui-{secrets.token_hex(4)}@example.test"
-    env = {**os.environ, "MAIL_BACKEND": "none", "AM_PUBLIC_URL": ui_base_url, "AM_AUTH_LINK_BASE": ""}
+    env = {
+        **os.environ,
+        "MAIL_BACKEND": "none",
+        "AM_PUBLIC_URL": ui_base_url,
+        "AM_AUTH_LINK_BASE": "",
+    }
     am = [sys.executable, "-m", "agents_memory.memory.cli", "--profile", "local"]
-    subprocess.run([*am, "admin", "users", "create", "--email", email], check=True, env=env, capture_output=True)
+    subprocess.run(
+        [*am, "admin", "users", "create", "--email", email],
+        check=True,
+        env=env,
+        capture_output=True,
+    )
 
     def make(purpose: str) -> str:
-        out = subprocess.run([*am, "accounts", "link", email, "--purpose", purpose],
-                             check=True, env=env, capture_output=True, text=True)
+        out = subprocess.run(
+            [*am, "accounts", "link", email, "--purpose", purpose],
+            check=True,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
         return out.stdout.strip().splitlines()[-1]
 
     return make
@@ -169,7 +220,10 @@ def operator_link(ui_base_url):
 @pytest.fixture
 def shot():
     """``shot(page, name)``: a PNG under ``AM_UI_SHOT_DIR`` (default ``docs/review/<today>-ui-rescue/``)."""
-    folder = Path(os.environ.get("AM_UI_SHOT_DIR") or ROOT / "docs" / "review" / f"{datetime.now(UTC).date()}-ui-rescue")
+    folder = Path(
+        os.environ.get("AM_UI_SHOT_DIR")
+        or ROOT / "docs" / "review" / f"{datetime.now(UTC).date()}-ui-rescue"
+    )
 
     def take(page, name: str) -> Path:
         folder.mkdir(parents=True, exist_ok=True)

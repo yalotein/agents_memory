@@ -149,9 +149,7 @@ def test_forget_purges_index_with_record_event_id(forget_tools, api_key):
     assert res["status"] == "forgotten"
     assert res["index_purged"] is True
     assert "index_warning" not in res
-    assert stub.delete_calls == [
-        {"tenant": TENANT, "event_id": remembered["event_id"]}
-    ]
+    assert stub.delete_calls == [{"tenant": TENANT, "event_id": remembered["event_id"]}]
 
 
 @requires_db
@@ -218,9 +216,7 @@ def test_forget_delete_returns_false_warns(forget_tools, api_key):
     assert res["status"] == "forgotten"
     assert res["index_purged"] is False
     assert "ragflow_delete_failed" in res["index_warning"]
-    assert stub.delete_calls == [
-        {"tenant": TENANT, "event_id": remembered["event_id"]}
-    ]
+    assert stub.delete_calls == [{"tenant": TENANT, "event_id": remembered["event_id"]}]
 
 
 @requires_db
@@ -272,9 +268,7 @@ def test_forget_replay_purges_with_returned_event_id(forget_tools, api_key):
 
 
 @requires_db
-def test_forget_cross_user_is_not_found_and_never_touches_index(
-    forget_tools, conn, api_key
-):
+def test_forget_cross_user_is_not_found_and_never_touches_index(forget_tools, conn, api_key):
     """User B's key gets NOT_FOUND on A's memory and the index is untouched."""
     tools, stub = forget_tools
     remembered = _remember(tools, api_key, text="A's private memory")
@@ -298,9 +292,7 @@ def test_forget_cross_user_is_not_found_and_never_touches_index(
 
 
 @requires_db
-def test_forget_unknown_memory_is_not_found_and_never_touches_index(
-    forget_tools, api_key
-):
+def test_forget_unknown_memory_is_not_found_and_never_touches_index(forget_tools, api_key):
     """A well-formed UUID that isn't this scope's memory: NOT_FOUND, no purge."""
     tools, stub = forget_tools
 
@@ -409,9 +401,7 @@ def test_redact_quote_replay_is_noop_success(forget_tools, api_key):
 
 
 @requires_db
-def test_redact_quote_cross_user_is_not_found_and_never_touches_index(
-    forget_tools, conn, api_key
-):
+def test_redact_quote_cross_user_is_not_found_and_never_touches_index(forget_tools, conn, api_key):
     """User B's key gets NOT_FOUND on A's provenance and the index is untouched."""
     tools, stub = forget_tools
     inv, prov = _record_provenance(tools, api_key)

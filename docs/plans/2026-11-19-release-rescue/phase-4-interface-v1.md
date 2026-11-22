@@ -160,22 +160,33 @@ def test_skill_is_kebab_mcp():
     assert all(v.skill == v.mcp.replace("_", "-") for v in VERBS if v.mcp)
     assert all(v.skill is None for v in VERBS if v.mcp is None)
 
+
 def test_tool_order_matches_tools_list():
     names = [t.name for t in asyncio.run(build_server(repo=object()).list_tools())]
     assert names == list(TOOL_ORDER) and len(names) == 29
+
 
 def test_every_verb_has_cli_path():
     paths = [v.cli_path for v in VERBS]
     assert None not in paths and len(paths) == len(set(paths))
 
+
 def test_aliases_unique():
     names = [v.mcp for v in VERBS if v.mcp] + [a for v in VERBS for a in v.aliases]
     assert len(names) == len(set(names))
 
+
 def test_arg_specs_follow_live_schema():
     assert [a.name for a in arg_specs("record_finding")] == [
-        "investigation_id", "summary", "detail", "status", "workspace_id", "idempotency_key"]
+        "investigation_id",
+        "summary",
+        "detail",
+        "status",
+        "workspace_id",
+        "idempotency_key",
+    ]
     assert arg_specs("record_finding")[0] == ArgSpec("investigation_id", "string", True)
+
 
 def test_tool_result_unwraps_structured_tuple():
     assert tool_result(([], {"ok": 1})) == {"ok": 1} and tool_result({"a": 1}) == {"a": 1}
@@ -183,15 +194,22 @@ def test_tool_result_unwraps_structured_tuple():
 
 ```python
 # tests/test_surface_parity.py
-def test_rpc_catalog_matches_registry_arguments(rpc_client):      # create_router(lambda: build_server(repo=object(), keyring=Keyring()))
-    catalog = {t["name"]: t["schema"] for t in rpc_client.get("/memory/tools", headers=VALID).json()["tools"]}
+def test_rpc_catalog_matches_registry_arguments(
+    rpc_client,
+):  # create_router(lambda: build_server(repo=object(), keyring=Keyring()))
+    catalog = {
+        t["name"]: t["schema"]
+        for t in rpc_client.get("/memory/tools", headers=VALID).json()["tools"]
+    }
     for mcp in TOOL_ORDER:
         assert sorted(catalog[mcp]["properties"]) == sorted(a.name for a in arg_specs(mcp)), mcp
+
 
 def test_every_verb_has_an_rpc_route(rpc_client):
     for mcp in TOOL_ORDER:
         assert rpc_client.post(f"/memory/tools/{mcp}", json={}, headers=BAD).status_code != 404, mcp
     assert rpc_client.post("/memory/tools/nope", json={}, headers=BAD).status_code == 404
+
 
 def test_workbench_is_absent_by_design():
     js = "".join(p.read_text() for p in (ROOT / "extensions/memory/web").rglob("*.js"))
@@ -311,31 +329,61 @@ Handler mapping in `add_error_handlers`:
 def test_every_code_has_http_exit_and_both_languages():
     for code, row in CATALOG.items():
         assert 400 <= row["http"] <= 599 and row["exit"] in {1, 2, 3, 4, 5, 6, 7}, code
-        assert row["en"] and row["hint_en"] and re.search(r"[一-鿿]", row["zh"] + row["hint_zh"]), code
+        assert row["en"] and row["hint_en"] and re.search(r"[一-鿿]", row["zh"] + row["hint_zh"]), (
+            code
+        )
+
 
 def test_memory_error_codes_equal_catalog():
     assert {c.value for c in MemoryErrorCode} == set(CATALOG)
 
+
 def test_no_raw_http_exception_raise_sites():
     roots = [ROOT / "extensions/memory", ROOT / "extensions/custom_services/langchain_agent"]
-    hits = [f"{p}:{n.lineno}" for p in _product_py(roots) for n in ast.walk(ast.parse(p.read_text()))
-            if isinstance(n, ast.Raise) and "HTTPException" in ast.unparse(n.exc or ast.Constant(None))]
+    hits = [
+        f"{p}:{n.lineno}"
+        for p in _product_py(roots)
+        for n in ast.walk(ast.parse(p.read_text()))
+        if isinstance(n, ast.Raise) and "HTTPException" in ast.unparse(n.exc or ast.Constant(None))
+    ]
     assert hits == []
 
-@pytest.mark.parametrize("header,cookie,want", [("zh-CN,zh;q=0.9", None, "zh"), ("en-US", "zh", "en"),
-                                                (None, "zh", "zh"), (None, None, "en"), ("*", "zh", "zh")])
+
+@pytest.mark.parametrize(
+    "header,cookie,want",
+    [
+        ("zh-CN,zh;q=0.9", None, "zh"),
+        ("en-US", "zh", "en"),
+        (None, "zh", "zh"),
+        (None, None, "en"),
+        ("*", "zh", "zh"),
+    ],
+)
 def test_pick_lang(header, cookie, want):
     assert pick_lang(header, cookie) == want
 
+
 def test_error_body_shape_and_legacy_code():
-    assert error_body("LAST_OWNER", "zh", request_id="r1") == {"error": {
-        "code": "LAST_OWNER", "message": "团队至少需要一位所有者。", "message_zh": "团队至少需要一位所有者。",
-        "request_id": "r1", "details": {}}}
-    assert error_body("STORE_UNAVAILABLE")["error"]["details"]["legacy_code"] == "MEMORY_STORE_UNAVAILABLE"
+    assert error_body("LAST_OWNER", "zh", request_id="r1") == {
+        "error": {
+            "code": "LAST_OWNER",
+            "message": "团队至少需要一位所有者。",
+            "message_zh": "团队至少需要一位所有者。",
+            "request_id": "r1",
+            "details": {},
+        }
+    }
+    assert (
+        error_body("STORE_UNAVAILABLE")["error"]["details"]["legacy_code"]
+        == "MEMORY_STORE_UNAVAILABLE"
+    )
+
 
 def test_pinned_key_other_workspace_is_closed_code():
     with pytest.raises(MemoryError) as e:
-        KeyResolver(object()).resolve_workspace(Identity(tenant="team_" + "a" * 32, user="u"), "team_" + "b" * 32)
+        KeyResolver(object()).resolve_workspace(
+            Identity(tenant="team_" + "a" * 32, user="u"), "team_" + "b" * 32
+        )
     assert e.value.code.value in {"WORKSPACE_NOT_AVAILABLE", "PINNED_KEY_NOT_ALLOWED"}
 ```
 
@@ -344,11 +392,22 @@ def test_pinned_key_other_workspace_is_closed_code():
 def test_validation_is_400_with_fields_and_no_values(client):
     r = client.post("/teams", json={"display_name": {"k": "SECRET-123"}}, headers=PERSONAL)
     assert r.status_code == 400 and r.json()["error"]["code"] == "VALIDATION_ERROR"
-    assert r.json()["error"]["details"]["fields"][0]["field"] == "display_name" and "SECRET-123" not in r.text
+    assert (
+        r.json()["error"]["details"]["fields"][0]["field"] == "display_name"
+        and "SECRET-123" not in r.text
+    )
 
-def test_wrong_password_is_401_invalid_credentials(client, account):   # account: accounts.create_account on the QA Postgres
+
+def test_wrong_password_is_401_invalid_credentials(
+    client, account
+):  # account: accounts.create_account on the QA Postgres
     r = client.post("/login", json={"email": account.email, "password": "wrong-password-1"})
-    assert r.status_code == 401 and r.json()["error"]["code"] == "INVALID_CREDENTIALS" and account.email not in r.text
+    assert (
+        r.status_code == 401
+        and r.json()["error"]["code"] == "INVALID_CREDENTIALS"
+        and account.email not in r.text
+    )
+
 
 def test_zh_accept_language_401(client):
     r = client.get("/teams/team_x/members", headers={"Accept-Language": "zh"})
@@ -357,8 +416,10 @@ def test_zh_accept_language_401(client):
     assert body["message"] == body["message_zh"] == "需要登录，或访问密钥无效。"
     assert body["request_id"] == r.headers["x-request-id"]
 
-def test_rate_limited_code(rate_limited_client):                  # ip limit 1/min
-    rate_limited_client.get("/health"); r = rate_limited_client.get("/health")
+
+def test_rate_limited_code(rate_limited_client):  # ip limit 1/min
+    rate_limited_client.get("/health")
+    r = rate_limited_client.get("/health")
     assert r.status_code == 429 and r.json()["error"]["code"] == "RATE_LIMITED"
     assert r.json()["error"]["details"]["legacy_code"] == "RATE_LIMIT_EXCEEDED"
 ```
@@ -368,7 +429,11 @@ def test_rate_limited_code(rate_limited_client):                  # ip limit 1/m
 def test_gateway_deny_keeps_ragflow_shape_and_localizes(gateway):
     gateway.client.cookies.set("am_ui_language", "zh")
     r = gateway.client.get("/api/v1/datasets")
-    assert r.status_code == 401 and r.json() == {"code": 401, "message": "agents-memory 会话已结束。", "data": False}
+    assert r.status_code == 401 and r.json() == {
+        "code": 401,
+        "message": "agents-memory 会话已结束。",
+        "data": False,
+    }
 ```
 
 - [x] **Step 2: Run it to verify it fails.** `$PY tests/test_error_catalog.py tests/test_error_envelope.py tests/test_web_gateway.py -k "catalog or code or lang or validation or invalid_credentials or zh or rate_limited or deny_keeps"` → `ModuleNotFoundError: extensions.memory.error_catalog`.
@@ -449,53 +514,92 @@ agents-memory keeps durable memory for you and your team. Choose a workspace fir
 def _schemas():
     return {t.name: t for t in asyncio.run(build_server(repo=object()).list_tools())}
 
+
 def test_no_credential_args_in_schema():
-    assert [n for n, t in _schemas().items()
-            if {"api_key", "key_alias", "dataset_id", "tenant"} & t.inputSchema["properties"].keys()] == []
+    assert [
+        n
+        for n, t in _schemas().items()
+        if {"api_key", "key_alias", "dataset_id", "tenant"} & t.inputSchema["properties"].keys()
+    ] == []
+
 
 def test_enums():
     s = _schemas()
     assert _enum(s["record_finding"], "status") == ["open", "decided", "closed", "resolved"]
     assert _enum(s["record_claim_provenance"], "stance") == ["support", "contradict", "uncertain"]
-    assert _enum(s["remember"], "kind") == ["preference", "fact", "episode", "decision", "note", "summary"]
+    assert _enum(s["remember"], "kind") == [
+        "preference",
+        "fact",
+        "episode",
+        "decision",
+        "note",
+        "summary",
+    ]
     assert _enum(s["create_annotation"], "visibility") == ["private", "team"]
+
 
 def test_instructions_present():
     text = build_server(repo=object()).instructions
     assert text.count("\n") == 4 and "list_investigations" in text
 
+
 def test_descriptions_are_short_plain_and_scoped():
     for name, tool in _schemas().items():
-        body = re.sub(r"^(Irreversible\. |Soft: content redacted, audit row kept\. )", "", tool.description)
+        body = re.sub(
+            r"^(Irreversible\. |Soft: content redacted, audit row kept\. )", "", tool.description
+        )
         assert body.startswith("Use when") and len(tool.description.split()) <= 80, name
         assert not re.search(r"moat|\bT\d+\b|§|design|/teams|/memory|YOUR", tool.description), name
         assert (SCOPE_SENTENCE in tool.description) == (name not in UNSCOPED), name
 
+
 def test_missing_credential_hint_names_env(monkeypatch):
     monkeypatch.delenv("AGENTS_MEMORY_API_KEY", raising=False)
-    out = tool_result(asyncio.run(build_server(repo=object()).call_tool("recall_latest", {"api_key": "sk_am_old"})))
+    out = tool_result(
+        asyncio.run(
+            build_server(repo=object()).call_tool("recall_latest", {"api_key": "sk_am_old"})
+        )
+    )
     assert out["error"]["code"] == "UNAUTHORIZED"
     assert "AGENTS_MEMORY_API_KEY" in out["error"]["details"]["hint"]
     assert out["error"]["details"]["ignored_arguments"] == ["api_key"]
 
+
 @requires_db
 def test_stray_credential_ignored_with_warning_and_workspace_echoed(server, personal_identity):
     with acting_as(personal_identity):
-        out = tool_result(asyncio.run(server.call_tool("remember", {"text": "n", "api_key": "sk_am_bogus"})))
+        out = tool_result(
+            asyncio.run(server.call_tool("remember", {"text": "n", "api_key": "sk_am_bogus"}))
+        )
     assert out["workspace_id"] == personal_identity.user
-    assert out["warnings"][0]["code"] == "IGNORED_ARGUMENT" and out["warnings"][0]["details"] == {"argument": "api_key"}
+    assert out["warnings"][0]["code"] == "IGNORED_ARGUMENT" and out["warnings"][0]["details"] == {
+        "argument": "api_key"
+    }
+
 
 @requires_db
 def test_personal_alias_and_pinned_key(server, personal_identity, pinned_identity, team_id):
     with acting_as(personal_identity):
-        assert tool_result(asyncio.run(server.call_tool("recall_latest", {"workspace_id": "personal"})))["workspace_id"] == personal_identity.user
+        assert (
+            tool_result(
+                asyncio.run(server.call_tool("recall_latest", {"workspace_id": "personal"}))
+            )["workspace_id"]
+            == personal_identity.user
+        )
     with acting_as(pinned_identity):
-        out = tool_result(asyncio.run(server.call_tool("recall_latest", {"workspace_id": "personal"})))
+        out = tool_result(
+            asyncio.run(server.call_tool("recall_latest", {"workspace_id": "personal"}))
+        )
     assert out["error"]["code"] == "PINNED_KEY_NOT_ALLOWED"
+
 
 def test_degraded_is_success_with_warning(personal_server_without_index):
     out = personal_server_without_index("search_corpus", {"query": "q"})
-    assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNCONFIGURED" and out["degraded"] is True
+    assert (
+        out["results"] == []
+        and out["warnings"][0]["code"] == "RAGFLOW_UNCONFIGURED"
+        and out["degraded"] is True
+    )
 ```
 
 ```python
@@ -573,17 +677,22 @@ def test_forget_by_id_across_threads(repo, personal_scope):
     out = repo.forget_by_id(personal_scope, mem["memory_id"])
     assert out["status"] == "forgotten" and out["deleted"] is True
 
+
 @requires_db
 def test_investigation_namespace_is_reserved(repo, personal_scope):
     with pytest.raises(ValidationError):
-        repo.record_memory(personal_scope.with_thread("investigation", "default"), text="n", kind="note")
+        repo.record_memory(
+            personal_scope.with_thread("investigation", "default"), text="n", kind="note"
+        )
 ```
 
 ```python
 # extensions/memory/test_repo_provenance.py
 @requires_db
 def test_get_provenance_by_claim_id_and_normalized_claim(repo, inv_scope):
-    rec = repo.record_claim_provenance(inv_scope, claim="Claim  1 Reads On Ref A", source_ref="doc-1")
+    rec = repo.record_claim_provenance(
+        inv_scope, claim="Claim  1 Reads On Ref A", source_ref="doc-1"
+    )
     assert rec["claim_id"] == claim_id("claim 1 reads on ref a")
     assert len(repo.get_provenance(inv_scope, claim_id=rec["claim_id"])["provenance"]) == 1
     assert len(repo.get_provenance(inv_scope, claim="claim 1 reads on ref A")["provenance"]) == 1
@@ -699,20 +808,35 @@ Alias rows (each adds `Deprecation: true` and `Link: </am/v1/...>; rel="successo
 
 ```python
 # tests/test_api_v1.py  (real Postgres; accounts are created with accounts.create_account)
-V1_ROUTES = {("POST", "/am/v1/auth/session"), ("DELETE", "/am/v1/auth/session"), ("POST", "/am/v1/auth/password"),
-             ("POST", "/am/v1/auth/magic-link"), ("POST", "/am/v1/auth/magic-link/redeem"),
-             ("POST", "/am/v1/auth/password-reset"), ("POST", "/am/v1/auth/password-reset/confirm"), ("GET", "/am/v1/me"), ("GET", "/am/v1/keys"),
-             ("POST", "/am/v1/keys"), ("DELETE", "/am/v1/keys/{key_id}"), ("POST", "/am/v1/keys/{key_id}/rotate"),
-             ("GET", "/am/v1/workspaces"), ("GET", "/am/v1/tools"), ("POST", "/am/v1/tools/{mcp}")}
+V1_ROUTES = {
+    ("POST", "/am/v1/auth/session"),
+    ("DELETE", "/am/v1/auth/session"),
+    ("POST", "/am/v1/auth/password"),
+    ("POST", "/am/v1/auth/magic-link"),
+    ("POST", "/am/v1/auth/magic-link/redeem"),
+    ("POST", "/am/v1/auth/password-reset"),
+    ("POST", "/am/v1/auth/password-reset/confirm"),
+    ("GET", "/am/v1/me"),
+    ("GET", "/am/v1/keys"),
+    ("POST", "/am/v1/keys"),
+    ("DELETE", "/am/v1/keys/{key_id}"),
+    ("POST", "/am/v1/keys/{key_id}/rotate"),
+    ("GET", "/am/v1/workspaces"),
+    ("GET", "/am/v1/tools"),
+    ("POST", "/am/v1/tools/{mcp}"),
+}
+
 
 def test_routes_table_contains_core(app):
     assert V1_ROUTES <= _routes(app)
+
 
 @requires_db
 def test_create_key_201_location_and_pin(personal, team_id):
     r = personal.post("/am/v1/keys", json={"label": "ci", "workspace_id": team_id})
     assert r.status_code == 201 and r.headers["location"] == f"/am/v1/keys/{r.json()['key_id']}"
     assert r.json()["pinned_workspace_id"] == team_id and r.json()["api_key"].startswith("sk_am_")
+
 
 @requires_db
 def test_delete_204_and_rotate_marks_reason(personal, key_id):
@@ -722,76 +846,129 @@ def test_delete_204_and_rotate_marks_reason(personal, key_id):
     assert {k["key_id"]: k["revoked_reason"] for k in rows}[key_id] == "rotated"
     assert personal.delete(f"/am/v1/keys/{new.json()['key_id']}").status_code == 204
 
+
 @requires_db
 def test_pinned_key_on_keys_is_403(pinned):
     r = pinned.get("/am/v1/keys")
     assert r.status_code == 403 and r.json()["error"]["code"] == "PINNED_KEY_NOT_ALLOWED"
 
+
 def test_401_has_www_authenticate(client):
     r = client.get("/am/v1/me")
     assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
 
+
 @requires_db
 def test_store_outage_is_503_retry_after(personal, broken_engine):
     r = personal.get("/am/v1/keys")
-    assert r.status_code == 503 and r.json()["error"]["code"] == "STORE_UNAVAILABLE" and r.headers["retry-after"] == "30"
+    assert (
+        r.status_code == 503
+        and r.json()["error"]["code"] == "STORE_UNAVAILABLE"
+        and r.headers["retry-after"] == "30"
+    )
+
 
 def test_openapi_bearer_and_no_legacy_fields(app):
     spec = app.openapi()
-    assert spec["components"]["securitySchemes"]["bearerAuth"] == {"type": "http", "scheme": "bearer"}
-    ops = [op for path, item in spec["paths"].items() if path.startswith("/am/v1") for op in item.values()]
-    assert all(op.get("x-am-credentials") in (["personal"], ["personal", "pinned"], []) for op in ops)
+    assert spec["components"]["securitySchemes"]["bearerAuth"] == {
+        "type": "http",
+        "scheme": "bearer",
+    }
+    ops = [
+        op
+        for path, item in spec["paths"].items()
+        if path.startswith("/am/v1")
+        for op in item.values()
+    ]
+    assert all(
+        op.get("x-am-credentials") in (["personal"], ["personal", "pinned"], []) for op in ops
+    )
     assert not re.search(r'"(tenant|tenant_id|sub|invitee_sub)"', json.dumps(_v1_components(spec)))
 
+
 @requires_db
-def test_rpc_accepts_session_token_as_personal(session_client):   # account created, POST /am/v1/auth/session, ams_ token
-    assert session_client.post("/am/v1/tools/list_workspaces", json={}).json()["workspaces"][0]["kind"] == "personal"
+def test_rpc_accepts_session_token_as_personal(
+    session_client,
+):  # account created, POST /am/v1/auth/session, ams_ token
+    assert (
+        session_client.post("/am/v1/tools/list_workspaces", json={}).json()["workspaces"][0]["kind"]
+        == "personal"
+    )
+
 
 @requires_db
 def test_logout_revokes_the_session_token(session_client):
     assert session_client.delete("/am/v1/auth/session").status_code == 204
     assert session_client.get("/am/v1/me").status_code == 401
 
+
 @requires_db
-def test_magic_link_unknown_and_known_both_202(client, account, mail_recorder):   # mail_recorder: the recording mail backend
+def test_magic_link_unknown_and_known_both_202(
+    client, account, mail_recorder
+):  # mail_recorder: the recording mail backend
     for email in (account.email, "nobody@example.com"):
         assert client.post("/am/v1/auth/magic-link", json={"email": email}).status_code == 202
     assert [m.to for m in mail_recorder.sent] == [account.email]
+
 
 def test_magic_link_unconfigured_503(client, monkeypatch):
     monkeypatch.setenv("MAIL_BACKEND", "none")
     r = client.post("/am/v1/auth/magic-link", json={"email": "a@example.com"})
     assert r.status_code == 503 and r.json()["error"]["code"] == "MAIL_NOT_CONFIGURED"
 
+
 @requires_db
 def test_magic_link_sixth_request_429_retry_after(client, account, mail_recorder):
     codes = [client.post("/am/v1/auth/magic-link", json={"email": account.email}) for _ in range(6)]
     assert codes[-1].status_code == 429 and int(codes[-1].headers["retry-after"]) > 0
 
+
 @requires_db
 def test_redeem_twice_second_is_link_invalid(client, account, mail_recorder):
     client.post("/am/v1/auth/magic-link", json={"email": account.email})
     token = mail_recorder.token(purpose="magic")
-    assert client.post("/am/v1/auth/magic-link/redeem", json={"token": token}).json()["user_id"] == account.user_id
-    assert client.post("/am/v1/auth/magic-link/redeem", json={"token": token}).json()["error"]["code"] == "LINK_INVALID"
+    assert (
+        client.post("/am/v1/auth/magic-link/redeem", json={"token": token}).json()["user_id"]
+        == account.user_id
+    )
+    assert (
+        client.post("/am/v1/auth/magic-link/redeem", json={"token": token}).json()["error"]["code"]
+        == "LINK_INVALID"
+    )
+
 
 @requires_db
 def test_reset_confirm_sets_password_then_session_login_works(client, account, mail_recorder):
     client.post("/am/v1/auth/password-reset", json={"email": account.email})
-    r = client.post("/am/v1/auth/password-reset/confirm", json={"token": mail_recorder.token(purpose="reset"), "password": "new-password-123"})
+    r = client.post(
+        "/am/v1/auth/password-reset/confirm",
+        json={"token": mail_recorder.token(purpose="reset"), "password": "new-password-123"},
+    )
     assert r.status_code == 200 and r.json()["access_token"].startswith("ams_")
-    assert client.post("/am/v1/auth/session", json={"email": account.email, "password": "new-password-123"}).status_code == 200
+    assert (
+        client.post(
+            "/am/v1/auth/session", json={"email": account.email, "password": "new-password-123"}
+        ).status_code
+        == 200
+    )
+
 
 @requires_db
 def test_old_root_route_has_deprecation_header(personal):
     r = personal.get("/keys")
     assert r.status_code == 200 and r.headers["deprecation"] == "true"
-    assert r.headers["link"] == '</am/v1/keys>; rel="successor-version"' and "tenant" in r.json()["keys"][0]
+    assert (
+        r.headers["link"] == '</am/v1/keys>; rel="successor-version"'
+        and "tenant" in r.json()["keys"][0]
+    )
+
 
 @requires_db
 def test_keys_pagination(personal_with_three_keys):
     p1 = personal_with_three_keys.get("/am/v1/keys", params={"limit": 2}).json()
-    p2 = personal_with_three_keys.get("/am/v1/keys", params={"limit": 2, "cursor": p1["next_cursor"]}).json()
+    p2 = personal_with_three_keys.get(
+        "/am/v1/keys", params={"limit": 2, "cursor": p1["next_cursor"]}
+    ).json()
     assert len(p1["keys"]) == 2 and len(p2["keys"]) == 1 and p2["next_cursor"] is None
 ```
 
@@ -799,7 +976,10 @@ def test_keys_pagination(personal_with_three_keys):
 # tests/test_web_gateway.py (append)
 def test_gateway_proxies_am_prefix(gateway):
     gateway.client.get("/am/v1/me")
-    assert gateway.platform_calls[-1].url.path == "/am/v1/me" and not hasattr(gateway_proxy, "PLATFORM_PATHS")
+    assert gateway.platform_calls[-1].url.path == "/am/v1/me" and not hasattr(
+        gateway_proxy, "PLATFORM_PATHS"
+    )
+
 
 def test_healthz_is_local_and_names_failures(gateway_factory):
     r = gateway_factory(ragflow_api_key="").client.get("/healthz")
@@ -868,15 +1048,18 @@ After the invite row commits, the route calls `auth_links.send_invite(conn, emai
 
 ```python
 # test_team_roles_api.py
-OWNER_ONLY = [("POST", "/am/v1/teams/{t}/members", {"user_id": "sub-role-known"}),
-              ("PATCH", "/am/v1/teams/{t}/members/sub-role-owner", {"role": "member"}),
-              ("DELETE", "/am/v1/teams/{t}/members/sub-role-owner", None),
-              ("POST", "/am/v1/teams/{t}/invites", {"user_id": "x", "role": "member"}),
-              ("GET", "/am/v1/teams/{t}/invites", None),
-              ("PUT", "/am/v1/teams/{t}/retention", {"retention_days": 30}),
-              ("POST", "/am/v1/teams/{t}/retention/runs", {}),
-              ("POST", "/am/v1/teams/{t}/transfer", {"user_id": "sub-role-member"}),
-              ("DELETE", "/am/v1/teams/{t}", {"confirm_name": "Role Team"})]
+OWNER_ONLY = [
+    ("POST", "/am/v1/teams/{t}/members", {"user_id": "sub-role-known"}),
+    ("PATCH", "/am/v1/teams/{t}/members/sub-role-owner", {"role": "member"}),
+    ("DELETE", "/am/v1/teams/{t}/members/sub-role-owner", None),
+    ("POST", "/am/v1/teams/{t}/invites", {"user_id": "x", "role": "member"}),
+    ("GET", "/am/v1/teams/{t}/invites", None),
+    ("PUT", "/am/v1/teams/{t}/retention", {"retention_days": 30}),
+    ("POST", "/am/v1/teams/{t}/retention/runs", {}),
+    ("POST", "/am/v1/teams/{t}/transfer", {"user_id": "sub-role-member"}),
+    ("DELETE", "/am/v1/teams/{t}", {"confirm_name": "Role Team"}),
+]
+
 
 @requires_db
 @pytest.mark.parametrize("method,path,body", OWNER_ONLY)
@@ -884,15 +1067,22 @@ def test_member_gets_403_owner_required(team_with_member, method, path, body):
     r = team_with_member.member.request(method, team_with_member.fmt(path), json=body)
     assert r.status_code == 403 and r.json()["error"]["code"] == "OWNER_REQUIRED"
 
+
 @requires_db
 @pytest.mark.parametrize("method,path,body", OWNER_ONLY)
 def test_outsider_gets_closed_404(team_with_member, method, path, body):
     r = team_with_member.outsider.request(method, team_with_member.fmt(path), json=body)
     assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
 
+
 @requires_db
 def test_member_leaves_and_last_owner_cannot(team_with_member):
-    assert team_with_member.member.delete(team_with_member.fmt("/am/v1/teams/{t}/members/me")).status_code == 204
+    assert (
+        team_with_member.member.delete(
+            team_with_member.fmt("/am/v1/teams/{t}/members/me")
+        ).status_code
+        == 204
+    )
     r = team_with_member.owner.delete(team_with_member.fmt("/am/v1/teams/{t}/members/me"))
     assert r.status_code == 409 and r.json()["error"]["code"] == "LAST_OWNER"
 ```
@@ -903,23 +1093,35 @@ def test_member_leaves_and_last_owner_cannot(team_with_member):
 def test_invitee_lists_and_accept_is_idempotent(owner, bob, team_id):
     iid = owner.post(f"/am/v1/teams/{team_id}/invites", json={"user_id": BOB}).json()["invite_id"]
     assert [i["invite_id"] for i in bob.get("/am/v1/invites").json()["invites"]] == [iid]
-    first = bob.post(f"/am/v1/invites/{iid}/accept"); again = bob.post(f"/am/v1/invites/{iid}/accept")
+    first = bob.post(f"/am/v1/invites/{iid}/accept")
+    again = bob.post(f"/am/v1/invites/{iid}/accept")
     assert first.status_code == again.status_code == 200 and first.json() == again.json()
     assert bob.post(f"/am/v1/invites/{iid}/decline").json()["error"]["code"] == "CONFLICT"
+
 
 @requires_db
 def test_invite_sends_mail_when_configured(owner, team_id, mail_recorder, monkeypatch):
     r = owner.post(f"/am/v1/teams/{team_id}/invites", json={"email": "pending-invitee@example.com"})
     assert r.status_code == 201 and r.json()["mail_sent"] is True
-    assert [m.to for m in mail_recorder.sent] == ["pending-invitee@example.com"] and "#/auth/invite?token=" in mail_recorder.sent[0].body
-    mail_recorder.sent.clear(); monkeypatch.setenv("MAIL_BACKEND", "none")
+    assert [m.to for m in mail_recorder.sent] == [
+        "pending-invitee@example.com"
+    ] and "#/auth/invite?token=" in mail_recorder.sent[0].body
+    mail_recorder.sent.clear()
+    monkeypatch.setenv("MAIL_BACKEND", "none")
     r = owner.post(f"/am/v1/teams/{team_id}/invites", json={"email": "second-invitee@example.com"})
     assert r.status_code == 201 and r.json()["mail_sent"] is False and mail_recorder.sent == []
 
+
 @requires_db
-def test_add_member_by_email_existing_and_new(owner, team_id, carol, disabled_account):   # native accounts on the QA Postgres
+def test_add_member_by_email_existing_and_new(
+    owner, team_id, carol, disabled_account
+):  # native accounts on the QA Postgres
     r = owner.post(f"/am/v1/teams/{team_id}/members", json={"email": "Carol@Example.com"})
-    assert r.status_code == 201 and r.json()["user_id"] == carol.user_id and r.json()["account_status"] == "active"
+    assert (
+        r.status_code == 201
+        and r.json()["user_id"] == carol.user_id
+        and r.json()["account_status"] == "active"
+    )
     r = owner.post(f"/am/v1/teams/{team_id}/members", json={"email": "newcomer@example.com"})
     assert r.status_code == 201 and r.json()["account_status"] == "pending"
     assert accounts.find_by_email(owner.conn, "newcomer@example.com").status == "pending"
@@ -932,9 +1134,18 @@ def test_add_member_by_email_existing_and_new(owner, team_id, carol, disabled_ac
 @requires_db
 def test_delete_team_requires_exact_name_then_204(owner, team_id):
     r = owner.request("DELETE", f"/am/v1/teams/{team_id}", json={"confirm_name": "acme pilot"})
-    assert r.status_code == 400 and r.json()["error"]["details"]["fields"][0]["field"] == "confirm_name"
-    assert owner.request("DELETE", f"/am/v1/teams/{team_id}", json={"confirm_name": "Acme Pilot"}).status_code == 204
+    assert (
+        r.status_code == 400
+        and r.json()["error"]["details"]["fields"][0]["field"] == "confirm_name"
+    )
+    assert (
+        owner.request(
+            "DELETE", f"/am/v1/teams/{team_id}", json={"confirm_name": "Acme Pilot"}
+        ).status_code
+        == 204
+    )
     assert owner.get(f"/am/v1/teams/{team_id}").json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
+
 
 @requires_db
 def test_retention_run_dry_by_default_and_confirm_required(owner, seeded_team):
@@ -950,7 +1161,10 @@ def test_retention_run_dry_by_default_and_confirm_required(owner, seeded_team):
 def test_create_team_201_and_idempotency_key(personal):
     a = personal.post("/am/v1/teams", json={"name": "QA"}, headers={"Idempotency-Key": "k-1"})
     b = personal.post("/am/v1/teams", json={"name": "QA"}, headers={"Idempotency-Key": "k-1"})
-    assert (a.status_code, b.status_code) == (201, 200) and a.json()["team_id"] == b.json()["team_id"]
+    assert (a.status_code, b.status_code) == (201, 200) and a.json()["team_id"] == b.json()[
+        "team_id"
+    ]
+
 
 @requires_db
 def test_root_enforce_alias_is_dry_run(owner, seeded_team):
@@ -999,27 +1213,45 @@ Aliases: `POST /agent {session_id}` → `thread_id` (200, legacy `tenant_id`, `s
 # test_workspace_selection_api.py
 @requires_db
 def test_personal_key_selects_team_workspace(member_bob):
-    r = member_bob.personal.post("/am/v1/agent/messages",
-                                 json={"thread_id": SESSION, "message": "hi", "workspace_id": member_bob.team})
-    assert r.status_code == 200 and r.json()["workspace_id"] == member_bob.team and "reply" in r.json()
+    r = member_bob.personal.post(
+        "/am/v1/agent/messages",
+        json={"thread_id": SESSION, "message": "hi", "workspace_id": member_bob.team},
+    )
+    assert (
+        r.status_code == 200 and r.json()["workspace_id"] == member_bob.team and "reply" in r.json()
+    )
+
 
 @requires_db
 def test_pinned_key_is_bound_to_its_workspace(member_bob, other_team):
-    r = member_bob.pinned.post("/am/v1/agent/messages",
-                               json={"thread_id": SESSION, "message": "hi", "workspace_id": other_team})
+    r = member_bob.pinned.post(
+        "/am/v1/agent/messages",
+        json={"thread_id": SESSION, "message": "hi", "workspace_id": other_team},
+    )
     assert r.status_code == 403 and r.json()["error"]["code"] == "PINNED_KEY_NOT_ALLOWED"
+
 
 @requires_db
 def test_template_requires_model_mode(member_bob, team_template_id, monkeypatch):
     monkeypatch.setenv("AGENTS_MEMORY_AGENT_MODE", "memory")
-    r = member_bob.personal.post("/am/v1/agent/messages", json={"thread_id": SESSION, "message": "hi",
-                                 "workspace_id": member_bob.team, "prompt_template_id": team_template_id})
+    r = member_bob.personal.post(
+        "/am/v1/agent/messages",
+        json={
+            "thread_id": SESSION,
+            "message": "hi",
+            "workspace_id": member_bob.team,
+            "prompt_template_id": team_template_id,
+        },
+    )
     assert r.status_code == 409 and r.json()["error"]["details"]["reason"] == "agent_mode"
+
 
 @requires_db
 def test_missing_thread_id_is_400(member_bob):
     r = member_bob.personal.post("/am/v1/agent/messages", json={"message": "hi"})
-    assert r.status_code == 400 and r.json()["error"]["details"]["fields"][0]["field"] == "thread_id"
+    assert (
+        r.status_code == 400 and r.json()["error"]["details"]["fields"][0]["field"] == "thread_id"
+    )
 ```
 
 ```python
@@ -1029,12 +1261,23 @@ def test_peer_unreachable_is_502(client, unreachable_peer):
     assert r.status_code == 502 and r.json()["error"]["code"] == "PEER_UNAVAILABLE"
     assert r.json()["error"]["details"]["trace_id"]
 
+
 def test_peer_403_is_peer_acl_denied(client, denying_peer):
-    assert client.post("/am/v1/a2a/peers/beta/calls", json={"action": "echo", "params": {}}).status_code == 403
+    assert (
+        client.post(
+            "/am/v1/a2a/peers/beta/calls", json={"action": "echo", "params": {}}
+        ).status_code
+        == 403
+    )
+
 
 def test_root_call_alias_keeps_200_body(client, unreachable_peer):
     r = client.post("/a2a/call", json={"peer_id": "beta", "action": "echo", "params": {}})
-    assert r.status_code == 200 and r.json()["error_code"] == "peer_unavailable" and r.headers["deprecation"] == "true"
+    assert (
+        r.status_code == 200
+        and r.json()["error_code"] == "peer_unavailable"
+        and r.headers["deprecation"] == "true"
+    )
 ```
 
 - [x] **Step 2: Run it to verify it fails.** `$PY extensions/custom_services/langchain_agent/test_workspace_selection_api.py extensions/custom_services/langchain_agent/test_a2a_web.py` → 404 on `/am/v1/agent/messages` and `/am/v1/a2a/...`.
@@ -1124,28 +1367,52 @@ Global flags are defined on the root parser and on a shared parent attached to e
 def test_bare_group_prints_help_exit0(capsys):
     assert main(["teams"]) == 0 and "members" in capsys.readouterr().out
 
-@pytest.mark.parametrize("argv,code", [(["memory", "forget"], 2),               # missing positional, no I/O
-                                       (["findings", "add", "x", "--status", "maybe"], 2)])
+
+@pytest.mark.parametrize(
+    "argv,code",
+    [
+        (["memory", "forget"], 2),  # missing positional, no I/O
+        (["findings", "add", "x", "--status", "maybe"], 2),
+    ],
+)
 def test_usage_errors_exit2_before_io(argv, code, no_network):
     assert main(argv) == code
 
-@pytest.mark.parametrize("code,want", [("UNAUTHORIZED", 5), ("WORKSPACE_NOT_AVAILABLE", 6),
-                                       ("LAST_OWNER", 7), ("STORE_UNAVAILABLE", 4), ("VALIDATION_ERROR", 3)])
+
+@pytest.mark.parametrize(
+    "code,want",
+    [
+        ("UNAUTHORIZED", 5),
+        ("WORKSPACE_NOT_AVAILABLE", 6),
+        ("LAST_OWNER", 7),
+        ("STORE_UNAVAILABLE", 4),
+        ("VALIDATION_ERROR", 3),
+    ],
+)
 def test_error_exit_codes_from_catalog(code, want, fake_remote_error):
     fake_remote_error(code)
     assert main(["teams", "list"]) == want
 
+
 def test_json_flag_position_independent():
     p = build_parser()
-    assert p.parse_args(["--json", "teams", "list"]).json and p.parse_args(["teams", "list", "--json"]).json
+    assert (
+        p.parse_args(["--json", "teams", "list"]).json
+        and p.parse_args(["teams", "list", "--json"]).json
+    )
+
 
 def test_old_spellings_alias_with_warning(capsys):
     argv, warnings = rewrite_legacy(["teams", "members", "team_" + "0" * 32])
     assert argv[:3] == ["teams", "members", "list"] and "deprecated" in warnings[0]
 
+
 def test_kind_choices_and_version(capsys):
     assert build_parser().parse_args(["memory", "remember", "x", "--kind", "fact"]).kind == "fact"
-    assert main(["--version"]) == 0 and re.match(r"am \d+\.\d+\.\S+ \(\w+\)", capsys.readouterr().out)
+    assert main(["--version"]) == 0 and re.match(
+        r"am \d+\.\d+\.\S+ \(\w+\)", capsys.readouterr().out
+    )
+
 
 def test_module_main_prints_help():
     r = subprocess.run([sys.executable, "-m", "extensions.memory"], capture_output=True, text=True)
@@ -1156,11 +1423,35 @@ def test_module_main_prints_help():
 # extensions/memory/test_cli_data.py
 @requires_db
 def test_investigation_loop_from_cli(local_profile, capsys):
-    inv = _json(capsys, ["--as", "qa-cli", "--json", "investigations", "start", "--title", "FTO"])["investigation_id"]
+    inv = _json(capsys, ["--as", "qa-cli", "--json", "investigations", "start", "--title", "FTO"])[
+        "investigation_id"
+    ]
     for _ in range(2):
-        assert main(["--as", "qa-cli", "findings", "add", inv, "--summary", "claim 1 anticipated",
-                     "--idempotency-key", "k-1"]) == 0
-    assert len(_json(capsys, ["--as", "qa-cli", "--json", "investigations", "recall", inv])["still_open"]) == 1
+        assert (
+            main(
+                [
+                    "--as",
+                    "qa-cli",
+                    "findings",
+                    "add",
+                    inv,
+                    "--summary",
+                    "claim 1 anticipated",
+                    "--idempotency-key",
+                    "k-1",
+                ]
+            )
+            == 0
+        )
+    assert (
+        len(
+            _json(capsys, ["--as", "qa-cli", "--json", "investigations", "recall", inv])[
+                "still_open"
+            ]
+        )
+        == 1
+    )
+
 
 @requires_db
 def test_workspace_without_membership_exit6(local_profile):
@@ -1174,11 +1465,16 @@ def test_every_verb_has_a_cli_command_with_matching_flags():
     for v in VERBS:
         assert v.cli_path in leaves, v.id
         if v.mcp:
-            assert _dests(leaves[v.cli_path]) - GLOBAL_DESTS == {a.name for a in arg_specs(v.mcp)} - {"workspace_id"}, v.id
+            assert _dests(leaves[v.cli_path]) - GLOBAL_DESTS == {
+                a.name for a in arg_specs(v.mcp)
+            } - {"workspace_id"}, v.id
+
 
 def test_docs_am_lines_parse():
     for line in _am_lines(ROOT / "docs/usage", ROOT / "README.md", ROOT / "README_zh.md"):
-        build_parser().parse_args(rewrite_legacy(shlex.split(line)[1:])[0])   # raises SystemExit on drift
+        build_parser().parse_args(
+            rewrite_legacy(shlex.split(line)[1:])[0]
+        )  # raises SystemExit on drift
 ```
 
 - [x] **Step 2: Run it to verify it fails.** `$PY extensions/memory/test_cli.py extensions/memory/test_cli_data.py tests/test_surface_parity.py` → `ImportError: cannot import name 'build_parser'`.
@@ -1241,29 +1537,42 @@ def resolve_profile_and_workspace(args: argparse.Namespace, env: Mapping[str, st
 
 ```python
 # test_cli_profiles.py
-@pytest.mark.parametrize("stdin,env,alias,profile_key,session,want", [
-    ("sk_am_s", "sk_am_e", None, "sk_am_p", "ams_s", "stdin"),
-    (None, "sk_am_e", None, "sk_am_p", "ams_s", "env"),
-    (None, None, "alice", "sk_am_p", "ams_s", "keyring"),
-    (None, None, None, "sk_am_p", "ams_s", "profile_key"),
-    (None, None, None, None, "ams_s", "profile_session")])
+@pytest.mark.parametrize(
+    "stdin,env,alias,profile_key,session,want",
+    [
+        ("sk_am_s", "sk_am_e", None, "sk_am_p", "ams_s", "stdin"),
+        (None, "sk_am_e", None, "sk_am_p", "ams_s", "env"),
+        (None, None, "alice", "sk_am_p", "ams_s", "keyring"),
+        (None, None, None, "sk_am_p", "ams_s", "profile_key"),
+        (None, None, None, None, "ams_s", "profile_session"),
+    ],
+)
 def test_precedence(tmp_config, stdin, env, alias, profile_key, session, want):
-    assert resolve_credential(_args(stdin), _env(env, alias), _profile(profile_key, session)).source == want
+    assert (
+        resolve_credential(_args(stdin), _env(env, alias), _profile(profile_key, session)).source
+        == want
+    )
+
 
 def test_profile_and_workspace_fallbacks(tmp_config):
-    p, ws = resolve_profile_and_workspace(_args(None), {"AM_PROFILE": "local", "AM_WORKSPACE": "team_x"})
+    p, ws = resolve_profile_and_workspace(
+        _args(None), {"AM_PROFILE": "local", "AM_WORKSPACE": "team_x"}
+    )
     assert (p.name, ws) == ("local", "team_x")
     p, ws = resolve_profile_and_workspace(_args(None), {})
     assert (p.name, p.mode, ws) == ("default", "api", "personal")
+
 
 def test_demo_key_ignored(tmp_config, monkeypatch):
     monkeypatch.setenv("AGENTS_MEMORY_DEMO_KEY", "sk_am_demo")
     assert resolve_credential(_args(None), os.environ, load_profile("default")) is None
 
+
 def test_team_keyring_env_warns_and_maps(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("AGENTS_MEMORY_TEAM_KEYRING", str(_ring(tmp_path, {"team_x": "sk_am_t"})))
     assert main(["--team", "team_x", "auth", "whoami", "--json"]) in (0, 5)
     assert "AGENTS_MEMORY_KEYRING" in capsys.readouterr().err
+
 
 def test_as_only_in_local(capsys):
     assert main(["--profile", "default", "--as", "x", "teams", "list"]) == 2
@@ -1272,13 +1581,16 @@ def test_as_only_in_local(capsys):
 ```python
 # test_cli_login.py
 @requires_db
-def test_login_prints_key_id_not_secret_and_reuses(cli_platform, capsys):   # TestClient(create_app()) + an account from accounts.create_account on the QA Postgres
+def test_login_prints_key_id_not_secret_and_reuses(
+    cli_platform, capsys
+):  # TestClient(create_app()) + an account from accounts.create_account on the QA Postgres
     assert main(["auth", "login", "--email", "a@example.com"], stdin="pw\n") == 0
     out = capsys.readouterr().out
     assert "sk_am_" not in out and re.search(r"Access key [0-9a-f-]{36}", out)
     keys_before = cli_platform.key_count("a@example.com")
     assert main(["auth", "login", "--email", "a@example.com"], stdin="pw\n") == 0
     assert cli_platform.key_count("a@example.com") == keys_before
+
 
 def test_keys_create_non_tty_needs_json(no_network):
     assert main(["keys", "create", "--label", "ci"]) == 3
@@ -1348,34 +1660,56 @@ Errors print `error: <message> [CODE]`, then `hint: <hint>`, then `request id: <
 # extensions/memory/test_cli_confirm.py
 DESTRUCTIVE = [v for v in VERBS if v.destructive]
 
+
 @pytest.mark.parametrize("verb", DESTRUCTIVE, ids=lambda v: v.cli_path)
 def test_non_tty_without_yes_exits_3_before_io(verb, no_network, capsys):
-    assert main(_argv_for(verb)) == 3                        # no_network fails the test on any request
+    assert main(_argv_for(verb)) == 3  # no_network fails the test on any request
     assert "[CONFIRMATION_REQUIRED]" in capsys.readouterr().err
+
 
 def test_tty_prompt_defaults_to_no(monkeypatch, no_network, capsys):
     _fake_tty(monkeypatch, answer="\n")
     assert main(["keys", "revoke", "--all"]) == 3
 
+
 def test_zh_refusal_line(monkeypatch, no_network, capsys):
     monkeypatch.setenv("AM_LANG", "zh")
     assert main(["keys", "revoke", "--all"]) == 3
     err = capsys.readouterr().err
-    assert "这将撤销此账户的所有有效访问密钥。" in err and "错误：此操作需要确认。 [CONFIRMATION_REQUIRED]" in err
+    assert (
+        "这将撤销此账户的所有有效访问密钥。" in err
+        and "错误：此操作需要确认。 [CONFIRMATION_REQUIRED]" in err
+    )
+
 
 def test_json_never_localized(monkeypatch, fake_remote_error, capsys):
-    monkeypatch.setenv("AM_LANG", "zh"); fake_remote_error("LAST_OWNER")
+    monkeypatch.setenv("AM_LANG", "zh")
+    fake_remote_error("LAST_OWNER")
     main(["--json", "teams", "leave", "team_" + "0" * 32, "--yes"])
-    assert json.loads(capsys.readouterr().err)["error"]["message"] == "A team needs at least one owner."
+    assert (
+        json.loads(capsys.readouterr().err)["error"]["message"]
+        == "A team needs at least one owner."
+    )
+
 
 def test_cjk_width_alignment(capsys):
-    print_result({"workspaces": [{"name": "评审团队", "role": "owner"}, {"name": "QA", "role": "member"}]},
-                 [("name", "header.workspace"), ("role", "header.role")], _ctx("zh"))
+    print_result(
+        {"workspaces": [{"name": "评审团队", "role": "owner"}, {"name": "QA", "role": "member"}]},
+        [("name", "header.workspace"), ("role", "header.role")],
+        _ctx("zh"),
+    )
     lines = capsys.readouterr().out.splitlines()
     assert display_width(lines[1].split("  ")[0]) == display_width(lines[2].split("  ")[0])
 
-@pytest.mark.parametrize("lang_env,want", [({"LANG": "zh_CN.UTF-8"}, "zh"), ({"LANG": "en_US"}, "en"),
-                                           ({"AM_LANG": "zh", "LANG": "en_US"}, "zh")])
+
+@pytest.mark.parametrize(
+    "lang_env,want",
+    [
+        ({"LANG": "zh_CN.UTF-8"}, "zh"),
+        ({"LANG": "en_US"}, "en"),
+        ({"AM_LANG": "zh", "LANG": "en_US"}, "zh"),
+    ],
+)
 def test_pick_cli_lang(lang_env, want):
     assert pick_cli_lang(None, lang_env) == want
 ```
@@ -1436,32 +1770,47 @@ Driver rules: one subcommand per `Verb` with `mcp`; flags are the kebab `arg_spe
 def test_verbs_equal_registry():
     assert set(_subcommands(memory_client.build_parser())) == {v.skill for v in VERBS if v.mcp}
 
+
 def test_flags_match_schema():
     for v in (v for v in VERBS if v.mcp):
-        assert _dests(memory_client.build_parser(), v.skill) - {"yes"} == {a.name for a in arg_specs(v.mcp)}, v.mcp
+        assert _dests(memory_client.build_parser(), v.skill) - {"yes"} == {
+            a.name for a in arg_specs(v.mcp)
+        }, v.mcp
+
 
 def test_destructive_without_yes_exits_3(capsys):
     assert memory_client.main(["forget", "--memory-id", str(uuid4())]) == 3
     assert json.loads(capsys.readouterr().err)["error"]["code"] == "CONFIRMATION_REQUIRED"
+
 
 def test_default_workspace_notice_on_stderr(monkeypatch, capsys, recording_session):
     monkeypatch.delenv("AGENTS_MEMORY_WORKSPACE_ID", raising=False)
     memory_client.main(["list-investigations"])
     assert "workspace: personal (default)" in capsys.readouterr().err
 
+
 def test_api_key_flag_hidden_and_sent_by_env(recording_session, capsys):
     assert "--api-key" not in memory_client.build_parser().format_help()
     memory_client.main(["list-investigations", "--api-key", "sk_am_test"])
-    assert recording_session.env["AGENTS_MEMORY_API_KEY"] == "sk_am_test" and "api_key" not in recording_session.args
+    assert (
+        recording_session.env["AGENTS_MEMORY_API_KEY"] == "sk_am_test"
+        and "api_key" not in recording_session.args
+    )
+
 
 def test_old_verb_alias_warns(recording_session, capsys):
     assert memory_client.main(["ruled-out", "--investigation-id", str(uuid4())]) == 0
     assert "deprecated" in capsys.readouterr().err and recording_session.tool == "list_ruled_out"
 
+
 def test_skill_md_budget_and_generated_table():
     text = (HERE / "SKILL.md").read_text()
     assert len(text.split()) <= 900 and "apps/agents_memory" not in text
-    assert text.split("<!-- verbs:begin -->")[1].split("<!-- verbs:end -->")[0].strip() == memory_client.render_verb_table()
+    assert (
+        text.split("<!-- verbs:begin -->")[1].split("<!-- verbs:end -->")[0].strip()
+        == memory_client.render_verb_table()
+    )
+
 
 def test_driver_size():
     assert len((HERE / "memory_client.py").read_text().splitlines()) <= 400
@@ -1472,6 +1821,7 @@ def test_driver_size():
 def test_selftest_lives_outside_the_driver():
     assert not hasattr(_load(SKILL / "memory_client.py"), "cmd_selftest")
     assert hasattr(_load(ROOT / "scripts/ci/memory_skill_selftest.py"), "cmd_selftest")
+
 
 def test_skill_dir_is_collected():
     assert "extensions/claude-code-skills/agents-memory" in _testpaths()
@@ -1509,29 +1859,54 @@ Doc text (G-7), replacing `tool-surface-parity.md:63-65`:
 # tests/test_ragflow_mcp_schema.py
 mod = _load_by_path(ROOT / "ragflow/mcp/server/server.py", "ragflow_mcp_server")
 
+
 class _NoFetch:
-    async def list_datasets(self, **_): raise AssertionError("list_tools must not fetch datasets")
-    async def list_chats(self, **_): raise AssertionError("list_tools must not fetch chats")
+    async def list_datasets(self, **_):
+        raise AssertionError("list_tools must not fetch datasets")
+
+    async def list_chats(self, **_):
+        raise AssertionError("list_tools must not fetch chats")
+
 
 def test_descriptions_carry_no_dataset_list():
     tools = asyncio.run(inspect.unwrap(mod.list_tools)(connector=_NoFetch(), api_key="k"))
-    assert [t.name for t in tools] == ["ragflow_retrieval", "ragflow_list_datasets", "ragflow_list_chats"]
+    assert [t.name for t in tools] == [
+        "ragflow_retrieval",
+        "ragflow_list_datasets",
+        "ragflow_list_chats",
+    ]
+
 
 def test_retrieval_schema_is_trimmed():
     tools = asyncio.run(inspect.unwrap(mod.list_tools)(connector=_NoFetch(), api_key="k"))
     schema = tools[0].inputSchema
-    assert set(schema["properties"]) == {"question", "dataset_ids", "document_ids", "top_k", "similarity_threshold"}
+    assert set(schema["properties"]) == {
+        "question",
+        "dataset_ids",
+        "document_ids",
+        "top_k",
+        "similarity_threshold",
+    }
     assert schema["required"] == ["question"] and schema["properties"]["top_k"]["default"] == 5
+
 
 def test_top_k_maps_to_result_count():
     rec = _RecordingConnector()
-    asyncio.run(inspect.unwrap(mod.call_tool)("ragflow_retrieval", {"question": "q", "top_k": 5}, connector=rec, api_key="k"))
+    asyncio.run(
+        inspect.unwrap(mod.call_tool)(
+            "ragflow_retrieval", {"question": "q", "top_k": 5}, connector=rec, api_key="k"
+        )
+    )
     assert (rec.kwargs["page_size"], rec.kwargs["top_k"]) == (5, 1024)
+
 
 def test_errors_are_plain_text():
     with pytest.raises(Exception) as e:
-        asyncio.run(inspect.unwrap(mod.call_tool)("ragflow_retrieval", {"question": "q"},
-                                                  connector=_NoDatasets(), api_key="k"))
+        asyncio.run(
+            inspect.unwrap(mod.call_tool)(
+                "ragflow_retrieval", {"question": "q"}, connector=_NoDatasets(), api_key="k"
+            )
+        )
     assert str(e.value) == "No accessible datasets found."
 ```
 

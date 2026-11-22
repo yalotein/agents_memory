@@ -1,5 +1,4 @@
-"""Invite routes under ``/am/v1``: create, list, revoke, accept and decline (P4-6).
-"""
+"""Invite routes under ``/am/v1``: create, list, revoke, accept and decline (P4-6)."""
 
 from __future__ import annotations
 
@@ -27,10 +26,15 @@ def _decided_otherwise(conn: sa.Connection, invite_id: str, user_id: str, accept
         invite_uuid = uuid.UUID(invite_id)
     except ValueError:
         return False
-    return conn.execute(
-        sa.text(f"SELECT 1 FROM {db.SCHEMA}.team_invites WHERE id = :id AND invitee_sub = :u AND status = :s"),
-        {"id": invite_uuid, "u": user_id, "s": "declined" if accept else "accepted"},
-    ).first() is not None
+    return (
+        conn.execute(
+            sa.text(
+                f"SELECT 1 FROM {db.SCHEMA}.team_invites WHERE id = :id AND invitee_sub = :u AND status = :s"
+            ),
+            {"id": invite_uuid, "u": user_id, "s": "declined" if accept else "accepted"},
+        ).first()
+        is not None
+    )
 
 
 def create_router(*, engine, personal_identity) -> APIRouter:
@@ -39,7 +43,11 @@ def create_router(*, engine, personal_identity) -> APIRouter:
 
     @router.post("/teams/{team_id}/invites", status_code=201, openapi_extra=PERSONAL)
     def create_invite(
-        team_id: str, body: AccountRef, request: Request, response: Response, auth=Depends(personal_identity)
+        team_id: str,
+        body: AccountRef,
+        request: Request,
+        response: Response,
+        auth=Depends(personal_identity),
     ) -> dict:
         """Invite an account by email or id (owner); mails the invitee when mail is configured.
 
@@ -49,7 +57,9 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         with team_connect(engine(), team_id, owner) as conn:
             require_owner(conn, team_id, owner)
             user_id, email, _created = resolve_account(conn, body)
-            invite = teams.create_invite(conn, team=team_id, invitee_sub=user_id, role=body.role, invited_by=owner)
+            invite = teams.create_invite(
+                conn, team=team_id, invitee_sub=user_id, role=body.role, invited_by=owner
+            )
             expires_at = conn.execute(
                 sa.text(f"SELECT expires_at FROM {db.SCHEMA}.team_invites WHERE id = :id"),
                 {"id": uuid.UUID(invite["invite_id"])},
@@ -57,15 +67,25 @@ def create_router(*, engine, personal_identity) -> APIRouter:
             mail_sent = send_invite_mail(conn, request, email=email, team_id=team_id, owner=owner)
             conn.commit()
         response.headers["Location"] = f"/am/v1/invites/{invite['invite_id']}"
-        return {"invite_id": invite["invite_id"], "team_id": team_id, "user_id": user_id, "role": body.role,
-                "expires_at": expires_at.isoformat(), "mail_sent": mail_sent}
+        return {
+            "invite_id": invite["invite_id"],
+            "team_id": team_id,
+            "user_id": user_id,
+            "role": body.role,
+            "expires_at": expires_at.isoformat(),
+            "mail_sent": mail_sent,
+        }
 
     @router.get("/teams/{team_id}/invites", openapi_extra=PERSONAL)
     def list_team_invites(team_id: str, auth=Depends(personal_identity)) -> dict:
         """The team's open invites (owner)."""
         with team_connect(engine(), team_id, auth[0].user_id) as conn:
             require_owner(conn, team_id, auth[0].user_id)
-            return {"invites": team_invites.list_team_invites(conn, team_id=team_id, actor=auth[0].user_id)}
+            return {
+                "invites": team_invites.list_team_invites(
+                    conn, team_id=team_id, actor=auth[0].user_id
+                )
+            }
 
     @router.get("/invites", openapi_extra=PERSONAL)
     def list_my_invites(auth=Depends(personal_identity)) -> dict:
@@ -89,14 +109,20 @@ def create_router(*, engine, personal_identity) -> APIRouter:
         user_id = auth[0].user_id
         try:
             with rls.connect(engine(), tenant=user_id, user=user_id) as conn:
-                result = teams.respond_invite(conn, invite_id=invite_id, responder_sub=user_id, accept=accept)
+                result = teams.respond_invite(
+                    conn, invite_id=invite_id, responder_sub=user_id, accept=accept
+                )
                 conn.commit()
         except team_invites.InviteNotFoundError:
             with rls.connect(engine(), tenant=user_id, user=user_id) as conn:
                 if _decided_otherwise(conn, invite_id, user_id, accept):
                     raise MemoryError(code=MemoryErrorCode.CONFLICT) from None
             raise
-        return {"invite_id": result["invite_id"], "team_id": result["tenant"], "status": result["status"]}
+        return {
+            "invite_id": result["invite_id"],
+            "team_id": result["tenant"],
+            "status": result["status"],
+        }
 
     @router.post("/invites/{invite_id}/accept", openapi_extra=PERSONAL)
     def accept_invite(invite_id: str, auth=Depends(personal_identity)) -> dict:

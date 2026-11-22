@@ -72,24 +72,32 @@ class StubCorpusIndex:
         documents: dict | None = None,
     ) -> None:
         self.upload_result = upload if upload is not None else dict(DEFAULT_DOC)
-        self.parse_result = parse if parse is not None else {
-            "document_id": "doc-1",
-            "run": "DONE",
-            "chunk_count": 3,
-            "progress_msg": None,
-        }
-        self.list_result = documents if documents is not None else {
-            "total": 1,
-            "documents": [
-                {
-                    "document_id": "doc-1",
-                    "name": "notes.txt",
-                    "run": "DONE",
-                    "chunk_count": 3,
-                    "progress_msg": None,
-                }
-            ],
-        }
+        self.parse_result = (
+            parse
+            if parse is not None
+            else {
+                "document_id": "doc-1",
+                "run": "DONE",
+                "chunk_count": 3,
+                "progress_msg": None,
+            }
+        )
+        self.list_result = (
+            documents
+            if documents is not None
+            else {
+                "total": 1,
+                "documents": [
+                    {
+                        "document_id": "doc-1",
+                        "name": "notes.txt",
+                        "run": "DONE",
+                        "chunk_count": 3,
+                        "progress_msg": None,
+                    }
+                ],
+            }
+        )
         self.upload_calls: list[dict] = []
         self.parse_calls: list[dict] = []
         self.list_calls: list[dict] = []
@@ -226,7 +234,9 @@ def test_corpus_upload_degraded_when_index_call_fails(corpus_tools, api_key):
     """A RAGFlow-side upload failure degrades honestly (never a fake success)."""
     tools, stub = corpus_tools
     stub.upload_result = None
-    res = tools["upload_document"](filename="a.txt", content="x", dataset_id="ds-1", api_key=api_key)
+    res = tools["upload_document"](
+        filename="a.txt", content="x", dataset_id="ds-1", api_key=api_key
+    )
     assert not _is_error(res)
     assert "degraded" not in res and res["warnings"][-1]["code"] == "RAGFLOW_UNAVAILABLE"
 

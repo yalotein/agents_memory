@@ -69,8 +69,13 @@ def _open_session(conn, user_id: str) -> dict:
     if acct is None or acct["status"] != "active":
         raise auth_links.LinkInvalid()
     token, expires_at = accounts.open_session(conn, user_id)
-    return {"access_token": token, "token_type": "bearer", "expires_at": expires_at.isoformat(),
-            "user_id": user_id, "email": acct["email"]}
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_at": expires_at.isoformat(),
+        "user_id": user_id,
+        "email": acct["email"],
+    }
 
 
 def _mail_ip(request: Request) -> str | None:
@@ -91,7 +96,9 @@ class LoginThrottle:
 
     def check(self, email: str, request: Request) -> None:
         """RATE_LIMITED while the email and client IP, or the email alone, is over its limit."""
-        wait = self.pair.blocked(f"{email}\0{rate_limit.client_ip(request)}") or self.email.blocked(email)
+        wait = self.pair.blocked(f"{email}\0{rate_limit.client_ip(request)}") or self.email.blocked(
+            email
+        )
         if wait is not None:
             raise MemoryError(code=MemoryErrorCode.RATE_LIMITED, details={"retry_after": wait})
 
@@ -114,7 +121,9 @@ def _request_link(request: Request, email: str, purpose: str) -> Response:
     except ValueError as exc:
         raise invalid_field("email", "invalid") from exc
     # The request language, else both; a saved account language beats either (request_link).
-    lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"), "both")
+    lang = pick_lang(
+        request.headers.get("accept-language"), request.cookies.get("am_ui_language"), "both"
+    )
     with _no_context() as conn:  # request_link commits itself
         auth_links.request_link(conn, email=email, purpose=purpose, ip=_mail_ip(request), lang=lang)
     return Response(content="{}", status_code=202, media_type="application/json")
@@ -181,7 +190,9 @@ def create_router(*, personal_identity, failures: LoginThrottle) -> APIRouter:
     def redeem_magic_link(body: TokenRequest) -> dict:
         """Exchange a one-time sign-in link for a session (the same body as sign-in)."""
         with _no_context() as conn:
-            user_id = auth_links.consume_token(conn, token=body.token, purposes=("magic",))["user_id"]
+            user_id = auth_links.consume_token(conn, token=body.token, purposes=("magic",))[
+                "user_id"
+            ]
             session = _open_session(conn, user_id)
             conn.commit()
         return session
@@ -203,7 +214,9 @@ def create_router(*, personal_identity, failures: LoginThrottle) -> APIRouter:
             link = auth_links.consume_token(conn, token=body.token, purposes=("reset", "invite"))
             user_id = link["user_id"]
             try:  # a reset also revokes the user's keys (MSEC-07)
-                accounts.set_password(conn, user_id, body.password, revoke_keys=link["purpose"] == "reset")
+                accounts.set_password(
+                    conn, user_id, body.password, revoke_keys=link["purpose"] == "reset"
+                )
             except accounts.AccountNotFound as exc:  # disabled since the link was sent
                 raise auth_links.LinkInvalid() from exc
             session = _open_session(conn, user_id)
@@ -237,9 +250,10 @@ def create_router(*, personal_identity, failures: LoginThrottle) -> APIRouter:
             try:
                 accounts.set_language(conn, principal.user_id, body.language)
             except accounts.AccountNotFound as exc:
-                raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "account"}) from exc
+                raise MemoryError(
+                    code=MemoryErrorCode.NOT_FOUND, details={"object": "account"}
+                ) from exc
             conn.commit()
         return {"user_id": principal.user_id, "language": body.language}
 
     return router
-

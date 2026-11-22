@@ -40,13 +40,17 @@ def _validate_local_identity(identity: str | None, *, field: str = "as") -> str:
     """Validate a local identity (``--as``): 1-128 chars of ``[A-Za-z0-9._@-]``, alphanumeric first."""
     flag = "--" + field.replace("_", "-")
     if identity is None or not identity.strip():
-        raise MemoryError(message=f"{field} is required in local mode ({flag} <name>)",
-                          code=MemoryErrorCode.VALIDATION_ERROR, details={"field": field})
+        raise MemoryError(
+            message=f"{field} is required in local mode ({flag} <name>)",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": field},
+        )
     value = identity.strip()
     if len(value) > _IDENTITY_MAX_LEN or not _IDENTITY_RE.match(value):
         raise MemoryError(
             message=f"{field} must be 1-{_IDENTITY_MAX_LEN} chars of [A-Za-z0-9._@-] starting with an alphanumeric",
-            code=MemoryErrorCode.VALIDATION_ERROR, details={"field": field},
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": field},
         )
     return value
 
@@ -54,8 +58,11 @@ def _validate_local_identity(identity: str | None, *, field: str = "as") -> str:
 def _validate_team_id(team: str) -> str:
     """Validate a team id against the 0005 CHECK shape."""
     if not team or not teams.TEAM_ID_RE.match(team):
-        raise MemoryError(message="team must look like 'team_' + 32 lowercase hex chars",
-                          code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "team_id"})
+        raise MemoryError(
+            message="team must look like 'team_' + 32 lowercase hex chars",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "team_id"},
+        )
     return team
 
 
@@ -81,8 +88,9 @@ def _committing(env: str, *, tenant: str | None, user: str | None) -> Iterator[s
                 yield conn
                 conn.commit()
         except (OperationalError, SATimeoutError) as exc:
-            raise MemoryStoreUnavailable("memory store is unreachable",
-                                         details={"cause": type(exc).__name__}) from exc
+            raise MemoryStoreUnavailable(
+                "memory store is unreachable", details={"cause": type(exc).__name__}
+            ) from exc
 
 
 def _local_store(*, tenant: str | None, user: str | None):
@@ -140,11 +148,23 @@ def _keys_create(a: Any, ctx: Ctx) -> dict:
     with _local_store(tenant=user, user=user) as conn:
         if team is not None:
             teams.assert_membership(conn, team=team, user_id=user)
-        plaintext, key_id = keymint.mint_key(conn, sub=user, tenant=team or user, user=user, label=a.label,
-                                             host=a.host, tenant_origin="team" if team else "provisioned",
-                                             expires_at=expires_at)
-    return {"key_id": key_id, "api_key": plaintext, "label": a.label, "pinned_workspace_id": team,
-            "expires_at": expires_at.isoformat() if expires_at else None}
+        plaintext, key_id = keymint.mint_key(
+            conn,
+            sub=user,
+            tenant=team or user,
+            user=user,
+            label=a.label,
+            host=a.host,
+            tenant_origin="team" if team else "provisioned",
+            expires_at=expires_at,
+        )
+    return {
+        "key_id": key_id,
+        "api_key": plaintext,
+        "label": a.label,
+        "pinned_workspace_id": team,
+        "expires_at": expires_at.isoformat() if expires_at else None,
+    }
 
 
 def _keys_revoke(a: Any, ctx: Ctx) -> dict:
@@ -153,7 +173,9 @@ def _keys_revoke(a: Any, ctx: Ctx) -> dict:
         ids = a.key_id or [k["key_id"] for k in keymint.list_keys(conn, user)]
         for key_id in ids:
             if not keymint.revoke_key(conn, key_id, user):
-                raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "key", "key_id": key_id})
+                raise MemoryError(
+                    code=MemoryErrorCode.NOT_FOUND, details={"object": "key", "key_id": key_id}
+                )
     return {"revoked": ids}
 
 
@@ -170,7 +192,12 @@ def _teams_create(a: Any, ctx: Ctx) -> dict:
         raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "name"})
     with _local_store(tenant=user, user=user) as conn:
         made = teams.create_team(conn, display_name=a.name.strip(), created_by=user)
-    return {"team_id": made["tenant"], "name": made["display_name"], "role": "owner", "created_by": user}
+    return {
+        "team_id": made["tenant"],
+        "name": made["display_name"],
+        "role": "owner",
+        "created_by": user,
+    }
 
 
 def _teams_list(a: Any, ctx: Ctx) -> dict:
@@ -178,17 +205,31 @@ def _teams_list(a: Any, ctx: Ctx) -> dict:
     user = _validate_local_identity(ctx.as_user)
     with _local_store(tenant=user, user=user) as conn:
         rows = teams.list_teams_for_user(conn, user)
-    return {"teams": [{"team_id": r["team_id"], "name": r["display_name"], "role": r["role"]} for r in rows],
-            "next_cursor": None}
+    return {
+        "teams": [
+            {"team_id": r["team_id"], "name": r["display_name"], "role": r["role"]} for r in rows
+        ],
+        "next_cursor": None,
+    }
 
 
 def admin_teams_list(a: Any, ctx: Ctx) -> dict:
     """``am admin teams list``: every live team (operator view over the owner DSN, so a cron loop covers all)."""
     with _owner_store() as conn:
         rows = teams.list_teams(conn)
-    return {"teams": [{"team_id": r["tenant"], "name": r["display_name"], "members": r["member_count"],
-                       "created_by": r["created_by"], "created_at": r["created_at"]} for r in rows],
-            "next_cursor": None}
+    return {
+        "teams": [
+            {
+                "team_id": r["tenant"],
+                "name": r["display_name"],
+                "members": r["member_count"],
+                "created_by": r["created_by"],
+                "created_at": r["created_at"],
+            }
+            for r in rows
+        ],
+        "next_cursor": None,
+    }
 
 
 def _members_list(a: Any, ctx: Ctx) -> dict:
@@ -197,9 +238,19 @@ def _members_list(a: Any, ctx: Ctx) -> dict:
         rows = teams.list_members(conn, team)
         known = accounts.lookup(conn, [r["user_id"] for r in rows])
     # The api route's fields (MIFC-08).
-    return {"members": [{"user_id": r["user_id"], "email": known.get(r["user_id"], {}).get("email"),
-                         "status": known.get(r["user_id"], {}).get("status"), "role": r["role"],
-                         "added_at": r["created_at"]} for r in rows], "next_cursor": None}
+    return {
+        "members": [
+            {
+                "user_id": r["user_id"],
+                "email": known.get(r["user_id"], {}).get("email"),
+                "status": known.get(r["user_id"], {}).get("status"),
+                "role": r["role"],
+                "added_at": r["created_at"],
+            }
+            for r in rows
+        ],
+        "next_cursor": None,
+    }
 
 
 def _members_add(a: Any, ctx: Ctx) -> dict:
@@ -220,10 +271,14 @@ def _members_remove(a: Any, ctx: Ctx) -> dict:
 def _retention_set(a: Any, ctx: Ctx) -> dict:
     by, team = _validate_local_identity(ctx.as_user), _validate_team_id(a.team_id)
     with _local_store(tenant=team, user=by) as conn:
-        policy = retention.set_team_retention(conn, team=team, days=a.days, actor=by,
-                                              document_days=a.document_days)
-    return {"team_id": policy["team"], "retention_days": policy["retention_days"],
-            "document_retention_days": policy["document_retention_days"]}
+        policy = retention.set_team_retention(
+            conn, team=team, days=a.days, actor=by, document_days=a.document_days
+        )
+    return {
+        "team_id": policy["team"],
+        "retention_days": policy["retention_days"],
+        "document_retention_days": policy["document_retention_days"],
+    }
 
 
 def _retention_run(a: Any, ctx: Ctx) -> dict:
@@ -232,7 +287,9 @@ def _retention_run(a: Any, ctx: Ctx) -> dict:
     maint = MAINT_DSN_ENV if resolve_dsn(MAINT_DSN_ENV, required=False) else MIGRATE_DSN_ENV
     with _local_engine(maint) as engine:
         index = RagflowIndex.from_env(bindings=MemoryRepo(engine))
-        summary = retention.enforce_team_retention(engine, index, team=team, actor=by, dry_run=a.dry_run)
+        summary = retention.enforce_team_retention(
+            engine, index, team=team, actor=by, dry_run=a.dry_run
+        )
     return {key: summary[key] for key in RUN_KEYS}
 
 
@@ -252,7 +309,9 @@ def _datasets_list(a: Any, ctx: Ctx) -> dict:
 def _datasets_create(a: Any, ctx: Ctx) -> dict:
     ident = _workspace(ctx)
     with _local_engine() as engine:
-        return wd.create_dataset(engine, RagflowIndex.from_env(bindings=MemoryRepo(engine)), ident, name=a.name)
+        return wd.create_dataset(
+            engine, RagflowIndex.from_env(bindings=MemoryRepo(engine)), ident, name=a.name
+        )
 
 
 def _datasets_update(a: Any, ctx: Ctx) -> dict:

@@ -91,7 +91,9 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
                 latest = next((t for t in threads if ns is None or t["namespace"] == ns), None)
                 if latest is None and ns is None:
                     return {"namespace": None, "thread_id": None, "memories": [], "total": 0}
-                ns, thread = (latest["namespace"], latest["thread_id"]) if latest else (ns, "default")
+                ns, thread = (
+                    (latest["namespace"], latest["thread_id"]) if latest else (ns, "default")
+                )
             ns = ns or "default"
             thread = thread or "default"
             memories, total = deps.repo.recall_memories(
@@ -133,7 +135,11 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             # event (see RagflowIndex.upsert_memory); the repo's row lookup
             # returns it (no recall pre-scan), and under a team scope the
             # tenant is the team — so the purge targets the team dataset.
-            result.update(_index_purge_result(acting(deps.index, ident.user), ident.tenant, result.get("event_id")))
+            result.update(
+                _index_purge_result(
+                    acting(deps.index, ident.user), ident.tenant, result.get("event_id")
+                )
+            )
             return result
 
         return deps.guard(_work, workspace_id)
@@ -145,8 +151,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when choosing where to recall: lists your memory namespaces and threads with "
             "counts and last activity. Optional since/until (ISO-8601, half-open) count only "
             "activity in that window. Newest first; limit is 1 to 200; pass next_cursor as "
-            "cursor for the next page. "
-            + SCOPE_SENTENCE
+            "cursor for the next page. " + SCOPE_SENTENCE
         ),
     )
     def list_memory_threads(

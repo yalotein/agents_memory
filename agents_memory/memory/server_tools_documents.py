@@ -61,19 +61,27 @@ DATASET_SENTENCE = (
 
 def _check_dataset(deps: ToolDeps, ident: Identity, dataset_id: str | None) -> None:
     """An explicit ``dataset_id`` must be a visible dataset of the workspace (Postgres only)."""
-    if dataset_id is not None and deps.repo.workspace_dataset(ident.tenant, dataset_id, user=ident.user) is None:
-        raise MemoryError("dataset not found", code=MemoryErrorCode.NOT_FOUND, details={"object": "dataset"})
+    if (
+        dataset_id is not None
+        and deps.repo.workspace_dataset(ident.tenant, dataset_id, user=ident.user) is None
+    ):
+        raise MemoryError(
+            "dataset not found", code=MemoryErrorCode.NOT_FOUND, details={"object": "dataset"}
+        )
 
 
-def _target_dataset(deps: ToolDeps, ident: Identity, dataset_id: str | None, *, create: bool,
-                    index: Any) -> str | None:
+def _target_dataset(
+    deps: ToolDeps, ident: Identity, dataset_id: str | None, *, create: bool, index: Any
+) -> str | None:
     """``dataset_id`` (validated by the caller), else the default (created only when ``create``)."""
     if dataset_id is not None:
         return dataset_id
     return index.ensure_dataset(ident.tenant) if create else index.find_dataset(ident.tenant)
 
 
-def _search_dataset_ids(deps: ToolDeps, ident: Identity, dataset_id: str | None, *, index: Any) -> list[str]:
+def _search_dataset_ids(
+    deps: ToolDeps, ident: Identity, dataset_id: str | None, *, index: Any
+) -> list[str]:
     """``[dataset_id]`` (validated by the caller), else every visible dataset, else the bound
     default, else ``[]``. Never creates."""
     if dataset_id is not None:
@@ -89,8 +97,11 @@ def _locate_document(index: Any, ids: list[str], document_id: str) -> str | None
     """The first of ``ids`` (from ``_search_dataset_ids``) holding ``document_id``; ``None`` when
     RAGFlow could not confirm any; all ``False`` is ``NOT_FOUND``."""
     if not ids:
-        raise MemoryError("workspace has no documents", code=MemoryErrorCode.NOT_FOUND,
-                          details={"reason": "workspace has no documents"})
+        raise MemoryError(
+            "workspace has no documents",
+            code=MemoryErrorCode.NOT_FOUND,
+            details={"reason": "workspace has no documents"},
+        )
     unknown = False
     for ds in ids:
         exists = index.document_exists(ds, document_id)
@@ -99,7 +110,9 @@ def _locate_document(index: Any, ids: list[str], document_id: str) -> str | None
         unknown = unknown or exists is None
     if unknown:
         return None
-    raise MemoryError("document not found", code=MemoryErrorCode.NOT_FOUND, details={"object": "document"})
+    raise MemoryError(
+        "document not found", code=MemoryErrorCode.NOT_FOUND, details={"object": "document"}
+    )
 
 
 def _read_range(index: Any, ds: str, lo: int, hi: int) -> dict[str, Any] | None:
@@ -107,10 +120,12 @@ def _read_range(index: Any, ds: str, lo: int, hi: int) -> dict[str, Any] | None:
     aligned ``lo`` is one page; otherwise read the first ``hi`` rows and slice."""
     size = hi - lo
     aligned = lo % size == 0
-    got = index.list_documents(ds, page=lo // size + 1 if aligned else 1, page_size=size if aligned else hi)
+    got = index.list_documents(
+        ds, page=lo // size + 1 if aligned else 1, page_size=size if aligned else hi
+    )
     if got is None:
         return None
-    rows = got["documents"][0 if aligned else lo:][:size]
+    rows = got["documents"][0 if aligned else lo :][:size]
     return {**got, "documents": [{**d, "dataset_id": ds} for d in rows]}
 
 
@@ -175,7 +190,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when a file should become searchable: uploads it to the workspace documents, "
             "unparsed. Pass text as content, or binary files (PDF, DOCX) as content_base64; the "
             "filename suffix selects the parser. Follow with parse_document. "
-            + DATASET_SENTENCE + SCOPE_SENTENCE
+            + DATASET_SENTENCE
+            + SCOPE_SENTENCE
         ),
     )
     def upload_document(
@@ -215,7 +231,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when a document from upload_document should become searchable chunks. Waits up to "
             "about 30 seconds and reports the run status: DONE (searchable), FAIL (see progress_msg, "
             "fix and call again) or RUNNING (check later with list_documents). "
-            + DATASET_SENTENCE + SCOPE_SENTENCE
+            + DATASET_SENTENCE
+            + SCOPE_SENTENCE
         ),
     )
     def parse_document(
@@ -231,8 +248,14 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             if degraded is not None:
                 return {"document_id": document_id, "degraded": True, "reason": degraded}
             index = _view(deps.index, ident.tenant, write=True, user=ident.user)
-            ids = [dataset_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant, user=ident.user)
-            if len(ids) > 1:  # several candidates are probed; one is parsed directly (RAGFlow rejects a stranger)
+            ids = (
+                [dataset_id]
+                if dataset_id is not None
+                else deps.repo.visible_dataset_ids(ident.tenant, user=ident.user)
+            )
+            if (
+                len(ids) > 1
+            ):  # several candidates are probed; one is parsed directly (RAGFlow rejects a stranger)
                 ds_id = _locate_document(index, ids, document_id.strip())
             else:
                 ds_id = ids[0] if ids else index.ensure_dataset(ident.tenant)
@@ -255,7 +278,8 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when you need a document_id or want to check parse progress: lists workspace "
             "documents with run status (UNSTART, RUNNING, DONE, FAIL, CANCEL) and chunk counts. "
-            + DATASET_SENTENCE + SCOPE_SENTENCE
+            + DATASET_SENTENCE
+            + SCOPE_SENTENCE
         ),
     )
     def list_documents(
@@ -278,7 +302,11 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             ds_id = _target_dataset(deps, ident, dataset_id, create=True, index=index)
             if ds_id is None:
                 return dict(_corpus_dataset_unavailable())
-            ids = [ds_id] if dataset_id is not None else deps.repo.visible_dataset_ids(ident.tenant, user=ident.user) or [ds_id]
+            ids = (
+                [ds_id]
+                if dataset_id is not None
+                else deps.repo.visible_dataset_ids(ident.tenant, user=ident.user) or [ds_id]
+            )
             result = _list_range(index, ids, offset, limit)
             if result is None:
                 return {
@@ -297,8 +325,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "Use when the answer may be in the workspace documents: returns ranked passages with "
             "source_ref (file name), document_id, snippet and score; document_ids narrows the "
             "search to those documents. When document search is unavailable the results are "
-            "empty with a warning, never invented. "
-            + DATASET_SENTENCE + SCOPE_SENTENCE
+            "empty with a warning, never invented. " + DATASET_SENTENCE + SCOPE_SENTENCE
         ),
     )
     def search_documents(
@@ -311,11 +338,19 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         def _work(ident: Identity) -> dict[str, Any]:
             # Bounds first, before any index call; rejected values are never echoed.
             q = query.strip()
-            bad = [f for f, ok in (("query", 1 <= len(q) <= SEARCH_QUERY_MAX),
-                                   ("top_k", 1 <= top_k <= SEARCH_TOP_K_MAX)) if not ok]
+            bad = [
+                f
+                for f, ok in (
+                    ("query", 1 <= len(q) <= SEARCH_QUERY_MAX),
+                    ("top_k", 1 <= top_k <= SEARCH_TOP_K_MAX),
+                )
+                if not ok
+            ]
             if bad:
-                raise MemoryError(code=MemoryErrorCode.VALIDATION_ERROR,
-                                  details={"fields": [{"field": f, "reason": "out_of_range"} for f in bad]})
+                raise MemoryError(
+                    code=MemoryErrorCode.VALIDATION_ERROR,
+                    details={"fields": [{"field": f, "reason": "out_of_range"} for f in bad]},
+                )
             _check_dataset(deps, ident, dataset_id)
             # Unconfigured: the honest degraded envelope — the same contract as
             # search_memory — never fabricated MOCK-DOC results. A caller must

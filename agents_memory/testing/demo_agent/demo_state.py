@@ -20,7 +20,6 @@ logger = logging.getLogger("main")
 try:  # pragma: no cover - import-path shim
     from agents_memory.auth.apikey import compare_secret
 except Exception:  # pragma: no cover - container fallback
-
     import hmac
 
     def compare_secret(presented: str, expected: str) -> bool:
@@ -28,6 +27,7 @@ except Exception:  # pragma: no cover - container fallback
         if not presented:
             return False
         return hmac.compare_digest(str(presented), str(expected))
+
 
 class AgentState:
     """Agent 状态管理"""

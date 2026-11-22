@@ -97,21 +97,34 @@ $PY scripts/ci/gate_team_corpus_retention.py              # passes
 ```python
 # tests/extensions/test_ragflow_index.py
 from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
+
+
 def test_single_httpx_transport():
     assert not hasattr(ragflow_index, "_SDK_AVAILABLE")
     assert not hasattr(ragflow_index.RagflowIndex, "_upsert_memory_sdk")
     assert not hasattr(ragflow_index.RagflowIndex, "rebuild_from_events")
     assert isinstance(ragflow_index.RagflowIndex("k", "http://rf")._client, httpx.Client)
+
+
 def test_search_corpus_uses_instance_client():
-    idx = ragflow_index.RagflowIndex("k", "http://rf"); idx._datasets["team-1"] = "ds-team"
-    idx._client = FakeHttpClient().script("POST", "/retrieval", [FakeResponse(
-        {"code": 0, "data": {"chunks": [{"content": "x", "document_id": "d1"}]}})])
+    idx = ragflow_index.RagflowIndex("k", "http://rf")
+    idx._datasets["team-1"] = "ds-team"
+    idx._client = FakeHttpClient().script(
+        "POST",
+        "/retrieval",
+        [FakeResponse({"code": 0, "data": {"chunks": [{"content": "x", "document_id": "d1"}]}})],
+    )
     assert idx.search_corpus("team-1", "q")["results"][0]["document_id"] == "d1"
+
+
 def test_search_raises_on_transport_error():
-    idx = ragflow_index.RagflowIndex("k", "http://rf"); idx._datasets["team-1"] = "ds-1"
+    idx = ragflow_index.RagflowIndex("k", "http://rf")
+    idx._datasets["team-1"] = "ds-1"
     idx._client = FakeHttpClient().script("POST", "/retrieval", [FakeResponse({}, 503)])
     with pytest.raises(RuntimeError):
         idx.search("team-1", "q")
+
+
 def test_ragflow_modules_bounded():
     for p in Path(ragflow_index.__file__).parent.glob("ragflow_*.py"):
         assert len(p.read_text().splitlines()) <= 500, p.name
@@ -174,48 +187,95 @@ def test_ragflow_modules_bounded():
 ```python
 # test_repo_scope_datasets.py
 T = "team_" + "a" * 32
+
+
 def test_first_writer_wins(repo):
-    repo.bind_dataset(T, "ds-1"); repo.bind_dataset(T, "ds-2")
+    repo.bind_dataset(T, "ds-1")
+    repo.bind_dataset(T, "ds-2")
     assert repo.bound_dataset_id(T) == "ds-1"
+
+
 def test_dataset_owned_by_other_scope_is_refused(repo):
-    repo.bind_dataset("u_victim", "ds-1"); repo.bind_dataset("u_attacker", "ds-1")
+    repo.bind_dataset("u_victim", "ds-1")
+    repo.bind_dataset("u_attacker", "ds-1")
     assert repo.bound_dataset_id("u_attacker") is None
+
+
 def test_purposes_are_independent(repo):
-    repo.bind_dataset(T, "ds-doc"); repo.bind_dataset(T, "ds-mem", purpose="memory")
+    repo.bind_dataset(T, "ds-doc")
+    repo.bind_dataset(T, "ds-mem", purpose="memory")
     assert (repo.bound_dataset_id(T), repo.bound_dataset_id(T, "memory")) == ("ds-doc", "ds-mem")
+
+
 def test_validates(repo):
     for args in [("", "ds"), ("u_a", "x" * 257), ("u_a", "ds", "corpus")]:
-        with pytest.raises(ValidationError): repo.bind_dataset(*args)
+        with pytest.raises(ValidationError):
+            repo.bind_dataset(*args)
+
+
 # test_migration_0012.py
-def test_dataset_id_unique(conn): ...           # 2nd INSERT ('u_b','documents','ds-1') -> IntegrityError
-def test_purpose_check(conn): ...               # purpose 'corpus' -> IntegrityError
-def test_lookup_index_swapped(conn): ...        # document_annotations_doc_idx present, _lookup_idx absent
-def test_reapply_is_noop(migrate_conn): ...     # exec_driver_sql(MIGRATION) twice
+def test_dataset_id_unique(conn): ...  # 2nd INSERT ('u_b','documents','ds-1') -> IntegrityError
+def test_purpose_check(conn): ...  # purpose 'corpus' -> IntegrityError
+def test_lookup_index_swapped(conn): ...  # document_annotations_doc_idx present, _lookup_idx absent
+def test_reapply_is_noop(migrate_conn): ...  # exec_driver_sql(MIGRATION) twice
+
+
 # test_ragflow_dataset_binding.py
-MISS = FakeResponse({"code": 102, "message": f"User 'x' lacks permission for dataset 'agent-memory::{T}'"})
-def _index(repo, fake): i = RagflowIndex("k", "http://rf"); i._client = fake; i.attach_bindings(repo); return i
+MISS = FakeResponse(
+    {"code": 102, "message": f"User 'x' lacks permission for dataset 'agent-memory::{T}'"}
+)
+
+
+def _index(repo, fake):
+    i = RagflowIndex("k", "http://rf")
+    i._client = fake
+    i.attach_bindings(repo)
+    return i
+
+
 def test_rename_after_binding_keeps_id(repo):
-    repo.bind_dataset(T, "ds-1"); fake = FakeHttpClient()
+    repo.bind_dataset(T, "ds-1")
+    fake = FakeHttpClient()
     assert _index(repo, fake).ensure_dataset(T) == "ds-1" and fake.calls == []
+
+
 def test_legacy_name_backfilled_once(repo):
-    fake = FakeHttpClient().script("GET", "/datasets", [FakeResponse({"code": 0, "data": [{"id": "ds-legacy"}]})])
+    fake = FakeHttpClient().script(
+        "GET", "/datasets", [FakeResponse({"code": 0, "data": [{"id": "ds-legacy"}]})]
+    )
     assert _index(repo, fake).find_dataset(T) == "ds-legacy" == repo.bound_dataset_id(T)
-    assert _index(repo, FakeHttpClient()).find_dataset(T) == "ds-legacy"      # no HTTP
-def test_find_bind_false_writes_nothing(repo): ...  # legacy hit returned, repo.bound_dataset_id(T) is None
-def test_new_scope_creates_and_binds(repo): ...     # GET -> MISS; POST /datasets -> {"code":0,"data":{"id":"ds-new"}}
-def test_find_never_creates(repo): ...              # GET -> MISS; None; no ("POST","/datasets") call
+    assert _index(repo, FakeHttpClient()).find_dataset(T) == "ds-legacy"  # no HTTP
+
+
+def test_find_bind_false_writes_nothing(
+    repo,
+): ...  # legacy hit returned, repo.bound_dataset_id(T) is None
+def test_new_scope_creates_and_binds(
+    repo,
+): ...  # GET -> MISS; POST /datasets -> {"code":0,"data":{"id":"ds-new"}}
+def test_find_never_creates(repo): ...  # GET -> MISS; None; no ("POST","/datasets") call
 def test_squatted_legacy_name_not_reused(repo):
-    repo.bind_dataset("team_" + "c" * 32, "ds-x")   # GET -> [{"id":"ds-x"}]; POST -> ds-fresh
+    repo.bind_dataset("team_" + "c" * 32, "ds-x")  # GET -> [{"id":"ds-x"}]; POST -> ds-fresh
     assert ensure(T) == "ds-fresh" and repo.bound_dataset_id("team_" + "c" * 32) == "ds-x"
+
+
 def test_lost_create_race_deletes_own_dataset(repo):
     # on_call("POST", "/datasets", lambda: repo.bind_dataset(T, "ds-winner")); POST returns "ds-loser"
     assert ensure(T) == "ds-winner"
     assert ("DELETE", "/datasets", {"json": {"ids": ["ds-loser"]}}) in fake.calls
-def test_lookup_error_never_creates(repo): ...      # GET -> FakeResponse({}, 500): None, unbound, no POST
+
+
+def test_lookup_error_never_creates(
+    repo,
+): ...  # GET -> FakeResponse({}, 500): None, unbound, no POST
 def test_ambiguous_legacy_name_fails_closed(repo): ...  # GET -> 2 rows: None, unbound, no POST
 def test_unattached_index_fails_closed():
     assert RagflowIndex("k", "http://rf").ensure_dataset(T) is None
-def test_corpus_listing_reports_complete(repo): ... # total 3, page returns 3 docs -> complete True, meta_fields {}
+
+
+def test_corpus_listing_reports_complete(
+    repo,
+): ...  # total 3, page returns 3 docs -> complete True, meta_fields {}
 ```
 - [x] **Step 2: Run it to verify it fails.** First apply the migrations to the QA database (0012 is missing). Then run `$PYTEST extensions/memory/test_repo_scope_datasets.py extensions/memory/test_migration_0012.py extensions/memory/test_ragflow_dataset_binding.py`. Expected: `FileNotFoundError` for `0012_scope_datasets.sql`, `AttributeError: 'MemoryRepo' object has no attribute 'bind_dataset'` and `AttributeError: 'RagflowIndex' object has no attribute 'attach_bindings'`.
 - [x] **Step 3: Implement.**
@@ -299,43 +359,76 @@ def test_corpus_listing_reports_complete(repo): ... # total 3, page returns 3 do
 ```python
 # test_ragflow_dataset_binding.py
 def test_upsert_memory_targets_memory_dataset(repo):
-    repo.bind_dataset(T, "ds-doc")      # POST /datasets -> ds-mem; upload/meta/parse/poll scripted on ds-mem
+    repo.bind_dataset(
+        T, "ds-doc"
+    )  # POST /datasets -> ds-mem; upload/meta/parse/poll scripted on ds-mem
     assert idx.upsert_memory(T, "e1", "hello") is True
     assert all("ds-doc" not in path for _, path, _ in fake.calls)
     assert repo.bound_dataset_id(T, "memory") == "ds-mem"
+
+
 def test_search_never_creates_memory_dataset(repo):
     assert idx.search(T, "q") == [] and fake.calls == []
+
+
 def test_delete_memory_purges_legacy_copy(repo):
-    repo.bind_dataset(T, "ds-doc"); repo.bind_dataset(T, "ds-mem", purpose="memory")
+    repo.bind_dataset(T, "ds-doc")
+    repo.bind_dataset(T, "ds-mem", purpose="memory")
     # GET ds-mem docs?name=e1.txt -> []; GET ds-doc docs?name=e1.txt -> [{"id":"d9"}]; DELETE ds-doc
     assert idx.delete_memory(T, "e1") is True
     assert ("DELETE", "/datasets/ds-doc/documents", {"json": {"ids": ["d9"]}}) in fake.calls
+
+
 # test_move_projections.py  (seeded pre-0012 upgrade: no scope_datasets rows exist)
 def test_apply_moves_live_deletes_stale_keeps_user_files(conn):
-    e1 = remember(TEAM, "text-e1"); e2 = remember(TEAM, "gone"); forget(e2)
-    index = FakeIndex(legacy={TEAM: "ds-legacy"}, docs=[
-        doc("d-e1", f"{e1}.txt", meta={"wedge_tenant": TEAM, "event_id": e1}), doc("d-e2", f"{e2}.txt"),
-        doc("d-user", "report.txt"), doc("d-rand", f"{uuid4()}.txt")], blobs={"d-e1": b"text-e1"})
+    e1 = remember(TEAM, "text-e1")
+    e2 = remember(TEAM, "gone")
+    forget(e2)
+    index = FakeIndex(
+        legacy={TEAM: "ds-legacy"},
+        docs=[
+            doc("d-e1", f"{e1}.txt", meta={"wedge_tenant": TEAM, "event_id": e1}),
+            doc("d-e2", f"{e2}.txt"),
+            doc("d-user", "report.txt"),
+            doc("d-rand", f"{uuid4()}.txt"),
+        ],
+        blobs={"d-e1": b"text-e1"},
+    )
     s = move_projections(conn, index, apply=True)
     assert index.upserts == [(TEAM, e1, "text-e1", {"wedge_tenant": TEAM, "event_id": e1})]
     assert set(index.deleted) == {"d-e1", "d-e2"}
     assert (s["moved"], s["deleted_stale"], s["failures"]) == (1, 1, 0)
-    assert _bound(conn, TEAM) == "ds-legacy"                                   # apply binds
-    assert move_projections(conn, index, apply=True)["moved"] == 0             # rerun is a no-op
+    assert _bound(conn, TEAM) == "ds-legacy"  # apply binds
+    assert move_projections(conn, index, apply=True)["moved"] == 0  # rerun is a no-op
+
+
 def test_dry_run_writes_nothing(conn):
     s = move_projections(conn, index, apply=False)
-    assert s["moved"] == 1 and index.upserts == [] and index.deleted == [] and _bound(conn, TEAM) is None
+    assert (
+        s["moved"] == 1
+        and index.upserts == []
+        and index.deleted == []
+        and _bound(conn, TEAM) is None
+    )
+
+
 def test_upsert_failure_keeps_document_copy(conn):
     index.upsert_ok = False
     s = move_projections(conn, index, apply=True)
     assert "d-e1" not in index.deleted and s["failures"] == 1 and main(["--apply"]) == 1
+
+
 def test_reports_annotations_without_legacy_dataset(conn):
-    _insert_annotation(conn, tenant=TEAM2)                                     # TEAM2 has no dataset
+    _insert_annotation(conn, tenant=TEAM2)  # TEAM2 has no dataset
     assert TEAM2 in move_projections(conn, index, apply=False)["unbound_with_annotations"]
+
+
 def test_squatted_legacy_name_is_not_bound_on_upgrade(conn):
-    scope_datasets.bind_dataset(conn, TEAM, "ds-legacy")                      # TEAM already resolved
+    scope_datasets.bind_dataset(conn, TEAM, "ds-legacy")  # TEAM already resolved
     e3 = remember(TEAM3, "text-e3")
-    index = FakeIndex(legacy={TEAM3: "ds-legacy"}, docs=[doc("d-e3", f"{e3}.txt")], blobs={"d-e3": b"text-e3"})
+    index = FakeIndex(
+        legacy={TEAM3: "ds-legacy"}, docs=[doc("d-e3", f"{e3}.txt")], blobs={"d-e3": b"text-e3"}
+    )
     s = move_projections(conn, index, apply=True)
     assert _bound(conn, TEAM3) is None and _bound(conn, TEAM) == "ds-legacy"
     assert index.upserts == [] and index.deleted == [] and s["moved"] == 0
@@ -479,20 +572,46 @@ def test_document_exists_tristate(): ...                # code 0 docs -> True; d
 ```python
 # test_annotations_moderation.py  (real Postgres; owner, member and stranger in one team)
 def test_owner_deletes_member_team_annotation_audited(conn):
-    a = annotations.create_annotation(conn, member, dataset_id="ds", document_id="d", body="x", visibility="team")
+    a = annotations.create_annotation(
+        conn, member, dataset_id="ds", document_id="d", body="x", visibility="team"
+    )
     r = annotations.delete_annotation(conn, owner, annotation_id=a["annotation_id"])
-    assert r == {"annotation_id": a["annotation_id"], "deleted": True, "already_deleted": False, "owner_override": True}
+    assert r == {
+        "annotation_id": a["annotation_id"],
+        "deleted": True,
+        "already_deleted": False,
+        "owner_override": True,
+    }
     assert _verbs(conn, TEAM) == ["annotation_deleted_owner_override"]
+
+
 def test_owner_cannot_see_private_annotation(conn):
     a = create(member, visibility="private")
-    with pytest.raises(MemoryError) as e: annotations.delete_annotation(conn, owner, annotation_id=a["annotation_id"])
+    with pytest.raises(MemoryError) as e:
+        annotations.delete_annotation(conn, owner, annotation_id=a["annotation_id"])
     assert e.value.code is MemoryErrorCode.NOT_FOUND
+
+
 def test_delete_idempotent_already_deleted(conn):
-    a = create(member, visibility="team"); annotations.delete_annotation(conn, member, annotation_id=a["annotation_id"])
-    assert annotations.delete_annotation(conn, member, annotation_id=a["annotation_id"])["already_deleted"] is True
-def test_demoted_owner_is_refused(conn): ...      # change_role(owner -> member) first -> NOT_FOUND, row kept
-def test_template_owner_override_audited(conn): ...   # delete_template(owner, member's team template)
-def test_forget_and_redact_report_already_deleted(repo): ...  # second call -> already_deleted True, deleted False
+    a = create(member, visibility="team")
+    annotations.delete_annotation(conn, member, annotation_id=a["annotation_id"])
+    assert (
+        annotations.delete_annotation(conn, member, annotation_id=a["annotation_id"])[
+            "already_deleted"
+        ]
+        is True
+    )
+
+
+def test_demoted_owner_is_refused(
+    conn,
+): ...  # change_role(owner -> member) first -> NOT_FOUND, row kept
+def test_template_owner_override_audited(
+    conn,
+): ...  # delete_template(owner, member's team template)
+def test_forget_and_redact_report_already_deleted(
+    repo,
+): ...  # second call -> already_deleted True, deleted False
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_annotations_moderation.py`. Expected: `MemoryError NOT_FOUND` for the owner delete, and `KeyError: 'already_deleted'`.
 - [x] **Step 3: Implement** as listed. All checks and writes happen on the caller's connection, inside one transaction.
@@ -543,27 +662,61 @@ def test_forget_and_redact_report_already_deleted(repo): ...  # second call -> a
 # test_team_lifecycle.py
 def test_member_can_leave_and_team_keys_are_revoked(conn):
     _, k = keymint.mint_key(conn, sub=BOB, tenant=team, user=BOB, tenant_origin="team")
-    assert team_lifecycle.leave_team(conn, team=team, user_id=BOB) == {"team_id": team, "user_id": BOB, "keys_revoked": 1}
+    assert team_lifecycle.leave_team(conn, team=team, user_id=BOB) == {
+        "team_id": team,
+        "user_id": BOB,
+        "keys_revoked": 1,
+    }
     assert _key(conn, k) == ("revoked", "membership_removed")
+
+
 def test_last_owner_cannot_leave(conn):
-    with pytest.raises(teams.LastOwnerError): team_lifecycle.leave_team(conn, team=team, user_id=OWNER)
+    with pytest.raises(teams.LastOwnerError):
+        team_lifecycle.leave_team(conn, team=team, user_id=OWNER)
+
+
 def test_non_member_leave_is_closed(conn):
-    with pytest.raises(teams.TeamNotFoundError): team_lifecycle.leave_team(conn, team=team, user_id="sub-x")
+    with pytest.raises(teams.TeamNotFoundError):
+        team_lifecycle.leave_team(conn, team=team, user_id="sub-x")
+
+
 def test_transfer_atomic(conn):
     out = team_lifecycle.transfer_ownership(conn, team=team, from_user=OWNER, to_user=BOB)
     assert out == {"team_id": team, "owner": BOB, "previous_owner": OWNER}
     assert _roles(conn, team) == {OWNER: "member", BOB: "owner"}
+
+
 def test_member_cannot_transfer(conn):
-    with pytest.raises(teams.OwnerRequiredError): team_lifecycle.transfer_ownership(conn, team=team, from_user=BOB, to_user=OWNER)
+    with pytest.raises(teams.OwnerRequiredError):
+        team_lifecycle.transfer_ownership(conn, team=team, from_user=BOB, to_user=OWNER)
+
+
 def test_expired_invite_is_not_found_and_can_be_reissued(conn):
     inv = teams.create_invite(conn, team=team, invitee_sub="sub-c", role="member", invited_by=OWNER)
-    conn.execute(sa.text("UPDATE agents_memory.team_invites SET expires_at = now() - interval '1 second' WHERE id = :i"), {"i": inv["invite_id"]})
-    with pytest.raises(teams.InviteNotFoundError): teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub="sub-c", accept=True)
-    assert teams.create_invite(conn, team=team, invitee_sub="sub-c", role="member", invited_by=OWNER)["invite_id"] != inv["invite_id"]
-def test_user_revoke_records_reason(conn): ...     # keymint.revoke_key -> revoked_reason == "user"
+    conn.execute(
+        sa.text(
+            "UPDATE agents_memory.team_invites SET expires_at = now() - interval '1 second' WHERE id = :i"
+        ),
+        {"i": inv["invite_id"]},
+    )
+    with pytest.raises(teams.InviteNotFoundError):
+        teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub="sub-c", accept=True)
+    assert (
+        teams.create_invite(conn, team=team, invitee_sub="sub-c", role="member", invited_by=OWNER)[
+            "invite_id"
+        ]
+        != inv["invite_id"]
+    )
+
+
+def test_user_revoke_records_reason(conn): ...  # keymint.revoke_key -> revoked_reason == "user"
 # test_migration_0013.py
-def test_columns_and_checks(conn): ...             # revoked_reason 'bogus' -> IntegrityError; document_retention_days 0 -> IntegrityError
-def test_pending_invites_backfilled(migrate_conn): ...  # a pre-0013 row gets expires_at = created_at + 14 days
+def test_columns_and_checks(
+    conn,
+): ...  # revoked_reason 'bogus' -> IntegrityError; document_retention_days 0 -> IntegrityError
+def test_pending_invites_backfilled(
+    migrate_conn,
+): ...  # a pre-0013 row gets expires_at = created_at + 14 days
 def test_reapply_is_noop(migrate_conn): ...
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_migration_0013.py`. Expected: `FileNotFoundError` for 0013, `ModuleNotFoundError: extensions.memory.team_lifecycle` and `AttributeError: OwnerRequiredError`.
@@ -648,25 +801,64 @@ def test_reapply_is_noop(migrate_conn): ...
 ```python
 # test_retention.py
 def test_default_is_dry_run_no_writes(conn):
-    _seed_old_memory(conn, team); s = retention.enforce_team_retention(conn, NoopCorpusIndex(), team=team, actor=OWNER)
+    _seed_old_memory(conn, team)
+    s = retention.enforce_team_retention(conn, NoopCorpusIndex(), team=team, actor=OWNER)
     assert s["dry_run"] is True and s["memories"] == 1 and s["purged"] == 0
     assert _count_memories(conn, team) == 1 and _ledger(conn, team) == []
-def test_pre_0013_policy_keeps_documents(conn):   # policy row written by the 0008-era INSERT (no document column)
-    s = retention.enforce_team_retention(conn, CorpusStubIndex(documents=[_doc("d-old", name="a", create_time=_expired_epoch())]),
-                                         team=team, actor=OWNER, dry_run=False)
+
+
+def test_pre_0013_policy_keeps_documents(
+    conn,
+):  # policy row written by the 0008-era INSERT (no document column)
+    s = retention.enforce_team_retention(
+        conn,
+        CorpusStubIndex(documents=[_doc("d-old", name="a", create_time=_expired_epoch())]),
+        team=team,
+        actor=OWNER,
+        dry_run=False,
+    )
     assert s["documents"] == 0 and s["corpus_purged"] == 0 and s["document_retention_days"] is None
+
+
 def test_set_document_days(conn):
-    assert retention.set_team_retention(conn, team=team, days=30, actor=OWNER, document_days=90)["document_retention_days"] == 90
+    assert (
+        retention.set_team_retention(conn, team=team, days=30, actor=OWNER, document_days=90)[
+            "document_retention_days"
+        ]
+        == 90
+    )
+
+
 # test_retention_corpus.py
 def test_purges_annotations_of_expired_document(conn):
-    _seed_policy(conn, team=team, document_days=DAYS); _annotation(conn, team, "doc-old"); _annotation(conn, team, "doc-new")
-    s = retention.enforce_team_retention(conn, CorpusStubIndex(documents=[_doc("doc-old", ..., create_time=_expired_epoch()),
-                                         _doc("doc-new", ..., create_time=_fresh_epoch())]), team=team, actor=OWNER, dry_run=False)
+    _seed_policy(conn, team=team, document_days=DAYS)
+    _annotation(conn, team, "doc-old")
+    _annotation(conn, team, "doc-new")
+    s = retention.enforce_team_retention(
+        conn,
+        CorpusStubIndex(
+            documents=[
+                _doc("doc-old", ..., create_time=_expired_epoch()),
+                _doc("doc-new", ..., create_time=_fresh_epoch()),
+            ]
+        ),
+        team=team,
+        actor=OWNER,
+        dry_run=False,
+    )
     assert s["annotations_purged"] == 1 and _annotation_docs(conn, team) == ["doc-new"]
-def test_aged_annotations_purged_with_noop_index(conn): ...       # created_at = now() - 40 days -> purged == 1
-def test_orphan_sweep_only_when_listing_complete(conn): ...       # 'doc-gone' unlisted: complete True -> purged; False -> kept
-def test_orphan_sweep_keeps_other_dataset_annotations(conn): ...  # annotation on 'doc-x' with dataset_id 'ds-other' survives a complete listing of 'ds-a'
-def test_no_policy_keeps_annotations(conn): ...                   # annotations_purged == 0, row kept
+
+
+def test_aged_annotations_purged_with_noop_index(
+    conn,
+): ...  # created_at = now() - 40 days -> purged == 1
+def test_orphan_sweep_only_when_listing_complete(
+    conn,
+): ...  # 'doc-gone' unlisted: complete True -> purged; False -> kept
+def test_orphan_sweep_keeps_other_dataset_annotations(
+    conn,
+): ...  # annotation on 'doc-x' with dataset_id 'ds-other' survives a complete listing of 'ds-a'
+def test_no_policy_keeps_annotations(conn): ...  # annotations_purged == 0, row kept
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_retention.py extensions/memory/test_retention_corpus.py -k "dry_run or pre_0013 or document_days or annotations or orphan"`. Expected: `TypeError: unexpected keyword 'dry_run'` and `KeyError: 'annotations_purged'`.
 - [x] **Step 3: Implement.**
@@ -745,17 +937,45 @@ def test_archive_revokes_access_and_schedules_purge(conn):
     _, bob_key = keymint.mint_key(conn, sub=BOB, tenant=team, user=BOB, tenant_origin="team")
     teams.create_invite(conn, team=team, invitee_sub="sub-carol", role="member", invited_by=OWNER)
     out = team_lifecycle.archive_team(conn, team_id=team, confirm_name=" Acme Pilot　", by=OWNER)
-    assert {k: out[k] for k in ("archived", "revoked_keys", "revoked_invites", "removed_members", "retention_days")} == \
-           {"archived": True, "revoked_keys": 1, "revoked_invites": 1, "removed_members": 2, "retention_days": 1}
-    assert _key(conn, bob_key) == ("revoked", "team_deleted") and teams.list_teams_for_user(conn, BOB) == []
+    assert {
+        k: out[k]
+        for k in (
+            "archived",
+            "revoked_keys",
+            "revoked_invites",
+            "removed_members",
+            "retention_days",
+        )
+    } == {
+        "archived": True,
+        "revoked_keys": 1,
+        "revoked_invites": 1,
+        "removed_members": 2,
+        "retention_days": 1,
+    }
+    assert (
+        _key(conn, bob_key) == ("revoked", "team_deleted")
+        and teams.list_teams_for_user(conn, BOB) == []
+    )
     assert _membership_events(conn, team, verb="revoked", actor=OWNER) == 2
-    with pytest.raises(teams.TeamNotFoundError): teams.add_member(conn, team=team, user_id="sub-d", created_by=OWNER, account_verified=True)
-def test_confirm_name_nfd_input_matches(conn): ...   # display_name "Café"; confirm "Café" -> archived
+    with pytest.raises(teams.TeamNotFoundError):
+        teams.add_member(conn, team=team, user_id="sub-d", created_by=OWNER, account_verified=True)
+
+
+def test_confirm_name_nfd_input_matches(
+    conn,
+): ...  # display_name "Café"; confirm "Café" -> archived
 def test_wrong_confirm_name_changes_nothing(conn):
-    with pytest.raises(ValidationError): team_lifecycle.archive_team(conn, team_id=team, confirm_name="acme pilot", by=OWNER)
+    with pytest.raises(ValidationError):
+        team_lifecycle.archive_team(conn, team_id=team, confirm_name="acme pilot", by=OWNER)
     assert _archived_at(conn, team) is None and len(teams.list_members(conn, team)) == 2
+
+
 def test_member_cannot_archive(conn):
-    with pytest.raises(teams.OwnerRequiredError): team_lifecycle.archive_team(conn, team_id=team, confirm_name="Acme Pilot", by=BOB)
+    with pytest.raises(teams.OwnerRequiredError):
+        team_lifecycle.archive_team(conn, team_id=team, confirm_name="Acme Pilot", by=BOB)
+
+
 # test_retention_corpus.py
 def test_archived_team_purged_completely(conn):
     # archived team with a fresh memory, a fresh document, an annotation, a template, a finding, both datasets bound
@@ -763,9 +983,20 @@ def test_archived_team_purged_completely(conn):
     assert s["archived"] and s["datasets_deleted"] == 2 and s["failures"] == 0
     assert _tenant_rows(conn, team) == 0 and scope_datasets.bound_datasets(conn, team) == {}
     assert index.deleted_datasets == ["ds-doc", "ds-mem"]
-    assert retention.enforce_team_retention(conn, index, team=team, actor="ops", dry_run=False)["datasets_deleted"] == 0
-def test_archived_dry_run_touches_nothing(conn): ...      # counts > 0; rows, bindings and datasets intact
-def test_dataset_delete_failure_keeps_binding(conn): ...  # delete_dataset -> False: binding row kept for the next run
+    assert (
+        retention.enforce_team_retention(conn, index, team=team, actor="ops", dry_run=False)[
+            "datasets_deleted"
+        ]
+        == 0
+    )
+
+
+def test_archived_dry_run_touches_nothing(
+    conn,
+): ...  # counts > 0; rows, bindings and datasets intact
+def test_dataset_delete_failure_keeps_binding(
+    conn,
+): ...  # delete_dataset -> False: binding row kept for the next run
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_team_lifecycle.py extensions/memory/test_retention_corpus.py -k "archive or archived or confirm_name or dataset_delete"`. Expected: `AttributeError: module 'extensions.memory.team_lifecycle' has no attribute 'archive_team'`.
 - [x] **Step 3: Implement.** `archive_team` runs in one transaction, in this order:
@@ -818,12 +1049,23 @@ def test_invitee_lists_only_own_pending_unexpired(conn):
     teams.create_invite(conn, team=t1, invitee_sub=C, role="member", invited_by=A)
     rows = team_invites.list_invites_for_user(conn, user_id=B)
     assert [(r["team_id"], r["role"], r["invited_by"]) for r in rows] == [(t1, "member", A)]
+
+
 def test_owner_lists_team_invites_member_is_refused(conn):
     assert len(team_invites.list_team_invites(conn, team_id=t1, actor=A)) == 2
-    with pytest.raises(teams.OwnerRequiredError): team_invites.list_team_invites(conn, team_id=t1, actor=MEMBER)
+    with pytest.raises(teams.OwnerRequiredError):
+        team_invites.list_team_invites(conn, team_id=t1, actor=MEMBER)
+
+
 def test_accept_twice_is_idempotent(conn):
-    inv = teams.create_invite(...); teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=B, accept=True)
-    assert teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=B, accept=True)["already_responded"] is True
+    inv = teams.create_invite(...)
+    teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=B, accept=True)
+    assert (
+        teams.respond_invite(conn, invite_id=inv["invite_id"], responder_sub=B, accept=True)[
+            "already_responded"
+        ]
+        is True
+    )
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_teams_invites.py -k "lists or idempotent"`. Expected: `AttributeError: ... 'list_invites_for_user'` and `InviteNotFoundError` on the second accept.
 - [x] **Step 3: Implement** as listed.
@@ -920,69 +1162,137 @@ Design notes (binding):
 def test_hash_is_salted_scrypt_and_verifies():
     a, b = accounts.hash_password("correct horse 12"), accounts.hash_password("correct horse 12")
     assert a != b and a.startswith("scrypt$32768$8$3$") and "correct horse" not in a
-    assert accounts.verify_password("correct horse 12", a) and not accounts.verify_password("wrong horse 12", a)
+    assert accounts.verify_password("correct horse 12", a) and not accounts.verify_password(
+        "wrong horse 12", a
+    )
     assert accounts.verify_password("anything at all", None) is False
+
+
 @requires_db
 def test_login_opens_a_session_token_that_verifies(conn):
     u = accounts.create_account(conn, email="Üser@Example.COM", password="pw-0123456789")
     out = accounts.login(conn, "üser@example.com", "pw-0123456789")
-    assert out["access_token"].startswith("ams_") and out["user_id"] == u["user_id"] and out["expires_in"] == 8 * 3600
-    assert accounts.verify_session(conn, out["access_token"]) == {"user_id": u["user_id"], "email": "üser@example.com"}
-    assert _raw_token_rows(conn, u["user_id"])[0].token_hash != out["access_token"]   # only the sha256 is stored
+    assert (
+        out["access_token"].startswith("ams_")
+        and out["user_id"] == u["user_id"]
+        and out["expires_in"] == 8 * 3600
+    )
+    assert accounts.verify_session(conn, out["access_token"]) == {
+        "user_id": u["user_id"],
+        "email": "üser@example.com",
+    }
+    assert (
+        _raw_token_rows(conn, u["user_id"])[0].token_hash != out["access_token"]
+    )  # only the sha256 is stored
+
+
 @requires_db
 def test_unknown_pending_and_wrong_password_are_one_error(conn):
-    accounts.create_account(conn, email="p@example.com")                     # pending, invite issued later
+    accounts.create_account(conn, email="p@example.com")  # pending, invite issued later
     accounts.create_account(conn, email="a@example.com", password="pw-0123456789")
-    for email, pw in (("nobody@example.com", "x" * 12), ("p@example.com", "x" * 12), ("a@example.com", "y" * 12)):
-        with pytest.raises(accounts.InvalidCredentials): accounts.authenticate(conn, email, pw)
+    for email, pw in (
+        ("nobody@example.com", "x" * 12),
+        ("p@example.com", "x" * 12),
+        ("a@example.com", "y" * 12),
+    ):
+        with pytest.raises(accounts.InvalidCredentials):
+            accounts.authenticate(conn, email, pw)
+
+
 @requires_db
 def test_disable_revokes_sessions_and_keys(conn):
     u = accounts.create_account(conn, email="d@example.com", password="pw-0123456789")
     tok = accounts.login(conn, "d@example.com", "pw-0123456789")["access_token"]
     _, key = keymint.mint_key(conn, sub=u["user_id"], tenant=u["user_id"], user=u["user_id"])
-    assert accounts.disable(conn, u["user_id"]) == {"user_id": u["user_id"], "sessions_revoked": 1, "keys_revoked": 1}
-    assert accounts.verify_session(conn, tok) is None and _key(conn, key) == ("revoked", "account_disabled")
-    with pytest.raises(accounts.AccountDisabled): accounts.authenticate(conn, "d@example.com", "pw-0123456789")
+    assert accounts.disable(conn, u["user_id"]) == {
+        "user_id": u["user_id"],
+        "sessions_revoked": 1,
+        "keys_revoked": 1,
+    }
+    assert accounts.verify_session(conn, tok) is None and _key(conn, key) == (
+        "revoked",
+        "account_disabled",
+    )
+    with pytest.raises(accounts.AccountDisabled):
+        accounts.authenticate(conn, "d@example.com", "pw-0123456789")
+
+
 @requires_db
 def test_invite_token_is_one_time_and_activates(conn):
     u = accounts.create_account(conn, email="i@example.com")
     t = accounts.issue_token(conn, u["user_id"], "invite")
     assert accounts.set_password_with_token(conn, t, "pw-0123456789") == u["user_id"]
     assert accounts.find_by_email(conn, "i@example.com")["status"] == "active"
-    with pytest.raises(accounts.InvalidToken): accounts.set_password_with_token(conn, t, "pw-9876543210")
+    with pytest.raises(accounts.InvalidToken):
+        accounts.set_password_with_token(conn, t, "pw-9876543210")
+
+
 @requires_db
-def test_expired_and_magic_tokens_cannot_set_passwords(conn): ...   # expires_at in the past -> InvalidToken; a 'magic' token -> InvalidToken
+def test_expired_and_magic_tokens_cannot_set_passwords(
+    conn,
+): ...  # expires_at in the past -> InvalidToken; a 'magic' token -> InvalidToken
 @requires_db
-def test_password_change_revokes_sessions(conn): ...                 # login, set_password -> verify_session(old) is None
+def test_password_change_revokes_sessions(
+    conn,
+): ...  # login, set_password -> verify_session(old) is None
 @requires_db
 def test_claim_backfilled_pending_row(conn):
     accounts.ensure_pending(conn, "sub-legacy-1")
-    assert accounts.create_account(conn, email="l@example.com", user_id="sub-legacy-1")["user_id"] == "sub-legacy-1"
-    with pytest.raises(accounts.EmailTaken): accounts.create_account(conn, email="L@example.com")
+    assert (
+        accounts.create_account(conn, email="l@example.com", user_id="sub-legacy-1")["user_id"]
+        == "sub-legacy-1"
+    )
+    with pytest.raises(accounts.EmailTaken):
+        accounts.create_account(conn, email="L@example.com")
+
+
 @requires_db
 def test_ensure_by_email_creates_pending_once(conn):
     uid, created = accounts.ensure_by_email(conn, "new@example.com")
     assert created and accounts.ensure_by_email(conn, "NEW@example.com") == (uid, False)
+
+
 @requires_db
-def test_session_cap_keeps_newest_ten(conn): ...                     # 11 logins -> the first token no longer verifies
+def test_session_cap_keeps_newest_ten(conn): ...  # 11 logins -> the first token no longer verifies
 def test_weak_password_rejected():
-    with pytest.raises(accounts.WeakPassword): accounts.hash_password("short")
+    with pytest.raises(accounts.WeakPassword):
+        accounts.hash_password("short")
+
+
 # extensions/memory/test_team_lifecycle.py (append)
 @requires_db
 def test_add_member_requires_an_account(conn):
-    with pytest.raises(teams.UserNotFoundError): teams.add_member(conn, team=team, user_id="nobody-xyz", created_by=OWNER)
-    keymint.mint_key(conn, sub="sub-known", tenant="sub-known", user="sub-known")   # mint_key ensures a pending account
-    assert teams.add_member(conn, team=team, user_id="sub-known", created_by=OWNER)["role"] == "member"
+    with pytest.raises(teams.UserNotFoundError):
+        teams.add_member(conn, team=team, user_id="nobody-xyz", created_by=OWNER)
+    keymint.mint_key(
+        conn, sub="sub-known", tenant="sub-known", user="sub-known"
+    )  # mint_key ensures a pending account
+    assert (
+        teams.add_member(conn, team=team, user_id="sub-known", created_by=OWNER)["role"] == "member"
+    )
+
+
 # extensions/memory/test_migration_0014.py
 @requires_db
-def test_backfill_makes_every_member_and_key_holder_pending(migrate_conn): ...   # seeded pre-0014 rows -> accounts rows, status 'pending', email NULL
+def test_backfill_makes_every_member_and_key_holder_pending(
+    migrate_conn,
+): ...  # seeded pre-0014 rows -> accounts rows, status 'pending', email NULL
 @requires_db
-def test_checks(conn): ...        # active with NULL password_hash -> IntegrityError; purpose 'bogus' -> IntegrityError; revoked_reason 'account_disabled' accepted
+def test_checks(
+    conn,
+): ...  # active with NULL password_hash -> IntegrityError; purpose 'bogus' -> IntegrityError; revoked_reason 'account_disabled' accepted
 @requires_db
 def test_auth_tokens_rejects_unknown_purpose(conn, pending_user):
     with pytest.raises(sa.exc.IntegrityError):
-        conn.execute(sa.text("INSERT INTO agents_memory.auth_tokens (token_hash, user_id, purpose, expires_at) "
-                             "VALUES (:h, :u, 'login', now() + interval '1 hour')"), {"h": "0" * 64, "u": pending_user})
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.auth_tokens (token_hash, user_id, purpose, expires_at) "
+                "VALUES (:h, :u, 'login', now() + interval '1 hour')"
+            ),
+            {"h": "0" * 64, "u": pending_user},
+        )
+
+
 @requires_db
 def test_reapply_is_noop(migrate_conn): ...
 # extensions/memory/test_cli_admin_users.py
@@ -991,24 +1301,51 @@ def test_create_prints_link_once_and_no_password(capsys, qa_env):
     assert main(["admin", "users", "create", "--email", "op@example.com"]) == 0
     out = capsys.readouterr().out
     assert out.count("#/password?token=amt_") == 1 and "Created account" in out
+
+
 @requires_db
-def test_create_with_password_stdin_is_active(qa_env, monkeypatch): ...      # stdin "pw-0123456789\n" -> status active; the password is not in stdout or stderr
+def test_create_with_password_stdin_is_active(
+    qa_env, monkeypatch
+): ...  # stdin "pw-0123456789\n" -> status active; the password is not in stdout or stderr
 @requires_db
-def test_disable_needs_yes(qa_env): assert main(["admin", "users", "disable", "--email", "op@example.com"]) == 3
+def test_disable_needs_yes(qa_env):
+    assert main(["admin", "users", "disable", "--email", "op@example.com"]) == 3
+
+
 @requires_db
-def test_unknown_account_exits_1(qa_env): assert main(["admin", "users", "reset-password", "--email", "x@example.com"]) == 1
+def test_unknown_account_exits_1(qa_env):
+    assert main(["admin", "users", "reset-password", "--email", "x@example.com"]) == 1
+
+
 # extensions/custom_services/langchain_agent/test_login_native.py  (TestClient(create_app()), real QA Postgres, no GoTrue)
 @requires_db
 def test_login_returns_session_shape_and_bearer_works(client, account):
     r = client.post("/login", json={"email": account.email, "password": account.password})
-    assert r.status_code == 200 and r.json()["refresh_token"] is None and r.json()["access_token"].startswith("ams_")
-    assert client.get("/tenant", headers={"Authorization": f"Bearer {r.json()['access_token']}"}).status_code == 200
+    assert (
+        r.status_code == 200
+        and r.json()["refresh_token"] is None
+        and r.json()["access_token"].startswith("ams_")
+    )
+    assert (
+        client.get(
+            "/tenant", headers={"Authorization": f"Bearer {r.json()['access_token']}"}
+        ).status_code
+        == 200
+    )
+
+
 @requires_db
-def test_wrong_password_401_without_detail_leak(client, account): ...      # 401; body has no email and no "pending"
+def test_wrong_password_401_without_detail_leak(
+    client, account
+): ...  # 401; body has no email and no "pending"
 @requires_db
-def test_eleventh_failure_is_429_with_retry_after(client, account): ...    # 10 bad posts -> 401; the 11th, with the right password -> 429 and Retry-After
+def test_eleventh_failure_is_429_with_retry_after(
+    client, account
+): ...  # 10 bad posts -> 401; the 11th, with the right password -> 429 and Retry-After
 @requires_db
-def test_set_password_route(client, pending_account_with_invite): ...     # POST /auth/password -> 204; reuse -> 400
+def test_set_password_route(
+    client, pending_account_with_invite
+): ...  # POST /auth/password -> 204; reuse -> 400
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_accounts.py extensions/memory/test_migration_0014.py extensions/memory/test_cli_admin_users.py extensions/memory/test_team_lifecycle.py extensions/custom_services/langchain_agent/test_login_native.py`. Expected: `ModuleNotFoundError: extensions.memory.accounts`, `FileNotFoundError` for 0014, `AttributeError: UserNotFoundError`, argparse `invalid choice: 'admin'`, and `/login` answering 500 (no `SUPABASE_URL`).
 - [x] **Step 3: Implement.** `def create_account(conn, *, email, password=None, user_id=None) -> dict:` one transaction that either claims `UPDATE accounts SET email=:e WHERE user_id=:u AND email IS NULL AND status='pending'` or inserts a new `uuid4` row (a unique violation becomes `EmailTaken`), then `set_password` when a password is given. Migration:
@@ -1119,58 +1456,123 @@ def operator_link(conn, *, email: str, purpose: str, lang: str = "en") -> str | 
 def test_every_template_renders_in_both_languages():
     for t in ("invite", "reset", "magic"):
         for lang in ("en", "zh-CN"):
-            m = mail.render(t, lang, {"link": "https://x/l", "minutes": 15, "team": "T", "inviter": "a@b.c"})
+            m = mail.render(
+                t, lang, {"link": "https://x/l", "minutes": 15, "team": "T", "inviter": "a@b.c"}
+            )
             assert "https://x/l" in m.get_content() and m["Subject"] and "$" not in m.get_content()
-    assert mail.render("magic", "zh-TW", {"link": "l", "minutes": 15})["Subject"] == mail.render("magic", "zh", {"link": "l", "minutes": 15})["Subject"]
+    assert (
+        mail.render("magic", "zh-TW", {"link": "l", "minutes": 15})["Subject"]
+        == mail.render("magic", "zh", {"link": "l", "minutes": 15})["Subject"]
+    )
+
+
 def test_recording_backend_receives_message(monkeypatch):
-    sent = []; monkeypatch.setitem(mail.BACKENDS, "record", sent.append)
-    monkeypatch.setenv("MAIL_BACKEND", "record"); monkeypatch.setenv("MAIL_FROM", "am <no@x.example>")
+    sent = []
+    monkeypatch.setitem(mail.BACKENDS, "record", sent.append)
+    monkeypatch.setenv("MAIL_BACKEND", "record")
+    monkeypatch.setenv("MAIL_FROM", "am <no@x.example>")
     mail.send_mail("u@x.example", "reset", "en", {"link": "https://x/r", "minutes": 60})
     assert [(m["To"], m["From"]) for m in sent] == [("u@x.example", "am <no@x.example>")]
+
+
 def test_none_raises_mail_not_configured(monkeypatch):
     monkeypatch.setenv("MAIL_BACKEND", "none")
-    with pytest.raises(mail.MailNotConfigured) as e: mail.send_mail("u@x.example", "magic", "en", {"link": "l", "minutes": 15})
+    with pytest.raises(mail.MailNotConfigured) as e:
+        mail.send_mail("u@x.example", "magic", "en", {"link": "l", "minutes": 15})
     assert e.value.code == "MAIL_NOT_CONFIGURED"
-def test_resend_posts_json_with_bearer(monkeypatch):   # recording httpx.MockTransport through mail._TRANSPORT
+
+
+def test_resend_posts_json_with_bearer(
+    monkeypatch,
+):  # recording httpx.MockTransport through mail._TRANSPORT
     calls = _resend_recorder(monkeypatch, status=200, body={"id": "e1"})
     mail.send_mail("u@x.example", "magic", "en", {"link": "l", "minutes": 15})
-    req = calls[-1]; assert str(req.url) == "https://api.resend.com/emails"
-    assert req.headers["authorization"] == "Bearer re_test" and json.loads(req.content)["to"] == ["u@x.example"]
+    req = calls[-1]
+    assert str(req.url) == "https://api.resend.com/emails"
+    assert req.headers["authorization"] == "Bearer re_test" and json.loads(req.content)["to"] == [
+        "u@x.example"
+    ]
+
+
 def test_resend_error_raises(monkeypatch):
     _resend_recorder(monkeypatch, status=422, body={"message": "domain not verified"})
-    with pytest.raises(mail.MailSendError): mail.send_mail("u@x.example", "magic", "en", {"link": "l", "minutes": 15})
-def test_smtp_starttls_before_login(monkeypatch):   # fake smtplib.SMTP class records the call order
-    order = _fake_smtp(monkeypatch); mail.send_mail("u@x.example", "reset", "en", {"link": "l", "minutes": 60})
+    with pytest.raises(mail.MailSendError):
+        mail.send_mail("u@x.example", "magic", "en", {"link": "l", "minutes": 15})
+
+
+def test_smtp_starttls_before_login(monkeypatch):  # fake smtplib.SMTP class records the call order
+    order = _fake_smtp(monkeypatch)
+    mail.send_mail("u@x.example", "reset", "en", {"link": "l", "minutes": 60})
     assert order == ["starttls", "login", "send_message"]
+
 
 # extensions/memory/test_auth_links.py   (real QA Postgres, migrated to 0014)
 def test_token_is_single_use_and_purpose_bound(conn, active_account):
     t = auth_links.issue_token(conn, user_id=active_account, purpose="magic")
-    with pytest.raises(auth_links.LinkInvalid): auth_links.consume_token(conn, token=t, purposes=("reset",))
+    with pytest.raises(auth_links.LinkInvalid):
+        auth_links.consume_token(conn, token=t, purposes=("reset",))
     assert auth_links.consume_token(conn, token=t, purposes=("magic",))["user_id"] == active_account
-    with pytest.raises(auth_links.LinkInvalid): auth_links.consume_token(conn, token=t, purposes=("magic",))
-    assert conn.execute(sa.text("SELECT count(*) FROM agents_memory.auth_tokens WHERE token_hash = :t"), {"t": t}).scalar() == 0   # only the hash is stored
-def test_expired_and_superseded_tokens_are_invalid(conn, active_account): ...   # expires_at moved to the past -> LinkInvalid; a second reset token voids the first
+    with pytest.raises(auth_links.LinkInvalid):
+        auth_links.consume_token(conn, token=t, purposes=("magic",))
+    assert (
+        conn.execute(
+            sa.text("SELECT count(*) FROM agents_memory.auth_tokens WHERE token_hash = :t"),
+            {"t": t},
+        ).scalar()
+        == 0
+    )  # only the hash is stored
+
+
+def test_expired_and_superseded_tokens_are_invalid(
+    conn, active_account
+): ...  # expires_at moved to the past -> LinkInvalid; a second reset token voids the first
 def test_request_link_sends_only_for_active_accounts(conn, rec_mail, active_account_email):
-    auth_links.request_link(conn, email=active_account_email.upper(), purpose="magic", ip="203.0.113.9", lang="en")
-    auth_links.request_link(conn, email="nobody@x.example", purpose="magic", ip="203.0.113.9", lang="en")
+    auth_links.request_link(
+        conn, email=active_account_email.upper(), purpose="magic", ip="203.0.113.9", lang="en"
+    )
+    auth_links.request_link(
+        conn, email="nobody@x.example", purpose="magic", ip="203.0.113.9", lang="en"
+    )
     assert [m["To"] for m in rec_mail] == [active_account_email]
     assert "#/auth/magic?token=" in rec_mail[0].get_content()
+
+
 def test_address_limit_is_the_same_for_unknown_emails(conn, rec_mail, active_account_email):
     for email in (active_account_email, "nobody@x.example"):
-        for i in range(5): auth_links.request_link(conn, email=email, purpose="reset", ip=f"203.0.113.{i}", lang="en")
-        with pytest.raises(auth_links.RateLimited) as e: auth_links.request_link(conn, email=email, purpose="reset", ip="203.0.113.99", lang="en")
+        for i in range(5):
+            auth_links.request_link(
+                conn, email=email, purpose="reset", ip=f"203.0.113.{i}", lang="en"
+            )
+        with pytest.raises(auth_links.RateLimited) as e:
+            auth_links.request_link(
+                conn, email=email, purpose="reset", ip="203.0.113.99", lang="en"
+            )
         assert 0 < e.value.retry_after <= 3600
-def test_ip_limit(conn, rec_mail): ...   # 20 different unknown addresses from one IP pass; the 21st raises RateLimited
+
+
+def test_ip_limit(
+    conn, rec_mail
+): ...  # 20 different unknown addresses from one IP pass; the 21st raises RateLimited
 def test_unconfigured_writes_nothing(conn, monkeypatch, active_account_email):
     monkeypatch.setenv("MAIL_BACKEND", "none")
-    with pytest.raises(mail.MailNotConfigured): auth_links.request_link(conn, email=active_account_email, purpose="magic", ip="203.0.113.9", lang="en")
+    with pytest.raises(mail.MailNotConfigured):
+        auth_links.request_link(
+            conn, email=active_account_email, purpose="magic", ip="203.0.113.9", lang="en"
+        )
     assert conn.execute(sa.text("SELECT count(*) FROM agents_memory.auth_mail_log")).scalar() == 0
-def test_send_failure_is_swallowed(conn, failing_mail, active_account_email): ...   # MailSendError -> returns None; one open magic token exists
-def test_invite_link_for_pending_plain_link_for_active(conn, rec_mail, pending_email, active_account_email): ...
+
+
+def test_send_failure_is_swallowed(
+    conn, failing_mail, active_account_email
+): ...  # MailSendError -> returns None; one open magic token exists
+def test_invite_link_for_pending_plain_link_for_active(
+    conn, rec_mail, pending_email, active_account_email
+): ...
 def test_operator_link_prints_when_unconfigured(conn, monkeypatch, active_account_email):
     monkeypatch.setenv("MAIL_BACKEND", "none")
-    assert auth_links.operator_link(conn, email=active_account_email, purpose="reset").startswith("http://127.0.0.1:18081/workbench#/auth/reset?token=")
+    assert auth_links.operator_link(conn, email=active_account_email, purpose="reset").startswith(
+        "http://127.0.0.1:18081/workbench#/auth/reset?token="
+    )
 ```
 `rec_mail` registers the recording backend as in `test_recording_backend_receives_message`; `active_account`, `pending_email` and `active_account_email` are created through the P3-10 `accounts` functions and deleted afterwards.
 - [x] **Step 2: Run it to verify it fails.** Run `$PYTEST extensions/memory/test_mail.py extensions/memory/test_auth_links.py`. Expected: `ModuleNotFoundError: No module named 'extensions.memory.mail'` and `... 'extensions.memory.auth_links'`.
@@ -1234,38 +1636,86 @@ Behavior (binding; every step is idempotent):
 def test_scram_verifier_shape_and_no_plaintext():
     v = provision.scram_sha256("pw-0123456789abcdef", salt=b"\0" * 16)
     assert re.fullmatch(r"SCRAM-SHA-256\$4096:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+", v)
-    assert "pw-0123456789abcdef" not in v and v == provision.scram_sha256("pw-0123456789abcdef", salt=b"\0" * 16)
+    assert "pw-0123456789abcdef" not in v and v == provision.scram_sha256(
+        "pw-0123456789abcdef", salt=b"\0" * 16
+    )
+
+
 def test_bad_names_and_passwords_fail_before_connecting():
-    with pytest.raises(ValueError): provision.provision("postgresql://127.0.0.1:1/x", database="a;drop", app_password="a" * 20, migrate_password="m" * 20)
-    with pytest.raises(ValueError): provision.provision("postgresql://127.0.0.1:1/x", app_password="short", migrate_password="m" * 20)
+    with pytest.raises(ValueError):
+        provision.provision(
+            "postgresql://127.0.0.1:1/x",
+            database="a;drop",
+            app_password="a" * 20,
+            migrate_password="m" * 20,
+        )
+    with pytest.raises(ValueError):
+        provision.provision(
+            "postgresql://127.0.0.1:1/x", app_password="short", migrate_password="m" * 20
+        )
+
+
 def test_missing_env_exits_2(monkeypatch, capsys):
     monkeypatch.delenv("AM_PG_OWNER_DSN", raising=False)
     assert provision.main([]) == 2 and "AM_PG_OWNER_DSN" in capsys.readouterr().err
+
+
 @requires_owner_db
 def test_creates_then_is_idempotent(owner_dsn, names):
-    first = provision.provision(owner_dsn, database=names.db, app_role=names.app, migrate_role=names.mig, app_password=names.app_pw, migrate_password=names.mig_pw)
-    assert first["created"] == {"database": True, "app_role": True, "migrate_role": True, "schema": True}
-    again = provision.provision(owner_dsn, database=names.db, app_role=names.app, migrate_role=names.mig, app_password=names.app_pw, migrate_password=names.mig_pw)
+    first = provision.provision(
+        owner_dsn,
+        database=names.db,
+        app_role=names.app,
+        migrate_role=names.mig,
+        app_password=names.app_pw,
+        migrate_password=names.mig_pw,
+    )
+    assert first["created"] == {
+        "database": True,
+        "app_role": True,
+        "migrate_role": True,
+        "schema": True,
+    }
+    again = provision.provision(
+        owner_dsn,
+        database=names.db,
+        app_role=names.app,
+        migrate_role=names.mig,
+        app_password=names.app_pw,
+        migrate_password=names.mig_pw,
+    )
     assert set(again["created"].values()) == {False}
+
+
 @requires_owner_db
 def test_roles_log_in_and_are_confined(provisioned):
-    with provisioned.connect_as("app") as c:                                # proves the SCRAM verifier
+    with provisioned.connect_as("app") as c:  # proves the SCRAM verifier
         assert c.execute("show search_path").fetchone()[0] == "agents_memory"
-        with pytest.raises(psycopg.errors.InsufficientPrivilege): c.execute("create table agents_memory.x (i int)")
-    with provisioned.connect_as("mig") as c: c.execute("create table agents_memory.t (i int)")
-    with provisioned.connect_as("app") as c: c.execute("insert into agents_memory.t values (1)")
-    assert provisioned.connect_public_role_denied()                        # a fresh role without the grant cannot CONNECT
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            c.execute("create table agents_memory.x (i int)")
+    with provisioned.connect_as("mig") as c:
+        c.execute("create table agents_memory.t (i int)")
+    with provisioned.connect_as("app") as c:
+        c.execute("insert into agents_memory.t values (1)")
+    assert provisioned.connect_public_role_denied()  # a fresh role without the grant cannot CONNECT
+
+
 @requires_owner_db
 def test_passwords_kept_unless_reset(provisioned):
     provisioned.rerun(app_password="other-0123456789abcd")
-    assert provisioned.can_login("app", provisioned.app_pw) and not provisioned.can_login("app", "other-0123456789abcd")
+    assert provisioned.can_login("app", provisioned.app_pw) and not provisioned.can_login(
+        "app", "other-0123456789abcd"
+    )
     provisioned.rerun(app_password="other-0123456789abcd", reset_passwords=True)
     assert provisioned.can_login("app", "other-0123456789abcd")
+
+
 @requires_owner_db
 def test_migrations_apply_under_the_provisioned_roles(provisioned, monkeypatch):
     monkeypatch.setenv("AGENTS_MEMORY_MIGRATE_DSN", provisioned.dsn("mig"))
     assert "0014_native_accounts.sql" in migrate.apply_migrations(echo=False)
-    with provisioned.connect_as("app") as c: assert c.execute("select count(*) from agents_memory.accounts").fetchone()[0] == 0
+    with provisioned.connect_as("app") as c:
+        assert c.execute("select count(*) from agents_memory.accounts").fetchone()[0] == 0
 ```
 - [x] **Step 2: Run it to verify it fails.** Run `env $DBENV AGENTS_MEMORY_TEST_OWNER_DSN=<qa owner dsn> $PY -m pytest -q -p no:cacheprovider tests/test_provision_postgres.py`. Expected: `ModuleNotFoundError: extensions.memory.provision`.
 - [x] **Step 3: Implement** `def provision(owner_dsn, *, database="agents_memory", app_role="am_app", migrate_role="am_migrate", app_password, migrate_password, reset_passwords=False) -> dict:` as the steps above, with `psycopg.connect(..., autocommit=True)` (needed for `CREATE DATABASE`) and `psycopg.conninfo.make_conninfo(owner_dsn, dbname=..., user=..., password=...)` for the second and third connections. Then the compose, gate-script and docs edits, and the three deletions.

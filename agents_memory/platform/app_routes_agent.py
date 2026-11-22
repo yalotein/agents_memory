@@ -65,8 +65,10 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
         ``Idempotency-Key`` replays the stored step only after the workspace resolves.
         """
         if idempotency_key is not None and not _KEY_RE.fullmatch(idempotency_key):
-            raise MemoryDomainError(code=MemoryErrorCode.VALIDATION_ERROR, details={
-                "fields": [{"field": "idempotency_key", "reason": "invalid_format"}]})
+            raise MemoryDomainError(
+                code=MemoryErrorCode.VALIDATION_ERROR,
+                details={"fields": [{"field": "idempotency_key", "reason": "invalid_format"}]},
+            )
         principal, _claims = auth
         identity = sk_auth.Identity(tenant=principal.tenant_id, user=principal.user_id)
         identity = live.resolve_workspace_for(identity, body.workspace_id)
@@ -80,11 +82,17 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
                 template = prompt_templates.get_template(conn, identity, body.prompt_template_id)
             if os.environ.get("AGENTS_MEMORY_AGENT_MODE", "memory") != "llm":
                 # Contract section 7: prompt templates outside model-backed mode are a CONFLICT.
-                raise MemoryDomainError(code=MemoryErrorCode.CONFLICT, details={"reason": "agent_mode"})
+                raise MemoryDomainError(
+                    code=MemoryErrorCode.CONFLICT, details={"reason": "agent_mode"}
+                )
             prompt_text = template["prompt"]
         try:
             step = orchestrator.run_agent_step(
-                principal, body.thread_id, body.message, repo(), prompt_template=prompt_text,
+                principal,
+                body.thread_id,
+                body.message,
+                repo(),
+                prompt_template=prompt_text,
                 idempotency_key=f"agent:{idempotency_key}" if idempotency_key else None,
             )
         except AgentUnavailable as exc:
@@ -99,7 +107,9 @@ def create_router(*, engine, repo, live_principal) -> APIRouter:
             "memory_id": step["recorded_memory_id"],
             "engine": step.get("engine", "memory-slice"),
             "workspace_id": identity.tenant,
-            "usage": step.get("usage", {"model_calls": 0, "prompt_tokens": 0, "completion_tokens": 0}),
+            "usage": step.get(
+                "usage", {"model_calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
+            ),
             "warnings": step.get("warnings", []),
             "replayed": step.get("replayed", False),
         }

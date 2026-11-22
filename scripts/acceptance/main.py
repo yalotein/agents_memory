@@ -20,8 +20,18 @@ from pathlib import Path
 
 from scripts.acceptance import cleanup, kit, release, stack
 
-SCENARIOS = ("personas", "repros", "documents", "investigations", "assistant", "a2a", "retention", "login",
-             "tenancy", "datasets")
+SCENARIOS = (
+    "personas",
+    "repros",
+    "documents",
+    "investigations",
+    "assistant",
+    "a2a",
+    "retention",
+    "login",
+    "tenancy",
+    "datasets",
+)
 # An entry "A|B" is satisfied by either name.
 REQUIRES: dict[str, tuple[str, ...]] = {
     "personas": ("AGENTS_MEMORY_DSN", "AGENTS_MEMORY_MIGRATE_DSN"),
@@ -32,27 +42,55 @@ REQUIRES: dict[str, tuple[str, ...]] = {
     "a2a": ("A2A_ALPHA_KEY", "A2A_BETA_KEY", "A2A_GAMMA_KEY", "A2A_WEB_KEY"),
     "retention": ("RAGFLOW_API_KEY", "RAGFLOW_BASE_URL"),
     "login": ("AGENTS_MEMORY_DSN",),
-    "tenancy": ("RAGFLOW_PROVISIONER_EMAIL", "RAGFLOW_PROVISIONER_PASSWORD", "AM_RAGFLOW_TOKEN_KEYS",
-                "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_API_KEY"),
-    "datasets": ("RAGFLOW_PROVISIONER_EMAIL", "RAGFLOW_PROVISIONER_PASSWORD", "AM_RAGFLOW_TOKEN_KEYS",
-                 "AM_RAGFLOW_TENANT_SALT", "RAGFLOW_API_KEY"),
+    "tenancy": (
+        "RAGFLOW_PROVISIONER_EMAIL",
+        "RAGFLOW_PROVISIONER_PASSWORD",
+        "AM_RAGFLOW_TOKEN_KEYS",
+        "AM_RAGFLOW_TENANT_SALT",
+        "RAGFLOW_API_KEY",
+    ),
+    "datasets": (
+        "RAGFLOW_PROVISIONER_EMAIL",
+        "RAGFLOW_PROVISIONER_PASSWORD",
+        "AM_RAGFLOW_TOKEN_KEYS",
+        "AM_RAGFLOW_TENANT_SALT",
+        "RAGFLOW_API_KEY",
+    ),
 }
 _TOKENS_PER_CALL = 5_000  # worst-case tokens charged for a call that reports no usage
 WORST_CASE: dict[str, dict[str, int]] = {
-    name: {"model_calls": calls, "tokens": calls * _TOKENS_PER_CALL, "documents": docs, "emails": mails}
+    name: {
+        "model_calls": calls,
+        "tokens": calls * _TOKENS_PER_CALL,
+        "documents": docs,
+        "emails": mails,
+    }
     for name, calls, docs, mails in (
-        ("personas", 0, 0, 0), ("repros", 0, 0, 0), ("documents", 0, 2, 0), ("investigations", 2, 0, 0),
-        ("assistant", 13, 0, 0), ("a2a", 0, 0, 0), ("retention", 0, 1, 0), ("login", 0, 0, 1),
-        ("tenancy", 0, 1, 0), ("datasets", 0, 2, 0),
+        ("personas", 0, 0, 0),
+        ("repros", 0, 0, 0),
+        ("documents", 0, 2, 0),
+        ("investigations", 2, 0, 0),
+        ("assistant", 13, 0, 0),
+        ("a2a", 0, 0, 0),
+        ("retention", 0, 1, 0),
+        ("login", 0, 0, 1),
+        ("tenancy", 0, 1, 0),
+        ("datasets", 0, 2, 0),
     )
 }
 FLEET_SCENARIOS = frozenset({"a2a"})  # need --fleet up or --fleet existing
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="scripts/acceptance/run.sh", description="Live acceptance suite.")
-    p.add_argument("--only", default="", help="comma-separated scenarios (personas always runs first)")
-    p.add_argument("--dry-run", action="store_true", help="print the read-only plan; no network, no writes")
+    p = argparse.ArgumentParser(
+        prog="scripts/acceptance/run.sh", description="Live acceptance suite."
+    )
+    p.add_argument(
+        "--only", default="", help="comma-separated scenarios (personas always runs first)"
+    )
+    p.add_argument(
+        "--dry-run", action="store_true", help="print the read-only plan; no network, no writes"
+    )
     p.add_argument("--preflight", action="store_true", help="run the read-only preflight and exit")
     p.add_argument("--require", choices=["all"], help="exit 2 when any scenario is not configured")
     p.add_argument("--fleet", choices=["up", "existing", "off"], default="off")
@@ -83,24 +121,50 @@ def plan(argv: list[str], env: Mapping[str, str]) -> dict:
     """The read-only plan: scenarios, which required names are set, and the worst-case spend."""
     args = _parser().parse_args(argv)
     names = _selected(args)
-    totals = {k: sum(WORST_CASE[n][k] for n in names) for k in ("model_calls", "tokens", "documents", "emails")}
+    totals = {
+        k: sum(WORST_CASE[n][k] for n in names)
+        for k in ("model_calls", "tokens", "documents", "emails")
+    }
     return {
-        "scenarios": [{"name": n, "requires": list(REQUIRES[n]), "missing": _missing(n, env, args.fleet),
-                       "worst_case": WORST_CASE[n]} for n in names],
-        "requirements": {r: any(env.get(n) for n in r.split("|")) for n in names for r in REQUIRES[n]},
+        "scenarios": [
+            {
+                "name": n,
+                "requires": list(REQUIRES[n]),
+                "missing": _missing(n, env, args.fleet),
+                "worst_case": WORST_CASE[n],
+            }
+            for n in names
+        ],
+        "requirements": {
+            r: any(env.get(n) for n in r.split("|")) for n in names for r in REQUIRES[n]
+        },
         "worst_case": totals,
-        "limits": {"model_calls": args.max_model_calls, "tokens": args.max_tokens,
-                   "documents": args.max_documents, "emails": args.max_emails},
+        "limits": {
+            "model_calls": args.max_model_calls,
+            "tokens": args.max_tokens,
+            "documents": args.max_documents,
+            "emails": args.max_emails,
+        },
         "writes": False,
     }
 
 
-def exit_code(results: dict[str, dict], *, require_all: bool, residue: dict[str, int], redaction: list[dict],
-              budget_exhausted: bool) -> int:
+def exit_code(
+    results: dict[str, dict],
+    *,
+    require_all: bool,
+    residue: dict[str, int],
+    redaction: list[dict],
+    budget_exhausted: bool,
+) -> int:
     """0 pass; 1 a failed scenario, residue, a redaction hit or an exhausted budget; 2 missing config."""
     statuses = [r.get("status") for r in results.values()]
-    if (any(s not in ("pass", "not_configured") for s in statuses) or any(residue.values())
-            or redaction or budget_exhausted):
+    if (
+        any(s not in ("pass", "not_configured") for s in statuses)
+        or any(residue.values())
+        or redaction
+        or budget_exhausted
+    ):
         return 1
     return 2 if require_all and "not_configured" in statuses else 0
 
@@ -110,7 +174,9 @@ def _load_env() -> dict[str, str]:
     return stack.derive({**stack.read_secrets(kit.ROOT / "secrets.env"), **os.environ})
 
 
-def _run_scenario(ctx: kit.Ctx, name: str, env: Mapping[str, str], urls: Callable[[], dict]) -> dict:
+def _run_scenario(
+    ctx: kit.Ctx, name: str, env: Mapping[str, str], urls: Callable[[], dict]
+) -> dict:
     try:
         module = importlib.import_module(f"scripts.acceptance.scenarios.{name}")
     except ModuleNotFoundError as exc:
@@ -124,8 +190,12 @@ def _run_scenario(ctx: kit.Ctx, name: str, env: Mapping[str, str], urls: Callabl
         return {"status": "fail", "error": type(exc).__name__, "checks": len(ctx.checks) - start}
     mine = ctx.checks[start:]
     ok = bool(mine) and all(c["ok"] for c in mine)
-    return {**facts, "status": "pass" if ok else "fail", "checks": len(mine),
-            "failed": [c["id"] for c in mine if not c["ok"]]}
+    return {
+        **facts,
+        "status": "pass" if ok else "fail",
+        "checks": len(mine),
+        "failed": [c["id"] for c in mine if not c["ok"]],
+    }
 
 
 def _cleanup(ctx: kit.Ctx, env: Mapping[str, str]) -> dict[str, int]:
@@ -162,15 +232,19 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
         print(json.dumps(pre))
         print(f"ACCEPTANCE FAIL preflight problems={len(pre['problems'])}")
         return 1
-    ctx = kit.Ctx.new(evidence_dir=args.evidence_dir, budget=kit.Budget(args.max_model_calls, args.max_tokens))
+    ctx = kit.Ctx.new(
+        evidence_dir=args.evidence_dir, budget=kit.Budget(args.max_model_calls, args.max_tokens)
+    )
     if sha:  # counted in the QA database before the first scenario, so a killed run still counts
         ledger = release.ledger_engine(env)
         row, past = release.claim(ledger, sha, ctx.run_id)
         if row is None:
             ledger.dispose()
             shutil.rmtree(ctx.run_dir)  # nothing ran; leave no run directory behind
-            print(f"ACCEPTANCE REFUSED commit={sha[:12]} release={release.verdict(past)}"
-                  f" attempt={len(past)}/{release.MAX_RUNS}")
+            print(
+                f"ACCEPTANCE REFUSED commit={sha[:12]} release={release.verdict(past)}"
+                f" attempt={len(past)}/{release.MAX_RUNS}"
+            )
             return 1
     ctx.secrets |= kit.secret_values_from(env)
     procs: list[subprocess.Popen] = []
@@ -188,7 +262,9 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
         return booted
 
     try:
-        env["AM_ACCEPT_FLEET"] = args.fleet  # scenarios read the fleet mode (not a secret, not passed to children)
+        env["AM_ACCEPT_FLEET"] = (
+            args.fleet
+        )  # scenarios read the fleet mode (not a secret, not passed to children)
         if args.fleet == "up" and any(n in FLEET_SCENARIOS for n in names):
             preexisting = stack.fleet_preexisting(env)
             fleet_started = not preexisting and stack.fleet("up", env)
@@ -206,42 +282,71 @@ def _run(args: argparse.Namespace, env: dict[str, str]) -> int:
                 results[name] = _run_scenario(ctx, name, env, urls)
                 if results[name]["status"] != "pass":  # only faults on this scenario's own requests
                     results[name]["faults"] = release.faults(
-                        ctx.run_dir, set(ctx.request_ids[seen:]), {*ctx.registry.tenants(), *ctx.registry.teams()})
+                        ctx.run_dir,
+                        set(ctx.request_ids[seen:]),
+                        {*ctx.registry.tenants(), *ctx.registry.teams()},
+                    )
     finally:
         for proc in procs:
             stack.stop(proc)
         if fleet_started:
             stack.fleet("down", env)
         # A failed release run keeps its tenants and indexes to inspect; any other run cleans up.
-        kept = bool(sha) and any(r.get("status") not in ("pass", "not_configured") for r in results.values())
+        kept = bool(sha) and any(
+            r.get("status") not in ("pass", "not_configured") for r in results.values()
+        )
         residue = {} if kept else _cleanup(ctx, env)
         path = kit.write_evidence(ctx, residue=residue, scenarios=results, kept=kept)
         hits = kit.redaction_hits(ctx.run_dir, ctx.secrets)
-    code = exit_code(results, require_all=args.require == "all", residue=residue, redaction=hits,
-                     budget_exhausted=ctx.budget.exhausted)
+    code = exit_code(
+        results,
+        require_all=args.require == "all",
+        residue=residue,
+        redaction=hits,
+        budget_exhausted=ctx.budget.exhausted,
+    )
     if hits:
         print("redaction hits: " + ", ".join(sorted({h["kind"] for h in hits})), file=sys.stderr)
     if kept:
-        where = "" if args.evidence_dir == _parser().get_default("evidence_dir") else f" --evidence-dir {args.evidence_dir}"
-        print(f"kept the run's data; clean up with: .venv/bin/python -m scripts.acceptance.cleanup"
-              f" --resume {ctx.run_id}{where}", file=sys.stderr)
+        where = (
+            ""
+            if args.evidence_dir == _parser().get_default("evidence_dir")
+            else f" --evidence-dir {args.evidence_dir}"
+        )
+        print(
+            f"kept the run's data; clean up with: .venv/bin/python -m scripts.acceptance.cleanup"
+            f" --resume {ctx.run_id}{where}",
+            file=sys.stderr,
+        )
     rule = "release=none"
     if sha:
         try:
-            release.record(ledger, row, release.outcome(
-                results, other_failure=bool(any(residue.values()) or hits or ctx.budget.exhausted)))
+            release.record(
+                ledger,
+                row,
+                release.outcome(
+                    results,
+                    other_failure=bool(any(residue.values()) or hits or ctx.budget.exhausted),
+                ),
+            )
             past = release.history(ledger, sha)
         finally:
             ledger.dispose()
         rule = f"release={release.verdict(past)} attempt={len(past)}/{release.MAX_RUNS}"
     used = ctx.budget.used
-    shown = os.path.relpath(path.parent, kit.ROOT) if path.is_relative_to(kit.ROOT) else str(path.parent)
-    print(f"ACCEPTANCE {'PASS' if code == 0 else 'FAIL'} run={ctx.run_id}"
-          f" scenarios={sum(r['status'] == 'pass' for r in results.values())}/{len(names)} selected={selected}"
-          f" not_configured={sum(r['status'] == 'not_configured' for r in results.values())}"
-          f" checks={len(ctx.checks)} model_calls={used['model_calls']}/{args.max_model_calls}"
-          f" tokens={used['tokens']}/{args.max_tokens} residue={'kept' if kept else sum(residue.values())} {rule}"
-          f" evidence={shown}")
+    shown = (
+        os.path.relpath(path.parent, kit.ROOT)
+        if path.is_relative_to(kit.ROOT)
+        else str(path.parent)
+    )
+    print(
+        f"ACCEPTANCE {'PASS' if code == 0 else 'FAIL'} run={ctx.run_id}"
+        f" scenarios={sum(r['status'] == 'pass' for r in results.values())}/{len(names)} selected={selected}"
+        f" not_configured={sum(r['status'] == 'not_configured' for r in results.values())}"
+        f" checks={len(ctx.checks)} model_calls={used['model_calls']}/{args.max_model_calls}"
+        f" tokens={used['tokens']}/{args.max_tokens} residue={'kept' if kept else sum(residue.values())} {rule}"
+        f" evidence={shown}"
+    )
     return code
 
 

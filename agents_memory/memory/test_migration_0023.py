@@ -14,7 +14,9 @@ try:
 except RuntimeError:
     _MIGRATE_URL = None
 
-pytestmark = pytest.mark.skipif(_MIGRATE_URL is None, reason="requires explicit isolated QA database")
+pytestmark = pytest.mark.skipif(
+    _MIGRATE_URL is None, reason="requires explicit isolated QA database"
+)
 _DIR = Path(__file__).resolve().parent / "migrations"
 
 
@@ -33,8 +35,10 @@ def migrate_conn():
 
 
 def _insert(conn, user, language):
-    conn.execute(sa.text("INSERT INTO agents_memory.accounts (user_id, language) VALUES (:u, :l)"),
-                 {"u": user, "l": language})
+    conn.execute(
+        sa.text("INSERT INTO agents_memory.accounts (user_id, language) VALUES (:u, :l)"),
+        {"u": user, "l": language},
+    )
 
 
 def test_language_holds_en_zh_or_null(migrate_conn):
@@ -46,6 +50,12 @@ def test_language_holds_en_zh_or_null(migrate_conn):
 
 def test_rollback_drops_the_column(migrate_conn):
     migrate_conn.exec_driver_sql((_DIR / "rollback" / "0023_account_language.down.sql").read_text())
-    columns = migrate_conn.execute(sa.text("""SELECT column_name FROM information_schema.columns
-        WHERE table_schema = 'agents_memory' AND table_name = 'accounts'""")).scalars().all()
+    columns = (
+        migrate_conn.execute(
+            sa.text("""SELECT column_name FROM information_schema.columns
+        WHERE table_schema = 'agents_memory' AND table_name = 'accounts'""")
+        )
+        .scalars()
+        .all()
+    )
     assert "language" not in columns

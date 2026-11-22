@@ -57,7 +57,9 @@ def drop_scope_datasets(conn: sa.Connection, scope_ids: list[str]) -> list[str]:
     return ids
 
 
-def scope_dataset_residue(conn: sa.Connection, scope_ids: list[str], dataset_ids: list[str]) -> dict:
+def scope_dataset_residue(
+    conn: sa.Connection, scope_ids: list[str], dataset_ids: list[str]
+) -> dict:
     """``scope_datasets`` rows left for ``scope_ids`` and bound datasets that still exist."""
     rows = conn.execute(
         sa.text("SELECT count(*) FROM agents_memory.scope_datasets WHERE scope_id = ANY(:ids)"),

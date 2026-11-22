@@ -96,7 +96,9 @@ def test_login_navigation_returns_to_workbench_but_submission_is_platform(gatewa
     assert navigation.headers["location"] == "/workbench"
     client.post("/am/v1/auth/session", json={"email": "example"})
     assert requests[-1].url.host == "platform.test"
-    assert client.post("/login", json={"email": "example"}).status_code == 405  # the 0.2 root alias is gone
+    assert (
+        client.post("/login", json={"email": "example"}).status_code == 405
+    )  # the 0.2 root alias is gone
 
 
 def test_agent_navigation_and_submission_use_correct_backends(gateway):
@@ -158,7 +160,10 @@ def test_gateway_deny_keeps_ragflow_shape_and_localizes(gateway):
     r = client.get("/api/v1/datasets")
     body = r.json()
     assert r.status_code == 401 and {k: body[k] for k in ("code", "message", "data")} == {
-        "code": 401, "message": "agents-memory 会话已结束。", "data": False}
+        "code": 401,
+        "message": "agents-memory 会话已结束。",
+        "data": False,
+    }
     # Contract section 7: the RAGFlow shape plus the catalog `error` object.
     assert body["error"]["code"] == "NO_SESSION" and body["error"]["message_zh"] == body["message"]
 
@@ -215,7 +220,9 @@ def test_put_language_sets_cookie(gateway):
 
 
 @pytest.mark.parametrize("language", ["ja", "zh-Hant"])
-def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_through(gateway, language):
+def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_through(
+    gateway, language
+):
     client, requests = gateway
     client.cookies.set("am_ui_language", "zh")
     r = client.patch("/api/v1/users/me", json={"language": language})
@@ -226,13 +233,17 @@ def test_gateway_starts_without_a_ragflow_build_and_says_so(gateway_factory, tmp
     (tmp_path / "index.html").unlink()
     built = gateway_factory()
     client = built.client
-    assert client.get("/workbench").status_code == 200  # the Workbench and /am/v1 still go to the platform
+    assert (
+        client.get("/workbench").status_code == 200
+    )  # the Workbench and /am/v1 still go to the platform
     assert built.requests[-1].url.host == "platform.test"
     client.cookies.set(gateway_app.WORKSPACE_COOKIE, "any")
     page = client.get("/dataset/files/abc")
     assert page.status_code == 503 and "Documents are not set up on this server" in page.text
     r = client.get("/api/v1/datasets")
-    assert r.status_code == 503 and r.json()["error"]["details"]["reason"] == "ragflow_web_not_built"
+    assert (
+        r.status_code == 503 and r.json()["error"]["details"]["reason"] == "ragflow_web_not_built"
+    )
     assert all(q.url.host != "ragflow.test" for q in built.requests)
 
 

@@ -78,14 +78,25 @@ def test_skill_list_is_fetched_from_peer_and_exposes_only_skill_contract(client,
     async def send(self, request, **kwargs):
         return httpx.Response(
             200,
-            json={"skills": [{"name": "health_check", "description": "health", "parameters": {}, "api_key": "must-not-leak"}]},
+            json={
+                "skills": [
+                    {
+                        "name": "health_check",
+                        "description": "health",
+                        "parameters": {},
+                        "api_key": "must-not-leak",
+                    }
+                ]
+            },
             request=request,
         )
 
     monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
     response = client.get("/am/v1/a2a/peers/alpha/skills")
     assert response.status_code == 200
-    assert response.json()["skills"] == [{"name": "health_check", "description": "health", "parameters": {}}]
+    assert response.json()["skills"] == [
+        {"name": "health_check", "description": "health", "parameters": {}}
+    ]
     assert "must-not-leak" not in response.text
     assert "secret-peer-key" not in response.text
 
@@ -104,14 +115,20 @@ def test_successful_call_returns_correlated_peer_chain_without_server_key(client
                 "request_id": request.headers["X-Request-ID"],
                 "trace_id": request.headers["X-Trace-ID"],
                 "agent_id": "agent_alpha",
-                "data": {"target": "agent_beta", "status": "success", "trace_id": request.headers["X-Trace-ID"]},
+                "data": {
+                    "target": "agent_beta",
+                    "status": "success",
+                    "trace_id": request.headers["X-Trace-ID"],
+                },
             },
             request=request,
         )
 
     monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
     params = {"target": "agent_beta", "action": "health_check"}
-    response = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "ask_peer", "params": params})
+    response = client.post(
+        "/am/v1/a2a/peers/alpha/calls", json={"action": "ask_peer", "params": params}
+    )
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "success"
@@ -127,10 +144,14 @@ def test_successful_call_returns_correlated_peer_chain_without_server_key(client
 @pytest.mark.parametrize("peer_status", [401, 403])
 def test_peer_wrong_key_and_acl_denials_are_visible_and_traceable(client, monkeypatch, peer_status):
     async def send(self, request, **kwargs):
-        return httpx.Response(peer_status, json={"detail": "credential/ACL rejected"}, request=request)
+        return httpx.Response(
+            peer_status, json={"detail": "credential/ACL rejected"}, request=request
+        )
 
     monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
-    response = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "health_check", "params": {}})
+    response = client.post(
+        "/am/v1/a2a/peers/alpha/calls", json={"action": "health_check", "params": {}}
+    )
     error = response.json()["error"]
     assert response.status_code == 403 and error["code"] == "PEER_ACL_DENIED"
     assert error["details"]["peer_http_status"] == peer_status
@@ -148,24 +169,34 @@ def test_local_action_acl_rejects_before_peer_call(client, monkeypatch):
         return httpx.Response(200, json={})
 
     monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
-    response = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "ask_opinion", "params": {}})
+    response = client.post(
+        "/am/v1/a2a/peers/alpha/calls", json={"action": "ask_opinion", "params": {}}
+    )
     assert response.status_code == 403
     assert called is False
 
 
 def test_call_rejects_oversized_params_and_invalid_peer_url(client, monkeypatch):
-    response = client.post("/am/v1/a2a/peers/alpha/calls", json={"action": "health_check", "params": {"x": "a" * 17000}})
+    response = client.post(
+        "/am/v1/a2a/peers/alpha/calls",
+        json={"action": "health_check", "params": {"x": "a" * 17000}},
+    )
     assert response.status_code == 413
 
     for base_url in ("http://peer.example.com", "http://[::1"):
         monkeypatch.setenv("A2A_WEB_PEERS_JSON", json.dumps([_peer(base_url=base_url)]))
         response = client.get("/am/v1/a2a/peers")
-        assert response.status_code == 502 and response.json()["error"]["code"] == "PEER_UNAVAILABLE"
+        assert (
+            response.status_code == 502 and response.json()["error"]["code"] == "PEER_UNAVAILABLE"
+        )
 
 
 def _beta_peer(monkeypatch, respond):
     """Configure peer ``beta`` (action ``echo``); ``respond(request)`` stands in for the peer."""
-    peers = [_peer(), _peer(id="beta", name="Beta", agent_id="agent_beta", allowed_actions=["echo"])]
+    peers = [
+        _peer(),
+        _peer(id="beta", name="Beta", agent_id="agent_beta", allowed_actions=["echo"]),
+    ]
     monkeypatch.setenv("A2A_WEB_PEERS_JSON", json.dumps(peers))
 
     async def send(self, request, **kwargs):
@@ -225,10 +256,24 @@ def test_v1_peer_catalog(client):
 
 def test_ask_peer_nested_action_and_target_must_be_allowed():
     peer = {"allowed_actions": ["health_check", "ask_peer"], "allowed_targets": ["agent_beta"]}
-    assert a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "health_check"}) is True
-    assert a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "chat"}) is False
-    assert a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_gamma", "action": "health_check"}) is False
-    assert a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "ask_peer"}) is False
+    assert (
+        a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "health_check"})
+        is True
+    )
+    assert (
+        a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "chat"})
+        is False
+    )
+    assert (
+        a2a_web.nested_allowed(
+            peer, "ask_peer", {"target": "agent_gamma", "action": "health_check"}
+        )
+        is False
+    )
+    assert (
+        a2a_web.nested_allowed(peer, "ask_peer", {"target": "agent_beta", "action": "ask_peer"})
+        is False
+    )
     assert a2a_web.nested_allowed(peer, "health_check", {}) is True
 
 
@@ -249,7 +294,9 @@ def peer_returning_bytes(monkeypatch):
     def configure(size: int) -> None:
         async def send(self, request, **kwargs):
             body = b'{"pad": "' + b"a" * size + b'"}'
-            return httpx.Response(200, headers={"content-type": "application/json"}, content=body, request=request)
+            return httpx.Response(
+                200, headers={"content-type": "application/json"}, content=body, request=request
+            )
 
         monkeypatch.setattr(a2a_web.httpx.AsyncClient, "send", send)
 
@@ -257,9 +304,15 @@ def peer_returning_bytes(monkeypatch):
 
 
 def test_nested_chat_is_403(client, recording_peer):
-    r = client.post("/am/v1/a2a/peers/alpha/calls",
-                    json={"action": "ask_peer", "params": {"target": "agent_beta", "action": "chat"}})
-    assert r.status_code == 403 and r.json()["error"]["code"] == "PEER_ACL_DENIED" and recording_peer.calls == []
+    r = client.post(
+        "/am/v1/a2a/peers/alpha/calls",
+        json={"action": "ask_peer", "params": {"target": "agent_beta", "action": "chat"}},
+    )
+    assert (
+        r.status_code == 403
+        and r.json()["error"]["code"] == "PEER_ACL_DENIED"
+        and recording_peer.calls == []
+    )
 
 
 def test_oversized_peer_body_is_502(client, peer_returning_bytes):
@@ -287,12 +340,18 @@ def member_client_with_team_peer(monkeypatch):
         _unseed_team(engine, team)
         with engine.begin() as conn:
             conn.execute(sa.text(f"DELETE FROM {db.SCHEMA}.api_keys WHERE sub = :u"), {"u": user})
-            conn.execute(sa.text(f"DELETE FROM {db.SCHEMA}.accounts WHERE user_id = :u"), {"u": user})
+            conn.execute(
+                sa.text(f"DELETE FROM {db.SCHEMA}.accounts WHERE user_id = :u"), {"u": user}
+            )
         engine.dispose()
 
 
 @requires_db
-def test_acl_follows_selected_workspace(member_client_with_team_peer):  # peer allowed_tenants == [team]
+def test_acl_follows_selected_workspace(
+    member_client_with_team_peer,
+):  # peer allowed_tenants == [team]
     c = member_client_with_team_peer
     assert c.get("/am/v1/a2a/peers").json()["peers"] == []
-    assert [p["id"] for p in c.get("/am/v1/a2a/peers", params={"workspace_id": c.team}).json()["peers"]] == ["alpha"]
+    assert [
+        p["id"] for p in c.get("/am/v1/a2a/peers", params={"workspace_id": c.team}).json()["peers"]
+    ] == ["alpha"]

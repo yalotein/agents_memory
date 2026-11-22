@@ -42,8 +42,13 @@ NOTE = "selftest note: prefer pytest for the wedge test suite"
 NOTE_NS = "selftest-ns"
 NOTE_THREAD = "selftest-thread"
 
-_LLM_ENV_VARS = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "RAGFLOW_LLM_API_KEY", "RAGFLOW_LLM_BASE_URL",
-                 "AGENTS_MEMORY_RECALL_MODEL")
+_LLM_ENV_VARS = (
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "RAGFLOW_LLM_API_KEY",
+    "RAGFLOW_LLM_BASE_URL",
+    "AGENTS_MEMORY_RECALL_MODEL",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -55,7 +60,9 @@ def _force_heuristic_recall(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _testpaths() -> list[str]:
-    return tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"]["testpaths"]
+    return tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["pytest"]["ini_options"][
+        "testpaths"
+    ]
 
 
 def test_selftest_lives_outside_the_driver():
@@ -65,7 +72,6 @@ def test_selftest_lives_outside_the_driver():
 
 def test_skill_dir_is_collected():
     assert "agents_memory/claude-code-skills/agents-memory" in _testpaths()
-
 
 
 # ---------------------------------------------------------------------------
@@ -106,9 +112,14 @@ class _ScriptedSession:
                 "title": a.get("title"),
             },
             "record_finding": lambda a: {
-                "event_id": str(uuid.uuid4()), "summary": a["summary"], "status": a.get("status", "open"),
+                "event_id": str(uuid.uuid4()),
+                "summary": a["summary"],
+                "status": a.get("status", "open"),
             },
-            "record_ruled_out": lambda a: {"event_id": str(uuid.uuid4()), "direction": a["direction"]},
+            "record_ruled_out": lambda a: {
+                "event_id": str(uuid.uuid4()),
+                "direction": a["direction"],
+            },
             "record_claim_provenance": lambda a: {
                 "event_id": str(uuid.uuid4()),
                 "claim": a["claim"],
@@ -129,14 +140,20 @@ class _ScriptedSession:
             "forget": self._forget,
             "list_memory_threads": self._list_my_memory,
             "search_memory": lambda a: {
-                "query": a["query"], "results": [], "warnings": [{"code": "RAGFLOW_UNCONFIGURED"}],
+                "query": a["query"],
+                "results": [],
+                "warnings": [{"code": "RAGFLOW_UNCONFIGURED"}],
             },
             "search_documents": lambda a: {
-                "query": a["query"], "results": [], "warnings": [{"code": "RAGFLOW_UNCONFIGURED"}],
+                "query": a["query"],
+                "results": [],
+                "warnings": [{"code": "RAGFLOW_UNCONFIGURED"}],
             },
             # list_workspaces: the throwaway identity belongs to no team, so only its
             # personal workspace is truth.
-            "list_workspaces": lambda a: {"workspaces": [{"workspace_id": "selftest", "kind": "personal"}]},
+            "list_workspaces": lambda a: {
+                "workspaces": [{"workspace_id": "selftest", "kind": "personal"}]
+            },
         }
 
     async def __aenter__(self):
@@ -250,8 +267,6 @@ class _ScriptedSession:
         return {"provenance_id": PROV_ID, "content_id": CONTENT_ID, "redacted": True}
 
 
-
-
 # ---------------------------------------------------------------------------
 # Cleanup statement builder — the test-only, identity-scoped DELETE contract.
 # ---------------------------------------------------------------------------
@@ -352,7 +367,11 @@ def _patch_selftest_env(monkeypatch, cleanup_result=9, mint=None):
         "_resolve_app_dsn",
         lambda: "postgresql+psycopg://selftest:selftest@127.0.0.1:1/selftest",
     )
-    monkeypatch.setattr(selftest, "_resolve_owner_dsn", lambda: "postgresql+psycopg://owner:owner@127.0.0.1:1/selftest")
+    monkeypatch.setattr(
+        selftest,
+        "_resolve_owner_dsn",
+        lambda: "postgresql+psycopg://owner:owner@127.0.0.1:1/selftest",
+    )
     monkeypatch.setattr(
         selftest,
         "_mint_selftest_key",
@@ -383,11 +402,29 @@ def test_selftest_pass_transcript(monkeypatch, capsys):
 
     assert rc == 0
     expected = [
-        "list-baseline", "list-my-teams", "start", "record-finding", "record-ruled-out",
-        "record-provenance", "remember", "recall", "recall-window", "provenance", "redact-quote",
-        "provenance-after-redact", "ruled-out", "list-after", "recall-memories",
-        "recall-cross-scope", "list-my-memory", "recall-latest", "search-memory", "search-corpus",
-        "forget", "recall-after-forget", "cleanup"
+        "list-baseline",
+        "list-my-teams",
+        "start",
+        "record-finding",
+        "record-ruled-out",
+        "record-provenance",
+        "remember",
+        "recall",
+        "recall-window",
+        "provenance",
+        "redact-quote",
+        "provenance-after-redact",
+        "ruled-out",
+        "list-after",
+        "recall-memories",
+        "recall-cross-scope",
+        "list-my-memory",
+        "recall-latest",
+        "search-memory",
+        "search-corpus",
+        "forget",
+        "recall-after-forget",
+        "cleanup",
     ]
     for step in expected:
         assert f"PASS {step}" in out, f"missing PASS line for {step}"
@@ -398,13 +435,25 @@ def test_selftest_pass_transcript(monkeypatch, capsys):
     # Two separate stdio sessions: one for writes, one for reads.
     assert len(state["sessions"]) == 2
     assert {t for t, _ in state["sessions"][0].calls} == {
-        "list_investigations", "list_workspaces", "start_investigation", "record_finding",
-        "record_ruled_out", "record_claim_provenance", "remember"
+        "list_investigations",
+        "list_workspaces",
+        "start_investigation",
+        "record_finding",
+        "record_ruled_out",
+        "record_claim_provenance",
+        "remember",
     }
     assert {t for t, _ in state["sessions"][1].calls} == {
-        "recall_investigation", "get_provenance", "redact_quote", "list_ruled_out",
-        "list_investigations", "recall_memory", "list_memory_threads", "search_memory",
-        "search_documents", "forget"
+        "recall_investigation",
+        "get_provenance",
+        "redact_quote",
+        "list_ruled_out",
+        "list_investigations",
+        "recall_memory",
+        "list_memory_threads",
+        "search_memory",
+        "search_documents",
+        "forget",
     }
     # Cleanup ran against the throwaway identity and the started investigation.
     assert state["cleanup_calls"] == [("selftest", "selftest-run", INV_ID, KEY_ID)]

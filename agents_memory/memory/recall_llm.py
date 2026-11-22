@@ -43,8 +43,8 @@ _SYSTEM_PROMPT = (
     "'why' as a short rationale grounded in the provided citations. "
     "Reference a citation ONLY as [n] using the numbers from the provided "
     "citations list — never invent a reference. Reply "
-    "with strict JSON: {\"what_matters_now\":[...],\"decided\":[...],"
-    "\"still_open\":[...],\"why\":\"...\"}."
+    'with strict JSON: {"what_matters_now":[...],"decided":[...],'
+    '"still_open":[...],"why":"..."}.'
 )
 
 
@@ -82,9 +82,15 @@ def load_llm_config(env: dict[str, str] | None = None) -> LLMConfig:
     # The key and base URL travel as a pair: a placeholder OPENAI_API_KEY must not
     # shadow a real RAGFLOW_LLM_API_KEY (or drag its own base URL along).
     if _clean(env.get("OPENAI_API_KEY")):
-        base_url, api_key = env.get("OPENAI_BASE_URL") or env.get("RAGFLOW_LLM_BASE_URL"), env.get("OPENAI_API_KEY")
+        base_url, api_key = (
+            env.get("OPENAI_BASE_URL") or env.get("RAGFLOW_LLM_BASE_URL"),
+            env.get("OPENAI_API_KEY"),
+        )
     else:
-        base_url, api_key = env.get("RAGFLOW_LLM_BASE_URL") or env.get("OPENAI_BASE_URL"), env.get("RAGFLOW_LLM_API_KEY")
+        base_url, api_key = (
+            env.get("RAGFLOW_LLM_BASE_URL") or env.get("OPENAI_BASE_URL"),
+            env.get("RAGFLOW_LLM_API_KEY"),
+        )
     model = env.get("AGENTS_MEMORY_RECALL_MODEL") or "anthropic/claude-3.5-haiku"
     return LLMConfig(base_url=base_url, api_key=api_key, model=model)
 

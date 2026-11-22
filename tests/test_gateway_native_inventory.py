@@ -10,7 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Reviewed by hand: the families reopened in P10-8 (Agents, Memories, Messages, Files); every allowed
 # row is forwarded with the workspace's own token since P10-12.
-EXPECTED_TENANT = {tuple(line.split(" ", 1)) for line in """
+EXPECTED_TENANT = {
+    tuple(line.split(" ", 1))
+    for line in """
 GET /agents
 POST /agents
 GET /agents/attachments/x1/download
@@ -59,7 +61,8 @@ GET /files/x1
 GET /files/x1/ancestors
 GET /files/x1/parent
 GET /workspace-files/x1/versions
-""".strip().splitlines()}
+""".strip().splitlines()
+}
 
 
 def test_every_vendored_route_classified():
@@ -89,6 +92,12 @@ def test_denied_families_denied():
 
 
 def test_decoded_query_fragment_semicolon_and_control_characters_denied():
-    for path in ("/agents/a1/webhook?", "/agents/a1/webhook#", "/agents/..;/system/tokens",
-                 "/agents/a 1", "/agents/a\t1", "/agents/a\x7f1"):
+    for path in (
+        "/agents/a1/webhook?",
+        "/agents/a1/webhook#",
+        "/agents/..;/system/tokens",
+        "/agents/a 1",
+        "/agents/a\t1",
+        "/agents/a\x7f1",
+    ):
         assert policy.classify("GET", path).scope == "deny", path

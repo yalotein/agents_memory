@@ -151,21 +151,28 @@ def test_seal_round_trip_binds_to_session_id():
     with pytest.raises(ValueError):
         unseal("sid-B" * 8, sealed)
 
+
 @requires_db
-def test_put_get_survives_a_new_store_instance(engine):      # a fresh instance == restart
+def test_put_get_survives_a_new_store_instance(engine):  # a fresh instance == restart
     sid = secrets.token_urlsafe(32)
     PgSessionStore(engine).put(sid, _session(account="acct_t1"), ttl_s=60)
     got = PgSessionStore(engine).get(sid)
     assert got["dataset_id"] == "ds_1" and got["credential"] == "sk_am_" + "k" * 40
     row = _raw(engine, "acct_t1")
-    assert row.session_hash == hashlib.sha256(sid.encode()).hexdigest() and b"sk_am_" not in row.sealed_credential
+    assert (
+        row.session_hash == hashlib.sha256(sid.encode()).hexdigest()
+        and b"sk_am_" not in row.sealed_credential
+    )
+
 
 @requires_db
 def test_per_account_cap_keeps_the_newest_five(engine):
     store = PgSessionStore(engine)
     sids = [secrets.token_urlsafe(32) for _ in range(6)]
-    for s in sids: store.put(s, _session(account="acct_cap"), ttl_s=60)
+    for s in sids:
+        store.put(s, _session(account="acct_cap"), ttl_s=60)
     assert store.get(sids[0]) is None and store.get(sids[5]) is not None
+
 
 @requires_db
 def test_expired_rows_go_on_get_and_on_sweep(engine):
@@ -185,22 +192,26 @@ def test_session_survives_gateway_restart(make_gateway):
         g2.client.cookies.set("am_workspace_session", cookie)
         assert g2.client.get("/workbench/session").status_code == 200
 
+
 def test_without_a_dsn_session_routes_fail_closed(gateway_without_store):
     r = gateway_without_store.get("/workbench/session")
     assert r.status_code == 503 and r.json()["error"]["code"] == "STORE_UNAVAILABLE"
 
+
 @requires_db
-def test_document_cache_is_bounded(entered):       # 300 distinct dataset ids
-    for i in range(300): entered.run(dataset_document_ids(entered.state, f"ds-{i}"))
+def test_document_cache_is_bounded(entered):  # 300 distinct dataset ids
+    for i in range(300):
+        entered.run(dataset_document_ids(entered.state, f"ds-{i}"))
     assert len(entered.state.dataset_document_cache) <= 256
 ```
 
 ```python
 # tests/test_memory_web_api.py
-def test_tool_error_is_400_validation_error():           # fake server raises ToolError("bad")
+def test_tool_error_is_400_validation_error():  # fake server raises ToolError("bad")
     assert _call_with(ToolError("bad")).json()["error"]["code"] == "VALIDATION_ERROR"
 
-def test_unexpected_failure_is_500_and_logged(caplog):   # fake server raises KeyError("x")
+
+def test_unexpected_failure_is_500_and_logged(caplog):  # fake server raises KeyError("x")
     r = _call_with(KeyError("x"))
     assert r.status_code == 500 and r.json()["error"]["code"] == "INTERNAL_ERROR"
     assert "memory tool" in caplog.text and r.json()["error"]["request_id"] in caplog.text
@@ -354,18 +365,38 @@ IDENTITY_PATH_RE = re.compile(
 
 ```python
 # tests/test_web_gateway_sessions.py
-SO = {"Origin": "http://testserver"}   # P0-5 same-origin check for cookie-bearing writes
-@requires_db
-def test_session_sign_in_mints_no_key(entered_by_session):  # Bearer ams_…, fake /am/v1/me auth_method "session"
-    r = entered_by_session.response
-    assert r.status_code == 200 and set(r.json()) == {"workspace_id", "workspace_name", "dataset_id", "expires_at", "language"}
-    assert r.json()["workspace_id"] == "u_a" and r.json()["dataset_id"] is None     # personal, no preparation
-    assert not [c for c in entered_by_session.platform_calls if c.url.path in ("/am/v1/keys", "/provision-key")]
+SO = {"Origin": "http://testserver"}  # P0-5 same-origin check for cookie-bearing writes
+
 
 @requires_db
-def test_pinned_key_cannot_open_a_session(make_gateway):    # fake /am/v1/me: pinned_workspace_id="team_a"
+def test_session_sign_in_mints_no_key(
+    entered_by_session,
+):  # Bearer ams_…, fake /am/v1/me auth_method "session"
+    r = entered_by_session.response
+    assert r.status_code == 200 and set(r.json()) == {
+        "workspace_id",
+        "workspace_name",
+        "dataset_id",
+        "expires_at",
+        "language",
+    }
+    assert (
+        r.json()["workspace_id"] == "u_a" and r.json()["dataset_id"] is None
+    )  # personal, no preparation
+    assert not [
+        c
+        for c in entered_by_session.platform_calls
+        if c.url.path in ("/am/v1/keys", "/provision-key")
+    ]
+
+
+@requires_db
+def test_pinned_key_cannot_open_a_session(
+    make_gateway,
+):  # fake /am/v1/me: pinned_workspace_id="team_a"
     r = make_gateway().put_session(bearer="sk_am_pinned", body={"workspace_id": "team_a"})
     assert r.status_code == 403 and r.json()["error"]["code"] == "PINNED_KEY_NOT_ALLOWED"
+
 
 @requires_db
 def test_platform_401_ends_the_session(entered_by_session):
@@ -375,6 +406,7 @@ def test_platform_401_ends_the_session(entered_by_session):
     assert r.status_code == 401 and r.json()["error"]["code"] == "NO_SESSION"
     assert entered_by_session.store.get(sid) is None
 
+
 @requires_db
 def test_delete_revokes_the_platform_session(entered_by_session):
     bearer = entered_by_session.bearer
@@ -383,46 +415,66 @@ def test_delete_revokes_the_platform_session(entered_by_session):
     assert (last.method, last.url.path) == ("DELETE", "/am/v1/auth/session")
     assert last.headers["authorization"] == f"Bearer {bearer}"
 
+
 @requires_db
-def test_row_swept_mid_request_is_401_no_session(entered_by_session):   # a sweep during a request
+def test_row_swept_mid_request_is_401_no_session(entered_by_session):  # a sweep during a request
     entered_by_session.on("/am/v1/workspaces", delete_session_row_then_answer_200)
     r = entered_by_session.client.get("/workbench/session")
     assert r.status_code == 401 and r.json()["error"]["code"] == "NO_SESSION"
 
+
 @requires_db
 def test_switch_reuses_the_sealed_credential_and_rotates_the_cookie(entered):
     old = entered.client.cookies["am_workspace_session"]
-    r = entered.client.put("/workbench/session", json={"workspace_id": "team_a"}, headers={"X-AM-Workbench": "1", **SO})
+    r = entered.client.put(
+        "/workbench/session", json={"workspace_id": "team_a"}, headers={"X-AM-Workbench": "1", **SO}
+    )
     assert r.status_code == 200 and r.json()["dataset_id"] == "ds-a"
     assert entered.client.cookies["am_workspace_session"] != old and entered.store.get(old) is None
 
+
 @requires_db
 def test_delete_is_204_and_post_alias_is_deprecated(entered):
-    r = entered.client.post("/workbench/session", json={"workspace_id": "team_a"}, headers={"X-AM-Workbench": "1", **SO})
+    r = entered.client.post(
+        "/workbench/session", json={"workspace_id": "team_a"}, headers={"X-AM-Workbench": "1", **SO}
+    )
     assert r.status_code == 200 and r.headers["deprecation"] == "true"
-    assert entered.client.put("/workbench/session", content="{}", headers={"Content-Type": "text/plain", **SO}).status_code == 415
+    assert (
+        entered.client.put(
+            "/workbench/session", content="{}", headers={"Content-Type": "text/plain", **SO}
+        ).status_code
+        == 415
+    )
     assert entered.client.delete("/workbench/session", headers=SO).status_code == 204
     assert entered.client.get("/workbench/session").json()["error"]["code"] == "NO_SESSION"
 ```
 
 ```python
 # tests/test_web_gateway_identity.py
-@pytest.mark.parametrize("path,hdr,expected", [
-    ("/am/v1/teams/team_a/members", {"x-am-workbench": "1"}, True),
-    ("/am/v1/tools/list_annotations", {"x-am-workbench": "1"}, True),
-    ("/am/v1/teams", {}, False),                                   # cross-site form or the RAGFlow SPA
-    ("/am/v1/auth/session", {"x-am-workbench": "1"}, False),
-    ("/am/v1/tools/../keys", {"x-am-workbench": "1"}, False),
-    ("/teams", {"x-am-workbench": "1"}, False),                    # root aliases never get the session
-])
+@pytest.mark.parametrize(
+    "path,hdr,expected",
+    [
+        ("/am/v1/teams/team_a/members", {"x-am-workbench": "1"}, True),
+        ("/am/v1/tools/list_annotations", {"x-am-workbench": "1"}, True),
+        ("/am/v1/teams", {}, False),  # cross-site form or the RAGFlow SPA
+        ("/am/v1/auth/session", {"x-am-workbench": "1"}, False),
+        ("/am/v1/tools/../keys", {"x-am-workbench": "1"}, False),
+        ("/teams", {"x-am-workbench": "1"}, False),  # root aliases never get the session
+    ],
+)
 def test_may_inject_identity(path, hdr, expected):
     assert may_inject_identity("POST", path, hdr) is expected
+
 
 @requires_db
 def test_cookie_without_header_forwards_no_credential(entered):
     n = len(entered.platform_calls)
     entered.client.post("/am/v1/teams", json={"name": "x"}, headers={"Origin": "http://testserver"})
-    assert len(entered.platform_calls) == n + 1 and "authorization" not in entered.platform_calls[-1].headers
+    assert (
+        len(entered.platform_calls) == n + 1
+        and "authorization" not in entered.platform_calls[-1].headers
+    )
+
 
 @requires_db
 def test_conf_json_names_the_workspace(entered):
@@ -433,18 +485,43 @@ def test_conf_json_names_the_workspace(entered):
 ```python
 # tests/test_no_supabase.py (new)
 AUTH = "extensions.custom_services.langchain_agent.auth"
+
+
 @pytest.mark.parametrize("mod", ["gotrue", "jwt_verify", "provisioning"])
 def test_gotrue_modules_are_gone(mod):
     assert importlib.util.find_spec(f"{AUTH}.{mod}") is None
 
+
 def test_root_refresh_is_gone(app_client):
     assert app_client.post("/refresh", json={}).status_code == 404
 
+
 def test_no_supabase_reference_outside_history():
-    out = subprocess.run(["git", "grep", "-n", "-i", "-E", "gotrue|supabase|jwt_verify", "--", ".",
-        ":!ragflow", ":!docs/changelogs", ":!docs/review", ":!docs/plans", ":!docs/issues",
-        ":!docs/learning", ":!docs/usage/20*", ":!tests/security", ":!scripts/security",
-        ":!tests/test_no_supabase.py"], capture_output=True, text=True, cwd=REPO_ROOT)
+    out = subprocess.run(
+        [
+            "git",
+            "grep",
+            "-n",
+            "-i",
+            "-E",
+            "gotrue|supabase|jwt_verify",
+            "--",
+            ".",
+            ":!ragflow",
+            ":!docs/changelogs",
+            ":!docs/review",
+            ":!docs/plans",
+            ":!docs/issues",
+            ":!docs/learning",
+            ":!docs/usage/20*",
+            ":!tests/security",
+            ":!scripts/security",
+            ":!tests/test_no_supabase.py",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+    )
     assert out.stdout == ""
 ```
 
@@ -621,47 +698,79 @@ CSS rules:
 # tests/test_memory_web_i18n.py
 WEB = Path("extensions/memory/web")
 JS = sorted(p for p in WEB.rglob("*.js"))
-def _d(lang): return json.loads((WEB / "locales" / f"{lang}.json").read_text())
+
+
+def _d(lang):
+    return json.loads((WEB / "locales" / f"{lang}.json").read_text())
+
 
 def test_locale_key_parity_and_no_empty_values():
     en, zh = _d("en"), _d("zh")
     assert en.keys() == zh.keys() and all(v.strip() for v in [*en.values(), *zh.values()])
 
+
 def test_every_t_key_and_data_i18n_key_exists():
     used = set(re.findall(r"""\bt\(\s*'([\w.-]+)'""", "".join(p.read_text() for p in JS)))
-    used |= set(re.findall(r'data-i18n(?:-placeholder|-aria-label)?="([\w.-]+)"', (WEB / "index.html").read_text()))
+    used |= set(
+        re.findall(
+            r'data-i18n(?:-placeholder|-aria-label)?="([\w.-]+)"', (WEB / "index.html").read_text()
+        )
+    )
     assert used and used <= _d("en").keys(), sorted(used - _d("en").keys())
+
 
 def test_glossary_holds():
     assert not re.search(r"工作空间|工作区|文档集|调查工作台|邀请", " ".join(_d("zh").values()))
-    assert not re.search(r"corpus|Workbench|\bSpace\b|Disconnect|[Ii]nvite", " ".join(_d("en").values()))
+    assert not re.search(
+        r"corpus|Workbench|\bSpace\b|Disconnect|[Ii]nvite", " ".join(_d("en").values())
+    )
+
 
 def test_js_has_no_cjk_no_html_sinks_and_stays_small():
     for p in JS:
         src = p.read_text()
         assert not re.search(r"[㐀-鿿]", src), p
-        assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|srcdoc|eval\(|new Function", src), p
+        assert not re.search(
+            r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|srcdoc|eval\(|new Function",
+            src,
+        ), p
         assert len(src.splitlines()) <= 500, p
+
 
 def test_modules_pass_node_check():
     node = shutil.which("node") or pytest.fail("node is required")
-    for p in JS: subprocess.run([node, "--check", str(p)], check=True)
+    for p in JS:
+        subprocess.run([node, "--check", str(p)], check=True)
+
 
 def test_language_resolution_order():
-    cases = [({"cookie": "am_ui_language=en", "lng": "zh-Hans"}, "en"), ({"cookie": "", "lng": "zh-Hant"}, "zh"),
-             ({"cookie": "", "lng": "ja", "navigatorLanguage": "zh-CN"}, "zh"), ({"cookie": "", "lng": None, "navigatorLanguage": "fr"}, "en")]
-    assert _node_eval("i18n.js", "resolveLanguage", [c for c, _ in cases]) == [want for _, want in cases]
+    cases = [
+        ({"cookie": "am_ui_language=en", "lng": "zh-Hans"}, "en"),
+        ({"cookie": "", "lng": "zh-Hant"}, "zh"),
+        ({"cookie": "", "lng": "ja", "navigatorLanguage": "zh-CN"}, "zh"),
+        ({"cookie": "", "lng": None, "navigatorLanguage": "fr"}, "en"),
+    ]
+    assert _node_eval("i18n.js", "resolveLanguage", [c for c, _ in cases]) == [
+        want for _, want in cases
+    ]
 ```
 
 ```python
 # tests/test_memory_web_api.py
 def test_workbench_assets_are_exactly_the_shipped_files():
-    shipped = {p.relative_to(WEB).as_posix() for p in WEB.rglob("*") if p.is_file()} - {"index.html", "package.json"}
+    shipped = {p.relative_to(WEB).as_posix() for p in WEB.rglob("*") if p.is_file()} - {
+        "index.html",
+        "package.json",
+    }
     assert set(WORKBENCH_ASSETS) == shipped
     c, _ = client()
     assert all(c.get(f"/workbench/{a}").status_code == 200 for a in shipped)
-    assert c.get("/workbench/package.json").status_code == 404 and c.get("/workbench/../secrets.env").status_code == 404
+    assert (
+        c.get("/workbench/package.json").status_code == 404
+        and c.get("/workbench/../secrets.env").status_code == 404
+    )
     assert '<script type="module" src="/workbench/app.js"></script>' in c.get("/workbench").text
+
 
 def test_workbench_never_mints_keys_and_marks_its_calls():
     src = "".join(p.read_text() for p in WEB.rglob("*.js"))
@@ -843,7 +952,9 @@ form through `showAlert`.
 ```python
 # tests/test_memory_web_api.py (browser-free)
 def test_team_screens_ship_and_use_no_invite_flow():
-    src = "".join((WEB / "screens" / n).read_text() for n in ("signin.js", "workspaces.js", "team.js"))
+    src = "".join(
+        (WEB / "screens" / n).read_text() for n in ("signin.js", "workspaces.js", "team.js")
+    )
     assert "/invites" not in src and "/provision-key" not in src and "confirmDialog(" in src
 ```
 
@@ -853,30 +964,42 @@ def test_console_is_absent(ui_page):
     page = ui_page("en", "light", OWNER)
     assert page.locator("#workspace-tools, [data-group], [name=api_key]").count() == 0
 
+
 def test_remove_dialog_names_the_member(ui_page, seeded_team):
-    page = ui_page("en", "light", OWNER); page.goto(f"{BASE}/workbench#/teams/{seeded_team['team_id']}")
+    page = ui_page("en", "light", OWNER)
+    page.goto(f"{BASE}/workbench#/teams/{seeded_team['team_id']}")
     page.get_by_role("button", name="Remove…").click()
     assert seeded_team["member_label"] in page.get_by_role("dialog").inner_text()
     assert page.evaluate("document.activeElement.textContent") == "Cancel"
 
-def test_leave_shows_only_on_own_row(ui_page, seeded_team):     # member's view: exactly one Leave team
-    page = ui_page("en", "dark", MEMBER); page.goto(f"{BASE}/workbench#/teams/{seeded_team['team_id']}")
+
+def test_leave_shows_only_on_own_row(ui_page, seeded_team):  # member's view: exactly one Leave team
+    page = ui_page("en", "dark", MEMBER)
+    page.goto(f"{BASE}/workbench#/teams/{seeded_team['team_id']}")
     assert page.get_by_role("button", name="Leave team").count() == 1
 
+
 def test_last_owner_message_in_zh(ui_page, seeded_team):
-    page = ui_page("zh", "light", OWNER); page.goto(f"{BASE}/workbench#/teams/{seeded_team['team_id']}")
-    page.get_by_role("button", name="退出团队").click(); page.get_by_role("dialog").get_by_role("button", name="退出").click()
+    page = ui_page("zh", "light", OWNER)
+    page.goto(f"{BASE}/workbench#/teams/{seeded_team['team_id']}")
+    page.get_by_role("button", name="退出团队").click()
+    page.get_by_role("dialog").get_by_role("button", name="退出").click()
     assert page.get_by_role("alert").inner_text() == CATALOG["LAST_OWNER"]["zh"]
+
 
 def test_document_title_in_zh(ui_page, shot):
     page = ui_page("zh", "dark", OWNER)
-    assert page.title() == "agents-memory · 空间"; shot(page, "workspaces-zh-dark")
+    assert page.title() == "agents-memory · 空间"
+    shot(page, "workspaces-zh-dark")
+
 
 @pytest.mark.parametrize("lang", ["en", "zh"])
-def test_reset_link_sets_password_en_zh(ui_page, operator_link, lang):   # MAIL_BACKEND=none
-    page = ui_page(lang, "light", None); page.goto(operator_link("reset"))
-    assert "token=" not in page.url                                      # replaceState dropped it
-    page.get_by_label(T[lang]["signin.newPassword"]).fill(PW); page.get_by_label(T[lang]["signin.confirmPassword"]).fill(PW)
+def test_reset_link_sets_password_en_zh(ui_page, operator_link, lang):  # MAIL_BACKEND=none
+    page = ui_page(lang, "light", None)
+    page.goto(operator_link("reset"))
+    assert "token=" not in page.url  # replaceState dropped it
+    page.get_by_label(T[lang]["signin.newPassword"]).fill(PW)
+    page.get_by_label(T[lang]["signin.confirmPassword"]).fill(PW)
     page.get_by_role("button", name=T[lang]["signin.setPassword"]).click()
     page.wait_for_url("**#/workspaces")
 ```
@@ -1004,14 +1127,28 @@ Behavior (binding):
 ```python
 # tests/test_memory_web_api.py (browser-free)
 def test_build_locator_assembles_page_and_offsets():
-    script = ("import { buildLocator } from './screens/annotations.js';"
-              "const out = [buildLocator({}), buildLocator({page: '2'}), buildLocator({page: '2', start_offset: '15', end_offset: '28'})];"
-              "for (const bad of [{start_offset: '3'}, {start_offset: '9', end_offset: '3'}]) {"
-              " try { buildLocator(bad); out.push('accepted'); } catch (e) { out.push(e.message); } }"
-              "console.log(JSON.stringify(out));")
-    run = subprocess.run(["node", "--input-type=module", "-e", script], cwd=WEB, capture_output=True, text=True, check=True)
-    assert json.loads(run.stdout) == [None, {"page": 2}, {"page": 2, "start_offset": 15, "end_offset": 28},
-                                      "annotations.offsetsTogether", "annotations.offsetsOrder"]
+    script = (
+        "import { buildLocator } from './screens/annotations.js';"
+        "const out = [buildLocator({}), buildLocator({page: '2'}), buildLocator({page: '2', start_offset: '15', end_offset: '28'})];"
+        "for (const bad of [{start_offset: '3'}, {start_offset: '9', end_offset: '3'}]) {"
+        " try { buildLocator(bad); out.push('accepted'); } catch (e) { out.push(e.message); } }"
+        "console.log(JSON.stringify(out));"
+    )
+    run = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=WEB,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert json.loads(run.stdout) == [
+        None,
+        {"page": 2},
+        {"page": 2, "start_offset": 15, "end_offset": 28},
+        "annotations.offsetsTogether",
+        "annotations.offsetsOrder",
+    ]
+
 
 def test_old_browser_e2e_is_gone():
     assert not Path("scripts/ci/run_workbench_browser_e2e.py").exists()
@@ -1020,45 +1157,65 @@ def test_old_browser_e2e_is_gone():
 ```python
 # tests/ui/test_workbench_content.py
 def test_annotation_form_has_no_raw_id_or_json_inputs(ui_page, seeded_document):
-    page = ui_page("en", "light", OWNER); page.goto(f"{BASE}/workbench#/annotations")
-    page.get_by_role("button", name="New annotation").click(); dlg = page.get_by_role("dialog")
+    page = ui_page("en", "light", OWNER)
+    page.goto(f"{BASE}/workbench#/annotations")
+    page.get_by_role("button", name="New annotation").click()
+    dlg = page.get_by_role("dialog")
     assert seeded_document["name"] in dlg.locator("select[name=document]").inner_text()
     assert dlg.locator("[name=document_id], [name=locator], textarea[name=json]").count() == 0
 
+
 def test_delete_only_on_own_rows_and_owner_sees_team_rows(ui_page, seeded_annotations):
     # seeded: owner team row, member team row, member private row
-    member = ui_page("en", "light", MEMBER); member.goto(f"{BASE}/workbench#/annotations")
-    owner = ui_page("en", "dark", OWNER); owner.goto(f"{BASE}/workbench#/annotations")
-    assert member.get_by_role("button", name="Delete…").count() == 2      # own team + own private
-    assert owner.get_by_role("button", name="Delete…").count() == 2       # own + member's team row
+    member = ui_page("en", "light", MEMBER)
+    member.goto(f"{BASE}/workbench#/annotations")
+    owner = ui_page("en", "dark", OWNER)
+    owner.goto(f"{BASE}/workbench#/annotations")
+    assert member.get_by_role("button", name="Delete…").count() == 2  # own team + own private
+    assert owner.get_by_role("button", name="Delete…").count() == 2  # own + member's team row
     assert seeded_annotations["member_private_body"] not in owner.content()
 
+
 def test_key_plaintext_shown_once_behind_saved_it(ui_page):
-    page = ui_page("en", "light", OWNER); page.goto(f"{BASE}/workbench#/keys")
-    page.get_by_role("button", name="Create key…").click(); page.get_by_label("Name").fill("ui-once")
+    page = ui_page("en", "light", OWNER)
+    page.goto(f"{BASE}/workbench#/keys")
+    page.get_by_role("button", name="Create key…").click()
+    page.get_by_label("Name").fill("ui-once")
     page.get_by_role("dialog").get_by_role("button", name="Create key…").click()
     assert page.locator("input[readonly]").input_value().startswith("sk_am_")
     page.get_by_role("button", name="Saved it").click()
     assert "sk_am_" not in page.content()
 
+
 def test_forget_by_id_removes_the_note(ui_page):
-    page = ui_page("en", "light", OWNER); page.goto(f"{BASE}/workbench#/memory")
-    page.get_by_role("button", name="Add note").click(); page.get_by_label("Text").fill("ui-forget-probe")
+    page = ui_page("en", "light", OWNER)
+    page.goto(f"{BASE}/workbench#/memory")
+    page.get_by_role("button", name="Add note").click()
+    page.get_by_label("Text").fill("ui-forget-probe")
     page.get_by_role("dialog").get_by_role("button", name="Add note").click()
-    page.get_by_role("row", name=re.compile("ui-forget-probe")).get_by_role("button", name="Delete…").click()
+    page.get_by_role("row", name=re.compile("ui-forget-probe")).get_by_role(
+        "button", name="Delete…"
+    ).click()
     page.get_by_role("dialog").get_by_role("button", name="Delete…").click()
     assert page.get_by_text("ui-forget-probe").count() == 0
 
+
 def test_investigations_tab_is_read_only(ui_page):
-    page = ui_page("en", "light", OWNER); page.goto(f"{BASE}/workbench#/memory")
+    page = ui_page("en", "light", OWNER)
+    page.goto(f"{BASE}/workbench#/memory")
     page.get_by_role("tab", name="Investigations").click()
     assert page.get_by_role("tabpanel").locator("form, input, textarea").count() == 0
 
-@pytest.mark.parametrize("lang,theme", [("en", "light"), ("en", "dark"), ("zh", "light"), ("zh", "dark")])
-def test_empty_states_are_localized(ui_page, shot, lang, theme):   # a fresh personal workspace
+
+@pytest.mark.parametrize(
+    "lang,theme", [("en", "light"), ("en", "dark"), ("zh", "light"), ("zh", "dark")]
+)
+def test_empty_states_are_localized(ui_page, shot, lang, theme):  # a fresh personal workspace
     page = ui_page(lang, theme, EMPTY_KEY)
-    page.goto(f"{BASE}/workbench#/annotations"); assert page.get_by_text(LOCALE[lang]["annotations.noDocuments"]).count() == 1
-    page.goto(f"{BASE}/workbench#/memory"); assert page.get_by_text(LOCALE[lang]["memory.empty"]).count() == 1
+    page.goto(f"{BASE}/workbench#/annotations")
+    assert page.get_by_text(LOCALE[lang]["annotations.noDocuments"]).count() == 1
+    page.goto(f"{BASE}/workbench#/memory")
+    assert page.get_by_text(LOCALE[lang]["memory.empty"]).count() == 1
     shot(page, f"memory-empty-{lang}-{theme}")
 ```
 
@@ -1106,13 +1263,17 @@ def test_empty_states_are_localized(ui_page, shot, lang, theme):   # a fresh per
 
 ```python
 SECTIONS = ["signin", "workspaces", "team", "ragflow", "annotations", "memory", "keys", "language"]
+
+
 def test_guide_is_csp_safe_bilingual_and_matches_the_screens():
     html = (WEB / "guide.html").read_text()
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html)
     assert '<script type="module" src="/workbench/guide.js"></script>' in html
     for lang in ("en", "zh"):
         assert re.findall(rf'id="guide-{lang}-([a-z]+)"', html) == SECTIONS
-    assert not re.search(r"MCP tools|更多 MCP|console|控制台|[Ii]nvite|邀请|工作空间|工作区|文档集|Workbench", html)
+    assert not re.search(
+        r"MCP tools|更多 MCP|console|控制台|[Ii]nvite|邀请|工作空间|工作区|文档集|Workbench", html
+    )
 ```
 
 - [x] **Step 2: Run it to verify it fails.** `pytest -q tests/test_memory_web_i18n.py -k guide`
@@ -1166,8 +1327,11 @@ def test_put_language_sets_cookie_and_post_is_a_deprecated_alias(gateway):
     r = client.post("/workbench/language", json={"language": "en"})
     assert r.status_code == 204 and r.headers["deprecation"] == "true"
 
+
 @pytest.mark.parametrize("language", ["ja", "zh-Hant"])
-def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_through(gateway, language):
+def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_through(
+    gateway, language
+):
     client, requests = gateway
     client.cookies.set("am_ui_language", "zh")
     r = client.patch("/api/v1/users/me", json={"language": language})
@@ -1178,12 +1342,24 @@ def test_other_ragflow_languages_delete_the_cookie_so_the_workbench_falls_throug
 # tests/test_memory_web_i18n.py
 def test_ragflow_choice_survives_a_workbench_reload():
     # RAGFlow picked English: the cookie says en, and the Workbench never overwrites it at boot
-    assert _node_eval("i18n.js", "resolveLanguage", [{"cookie": "am_ui_language=en", "lng": "en"}]) == ["en"]
+    assert _node_eval(
+        "i18n.js", "resolveLanguage", [{"cookie": "am_ui_language=en", "lng": "en"}]
+    ) == ["en"]
     # after the cookie is deleted: zh-Hant reads as zh; ja falls through to the browser language
-    assert _node_eval("i18n.js", "resolveLanguage", [{"cookie": "", "lng": "zh-Hant", "navigatorLanguage": "en-US"},
-                                                     {"cookie": "", "lng": "ja", "navigatorLanguage": "en-US"}]) == ["zh", "en"]
+    assert _node_eval(
+        "i18n.js",
+        "resolveLanguage",
+        [
+            {"cookie": "", "lng": "zh-Hant", "navigatorLanguage": "en-US"},
+            {"cookie": "", "lng": "ja", "navigatorLanguage": "en-US"},
+        ],
+    ) == ["zh", "en"]
     src = (WEB / "app.js").read_text() + (WEB / "i18n.js").read_text()
-    assert "method: 'PUT'" in src and "method: 'POST'" not in src and "addEventListener('storage'" in src
+    assert (
+        "method: 'PUT'" in src
+        and "method: 'POST'" not in src
+        and "addEventListener('storage'" in src
+    )
 ```
 
 - [x] **Step 2: Run it to verify it fails.**
@@ -1304,7 +1480,9 @@ it('menu links to annotations, memory and manage', ...); // hrefs '/workbench#/a
 ```python
 # tests/test_web_gateway_workbench.py
 @requires_db
-def test_profile_names_the_account_and_the_workspace(entered):     # account_label "alice@example.invalid"
+def test_profile_names_the_account_and_the_workspace(
+    entered,
+):  # account_label "alice@example.invalid"
     data = entered.client.get("/api/v1/users/me").json()["data"]
     assert data["nickname"] == "alice@example.invalid · Team A" and data["email"] == ""
 ```

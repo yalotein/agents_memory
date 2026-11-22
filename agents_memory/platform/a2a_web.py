@@ -116,7 +116,8 @@ def _load_peers() -> list[dict]:
             or any(not isinstance(action, str) or not action for action in actions)
             or not isinstance(tenants, list)
             or not isinstance(users, list)
-            or not tenants and not users
+            or not tenants
+            and not users
             or not isinstance(targets, list)
             or any(not isinstance(item, str) or not item for item in [*tenants, *users, *targets])
         ):
@@ -142,7 +143,10 @@ def _peer_for_principal(peer_id: str, principal) -> dict:
     peer = next((row for row in _load_peers() if row["id"] == peer_id), None)
     if peer is None:
         raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "peer"})
-    if principal.tenant_id not in peer["allowed_tenants"] and principal.user_id not in peer["allowed_users"]:
+    if (
+        principal.tenant_id not in peer["allowed_tenants"]
+        and principal.user_id not in peer["allowed_users"]
+    ):
         raise MemoryError(code=MemoryErrorCode.NOT_FOUND, details={"object": "peer"})
     return peer
 
@@ -212,7 +216,9 @@ async def peer_call(peer_id: str, action: str, params: dict, principal) -> dict:
         "request_id": request_id,
     }
     try:
-        response, raw = await _peer_request("POST", f"{peer['base_url']}/a2a/call", json=payload, headers=headers)
+        response, raw = await _peer_request(
+            "POST", f"{peer['base_url']}/a2a/call", json=payload, headers=headers
+        )
         is_json = response.headers.get("content-type", "").startswith("application/json")
         peer_body = json.loads(raw) if is_json else {}
     except _PeerBodyTooLarge:
@@ -262,8 +268,18 @@ async def peer_call(peer_id: str, action: str, params: dict, principal) -> dict:
     )
     return {
         "status": "success" if peer_ok else "failed",
-        "error_code": None if peer_ok else ("trace_mismatch" if response.is_success and not trace_matches else "peer_call_failed"),
-        "error": None if peer_ok else ("A2A trace correlation failed" if response.is_success and not trace_matches else "A2A peer call failed"),
+        "error_code": None
+        if peer_ok
+        else (
+            "trace_mismatch" if response.is_success and not trace_matches else "peer_call_failed"
+        ),
+        "error": None
+        if peer_ok
+        else (
+            "A2A trace correlation failed"
+            if response.is_success and not trace_matches
+            else "A2A peer call failed"
+        ),
         "peer_http_status": response.status_code,
         "peer_id": peer["id"],
         "peer_agent_id": peer["agent_id"],
@@ -295,12 +311,15 @@ def create_router(principal) -> APIRouter:
         peers = [
             _public_peer(peer)
             for peer in _load_peers()
-            if principal.tenant_id in peer["allowed_tenants"] or principal.user_id in peer["allowed_users"]
+            if principal.tenant_id in peer["allowed_tenants"]
+            or principal.user_id in peer["allowed_users"]
         ]
         return {"peers": peers}
 
     @router.get("/a2a/peers/{peer_id}/skills", openapi_extra=BOTH)
-    async def list_peer_skills(peer_id: str, auth=Depends(principal), workspace_id: str | None = None) -> dict:
+    async def list_peer_skills(
+        peer_id: str, auth=Depends(principal), workspace_id: str | None = None
+    ) -> dict:
         peer = _peer_for_principal(peer_id, _in_workspace(auth[0], workspace_id))
         try:
             response, raw = await _peer_request("GET", f"{peer['base_url']}/a2a/skills")
@@ -330,7 +349,9 @@ def create_router(principal) -> APIRouter:
     @router.post("/a2a/peers/{peer_id}/calls", openapi_extra=BOTH)
     async def call_peer(peer_id: str, body: A2ACallRequest, auth=Depends(principal)) -> dict:
         """Call a peer action; peer failures use real statuses with ``PEER_*`` codes."""
-        result = await peer_call(peer_id, body.action, body.params, _in_workspace(auth[0], body.workspace_id))
+        result = await peer_call(
+            peer_id, body.action, body.params, _in_workspace(auth[0], body.workspace_id)
+        )
         if result["status"] == "success":
             return result
         keys = ("request_id", "trace_id", "call_chain", "peer_http_status", "reason")

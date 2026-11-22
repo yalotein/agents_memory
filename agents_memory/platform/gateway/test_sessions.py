@@ -26,16 +26,24 @@ def engine():
 
 def _session(account: str) -> dict:
     return {
-        "account_id": account, "account_label": f"{account}@example.test", "workspace_id": "team_t",
-        "workspace_name": "Team T", "workspace_kind": "team", "dataset_id": "ds_1",
-        "credential_kind": "personal_key", "credential": "sk_am_" + "k" * 40, "expires_at": time.time() + 60,
+        "account_id": account,
+        "account_label": f"{account}@example.test",
+        "workspace_id": "team_t",
+        "workspace_name": "Team T",
+        "workspace_kind": "team",
+        "dataset_id": "ds_1",
+        "credential_kind": "personal_key",
+        "credential": "sk_am_" + "k" * 40,
+        "expires_at": time.time() + 60,
     }
 
 
 def _raw(engine, account: str):
     with engine.connect() as conn:
         return conn.execute(
-            sa.text("SELECT session_hash, sealed_credential FROM gateway_sessions WHERE account_id = :a"),
+            sa.text(
+                "SELECT session_hash, sealed_credential FROM gateway_sessions WHERE account_id = :a"
+            ),
             {"a": account},
         ).one()
 

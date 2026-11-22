@@ -141,9 +141,7 @@ def _pack_items(items: list[str], limit: int, used: int) -> tuple[list[str], int
     return kept, used, dropped
 
 
-def pack_envelope(
-    envelope: dict[str, Any], *, limit: int
-) -> tuple[dict[str, Any], dict[str, Any]]:
+def pack_envelope(envelope: dict[str, Any], *, limit: int) -> tuple[dict[str, Any], dict[str, Any]]:
     """Pack a four-axis narrative envelope under a char budget.
 
     Deterministic greedy packing, highest-salience content first

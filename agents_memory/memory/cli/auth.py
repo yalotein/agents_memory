@@ -76,8 +76,11 @@ def _read_profiles() -> dict:
     try:
         profiles = tomllib.loads(path.read_text(encoding="utf-8")).get("profiles", {})
     except tomllib.TOMLDecodeError as exc:
-        raise MemoryError(f"{path} is not valid TOML", code=MemoryErrorCode.VALIDATION_ERROR,
-                          details={"path": str(path)}) from exc
+        raise MemoryError(
+            f"{path} is not valid TOML",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"path": str(path)},
+        ) from exc
     return profiles if isinstance(profiles, dict) else {}
 
 
@@ -87,10 +90,18 @@ def load_profile(name: str) -> Profile:
     saved = saved if isinstance(saved, dict) else {}
     mode = saved.get("mode") or BUILTIN_MODES.get(name, "api")
     if mode not in ("api", "local"):
-        raise MemoryError(f"profile {name!r} has mode {mode!r}; use 'api' or 'local'",
-                          code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "mode", "profile": name})
-    return Profile(name=name, mode=mode, url=str(saved.get("url") or remote._orchestrator_url()).rstrip("/"),
-                   workspace=saved.get("workspace") or None, identity=saved.get("identity") or None)
+        raise MemoryError(
+            f"profile {name!r} has mode {mode!r}; use 'api' or 'local'",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "mode", "profile": name},
+        )
+    return Profile(
+        name=name,
+        mode=mode,
+        url=str(saved.get("url") or remote._orchestrator_url()).rstrip("/"),
+        workspace=saved.get("workspace") or None,
+        identity=saved.get("identity") or None,
+    )
 
 
 def save_profile(profile: Profile) -> Path:
@@ -114,8 +125,14 @@ def _load_store() -> dict:
     if not path.is_file():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(data.get("key_id"), str):  # the 0.1 single-login file: its key now belongs to "default"
-        return {"default": {k: data[k] for k in ("api_key", "key_id", "email", "user_id") if data.get(k)}}
+    if isinstance(
+        data.get("key_id"), str
+    ):  # the 0.1 single-login file: its key now belongs to "default"
+        return {
+            "default": {
+                k: data[k] for k in ("api_key", "key_id", "email", "user_id") if data.get(k)
+            }
+        }
     return data
 
 
@@ -151,13 +168,18 @@ def _expired(expires_at: str | None) -> bool:
         return True
 
 
-def resolve_credential(args: argparse.Namespace, env: Mapping[str, str], profile: Profile) -> Credential | None:
+def resolve_credential(
+    args: argparse.Namespace, env: Mapping[str, str], profile: Profile
+) -> Credential | None:
     """The first credential in the precedence chain (module docstring), or ``None``."""
     if getattr(args, "api_key_stdin", False):
         secret = sys.stdin.readline().strip()
         if not secret:
-            raise MemoryError("--api-key-stdin read an empty line", code=MemoryErrorCode.VALIDATION_ERROR,
-                              details={"field": "api_key_stdin"})
+            raise MemoryError(
+                "--api-key-stdin read an empty line",
+                code=MemoryErrorCode.VALIDATION_ERROR,
+                details={"field": "api_key_stdin"},
+            )
         return Credential("key", secret, "stdin")
     if env.get(API_KEY_ENV):
         return Credential("key", env[API_KEY_ENV], "env")
@@ -166,8 +188,11 @@ def resolve_credential(args: argparse.Namespace, env: Mapping[str, str], profile
         path = env.get(KEYRING_PATH_ENV)
         if path:
             return Credential("key", Keyring.from_file(path).resolve(alias), "keyring")
-        raise MemoryError(f"{KEY_ALIAS_ENV} needs AGENTS_MEMORY_KEYRING", code=MemoryErrorCode.VALIDATION_ERROR,
-                          details={"fields": [{"field": KEY_ALIAS_ENV, "reason": "keyring_unset"}]})
+        raise MemoryError(
+            f"{KEY_ALIAS_ENV} needs AGENTS_MEMORY_KEYRING",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"fields": [{"field": KEY_ALIAS_ENV, "reason": "keyring_unset"}]},
+        )
     saved = _load_store().get(profile.name) or {}
     if saved.get("api_key"):
         return Credential("key", saved["api_key"], "profile_key")
@@ -193,13 +218,24 @@ def chosen_workspace(
     """``--workspace``, ``$AGENTS_MEMORY_WORKSPACE_ID``, ``$AM_WORKSPACE``, then the profile's;
     ``None`` = personal. The Skill driver reads the same two names (MIFC-10); two different
     values warn, since the older ``$AM_WORKSPACE`` used to win."""
-    flag, primary, legacy = getattr(args, "workspace", None), env.get("AGENTS_MEMORY_WORKSPACE_ID"), env.get("AM_WORKSPACE")
+    flag, primary, legacy = (
+        getattr(args, "workspace", None),
+        env.get("AGENTS_MEMORY_WORKSPACE_ID"),
+        env.get("AM_WORKSPACE"),
+    )
     if not flag and primary and legacy and primary != legacy:
-        print(_WORKSPACE_ENVS_DIFFER["zh" if lang == "zh" else "en"].format(used=primary, other=legacy), file=sys.stderr)
+        print(
+            _WORKSPACE_ENVS_DIFFER["zh" if lang == "zh" else "en"].format(
+                used=primary, other=legacy
+            ),
+            file=sys.stderr,
+        )
     return flag or primary or legacy or profile.workspace
 
 
-def resolve_profile_and_workspace(args: argparse.Namespace, env: Mapping[str, str]) -> tuple[Profile, str]:
+def resolve_profile_and_workspace(
+    args: argparse.Namespace, env: Mapping[str, str]
+) -> tuple[Profile, str]:
     profile = active_profile(args, env)
     return profile, chosen_workspace(args, env, profile) or "personal"
 
@@ -238,11 +274,16 @@ def login(args: argparse.Namespace, ctx: Ctx) -> int:
     """Open a native session, reuse the saved key or mint one, and save both; never print a secret."""
     email = (getattr(args, "email", None) or input("Email: ")).strip()
     if not email:
-        raise MemoryError("email is required", code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "email"})
+        raise MemoryError(
+            "email is required", code=MemoryErrorCode.VALIDATION_ERROR, details={"field": "email"}
+        )
     password = _read_password()  # never a flag: argv leaks through shell history and ps
     if not password:
-        raise MemoryError("password is required", code=MemoryErrorCode.VALIDATION_ERROR,
-                          details={"field": "password"})
+        raise MemoryError(
+            "password is required",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "password"},
+        )
     session = remote.call_api("POST", "/auth/session", ctx, {"email": email, "password": password})
     store = _load_store()
     saved = store.get(ctx.profile) or {}
@@ -250,17 +291,34 @@ def login(args: argparse.Namespace, ctx: Ctx) -> int:
     if reused:
         key_id, api_key = saved["key_id"], saved["api_key"]
     else:
-        host = getattr(args, "host", None) or remote.platform_url(ctx)  # the platform this key was minted on
-        made = remote.call_api("POST", "/keys", ctx, {"label": _CLI_KEY_LABEL, "host": host, "password": password},
-                               bearer=session["access_token"])
+        host = getattr(args, "host", None) or remote.platform_url(
+            ctx
+        )  # the platform this key was minted on
+        made = remote.call_api(
+            "POST",
+            "/keys",
+            ctx,
+            {"label": _CLI_KEY_LABEL, "host": host, "password": password},
+            bearer=session["access_token"],
+        )
         key_id, api_key = made["key_id"], made["api_key"]
-    store[ctx.profile] = {"api_key": api_key, "key_id": key_id, "session": session["access_token"],
-                          "session_expires_at": session["expires_at"], "email": session["email"],
-                          "user_id": session["user_id"]}
+    store[ctx.profile] = {
+        "api_key": api_key,
+        "key_id": key_id,
+        "session": session["access_token"],
+        "session_expires_at": session["expires_at"],
+        "email": session["email"],
+        "user_id": session["user_id"],
+    }
     _save_store(store)
     save_profile(load_profile(ctx.profile))
-    result = {"email": session["email"], "user_id": session["user_id"], "key_id": key_id,
-              "profile": ctx.profile, "reused": reused}
+    result = {
+        "email": session["email"],
+        "user_id": session["user_id"],
+        "key_id": key_id,
+        "profile": ctx.profile,
+        "reused": reused,
+    }
     if ctx.json:
         print_result(result, None, ctx)
     else:
@@ -273,7 +331,9 @@ def logout(args: argparse.Namespace, ctx: Ctx) -> int:
     store = _load_store()
     saved = store.get(ctx.profile)
     if not saved:
-        raise MemoryError(f"profile {ctx.profile!r} has no saved credentials", code=MemoryErrorCode.UNAUTHORIZED)
+        raise MemoryError(
+            f"profile {ctx.profile!r} has no saved credentials", code=MemoryErrorCode.UNAUTHORIZED
+        )
     if saved.get("key_id") and saved.get("api_key") and not getattr(args, "keep_key", False):
         try:
             remote.call_api("DELETE", f"/keys/{saved['key_id']}", ctx, bearer=saved["api_key"])
@@ -310,15 +370,19 @@ def mint(verb_id: str, args: argparse.Namespace, ctx: Ctx) -> dict:
     if not saved.get("session") or _expired(saved.get("session_expires_at")):
         raise CliError(error_body("SESSION_REQUIRED"))
     method, path, body = remote.ROUTES[verb_id](args, ctx)
-    return remote.call_api(method, path, ctx, {**(body or {}), "password": _read_password()},
-                           bearer=saved["session"])
+    return remote.call_api(
+        method, path, ctx, {**(body or {}), "password": _read_password()}, bearer=saved["session"]
+    )
 
 
 def require_tty_for_plaintext(ctx: Ctx) -> None:
     """``keys create`` / ``keys rotate`` print a plaintext key only to a terminal (or as ``--json``)."""
     if ctx.json or sys.stdout.isatty():
         return
-    body = error_body("VALIDATION_ERROR", details={"fields": [{"field": "json", "reason": "plaintext_key_needs_tty"}]})
+    body = error_body(
+        "VALIDATION_ERROR",
+        details={"fields": [{"field": "json", "reason": "plaintext_key_needs_tty"}]},
+    )
     body["error"]["message"] = "The new key is shown only on a terminal; use --json in scripts."
     body["error"]["message_zh"] = "新密钥只在终端中显示；脚本中请使用 --json。"
     raise CliError(body)
@@ -329,7 +393,10 @@ def with_scope(result: dict, ctx: Ctx) -> dict:
     keys = result.get("keys") or []
     names: dict = {}
     if ctx.mode == "api" and any(k.get("pinned_workspace_id") for k in keys):
-        names = {t["team_id"]: t.get("name") for t in remote.call_api("GET", "/teams", ctx).get("teams", [])}
+        names = {
+            t["team_id"]: t.get("name")
+            for t in remote.call_api("GET", "/teams", ctx).get("teams", [])
+        }
     rows = []
     for key in keys:
         pin = key.pop("pinned_workspace_id", None)

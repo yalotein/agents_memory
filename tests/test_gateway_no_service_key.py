@@ -48,12 +48,17 @@ def test_legacy_binding_is_preparing(entered_legacy):
     n = len(entered_legacy.ragflow_calls)
     for method, path in (("GET", "/api/v1/datasets/ds-a/documents"), ("POST", "/api/v1/retrieval")):
         r = entered_legacy.client.request(method, path, json={"question": "q"}, headers=ORIGIN)
-        assert r.status_code == 503 and r.json()["error"]["code"] == "WORKSPACE_PREPARING", (method, path)
+        assert r.status_code == 503 and r.json()["error"]["code"] == "WORKSPACE_PREPARING", (
+            method,
+            path,
+        )
     assert len(entered_legacy.ragflow_calls) == n
 
 
 def test_compose_gateway_has_no_service_key():
-    gw = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())["services"]["gateway"]["environment"]
+    gw = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())["services"][
+        "gateway"
+    ]["environment"]
     assert "RAGFLOW_API_KEY" not in gw and "AM_RAGFLOW_TOKEN_KEYS" in gw
 
 

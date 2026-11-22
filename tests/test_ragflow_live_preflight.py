@@ -46,4 +46,3 @@ def test_dataset_list_preflight_rejects_malformed_responses_without_echoing_body
         dataset_list_error(Response(200, {"code": 0, "data": None}))
         == "dataset list returned malformed data"
     )
-

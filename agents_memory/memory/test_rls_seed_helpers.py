@@ -26,24 +26,45 @@ def test_server_seed_helpers_work_under_rls(rls_conn):
     _server_support._seed_membership(rls_conn, team, "u_o", role="owner")
     key = _server_support._seed_team_key(rls_conn, team, "u_o")
     with rls.context(rls_conn, tenant=team, user="u_o"):
-        assert _count(rls_conn, "SELECT count(*) FROM agents_memory.api_keys WHERE tenant=:t", t=team) == 1
+        assert (
+            _count(rls_conn, "SELECT count(*) FROM agents_memory.api_keys WHERE tenant=:t", t=team)
+            == 1
+        )
     assert key.startswith("sk_am_")
     _server_support._remove_membership(rls_conn, team, "u_o")
     with as_owner(rls_conn):
-        assert _count(rls_conn, "SELECT count(*) FROM agents_memory.memberships WHERE tenant=:t", t=team) == 0
+        assert (
+            _count(
+                rls_conn, "SELECT count(*) FROM agents_memory.memberships WHERE tenant=:t", t=team
+            )
+            == 0
+        )
 
 
 def test_repo_seed_helpers_work_under_rls(rls_conn):
     u = f"u_{uuid.uuid4().hex[:8]}"
     scope = Scope(tenant=u, user_id=u, namespace="default", thread_id="th")
     _repo_support._insert_memory_at(rls_conn, scope, content="x", created_at=_repo_support._T1)
-    _repo_support._insert_finding_at(rls_conn, scope, summary="f", status="confirmed", created_at=_repo_support._T1)
+    _repo_support._insert_finding_at(
+        rls_conn, scope, summary="f", status="confirmed", created_at=_repo_support._T1
+    )
     team = _repo_support._seed_team(rls_conn, {u: "owner"})
     with rls.context(rls_conn, tenant=u, user=u):
-        assert _count(rls_conn, "SELECT count(*) FROM agents_memory.memories WHERE tenant=:t", t=u) == 1
-        assert _count(rls_conn, "SELECT count(*) FROM agents_memory.findings WHERE tenant=:t", t=u) == 1
+        assert (
+            _count(rls_conn, "SELECT count(*) FROM agents_memory.memories WHERE tenant=:t", t=u)
+            == 1
+        )
+        assert (
+            _count(rls_conn, "SELECT count(*) FROM agents_memory.findings WHERE tenant=:t", t=u)
+            == 1
+        )
     with rls.context(rls_conn, tenant=team, user=u):
-        assert _count(rls_conn, "SELECT count(*) FROM agents_memory.memberships WHERE tenant=:t", t=team) == 1
+        assert (
+            _count(
+                rls_conn, "SELECT count(*) FROM agents_memory.memberships WHERE tenant=:t", t=team
+            )
+            == 1
+        )
 
 
 def test_retention_seed_helpers_work_under_rls(rls_conn):
@@ -52,8 +73,18 @@ def test_retention_seed_helpers_work_under_rls(rls_conn):
     _retention_support._seed_policy(rls_conn, team=team, days=30)
     _retention_support._seed_memory(rls_conn, tenant=team, user_id="u_o", content="c")
     with rls.context(rls_conn, tenant=team, user="u_o"):
-        assert _count(rls_conn, "SELECT retention_days FROM agents_memory.team_policies WHERE tenant=:t", t=team) == 30
-        assert _count(rls_conn, "SELECT count(*) FROM agents_memory.memories WHERE tenant=:t", t=team) == 1
+        assert (
+            _count(
+                rls_conn,
+                "SELECT retention_days FROM agents_memory.team_policies WHERE tenant=:t",
+                t=team,
+            )
+            == 30
+        )
+        assert (
+            _count(rls_conn, "SELECT count(*) FROM agents_memory.memories WHERE tenant=:t", t=team)
+            == 1
+        )
 
 
 def test_as_owner_restores_app_role(rls_conn):

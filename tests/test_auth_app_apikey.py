@@ -181,7 +181,9 @@ def test_keys_family_lists_but_cannot_mint_with_sk_am_key(pg_client):
     key = _mint_db_key(engine, tenant)
     headers = {"Authorization": f"Bearer {key}"}
     try:
-        prov = pg_client.post("/am/v1/keys", json={"label": "sibling", "password": "any-password-1"}, headers=headers)
+        prov = pg_client.post(
+            "/am/v1/keys", json={"label": "sibling", "password": "any-password-1"}, headers=headers
+        )
         assert prov.status_code == 403 and prov.json()["error"]["code"] == "SESSION_REQUIRED"
 
         listed = pg_client.get("/am/v1/keys", headers=headers)
@@ -252,11 +254,18 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
             f"/am/v1/teams/{team}/retention", json={"retention_days": 1}, headers=member_headers
         )
         unknown_set = pg_client.put(
-            f"/am/v1/teams/team_{'0' * 32}/retention", json={"retention_days": 1}, headers=owner_headers
+            f"/am/v1/teams/team_{'0' * 32}/retention",
+            json={"retention_days": 1},
+            headers=owner_headers,
         )
-        assert denied_set.status_code == 403 and denied_set.json()["error"]["code"] == "OWNER_REQUIRED"
+        assert (
+            denied_set.status_code == 403 and denied_set.json()["error"]["code"] == "OWNER_REQUIRED"
+        )
         assert unknown_set.status_code == 404
-        assert pg_client.put(f"/am/v1/teams/{team}/retention", json={"retention_days": 1}).status_code == 401
+        assert (
+            pg_client.put(f"/am/v1/teams/{team}/retention", json={"retention_days": 1}).status_code
+            == 401
+        )
 
         enforce_response = pg_client.post(
             f"/am/v1/teams/{team}/retention/runs", json={}, headers=owner_headers
@@ -283,7 +292,9 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
     """Remote team administration is owner-gated and lists never leak other teams."""
     engine = _engine()
     suffix = _uuid.uuid4().hex[:16]
-    owner, member, outsider = (f"team-admin-{label}-{suffix}" for label in ("owner", "member", "outsider"))
+    owner, member, outsider = (
+        f"team-admin-{label}-{suffix}" for label in ("owner", "member", "outsider")
+    )
     owner_key = _mint_db_key(engine, owner)
     member_key = _mint_db_key(engine, member)
     outsider_key = _mint_db_key(engine, outsider)
@@ -295,7 +306,9 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
         unauthenticated = pg_client.get("/am/v1/teams")
         assert unauthenticated.status_code == 401
 
-        created = pg_client.post("/am/v1/teams", json={"name": "remote team admin QA"}, headers=owner_headers)
+        created = pg_client.post(
+            "/am/v1/teams", json={"name": "remote team admin QA"}, headers=owner_headers
+        )
         assert created.status_code == 201, created.text
         team = created.json()["team_id"]
         assert created.json()["created_by"] == owner
@@ -312,8 +325,13 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
             headers=owner_headers,
         )
         assert added.status_code == 202, added.text  # an existing account is invited (MSEC-08)
-        assert {k: added.json()[k] for k in ("user_id", "role")} == {"user_id": member, "role": "member"}
-        accepted = pg_client.post(f"/am/v1/invites/{added.json()['invite_id']}/accept", headers=member_headers)
+        assert {k: added.json()[k] for k in ("user_id", "role")} == {
+            "user_id": member,
+            "role": "member",
+        }
+        accepted = pg_client.post(
+            f"/am/v1/invites/{added.json()['invite_id']}/accept", headers=member_headers
+        )
         assert accepted.status_code == 200, accepted.text
         duplicate = pg_client.post(
             f"/am/v1/teams/{team}/members",
@@ -321,22 +339,42 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
             headers=owner_headers,
         )
         assert duplicate.status_code == 409
-        assert pg_client.post(
-            f"/am/v1/teams/{team}/members", json={"user_id": "   ", "role": "member"}, headers=owner_headers
-        ).status_code == 400
-        assert pg_client.post(
-            f"/am/v1/teams/{team}/members", json={"user_id": "invalid/sub", "role": "member"}, headers=owner_headers
-        ).status_code == 400
-        assert pg_client.post(
-            f"/am/v1/teams/{team}/members", json={"user_id": outsider, "role": "admin"}, headers=owner_headers
-        ).status_code == 400
-        assert pg_client.get("/am/v1/teams", headers=member_headers).json()["teams"][0]["team_id"] == team
+        assert (
+            pg_client.post(
+                f"/am/v1/teams/{team}/members",
+                json={"user_id": "   ", "role": "member"},
+                headers=owner_headers,
+            ).status_code
+            == 400
+        )
+        assert (
+            pg_client.post(
+                f"/am/v1/teams/{team}/members",
+                json={"user_id": "invalid/sub", "role": "member"},
+                headers=owner_headers,
+            ).status_code
+            == 400
+        )
+        assert (
+            pg_client.post(
+                f"/am/v1/teams/{team}/members",
+                json={"user_id": outsider, "role": "admin"},
+                headers=owner_headers,
+            ).status_code
+            == 400
+        )
+        assert (
+            pg_client.get("/am/v1/teams", headers=member_headers).json()["teams"][0]["team_id"]
+            == team
+        )
 
         members = pg_client.get(f"/am/v1/teams/{team}/members", headers=member_headers)
         assert members.status_code == 200, members.text
         assert {row["user_id"] for row in members.json()["members"]} == {owner, member}
         denied_add = pg_client.post(
-            f"/am/v1/teams/{team}/members", json={"user_id": outsider, "role": "member"}, headers=member_headers
+            f"/am/v1/teams/{team}/members",
+            json={"user_id": outsider, "role": "member"},
+            headers=member_headers,
         )
         hidden_list = pg_client.get(f"/am/v1/teams/{team}/members", headers=outsider_headers)
         unknown_list = pg_client.get(f"/am/v1/teams/team_{'0' * 32}/members", headers=owner_headers)
@@ -347,13 +385,18 @@ def test_remote_team_admin_http_scopes_lists_and_owner_mutations(
 
         removed = pg_client.delete(f"/am/v1/teams/{team}/members/{member}", headers=owner_headers)
         assert removed.status_code == 204, removed.text
-        assert pg_client.get(f"/am/v1/teams/{team}/members", headers=member_headers).status_code == 404
+        assert (
+            pg_client.get(f"/am/v1/teams/{team}/members", headers=member_headers).status_code == 404
+        )
     finally:
         if team is not None:
             _cleanup_retention_api_fixture(engine, team, [owner, member, outsider])
         else:
             with engine.begin() as conn:
-                conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = ANY(:users)"), {"users": [owner, member, outsider]})
+                conn.execute(
+                    sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = ANY(:users)"),
+                    {"users": [owner, member, outsider]},
+                )
 
 
 # --------------------------------------------------------------------------- #
@@ -399,12 +442,8 @@ def test_lifespan_shutdown_disposes_lazy_singletons(seeded_singletons) -> None:
 
 def test_lifespan_shutdown_is_noop_when_nothing_cached(monkeypatch) -> None:
     """Shutdown with no DB touch since boot: nothing to dispose, no error."""
-    monkeypatch.delattr(
-        "agents_memory.platform.app._db_engine._engine", raising=False
-    )
-    monkeypatch.delattr(
-        "agents_memory.platform.app._memory_repo._repo", raising=False
-    )
+    monkeypatch.delattr("agents_memory.platform.app._db_engine._engine", raising=False)
+    monkeypatch.delattr("agents_memory.platform.app._memory_repo._repo", raising=False)
 
     with TestClient(app_module.create_app()) as client:
         assert client.get("/health").status_code == 200

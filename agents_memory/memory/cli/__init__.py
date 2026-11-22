@@ -3,8 +3,8 @@
 Two modes share one tree. API mode (the default profile) sends data-plane verbs
 to ``POST /am/v1/tools/{mcp}`` and control-plane verbs to the ``/am/v1`` REST
 routes. Local mode (``--profile local``) runs the same MCP tools in process
-under ``acting_as(--as)`` and the control plane over ``AGENTS_MEMORY_DSN``. Exit codes: 0 OK, the catalog ``exit`` of any error
-envelope, 2 for usage errors, 130 on Ctrl-C.
+under ``acting_as(--as)`` and the control plane over ``AGENTS_MEMORY_DSN``. Exit codes: 0 OK,
+the catalog ``exit`` of any error envelope, 2 for usage errors, 130 on Ctrl-C.
 """
 
 from __future__ import annotations
@@ -45,9 +45,18 @@ def _ctx(args: argparse.Namespace) -> Ctx:
         raise UsageError("--as needs the local profile (--profile local)")
     cred = auth.resolve_credential(args, env, profile) if profile.mode == "api" else None
     lang = pick_cli_lang(args.lang, env)
-    return Ctx(json=args.json, lang=lang, yes=args.yes, verbose=args.verbose, mode=profile.mode,
-               workspace=auth.chosen_workspace(args, env, profile, lang), as_user=args.as_user or profile.identity,
-               api_key=cred.secret if cred else None, url=profile.url, profile=profile.name)
+    return Ctx(
+        json=args.json,
+        lang=lang,
+        yes=args.yes,
+        verbose=args.verbose,
+        mode=profile.mode,
+        workspace=auth.chosen_workspace(args, env, profile, lang),
+        as_user=args.as_user or profile.identity,
+        api_key=cred.secret if cred else None,
+        url=profile.url,
+        profile=profile.name,
+    )
 
 
 def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
@@ -74,7 +83,9 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
         result = call(verb.mcp, tool_arguments(verb, args, ctx), ctx)
     elif ctx.mode == "local":
         if verb.id not in local.CONTROL:
-            raise UsageError(f"'am {verb.cli_path}' needs an api profile (it is not available in local mode)")
+            raise UsageError(
+                f"'am {verb.cli_path}' needs an api profile (it is not available in local mode)"
+            )
         result = local.CONTROL[verb.id](args, ctx)
     elif verb.id in ("keys.create", "keys.rotate"):
         result = auth.mint(verb.id, args, ctx)
@@ -83,8 +94,13 @@ def _run(verb: Verb, args: argparse.Namespace, ctx: Ctx) -> int:
     if verb.id == "keys.list" and not ctx.json:
         result = auth.with_scope(result, ctx)
     if verb.id == "datasets.list" and not ctx.json:  # the default dataset has no stored name
-        result = {**result, "datasets": [{**d, "name": d["name"] or DEFAULT_DATASET_NAME[ctx.lang]}
-                                         for d in result["datasets"]]}
+        result = {
+            **result,
+            "datasets": [
+                {**d, "name": d["name"] or DEFAULT_DATASET_NAME[ctx.lang]}
+                for d in result["datasets"]
+            ],
+        }
     print_result(result, COLUMNS.get(verb.id), ctx)
     return 0
 
@@ -118,7 +134,9 @@ def _lang_flag(argv: list[str]) -> str | None:
 
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI and return a process exit code."""
-    parser = build_parser(lang=pick_cli_lang(_lang_flag(sys.argv[1:] if argv is None else argv), os.environ))
+    parser = build_parser(
+        lang=pick_cli_lang(_lang_flag(sys.argv[1:] if argv is None else argv), os.environ)
+    )
     # Building the tree builds a FastMCP server, which turns on INFO logging (one line per HTTP call).
     logging.getLogger().setLevel(logging.WARNING)
     ctx = Ctx()

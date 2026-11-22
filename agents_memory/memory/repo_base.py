@@ -190,7 +190,9 @@ class _Base:
         if existing is None:  # pragma: no cover - conflict implies a row exists
             raise MemoryStoreUnavailable("idempotent insert lost its conflicting row")
         if request is not None:
-            idempotency.ensure_same_request(conn, event_id=existing[0], stored_verb=existing[1], verb=verb, request=request)
+            idempotency.ensure_same_request(
+                conn, event_id=existing[0], stored_verb=existing[1], verb=verb, request=request
+            )
         return str(existing[0]), False
 
     def _caller_role(self, conn: sa.Connection, scope: Scope) -> str | None:

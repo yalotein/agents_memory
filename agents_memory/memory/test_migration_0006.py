@@ -59,9 +59,7 @@ requires_migrate_db = pytest.mark.skipif(
 # Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
 pytestmark = pytest.mark.usefixtures("conn_as_owner")
 
-MIGRATION_0006 = (
-    Path(__file__).resolve().parent / "migrations" / "0006_membership_events.sql"
-)
+MIGRATION_0006 = Path(__file__).resolve().parent / "migrations" / "0006_membership_events.sql"
 
 
 def _team_id() -> str:
@@ -99,9 +97,7 @@ def _insert_membership(
     )
 
 
-def _events(
-    conn: sa.Connection, *, tenant: str, subject_sub: str, action: str
-) -> list[sa.Row]:
+def _events(conn: sa.Connection, *, tenant: str, subject_sub: str, action: str) -> list[sa.Row]:
     return conn.execute(
         sa.text(
             """
@@ -140,9 +136,7 @@ def test_out_of_band_insert_writes_grant_backstop_with_created_by_actor(
 ) -> None:
     team_id, creator, member = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=creator)
-    _insert_membership(
-        conn, team_id=team_id, user_id=member, role="owner", created_by=creator
-    )
+    _insert_membership(conn, team_id=team_id, user_id=member, role="owner", created_by=creator)
 
     rows = _events(conn, tenant=team_id, subject_sub=member, action="grant")
     assert len(rows) == 1
@@ -158,9 +152,7 @@ def test_out_of_band_role_update_writes_role_change_with_null_actor(
 ) -> None:
     team_id, creator, member = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=creator)
-    _insert_membership(
-        conn, team_id=team_id, user_id=member, role="member", created_by=creator
-    )
+    _insert_membership(conn, team_id=team_id, user_id=member, role="member", created_by=creator)
 
     conn.execute(
         sa.text(
@@ -186,9 +178,7 @@ def test_out_of_band_delete_writes_revoke_with_null_actor(
 ) -> None:
     team_id, creator, member = _team_id(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=creator)
-    _insert_membership(
-        conn, team_id=team_id, user_id=member, role="owner", created_by=creator
-    )
+    _insert_membership(conn, team_id=team_id, user_id=member, role="owner", created_by=creator)
 
     conn.execute(
         sa.text(
@@ -231,9 +221,7 @@ def test_update_of_non_role_column_writes_no_event(owner_conn: sa.Connection) ->
     # the column granularity holds.
     team_id, creator, member, other = _team_id(), _sub(), _sub(), _sub()
     _seed_team(conn, team_id=team_id, creator=creator)
-    _insert_membership(
-        conn, team_id=team_id, user_id=member, role="member", created_by=creator
-    )
+    _insert_membership(conn, team_id=team_id, user_id=member, role="member", created_by=creator)
 
     conn.execute(
         sa.text(
@@ -305,9 +293,7 @@ def test_defined_but_empty_guc_placeholder_falls_back(owner_engine: sa.Engine) -
                 ),
                 {"tenant": team_id, "user_id": member},
             )
-            role_changes = _events(
-                conn, tenant=team_id, subject_sub=member, action="role_change"
-            )
+            role_changes = _events(conn, tenant=team_id, subject_sub=member, action="role_change")
         assert len(role_changes) == 1
         assert role_changes[0].actor_sub is None
 

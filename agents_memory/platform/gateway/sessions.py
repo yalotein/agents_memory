@@ -63,14 +63,23 @@ def unseal(session_id: str, sealed: bytes) -> str:
     """The plaintext; ``ValueError`` on a wrong session id or a tampered value."""
     aad = session_hash(session_id).encode()
     try:
-        plain = AESGCM(_seal_key(session_id)).decrypt(sealed[:_NONCE_BYTES], sealed[_NONCE_BYTES:], aad)
+        plain = AESGCM(_seal_key(session_id)).decrypt(
+            sealed[:_NONCE_BYTES], sealed[_NONCE_BYTES:], aad
+        )
     except InvalidTag as exc:
         raise ValueError("sealed credential does not open with this session id") from exc
     return plain.decode()
 
 
-_COLUMNS = ("account_id", "account_label", "workspace_id", "workspace_name", "workspace_kind",
-            "dataset_id", "credential_kind")
+_COLUMNS = (
+    "account_id",
+    "account_label",
+    "workspace_id",
+    "workspace_name",
+    "workspace_kind",
+    "dataset_id",
+    "credential_kind",
+)
 _UPSERT = sa.text(f"""
     INSERT INTO gateway_sessions (session_hash, {", ".join(_COLUMNS)}, sealed_credential, expires_at)
     VALUES (:session_hash, {", ".join(":" + c for c in _COLUMNS)}, :sealed,
@@ -93,7 +102,9 @@ _SELECT = sa.text(f"""
 class PgSessionStore:
     """Opaque browser cookie -> session row in ``agents_memory.gateway_sessions``; survives restarts."""
 
-    def __init__(self, engine: sa.Engine, *, max_per_account: int = MAX_SESSIONS_PER_ACCOUNT) -> None:
+    def __init__(
+        self, engine: sa.Engine, *, max_per_account: int = MAX_SESSIONS_PER_ACCOUNT
+    ) -> None:
         self.engine = engine  # public: `TenantTokens` reads `ragflow_tenants` through the same pool
         self._cap = max_per_account
 
@@ -104,8 +115,11 @@ class PgSessionStore:
 
     def put(self, session_id: str, session: WorkspaceSession, ttl_s: int = SESSION_TTL_S) -> None:
         params = {c: session[c] for c in _COLUMNS}
-        params.update(session_hash=session_hash(session_id), sealed=seal(session_id, session["credential"]),
-                      ttl_s=ttl_s)
+        params.update(
+            session_hash=session_hash(session_id),
+            sealed=seal(session_id, session["credential"]),
+            ttl_s=ttl_s,
+        )
         with self.engine.begin() as conn:
             conn.execute(_UPSERT, params)
             conn.execute(_CAP, {"account_id": session["account_id"], "cap": self._cap})
@@ -113,8 +127,13 @@ class PgSessionStore:
     def get(self, session_id: str) -> WorkspaceSession | None:
         key = {"session_hash": session_hash(session_id)}
         with self.engine.begin() as conn:
-            conn.execute(sa.text("DELETE FROM gateway_sessions WHERE session_hash = :session_hash "
-                                 "AND expires_at <= now()"), key)
+            conn.execute(
+                sa.text(
+                    "DELETE FROM gateway_sessions WHERE session_hash = :session_hash "
+                    "AND expires_at <= now()"
+                ),
+                key,
+            )
             row = conn.execute(_SELECT, key).mappings().first()
         if row is None:
             return None
@@ -123,16 +142,22 @@ class PgSessionStore:
         except ValueError:
             return None
         session = {c: row[c] for c in _COLUMNS}
-        return WorkspaceSession(**session, credential=credential, expires_at=float(row["expires_at"]))
+        return WorkspaceSession(
+            **session, credential=credential, expires_at=float(row["expires_at"])
+        )
 
     def delete(self, session_id: str) -> None:
         with self.engine.begin() as conn:
-            conn.execute(sa.text("DELETE FROM gateway_sessions WHERE session_hash = :h"),
-                         {"h": session_hash(session_id)})
+            conn.execute(
+                sa.text("DELETE FROM gateway_sessions WHERE session_hash = :h"),
+                {"h": session_hash(session_id)},
+            )
 
     def sweep(self) -> int:
         with self.engine.begin() as conn:
-            return conn.execute(sa.text("DELETE FROM gateway_sessions WHERE expires_at <= now()")).rowcount
+            return conn.execute(
+                sa.text("DELETE FROM gateway_sessions WHERE expires_at <= now()")
+            ).rowcount
 
     def dispose(self) -> None:
         self.engine.dispose()
@@ -174,11 +199,16 @@ def credential_for(state, session_id: str, session: WorkspaceSession) -> str:
     return session["credential"]
 
 
-async def platform_json(state, method: str, path: str, credential: str, body: dict | None = None) -> dict:
+async def platform_json(
+    state, method: str, path: str, credential: str, body: dict | None = None
+) -> dict:
     """One platform ``/am/v1`` call with ``credential``; a 401 raises ``UNAUTHORIZED``."""
     try:
         response = await state.client.request(
-            method, f"{state.platform}{path}", headers={"Authorization": f"Bearer {credential}"}, json=body
+            method,
+            f"{state.platform}{path}",
+            headers={"Authorization": f"Bearer {credential}"},
+            json=body,
         )
     except httpx.RequestError as exc:  # a dead platform is 503, never a 500
         raise _store_down("platform_unreachable") from exc
@@ -215,7 +245,9 @@ async def end_session(state, session_id: str, session: WorkspaceSession | None) 
         return
     try:
         revoked = await state.client.delete(
-            f"{state.platform}/am/v1/auth/session", headers={"Authorization": f"Bearer {session['credential']}"})
+            f"{state.platform}/am/v1/auth/session",
+            headers={"Authorization": f"Bearer {session['credential']}"},
+        )
         if revoked.status_code not in {204, 401}:
             logger.warning("platform session revoke answered %s", revoked.status_code)
     except httpx.HTTPError as exc:  # the cookie is cleared regardless
@@ -234,16 +266,27 @@ async def workspace_directory(state, credential: str) -> dict:
     if task is None:
         task = asyncio.ensure_future(platform_json(state, "GET", "/am/v1/workspaces", credential))
         inflight[key] = task
-        task.add_done_callback(lambda done: inflight.pop(key, None) if inflight.get(key) is done else None)
+        task.add_done_callback(
+            lambda done: inflight.pop(key, None) if inflight.get(key) is done else None
+        )
     # shield: one cancelled waiter (client disconnect) must not cancel the shared lookup.
     return await asyncio.shield(task)
 
 
 def find_workspace(directory: dict, workspace_id: str | None) -> dict | None:
     """The directory entry for ``workspace_id``; ``None`` selects the personal workspace."""
-    return next((item for item in directory.get("workspaces", [])
-                 if (item.get("workspace_id") == workspace_id if workspace_id else item.get("kind") == "personal")),
-                None)
+    return next(
+        (
+            item
+            for item in directory.get("workspaces", [])
+            if (
+                item.get("workspace_id") == workspace_id
+                if workspace_id
+                else item.get("kind") == "personal"
+            )
+        ),
+        None,
+    )
 
 
 async def session_from_cookie(state, request: Request) -> WorkspaceSession | None:
@@ -258,17 +301,22 @@ async def current_workspace_session(state, request: Request) -> dict:
     session = await session_from_cookie(state, request)
     if not session:
         raise MemoryError(code=MemoryErrorCode.NO_SESSION)
-    if session["dataset_id"] is None:  # signed in, no workspace entered yet: nothing to scope RAGFlow to
+    if (
+        session["dataset_id"] is None
+    ):  # signed in, no workspace entered yet: nothing to scope RAGFlow to
         raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
     directory = await ends_session_on_401(
-        state, session_id, workspace_directory(state, credential_for(state, session_id, session)))
+        state, session_id, workspace_directory(state, credential_for(state, session_id, session))
+    )
     workspace = find_workspace(directory, session["workspace_id"])
     if not workspace:
         await store_call(state, "delete", session_id)
         raise MemoryError(code=MemoryErrorCode.OUTSIDE_WORKSPACE)
     return {
         **session,
-        "dataset_id": workspace.get("dataset_id"),  # the live binding: a rebind never drops the session
+        "dataset_id": workspace.get(
+            "dataset_id"
+        ),  # the live binding: a rebind never drops the session
         "workspace_name": workspace.get("name") or session["workspace_id"],
         "directory": directory,
     }

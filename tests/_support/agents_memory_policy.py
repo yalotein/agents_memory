@@ -100,9 +100,7 @@ def _explicit_qa_dsn_configured() -> bool:
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     if _explicit_qa_dsn_configured():
         return
-    skip = pytest.mark.skip(
-        reason=f"requires explicit loopback QA target in {_TEST_QA_DSN_ENV}"
-    )
+    skip = pytest.mark.skip(reason=f"requires explicit loopback QA target in {_TEST_QA_DSN_ENV}")
     for item in items:
         if (
             item.module is not None

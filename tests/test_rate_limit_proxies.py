@@ -7,8 +7,15 @@ from agents_memory.platform import rate_limit as rl
 
 
 def _request(xff: str, peer: str) -> Request:
-    return Request({"type": "http", "method": "GET", "path": "/", "client": (peer, 1234),
-                    "headers": [(b"x-forwarded-for", xff.encode())]})
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "client": (peer, 1234),
+            "headers": [(b"x-forwarded-for", xff.encode())],
+        }
+    )
 
 
 def test_default_trusts_the_loopback_gateway_only(monkeypatch):
@@ -47,8 +54,13 @@ async def test_gateway_takes_the_forwarded_address_only_from_listed_proxies(monk
         seen.append(CLIENT_ADDRESS.get())
 
     def scope(peer: str) -> dict:
-        return {"type": "http", "method": "GET", "path": "/", "client": (peer, 1),
-                "headers": [(b"x-forwarded-for", b"1.2.3.4, 203.0.113.7")]}
+        return {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "client": (peer, 1),
+            "headers": [(b"x-forwarded-for", b"1.2.3.4, 203.0.113.7")],
+        }
 
     monkeypatch.delenv("AM_GATEWAY_TRUSTED_PROXIES", raising=False)
     await ClientAddress(app)(scope("127.0.0.1"), None, None)  # unset: even loopback is not a proxy

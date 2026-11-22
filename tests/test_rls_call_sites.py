@@ -11,10 +11,14 @@ from pathlib import Path
 
 OPENERS = re.compile(r"(\w*eng\w*(\(\))?|engine_factory\(\)|\bbind)\.(connect|begin)\(")
 ALLOW = {  # owner DSN (P12-5), the exempt gateway_sessions table, or the helpers themselves
-    "agents_memory/memory/rls.py", "agents_memory/memory/repo_base.py", "agents_memory/memory/migrate.py",
-    "agents_memory/memory/retention_job.py", "agents_memory/memory/move_projections.py",
+    "agents_memory/memory/rls.py",
+    "agents_memory/memory/repo_base.py",
+    "agents_memory/memory/migrate.py",
+    "agents_memory/memory/retention_job.py",
+    "agents_memory/memory/move_projections.py",
     "agents_memory/memory/index_outbox.py",
-    "agents_memory/memory/ragflow_tenants_cli.py", "agents_memory/memory/ragflow_migrate.py",
+    "agents_memory/memory/ragflow_tenants_cli.py",
+    "agents_memory/memory/ragflow_migrate.py",
     "agents_memory/memory/ragflow_migrate_chats.py",
     "agents_memory/platform/gateway/sessions.py",
 }
@@ -33,14 +37,26 @@ def _src_files():
 
 
 def test_no_raw_connections_outside_rls():
-    hits = [f"{s}:{i}" for s, lines in _src_files() if s not in ALLOW
-            for i, line in enumerate(lines, 1) if OPENERS.search(line)]
+    hits = [
+        f"{s}:{i}"
+        for s, lines in _src_files()
+        if s not in ALLOW
+        for i, line in enumerate(lines, 1)
+        if OPENERS.search(line)
+    ]
     assert hits == []
 
 
 def test_unchecked_context_and_raw_guc_are_confined():
     files = dict(_src_files())
     assert {s for s, ls in files.items() if any("_unchecked_context(" in line for line in ls)} <= {
-        "agents_memory/memory/rls.py", "agents_memory/memory/teams.py", "agents_memory/memory/team_invites.py"}
-    assert [s for s, ls in files.items() if s != "agents_memory/memory/rls.py"
-            and any(re.search(r"set_config\('am\.(tenant|user)'", line) for line in ls)] == []
+        "agents_memory/memory/rls.py",
+        "agents_memory/memory/teams.py",
+        "agents_memory/memory/team_invites.py",
+    }
+    assert [
+        s
+        for s, ls in files.items()
+        if s != "agents_memory/memory/rls.py"
+        and any(re.search(r"set_config\('am\.(tenant|user)'", line) for line in ls)
+    ] == []

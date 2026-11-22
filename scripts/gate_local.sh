@@ -147,6 +147,9 @@ js_check() {
     return $bad
 }
 
+# Lint, then the formatter's check: code is wrapped at line-length and E501 caps the rest (MCQ-11).
+ruff_check() { "$PY" -m ruff check . && "$PY" -m ruff format --check .; }
+
 # The image lock is uv.lock exported (MCQ-10): uv.lock must match pyproject.toml and the lock file
 # must equal a fresh export, so the two cannot drift. Regenerate with the command in deploy/README.md.
 LOCK_EXPORT="uv export --frozen --extra agent --no-dev --no-emit-project"
@@ -197,7 +200,7 @@ for step in $STEPS; do
         if [ "$db_state" != ok ]; then set_res "$step" FAIL "$db_state"; continue; fi
     fi
     case "$step" in
-        ruff) run ruff "$PY" -m ruff check . ;;
+        ruff) run ruff ruff_check ;;
         lock) run lock lock_check ;;
         secrets) run secrets "$PY" scripts/security/scan_secrets.py --tracked --fail-on-defaults ;;
         collect) run collect "$PY" -m pytest -p no:cacheprovider --collect-only -q ;;

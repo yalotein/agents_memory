@@ -42,7 +42,7 @@ def _add_chat_owner(payload: dict, marker: str) -> dict:
 def _strip_chat_owner(chat: dict, marker: str) -> None:
     description = chat.get("description")
     if isinstance(description, str) and description.startswith(marker):
-        chat["description"] = description[len(marker):].lstrip("\n")
+        chat["description"] = description[len(marker) :].lstrip("\n")
     name = chat.get("name")
     if isinstance(name, str):
         owner_suffix = _chat_name_marker_from_owner_marker(marker)
@@ -119,7 +119,9 @@ async def personal_chat_list(state, request: Request, workspace_session: dict):
         if not isinstance(chats, list) or not chats:
             break
         for chat in chats:
-            if not isinstance(chat, dict) or not str(chat.get("description", "")).startswith(marker):
+            if not isinstance(chat, dict) or not str(chat.get("description", "")).startswith(
+                marker
+            ):
                 continue
             _strip_chat_owner(chat, marker)
             all_chats.append(chat)
@@ -133,7 +135,10 @@ async def personal_chat_list(state, request: Request, workspace_session: dict):
     except ValueError:
         raise invalid_field("page", "int") from None
     start = (page_number - 1) * page_size
-    result = {"code": 0, "data": {"chats": all_chats[start:start + page_size], "total": len(all_chats)}}
+    result = {
+        "code": 0,
+        "data": {"chats": all_chats[start : start + page_size], "total": len(all_chats)},
+    }
     return JSONResponse(result, headers={"Cache-Control": "no-store"})
 
 
@@ -176,7 +181,7 @@ def strip_search_owner(payload: dict, marker: str) -> dict:
 def strip_search_owner_from_record(search: dict, marker: str) -> None:
     description = search.get("description")
     if isinstance(description, str) and description.startswith(marker):
-        search["description"] = description[len(marker):].lstrip("\n")
+        search["description"] = description[len(marker) :].lstrip("\n")
 
 
 async def personal_search_details(state, search_id: str, marker: str, auth: dict):
@@ -204,7 +209,11 @@ async def personal_search_list(state, request: Request, workspace_session: dict)
     while upstream_page <= 100:
         response = await state.client.get(
             f"{state.ragflow}/api/v1/searches",
-            params={"page": upstream_page, "page_size": 100, "keywords": request.query_params.get("keywords", "")},
+            params={
+                "page": upstream_page,
+                "page_size": 100,
+                "keywords": request.query_params.get("keywords", ""),
+            },
             headers=ragflow_auth(workspace_session),
         )
         if response.status_code != 200:
@@ -221,7 +230,7 @@ async def personal_search_list(state, request: Request, workspace_session: dict)
                 and search_shape_ok(record)
             ):
                 description = record.get("description", "")
-                record["description"] = description[len(marker):].lstrip("\n")
+                record["description"] = description[len(marker) :].lstrip("\n")
                 searches.append(record)
         total = data.get("total", 0) if isinstance(data, dict) else 0
         if upstream_page * 100 >= total or len(records) < 100:
@@ -229,12 +238,17 @@ async def personal_search_list(state, request: Request, workspace_session: dict)
         upstream_page += 1
     start = (page_number - 1) * page_size
     return JSONResponse(
-        {"code": 0, "data": {"search_apps": searches[start:start + page_size], "total": len(searches)}},
+        {
+            "code": 0,
+            "data": {"search_apps": searches[start : start + page_size], "total": len(searches)},
+        },
         headers={"Cache-Control": "no-store"},
     )
 
 
-async def prepare_personal_search_request(state, path: str, request: Request, workspace_session: dict):
+async def prepare_personal_search_request(
+    state, path: str, request: Request, workspace_session: dict
+):
     """Restrict the team tenant's saved-search records to this account."""
     api_path = "/" + path.removeprefix("api/v1/")
     marker = workspace_owner_marker("search", workspace_session["account_id"])
@@ -258,7 +272,9 @@ async def prepare_personal_search_request(state, path: str, request: Request, wo
     if not match:
         return False, None, None
     search_id = match.group(1)
-    details = await personal_search_details(state, search_id, marker, ragflow_auth(workspace_session))
+    details = await personal_search_details(
+        state, search_id, marker, ragflow_auth(workspace_session)
+    )
     if not details:
         return False, None, None
     if api_path.endswith(("/completion", "/completions")):
@@ -266,7 +282,7 @@ async def prepare_personal_search_request(state, path: str, request: Request, wo
     if request.method == "GET":
         search = details.get("data") or {}
         description = search.get("description", "")
-        search["description"] = description[len(marker):].lstrip("\n")
+        search["description"] = description[len(marker) :].lstrip("\n")
         return True, None, JSONResponse(details, headers={"Cache-Control": "no-store"})
     if request.method == "DELETE":
         return True, None, None
@@ -287,7 +303,9 @@ async def prepare_personal_search_request(state, path: str, request: Request, wo
     return False, None, None
 
 
-async def prepare_personal_chat_request(state, path: str, request: Request, workspace_session: dict):
+async def prepare_personal_chat_request(
+    state, path: str, request: Request, workspace_session: dict
+):
     """Virtualize the team tenant's chat list by agents-memory account."""
     api_path = "/" + path.removeprefix("api/v1/")
     if api_path == "/chats" and request.method == "GET":
@@ -342,7 +360,13 @@ async def prepare_personal_chat_request(state, path: str, request: Request, work
             body = await read_json(request)
         except (ValueError, UnicodeDecodeError):
             return False, None, None
-        chat_id = completion_match.group(1) if completion_match else body.get("chat_id") if isinstance(body, dict) else None
+        chat_id = (
+            completion_match.group(1)
+            if completion_match
+            else body.get("chat_id")
+            if isinstance(body, dict)
+            else None
+        )
         if not isinstance(chat_id, str) or not chat_id:
             return False, None, None
         if not await personal_chat_details(state, chat_id, marker, auth):
@@ -356,21 +380,31 @@ def _personal(session: dict) -> bool:
     return session["workspace_kind"] != "team"
 
 
-async def authorize_owned_chat(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
+async def authorize_owned_chat(
+    state, request: Request, session: dict, match: re.Match
+) -> ScopeResult:
     if _personal(session):
         return ScopeResult(True)
-    allowed, body, response = await prepare_personal_chat_request(state, "api/v1" + match.string, request, session)
+    allowed, body, response = await prepare_personal_chat_request(
+        state, "api/v1" + match.string, request, session
+    )
     return ScopeResult(allowed, body=body, response=response)
 
 
-async def authorize_owned_search(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
+async def authorize_owned_search(
+    state, request: Request, session: dict, match: re.Match
+) -> ScopeResult:
     if _personal(session):
         return ScopeResult(True)
-    allowed, body, response = await prepare_personal_search_request(state, "api/v1" + match.string, request, session)
+    allowed, body, response = await prepare_personal_search_request(
+        state, "api/v1" + match.string, request, session
+    )
     return ScopeResult(allowed, body=body, response=response)
 
 
-_RETRIEVAL = re.compile(r"/(?:retrieval|datasets/search|datasets/[^/]+/search|chat/(?:mindmap|recommendation))")
+_RETRIEVAL = re.compile(
+    r"/(?:retrieval|datasets/search|datasets/[^/]+/search|chat/(?:mindmap|recommendation))"
+)
 
 
 async def _retrieval_ids_owned(state, request: Request, session: dict) -> bool:
@@ -380,11 +414,21 @@ async def _retrieval_ids_owned(state, request: Request, session: dict) -> bool:
         raise invalid_field("body", "retrieval_request")
     auth = ragflow_auth(session)
     search_id, chat_id = body.get("search_id"), body.get("chat_id")
-    if search_id and not (isinstance(search_id, str) and await personal_search_details(
-            state, search_id, workspace_owner_marker("search", session["account_id"]), auth)):
+    if search_id and not (
+        isinstance(search_id, str)
+        and await personal_search_details(
+            state, search_id, workspace_owner_marker("search", session["account_id"]), auth
+        )
+    ):
         return False
-    return not chat_id or (isinstance(chat_id, str) and bool(await personal_chat_details(
-        state, chat_id, chat_owner_marker(session["account_id"]), auth)))
+    return not chat_id or (
+        isinstance(chat_id, str)
+        and bool(
+            await personal_chat_details(
+                state, chat_id, chat_owner_marker(session["account_id"]), auth
+            )
+        )
+    )
 
 
 async def authorize_tenant(state, request: Request, session: dict, match: re.Match) -> ScopeResult:
@@ -393,7 +437,9 @@ async def authorize_tenant(state, request: Request, session: dict, match: re.Mat
         body = await json_body(request)
         if not isinstance(body, dict):
             raise invalid_field("body", "json_object")
-        body["user_id"] = session["account_id"]  # a member writes memory messages only as themselves
+        body["user_id"] = session[
+            "account_id"
+        ]  # a member writes memory messages only as themselves
         return ScopeResult(True, body=json.dumps(body).encode("utf-8"))
     if request.method == "POST" and not _personal(session) and _RETRIEVAL.fullmatch(match.string):
         return ScopeResult(await _retrieval_ids_owned(state, request, session))

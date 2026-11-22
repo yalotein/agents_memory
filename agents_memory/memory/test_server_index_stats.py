@@ -47,6 +47,7 @@ EXPECTED_TOOL_ORDER = (
     "delete_prompt_template",
 )
 
+
 class _AcceptAllResolver:
     """Stand-in KeyResolver: any presented key resolves to one identity."""
 

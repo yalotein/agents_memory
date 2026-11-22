@@ -48,7 +48,8 @@ def migrate_conn(migrate_engine):
 def _team(conn) -> str:
     team = f"team_{uuid.uuid4().hex}"
     conn.execute(
-        sa.text("INSERT INTO agents_memory.teams (tenant, created_by) VALUES (:t, 'sub-o')"), {"t": team}
+        sa.text("INSERT INTO agents_memory.teams (tenant, created_by) VALUES (:t, 'sub-o')"),
+        {"t": team},
     )
     return team
 
@@ -74,7 +75,8 @@ def test_columns_and_checks(conn):
             {"t": team},
         )
     archived = conn.execute(
-        sa.text("SELECT archived_at, archived_by FROM agents_memory.teams WHERE tenant = :t"), {"t": team}
+        sa.text("SELECT archived_at, archived_by FROM agents_memory.teams WHERE tenant = :t"),
+        {"t": team},
     ).one()
     assert tuple(archived) == (None, None)
 
@@ -82,7 +84,9 @@ def test_columns_and_checks(conn):
 @requires_migrate_db
 def test_pending_invites_backfilled(migrate_conn):
     team = _team(migrate_conn)
-    migrate_conn.exec_driver_sql("ALTER TABLE agents_memory.team_invites ALTER COLUMN expires_at DROP NOT NULL")
+    migrate_conn.exec_driver_sql(
+        "ALTER TABLE agents_memory.team_invites ALTER COLUMN expires_at DROP NOT NULL"
+    )
     invite = migrate_conn.execute(
         sa.text(
             "INSERT INTO agents_memory.team_invites (tenant, invitee_sub, role, invited_by, created_at,"
@@ -93,7 +97,8 @@ def test_pending_invites_backfilled(migrate_conn):
     ).scalar_one()
     migrate_conn.exec_driver_sql(MIGRATION.read_text())
     gap = migrate_conn.execute(
-        sa.text("SELECT expires_at - created_at FROM agents_memory.team_invites WHERE id = :i"), {"i": invite}
+        sa.text("SELECT expires_at - created_at FROM agents_memory.team_invites WHERE id = :i"),
+        {"i": invite},
     ).scalar_one()
     assert gap.days == 14
 

@@ -35,6 +35,12 @@ def test_unbound_scope_reads_none(repo):
 
 
 def test_validates(repo):
-    for args in [("", "ds"), ("u_a", ""), ("x" * 301, "ds"), ("u_a", "x" * 257), ("u_a", "ds", "corpus")]:
+    for args in [
+        ("", "ds"),
+        ("u_a", ""),
+        ("x" * 301, "ds"),
+        ("u_a", "x" * 257),
+        ("u_a", "ds", "corpus"),
+    ]:
         with pytest.raises(ValidationError):
             repo.bind_dataset(*args)

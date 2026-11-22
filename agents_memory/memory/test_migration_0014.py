@@ -57,23 +57,31 @@ def test_backfill_makes_every_member_and_key_holder_pending(migrate_conn):
     tag = uuid.uuid4().hex[:12]
     owner, keyholder, team = f"sub-o-{tag}", f"sub-k-{tag}", f"team_{uuid.uuid4().hex}"
     migrate_conn.execute(
-        sa.text("INSERT INTO agents_memory.teams (tenant, created_by) VALUES (:t, :o)"), {"t": team, "o": owner}
-    )
-    migrate_conn.execute(
-        sa.text("INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by) VALUES (:t, :o, 'owner', :o)"),
+        sa.text("INSERT INTO agents_memory.teams (tenant, created_by) VALUES (:t, :o)"),
         {"t": team, "o": owner},
     )
     migrate_conn.execute(
-        sa.text("INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status) VALUES (:h, :u, :u, 'active')"),
+        sa.text(
+            "INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by) VALUES (:t, :o, 'owner', :o)"
+        ),
+        {"t": team, "o": owner},
+    )
+    migrate_conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status) VALUES (:h, :u, :u, 'active')"
+        ),
         {"h": uuid.uuid4().hex, "u": keyholder},
     )
     # Simulate rows that predate 0014: no account rows for either user.
     migrate_conn.execute(
-        sa.text("DELETE FROM agents_memory.accounts WHERE user_id IN (:o, :k)"), {"o": owner, "k": keyholder}
+        sa.text("DELETE FROM agents_memory.accounts WHERE user_id IN (:o, :k)"),
+        {"o": owner, "k": keyholder},
     )
     migrate_conn.exec_driver_sql(MIGRATION.read_text())
     rows = migrate_conn.execute(
-        sa.text("SELECT user_id, status, email FROM agents_memory.accounts WHERE user_id IN (:o, :k) ORDER BY user_id"),
+        sa.text(
+            "SELECT user_id, status, email FROM agents_memory.accounts WHERE user_id IN (:o, :k) ORDER BY user_id"
+        ),
         {"o": owner, "k": keyholder},
     ).all()
     assert [tuple(r) for r in rows] == [(keyholder, "pending", None), (owner, "pending", None)]
@@ -83,20 +91,26 @@ def test_backfill_makes_every_member_and_key_holder_pending(migrate_conn):
 def test_checks(conn, pending_user):
     with pytest.raises(IntegrityError), conn.begin_nested():
         conn.execute(
-            sa.text("INSERT INTO agents_memory.accounts (user_id, email, status) VALUES (:u, :e, 'active')"),
+            sa.text(
+                "INSERT INTO agents_memory.accounts (user_id, email, status) VALUES (:u, :e, 'active')"
+            ),
             {"u": f"sub-a-{uuid.uuid4().hex}", "e": f"{uuid.uuid4().hex}@example.com"},
         )
     with pytest.raises(IntegrityError), conn.begin_nested():
         conn.execute(sa.text("INSERT INTO agents_memory.accounts (user_id) VALUES ('')"))
     with pytest.raises(IntegrityError), conn.begin_nested():
         conn.execute(
-            sa.text("INSERT INTO agents_memory.auth_tokens (token_hash, user_id, purpose, expires_at) "
-                    "VALUES ('not-hex', :u, 'invite', now() + interval '1 hour')"),
+            sa.text(
+                "INSERT INTO agents_memory.auth_tokens (token_hash, user_id, purpose, expires_at) "
+                "VALUES ('not-hex', :u, 'invite', now() + interval '1 hour')"
+            ),
             {"u": pending_user},
         )
     conn.execute(
-        sa.text("INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status, revoked_reason) "
-                "VALUES (:h, :u, :u, 'revoked', 'account_disabled')"),
+        sa.text(
+            "INSERT INTO agents_memory.api_keys (key_hash, tenant, user_id, status, revoked_reason) "
+            "VALUES (:h, :u, :u, 'revoked', 'account_disabled')"
+        ),
         {"h": uuid.uuid4().hex, "u": pending_user},
     )
 
@@ -104,16 +118,29 @@ def test_checks(conn, pending_user):
 @requires_db
 def test_auth_tokens_rejects_unknown_purpose(conn, pending_user):
     with pytest.raises(IntegrityError):
-        conn.execute(sa.text("INSERT INTO agents_memory.auth_tokens (token_hash, user_id, purpose, expires_at) "
-                             "VALUES (:h, :u, 'login', now() + interval '1 hour')"), {"h": "0" * 64, "u": pending_user})
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.auth_tokens (token_hash, user_id, purpose, expires_at) "
+                "VALUES (:h, :u, 'login', now() + interval '1 hour')"
+            ),
+            {"h": "0" * 64, "u": pending_user},
+        )
 
 
 @requires_db
 def test_app_role_can_write_the_mail_log(conn):
     conn.execute(
-        sa.text("INSERT INTO agents_memory.auth_mail_log (email_norm, ip, purpose) VALUES ('m@example.com', '127.0.0.1', 'reset')")
+        sa.text(
+            "INSERT INTO agents_memory.auth_mail_log (email_norm, ip, purpose) VALUES "
+            "('m@example.com', '127.0.0.1', 'reset')"
+        )
     )
-    assert conn.execute(sa.text("DELETE FROM agents_memory.auth_mail_log WHERE email_norm = 'm@example.com'")).rowcount == 1
+    assert (
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.auth_mail_log WHERE email_norm = 'm@example.com'")
+        ).rowcount
+        == 1
+    )
 
 
 @requires_migrate_db

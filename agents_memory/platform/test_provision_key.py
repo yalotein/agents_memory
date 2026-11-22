@@ -30,7 +30,6 @@ engine = _provision_key_support.engine
 db_conn = _provision_key_support.db_conn
 
 
-
 def test_provision_key_returns_plaintext_once(client: TestClient) -> None:
     resp = client.post(
         "/am/v1/keys",
@@ -124,9 +123,7 @@ class _FakeAgentRepo:
 
 
 @pytest.fixture
-def team_key_client(
-    app: Any, monkeypatch: pytest.MonkeyPatch
-) -> TestClient:
+def team_key_client(app: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     """Client whose sk_am_ verification resolves ANY key to a shared-scope
     (team) identity — simulates a member presenting a real team key. The
     /agent memory seam is faked so the admitted step never touches a store."""
@@ -262,7 +259,9 @@ def test_revoke_key_requires_auth(client: TestClient) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_magic_link_without_mail_backend_is_503(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_magic_link_without_mail_backend_is_503(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("MAIL_BACKEND", "none")
     resp = client.post("/am/v1/auth/magic-link", json={"email": "user@example.com"})
     assert resp.status_code == 503 and resp.json()["error"]["code"] == "MAIL_NOT_CONFIGURED"
@@ -313,5 +312,3 @@ def test_list_keys_returns_500_when_dsn_is_unset(
 
     assert resp.status_code == 503
     assert resp.json()["error"]["code"] == "STORE_UNAVAILABLE"
-
-

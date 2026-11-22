@@ -37,9 +37,13 @@ def local_profile(tmp_path, monkeypatch):
     if _OWNER_URL is not None:  # rows are removed as the owner (row-level security)
         eng = sa.create_engine(_OWNER_URL, connect_args={"connect_timeout": 5})
         try:
-            _unseed_team(eng, ME)  # a personal scope is tenant == user; the team row DELETE is a no-op
+            _unseed_team(
+                eng, ME
+            )  # a personal scope is tenant == user; the team row DELETE is a no-op
             with eng.begin() as conn:
-                conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :u"), {"u": ME})
+                conn.execute(
+                    sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :u"), {"u": ME}
+                )
         finally:
             eng.dispose()
 
@@ -52,11 +56,34 @@ def _json(capsys, argv: list[str]) -> dict:
 
 @requires_db
 def test_investigation_loop_from_cli(local_profile, capsys):
-    inv = _json(capsys, ["--as", "qa-cli", "--json", "investigations", "start", "--title", "FTO"])["investigation_id"]
+    inv = _json(capsys, ["--as", "qa-cli", "--json", "investigations", "start", "--title", "FTO"])[
+        "investigation_id"
+    ]
     for _ in range(2):
-        assert main(["--as", "qa-cli", "findings", "add", inv, "--summary", "claim 1 anticipated",
-                     "--idempotency-key", "k-1"]) == 0
-    assert len(_json(capsys, ["--as", "qa-cli", "--json", "investigations", "recall", inv])["still_open"]) == 1
+        assert (
+            main(
+                [
+                    "--as",
+                    "qa-cli",
+                    "findings",
+                    "add",
+                    inv,
+                    "--summary",
+                    "claim 1 anticipated",
+                    "--idempotency-key",
+                    "k-1",
+                ]
+            )
+            == 0
+        )
+    assert (
+        len(
+            _json(capsys, ["--as", "qa-cli", "--json", "investigations", "recall", inv])[
+                "still_open"
+            ]
+        )
+        == 1
+    )
 
 
 @requires_db
@@ -68,33 +95,55 @@ def test_workspace_without_membership_exit6(local_profile):
 def test_memory_round_trip_reads_stdin_and_forgets_by_id(monkeypatch, capsys):
     thread = f"t-{uuid.uuid4().hex[:8]}"
     monkeypatch.setattr(sys, "stdin", io.StringIO("prefers metric units\n"))
-    made = _json(capsys, ["--as", ME, "--json", "memory", "remember", "-", "--kind", "preference",
-                          "--thread-id", thread])
+    made = _json(
+        capsys,
+        [
+            "--as",
+            ME,
+            "--json",
+            "memory",
+            "remember",
+            "-",
+            "--kind",
+            "preference",
+            "--thread-id",
+            thread,
+        ],
+    )
     assert made["workspace_id"] == ME
     recalled = _json(capsys, ["memory", "recall", "--thread-id", thread, "--as", ME, "--json"])
     assert [m["content"] for m in recalled["memories"]] == ["prefers metric units"]
     assert main(["--as", ME, "--yes", "memory", "forget", made["memory_id"]]) == 0
     capsys.readouterr()
-    assert _json(capsys, ["--as", ME, "--json", "memory", "recall", "--thread-id", thread])["memories"] == []
+    assert (
+        _json(capsys, ["--as", ME, "--json", "memory", "recall", "--thread-id", thread])["memories"]
+        == []
+    )
 
 
 @requires_db
 def test_human_output_and_missing_identity(capsys):
     assert main(["--as", ME, "investigations", "start", "--title", "Readable"]) == 0
     assert "investigation_id: " in capsys.readouterr().out
-    assert main(["investigations", "list"]) == 3          # local mode needs --as
+    assert main(["investigations", "list"]) == 3  # local mode needs --as
     assert "[VALIDATION_ERROR]" in capsys.readouterr().err
 
 
 @requires_db
 def test_local_keys_create_list_revoke(capsys):
     made = _json(capsys, ["--as", ME, "--json", "keys", "create", "--label", "p4-8"])
-    assert made["key_id"] and made["api_key"].startswith("sk_am_") and made["pinned_workspace_id"] is None
+    assert (
+        made["key_id"]
+        and made["api_key"].startswith("sk_am_")
+        and made["pinned_workspace_id"] is None
+    )
     listed = _json(capsys, ["--as", ME, "--json", "keys", "list"])["keys"]
     assert made["key_id"] in {k["key_id"] for k in listed}
     assert main(["--as", ME, "--yes", "keys", "revoke", made["key_id"]]) == 0
     capsys.readouterr()
-    assert made["key_id"] not in {k["key_id"] for k in _json(capsys, ["--as", ME, "--json", "keys", "list"])["keys"]}
+    assert made["key_id"] not in {
+        k["key_id"] for k in _json(capsys, ["--as", ME, "--json", "keys", "list"])["keys"]
+    }
 
 
 @requires_db
@@ -128,19 +177,44 @@ def named_ds(monkeypatch):
     eng = sa.create_engine(_OWNER_URL, connect_args={"connect_timeout": 5})
     ds = f"ds-n-{uuid.uuid4().hex[:12]}"
     with eng.begin() as conn:
-        assert sd.insert_workspace_dataset(conn, workspace_id=ME, key=uuid.uuid4().hex[:12], dataset_id=ds,
-                                           name="Named", created_by=ME)
+        assert sd.insert_workspace_dataset(
+            conn,
+            workspace_id=ME,
+            key=uuid.uuid4().hex[:12],
+            dataset_id=ds,
+            name="Named",
+            created_by=ME,
+        )
     yield ds
     with eng.begin() as conn:
-        conn.execute(sa.text("DELETE FROM agents_memory.scope_datasets WHERE workspace_id = :w"), {"w": ME})
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.scope_datasets WHERE workspace_id = :w"), {"w": ME}
+        )
     eng.dispose()
 
 
 @requires_db
 def test_documents_search_dataset_id_flag(named_ds, capsys):
-    assert main(["--as", ME, "--workspace", "personal", "documents", "search", "q", "--dataset-id", named_ds]) == 0
+    assert (
+        main(
+            [
+                "--as",
+                ME,
+                "--workspace",
+                "personal",
+                "documents",
+                "search",
+                "q",
+                "--dataset-id",
+                named_ds,
+            ]
+        )
+        == 0
+    )
     assert _RecIndex.searches[-1]["dataset_ids"] == [named_ds]
-    assert main(["--as", ME, "documents", "search", "q", "--dataset-id", "ds-unknown"]) == 6  # NOT_FOUND
+    assert (
+        main(["--as", ME, "documents", "search", "q", "--dataset-id", "ds-unknown"]) == 6
+    )  # NOT_FOUND
 
 
 @requires_db
@@ -161,5 +235,11 @@ def test_dataset_id_flag_only_on_six_commands():
             leaves.append(" ".join(path))
 
     walk(build_parser(), ())
-    assert sorted(leaves) == ["annotations add", "annotations list", "documents list", "documents parse",
-                              "documents search", "documents upload"]
+    assert sorted(leaves) == [
+        "annotations add",
+        "annotations list",
+        "documents list",
+        "documents parse",
+        "documents search",
+        "documents upload",
+    ]

@@ -259,9 +259,7 @@ def _seed_team(conn: sa.Connection, tenant: str, display_name: str = "Team Test"
 
 
 @owner_seed
-def _seed_membership(
-    conn: sa.Connection, tenant: str, user: str, role: str = "member"
-) -> None:
+def _seed_membership(conn: sa.Connection, tenant: str, user: str, role: str = "member") -> None:
     conn.execute(
         sa.text(
             """
@@ -340,9 +338,7 @@ def test_alias_used_when_env_key_unset(tools, api_key, tmp_path, monkeypatch):
 
 
 @requires_db
-def test_unknown_alias_returns_closed_not_found_envelope(
-    tools, api_key, tmp_path, monkeypatch
-):
+def test_unknown_alias_returns_closed_not_found_envelope(tools, api_key, tmp_path, monkeypatch):
     monkeypatch.setenv(KEYRING_PATH_ENV, _write_keyring(tmp_path, {"alice": api_key}))
     _use_alias(monkeypatch, "ghost")
 
@@ -410,9 +406,7 @@ def test_team_key_alias_works_end_to_end(tools, conn, tmp_path, monkeypatch):
     path = _write_keyring(tmp_path, {"crew": team_key})
     monkeypatch.setenv(KEYRING_PATH_ENV, path)
 
-    res = tools["remember"](
-        text="team note via alias", namespace="team-ns", thread_id="t1"
-    )
+    res = tools["remember"](text="team note via alias", namespace="team-ns", thread_id="t1")
     assert not _is_error(res), res
 
     # start_investigation echoes the authenticated tenant — the alias must have
@@ -427,9 +421,7 @@ def test_team_key_alias_works_end_to_end(tools, conn, tmp_path, monkeypatch):
 
 
 @requires_db
-def test_removed_member_alias_hits_membership_exchange(
-    tools, conn, tmp_path, monkeypatch
-):
+def test_removed_member_alias_hits_membership_exchange(tools, conn, tmp_path, monkeypatch):
     """Removal takes effect on the next resolve: the alias still maps to a real
     key, so the membership exchange is what fails — closed NOT_FOUND, the same
     ownership-404 shape as a direct team-key call, never a traceback."""

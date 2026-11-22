@@ -47,7 +47,9 @@ def test_last_owner_message_in_zh(ui_page, seeded_team):
     page.goto(f"{BASE}/workbench#/teams/{seeded_team['team_id']}")
     page.get_by_role("button", name="退出团队").click()
     page.get_by_role("dialog").get_by_role("button", name="退出").click()
-    assert page.get_by_role("alert").inner_text().endswith(CATALOG["LAST_OWNER"]["zh"])  # after the word 错误
+    assert (
+        page.get_by_role("alert").inner_text().endswith(CATALOG["LAST_OWNER"]["zh"])
+    )  # after the word 错误
 
 
 def test_document_title_in_zh(ui_page, shot):

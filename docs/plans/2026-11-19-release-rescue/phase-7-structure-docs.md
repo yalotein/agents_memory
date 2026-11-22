@@ -124,18 +124,24 @@
       assert not (ROOT / "ragflow_qa_support.py").exists()
       assert (ROOT / "tests/_support/ragflow_qa_support.py").is_file()
 
+
   def test_no_product_file_exceeds_500_lines():
-      over = {str(p.relative_to(ROOT)): _lines(p) for p in product_files()
-              if not _is_test_file(p) and _lines(p) > MAX_LINES}
+      over = {
+          str(p.relative_to(ROOT)): _lines(p)
+          for p in product_files()
+          if not _is_test_file(p) and _lines(p) > MAX_LINES
+      }
       assert {k: v for k, v in over.items() if k not in KNOWN_EXCEPTIONS} == {}
+
 
   def test_known_exceptions_are_ci_harnesses_under_their_ceiling():
       issue = (ROOT / "docs/issues/2026-10-03-modularity-target-structures.md").read_text()
       for path, ceiling in KNOWN_EXCEPTIONS.items():
           assert path.startswith("scripts/ci/")
           n = _lines(ROOT / path)
-          assert MAX_LINES < n <= ceiling   # shrank under 500 -> delete the entry; grew -> split it
+          assert MAX_LINES < n <= ceiling  # shrank under 500 -> delete the entry; grew -> split it
           assert f"`{path}`" in issue.split("## Accepted exceptions")[1]
+
 
   def test_modularity_record_is_resolved():
       text = (ROOT / "docs/issues/2026-10-03-modularity-target-structures.md").read_text()
@@ -267,7 +273,8 @@ INTE-11, IX-DOMA-01, IX-SKIL-12 and IX-CLI-12.   **Depends on:** P7-1
       block = doc.split("<!-- parity:begin -->")[1].split("<!-- parity:end -->")[0].strip()
       expected = render_parity_matrix()
       if os.environ.get("AM_WRITE_PARITY_DOC"):
-          _write_block(expected); block = expected
+          _write_block(expected)
+          block = expected
       assert block == expected
       assert "| memory.recall | `recall_memory` | `recall-memory` | `am memory recall` |" in expected
       assert len(expected.splitlines()) == 2 + sum(1 for v in VERBS if v.mcp)
@@ -292,8 +299,11 @@ INTE-11, IX-DOMA-01, IX-SKIL-12 and IX-CLI-12.   **Depends on:** P7-1
   CANONICAL = {tuple(v.cli_path.split()) for v in VERBS if v.cli_path}
   GROUPS = {p[:i] for p in CANONICAL for i in range(1, len(p))}
   NAMES = {v.mcp for v in VERBS if v.mcp} | {v.skill for v in VERBS if v.skill}
-  OLD = {a for v in VERBS for a in v.aliases} | {a.replace("_", "-") for v in VERBS for a in v.aliases}
+  OLD = {a for v in VERBS for a in v.aliases} | {
+      a.replace("_", "-") for v in VERBS for a in v.aliases
+  }
   DEPRECATION_WORDS = ("deprecated", "alias", "0.3.0", "已弃用", "别名")
+
 
   @pytest.mark.parametrize("doc", DOCS, ids=lambda p: p.name)
   def test_am_examples_are_canonical_and_parse(doc):
@@ -303,15 +313,24 @@ INTE-11, IX-DOMA-01, IX-SKIL-12 and IX-CLI-12.   **Depends on:** P7-1
               build_parser().parse_args([*path, "--help"])
           assert exc.value.code == 0
 
+
   @pytest.mark.parametrize("doc", DOCS, ids=lambda p: p.name)
   def test_tool_names_in_docs_exist_in_registry(doc):
       for token, line in doc_tool_names(_text(doc)):
           if token in NAMES:
               continue
-          assert token in OLD and any(w in line.lower() for w in DEPRECATION_WORDS), f"{doc.name}: {token}"
+          assert token in OLD and any(w in line.lower() for w in DEPRECATION_WORDS), (
+              f"{doc.name}: {token}"
+          )
+
 
   def test_am_entry_point_help():
-      r = subprocess.run([sys.executable, "-m", "extensions.memory.cli", "--help"], capture_output=True, text=True, timeout=60)
+      r = subprocess.run(
+          [sys.executable, "-m", "extensions.memory.cli", "--help"],
+          capture_output=True,
+          text=True,
+          timeout=60,
+      )
       assert r.returncode == 0 and "teams" in r.stdout
   ```
   If a non-tool token (a table or column name) trips the stem match, reword the doc, or add

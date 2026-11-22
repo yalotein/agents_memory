@@ -23,8 +23,13 @@ class Recorder:
 
     def __init__(self) -> None:
         self.key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        self.pem = self.key.public_key().public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+        self.pem = (
+            self.key.public_key()
+            .public_bytes(
+                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+            )
+            .decode()
+        )
         self.calls: list[httpx.Request] = []
         self.queue: dict[tuple[str, str], list[tuple[int, dict | None]]] = {}
         self.logins = 0
@@ -41,14 +46,25 @@ class Recorder:
         if key == ("POST", LOGIN):
             self.logins += 1
             self.login_jwt = f"jwt-{self.logins}"
-            return httpx.Response(200, json={"code": 0, "data": {}}, headers={"Authorization": self.login_jwt})
+            return httpx.Response(
+                200, json={"code": 0, "data": {}}, headers={"Authorization": self.login_jwt}
+            )
         queued = self.queue.get(key)
         status, body = queued.pop(0) if queued else (200, {"code": 0, "data": None})
-        return httpx.Response(status, json=body) if body is not None else httpx.Response(status, text="Unauthorized")
+        return (
+            httpx.Response(status, json=body)
+            if body is not None
+            else httpx.Response(status, text="Unauthorized")
+        )
 
     def admin(self) -> RagflowAdmin:
-        return RagflowAdmin("http://admin.test", "http://api.test", "prov@agents-memory.invalid", "prov-pw",
-                            transport=httpx.MockTransport(self.handler))
+        return RagflowAdmin(
+            "http://admin.test",
+            "http://api.test",
+            "prov@agents-memory.invalid",
+            "prov-pw",
+            transport=httpx.MockTransport(self.handler),
+        )
 
     def count(self, method: str, path: str) -> int:
         return sum(1 for r in self.calls if (r.method, r.url.path) == (method, path))
@@ -96,7 +112,9 @@ def test_login_once_encrypted_and_reused(rec):
     assert rec.private_decrypt(rec.body("POST", LOGIN)["password"]) == base64.b64encode(b"prov-pw")
     assert rec.body("POST", LOGIN)["email"] == "prov@agents-memory.invalid"
     created = rec.body("POST", "/api/v1/admin/users")
-    assert created["username"] == E and rec.private_decrypt(created["password"]) == base64.b64encode(b"pw")
+    assert created["username"] == E and rec.private_decrypt(
+        created["password"]
+    ) == base64.b64encode(b"pw")
     assert rec.last("POST", "/api/v1/admin/users").headers["authorization"] == rec.login_jwt
 
 
@@ -115,8 +133,14 @@ def test_relogin_once_on_401(rec):
 
 def test_ensure_user_existing_returns_id(rec):
     # RAGFlow answers HTTP 400 with body code 409 for "already exists".
-    rec.on("POST", "/api/v1/admin/users", (400, {"code": 409, "message": f"User '{E}' already exists", "data": None}))
-    rec.on("GET", f"/api/v1/admin/users/{E}", (200, {"code": 0, "data": [{"id": "rf-1", "email": E}]}))
+    rec.on(
+        "POST",
+        "/api/v1/admin/users",
+        (400, {"code": 409, "message": f"User '{E}' already exists", "data": None}),
+    )
+    rec.on(
+        "GET", f"/api/v1/admin/users/{E}", (200, {"code": 0, "data": [{"id": "rf-1", "email": E}]})
+    )
     assert rec.admin().ensure_user(E, "pw") == "rf-1"
 
 
@@ -129,9 +153,22 @@ def test_user_id_missing_user_is_404(rec):
 
 def test_mint_key_returns_token_only(rec, caplog):
     caplog.set_level(logging.DEBUG)
-    rec.on("POST", f"/api/v1/admin/users/{E}/keys",
-           (200, {"code": 0, "data": {"tenant_id": "rf-1", "token": "ragflow-tok", "beta": "beta-secret"}}))
-    rec.on("GET", f"/api/v1/admin/users/{E}/keys", (200, {"code": 0, "data": [{"token": "ragflow-tok", "beta": "beta-secret"}]}))
+    rec.on(
+        "POST",
+        f"/api/v1/admin/users/{E}/keys",
+        (
+            200,
+            {
+                "code": 0,
+                "data": {"tenant_id": "rf-1", "token": "ragflow-tok", "beta": "beta-secret"},
+            },
+        ),
+    )
+    rec.on(
+        "GET",
+        f"/api/v1/admin/users/{E}/keys",
+        (200, {"code": 0, "data": [{"token": "ragflow-tok", "beta": "beta-secret"}]}),
+    )
     a = rec.admin()
     assert a.mint_key(E) == "ragflow-tok"
     assert a.list_keys(E) == ["ragflow-tok"]
@@ -139,7 +176,11 @@ def test_mint_key_returns_token_only(rec, caplog):
 
 
 def test_delete_key_error_hides_token(rec):
-    rec.on("DELETE", f"/api/v1/admin/users/{E}/keys/ragflow-tok", (400, {"code": 404, "message": "not found", "data": None}))
+    rec.on(
+        "DELETE",
+        f"/api/v1/admin/users/{E}/keys/ragflow-tok",
+        (400, {"code": 404, "message": "not found", "data": None}),
+    )
     with pytest.raises(RagflowAdminError) as err:
         rec.admin().delete_key(E, "ragflow-tok")
     assert err.value.status == 404 and "ragflow-tok" not in str(err.value)
@@ -147,12 +188,19 @@ def test_delete_key_error_hides_token(rec):
 
 def test_delete_user_deactivates_first(rec):
     rec.admin().delete_user(E)
-    assert rec.methods_paths()[-2:] == [("PUT", f"/api/v1/admin/users/{E}/activate"), ("DELETE", f"/api/v1/admin/users/{E}")]
+    assert rec.methods_paths()[-2:] == [
+        ("PUT", f"/api/v1/admin/users/{E}/activate"),
+        ("DELETE", f"/api/v1/admin/users/{E}"),
+    ]
     assert json.loads(rec.calls[-2].content) == {"activate_status": "off"}
 
 
 def test_server_error_raises_with_status(rec):
-    rec.on("GET", f"/api/v1/admin/users/{E}/keys", (503, {"code": 503, "message": "down", "data": None}))
+    rec.on(
+        "GET",
+        f"/api/v1/admin/users/{E}/keys",
+        (503, {"code": 503, "message": "down", "data": None}),
+    )
     with pytest.raises(RagflowAdminError) as err:
         rec.admin().list_keys(E)
     assert err.value.status == 503
@@ -160,7 +208,13 @@ def test_server_error_raises_with_status(rec):
     def refuse(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("refused", request=request)
 
-    offline = RagflowAdmin("http://admin.test", "http://api.test", "p@x.test", "pw", transport=httpx.MockTransport(refuse))
+    offline = RagflowAdmin(
+        "http://admin.test",
+        "http://api.test",
+        "p@x.test",
+        "pw",
+        transport=httpx.MockTransport(refuse),
+    )
     with pytest.raises(RagflowAdminError) as err:
         offline.mint_key(E)
     assert err.value.status == 0

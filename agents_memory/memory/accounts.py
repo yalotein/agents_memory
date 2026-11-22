@@ -78,7 +78,9 @@ class AccountNotFound(LookupError):
 
 def normalize_email(email: str) -> str:
     """NFC + casefold + strip; ValueError unless one '@' with text on both sides, <= 254 chars."""
-    value = unicodedata.normalize("NFC", unicodedata.normalize("NFC", str(email)).strip().casefold())
+    value = unicodedata.normalize(
+        "NFC", unicodedata.normalize("NFC", str(email)).strip().casefold()
+    )
     local, at, domain = value.partition("@")
     if not at or not local or not domain or "@" in domain or len(value) > 254:
         raise ValueError("invalid email address")
@@ -87,7 +89,9 @@ def normalize_email(email: str) -> str:
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int, dklen: int) -> bytes:
     with _HASH_SLOTS:
-        return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=dklen, maxmem=_MAXMEM)
+        return hashlib.scrypt(
+            password.encode("utf-8"), salt=salt, n=n, r=r, p=p, dklen=dklen, maxmem=_MAXMEM
+        )
 
 
 def _check_length(password: str) -> None:
@@ -121,15 +125,26 @@ def verify_password(password: str, stored: str | None) -> bool:
 
 def _row(conn: sa.Connection, where: str, params: dict[str, Any]):
     return conn.execute(
-        text(f"SELECT user_id, email, password_hash, status, language FROM {SCHEMA}.accounts WHERE {where}"), params
+        text(
+            f"SELECT user_id, email, password_hash, status, language FROM {SCHEMA}.accounts WHERE {where}"
+        ),
+        params,
     ).first()
 
 
 def find_by_email(conn: sa.Connection, email: str) -> dict | None:
     """``{user_id, email, status, language}`` for a normalized email, or None."""
     row = _row(conn, "email = :e", {"e": normalize_email(email)})
-    return None if row is None else {"user_id": row.user_id, "email": row.email, "status": row.status,
-                                     "language": row.language}
+    return (
+        None
+        if row is None
+        else {
+            "user_id": row.user_id,
+            "email": row.email,
+            "status": row.status,
+            "language": row.language,
+        }
+    )
 
 
 def create_account(
@@ -146,29 +161,39 @@ def create_account(
         raise EmailTaken(norm)
     if user_id is not None:
         uid = conn.execute(
-            text(f"UPDATE {SCHEMA}.accounts SET email = :e WHERE user_id = :u AND email IS NULL"
-                 " AND status = 'pending' RETURNING user_id"),
+            text(
+                f"UPDATE {SCHEMA}.accounts SET email = :e WHERE user_id = :u AND email IS NULL"
+                " AND status = 'pending' RETURNING user_id"
+            ),
             {"e": norm, "u": user_id},
         ).scalar()
         if uid is None:
             raise AccountNotFound(user_id)
     else:
         uid = conn.execute(
-            text(f"INSERT INTO {SCHEMA}.accounts (user_id, email) VALUES (:u, :e)"
-                 " ON CONFLICT DO NOTHING RETURNING user_id"),
+            text(
+                f"INSERT INTO {SCHEMA}.accounts (user_id, email) VALUES (:u, :e)"
+                " ON CONFLICT DO NOTHING RETURNING user_id"
+            ),
             {"u": str(uuid.uuid4()), "e": norm},
         ).scalar()
         if uid is None:  # lost a race for the same email
             raise EmailTaken(norm)
     if password is not None:
         set_password(conn, uid, password)
-    return {"user_id": uid, "email": norm, "status": "active" if password is not None else "pending"}
+    return {
+        "user_id": uid,
+        "email": norm,
+        "status": "active" if password is not None else "pending",
+    }
 
 
 def ensure_pending(conn: sa.Connection, user_id: str) -> None:
     """Make sure ``user_id`` has an account row (pending, no email) - idempotent."""
     conn.execute(
-        text(f"INSERT INTO {SCHEMA}.accounts (user_id) VALUES (:u) ON CONFLICT (user_id) DO NOTHING"),
+        text(
+            f"INSERT INTO {SCHEMA}.accounts (user_id) VALUES (:u) ON CONFLICT (user_id) DO NOTHING"
+        ),
         {"u": user_id},
     )
 
@@ -180,8 +205,10 @@ def ensure_by_email(conn: sa.Connection, email: str) -> tuple[str, bool]:
     if found is not None:
         return found["user_id"], False
     uid = conn.execute(
-        text(f"INSERT INTO {SCHEMA}.accounts (user_id, email) VALUES (:u, :e)"
-             " ON CONFLICT DO NOTHING RETURNING user_id"),
+        text(
+            f"INSERT INTO {SCHEMA}.accounts (user_id, email) VALUES (:u, :e)"
+            " ON CONFLICT DO NOTHING RETURNING user_id"
+        ),
         {"u": str(uuid.uuid4()), "e": norm},
     ).scalar()
     if uid is None:
@@ -191,13 +218,17 @@ def ensure_by_email(conn: sa.Connection, email: str) -> tuple[str, bool]:
 
 def exists(conn: sa.Connection, user_id: str) -> bool:
     """True for an ``active`` or ``pending`` account; disabled or missing is False."""
-    return _row(conn, "user_id = :u AND status IN ('active', 'pending')", {"u": user_id}) is not None
+    return (
+        _row(conn, "user_id = :u AND status IN ('active', 'pending')", {"u": user_id}) is not None
+    )
 
 
 def lookup(conn: sa.Connection, user_ids: list[str]) -> dict[str, dict]:
     """``{user_id: {email, status, language}}`` for the known ids, in one query."""
     rows = conn.execute(
-        text(f"SELECT user_id, email, status, language FROM {SCHEMA}.accounts WHERE user_id = ANY(:ids)"),
+        text(
+            f"SELECT user_id, email, status, language FROM {SCHEMA}.accounts WHERE user_id = ANY(:ids)"
+        ),
         {"ids": list(user_ids)},
     ).all()
     return {r.user_id: {"email": r.email, "status": r.status, "language": r.language} for r in rows}
@@ -207,8 +238,10 @@ def set_language(conn: sa.Connection, user_id: str, language: Literal["en", "zh"
     """Save the language mail uses for this person first (I18N-11); AccountNotFound when there is no row."""
     if language not in ("en", "zh"):
         raise ValueError(f"unknown language: {language}")
-    done = conn.execute(text(f"UPDATE {SCHEMA}.accounts SET language = :l WHERE user_id = :u RETURNING user_id"),
-                        {"l": language, "u": user_id}).scalar()
+    done = conn.execute(
+        text(f"UPDATE {SCHEMA}.accounts SET language = :l WHERE user_id = :u RETURNING user_id"),
+        {"l": language, "u": user_id},
+    ).scalar()
     if done is None:
         raise AccountNotFound(user_id)
 
@@ -232,8 +265,10 @@ def _new_token(conn: sa.Connection, user_id: str, purpose: str, prefix: str, ttl
     token = prefix + secrets.token_urlsafe(32)
     # clock_timestamp(): several sessions opened in one transaction still order by age.
     expires_at = conn.execute(
-        text(f"INSERT INTO {SCHEMA}.auth_tokens (token_hash, user_id, purpose, created_at, expires_at)"
-             " VALUES (:h, :u, :p, clock_timestamp(), now() + make_interval(secs => :ttl)) RETURNING expires_at"),
+        text(
+            f"INSERT INTO {SCHEMA}.auth_tokens (token_hash, user_id, purpose, created_at, expires_at)"
+            " VALUES (:h, :u, :p, clock_timestamp(), now() + make_interval(secs => :ttl)) RETURNING expires_at"
+        ),
         {"h": hash_key(token), "u": user_id, "p": purpose, "ttl": ttl_s},
     ).scalar_one()
     return token, expires_at
@@ -251,8 +286,10 @@ def open_session(conn: sa.Connection, user_id: str) -> tuple[str, datetime]:
         {"u": user_id, "cap": MAX_SESSIONS_PER_ACCOUNT},
     )
     conn.execute(
-        text(f"DELETE FROM {SCHEMA}.auth_tokens WHERE user_id = :u"
-             " AND (expires_at < now() - interval '1 day' OR consumed_at < now() - interval '1 day')"),
+        text(
+            f"DELETE FROM {SCHEMA}.auth_tokens WHERE user_id = :u"
+            " AND (expires_at < now() - interval '1 day' OR consumed_at < now() - interval '1 day')"
+        ),
         {"u": user_id},
     )
     return token, expires_at
@@ -284,19 +321,27 @@ def verify_session(conn: sa.Connection, token: str) -> dict | None:
                    AND t.expires_at > now() AND a.status = 'active'"""),
         {"h": hash_key(token)},
     ).first()
-    return None if row is None else {"user_id": row.user_id, "email": row.email, "language": row.language}
+    return (
+        None
+        if row is None
+        else {"user_id": row.user_id, "email": row.email, "language": row.language}
+    )
 
 
 def revoke_session(conn: sa.Connection, token: str) -> bool:
     result = conn.execute(
-        text(f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now()"
-             " WHERE token_hash = :h AND purpose = 'session' AND consumed_at IS NULL"),
+        text(
+            f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now()"
+            " WHERE token_hash = :h AND purpose = 'session' AND consumed_at IS NULL"
+        ),
         {"h": hash_key(str(token))},
     )
     return result.rowcount > 0
 
 
-def issue_token(conn: sa.Connection, user_id: str, purpose: Literal["invite", "reset", "magic"]) -> str:
+def issue_token(
+    conn: sa.Connection, user_id: str, purpose: Literal["invite", "reset", "magic"]
+) -> str:
     """A one-time ``amt_`` link token; only its sha256 is stored."""
     if purpose not in _TTL:
         raise ValueError(f"unknown token purpose: {purpose}")
@@ -320,7 +365,9 @@ def consume_token(conn: sa.Connection, token: str, purposes: tuple[str, ...]) ->
     return _consume(conn, token, purposes).user_id
 
 
-def set_password(conn: sa.Connection, user_id: str, password: str, *, revoke_keys: bool = False) -> None:
+def set_password(
+    conn: sa.Connection, user_id: str, password: str, *, revoke_keys: bool = False
+) -> None:
     """Set the password and activate; revokes sessions and open invite/reset/magic links.
 
     ``revoke_keys`` (a password reset, MSEC-07) also revokes the user's active keys.
@@ -334,8 +381,10 @@ def set_password(conn: sa.Connection, user_id: str, password: str, *, revoke_key
     if done is None:
         raise AccountNotFound(user_id)
     conn.execute(
-        text(f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now() WHERE user_id = :u"
-             " AND consumed_at IS NULL AND purpose IN ('session', 'invite', 'reset', 'magic')"),
+        text(
+            f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now() WHERE user_id = :u"
+            " AND consumed_at IS NULL AND purpose IN ('session', 'invite', 'reset', 'magic')"
+        ),
         {"u": user_id},
     )
     if revoke_keys:
@@ -369,23 +418,36 @@ def _revoke_keys(conn: sa.Connection, user_id: str, reason: str) -> int:
 
 def disable(conn: sa.Connection, user_id: str) -> dict:
     """Disable the account and revoke every open token and active key (no re-enable)."""
-    if conn.execute(
-        text(f"UPDATE {SCHEMA}.accounts SET status = 'disabled' WHERE user_id = :u RETURNING user_id"),
-        {"u": user_id},
-    ).scalar() is None:
+    if (
+        conn.execute(
+            text(
+                f"UPDATE {SCHEMA}.accounts SET status = 'disabled' WHERE user_id = :u RETURNING user_id"
+            ),
+            {"u": user_id},
+        ).scalar()
+        is None
+    ):
         raise AccountNotFound(user_id)
-    purposes = conn.execute(
-        text(f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now()"
-             " WHERE user_id = :u AND consumed_at IS NULL RETURNING purpose"),
-        {"u": user_id},
-    ).scalars().all()
+    purposes = (
+        conn.execute(
+            text(
+                f"UPDATE {SCHEMA}.auth_tokens SET consumed_at = now()"
+                " WHERE user_id = :u AND consumed_at IS NULL RETURNING purpose"
+            ),
+            {"u": user_id},
+        )
+        .scalars()
+        .all()
+    )
     keys = _revoke_keys(conn, user_id, "account_disabled")
     return {"user_id": user_id, "sessions_revoked": purposes.count("session"), "keys_revoked": keys}
 
 
 def link_base() -> str:
     """Origin of every mailed or printed link: AM_AUTH_LINK_BASE (e.g. the debate origin), else AM_PUBLIC_URL."""
-    return (os.environ.get(AUTH_LINK_BASE_ENV) or os.environ.get(PUBLIC_URL_ENV) or DEFAULT_PUBLIC_URL).rstrip("/")
+    return (
+        os.environ.get(AUTH_LINK_BASE_ENV) or os.environ.get(PUBLIC_URL_ENV) or DEFAULT_PUBLIC_URL
+    ).rstrip("/")
 
 
 def link_for(token: str) -> str:

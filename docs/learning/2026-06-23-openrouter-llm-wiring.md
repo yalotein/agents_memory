@@ -43,9 +43,11 @@ Then `source scripts/secrets.sh`.
 ## Fast diagnosis recipe
 A raw call disambiguates instantly:
 ```python
-httpx.post(f"{base}/chat/completions",
-  headers={"Authorization": f"Bearer {key}"},
-  json={"model": model, "messages":[{"role":"user","content":"say OK"}], "max_tokens": 5})
+httpx.post(
+    f"{base}/chat/completions",
+    headers={"Authorization": f"Bearer {key}"},
+    json={"model": model, "messages": [{"role": "user", "content": "say OK"}], "max_tokens": 5},
+)
 ```
 - **401** → wrong endpoint/key pairing (base_url vs key provider).
 - **404 "No endpoints found"** → model unavailable to this account (dashboard, not code).

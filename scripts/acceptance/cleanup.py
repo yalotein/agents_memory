@@ -72,11 +72,14 @@ _CONTENT_REFS = ("memories", "claim_provenance")
 
 
 def _guard_team(conn: sa.Connection, team: str, personas: set[str]) -> None:
-    row = conn.execute(sa.text(f"SELECT created_by FROM {S}.teams WHERE tenant = :t FOR UPDATE"),
-                       {"t": team}).first()
+    row = conn.execute(
+        sa.text(f"SELECT created_by FROM {S}.teams WHERE tenant = :t FOR UPDATE"), {"t": team}
+    ).first()
     if row is None:  # never created (killed before the POST): only tenant-keyed rows can exist
         return
-    members = conn.execute(sa.text(f"SELECT user_id FROM {S}.memberships WHERE tenant = :t"), {"t": team}).scalars()
+    members = conn.execute(
+        sa.text(f"SELECT user_id FROM {S}.memberships WHERE tenant = :t"), {"t": team}
+    ).scalars()
     if any(u not in personas for u in [row.created_by, *members]):
         raise ForeignTenant("team has a creator or member that is not a persona of this run")
 
@@ -88,28 +91,54 @@ def _sweep_scope(conn: sa.Connection, scope: str, registry: Registry, index: Any
         where = _ROWS[table].format(s=":s")
         if table == "claim_content":
             ids = sorted(captured | set(registry.content_ids()))
-            counts[table] = conn.execute(sa.text(_CLAIM_CONTENT_ORPHAN_SWEEP), {"ids": ids}).rowcount if ids else 0
+            counts[table] = (
+                conn.execute(sa.text(_CLAIM_CONTENT_ORPHAN_SWEEP), {"ids": ids}).rowcount
+                if ids
+                else 0
+            )
             continue
         if table == "scope_datasets":
             # Seeded rows hold no RAGFlow dataset: removed through the owner DSN only.
-            deleted = conn.execute(sa.text(f"DELETE FROM {S}.scope_datasets WHERE {where} AND scope_id = ANY(:rows)"),
-                                   {"s": scope, "rows": registry.dataset_rows()}).rowcount
-            for ds in conn.execute(sa.text(f"SELECT dataset_id FROM {S}.scope_datasets WHERE {where}"),
-                                   {"s": scope}).scalars():
+            deleted = conn.execute(
+                sa.text(f"DELETE FROM {S}.scope_datasets WHERE {where} AND scope_id = ANY(:rows)"),
+                {"s": scope, "rows": registry.dataset_rows()},
+            ).rowcount
+            for ds in conn.execute(
+                sa.text(f"SELECT dataset_id FROM {S}.scope_datasets WHERE {where}"), {"s": scope}
+            ).scalars():
                 if index is not None and not index.delete_dataset(ds):
                     continue  # left bound, so residue reports it and --resume retries
-                deleted += conn.execute(sa.text(f"DELETE FROM {S}.scope_datasets WHERE dataset_id = :d"),
-                                        {"d": ds}).rowcount
+                deleted += conn.execute(
+                    sa.text(f"DELETE FROM {S}.scope_datasets WHERE dataset_id = :d"), {"d": ds}
+                ).rowcount
             counts[table] = deleted
             continue
-        if table == "ragflow_tenants":  # a live tenant stays (residue) until retire_tenants retires it
-            retired = conn.execute(sa.text(f"SELECT scope_id FROM {S}.ragflow_tenants WHERE {where}"
-                                           " AND status = 'retired'"), {"s": scope}).scalars().all()
-            counts[table] = conn.execute(sa.text(f"DELETE FROM {S}.ragflow_tenants WHERE {where}"),
-                                         {"s": scope}).rowcount if retired else 0
+        if (
+            table == "ragflow_tenants"
+        ):  # a live tenant stays (residue) until retire_tenants retires it
+            retired = (
+                conn.execute(
+                    sa.text(
+                        f"SELECT scope_id FROM {S}.ragflow_tenants WHERE {where}"
+                        " AND status = 'retired'"
+                    ),
+                    {"s": scope},
+                )
+                .scalars()
+                .all()
+            )
+            counts[table] = (
+                conn.execute(
+                    sa.text(f"DELETE FROM {S}.ragflow_tenants WHERE {where}"), {"s": scope}
+                ).rowcount
+                if retired
+                else 0
+            )
             continue
         returning = " RETURNING content_id" if table in _CONTENT_REFS else ""
-        result = conn.execute(sa.text(f"DELETE FROM {S}.{table} WHERE {where}{returning}"), {"s": scope})
+        result = conn.execute(
+            sa.text(f"DELETE FROM {S}.{table} WHERE {where}{returning}"), {"s": scope}
+        )
         if returning:
             ids = {str(i) for i in result.scalars() if i is not None}
             registry.add_content_ids(sorted(ids))  # on disk before the orphan sweep
@@ -128,7 +157,9 @@ def _personas(registry: Registry) -> set[str]:
     users = set(registry.tenants())
     if any(not PERSONA_RE.match(u) for u in users) or len({u.split(".")[1] for u in users}) > 1:
         raise ForeignTenant("registry lists a user that is not a persona of one run")
-    if any(not TEAM_RE.match(t) for t in registry.teams()):  # registry.json is re-read from disk on --resume
+    if any(
+        not TEAM_RE.match(t) for t in registry.teams()
+    ):  # registry.json is re-read from disk on --resume
         raise ForeignTenant("registry lists a team id that is not a team tenant")
     return users
 
@@ -168,11 +199,23 @@ def tenants_from_env(engine: sa.Engine, env: Mapping[str, str]) -> Any:
     if vault is None or not salt:
         return None
     api = env.get("RAGFLOW_BASE_URL") or DEFAULT_API_URL
-    email, password = (env.get("RAGFLOW_PROVISIONER_EMAIL") or "").strip(), env.get("RAGFLOW_PROVISIONER_PASSWORD")
-    admin = RagflowAdmin(env.get("RAGFLOW_ADMIN_URL") or DEFAULT_ADMIN_URL, api, email, password) \
-        if email and password else None
-    return RagflowTenants(MemoryRepo(engine=engine), admin=admin, vault=vault, salt=salt.encode(), api_url=api,
-                          profile=model_profile_from_env(env))
+    email, password = (
+        (env.get("RAGFLOW_PROVISIONER_EMAIL") or "").strip(),
+        env.get("RAGFLOW_PROVISIONER_PASSWORD"),
+    )
+    admin = (
+        RagflowAdmin(env.get("RAGFLOW_ADMIN_URL") or DEFAULT_ADMIN_URL, api, email, password)
+        if email and password
+        else None
+    )
+    return RagflowTenants(
+        MemoryRepo(engine=engine),
+        admin=admin,
+        vault=vault,
+        salt=salt.encode(),
+        api_url=api,
+        profile=model_profile_from_env(env),
+    )
 
 
 def _drop_es_index(es_url: str, user_id: str) -> None:
@@ -182,7 +225,9 @@ def _drop_es_index(es_url: str, user_id: str) -> None:
         raise RuntimeError(f"Elasticsearch index drop answered {resp.status_code}")
 
 
-def retire_tenants(engine: sa.Engine, registry: Registry, env: Mapping[str, str] | None = None) -> int:
+def retire_tenants(
+    engine: sa.Engine, registry: Registry, env: Mapping[str, str] | None = None
+) -> int:
     """Retire (``on_purge`` then ``retire(delete_user=True)``) every registered scope's RAGFlow tenant
     and delete its row; drops its Elasticsearch index only when ``AM_ACCEPT_ES_URL`` is set.
 
@@ -191,26 +236,35 @@ def retire_tenants(engine: sa.Engine, registry: Registry, env: Mapping[str, str]
     env = os.environ if env is None else env
     _guard_all(engine, registry)
     with engine.connect() as conn:
-        rows = conn.execute(sa.text(f"SELECT scope_id, ragflow_user_id FROM {S}.ragflow_tenants"
-                                    " WHERE scope_id = ANY(:ids)"),
-                            {"ids": [*registry.teams(), *registry.tenants()]}).all()
+        rows = conn.execute(
+            sa.text(
+                f"SELECT scope_id, ragflow_user_id FROM {S}.ragflow_tenants"
+                " WHERE scope_id = ANY(:ids)"
+            ),
+            {"ids": [*registry.teams(), *registry.tenants()]},
+        ).all()
     if not rows:
         return 0
     tenants = tenants_from_env(engine, env)
     if tenants is None:
-        raise RuntimeError("AM_RAGFLOW_TOKEN_KEYS and AM_RAGFLOW_TENANT_SALT are needed to retire tenants")
+        raise RuntimeError(
+            "AM_RAGFLOW_TOKEN_KEYS and AM_RAGFLOW_TENANT_SALT are needed to retire tenants"
+        )
     es_url = env.get("AM_ACCEPT_ES_URL") or ""
     deleted = 0
     for scope, user_id in rows:
         if user_id:
-            registry.add_ragflow_user(user_id)  # on disk before the retire, so residue checks its index
+            registry.add_ragflow_user(
+                user_id
+            )  # on disk before the retire, so residue checks its index
         tenants.on_purge(scope)
         tenants.retire(scope, delete_user=True)  # raises unless the RAGFlow user is gone
         if es_url and user_id:
             _drop_es_index(es_url, user_id)
         with engine.begin() as conn:
-            deleted += conn.execute(sa.text(f"DELETE FROM {S}.ragflow_tenants WHERE scope_id = :s"),
-                                    {"s": scope}).rowcount
+            deleted += conn.execute(
+                sa.text(f"DELETE FROM {S}.ragflow_tenants WHERE scope_id = :s"), {"s": scope}
+            ).rowcount
     return deleted
 
 
@@ -225,10 +279,15 @@ def indexes_left(es_url: str, user_ids: list[str]) -> int:
     Only a 404 counts as gone: a 401 from a secured cluster or a 5xx proves nothing."""
     if not es_url:
         return 0
-    return sum(httpx.head(f"{es_url.rstrip('/')}/ragflow_{u}", timeout=30).status_code != 404 for u in user_ids)
+    return sum(
+        httpx.head(f"{es_url.rstrip('/')}/ragflow_{u}", timeout=30).status_code != 404
+        for u in user_ids
+    )
 
 
-def residue(engine: sa.Engine, registry: Registry, index: Any = None, es_url: str = "") -> dict[str, int]:
+def residue(
+    engine: sa.Engine, registry: Registry, index: Any = None, es_url: str = ""
+) -> dict[str, int]:
     """Rows still present for the registered scopes, plus ``ragflow_datasets_left`` and ``ragflow_indexes_left``.
 
     ``ragflow_datasets_left`` counts registered document datasets RAGFlow still lists
@@ -242,14 +301,20 @@ def residue(engine: sa.Engine, registry: Registry, index: Any = None, es_url: st
     with engine.connect() as conn:
         for table in SWEEP_ORDER:
             if table == "claim_content":
-                sql, params = f"SELECT count(*) FROM {S}.claim_content WHERE id = ANY(:ids)", \
-                    {"ids": registry.content_ids()}
+                sql, params = (
+                    f"SELECT count(*) FROM {S}.claim_content WHERE id = ANY(:ids)",
+                    {"ids": registry.content_ids()},
+                )
             else:
-                sql, params = f"SELECT count(*) FROM {S}.{table} WHERE {_ROWS[table].format(s='ANY(:ids)')}", \
-                    {"ids": ids}
+                sql, params = (
+                    f"SELECT count(*) FROM {S}.{table} WHERE {_ROWS[table].format(s='ANY(:ids)')}",
+                    {"ids": ids},
+                )
             out[table] = int(conn.execute(sa.text(sql), params).scalar_one())
     datasets = sorted({d for d, _ in registry.documents()})
-    out["ragflow_datasets_left"] = sum(_listed(index, d) for d in datasets) if index is not None else 0
+    out["ragflow_datasets_left"] = (
+        sum(_listed(index, d) for d in datasets) if index is not None else 0
+    )
     out["ragflow_indexes_left"] = indexes_left(es_url, registry.ragflow_users())
     return out
 
@@ -260,7 +325,11 @@ def stop_processes(registry: Registry, timeout_s: float = 10) -> int:
     A pid whose start time differs was reused by another process and is left alone.
     Returns the number of processes signalled.
     """
-    live = [p["pid"] for p in registry.processes() if p.get("started") and started_at(p["pid"]) == p["started"]]
+    live = [
+        p["pid"]
+        for p in registry.processes()
+        if p.get("started") and started_at(p["pid"]) == p["started"]
+    ]
     for pid in live:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, signal.SIGTERM)
@@ -280,8 +349,10 @@ def index_from_env(env: dict[str, str]) -> Any:
 
     if not env.get("RAGFLOW_API_KEY"):
         return None
-    return RagflowIndex(api_key=env["RAGFLOW_API_KEY"],
-                        base_url=env.get("RAGFLOW_BASE_URL") or "http://127.0.0.1:9380")
+    return RagflowIndex(
+        api_key=env["RAGFLOW_API_KEY"],
+        base_url=env.get("RAGFLOW_BASE_URL") or "http://127.0.0.1:9380",
+    )
 
 
 def owner_engine(env: dict[str, str]) -> sa.Engine:
@@ -290,7 +361,11 @@ def owner_engine(env: dict[str, str]) -> sa.Engine:
     from agents_memory.memory import db
     from agents_memory.memory._dsn import to_sqlalchemy_url
 
-    name = "AGENTS_MEMORY_MAINT_DSN" if env.get("AGENTS_MEMORY_MAINT_DSN") else "AGENTS_MEMORY_MIGRATE_DSN"
+    name = (
+        "AGENTS_MEMORY_MAINT_DSN"
+        if env.get("AGENTS_MEMORY_MAINT_DSN")
+        else "AGENTS_MEMORY_MIGRATE_DSN"
+    )
     dsn = env.get(name, "")
     assert_loopback_qa(dsn, name)
     return db.create_engine(to_sqlalchemy_url(dsn))
@@ -310,8 +385,16 @@ def kept_runs(evidence_dir: Path) -> list[str]:
             continue
         if Registry(registry, json.loads(registry.read_text())).running():  # in progress, not kept
             continue
-        evidence = json.loads((run / "evidence.json").read_text()) if (run / "evidence.json").is_file() else None
-        if evidence is None or evidence.get("kept") or any((evidence.get("residue") or {}).values()):
+        evidence = (
+            json.loads((run / "evidence.json").read_text())
+            if (run / "evidence.json").is_file()
+            else None
+        )
+        if (
+            evidence is None
+            or evidence.get("kept")
+            or any((evidence.get("residue") or {}).values())
+        ):
             out.append(run.name)
     return out
 
@@ -319,9 +402,15 @@ def kept_runs(evidence_dir: Path) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m scripts.acceptance.cleanup")
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--resume", metavar="RUN_ID", help="sweep a run's registry, then report residue")
+    mode.add_argument(
+        "--resume", metavar="RUN_ID", help="sweep a run's registry, then report residue"
+    )
     mode.add_argument("--residue", metavar="RUN_ID", help="report residue only")
-    mode.add_argument("--list-kept", action="store_true", help="list runs whose data was kept, left as residue or never cleaned")
+    mode.add_argument(
+        "--list-kept",
+        action="store_true",
+        help="list runs whose data was kept, left as residue or never cleaned",
+    )
     parser.add_argument("--evidence-dir", type=Path, default=ROOT / ".acceptance")
     args = parser.parse_args(argv)
     if args.list_kept:
@@ -360,7 +449,10 @@ def main(argv: list[str] | None = None) -> int:
     except ForeignTenant as exc:
         print(json.dumps({"error": f"ForeignTenant: {exc}"}))
         return 1
-    except (RuntimeError, httpx.HTTPError) as exc:  # a tenant that could not be retired: the type only
+    except (
+        RuntimeError,
+        httpx.HTTPError,
+    ) as exc:  # a tenant that could not be retired: the type only
         print(json.dumps({"error": type(exc).__name__}))
         return 1
     finally:

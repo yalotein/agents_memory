@@ -39,9 +39,18 @@ def env() -> dict:
 
 
 def api_token(e: dict) -> str:
-    c = psycopg2.connect(host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"), port=e.get("RAGFLOW_PG_PORT", 5432), user=e.get("RAGFLOW_PG_USER", "ragflow"), dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"), password=e["RAGFLOW_PG_PASSWORD"])
+    c = psycopg2.connect(
+        host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"),
+        port=e.get("RAGFLOW_PG_PORT", 5432),
+        user=e.get("RAGFLOW_PG_USER", "ragflow"),
+        dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"),
+        password=e["RAGFLOW_PG_PASSWORD"],
+    )
     cur = c.cursor()
-    cur.execute("select a.token from api_token a join tenant t on t.id=a.tenant_id where t.tenant_embd_id is not null and t.embd_id is not null limit 1")
+    cur.execute(
+        "select a.token from api_token a join tenant t on t.id=a.tenant_id where t.tenant_embd_id "
+        "is not null and t.embd_id is not null limit 1"
+    )
     row = cur.fetchone()
     if not row:
         raise SystemExit("no tenant with a default embedding model and an API token")
@@ -64,10 +73,19 @@ def docmind_jobs(doc_id: str) -> int:
     or double-count what this document actually spent.
     """
     e = env()
-    c = psycopg2.connect(host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"), port=e.get("RAGFLOW_PG_PORT", "5432"), user=e.get("RAGFLOW_PG_USER", "ragflow"), dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"), password=e["RAGFLOW_PG_PASSWORD"])
+    c = psycopg2.connect(
+        host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"),
+        port=e.get("RAGFLOW_PG_PORT", "5432"),
+        user=e.get("RAGFLOW_PG_USER", "ragflow"),
+        dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"),
+        password=e["RAGFLOW_PG_PASSWORD"],
+    )
     try:
         with c.cursor() as cur:
-            cur.execute("select count(*) from task where doc_id=%s and progress_msg like %s", (doc_id, "%[Docmind] success%"))
+            cur.execute(
+                "select count(*) from task where doc_id=%s and progress_msg like %s",
+                (doc_id, "%[Docmind] success%"),
+            )
             return int(cur.fetchone()[0])
     finally:
         c.close()
@@ -80,7 +98,13 @@ def failed_tasks(doc_id: str) -> int:
     check, not pass with fewer chunks.
     """
     e = env()
-    c = psycopg2.connect(host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"), port=e.get("RAGFLOW_PG_PORT", "5432"), user=e.get("RAGFLOW_PG_USER", "ragflow"), dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"), password=e["RAGFLOW_PG_PASSWORD"])
+    c = psycopg2.connect(
+        host=e.get("RAGFLOW_PG_HOST", "127.0.0.1"),
+        port=e.get("RAGFLOW_PG_PORT", "5432"),
+        user=e.get("RAGFLOW_PG_USER", "ragflow"),
+        dbname=e.get("RAGFLOW_PG_DATABASE", "postgres"),
+        password=e["RAGFLOW_PG_PASSWORD"],
+    )
     try:
         with c.cursor() as cur:
             cur.execute("select count(*) from task where doc_id=%s and progress=-1", (doc_id,))
@@ -93,14 +117,19 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--pdf", default="/tmp/attn.pdf")
     ap.add_argument("--expect-chunks", type=int, default=20)
-    ap.add_argument("--expect-fallback", action="store_true",
-                    help="executor started with a low DOCMIND_MAX_PAGES: expect 0 jobs, a logged DeepDOC fallback, and chunks")
+    ap.add_argument(
+        "--expect-fallback",
+        action="store_true",
+        help="executor started with a low DOCMIND_MAX_PAGES: expect 0 jobs, a logged DeepDOC fallback, and chunks",
+    )
     args = ap.parse_args()
     pdf = Path(args.pdf)
     if not pdf.is_file():
         urllib.request.urlretrieve(PAPER, pdf)
     unique = Path(tempfile.mkdtemp()) / pdf.name
-    unique.write_bytes(pdf.read_bytes() + b"\n%" + uuid.uuid4().hex.encode() + b"\n")  # still a valid PDF
+    unique.write_bytes(
+        pdf.read_bytes() + b"\n%" + uuid.uuid4().hex.encode() + b"\n"
+    )  # still a valid PDF
     pdf = unique
     http = httpx.Client(headers={"Authorization": "Bearer " + api_token(env())}, timeout=120)
     log = ROOT / "ragflow" / "logs" / "task_executor_common_0.log"
@@ -112,28 +141,54 @@ def main() -> int:
     ds = ds["data"]
     try:
         layout = ds["parser_config"].get("layout_recognize")
-        doc = http.post(f"{BASE}/datasets/{ds['id']}/documents", files={"file": (pdf.name, pdf.open("rb"), "application/pdf")}).json()["data"][0]
+        doc = http.post(
+            f"{BASE}/datasets/{ds['id']}/documents",
+            files={"file": (pdf.name, pdf.open("rb"), "application/pdf")},
+        ).json()["data"][0]
         http.post(f"{BASE}/datasets/{ds['id']}/chunks", json={"document_ids": [doc["id"]]})
         d = {}
         for _ in range(90):
             time.sleep(10)
-            d = http.get(f"{BASE}/datasets/{ds['id']}/documents", params={"id": doc["id"]}).json()["data"]["docs"][0]
+            d = http.get(f"{BASE}/datasets/{ds['id']}/documents", params={"id": doc["id"]}).json()[
+                "data"
+            ]["docs"][0]
             if d["run"] in ("DONE", "FAIL"):
                 break
         jobs = docmind_jobs(doc["id"])
         failed = failed_tasks(doc["id"])
         if args.expect_fallback:
             fell_back = "falling back to DeepDOC" in log_since(start)
-            ok = layout == "Docmind" and d.get("run") == "DONE" and (d.get("chunk_count") or 0) > 0 and jobs == 0 and fell_back and failed == 0
-            print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs} failed_tasks={failed} fallback_logged={fell_back}")
+            ok = (
+                layout == "Docmind"
+                and d.get("run") == "DONE"
+                and (d.get("chunk_count") or 0) > 0
+                and jobs == 0
+                and fell_back
+                and failed == 0
+            )
+            print(
+                f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} "
+                f"docmind_jobs={jobs} failed_tasks={failed} fallback_logged={fell_back}"
+            )
             print("DOCMIND_FALLBACK_OK" if ok else "DOCMIND_FALLBACK_FAIL")
             return 0 if ok else 1
-        ok = layout == "Docmind" and d.get("run") == "DONE" and d.get("chunk_count") == args.expect_chunks and jobs == 1 and failed == 0
-        print(f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs} failed_tasks={failed}")
+        ok = (
+            layout == "Docmind"
+            and d.get("run") == "DONE"
+            and d.get("chunk_count") == args.expect_chunks
+            and jobs == 1
+            and failed == 0
+        )
+        print(
+            f"layout={layout} run={d.get('run')} chunks={d.get('chunk_count')} docmind_jobs={jobs} "
+            f"failed_tasks={failed}"
+        )
         print("DOCMIND_DATASET_OK" if ok else "DOCMIND_DATASET_FAIL")
         return 0 if ok else 1
     finally:
-        http.request("DELETE", f"{BASE}/datasets", json={"ids": [ds["id"]]})  # httpx.delete takes no body
+        http.request(
+            "DELETE", f"{BASE}/datasets", json={"ids": [ds["id"]]}
+        )  # httpx.delete takes no body
         http.close()
 
 

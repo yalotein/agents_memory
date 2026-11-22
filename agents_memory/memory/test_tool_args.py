@@ -11,17 +11,23 @@ from agents_memory.memory.verbs import TOOL_ORDER
 
 
 def _tools():
-    return {t.name: t.parameters.get("properties", {}) for t in build_server(repo=object())._tool_manager.list_tools()}
+    return {
+        t.name: t.parameters.get("properties", {})
+        for t in build_server(repo=object())._tool_manager.list_tools()
+    }
 
 
 def test_every_argument_is_described_and_every_row_is_used():
     tools = _tools()
-    missing = [(t, a) for t, props in tools.items() for a, p in props.items() if not p.get("description")]
+    missing = [
+        (t, a) for t, props in tools.items() for a, p in props.items() if not p.get("description")
+    ]
     assert missing == []
     used = {a for props in tools.values() for a in props}
     assert set(tool_args.ARGS) <= used, set(tool_args.ARGS) - used
-    assert all(a in tools.get(t, {}) for t, a in tool_args.BY_TOOL), [k for k in tool_args.BY_TOOL
-                                                                      if k[1] not in tools.get(k[0], {})]
+    assert all(a in tools.get(t, {}) for t, a in tool_args.BY_TOOL), [
+        k for k in tool_args.BY_TOOL if k[1] not in tools.get(k[0], {})
+    ]
 
 
 def test_cli_help_is_the_summary_and_the_argument_text(capsys):

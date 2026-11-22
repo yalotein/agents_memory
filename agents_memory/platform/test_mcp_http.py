@@ -39,10 +39,13 @@ def removed_member_pinned_key(world: Any) -> str:
     owner, member = world.client("mcp-owner"), world.client("mcp-member")
     team = world.team(owner, members=(member,))
     with world.engine.begin() as conn:  # the owner: seeds bypass RLS
-        key, _ = keymint.mint_key(conn, sub=member.user_id, tenant=team, user=member.user_id,
-                                  tenant_origin="team")
-        conn.execute(sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),
-                     {"t": team, "u": member.user_id})
+        key, _ = keymint.mint_key(
+            conn, sub=member.user_id, tenant=team, user=member.user_id, tenant_origin="team"
+        )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),
+            {"t": team, "u": member.user_id},
+        )
     return key
 
 
@@ -58,19 +61,26 @@ def test_tools_list_needs_bearer_and_matches_registry(platform):
     r = platform.client.post("/am/v1/mcp/", json=RPC, headers=_bearer(_key(platform.alice)))
     tools = r.json()["result"]["tools"]
     assert {t["name"] for t in tools} == {v.mcp for v in VERBS if v.mcp} and len(tools) == 26
-    assert not any({"api_key", "key_alias"} & t["inputSchema"].get("properties", {}).keys()
-                   for t in tools)
+    assert not any(
+        {"api_key", "key_alias"} & t["inputSchema"].get("properties", {}).keys() for t in tools
+    )
 
 
 @requires_db
 def test_call_runs_as_the_bearer_not_an_argument(platform):
     alice, bob = _key(platform.alice), _key(platform.bob)
-    call = {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
-            "params": {"name": "list_workspaces", "arguments": {"api_key": bob}}}
+    call = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tools/call",
+        "params": {"name": "list_workspaces", "arguments": {"api_key": bob}},
+    }
     out = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(alice)).json()
     # 0.3.0: a credential argument is rejected outright (no longer ignored), never used.
     error = out["result"]["structuredContent"]["error"]
-    assert error["code"] == "VALIDATION_ERROR" and error["details"] == {"fields": [{"field": "api_key", "reason": "unknown_argument"}]}
+    assert error["code"] == "VALIDATION_ERROR" and error["details"] == {
+        "fields": [{"field": "api_key", "reason": "unknown_argument"}]
+    }
     assert platform.bob.user_id not in str(out) and bob not in str(out)
     call["params"]["arguments"] = {}
     out = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(alice)).json()
@@ -79,11 +89,16 @@ def test_call_runs_as_the_bearer_not_an_argument(platform):
 
 
 @requires_db
-def test_removed_member_pinned_key_gets_the_live_principal_answer(platform, removed_member_pinned_key):
+def test_removed_member_pinned_key_gets_the_live_principal_answer(
+    platform, removed_member_pinned_key
+):
     key = removed_member_pinned_key
     me = platform.client.get("/am/v1/me", headers={"Authorization": f"Bearer {key}"})
     r = platform.client.post("/am/v1/mcp/", json=RPC, headers=_bearer(key))
-    assert r.status_code == me.status_code == 404 and r.json()["error"]["code"] == me.json()["error"]["code"]
+    assert (
+        r.status_code == me.status_code == 404
+        and r.json()["error"]["code"] == me.json()["error"]["code"]
+    )
 
 
 @requires_db
@@ -94,7 +109,14 @@ def test_a_tool_call_runs_under_the_request_id_the_caller_gets_back(platform, mo
     from agents_memory.memory.errors import REQUEST_ID
 
     seen, guarded = [], server_auth._guarded
-    monkeypatch.setattr(server_auth, "_guarded", lambda *a, **kw: seen.append(REQUEST_ID.get()) or guarded(*a, **kw))
-    call = {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_workspaces", "arguments": {}}}
+    monkeypatch.setattr(
+        server_auth, "_guarded", lambda *a, **kw: seen.append(REQUEST_ID.get()) or guarded(*a, **kw)
+    )
+    call = {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {"name": "list_workspaces", "arguments": {}},
+    }
     r = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(_key(platform.alice)))
     assert r.status_code == 200 and seen == [r.headers["x-request-id"]]

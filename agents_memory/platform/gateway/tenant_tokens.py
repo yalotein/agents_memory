@@ -21,7 +21,9 @@ from agents_memory.memory.token_vault import TokenVault
 
 logger = logging.getLogger(__name__)
 _CACHE_MAX = 1024
-_SELECT = sa.text("SELECT status, token_sealed FROM agents_memory.ragflow_tenants WHERE scope_id = :s")
+_SELECT = sa.text(
+    "SELECT status, token_sealed FROM agents_memory.ragflow_tenants WHERE scope_id = :s"
+)
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,9 @@ class TenantTokens:
             row = await run_in_threadpool(self._row, workspace_id, account_id)
         except sa.exc.DBAPIError as exc:  # the type only: the message can carry the DSN
             logger.error("gateway tenant lookup failed (%s)", type(exc.orig).__name__)
-            raise MemoryError(code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "tenant_lookup_failed"}) from exc
+            raise MemoryError(
+                code=MemoryErrorCode.STORE_UNAVAILABLE, details={"reason": "tenant_lookup_failed"}
+            ) from exc
         status, sealed = row if row else (None, None)
         if status != "active":
             return PREPARING
@@ -74,4 +78,6 @@ class TenantTokens:
         try:
             return WorkspaceRoute("native", self._open(workspace_id, sealed))
         except ValueError as exc:
-            raise MemoryError(code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "token_unreadable"}) from exc
+            raise MemoryError(
+                code=MemoryErrorCode.RAGFLOW_UNAVAILABLE, details={"reason": "token_unreadable"}
+            ) from exc

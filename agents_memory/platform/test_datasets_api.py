@@ -57,31 +57,55 @@ def _fmt(subs):
         for placeholder, value in subs.items():
             path = path.replace(placeholder, value)
         return path
+
     return fmt
 
 
 def _cleanup(engine, workspaces):
     with engine.begin() as conn:
-        conn.execute(sa.text("DELETE FROM agents_memory.scope_datasets WHERE workspace_id = ANY(:w)"),
-                     {"w": workspaces})
-        conn.execute(sa.text("DELETE FROM agents_memory.investigation_events WHERE tenant = ANY(:w)"),
-                     {"w": workspaces})
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.scope_datasets WHERE workspace_id = ANY(:w)"),
+            {"w": workspaces},
+        )
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.investigation_events WHERE tenant = ANY(:w)"),
+            {"w": workspaces},
+        )
 
 
 @pytest.fixture
 def team_api(world, fake_index):  # seeds and cleanup on world.engine (the owner, RLS)
-    owner, member, outsider = world.client("ds-owner"), world.client("ds-member"), world.client("ds-out")
+    owner, member, outsider = (
+        world.client("ds-owner"),
+        world.client("ds-member"),
+        world.client("ds-out"),
+    )
     team = world.team(owner, name="Dataset Team", members=(member,))
     named = f"ds-named-{uuid.uuid4().hex[:12]}"
     with world.engine.begin() as conn:
         sd.bind_dataset(conn, team, f"ds-def-{uuid.uuid4().hex[:12]}")
-        assert sd.insert_workspace_dataset(conn, workspace_id=team, key=uuid.uuid4().hex[:12], dataset_id=named,
-                                           name="Named", created_by=owner.user_id)
-        pinned_key, _ = keymint.mint_key(conn, sub=member.user_id, tenant=team, user=member.user_id,
-                                         tenant_origin="team")
+        assert sd.insert_workspace_dataset(
+            conn,
+            workspace_id=team,
+            key=uuid.uuid4().hex[:12],
+            dataset_id=named,
+            name="Named",
+            created_by=owner.user_id,
+        )
+        pinned_key, _ = keymint.mint_key(
+            conn, sub=member.user_id, tenant=team, user=member.user_id, tenant_origin="team"
+        )
     pinned = TestClient(world.app, headers={"Authorization": f"Bearer {pinned_key}"})
-    yield SimpleNamespace(owner=owner, member=member, outsider=outsider, pinned=pinned, team_id=team,
-                          named=named, fmt=_fmt({"{t}": team, "{ds}": named}), index=fake_index)
+    yield SimpleNamespace(
+        owner=owner,
+        member=member,
+        outsider=outsider,
+        pinned=pinned,
+        team_id=team,
+        named=named,
+        fmt=_fmt({"{t}": team, "{ds}": named}),
+        index=fake_index,
+    )
     _cleanup(world.engine, [team])
 
 
@@ -98,23 +122,40 @@ def test_owner_lifecycle(team_api):
     r = t.owner.post(t.fmt("/am/v1/workspaces/{t}/datasets"), json={"name": "Contracts"})
     assert r.status_code == 201, r.text
     ds = r.json()["dataset_id"]
-    assert r.json() == {"workspace_id": t.team_id, "dataset_id": ds, "name": "Contracts", "is_default": False}
+    assert r.json() == {
+        "workspace_id": t.team_id,
+        "dataset_id": ds,
+        "name": "Contracts",
+        "is_default": False,
+    }
     assert r.headers["location"] == t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}")
     listed = t.member.get(t.fmt("/am/v1/workspaces/{t}/datasets")).json()
     assert listed["workspace_id"] == t.team_id
-    assert [d["name"] for d in listed["datasets"]] == [None, "Contracts", "Named"]  # default first, then by name
+    assert [d["name"] for d in listed["datasets"]] == [
+        None,
+        "Contracts",
+        "Named",
+    ]  # default first, then by name
     r = t.owner.patch(t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"name": "Deals"})
-    assert r.status_code == 200 and r.json() == {"workspace_id": t.team_id, "dataset_id": ds, "name": "Deals",
-                                                 "is_default": False}
-    r = t.owner.request("DELETE", t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"confirm_name": "Deals"})
+    assert r.status_code == 200 and r.json() == {
+        "workspace_id": t.team_id,
+        "dataset_id": ds,
+        "name": "Deals",
+        "is_default": False,
+    }
+    r = t.owner.request(
+        "DELETE", t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"confirm_name": "Deals"}
+    )
     assert r.status_code == 204 and t.index.deleted == [(t.team_id, ds)]
     r = t.owner.patch(t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"name": "Gone"})
     assert r.status_code == 404 and r.json()["error"]["details"]["object"] == "dataset"
 
 
-WRITES = [("POST", "/am/v1/workspaces/{t}/datasets", {"name": "x"}),
-          ("PATCH", "/am/v1/workspaces/{t}/datasets/{ds}", {"name": "y"}),
-          ("DELETE", "/am/v1/workspaces/{t}/datasets/{ds}", {"confirm_name": "Named"})]
+WRITES = [
+    ("POST", "/am/v1/workspaces/{t}/datasets", {"name": "x"}),
+    ("PATCH", "/am/v1/workspaces/{t}/datasets/{ds}", {"name": "y"}),
+    ("DELETE", "/am/v1/workspaces/{t}/datasets/{ds}", {"confirm_name": "Named"}),
+]
 
 
 @requires_db
@@ -126,7 +167,9 @@ def test_member_owner_required(team_api, method, path, body):
 
 
 @requires_db
-@pytest.mark.parametrize("method,path,body", WRITES + [("GET", "/am/v1/workspaces/{t}/datasets", None)])
+@pytest.mark.parametrize(
+    "method,path,body", WRITES + [("GET", "/am/v1/workspaces/{t}/datasets", None)]
+)
 def test_outsider_closed(team_api, method, path, body):
     r = team_api.outsider.request(method, team_api.fmt(path), json=body)
     assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
@@ -151,8 +194,14 @@ def test_reserved_name_and_limit(team_api, world):
     with world.engine.begin() as conn:
         for i in range(18):  # default + Named + 18 = 20
             key = uuid.uuid4().hex[:12]
-            sd.insert_workspace_dataset(conn, workspace_id=t.team_id, key=key, dataset_id=f"ds-seed-{key}",
-                                        name=f"seed {i}", created_by=t.owner.user_id)
+            sd.insert_workspace_dataset(
+                conn,
+                workspace_id=t.team_id,
+                key=key,
+                dataset_id=f"ds-seed-{key}",
+                name=f"seed {i}",
+                created_by=t.owner.user_id,
+            )
     r = t.owner.post(t.fmt("/am/v1/workspaces/{t}/datasets"), json={"name": "Twenty-one"})
     assert r.status_code == 409 and r.json()["error"]["code"] == "DATASET_LIMIT_REACHED"
     assert t.index.created == []
@@ -163,11 +212,19 @@ def test_delete_default_and_wrong_confirm(team_api, world):
     t = team_api
     with world.engine.connect() as conn:
         default = sd.bound_dataset_id(conn, t.team_id)
-    r = t.owner.request("DELETE", t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{default}"),
-                        json={"confirm_name": "General"})
+    r = t.owner.request(
+        "DELETE",
+        t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{default}"),
+        json={"confirm_name": "General"},
+    )
     assert r.status_code == 409 and r.json()["error"]["details"]["reason"] == "default_dataset"
-    r = t.owner.request("DELETE", t.fmt("/am/v1/workspaces/{t}/datasets/{ds}"), json={"confirm_name": "Other"})
-    assert r.status_code == 400 and r.json()["error"]["details"]["fields"][0]["field"] == "confirm_name"
+    r = t.owner.request(
+        "DELETE", t.fmt("/am/v1/workspaces/{t}/datasets/{ds}"), json={"confirm_name": "Other"}
+    )
+    assert (
+        r.status_code == 400
+        and r.json()["error"]["details"]["fields"][0]["field"] == "confirm_name"
+    )
     assert t.index.deleted == []
 
 

@@ -45,29 +45,42 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
             "other tools to act there. A pinned key sees only its team."
         ),
     )
-    def list_workspaces(
-    ) -> dict[str, Any]:
+    def list_workspaces() -> dict[str, Any]:
         def _work(ident: Identity) -> dict[str, Any]:
             with deps.repo._connect(tenant=ident.tenant, user=ident.user) as conn:
                 teams = list_teams_for_user(conn, ident.user)
             personal_key = ident.tenant == ident.user
             rows = [(ident.user, None, "personal", "owner")] if personal_key else []
-            rows += [(t["team_id"], t.get("display_name") or t["team_id"], "team", t["role"])
-                     for t in teams if personal_key or t["team_id"] == ident.tenant]
+            rows += [
+                (t["team_id"], t.get("display_name") or t["team_id"], "team", t["role"])
+                for t in teams
+                if personal_key or t["team_id"] == ident.tenant
+            ]
             datasets: dict[str, list[dict[str, Any]]] = {ws: [] for ws, *_ in rows}
-            for d in deps.repo.workspace_datasets(list(datasets), user=ident.user):  # default first per workspace
+            for d in deps.repo.workspace_datasets(
+                list(datasets), user=ident.user
+            ):  # default first per workspace
                 datasets[d["workspace_id"]].append(
-                    {"dataset_id": d["dataset_id"], "name": d["name"], "is_default": d["is_default"]})
-            workspaces = [{
-                "workspace_id": ws,
-                "name": name,
-                "kind": kind,
-                "role": role,
-                "dataset_id": ds,
-                "ragflow_status": status,
-                "is_default": ws == ident.tenant,
-                "datasets": datasets[ws],
-            } for ws, name, kind, role in rows for ds, status in [_ragflow(deps, ws, ident.user)]]
+                    {
+                        "dataset_id": d["dataset_id"],
+                        "name": d["name"],
+                        "is_default": d["is_default"],
+                    }
+                )
+            workspaces = [
+                {
+                    "workspace_id": ws,
+                    "name": name,
+                    "kind": kind,
+                    "role": role,
+                    "dataset_id": ds,
+                    "ragflow_status": status,
+                    "is_default": ws == ident.tenant,
+                    "datasets": datasets[ws],
+                }
+                for ws, name, kind, role in rows
+                for ds, status in [_ragflow(deps, ws, ident.user)]
+            ]
             return {"current_workspace_id": ident.tenant, "workspaces": workspaces}
 
         return deps.guard(_work, scoped=False)
@@ -93,8 +106,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         name="create_prompt_template",
         description=(
             "Use when a prompt should be reusable: saves a named prompt template in the "
-            "workspace. "
-            + SCOPE_SENTENCE
+            "workspace. " + SCOPE_SENTENCE
         ),
     )
     def create_prompt_template(
@@ -134,8 +146,7 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         name="delete_prompt_template",
         description=(
             "Irreversible. Use when removing a template you created; team owners may delete any "
-            "template in their team. "
-            + SCOPE_SENTENCE
+            "template in their team. " + SCOPE_SENTENCE
         ),
     )
     def delete_prompt_template(

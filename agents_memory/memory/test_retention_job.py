@@ -59,7 +59,9 @@ def test_failures_are_reported_per_team(conn: sa.Connection) -> None:
     _seed_team(conn, team=team, owner="u_o")
     _seed_policy(conn, team=team, days=30)
     _seed_memory(conn, tenant=team, user_id="u_o", age_days=90)
-    scope_datasets.bind_dataset(conn, team, f"ds-{team}", "documents")  # retention lists bound datasets
+    scope_datasets.bind_dataset(
+        conn, team, f"ds-{team}", "documents"
+    )  # retention lists bound datasets
     out = enforce_all(conn, _FailingIndex(), actor="ops-retention")
     assert {"team": team, "error": "RuntimeError"} in out["failed"]
     assert "secret detail" not in str(out)
@@ -90,12 +92,21 @@ def test_live_index_without_tenant_settings_cannot_report_success(monkeypatch, c
     monkeypatch.delenv("AM_RAGFLOW_TOKEN_KEYS", raising=False)
     monkeypatch.delenv("AM_RAGFLOW_TENANT_SALT", raising=False)
     monkeypatch.setattr(retention_job, "_engine", lambda: sa.create_engine("sqlite://"))
-    monkeypatch.setattr(retention_job, "enforce_all", lambda *a, **k: {"teams": [], "purged": 0, "failed": []})
+    monkeypatch.setattr(
+        retention_job, "enforce_all", lambda *a, **k: {"teams": [], "purged": 0, "failed": []}
+    )
     assert main(["--by", "ops-retention"]) == 2
     assert "AM_RAGFLOW_TOKEN_KEYS" in capsys.readouterr().err
 
 
-MAINT = ["retention_job", "index_outbox", "move_projections", "ragflow_tenants_cli", "ragflow_migrate", "ragflow_migrate_chats"]
+MAINT = [
+    "retention_job",
+    "index_outbox",
+    "move_projections",
+    "ragflow_tenants_cli",
+    "ragflow_migrate",
+    "ragflow_migrate_chats",
+]
 
 
 def _seed_policy_team(conn: sa.Connection, *, days: int) -> str:

@@ -33,7 +33,10 @@ PROJECTED: dict[str, tuple[str, tuple[str, ...]]] = {
 # Each query returns the compared fields for one event, or ``gone`` = true
 # when the redactable content no longer exists.
 _STORED_SQL: dict[str, str] = {
-    VERB_START: f"SELECT payload->>'title' AS title, false AS gone FROM {SCHEMA}.investigation_events WHERE id = :event_id",
+    VERB_START: (
+        f"SELECT payload->>'title' AS title, false AS gone FROM {SCHEMA}.investigation_events"
+        " WHERE id = :event_id"
+    ),
     VERB_FINDING: f"SELECT summary, status, detail, false AS gone FROM {SCHEMA}.findings WHERE event_id = :event_id",
     VERB_RULED_OUT: f"SELECT direction, reason, false AS gone FROM {SCHEMA}.ruled_out WHERE event_id = :event_id",
     VERB_PROVENANCE: f"""
@@ -64,7 +67,9 @@ def _norm(value: Any) -> Any:
 
 def fingerprint(fields: Mapping[str, Any]) -> str:
     """sha256 over canonical JSON: sorted keys, NFC, stripped strings."""
-    canon = json.dumps(_norm(fields), sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    canon = json.dumps(
+        _norm(fields), sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str
+    )
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 

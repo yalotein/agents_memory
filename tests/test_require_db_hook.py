@@ -28,7 +28,9 @@ def run(pytester, monkeypatch):
     def _run(**env):
         for name, value in env.items():
             monkeypatch.setenv(name, value)
-        return pytester.runpytest_subprocess("-p", "agents_memory_policy", "-p", "no:cacheprovider", "-q")
+        return pytester.runpytest_subprocess(
+            "-p", "agents_memory_policy", "-p", "no:cacheprovider", "-q"
+        )
 
     return _run
 

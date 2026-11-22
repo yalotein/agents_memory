@@ -283,15 +283,23 @@ def live_tenant_index(live_repo):
         pytest.skip("requires explicit disposable RAGFlow QA opt-in")
     base = (os.environ.get("AGENTS_MEMORY_TEST_RAGFLOW_BASE_URL") or "").rstrip("/")
     admin_url = (os.environ.get("RAGFLOW_ADMIN_URL") or "http://127.0.0.1:9381").rstrip("/")
-    email, password = os.environ.get("RAGFLOW_PROVISIONER_EMAIL"), os.environ.get("RAGFLOW_PROVISIONER_PASSWORD")
+    email, password = (
+        os.environ.get("RAGFLOW_PROVISIONER_EMAIL"),
+        os.environ.get("RAGFLOW_PROVISIONER_PASSWORD"),
+    )
     profile = model_profile_from_env()
     if not (base and email and password and profile):
         pytest.skip("requires the test RAGFlow URL, the provisioner and an embedding model profile")
     if {urlparse(base).hostname, urlparse(admin_url).hostname} - {"localhost", "127.0.0.1"}:
         pytest.fail("mutating RAGFlow tests require a loopback QA API and admin server")
-    tenants = RagflowTenants(live_repo, admin=RagflowAdmin(admin_url, base, email, password),
-                             vault=TokenVault({"k1": os.urandom(32)}, "k1"), salt=os.urandom(16),
-                             api_url=base, profile=profile)
+    tenants = RagflowTenants(
+        live_repo,
+        admin=RagflowAdmin(admin_url, base, email, password),
+        vault=TokenVault({"k1": os.urandom(32)}, "k1"),
+        salt=os.urandom(16),
+        api_url=base,
+        profile=profile,
+    )
     scope = f"team_{uuid.uuid4().hex}"
     index = ragflow_index.RagflowIndex("unused-service-key", base)
     index._bindings = live_repo
@@ -328,12 +336,24 @@ class TestSecondDataset:
 
         assert get(named)["data"][0]["chunk_method"] == get(default)["data"][0]["chunk_method"]
         with live_repo._begin(tenant=None, user=None) as conn:
-            assert sd.insert_workspace_dataset(conn, workspace_id=scope, key=key, dataset_id=named,
-                                               name="O2", created_by="live-test")
-        doc = idx.upload_document(named, "o2.txt", b"Orbital sample O2 contains periwinkle zirconium crystals.")
+            assert sd.insert_workspace_dataset(
+                conn,
+                workspace_id=scope,
+                key=key,
+                dataset_id=named,
+                name="O2",
+                created_by="live-test",
+            )
+        doc = idx.upload_document(
+            named, "o2.txt", b"Orbital sample O2 contains periwinkle zirconium crystals."
+        )
         assert doc is not None
-        assert (idx.parse_document(named, doc["document_id"], timeout_s=120.0) or {}).get("run") == "DONE"
-        out = idx.search_corpus(scope, "periwinkle zirconium crystals", dataset_ids=[default, named])
+        assert (idx.parse_document(named, doc["document_id"], timeout_s=120.0) or {}).get(
+            "run"
+        ) == "DONE"
+        out = idx.search_corpus(
+            scope, "periwinkle zirconium crystals", dataset_ids=[default, named]
+        )
         assert out["degraded"] is False, out
         assert any(hit["dataset_id"] == named for hit in out["results"])
         assert idx.delete_named_dataset(scope, named) is True

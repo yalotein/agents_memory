@@ -139,14 +139,24 @@ def test_template_owner_override_audited(conn, team):
     updated = _pro.update_template(conn, _owner(team), tid, name="Mine", prompt="Cite.")
     assert updated["prompt"] == "Cite."
     r = _pro.delete_template(conn, _owner(team), tid)
-    assert r == {"template_id": tid, "deleted": True, "already_deleted": False, "owner_override": True}
+    assert r == {
+        "template_id": tid,
+        "deleted": True,
+        "already_deleted": False,
+        "owner_override": True,
+    }
     # One test transaction: created_at ties, so compare as a sorted list.
     assert sorted(_verbs(conn, team)) == [
         "prompt_template_deleted_owner_override",
         "prompt_template_updated_owner_override",
     ]
     again = _pro.delete_template(conn, _member(team), tid)
-    assert again == {"template_id": tid, "deleted": False, "already_deleted": True, "owner_override": False}
+    assert again == {
+        "template_id": tid,
+        "deleted": False,
+        "already_deleted": True,
+        "owner_override": False,
+    }
 
 
 @requires_db

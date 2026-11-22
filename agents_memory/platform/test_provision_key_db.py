@@ -132,9 +132,7 @@ def test_key_http_lifecycle_uses_real_database(
 
         history = test_client.get("/am/v1/keys?include_revoked=true", headers=headers)
         assert history.status_code == 200
-        revoked_record = next(
-            item for item in history.json()["keys"] if item["key_id"] == key_id
-        )
+        revoked_record = next(item for item in history.json()["keys"] if item["key_id"] == key_id)
         assert revoked_record["status"] == "revoked"
         with engine.connect() as conn:
             resolver = KeyResolver(MemoryRepo.bound(conn))
@@ -235,9 +233,7 @@ def _unseed_team(engine: Any, team: str) -> None:
                 ),
                 {"ids": content_ids},
             )
-        conn.execute(
-            sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": team}
-        )
+        conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE tenant = :t"), {"t": team})
         conn.execute(
             sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t"), {"t": team}
         )
@@ -251,17 +247,18 @@ def _unseed_team(engine: Any, team: str) -> None:
         # Existence-guarded: migrations 0007/0008 may not be applied on every
         # DSN these tests run against.
         for table in ("team_invites", "team_policies"):
-            if conn.execute(
-                sa.text("SELECT to_regclass(:rel)"),
-                {"rel": f"agents_memory.{table}"},
-            ).scalar() is not None:
+            if (
+                conn.execute(
+                    sa.text("SELECT to_regclass(:rel)"),
+                    {"rel": f"agents_memory.{table}"},
+                ).scalar()
+                is not None
+            ):
                 conn.execute(
                     sa.text(f"DELETE FROM agents_memory.{table} WHERE tenant = :t"),
                     {"t": team},
                 )
-        conn.execute(
-            sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team}
-        )
+        conn.execute(sa.text("DELETE FROM agents_memory.teams WHERE tenant = :t"), {"t": team})
 
 
 def _trigger_dbapi_error() -> Any:
@@ -289,9 +286,15 @@ def test_provision_key_team_non_member_gets_same_404_as_unknown_team(
     _seed_team(engine, team, members=[])  # team exists; SUB is NOT a member
     try:
         unknown_team = _unique_team()  # never seeded
-        member_resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_SESSION_HEADERS)
+        member_resp = client.post(
+            "/am/v1/keys",
+            json={"workspace_id": team, "password": PASSWORD},
+            headers=_SESSION_HEADERS,
+        )
         unknown_resp = client.post(
-            "/am/v1/keys", json={"workspace_id": unknown_team, "password": PASSWORD}, headers=_SESSION_HEADERS
+            "/am/v1/keys",
+            json={"workspace_id": unknown_team, "password": PASSWORD},
+            headers=_SESSION_HEADERS,
         )
 
         assert member_resp.status_code == 404
@@ -348,9 +351,15 @@ def test_provision_key_team_trigger_violation_maps_to_same_404(
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     mint_mock.side_effect = _trigger_dbapi_error()
     try:
-        member_resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_SESSION_HEADERS)
+        member_resp = client.post(
+            "/am/v1/keys",
+            json={"workspace_id": team, "password": PASSWORD},
+            headers=_SESSION_HEADERS,
+        )
         unknown_resp = client.post(
-            "/am/v1/keys", json={"workspace_id": _unique_team(), "password": PASSWORD}, headers=_SESSION_HEADERS
+            "/am/v1/keys",
+            json={"workspace_id": _unique_team(), "password": PASSWORD},
+            headers=_SESSION_HEADERS,
         )
 
         assert member_resp.status_code == 404
@@ -374,7 +383,11 @@ def test_provision_key_unrelated_db_error_stays_500(
     mint_mock: Mock = client.app.state.mint_mock  # type: ignore[attr-defined]
     mint_mock.side_effect = sa.exc.OperationalError("INSERT ...", {}, Exception("connection reset"))
     try:
-        resp = client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_SESSION_HEADERS)
+        resp = client.post(
+            "/am/v1/keys",
+            json={"workspace_id": team, "password": PASSWORD},
+            headers=_SESSION_HEADERS,
+        )
         # Any other database error is the store being unavailable (no SQL text leaks).
         assert resp.status_code == 503
         assert resp.json()["error"]["code"] == "STORE_UNAVAILABLE"
@@ -404,7 +417,11 @@ def test_provision_key_team_integration_mints_resolvable_team_key(
     key_id = None
     try:
         test_client = TestClient(create_app())
-        resp = test_client.post("/am/v1/keys", json={"workspace_id": team, "password": PASSWORD}, headers=_SESSION_HEADERS)
+        resp = test_client.post(
+            "/am/v1/keys",
+            json={"workspace_id": team, "password": PASSWORD},
+            headers=_SESSION_HEADERS,
+        )
         assert resp.status_code == 201
         body = resp.json()
         plaintext = body["api_key"]

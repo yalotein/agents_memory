@@ -17,7 +17,7 @@ Some loggers still use the older name `langchain_agent`, so search logs for that
 | [auth/](auth/) | Checks the bearer credential on every route and limits repeated sign-in failures |
 | [gateway/](gateway/) | Private same-origin RAGFlow UI and platform proxy (`gateway.app:create_app`) |
 | [orchestrator.py](orchestrator.py) | The agent step behind `POST /agent`: recall memory, answer, and save the exchange back to memory |
-| [agent_graph.py](agent_graph.py) | Optional model-backed recall/respond/persist graph; real-provider acceptance pending |
+| [agent_graph.py](agent_graph.py), [agent_budget.py](agent_budget.py) | Optional model-backed recall/respond/persist graph (its failure reasons, deadline and token usage in agent_budget.py); real-provider acceptance pending |
 | [a2a_web.py](a2a_web.py) | Authenticated Workbench gateway for operator-configured A2A peers |
 | [error_handlers.py](error_handlers.py) | Turns every failure into the one error envelope the API returns |
 | [rate_limit.py](rate_limit.py), [rate_limit_buckets.py](rate_limit_buckets.py), [circuit_breaker.py](circuit_breaker.py) | Request rate limits and a circuit breaker. Forwarded client addresses are trusted only from listed proxies. |

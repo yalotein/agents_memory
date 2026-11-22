@@ -35,7 +35,9 @@ class RagflowAdminError(RuntimeError):
 def encrypt_password(public_key_pem: str, password: str) -> str:
     """``base64(RSA_PKCS1v15(base64(password)))``, the payload RAGFlow's ``decrypt`` expects."""
     key = serialization.load_pem_public_key(public_key_pem.encode())
-    return base64.b64encode(key.encrypt(base64.b64encode(password.encode()), padding.PKCS1v15())).decode()
+    return base64.b64encode(
+        key.encrypt(base64.b64encode(password.encode()), padding.PKCS1v15())
+    ).decode()
 
 
 def _status(resp: httpx.Response) -> int:
@@ -53,8 +55,15 @@ def _status(resp: httpx.Response) -> int:
 
 
 class RagflowAdmin:
-    def __init__(self, admin_url: str, api_url: str, email: str, password: str, *,
-                 transport: httpx.BaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        admin_url: str,
+        api_url: str,
+        email: str,
+        password: str,
+        *,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
         self._admin = admin_url.rstrip("/") + "/api/v1/admin"
         self._api = api_url.rstrip("/") + "/api/v1"
         self._email, self._password = email, password
@@ -68,14 +77,20 @@ class RagflowAdmin:
         password = os.environ.get("RAGFLOW_PROVISIONER_PASSWORD", "")
         if not (email and password):
             return None
-        return cls(os.environ.get("RAGFLOW_ADMIN_URL") or DEFAULT_ADMIN_URL,
-                   os.environ.get("RAGFLOW_BASE_URL") or DEFAULT_API_URL, email, password)
+        return cls(
+            os.environ.get("RAGFLOW_ADMIN_URL") or DEFAULT_ADMIN_URL,
+            os.environ.get("RAGFLOW_BASE_URL") or DEFAULT_API_URL,
+            email,
+            password,
+        )
 
     def _send(self, method: str, url: str, shown: str, **kw) -> httpx.Response:
         try:
             return self._http.request(method, url, **kw)
         except httpx.HTTPError as exc:
-            raise RagflowAdminError(0, f"RAGFlow admin {method} {shown}: {type(exc).__name__}") from None
+            raise RagflowAdminError(
+                0, f"RAGFlow admin {method} {shown}: {type(exc).__name__}"
+            ) from None
 
     def _encrypt(self, password: str) -> str:
         if self._pem is None:
@@ -97,7 +112,9 @@ class RagflowAdmin:
         for attempt in (0, 1):
             if self._jwt is None:
                 self._login()
-            resp = self._send(method, self._admin + path, shown, headers={"Authorization": self._jwt}, **kw)
+            resp = self._send(
+                method, self._admin + path, shown, headers={"Authorization": self._jwt}, **kw
+            )
             status = _status(resp)
             if status == 401 and attempt == 0:
                 self._jwt = None
@@ -128,7 +145,9 @@ class RagflowAdmin:
         return self._request("POST", f"/users/{email}/keys")["token"]  # beta is discarded
 
     def delete_key(self, email: str, token: str) -> None:
-        self._request("DELETE", f"/users/{email}/keys/{token}", shown=f"/users/{email}/keys/<token>")
+        self._request(
+            "DELETE", f"/users/{email}/keys/{token}", shown=f"/users/{email}/keys/<token>"
+        )
 
     def deactivate(self, email: str) -> None:
         self._request("PUT", f"/users/{email}/activate", json={"activate_status": "off"})

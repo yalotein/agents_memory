@@ -352,9 +352,7 @@ def test_removed_member_team_key_corpus_call_is_not_found(team_tools, conn, team
         ).scalar_one()
     with as_owner(conn):  # seeds bypass RLS
         conn.execute(
-            sa.text(
-                "DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"
-            ),
+            sa.text("DELETE FROM agents_memory.memberships WHERE tenant = :t AND user_id = :u"),
             {"t": TEAM, "u": member},
         )
 

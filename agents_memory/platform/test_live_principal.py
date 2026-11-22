@@ -87,7 +87,9 @@ def seeded():
         for sub in (ALICE, BOB):
             accounts.ensure_pending(conn, sub)  # members need an account (0014)
             teams.add_member(conn, team=team, user_id=sub, created_by=OWNER)
-        alice_team, _ = keymint.mint_key(conn, sub=ALICE, tenant=team, user=ALICE, tenant_origin="team")
+        alice_team, _ = keymint.mint_key(
+            conn, sub=ALICE, tenant=team, user=ALICE, tenant_origin="team"
+        )
         alice_personal, _ = keymint.mint_key(conn, sub=ALICE, tenant=ALICE, user=ALICE)
         bob_team, _ = keymint.mint_key(conn, sub=BOB, tenant=team, user=BOB, tenant_origin="team")
     with owner.begin() as conn:
@@ -101,8 +103,10 @@ def seeded():
     mp.delenv("AGENTS_MEMORY_AGENT_MODE", raising=False)
     try:
         yield SimpleNamespace(
-            team=team, alice_team=alice_team,
-            alice_personal=alice_personal, bob_team=bob_team,
+            team=team,
+            alice_team=alice_team,
+            alice_personal=alice_personal,
+            bob_team=bob_team,
         )
     finally:
         mp.undo()
@@ -141,9 +145,14 @@ def member_bob(seeded, app):
 
 @requires_db
 @pytest.mark.parametrize("method,path,body", REMOVED_MEMBER_ROUTES)
-def test_removed_members_team_key_is_not_found_on_every_http_route(removed_alice, method, path, body):
+def test_removed_members_team_key_is_not_found_on_every_http_route(
+    removed_alice, method, path, body
+):
     r = removed_alice.client.request(
-        method, path.format(team=removed_alice.team), json=body, headers=removed_alice.team_key_headers
+        method,
+        path.format(team=removed_alice.team),
+        json=body,
+        headers=removed_alice.team_key_headers,
     )
     assert r.status_code == 404 and r.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
 
@@ -156,13 +165,19 @@ def test_removed_members_personal_key_still_works(seeded, app):
 
 @requires_db
 def test_current_member_team_key_runs_agent_and_templates(member_bob):  # positive control
-    reply = member_bob.post("/am/v1/agent/messages", json={"thread_id": SESSION, "message": "hi"}).json()
+    reply = member_bob.post(
+        "/am/v1/agent/messages", json={"thread_id": SESSION, "message": "hi"}
+    ).json()
     assert reply["workspace_id"] == member_bob.team
-    made = member_bob.post("/am/v1/tools/create_prompt_template", json={"name": "t1", "prompt": "p"}).json()
+    made = member_bob.post(
+        "/am/v1/tools/create_prompt_template", json={"name": "t1", "prompt": "p"}
+    ).json()
     assert made["scope"] == "team"
 
 
 @requires_db
 def test_current_member_team_key_forbidden_on_management(member_bob):
     for m, p in [("GET", "/am/v1/keys"), ("POST", "/am/v1/teams")]:
-        assert member_bob.request(m, p, json={"name": "n"} if m == "POST" else None).status_code == 403
+        assert (
+            member_bob.request(m, p, json={"name": "n"} if m == "POST" else None).status_code == 403
+        )

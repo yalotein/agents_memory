@@ -175,7 +175,9 @@ def main(argv: list[str] | None = None) -> int:
                     if recalled or cited:
                         print(f"{YELLOW}[Recalled {len(recalled)}, cited {len(cited)}]{RESET}")
                 elif response.status_code == 401:
-                    print(f"{RED}Unauthorized (401): the key is missing, revoked or expired.{RESET}")
+                    print(
+                        f"{RED}Unauthorized (401): the key is missing, revoked or expired.{RESET}"
+                    )
                     print("Set AGENTS_MEMORY_API_KEY to a valid access key (am keys create).")
                 else:
                     print(f"{RED}Error: HTTP {response.status_code}{RESET}")

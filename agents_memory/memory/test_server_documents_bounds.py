@@ -36,21 +36,31 @@ def _index(repo, base="http://rf", client=None):
 @owner_seed
 def _active(conn, idx, scope):
     """P10-12: documents are served only from the workspace's own ``active`` tenant."""
-    idx.attach_tenants(RagflowTenants(idx._bindings, admin=None, vault=VAULT, salt=b"s", api_url=idx._base_url,
-                                      profile=None))
-    conn.execute(sa.text("INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
-                         " VALUES (:s, :e, :t, 'active')"),
-                 {"s": scope, "e": tenant_email(scope, b"s"), "t": VAULT.seal(scope, "tok")})
+    idx.attach_tenants(
+        RagflowTenants(
+            idx._bindings, admin=None, vault=VAULT, salt=b"s", api_url=idx._base_url, profile=None
+        )
+    )
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
+            " VALUES (:s, :e, :t, 'active')"
+        ),
+        {"s": scope, "e": tenant_email(scope, b"s"), "t": VAULT.seal(scope, "tok")},
+    )
     return idx
 
 
 @requires_db
-@pytest.mark.parametrize("args,field", [
-    ({"query": "x", "top_k": 0}, "top_k"),
-    ({"query": "x", "top_k": 21}, "top_k"),
-    ({"query": "q" * 2001}, "query"),
-    ({"query": "   "}, "query"),
-])
+@pytest.mark.parametrize(
+    "args,field",
+    [
+        ({"query": "x", "top_k": 0}, "top_k"),
+        ({"query": "x", "top_k": 21}, "top_k"),
+        ({"query": "q" * 2001}, "query"),
+        ({"query": "   "}, "query"),
+    ],
+)
 def test_bounds_rejected_before_any_call(repo, api_key, personal_tenant, args, field):
     repo.bind_dataset(personal_tenant, "ds-1")
     fake = FakeHttpClient()
@@ -61,7 +71,9 @@ def test_bounds_rejected_before_any_call(repo, api_key, personal_tenant, args, f
 
 
 @requires_db
-def test_unreachable_ragflow_is_warning_without_text(repo, conn, api_key, personal_tenant, free_port):
+def test_unreachable_ragflow_is_warning_without_text(
+    repo, conn, api_key, personal_tenant, free_port
+):
     repo.bind_dataset(personal_tenant, "ds-1")
     idx = _active(conn, _index(repo, base=f"http://127.0.0.1:{free_port}"), personal_tenant)
     out = _call(repo, api_key, idx, query="x")
@@ -73,7 +85,9 @@ def test_unreachable_ragflow_is_warning_without_text(repo, conn, api_key, person
 def test_ragflow_code_nonzero_is_warning_without_message(repo, conn, api_key, personal_tenant):
     repo.bind_dataset(personal_tenant, "ds-1")
     fake = FakeHttpClient().script(
-        "POST", "/retrieval", [FakeResponse({"code": 102, "message": "You don't own the dataset ds-1."})]
+        "POST",
+        "/retrieval",
+        [FakeResponse({"code": 102, "message": "You don't own the dataset ds-1."})],
     )
     out = _call(repo, api_key, _active(conn, _index(repo, client=fake), personal_tenant), query="x")
     assert out["results"] == [] and out["warnings"][0]["code"] == "RAGFLOW_UNAVAILABLE"

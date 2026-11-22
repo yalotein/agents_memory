@@ -200,12 +200,8 @@ def test_forget_memory_wrong_namespace_thread_not_found(repo: MemoryRepo):
 @requires_db
 def test_record_memory_idempotent(repo: MemoryRepo):
     scope = _scope(namespace="default", thread_id="thread-1")
-    r1 = repo.record_memory(
-        scope, content="pytest", kind="preference", idempotency_key="key-1"
-    )
-    r2 = repo.record_memory(
-        scope, content="pytest", kind="preference", idempotency_key="key-1"
-    )
+    r1 = repo.record_memory(scope, content="pytest", kind="preference", idempotency_key="key-1")
+    r2 = repo.record_memory(scope, content="pytest", kind="preference", idempotency_key="key-1")
     assert r1["memory_id"] == r2["memory_id"]
     assert r1["event_id"] == r2["event_id"]
 
@@ -231,7 +227,12 @@ def test_forget_memory_return_contract_author_path(repo: MemoryRepo):
     out = repo.forget_memory(scope, recorded["memory_id"])
 
     assert set(out.keys()) == {
-        "memory_id", "status", "event_id", "owner_override", "deleted", "already_deleted"
+        "memory_id",
+        "status",
+        "event_id",
+        "owner_override",
+        "deleted",
+        "already_deleted",
     }
     assert out["owner_override"] is False
     assert out["event_id"] == recorded["event_id"]

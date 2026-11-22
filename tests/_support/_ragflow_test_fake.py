@@ -14,7 +14,11 @@ class FakeResponse:
     """Minimal stand-in for ``httpx.Response``."""
 
     def __init__(
-        self, payload: dict, status_code: int = 200, content: bytes = b"", headers: dict | None = None
+        self,
+        payload: dict,
+        status_code: int = 200,
+        content: bytes = b"",
+        headers: dict | None = None,
     ) -> None:
         self._payload = payload
         self.status_code = status_code

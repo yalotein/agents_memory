@@ -35,17 +35,28 @@ def tenant_index(repo, conn):
         idx = RagflowIndex("svc-key", "http://rf")
         make.svc = idx._client = FakeHttpClient(token="svc-key")
         idx.attach_bindings(repo)
-        tenants = RagflowTenants(repo, admin=None, vault=TokenVault({"k1": b"k" * 32}, "k1"), salt=SALT,
-                                 api_url="http://rf", profile=None)
+        tenants = RagflowTenants(
+            repo,
+            admin=None,
+            vault=TokenVault({"k1": b"k" * 32}, "k1"),
+            salt=SALT,
+            api_url="http://rf",
+            profile=None,
+        )
         idx.attach_tenants(tenants)
-        conn.execute(sa.text(
-            "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
-            " VALUES (:s, :e, :t, 'active') ON CONFLICT (scope_id) DO NOTHING"),
-            {"s": T, "e": tenant_email(T, SALT), "t": tenants.vault.seal(T, TOKEN)})
+        conn.execute(
+            sa.text(
+                "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, token_sealed, status)"
+                " VALUES (:s, :e, :t, 'active') ON CONFLICT (scope_id) DO NOTHING"
+            ),
+            {"s": T, "e": tenant_email(T, SALT), "t": tenants.vault.seal(T, TOKEN)},
+        )
         fake = FakeHttpClient(token=TOKEN)
         for (method, path), responses in (script or {}).items():
             fake.script(method, path, responses)
-        idx._client_for_token = lambda token: fake if token == TOKEN else FakeHttpClient(token=token)
+        idx._client_for_token = lambda token: (
+            fake if token == TOKEN else FakeHttpClient(token=token)
+        )
         return idx.for_scope(T, write=True), fake
 
     return make
@@ -55,15 +66,29 @@ def tenant_index(repo, conn):
 def bound_index(tenant_index, conn):
     sd.bind_dataset(conn, T, "ds-def")
     sd.bind_dataset(conn, OTHER, "ds-foreign")
-    sd.insert_workspace_dataset(conn, workspace_id=T, key=K, dataset_id="ds-n", name="Named", created_by="u")
-    return tenant_index(script={
-        ("DELETE", "/datasets"): [FakeResponse({"code": 0, "data": {"success_count": 1, "errors": ["x"]}})],
-        ("GET", "/datasets"): [FakeResponse({"code": 0, "data": [{"id": "ds-new", "name": "other"}]})],
-    })
+    sd.insert_workspace_dataset(
+        conn, workspace_id=T, key=K, dataset_id="ds-n", name="Named", created_by="u"
+    )
+    return tenant_index(
+        script={
+            ("DELETE", "/datasets"): [
+                FakeResponse({"code": 0, "data": {"success_count": 1, "errors": ["x"]}})
+            ],
+            ("GET", "/datasets"): [
+                FakeResponse({"code": 0, "data": [{"id": "ds-new", "name": "other"}]})
+            ],
+        }
+    )
 
 
 def _chunk(content, doc, ds, sim, **meta):
-    return {"content": content, "document_id": doc, "dataset_id": ds, "similarity": sim, "document_metadata": meta}
+    return {
+        "content": content,
+        "document_id": doc,
+        "dataset_id": ds,
+        "similarity": sim,
+        "document_metadata": meta,
+    }
 
 
 def _chunks(*chunks):
@@ -76,23 +101,30 @@ def test_opaque_dataset_name(tenant_index):
 
 
 def test_create_posts_opaque_name_and_default_chunk_method(tenant_index):
-    idx, fake = tenant_index(script={("POST", "/datasets"): [FakeResponse({"code": 0, "data": {"id": "ds-n"}})]})
+    idx, fake = tenant_index(
+        script={("POST", "/datasets"): [FakeResponse({"code": 0, "data": {"id": "ds-n"}})]}
+    )
     assert idx.create_documents_dataset(T, K) == "ds-n"
     body = fake.calls[0][2]["json"]
     assert body == {"name": NAME, "chunk_method": idx._chunk_method, "permission": "me"}
 
 
 def test_create_uses_workspace_token_not_service_key(tenant_index):
-    idx, fake = tenant_index(script={("POST", "/datasets"): [FakeResponse({"code": 0, "data": {"id": "ds-n"}})]})
+    idx, fake = tenant_index(
+        script={("POST", "/datasets"): [FakeResponse({"code": 0, "data": {"id": "ds-n"}})]}
+    )
     idx.create_documents_dataset(T, K)
     assert fake.token == TOKEN and len(fake.calls) == 1 and tenant_index.svc.calls == []
 
 
 def test_create_lost_response_deletes_orphan_by_exact_name(tenant_index):
-    idx, fake = tenant_index(script={
-        ("POST", "/datasets"): [FakeResponse({}, 504)],
-        ("GET", "/datasets"): [FakeResponse({"code": 0, "data": [{"id": "ds-orphan"}]})],
-        ("DELETE", "/datasets"): [FakeResponse({"code": 0, "data": {"success_count": 1}})]})
+    idx, fake = tenant_index(
+        script={
+            ("POST", "/datasets"): [FakeResponse({}, 504)],
+            ("GET", "/datasets"): [FakeResponse({"code": 0, "data": [{"id": "ds-orphan"}]})],
+            ("DELETE", "/datasets"): [FakeResponse({"code": 0, "data": {"success_count": 1}})],
+        }
+    )
     with pytest.raises(RuntimeError, match="dataset_create_failed"):
         idx.create_documents_dataset(T, K)
     assert fake.calls[1][2]["params"]["name"] == NAME
@@ -100,9 +132,12 @@ def test_create_lost_response_deletes_orphan_by_exact_name(tenant_index):
 
 
 def test_create_nonzero_code_also_cleans_up(tenant_index):
-    idx, fake = tenant_index(script={
-        ("POST", "/datasets"): [FakeResponse({"code": 102, "message": "boom"})],
-        ("GET", "/datasets"): [FakeResponse({"code": 0, "data": []})]})
+    idx, fake = tenant_index(
+        script={
+            ("POST", "/datasets"): [FakeResponse({"code": 102, "message": "boom"})],
+            ("GET", "/datasets"): [FakeResponse({"code": 0, "data": []})],
+        }
+    )
     with pytest.raises(RuntimeError, match="dataset_create_failed"):
         idx.create_documents_dataset(T, K)
     assert [c[0] for c in fake.calls] == ["POST", "GET"]
@@ -122,12 +157,17 @@ def test_delete_partial_success_is_done(bound_index):
     assert fake.calls == [("DELETE", "/datasets", {"json": {"ids": ["ds-n"]}})]
 
 
-@pytest.mark.parametrize("payload,want", [
-    ({"code": 102, "message": "User 'x' lacks permission for dataset 'ds-n'"}, True),
-    ({"code": 100, "message": "internal"}, False),
-])
+@pytest.mark.parametrize(
+    "payload,want",
+    [
+        ({"code": 102, "message": "User 'x' lacks permission for dataset 'ds-n'"}, True),
+        ({"code": 100, "message": "internal"}, False),
+    ],
+)
 def test_delete_codes(tenant_index, conn, payload, want):
-    sd.insert_workspace_dataset(conn, workspace_id=T, key=K, dataset_id="ds-n", name="Named", created_by="u")
+    sd.insert_workspace_dataset(
+        conn, workspace_id=T, key=K, dataset_id="ds-n", name="Named", created_by="u"
+    )
     idx, _ = tenant_index(script={("DELETE", "/datasets"): [FakeResponse(payload)]})
     assert idx.delete_named_dataset(T, "ds-n") is want
 
@@ -140,71 +180,137 @@ def test_delete_just_created_needs_matching_name(bound_index):
 
 
 def test_delete_just_created_with_matching_name(tenant_index):
-    idx, fake = tenant_index(script={
-        ("GET", "/datasets"): [FakeResponse({"code": 0, "data": [{"id": "ds-new", "name": NAME}]})],
-        ("DELETE", "/datasets"): [FakeResponse({"code": 0, "data": {"success_count": 1}})]})
+    idx, fake = tenant_index(
+        script={
+            ("GET", "/datasets"): [
+                FakeResponse({"code": 0, "data": [{"id": "ds-new", "name": NAME}]})
+            ],
+            ("DELETE", "/datasets"): [FakeResponse({"code": 0, "data": {"success_count": 1}})],
+        }
+    )
     assert idx.delete_named_dataset(T, "ds-new", created_key=K) is True
     assert all("delete_all" not in str(c[2]) for c in fake.calls)
 
 
 def test_search_one_call_when_embeddings_match(tenant_index):
-    idx, fake = tenant_index(script={("POST", "/retrieval"): [_chunks(
-        _chunk("a", "d1", "ds-def", 0.4), _chunk("b", "d2", "ds-n", 0.9))]})
+    idx, fake = tenant_index(
+        script={
+            ("POST", "/retrieval"): [
+                _chunks(_chunk("a", "d1", "ds-def", 0.4), _chunk("b", "d2", "ds-n", 0.9))
+            ]
+        }
+    )
     out = idx.search_corpus(T, "q", dataset_ids=["ds-def", "ds-n"])
     assert len(fake.calls) == 1 and fake.calls[0][2]["json"]["dataset_ids"] == ["ds-def", "ds-n"]
     assert out["warnings"] == [] and {h["dataset_id"] for h in out["results"]} == {"ds-def", "ds-n"}
 
 
 def test_mixed_embeddings_fall_back_per_dataset(tenant_index):
-    idx, fake = tenant_index(script={("POST", "/retrieval"): [
-        FakeResponse({"code": 102, "message": "Datasets use different embedding models: ['a', 'b']"}),
-        _chunks(_chunk("a", "d1", "ds-def", 0.4), _chunk("c", "d3", "ds-def", 0.1)),
-        _chunks(_chunk("b", "d2", "ds-n", 0.9))]})
+    idx, fake = tenant_index(
+        script={
+            ("POST", "/retrieval"): [
+                FakeResponse(
+                    {"code": 102, "message": "Datasets use different embedding models: ['a', 'b']"}
+                ),
+                _chunks(_chunk("a", "d1", "ds-def", 0.4), _chunk("c", "d3", "ds-def", 0.1)),
+                _chunks(_chunk("b", "d2", "ds-n", 0.9)),
+            ]
+        }
+    )
     out = idx.search_corpus(T, "q", top_k=2, dataset_ids=["ds-def", "ds-n"])
     assert [c[2]["json"]["dataset_ids"] for c in fake.calls[1:]] == [["ds-def"], ["ds-n"]]
     assert [h["document_id"] for h in out["results"]] == ["d2", "d1"]
-    assert out["warnings"][0]["code"] == "MIXED_EMBEDDINGS" and out["warnings"][0]["details"] == {"datasets": 2}
+    assert out["warnings"][0]["code"] == "MIXED_EMBEDDINGS" and out["warnings"][0]["details"] == {
+        "datasets": 2
+    }
 
 
 def test_ownership_102_is_degraded_not_fallback(tenant_index):
-    idx, fake = tenant_index(script={("POST", "/retrieval"): [
-        FakeResponse({"code": 102, "message": "You don't own the dataset x."})]})
+    idx, fake = tenant_index(
+        script={
+            ("POST", "/retrieval"): [
+                FakeResponse({"code": 102, "message": "You don't own the dataset x."})
+            ]
+        }
+    )
     out = idx.search_corpus(T, "q", dataset_ids=["ds-def", "x"])
-    assert out["degraded"] is True and out["reason"] == "ragflow_corpus_retrieval_failed" and len(fake.calls) == 1
+    assert (
+        out["degraded"] is True
+        and out["reason"] == "ragflow_corpus_retrieval_failed"
+        and len(fake.calls) == 1
+    )
 
 
 def test_no_chunk_found_counts_as_empty_in_fallback(tenant_index):
-    idx, _ = tenant_index(script={("POST", "/retrieval"): [
-        FakeResponse({"code": 102, "message": "Cannot search across datasets where some have embedding models and others do not."}),
-        FakeResponse({"code": 102, "message": "No chunk found! Check the chunk status please!"}),
-        _chunks(_chunk("b", "d2", "ds-n", 0.9))]})
+    idx, _ = tenant_index(
+        script={
+            ("POST", "/retrieval"): [
+                FakeResponse(
+                    {
+                        "code": 102,
+                        "message": "Cannot search across datasets where some have embedding models and others do not.",
+                    }
+                ),
+                FakeResponse(
+                    {"code": 102, "message": "No chunk found! Check the chunk status please!"}
+                ),
+                _chunks(_chunk("b", "d2", "ds-n", 0.9)),
+            ]
+        }
+    )
     out = idx.search_corpus(T, "q", dataset_ids=["ds-def", "ds-n"])
     assert out["degraded"] is False and [h["document_id"] for h in out["results"]] == ["d2"]
 
 
 def test_memory_chunks_filtered_across_datasets(tenant_index):
-    idx, _ = tenant_index(script={("POST", "/retrieval"): [_chunks(
-        _chunk("m", "dm", "ds-def", 0.99, event_id="e1"), _chunk("w", "dw", "ds-n", 0.98, wedge_tenant=T),
-        _chunk("b", "d2", "ds-n", 0.5))]})
+    idx, _ = tenant_index(
+        script={
+            ("POST", "/retrieval"): [
+                _chunks(
+                    _chunk("m", "dm", "ds-def", 0.99, event_id="e1"),
+                    _chunk("w", "dw", "ds-n", 0.98, wedge_tenant=T),
+                    _chunk("b", "d2", "ds-n", 0.5),
+                )
+            ]
+        }
+    )
     out = idx.search_corpus(T, "q", dataset_ids=["ds-def", "ds-n"])
     assert [h["document_id"] for h in out["results"]] == ["d2"]
 
 
 def test_empty_selection_makes_no_call(tenant_index):
     idx, fake = tenant_index()
-    assert idx.search_corpus(T, "q", dataset_ids=[]) == {"degraded": False, "results": [], "warnings": []}
+    assert idx.search_corpus(T, "q", dataset_ids=[]) == {
+        "degraded": False,
+        "results": [],
+        "warnings": [],
+    }
     assert fake.calls == []
 
 
 def test_list_corpus_documents_by_dataset_id(tenant_index):
-    idx, _ = tenant_index(script={("GET", "/datasets/ds-n/documents"): [
-        FakeResponse({"code": 0, "data": {"total": 1, "docs": [{"id": "d1", "name": "a.txt"}]}})]})
+    idx, _ = tenant_index(
+        script={
+            ("GET", "/datasets/ds-n/documents"): [
+                FakeResponse(
+                    {"code": 0, "data": {"total": 1, "docs": [{"id": "d1", "name": "a.txt"}]}}
+                )
+            ]
+        }
+    )
     out = idx.list_corpus_documents(T, dataset_id="ds-n")
-    assert out["dataset_id"] == "ds-n" and out["complete"] and [d["document_id"] for d in out["documents"]] == ["d1"]
+    assert (
+        out["dataset_id"] == "ds-n"
+        and out["complete"]
+        and [d["document_id"] for d in out["documents"]] == ["d1"]
+    )
 
 
 def test_noop_index_has_dataset_methods():
     noop = _NoOpRagflowIndex()
-    assert noop.create_documents_dataset(T, K) is None and noop.delete_named_dataset(T, "ds-n") is False
+    assert (
+        noop.create_documents_dataset(T, K) is None
+        and noop.delete_named_dataset(T, "ds-n") is False
+    )
     assert noop.search_corpus(T, "q", dataset_ids=["ds-n"])["results"] == []
     assert noop.list_corpus_documents(T, dataset_id="ds-n") is None

@@ -732,8 +732,10 @@ Code: `pyproject.toml`, `setup.py`, `scripts/gate_local.sh`. Details:
   with `include = ["agents_memory*"]`, and holds `[tool.ruff]` and `[tool.pytest.ini_options]`.
   `pip install -e ".[dev]"` sets up development. `ragflow/` is excluded from ruff and pytest.
 - **Lint.** Ruff is pinned exactly (`ruff==0.16.9`). `[tool.ruff.lint] select` lists the
-  413 default rules of 0.16.9, so an upgrade cannot quietly change the gate. Only `BLE001` is
-  ignored, and bugbear's `extend-immutable-calls` allows FastAPI's `Depends`, `Query` and
+  413 default rules of 0.16.9, so an upgrade cannot quietly change the gate, plus `E501`.
+  `ruff format` wraps code at 100 columns and the gate checks it (`ruff format --check`);
+  `E501` caps what the formatter cannot wrap at 120, so the 500-line file rule is not met
+  with long lines. Only `BLE001` is ignored, and bugbear's `extend-immutable-calls` allows FastAPI's `Depends`, `Query` and
   `Path`.
 - **Tests.** `filterwarnings` hides four known third-party deprecation warnings, so new ones
   show up. `setup.py` keeps `test_*` and `conftest` modules out of the built wheel, which

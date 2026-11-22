@@ -158,10 +158,15 @@ def rename_workspace_dataset(
                 {"n": name, "ws": workspace_id, "d": dataset_id},
             ).first()
     except sa.exc.IntegrityError as exc:
-        if getattr(getattr(exc.orig, "diag", None), "constraint_name", None) != "scope_datasets_name_uidx":
+        if (
+            getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
+            != "scope_datasets_name_uidx"
+        ):
             raise
         holder = conn.execute(
-            sa.text(f"SELECT dataset_id FROM {_SD} WHERE workspace_id = :ws AND lower(name) = lower(:n)"),
+            sa.text(
+                f"SELECT dataset_id FROM {_SD} WHERE workspace_id = :ws AND lower(name) = lower(:n)"
+            ),
             {"ws": workspace_id, "n": name},
         ).scalar_one_or_none()
         raise MemoryError(code=MemoryErrorCode.CONFLICT, details={"dataset_id": holder}) from None

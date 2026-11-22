@@ -8,11 +8,9 @@ Provider failure is an error, never a successful echo or empty answer.
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
-import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import TypedDict
 
 import httpx
@@ -21,51 +19,14 @@ from agents_memory.auth.apikey import Identity
 from agents_memory.memory.recall_llm import load_llm_config
 from agents_memory.memory.scopes import scope_for
 
-REASONS = ("not_configured", "timeout", "rate_limited", "bad_response", "tool_limit", "citation_invalid")
-
-
-class AgentUnavailable(RuntimeError):
-    """The model path gave no usable answer; ``reason`` is one of ``REASONS``."""
-
-    def __init__(self, message: str, *, reason: str = "bad_response") -> None:
-        super().__init__(message)
-        self.reason = reason if reason in REASONS else "bad_response"
-
-
-def deadline_seconds(env: Mapping[str, str]) -> float:
-    """``AGENTS_MEMORY_AGENT_DEADLINE_S``: default 60, clamped to 1..300."""
-    try:
-        value = float(env.get("AGENTS_MEMORY_AGENT_DEADLINE_S", "60"))
-    except ValueError:
-        return 60.0
-    return min(300.0, max(1.0, value)) if not math.isnan(value) else 60.0
-
-
-class Deadline:
-    """One wall-clock budget for a whole graph step."""
-
-    def __init__(self, seconds: float) -> None:
-        self._end = time.monotonic() + seconds
-
-    def call_timeout(self, cap: float = 30.0) -> float:
-        remaining = self._end - time.monotonic()
-        if remaining <= 0:
-            raise AgentUnavailable("Agent deadline exceeded", reason="timeout")
-        return min(cap, remaining)
-
-
-def new_usage() -> dict[str, int]:
-    return {"model_calls": 0, "prompt_tokens": 0, "completion_tokens": 0}
-
-
-def add_usage(usage: dict[str, int], response_json: Mapping | None) -> None:
-    """Count one model call; add token counts when the provider reports them."""
-    usage["model_calls"] += 1
-    reported = response_json.get("usage") if isinstance(response_json, Mapping) else None
-    if isinstance(reported, Mapping):
-        for name in ("prompt_tokens", "completion_tokens"):
-            if isinstance(reported.get(name), int):
-                usage[name] += reported[name]
+from .agent_budget import (  # noqa: F401  (re-export: routes and tests use agent_graph.*)
+    REASONS,
+    AgentUnavailable,
+    Deadline,
+    add_usage,
+    deadline_seconds,
+    new_usage,
+)
 
 
 def _provider_failure(exc: Exception) -> AgentUnavailable:
@@ -78,7 +39,9 @@ def _provider_failure(exc: Exception) -> AgentUnavailable:
 
 
 def _not_configured() -> AgentUnavailable:
-    return AgentUnavailable("Model-backed agent requires configured provider credentials", reason="not_configured")
+    return AgentUnavailable(
+        "Model-backed agent requires configured provider credentials", reason="not_configured"
+    )
 
 
 class State(TypedDict, total=False):
@@ -383,12 +346,21 @@ def run_graph_step(
             for row in rows
             if row.get("content")
         ]
-        result = repo.search_corpus(principal.tenant_id, state["message"], top_k=5, dataset_ids=datasets,
-                                    user=principal.user_id)
+        result = repo.search_corpus(
+            principal.tenant_id,
+            state["message"],
+            top_k=5,
+            dataset_ids=datasets,
+            user=principal.user_id,
+        )
         if result.get("degraded"):
             # A RAGFlow outage degrades to a memory-only answer: no corpus, no tool path.
-            return {"recalled": memories, "corpus": [], "corpus_degraded": True,
-                    "warnings": [_degraded_warning(result)]}
+            return {
+                "recalled": memories,
+                "corpus": [],
+                "corpus_degraded": True,
+                "warnings": [_degraded_warning(result)],
+            }
         corpus = [
             {
                 key: row.get(key, "")
@@ -404,9 +376,15 @@ def run_graph_step(
         if reply is None and not state.get("corpus_degraded"):
             # The workspace is fixed here; the model's tool call carries only a question.
             def retrieve(question: str) -> dict:
-                return {"chunks": repo.search_corpus(
-                    principal.tenant_id, question, top_k=5, dataset_ids=datasets,
-                    user=principal.user_id)["results"]}
+                return {
+                    "chunks": repo.search_corpus(
+                        principal.tenant_id,
+                        question,
+                        top_k=5,
+                        dataset_ids=datasets,
+                        user=principal.user_id,
+                    )["results"]
+                }
 
             args = (state["message"], state["recalled"], state["corpus"])
             if system_prompt is None:
@@ -418,7 +396,11 @@ def run_graph_step(
         else:
             if reply is None:
                 answer = reason(
-                    state["message"], state["recalled"], corpus, system_prompt=system_prompt, **budget
+                    state["message"],
+                    state["recalled"],
+                    corpus,
+                    system_prompt=system_prompt,
+                    **budget,
                 )
             else:
                 answer = reason(state["message"], state["recalled"], corpus)
@@ -432,7 +414,8 @@ def run_graph_step(
             )
         if any(n < 1 or n > len(corpus) for n in corpus_refs):
             raise AgentUnavailable(
-                "Agent cited a corpus passage outside the retrieved evidence", reason="citation_invalid"
+                "Agent cited a corpus passage outside the retrieved evidence",
+                reason="citation_invalid",
             )
         return {
             "response": answer,

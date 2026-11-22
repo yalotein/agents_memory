@@ -32,7 +32,12 @@ logger = logging.getLogger(__name__)
 _ANNOTATIONS = "agents_memory.document_annotations"
 # Child tables first: claim_provenance references sources.
 _ARCHIVE_TABLES = (
-    "claim_provenance", "sources", "findings", "ruled_out", "prompt_templates", "document_annotations",
+    "claim_provenance",
+    "sources",
+    "findings",
+    "ruled_out",
+    "prompt_templates",
+    "document_annotations",
 )
 
 
@@ -58,7 +63,9 @@ def _is_aged(team: str, doc: dict[str, Any], cutoff_ts: float) -> bool:
         # An undated document can never be shown older than the window.
         logger.warning(
             "enforce(%r): corpus document %r has unparseable create_time %r — keeping it",
-            team, doc.get("document_id"), create_time,
+            team,
+            doc.get("document_id"),
+            create_time,
         )
         return False
 
@@ -163,26 +170,46 @@ def enforce_datasets(
     with _ret._batch_scope(bind, tenant=team, user=actor) as conn:
         rows = scope_datasets.list_workspace_datasets(conn, [team])
     out: dict[str, Any] = {
-        "datasets": len(rows), "documents": 0, "corpus_purged": 0, "corpus_failures": 0,
-        "annotations_purged": 0, "complete": True,
+        "datasets": len(rows),
+        "documents": 0,
+        "corpus_purged": 0,
+        "corpus_failures": 0,
+        "annotations_purged": 0,
+        "complete": True,
     }
     for row in rows:
         docs = enforce_documents(
-            bind, index, team=team, dataset_id=row["dataset_id"], actor=actor,
-            document_cutoff=document_cutoff, run_investigation_id=run_investigation_id, dry_run=dry_run,
+            bind,
+            index,
+            team=team,
+            dataset_id=row["dataset_id"],
+            actor=actor,
+            document_cutoff=document_cutoff,
+            run_investigation_id=run_investigation_id,
+            dry_run=dry_run,
         )
         for key in ("documents", "corpus_purged", "corpus_failures", "annotations_purged"):
             out[key] += docs[key]
         out["complete"] = out["complete"] and docs["live_document_ids"] is not None
         out["annotations_purged"] += sweep_orphan_annotations(
-            bind, team=team, dataset_id=row["dataset_id"], live_document_ids=docs["live_document_ids"],
-            dry_run=dry_run, aged_before=cutoff, actor=actor,
+            bind,
+            team=team,
+            dataset_id=row["dataset_id"],
+            live_document_ids=docs["live_document_ids"],
+            dry_run=dry_run,
+            aged_before=cutoff,
+            actor=actor,
         )
     return out
 
 
 def sweep_aged_annotations(
-    bind: sa.Engine | sa.Connection, *, team: str, cutoff: datetime, dry_run: bool, actor: str | None = None
+    bind: sa.Engine | sa.Connection,
+    *,
+    team: str,
+    cutoff: datetime,
+    dry_run: bool,
+    actor: str | None = None,
 ) -> int:
     """Purge (a dry run counts) the team's annotations older than ``cutoff``, in every dataset."""
     verb = "SELECT count(*)" if dry_run else "DELETE"
@@ -247,18 +274,23 @@ def purge_archived_team(
         if dry_run:
             out["rows_purged"] = sum(
                 conn.execute(
-                    text(f"SELECT count(*) FROM agents_memory.{t} WHERE tenant = :team"), {"team": team}
+                    text(f"SELECT count(*) FROM agents_memory.{t} WHERE tenant = :team"),
+                    {"team": team},
                 ).scalar_one()
                 for t in _ARCHIVE_TABLES
             )
         else:
-            content_ids = conn.execute(
-                text(
-                    "SELECT content_id FROM agents_memory.claim_provenance"
-                    " WHERE tenant = :team AND content_id IS NOT NULL"
-                ),
-                {"team": team},
-            ).scalars().all()
+            content_ids = (
+                conn.execute(
+                    text(
+                        "SELECT content_id FROM agents_memory.claim_provenance"
+                        " WHERE tenant = :team AND content_id IS NOT NULL"
+                    ),
+                    {"team": team},
+                )
+                .scalars()
+                .all()
+            )
             for t in _ARCHIVE_TABLES:
                 out["rows_purged"] += conn.execute(
                     text(f"DELETE FROM agents_memory.{t} WHERE tenant = :team"), {"team": team}
@@ -266,8 +298,10 @@ def purge_archived_team(
             if content_ids:
                 conn.execute(text(_ret._CLAIM_CONTENT_ORPHAN_SWEEP), {"ids": list(content_ids)})
         # (scope_id, purpose, dataset_id): every documents row, then the memory dataset.
-        bound = [(r["scope_id"], "documents", r["dataset_id"])
-                 for r in scope_datasets.list_workspace_datasets(conn, [team])]
+        bound = [
+            (r["scope_id"], "documents", r["dataset_id"])
+            for r in scope_datasets.list_workspace_datasets(conn, [team])
+        ]
         memory = scope_datasets.bound_dataset_id(conn, team, "memory")
         if memory is not None:
             bound.append((team, "memory", memory))
@@ -287,5 +321,7 @@ def purge_archived_team(
             out["datasets_deleted"] += 1
     tenants = getattr(index, "tenants", None)
     if tenants is not None and deletable and out["datasets_deleted"] == len(bound):
-        tenants.on_purge(team, user=actor)  # after every row is unbound: retiring drops the token and its keys
+        tenants.on_purge(
+            team, user=actor
+        )  # after every row is unbound: retiring drops the token and its keys
     return out

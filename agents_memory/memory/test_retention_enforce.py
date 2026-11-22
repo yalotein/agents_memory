@@ -48,9 +48,7 @@ def test_enforce_purges_expired_memories_and_index_copies(
     _seed_policy(conn, team=team, days=30)
     expired_a = _seed_memory(conn, tenant=team, user_id=OWNER, age_days=90)
     # Forgotten rows purge too (any status).
-    expired_b = _seed_memory(
-        conn, tenant=team, user_id=MEMBER, age_days=60, status="forgotten"
-    )
+    expired_b = _seed_memory(conn, tenant=team, user_id=MEMBER, age_days=60, status="forgotten")
     fresh = _seed_memory(conn, tenant=team, user_id=OWNER, age_days=1)
     index = StubRetentionIndex()
 
@@ -163,8 +161,7 @@ def test_enforce_writes_exact_audit_rows_and_keeps_ledger(
     with as_owner(conn):
         total = conn.execute(
             sa.text(
-                "SELECT COUNT(*) FROM agents_memory.investigation_events "
-                "WHERE tenant = :tenant"
+                "SELECT COUNT(*) FROM agents_memory.investigation_events WHERE tenant = :tenant"
             ),
             {"tenant": team},
         ).scalar_one()
@@ -187,9 +184,7 @@ def test_enforce_sweeps_only_unreferenced_claim_content(conn: sa.Connection) -> 
     )
     # Memory B: its content row is ALSO referenced by a claim_provenance row,
     # so the sweep must keep it.
-    memory_b = _seed_memory(
-        conn, tenant=team, user_id=OWNER, age_days=90, content="still quoted"
-    )
+    memory_b = _seed_memory(conn, tenant=team, user_id=OWNER, age_days=90, content="still quoted")
     prov_event_id = uuid.uuid4()
     prov_investigation_id = uuid.uuid4()
     with as_owner(conn):
@@ -254,18 +249,14 @@ def test_enforce_sweeps_only_unreferenced_claim_content(conn: sa.Connection) -> 
     with as_owner(conn):
         assert (
             conn.execute(
-                sa.text(
-                    "SELECT 1 FROM agents_memory.claim_content WHERE id = :id"
-                ),
+                sa.text("SELECT 1 FROM agents_memory.claim_content WHERE id = :id"),
                 {"id": memory_a["content_id"]},
             ).first()
             is None
         )
         assert (
             conn.execute(
-                sa.text(
-                    "SELECT 1 FROM agents_memory.claim_content WHERE id = :id"
-                ),
+                sa.text("SELECT 1 FROM agents_memory.claim_content WHERE id = :id"),
                 {"id": memory_b["content_id"]},
             ).first()
             is not None
@@ -307,9 +298,7 @@ def test_enforce_index_failure_keeps_row_and_next_run_retries(
     second = retention.enforce_team_retention(conn, healthy, team=team, actor=ACTOR, dry_run=False)
     assert second["memories"] == 1 and second["failures"] == 0
     assert _memory_rows(conn, tenant=team) == []
-    assert healthy.delete_calls == [
-        {"tenant": team, "event_id": failing["event_id"]}
-    ]
+    assert healthy.delete_calls == [{"tenant": team, "event_id": failing["event_id"]}]
     purged = _audit_rows(conn, tenant=team, verb="memory_retention_purged")
     assert {r.payload["memory_id"] for r in purged} == {
         ok["memory_id"],
@@ -332,9 +321,7 @@ def test_enforce_noop_index_counts_every_row_as_index_failure(
     summary = retention.enforce_team_retention(conn, index, team=team, actor=ACTOR, dry_run=False)
 
     assert summary["memories"] == 1 and summary["failures"] == 1  # skipped, not purged
-    assert [str(r.id) for r in _memory_rows(conn, tenant=team)] == [
-        seeded["memory_id"]
-    ]
+    assert [str(r.id) for r in _memory_rows(conn, tenant=team)] == [seeded["memory_id"]]
     assert _audit_rows(conn, tenant=team, verb="memory_retention_purged") == []
 
 
@@ -363,9 +350,7 @@ def test_enforce_immediate_rerun_purges_zero(conn: sa.Connection) -> None:
     # No duplicate per-row audit events (idempotency key is replay-safe) and
     # exactly one summary event per RUN.
     assert len(_audit_rows(conn, tenant=team, verb="memory_retention_purged")) == 1
-    assert (
-        len(_audit_rows(conn, tenant=team, verb="memory_retention_enforced")) == 2
-    )
+    assert len(_audit_rows(conn, tenant=team, verb="memory_retention_enforced")) == 2
 
 
 @requires_db
@@ -394,16 +379,13 @@ def test_enforce_without_policy_is_pure_noop(conn: sa.Connection) -> None:
         "datasets_deleted": 0,
     }
     assert index.delete_calls == []
-    assert [str(r.id) for r in _memory_rows(conn, tenant=team)] == [
-        seeded["memory_id"]
-    ]
+    assert [str(r.id) for r in _memory_rows(conn, tenant=team)] == [seeded["memory_id"]]
     # Nothing written to the ledger at all.
     with as_owner(conn):
         assert (
             conn.execute(
                 sa.text(
-                    "SELECT COUNT(*) FROM agents_memory.investigation_events "
-                    "WHERE tenant = :tenant"
+                    "SELECT COUNT(*) FROM agents_memory.investigation_events WHERE tenant = :tenant"
                 ),
                 {"tenant": team},
             ).scalar_one()
@@ -427,9 +409,7 @@ def test_enforce_leaves_personal_and_other_team_memories_untouched(
     _seed_policy(conn, team=team, days=30)
     team_memory = _seed_memory(conn, tenant=team, user_id=OWNER, age_days=90)
     # The member's PERSONAL tenant rows (tenant == user == sub) are old too.
-    personal = _seed_memory(
-        conn, tenant=PERSONAL, user_id=PERSONAL, age_days=900
-    )
+    personal = _seed_memory(conn, tenant=PERSONAL, user_id=PERSONAL, age_days=900)
     # Another team with no policy (and an old row) is out of scope entirely.
     other = _seed_memory(conn, tenant=other_team, user_id=OWNER, age_days=900)
     index = StubRetentionIndex()
@@ -438,15 +418,9 @@ def test_enforce_leaves_personal_and_other_team_memories_untouched(
 
     assert summary["memories"] == 1 and summary["failures"] == 0
     assert _memory_rows(conn, tenant=team) == []
-    assert [r.id for r in _memory_rows(conn, tenant=PERSONAL)] == [
-        personal["memory_id"]
-    ]
-    assert [r.id for r in _memory_rows(conn, tenant=other_team)] == [
-        other["memory_id"]
-    ]
-    assert index.delete_calls == [
-        {"tenant": team, "event_id": team_memory["event_id"]}
-    ]
+    assert [r.id for r in _memory_rows(conn, tenant=PERSONAL)] == [personal["memory_id"]]
+    assert [r.id for r in _memory_rows(conn, tenant=other_team)] == [other["memory_id"]]
+    assert index.delete_calls == [{"tenant": team, "event_id": team_memory["event_id"]}]
 
 
 @requires_db

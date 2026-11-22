@@ -251,9 +251,7 @@ def test_team_key_counts_against_active_key_cap(conn: sa.Connection) -> None:
 
 
 @requires_db
-def test_team_key_appears_in_members_key_list(
-    conn: sa.Connection, team: tuple[str, str]
-) -> None:
+def test_team_key_appears_in_members_key_list(conn: sa.Connection, team: tuple[str, str]) -> None:
     """Team keys are listed for the member with their pinned workspace visible."""
     team_id, member = team
     personal_id = mint_key(conn, sub=member, tenant=member, user=member)[1]
@@ -301,14 +299,10 @@ def test_team_key_listing_is_scoped_to_owner_sub(
 
 
 @requires_db
-def test_team_key_is_revocable_by_member(
-    conn: sa.Connection, team: tuple[str, str]
-) -> None:
+def test_team_key_is_revocable_by_member(conn: sa.Connection, team: tuple[str, str]) -> None:
     """revoke_key works on team-origin keys scoped to the owner's sub."""
     team_id, member = team
-    _, team_key_id = mint_key(
-        conn, sub=member, tenant=team_id, user=member, tenant_origin="team"
-    )
+    _, team_key_id = mint_key(conn, sub=member, tenant=team_id, user=member, tenant_origin="team")
 
     assert revoke_key(conn, team_key_id, member) is True
 

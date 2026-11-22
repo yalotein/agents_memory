@@ -33,7 +33,9 @@ from .policy import classify, gateway_error
 from .sessions import WORKSPACE_COOKIE, store_call
 
 decision_log = logging.getLogger("agents_memory.gateway")
-if not decision_log.handlers:  # uvicorn configures only its own loggers; decisions must reach stdout
+if (
+    not decision_log.handlers
+):  # uvicorn configures only its own loggers; decisions must reach stdout
     decision_log.addHandler(logging.StreamHandler(sys.stdout))
     decision_log.setLevel(logging.INFO)
 
@@ -64,8 +66,11 @@ def may_inject_identity(method: str, url_path: str, headers: Mapping[str, str]) 
     """True iff a same-origin page asked (``X-AM-Workbench: 1``), the path is allowlisted and the caller sent no
     Authorization. The Workbench and the RAGFlow SPA's workspace chip send the header; a cross-site form cannot
     set a custom header, so it never acts as the user."""
-    return (headers.get(WORKBENCH_HEADER) == "1" and "authorization" not in headers
-            and IDENTITY_PATH_RE.fullmatch(url_path) is not None)
+    return (
+        headers.get(WORKBENCH_HEADER) == "1"
+        and "authorization" not in headers
+        and IDENTITY_PATH_RE.fullmatch(url_path) is not None
+    )
 
 
 # The browser's address, sent upstream as X-Forwarded-For so the platform keys its per-IP rate
@@ -79,10 +84,14 @@ class ClientAddress:
 
     def __init__(self, app) -> None:
         self.app = app
-        self.trusted = _proxy_nets(_env_str_list("AM_GATEWAY_TRUSTED_PROXIES"))  # unset: trust no proxy header
+        self.trusted = _proxy_nets(
+            _env_str_list("AM_GATEWAY_TRUSTED_PROXIES")
+        )  # unset: trust no proxy header
 
     async def __call__(self, scope, receive, send) -> None:
-        token = CLIENT_ADDRESS.set(client_ip(Request(scope), self.trusted) if scope["type"] == "http" else None)
+        token = CLIENT_ADDRESS.set(
+            client_ip(Request(scope), self.trusted) if scope["type"] == "http" else None
+        )
         try:
             await self.app(scope, receive, send)
         finally:
@@ -106,8 +115,12 @@ class RequestId:
         token = REQUEST_ID.set(request_id)
 
         async def stamped(message) -> None:
-            if message["type"] == "http.response.start":  # replaces the id a forwarded response carried
-                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"]
+            if (
+                message["type"] == "http.response.start"
+            ):  # replaces the id a forwarded response carried
+                headers = [
+                    (k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"
+                ]
                 message = {**message, "headers": [*headers, (b"x-request-id", request_id.encode())]}
             await send(message)
 
@@ -164,18 +177,37 @@ def log_decision(
     account = hashlib.sha256(account_id.encode()).hexdigest()[:12] if account_id else "-"
     decision_log.info(
         "gateway decision=%s code=%s scope=%s method=%s path=%s workspace=%s account=%s status=%s request_id=%s",
-        decision, code or "-", scope, method, api_path.encode("unicode_escape").decode(),  # no log-line injection
-        workspace_id or "-", account, status, request_id,
+        decision,
+        code or "-",
+        scope,
+        method,
+        api_path.encode("unicode_escape").decode(),  # no log-line injection
+        workspace_id or "-",
+        account,
+        status,
+        request_id,
     )
 
 
-def log_session(decision: Literal["session_open", "session_close"], request: Request, session, status: int) -> None:
-    log_decision(decision=decision, code=None, scope="session", method=request.method, api_path=request.url.path,
-                 workspace_id=session["workspace_id"] if session else None,
-                 account_id=session["account_id"] if session else None, status=status, request_id=REQUEST_ID.get())
+def log_session(
+    decision: Literal["session_open", "session_close"], request: Request, session, status: int
+) -> None:
+    log_decision(
+        decision=decision,
+        code=None,
+        scope="session",
+        method=request.method,
+        api_path=request.url.path,
+        workspace_id=session["workspace_id"] if session else None,
+        account_id=session["account_id"] if session else None,
+        status=status,
+        request_id=REQUEST_ID.get(),
+    )
 
 
-async def logged_dispatch(state, request: Request, api_path: str, dispatch: Callable[[], Awaitable[Response]]) -> Response:
+async def logged_dispatch(
+    state, request: Request, api_path: str, dispatch: Callable[[], Awaitable[Response]]
+) -> Response:
     """Run one ``/api`` or ``/v1`` dispatch and log its final decision (errors become the envelope here)."""
     try:
         response = await dispatch()
@@ -187,10 +219,16 @@ async def logged_dispatch(state, request: Request, api_path: str, dispatch: Call
             body = json.loads(response.body)
         except ValueError:
             body = None
-        error = body.get("error") if isinstance(body, dict) and isinstance(body.get("error"), dict) else {}
+        error = (
+            body.get("error")
+            if isinstance(body, dict) and isinstance(body.get("error"), dict)
+            else {}
+        )
     session = getattr(request.state, "workspace_session", None)
     cookie = request.cookies.get(WORKSPACE_COOKIE)
-    if session is None and cookie and state.sessions is not None:  # denied before the session was read
+    if (
+        session is None and cookie and state.sessions is not None
+    ):  # denied before the session was read
         try:
             session = await store_call(state, "get", cookie)
         except MemoryError:
@@ -233,7 +271,9 @@ async def forward(
         headers.pop("content-length", None)
         headers.pop("content-encoding", None)
         headers["content-type"] = "application/json"
-    request.state.forwarded = True  # the policy allowed it; a failure from here on is the upstream's
+    request.state.forwarded = (
+        True  # the policy allowed it; a failure from here on is the upstream's
+    )
     outgoing = state.stream_client.build_request(
         request.method,
         url,
@@ -247,14 +287,17 @@ async def forward(
         ragflow = url.startswith(state.ragflow)
         code = MemoryErrorCode.RAGFLOW_UNAVAILABLE if ragflow else MemoryErrorCode.STORE_UNAVAILABLE
         raise MemoryError(code=code) from exc
-    response_headers = {
-        k: v for k, v in upstream.headers.items() if k.lower() not in HOP_HEADERS
-    }
+    response_headers = {k: v for k, v in upstream.headers.items() if k.lower() not in HOP_HEADERS}
     if workspace_session is not None:
         response_headers.pop("set-cookie", None)
         is_chat_path = _is_chat_path(api_path)
         is_search_path = api_path == "/searches" or api_path.startswith("/searches/")
-        if is_chat_path and upstream.status_code == 200 and api_path not in {"/chat/completions"} and not api_path.endswith("/chat/completions"):
+        if (
+            is_chat_path
+            and upstream.status_code == 200
+            and api_path not in {"/chat/completions"}
+            and not api_path.endswith("/chat/completions")
+        ):
             try:
                 payload = json.loads(await upstream.aread())
             except (ValueError, UnicodeDecodeError):
@@ -269,7 +312,9 @@ async def forward(
             except (ValueError, UnicodeDecodeError):
                 payload = None
             if isinstance(payload, dict):
-                strip_search_owner(payload, workspace_owner_marker("search", workspace_session["account_id"]))
+                strip_search_owner(
+                    payload, workspace_owner_marker("search", workspace_session["account_id"])
+                )
                 await upstream.aclose()
                 return JSONResponse(payload, status_code=upstream.status_code, headers=_NO_STORE)
         if api_path == "/users/me" and request.method == "GET":
@@ -284,7 +329,9 @@ async def forward(
                 data.update(
                     {
                         "id": workspace_session["workspace_id"],
-                        "nickname": _profile_nickname(workspace_session, request.cookies.get(LANGUAGE_COOKIE)),
+                        "nickname": _profile_nickname(
+                            workspace_session, request.cookies.get(LANGUAGE_COOKIE)
+                        ),
                         "email": "",
                         "access_token": "",
                         "password": "",
@@ -295,8 +342,11 @@ async def forward(
                 )
             await upstream.aclose()
             return JSONResponse(payload, status_code=upstream.status_code, headers=_NO_STORE)
-        if (request.method == "GET" and upstream.status_code == 200
-                and (api_path == "/datasets" or re.fullmatch(r"/datasets/[^/]+", api_path))):
+        if (
+            request.method == "GET"
+            and upstream.status_code == 200
+            and (api_path == "/datasets" or re.fullmatch(r"/datasets/[^/]+", api_path))
+        ):
             try:
                 payload = json.loads(await upstream.aread())
             except (ValueError, UnicodeDecodeError):
@@ -305,7 +355,9 @@ async def forward(
                 await upstream.aclose()
                 if payload.get("code") == 0:  # names come from Postgres; RAGFlow's are opaque keys
                     lang = pick_lang(None, request.cookies.get(LANGUAGE_COOKIE))
-                    rewrite_dataset_names(payload, await dataset_names(state, request, workspace_session), lang)
+                    rewrite_dataset_names(
+                        payload, await dataset_names(state, request, workspace_session), lang
+                    )
                 return JSONResponse(payload, status_code=upstream.status_code, headers=_NO_STORE)
     response = StreamingResponse(
         upstream.aiter_raw(),

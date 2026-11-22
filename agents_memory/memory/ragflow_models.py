@@ -42,23 +42,38 @@ def model_profile_from_env(env: Mapping[str, str] = os.environ) -> ModelProfile 
     or_url = env.get("RAGFLOW_LLM_BASE_URL") or OPENROUTER_URL
     or_provider = env.get("RAGFLOW_LLM_FACTORY") or "OpenRouter"
     if env.get("RAGFLOW_EMBED_PROVIDER", "").strip().lower() == "openrouter":
-        embedding = {"provider": or_provider, "instance": "openrouter-embedding", "base_url": or_url,
-                     "api_key": or_key, "model": env.get("OPENROUTER_EMBED_MODEL", "")}
+        embedding = {
+            "provider": or_provider,
+            "instance": "openrouter-embedding",
+            "base_url": or_url,
+            "api_key": or_key,
+            "model": env.get("OPENROUTER_EMBED_MODEL", ""),
+        }
     else:
-        embedding = {"provider": "Tongyi-Qianwen", "instance": "dashscope",
-                     "base_url": env.get("DASHSCOPE_BASE_URL", ""), "api_key": env.get("DASHSCOPE_API_KEY", ""),
-                     "model": env.get("DASHSCOPE_EMBED_MODEL", "")}
+        embedding = {
+            "provider": "Tongyi-Qianwen",
+            "instance": "dashscope",
+            "base_url": env.get("DASHSCOPE_BASE_URL", ""),
+            "api_key": env.get("DASHSCOPE_API_KEY", ""),
+            "model": env.get("DASHSCOPE_EMBED_MODEL", ""),
+        }
     if not all(embedding.values()):
         return None
     chat = None
     if or_key and env.get("OPENROUTER_CHAT_MODEL"):
-        chat = {"provider": or_provider, "instance": "openrouter", "base_url": or_url,
-                "api_key": or_key, "model": env["OPENROUTER_CHAT_MODEL"]}
+        chat = {
+            "provider": or_provider,
+            "instance": "openrouter",
+            "base_url": or_url,
+            "api_key": or_key,
+            "model": env["OPENROUTER_CHAT_MODEL"],
+        }
     return ModelProfile(embedding=embedding, chat=chat)
 
 
 def profile_sha(profile: ModelProfile) -> str:
     """sha256 hex over the profile with every ``api_key`` replaced by its own sha256."""
+
     def hide(entry: dict[str, str] | None) -> dict[str, str] | None:
         if entry is None:
             return None
@@ -85,14 +100,24 @@ def _call(client: httpx.Client, method: str, path: str, *, tolerate: str = "", *
     message = str(body.get("message") or "")
     if body.get("code") == 0 or (tolerate and tolerate in message):
         return body
-    raise _fail("provider_unavailable" if any(m in message.lower() for m in _TRANSIENT) else "provider_rejected")
+    raise _fail(
+        "provider_unavailable"
+        if any(m in message.lower() for m in _TRANSIENT)
+        else "provider_rejected"
+    )
 
 
 def _apply(client: httpx.Client, entry: dict[str, str], model_type: str) -> None:
     provider, instance = entry["provider"], entry["instance"]
-    added = _call(client, "PUT", "/providers", json={"provider_name": provider}, tolerate="already exists")
-    body = {"instance_name": instance, "api_key": entry["api_key"], "base_url": entry["base_url"],
-            "model_info": [{"model_name": entry["model"], "model_type": [model_type]}]}
+    added = _call(
+        client, "PUT", "/providers", json={"provider_name": provider}, tolerate="already exists"
+    )
+    body = {
+        "instance_name": instance,
+        "api_key": entry["api_key"],
+        "base_url": entry["base_url"],
+        "model_info": [{"model_name": entry["model"], "model_type": [model_type]}],
+    }
     existing = set()
     if added.get("code") != 0:  # the provider was already there, so the instance may be too
         listed = _call(client, "GET", f"/providers/{provider}/instances").get("data") or []
@@ -101,12 +126,22 @@ def _apply(client: httpx.Client, entry: dict[str, str], model_type: str) -> None
         _call(client, "PUT", f"/providers/{provider}/instances/{instance}", json=body)
     else:
         _call(client, "POST", f"/providers/{provider}/instances", json=body)
-    _call(client, "PATCH", "/models/default", json={
-        "model_provider": provider, "model_instance": instance, "model_name": entry["model"],
-        "model_type": model_type})
+    _call(
+        client,
+        "PATCH",
+        "/models/default",
+        json={
+            "model_provider": provider,
+            "model_instance": instance,
+            "model_name": entry["model"],
+            "model_type": model_type,
+        },
+    )
 
 
-def _apply_once_more(client: httpx.Client, entry: dict[str, str], model_type: str, scope: str) -> None:
+def _apply_once_more(
+    client: httpx.Client, entry: dict[str, str], model_type: str, scope: str
+) -> None:
     """``_apply``, repeated once on a transient failure; never on a key rejection."""
     try:
         _apply(client, entry, model_type)
@@ -114,16 +149,24 @@ def _apply_once_more(client: httpx.Client, entry: dict[str, str], model_type: st
         if exc.detail.details.get("reason") not in _RETRYABLE:
             raise
         try:
-            _apply(client, entry, model_type)  # safe to repeat: an existing instance is updated in place
+            _apply(
+                client, entry, model_type
+            )  # safe to repeat: an existing instance is updated in place
         except MemoryError as again:
             # The acceptance release rule (scripts/acceptance/release.py) reads only this line and
             # attributes it by scope and request id (REQUEST_ID is "-" outside a platform request).
-            log.warning("model profile failed after retry: %s scope=%s request_id=%s",
-                        again.detail.details.get("reason"), scope, REQUEST_ID.get())
+            log.warning(
+                "model profile failed after retry: %s scope=%s request_id=%s",
+                again.detail.details.get("reason"),
+                scope,
+                REQUEST_ID.get(),
+            )
             raise
 
 
-def apply_model_profile(client: httpx.Client, profile: ModelProfile | None, scope: str = "-") -> str:
+def apply_model_profile(
+    client: httpx.Client, profile: ModelProfile | None, scope: str = "-"
+) -> str:
     """Apply the embedding (and chat) default with ``scope``'s own token client; returns the sha."""
     if profile is None:
         raise _fail("not_configured")

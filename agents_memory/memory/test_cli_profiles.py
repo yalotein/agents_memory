@@ -21,8 +21,15 @@ from agents_memory.memory.cli.auth import (
     save_profile,
 )
 
-ENV_NAMES = ("AGENTS_MEMORY_API_KEY", "AGENTS_MEMORY_KEY_ALIAS", "AGENTS_MEMORY_KEYRING",
-             "AGENTS_MEMORY_ORCHESTRATOR_URL", "AM_PROFILE", "AM_WORKSPACE", "AGENTS_MEMORY_WORKSPACE_ID")
+ENV_NAMES = (
+    "AGENTS_MEMORY_API_KEY",
+    "AGENTS_MEMORY_KEY_ALIAS",
+    "AGENTS_MEMORY_KEYRING",
+    "AGENTS_MEMORY_ORCHESTRATOR_URL",
+    "AM_PROFILE",
+    "AM_WORKSPACE",
+    "AGENTS_MEMORY_WORKSPACE_ID",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -44,7 +51,9 @@ def bearer_seen(monkeypatch):
         seen.append(request.headers.get("Authorization"))
         return httpx.Response(401, json={"error": {"code": "UNAUTHORIZED"}})
 
-    monkeypatch.setattr(remote, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(answer)))
+    monkeypatch.setattr(
+        remote, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(answer))
+    )
     return seen
 
 
@@ -80,37 +89,58 @@ def _profile(profile_key: str | None, session: str | None) -> Profile:
     return load_profile("default")
 
 
-@pytest.mark.parametrize("stdin,env,alias,profile_key,session,want", [
-    ("sk_am_s", "sk_am_e", None, "sk_am_p", "ams_s", "stdin"),
-    (None, "sk_am_e", None, "sk_am_p", "ams_s", "env"),
-    (None, None, "alice", "sk_am_p", "ams_s", "keyring"),
-    (None, None, None, "sk_am_p", "ams_s", "profile_key"),
-    (None, None, None, None, "ams_s", "profile_session")])
+@pytest.mark.parametrize(
+    "stdin,env,alias,profile_key,session,want",
+    [
+        ("sk_am_s", "sk_am_e", None, "sk_am_p", "ams_s", "stdin"),
+        (None, "sk_am_e", None, "sk_am_p", "ams_s", "env"),
+        (None, None, "alice", "sk_am_p", "ams_s", "keyring"),
+        (None, None, None, "sk_am_p", "ams_s", "profile_key"),
+        (None, None, None, None, "ams_s", "profile_session"),
+    ],
+)
 def test_precedence(tmp_config, monkeypatch, stdin, env, alias, profile_key, session, want):
     monkeypatch.setattr("sys.stdin", io.StringIO(f"{stdin}\n" if stdin else ""))
     ring = _ring(tmp_config, {"alice": "sk_am_a"})
     cred = resolve_credential(_args(stdin), _env(env, alias, ring), _profile(profile_key, session))
     assert cred.source == want
-    assert cred.secret == {"stdin": "sk_am_s", "env": "sk_am_e", "keyring": "sk_am_a", "profile_key": "sk_am_p",
-                           "profile_session": "ams_s"}[want]
+    assert (
+        cred.secret
+        == {
+            "stdin": "sk_am_s",
+            "env": "sk_am_e",
+            "keyring": "sk_am_a",
+            "profile_key": "sk_am_p",
+            "profile_session": "ams_s",
+        }[want]
+    )
 
 
 def test_expired_session_is_no_credential(tmp_config):
-    _save_store({"default": {"session": "ams_old", "session_expires_at": "2000-01-01T00:00:00+00:00"}})
+    _save_store(
+        {"default": {"session": "ams_old", "session_expires_at": "2000-01-01T00:00:00+00:00"}}
+    )
     assert resolve_credential(_args(None), {}, load_profile("default")) is None
 
 
 def test_profile_and_workspace_fallbacks(tmp_config, capsys):
-    p, ws = resolve_profile_and_workspace(_args(None), {"AM_PROFILE": "local", "AM_WORKSPACE": "team_x"})
+    p, ws = resolve_profile_and_workspace(
+        _args(None), {"AM_PROFILE": "local", "AM_WORKSPACE": "team_x"}
+    )
     assert (p.name, p.mode, ws) == ("local", "local", "team_x")
     p, ws = resolve_profile_and_workspace(_args(None), {})
     assert (p.name, p.mode, ws, p.url) == ("default", "api", "personal", "http://127.0.0.1:8009")
     save_profile(Profile("default", "api", "http://h:1", "team_saved", None))
     assert resolve_profile_and_workspace(_args(None), {})[1] == "team_saved"
     assert resolve_profile_and_workspace(_args(None), {"AM_WORKSPACE": "team_env"})[1] == "team_env"
-    both = {"AGENTS_MEMORY_WORKSPACE_ID": "team_doc", "AM_WORKSPACE": "team_env"}  # MIFC-10: the Skill's name wins
+    both = {
+        "AGENTS_MEMORY_WORKSPACE_ID": "team_doc",
+        "AM_WORKSPACE": "team_env",
+    }  # MIFC-10: the Skill's name wins
     assert resolve_profile_and_workspace(_args(None), both)[1] == "team_doc"
-    assert "AM_WORKSPACE (team_env) differ; using team_doc" in capsys.readouterr().err  # no silent switch
+    assert (
+        "AM_WORKSPACE (team_env) differ; using team_doc" in capsys.readouterr().err
+    )  # no silent switch
     resolve_profile_and_workspace(_args(None), {**both, "AM_WORKSPACE": "team_doc"})
     assert capsys.readouterr().err == ""
 
@@ -129,8 +159,9 @@ def test_credentials_file_is_0600(tmp_config):
 
 
 def test_legacy_flat_credentials_become_the_default_profile(tmp_config):
-    (tmp_config / "credentials.json").write_text(json.dumps({"api_key": "sk_am_old", "key_id": "k1",
-                                                             "access_token": "jwt"}))
+    (tmp_config / "credentials.json").write_text(
+        json.dumps({"api_key": "sk_am_old", "key_id": "k1", "access_token": "jwt"})
+    )
     cred = resolve_credential(_args(None), {}, load_profile("default"))
     assert (cred.source, cred.secret) == ("profile_key", "sk_am_old")
 
@@ -157,7 +188,9 @@ def test_profile_url_reaches_the_command(monkeypatch):
         seen_urls.append(str(request.url))
         return httpx.Response(200, json={"user_id": "u"})
 
-    monkeypatch.setattr(remote, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(answer)))
+    monkeypatch.setattr(
+        remote, "http_client", lambda: httpx.Client(transport=httpx.MockTransport(answer))
+    )
     save_profile(Profile("staging", "api", "http://staging.example:8009", None, None))
     assert main(["--profile", "staging", "auth", "whoami", "--json"]) == 0
     assert seen_urls == ["http://staging.example:8009/am/v1/me"]
@@ -167,8 +200,12 @@ def test_mcp_serve_gets_the_resolved_key(monkeypatch):  # MIFC-04
     from agents_memory.memory import server
 
     seen = []
-    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "")  # empty counts as unset; teardown removes the key
-    monkeypatch.setattr(server, "main", lambda: seen.append(os.environ.get("AGENTS_MEMORY_API_KEY")))
+    monkeypatch.setenv(
+        "AGENTS_MEMORY_API_KEY", ""
+    )  # empty counts as unset; teardown removes the key
+    monkeypatch.setattr(
+        server, "main", lambda: seen.append(os.environ.get("AGENTS_MEMORY_API_KEY"))
+    )
     monkeypatch.setattr("sys.stdin", io.StringIO("sk_am_piped\n"))
     assert main(["--api-key-stdin", "mcp", "serve"]) == 0
     assert seen == ["sk_am_piped"]

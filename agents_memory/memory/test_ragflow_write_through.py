@@ -86,6 +86,7 @@ def test_record_memory_projects_to_index(conn: sa.Connection, fake_index: FakeRa
 
     # Give the background thread a moment to run.
     import time
+
     time.sleep(0.2)
 
     assert len(fake_index.upserts) == 1
@@ -106,6 +107,7 @@ def test_record_finding_projects_to_index(conn: sa.Connection, fake_index: FakeR
     result = repo.record_finding(scope, summary="claim 1 anticipated", status="decided")
 
     import time
+
     time.sleep(0.2)
 
     upserts = [u for u in fake_index.upserts if u["event_id"] == result["event_id"]]
@@ -115,19 +117,16 @@ def test_record_finding_projects_to_index(conn: sa.Connection, fake_index: FakeR
 
 
 @requires_db
-def test_record_ruled_out_projects_to_index(
-    conn: sa.Connection, fake_index: FakeRagflowIndex
-):
+def test_record_ruled_out_projects_to_index(conn: sa.Connection, fake_index: FakeRagflowIndex):
     repo = MemoryRepo.bound(conn, index=fake_index)
     inv = str(uuid.uuid4())
     scope = Scope(tenant=TENANT_A, user_id=USER, namespace="investigation", thread_id=inv)
     repo.start_investigation(scope)
 
-    result = repo.record_ruled_out(
-        scope, direction="material swap", reason="too costly"
-    )
+    result = repo.record_ruled_out(scope, direction="material swap", reason="too costly")
 
     import time
+
     time.sleep(0.2)
 
     upserts = [u for u in fake_index.upserts if u["event_id"] == result["event_id"]]
@@ -154,6 +153,7 @@ def test_record_claim_provenance_projects_claim_to_index(
     )
 
     import time
+
     time.sleep(0.2)
 
     upserts = [u for u in fake_index.upserts if u["event_id"] == result["event_id"]]

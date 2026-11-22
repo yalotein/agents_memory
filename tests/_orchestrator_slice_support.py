@@ -48,4 +48,3 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         raising=False,
     )
     return TestClient(app_module.create_app())
-

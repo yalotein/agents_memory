@@ -44,7 +44,11 @@ def _no_operator_credentials(monkeypatch):
 def test_dataset_id_only_on_dataset_tools():
     s = _schemas()
     assert {n for n, t in s.items() if "dataset_id" in t.inputSchema["properties"]} == DATASET_TOOLS
-    assert [n for n, t in s.items() if {"api_key", "key_alias", "tenant"} & t.inputSchema["properties"].keys()] == []
+    assert [
+        n
+        for n, t in s.items()
+        if {"api_key", "key_alias", "tenant"} & t.inputSchema["properties"].keys()
+    ] == []
     assert len(s) == 26
 
 
@@ -52,8 +56,22 @@ def test_enums():
     s = _schemas()
     assert _enum(s["record_finding"], "status") == ["open", "decided", "closed", "resolved"]
     assert _enum(s["record_claim_provenance"], "stance") == ["support", "contradict", "uncertain"]
-    assert _enum(s["remember"], "kind") == ["preference", "fact", "episode", "decision", "note", "summary"]
-    assert _enum(s["recall_memory"], "kind") == ["preference", "fact", "episode", "decision", "note", "summary"]
+    assert _enum(s["remember"], "kind") == [
+        "preference",
+        "fact",
+        "episode",
+        "decision",
+        "note",
+        "summary",
+    ]
+    assert _enum(s["recall_memory"], "kind") == [
+        "preference",
+        "fact",
+        "episode",
+        "decision",
+        "note",
+        "summary",
+    ]
     assert _enum(s["create_annotation"], "visibility") == ["private", "team"]
 
 
@@ -64,9 +82,13 @@ def test_instructions_present():
 
 def test_descriptions_are_short_plain_and_scoped():
     for name, tool in _schemas().items():
-        body = re.sub(r"^(Irreversible\. |Soft: content redacted, audit row kept\. )", "", tool.description)
+        body = re.sub(
+            r"^(Irreversible\. |Soft: content redacted, audit row kept\. )", "", tool.description
+        )
         assert body.startswith("Use when") and len(tool.description.split()) <= 80, name
-        assert not re.search(r"moat|\bT\d+\b|§|design|/teams|/memory|/agent|YOUR", tool.description), name
+        assert not re.search(
+            r"moat|\bT\d+\b|§|design|/teams|/memory|/agent|YOUR", tool.description
+        ), name
         assert tool.description.endswith(SCOPE_SENTENCE) == (name not in UNSCOPED), name
 
 
@@ -115,13 +137,17 @@ def test_workspace_echoed(server, personal_identity):
 @requires_db
 def test_personal_alias_and_pinned_key(server, personal_identity, pinned_identity, team_id):
     with acting_as(personal_identity):
-        out = tool_result(asyncio.run(server.call_tool("recall_memory", {"workspace_id": "personal"})))
+        out = tool_result(
+            asyncio.run(server.call_tool("recall_memory", {"workspace_id": "personal"}))
+        )
     assert out["workspace_id"] == personal_identity.user
     with acting_as(personal_identity):
         out = tool_result(asyncio.run(server.call_tool("recall_memory", {"workspace_id": team_id})))
     assert out["workspace_id"] == team_id
     with acting_as(pinned_identity):
-        out = tool_result(asyncio.run(server.call_tool("recall_memory", {"workspace_id": "personal"})))
+        out = tool_result(
+            asyncio.run(server.call_tool("recall_memory", {"workspace_id": "personal"}))
+        )
     assert out["error"]["code"] == "PINNED_KEY_NOT_ALLOWED"
 
 
@@ -159,30 +185,55 @@ def _call(name, args):
 @pytest.mark.parametrize("arg", ["api_key", "key_alias"])
 def test_credential_argument_rejected(arg):
     err = _call("list_workspaces", {arg: "sk_am_x"})["error"]
-    assert err["code"] == "VALIDATION_ERROR" and err["details"] == {"fields": [{"field": arg, "reason": "unknown_argument"}]}
+    assert err["code"] == "VALIDATION_ERROR" and err["details"] == {
+        "fields": [{"field": arg, "reason": "unknown_argument"}]
+    }
 
 
 @pytest.mark.parametrize("name", sorted(set(TOOL_ORDER) - DATASET_TOOLS))
 def test_dataset_id_rejected_outside_the_six_tools(name):
-    assert _call(name, {"dataset_id": "ds_x"})["error"]["details"]["fields"][0]["field"] == "dataset_id"
+    assert (
+        _call(name, {"dataset_id": "ds_x"})["error"]["details"]["fields"][0]["field"]
+        == "dataset_id"
+    )
 
 
-@pytest.mark.parametrize("name,args,field", [
-    ("forget", {"memory_id": "m1", "namespace": "default"}, "namespace"),
-    ("forget", {"memory_id": "m1", "thread_id": "t1"}, "thread_id"),
-    ("list_investigations", {"namespace": "investigation"}, "namespace"),
-    ("record_claim_provenance", {"investigation_id": "i1", "claim": "c", "source": "s"}, "source"),
-    ("search_memory", {"query": "q", "threshold": 0.1}, "threshold"),
-])
+@pytest.mark.parametrize(
+    "name,args,field",
+    [
+        ("forget", {"memory_id": "m1", "namespace": "default"}, "namespace"),
+        ("forget", {"memory_id": "m1", "thread_id": "t1"}, "thread_id"),
+        ("list_investigations", {"namespace": "investigation"}, "namespace"),
+        (
+            "record_claim_provenance",
+            {"investigation_id": "i1", "claim": "c", "source": "s"},
+            "source",
+        ),
+        ("search_memory", {"query": "q", "threshold": 0.1}, "threshold"),
+    ],
+)
 def test_old_argument_names_rejected(name, args, field):
     err = _call(name, args)["error"]
     assert err["code"] == "VALIDATION_ERROR" and err["details"]["fields"][0]["field"] == field
 
 
-@pytest.mark.parametrize("old", ["what_have_we_ruled_out", "provenance_for", "recall", "recall_latest",
-                                 "list_my_memory", "corpus_upload", "corpus_parse", "corpus_documents",
-                                 "search_corpus", "list_accessible_workspaces", "list_my_teams",
-                                 "index_projection_stats"])
+@pytest.mark.parametrize(
+    "old",
+    [
+        "what_have_we_ruled_out",
+        "provenance_for",
+        "recall",
+        "recall_latest",
+        "list_my_memory",
+        "corpus_upload",
+        "corpus_parse",
+        "corpus_documents",
+        "search_corpus",
+        "list_accessible_workspaces",
+        "list_my_teams",
+        "index_projection_stats",
+    ],
+)
 def test_retired_tool_names_unknown(old):
     server = build_server(repo=object())
     with pytest.raises(ToolError, match="Unknown tool"):

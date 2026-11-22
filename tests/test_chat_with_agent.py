@@ -8,7 +8,7 @@ def test_send_message_targets_the_v1_agent_route(monkeypatch):
     calls = []
     monkeypatch.setattr(chat_with_agent.httpx, "post", lambda url, **kw: calls.append((url, kw)))
     chat_with_agent.send_message("sk_am_test", "thread-1", "hello")
-    (url, kw), = calls
+    ((url, kw),) = calls
     assert url.endswith("/am/v1/agent/messages")
     assert kw["headers"] == {"Authorization": "Bearer sk_am_test"}
     AgentMessageRequest.model_validate(kw["json"])  # the route accepts this body

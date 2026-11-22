@@ -20,6 +20,7 @@ is complete and shallow-merge-safe.
 Never prints secret values. Always exits 0 (so `source scripts/secrets.sh` never
 dies); problems are reported as warnings on stderr.
 """
+
 from __future__ import annotations
 
 import json
@@ -182,7 +183,11 @@ def build_native_overrides(env: dict) -> dict:
     # RAGFLOW_EMBED_PROVIDER=openrouter picks OpenRouter for embeddings. Rerank stays on
     # DashScope: this RAGFlow tree has no OpenRouter rerank client.
     embed_or = _first_set(env, "OPENROUTER_EMBED_MODEL", secret=False)
-    if str(env.get("RAGFLOW_EMBED_PROVIDER", "")).strip().lower() == "openrouter" and chat_key and embed_or:
+    if (
+        str(env.get("RAGFLOW_EMBED_PROVIDER", "")).strip().lower() == "openrouter"
+        and chat_key
+        and embed_or
+    ):
         models["embedding_model"] = {
             "name": embed_or,
             "factory": "OpenRouter",
@@ -267,9 +272,7 @@ def main() -> int:
     if llm_overrides:
         base_section = base.get(_USER_DEFAULT_LLM_SECTION)
         if not isinstance(base_section, dict):
-            skipped_missing_base.append(
-                f"{_USER_DEFAULT_LLM_SECTION} ({'/'.join(llm_overrides)})"
-            )
+            skipped_missing_base.append(f"{_USER_DEFAULT_LLM_SECTION} ({'/'.join(llm_overrides)})")
         else:
             merged = dict(base_section)  # full base section (keeps default_models)
             merged.update(llm_overrides)  # then override only the provided leaves
@@ -297,15 +300,22 @@ def main() -> int:
         with open(out_path, "w", encoding="utf-8") as fh:
             fh.write(header)
             if out:
-                yaml.safe_dump(out, fh, default_flow_style=False, allow_unicode=True, sort_keys=False)
+                yaml.safe_dump(
+                    out, fh, default_flow_style=False, allow_unicode=True, sort_keys=False
+                )
     except Exception as exc:
         print(f"secrets: failed to write {out_path}: {exc}", file=sys.stderr)
         return 0
 
     if rendered:
-        print(f"secrets: rendered ragflow/conf/local.service_conf.yaml [{', '.join(rendered)}]", file=sys.stderr)
+        print(
+            f"secrets: rendered ragflow/conf/local.service_conf.yaml [{', '.join(rendered)}]",
+            file=sys.stderr,
+        )
     else:
-        print("secrets: no RAGFlow secrets set; wrote empty local.service_conf.yaml", file=sys.stderr)
+        print(
+            "secrets: no RAGFlow secrets set; wrote empty local.service_conf.yaml", file=sys.stderr
+        )
     if skipped_missing_base:
         print(
             "secrets: WARNING these RAGFlow sections have no base to inherit and were skipped: "

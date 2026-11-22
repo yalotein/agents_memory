@@ -105,7 +105,7 @@ PATH="$PWD/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                #
 $PY -m pytest -q -m 'not e2e and not ragflow' tests agents_memory/platform agents_memory/testing
 $PY -m pytest -q -rs -m 'e2e or ragflow'
 env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN -u AGENTS_MEMORY_REQUIRE_DB sh -c '
-  .venv/bin/ruff check . && uv lock --check &&
+  .venv/bin/ruff check . && .venv/bin/ruff format --check . && uv lock --check &&
   uv export --frozen --extra agent --no-dev --no-emit-project | diff deploy/requirements.platform.lock - &&
   .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&
   .venv/bin/python -m pytest -p no:cacheprovider --collect-only -q &&

@@ -89,7 +89,9 @@ def test_verbs_equal_registry():
 
 def test_flags_match_schema():
     for v in (v for v in VERBS if v.mcp):
-        assert _dests(memory_client.build_parser(), v.skill) - {"yes"} == {a.name for a in arg_specs(v.mcp)}, v.mcp
+        assert _dests(memory_client.build_parser(), v.skill) - {"yes"} == {
+            a.name for a in arg_specs(v.mcp)
+        }, v.mcp
 
 
 def test_yes_flag_only_on_destructive_verbs():
@@ -143,7 +145,10 @@ def test_cli_workspace_name_also_works(monkeypatch, capsys, recording_session): 
 def test_api_key_sent_by_env_only(monkeypatch, recording_session, capsys):
     monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "sk_am_test")
     memory_client.main(["list-investigations"])
-    assert recording_session.env["AGENTS_MEMORY_API_KEY"] == "sk_am_test" and "api_key" not in recording_session.args
+    assert (
+        recording_session.env["AGENTS_MEMORY_API_KEY"] == "sk_am_test"
+        and "api_key" not in recording_session.args
+    )
 
 
 def test_dataset_id_sent_on_dataset_verbs(recording_session, capsys):
@@ -155,28 +160,51 @@ def test_dataset_id_sent_on_dataset_verbs(recording_session, capsys):
 def test_dataset_id_visible_on_six_verbs():
     subs = _subparsers(memory_client.build_parser())
     shown = {name for name, sub in subs.items() if "--dataset-id" in sub.format_help()}
-    assert shown == {"upload-document", "parse-document", "list-documents", "search-documents",
-                     "create-annotation", "list-annotations"}
+    assert shown == {
+        "upload-document",
+        "parse-document",
+        "list-documents",
+        "search-documents",
+        "create-annotation",
+        "list-annotations",
+    }
 
 
 def test_typed_flags_are_parsed(recording_session, capsys):
-    argv = ["record-finding", "--investigation-id", "i", "--summary", "s", "--detail", '{"risk": "high"}']
+    argv = [
+        "record-finding",
+        "--investigation-id",
+        "i",
+        "--summary",
+        "s",
+        "--detail",
+        '{"risk": "high"}',
+    ]
     assert memory_client.main(argv) == 0
     assert recording_session.args["detail"] == {"risk": "high"}
-    assert memory_client.main(["search-memory", "--query", "q", "--top-k", "7", "--min-score", "0.5"]) == 0
+    assert (
+        memory_client.main(["search-memory", "--query", "q", "--top-k", "7", "--min-score", "0.5"])
+        == 0
+    )
     assert (recording_session.args["top_k"], recording_session.args["min_score"]) == (7, 0.5)
 
 
 def test_malformed_json_flag_exits_2(capsys):
     with pytest.raises(SystemExit) as excinfo:
-        memory_client.main(["record-finding", "--investigation-id", "i", "--summary", "s", "--detail", "{no"])
+        memory_client.main(
+            ["record-finding", "--investigation-id", "i", "--summary", "s", "--detail", "{no"]
+        )
     assert excinfo.value.code == 2
     assert "detail" in capsys.readouterr().err
 
 
 def test_server_error_exits_with_catalog_code(monkeypatch, recording_session, capsys):
-    monkeypatch.setenv("AGENTS_MEMORY_WORKSPACE_ID", "team-1")  # stderr then holds only the envelope
-    recording_session.reply = {"error": {"code": "NOT_FOUND", "message": "no investigation in scope"}}
+    monkeypatch.setenv(
+        "AGENTS_MEMORY_WORKSPACE_ID", "team-1"
+    )  # stderr then holds only the envelope
+    recording_session.reply = {
+        "error": {"code": "NOT_FOUND", "message": "no investigation in scope"}
+    }
     assert memory_client.main(["list-ruled-out", "--investigation-id", "i"]) == 6
     assert json.loads(capsys.readouterr().err)["error"]["code"] == "NOT_FOUND"
 
@@ -185,13 +213,21 @@ def test_server_error_exits_with_catalog_code(monkeypatch, recording_session, ca
     ("argv", "tool", "expected"),
     [
         (["list-prompt-templates"], "list_prompt_templates", {}),
-        (["create-prompt-template", "--name", "A", "--prompt", "Cite."], "create_prompt_template",
-         {"name": "A", "prompt": "Cite."}),
-        (["delete-prompt-template", "--template-id", "t1", "--yes"], "delete_prompt_template",
-         {"template_id": "t1"}),
+        (
+            ["create-prompt-template", "--name", "A", "--prompt", "Cite."],
+            "create_prompt_template",
+            {"name": "A", "prompt": "Cite."},
+        ),
+        (
+            ["delete-prompt-template", "--template-id", "t1", "--yes"],
+            "delete_prompt_template",
+            {"template_id": "t1"},
+        ),
     ],
 )
-def test_prompt_template_verbs_call_the_expected_tools(monkeypatch, recording_session, capsys, argv, tool, expected):
+def test_prompt_template_verbs_call_the_expected_tools(
+    monkeypatch, recording_session, capsys, argv, tool, expected
+):
     monkeypatch.delenv("AGENTS_MEMORY_WORKSPACE_ID", raising=False)
     assert memory_client.main(argv) == 0
     assert (recording_session.tool, recording_session.args) == (tool, expected)
@@ -224,7 +260,9 @@ def test_content_to_obj_wraps_non_json_text():
 
 def test_check_result_raises_tool_error_on_error_envelope():
     with pytest.raises(memory_client.ToolError) as excinfo:
-        memory_client._check_result("recall_investigation", {"error": {"code": "NOT_FOUND", "message": "x"}})
+        memory_client._check_result(
+            "recall_investigation", {"error": {"code": "NOT_FOUND", "message": "x"}}
+        )
     assert excinfo.value.code == "NOT_FOUND"
     assert "recall_investigation" in str(excinfo.value)
 
@@ -241,7 +279,9 @@ def test_is_error_text_result_is_a_tool_error_with_its_message():  # NEW-014
     session._session = _Session()
     with pytest.raises(memory_client.ToolError) as excinfo:
         asyncio.run(session.call("recall_investigation", {}))
-    assert excinfo.value.code == "INTERNAL_ERROR" and excinfo.value.payload["message"].endswith("boom")
+    assert excinfo.value.code == "INTERNAL_ERROR" and excinfo.value.payload["message"].endswith(
+        "boom"
+    )
 
 
 def test_session_env_pins_pythonpath():
@@ -257,10 +297,15 @@ def test_skill_md_budget_and_generated_table():
     text = (HERE / "SKILL.md").read_text()
     if os.environ.get("AM_WRITE_SKILL_DOC") == "1":  # one-shot regeneration of the verbs block
         head, rest = text.split("<!-- verbs:begin -->")
-        text = f"{head}<!-- verbs:begin -->\n{memory_client.render_verb_table()}\n<!-- verbs:end -->{rest.split('<!-- verbs:end -->')[1]}"
+        tail = rest.split("<!-- verbs:end -->")[1]
+        table = memory_client.render_verb_table()
+        text = f"{head}<!-- verbs:begin -->\n{table}\n<!-- verbs:end -->{tail}"
         (HERE / "SKILL.md").write_text(text)
     assert len(text.split()) <= 900 and "apps/agents_memory" not in text
-    assert text.split("<!-- verbs:begin -->")[1].split("<!-- verbs:end -->")[0].strip() == memory_client.render_verb_table()
+    assert (
+        text.split("<!-- verbs:begin -->")[1].split("<!-- verbs:end -->")[0].strip()
+        == memory_client.render_verb_table()
+    )
 
 
 def test_skill_word_budget():

@@ -1,4 +1,6 @@
-"""Workbench Documents tab (datasets) and the Annotations dataset select in a real browser (live gateway + RAGFlow; ``AM_UI_E2E=1``)."""
+"""Workbench Documents tab (datasets) and the Annotations dataset select in a real browser (live
+gateway + RAGFlow; ``AM_UI_E2E=1``).
+"""
 
 import json
 import os
@@ -30,7 +32,9 @@ def create_dataset(key, team_id, name):
 def open_dialog(page, team, lang="en"):  # the Documents tab of the workspace home (row 10.3)
     page.goto(f"{BASE}/workbench#/w/{team['team_id']}/documents")
     view = page.locator("#view")
-    view.locator("table, .empty").first.wait_for()  # a fresh team has no default dataset until first use
+    view.locator(
+        "table, .empty"
+    ).first.wait_for()  # a fresh team has no default dataset until first use
     return view
 
 
@@ -48,8 +52,12 @@ def test_owner_creates_renames_opens_and_deletes(ui_page, seeded_team, owner_key
     dialog.get_by_role("button", name=words["datasets.create"], exact=True).click()
     name_dialog_submit(page, lang, words["datasets.create"], name)
     row = page.locator("#view tr", has_text=name)
-    expect(row).to_have_count(1, timeout=180_000)  # the first write provisions the team's RAGFlow tenant
-    expect(page.locator("#view tr", has_text=words["datasets.default"])).to_have_count(1)  # created first, listed first
+    expect(row).to_have_count(
+        1, timeout=180_000
+    )  # the first write provisions the team's RAGFlow tenant
+    expect(page.locator("#view tr", has_text=words["datasets.default"])).to_have_count(
+        1
+    )  # created first, listed first
     row.get_by_role("button", name=words["datasets.rename"]).click()
     renamed = f"Deals {secrets.token_hex(2)}"
     name_dialog_submit(page, lang, words["datasets.rename"], renamed)
@@ -58,7 +66,9 @@ def test_owner_creates_renames_opens_and_deletes(ui_page, seeded_team, owner_key
     shot(page, f"datasets-dialog-owner-{lang}")
     row.get_by_role("button", name=words["datasets.delete"]).click()
     confirm = page.locator("dialog.confirm").get_by_role("button", name=words["datasets.delete"])
-    expect(page.locator("dialog.confirm").get_by_role("button", name=LOCALE[lang]["common.cancel"])).to_be_focused()
+    expect(
+        page.locator("dialog.confirm").get_by_role("button", name=LOCALE[lang]["common.cancel"])
+    ).to_be_focused()
     assert confirm.is_disabled()
     page.get_by_label(words["datasets.deleteType"]).fill(renamed)
     confirm.click()
@@ -81,7 +91,9 @@ def test_reserved_name_shows_catalog_conflict(ui_page, seeded_team, owner_key):
     dialog = open_dialog(page, seeded_team)
     dialog.get_by_role("button", name="Create dataset", exact=True).click()
     name_dialog_submit(page, "en", "Create dataset", "General")
-    expect(page.locator("dialog").last.get_by_role("alert")).to_contain_text(CATALOG["CONFLICT"]["en"])
+    expect(page.locator("dialog").last.get_by_role("alert")).to_contain_text(
+        CATALOG["CONFLICT"]["en"]
+    )
 
 
 def test_open_named_dataset_lands_on_its_files(ui_page, seeded_team, owner_key):
@@ -96,7 +108,9 @@ def test_open_named_dataset_lands_on_its_files(ui_page, seeded_team, owner_key):
 
 def test_annotations_dataset_select_filters(ui_page, seeded_team, seeded_document, owner_key, shot):
     name = f"Empty {secrets.token_hex(2)}"
-    create_dataset(owner_key, seeded_team["team_id"], name)  # before sign-in, so the directory lists it
+    create_dataset(
+        owner_key, seeded_team["team_id"], name
+    )  # before sign-in, so the directory lists it
     page = ui_page("en", "light", owner_key)
     page.goto(f"{BASE}/workbench#/annotations")
     page.get_by_role("combobox", name="Workspaces").select_option(seeded_team["team_id"])

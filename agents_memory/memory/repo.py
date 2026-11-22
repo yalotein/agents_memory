@@ -40,6 +40,7 @@ from .repo_index import (  # noqa: F401  (re-export: tests and callers)
 )
 from .repo_investigations import _Investigations
 from .repo_memories import _Memories
+from .repo_memories_forget import _MemoryForget
 from .repo_models import (  # noqa: F401  (re-export: callers import these from repo)
     _EVENT_VERSION,
     SCHEMA,
@@ -57,7 +58,9 @@ from .repo_reads import _Reads
 from .repo_redact import _Redact
 
 
-class MemoryRepo(_Base, _IndexProjection, _Investigations, _Reads, _Redact, _Documents, _Memories):
+class MemoryRepo(
+    _Base, _IndexProjection, _Investigations, _Reads, _Redact, _Documents, _Memories, _MemoryForget
+):
     """Repository over the agents_memory schema.
 
     Construct with an explicit SQLAlchemy URL, or use :meth:`from_env` to read

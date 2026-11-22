@@ -22,8 +22,12 @@ OTHER = "team_" + "c" * 32
 def _seed(conn):
     sd.bind_dataset(conn, T, "ds-def")
     sd.bind_dataset(conn, T, "ds-mem", purpose="memory")
-    assert sd.insert_workspace_dataset(conn, workspace_id=T, key="0000000000bb", dataset_id="ds-b", name="beta", created_by="u")
-    assert sd.insert_workspace_dataset(conn, workspace_id=T, key="0000000000aa", dataset_id="ds-a", name="Alpha", created_by="u")
+    assert sd.insert_workspace_dataset(
+        conn, workspace_id=T, key="0000000000bb", dataset_id="ds-b", name="beta", created_by="u"
+    )
+    assert sd.insert_workspace_dataset(
+        conn, workspace_id=T, key="0000000000aa", dataset_id="ds-a", name="Alpha", created_by="u"
+    )
 
 
 @owner_seed
@@ -60,14 +64,28 @@ def test_list_default_first_then_name_memory_hidden(conn):
     rows = sd.list_workspace_datasets(conn, [T])
     assert [r["dataset_id"] for r in rows] == ["ds-def", "ds-a", "ds-b"]
     assert rows[0]["is_default"] and rows[1]["scope_id"] == f"{T}::ds::0000000000aa"
-    assert set(rows[0]) == {"workspace_id", "scope_id", "dataset_id", "name", "is_default", "created_by", "created_at"}
+    assert set(rows[0]) == {
+        "workspace_id",
+        "scope_id",
+        "dataset_id",
+        "name",
+        "is_default",
+        "created_by",
+        "created_at",
+    }
 
 
 def test_insert_conflicts_return_false(conn):
     _seed(conn)
-    assert not sd.insert_workspace_dataset(conn, workspace_id=T, key="0000000000cc", dataset_id="ds-c", name="ALPHA", created_by="u")
-    assert not sd.insert_workspace_dataset(conn, workspace_id=T, key="0000000000cc", dataset_id="ds-a", name="gamma", created_by="u")
-    assert not sd.insert_workspace_dataset(conn, workspace_id=T, key="0000000000aa", dataset_id="ds-c", name="gamma", created_by="u")
+    assert not sd.insert_workspace_dataset(
+        conn, workspace_id=T, key="0000000000cc", dataset_id="ds-c", name="ALPHA", created_by="u"
+    )
+    assert not sd.insert_workspace_dataset(
+        conn, workspace_id=T, key="0000000000cc", dataset_id="ds-a", name="gamma", created_by="u"
+    )
+    assert not sd.insert_workspace_dataset(
+        conn, workspace_id=T, key="0000000000aa", dataset_id="ds-c", name="gamma", created_by="u"
+    )
 
 
 def test_count_includes_default(conn):
@@ -129,6 +147,10 @@ def test_foreign_workspace_row_is_invisible(conn):
 
 def test_repo_wrappers(repo, conn):
     _seed(conn)
-    assert [r["dataset_id"] for r in repo.workspace_datasets([T, OTHER])] == ["ds-def", "ds-a", "ds-b"]
+    assert [r["dataset_id"] for r in repo.workspace_datasets([T, OTHER])] == [
+        "ds-def",
+        "ds-a",
+        "ds-b",
+    ]
     assert repo.workspace_dataset(T, "ds-a")["name"] == "Alpha"
     assert repo.workspace_dataset(OTHER, "ds-a") is None

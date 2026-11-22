@@ -14,12 +14,17 @@ def test_tools_route_and_mcp_transport_share_one_repo_closed_on_shutdown(monkeyp
     # Throwaway values: the engine and the index client are built lazily and never connect here.
     monkeypatch.setenv("AGENTS_MEMORY_DSN", "postgresql://u:p@127.0.0.1:9/none")
     monkeypatch.setenv("RAGFLOW_API_KEY", "ragflow-test-key")
-    for fn, key in ((app_module._db_engine, "_engine"), (app_module._memory_repo, "_repo"),
-                    (app_module._tools_server, "_server")):
+    for fn, key in (
+        (app_module._db_engine, "_engine"),
+        (app_module._memory_repo, "_repo"),
+        (app_module._tools_server, "_server"),
+    ):
         monkeypatch.delitem(vars(fn), key, raising=False)
     built = []
     real_build = app_module.build_server
-    monkeypatch.setattr(app_module, "build_server", lambda **kw: built.append(kw) or real_build(**kw))
+    monkeypatch.setattr(
+        app_module, "build_server", lambda **kw: built.append(kw) or real_build(**kw)
+    )
 
     with TestClient(app_module.create_app()):
         repo = app_module._memory_repo()

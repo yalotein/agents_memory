@@ -57,7 +57,7 @@ def _compose_response(message: str, evidence: list[str]) -> str:
 def stored_reply(content: str, message: str) -> str | None:
     """The assistant reply of a stored LLM-mode episode for exactly ``message``, else None."""
     prefix = f"user said: {message}\nassistant said: "
-    return content[len(prefix):] if content and content.startswith(prefix) else None
+    return content[len(prefix) :] if content and content.startswith(prefix) else None
 
 
 def _key_conflict() -> MemoryError:
@@ -102,19 +102,36 @@ def run_agent_step(
             reply = stored_reply(prior["content"] or "", message)
             if reply is None:
                 raise _key_conflict()
-            return {"thread_id": thread_id, "namespace": AGENT_MEMORY_NAMESPACE, "response": reply,
-                    "recalled": [], "citations": [], "recorded_memory_id": prior["memory_id"],
-                    "status": "ok", "engine": "langgraph", "usage": _no_usage(), "warnings": [],
-                    "replayed": True}
+            return {
+                "thread_id": thread_id,
+                "namespace": AGENT_MEMORY_NAMESPACE,
+                "response": reply,
+                "recalled": [],
+                "citations": [],
+                "recorded_memory_id": prior["memory_id"],
+                "status": "ok",
+                "engine": "langgraph",
+                "usage": _no_usage(),
+                "warnings": [],
+                "replayed": True,
+            }
         from .agent_graph import run_graph_step
 
-        step = run_graph_step(principal, thread_id, message, repo, system_prompt=prompt_template,
-                              idempotency_key=idempotency_key)
+        step = run_graph_step(
+            principal,
+            thread_id,
+            message,
+            repo,
+            system_prompt=prompt_template,
+            idempotency_key=idempotency_key,
+        )
         return {**step, "replayed": False}
     if prompt_template is not None:
         from .agent_graph import AgentUnavailable
 
-        raise AgentUnavailable("Prompt templates require model-backed agent mode", reason="not_configured")
+        raise AgentUnavailable(
+            "Prompt templates require model-backed agent mode", reason="not_configured"
+        )
     if mode != "memory":
         from .agent_graph import AgentUnavailable
 

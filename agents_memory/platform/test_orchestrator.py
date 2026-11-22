@@ -59,9 +59,7 @@ class FakeRepo:
         status: str = "active",
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
-        self.recorded.append(
-            {"scope": scope, "content": content, "kind": kind, "tags": tags or {}}
-        )
+        self.recorded.append({"scope": scope, "content": content, "kind": kind, "tags": tags or {}})
         return {"memory_id": "mem-fake-1", "kind": kind, "status": status}
 
 
@@ -125,10 +123,7 @@ def test_step_without_prior_memory_is_honest() -> None:
 
 def test_step_respects_recall_limit() -> None:
     repo = FakeRepo(
-        seed=[
-            {"memory_id": f"m-{i}", "kind": "note", "content": f"memory {i}"}
-            for i in range(15)
-        ]
+        seed=[{"memory_id": f"m-{i}", "kind": "note", "content": f"memory {i}"} for i in range(15)]
     )
     result = orchestrator.run_agent_step(PRINCIPAL, "thread-a", "hi", repo)
 

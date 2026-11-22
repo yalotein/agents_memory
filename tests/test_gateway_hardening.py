@@ -8,19 +8,42 @@ import pytest
 
 
 def test_caller_authorization_wins_over_cookie_session(entered):
-    entered.client.post("/am/v1/tools/recall", json={}, headers={"Authorization": "Bearer key-b", "Origin": "http://testserver", "X-AM-Workbench": "1"})
+    entered.client.post(
+        "/am/v1/tools/recall",
+        json={},
+        headers={
+            "Authorization": "Bearer key-b",
+            "Origin": "http://testserver",
+            "X-AM-Workbench": "1",
+        },
+    )
     assert entered.platform_calls[-1].headers["authorization"] == "Bearer key-b"
 
 
 def test_cookie_key_injected_only_without_header(entered):
-    entered.client.post("/am/v1/tools/recall_memory", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
+    entered.client.post(
+        "/am/v1/tools/recall_memory",
+        json={},
+        headers={"Origin": "http://testserver", "X-AM-Workbench": "1"},
+    )
     assert entered.platform_calls[-1].headers["authorization"] == f"Bearer {entered.bearer}"
     n = len(entered.platform_calls)
-    entered.client.post("/memory/tools/recall", json={}, headers={"Origin": "http://testserver", "X-AM-Workbench": "1"})
+    entered.client.post(
+        "/memory/tools/recall",
+        json={},
+        headers={"Origin": "http://testserver", "X-AM-Workbench": "1"},
+    )
     assert len(entered.platform_calls) == n  # the 0.2 root alias is not even forwarded
 
 
-@pytest.mark.parametrize("hdrs", [{"Origin": "http://evil.test"}, {"Sec-Fetch-Site": "same-site"}, {"Sec-Fetch-Site": "cross-site"}])
+@pytest.mark.parametrize(
+    "hdrs",
+    [
+        {"Origin": "http://evil.test"},
+        {"Sec-Fetch-Site": "same-site"},
+        {"Sec-Fetch-Site": "cross-site"},
+    ],
+)
 def test_cross_origin_cookie_mutation_rejected(entered, hdrs):
     n = len(entered.ragflow_calls)
     r = entered.client.post("/api/v1/chats", json={}, headers=hdrs)
@@ -30,7 +53,9 @@ def test_cross_origin_cookie_mutation_rejected(entered, hdrs):
 
 def test_cross_origin_platform_cookie_mutation_rejected(entered):
     n = len(entered.platform_calls)
-    r = entered.client.post("/am/v1/tools/recall_memory", json={}, headers={"Origin": "http://evil.test"})
+    r = entered.client.post(
+        "/am/v1/tools/recall_memory", json={}, headers={"Origin": "http://evil.test"}
+    )
     assert r.status_code == 403 and r.json()["error"]["code"] == "ROUTE_NOT_ALLOWED"
     assert r.json()["error"]["details"] == {"reason": "cross_origin"}
     assert len(entered.platform_calls) == n
@@ -42,20 +67,46 @@ def test_cookie_mutation_without_browser_headers_allowed(entered):
 
 def test_session_entry_requires_json_and_same_origin(gateway):
     h = {"Authorization": "Bearer sk_am_a"}
-    assert gateway.client.put("/workbench/session", content='{"workspace_id":"team_a"}', headers={**h, "Content-Type": "text/plain"}).status_code == 415
-    assert gateway.client.put("/workbench/session", json={"workspace_id": "team_a"}, headers={**h, "Origin": "http://evil.test"}).status_code == 403
+    assert (
+        gateway.client.put(
+            "/workbench/session",
+            content='{"workspace_id":"team_a"}',
+            headers={**h, "Content-Type": "text/plain"},
+        ).status_code
+        == 415
+    )
+    assert (
+        gateway.client.put(
+            "/workbench/session",
+            json={"workspace_id": "team_a"},
+            headers={**h, "Origin": "http://evil.test"},
+        ).status_code
+        == 403
+    )
     assert not gateway.platform_calls
 
 
 def test_workbench_language_and_leave_require_same_origin(entered):
-    assert entered.client.post("/workbench/language", json={"language": "en"}, headers={"Origin": "http://evil.test"}).status_code == 403
-    assert entered.client.delete("/workbench/session", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert (
+        entered.client.post(
+            "/workbench/language", json={"language": "en"}, headers={"Origin": "http://evil.test"}
+        ).status_code
+        == 403
+    )
+    assert (
+        entered.client.delete(
+            "/workbench/session", headers={"Sec-Fetch-Site": "cross-site"}
+        ).status_code
+        == 403
+    )
     assert entered.client.cookies.get("am_workspace_session")
 
 
 def test_cookies_are_strict(entered):
     assert "samesite=strict" in entered.entry_response.headers["set-cookie"].lower()
-    r = entered.client.put("/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"})
+    r = entered.client.put(
+        "/workbench/language", json={"language": "en"}, headers={"Origin": "http://testserver"}
+    )
     assert "samesite=strict" in r.headers["set-cookie"].lower()
 
 
@@ -70,7 +121,13 @@ def test_denial_is_logged_without_secrets(entered, caplog):
     assert "code=ROUTE_NOT_ALLOWED" in line and "path=/connectors " in line and "scope=deny" in line
     assert "workspace=team_a" in line and r.json()["error"]["request_id"] in line
     assert f"account={hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:12]}" in line
-    for secret in (entered.bearer, entered.cookie_value, "ragflow-service-key", ACCOUNT_ID, "secret=q"):
+    for secret in (
+        entered.bearer,
+        entered.cookie_value,
+        "ragflow-service-key",
+        ACCOUNT_ID,
+        "secret=q",
+    ):
         assert secret not in caplog.text
 
 
@@ -129,7 +186,9 @@ async def test_unreachable_platform_is_store_unavailable(free_port):
     assert raised.value.code is MemoryErrorCode.STORE_UNAVAILABLE
 
 
-def test_a_fault_the_platform_logs_under_a_gateway_request_counts_for_it(gateway, tenant_rows, tmp_path, caplog):
+def test_a_fault_the_platform_logs_under_a_gateway_request_counts_for_it(
+    gateway, tenant_rows, tmp_path, caplog
+):
     """Entering a workspace: the gateway asks the platform for list_documents, whose first use of the
     tenant times out twice; the gateway answers its own error. Both name one id, the one the caller got."""
     from _ragflow_test_fake import FakeHttpClient, FakeResponse
@@ -142,28 +201,48 @@ def test_a_fault_the_platform_logs_under_a_gateway_request_counts_for_it(gateway
     from scripts.acceptance import release
 
     timeout = FakeResponse({"code": 101, "message": "Timeout accessing embedding model(m)."})
-    embedding = {"provider": "P", "instance": "i", "base_url": "https://p.example/v1", "api_key": "x", "model": "m"}
+    embedding = {
+        "provider": "P",
+        "instance": "i",
+        "base_url": "https://p.example/v1",
+        "api_key": "x",
+        "model": "m",
+    }
     platform = FastAPI()
     add_error_handlers(platform)  # the platform's own request-id middleware
 
     @platform.post("/am/v1/tools/list_documents")
     def list_documents():
-        fake = (FakeHttpClient().script("PUT", "/providers", [FakeResponse({"code": 0, "data": True})] * 2)
-                .script("POST", "/providers/P/instances", [timeout, timeout]))
+        fake = (
+            FakeHttpClient()
+            .script("PUT", "/providers", [FakeResponse({"code": 0, "data": True})] * 2)
+            .script("POST", "/providers/P/instances", [timeout, timeout])
+        )
         try:
             apply_model_profile(fake, ModelProfile(embedding=embedding, chat=None), "team_a")
         except MemoryError:
-            return {"workspace_id": "team_a", "dataset_id": None, "warnings": [{"code": "DATASET_UNAVAILABLE"}]}
+            return {
+                "workspace_id": "team_a",
+                "dataset_id": None,
+                "warnings": [{"code": "DATASET_UNAVAILABLE"}],
+            }
 
     upstream = TestClient(platform)
 
     def through_platform(g, request):
-        answer = upstream.post(request.url.path, content=request.content, headers=dict(request.headers))
+        answer = upstream.post(
+            request.url.path, content=request.content, headers=dict(request.headers)
+        )
         return httpx.Response(answer.status_code, headers=answer.headers, content=answer.content)
 
     gateway.on("/am/v1/tools/list_documents", through_platform)
     tenant_rows("team_a", "active", "tok-a")
     r = gateway.enter("team_a")
-    assert r.json()["error"]["code"] == "RAGFLOW_UNAVAILABLE" and r.json()["error"]["request_id"] == r.headers["X-Request-ID"]
+    assert (
+        r.json()["error"]["code"] == "RAGFLOW_UNAVAILABLE"
+        and r.json()["error"]["request_id"] == r.headers["X-Request-ID"]
+    )
     (tmp_path / "platform-1.log").write_text(caplog.text)
-    assert release.faults(tmp_path, {r.headers["X-Request-ID"]}, {"team_a"}) == ["provider_unavailable"]
+    assert release.faults(tmp_path, {r.headers["X-Request-ID"]}, {"team_a"}) == [
+        "provider_unavailable"
+    ]

@@ -83,7 +83,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
         monkeypatch.setenv("HOME", str(tmp_path))  # config.toml lands in the tmp HOME
 
         def run(*argv: str, stdin: str = "") -> object:
-            monkeypatch.setattr("sys.stdin", io.StringIO(stdin))  # not a TTY: the password is line one
+            monkeypatch.setattr(
+                "sys.stdin", io.StringIO(stdin)
+            )  # not a TTY: the password is line one
             assert cli.main([*argv, "--json"]) == 0, argv
             return json.loads(capsys.readouterr().out)
 
@@ -100,14 +102,24 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
         team_id = run("teams", "create", "remote CLI retention QA")["team_id"]
         assert [t["team_id"] for t in run("teams", "list")["teams"]] == [team_id]
         assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]
-        added = run("teams", "members", "add", team_id, member_sub)  # an existing account: invited (MSEC-08)
+        added = run(
+            "teams", "members", "add", team_id, member_sub
+        )  # an existing account: invited (MSEC-08)
         assert added["user_id"] == member_sub
         with engine.begin() as conn:
-            member_key, _ = keymint.mint_key(conn, sub=member_sub, tenant=member_sub, user=member_sub)
-        accepted = httpx.post(f"http://127.0.0.1:{api_port}/am/v1/invites/{added['invite_id']}/accept",
-                              headers={"Authorization": f"Bearer {member_key}"}, timeout=10)
+            member_key, _ = keymint.mint_key(
+                conn, sub=member_sub, tenant=member_sub, user=member_sub
+            )
+        accepted = httpx.post(
+            f"http://127.0.0.1:{api_port}/am/v1/invites/{added['invite_id']}/accept",
+            headers={"Authorization": f"Bearer {member_key}"},
+            timeout=10,
+        )
         assert accepted.status_code == 200, accepted.text
-        assert {m["user_id"] for m in run("teams", "members", "list", team_id)["members"]} == {sub, member_sub}
+        assert {m["user_id"] for m in run("teams", "members", "list", team_id)["members"]} == {
+            sub,
+            member_sub,
+        }
         run("teams", "members", "remove", team_id, member_sub, "--yes")
         assert [m["user_id"] for m in run("teams", "members", "list", team_id)["members"]] == [sub]
 
@@ -128,9 +140,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
             def from_env() -> _EmptyIndex:
                 return _EmptyIndex()
 
-        app_module = __import__(
-            "agents_memory.platform.app", fromlist=["app"]
-        )
+        app_module = __import__("agents_memory.platform.app", fromlist=["app"])
         monkeypatch.setattr(app_module, "RagflowIndex", _IndexFactory)
 
         policy = run("teams", "retention", "set", team_id, "30")
@@ -139,7 +149,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
 
         with engine.connect() as conn:
             row = conn.execute(
-                sa.text("SELECT status, tenant, user_id, sub FROM agents_memory.api_keys WHERE id = :key_id"),
+                sa.text(
+                    "SELECT status, tenant, user_id, sub FROM agents_memory.api_keys WHERE id = :key_id"
+                ),
                 {"key_id": key_id},
             ).one()
         assert tuple(row) == ("active", sub, sub, sub)
@@ -185,7 +197,9 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
                     {"t": team_id},
                 )
         with engine.begin() as conn:  # auth_tokens cascade with the account
-            conn.execute(sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :m"), {"m": member_sub})
+            conn.execute(
+                sa.text("DELETE FROM agents_memory.api_keys WHERE sub = :m"), {"m": member_sub}
+            )
             conn.execute(
                 sa.text("DELETE FROM agents_memory.accounts WHERE user_id = ANY(:u)"),
                 {"u": [sub, member_sub]},

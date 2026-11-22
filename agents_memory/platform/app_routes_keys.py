@@ -25,7 +25,9 @@ class CreateKeyRequest(BaseModel):
     """Metadata for a new ``sk_am_`` key; ``workspace_id`` pins it to one team."""
 
     label: str | None = Field(default="am-cli", max_length=256, description="Human-readable label.")
-    host: str | None = Field(default=None, max_length=256, description="Host the key will be used on.")
+    host: str | None = Field(
+        default=None, max_length=256, description="Host the key will be used on."
+    )
     workspace_id: str | None = Field(
         default=None,
         max_length=64,
@@ -34,14 +36,20 @@ class CreateKeyRequest(BaseModel):
             "An unknown team and a non-membership are the same 404 (T2)."
         ),
     )
-    expires_days: int | None = Field(default=None, ge=1, le=3650, description="Days until the key stops working.")
-    password: str | None = Field(default=None, max_length=accounts.PASSWORD_MAX, description="The account password.")
+    expires_days: int | None = Field(
+        default=None, ge=1, le=3650, description="Days until the key stops working."
+    )
+    password: str | None = Field(
+        default=None, max_length=accounts.PASSWORD_MAX, description="The account password."
+    )
 
 
 class RotateKeyRequest(BaseModel):
     """The account password, asked again on every rotation."""
 
-    password: str | None = Field(default=None, max_length=accounts.PASSWORD_MAX, description="The account password.")
+    password: str | None = Field(
+        default=None, max_length=accounts.PASSWORD_MAX, description="The account password."
+    )
 
 
 # The one message migration 0018's api_keys_shared_scope_check trigger raises (both arms).
@@ -62,7 +70,11 @@ def _closed_on_trigger(exc: sa.exc.DBAPIError) -> MemoryError:
 
 
 def _reauthenticate(
-    conn: sa.Connection, auth: tuple, password: str | None, failures: LoginThrottle, request: Request
+    conn: sa.Connection,
+    auth: tuple,
+    password: str | None,
+    failures: LoginThrottle,
+    request: Request,
 ) -> None:
     """A session (never a key) plus the account password; else UNAUTHORIZED / VALIDATION / INVALID_CREDENTIALS.
 
@@ -74,7 +86,10 @@ def _reauthenticate(
         raise MemoryError(code=MemoryErrorCode.SESSION_REQUIRED)
     if not password:
         raise invalid_field("password", "required")
-    email = accounts.lookup(conn, [principal.user_id]).get(principal.user_id, {}).get("email") or principal.user_id
+    email = (
+        accounts.lookup(conn, [principal.user_id]).get(principal.user_id, {}).get("email")
+        or principal.user_id
+    )
     # Refused before any password is tried: the session stays, since anyone who knows the
     # email can fill the same counters with sign-in misses.
     failures.check(email, request)
@@ -84,8 +99,12 @@ def _reauthenticate(
         failures.record(email, request)
         try:
             failures.check(email, request)
-        except MemoryError:  # NEW-023: this session's own miss tripped the throttle, so it ends here
-            accounts.revoke_session(conn, request.headers.get("authorization", "").partition(" ")[2].strip())
+        except (
+            MemoryError
+        ):  # NEW-023: this session's own miss tripped the throttle, so it ends here
+            accounts.revoke_session(
+                conn, request.headers.get("authorization", "").partition(" ")[2].strip()
+            )
             conn.commit()
             raise
         raise
@@ -105,40 +124,64 @@ def create_router(*, engine, personal_identity, failures: LoginThrottle) -> APIR
         """The caller's keys, newest first (metadata only; plaintext is shown once at creation)."""
         principal, _claims = auth
         with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:
-            rows = keymint.list_keys(conn, principal.user_id, include_revoked=include_revoked,
-                                     limit=page.limit + 1, offset=page.offset)
+            rows = keymint.list_keys(
+                conn,
+                principal.user_id,
+                include_revoked=include_revoked,
+                limit=page.limit + 1,
+                offset=page.offset,
+            )
         return page.wrap(rows, "keys")
 
     @router.post("/keys", status_code=201, openapi_extra=PERSONAL)
     def create_key(
-        body: CreateKeyRequest, request: Request, response: Response, auth=Depends(personal_identity)
+        body: CreateKeyRequest,
+        request: Request,
+        response: Response,
+        auth=Depends(personal_identity),
     ) -> dict:
         """Mint a personal key, or a key pinned to ``workspace_id``; the plaintext is returned once.
 
         Needs an ``ams_`` session and ``password``. Pinning asserts membership first;
-        an unknown team, a non-membership and the SQL trigger's backstop are the same closed ``WORKSPACE_NOT_AVAILABLE`` (T2).
+        an unknown team, a non-membership and the SQL trigger's backstop are the same closed
+        ``WORKSPACE_NOT_AVAILABLE`` (T2).
         """
         principal, _claims = auth
         user_id, team = principal.user_id, body.workspace_id
-        expires_at = datetime.now(UTC) + timedelta(days=body.expires_days) if body.expires_days else None
+        expires_at = (
+            datetime.now(UTC) + timedelta(days=body.expires_days) if body.expires_days else None
+        )
         try:
             with rls.connect(_db_engine(), tenant=principal.tenant_id, user=user_id) as conn:
                 _reauthenticate(conn, auth, body.password, failures, request)
                 if team:
                     teams.assert_membership(conn, team=team, user_id=user_id)
                 plaintext, key_id = keymint.mint_key(
-                    conn, sub=user_id, tenant=team or user_id, user=user_id, label=body.label,
-                    host=body.host, tenant_origin="team" if team else "provisioned", expires_at=expires_at,
+                    conn,
+                    sub=user_id,
+                    tenant=team or user_id,
+                    user=user_id,
+                    label=body.label,
+                    host=body.host,
+                    tenant_origin="team" if team else "provisioned",
+                    expires_at=expires_at,
                 )
                 conn.commit()
         except sa.exc.DBAPIError as exc:
             raise _closed_on_trigger(exc) from exc
         response.headers["Location"] = f"/am/v1/keys/{key_id}"
-        return {"key_id": key_id, "api_key": plaintext, "label": body.label, "pinned_workspace_id": team,
-                "expires_at": expires_at.isoformat() if expires_at else None}
+        return {
+            "key_id": key_id,
+            "api_key": plaintext,
+            "label": body.label,
+            "pinned_workspace_id": team,
+            "expires_at": expires_at.isoformat() if expires_at else None,
+        }
 
     @router.delete("/keys/{key_id}", status_code=204, openapi_extra=PERSONAL)
-    def revoke_key(key_id: str = Path(..., description="The key id."), auth=Depends(personal_identity)):
+    def revoke_key(
+        key_id: str = Path(..., description="The key id."), auth=Depends(personal_identity)
+    ):
         """Revoke one of the caller's keys."""
         principal, _claims = auth
         with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:
@@ -150,8 +193,11 @@ def create_router(*, engine, personal_identity, failures: LoginThrottle) -> APIR
 
     @router.post("/keys/{key_id}/rotate", status_code=201, openapi_extra=PERSONAL)
     def rotate_key(
-        request: Request, response: Response, body: RotateKeyRequest | None = None,
-        key_id: str = Path(..., description="The key id."), auth=Depends(personal_identity),
+        request: Request,
+        response: Response,
+        body: RotateKeyRequest | None = None,
+        key_id: str = Path(..., description="The key id."),
+        auth=Depends(personal_identity),
     ) -> dict:
         """Replace a key with a new one (same label, host, pin and expiry); the old one is revoked as ``rotated``.
 
@@ -159,8 +205,12 @@ def create_router(*, engine, personal_identity, failures: LoginThrottle) -> APIR
         """
         principal, _claims = auth
         try:
-            with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:
-                _reauthenticate(conn, auth, (body or RotateKeyRequest()).password, failures, request)
+            with rls.connect(
+                _db_engine(), tenant=principal.tenant_id, user=principal.user_id
+            ) as conn:
+                _reauthenticate(
+                    conn, auth, (body or RotateKeyRequest()).password, failures, request
+                )
                 row, plaintext = keymint.rotate_key(conn, key_id=key_id, sub=principal.user_id)
                 conn.commit()
         except sa.exc.DBAPIError as exc:

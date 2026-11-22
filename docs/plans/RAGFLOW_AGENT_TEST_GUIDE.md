@@ -149,7 +149,7 @@ import datetime
 payload = {
     "sub": "test-user-id",
     "role": "authenticated",
-    "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30)
+    "exp": datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=30),
 }
 
 secret = "YOUR_JWT_SECRET"

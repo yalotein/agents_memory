@@ -98,9 +98,13 @@ class _IndexProjection:
     def _enqueue_index(self, conn: Any, scope: Any, event_id: str) -> None:
         """Inside the write's transaction: the copy is owed until the outbox row is settled."""
         if self._index_live():
-            index_outbox.enqueue(conn, tenant=scope.tenant, user=scope.user_id, event_id=str(event_id))
+            index_outbox.enqueue(
+                conn, tenant=scope.tenant, user=scope.user_id, event_id=str(event_id)
+            )
 
-    def _settle_outbox(self, tenant: str, user: str | None, event_id: str, error: str | None) -> None:
+    def _settle_outbox(
+        self, tenant: str, user: str | None, event_id: str, error: str | None
+    ) -> None:
         try:
             with self._begin(tenant=tenant, user=user) as conn:
                 index_outbox.settle(conn, str(event_id), error)

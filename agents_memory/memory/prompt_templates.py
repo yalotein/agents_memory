@@ -177,10 +177,15 @@ def update_template(
 ) -> dict[str, Any]:
     """Change the name, the prompt or both; a field left out keeps its value (MIFC-12)."""
     if name is None and prompt is None:
-        raise MemoryError("give name, prompt or both", code=MemoryErrorCode.VALIDATION_ERROR,
-                          details={"field": "name", "reason": "name_or_prompt_required"})
+        raise MemoryError(
+            "give name, prompt or both",
+            code=MemoryErrorCode.VALIDATION_ERROR,
+            details={"field": "name", "reason": "name_or_prompt_required"},
+        )
     row = _editable(conn, identity, template_id)
-    name, prompt = _validate(row.name if name is None else name, row.prompt if prompt is None else prompt)
+    name, prompt = _validate(
+        row.name if name is None else name, row.prompt if prompt is None else prompt
+    )
     try:
         updated = conn.execute(
             text(
@@ -208,7 +213,11 @@ def _audit(conn: sa.Connection, identity: Identity, row, verb: str, key: str | N
         user_id=identity.user,
         investigation_id=str(row.id),
         verb=verb,
-        payload={"template_id": str(row.id), "scope": row.scope, "owner_user_id": row.owner_user_id},
+        payload={
+            "template_id": str(row.id),
+            "scope": row.scope,
+            "owner_user_id": row.owner_user_id,
+        },
         idempotency_key=key,
     )
 
@@ -234,11 +243,18 @@ def delete_template(conn: sa.Connection, identity: Identity, template_id: str) -
             ),
             {"tenant": tenant, "key": key},
         ).scalar()
-        if not audit or audit.get("scope") != scope or (
-            scope == "personal" and audit.get("owner_user_id") != identity.user
+        if (
+            not audit
+            or audit.get("scope") != scope
+            or (scope == "personal" and audit.get("owner_user_id") != identity.user)
         ):
             raise
-        return {"template_id": template_id, "deleted": False, "already_deleted": True, "owner_override": False}
+        return {
+            "template_id": template_id,
+            "deleted": False,
+            "already_deleted": True,
+            "owner_override": False,
+        }
     conn.execute(text(f"DELETE FROM {SCHEMA}.prompt_templates WHERE id = :id"), {"id": row.id})
     owner_override = row.owner_user_id != identity.user
     _audit(
@@ -248,4 +264,9 @@ def delete_template(conn: sa.Connection, identity: Identity, template_id: str) -
         VERB_TEMPLATE_DELETED_OWNER_OVERRIDE if owner_override else VERB_TEMPLATE_DELETED,
         key,
     )
-    return {"template_id": template_id, "deleted": True, "already_deleted": False, "owner_override": owner_override}
+    return {
+        "template_id": template_id,
+        "deleted": True,
+        "already_deleted": False,
+        "owner_override": owner_override,
+    }

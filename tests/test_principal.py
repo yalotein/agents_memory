@@ -49,7 +49,8 @@ def test_canonical_scope_term_is_thread_id():
 
 def test_principal_from_account_session_path():
     assert principal_from_account(SUB) == Principal(
-        principal_id=SUB, tenant_id=SUB, user_id=SUB, auth_method="session")
+        principal_id=SUB, tenant_id=SUB, user_id=SUB, auth_method="session"
+    )
 
 
 @pytest.mark.parametrize("bad", ["", "   ", None])

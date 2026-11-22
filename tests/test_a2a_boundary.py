@@ -106,7 +106,9 @@ def test_guard_maps_foreign_key_to_unauthorized_never_not_found(presented, monke
     def _work(_identity):  # pragma: no cover - must never run
         raise AssertionError("tool body must never run for a foreign key")
 
-    monkeypatch.setenv("AGENTS_MEMORY_API_KEY", presented)  # credentials come from env, never arguments
+    monkeypatch.setenv(
+        "AGENTS_MEMORY_API_KEY", presented
+    )  # credentials come from env, never arguments
     envelope = _guard(resolver, _work)
     error = envelope["error"]
     assert error["code"] == MemoryErrorCode.UNAUTHORIZED.value

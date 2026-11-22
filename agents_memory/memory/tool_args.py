@@ -51,7 +51,7 @@ ARGS: dict[str, str] = {
     "budget_chars": "Size bound in characters; the least important items are dropped whole.",
     "with_items": "Also return items: the axes again as codes (tags, kind, gap) for a client that words them itself.",
     "text": "What to remember, in plain words.",
-    "tags": "Labels as a JSON object, for example {\"topic\": \"pricing\"}.",
+    "tags": 'Labels as a JSON object, for example {"topic": "pricing"}.',
     "contains": "Only memories whose text contains this.",
     "all_threads": "Read every namespace and thread at once.",
     "memory_id": "The memory's id, from remember, recall_memory or a search_memory hit.",
@@ -67,8 +67,14 @@ ARGS: dict[str, str] = {
 }
 
 BY_TOOL: dict[tuple[str, str], str] = {
-    ("start_investigation", "investigation_id"): "Omit to open a new investigation; pass an id to resume it.",
-    ("get_provenance", "claim"): "The claim text (case and spacing ignored); pass this, claim_id, or neither for all.",
+    (
+        "start_investigation",
+        "investigation_id",
+    ): "Omit to open a new investigation; pass an id to resume it.",
+    (
+        "get_provenance",
+        "claim",
+    ): "The claim text (case and spacing ignored); pass this, claim_id, or neither for all.",
     ("list_annotations", "document_id"): "Only annotations on this document; omit for all.",
     ("search_memory", "query"): "What to look for in saved memories (semantic search).",
     ("update_prompt_template", "name"): "New name; omit to keep it.",

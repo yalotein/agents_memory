@@ -78,9 +78,7 @@ def test_select_still_open_distinguishes_no_evidence_from_uncertain():
             FindingRow("finding with zero provenance", "open", seq=0),
             FindingRow("finding with uncertain only", "open", seq=1),
         ],
-        provenance=[
-            ProvenanceRow(claim="finding with uncertain only", stance="uncertain", seq=0)
-        ],
+        provenance=[ProvenanceRow(claim="finding with uncertain only", stance="uncertain", seq=0)],
     )
     gaps = "\n".join(s.still_open)
     assert "finding with zero provenance" in gaps and "no provenance recorded" in gaps
@@ -154,16 +152,23 @@ def test_select_matches_chinese_claims_without_spaces():
             FindingRow("专利保护期至二零三零年", "open", seq=1),
         ],
         provenance=[
-            ProvenanceRow(claim="实验显示该化合物明显抑制激酶", stance="contradict", source_ref="CN1", seq=0),
+            ProvenanceRow(
+                claim="实验显示该化合物明显抑制激酶", stance="contradict", source_ref="CN1", seq=0
+            ),
         ],
     )
-    assert [(c, [x.source_ref for x in cites]) for c, cites in s.why_items] == [("该化合物抑制激酶活性", ["CN1"])]
+    assert [(c, [x.source_ref for x in cites]) for c, cites in s.why_items] == [
+        ("该化合物抑制激酶活性", ["CN1"])
+    ]
 
 
 def test_chinese_glue_pairs_do_not_relate_unrelated_sentences():
     """Shared 我们/这个/可以 or one shared word is not a match; a reworded duplicate still is."""
     from agents_memory.memory.recall_select import _relatedness
 
-    assert _relatedness("我们发现这个化合物可以抑制肿瘤生长", "我们认为这个专利的权利要求可以被无效") is None
+    assert (
+        _relatedness("我们发现这个化合物可以抑制肿瘤生长", "我们认为这个专利的权利要求可以被无效")
+        is None
+    )
     assert _relatedness("该化合物抑制激酶活性", "专利化合物保护期") is None
     assert _relatedness("化合物X抑制肿瘤生长", "化合物X能显著抑制肿瘤的生长") is not None

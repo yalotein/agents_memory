@@ -73,9 +73,7 @@ def _validate_locator(locator: dict[str, Any] | None) -> dict[str, Any]:
         )
 
     page = locator.get("page")
-    if page is not None and (
-        not isinstance(page, int) or isinstance(page, bool) or page < 1
-    ):
+    if page is not None and (not isinstance(page, int) or isinstance(page, bool) or page < 1):
         raise MemoryError(
             "locator.page must be a 1-based positive integer",
             code=MemoryErrorCode.VALIDATION_ERROR,
@@ -90,9 +88,12 @@ def _validate_locator(locator: dict[str, Any] | None) -> dict[str, Any]:
             details={"field": "locator"},
         )
     if start is not None and (
-        not isinstance(start, int) or isinstance(start, bool)
-        or not isinstance(end, int) or isinstance(end, bool)
-        or start < 0 or end <= start
+        not isinstance(start, int)
+        or isinstance(start, bool)
+        or not isinstance(end, int)
+        or isinstance(end, bool)
+        or start < 0
+        or end <= start
     ):
         raise MemoryError(
             "locator offsets must be non-negative integers with end_offset > start_offset",
@@ -117,7 +118,8 @@ def _validate_locator(locator: dict[str, Any] | None) -> dict[str, Any]:
                 )
             coords = [rect[k] for k in ("x", "y", "width", "height")]
             if any(
-                not isinstance(value, (int, float)) or isinstance(value, bool)
+                not isinstance(value, (int, float))
+                or isinstance(value, bool)
                 or not math.isfinite(value)
                 for value in coords
             ):
@@ -128,8 +130,12 @@ def _validate_locator(locator: dict[str, Any] | None) -> dict[str, Any]:
                 )
             x, y, width, height = (float(value) for value in coords)
             if (
-                x < 0 or y < 0 or width <= 0 or height <= 0
-                or x + width > 1.000001 or y + height > 1.000001
+                x < 0
+                or y < 0
+                or width <= 0
+                or height <= 0
+                or x + width > 1.000001
+                or y + height > 1.000001
             ):
                 raise MemoryError(
                     "rectangle coordinates must be normalized to the page (0..1)",
@@ -170,7 +176,10 @@ def _validate(
             details={"field": "quote"},
         )
     normalized_locator = _validate_locator(locator)
-    if len(json.dumps(normalized_locator, ensure_ascii=False, default=str).encode("utf-8")) > MAX_LOCATOR_BYTES:
+    if (
+        len(json.dumps(normalized_locator, ensure_ascii=False, default=str).encode("utf-8"))
+        > MAX_LOCATOR_BYTES
+    ):
         raise MemoryError(
             f"locator must be at most {MAX_LOCATOR_BYTES} bytes",
             code=MemoryErrorCode.VALIDATION_ERROR,
@@ -263,7 +272,9 @@ def list_annotations(
     ``document_id`` narrows to one document and ``dataset_id`` to one dataset; without
     them every visible row is listed.
     """
-    doc = None if document_id is None else _required_text(document_id, "document_id", MAX_DOCUMENT_ID)
+    doc = (
+        None if document_id is None else _required_text(document_id, "document_id", MAX_DOCUMENT_ID)
+    )
     if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= 500:
         raise MemoryError(
             "limit must be between 1 and 500",
@@ -303,7 +314,9 @@ def list_annotations(
                 "document_id": row.document_id,
                 "quote": row.quote,
                 "body": row.body,
-                "locator": row.locator if isinstance(row.locator, dict) else json.loads(row.locator or "{}"),
+                "locator": row.locator
+                if isinstance(row.locator, dict)
+                else json.loads(row.locator or "{}"),
                 "visibility": row.visibility,
                 "created_at": row.created_at.isoformat() if row.created_at else None,
                 "updated_at": row.updated_at.isoformat() if row.updated_at else None,

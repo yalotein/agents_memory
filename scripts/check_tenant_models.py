@@ -22,6 +22,7 @@ Exit 1 when problems remain.
 Usage (conda env ``ragflow``; reads RAGFLOW_PG_* from secrets.env by code):
     python scripts/check_tenant_models.py [--fix] [--secrets PATH]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -89,21 +90,37 @@ def resolve_embd(cur, tenant_id: str, embd_id: str) -> str | None:
         return "embd_id is empty"
     model, instance, provider = split_model_name(embd_id)
     if not provider:  # legacy bare name
-        if _q(cur, "SELECT 1 FROM tenant_llm WHERE tenant_id=%s AND llm_name=%s AND status='1'", (tenant_id, model)):
+        if _q(
+            cur,
+            "SELECT 1 FROM tenant_llm WHERE tenant_id=%s AND llm_name=%s AND status='1'",
+            (tenant_id, model),
+        ):
             return None
         return f"{embd_id}: no provider in the id and no legacy tenant_llm row"
-    prov = _q(cur, "SELECT id FROM tenant_model_provider WHERE tenant_id=%s AND provider_name=%s", (tenant_id, provider))
+    prov = _q(
+        cur,
+        "SELECT id FROM tenant_model_provider WHERE tenant_id=%s AND provider_name=%s",
+        (tenant_id, provider),
+    )
     if not prov:
         return f"{embd_id}: tenant has no {provider} provider"
-    rows = _q(cur, "SELECT id, instance_name, status FROM tenant_model_instance WHERE provider_id=%s", (prov[0][0],))
+    rows = _q(
+        cur,
+        "SELECT id, instance_name, status FROM tenant_model_instance WHERE provider_id=%s",
+        (prov[0][0],),
+    )
     hit = [r for r in rows if r[1] == instance]
     if not hit and instance == "default":  # legacy fallback: one active instance
         hit = [r for r in rows if r[2] == "active"]
         hit = hit if len(hit) == 1 else []
     if not hit:
         return f"{embd_id}: no instance '{instance}' under {provider}"
-    mod = _q(cur, "SELECT status FROM tenant_model WHERE provider_id=%s AND instance_id=%s AND model_name=%s AND model_type & %s > 0",
-             (prov[0][0], hit[0][0], model, EMBEDDING))
+    mod = _q(
+        cur,
+        "SELECT status FROM tenant_model WHERE provider_id=%s AND instance_id=%s AND model_name=%s "
+        "AND model_type & %s > 0",
+        (prov[0][0], hit[0][0], model, EMBEDDING),
+    )
     if not mod:
         return f"{embd_id}: instance '{instance}' has no embedding model '{model}'"
     if mod[0][0] != "active":
@@ -145,24 +162,65 @@ def desired_embd(cur, tenant_id: str, model: str) -> tuple[str, str] | None:
 
 def provision_tongyi(cur, tenant_id: str, env: dict) -> bool:
     """Give a tenant a DashScope provider, instance and embedding model from secrets.env."""
-    model, key, base = env.get("DASHSCOPE_EMBED_MODEL", ""), env.get("DASHSCOPE_API_KEY", ""), env.get("DASHSCOPE_BASE_URL", "")
-    if not (model and key and base) or _q(cur, "SELECT 1 FROM tenant_model_provider WHERE tenant_id=%s AND provider_name=%s", (tenant_id, PROVIDER)):
+    model, key, base = (
+        env.get("DASHSCOPE_EMBED_MODEL", ""),
+        env.get("DASHSCOPE_API_KEY", ""),
+        env.get("DASHSCOPE_BASE_URL", ""),
+    )
+    if not (model and key and base) or _q(
+        cur,
+        "SELECT 1 FROM tenant_model_provider WHERE tenant_id=%s AND provider_name=%s",
+        (tenant_id, PROVIDER),
+    ):
         return False
     now, stamp = int(time.time() * 1000), time.strftime("%Y-%m-%d %H:%M:%S")
     pid, iid, mid = (uuid.uuid1().hex for _ in range(3))
-    cur.execute("INSERT INTO tenant_model_provider (id, create_time, create_date, update_time, update_date, provider_name, tenant_id)"
-                " VALUES (%s,%s,%s,%s,%s,%s,%s)", (pid, now, stamp, now, stamp, PROVIDER, tenant_id))
-    cur.execute("INSERT INTO tenant_model_instance (id, create_time, create_date, update_time, update_date, instance_name, provider_id, api_key, status, extra)"
-                " VALUES (%s,%s,%s,%s,%s,'dashscope',%s,%s,'active',%s)", (iid, now, stamp, now, stamp, pid, key, json.dumps({"base_url": base})))
-    cur.execute("INSERT INTO tenant_model (id, create_time, create_date, update_time, update_date, model_name, provider_id, instance_id, model_type, status, extra)"
-                " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'active',%s)", (mid, now, stamp, now, stamp, model, pid, iid, EMBEDDING, json.dumps({"max_tokens": 8192, "verify": "success"})))
+    cur.execute(
+        "INSERT INTO tenant_model_provider (id, create_time, create_date, update_time, "
+        "update_date, provider_name, tenant_id)"
+        " VALUES (%s,%s,%s,%s,%s,%s,%s)",
+        (pid, now, stamp, now, stamp, PROVIDER, tenant_id),
+    )
+    cur.execute(
+        "INSERT INTO tenant_model_instance (id, create_time, create_date, update_time, "
+        "update_date, instance_name, provider_id, api_key, status, extra)"
+        " VALUES (%s,%s,%s,%s,%s,'dashscope',%s,%s,'active',%s)",
+        (iid, now, stamp, now, stamp, pid, key, json.dumps({"base_url": base})),
+    )
+    cur.execute(
+        "INSERT INTO tenant_model (id, create_time, create_date, update_time, update_date, "
+        "model_name, provider_id, instance_id, model_type, status, extra)"
+        " VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,'active',%s)",
+        (
+            mid,
+            now,
+            stamp,
+            now,
+            stamp,
+            model,
+            pid,
+            iid,
+            EMBEDDING,
+            json.dumps({"max_tokens": 8192, "verify": "success"}),
+        ),
+    )
     print(f"  provisioned {PROVIDER} provider with {model}")
     return True
 
 
 DOCMIND_PROVIDER = "Docmind"
-DOCMIND_ENV_KEYS = ["DOCMIND_ACCESS_KEY_ID", "DOCMIND_ACCESS_KEY_SECRET", "DOCMIND_ENDPOINT", "DOCMIND_LLM_ENHANCEMENT"]
-DOCMIND_DEFAULTS = {"DOCMIND_ACCESS_KEY_ID": "", "DOCMIND_ACCESS_KEY_SECRET": "", "DOCMIND_ENDPOINT": "", "DOCMIND_LLM_ENHANCEMENT": 0}
+DOCMIND_ENV_KEYS = [
+    "DOCMIND_ACCESS_KEY_ID",
+    "DOCMIND_ACCESS_KEY_SECRET",
+    "DOCMIND_ENDPOINT",
+    "DOCMIND_LLM_ENHANCEMENT",
+]
+DOCMIND_DEFAULTS = {
+    "DOCMIND_ACCESS_KEY_ID": "",
+    "DOCMIND_ACCESS_KEY_SECRET": "",
+    "DOCMIND_ENDPOINT": "",
+    "DOCMIND_LLM_ENHANCEMENT": 0,
+}
 
 
 def docmind_canonical_config(env: dict) -> dict:
@@ -179,7 +237,9 @@ def docmind_canonical_config(env: dict) -> dict:
     return cfg
 
 
-def cleanup_docmind_instances(cur, env: dict, fix: bool = False, *, tenant: str | None = None) -> list[str]:
+def cleanup_docmind_instances(
+    cur, env: dict, fix: bool = False, *, tenant: str | None = None
+) -> list[str]:
     """Report (and with fix=True delete) stale Docmind provider-instance rows.
 
     A row is stale unless its stored api_key config equals the canonical
@@ -199,7 +259,8 @@ def cleanup_docmind_instances(cur, env: dict, fix: bool = False, *, tenant: str 
     cur.execute(query + " ORDER BY p.tenant_id", params)
     for tenant_id, pid in cur.fetchall():
         cur.execute(
-            "SELECT i.id, i.instance_name, i.api_key FROM tenant_model_instance i WHERE i.provider_id=%s ORDER BY i.create_date",
+            "SELECT i.id, i.instance_name, i.api_key FROM tenant_model_instance i WHERE "
+            "i.provider_id=%s ORDER BY i.create_date",
             (pid,),
         )
         for iid, name, raw in cur.fetchall():
@@ -214,23 +275,35 @@ def cleanup_docmind_instances(cur, env: dict, fix: bool = False, *, tenant: str 
                 cur.execute("DELETE FROM tenant_model WHERE instance_id=%s", (iid,))
                 cur.execute("DELETE FROM tenant_model_instance WHERE id=%s", (iid,))
     if removed:
-        print(f"docmind instances: {len(removed)} stale row(s){' removed' if fix else ' (rerun with --fix)'}")
+        print(
+            f"docmind instances: {len(removed)} stale row(s){' removed' if fix else ' (rerun with --fix)'}"
+        )
         for r in removed:
             print(f"  - {r}")
     return removed
 
 
-def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False, provision: bool = False) -> list[str]:
+def check_tenant(
+    cur, tenant_id: str, env: dict, fix: bool = False, provision: bool = False
+) -> list[str]:
     """Return the problems left for the tenant (after repair when fix=True)."""
     problems = []
     model = env.get("DASHSCOPE_EMBED_MODEL", "")
     key = env.get("DASHSCOPE_API_KEY", "")
-    embd_id, tenant_embd_id = _q(cur, "SELECT embd_id, tenant_embd_id FROM tenant WHERE id=%s", (tenant_id,))[0]
+    embd_id, tenant_embd_id = _q(
+        cur, "SELECT embd_id, tenant_embd_id FROM tenant WHERE id=%s", (tenant_id,)
+    )[0]
 
     reason = resolve_embd(cur, tenant_id, embd_id)
-    if not reason and tenant_embd_id and not _q(
-        cur, "SELECT 1 FROM tenant_model m JOIN tenant_model_provider p ON p.id=m.provider_id WHERE m.id=%s AND p.tenant_id=%s",
-        (tenant_embd_id, tenant_id),
+    if (
+        not reason
+        and tenant_embd_id
+        and not _q(
+            cur,
+            "SELECT 1 FROM tenant_model m JOIN tenant_model_provider p ON p.id=m.provider_id WHERE "
+            "m.id=%s AND p.tenant_id=%s",
+            (tenant_embd_id, tenant_id),
+        )
     ):
         reason = f"tenant_embd_id {tenant_embd_id} is not a tenant_model of this tenant"
     if reason:
@@ -238,7 +311,9 @@ def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False, provision: b
         if not want and fix and provision and provision_tongyi(cur, tenant_id, env):
             want = desired_embd(cur, tenant_id, model)
         if want:
-            cur.execute("UPDATE tenant SET embd_id=%s, tenant_embd_id=%s WHERE id=%s", (*want, tenant_id))
+            cur.execute(
+                "UPDATE tenant SET embd_id=%s, tenant_embd_id=%s WHERE id=%s", (*want, tenant_id)
+            )
             print(f"  fixed embd_id: {reason} -> {want[0]}")
         else:
             problems.append(f"embd_id: {reason}")
@@ -255,7 +330,10 @@ def check_tenant(cur, tenant_id: str, env: dict, fix: bool = False, provision: b
                 continue
             msg = f"instance '{name}' key fp {fingerprint(have)} != DASHSCOPE_API_KEY fp {fingerprint(key)}"
             if fix:
-                cur.execute("UPDATE tenant_model_instance SET api_key=%s WHERE id=%s", (encode_key(raw, key), iid))
+                cur.execute(
+                    "UPDATE tenant_model_instance SET api_key=%s WHERE id=%s",
+                    (encode_key(raw, key), iid),
+                )
                 print(f"  fixed key: {msg}")
             else:
                 problems.append(f"api_key: {msg}")
@@ -292,9 +370,15 @@ def run(conn, env: dict, fix: bool, provision: bool = False, *, tenant: str | No
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--fix", action="store_true", help="repair embd_id and stale keys")
-    ap.add_argument("--provision", action="store_true", help="with --fix, add a DashScope provider to tenants that have none (dev databases)")
+    ap.add_argument(
+        "--provision",
+        action="store_true",
+        help="with --fix, add a DashScope provider to tenants that have none (dev databases)",
+    )
     ap.add_argument("--secrets", default=DEFAULT_SECRETS, help="path to secrets.env")
-    ap.add_argument("--tenant", help="check/repair only this tenant; do not inspect unrelated tenants")
+    ap.add_argument(
+        "--tenant", help="check/repair only this tenant; do not inspect unrelated tenants"
+    )
     args = ap.parse_args()
     env = load_env(args.secrets)
     with connect(env) as conn:

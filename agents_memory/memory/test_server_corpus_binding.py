@@ -265,7 +265,9 @@ def test_two_tenants_are_isolated(bound_tools, api_key, api_key_b):
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["upload_document"](filename="a.txt", content="x", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["upload_document"](
+            filename="a.txt", content="x", dataset_id=DS_B, api_key=k
+        ),
         lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_B, api_key=k),
         lambda t, k: t["list_documents"](dataset_id=DS_B, api_key=k),
     ],
@@ -360,7 +362,9 @@ def test_search_corpus_hits_carry_document_and_dataset_refs(bound_tools, api_key
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["upload_document"](filename="a.txt", content="x", dataset_id=DS_B, api_key=k),
+        lambda t, k: t["upload_document"](
+            filename="a.txt", content="x", dataset_id=DS_B, api_key=k
+        ),
         lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_B, api_key=k),
         lambda t, k: t["list_documents"](dataset_id=DS_B, api_key=k),
         lambda t, k: t["search_documents"](query="flange", dataset_id=DS_B, api_key=k),
@@ -434,7 +438,9 @@ def test_search_corpus_retrieval_failure_still_degrades(bound_tools, api_key):
 @pytest.mark.parametrize(
     "call",
     [
-        lambda t, k: t["upload_document"](filename="a.txt", content="x", dataset_id=DS_A, api_key=k),
+        lambda t, k: t["upload_document"](
+            filename="a.txt", content="x", dataset_id=DS_A, api_key=k
+        ),
         lambda t, k: t["parse_document"](document_id="doc-1", dataset_id=DS_A, api_key=k),
         lambda t, k: t["list_documents"](dataset_id=DS_A, api_key=k),
         lambda t, k: t["search_documents"](query="flange", dataset_id=DS_A, api_key=k),

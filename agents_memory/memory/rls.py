@@ -21,14 +21,18 @@ RLS_EXEMPT_TABLES: frozenset[str] = frozenset(
 )
 
 # (RLS binds the current role on memories, the current role has BYPASSRLS): /ready and the preflight.
-RLS_ROLES_SQL = ("SELECT row_security_active('agents_memory.memories'), "
-                 "(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)")
+RLS_ROLES_SQL = (
+    "SELECT row_security_active('agents_memory.memories'), "
+    "(SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user)"
+)
 
 
 def set_context(conn: sa.Connection, *, tenant: str | None, user: str | None) -> None:
     """Set the checked transaction-local context; a refused context is the catalog NOT_FOUND."""
     try:
-        conn.execute(sa.text("SELECT agents_memory.am_set_context(:t, :u)"), {"t": tenant, "u": user})
+        conn.execute(
+            sa.text("SELECT agents_memory.am_set_context(:t, :u)"), {"t": tenant, "u": user}
+        )
     except DBAPIError as exc:
         if getattr(exc.orig, "sqlstate", None) == "42501":
             raise MemoryError(code=MemoryErrorCode.NOT_FOUND) from None
@@ -44,7 +48,9 @@ def _unchecked_context(conn: sa.Connection, *, tenant: str | None, user: str | N
 
 
 @contextmanager
-def context(conn: sa.Connection, *, tenant: str | None, user: str | None) -> Iterator[sa.Connection]:
+def context(
+    conn: sa.Connection, *, tenant: str | None, user: str | None
+) -> Iterator[sa.Connection]:
     """Enter a context for a block, restoring the previous one on normal exit only.
 
     A failed statement keeps its own error: the restore is skipped, and a rolled-back
@@ -57,7 +63,9 @@ def context(conn: sa.Connection, *, tenant: str | None, user: str | None) -> Ite
 
 
 @contextmanager
-def connect(bind: sa.Engine | sa.Connection, *, tenant: str | None, user: str | None) -> Iterator[sa.Connection]:
+def connect(
+    bind: sa.Engine | sa.Connection, *, tenant: str | None, user: str | None
+) -> Iterator[sa.Connection]:
     """Engine: a new connection with the context set. Connection: a savepoint with the context."""
     if isinstance(bind, sa.Connection):
         with bind.begin_nested(), context(bind, tenant=tenant, user=user):

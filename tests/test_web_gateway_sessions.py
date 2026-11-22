@@ -37,13 +37,29 @@ def delete_session_row_then_answer_200(g, request):  # the sweeper deletes the r
 
 
 @requires_db
-def test_session_sign_in_mints_no_key(entered_by_session):  # Bearer ams_..., /am/v1/me auth_method "session"
+def test_session_sign_in_mints_no_key(
+    entered_by_session,
+):  # Bearer ams_..., /am/v1/me auth_method "session"
     r = entered_by_session.response
     assert r.status_code == 200
-    assert set(r.json()) == {"workspace_id", "workspace_name", "dataset_id", "expires_at", "language"}
-    assert r.json()["workspace_id"] == "u_a" and r.json()["dataset_id"] is None  # personal, no preparation
-    assert not [c for c in entered_by_session.platform_calls if c.url.path in ("/am/v1/keys", "/provision-key")]
-    assert not [c for c in entered_by_session.platform_calls if c.url.path.endswith("/list_documents")]
+    assert set(r.json()) == {
+        "workspace_id",
+        "workspace_name",
+        "dataset_id",
+        "expires_at",
+        "language",
+    }
+    assert (
+        r.json()["workspace_id"] == "u_a" and r.json()["dataset_id"] is None
+    )  # personal, no preparation
+    assert not [
+        c
+        for c in entered_by_session.platform_calls
+        if c.url.path in ("/am/v1/keys", "/provision-key")
+    ]
+    assert not [
+        c for c in entered_by_session.platform_calls if c.url.path.endswith("/list_documents")
+    ]
 
 
 @requires_db
@@ -72,8 +88,13 @@ def test_workspace_outside_the_directory_is_404(make_gateway):
 def test_get_returns_the_session_shape(entered):
     r = entered.client.get("/workbench/session")
     assert r.status_code == 200
-    assert r.json() | {"expires_at": None} == {"workspace_id": "team_a", "workspace_name": "Team A",
-                                               "dataset_id": "ds-a", "expires_at": None, "language": None}
+    assert r.json() | {"expires_at": None} == {
+        "workspace_id": "team_a",
+        "workspace_name": "Team A",
+        "dataset_id": "ds-a",
+        "expires_at": None,
+        "language": None,
+    }
 
 
 @requires_db
@@ -112,8 +133,9 @@ def test_row_swept_mid_request_is_401_no_session(entered_by_session):
 @requires_db
 def test_switch_reuses_the_sealed_credential_and_rotates_the_cookie(entered):
     old = entered.client.cookies["am_workspace_session"]
-    r = entered.client.put("/workbench/session", json={"workspace_id": "team_a"},
-                           headers={"X-AM-Workbench": "1", **SO})
+    r = entered.client.put(
+        "/workbench/session", json={"workspace_id": "team_a"}, headers={"X-AM-Workbench": "1", **SO}
+    )
     assert r.status_code == 200 and r.json()["dataset_id"] == "ds-a"
     assert entered.platform_calls[-1].headers["authorization"] == f"Bearer {entered.bearer}"
     assert entered.client.cookies["am_workspace_session"] != old and entered.store.get(old) is None
@@ -121,7 +143,9 @@ def test_switch_reuses_the_sealed_credential_and_rotates_the_cookie(entered):
 
 @requires_db
 def test_delete_is_204(entered):
-    bad = entered.client.put("/workbench/session", content="{}", headers={"Content-Type": "text/plain", **SO})
+    bad = entered.client.put(
+        "/workbench/session", content="{}", headers={"Content-Type": "text/plain", **SO}
+    )
     assert bad.status_code == 415
     assert entered.client.delete("/workbench/session", headers=SO).status_code == 204
     assert entered.client.get("/workbench/session").json()["error"]["code"] == "NO_SESSION"
@@ -137,7 +161,11 @@ def test_switching_workspace_does_not_evict_another_browser(make_gateway):  # ca
             others.append(g.client.cookies["am_workspace_session"])
         g.client.cookies.clear()
         assert g.put_session().status_code == 200  # the fifth browser, then it switches workspace
-        r = g.client.put("/workbench/session", json={"workspace_id": "team_a"}, headers={"X-AM-Workbench": "1", **SO})
+        r = g.client.put(
+            "/workbench/session",
+            json={"workspace_id": "team_a"},
+            headers={"X-AM-Workbench": "1", **SO},
+        )
         assert r.status_code == 200
         assert all(g.store.get(sid) is not None for sid in others)
 
@@ -155,7 +183,9 @@ def test_ragflow_logout_revokes_the_platform_session(gateway):
 
 
 @requires_db
-def test_ragflow_logout_revokes_even_after_the_workspace_is_gone(gateway):  # user removed from team_a
+def test_ragflow_logout_revokes_even_after_the_workspace_is_gone(
+    gateway,
+):  # user removed from team_a
     r = gateway.put_session(bearer="ams_session_a", body={"workspace_id": "team_a"})
     assert r.status_code == 200, r.text
     sid = gateway.client.cookies["am_workspace_session"]

@@ -18,8 +18,15 @@ _PARAMS = {"link": "https://x/l", "minutes": 15, "team": "T", "inviter": "a@b.c"
 
 @pytest.fixture(autouse=True)
 def _mail_env(monkeypatch):
-    for name in ("MAIL_BACKEND", "MAIL_FROM", "RESEND_API_KEY", "SMTP_HOST", "SMTP_PORT",
-                 "SMTP_USERNAME", "SMTP_PASSWORD"):
+    for name in (
+        "MAIL_BACKEND",
+        "MAIL_FROM",
+        "RESEND_API_KEY",
+        "SMTP_HOST",
+        "SMTP_PORT",
+        "SMTP_USERNAME",
+        "SMTP_PASSWORD",
+    ):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -79,7 +86,10 @@ def test_every_template_renders_in_both_languages():
     with pytest.raises(KeyError):
         mail.render("invite", "en", {"link": "l", "minutes": 15})
     both = mail.render("invite", "both", _PARAMS)  # I18N-11: English first, then Chinese
-    assert both["Subject"].startswith("You have been invited") and "agents-memory" in both["Subject"].split(" / ")[1]
+    assert (
+        both["Subject"].startswith("You have been invited")
+        and "agents-memory" in both["Subject"].split(" / ")[1]
+    )
     body = both.get_content()
     assert body.index("invited you") < body.index("邀请您加入") and body.count("https://x/l") == 2
 
@@ -113,7 +123,9 @@ def test_resend_posts_json_with_bearer(monkeypatch):
     mail.send_mail("u@x.example", "magic", "en", {"link": "l", "minutes": 15})
     req = calls[-1]
     assert str(req.url) == "https://api.resend.com/emails"
-    assert req.headers["authorization"] == "Bearer re_test" and json.loads(req.content)["to"] == ["u@x.example"]
+    assert req.headers["authorization"] == "Bearer re_test" and json.loads(req.content)["to"] == [
+        "u@x.example"
+    ]
 
 
 def test_resend_error_raises(monkeypatch):

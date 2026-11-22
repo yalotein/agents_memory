@@ -8,14 +8,23 @@ ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "scripts" / "gate_local.sh"
 END = "== end gate_local summary =="
 
+
 def _gate(root, *args):
-    return subprocess.run(["bash", str(root / "scripts" / "gate_local.sh"), *args],
-                          capture_output=True, text=True, cwd=root, timeout=120, check=False)
+    return subprocess.run(
+        ["bash", str(root / "scripts" / "gate_local.sh"), *args],
+        capture_output=True,
+        text=True,
+        cwd=root,
+        timeout=120,
+        check=False,
+    )
+
 
 def test_unknown_flag_is_usage_error():
     r = _gate(ROOT, "--bogus")
     assert r.returncode == 2
     assert "usage: scripts/gate_local.sh [--fast] [--no-db] [--only STEP]" in r.stderr
+
 
 def test_js_step_fails_on_broken_es_module(tmp_path):
     (tmp_path / "scripts").mkdir()
@@ -30,6 +39,7 @@ def test_js_step_fails_on_broken_es_module(tmp_path):
     assert "mode: only:js" in r.stdout and "commit: none" in r.stdout
     assert r.stdout.rstrip().endswith(END)
 
+
 def test_js_step_passes_on_the_workbench_and_skips_the_rest():
     r = _gate(ROOT, "--only", "js")
     assert r.returncode == 0, r.stdout
@@ -38,34 +48,66 @@ def test_js_step_passes_on_the_workbench_and_skips_the_rest():
     assert "restore: SKIP --only" in r.stdout  # the dump-and-restore drill is a gate step
     assert r.stdout.rstrip().endswith(END)
 
+
 def test_unit_step_fails_on_coverage_shortfall_even_with_exit_0(tmp_path):
     (tmp_path / "scripts").mkdir()
     shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
     fake_py = tmp_path / "fakepy"
-    fake_py.write_text("#!/bin/sh\necho 'FAIL Required test coverage of 62% not reached. Total coverage: 40.00%'\n"
-                       "echo '10 passed'\nexit 0\n")
+    fake_py.write_text(
+        "#!/bin/sh\necho 'FAIL Required test coverage of 62% not reached. Total coverage: 40.00%'\n"
+        "echo '10 passed'\nexit 0\n"
+    )
     fake_py.chmod(0o755)
-    r = subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "unit"],
-                       capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
-                       env={"PATH": "/usr/bin:/bin", "PY": str(fake_py)})
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "unit"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+        env={"PATH": "/usr/bin:/bin", "PY": str(fake_py)},
+    )
     assert r.returncode == 1, r.stdout
     assert "unit: FAIL" in r.stdout and "result: FAIL" in r.stdout
+
 
 def test_coverage_step_reports_combined_data_against_its_floor(tmp_path):
     (tmp_path / "scripts").mkdir()
     shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
-    (tmp_path / "half.py").write_text("def f(x):\n    if x:\n        return 1\n    return 2\n\nf(1)\n")
+    (tmp_path / "half.py").write_text(
+        "def f(x):\n    if x:\n        return 1\n    return 2\n\nf(1)\n"
+    )
     logdir = tmp_path / "gate_local.none"  # TMPDIR=tmp_path, no git -> commit none
     logdir.mkdir()
-    subprocess.run([str(ROOT / ".venv" / "bin" / "python"), "-m", "coverage", "run",
-                    f"--data-file={logdir / 'coverage.data'}", "half.py"], cwd=tmp_path, check=True)
-    env = {"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path), "AGENTS_MEMORY_TEST_QA_DSN": "unused",
-           "PY": str(ROOT / ".venv" / "bin" / "python")}
+    subprocess.run(
+        [
+            str(ROOT / ".venv" / "bin" / "python"),
+            "-m",
+            "coverage",
+            "run",
+            f"--data-file={logdir / 'coverage.data'}",
+            "half.py",
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "TMPDIR": str(tmp_path),
+        "AGENTS_MEMORY_TEST_QA_DSN": "unused",
+        "PY": str(ROOT / ".venv" / "bin" / "python"),
+    }
 
     def gate(floor):
-        return subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "coverage"],
-                              capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
-                              env={**env, "COV_COMBINED_FLOOR": floor})
+        return subprocess.run(
+            ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "coverage"],
+            capture_output=True,
+            text=True,
+            cwd=tmp_path,
+            timeout=120,
+            check=False,
+            env={**env, "COV_COMBINED_FLOOR": floor},
+        )
 
     ok = gate("50")  # 4 of 5 statements run = 80%
     assert ok.returncode == 0, ok.stdout
@@ -73,6 +115,7 @@ def test_coverage_step_reports_combined_data_against_its_floor(tmp_path):
     low = gate("90")
     assert low.returncode == 1, low.stdout
     assert "coverage: FAIL Coverage failure: total of 80 is less than fail-under=90" in low.stdout
+
 
 def _sandbox(tmp_path, logged="", stdout=""):
     """A copy of the gate plus a fake PY that appends its argv and ``logged`` to ``calls``, then prints ``stdout``."""
@@ -84,16 +127,25 @@ def _sandbox(tmp_path, logged="", stdout=""):
     fake_py.chmod(0o755)
     return calls, fake_py
 
+
 def test_db_setup_uses_container_on_path_and_provisions_the_maint_role(tmp_path):
-    calls, fake_py = _sandbox(tmp_path, logged=" maint=$AM_MAINT_PASSWORD dsn=$AGENTS_MEMORY_MAINT_DSN")
+    calls, fake_py = _sandbox(
+        tmp_path, logged=" maint=$AM_MAINT_PASSWORD dsn=$AGENTS_MEMORY_MAINT_DSN"
+    )
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name in ("container", "psql"):  # stand-ins that succeed and log
         (bin_dir / name).write_text(f'#!/bin/sh\necho "{name} $*" >> "{calls}"\n')
         (bin_dir / name).chmod(0o755)
-    r = subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "platform-db"],
-                       capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
-                       env={"PATH": f"{bin_dir}:/usr/bin:/bin", "PY": str(fake_py), "TMPDIR": str(tmp_path)})
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "platform-db"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "PY": str(fake_py), "TMPDIR": str(tmp_path)},
+    )
     log = calls.read_text()
     assert r.returncode == 0, r.stdout + log
     assert "container run -d --name am-gate-pg-" in log
@@ -103,34 +155,71 @@ def test_db_setup_uses_container_on_path_and_provisions_the_maint_role(tmp_path)
     assert "dsn=postgresql://am_maint:" in tests  # retention and the outbox run as am_maint
     assert "container rm am-gate-pg-" in log  # removed on exit
 
+
 def test_e2e_step_selects_live_tests_and_quotes_skip_reasons(tmp_path):
-    calls, fake_py = _sandbox(tmp_path, stdout="SKIPPED [4] tests/ui/x.py:11: browser suite: set AM_UI_E2E=1\n"
-                                               "1 passed, 4 skipped\n")
-    r = subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "e2e"],
-                       capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
-                       env={"PATH": "/usr/bin:/bin", "PY": str(fake_py), "TMPDIR": str(tmp_path),
-                            "AGENTS_MEMORY_TEST_QA_DSN": "unused"})
+    calls, fake_py = _sandbox(
+        tmp_path,
+        stdout="SKIPPED [4] tests/ui/x.py:11: browser suite: set AM_UI_E2E=1\n"
+        "1 passed, 4 skipped\n",
+    )
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "e2e"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "PY": str(fake_py),
+            "TMPDIR": str(tmp_path),
+            "AGENTS_MEMORY_TEST_QA_DSN": "unused",
+        },
+    )
     assert r.returncode == 0, r.stdout
     assert "-rs -m e2e or ragflow" in calls.read_text()
     summary = r.stdout.split("== gate_local summary ==")[1]
     assert "e2e: PASS 1 passed, 4 skipped\n  SKIPPED [4] tests/ui/x.py:11: browser suite" in summary
 
+
 def test_restore_without_a_container_runtime_is_a_skip_not_a_failure(tmp_path):
     _calls, fake_py = _sandbox(tmp_path)
-    r = subprocess.run(["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "restore"],
-                       capture_output=True, text=True, cwd=tmp_path, timeout=120, check=False,
-                       env={"PATH": "/usr/bin:/bin", "PY": str(fake_py), "TMPDIR": str(tmp_path),
-                            "C": str(tmp_path / "no-runtime"), "AGENTS_MEMORY_TEST_QA_DSN": "unused"})
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "restore"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "PY": str(fake_py),
+            "TMPDIR": str(tmp_path),
+            "C": str(tmp_path / "no-runtime"),
+            "AGENTS_MEMORY_TEST_QA_DSN": "unused",
+        },
+    )
     assert r.returncode == 0, r.stdout
     assert "restore: SKIP restore drill needs container or docker plus psql" in r.stdout
 
+
 def test_browser_suite_without_playwright_is_an_error_not_a_skip():
-    code = ("import sys; sys.modules['playwright'] = None; import pytest; "
-            "sys.exit(pytest.main(['-p', 'no:cacheprovider', '-q', '--collect-only', 'tests/ui']))")
-    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, timeout=120,
-                       check=False, env={**os.environ, "AM_UI_E2E": "1"})
+    code = (
+        "import sys; sys.modules['playwright'] = None; import pytest; "
+        "sys.exit(pytest.main(['-p', 'no:cacheprovider', '-q', '--collect-only', 'tests/ui']))"
+    )
+    r = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=120,
+        check=False,
+        env={**os.environ, "AM_UI_E2E": "1"},
+    )
     assert r.returncode == 2, r.stdout  # collection errors, not "no tests ran"
     assert "ModuleNotFoundError" in r.stdout or "ImportError" in r.stdout
+
 
 def test_lock_step_fails_when_the_image_lock_drifts_from_uv_lock(tmp_path):  # MCQ-10
     assert shutil.which("uv"), "the gate's lock step needs uv on PATH"
@@ -142,6 +231,8 @@ def test_lock_step_fails_when_the_image_lock_drifts_from_uv_lock(tmp_path):  # M
     lock = (ROOT / "deploy" / "requirements.platform.lock").read_text()
     (tmp_path / "deploy" / "requirements.platform.lock").write_text(lock)
     assert "lock: PASS" in _gate(tmp_path, "--only", "lock").stdout
-    (tmp_path / "deploy" / "requirements.platform.lock").write_text(lock.replace("fastapi==", "fastapi==0.1", 1))
+    (tmp_path / "deploy" / "requirements.platform.lock").write_text(
+        lock.replace("fastapi==", "fastapi==0.1", 1)
+    )
     r = _gate(tmp_path, "--only", "lock")
     assert r.returncode == 1 and "lock: FAIL" in r.stdout

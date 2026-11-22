@@ -47,14 +47,12 @@ def test_default_host_is_loopback(served: Mock, caplog: pytest.LogCaptureFixture
     assert served.call_args.kwargs["host"] == "127.0.0.1"
     assert served.call_args.kwargs["port"] == main_mod.DEFAULT_PORT
     # A loopback default bind is not an exposure: no WARNING may fire.
-    assert not [
-        r for r in caplog.records if r.levelno >= logging.WARNING
-    ], "loopback default bind must not warn"
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING], (
+        "loopback default bind must not warn"
+    )
 
 
-def test_agent_host_override_honored(
-    monkeypatch: pytest.MonkeyPatch, served: Mock
-) -> None:
+def test_agent_host_override_honored(monkeypatch: pytest.MonkeyPatch, served: Mock) -> None:
     monkeypatch.setenv("AGENT_HOST", "192.168.1.50")
     main_mod.main()
     assert served.call_args.kwargs["host"] == "192.168.1.50"
@@ -84,9 +82,7 @@ def test_off_loopback_bind_warns(
         main_mod.main()
     assert bind_mocks.call_args.kwargs["host"] == "0.0.0.0"
     warnings = [
-        r
-        for r in caplog.records
-        if r.name == AGENT_LOGGER and r.levelno >= logging.WARNING
+        r for r in caplog.records if r.name == AGENT_LOGGER and r.levelno >= logging.WARNING
     ]
     assert any("reachable off-host" in r.getMessage() for r in warnings), (
         "binding a non-loopback host must warn about plaintext off-host exposure"
@@ -105,7 +101,5 @@ def test_loopback_variants_do_not_warn(
         main_mod.main()
     assert served.call_args.kwargs["host"] == host
     assert not [
-        r
-        for r in caplog.records
-        if r.name == AGENT_LOGGER and r.levelno >= logging.WARNING
+        r for r in caplog.records if r.name == AGENT_LOGGER and r.levelno >= logging.WARNING
     ], f"{host} is loopback and must not warn"

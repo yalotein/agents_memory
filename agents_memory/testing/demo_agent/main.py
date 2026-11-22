@@ -184,7 +184,10 @@ def _llm_reply(message: str, context: str) -> str | None:
                         "content": f"You are {AGENT_NAME}, one agent in a small multi-agent demo. "
                         "Answer the last message in at most two short sentences.",
                     },
-                    {"role": "user", "content": f"Conversation so far:\n{context}\n\nLast message: {message}"},
+                    {
+                        "role": "user",
+                        "content": f"Conversation so far:\n{context}\n\nLast message: {message}",
+                    },
                 ],
             },
             timeout=20,
@@ -306,7 +309,8 @@ async def a2a_ask(
 ):
     """Agent-initiated call: {target, action, params} -> this agent calls the peer.
 
-    The operator must present THIS agent's own key (401 otherwise). 502 when the peer refused or failed (the error text carries the peer's HTTP status).
+    The operator must present THIS agent's own key (401 otherwise). 502 when the peer refused or
+    failed (the error text carries the peer's HTTP status).
     """
     if not agent_state.verify_caller(AGENT_ID, agent_api_key):
         raise HTTPException(status_code=401, detail="Invalid agent credentials")
@@ -365,7 +369,9 @@ async def a2a_call(
             data = {"opinion": reply}
         elif request.action == "ask_peer":
             p = request.params
-            data = await ask_peer(p.get("target", ""), p.get("action", ""), p.get("params") or {}, trace_id)
+            data = await ask_peer(
+                p.get("target", ""), p.get("action", ""), p.get("params") or {}, trace_id
+            )
         elif request.action == "get_capabilities":
             data = {"agent_id": AGENT_ID, "capabilities": agent_state.capabilities}
         elif request.action == "list_agents":

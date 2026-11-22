@@ -22,8 +22,12 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_store_uses_the_owner_dsn():
-    env = {APP_DSN_ENV: os.environ[APP_DSN_ENV], MIGRATE_DSN_ENV: os.environ[MIGRATE_DSN_ENV],
-           "RAGFLOW_API_KEY": "unused", "RAGFLOW_BASE_URL": "http://127.0.0.1:9"}
+    env = {
+        APP_DSN_ENV: os.environ[APP_DSN_ENV],
+        MIGRATE_DSN_ENV: os.environ[MIGRATE_DSN_ENV],
+        "RAGFLOW_API_KEY": "unused",
+        "RAGFLOW_BASE_URL": "http://127.0.0.1:9",
+    }
     engine, _index = retention._store(env)
     try:
         with engine.connect() as conn:

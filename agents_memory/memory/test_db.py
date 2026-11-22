@@ -89,9 +89,12 @@ def test_app_py_no_longer_hand_builds_engine_or_hardcodes_schema_literal():
     assert "sa.create_engine" not in src
     assert "-csearch_path=" not in src
     # SQL literals single-sourced too; the package shares the schema's name, so imports do not count.
-    code = [ln for ln in src.splitlines() if not ln.lstrip().startswith(("from agents_memory.", "import agents_memory."))]
+    code = [
+        ln
+        for ln in src.splitlines()
+        if not ln.lstrip().startswith(("from agents_memory.", "import agents_memory."))
+    ]
     assert "agents_memory." not in "\n".join(code)
-
 
 
 def test_cli_py_no_longer_hand_builds_engine_or_hardcodes_schema_literal():

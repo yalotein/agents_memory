@@ -137,7 +137,8 @@ def test_fresh_registration_resolves_embedding_without_fix(conn, tmp_path, ragfl
             (user_id,),
         )
         cur.execute(
-            "delete from tenant_model_instance where provider_id in (select id from tenant_model_provider where tenant_id=%s)",
+            "delete from tenant_model_instance where provider_id in (select id from "
+            "tenant_model_provider where tenant_id=%s)",
             (user_id,),
         )
         cur.execute("delete from tenant_model_provider where tenant_id=%s", (user_id,))

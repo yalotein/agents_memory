@@ -65,7 +65,9 @@ class Rag(FakeHttpClient):
             self.searches[sid] = {**body, "id": sid}
             return ok({"search_id": sid})
         if path == "/searches":
-            rows = [{k: v for k, v in s.items() if k != "search_config"} for s in self.searches.values()]
+            rows = [
+                {k: v for k, v in s.items() if k != "search_config"} for s in self.searches.values()
+            ]
             return ok({"search_apps": rows if first else [], "total": len(rows)})
         if m := re.fullmatch(r"/searches/([^/]+)", path):
             return ok(self.searches[m.group(1)])
@@ -78,19 +80,36 @@ class Rag(FakeHttpClient):
 
 
 def _tenant(t, conn, scope: str, status: str) -> None:
-    conn.execute(sa.text(
-        "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, ragflow_user_id, token_sealed, status)"
-        " VALUES (:s, :e, :u, :t, :st)"),
-        {"s": scope, "e": tenant_email(scope, SALT), "u": f"rf-{scope}", "st": status,
-         "t": t.vault.seal(scope, f"tok-{scope}")})
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.ragflow_tenants (scope_id, ragflow_email, ragflow_user_id, token_sealed, status)"
+            " VALUES (:s, :e, :u, :t, :st)"
+        ),
+        {
+            "s": scope,
+            "e": tenant_email(scope, SALT),
+            "u": f"rf-{scope}",
+            "st": status,
+            "t": t.vault.seal(scope, f"tok-{scope}"),
+        },
+    )
 
 
 @pytest.fixture
 def mig(repo, conn):
-    conn.execute(sa.text("INSERT INTO agents_memory.teams (tenant, display_name, created_by) VALUES (:t, 'M', 'u_member')"),
-                 {"t": TEAM})
-    conn.execute(sa.text("INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)"
-                         " VALUES (:t, 'u_member', 'owner', 'u_member')"), {"t": TEAM})
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.teams (tenant, display_name, created_by) VALUES (:t, 'M', 'u_member')"
+        ),
+        {"t": TEAM},
+    )
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.memberships (tenant, user_id, role, created_by)"
+            " VALUES (:t, 'u_member', 'owner', 'u_member')"
+        ),
+        {"t": TEAM},
+    )
     tenants = _make(repo)
     for scope in (TEAM, "u_member", "u_removed"):
         _tenant(tenants, conn, scope, "active")
@@ -102,16 +121,34 @@ def mig(repo, conn):
     ctx = MigrateCtx(repo, index, tenants, sleep=lambda s: None)
     ns = SimpleNamespace(ctx=ctx, conn=conn, svc=svc, team=fakes[f"tok-{TEAM}"], fakes=fakes)
     ns.files_uploaded_for = lambda user: fakes[f"tok-{user}"].files
-    ns.recreated_chats = lambda: [c.get("description", "") for c in fakes[f"tok-{TEAM}"].chats.values()]
+    ns.recreated_chats = lambda: [
+        c.get("description", "") for c in fakes[f"tok-{TEAM}"].chats.values()
+    ]
 
     def chat(cid: str, owner: str | None, datasets=("ds-legacy",), name: str = "Ask") -> None:
         marker = chat_owner_marker(owner) if owner else ""
-        suffix = f"~am{marker[len('[agents-memory-owner:'):][:16]}" if owner else ""
-        svc.chats[cid] = {"id": cid, "name": f"{name}{suffix}", "description": f"{marker}\n{cid}",
-                          "dataset_ids": list(datasets), "llm_id": "svc-llm", "tenant_llm_id": 7,
-                          "prompt_config": {"system": "s"}, "tenant_id": "svc", "kb_names": ["x"]}
-        svc.sessions[cid] = [{"id": f"s-{cid}", "name": "First", "messages": [
-            {"role": "user", "content": f"question in {cid}"}, {"role": "assistant", "content": "answer"}]}]
+        suffix = f"~am{marker[len('[agents-memory-owner:') :][:16]}" if owner else ""
+        svc.chats[cid] = {
+            "id": cid,
+            "name": f"{name}{suffix}",
+            "description": f"{marker}\n{cid}",
+            "dataset_ids": list(datasets),
+            "llm_id": "svc-llm",
+            "tenant_llm_id": 7,
+            "prompt_config": {"system": "s"},
+            "tenant_id": "svc",
+            "kb_names": ["x"],
+        }
+        svc.sessions[cid] = [
+            {
+                "id": f"s-{cid}",
+                "name": "First",
+                "messages": [
+                    {"role": "user", "content": f"question in {cid}"},
+                    {"role": "assistant", "content": "answer"},
+                ],
+            }
+        ]
 
     ns.chat = chat
     return ns
@@ -130,9 +167,13 @@ def test_team_chat_recreated_with_marker(mig):
     (new,) = mig.team.chats.values()
     marker = chat_owner_marker("u_member")
     assert new["dataset_ids"] == ["ds-native"] and new["description"].startswith(marker)
-    assert new["name"] == mig.svc.chats["chat-a"]["name"] and new["prompt_config"] == {"system": "s"}
+    assert new["name"] == mig.svc.chats["chat-a"]["name"] and new["prompt_config"] == {
+        "system": "s"
+    }
     sent = next(kw["json"] for m, p, kw in mig.team.calls if (m, p) == ("POST", "/chats"))
-    assert not {"llm_id", "tenant_llm_id", "id", "tenant_id", "kb_names"} & sent.keys()  # tenant default model
+    assert (
+        not {"llm_id", "tenant_llm_id", "id", "tenant_id", "kb_names"} & sent.keys()
+    )  # tenant default model
 
 
 def test_personal_chat_loses_marker(mig):
@@ -147,8 +188,11 @@ def test_past_member_chat_not_exported(mig):
     mig.chat("chat-a", "u_member")
     mig.chat("chat-removed", "u_removed", name="Old")
     out = migrate_chats(mig.ctx, TEAM, "ds-legacy", "ds-native", apply=True)
-    assert out["unattributed"] == 1 and mig.files_uploaded_for("u_removed") == [] and "chat-removed" not in " ".join(
-        mig.recreated_chats())
+    assert (
+        out["unattributed"] == 1
+        and mig.files_uploaded_for("u_removed") == []
+        and "chat-removed" not in " ".join(mig.recreated_chats())
+    )
     assert out["chats"] == 1
 
 
@@ -158,7 +202,11 @@ def test_history_exported_to_current_member_only(mig):
     out = migrate_chats(mig.ctx, TEAM, "ds-legacy", "ds-native", apply=True)
     (f,) = mig.files_uploaded_for("u_member")
     assert out["exported"] == 1 and f["name"].startswith(FOLDER + "/") and f["name"].endswith(".md")
-    assert "question in chat-a" in f["text"] and "answer" in f["text"] and "[agents-memory-owner:" not in f["text"]
+    assert (
+        "question in chat-a" in f["text"]
+        and "answer" in f["text"]
+        and "[agents-memory-owner:" not in f["text"]
+    )
     assert mig.team.files == [] and mig.files_uploaded_for("u_removed") == []
 
 
@@ -171,11 +219,19 @@ def test_mixed_workspace_chat_skipped_with_reason(mig):
 
 def test_inactive_personal_tenant_defers_export(mig, conn):
     mig.chat("chat-a", "u_member")
-    conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'ready' WHERE scope_id = 'u_member'"))
+    conn.execute(
+        sa.text(
+            "UPDATE agents_memory.ragflow_tenants SET status = 'ready' WHERE scope_id = 'u_member'"
+        )
+    )
     out = migrate_chats(mig.ctx, TEAM, "ds-legacy", "ds-native", apply=True)
     assert out["skipped"] == [{"id": "chat-a", "reason": "personal_tenant_not_active"}]
     assert out["chats"] == 1 and out["exported"] == 0 and mig.files_uploaded_for("u_member") == []
-    conn.execute(sa.text("UPDATE agents_memory.ragflow_tenants SET status = 'active' WHERE scope_id = 'u_member'"))
+    conn.execute(
+        sa.text(
+            "UPDATE agents_memory.ragflow_tenants SET status = 'active' WHERE scope_id = 'u_member'"
+        )
+    )
     out = migrate_chats(mig.ctx, TEAM, "ds-legacy", "ds-native", apply=True)
     assert out["chats"] == 0 and out["exported"] == 1 and out["skipped"] == []
     out = migrate_chats(mig.ctx, TEAM, "ds-legacy", "ds-native", apply=True)
@@ -183,10 +239,19 @@ def test_inactive_personal_tenant_defers_export(mig, conn):
 
 
 def test_search_kb_and_doc_ids_remapped(mig, conn):
-    conn.execute(sa.text("INSERT INTO agents_memory.ragflow_migration_items (scope_id, kind, source_id, target_id,"
-                         " status) VALUES (:s, 'document', 'doc-a', 'doc-a2', 'copied')"), {"s": TEAM})
-    mig.svc.searches["se-1"] = {"id": "se-1", "name": "Find", "description": workspace_owner_marker(
-        "search", "u_member") + "\nd", "search_config": {"kb_ids": ["ds-legacy"], "doc_ids": ["doc-a"], "chat_id": "m"}}
+    conn.execute(
+        sa.text(
+            "INSERT INTO agents_memory.ragflow_migration_items (scope_id, kind, source_id, target_id,"
+            " status) VALUES (:s, 'document', 'doc-a', 'doc-a2', 'copied')"
+        ),
+        {"s": TEAM},
+    )
+    mig.svc.searches["se-1"] = {
+        "id": "se-1",
+        "name": "Find",
+        "description": workspace_owner_marker("search", "u_member") + "\nd",
+        "search_config": {"kb_ids": ["ds-legacy"], "doc_ids": ["doc-a"], "chat_id": "m"},
+    }
     out = migrate_chats(mig.ctx, TEAM, "ds-legacy", "ds-native", apply=True)
     (new,) = mig.team.searches.values()
     assert out["searches"] == 1 and new["description"] == mig.svc.searches["se-1"]["description"]
@@ -195,10 +260,18 @@ def test_search_kb_and_doc_ids_remapped(mig, conn):
 
 def test_rerun_is_idempotent(mig):
     mig.chat("chat-a", "u_member")
-    mig.svc.searches["se-1"] = {"id": "se-1", "name": "Find", "description": workspace_owner_marker(
-        "search", "u_member"), "search_config": {"kb_ids": ["ds-legacy"]}}
+    mig.svc.searches["se-1"] = {
+        "id": "se-1",
+        "name": "Find",
+        "description": workspace_owner_marker("search", "u_member"),
+        "search_config": {"kb_ids": ["ds-legacy"]},
+    }
     first = migrate_chats(mig.ctx, TEAM, "ds-legacy", "ds-native", apply=True)
     assert (first["chats"], first["searches"], first["exported"]) == (1, 1, 1)
     out = migrate_chats(mig.ctx, TEAM, "ds-legacy", "ds-native", apply=True)
     assert (out["chats"], out["searches"], out["exported"]) == (0, 0, 0)
-    assert len(mig.team.chats) == 1 and len(mig.team.searches) == 1 and len(mig.files_uploaded_for("u_member")) == 1
+    assert (
+        len(mig.team.chats) == 1
+        and len(mig.team.searches) == 1
+        and len(mig.files_uploaded_for("u_member")) == 1
+    )
