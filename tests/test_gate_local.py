@@ -236,3 +236,74 @@ def test_lock_step_fails_when_the_image_lock_drifts_from_uv_lock(tmp_path):  # M
     )
     r = _gate(tmp_path, "--only", "lock")
     assert r.returncode == 1 and "lock: FAIL" in r.stdout
+
+
+def _stub(bin_dir, name, body):
+    (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+    (bin_dir / name).chmod(0o755)
+
+
+def test_db_setup_prints_the_postgres_log_tail_when_it_never_gets_ready(tmp_path):
+    _calls, fake_py = _sandbox(tmp_path)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = "FATAL:  could not write lock file: No space left on device"
+    _stub(bin_dir, "container", f'[ "$1" = logs ] && echo "{log}"; exit 0')
+    _stub(bin_dir, "psql", "exit 2")
+    _stub(bin_dir, "sleep", "exit 0")  # the 60 one-second waits pass at once
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "platform-db"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "PY": str(fake_py), "TMPDIR": str(tmp_path)},
+    )
+    assert r.returncode == 1, r.stdout
+    before, summary = r.stdout.split("== gate_local summary ==")
+    assert "log tail:" in before and log in before
+    assert "not ready after 60 s (its log tail is above)" in summary
+
+
+def test_image_step_removes_the_images_a_rebuild_replaced(tmp_path):  # NEW-195
+    (tmp_path / "scripts").mkdir()
+    shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
+    git = ["git", "-c", "user.name=gate", "-c", "user.email=gate@example.invalid"]
+    subprocess.run([*git, "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run([*git, "add", "."], cwd=tmp_path, check=True)
+    subprocess.run([*git, "commit", "-qm", "gate"], cwd=tmp_path, check=True)
+    calls, built = tmp_path / "calls", tmp_path / "built"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    # Built tags get a new id after a build; postgres is pulled, never rebuilt; alpha's old image is in use.
+    _stub(
+        bin_dir,
+        "docker",
+        f'echo "docker $*" >> "{calls}"\n'
+        "last=$(eval echo \\${$#})\n"
+        'case "$*" in\n'
+        '  *"config --images") printf "agents-memory-test-agent-alpha\\npostgres:16\\n" ;;\n'
+        '  "image inspect"*) case $last in postgres*) echo sha256:pg ;;\n'
+        f'    *) [ -f "{built}" ] && echo "sha256:new-$last" || echo "sha256:old-$last" ;; esac ;;\n'
+        '  "image rm sha256:old-agents-memory-test-agent-alpha") exit 1 ;;\n'
+        f'  "build "*|*" build") touch "{built}" ;;\n'
+        "esac\n"
+        "exit 0",
+    )
+    r = subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "image"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "TMPDIR": str(tmp_path)},
+    )
+    log = calls.read_text()
+    assert r.returncode == 0, r.stdout + log
+    assert "image: PASS" in r.stdout
+    assert "docker image rm sha256:old-agents-memory-platform:gate" in log
+    assert "docker image rm sha256:old-agents-memory-test-agent-alpha" in log
+    assert "kept sha256:old-agents-memory-test-agent-alpha (in use)" in r.stdout
+    assert "image rm sha256:pg" not in log and "image rm sha256:new" not in log

@@ -74,7 +74,7 @@ decided in the
 | `restore` | `scripts/ci/restore_drill.sh`: the database half of the [restore runbook](../usage/platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage) on its own throwaway Postgres on `GATE_PG_PORT + 1`; the restored dump must equal the source |
 | `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=agents_memory --cov-append`) |
 | `js` | `node --input-type=module --check` on every `agents_memory/memory/web/*.js` |
-| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, a `python -c` that imports the four entry modules (`agents_memory.platform.app`, `agents_memory.platform.gateway.app`, `agents_memory.memory.retention_job`, `agents_memory.memory.ragflow_tenants_cli`) and calls both `create_app()`, and `docker compose -f deploy/docker-compose.test.yml build` |
+| `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, a `python -c` that imports the four entry modules (`agents_memory.platform.app`, `agents_memory.platform.gateway.app`, `agents_memory.memory.retention_job`, `agents_memory.memory.ragflow_tenants_cli`) and calls both `create_app()`, and `docker compose -f deploy/docker-compose.test.yml build`. Each tag the step builds (`agents-memory-platform:gate` and the test stack's images) is looked up before the build; the image a rebuild replaced is removed after it, unless a container still uses it, so gate runs do not pile up dangling images |
 
 The three DB steps (`memory-gates`, `platform-db`, `e2e`) run with
 `AGENTS_MEMORY_REQUIRE_DB=1`; `coverage` counts as a DB step for `--no-db`. Every step runs
@@ -99,7 +99,8 @@ even after an earlier one fails, and each writes `<step>.log` under
   `AM_APP_PW`, which `run_memory_gates.sh` requires. Otherwise the gate starts a throwaway
   `postgres:16` container on `127.0.0.1:$GATE_PG_PORT` with throwaway credentials,
   provisions the `am_app`, `am_migrate` and `am_maint` roles, migrates it, and removes it on
-  exit. `AGENTS_MEMORY_MAINT_DSN` points at `am_maint`, so the maintenance jobs' tests run
+  exit. If it does not answer within 60 s, the gate prints the tail of the container's own
+  log (a full disk shows there) before the DB steps fail. `AGENTS_MEMORY_MAINT_DSN` points at `am_maint`, so the maintenance jobs' tests run
   as the maintenance role, as deployed.
 
 ### Prerequisites

@@ -124,7 +124,13 @@ setup_db() {
         psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1 && break
         sleep 1
     done
-    psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1 || { db_state="$gate_pg not ready after 60 s"; return; }
+    if ! psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1; then
+        # The container's own log names the cause (a full disk, a bad flag); the summary line cannot.
+        echo "$gate_pg log tail:"
+        "$C" logs "$gate_pg" 2>&1 | tail -n 20
+        db_state="$gate_pg not ready after 60 s (its log tail is above)"
+        return
+    fi
     # Provision + migrate up front so --only platform-db / e2e work on a fresh DB.
     if ! { AM_PG_OWNER_DSN="$SUPERUSER_DSN" AM_APP_PASSWORD="$AM_APP_PW" AM_MIGRATE_PASSWORD="$AM_MIGRATE_PW" \
             AM_MAINT_PASSWORD="$AM_MAINT_PW" "$PY" -m agents_memory.memory.provision --database agents_memory_qa &&
@@ -170,6 +176,18 @@ image_smoke='import agents_memory.platform.app as p, agents_memory.platform.gate
 import agents_memory.memory.retention_job, agents_memory.memory.ragflow_tenants_cli
 p.create_app(); g.create_app()'
 
+# A rebuild moves each tag to a new image and leaves the old one dangling (0.2-0.4 GB a run; NEW-195).
+# image_ids prints "tag id" per tag before the build; drop_replaced removes each id its tag left.
+image_ids() { local t; for t in "$@"; do echo "$t $(docker image inspect -f '{{.Id}}' "$t" 2>/dev/null)"; done; }
+drop_replaced() {
+    local t old
+    while read -r t old; do
+        [ -z "$old" ] || [ "$old" = "$(docker image inspect -f '{{.Id}}' "$t" 2>/dev/null)" ] && continue
+        # An image a container still uses cannot be removed; it stays for docker image prune.
+        docker image rm "$old" >/dev/null 2>&1 && echo "removed $t's old image $old" || echo "kept $old (in use)"
+    done
+}
+
 image_check() {
     local d rc
     d=$(mktemp -d) || return 1
@@ -180,11 +198,16 @@ image_check() {
             A2A_FLEET_PG_PASSWORD=gate-dummy-fleet AM_POSTGRES_PASSWORD=gate-dummy-pg \
             AM_APP_PASSWORD=gate-dummy-app AM_MIGRATE_PASSWORD=gate-dummy-migrate AM_MAINT_PASSWORD=gate-dummy-maint
         docker compose -f deploy/docker-compose.platform.yml config --quiet &&
-        docker compose -f deploy/docker-compose.test.yml config --quiet &&
+        docker compose -f deploy/docker-compose.test.yml config --quiet || exit 1
+        # shellcheck disable=SC2046  # one image name per line
+        before=$(image_ids agents-memory-platform:gate $(docker compose -f deploy/docker-compose.test.yml config --images))
         docker build -f deploy/Dockerfile.platform -t agents-memory-platform:gate . &&
         docker run --rm --entrypoint ls agents-memory-platform:gate /app/ragflow/web/dist/index.html &&
         docker run --rm --entrypoint python agents-memory-platform:gate -c "$image_smoke" &&
         docker compose -f deploy/docker-compose.test.yml build
+        rc=$?
+        drop_replaced <<<"$before"
+        exit $rc
     )
     rc=$?
     rm -rf "$d"
