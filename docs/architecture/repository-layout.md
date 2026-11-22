@@ -92,14 +92,15 @@ finds packages with `include = ["agents_memory*"]`. It also holds the `[tool.ruf
 modules out of the built wheel.
 
 The import package is `agents_memory` (it was `extensions` until rescue row 10.6). The root
-`extensions/` folder holds one file, a checkout-only alias: `import extensions.X` and
+`extensions/` folder is a checkout-only alias: `import extensions.X` and
 `python -m extensions.X` resolve to the same modules as `agents_memory.X`, because
 agents-debate's tier-2 gate still runs `python -m extensions.memory.provision`,
 `extensions.memory.migrate`, `extensions.platform` and `extensions.memory.cli` from a checkout.
-The wheel does not ship it. New code and docs use `agents_memory`; delete the alias once
-agents-debate does too.
+That gate starts only when `extensions/platform/app.py` exists, so that path stays as an
+empty marker file. The wheel ships neither. New code and docs use `agents_memory`; delete
+the folder once agents-debate does too.
 
-The core runtime dependencies are `fastapi`, `pydantic`, `httpx`, `uvicorn`, `requests`,
+The core runtime dependencies are `fastapi`, `pydantic`, `httpx`, `uvicorn`,
 `sqlalchemy>=2`, `psycopg[binary]>=3`, `mcp>=1.2,<2` and `cryptography`. The optional `agent`
 extra adds `langgraph>=1.2,<2`. Installing the package also installs the `am` command
 (`agents_memory.memory.cli:main`).

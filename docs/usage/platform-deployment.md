@@ -430,8 +430,11 @@ personal or pinned key; they need no database DSN or RAGFlow key:
 
 ```bash
 claude mcp add --transport http agents-memory https://<platform-host>/am/v1/mcp/ \
-  --header "Authorization: Bearer $AGENTS_MEMORY_API_KEY"
+  --header 'Authorization: Bearer ${AGENTS_MEMORY_API_KEY}'
 ```
+
+The single quotes matter: Claude Code saves `${AGENTS_MEMORY_API_KEY}` as written and
+expands it when it connects, so the key never lands in its config file.
 
 How requests are authenticated:
 

@@ -2,7 +2,7 @@
 // The address holds what is shown: #/w/<workspace>/memory/notes?q=&kind=&ns=&thread=&n=,
 // #/w/<workspace>/memory/investigations?cursor= and #/w/<workspace>/memory/investigations/<id>.
 import { callTool, state } from '../api.js';
-import { navigate } from '../app.js';
+import { decode, navigate } from '../app.js';
 import { currentLanguage, formatDate, t } from '../i18n.js';
 import { icon } from '../icons.js';
 import {
@@ -206,7 +206,9 @@ async function investigationDetail(panel, id) {
   ]));
 }
 
-export async function render(main, [, tab, id]) {
+export async function render(main, [, tab, rawId]) {
+  const id = rawId && decode(rawId);
+  if (id === null) return navigate('#/workspaces');
   setTitle('memory.title');
   const current = tab === 'investigations' ? 'investigations' : 'notes';
   // Plain links (MUI-10): Tab reaches each one, and focus returns to it by id after the swap.
@@ -225,6 +227,6 @@ export async function render(main, [, tab, id]) {
     panel,
   );
   if (current === 'notes') await notesPanel(panel);
-  else if (id) await investigationDetail(panel, decodeURIComponent(id));
+  else if (id) await investigationDetail(panel, id);
   else await investigationsPanel(panel);
 }

@@ -20,7 +20,7 @@ tool to call and when. Run commands from the repository root.
 
 To use a shared platform instead of a local server, register its remote MCP endpoint
 with a personal or pinned key:
-`claude mcp add --transport http agents-memory <platform-url>/am/v1/mcp/ --header "Authorization: Bearer $AGENTS_MEMORY_API_KEY"`.
+`claude mcp add --transport http agents-memory <platform-url>/am/v1/mcp/ --header 'Authorization: Bearer ${AGENTS_MEMORY_API_KEY}'`.
 Teammates then hold no DSN and no RAGFlow key; every call runs as that key, with
 the same tools and envelopes. A removed member's pinned key stops working at once.
 stdio (Setup above) stays the single-user local mode.

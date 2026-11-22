@@ -15,7 +15,9 @@ const ROUTES = [
   [/^#\/(annotations|memory)$/, null, { redirect: ([rest]) => state.workspaceId && inWorkspace(rest) }],
   // The workspace home opens on Members for a team and on Memory for the personal workspace (MUI-08).
   [/^#\/w\/([^/?]+)$/, null, { redirect: ([id]) => {
-    const team = state.workspaces.some((w) => w.workspace_id === decodeURIComponent(id) && w.kind === 'team');
+    const ws = decode(id);
+    if (ws === null) return null;
+    const team = state.workspaces.some((w) => w.workspace_id === ws && w.kind === 'team');
     return `#/w/${id}/${team ? 'members' : 'memory'}`;
   } }],
   [/^#\/w\/([^/?]+)\/members$/, './screens/team.js', { workspace: 'members' }],
@@ -35,6 +37,15 @@ let shownHash = null; // the address on screen, restored when a show-once key di
 const keyShown = () => Boolean(document.querySelector('dialog.once[open]'));
 
 const signedIn = () => Boolean(state.gateway ? state.session : state.credential);
+
+// A malformed %-escape in a shared or hand-edited link decodes to null; callers go to #/workspaces.
+export function decode(part) {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
 
 export function navigate(hash) {
   if (location.hash === hash) render();
@@ -95,11 +106,9 @@ export async function render(options) {
   if (!opts.public && !signedIn()) return navigate('#/signin');
   if (opts.redirect) return location.replace(opts.redirect(match.slice(1)) || '#/workspaces');
   if (opts.workspace) {
-    try {
-      state.workspaceId = decodeURIComponent(match[1]);
-    } catch {
-      return navigate('#/workspaces');
-    }
+    const ws = decode(match[1]);
+    if (ws === null) return navigate('#/workspaces');
+    state.workspaceId = ws;
   }
   renderHeader();
   shownHash = location.hash;

@@ -101,6 +101,32 @@ def select_pending(names: list[str], applied: set[str], to: str | None) -> list[
     return [n for n in names if n not in applied]
 
 
+def _backfill_claim_ids(conn) -> None:
+    """After 0024: give every existing claim_provenance row Python's claim_id() (idempotent)."""
+    from .repo_reads import claim_id  # SQL's whitespace and case rules differ for non-ASCII
+
+    last = "00000000-0000-0000-0000-000000000000"
+    while True:
+        rows = conn.execute(
+            text(
+                f"SELECT id, claim, claim_id FROM {SCHEMA}.claim_provenance"
+                " WHERE id > CAST(:last AS uuid) ORDER BY id LIMIT 1000"
+            ),
+            {"last": last},
+        ).all()
+        if not rows:
+            return
+        stale = [{"id": r.id, "cid": cid} for r in rows if (cid := claim_id(r.claim)) != r.claim_id]
+        if stale:
+            conn.execute(
+                text(f"UPDATE {SCHEMA}.claim_provenance SET claim_id = :cid WHERE id = :id"), stale
+            )
+        last = str(rows[-1].id)
+
+
+_DATA_STEPS = {"0024_claim_id.sql": _backfill_claim_ids}  # Python run right after the file
+
+
 def apply_migrations(echo: bool = True, to: str | None = None) -> list[str]:
     """Apply pending migrations (up to ``to``). Returns the filenames that were applied."""
     found = {r.name: r for r in _discover()}  # hard-fail on empty discovery BEFORE touching the DB
@@ -116,6 +142,8 @@ def apply_migrations(echo: bool = True, to: str | None = None) -> list[str]:
                 # exec_driver_sql sends the whole file as one multi-statement
                 # script to psycopg (supports multiple ';'-separated DDL stmts).
                 conn.exec_driver_sql(sql)
+                if name in _DATA_STEPS:
+                    _DATA_STEPS[name](conn)
                 conn.execute(
                     text(f"INSERT INTO {SCHEMA}.schema_migrations (filename) VALUES (:f)"),
                     {"f": resource.name},

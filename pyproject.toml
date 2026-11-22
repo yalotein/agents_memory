@@ -185,6 +185,8 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+# Tests that take their fixtures from tests/_support/_api_v1_support.py by import.
+"tests/test_api_v1*.py" = ["F811"]
 # A byte-identical copy of the shared design repo's script (tests/test_workbench_tokens.py pins it).
 "scripts/design/contrast_check.py" = ["C408", "E501"]
 

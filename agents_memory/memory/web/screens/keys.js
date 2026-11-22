@@ -11,12 +11,13 @@ import {
 const teams = () => state.workspaces.filter((w) => w.kind === 'team');
 
 // Ready-to-paste lines that read the key from AGENTS_MEMORY_API_KEY, so the key itself never lands in
-// shell history or a config file.
+// shell history or a config file: the single quotes keep the shell from expanding it, and Claude Code
+// expands ${VAR} in a saved header when it connects.
 export function connectLines(origin, workspaceId) {
   const workspace = workspaceId ? ` --workspace ${workspaceId}` : '';
   return {
     cli: `AGENTS_MEMORY_ORCHESTRATOR_URL=${origin} am${workspace} workspaces list`,
-    mcp: `claude mcp add --transport http agents-memory ${origin}/am/v1/mcp/ --header "Authorization: Bearer $AGENTS_MEMORY_API_KEY"`,
+    mcp: `claude mcp add --transport http agents-memory ${origin}/am/v1/mcp/ --header 'Authorization: Bearer \${AGENTS_MEMORY_API_KEY}'`,
   };
 }
 

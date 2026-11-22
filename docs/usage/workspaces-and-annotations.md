@@ -272,7 +272,7 @@ so it shows neither button. The new key, or the replacement after **Rotate**, is
 in a dialog with **Copy** (where the browser refuses, the key is selected and the button
 says to copy it by hand). Under it are a ready-to-paste `am` line and a
 `claude mcp add` line; both read the key from `AGENTS_MEMORY_API_KEY`, so the key itself is
-never in them. The dialog closes only on **I saved it**: Escape does not close it, and
+never in them, nor in Claude Code's saved config (it expands the variable when it connects). The dialog closes only on **I saved it**: Escape does not close it, and
 navigation and a language change wait until it is closed. **Details** shows your account
 ID with **Copy**. Keys are for agents, the MCP server and the CLI; people sign in with
 email. The same screen is the **Access keys** tab of a workspace home.

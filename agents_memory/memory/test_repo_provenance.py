@@ -253,6 +253,41 @@ def test_non_ascii_claims_are_found_by_their_returned_id(repo: MemoryRepo):  # M
 
 
 @requires_db
+def test_claims_recorded_before_0024_get_pythons_id(repo: MemoryRepo, conn: sa.Connection):
+    from agents_memory.memory.migrate import _backfill_claim_ids
+    from agents_memory.memory.repo_reads import claim_id
+
+    scope = _scope()
+    repo.start_investigation(scope)
+    claims = ["\u00a0the flange is anticipated", "该权利要求被引用文献A预见\u3000"]
+    for claim in claims:
+        repo.record_claim_provenance(scope, claim=claim, source_ref="doc-1")
+    conn.execute(sa.text("RESET ROLE"))  # the migrate role, as migrate.py runs it
+    cols = "investigation_id, tenant, user_id, event_id, claim, source_id"
+    rows = conn.execute(
+        sa.text(
+            f"DELETE FROM agents_memory.claim_provenance WHERE tenant = :t"
+            f" AND investigation_id = CAST(:i AS uuid) RETURNING {cols}"
+        ),
+        {"t": scope.tenant, "i": scope.thread_id},
+    ).mappings()
+    for row in list(rows):  # re-inserted the way a pre-0024 build writes: no claim_id (F3)
+        conn.execute(
+            sa.text(
+                f"INSERT INTO agents_memory.claim_provenance ({cols})"
+                " VALUES (:investigation_id, :tenant, :user_id, :event_id, :claim, :source_id)"
+            ),
+            dict(row),
+        )
+    assert repo.get_provenance(scope, claim=claims[0])["provenance"] == []  # SQL id, not ours
+    _backfill_claim_ids(conn)  # F2
+    for claim in claims:
+        by_id = repo.get_provenance(scope, claim_id=claim_id(claim))["provenance"]
+        assert [r["claim"] for r in by_id] == [claim]
+        assert len(repo.get_provenance(scope, claim=claim)["provenance"]) == 1
+
+
+@requires_db
 def test_get_provenance_without_a_claim_lists_the_investigation(
     repo: MemoryRepo, monkeypatch
 ):  # RC-48, MUI-01
