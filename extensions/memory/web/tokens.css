@@ -1,0 +1,91 @@
+/* Adopted design tokens for the debate frontend (31-frontend-tokens-and-rules.md, section 2). Dark is the default; light applies when <html> has no "dark" class. */
+:root {
+  /* Backgrounds: page, bars, input fill, cards */
+  --ds-bg: #000000;
+  --ds-bg-secondary: #111111;
+  --ds-bg-tertiary: #1A1A1A;
+  --ds-bg-surface: #222222;
+  /* Text */
+  --ds-text-primary: #FFFFFF;
+  --ds-text-secondary: #A0A0A0;
+  --ds-text-muted: #8A8A8A;
+  /* Borders: decorative edge, and the boundary of every control */
+  --ds-border: #333333;
+  --ds-border-strong: #7A7A7A;
+  /* Red accent family: fill, hover fill, wash, red text, label on the fill, glow */
+  --ds-accent: #FF4D4D;
+  --ds-accent-hover: #E63B3B;
+  --ds-accent-muted: #3D0F12;
+  --ds-accent-text: #FF8A80;
+  --ds-on-accent: #000000;
+  --ds-accent-glow: rgba(255, 77, 77, 0.20);
+  /* Links */
+  --ds-link: #5B9AA0;
+  --ds-link-hover: #7FB8BE;
+  /* Error and destructive: violet, never red */
+  --ds-error: #B27AFF;
+  --ds-on-error: #000000;
+  /* Status: success, warning text, warning fill and the ink on it */
+  --ds-success: #22C55E;
+  --ds-warning: #F59E0B;
+  --ds-warning-fill: #F59E0B;
+  --ds-on-warning-fill: #000000;
+  /* Stance: FOR is the only hue; AGAINST and NEUTRAL are carried by texture */
+  --ds-stance-support: #99CCFF;
+  --ds-on-stance-support: #000000;
+  --ds-stance-oppose: var(--ds-text-primary);
+  --ds-stance-neutral: var(--ds-text-secondary);
+  /* Focus ring, scrim, shadow colour */
+  --ds-focus-ring: #FFFFFF;
+  --ds-overlay: rgba(0, 0, 0, 0.60);
+  --ds-shadow: #000000;
+  /* Shape (same in both themes) */
+  --ds-radius: 0;
+  --ds-border-width: 2px;
+  /* Shadows: hard offsets with zero blur, and the single accent glow (same in both themes) */
+  --ds-shadow-card: 4px 4px 0 var(--ds-shadow);
+  --ds-shadow-small: 2px 2px 0 var(--ds-shadow);
+  --ds-glow: 0 0 20px var(--ds-accent-glow);
+  /* Type (same in both themes) */
+  --ds-font-heading: "Space Grotesk", "Source Han Sans CN", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ds-font-body: "Inter", "Source Han Sans CN", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --ds-font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --ds-heading-tracking: 0.5px;
+}
+
+html:not(.dark) {
+  /* Backgrounds */
+  --ds-bg: #F5F5F0;
+  --ds-bg-secondary: #EAEAE5;
+  --ds-bg-tertiary: #E0E0DB;
+  --ds-bg-surface: #FFFFFF;
+  /* Text */
+  --ds-text-primary: #1A1A1A;
+  --ds-text-secondary: #555555;
+  --ds-text-muted: #606060;
+  /* Borders */
+  --ds-border: #D0D0CB;
+  --ds-border-strong: #73736E;
+  /* Red accent family */
+  --ds-accent: #C20F2C;
+  --ds-accent-hover: #A00C24;
+  --ds-accent-muted: #F7DADA;
+  --ds-accent-text: #9B0E24;
+  --ds-on-accent: #FFFFFF;
+  --ds-accent-glow: rgba(194, 15, 44, 0.20);
+  /* Links */
+  --ds-link: #2C6B71;
+  --ds-link-hover: #1F5257;
+  /* Error and destructive */
+  --ds-error: #6D28D9;
+  --ds-on-error: #FFFFFF;
+  /* Status (warning fill and its ink do not change) */
+  --ds-success: #0F6B31;
+  --ds-warning: #8A4A00;
+  /* Stance */
+  --ds-stance-support: #1F5FAD;
+  --ds-on-stance-support: #FFFFFF;
+  /* Focus ring and shadow colour (the scrim does not change) */
+  --ds-focus-ring: #000000;
+  --ds-shadow: rgba(0, 0, 0, 0.15);
+}

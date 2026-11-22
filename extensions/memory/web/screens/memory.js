@@ -3,9 +3,11 @@
 // #/w/<workspace>/memory/investigations?cursor= and #/w/<workspace>/memory/investigations/<id>.
 import { callTool, state } from '../api.js';
 import { navigate } from '../app.js';
-import { currentLanguage, t } from '../i18n.js';
+import { currentLanguage, formatDate, t } from '../i18n.js';
+import { icon } from '../icons.js';
 import {
-  confirmDialog, el, emptyState, formCard, hashQuery, inWorkspace, setTitle, showAlert, submitButton, table,
+  button, confirmDialog, dangerButton, el, emptyState, formCard, formDialog, hashQuery, inWorkspace, setTitle, showAlert,
+  submitButton, table, toast,
 } from '../ui.js';
 
 const KINDS = ['preference', 'fact', 'episode', 'decision', 'note', 'summary'];
@@ -15,11 +17,12 @@ const MAX_LIMIT = 200; // recall_memory's own cap
 const EVIDENCE_BUDGET = 1000000;
 const titles = new Map(); // investigation id -> title, from the list pages already seen
 const rerender = () => navigate(location.hash);
-const when = (iso, method = 'toLocaleString') => (iso ? new Date(iso)[method](currentLanguage()) : '');
+const when = (iso, time = true) => formatDate(iso, { time });
 const norm = (text) => String(text || '').trim().replace(/\s+/g, ' ').toLowerCase();
 
-function picker(label, options, value, onChange) {
-  const node = el('select', { attrs: { 'aria-label': label } }, options.map(([v, text]) => el('option', {
+// Filters carry ids, so focus stays on the one just used after the screen re-renders (MUI-10).
+function picker(id, label, options, value, onChange) {
+  const node = el('select', { attrs: { id, 'aria-label': label } }, options.map(([v, text]) => el('option', {
     text, attrs: { value: v, selected: v === value },
   })));
   node.addEventListener('change', () => onChange(node.value));
@@ -27,36 +30,28 @@ function picker(label, options, value, onChange) {
 }
 
 function addNoteDialog() {
-  const cancel = el('button', { text: t('common.cancel'), attrs: { type: 'button' } });
-  const dialog = el('dialog', {}, [formCard([
-    el('h2', { text: t('memory.add') }),
+  formDialog(t('memory.add'), [
     el('label', { text: t('memory.text') }, [el('textarea', { attrs: { name: 'text', rows: 4, required: true } })]),
     el('label', { text: t('memory.kind') }, [el('select', { attrs: { name: 'kind' } }, KINDS.map((k) => el('option', {
       text: t(`memory.kind.${k}`), attrs: { value: k, selected: k === 'note' },
     })))]),
-    el('div', { className: 'actions' }, [cancel, submitButton(t('memory.add'))]),
-  ], async ({ text, kind }) => {
+  ], t('memory.add'), async ({ text, kind }) => {
     await callTool('remember', { text: text.trim(), kind });
-    dialog.close();
-    rerender();
-  }, 'stack')]);
-  cancel.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => dialog.remove());
-  document.body.append(dialog);
-  dialog.showModal();
-  dialog.querySelector('textarea').focus();
+    return () => { toast(t('memory.added')); rerender(); };
+  });
 }
 
 function deleteButton(note, section) {
-  return el('button', { text: t('common.delete'), className: 'danger', attrs: { type: 'button' }, on: { click: async () => {
+  return dangerButton(t('common.delete'), async () => {
     if (!await confirmDialog({ title: t('memory.deleteTitle'), body: t('memory.deleteBody'), confirmLabel: t('common.delete') })) return;
     try {
       await callTool('forget', { memory_id: note.memory_id });
+      toast(t('memory.deleted'));
       rerender();
     } catch (error) {
       showAlert(section, error);
     }
-  } } });
+  });
 }
 
 const tagText = (tags) => Object.entries(tags || {})
@@ -76,18 +71,21 @@ async function notesPanel(panel) {
     callTool('list_memory_threads', { limit: MAX_LIMIT }), // shortcut: the 200 most recently active threads
   ]);
   const search = formCard([
-    el('input', { attrs: { name: 'query', type: 'search', value: filters.q, 'aria-label': t('memory.search') } }),
+    el('div', { className: 'search' }, [icon('search'), el('input', { attrs: {
+      id: 'filter-q', name: 'query', type: 'search', value: filters.q, 'aria-label': t('memory.search'), placeholder: t('memory.searchNotes'),
+    } })]),
     submitButton(t('memory.search'), ''),
   ], async ({ query }) => go({ q: query.trim() }), 'actions start');
-  const kinds = picker(t('memory.kind'), [['', t('memory.allKinds')], ...KINDS.map((k) => [k, t(`memory.kind.${k}`)])],
+  const kinds = picker('filter-kind', t('memory.kind'), [['', t('memory.allKinds')], ...KINDS.map((k) => [k, t(`memory.kind.${k}`)])],
     filters.kind, (kind) => go({ kind }));
   const key = (ns, thread) => JSON.stringify([ns, thread]);
-  const threads = picker(t('memory.thread'), [['', t('memory.allThreads')], ...summaries.map((s) => [key(s.namespace, s.thread_id), threadLabel(s)])],
+  const threads = picker('filter-thread', t('memory.thread'), [['', t('memory.allThreads')], ...summaries.map((s) => [key(s.namespace, s.thread_id), threadLabel(s)])],
     filters.thread ? key(filters.ns, filters.thread) : '', (value) => {
       const [ns, thread] = value ? JSON.parse(value) : [];
       go({ ns, thread });
     });
-  const add = el('button', { text: t('memory.add'), className: 'primary', attrs: { type: 'button' }, on: { click: addNoteDialog } });
+  // Add note is the one primary action: in the head, or in the empty state when there is no note yet.
+  const add = button(t('memory.add'), 'primary', addNoteDialog);
   // forget lets the author, and in a team workspace its owner, delete; nobody else sees Delete.
   const workspace = state.workspaces.find((w) => w.workspace_id === state.workspaceId);
   const owner = Boolean(workspace && workspace.kind === 'team' && workspace.role === 'owner');
@@ -101,14 +99,15 @@ async function notesPanel(panel) {
     { label: t('memory.tags'), render: (m) => tagText(m.tags) },
     { label: t('keys.created'), render: (m) => when(m.created_at) },
     { label: t('team.actions'), render: (m) => (deletable(m) ? deleteButton(m, section) : '') },
-  ], memories) : emptyState(t(filtered ? 'memory.noMatch' : 'memory.empty')));
+  ], memories) : emptyState(t(filtered ? 'memory.noMatch' : 'memory.empty'), filtered ? null : add, 'brain'));
   section.append(el('div', { className: 'actions start' }, [
     el('p', { className: 'muted', text: t('memory.showing', { n: memories.length, total }) }),
     memories.length < total && shown < MAX_LIMIT ? el('button', {
-      text: t('memory.loadMore'), attrs: { type: 'button' }, on: { click: () => go({ n: shown + PAGE }) },
+      text: t('memory.loadMore'), attrs: { type: 'button', id: 'load-more' }, on: { click: () => go({ n: shown + PAGE }) },
     }) : null,
   ]));
-  panel.append(el('div', { className: 'screen-head' }, [search, el('div', { className: 'actions start' }, [kinds, threads, add])]), section);
+  const headAdd = memories.length || filtered ? add : null;
+  panel.append(el('div', { className: 'screen-head' }, [search, el('div', { className: 'actions start' }, [kinds, threads, headAdd])]), section);
 }
 
 async function investigationsPanel(panel) {
@@ -116,7 +115,11 @@ async function investigationsPanel(panel) {
   const { investigations: items, next_cursor: next } = await callTool('list_investigations', { limit: PAGE, cursor });
   for (const i of items) titles.set(i.id, i.title);
   panel.append(el('p', { className: 'note', text: t('memory.readOnly') }));
-  if (!items.length) return void panel.append(emptyState());
+  if (!items.length && !cursor) {
+    // Agents write investigations, so the one action is connecting one: an access key.
+    const connect = el('a', { text: t('memory.connectAgent'), className: 'button', attrs: { href: inWorkspace('keys') } });
+    return void panel.append(emptyState(t('memory.noInvestigations'), connect, 'brain'));
+  }
   const link = (text, rest, params) => el('a', { text, attrs: { href: inWorkspace(rest, params) } });
   panel.append(el('section', { className: 'card stack' }, [table([
     { label: t('memory.investigations'), render: (i) => link(i.title || i.id, `memory/investigations/${encodeURIComponent(i.id)}`) },
@@ -185,7 +188,7 @@ async function investigationDetail(panel, id) {
   const otherItems = [...other].map(([text, rows]) => el('li', { className: 'stack' }, [el('p', { text }), el('ul', {}, rows.map(evidence))]));
   panel.append(el('section', { className: 'card stack' }, [
     el('a', { text: t('memory.backToList'), attrs: { href: inWorkspace('memory/investigations') } }),
-    el('h2', { text: titles.get(id) || id }),
+    el('h2', { text: titles.get(id) || id, attrs: { id: 'investigation-title', tabindex: -1, 'data-autofocus': true } }),
     dropped ? el('p', { className: 'note', text: t('memory.notShown', { n: dropped }) }) : null,
     provenance.truncated ? el('p', { className: 'note', text: t('memory.sourcesTruncated') }) : null,
     capped ? el('p', { className: 'note', text: t('memory.newestOnly') }) : null,
@@ -196,7 +199,7 @@ async function investigationDetail(panel, id) {
     ...block(t('memory.stillOpen'), open.map((f) => claim(f, f.gap ? [el('span', { text: ` ${t(`memory.gap.${f.gap}`)}`, className: 'muted' })] : []))),
     ...block(t('memory.decided'), findings.map((f) => claim(f, []))),
     ...block(t('memory.ruledOut'), ruledOut.map((r) => el('li', {
-      text: `${r.reason ? `${r.direction}: ${r.reason}` : r.direction} (${when(r.created_at, 'toLocaleDateString')})`,
+      text: `${r.reason ? `${r.direction}: ${r.reason}` : r.direction} (${when(r.created_at, false)})`,
     }))),
     ...block(t('memory.reasons'), recall.why ? [el('li', { text: recall.why })] : []),
     ...(otherItems.length ? block(t('memory.otherSources'), otherItems) : []),
@@ -206,20 +209,19 @@ async function investigationDetail(panel, id) {
 export async function render(main, [, tab, id]) {
   setTitle('memory.title');
   const current = tab === 'investigations' ? 'investigations' : 'notes';
-  const tabs = ['notes', 'investigations'].map((name) => el('button', {
+  // Plain links (MUI-10): Tab reaches each one, and focus returns to it by id after the swap.
+  const tabs = ['notes', 'investigations'].map((name) => el('a', {
     text: t(`memory.${name}`),
-    className: current === name ? 'primary' : '',
-    attrs: { type: 'button', role: 'tab', 'aria-selected': String(current === name), id: `tab-${name}` },
-    on: { click: () => navigate(inWorkspace(`memory/${name}`)) },
+    attrs: { id: `tab-${name}`, href: inWorkspace(`memory/${name}`), 'aria-current': current === name ? 'page' : null },
   }));
-  const panel = el('div', { attrs: { role: 'tabpanel', 'aria-labelledby': `tab-${current}` } });
+  const panel = el('div', { attrs: { role: 'region', 'aria-labelledby': `tab-${current}` } });
   main.append(
     el('div', { className: 'screen-head' }, [
-      el('h1', { text: t('memory.title') }),
+      el('h2', { text: t('memory.title') }),
       // Notes and the list reload every 20 s (app.js), an opened investigation does not; this says when it loaded.
-      el('p', { className: 'muted', text: t('memory.updated', { time: new Date().toLocaleTimeString(currentLanguage()) }) }),
+      el('p', { className: 'muted', text: t('memory.updated', { time: new Date().toLocaleTimeString(currentLanguage() === 'zh' ? 'zh-CN' : 'en-GB') }) }),
     ]),
-    el('div', { className: 'actions start', attrs: { role: 'tablist' } }, tabs),
+    el('nav', { className: 'tabs', attrs: { 'aria-label': t('memory.title') } }, tabs),
     panel,
   );
   if (current === 'notes') await notesPanel(panel);

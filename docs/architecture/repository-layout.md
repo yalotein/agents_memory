@@ -43,7 +43,8 @@ agents_memory/
 │                                README_zh.md (Chinese README). Map: docs/index.md
 ├── scripts/                  Operations: platform_deploy.py, start_all/stop_all, gen_secrets.sh and
 │                                secrets.sh, gate_local.sh, seed_demo_data.py, chat_with_agent.py,
-│                                interactive_client.py, acceptance/, ci/, security/
+│                                interactive_client.py, acceptance/, ci/, design/ (the shared
+│                                contrast_check.py), security/
 ├── tests/                    Unit and contract suites (including tests/extensions, tests/security)
 │   └── _support/             On the pytest `pythonpath`: ragflow_qa_support.py and
 │                                agents_memory_policy.py (the repo-wide test policy plugin)

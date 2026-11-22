@@ -2,25 +2,37 @@
 import { ApiError, api, loadAccount, probeDocuments, probeGateway, saveLanguage, state } from './api.js';
 import { currentLanguage, errorText, initI18n, setLanguage, t } from './i18n.js';
 import { currentTheme, initTheme, setTheme } from './theme.js';
-import { el, fillWorkspaceSelect, inWorkspace, showAlert, toast } from './ui.js';
+import { icon } from './icons.js';
+import { el, errorBlock, fillWorkspaceSelect, inWorkspace, showAlert, toast, workspaceHeader } from './ui.js';
 
 const ROUTES = [
   [/^#\/signin$/, './screens/signin.js', { public: true }],
   [/^#\/password(\?.*)?$/, './screens/password.js', { public: true }],
   [/^#\/auth\/(magic|reset|invite)(?:\?.*)?$/, './screens/signin.js', { public: true, entry: 'renderLink' }],
   [/^#\/workspaces$/, './screens/workspaces.js'],
-  [/^#\/teams\/([^/]+)$/, './screens/team.js'],
-  // Screens inside a workspace keep it in the address (MUI-05); the bare forms redirect there.
-  [/^#\/(annotations|memory)$/, null, { redirect: true }],
-  [/^#\/w\/([^/?]+)\/annotations(?:\?.*)?$/, './screens/annotations.js', { workspace: true }],
-  [/^#\/w\/([^/?]+)\/memory(?:\/(notes|investigations)(?:\/([^/?]+))?)?(?:\?.*)?$/, './screens/memory.js', { workspace: true }],
+  // Screens inside a workspace keep it in the address (MUI-05); the bare and older forms redirect there.
+  [/^#\/teams\/([^/?]+)$/, null, { redirect: ([id]) => `#/w/${id}/members` }],
+  [/^#\/(annotations|memory)$/, null, { redirect: ([rest]) => state.workspaceId && inWorkspace(rest) }],
+  // The workspace home opens on Members for a team and on Memory for the personal workspace (MUI-08).
+  [/^#\/w\/([^/?]+)$/, null, { redirect: ([id]) => {
+    const team = state.workspaces.some((w) => w.workspace_id === decodeURIComponent(id) && w.kind === 'team');
+    return `#/w/${id}/${team ? 'members' : 'memory'}`;
+  } }],
+  [/^#\/w\/([^/?]+)\/members$/, './screens/team.js', { workspace: 'members' }],
+  [/^#\/w\/([^/?]+)\/documents$/, './screens/datasets.js', { workspace: 'documents' }],
+  [/^#\/w\/([^/?]+)\/keys$/, './screens/keys.js', { workspace: 'keys' }],
+  [/^#\/w\/([^/?]+)\/annotations(?:\?.*)?$/, './screens/annotations.js', { workspace: 'documents' }],
+  [/^#\/w\/([^/?]+)\/memory(?:\/(notes|investigations)(?:\/([^/?]+))?)?(?:\?.*)?$/, './screens/memory.js', { workspace: 'memory' }],
   [/^#\/keys$/, './screens/keys.js'],
 ];
 const byId = (id) => document.getElementById(id);
 const REFRESH_MS = 20000;
 // An opened investigation is not reloaded: each load reruns recall (a model call when one is configured).
-const REFRESHED = /^#\/(workspaces|teams\/[^/]+|w\/[^/]+\/memory(?:\/(?:notes|investigations))?(?:\?.*)?)$/;
+const REFRESHED = /^#\/(workspaces|w\/[^/]+\/(?:members|memory(?:\/(?:notes|investigations))?(?:\?.*)?))$/;
 let renderCount = 0;
+let shownHash = null; // the address on screen, restored when a show-once key dialog blocks navigation
+// A new key's dialog closes only on "I saved it": no navigation, refresh or language re-render under it (MUI-09).
+const keyShown = () => Boolean(document.querySelector('dialog.once[open]'));
 
 const signedIn = () => Boolean(state.gateway ? state.session : state.credential);
 
@@ -44,7 +56,9 @@ function renderHeader() {
   const who = (state.me && (state.me.email || state.me.user_id)) || '';
   byId('identity').textContent = who;
   byId('identity').hidden = !on || !who;
-  const section = (/^#\/(?:w\/[^/]+\/)?([a-z]+)/.exec(location.hash) || [])[1];
+  // Members and Documents belong to the Workspaces area; the other workspace tabs have their own.
+  const sub = (/^#\/w\/[^/]+\/([a-z]+)/.exec(location.hash) || [])[1];
+  const section = sub ? ({ members: 'workspaces', documents: 'workspaces' }[sub] || sub) : (/^#\/([a-z]+)/.exec(location.hash) || [])[1];
   for (const link of byId('nav').querySelectorAll('a')) {
     if (link.dataset.section === section) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -65,12 +79,13 @@ function leaveOnError(error) {
     || (error.status === 403 && !['OWNER_REQUIRED', 'SESSION_REQUIRED'].includes(error.code));
   if (!lost || location.hash === '#/workspaces') return false;
   state.workspaceId = null; // the Workspaces screen picks the account's current one again
-  toast(t('error.lostAccess'));
+  toast(t('error.lostAccess'), 'error');
   navigate('#/workspaces');
   return true;
 }
 
-// A background refresh (quiet) renders off-screen and swaps in, so nothing flickers.
+// A background refresh (quiet) renders off-screen and swaps in, so nothing flickers. After the swap the
+// focused control is found again by id; a navigation (focus) moves focus to the new page's heading (MUI-10).
 export async function render(options) {
   const quiet = options && options.quiet === true;
   const found = ROUTES.map(([re, module, opts]) => [re.exec(location.hash), module, opts || {}])
@@ -78,10 +93,7 @@ export async function render(options) {
   if (!found) return navigate('#/workspaces');
   const [match, module, opts] = found;
   if (!opts.public && !signedIn()) return navigate('#/signin');
-  if (opts.redirect) {
-    if (!state.workspaceId) return navigate('#/workspaces');
-    return location.replace(inWorkspace(match[1]));
-  }
+  if (opts.redirect) return location.replace(opts.redirect(match.slice(1)) || '#/workspaces');
   if (opts.workspace) {
     try {
       state.workspaceId = decodeURIComponent(match[1]);
@@ -90,19 +102,22 @@ export async function render(options) {
     }
   }
   renderHeader();
+  shownHash = location.hash;
   const view = byId('view');
+  const focused = view.contains(document.activeElement) ? document.activeElement.id : '';
   const ticket = ++renderCount;
   if (!quiet) view.replaceChildren(el('p', { text: t('common.loading'), className: 'muted' }));
   let screen;
   try {
     screen = await import(module);
   } catch {
-    if (ticket === renderCount) view.replaceChildren(el('p', { text: t('error.screenLoad'), className: 'alert', attrs: { role: 'alert' } }));
+    if (ticket === renderCount) view.replaceChildren(errorBlock(t('error.screenLoad')));
     return undefined;
   }
   if (ticket !== renderCount) return undefined;
   // Every render builds a detached node; only the newest one reaches the page (MUI-03).
   const target = el('div');
+  if (opts.workspace) target.append(workspaceHeader(opts.workspace));
   try {
     await screen[opts.entry || 'render'](target, match.slice(1));
   } catch (error) {
@@ -111,22 +126,30 @@ export async function render(options) {
     if (quiet) return undefined;
   }
   // Insert the node itself, not its children: screens keep `main` for later swaps.
-  if (ticket === renderCount) view.replaceChildren(target);
+  if (ticket !== renderCount) return undefined;
+  view.replaceChildren(target);
+  const again = focused && document.getElementById(focused);
+  if (again && view.contains(again)) again.focus({ preventScroll: true });
+  else if (options && options.focus) (target.querySelector('[data-autofocus]') || target.querySelector('h1'))?.focus();
   return undefined;
 }
 
-// Workspaces, Team and the Memory lists reload every 20 s and when the tab shows again, unless the user is mid-edit.
+// Workspaces, Members and the Memory lists reload every 20 s and when the tab shows again, unless the user is mid-edit.
 function refresh() {
   if (document.hidden || !REFRESHED.test(location.hash) || !signedIn()) return;
   if (document.querySelector('dialog[open]') || document.activeElement?.closest('form')) return;
+  // Focus inside the view survives a swap only by id; without one, wait for the next tick.
+  const focused = document.activeElement;
+  if (byId('view').contains(focused) && !focused.id) return;
   render({ quiet: true });
 }
 
 // The app-bar switcher: a workspace screen moves to the same section of the new workspace.
 function switchWorkspace(id) {
   state.workspaceId = id;
-  const here = /^#\/w\/[^/]+\/(annotations|memory(?:\/(?:notes|investigations))?)/.exec(location.hash);
-  if (here) navigate(inWorkspace(here[1]));
+  const here = /^#\/w\/[^/]+\/(annotations|members|documents|keys|memory(?:\/(?:notes|investigations))?)/.exec(location.hash);
+  const personal = state.workspaces.some((w) => w.workspace_id === id && w.kind === 'personal');
+  if (here) navigate(inWorkspace(here[1] === 'members' && personal ? 'memory' : here[1]));
   else renderHeader();
 }
 
@@ -142,8 +165,21 @@ async function signOut() {
   return navigate('#/signin');
 }
 
+// The account menu closes on Escape, when focus leaves it, and on a click outside it.
+function wireMenu() {
+  const menu = byId('account');
+  menu.addEventListener('focusout', (event) => { if (menu.open && event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false; });
+  menu.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !menu.open) return;
+    menu.open = false;
+    menu.querySelector('summary').focus();
+  });
+  document.addEventListener('click', (event) => { if (menu.open && !menu.contains(event.target)) menu.open = false; });
+}
+
 async function boot() {
   initTheme();
+  for (const node of document.querySelectorAll('[data-icon]')) node.prepend(icon(node.dataset.icon));
   await initI18n();
   [state.gateway, state.documents] = await Promise.all([probeGateway(), probeDocuments()]);
   try {
@@ -154,7 +190,7 @@ async function boot() {
     if (signedIn()) await loadAccount();
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) state.session = null;
-    else toast(errorText(error));
+    else toast(errorText(error), 'error');
   }
   byId('language').addEventListener('change', async (event) => {
     await setLanguage(event.target.value);
@@ -163,10 +199,20 @@ async function boot() {
   byId('theme').addEventListener('change', (event) => setTheme(event.target.value));
   byId('workspace').addEventListener('change', (event) => switchWorkspace(event.target.value));
   byId('sign-out').addEventListener('click', signOut);
-  window.addEventListener('hashchange', () => render());
+  wireMenu();
+  // "Skip to content" moves focus to the page heading; its #view address never reaches the router.
+  byId('skip').addEventListener('click', (event) => {
+    event.preventDefault();
+    byId('view').querySelector('h1')?.focus();
+  });
+  window.addEventListener('hashchange', () => {
+    if (keyShown()) return void history.replaceState(null, '', shownHash);
+    render({ focus: true });
+  });
+  window.addEventListener('beforeunload', (event) => { if (keyShown()) event.preventDefault(); });
   setInterval(refresh, REFRESH_MS);
   document.addEventListener('visibilitychange', refresh);
-  document.addEventListener('am:languagechange', () => render());
+  document.addEventListener('am:languagechange', () => { if (!keyShown()) render(); });
   window.addEventListener('unhandledrejection', (event) => {
     if (leaveOnError(event.reason)) event.preventDefault();
   });

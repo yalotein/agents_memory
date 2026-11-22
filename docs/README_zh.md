@@ -112,7 +112,7 @@ python scripts/platform_deploy.py create-user --email you@example.com
 ### 4. 创建团队并添加文档
 
 1. 在 Workbench 中点击 **Create team**（创建团队）。
-2. 打开 **Manage team**（管理团队），通过邮箱添加成员。如果还没有配置邮件，
+2. 在新团队的 **Members**（成员）标签页中，通过邮箱添加成员。如果还没有配置邮件，
    请先为每位成员运行一次 `create-user`，再把它打印的链接发给对方。
 3. 打开团队空间。上传文档并开始解析，解析完成后在 **Chats**（对话）中提问。
 

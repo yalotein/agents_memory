@@ -1,9 +1,10 @@
 // Annotations: the current workspace's documents by file name, their annotations, and a New annotation dialog.
 // The address holds the choice: #/w/<workspace>/annotations?dataset=<id>&document=<id>.
 import { callTool, state } from '../api.js';
-import { currentLanguage, t } from '../i18n.js';
+import { formatDate, t } from '../i18n.js';
 import {
-  confirmDialog, el, emptyState, field, formCard, hashQuery, inWorkspace, localError, setTitle, showAlert, submitButton, table, toast,
+  button, confirmDialog, dangerButton, el, emptyState, errorBlock, field, formDialog, hashQuery, inWorkspace, localError, setTitle,
+  showAlert, table, toast,
 } from '../ui.js';
 import { displayName } from './datasets.js';
 
@@ -32,10 +33,7 @@ export function unavailableNotice(code) {
     setTimeout(() => { if (/^#\/w\/[^/]+\/annotations/.test(location.hash)) rerender(); }, 5000);
     return el('p', { className: 'note', text: t('annotations.preparing') });
   }
-  return el('div', { className: 'alert stack', attrs: { role: 'alert' } }, [
-    el('p', { text: t('error.unavailable') }),
-    el('button', { text: t('common.retry'), attrs: { type: 'button' }, on: { click: rerender } }),
-  ]);
+  return errorBlock(t('error.unavailable'), null, el('div', {}, [button(t('common.retry'), '', rerender)]));
 }
 
 const toInt = (value) => (value === undefined || value === null || String(value).trim() === ''
@@ -55,9 +53,7 @@ const textArea = (text, name, attrs = {}) => el('label', { text }, [el('textarea
 const number = (text, name) => field(text, { name, type: 'number', min: 0, step: 1, inputmode: 'numeric' });
 
 function newAnnotationDialog(documents, team) {
-  const cancel = el('button', { text: t('common.cancel'), attrs: { type: 'button' } });
-  const dialog = el('dialog', {}, [formCard([
-    el('h2', { text: t('annotations.new') }),
+  formDialog(t('annotations.new'), [
     el('label', { text: t('annotations.document') }, [el('select', { attrs: { name: 'document' } }, documents.map((d) => el('option', {
       text: d.name, attrs: { value: d.document_id, selected: d.document_id === selected },
     })))]),
@@ -71,8 +67,7 @@ function newAnnotationDialog(documents, team) {
       el('legend', { text: t('annotations.position') }),
       number(t('annotations.page'), 'page'), number(t('annotations.start'), 'start_offset'), number(t('annotations.end'), 'end_offset'),
     ]),
-    el('div', { className: 'actions' }, [cancel, submitButton(t('annotations.new'))]),
-  ], async (values) => {
+  ], t('annotations.new'), async (values) => {
     let locator;
     try {
       locator = buildLocator(values);
@@ -88,18 +83,12 @@ function newAnnotationDialog(documents, team) {
       visibility: values.visibility || undefined,
     });
     if (unavailable(saved)) throw localError('error.unavailable');
-    dialog.close();
-    choose({ document: values.document });
-  }, 'stack')]);
-  cancel.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => dialog.remove());
-  document.body.append(dialog);
-  dialog.showModal();
-  dialog.querySelector('select').focus();
+    return () => { toast(t('annotations.created')); choose({ document: values.document }); };
+  });
 }
 
 function deleteButton(row, section) {
-  return el('button', { text: t('common.delete'), className: 'danger', attrs: { type: 'button' }, on: { click: async () => {
+  return dangerButton(t('common.delete'), async () => {
     if (!await confirmDialog({
       title: t('annotations.deleteTitle'), body: t('annotations.deleteBody'), confirmLabel: t('common.delete'),
     })) return;
@@ -111,7 +100,7 @@ function deleteButton(row, section) {
     } catch (error) {
       showAlert(section, error);
     }
-  } } });
+  });
 }
 
 export async function render(main) {
@@ -133,12 +122,15 @@ export async function render(main) {
   ]);
   datasetPicker.addEventListener('change', () => choose({ dataset: datasetPicker.value, document: undefined }));
   const head = el('div', { className: 'screen-head' }, [
-    el('h1', { text: t('annotations.title') }), el('div', { className: 'actions start' }, [datasetPicker]),
+    el('h2', { text: t('annotations.title') }), el('div', { className: 'actions start' }, [datasetPicker]),
   ]);
   main.append(head);
   const code = unavailable(listed);
   if (code) return void main.append(unavailableNotice(code));
-  if (!documents.length) return void main.append(emptyState(t('annotations.noDocuments')));
+  if (!documents.length) {
+    const upload = el('a', { text: t('annotations.toDocuments'), className: 'button', attrs: { href: inWorkspace('documents') } });
+    return void main.append(emptyState(t('annotations.noDocuments'), state.documents ? upload : null));
+  }
   if (!documents.some((d) => d.document_id === selected)) selected = documents[0].document_id;
 
   const picker = el('select', { attrs: { 'aria-label': t('annotations.document') } }, documents.map((d) => el('option', {
@@ -146,8 +138,7 @@ export async function render(main) {
   })));
   picker.addEventListener('change', () => choose({ document: picker.value }));
   head.append(el('div', { className: 'actions start' }, [
-    picker,
-    el('button', { text: t('annotations.new'), className: 'primary', attrs: { type: 'button' }, on: { click: () => newAnnotationDialog(documents, team) } }),
+    picker, button(t('annotations.new'), 'primary', () => newAnnotationDialog(documents, team)),
   ]));
 
   const { annotations } = await callTool('list_annotations', { document_id: selected, limit: 50, ...scope });
@@ -157,7 +148,7 @@ export async function render(main) {
     { label: t('annotations.quote'), render: (a) => a.quote || '' },
     { label: t('annotations.comment'), render: (a) => a.body || '' },
     { label: t('annotations.visibility'), render: (a) => t(a.visibility === 'team' ? 'annotations.team' : 'annotations.private') },
-    { label: t('keys.created'), render: (a) => (a.created_at ? new Date(a.created_at).toLocaleString(currentLanguage()) : '') },
+    { label: t('keys.created'), render: (a) => formatDate(a.created_at) },
     { label: t('team.actions'), render: (a) => (deletable(a) ? deleteButton(a, section) : '') },
   ], annotations) : emptyState(t('annotations.empty')));
   main.append(section);

@@ -106,7 +106,7 @@ def test_guide_no_longer_says_hidden():
 def test_dataset_keys_in_both_locales():
     from extensions.memory.error_catalog import DEFAULT_DATASET_NAME
 
-    for k in ["datasets.title", "datasets.button", "datasets.count", "datasets.default", "datasets.create",
+    for k in ["datasets.title", "datasets.count", "datasets.default", "datasets.create",
               "datasets.name", "datasets.rename", "datasets.delete", "datasets.deleteTitle", "datasets.deleteBody",
               "datasets.deleteType", "annotations.dataset", "annotations.allDatasets"]:
         assert k in _d("en") and k in _d("zh"), k

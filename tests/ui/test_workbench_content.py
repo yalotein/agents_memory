@@ -55,8 +55,11 @@ def test_key_plaintext_shown_once_behind_saved_it(ui_page):
     page.get_by_role("button", name="Create key…").click()
     page.get_by_label("Name").fill("ui-once")
     page.get_by_role("dialog").get_by_role("button", name="Create key…").click()
-    assert page.locator("input[readonly]").input_value().startswith("sk_am_")
-    page.get_by_role("button", name="Saved it").click()
+    assert page.locator("dialog.once input[readonly]").first.input_value().startswith("sk_am_")
+    page.keyboard.press("Escape")  # the dialog closes only on "I saved it"
+    expect(page.locator("dialog.once[open]")).to_have_count(1)
+    page.get_by_role("button", name="I saved it").click()
+    expect(page.locator("dialog.once")).to_have_count(0)
     assert "sk_am_" not in page.content()
     with httpx.Client(base_url=BASE, headers={"Authorization": f"Bearer {OWNER}"}, timeout=30) as owner:
         for key in owner.get("/am/v1/keys?limit=200").json()["keys"]:
@@ -79,9 +82,9 @@ def test_forget_by_id_removes_the_note(ui_page):
 def test_investigations_tab_is_read_only(ui_page):
     page = ui_page("en", "light", OWNER)
     page.goto(f"{BASE}/workbench#/memory")
-    page.get_by_role("tab", name="Investigations").click()
+    page.get_by_role("link", name="Investigations", exact=True).click()
     page.get_by_text(LOCALE["en"]["memory.readOnly"]).wait_for()
-    assert page.get_by_role("tabpanel").locator("form, input, textarea").count() == 0
+    assert page.get_by_role("region").locator("form, input, textarea").count() == 0
 
 
 @pytest.mark.parametrize("lang,theme", [("en", "light"), ("en", "dark"), ("zh", "light"), ("zh", "dark")])

@@ -4,6 +4,8 @@ import asyncio
 import json
 import subprocess
 import threading
+import tomllib
+from fnmatch import fnmatch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -318,19 +320,20 @@ def test_build_locator_assembles_page_and_offsets():
 
 def test_annotations_tell_not_set_up_and_preparing_apart_from_an_outage():
     # A minimal DOM: enough for el() to build nodes whose class, text and children we read back.
-    script = ("globalThis.document = { createElement: (tag) => ({ tag, kids: [], attrs: {}, className: '',"
-              " setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, append(...c) { this.kids.push(...c); } }) };"
+    script = ("const make = (tag) => ({ tag, kids: [], attrs: {}, className: '',"
+              " setAttribute(k, v) { this.attrs[k] = v; }, addEventListener() {}, append(...c) { this.kids.push(...c); } });"
+              "globalThis.document = { createElement: make, createElementNS: (ns, tag) => make(tag) };"
               "globalThis.location = { hash: '' };"
               "const { unavailableNotice } = await import('./screens/annotations.js');"
-              "const show = (n) => ({ cls: n.className, text: n.textContent || n.kids.map((k) => k.textContent).join('|'),"
-              " href: n.kids[0]?.attrs?.href || null });"
+              "const txt = (n) => (typeof n === 'string' ? n : n.textContent || n.kids.map(txt).filter(Boolean).join('|'));"
+              "const show = (n) => ({ cls: n.className, text: txt(n), href: n.kids[0]?.attrs?.href || null });"
               "console.log(JSON.stringify(['RAGFLOW_UNCONFIGURED', 'WORKSPACE_PREPARING', 'RAGFLOW_UNAVAILABLE']"
               ".map((c) => show(unavailableNotice(c)))));")
     run = subprocess.run(["node", "--input-type=module", "-e", script], cwd=WEB, capture_output=True, text=True, check=True)
     assert json.loads(run.stdout) == [
         {"cls": "note", "text": "annotations.unconfigured ", "href": "/workbench/guide.html"},
         {"cls": "note", "text": "annotations.preparing", "href": None},
-        {"cls": "alert stack", "text": "error.unavailable|common.retry", "href": None},
+        {"cls": "alert", "text": "common.error|error.unavailable|common.retry", "href": None},  # octagon, word, Retry
     ]
 
 
@@ -351,6 +354,19 @@ def test_datasets_screen_is_served():
     assert c.get("/workbench/screens/datasets.js").status_code == 200
     subprocess.run(["node", "--check", str(WEB / "screens" / "datasets.js")], check=True)
     src = (WEB / "screens" / "datasets.js").read_text()
-    assert "export async function openDatasetsDialog(" in src and "export function displayName(" in src
-    assert "openDatasetsDialog" in (WEB / "screens" / "workspaces.js").read_text()
+    # The Documents tab of the workspace home (MUI-08) renders it; it is no longer a dialog on the card.
+    assert "export async function render(" in src and "export function displayName(" in src
+    assert "'./screens/datasets.js', { workspace: 'documents' }" in (WEB / "app.js").read_text()
     assert "dataset_id" in (WEB / "screens" / "annotations.js").read_text()
+
+
+def test_tokens_fonts_and_theme_boot_are_served_and_shipped():  # row 10.3: the CSP is default-src 'self'
+    c, _ = client()
+    for asset, kind in (("tokens.css", "text/css"), ("theme-boot.js", "javascript"), ("icons.js", "javascript"),
+                        ("fonts/inter-regular.woff2", "font/woff2"), ("fonts/space-grotesk-bold.woff2", "font/woff2")):
+        response = c.get(f"/workbench/{asset}")
+        assert response.status_code == 200 and kind in response.headers["content-type"], asset
+    patterns = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["tool"]["setuptools"]["package-data"]
+    shipped = patterns["extensions.memory"]
+    for asset in WORKBENCH_ASSETS:
+        assert any(fnmatch(f"web/{asset}", pattern) and asset.count("/") == pattern.count("/") - 1 for pattern in shipped), asset

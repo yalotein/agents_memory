@@ -1,7 +1,10 @@
-// Datasets dialog (no route): a workspace's document datasets. Members open; owners also create, rename, delete.
-import { api, state } from '../api.js';
+// Documents (a tab of the workspace home): the workspace's document datasets. Members open them in
+// RAGFlow; owners also create, rename and delete.
+import { api, loadAccount, state } from '../api.js';
 import { t } from '../i18n.js';
-import { el, field, formCard, showAlert, submitButton, table } from '../ui.js';
+import {
+  button, dangerButton, el, emptyState, field, formDialog, inWorkspace, openDialog, setTitle, showAlert, table, toast,
+} from '../ui.js';
 
 export function displayName(dataset) {
   return dataset.name ?? t('datasets.default');
@@ -12,118 +15,82 @@ const pathOf = (workspace, datasetId) => `/am/v1/workspaces/${encodeURIComponent
 
 // Imported lazily: app.js boots the page on import, and annotations.js (which imports this) must stay importable under node.
 async function rerender() {
+  await loadAccount(); // the Annotations dataset picker reads the directory's datasets
   (await import('../app.js')).navigate(location.hash);
 }
 
-function modal(children, focus) {
-  const dialog = el('dialog', {}, children);
-  dialog.addEventListener('close', () => dialog.remove());
-  document.body.append(dialog);
-  dialog.showModal();
-  (focus || dialog.querySelector('input'))?.focus();
-  return dialog;
-}
-
-const cancelButton = () => el('button', { text: t('common.cancel'), attrs: { type: 'button' } });
-
 // One name field; submit runs save(name). Used for Create and Rename.
-function nameDialog(title, label, value, save) {
-  const cancel = cancelButton();
-  const dialog = modal([formCard([
-    el('h2', { text: title }),
-    field(t('datasets.name'), { name: 'name', required: true, maxlength: 64, autocomplete: 'off', value }),
-    el('div', { className: 'actions' }, [cancel, submitButton(label)]),
-  ], async ({ name }) => {
-    await save(name.trim());
-    dialog.close();
-  }, 'stack')]);
-  cancel.addEventListener('click', () => dialog.close());
+function nameDialog(title, value, save) {
+  formDialog(title, [field(t('datasets.name'), { name: 'name', required: true, maxlength: 64, autocomplete: 'off', value })],
+    title, async ({ name }) => { await save(name.trim()); return rerender; });
 }
 
 // Typed-name confirmation; focus starts on Cancel and Delete stays disabled until the name matches.
-function deleteDialog(workspace, dataset, done) {
-  const cancel = cancelButton();
-  const confirm = el('button', { text: t('datasets.delete'), className: 'danger', attrs: { type: 'button', disabled: true } });
+function deleteDialog(workspace, dataset) {
+  const cancel = el('button', { text: t('common.cancel'), attrs: { type: 'button' } });
   const input = el('input', { attrs: { autocomplete: 'off', spellcheck: 'false' },
     on: { input: () => { confirm.disabled = input.value.trim() !== dataset.name; } } });
   const body = el('div', { className: 'stack' }, [
     el('h2', { text: t('datasets.deleteTitle', { name: dataset.name }) }),
     el('p', { text: t('datasets.deleteBody') }),
     el('label', { text: t('datasets.deleteType') }, [input]),
-    el('div', { className: 'actions' }, [cancel, confirm]),
   ]);
-  const dialog = modal([body], cancel);
-  dialog.className = 'confirm';
-  cancel.addEventListener('click', () => dialog.close());
-  confirm.addEventListener('click', async () => {
+  const confirm = dangerButton(t('datasets.delete'), async () => {
     confirm.disabled = true;
     try {
       await api(pathOf(workspace, dataset.dataset_id), { method: 'DELETE', body: { confirm_name: input.value.trim() } });
       dialog.close();
-      done();
+      toast(t('datasets.deleted', { name: dataset.name }));
+      rerender();
     } catch (error) {
       showAlert(body, error);
       confirm.disabled = false;
     }
   });
+  confirm.disabled = true;
+  body.append(el('div', { className: 'actions' }, [cancel, confirm]));
+  const dialog = openDialog([body], { className: 'confirm', focus: cancel });
+  cancel.addEventListener('click', () => dialog.close());
 }
 
+// Opening goes through the gateway, which points the RAGFlow session at this workspace and dataset.
 async function open(workspace, dataset, container) {
   try {
     state.session = await api('/workbench/session', {
       method: 'PUT', body: { workspace_id: workspace.workspace_id, dataset_id: dataset.dataset_id },
     });
-    state.workspaceId = workspace.workspace_id;
     location.assign(`/dataset/files/${encodeURIComponent(dataset.dataset_id)}`);
   } catch (error) {
     showAlert(container, error);
   }
 }
 
-export async function openDatasetsDialog(workspace, role) {
-  const owner = role === 'owner';
-  let changed = false;
-  const listBox = el('div', { className: 'stack' });
-  const close = el('button', { text: t('common.close'), attrs: { type: 'button' } });
-  const create = owner ? el('button', { text: t('datasets.create'), className: 'primary', attrs: { type: 'button' } }) : null;
-  const body = el('div', { className: 'stack' }, [
-    el('h2', { text: t('datasets.title') }),
-    listBox,
-    el('div', { className: 'actions' }, [close, create]),
-  ]);
-  const dialog = modal([body], close);
-  close.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => { if (changed) rerender(); });
-
-  const button = (text, onClick, className = '') => el('button', { text, className, attrs: { type: 'button' }, on: { click: onClick } });
-  async function load() {
-    try {
-      const { datasets } = await api(pathOf(workspace));
-      listBox.querySelector(':scope > .alert')?.remove();
-      const actions = (d) => el('div', { className: 'actions start' }, [
-        state.gateway ? button(t('workspaces.open'), () => open(workspace, d, listBox), 'primary') : null,
-        owner ? button(t('datasets.rename'), () => nameDialog(t('datasets.rename'), t('datasets.rename'), d.name || '', async (name) => {
-          await api(pathOf(workspace, d.dataset_id), { method: 'PATCH', body: { name } });
-          changed = true;
-          load();
-        })) : null,
-        owner && !d.is_default ? button(t('datasets.delete'), () => deleteDialog(workspace, d, () => {
-          changed = true;
-          load();
-        }), 'danger') : null,
-      ]);
-      listBox.replaceChildren(table([
-        { label: t('datasets.name'), render: displayName },
-        { label: t('team.actions'), render: actions },
-      ], datasets));
-    } catch (error) {
-      showAlert(listBox, error);
-    }
-  }
-  create?.addEventListener('click', () => nameDialog(t('datasets.create'), t('datasets.create'), '', async (name) => {
+export async function render(main) {
+  setTitle('workspace.tab.documents');
+  const workspace = state.workspaces.find((w) => w.workspace_id === state.workspaceId);
+  const owner = Boolean(workspace && workspace.role === 'owner');
+  const section = el('section', { className: 'card stack' });
+  const { datasets } = await api(pathOf(workspace || { workspace_id: state.workspaceId }));
+  const create = owner ? button(t('datasets.create'), 'primary', () => nameDialog(t('datasets.create'), '', async (name) => {
     await api(pathOf(workspace), { method: 'POST', body: { name } });
-    changed = true;
-    load();
-  }));
-  await load();
+    toast(t('datasets.created', { name }));
+  })) : null;
+  const actions = (d) => el('div', { className: 'actions start' }, [
+    state.gateway ? button(t('workspaces.openRagflow'), '', () => open(workspace, d, section), 'external-link') : null,
+    owner ? button(t('datasets.rename'), '', () => nameDialog(t('datasets.rename'), d.name || '', async (name) => {
+      await api(pathOf(workspace, d.dataset_id), { method: 'PATCH', body: { name } });
+      toast(t('datasets.renamed', { name }));
+    })) : null,
+    owner && !d.is_default ? dangerButton(t('datasets.delete'), () => deleteDialog(workspace, d)) : null,
+  ]);
+  section.append(datasets.length ? table([
+    { label: t('datasets.name'), render: displayName },
+    { label: t('team.actions'), render: actions },
+  ], datasets) : emptyState(t('datasets.empty'), create));
+  main.append(...[
+    el('div', { className: 'screen-head' }, [el('h2', { text: t('datasets.title') }), datasets.length ? create : null]),
+    state.gateway ? null : el('p', { className: 'note', text: t('workspaces.gatewayRequired') }),
+    section,
+    el('p', {}, [el('a', { text: t('datasets.annotations'), attrs: { href: inWorkspace('annotations') } })]),
+  ].filter(Boolean));
 }

@@ -2,7 +2,7 @@
 import { api, loadAccount, saveLanguage, state } from '../api.js';
 import { navigate } from '../app.js';
 import { currentLanguage, t } from '../i18n.js';
-import { el, field, formCard as form, localError, setTitle, showAlert, submitButton as submit } from '../ui.js';
+import { el, errorBlock, field, formCard as form, localError, setTitle, showAlert, submitButton as submit } from '../ui.js';
 
 export const PASSWORD = { type: 'password', minlength: 12, maxlength: 256, required: true, autocomplete: 'new-password' };
 
@@ -51,16 +51,16 @@ function linkForm(main, purpose) {
 export async function render(main) {
   setTitle('signin.title');
   main.replaceChildren();
-  const swap = (purpose) => main.replaceChildren(el('h1', { text: t('signin.title') }), linkForm(main, purpose));
+  const swap = (purpose) => main.replaceChildren(el('h1', { text: t('signin.title'), attrs: { tabindex: -1 } }), linkForm(main, purpose));
   const linkButton = (key, purpose) => el('button', {
     text: t(key), className: 'link', attrs: { type: 'button' }, on: { click: () => swap(purpose) },
   });
   const keyForm = form([
     field(t('signin.key'), { name: 'key', type: 'password', required: true, autocomplete: 'off' }),
-    el('div', { className: 'actions' }, [submit(t('signin.keySubmit'))]),
+    el('div', { className: 'actions' }, [submit(t('signin.keySubmit'), '')]), // Sign in stays the one primary
   ], ({ key }) => signInWithKey(key));
   main.append(
-    el('h1', { text: t('signin.title') }),
+    el('h1', { text: t('signin.title'), attrs: { tabindex: -1 } }),
     form([
       field(t('signin.email'), { name: 'email', type: 'email', required: true, autocomplete: 'email' }),
       field(t('signin.password'), { name: 'password', type: 'password', required: true, autocomplete: 'current-password' }),
@@ -81,7 +81,7 @@ export async function renderLink(main, [purpose]) {
   history.replaceState(null, '', `${location.pathname}${location.search}#/auth/${purpose}`);
   setTitle(purpose === 'magic' ? 'signin.title' : 'signin.setPassword');
   if (!token) {
-    main.append(el('p', { text: t('signin.linkMissing'), className: 'alert', attrs: { role: 'alert' } }), backLink());
+    main.append(errorBlock(t('signin.linkMissing')), backLink());
     return;
   }
   if (purpose === 'magic') {
@@ -94,7 +94,7 @@ export async function renderLink(main, [purpose]) {
     }
     return;
   }
-  main.append(el('h1', { text: t('signin.setPassword') }), form([
+  main.append(el('h1', { text: t('signin.setPassword'), attrs: { tabindex: -1 } }), form([
     field(t('signin.newPassword'), { name: 'password', ...PASSWORD }),
     field(t('signin.confirmPassword'), { name: 'confirm', ...PASSWORD }),
     el('div', { className: 'actions' }, [submit(t('signin.setPassword'))]),

@@ -110,14 +110,18 @@ Each name links to its details further down.
 
 ### Workbench and workspace gateway
 
-The *Workbench* is the agents-memory web app. It has six task screens: Sign in, Workspaces,
-Team, Annotations, Memory and Access keys. It has no tool console and no agent, A2A or prompt
-screens. Its branding says Workspace / 空间.
+The *Workbench* is the agents-memory web app. Its task screens are Sign in, Workspaces, a
+workspace home with the tabs Members, Memory, Documents and Access keys, Annotations and
+Access keys. It has no tool console and no agent, A2A or prompt screens. Its branding says
+Workspace / 空间. It uses the shared red brutalist design of both products: `web/tokens.css`
+is a byte copy of the debate design's tokens, gated by `scripts/design/contrast_check.py` and
+`tests/test_workbench_tokens.py`; light, dark and system themes; a one-row app bar with an
+account menu and, on a phone, a bottom bar and stacked table rows.
 
-- **Choosing a workspace.** The chooser lists the personal and team workspaces you can open,
-  and opens the workspace's dataset in RAGFlow's own pages. Team cards list the members.
-  Owners can add existing account IDs and remove members; the platform's owner and member
-  checks enforce this.
+- **Choosing a workspace.** The chooser lists the personal and team workspaces you can open;
+  a card opens the workspace home, whose Documents tab opens a dataset in RAGFlow's own pages
+  and whose Members tab lists the members. Owners can add members and remove them; the
+  platform's owner and member checks enforce this.
 - **The allowlist.** The gateway forwards only the RAGFlow routes listed in
   `gateway/policy.py`, each scoped to the selected workspace or to the caller's account. Every
   other RAGFlow route gets 403 `ROUTE_NOT_ALLOWED`. Calls without a selected workspace are
@@ -578,7 +582,7 @@ Code: `extensions/memory/{scope_datasets.py,workspace_datasets.py,ragflow_docume
 - Named datasets are `scope_datasets` rows `('<ws>::ds::<12 hex>', 'documents')`; their names
   are stored only in Postgres.
 - Only owners can create, rename and delete: `/am/v1/workspaces/{id}/datasets`, `am datasets`,
-  or the Workbench **Datasets…** dialog.
+  or the **Documents** tab of a Workbench workspace home.
 - Six document and annotation tools take an optional `dataset_id`. Without it, list and search
   (including the assistant's retrieval) cover every dataset the caller can see.
 - Inside RAGFlow, the gateway shows the Postgres names and keeps RAGFlow's own create and delete

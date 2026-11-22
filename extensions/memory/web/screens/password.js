@@ -9,7 +9,7 @@ export async function render(main) {
   setTitle('password.title');
   // Read at submit time from the hash; never kept anywhere else.
   const token = () => new URLSearchParams(location.hash.split('?')[1] || '').get('token') || '';
-  main.append(el('h1', { text: t('password.title') }), formCard([
+  main.append(el('h1', { text: t('password.title'), attrs: { tabindex: -1 } }), formCard([
     field(t('password.new'), { name: 'password', ...PASSWORD }),
     field(t('password.confirm'), { name: 'confirm', ...PASSWORD }),
     el('div', { className: 'actions' }, [submitButton(t('password.submit'))]),

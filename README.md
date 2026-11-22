@@ -122,7 +122,7 @@ python scripts/platform_deploy.py create-user --email you@example.com
 ### 4. Create a team and add documents
 
 1. In the Workbench, click **Create team**.
-2. Open **Manage team** and add teammates by email. If you have not set up email, run
+2. On the new team's **Members** tab, add teammates by email. If you have not set up email, run
    `create-user` for each teammate first, and send them the link it prints.
 3. Open the team workspace. Upload a document, start parsing it, and when parsing
    finishes, ask about it in **Chats**.

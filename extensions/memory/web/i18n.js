@@ -59,8 +59,10 @@ export async function adoptSavedLanguage(saved) {
   if (saved !== language) await switchTo(saved);
 }
 
+// A count `n` picks the `<key>_one` form where the language has one (MUI-14); Chinese has no plural.
 export function t(key, params = {}) {
-  const text = messages[key];
+  const one = typeof params.n === 'number' && new Intl.PluralRules(language).select(params.n) === 'one';
+  const text = (one && messages[`${key}_one`]) || messages[key];
   if (typeof text !== 'string') return key;
   return text.replace(/\{(\w+)\}/g, (whole, name) => (name in params ? String(params[name]) : whole));
 }
@@ -73,6 +75,7 @@ export function applyI18n(root = document) {
   for (const node of root.querySelectorAll('[data-i18n-aria-label]')) {
     node.setAttribute('aria-label', t(node.dataset.i18nAriaLabel));
   }
+  for (const node of root.querySelectorAll('[data-i18n-title]')) node.setAttribute('title', t(node.dataset.i18nTitle));
   document.documentElement.lang = language === 'zh' ? 'zh-CN' : 'en';
 }
 
@@ -87,6 +90,13 @@ export async function setLanguage(lang) {
   // Written after the cookie, so other tabs re-resolving on this storage event read the new cookie.
   localStorage.setItem('lng', next === 'zh' ? 'zh-Hans' : 'en');
   await switchTo(next);
+}
+
+// Dates in the interface language, 24-hour, as design 31 rule 14 shows them ("21 Nov 2026, 15:02").
+export function formatDate(iso, { time = true } = {}) {
+  if (!iso) return '';
+  const options = { day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) };
+  return new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en-GB', options).format(new Date(iso));
 }
 
 export function errorText(error) {

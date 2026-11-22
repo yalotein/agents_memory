@@ -3,7 +3,7 @@
 This guide is for the operator who runs agents-memory: the person who sets up the database,
 creates the first account and helps people who are locked out. Team owners who only want to
 add people to a team can do that in the Workbench; see
-[Team screen](workspaces-and-annotations.md#team-screen).
+[Members tab](workspaces-and-annotations.md#members-tab).
 
 ## How accounts work
 
@@ -191,7 +191,7 @@ their personal memory and team memberships stay theirs. Only `sk_am_` access key
 
 ## Team membership
 
-Owners add people to a team in the Workbench ([Team screen](workspaces-and-annotations.md#team-screen)),
+Owners add people to a team in the Workbench ([Members tab](workspaces-and-annotations.md#members-tab)),
 with `POST /am/v1/teams/{team_id}/members`, or with `am teams members add <team-id> <email>`.
 
 - An email with no account becomes a `pending` account that joins at once (201), and the

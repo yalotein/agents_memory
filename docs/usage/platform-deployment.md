@@ -393,7 +393,7 @@ Nothing stores or logs the link. A malformed email exits 2 before any Compose ca
 
 The owner opens the link, sets a password, and signs in at
 `http://127.0.0.1:18081/workbench`. There they create a team and add members by email
-under "Manage team".
+on its **Members** tab.
 
 Without mail (`MAIL_BACKEND=none`), run `create-user` for a member before adding them, or
 later run `am accounts link <email> --purpose invite` in the `platform` container. The
