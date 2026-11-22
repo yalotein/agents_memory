@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from extensions.memory import migrate
+from agents_memory.memory import migrate
 
 # The real migrations/ chain, in lexicographic apply order.
 EXPECTED_MIGRATIONS = sorted(
@@ -78,7 +78,7 @@ def test_rollbacks_are_packaged_but_never_discovered() -> None:
     numbered = sorted(int(Path(r).name[:4]) for r in rollbacks)
     assert numbered[: 4] == [11, 12, 13, 14] and numbered == list(range(11, 11 + len(numbered)))
     pyproject = tomllib.loads((root.parents[1] / "pyproject.toml").read_text())
-    patterns = pyproject["tool"]["setuptools"]["package-data"]["extensions.memory"]
+    patterns = pyproject["tool"]["setuptools"]["package-data"]["agents_memory.memory"]
     # setuptools globs per path segment: "migrations/*.sql" does not reach rollback/.
     def shipped(rel: str) -> bool:
         return any(

@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from extensions.memory.cli.tree import EXTRA_VERBS, build_parser
-from extensions.memory.verbs import VERBS
+from agents_memory.memory.cli.tree import EXTRA_VERBS, build_parser
+from agents_memory.memory.verbs import VERBS
 
 ROOT = Path(__file__).parents[1]
 DOCS = sorted(
@@ -36,7 +36,7 @@ NOT_TOOLS = frozenset({
 
 _VALUE_FLAGS = {"--profile", "--workspace", "--lang", "--as"}
 _BOOL_FLAGS = {"--json", "--yes", "-y", "--verbose", "--api-key-stdin"}
-_COMMAND = re.compile(r"^(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:am|python -m extensions\.memory(?:\.cli)?)\s+(.*)$")
+_COMMAND = re.compile(r"^(?:[A-Z_][A-Z0-9_]*=\S*\s+)*(?:am|python -m agents_memory\.memory(?:\.cli)?)\s+(.*)$")
 _STEMS = ("start|record|list|recall|get|redact|remember|search|forget|upload|parse|create|update|"
           "delete|what|provenance|corpus|index")
 _SNAKE = re.compile(rf"`((?:{_STEMS})[a-z0-9_]*)`")
@@ -106,7 +106,7 @@ def test_tool_names_in_docs_exist_in_registry(doc):
 
 
 def test_am_entry_point_help():
-    r = subprocess.run([sys.executable, "-m", "extensions.memory.cli", "--help"],
+    r = subprocess.run([sys.executable, "-m", "agents_memory.memory.cli", "--help"],
                        capture_output=True, text=True, timeout=60, cwd=ROOT, check=False)
     assert r.returncode == 0 and "teams" in r.stdout
 

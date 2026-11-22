@@ -3,10 +3,10 @@
 Credential shapes: personal API keys are ``sk_am_<hex>`` and team keys are also
 ``sk_am_``-shaped (the scope rides on the key row, §4.1 of the team design); A2A
 fleet credentials are ``sk_a2a_``-shaped plaintext keys
-(`extensions/testing/demo_agent/main.py`). The agents_memory wedge must fail
+(`agents_memory/testing/demo_agent/main.py`). The agents_memory wedge must fail
 CLOSED on every A2A-shaped credential at both auth seams:
 
-* MCP seam — ``extensions/memory/server.py::KeyResolver.resolve`` composes
+* MCP seam — ``agents_memory/memory/server.py::KeyResolver.resolve`` composes
   ``verify_key`` (the prefix gate) with the membership exchange. A
   non-``sk_am_`` key must die at the prefix gate with ``AuthError`` → the
   ``UNAUTHORIZED`` envelope — never reach the membership exchange (which would
@@ -14,7 +14,7 @@ CLOSED on every A2A-shaped credential at both auth seams:
 * ``verify_key`` direct — the same prefix gate, with a lookup that must never
   be called for a foreign prefix.
 * HTTP seam — ``require_principal``
-  (``extensions/platform/app.py``) dispatches on the
+  (``agents_memory/platform/app.py``) dispatches on the
   credential shape: only ``sk_am_`` reaches the Postgres api-key plane and only
   ``ams_`` the native session lookup. Any other Bearer — including
   ``sk_a2a_…`` — is 401 with no lookup at all. An ``sk_a2a_`` Bearer therefore
@@ -31,7 +31,7 @@ import importlib
 import pytest
 from fastapi.testclient import TestClient
 
-from extensions.auth.apikey import (
+from agents_memory.auth.apikey import (
     DEFAULT_PREFIX,
     AuthError,
     Identity,
@@ -40,10 +40,10 @@ from extensions.auth.apikey import (
     hash_key,
     verify_key,
 )
-from extensions.memory.errors import MemoryErrorCode
-from extensions.memory.server import KeyResolver, _guard
+from agents_memory.memory.errors import MemoryErrorCode
+from agents_memory.memory.server import KeyResolver, _guard
 
-app_module = importlib.import_module("extensions.platform.app")
+app_module = importlib.import_module("agents_memory.platform.app")
 
 # Fail-closed membership for the HTTP seam: 401 (credential refused) or 403
 # (shared-scope refusal — unreachable for a non-sk_am_ bearer, kept in the set

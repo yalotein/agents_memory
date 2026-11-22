@@ -14,15 +14,15 @@ from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
 from mcp.types import CallToolRequest, CallToolRequestParams
 
-from extensions.auth.apikey import AuthError, Identity
-from extensions.memory import server as server_mod
-from extensions.memory.cli.tree import GLOBAL_DESTS, build_parser
-from extensions.memory.errors import MemoryError, MemoryErrorCode
-from extensions.memory.keyring import Keyring
-from extensions.memory.server_auth import acting_as
-from extensions.memory.verbs import TOOL_ORDER, VERBS, arg_specs
-from extensions.memory.web_api import create_tools_router
-from extensions.platform.error_handlers import add_error_handlers
+from agents_memory.auth.apikey import AuthError, Identity
+from agents_memory.memory import server as server_mod
+from agents_memory.memory.cli.tree import GLOBAL_DESTS, build_parser
+from agents_memory.memory.errors import MemoryError, MemoryErrorCode
+from agents_memory.memory.keyring import Keyring
+from agents_memory.memory.server_auth import acting_as
+from agents_memory.memory.verbs import TOOL_ORDER, VERBS, arg_specs
+from agents_memory.memory.web_api import create_tools_router
+from agents_memory.platform.error_handlers import add_error_handlers
 
 ROOT = Path(__file__).parents[1]
 PARITY_DOC = ROOT / "docs/architecture/tool-surface-parity.md"
@@ -101,7 +101,7 @@ def test_tool_input_schemas_match_golden(rpc_client):
 def test_workbench_tool_calls_match_schemas():
     """Every ``callTool('name', {keys})`` in the Workbench names a tool and only its arguments."""
     calls = []
-    for path in sorted((ROOT / "extensions/memory/web").rglob("*.js")):
+    for path in sorted((ROOT / "agents_memory/memory/web").rglob("*.js")):
         for name, body in re.findall(r"callTool\('(\w+)',\s*\{(.*?)\}\)", path.read_text(), re.DOTALL):
             # Object keys, shorthand included; `...spread` entries carry no literal key.
             keys = re.findall(r"(?:^|[{,])\s*(\w+)\s*(?=[:,}]|$)", body)
@@ -114,8 +114,8 @@ def test_workbench_tool_calls_match_schemas():
 
 def test_cli_control_routes_exist_on_the_platform():
     """Every control verb the CLI sends (method and path) is a route the platform serves."""
-    from extensions.memory.cli.remote import ROUTES
-    from extensions.platform.app import create_app
+    from agents_memory.memory.cli.remote import ROUTES
+    from agents_memory.platform.app import create_app
 
     served = {(m.upper(), re.sub(r"\{[^}/]+\}", "[^/]+", path))
               for path, ops in create_app().openapi()["paths"].items() for m in ops}

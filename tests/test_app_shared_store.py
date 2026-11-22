@@ -7,7 +7,7 @@ import importlib
 import httpx
 from fastapi.testclient import TestClient
 
-app_module = importlib.import_module("extensions.platform.app")
+app_module = importlib.import_module("agents_memory.platform.app")
 
 
 def test_tools_route_and_mcp_transport_share_one_repo_closed_on_shutdown(monkeypatch):

@@ -97,7 +97,7 @@ def test_ragflow_tenants_service_and_tenancy_env():
     compose = yaml.safe_load((ROOT / "deploy/docker-compose.platform.yml").read_text())
     svc = compose["services"]["ragflow-tenants"]
     assert svc["profiles"] == ["ops"] and svc["restart"] == "no"
-    assert svc["command"] == ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
+    assert svc["command"] == ["python", "-m", "agents_memory.memory.ragflow_tenants_cli", "reconcile"]
     assert svc["build"] == compose["services"]["retention"]["build"] and "migrate" in svc["depends_on"]
     for name in ("platform", "ragflow-tenants"):
         env = _service_env(name)

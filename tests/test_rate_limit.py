@@ -37,8 +37,8 @@ import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
-rl = importlib.import_module("extensions.platform.rate_limit")
-tracing = importlib.import_module("extensions.platform.tracing")
+rl = importlib.import_module("agents_memory.platform.rate_limit")
+tracing = importlib.import_module("agents_memory.platform.tracing")
 
 
 def _build_app(config: rl.MiddlewareConfig) -> FastAPI:
@@ -160,7 +160,7 @@ def test_platform_probes_are_never_limited(monkeypatch: pytest.MonkeyPatch) -> N
     """MCQ-01 / R7: with the shipped defaults the 30th fast /health was 429; probes are exempt now."""
     for name in ("RATE_LIMIT_PER_SECOND", "RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_BURST_SIZE", "RATE_LIMIT_IP_PER_MINUTE"):
         monkeypatch.delenv(name, raising=False)
-    from extensions.platform.app import create_app
+    from agents_memory.platform.app import create_app
 
     client = TestClient(create_app())
     assert [client.get("/health").status_code for _ in range(100)] == [200] * 100
@@ -354,8 +354,8 @@ def test_live_principal_marks_the_request_authenticated(monkeypatch: pytest.Monk
     """Without the mark every signed-in request would also spend its address's budget."""
     from fastapi import Depends
 
-    from extensions.auth.apikey import Identity
-    from extensions.platform.auth import live_principal
+    from agents_memory.auth.apikey import Identity
+    from agents_memory.platform.auth import live_principal
 
     monkeypatch.setattr(live_principal, "_resolve_key", lambda credential: Identity(tenant="u1", user="u1"))
     app = FastAPI()

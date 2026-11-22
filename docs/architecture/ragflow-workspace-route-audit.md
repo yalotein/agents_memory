@@ -23,10 +23,10 @@ members, or when you need to explain why a RAGFlow page answers "permission deni
 ## The rule: deny by default
 
 The gateway forwards only the RAGFlow routes listed in its route table,
-[`extensions/platform/gateway/policy.py`](../../extensions/platform/gateway/policy.py)
+[`agents_memory/platform/gateway/policy.py`](../../agents_memory/platform/gateway/policy.py)
 (`RULES`). Every other RAGFlow route returns 403 `ROUTE_NOT_ALLOWED` without calling
 RAGFlow. The dispatch code is in
-[`gateway/app.py`](../../extensions/platform/gateway/app.py).
+[`gateway/app.py`](../../agents_memory/platform/gateway/app.py).
 
 Why: on 2026-11-17 the gateway passed every RAGFlow API call through once a workspace
 session existed, using the deployment's single RAGFlow service key. The 2026-11-19 review

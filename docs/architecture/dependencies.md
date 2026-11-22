@@ -8,7 +8,7 @@ package or run a security audit.
 
 There are two separate sets of Python dependencies:
 
-- **agents-memory's own code** (`extensions/`) declares its dependencies in the root
+- **agents-memory's own code** (`agents_memory/`) declares its dependencies in the root
   `pyproject.toml`. They are listed in
   [Tooling and runtimes](repository-layout.md#tooling-and-runtimes).
 - **The vendored RAGFlow engine** (`ragflow/`) declares its own in `ragflow/pyproject.toml`

@@ -10,11 +10,11 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from extensions.auth.apikey import Identity
-from extensions.auth.principal import principal_from_account, principal_from_identity
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.platform.app import create_app
-from extensions.platform.auth import live_principal
+from agents_memory.auth.apikey import Identity
+from agents_memory.auth.principal import principal_from_account, principal_from_identity
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.platform.app import create_app
+from agents_memory.platform.auth import live_principal
 
 SUB_A = "sub-teams-api-a"
 SUB_B = "sub-teams-api-b"
@@ -60,7 +60,7 @@ def app(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(live_principal, "_resolve_session", _verify)
     # Reset the lazy engine cache so test order doesn't matter.
     monkeypatch.delattr(
-        "extensions.platform.app._db_engine._engine",
+        "agents_memory.platform.app._db_engine._engine",
         raising=False,
     )
     return create_app()
@@ -244,7 +244,7 @@ PW = "pw-0123456789"
 @pytest.fixture
 def v1_app(monkeypatch: pytest.MonkeyPatch):
     """A fresh app over the QA Postgres; the lifespan disposes the engine at exit."""
-    from extensions.platform import app as app_module
+    from agents_memory.platform import app as app_module
 
     monkeypatch.delattr(app_module._db_engine, "_engine", raising=False)
     monkeypatch.delattr(app_module._memory_repo, "_repo", raising=False)
@@ -268,7 +268,7 @@ class World:
         return email
 
     def account(self, label: str, *, status: str = "active") -> SimpleNamespace:
-        from extensions.memory import accounts
+        from agents_memory.memory import accounts
 
         email = self.email(label)
         with self.engine.begin() as conn:
@@ -280,7 +280,7 @@ class World:
 
     def client(self, label: str) -> TestClient:
         """A client presenting a fresh personal key of a new active account."""
-        from extensions.memory import keymint
+        from agents_memory.memory import keymint
 
         acct = self.account(label)
         with self.engine.begin() as conn:
@@ -290,7 +290,7 @@ class World:
         return client
 
     def team(self, owner: Any, name: str = "Acme Pilot", members: tuple = ()) -> str:
-        from extensions.memory import teams
+        from agents_memory.memory import teams
 
         with self.engine.begin() as conn:
             team = teams.create_team(conn, display_name=name, created_by=owner.user_id)["tenant"]
@@ -333,7 +333,7 @@ def world(v1_app: Any, engine: Any):
 @pytest.fixture
 def mail_recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """The recording mail backend: ``messages()`` lists ``(to, body)`` of every message sent."""
-    from extensions.memory import mail
+    from agents_memory.memory import mail
 
     raw: list = []
     monkeypatch.setitem(mail.BACKENDS, "record", raw.append)

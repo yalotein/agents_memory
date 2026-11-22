@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parents[1]
-WEB = ROOT / "extensions" / "memory" / "web"
+WEB = ROOT / "agents_memory" / "memory" / "web"
 CHECK = ROOT / "scripts" / "design" / "contrast_check.py"
 # Byte copies of agents_debate's docs/plans/2026-11-21-three-layer-rescue/design/{tokens.css,contrast_check.py}.
 # Change them only together with the design repo's files, then update these hashes.

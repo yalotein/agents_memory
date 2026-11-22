@@ -23,10 +23,10 @@ records stay private to the person who made them, even inside a team workspace.
 
 | Layer | What it does | Where in the repo |
 |-------|--------------|-------------------|
-| **Sign-in and access control** | Sign-in, the list of workspaces you can open, team membership, the session for the selected workspace, and the gateway into RAGFlow. | `extensions/memory/web/`, `extensions/platform/gateway/`, `extensions/platform/app.py` |
-| **Memory service** | Long-lived personal and team memory, the sources behind each conclusion, document tools, workspace discovery and saved annotations. Reached through the HTTP API, MCP, the `am` CLI and the Skill. | `extensions/memory/`, `extensions/claude-code-skills/agents-memory/` |
+| **Sign-in and access control** | Sign-in, the list of workspaces you can open, team membership, the session for the selected workspace, and the gateway into RAGFlow. | `agents_memory/memory/web/`, `agents_memory/platform/gateway/`, `agents_memory/platform/app.py` |
+| **Memory service** | Long-lived personal and team memory, the sources behind each conclusion, document tools, workspace discovery and saved annotations. Reached through the HTTP API, MCP, the `am` CLI and the Skill. | `agents_memory/memory/`, `agents_memory/claude-code-skills/agents-memory/` |
 | **RAGFlow** | Datasets and files, parsing, retrieval, Chat, Search, Agent workflows and settings, through RAGFlow's own pages and APIs. | `ragflow/` (vendored: a copy of upstream code) |
-| **Storage** | Postgres holds agents-memory accounts, membership, memory events and annotations. RAGFlow's own stores hold datasets, parsed files and search indexes. | `extensions/memory/migrations/`, RAGFlow deployment settings |
+| **Storage** | Postgres holds agents-memory accounts, membership, memory events and annotations. RAGFlow's own stores hold datasets, parsed files and search indexes. | `agents_memory/memory/migrations/`, RAGFlow deployment settings |
 
 agents-memory is always the authority on who belongs to which workspace. Each personal and
 team workspace has its own *tenant* in RAGFlow: a private space with its own data and its own
@@ -70,7 +70,7 @@ agents-memory keeps its own records apart from RAGFlow's documents and indexes:
   `(<scope>, 'memory')` in `agents_memory.scope_datasets`. The gateway never opens this
   dataset and `list_workspaces` never returns it, so the separation is enforced by code, not
   by convention. If you upgrade from a version before 0.1.3, move older projections once with
-  `python -m extensions.memory.move_projections --apply` (see
+  `python -m agents_memory.memory.move_projections --apply` (see
   [Upgrading to 0.1.3](../usage/upgrading-to-0.1.3-and-0.2-rc.md#upgrading-to-013)).
 - **Chat history** is private to the signed-in person, including inside a team workspace.
 
@@ -136,6 +136,6 @@ does today and what is missing, see [`orchestrator.md`](orchestrator.md).
 | **Store** | LangGraph's long-term memory, shared across threads and split by namespace: `InMemoryStore`, later `PostgresStore`. |
 | **`interaction_events`** | A table from the earlier assistant design. The current memory service keeps its own investigation events and projections instead. |
 | **A2A** | The agent-to-agent HTTP protocol (`POST /a2a/call`, `X-Agent-API-Key`). |
-| **Memory Skill** | The Claude Code integration that calls the agents-memory MCP server. The separate A2A demo-skill contract (`extensions/testing/a2a_skills_contract.py`) is used only by tests. |
+| **Memory Skill** | The Claude Code integration that calls the agents-memory MCP server. The separate A2A demo-skill contract (`agents_memory/testing/a2a_skills_contract.py`) is used only by tests. |
 | **Provisioning** | Creating a native account, by an operator or through an invite. For `sk_am_` and `ams_` callers, the credential they present is their provisioned identity. |
-| **Demo agent** | The reference FastAPI agent that speaks A2A (`extensions/testing/demo_agent/`). |
+| **Demo agent** | The reference FastAPI agent that speaks A2A (`agents_memory/testing/demo_agent/`). |

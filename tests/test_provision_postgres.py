@@ -17,7 +17,7 @@ import pytest
 from psycopg import sql
 from sqlalchemy.engine import make_url
 
-from extensions.memory import migrate, provision
+from agents_memory.memory import migrate, provision
 
 _OWNER_DSN = os.environ.get("AGENTS_MEMORY_TEST_OWNER_DSN", "").strip()
 # The reason names the QA target so AGENTS_MEMORY_REQUIRE_DB=1 turns this skip into a failure.

@@ -20,7 +20,7 @@ def test_unknown_flag_is_usage_error():
 def test_js_step_fails_on_broken_es_module(tmp_path):
     (tmp_path / "scripts").mkdir()
     shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
-    web = tmp_path / "extensions" / "memory" / "web"
+    web = tmp_path / "agents_memory" / "memory" / "web"
     web.mkdir(parents=True)
     (web / "ok.js").write_text('import { a } from "./b.js";\nexport const c = a;\n')
     (web / "bad.js").write_text("export const a = ;\n")
@@ -97,7 +97,7 @@ def test_db_setup_uses_container_on_path_and_provisions_the_maint_role(tmp_path)
     log = calls.read_text()
     assert r.returncode == 0, r.stdout + log
     assert "container run -d --name am-gate-pg-" in log
-    provision = next(line for line in log.splitlines() if "extensions.memory.provision" in line)
+    provision = next(line for line in log.splitlines() if "agents_memory.memory.provision" in line)
     assert "maint=gate_am_maint_pw dsn=postgresql://am_maint:gate_am_maint_pw@" in provision
     tests = next(line for line in log.splitlines() if "pytest" in line)
     assert "dsn=postgresql://am_maint:" in tests  # retention and the outbox run as am_maint

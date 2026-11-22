@@ -93,7 +93,7 @@ Open issues ([index](issues/README.md)):
 The [Phase 13 exit check](plans/2026-11-19-release-rescue/phase-13-release-0.3.0.md) passes:
 
 - every alias is gone (`grep` for `Deprecation`, `DEPRECATED_NAME` and `IGNORED_ARGUMENT` under
-  `extensions/` prints nothing; `tests/test_aliases_removed.py` passes);
+  `agents_memory/` prints nothing; `tests/test_aliases_removed.py` passes);
 - the package moved with no facade (no live reference to the old package path outside historical
   records) and the node ids, route tables, 26 MCP tools and `am --help` are unchanged by the move;
 - `am --version` prints `am 0.3.0 (<short sha>)` (0.3.1 since the closure release);

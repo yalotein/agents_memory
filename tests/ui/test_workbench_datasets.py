@@ -12,11 +12,11 @@ if os.environ.get("AM_UI_E2E") != "1":
     pytest.skip("browser suite: set AM_UI_E2E=1 with the live stack up", allow_module_level=True)
 from playwright.sync_api import expect
 
-from extensions.memory.error_catalog import CATALOG
+from agents_memory.memory.error_catalog import CATALOG
 
 pytestmark = pytest.mark.e2e
 BASE = os.environ.get("AM_UI_BASE_URL", "http://127.0.0.1:18081").rstrip("/")
-LOCALES = Path(__file__).parents[2] / "extensions" / "memory" / "web" / "locales"
+LOCALES = Path(__file__).parents[2] / "agents_memory" / "memory" / "web" / "locales"
 LOCALE = {lang: json.loads((LOCALES / f"{lang}.json").read_text()) for lang in ("en", "zh")}
 
 

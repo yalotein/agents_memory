@@ -137,7 +137,7 @@ def _removal(ctx: Ctx, platform: str, gw: str, owner_key: str, team: str, remove
 def _migrate_legacy(ctx: Ctx, env: Mapping[str, str], platform: str, users: Mapping[str, str],
                     owner_key: str, owner_engine: sa.Engine) -> dict:
     """A team on the shared service tenant (a document and an annotation) migrates into its own tenant."""
-    from extensions.memory import ragflow_migrate as mig
+    from agents_memory.memory import ragflow_migrate as mig
 
     owner = users["owner"]
     team = _team_id(owner, f"acc-{ctx.nonce}-tenancy-legacy")

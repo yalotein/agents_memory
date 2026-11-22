@@ -11,11 +11,11 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import make_url
 
-from extensions.auth.principal import principal_from_account
-from extensions.memory import accounts, keymint
-from extensions.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
-from extensions.platform.app import create_app
-from extensions.platform.auth import live_principal
+from agents_memory.auth.principal import principal_from_account
+from agents_memory.memory import accounts, keymint
+from agents_memory.memory._dsn import APP_DSN_ENV, to_sqlalchemy_url
+from agents_memory.platform.app import create_app
+from agents_memory.platform.auth import live_principal
 
 SUB = "sub-provision-test"
 ACCESS_TOKEN = "ams_valid-test-token"  # a native session token for SUB
@@ -65,7 +65,7 @@ def app(monkeypatch: pytest.MonkeyPatch):
     # Reset the lazy engine cache so the DSN-unset tests can exercise the
     # misconfig path, and so test order doesn't matter.
     monkeypatch.delattr(
-        "extensions.platform.app._db_engine._engine",
+        "agents_memory.platform.app._db_engine._engine",
         raising=False,
     )
 

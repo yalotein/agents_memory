@@ -12,7 +12,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
-from extensions.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV
+from agents_memory.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV
 from scripts.acceptance.scenarios import retention
 
 pytestmark = pytest.mark.skipif(

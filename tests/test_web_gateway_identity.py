@@ -4,7 +4,7 @@ import httpx
 import pytest
 from _repo_test_support import requires_db
 
-from extensions.platform.gateway.proxy import may_inject_identity
+from agents_memory.platform.gateway.proxy import may_inject_identity
 
 SO = {"Origin": "http://testserver"}
 

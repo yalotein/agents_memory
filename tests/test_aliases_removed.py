@@ -18,15 +18,15 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from test_surface_parity import render_parity_matrix
 
-from extensions.memory import cli, error_catalog
-from extensions.memory.cli import auth as cli_auth
-from extensions.memory.cli import remote
-from extensions.memory.errors import MemoryError
-from extensions.memory.verbs import Verb
-from extensions.platform import app as app_module
-from extensions.platform.app import create_app
+from agents_memory.memory import cli, error_catalog
+from agents_memory.memory.cli import auth as cli_auth
+from agents_memory.memory.cli import remote
+from agents_memory.memory.errors import MemoryError
+from agents_memory.memory.verbs import Verb
+from agents_memory.platform import app as app_module
+from agents_memory.platform.app import create_app
 
-SKILL_DIR = Path(__file__).parents[1] / "extensions/claude-code-skills/agents-memory"
+SKILL_DIR = Path(__file__).parents[1] / "agents_memory/claude-code-skills/agents-memory"
 SKILL_MD = SKILL_DIR / "SKILL.md"
 _spec = importlib.util.spec_from_file_location("memory_skill_client_p13", SKILL_DIR / "memory_client.py")
 memory_client = importlib.util.module_from_spec(_spec)
@@ -174,7 +174,7 @@ def test_bare_investigations_prints_help(capsys, no_http):
 
 
 def test_bare_module_prints_help():
-    p = subprocess.run([sys.executable, "-m", "extensions.memory"], capture_output=True, text=True, timeout=30,
+    p = subprocess.run([sys.executable, "-m", "agents_memory.memory"], capture_output=True, text=True, timeout=30,
                        cwd=Path(__file__).parents[1], check=False)
     assert p.returncode == 0 and p.stdout.startswith("usage: am")
 

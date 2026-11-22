@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 # The sk_am_ auth tests exercise the REAL Postgres api_keys store (minted rows
 # are deleted in fixture teardown). Skip cleanly when no DSN is configured.
@@ -50,8 +50,8 @@ def _mint(*, sub: str = "user-123") -> str:
 
 def _fake_session(credential: str) -> tuple:
     """``live_principal._resolve_session`` without Postgres: ``ams_tok-<sub>`` is ``sub``."""
-    from extensions.auth.principal import principal_from_account
-    from extensions.platform.auth import live_principal
+    from agents_memory.auth.principal import principal_from_account
+    from agents_memory.platform.auth import live_principal
 
     if not credential.startswith("ams_tok-"):
         raise live_principal._unauthorized("session")

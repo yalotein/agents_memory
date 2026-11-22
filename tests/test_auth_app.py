@@ -26,8 +26,8 @@ import pytest
 from _auth_app_support import _fake_repo_factory, _fake_session, _mint
 from fastapi.testclient import TestClient
 
-app_module = importlib.import_module("extensions.platform.app")
-live_principal = importlib.import_module("extensions.platform.auth.live_principal")
+app_module = importlib.import_module("agents_memory.platform.app")
+live_principal = importlib.import_module("agents_memory.platform.auth.live_principal")
 
 
 @pytest.fixture()
@@ -138,7 +138,7 @@ def test_agent_missing_thread_id_is_fail_closed(client):
 
 
 # --------------------------------------------------------------------------- #
-# /am/v1/auth/session — native accounts (behavior: extensions/platform/test_login_native.py)
+# /am/v1/auth/session — native accounts (behavior: agents_memory/platform/test_login_native.py)
 # --------------------------------------------------------------------------- #
 
 

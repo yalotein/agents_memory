@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 SKILL_CLIENT = (
-    Path(__file__).resolve().parents[2] / "extensions" / "claude-code-skills" / "agents-memory" / "memory_client.py"
+    Path(__file__).resolve().parents[2] / "agents_memory" / "claude-code-skills" / "agents-memory" / "memory_client.py"
 )
 
 
@@ -42,14 +42,14 @@ SELFTEST_TENANT = "selftest"
 
 def _resolve_app_dsn() -> str:
     """Resolve the runtime DSN (env or secrets.env). Never prints it."""
-    from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+    from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
     return resolve_dsn(APP_DSN_ENV)
 
 
 def _resolve_owner_dsn() -> str:
     """The owner DSN for the test-only mint and cleanup: they write across tenants (Phase 12)."""
-    from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
+    from agents_memory.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
 
     return resolve_dsn(MIGRATE_DSN_ENV)
 
@@ -65,7 +65,7 @@ def _mint_selftest_key() -> tuple[str, str, str, str]:
     """
     import sqlalchemy as sa
 
-    from extensions.memory import keymint
+    from agents_memory.memory import keymint
 
     run = uuid.uuid4().hex[:12]
     tenant = user = f"{SELFTEST_TENANT}-{run}"

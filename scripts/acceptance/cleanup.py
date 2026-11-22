@@ -29,7 +29,7 @@ from typing import Any
 import httpx
 import sqlalchemy as sa
 
-from extensions.memory.retention import _CLAIM_CONTENT_ORPHAN_SWEEP
+from agents_memory.memory.retention import _CLAIM_CONTENT_ORPHAN_SWEEP
 from scripts.acceptance.kit import (
     PERSONA_RE,
     ROOT,
@@ -158,11 +158,11 @@ def sweep(engine: sa.Engine, registry: Registry, index: Any) -> dict[str, int]:
 
 def tenants_from_env(engine: sa.Engine, env: Mapping[str, str]) -> Any:
     """``RagflowTenants`` over ``engine`` from ``env``; ``None`` without the token keys or the salt."""
-    from extensions.memory.ragflow_admin import DEFAULT_ADMIN_URL, DEFAULT_API_URL, RagflowAdmin
-    from extensions.memory.ragflow_models import model_profile_from_env
-    from extensions.memory.ragflow_tenants import SALT_ENV, RagflowTenants
-    from extensions.memory.repo import MemoryRepo
-    from extensions.memory.token_vault import TokenVault
+    from agents_memory.memory.ragflow_admin import DEFAULT_ADMIN_URL, DEFAULT_API_URL, RagflowAdmin
+    from agents_memory.memory.ragflow_models import model_profile_from_env
+    from agents_memory.memory.ragflow_tenants import SALT_ENV, RagflowTenants
+    from agents_memory.memory.repo import MemoryRepo
+    from agents_memory.memory.token_vault import TokenVault
 
     vault, salt = TokenVault.from_env(env), (env.get(SALT_ENV) or "").strip()
     if vault is None or not salt:
@@ -276,7 +276,7 @@ def stop_processes(registry: Registry, timeout_s: float = 10) -> int:
 
 def index_from_env(env: dict[str, str]) -> Any:
     """A RAGFlow client for dataset deletes, or ``None`` when RAGFlow is not configured."""
-    from extensions.memory.ragflow_index import RagflowIndex
+    from agents_memory.memory.ragflow_index import RagflowIndex
 
     if not env.get("RAGFLOW_API_KEY"):
         return None
@@ -287,8 +287,8 @@ def index_from_env(env: dict[str, str]) -> Any:
 def owner_engine(env: dict[str, str]) -> sa.Engine:
     """Engine over ``AGENTS_MEMORY_MAINT_DSN`` (am_maint), else ``AGENTS_MEMORY_MIGRATE_DSN``;
     raises ``RuntimeError`` unless it is loopback QA."""
-    from extensions.memory import db
-    from extensions.memory._dsn import to_sqlalchemy_url
+    from agents_memory.memory import db
+    from agents_memory.memory._dsn import to_sqlalchemy_url
 
     name = "AGENTS_MEMORY_MAINT_DSN" if env.get("AGENTS_MEMORY_MAINT_DSN") else "AGENTS_MEMORY_MIGRATE_DSN"
     dsn = env.get(name, "")

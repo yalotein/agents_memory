@@ -3,7 +3,7 @@ or a configured proxy, so each Workbench user gets their own per-IP budget and n
 
 from starlette.requests import Request
 
-from extensions.platform import rate_limit as rl
+from agents_memory.platform import rate_limit as rl
 
 
 def _request(xff: str, peer: str) -> Request:
@@ -39,7 +39,7 @@ def test_a_spoofed_left_entry_loses_to_what_the_trusted_proxy_appended(monkeypat
 
 
 async def test_gateway_takes_the_forwarded_address_only_from_listed_proxies(monkeypatch):
-    from extensions.platform.gateway.proxy import CLIENT_ADDRESS, ClientAddress
+    from agents_memory.platform.gateway.proxy import CLIENT_ADDRESS, ClientAddress
 
     seen: list = []
 

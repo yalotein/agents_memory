@@ -18,15 +18,15 @@ import pytest
 import sqlalchemy as sa
 from _repo_test_support import _OWNER_URL
 
-from extensions.auth.apikey import Identity
-from extensions.memory.annotations import create_annotation, list_annotations
-from extensions.memory.ragflow_admin import RagflowAdmin
-from extensions.memory.ragflow_index import RagflowIndex
-from extensions.memory.ragflow_migrate import MigrateCtx, migrate_scope, rollback_scope
-from extensions.memory.ragflow_models import model_profile_from_env
-from extensions.memory.ragflow_tenants import RagflowTenants
-from extensions.memory.repo import MemoryRepo
-from extensions.memory.token_vault import TokenVault
+from agents_memory.auth.apikey import Identity
+from agents_memory.memory.annotations import create_annotation, list_annotations
+from agents_memory.memory.ragflow_admin import RagflowAdmin
+from agents_memory.memory.ragflow_index import RagflowIndex
+from agents_memory.memory.ragflow_migrate import MigrateCtx, migrate_scope, rollback_scope
+from agents_memory.memory.ragflow_models import model_profile_from_env
+from agents_memory.memory.ragflow_tenants import RagflowTenants
+from agents_memory.memory.repo import MemoryRepo
+from agents_memory.memory.token_vault import TokenVault
 
 pytestmark = [pytest.mark.e2e, pytest.mark.ragflow]
 

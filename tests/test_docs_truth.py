@@ -15,12 +15,12 @@ FORBIDDEN = {
     ],
     "docs/architecture/component-status.md": ["pass native RAGFlow operations through"],
     "docs/architecture/ragflow-workspace-route-audit.md": ["passes through by default", "pass through by default"],
-    "extensions/memory/web/guide.html": ["The gateway blocks those global APIs"],
+    "agents_memory/memory/web/guide.html": ["The gateway blocks those global APIs"],
 }
 REQUIRED = {
     "docs/usage/platform-deployment.md": ["gateway/policy.py", "returns 403"],
     "docs/architecture/ragflow-workspace-route-audit.md": ["gateway/policy.py", "ROUTE_NOT_ALLOWED"],
-    "extensions/memory/web/guide.html": ["HTTP 403"],
+    "agents_memory/memory/web/guide.html": ["HTTP 403"],
 }
 
 

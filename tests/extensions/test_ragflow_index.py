@@ -10,7 +10,7 @@ They verify that:
 3. ``search()`` refuses to run without a ``tenant`` argument.
 4. All no-op methods return safe degraded results without raising.
 
-The implementation under test lives in ``extensions.memory.ragflow_index``.
+The implementation under test lives in ``agents_memory.memory.ragflow_index``.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from _ragflow_test_fake import FakeHttpClient, FakeResponse
 
 # The module under test does not exist yet — this is the TDD contract.
 ragflow_index = pytest.importorskip(
-    "extensions.memory.ragflow_index",
+    "agents_memory.memory.ragflow_index",
     reason="ragflow_index module not yet implemented",
 )
 

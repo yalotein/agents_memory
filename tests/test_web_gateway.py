@@ -7,8 +7,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from extensions.platform.gateway import app as gateway_app
-from extensions.platform.gateway import ownership
+from agents_memory.platform.gateway import app as gateway_app
+from agents_memory.platform.gateway import ownership
 
 
 class Body(httpx.AsyncByteStream):
@@ -164,7 +164,7 @@ def test_gateway_deny_keeps_ragflow_shape_and_localizes(gateway):
 
 
 def test_gateway_proxies_am_prefix(gateway):
-    from extensions.platform.gateway import proxy as gateway_proxy
+    from agents_memory.platform.gateway import proxy as gateway_proxy
 
     client, requests = gateway
     client.get("/am/v1/me", headers={"Authorization": "Bearer caller-credential"})

@@ -364,3 +364,22 @@ path must change:
 - Imports become `extensions.platform...`. Logger names (`langchain_agent`) are unchanged,
   so log filters keep working.
 - Reinstall an editable checkout (`pip install -e ".[dev]"`) so it sees the new path.
+
+## After 0.3.1: the package is `agents_memory`
+
+The import package was renamed from `extensions` to `agents_memory`, so it no longer collides
+with another project's `extensions` package, and the wheel ships only `agents_memory`. Change
+custom unit files, cron lines, MCP client configs and imports:
+
+- `python -m extensions.X` becomes `python -m agents_memory.X` (for example
+  `python -m agents_memory.platform`, `python -m agents_memory.memory.migrate`,
+  `python -m agents_memory.memory mcp serve`). The `am` command is unchanged.
+- The gateway starts with
+  `python -m uvicorn --factory agents_memory.platform.gateway.app:create_app`.
+- The Claude Code Skill folder is `agents_memory/claude-code-skills/agents-memory/`.
+  Reinstall it.
+- Reinstall an editable checkout (`pip install -e ".[dev]"`) so the `am` entry point and the
+  import path follow the rename.
+
+A source checkout keeps a one-file `extensions/` alias, so `python -m extensions.X` still
+works there for agents-debate's gate; an installed wheel has no `extensions` package.

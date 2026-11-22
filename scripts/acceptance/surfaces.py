@@ -20,7 +20,7 @@ from typing import Any
 
 from scripts.acceptance import kit, release, stack
 
-SKILL_DRIVER = kit.ROOT / "extensions" / "claude-code-skills" / "agents-memory" / "memory_client.py"
+SKILL_DRIVER = kit.ROOT / "agents_memory" / "claude-code-skills" / "agents-memory" / "memory_client.py"
 CHILD_TIMEOUT_S = 120
 REQUEST_ID_LINE = re.compile(r"^(?:request id: |请求 ID：)(\S+)$", re.MULTILINE)  # am --verbose (cli/messages.py)
 MCP_HEADERS = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
@@ -107,7 +107,7 @@ async def _stdio_call(env: dict[str, str], tool: str, args: Mapping, errlog: Any
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
-    params = StdioServerParameters(command=sys.executable, args=["-m", "extensions.memory", "mcp", "serve"],
+    params = StdioServerParameters(command=sys.executable, args=["-m", "agents_memory.memory", "mcp", "serve"],
                                    env=env, cwd=str(kit.ROOT))
     async with stdio_client(params, errlog=errlog) as (read, write), ClientSession(
             read, write, read_timeout_seconds=timedelta(seconds=CHILD_TIMEOUT_S)) as session:
@@ -116,7 +116,7 @@ async def _stdio_call(env: dict[str, str], tool: str, args: Mapping, errlog: Any
 
 
 def mcp_stdio(ctx: kit.Ctx, env: Mapping[str, str], key: str, tool: str, args: Mapping) -> dict:
-    """The same tool over a fresh ``python -m extensions.memory mcp serve``; the key is in its env."""
+    """The same tool over a fresh ``python -m agents_memory.memory mcp serve``; the key is in its env."""
     child = stack.child_env("stdio", {"AGENTS_MEMORY_API_KEY": key, "PYTHONPATH": str(kit.ROOT)}, base=env)
     with tempfile.TemporaryFile("w+") as errlog:  # this call's stderr, kept in stdio.log by _child_log
         try:
@@ -158,7 +158,7 @@ def skill(ctx: kit.Ctx, env: Mapping[str, str], key: str, *argv: str) -> dict:
 def gateway(ctx: kit.Ctx, gateway_url: str, method: str, path: str, *, cookie: str | None = None,
             json: Any = None, bearer: str | None = None) -> dict:
     """One gateway request with the workspace-session cookie and/or a bearer key."""
-    from extensions.platform.gateway.sessions import WORKSPACE_COOKIE
+    from agents_memory.platform.gateway.sessions import WORKSPACE_COOKIE
 
     resp = kit.http(ctx, method, gateway_url + path, bearer=bearer, json=json,
                     cookies={WORKSPACE_COOKIE: cookie} if cookie else None)

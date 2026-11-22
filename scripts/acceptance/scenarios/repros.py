@@ -19,8 +19,8 @@ from typing import Literal
 
 import httpx
 
-from extensions.platform.gateway.policy import DENIED_FAMILIES
-from extensions.platform.gateway.sessions import WORKSPACE_COOKIE
+from agents_memory.platform.gateway.policy import DENIED_FAMILIES
+from agents_memory.platform.gateway.sessions import WORKSPACE_COOKIE
 from scripts.acceptance import kit, personas, stack, surfaces
 from scripts.acceptance.kit import Ctx, check, envelope_problems
 
@@ -155,7 +155,7 @@ def _deny_logged(log_text: str, status: int) -> bool:
 def _platform_cycle(ctx: Ctx, env: Mapping[str, str], wire: _Wire, s: Mapping[str, str]) -> None:
     """A second platform and gateway: stop the platform (dead platform), then reboot it on the same port."""
     port = stack.free_port()
-    argv = [sys.executable, "-m", "extensions.platform"]
+    argv = [sys.executable, "-m", "agents_memory.platform"]
     child = stack.child_env("platform", {"AGENT_PORT": str(port), "AGENT_HOST": "127.0.0.1"}, base=env)
     procs = []
     try:

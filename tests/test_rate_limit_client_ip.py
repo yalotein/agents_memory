@@ -12,8 +12,8 @@ import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-rl = importlib.import_module("extensions.platform.rate_limit")
-tracing = importlib.import_module("extensions.platform.tracing")
+rl = importlib.import_module("agents_memory.platform.rate_limit")
+tracing = importlib.import_module("agents_memory.platform.tracing")
 
 
 def _request(headers: dict[str, str], client: tuple[str, int] | None) -> Request:

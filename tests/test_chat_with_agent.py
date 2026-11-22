@@ -1,6 +1,6 @@
 """scripts/chat_with_agent.py posts to the 0.3 agent route with the body it expects."""
 
-from extensions.platform.app_routes_agent import AgentMessageRequest
+from agents_memory.platform.app_routes_agent import AgentMessageRequest
 from scripts import chat_with_agent
 
 

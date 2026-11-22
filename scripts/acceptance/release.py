@@ -26,7 +26,7 @@ import sqlalchemy as sa
 from scripts.acceptance import kit
 
 MAX_RUNS = 3
-# The line extensions/memory/ragflow_models.py::_apply_once_more logs when a transient provider
+# The line agents_memory/memory/ragflow_models.py::_apply_once_more logs when a transient provider
 # fault outlasts its retry; a fault the retry absorbed logs only "not applied" and does not count.
 # Background provisioning logs request_id=-, which no scenario request carries.
 FAULT_LINE = re.compile(r"model profile failed after retry: (provider_unavailable|ragflow_unavailable)"
@@ -84,8 +84,8 @@ def verdict(history: list[str]) -> str:
 
 def ledger_engine(env: Mapping[str, str]) -> sa.Engine:
     """Engine over ``AGENTS_MEMORY_MIGRATE_DSN`` (it may create the ledger schema); loopback QA only."""
-    from extensions.memory import db
-    from extensions.memory._dsn import to_sqlalchemy_url
+    from agents_memory.memory import db
+    from agents_memory.memory._dsn import to_sqlalchemy_url
 
     dsn = env.get("AGENTS_MEMORY_MIGRATE_DSN", "")
     kit.assert_loopback_qa(dsn, "AGENTS_MEMORY_MIGRATE_DSN")

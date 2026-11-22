@@ -9,8 +9,8 @@ from collections.abc import Callable, Iterator
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import db
-from extensions.memory._dsn import to_sqlalchemy_url
+from agents_memory.memory import db
+from agents_memory.memory._dsn import to_sqlalchemy_url
 
 
 @pytest.fixture(scope="module")

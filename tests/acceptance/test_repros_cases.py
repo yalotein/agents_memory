@@ -1,4 +1,4 @@
-from extensions.platform.gateway.policy import DENIED_FAMILIES
+from agents_memory.platform.gateway.policy import DENIED_FAMILIES
 
 
 def test_cases_cover_every_denied_family_exactly():

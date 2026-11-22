@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-WEB = Path(__file__).parents[1] / "extensions" / "memory" / "web"
+WEB = Path(__file__).parents[1] / "agents_memory" / "memory" / "web"
 JS = sorted(p for p in WEB.rglob("*.js"))
 
 
@@ -40,7 +40,7 @@ def test_glossary_holds():
     assert not re.search(r"工作空间|工作区|文档集|调查工作台|邀请", " ".join(_d("zh").values()))
     assert not re.search(r"corpus|Workbench|\bSpace\b|Disconnect|[Ii]nvite", " ".join(_d("en").values()))
     # The mail templates and the error catalog use the same words (I18N-11).
-    from extensions.memory.error_catalog import CATALOG, WARNINGS
+    from agents_memory.memory.error_catalog import CATALOG, WARNINGS
 
     mails = sorted((WEB.parent / "mail_templates").glob("*.txt"))
     zh = [p.read_text() for p in mails if ".zh." in p.name] + [r["zh"] + r["hint_zh"] for r in CATALOG.values()]
@@ -104,7 +104,7 @@ def test_guide_no_longer_says_hidden():
 
 
 def test_dataset_keys_in_both_locales():
-    from extensions.memory.error_catalog import DEFAULT_DATASET_NAME
+    from agents_memory.memory.error_catalog import DEFAULT_DATASET_NAME
 
     for k in ["datasets.title", "datasets.count", "datasets.default", "datasets.create",
               "datasets.name", "datasets.rename", "datasets.delete", "datasets.deleteTitle", "datasets.deleteBody",

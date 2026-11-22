@@ -20,11 +20,11 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from extensions.memory.errors import MemoryError
+from agents_memory.memory.errors import MemoryError
 
-app_module = importlib.import_module("extensions.platform.app")
+app_module = importlib.import_module("agents_memory.platform.app")
 error_handlers = importlib.import_module(
-    "extensions.platform.error_handlers"
+    "agents_memory.platform.error_handlers"
 )
 create_app = app_module.create_app
 
@@ -61,7 +61,7 @@ def test_unexpected_error_returns_closed_envelope() -> None:
 
 def test_route_code_sees_the_request_id_it_answers_with() -> None:
     """A sync route (threadpool) reads the id the response carries, so its log lines can name it."""
-    from extensions.memory.errors import REQUEST_ID
+    from agents_memory.memory.errors import REQUEST_ID
 
     app = create_app()
 
@@ -77,7 +77,7 @@ def test_route_code_sees_the_request_id_it_answers_with() -> None:
 def test_a_well_formed_inbound_request_id_names_the_request() -> None:
     """The gateway sends its own id, so a fault the platform logs names the id the caller got back;
     anything else is replaced and never reaches a log line."""
-    from extensions.memory.errors import REQUEST_ID
+    from agents_memory.memory.errors import REQUEST_ID
 
     app = create_app()
 
@@ -95,9 +95,9 @@ def test_a_well_formed_inbound_request_id_names_the_request() -> None:
 
 def test_an_in_process_tool_call_gets_its_own_request_id() -> None:
     """stdio MCP and local ``am`` have no HTTP middleware: _guard names the call, then resets."""
-    from extensions.auth.apikey import Identity
-    from extensions.memory.errors import REQUEST_ID
-    from extensions.memory.server_auth import _guard, acting_as
+    from agents_memory.auth.apikey import Identity
+    from agents_memory.memory.errors import REQUEST_ID
+    from agents_memory.memory.server_auth import _guard, acting_as
 
     class Resolver:
         def resolve_workspace(self, identity, workspace_id):
@@ -121,13 +121,13 @@ def test_unexpected_error_is_english_and_logs_no_import_warning(caplog) -> None:
 
 
 def test_error_handlers_source_has_no_cjk_text() -> None:
-    # The only Chinese error text lives in extensions/memory/error_catalog.py.
+    # The only Chinese error text lives in agents_memory/memory/error_catalog.py.
     assert not re.search(r"[一-鿿]", Path(error_handlers.__file__).read_text())
 
 
 def test_unified_cache_is_deleted_and_hardening_is_wired() -> None:
     assert (
-        importlib.util.find_spec("extensions.platform.unified_cache")
+        importlib.util.find_spec("agents_memory.platform.unified_cache")
         is None
     )
     app = create_app()
@@ -146,8 +146,8 @@ import pytest
 import sqlalchemy as sa
 from _repo_test_support import _OWNER_URL
 
-from extensions.memory import accounts, keymint
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.memory import accounts, keymint
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 try:
     _APP_URL = resolve_dsn(APP_DSN_ENV)
@@ -158,7 +158,7 @@ requires_db = pytest.mark.skipif(_APP_URL is None, reason="requires explicit loo
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.delattr("extensions.platform.app._db_engine._engine", raising=False)
+    monkeypatch.delattr("agents_memory.platform.app._db_engine._engine", raising=False)
     return TestClient(create_app())
 
 
@@ -178,7 +178,7 @@ def account():
 
 @pytest.fixture
 def rate_limited_client(monkeypatch):
-    rate_limit = importlib.import_module("extensions.platform.rate_limit")
+    rate_limit = importlib.import_module("agents_memory.platform.rate_limit")
     original = rate_limit.MiddlewareConfig
     monkeypatch.setattr(rate_limit, "MiddlewareConfig", lambda: original(ip_limit_per_minute=1))
     return TestClient(create_app())
@@ -222,7 +222,7 @@ def test_unknown_route_and_method_keep_404_and_405(client):
 def test_only_connectivity_db_errors_are_store_unavailable():
     import sqlalchemy as sa
 
-    from extensions.platform.error_handlers import classify
+    from agents_memory.platform.error_handlers import classify
 
     dead = sa.exc.OperationalError("SELECT 1", {}, Exception("connection refused"))
     bad = sa.exc.DataError("SELECT 1", {}, Exception("invalid input syntax for type uuid"))

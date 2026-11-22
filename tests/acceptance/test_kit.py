@@ -163,7 +163,7 @@ def test_preflight_maintenance_clis_get_the_owner_dsn(monkeypatch):
     env = {"AGENTS_MEMORY_MIGRATE_DSN": "o", "AGENTS_MEMORY_DSN": "d", "RAGFLOW_PROVISIONER_EMAIL": "p@x"}
     stack._projections(env)
     stack._tenancy(env)
-    assert seen == [("extensions.memory.move_projections", "o"), ("extensions.memory.ragflow_tenants_cli", "o")]
+    assert seen == [("agents_memory.memory.move_projections", "o"), ("agents_memory.memory.ragflow_tenants_cli", "o")]
 
 
 def test_preparing_matches_the_upload_error_and_the_listing_warning():

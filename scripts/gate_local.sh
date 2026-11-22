@@ -61,7 +61,7 @@ logdir="${TMPDIR:-/tmp}"; logdir="${logdir%/}/gate_local.$short"
 mkdir -p "$logdir" || exit 1
 # unit starts this data file; the DB steps append to it (PYTEST_ADDOPTS reaches run_memory_gates.sh).
 cov_data="$logdir/coverage.data"
-cov_append=(COVERAGE_FILE="$cov_data" PYTEST_ADDOPTS="--cov=extensions --cov-append --cov-report=")
+cov_append=(COVERAGE_FILE="$cov_data" PYTEST_ADDOPTS="--cov=agents_memory --cov-append --cov-report=")
 
 # Results live in res_<step> / det_<step> (bash 3.2 has no associative arrays).
 key() { echo "${1//-/_}"; }
@@ -127,10 +127,10 @@ setup_db() {
     psql "$SUPERUSER_DSN" -qtAc 'select 1' >/dev/null 2>&1 || { db_state="$gate_pg not ready after 60 s"; return; }
     # Provision + migrate up front so --only platform-db / e2e work on a fresh DB.
     if ! { AM_PG_OWNER_DSN="$SUPERUSER_DSN" AM_APP_PASSWORD="$AM_APP_PW" AM_MIGRATE_PASSWORD="$AM_MIGRATE_PW" \
-            AM_MAINT_PASSWORD="$AM_MAINT_PW" "$PY" -m extensions.memory.provision --database agents_memory_qa &&
+            AM_MAINT_PASSWORD="$AM_MAINT_PW" "$PY" -m agents_memory.memory.provision --database agents_memory_qa &&
            # Test-only, as run_memory_gates.sh: owner fixtures SET LOCAL ROLE am_app.
            psql "$SUPERUSER_DSN" -qc 'GRANT am_app TO am_migrate' &&
-           "$PY" -m extensions.memory.migrate; } >"$logdir/db-setup.log" 2>&1; then
+           "$PY" -m agents_memory.memory.migrate; } >"$logdir/db-setup.log" 2>&1; then
         db_state="provisioning failed (see $logdir/db-setup.log)"; return
     fi
     db_state=ok
@@ -142,7 +142,7 @@ js_check() {
         n=$((n + 1))
         # `node --check file.js` exits 0 on a broken ES module under Node 22+ module detection.
         node --input-type=module --check < "$f" || { echo "syntax error: $f"; bad=1; }
-    done < <(find extensions/memory/web -name '*.js' | sort)
+    done < <(find agents_memory/memory/web -name '*.js' | sort)
     echo "$n files"
     return $bad
 }
@@ -163,8 +163,8 @@ lock_check() {
 cov_check() { "$PY" -m coverage report --data-file="$cov_data" --fail-under="$COV_COMBINED_FLOOR" | tail -n 2; }
 
 # The image's four entry modules import and both apps build with no environment.
-image_smoke='import extensions.platform.app as p, extensions.platform.gateway.app as g
-import extensions.memory.retention_job, extensions.memory.ragflow_tenants_cli
+image_smoke='import agents_memory.platform.app as p, agents_memory.platform.gateway.app as g
+import agents_memory.memory.retention_job, agents_memory.memory.ragflow_tenants_cli
 p.create_app(); g.create_app()'
 
 image_check() {
@@ -203,10 +203,10 @@ for step in $STEPS; do
         collect) run collect "$PY" -m pytest -p no:cacheprovider --collect-only -q ;;
         unit) run unit env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_TEST_OWNER_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN \
             -u AGENTS_MEMORY_MAINT_DSN -u AGENTS_MEMORY_REQUIRE_DB COVERAGE_FILE="$cov_data" "$PY" -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" \
-            --cov=extensions --cov-report=term --cov-fail-under="$COV_FLOOR" ;;
+            --cov=agents_memory --cov-report=term --cov-fail-under="$COV_FLOOR" ;;
         memory-gates) run memory-gates env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" bash scripts/ci/run_memory_gates.sh ;;
         platform-db) run platform-db env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q \
-            -m "not e2e and not ragflow" tests extensions/platform extensions/testing ;;
+            -m "not e2e and not ragflow" tests agents_memory/platform agents_memory/testing ;;
         e2e) run e2e env AGENTS_MEMORY_REQUIRE_DB=1 "${cov_append[@]}" "$PY" -m pytest -p no:cacheprovider -q -rs \
             -m "e2e or ragflow" ;;
         restore) run restore env C="$C" \

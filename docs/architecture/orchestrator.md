@@ -26,12 +26,12 @@ and the [workspace route audit](ragflow-workspace-route-audit.md).
 
 ## The front door: what runs today
 
-The code lives in `extensions/platform/`.
+The code lives in `agents_memory/platform/`.
 
 ### Run it
 
 ```bash
-python -m extensions.platform
+python -m agents_memory.platform
 ```
 
 This starts the app with uvicorn on `127.0.0.1:8009`. `AGENT_PORT` changes the port and
@@ -118,7 +118,7 @@ Every route, the Web gateway and the MCP tools answer errors in one shape:
 ```
 
 The code, HTTP status, CLI exit code and English and Chinese text all come from one
-catalog, [`extensions/memory/error_catalog.py`](../../extensions/memory/error_catalog.py)
+catalog, [`agents_memory/memory/error_catalog.py`](../../agents_memory/memory/error_catalog.py)
 (interface contract section 7). `message` follows `Accept-Language`, then the
 `am_ui_language` cookie, then English. `request_id` equals the `X-Request-ID` response
 header. A request that fails validation is a 400 `VALIDATION_ERROR` whose `details.fields`

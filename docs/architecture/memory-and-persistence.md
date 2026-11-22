@@ -6,7 +6,7 @@ Read it before you change the memory store, its schema or how memory is searched
 The page has two parts:
 
 1. **The memory and provenance service**, which ships today. It lives in
-   `extensions/memory/` and is what "agents-memory owns memory" means now.
+   `agents_memory/memory/` and is what "agents-memory owns memory" means now.
 2. **The orchestrator-owned four layers**, a design for a future LangGraph orchestrator.
    That orchestrator is design-only in this checkout ([`orchestrator.md`](orchestrator.md)).
    The design's source is `ragflow/memory.md`.
@@ -22,10 +22,10 @@ API. It came out of the
 
 | Piece | Where |
 |-------|-------|
-| MCP server (memory tools first, then document search) | `extensions/memory/server.py` |
-| Postgres store (the memory tables plus an append-only audit log of events) | `extensions/memory/repo.py`, `migrations/0001_initial.sql` |
-| Recall **compression** (`select_salient` plus an optional LLM narrative) | `extensions/memory/recall.py` |
-| Access-key auth (`sk_am_`, hashed, constant-time compare) | `extensions/auth/apikey.py` |
+| MCP server (memory tools first, then document search) | `agents_memory/memory/server.py` |
+| Postgres store (the memory tables plus an append-only audit log of events) | `agents_memory/memory/repo.py`, `migrations/0001_initial.sql` |
+| Recall **compression** (`select_salient` plus an optional LLM narrative) | `agents_memory/memory/recall.py` |
+| Access-key auth (`sk_am_`, hashed, constant-time compare) | `agents_memory/auth/apikey.py` |
 
 All four are implemented and tested; [component status](component-status.md) has the details.
 
@@ -107,13 +107,13 @@ as `(<scope>, 'memory')` and named `agent-memory::<scope>::memory`; nothing read
 - Every copy is owed through the `index_outbox` table (migration 0021), written in the same
   transaction as the memory. The writing process tries the copy first and deletes the row
   once RAGFlow confirms it; a failed, dropped or lost copy stays and
-  [`index_outbox`](../../extensions/memory/index_outbox.py) `drain` retries it with backoff
+  [`index_outbox`](../../agents_memory/memory/index_outbox.py) `drain` retries it with backoff
   (the compose `index-outbox` ops service). `rebuild --workspace <id>` copies a whole
   workspace again. Forgotten memories and redacted claims are never copied again.
 - `delete_memory` purges the copy from the memory dataset and from the documents dataset,
   where copies lived before 0.1.3. Only RAGFlow's "not found" answer counts as already
   deleted; any other error is a failed delete, so retention keeps the row and retries. The one-shot
-  [`move_projections`](../../extensions/memory/move_projections.py) moves those older copies
+  [`move_projections`](../../agents_memory/memory/move_projections.py) moves those older copies
   ([upgrade notes](../usage/upgrading-to-0.1.3-and-0.2-rc.md#upgrading-to-013)).
 
 Document search and listing never create a dataset. A `dataset_id` from another workspace
@@ -134,7 +134,7 @@ Maintenance jobs that must cross tenants use a third role, `am_maint`; see the
 ### Recall returns a summary, not a timeline
 
 `recall_investigation` returns a four-part envelope: `{what_matters_now, decided, still_open,
-why}` (see [`recall.py`](../../extensions/memory/recall.py)).
+why}` (see [`recall.py`](../../agents_memory/memory/recall.py)).
 
 - With `with_items=true`, `items` repeats the first three parts as codes with no English text
   (agents leave it off, so their recall is not twice the size; the Workbench asks), so each client words
@@ -256,8 +256,8 @@ in this checkout; it belongs to the orchestrator.
 
 ## What exists today
 
-- **The memory and provenance service is real** (`extensions/memory/`,
-  `extensions/auth/apikey.py`): durable, audited, scoped and CI-gated. See
+- **The memory and provenance service is real** (`agents_memory/memory/`,
+  `agents_memory/auth/apikey.py`): durable, audited, scoped and CI-gated. See
   [The memory and provenance service](#the-memory-and-provenance-service) above.
 - **Team shared memory is real.** Teams, memberships, pinned keys, per-request membership
   checks, shared reads with author-only forget and redact plus an audited owner override, and

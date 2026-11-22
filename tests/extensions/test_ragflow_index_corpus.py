@@ -30,7 +30,7 @@ import pytest
 from _ragflow_test_fake import FakeHttpClient, FakeResponse
 
 ragflow_index = pytest.importorskip(
-    "extensions.memory.ragflow_index",
+    "agents_memory.memory.ragflow_index",
     reason="ragflow_index module not present",
 )
 

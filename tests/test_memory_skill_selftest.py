@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "extensions" / "claude-code-skills" / "agents-memory"
+SKILL = ROOT / "agents_memory" / "claude-code-skills" / "agents-memory"
 
 
 def _load(path: Path):
@@ -64,7 +64,7 @@ def test_selftest_lives_outside_the_driver():
 
 
 def test_skill_dir_is_collected():
-    assert "extensions/claude-code-skills/agents-memory" in _testpaths()
+    assert "agents_memory/claude-code-skills/agents-memory" in _testpaths()
 
 
 
@@ -471,7 +471,7 @@ def test_selftest_without_dsn_exits_2(monkeypatch, capsys):
 # ---------------------------------------------------------------------------
 
 try:
-    from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+    from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
     resolve_dsn(APP_DSN_ENV)
     _DSN_AVAILABLE = True

@@ -2,7 +2,7 @@
 to keep co-located test modules out of the built wheel.
 
 test_*.py / conftest.py live next to the code they test (e.g.
-extensions/memory/), so setuptools discovers them as ordinary package modules
+agents_memory/memory/), so setuptools discovers them as ordinary package modules
 and ships them in the wheel — importable from production installs. No
 pyproject-only knob removes them: exclude-package-data prunes package DATA
 files only, and packages.find exclude matches package names only (both proven

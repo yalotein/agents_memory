@@ -1,6 +1,6 @@
 # extensions
 
-Tests of the RAGFlow client in `extensions/memory`. The plain tests run anywhere. The
+Tests of the RAGFlow client in `agents_memory/memory`. The plain tests run anywhere. The
 `*_live.py` tests change a real RAGFlow and skip unless you point them at one.
 
 | Files | What they cover |

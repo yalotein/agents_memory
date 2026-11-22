@@ -9,12 +9,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-AUTH = "extensions.platform.auth"
+AUTH = "agents_memory.platform.auth"
 
 
 @pytest.fixture
 def app_client():
-    from extensions.platform.app import create_app
+    from agents_memory.platform.app import create_app
 
     with TestClient(create_app()) as client:
         yield client

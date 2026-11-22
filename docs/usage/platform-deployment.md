@@ -116,7 +116,7 @@ that workspace's own tenant token. The browser never receives a RAGFlow key.
 
 Only the routes that RAGFlow's dataset, chat and search pages need are forwarded, each
 scoped to the selected workspace. Every other RAGFlow route returns 403. The route table is
-`extensions/platform/gateway/policy.py`; the page-by-page audit is
+`agents_memory/platform/gateway/policy.py`; the page-by-page audit is
 [ragflow-workspace-route-audit.md](../architecture/ragflow-workspace-route-audit.md).
 
 Deployments that ran the 2026-11-17 pass-through gateway (`0e8de3a`) must rotate the RAGFlow

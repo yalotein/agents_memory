@@ -43,7 +43,7 @@ fingerprint() {  # a plain dump without the per-run \restrict key lines
     pg pg_dump -U am_admin "$db" | grep -Ev '^\\(un)?restrict ' > "$1"
 }
 provision_and_migrate() {
-    "$PY" -m extensions.memory.provision --database "$db" >/dev/null && "$PY" -m extensions.memory.migrate >/dev/null
+    "$PY" -m agents_memory.memory.provision --database "$db" >/dev/null && "$PY" -m agents_memory.memory.migrate >/dev/null
 }
 
 echo "== source: provision, migrate, dump"
@@ -66,7 +66,7 @@ fi
 pg dropdb -U am_admin "$db"
 
 echo "== runbook order: provision, dropdb, createdb, revoke, pg_restore, then up (provision + migrate)"
-"$PY" -m extensions.memory.provision --database "$db" >/dev/null
+"$PY" -m agents_memory.memory.provision --database "$db" >/dev/null
 pg dropdb --maintenance-db=postgres --if-exists -U am_admin "$db"
 pg createdb --maintenance-db=postgres -U am_admin --owner=am_admin "$db"
 pg psql -q -U am_admin -d postgres -c "REVOKE CONNECT ON DATABASE $db FROM PUBLIC"

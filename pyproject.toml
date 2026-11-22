@@ -10,11 +10,11 @@ license = "MPL-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.13"
 # Core deps = third-party imports executed at module load by the importable
-# package (extensions/platform/*.py). error_handlers,
+# package (agents_memory/platform/*.py). error_handlers,
 # tracing, and rate_limit import fastapi at module top-level; error_handlers
 # also imports pydantic. The Web gateway imports httpx for its upstream calls.
 #
-# The agents_memory memory wedge (extensions/memory/, extensions/auth/) adds
+# The agents_memory memory wedge (agents_memory/memory/, agents_memory/auth/) adds
 # three runtime deps: sqlalchemy (2.x Core/engine for the Postgres repo over the
 # direct AGENTS_MEMORY_DSN), psycopg (psycopg 3, the SQLAlchemy driver —
 # `postgresql+psycopg://`; binary build to avoid a libpq toolchain), and mcp
@@ -35,7 +35,7 @@ dependencies = [
 ]
 
 [project.scripts]
-am = "extensions.memory.cli:main"
+am = "agents_memory.memory.cli:main"
 
 [project.optional-dependencies]
 agent = ["langgraph>=1.2,<2"]
@@ -53,7 +53,7 @@ dev = [
     "ruff==0.16.9",
     "pytest",
     "pytest-asyncio",
-    # Coverage measurement for the gate floor on extensions/ (see COV_FLOOR
+    # Coverage measurement for the gate floor on agents_memory/ (see COV_FLOOR
     # in scripts/gate_local.sh).
     "pytest-cov",
     "pyyaml",
@@ -65,20 +65,20 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-# Discover only the real extensions packages (those with an __init__.py).
+# Discover only the agents_memory packages (those with an __init__.py).
 # Vendored/non-package trees (ragflow, tests, scripts) are
 # intentionally excluded by not matching this include pattern.
-include = ["extensions*"]
+include = ["agents_memory*"]
 
 [tool.setuptools.package-data]
 # ARCH-01: migrate.py loads migrations/*.sql via importlib.resources, so the
 # built wheel must actually carry them. Declared as package data of
-# extensions.memory (paths are relative to that package's directory);
+# agents_memory.memory (paths are relative to that package's directory);
 # declared package data lands in BOTH the sdist and the wheel, so no
 # MANIFEST.in is needed. setup.py's test-excluding build_py only filters
 # test_*.py/conftest *modules* — it does not touch these data files.
 # migrations/rollback/*.down.sql are hand-run rollbacks: shipped, never discovered.
-"extensions.memory" = ["migrations/*.sql", "migrations/rollback/*.sql", "mail_templates/*.txt", "web/*.html", "web/*.js", "web/*.css", "web/*.svg", "web/locales/*.json", "web/screens/*.js", "web/fonts/*.woff2", "web/fonts/*.txt"]
+"agents_memory.memory" = ["migrations/*.sql", "migrations/rollback/*.sql", "mail_templates/*.txt", "web/*.html", "web/*.js", "web/*.css", "web/*.svg", "web/locales/*.json", "web/screens/*.js", "web/fonts/*.woff2", "web/fonts/*.txt"]
 
 [tool.ruff]
 target-version = "py311"
@@ -194,13 +194,13 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path"]
 [tool.pytest.ini_options]
 testpaths = [
     "tests",
-    "extensions/testing",
+    "agents_memory/testing",
     # Credential-endpoint tests (provision-key / keys / magic-link) live next to
-    # the app they test, inside the extensions/platform package.
-    "extensions/platform",
-    "extensions/memory",
-    "extensions/auth",
-    "extensions/claude-code-skills/agents-memory",
+    # the app they test, inside the agents_memory/platform package.
+    "agents_memory/platform",
+    "agents_memory/memory",
+    "agents_memory/auth",
+    "agents_memory/claude-code-skills/agents-memory",
 ]
 norecursedirs = ["ragflow", ".git"]
 pythonpath = ["tests/_support"]
@@ -225,9 +225,9 @@ filterwarnings = [
 
 [tool.coverage.run]
 # Coverage denominator = product code only. Test modules (test_*.py) and
-# conftest.py files under extensions/ are support code, not the shipped
+# conftest.py files under agents_memory/ are support code, not the shipped
 # surface the CI floor measures; counting their never-executed lines
-# dilutes the floor (TESTING-02). The CI invocation keeps `--cov=extensions`
+# dilutes the floor (TESTING-02). The CI invocation keeps `--cov=agents_memory`
 # (source), which this omit list narrows.
 omit = [
     "*/test_*.py",

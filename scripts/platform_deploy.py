@@ -45,7 +45,7 @@ def parse_env(text: str) -> dict[str, str]:
 
 
 def valid_email(email: str) -> bool:
-    """The ``extensions.memory.accounts.normalize_email`` rules, stdlib-only so a fresh host can run this."""
+    """The ``agents_memory.memory.accounts.normalize_email`` rules, stdlib-only so a fresh host can run this."""
     value = unicodedata.normalize("NFC", email.strip().casefold())
     local, at, domain = value.partition("@")
     return bool(at and local and domain and "@" not in domain and len(value) <= 254)

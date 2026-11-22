@@ -19,11 +19,11 @@ from typing import TypeVar
 import pytest
 import sqlalchemy as sa
 
-from extensions.memory import rls
-from extensions.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
-from extensions.memory.recall import SalientSlice, select_salient
-from extensions.memory.repo import Scope
-from extensions.memory.rls import RLS_EXEMPT_TABLES
+from agents_memory.memory import rls
+from agents_memory.memory._dsn import APP_DSN_ENV, MIGRATE_DSN_ENV, resolve_dsn
+from agents_memory.memory.recall import SalientSlice, select_salient
+from agents_memory.memory.repo import Scope
+from agents_memory.memory.rls import RLS_EXEMPT_TABLES
 
 T = TypeVar("T")
 

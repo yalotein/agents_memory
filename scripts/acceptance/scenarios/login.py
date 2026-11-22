@@ -14,8 +14,8 @@ from collections.abc import Mapping
 
 import sqlalchemy as sa
 
-from extensions.memory import accounts, auth_links, db
-from extensions.memory.error_catalog import CATALOG
+from agents_memory.memory import accounts, auth_links, db
+from agents_memory.memory.error_catalog import CATALOG
 from scripts.acceptance import stack
 from scripts.acceptance.kit import Ctx, assert_loopback_qa, check, envelope_problems, http
 

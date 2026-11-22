@@ -12,10 +12,10 @@ import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.memory import accounts, mail
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.platform import app as app_module
-from extensions.platform.app import create_app
+from agents_memory.memory import accounts, mail
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.platform import app as app_module
+from agents_memory.platform.app import create_app
 from scripts.acceptance.stack import free_port
 
 try:

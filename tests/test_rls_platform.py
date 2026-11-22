@@ -18,13 +18,13 @@ from _repo_test_support import _OWNER_URL, requires_db, set_rls_tables
 from _teams_api_support import PW, World
 from fastapi.testclient import TestClient
 
-from extensions.memory import keymint
-from extensions.memory import scope_datasets as sd
-from extensions.memory.cli import main
-from extensions.memory.errors import MemoryError, MemoryErrorCode
-from extensions.memory.ragflow_tenants import tenant_email
-from extensions.memory.token_vault import TokenVault
-from extensions.platform.gateway.tenant_tokens import TenantTokens
+from agents_memory.memory import keymint
+from agents_memory.memory import scope_datasets as sd
+from agents_memory.memory.cli import main
+from agents_memory.memory.errors import MemoryError, MemoryErrorCode
+from agents_memory.memory.ragflow_tenants import tenant_email
+from agents_memory.memory.token_vault import TokenVault
+from agents_memory.platform.gateway.tenant_tokens import TenantTokens
 
 pytestmark = requires_db
 engine = _teams_api_support.engine  # am_app: what the platform itself connects as
@@ -119,7 +119,7 @@ def test_ready_has_a_memory_only_mode(rls_on, world, monkeypatch):
 
 
 def test_ready_fails_closed_when_rls_does_not_bind(rls_on, world, owner_engine, monkeypatch):  # MSEC-05
-    from extensions.platform import app as app_module
+    from agents_memory.platform import app as app_module
 
     monkeypatch.delenv("RAGFLOW_API_KEY", raising=False)
     monkeypatch.delenv("AM_RLS_OPTIONAL", raising=False)
@@ -260,7 +260,7 @@ def test_cli_retention_run_in_the_compose_retention_service(rls_on, world, owner
 
     from _retention_test_support import _seed_memory, _seed_policy
 
-    from extensions.memory._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV
+    from agents_memory.memory._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV
 
     team = world.team(world.account("rls-ret-svc"), name="RLS Retention Service")
     with owner_engine.begin() as conn:

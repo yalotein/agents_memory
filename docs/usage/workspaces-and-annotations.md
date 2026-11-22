@@ -61,7 +61,7 @@ under the key RAGFlow uses, so both apps match. On a phone (768 px wide and less
 areas move to a bar at the bottom and table rows become stacked cards.
 
 The look is the shared design of agents-memory and agents-debate: the tokens in
-`extensions/memory/web/tokens.css` (a byte copy of the debate design's file, checked by
+`agents_memory/memory/web/tokens.css` (a byte copy of the debate design's file, checked by
 `scripts/design/contrast_check.py` and `tests/test_workbench_tokens.py`), square corners,
 2 px borders, hard shadows, Space Grotesk and Inter served from `/workbench/fonts/`. Each
 screen has one main (red) button. An error is never only a colour: it is a block with an
@@ -397,12 +397,12 @@ Annotations are stored in Postgres, so what works depends on the operation:
 With the Skill:
 
 ```sh
-python extensions/claude-code-skills/agents-memory/memory_client.py list-workspaces
-python extensions/claude-code-skills/agents-memory/memory_client.py create-annotation \
+python agents_memory/claude-code-skills/agents-memory/memory_client.py list-workspaces
+python agents_memory/claude-code-skills/agents-memory/memory_client.py create-annotation \
   --workspace-id team_<id> --document-id <document-id> \
   --quote "selected text" --body "why this matters" \
   --locator '{"page": 2, "start_offset": 15, "end_offset": 28}'
-python extensions/claude-code-skills/agents-memory/memory_client.py list-annotations \
+python agents_memory/claude-code-skills/agents-memory/memory_client.py list-annotations \
   --workspace-id team_<id> --document-id <document-id>
 ```
 

@@ -131,8 +131,8 @@ host run (Python on your machine), set:
 
 | Variable | What it is |
 |---|---|
-| `AGENTS_MEMORY_DSN` | Connection string for the `am_app` role (data only, pinned `search_path`). Used by `extensions/memory/` and the platform at runtime. Without it, DB-backed tests skip and DB-backed endpoints answer with the closed `STORE_UNAVAILABLE` error instead of crashing. |
-| `AGENTS_MEMORY_MIGRATE_DSN` | Same database, `am_migrate` role (schema changes). Used only by `python -m extensions.memory.migrate`. |
+| `AGENTS_MEMORY_DSN` | Connection string for the `am_app` role (data only, pinned `search_path`). Used by `agents_memory/memory/` and the platform at runtime. Without it, DB-backed tests skip and DB-backed endpoints answer with the closed `STORE_UNAVAILABLE` error instead of crashing. |
+| `AGENTS_MEMORY_MIGRATE_DSN` | Same database, `am_migrate` role (schema changes). Used only by `python -m agents_memory.memory.migrate`. |
 | `AGENTS_MEMORY_MAINT_DSN` | Optional. Same database, `am_maint` role (`BYPASSRLS`, data changes, no schema changes). Used by the cross-workspace maintenance jobs; when unset they use the migration DSN. |
 
 Create the database, roles and schema with `python scripts/provision_postgres.py` (it reads

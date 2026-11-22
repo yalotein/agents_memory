@@ -137,7 +137,7 @@ def preflight_problems(*, applied: set[str], files: set[str], projections: Mappi
 
 
 def _applied(env: Mapping[str, str]) -> set[str] | None:
-    from extensions.memory import db
+    from agents_memory.memory import db
 
     dsn = env.get("AGENTS_MEMORY_DSN", "")
     try:
@@ -155,7 +155,7 @@ def _applied(env: Mapping[str, str]) -> set[str] | None:
 
 def _projections(env: Mapping[str, str]) -> dict[str, int] | None:
     try:
-        proc = subprocess.run([sys.executable, "-m", "extensions.memory.move_projections", "--json"],
+        proc = subprocess.run([sys.executable, "-m", "agents_memory.memory.move_projections", "--json"],
                               cwd=ROOT, env=child_env("maintenance", {}, base=env), capture_output=True,
                               text=True, timeout=120, check=False)
         return json.loads(proc.stdout.strip().splitlines()[-1])
@@ -165,8 +165,8 @@ def _projections(env: Mapping[str, str]) -> dict[str, int] | None:
 
 def _tenancy(env: Mapping[str, str]) -> dict[str, Any] | None:
     """Admin ping code, whether tenants are configured and the ``migrating`` count; ``None`` when unused."""
-    from extensions.memory.ragflow_admin import DEFAULT_ADMIN_URL
-    from extensions.memory.token_vault import TokenVault
+    from agents_memory.memory.ragflow_admin import DEFAULT_ADMIN_URL
+    from agents_memory.memory.token_vault import TokenVault
 
     if not any(env.get(n) for n in ("RAGFLOW_PROVISIONER_EMAIL", "AM_RAGFLOW_TOKEN_KEYS")):
         return None
@@ -181,7 +181,7 @@ def _tenancy(env: Mapping[str, str]) -> dict[str, Any] | None:
     except ValueError:  # a malformed key ring
         pass
     try:
-        proc = subprocess.run([sys.executable, "-m", "extensions.memory.ragflow_tenants_cli", "status", "--json"],
+        proc = subprocess.run([sys.executable, "-m", "agents_memory.memory.ragflow_tenants_cli", "status", "--json"],
                               cwd=ROOT, env=child_env("maintenance", {}, base=env), capture_output=True, text=True,
                               timeout=60, check=False)
         facts["migrating"] = json.loads(proc.stdout.strip().splitlines()[-1]).get("migrating")
@@ -209,8 +209,8 @@ def _ragflow(env: Mapping[str, str]) -> dict[str, Any]:
 
 def check_rls_roles(app_dsn: str, owner_dsn: str) -> list[str]:
     """Empty when RLS binds the app role and not the owner (0019 applied, kill switch not pulled)."""
-    from extensions.memory import db
-    from extensions.memory.rls import RLS_ROLES_SQL
+    from agents_memory.memory import db
+    from agents_memory.memory.rls import RLS_ROLES_SQL
 
     facts: dict[str, tuple[bool, bool] | None] = {}
     for name, dsn in (("app", app_dsn), ("owner", owner_dsn)):
@@ -235,7 +235,7 @@ def check_rls_roles(app_dsn: str, owner_dsn: str) -> list[str]:
 
 def preflight(env: Mapping[str, str]) -> dict:
     """Read-only checks of the database, projections, RAGFlow and deploy prerequisites."""
-    from extensions.memory.migrate import _discover
+    from agents_memory.memory.migrate import _discover
     from scripts.platform_deploy import check_prerequisites
 
     problems: list[str] = []
@@ -288,14 +288,14 @@ def boot_platform(ctx: Ctx, env: Mapping[str, str], *, llm: bool = False) -> tup
     port = free_port()
     child = child_env("platform", {"AGENT_PORT": str(port), "AGENT_HOST": "127.0.0.1", **SUITE_RATE_LIMITS},
                       base=env, llm=llm)
-    return _boot(ctx, "platform", [sys.executable, "-m", "extensions.platform"],
+    return _boot(ctx, "platform", [sys.executable, "-m", "agents_memory.platform"],
                  child, port, "/ready")
 
 
 def boot_gateway(ctx: Ctx, platform_url: str, env: Mapping[str, str]) -> tuple[subprocess.Popen, str]:
     """Start the gateway on a free loopback port in front of ``platform_url``; waits for /healthz."""
     port = free_port()
-    argv = [sys.executable, "-m", "uvicorn", "--factory", "extensions.platform.gateway.app:create_app",
+    argv = [sys.executable, "-m", "uvicorn", "--factory", "agents_memory.platform.gateway.app:create_app",
             "--host", "127.0.0.1", "--port", str(port)]
     return _boot(ctx, "gateway", argv, child_env("gateway", {"AM_PLATFORM_URL": platform_url}, base=env),
                  port, "/healthz")

@@ -14,13 +14,13 @@ import pytest
 from fastapi import FastAPI, Header
 from fastapi.testclient import TestClient
 
-from extensions.auth.apikey import AuthError, Identity
-from extensions.memory.errors import MemoryError, MemoryErrorCode
-from extensions.memory.server_auth import CALLER_IDENTITY
-from extensions.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
-from extensions.platform.error_handlers import add_error_handlers
+from agents_memory.auth.apikey import AuthError, Identity
+from agents_memory.memory.errors import MemoryError, MemoryErrorCode
+from agents_memory.memory.server_auth import CALLER_IDENTITY
+from agents_memory.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
+from agents_memory.platform.error_handlers import add_error_handlers
 
-WORKBENCH_APP = Path(__file__).parents[1] / "extensions" / "memory" / "web" / "app.js"
+WORKBENCH_APP = Path(__file__).parents[1] / "agents_memory" / "memory" / "web" / "app.js"
 WEB = WORKBENCH_APP.parent
 
 
@@ -88,7 +88,7 @@ def test_missing_header_does_not_fall_back_to_operator_env(monkeypatch):
 
 
 def test_http_body_cannot_select_an_operator_key_or_alias():
-    from extensions.memory.server import build_server
+    from agents_memory.memory.server import build_server
 
     app = FastAPI()
     add_error_handlers(app)
@@ -127,7 +127,7 @@ def test_operation_uses_only_authenticated_header_key():
 
 
 def test_malformed_and_oversized_bodies_fail_closed(monkeypatch):
-    from extensions.memory import web_api
+    from agents_memory.memory import web_api
 
     c, server = client()
     headers = {"Authorization": "Bearer caller-key"}
@@ -225,9 +225,9 @@ def test_guide_does_not_describe_the_console():
 @pytest.fixture
 def real_server_client(monkeypatch):
     """The production router factory over a DB-free server with a stub resolver."""
-    from extensions.auth.apikey import AuthError, Identity
-    from extensions.memory import server as server_mod
-    from extensions.memory import web_api
+    from agents_memory.auth.apikey import AuthError, Identity
+    from agents_memory.memory import server as server_mod
+    from agents_memory.memory import web_api
 
     class Resolver:
         def __init__(self, _repo):
@@ -254,7 +254,7 @@ def real_server_client(monkeypatch):
 
 
 def test_http_transport_never_uses_env_key(monkeypatch, real_server_client):
-    from extensions.memory.verbs import tool_result
+    from agents_memory.memory.verbs import tool_result
 
     monkeypatch.setenv("AGENTS_MEMORY_API_KEY", "sk_am_operator")
     assert real_server_client.post("/am/v1/tools/recall_latest", json={}).status_code == 401
@@ -367,6 +367,6 @@ def test_tokens_fonts_and_theme_boot_are_served_and_shipped():  # row 10.3: the 
         response = c.get(f"/workbench/{asset}")
         assert response.status_code == 200 and kind in response.headers["content-type"], asset
     patterns = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["tool"]["setuptools"]["package-data"]
-    shipped = patterns["extensions.memory"]
+    shipped = patterns["agents_memory.memory"]
     for asset in WORKBENCH_ASSETS:
         assert any(fnmatch(f"web/{asset}", pattern) and asset.count("/") == pattern.count("/") - 1 for pattern in shipped), asset

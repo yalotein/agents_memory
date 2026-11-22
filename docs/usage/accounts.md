@@ -21,14 +21,14 @@ The operator commands are `am admin users` (`create`, `reset-password`, `disable
 the host database (`AGENTS_MEMORY_DSN`), never over HTTP. Load your settings first, the
 usual way: `source scripts/secrets.sh`.
 
-Code: [`extensions/memory/accounts.py`](../../extensions/memory/accounts.py) and
-[`extensions/memory/cli/admin_users.py`](../../extensions/memory/cli/admin_users.py). The
+Code: [`agents_memory/memory/accounts.py`](../../agents_memory/memory/accounts.py) and
+[`agents_memory/memory/cli/admin_users.py`](../../agents_memory/memory/cli/admin_users.py). The
 table comes from migration
-[0014](../../extensions/memory/migrations/0014_native_accounts.sql).
+[0014](../../agents_memory/memory/migrations/0014_native_accounts.sql).
 
 ## Provision the database
 
-Do this once per environment, before `python -m extensions.memory.migrate`. It works on any
+Do this once per environment, before `python -m agents_memory.memory.migrate`. It works on any
 Postgres 13 or newer: plain Postgres, Pigsty, or a managed provider's Postgres used as plain
 Postgres. It creates:
 
@@ -36,7 +36,7 @@ Postgres. It creates:
 - the `am_migrate` role, which changes tables (DDL);
 - the `am_app` role, which the application runs as (DML).
 
-Code: [`extensions/memory/provision.py`](../../extensions/memory/provision.py).
+Code: [`agents_memory/memory/provision.py`](../../agents_memory/memory/provision.py).
 
 ```bash
 # Owner DSN: a role with CREATEDB and CREATEROLE (superuser, dbuser_dba, a managed provider's postgres).
@@ -99,7 +99,7 @@ am admin users create --email invitee@example.test
 
 Send the link to the person. The printed text says 7 days, but the invite link is in fact
 valid for 14 days (`INVITE_TTL_S` in
-[`accounts.py`](../../extensions/memory/accounts.py)). The person opens the link and sets a
+[`accounts.py`](../../agents_memory/memory/accounts.py)). The person opens the link and sets a
 password, and the account becomes `active`. Behind the scenes this is
 `POST /am/v1/auth/password` with `{token, password}`, which answers 204. A used, expired or
 unknown link answers 400 `TOKEN_INVALID`.

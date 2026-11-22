@@ -18,7 +18,7 @@ SCOPE = "acc.0123456789ab.owner"
 
 
 def _fault(code="provider_unavailable", scope=SCOPE, rid="rid-1"):
-    return (f"WARNING extensions.memory.ragflow_models model profile failed after retry: {code}"
+    return (f"WARNING agents_memory.memory.ragflow_models model profile failed after retry: {code}"
             f" scope={scope} request_id={rid}\n")
 
 

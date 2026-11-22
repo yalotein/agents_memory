@@ -35,7 +35,7 @@ managed service.
 ```bash
 AM_PG_OWNER_DSN=<owner connection string> AM_APP_PASSWORD=<app password> \
     AM_MIGRATE_PASSWORD=<migrate password> python scripts/provision_postgres.py
-python -m extensions.memory.migrate
+python -m agents_memory.memory.migrate
 ```
 
 - The owner connection string must belong to a role that can create databases and roles,
@@ -73,7 +73,7 @@ settings file at start-up, so no key is written into the config:
   "mcpServers": {
     "agents_memory": {
       "command": "bash",
-      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory mcp serve"],
+      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m agents_memory.memory mcp serve"],
       "cwd": "/absolute/path/to/agents_memory"
     }
   }
@@ -98,7 +98,7 @@ one investigation: what still needs attention, what was decided, what is still o
 the sources behind the conclusions.
 
 Without `--profile local`, `am` talks to the agents-memory API instead. Start it with
-`python -m extensions.platform` (it listens on port `8009`), or point
+`python -m agents_memory.platform` (it listens on port `8009`), or point
 `AGENTS_MEMORY_ORCHESTRATOR_URL` at a running deployment. Some commands, such as the
 saved prompt commands under `am prompts`, need the API.
 

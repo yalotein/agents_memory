@@ -1,5 +1,5 @@
-"""Provision the agents_memory database, roles and schema: see extensions/memory/provision.py."""
+"""Provision the agents_memory database, roles and schema: see agents_memory/memory/provision.py."""
 
-from extensions.memory.provision import main
+from agents_memory.memory.provision import main
 
 raise SystemExit(main())

@@ -24,7 +24,7 @@ behind tenancy and its costs, see [upgrading to 0.3.0](upgrading-to-0.3.md).
 
 The platform creates tenant users, mints and deletes their API keys, and retires them through
 the RAGFlow admin server (`ragflow/admin/server`, port `9381`). It signs in as a dedicated
-provisioner superuser (`extensions/memory/ragflow_admin.py`). The admin server listens on
+provisioner superuser (`agents_memory/memory/ragflow_admin.py`). The admin server listens on
 loopback only (`ADMIN_SVR_HOST`, default `127.0.0.1`). Never publish it.
 
 Create the provisioner once per deployment with the vendored admin CLI. Never reuse the
@@ -43,7 +43,7 @@ sharing it would sign the operator out of the admin UI on every provisioning cal
 3. In the CLI, run `CREATE USER '<provisioner email>' '<password>';`, then
    `GRANT ADMIN '<provisioner email>';`, then `\q` to quit.
 4. Check that the provisioner can sign in, without printing any secret:
-   `(source scripts/secrets.sh; .venv/bin/python -c 'import os; from extensions.memory.ragflow_admin import RagflowAdmin; print(bool(RagflowAdmin.from_env().user_id(os.environ["RAGFLOW_PROVISIONER_EMAIL"])))')`.
+   `(source scripts/secrets.sh; .venv/bin/python -c 'import os; from agents_memory.memory.ragflow_admin import RagflowAdmin; print(bool(RagflowAdmin.from_env().user_id(os.environ["RAGFLOW_PROVISIONER_EMAIL"])))')`.
    It should print `True`.
 
 `RAGFLOW_ADMIN_URL` defaults to `http://127.0.0.1:9381` for host runs. Compose runs use
@@ -54,7 +54,7 @@ the bootstrap admin.
 ## RAGFlow tenants
 
 Each workspace's tenant is one row of `agents_memory.ragflow_tenants`
-(`extensions/memory/ragflow_tenants.py`). The tenant's email is derived from the workspace id
+(`agents_memory/memory/ragflow_tenants.py`). The tenant's email is derived from the workspace id
 and `AM_RAGFLOW_TENANT_SALT`. Its API token is sealed (encrypted) with the first key of
 `AM_RAGFLOW_TOKEN_KEYS`. Without both values tenancy is off, and every document call answers
 503 `WORKSPACE_PREPARING`.
@@ -74,7 +74,7 @@ Only an `active` tenant serves documents. A workspace in any other status answer
 
 ### The tenant commands
 
-All commands run as `python -m extensions.memory.ragflow_tenants_cli <command>`. They print
+All commands run as `python -m agents_memory.memory.ragflow_tenants_cli <command>`. They print
 counts and statuses only, never a token. Exit codes:
 
 | Code | Meaning |
@@ -134,7 +134,7 @@ tenant. They have the status `ready` and are counted by `status --json | jq .leg
 they are migrated they answer `WORKSPACE_PREPARING`, because the shared service key no longer
 serves documents.
 
-The migration (`extensions/memory/ragflow_migrate.py`) copies each legacy workspace into its
+The migration (`agents_memory/memory/ragflow_migrate.py`) copies each legacy workspace into its
 own tenant. Every command is a dry run until you add `--apply`, and prints counts and ids only.
 
 ### 1. Deploy
@@ -147,7 +147,7 @@ ones stay `ready` until you migrate them.
 ### 2. Dry run
 
 ```bash
-python -m extensions.memory.ragflow_tenants_cli migrate --all --json
+python -m agents_memory.memory.ragflow_tenants_cli migrate --all --json
 ```
 
 For each workspace this prints the documents and bytes to copy, the memory projections it
@@ -161,7 +161,7 @@ what will move.
 ### 3. Apply inside the announced window
 
 ```bash
-python -m extensions.memory.ragflow_tenants_cli migrate --all --apply --json [--settle-s 10]
+python -m agents_memory.memory.ragflow_tenants_cli migrate --all --apply --json [--settle-s 10]
 ```
 
 For each workspace:
@@ -183,7 +183,7 @@ reports `items_failed` and `stuck_migrating`.
 ### 4. Chats, searches and history
 
 Once a workspace is `active`, the same `migrate` run moves the shared-tenant chats and saved
-searches that read its legacy dataset (`extensions/memory/ragflow_migrate_chats.py`). A re-run
+searches that read its legacy dataset (`agents_memory/memory/ragflow_migrate_chats.py`). A re-run
 on an `active` workspace runs only this step, and `--all` also revisits migrated workspaces.
 
 What migrates:
@@ -229,7 +229,7 @@ once everything is done.
 ### 5. Roll back if needed
 
 ```bash
-python -m extensions.memory.ragflow_tenants_cli rollback --scope S [--apply]
+python -m agents_memory.memory.ragflow_tenants_cli rollback --scope S [--apply]
 ```
 
 A rollback freezes the workspace again, copies documents created in the new tenant after the
@@ -244,7 +244,7 @@ dataset. A rollback that ends with `items_failed` stays `migrating` on the new d
 ### 6. Purge the legacy datasets after acceptance
 
 ```bash
-python -m extensions.memory.ragflow_tenants_cli purge-legacy (--scope S | --all) [--apply]
+python -m agents_memory.memory.ragflow_tenants_cli purge-legacy (--scope S | --all) [--apply]
 ```
 
 `purge-legacy` deletes a legacy dataset only when the workspace is `active` and every document

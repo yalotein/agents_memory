@@ -1,6 +1,6 @@
 # Integrated tool-surface parity
 
-**Status:** Generated from `extensions/memory/verbs.py`; pinned by
+**Status:** Generated from `agents_memory/memory/verbs.py`; pinned by
 `tests/test_surface_parity.py`. That test pins every tool's input schema (names, types,
 required marks, enums and defaults) against `tests/tool_schemas.golden.json`, the Workbench's
 `callTool` names and keys against those schemas, the CLI control routes against the platform's

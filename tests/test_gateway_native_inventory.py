@@ -4,7 +4,7 @@ from pathlib import Path
 
 from test_gateway_policy import inventory
 
-from extensions.platform.gateway import policy
+from agents_memory.platform.gateway import policy
 
 ROOT = Path(__file__).resolve().parents[1]
 

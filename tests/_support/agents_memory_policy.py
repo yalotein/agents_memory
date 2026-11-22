@@ -19,8 +19,8 @@ import socket
 import pytest
 from sqlalchemy.engine import make_url
 
-from extensions.memory import _dsn as _memory_dsn
-from extensions.memory._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV
+from agents_memory.memory import _dsn as _memory_dsn
+from agents_memory.memory._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV
 
 _TEST_QA_DSN_ENV = "AGENTS_MEMORY_TEST_QA_DSN"
 _DB_DSN_ENV_KEYS = frozenset({APP_DSN_ENV, MIGRATE_DSN_ENV, MAINT_DSN_ENV})

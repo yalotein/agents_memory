@@ -15,8 +15,8 @@ import sqlalchemy as sa
 import uvicorn
 from _repo_test_support import _OWNER_URL
 
-from extensions.memory import accounts, cli, keymint
-from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.memory import accounts, cli, keymint
+from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
 
 pytestmark = pytest.mark.e2e
 
@@ -48,7 +48,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
     password = "local-only-password"
     monkeypatch.setenv("AGENTS_MEMORY_CREDENTIALS", str(tmp_path / "credentials.json"))
 
-    from extensions.platform.app import create_app
+    from agents_memory.platform.app import create_app
 
     api_port = _free_loopback_port()
     api_server = uvicorn.Server(
@@ -129,7 +129,7 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
                 return _EmptyIndex()
 
         app_module = __import__(
-            "extensions.platform.app", fromlist=["app"]
+            "agents_memory.platform.app", fromlist=["app"]
         )
         monkeypatch.setattr(app_module, "RagflowIndex", _IndexFactory)
 

@@ -62,7 +62,7 @@ then stays for the next run and is counted as an index failure.
 
 ### Other ways to run it
 
-- **Outside compose:** run `python -m extensions.memory.retention_job --by <actor>`. It
+- **Outside compose:** run `python -m agents_memory.memory.retention_job --by <actor>`. It
   connects over `AGENTS_MEMORY_MAINT_DSN`, or over the owner DSN `AGENTS_MEMORY_MIGRATE_DSN`
   when that is unset (see [the maintenance role](row-level-security.md#maintenance-role)).
 - **One team:** run `am teams retention run <team-id> --yes`. Add `--dry-run` to preview the
@@ -158,10 +158,10 @@ anything:
 
 ```bash
 .venv/bin/python - <<'PY'
-from extensions.memory import db, retention
-from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
-from extensions.memory.repo import MemoryRepo
-from extensions.memory.ragflow_index import RagflowIndex
+from agents_memory.memory import db, retention
+from agents_memory.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
+from agents_memory.memory.repo import MemoryRepo
+from agents_memory.memory.ragflow_index import RagflowIndex
 engine = db.create_engine(resolve_dsn(MIGRATE_DSN_ENV))  # owner DSN: "ops" is not a member
 print(retention.enforce_team_retention(engine, RagflowIndex.from_env(bindings=MemoryRepo(engine)),
                                        team="<team-id>", actor="ops"))

@@ -8,16 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from extensions.auth.apikey import Identity
-from extensions.memory.error_catalog import (
+from agents_memory.auth.apikey import Identity
+from agents_memory.memory.error_catalog import (
     CATALOG,
     WARNINGS,
     error_body,
     pick_lang,
     warning,
 )
-from extensions.memory.errors import MemoryError, MemoryErrorCode
-from extensions.memory.server_auth import KeyResolver
+from agents_memory.memory.errors import MemoryError, MemoryErrorCode
+from agents_memory.memory.server_auth import KeyResolver
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -44,7 +44,7 @@ def test_memory_error_codes_equal_catalog():
 
 
 def test_no_raw_http_exception_raise_sites():
-    roots = [ROOT / "extensions/memory", ROOT / "extensions/platform"]
+    roots = [ROOT / "agents_memory/memory", ROOT / "agents_memory/platform"]
     hits = [f"{p}:{n.lineno}" for p in _product_py(roots) for n in ast.walk(ast.parse(p.read_text()))
             if isinstance(n, ast.Raise) and "HTTPException" in ast.unparse(n.exc or ast.Constant(None))]
     assert hits == []

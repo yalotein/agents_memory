@@ -19,11 +19,11 @@ import pytest
 import sqlalchemy as sa
 from _repo_test_support import _APP_URL
 
-from extensions.memory.ragflow_admin import RagflowAdmin, RagflowAdminError
-from extensions.memory.ragflow_models import model_profile_from_env
-from extensions.memory.ragflow_tenants import RagflowTenants
-from extensions.memory.repo import MemoryRepo
-from extensions.memory.token_vault import TokenVault
+from agents_memory.memory.ragflow_admin import RagflowAdmin, RagflowAdminError
+from agents_memory.memory.ragflow_models import model_profile_from_env
+from agents_memory.memory.ragflow_tenants import RagflowTenants
+from agents_memory.memory.repo import MemoryRepo
+from agents_memory.memory.token_vault import TokenVault
 
 pytestmark = [pytest.mark.e2e, pytest.mark.ragflow]
 

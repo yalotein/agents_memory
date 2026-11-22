@@ -218,7 +218,7 @@ def check(ctx: Ctx, check_id: str, ok: bool, **facts: int | str | bool) -> bool:
 
 def envelope_problems(status: int, body: Mapping, *, code: str, status_expected: int) -> list[str]:
     """Differences between a response and the catalog error envelope for ``code``."""
-    from extensions.memory.error_catalog import CATALOG
+    from agents_memory.memory.error_catalog import CATALOG
 
     problems = []
     if status != status_expected:

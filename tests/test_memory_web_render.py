@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-WEB = Path(__file__).parents[1] / "extensions" / "memory" / "web"
+WEB = Path(__file__).parents[1] / "agents_memory" / "memory" / "web"
 
 # Just enough DOM for app.js to boot and for screens to build nodes. The browser
 # language is English; the /am/v1/keys reply waits until the script releases it.

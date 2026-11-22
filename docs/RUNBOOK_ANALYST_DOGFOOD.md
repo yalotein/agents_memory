@@ -26,7 +26,7 @@ You need three things.
 update the schema, run:
 
 ```bash
-python -m extensions.memory.migrate
+python -m agents_memory.memory.migrate
 ```
 
 **A personal access key.** An *access key* is a secret that starts with `sk_am_` and tells
@@ -61,7 +61,7 @@ the connection string reaches the server without putting any secret in this JSON
   "mcpServers": {
     "agents_memory": {
       "command": "bash",
-      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m extensions.memory mcp serve"],
+      "args": ["-lc", "set -a; . secrets.env; set +a; exec python -m agents_memory.memory mcp serve"],
       "cwd": "/absolute/path/to/agents_memory"
     }
   }

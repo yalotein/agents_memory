@@ -88,7 +88,7 @@ if curl -s "$AGENT_HEALTH_URL" 2>/dev/null | grep -q '"status": *"ok"'; then
 else
     echo -e "${GREEN}Starting LangChain Agent...${NC}"
     # Start the agent in the background (canonical module path)
-    nohup "$PY" -m extensions.platform > /tmp/agent.log 2>&1 &
+    nohup "$PY" -m agents_memory.platform > /tmp/agent.log 2>&1 &
     AGENT_PID=$!
     echo "Agent PID: $AGENT_PID"
     echo "$AGENT_PID" > "$AGENT_PID_FILE"

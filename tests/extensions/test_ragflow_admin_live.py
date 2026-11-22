@@ -20,7 +20,7 @@ from urllib.parse import urlparse
 import httpx
 import pytest
 
-from extensions.memory.ragflow_admin import RagflowAdmin, RagflowAdminError, encrypt_password
+from agents_memory.memory.ragflow_admin import RagflowAdmin, RagflowAdminError, encrypt_password
 
 pytestmark = [pytest.mark.e2e, pytest.mark.ragflow]
 BOOTSTRAP_FILE = Path(__file__).resolve().parents[2] / "ragflow/logs/admin_bootstrap_password.txt"

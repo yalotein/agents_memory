@@ -14,7 +14,7 @@ When a command, install step or workflow changes, update its page here in the sa
 | Understand each setting in `secrets.env` | [Secrets guide](secrets.md) |
 | Create accounts, invite people, reset passwords, disable an account | [accounts.md](accounts.md) |
 | Use workspaces, teams, datasets and annotations in the browser, including RAGFlow's own pages | [workspaces-and-annotations.md](workspaces-and-annotations.md) |
-| Read the short first-use guide that the Workbench shows | [guide.html](../../extensions/memory/web/guide.html) |
+| Read the short first-use guide that the Workbench shows | [guide.html](../../agents_memory/memory/web/guide.html) |
 | Give an AI agent memory without RAGFlow (Postgres, an access key, MCP or `am`) | [agent-memory-only.md](agent-memory-only.md) |
 | Follow one real investigation that uses agent memory, step by step | [analyst guide](../RUNBOOK_ANALYST_DOGFOOD.md) |
 | Upload, parse and search workspace documents from an agent | [corpus-file-ingest.md](corpus-file-ingest.md) |

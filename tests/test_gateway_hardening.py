@@ -119,8 +119,8 @@ async def test_unreachable_platform_is_store_unavailable(free_port):
 
     import httpx
 
-    from extensions.memory.errors import MemoryError, MemoryErrorCode
-    from extensions.platform.gateway.sessions import platform_json
+    from agents_memory.memory.errors import MemoryError, MemoryErrorCode
+    from agents_memory.platform.gateway.sessions import platform_json
 
     async with httpx.AsyncClient() as client:
         state = SimpleNamespace(client=client, platform=f"http://127.0.0.1:{free_port}")
@@ -136,9 +136,9 @@ def test_a_fault_the_platform_logs_under_a_gateway_request_counts_for_it(gateway
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from extensions.memory.errors import MemoryError
-    from extensions.memory.ragflow_models import ModelProfile, apply_model_profile
-    from extensions.platform.error_handlers import add_error_handlers
+    from agents_memory.memory.errors import MemoryError
+    from agents_memory.memory.ragflow_models import ModelProfile, apply_model_profile
+    from agents_memory.platform.error_handlers import add_error_handlers
     from scripts.acceptance import release
 
     timeout = FakeResponse({"code": 101, "message": "Timeout accessing embedding model(m)."})

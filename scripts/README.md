@@ -12,7 +12,7 @@ All settings and passwords live in one git-ignored file, `secrets.env`. See the
 | File | What it does |
 | --- | --- |
 | [platform_deploy.py](platform_deploy.py) | Sets up and runs the platform (API, database and Workbench) without overwriting existing secrets. Actions: `init`, `check`, `up`, `status`, `down`, `retention`, `ragflow-env`, `create-user`. It does not cover full RAGFlow acceptance; see the [deployment guide](../docs/usage/platform-deployment.md). |
-| [provision_postgres.py](provision_postgres.py) | Creates the agents-memory database, roles and schema on an existing Postgres. A wrapper around `extensions/memory/provision.py`. |
+| [provision_postgres.py](provision_postgres.py) | Creates the agents-memory database, roles and schema on an existing Postgres. A wrapper around `agents_memory/memory/provision.py`. |
 | [start_all.sh](start_all.sh) | Starts the platform API on port `8009` without Docker. It checks whether the optional RAGFlow backend is up, starts the app with `PY` (default `.venv/bin/python`) in the background with a pidfile, and reports success only after the health check passes. |
 | [stop_all.sh](stop_all.sh) | Stops only what `start_all.sh` started (pidfile first, exact command-line match as fallback). With `--with-ragflow` it also tears down the RAGFlow compose stack. |
 | [restart_ragflow.sh](restart_ragflow.sh) | Restarts a RAGFlow API and task executor that run without Docker, with the current secrets, then waits until `/v1/system/healthz` answers 200. Prints `OK` or `FAIL`. |

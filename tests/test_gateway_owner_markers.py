@@ -4,8 +4,8 @@ The gateway suites that exercise these through HTTP need the QA database (P5-1),
 unit step of the local gate would otherwise never run them.
 """
 
-from extensions.platform.gateway import ownership as own
-from extensions.platform.gateway.proxy import (
+from agents_memory.platform.gateway import ownership as own
+from agents_memory.platform.gateway.proxy import (
     _profile_nickname,
     _ragflow_language_code,
 )

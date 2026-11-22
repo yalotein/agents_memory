@@ -17,12 +17,12 @@ services:
       timeout: 3s
       retries: 20
     restart: unless-stopped
-  # One-shot: database, roles and schema (extensions/memory/provision.py), idempotent.
+  # One-shot: database, roles and schema (agents_memory/memory/provision.py), idempotent.
   provision:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.platform
-    command: ["python", "-m", "extensions.memory.provision"]
+    command: ["python", "-m", "agents_memory.memory.provision"]
     environment:
       AM_PG_OWNER_DSN: postgresql://am_admin:${AM_POSTGRES_PASSWORD}@postgres:5432/postgres
       AM_APP_PASSWORD: ${AM_APP_PASSWORD:?run python scripts/platform_deploy.py init}
@@ -36,7 +36,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.platform
-    command: ["python", "-m", "extensions.memory.migrate"]
+    command: ["python", "-m", "agents_memory.memory.migrate"]
     environment:
       AGENTS_MEMORY_MIGRATE_DSN: postgresql://am_migrate:${AM_MIGRATE_PASSWORD}@postgres:5432/agents_memory
     depends_on:
@@ -112,7 +112,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile.platform
-    command: ["python", "-m", "uvicorn", "--factory", "extensions.platform.gateway.app:create_app", "--host", "0.0.0.0", "--port", "8010"]
+    command: ["python", "-m", "uvicorn", "--factory", "agents_memory.platform.gateway.app:create_app", "--host", "0.0.0.0", "--port", "8010"]
     environment:
       AM_PLATFORM_URL: http://platform:8009
       AM_RAGFLOW_WEB_DIST: /app/ragflow/web/dist
@@ -146,7 +146,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.platform
     profiles: ["ops"]
-    command: ["python", "-m", "extensions.memory.retention_job", "--by", "ops-retention"]
+    command: ["python", "-m", "agents_memory.memory.retention_job", "--by", "ops-retention"]
     environment:
       # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
       AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
@@ -168,7 +168,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.platform
     profiles: ["ops"]
-    command: ["python", "-m", "extensions.memory.index_outbox", "drain"]
+    command: ["python", "-m", "agents_memory.memory.index_outbox", "drain"]
     environment:
       # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
       AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory
@@ -187,7 +187,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.platform
     profiles: ["ops"]
-    command: ["python", "-m", "extensions.memory.ragflow_tenants_cli", "reconcile"]
+    command: ["python", "-m", "agents_memory.memory.ragflow_tenants_cli", "reconcile"]
     environment:
       # Cross-tenant maintenance runs as am_maint: BYPASSRLS and DML, no DDL (provision.py).
       AGENTS_MEMORY_MAINT_DSN: postgresql://am_maint:${AM_MAINT_PASSWORD}@postgres:5432/agents_memory

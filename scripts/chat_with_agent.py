@@ -31,7 +31,7 @@ import httpx
 # Config
 BASE_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8009").rstrip("/")
 
-# Session store convention mirrors extensions/memory/cli/remote.py (credentials.json):
+# Session store convention mirrors agents_memory/memory/cli/remote.py (credentials.json):
 # ~/.config/agents_memory/, mode 0600, env override for tests/tools. Resolved
 # per call (not at import) so HOME changes are honored.
 SESSION_PATH_ENV = "AGENTS_MEMORY_SESSION"

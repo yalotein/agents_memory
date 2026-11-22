@@ -26,7 +26,7 @@ compose services with the profile `ops`, so `up` never starts them.
 | Job | How often | What it does | Details |
 |---|---|---|---|
 | `python3 scripts/platform_deploy.py retention` | daily | deletes memories and documents older than each team's retention window, and purges archived teams | [retention](retention.md#scheduled-retention-enforcement) |
-| compose service `index-outbox` | every 5 minutes | retries the search-index copies of memories that failed or were dropped; `python -m extensions.memory.index_outbox status` shows the backlog and `rebuild --workspace <id>` copies one workspace again | [memory and persistence](../architecture/memory-and-persistence.md) |
+| compose service `index-outbox` | every 5 minutes | retries the search-index copies of memories that failed or were dropped; `python -m agents_memory.memory.index_outbox status` shows the backlog and `rebuild --workspace <id>` copies one workspace again | [memory and persistence](../architecture/memory-and-persistence.md) |
 | compose service `ragflow-tenants` | every 5 minutes | creates RAGFlow tenants for new workspaces, finishes retirements, checks tokens | [tenants](ragflow-tenants.md#run-reconcile-every-few-minutes) |
 
 ## Tasks
@@ -56,7 +56,7 @@ deployment. See [RAGFlow provisioner](ragflow-tenants.md#ragflow-provisioner).
 ### RAGFlow tenants
 
 Each workspace has its own private space (tenant) in RAGFlow. Check tenant status, rotate
-tokens and retire tenants with `python -m extensions.memory.ragflow_tenants_cli`. See
+tokens and retire tenants with `python -m agents_memory.memory.ragflow_tenants_cli`. See
 [RAGFlow tenants](ragflow-tenants.md#ragflow-tenants).
 
 ### Migrating workspaces to their own tenants
@@ -106,7 +106,7 @@ Restore in this order:
    dump, and `scripts/gate_local.sh` runs the same order as its `restore` drill.
 2. **RAGFlow next.** Restore MySQL and MinIO from the matching snapshot, then start RAGFlow.
 3. **Check the bindings.** Rerun
-   `.venv/bin/python -m extensions.memory.move_projections --apply --json` and expect
+   `.venv/bin/python -m agents_memory.memory.move_projections --apply --json` and expect
    `"failures": 0`. This makes every workspace binding and memory projection match the
    restored RAGFlow.
 

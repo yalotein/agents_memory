@@ -5,14 +5,14 @@ limiting with a circuit breaker, request tracing, and the shared error envelope.
 records how the agent step behaves under a team key. Read it if you operate the platform
 behind a proxy, tune its limits, or change how errors are reported.
 
-**Status: present, runnable and wired.** The modules live in `extensions/platform/` and are
+**Status: present, runnable and wired.** The modules live in `agents_memory/platform/` and are
 wired into the real app (`app.py`). They wrap the platform's front door, described in
 [`orchestrator.md`](orchestrator.md). An older cache module, `unified_cache`, was never
 wired and was deleted on 2026-11-20.
 
 ## How they are wired
 
-`extensions/platform/` is a Python package, so the import path is `extensions.platform.*`.
+`agents_memory/platform/` is a Python package, so the import path is `agents_memory.platform.*`.
 The package `__init__` imports no submodules. `error_handlers`, `tracing` and `rate_limit`
 import `fastapi` when they load.
 
@@ -112,7 +112,7 @@ Files: `tracing.py` re-exports `Span`, `SpanKind` and `TraceContext` from
 File: `error_handlers.py`.
 
 - **How it works.** One table maps exceptions to codes in the catalog
-  [`extensions/memory/error_catalog.py`](../../extensions/memory/error_catalog.py), which
+  [`agents_memory/memory/error_catalog.py`](../../agents_memory/memory/error_catalog.py), which
   has no framework dependency. Route code raises `MemoryError(code=...)` or lets a domain
   error propagate (`teams.*Error`, `accounts.*`, `keymint.KeyLimitExceeded`,
   `apikey.AuthError`, SQLAlchemy errors). `classify` turns each into a catalog code, and
@@ -140,7 +140,7 @@ access key pinned to one team workspace. Team keys are accepted on the agent rou
   `PINNED_KEY_NOT_ALLOWED`; this keeps a team key from minting keys or probing membership.
   `require_live_principal` guards the agent route and accepts team keys.
 - **Scope.** `orchestrator.run_agent_step` builds its scope with the one shared builder
-  `extensions.memory.scopes.scope_for`, given
+  `agents_memory.memory.scopes.scope_for`, given
   `Identity(tenant=principal.tenant_id, user=principal.user_id)`. A scope is *shared* when
   `tenant != user`, and this rule lives in one place so it cannot drift. Under a team key:
   - recall covers the whole team (`_read_filter` drops `user_id` for shared scopes);

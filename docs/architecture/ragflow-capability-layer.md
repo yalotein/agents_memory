@@ -156,7 +156,7 @@ settings. Since 0.3.0 every agents-memory workspace, personal or team, gets its 
 user and tenant:
 
 - A provisioner superuser creates them on RAGFlow's loopback admin server
-  (`extensions/memory/ragflow_tenants.py`).
+  (`agents_memory/memory/ragflow_tenants.py`).
 - The tenant's API token is sealed (encrypted) in `agents_memory.ragflow_tenants`.
 - The platform's document, annotation and agent-retrieval calls, and every request the
   gateway forwards, use that workspace token.

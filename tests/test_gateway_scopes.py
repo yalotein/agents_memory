@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from extensions.platform.gateway.policy import DENIED_FAMILIES
+from agents_memory.platform.gateway.policy import DENIED_FAMILIES
 
-GW = Path(__file__).resolve().parents[1] / "extensions/platform"
+GW = Path(__file__).resolve().parents[1] / "agents_memory/platform"
 GATEWAY_DIR = GW / "gateway"
 
 

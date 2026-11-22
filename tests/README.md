@@ -2,7 +2,7 @@
 
 Tests that cover more than one package: the platform API, the gateway, security and
 deployment checks, and docs that must match the code. Unit tests for one package live next
-to it (for example `extensions/memory/test_*.py`).
+to it (for example `agents_memory/memory/test_*.py`).
 
 Run them from the repository root:
 

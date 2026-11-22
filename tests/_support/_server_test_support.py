@@ -12,12 +12,12 @@ from collections.abc import Callable
 import sqlalchemy as sa
 from _repo_test_support import owner_seed, requires_db
 
-from extensions.auth.apikey import AuthError, generate_key
-from extensions.memory.envelope import auth_envelope
-from extensions.memory.error_catalog import hint
-from extensions.memory.errors import MemoryError
-from extensions.memory.server import TOOL_ORDER
-from extensions.memory.server_auth import acting_as
+from agents_memory.auth.apikey import AuthError, generate_key
+from agents_memory.memory.envelope import auth_envelope
+from agents_memory.memory.error_catalog import hint
+from agents_memory.memory.errors import MemoryError
+from agents_memory.memory.server import TOOL_ORDER
+from agents_memory.memory.server_auth import acting_as
 
 __all__ = ["TOOL_ORDER", "requires_db"]
 

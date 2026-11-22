@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from extensions.platform.gateway import policy
+from agents_memory.platform.gateway import policy
 
 APPS = Path(__file__).resolve().parents[1] / "ragflow/api/apps"
 DECORATOR = re.compile(r'@(manager|legacy_v1_manager)\.route\(\s*"([^"]+)"\s*,\s*methods=\[([^\]]*)\]')

@@ -1,7 +1,7 @@
 """Live selftest for the agents-memory Skill driver (moved out of ``memory_client.py``).
 
 Mints a throwaway ``sk_am_`` key, runs a write session and a separate read
-session through the Skill's ``MemorySession`` (a real ``python -m extensions.memory
+session through the Skill's ``MemorySession`` (a real ``python -m agents_memory.memory
 mcp serve`` subprocess) against the real Postgres, asserts each memory verb, then
 removes its rows with clearly marked test-only direct SQL scoped to the run-unique
 ``selftest`` identity. The plaintext key only travels in the server's environment

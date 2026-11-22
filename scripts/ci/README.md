@@ -12,7 +12,7 @@ scripts here check narrower things.
 
 | File | What it does |
 | --- | --- |
-| [run_memory_gates.sh](run_memory_gates.sh) | Memory hard gates on a throwaway Postgres: provisions with `python -m extensions.memory.provision`, migrates, runs `extensions/memory`, `extensions/auth` and `tests/test_provision_postgres.py`. It then rehearses the row-level security kill switch (turn it off, check, turn it back on) and needs `psql` on `PATH`. |
+| [run_memory_gates.sh](run_memory_gates.sh) | Memory hard gates on a throwaway Postgres: provisions with `python -m agents_memory.memory.provision`, migrates, runs `agents_memory/memory`, `agents_memory/auth` and `tests/test_provision_postgres.py`. It then rehearses the row-level security kill switch (turn it off, check, turn it back on) and needs `psql` on `PATH`. |
 | [restore_drill.sh](restore_drill.sh) | The `restore` step of the gate: on its own throwaway Postgres it dumps a migrated database, drops the database and roles, shows that `pg_restore` fails before the roles exist, then follows the runbook order (provision, `dropdb`, `createdb`, `pg_restore`, provision and migrate) and checks the restored dump equals the source. Needs a container runtime (`container` or `docker`) and `psql`. |
 | [memory_skill_selftest.py](memory_skill_selftest.py), [memory_skill_selftest_support.py](memory_skill_selftest_support.py) | A live check of the Claude Code skill client: creates a throwaway key, writes and reads back a session, then removes it |
 | [scope_dataset_cleanup.py](scope_dataset_cleanup.py) | Removes workspace dataset bindings left by live tests, matching datasets by id, never by name |

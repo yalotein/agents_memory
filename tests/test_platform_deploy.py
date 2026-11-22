@@ -316,7 +316,7 @@ def test_create_user_needs_email_and_email_needs_create_user(monkeypatch):
 @pytest.mark.parametrize("email", ["", "a b", "no-at", "a@b@c", "@x", "x@", " Owner@Example.COM ", "é@x.y",
                                    "x" * 250 + "@a.bc"])
 def test_email_check_matches_accounts_normalize_email(email):
-    from extensions.memory import accounts
+    from agents_memory.memory import accounts
 
     try:
         accounts.normalize_email(email)

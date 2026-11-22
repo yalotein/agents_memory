@@ -17,7 +17,7 @@ BASE = os.environ.get("AM_UI_BASE_URL", "http://127.0.0.1:18081").rstrip("/")
 OWNER = os.environ.get("AM_UI_OWNER_KEY")
 MEMBER = os.environ.get("AM_UI_MEMBER_KEY")
 EMPTY_KEY = os.environ.get("AM_UI_EMPTY_KEY")
-LOCALES = Path(__file__).parents[2] / "extensions" / "memory" / "web" / "locales"
+LOCALES = Path(__file__).parents[2] / "agents_memory" / "memory" / "web" / "locales"
 LOCALE = {lang: json.loads((LOCALES / f"{lang}.json").read_text()) for lang in ("en", "zh")}
 
 

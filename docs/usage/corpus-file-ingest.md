@@ -19,9 +19,9 @@ A few terms first:
 
 The tools are `upload_document`, `parse_document`, `list_documents` and
 `search_documents`. They are part of the platform's **own** MCP server,
-`extensions/memory/server.py`, next to the memory tools. Start that server over stdio with
-`am mcp serve` (`python -m extensions.memory mcp serve`). The document tools are registered
-in `extensions/memory/server_tools_documents.py`.
+`agents_memory/memory/server.py`, next to the memory tools. Start that server over stdio with
+`am mcp serve` (`python -m agents_memory.memory mcp serve`). The document tools are registered
+in `agents_memory/memory/server_tools_documents.py`.
 
 They are **not** part of the vendored RAGFlow MCP server on `:9382`. That server is
 upstream's retrieval-only server with three tools (`ragflow_retrieval`,
@@ -163,10 +163,10 @@ Some failures are closed errors, not degraded answers:
 ## Try it against a live RAGFlow
 
 Unit and contract tests cover these tools without a live RAGFlow:
-`tests/extensions/test_ragflow_index_corpus.py`, `extensions/memory/test_server_corpus.py`,
-`extensions/memory/test_server_corpus_binding.py`,
-`extensions/memory/test_server_corpus_teams.py` and
-`extensions/memory/test_server_corpus_tenants.py` (mocked RAGFlow HTTP or a stub index).
+`tests/extensions/test_ragflow_index_corpus.py`, `agents_memory/memory/test_server_corpus.py`,
+`agents_memory/memory/test_server_corpus_binding.py`,
+`agents_memory/memory/test_server_corpus_teams.py` and
+`agents_memory/memory/test_server_corpus_tenants.py` (mocked RAGFlow HTTP or a stub index).
 The live acceptance suite's `documents` and `datasets` scenarios run the same path for real
 ([acceptance.md](acceptance.md)).
 

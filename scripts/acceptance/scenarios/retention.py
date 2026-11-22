@@ -58,10 +58,10 @@ def _setup(ctx: Ctx, env: Mapping[str, str], platform: str) -> tuple[dict[str, s
 def _store(env: Mapping[str, str]) -> tuple[sa.Engine, Any]:
     """Owner-DSN engine and a bound RAGFlow index, as ``retention_job`` builds them: under RLS
     (0019) the app role sees no team rows without a member context (decision 16)."""
-    from extensions.memory import db
-    from extensions.memory._dsn import to_sqlalchemy_url
-    from extensions.memory.ragflow_index import RagflowIndex
-    from extensions.memory.repo import MemoryRepo
+    from agents_memory.memory import db
+    from agents_memory.memory._dsn import to_sqlalchemy_url
+    from agents_memory.memory.ragflow_index import RagflowIndex
+    from agents_memory.memory.repo import MemoryRepo
 
     kit.assert_loopback_qa(env["AGENTS_MEMORY_MIGRATE_DSN"], "AGENTS_MEMORY_MIGRATE_DSN")
     engine = db.create_engine(to_sqlalchemy_url(env["AGENTS_MEMORY_MIGRATE_DSN"]))
@@ -77,7 +77,7 @@ def _count(engine: sa.Engine, sql: str, **params: Any) -> int:
 
 
 def _bound(engine: sa.Engine, team: str) -> dict[str, str]:
-    from extensions.memory import scope_datasets
+    from agents_memory.memory import scope_datasets
 
     with engine.connect() as conn:
         return scope_datasets.bound_datasets(conn, team)
@@ -132,7 +132,7 @@ def run(ctx: Ctx, env: Mapping[str, str], urls: Mapping[str, str]) -> dict:
 
 def _scenario(ctx: Ctx, env: Mapping[str, str], platform: str, owner: str, member: str, team: str, name: str,
               engine: sa.Engine, index: Any) -> dict:
-    from extensions.memory import retention, retention_documents
+    from agents_memory.memory import retention, retention_documents
 
     ann_sql = "SELECT count(*) FROM agents_memory.document_annotations WHERE tenant = :t AND document_id = ANY(:d)"
     # 1. note M, documents A and C (unparsed), one team annotation on each

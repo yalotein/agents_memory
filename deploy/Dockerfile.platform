@@ -11,11 +11,11 @@ FROM python:3.13-slim
 WORKDIR /app
 COPY pyproject.toml setup.py README.md LICENSE NOTICE deploy/requirements.platform.lock ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.platform.lock
-COPY extensions ./extensions
+COPY agents_memory ./agents_memory
 COPY --from=web /src/ragflow/web/dist ./ragflow/web/dist
 COPY ragflow/LICENSE ./RAGFLOW-LICENSE
 RUN pip install --no-cache-dir --no-deps '.[agent]' \
     && useradd --uid 10001 --create-home platform
 USER platform
 EXPOSE 8009
-CMD ["python", "-m", "extensions.platform"]
+CMD ["python", "-m", "agents_memory.platform"]

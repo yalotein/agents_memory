@@ -36,7 +36,7 @@ def test_team_with_foreign_member_is_refused(qa_engine, tmp_path, seed_team):
 
 @requires_db
 def test_non_team_id_in_registry_is_refused_before_any_delete(qa_engine, tmp_path):
-    from extensions.memory import keymint
+    from agents_memory.memory import keymint
     with pytest.raises(kit.ForeignTenant):
         kit.Registry.open(tmp_path, nonce="0123456789ab").add_team("p8-review-victim")
     # A hand-edited registry.json (the --resume path) must not turn a personal tenant into a "team".
@@ -57,7 +57,7 @@ def test_non_team_id_in_registry_is_refused_before_any_delete(qa_engine, tmp_pat
 
 @requires_db
 def test_sweep_zero_residue_and_foreign_orphan_untouched(qa_engine, tmp_path):
-    from extensions.memory import keymint
+    from agents_memory.memory import keymint
     with qa_engine.begin() as c:
         foreign = c.exec_driver_sql("INSERT INTO agents_memory.claim_content(content) VALUES ('x') RETURNING id").scalar()
         keymint.mint_key(c, sub="acc.0123456789ab.owner", tenant="acc.0123456789ab.owner",
@@ -122,8 +122,8 @@ TEAM = "team_" + "ac" * 16
 def owner_engine():
     import os
 
-    from extensions.memory import db
-    from extensions.memory._dsn import to_sqlalchemy_url
+    from agents_memory.memory import db
+    from agents_memory.memory._dsn import to_sqlalchemy_url
     dsn = os.environ.get("AGENTS_MEMORY_TEST_OWNER_DSN") or os.environ["AGENTS_MEMORY_MIGRATE_DSN"]
     engine = db.create_engine(to_sqlalchemy_url(dsn))
     yield engine
