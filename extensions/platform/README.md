@@ -23,4 +23,4 @@ Some loggers still use the older name `langchain_agent`, so search logs for that
 | [rate_limit.py](rate_limit.py), [rate_limit_buckets.py](rate_limit_buckets.py), [circuit_breaker.py](circuit_breaker.py) | Request rate limits and a circuit breaker. Forwarded client addresses are trusted only from listed proxies. |
 | [tracing.py](tracing.py), [tracing_models.py](tracing_models.py) | Trace and span ids for requests, kept in process; nothing is exported to an outside service |
 | [__init__.py](__init__.py) | Package marker |
-| `test_*.py`, `_*_support.py` | Tests for the routes, auth, orchestrator and MCP over HTTP, and their shared helpers |
+| `test_*.py` | Tests for the routes, auth, orchestrator and MCP over HTTP; their shared helpers live in [tests/_support/](../../tests/_support/) |

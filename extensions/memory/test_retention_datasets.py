@@ -15,9 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import as_owner, owner_seed
 
 from extensions.memory import retention, scope_datasets, team_lifecycle
-from extensions.memory._repo_test_support import as_owner, owner_seed
 from extensions.memory.test_retention_annotations import _annotation, _annotation_docs
 from extensions.memory.test_retention_corpus import (
     DAYS,

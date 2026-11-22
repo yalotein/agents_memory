@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import time
 
+import _repo_test_support as _support
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import requires_db
 
 from extensions.auth.principal import Principal
-from extensions.memory import _repo_test_support as _support
-from extensions.memory._repo_test_support import requires_db
 from extensions.memory.errors import MemoryError
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.ragflow_tenants import RagflowTenants, tenant_email

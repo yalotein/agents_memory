@@ -10,13 +10,13 @@ from __future__ import annotations
 import uuid
 
 import sqlalchemy as sa
-
-from extensions.memory._repo_test_support import (
+from _repo_test_support import (
     _scope,
     _seed_team,
     _select,
     requires_db,
 )
+
 from extensions.memory.recall import Citation, FindingRow, ProvenanceRow
 from extensions.memory.repo import MemoryRepo, Scope
 
@@ -245,6 +245,18 @@ def test_get_provenance_by_claim_id_and_normalized_claim(repo: MemoryRepo):
     assert near["provenance"] == [] and near["warnings"][0]["code"] == "NEAR_MATCHES"
     assert near["warnings"][0]["details"]["candidates"] == [
         {"claim_id": rec["claim_id"], "claim": "Claim  1 Reads On Ref A"}]
+
+
+
+@requires_db
+def test_non_ascii_claims_are_found_by_their_returned_id(repo: MemoryRepo):  # MCQ-12
+    scope = _scope()
+    repo.start_investigation(scope)
+    for claim in ("the\u00a0flange is anticipated", "Élan claim"):
+        rec = repo.record_claim_provenance(scope, claim=claim, source_ref="doc-1")
+        rows = repo.get_provenance(scope, claim_id=rec["claim_id"])["provenance"]
+        assert [r["claim"] for r in rows] == [claim]
+        assert len(repo.get_provenance(scope, claim=claim.upper())["provenance"]) == 1
 
 
 @requires_db

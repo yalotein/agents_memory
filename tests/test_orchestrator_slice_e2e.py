@@ -28,10 +28,10 @@ from _orchestrator_slice_support import (
     live_principal,
     requires_db,
 )
+from _repo_test_support import _OWNER_URL
 from fastapi.testclient import TestClient
 
 from extensions.auth.principal import principal_from_account
-from extensions.memory._repo_test_support import _OWNER_URL
 
 pytestmark = pytest.mark.e2e
 

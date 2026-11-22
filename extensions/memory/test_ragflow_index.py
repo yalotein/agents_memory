@@ -16,7 +16,8 @@ import threading
 import uuid
 from typing import Any
 
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
+
 from extensions.memory.ragflow_index import RagflowIndex
 
 TENANT = "t_index_unit"

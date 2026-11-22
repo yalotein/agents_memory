@@ -95,6 +95,8 @@ stores the documents. Back them up in the same maintenance window.
 
 1. Dump Postgres with the one runbook,
    [database backup and clean-target restore](platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage).
+   Dump the whole `agents_memory` schema: the memory lives in its tables, and the event log
+   is only an audit trail that cannot rebuild them.
 2. In the same window, snapshot RAGFlow's MySQL database and its MinIO object store. The
    documents and both datasets of each workspace live there.
 

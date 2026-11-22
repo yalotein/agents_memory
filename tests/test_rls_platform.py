@@ -11,19 +11,19 @@ import asyncio
 import json
 import uuid
 
+import _teams_api_support
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _OWNER_URL, requires_db, set_rls_tables
+from _teams_api_support import PW, World
 from fastapi.testclient import TestClient
 
 from extensions.memory import keymint
 from extensions.memory import scope_datasets as sd
-from extensions.memory._repo_test_support import _OWNER_URL, requires_db, set_rls_tables
 from extensions.memory.cli import main
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.ragflow_tenants import tenant_email
 from extensions.memory.token_vault import TokenVault
-from extensions.platform import _teams_api_support
-from extensions.platform._teams_api_support import PW, World
 from extensions.platform.gateway.tenant_tokens import TenantTokens
 
 pytestmark = requires_db
@@ -240,7 +240,7 @@ def test_cli_disable_revokes_keys_under_rls(rls_on, personas, owner_engine, caps
 
 def test_cli_retention_run_local_as_operator(rls_on, world, owner_engine, capsys, monkeypatch):
     """The documented operator run (``--as ops``, not a member) covers the team over the owner DSN."""
-    from extensions.memory._retention_test_support import _seed_memory, _seed_policy
+    from _retention_test_support import _seed_memory, _seed_policy
 
     team = world.team(world.account("rls-ret"), name="RLS Retention")
     with owner_engine.begin() as conn:
@@ -258,8 +258,9 @@ def test_cli_retention_run_in_the_compose_retention_service(rls_on, world, owner
     only ``AGENTS_MEMORY_MAINT_DSN``, so the verb must run over it."""
     import os
 
+    from _retention_test_support import _seed_memory, _seed_policy
+
     from extensions.memory._dsn import APP_DSN_ENV, MAINT_DSN_ENV, MIGRATE_DSN_ENV
-    from extensions.memory._retention_test_support import _seed_memory, _seed_policy
 
     team = world.team(world.account("rls-ret-svc"), name="RLS Retention Service")
     with owner_engine.begin() as conn:

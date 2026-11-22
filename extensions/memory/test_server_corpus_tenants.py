@@ -11,17 +11,17 @@ import uuid
 import httpx
 import pytest
 import sqlalchemy as sa
-from starlette.requests import Request
-
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
-from extensions.memory._repo_test_support import as_owner, requires_db
-from extensions.memory._server_test_support import (
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
+from _repo_test_support import as_owner, requires_db
+from _server_test_support import (
     USER,
     _new_team_tenant,
     _seed_membership,
     _seed_team,
     _tool_fns,
 )
+from starlette.requests import Request
+
 from extensions.memory.error_catalog import CATALOG, WARNINGS
 from extensions.memory.move_projections import move_projections
 from extensions.memory.ragflow_admin import RagflowAdmin

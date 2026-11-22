@@ -6,9 +6,9 @@ from __future__ import annotations
 import uuid
 
 import sqlalchemy as sa
+from _repo_test_support import as_owner, requires_db
 
 from extensions.memory import index_outbox
-from extensions.memory._repo_test_support import as_owner, requires_db
 from extensions.memory.repo import MemoryRepo, Scope
 
 USER = "u_outbox"

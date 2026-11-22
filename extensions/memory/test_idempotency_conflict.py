@@ -1,8 +1,8 @@
 """Idempotency-Key reuse with a different verb or request is CONFLICT (O5-F2)."""
 
 import pytest
+from _repo_test_support import _scope, requires_db
 
-from extensions.memory._repo_test_support import _scope, requires_db
 from extensions.memory.errors import MemoryError
 
 

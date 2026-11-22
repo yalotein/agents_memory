@@ -60,7 +60,7 @@ Each name links to its details further down.
 | Component | What it is | Status | Where |
 |-----------|------------|--------|-------|
 | [MCP server](#mcp-server) | The 26 memory, document, annotation, workspace and prompt tools that AI assistants call. | Working | `extensions/memory/server.py` |
-| [Event store](#event-store) | The Postgres store: an append-only log of events plus tables rebuilt from it. | Working | `extensions/memory/repo.py` |
+| [Event store](#event-store) | The Postgres store: the memory tables plus an append-only audit log of events. | Working | `extensions/memory/repo.py` |
 | [Recall summaries](#recall-summaries) | Turns an investigation into a short summary: what matters now, what was decided, what is open, and why. | Working | `extensions/memory/recall.py` |
 | [Access keys](#access-keys) | The `sk_am_` keys that agents and scripts use, stored only as hashes. | Working | `extensions/auth/apikey.py`, `extensions/memory/keymint.py` |
 | [Command-line tool (`am`)](#command-line-tool-am) | The `am <noun> <verb>` CLI, generated from the same verb list as MCP. | Working | `extensions/memory/cli/` |
@@ -303,10 +303,11 @@ More: [`memory-and-persistence.md`](memory-and-persistence.md#the-memory-and-pro
 Code: `extensions/memory/{repo.py,migrations/0001_initial.sql,migrate.py}`. `MemoryRepo` is
 assembled from the `repo_*.py` mixins.
 
-- The store keeps investigation events (`investigation_events`) and tables rebuilt from them,
-  plus `claim_provenance`, redactable `claim_content` and hashed `api_keys`.
-- The append-only event log is the source of truth. The derived tables are rebuilt in the same
-  transaction.
+- The store keeps investigation events (`investigation_events`) and the tables written with
+  them, plus `claim_provenance`, redactable `claim_content` and hashed `api_keys`.
+- The append-only event log is an audit trail, written in the same transaction as the tables.
+  Its payloads hold structure only, so the tables cannot be rebuilt from it: back up the whole
+  `agents_memory` schema, tables and log together.
 - Everything lives in the Postgres `agents_memory` schema, never `public`. Two roles split the
   work: `am_migrate` changes the schema (DDL) and `am_app` only reads and writes rows (DML,
   `search_path=agents_memory`). Maintenance jobs use a third role; see
@@ -737,6 +738,9 @@ Code: `pyproject.toml`, `setup.py`, `scripts/gate_local.sh`. Details:
 - **Tests.** `filterwarnings` hides four known third-party deprecation warnings, so new ones
   show up. `setup.py` keeps `test_*` and `conftest` modules out of the built wheel, which
   `pyproject.toml` settings alone cannot do.
+- **Dependencies.** Every core dependency has a lower bound and a next-major upper bound.
+  `uv.lock` is the one lock; `deploy/requirements.platform.lock` (the image's hashed pins) is
+  exported from it, and the gate's `lock` step fails when the two differ.
 - **Coverage.** Coverage leaves out `*/test_*.py` and `*/conftest.py`, so it measures product
   code. The gate's `unit` step needs at least `COV_FLOOR` (56) without a database, and its
   `coverage` step needs at least `COV_COMBINED_FLOOR` (87, from a measured 89.98%) for unit and

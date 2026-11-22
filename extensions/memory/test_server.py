@@ -34,11 +34,8 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import sqlalchemy as sa
-
-from extensions.auth.apikey import Identity, generate_key
-from extensions.memory import server as server_mod
-from extensions.memory._repo_test_support import as_owner
-from extensions.memory._server_test_support import (
+from _repo_test_support import as_owner
+from _server_test_support import (
     TENANT,
     USER,
     _FakeRepo,
@@ -47,6 +44,9 @@ from extensions.memory._server_test_support import (
     _tool_names,
     requires_db,
 )
+
+from extensions.auth.apikey import Identity, generate_key
+from extensions.memory import server as server_mod
 from extensions.memory.server import TOOL_ORDER, _ns_scope, build_server
 
 # --------------------------------------------------------------------------
@@ -425,9 +425,9 @@ def test_exit_disposal_is_best_effort():
     repo = _ExitRepo()
     client = Mock(spec=["close"])
     client.close.side_effect = RuntimeError("boom")
-    server_mod._dispose_server_resources(repo, _ExitIndex(client))
+    server_mod.dispose_server_resources(repo, _ExitIndex(client))
     assert repo.disposed is True
     client.close.assert_called_once_with()
 
     # An index with no client at all (e.g. the unconfigured no-op) is fine too.
-    server_mod._dispose_server_resources(repo, object())
+    server_mod.dispose_server_resources(repo, object())

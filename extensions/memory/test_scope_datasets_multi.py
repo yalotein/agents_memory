@@ -6,9 +6,9 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import owner_seed, requires_db
 
 from extensions.memory import scope_datasets as sd
-from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.errors import MemoryError, ValidationError
 
 # SQL-only helpers, run as the owner; the policy on scope_datasets is test_rls_isolation.py / test_rls_paths.py.

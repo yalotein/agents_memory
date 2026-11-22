@@ -6,7 +6,7 @@
 # Usage: bash scripts/gate_local.sh [--fast] [--no-db] [--only STEP]
 #   --fast     skip the image step
 #   --no-db    skip the DB steps (memory-gates, platform-db, e2e, restore)
-#   --only S   run one step: ruff secrets collect unit memory-gates platform-db e2e restore coverage js image
+#   --only S   run one step: ruff lock secrets collect unit memory-gates platform-db e2e restore coverage js image
 # Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (DB-free unit floor, default 56),
 #      COV_COMBINED_FLOOR (unit + DB steps combined, default 87),
 #      C (container runtime; default `container` on PATH, else `docker`, else Apple Container's
@@ -20,7 +20,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
 cd "$repo_root" || exit 1
 
-STEPS="ruff secrets collect unit memory-gates platform-db e2e restore coverage js image"
+STEPS="ruff lock secrets collect unit memory-gates platform-db e2e restore coverage js image"
 # coverage reports the data the unit and DB steps wrote, so it needs the DB steps.
 DB_STEPS="memory-gates platform-db e2e coverage"
 # restore starts its own throwaway Postgres, so --no-db skips it without the gate's DB.
@@ -147,6 +147,18 @@ js_check() {
     return $bad
 }
 
+# The image lock is uv.lock exported (MCQ-10): uv.lock must match pyproject.toml and the lock file
+# must equal a fresh export, so the two cannot drift. Regenerate with the command in deploy/README.md.
+LOCK_EXPORT="uv export --frozen --extra agent --no-dev --no-emit-project"
+lock_check() {
+    uv lock --check || return 1
+    $LOCK_EXPORT | diff -u deploy/requirements.platform.lock - || {
+        echo "deploy/requirements.platform.lock differs from uv.lock: run $LOCK_EXPORT > deploy/requirements.platform.lock"
+        return 1
+    }
+    echo "lock matches uv.lock"
+}
+
 # Prints only TOTAL (and any failure line) so the summary shows the combined figure.
 cov_check() { "$PY" -m coverage report --data-file="$cov_data" --fail-under="$COV_COMBINED_FLOOR" | tail -n 2; }
 
@@ -186,6 +198,7 @@ for step in $STEPS; do
     fi
     case "$step" in
         ruff) run ruff "$PY" -m ruff check . ;;
+        lock) run lock lock_check ;;
         secrets) run secrets "$PY" scripts/security/scan_secrets.py --tracked --fail-on-defaults ;;
         collect) run collect "$PY" -m pytest -p no:cacheprovider --collect-only -q ;;
         unit) run unit env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_TEST_OWNER_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN \

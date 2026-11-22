@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _seed_team
 
 from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
-from extensions.memory._repo_test_support import _seed_team
 
 try:
     _MIGRATE_URL = resolve_dsn(MIGRATE_DSN_ENV)

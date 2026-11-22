@@ -66,8 +66,10 @@ from extensions.memory import (
 )
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.memory.errors import MemoryError, MemoryErrorCode, invalid_field
+from extensions.memory.keyring import Keyring
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.repo import MemoryRepo
+from extensions.memory.server import build_server, dispose_server_resources
 
 from . import orchestrator  # noqa: F401 - tests patch app.orchestrator
 from .auth import live_principal
@@ -116,6 +118,25 @@ def _memory_repo() -> MemoryRepo:
     return repo
 
 
+def _remote_tools_server():
+    """A FastMCP server over the shared repo and its index, for a remote (HTTP) caller.
+
+    Never loads an operator keyring or env key. The MCP transport builds one per lifespan
+    (it changes the server's settings); the RPC route keeps one per shared repo.
+    """
+    return build_server(repo=_memory_repo(), keyring=Keyring(), env_credentials=False)
+
+
+def _tools_server():
+    """The ``/tools`` server, rebuilt when the shared repo is (after a shutdown disposed it)."""
+    repo = _memory_repo()
+    cached = vars(_tools_server).get("_server")
+    if cached is None or cached[0] is not repo:
+        cached = (repo, _remote_tools_server())
+        vars(_tools_server)["_server"] = cached
+    return cached[1]
+
+
 @dataclass(frozen=True)
 class Page:
     """One page of a list route; the cursor is the urlsafe base64 of the offset."""
@@ -153,14 +174,16 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     caches are popped (not just disposed) so a later ``create_app()`` /
     TestClient in the same process rebuilds them cleanly. Disposal is
     idempotent — the repo is built over the shared engine, so whichever
-    disposes first wins and the second is a no-op. The remote MCP transport
-    (``/am/v1/mcp/``) serves only while the lifespan is entered.
+    disposes first wins and the second is a no-op. The ``/tools`` route and the
+    remote MCP transport (``/am/v1/mcp/``) run over that one repo, pool and
+    index; the transport serves only while the lifespan is entered.
     """
     async with app.state.mcp_http.running():
         yield
+    vars(_tools_server).pop("_server", None)
     repo = vars(_memory_repo).pop("_repo", None)
     if repo is not None:
-        repo.dispose()
+        dispose_server_resources(repo, getattr(repo, "_index", None))  # the engine pool and the index's HTTP client
     engine = vars(_db_engine).pop("_engine", None)
     if engine is not None:
         engine.dispose()
@@ -238,7 +261,7 @@ def create_app() -> FastAPI:
 
     app.include_router(create_assets_router())
     # Remote MCP over bearer-authenticated streamable HTTP; mounted before any catch-all route.
-    app.state.mcp_http = McpHttpTransport()
+    app.state.mcp_http = McpHttpTransport(lambda: _remote_tools_server())
     app.mount("/am/v1/mcp", app.state.mcp_http)
 
     @app.get("/health")
@@ -299,7 +322,7 @@ def create_app() -> FastAPI:
     modules = [
         app_routes_auth.create_router(personal_identity=personal, failures=login_failures),
         app_routes_keys.create_router(engine=engine, personal_identity=personal, failures=login_failures),
-        create_tools_router(live_principal.require_identity),
+        create_tools_router(live_principal.require_identity, lambda: _tools_server()),
         app_routes_teams.create_router(
             engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
         ),

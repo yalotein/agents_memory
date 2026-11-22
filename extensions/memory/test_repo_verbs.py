@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _scope, as_owner, requires_db
 
-from extensions.memory._repo_test_support import _scope, as_owner, requires_db
 from extensions.memory.errors import (
     InvestigationNotFound,
     MemoryErrorCode,

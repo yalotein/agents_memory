@@ -99,7 +99,7 @@ def _owner_store():
 
 def call_tool(mcp: str, arguments: dict, ctx: Ctx) -> dict:
     """Run one MCP tool in process as ``--as``; an error envelope raises :class:`CliError`."""
-    from ..server import _dispose_server_resources, build_server
+    from ..server import build_server, dispose_server_resources
     from ..server_auth import acting_as
     from ..verbs import tool_result
 
@@ -111,7 +111,7 @@ def call_tool(mcp: str, arguments: dict, ctx: Ctx) -> dict:
         with acting_as(Identity(tenant=user, user=user)):
             result = tool_result(asyncio.run(server.call_tool(mcp, arguments)))
     finally:
-        _dispose_server_resources(repo, index)
+        dispose_server_resources(repo, index)
     if isinstance(result.get("error"), dict):
         raise CliError(result)
     return result

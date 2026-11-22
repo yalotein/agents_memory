@@ -23,7 +23,7 @@ API. It came out of the
 | Piece | Where |
 |-------|-------|
 | MCP server (memory tools first, then document search) | `extensions/memory/server.py` |
-| Event-sourced store (an append-only log plus projections) | `extensions/memory/repo.py`, `migrations/0001_initial.sql` |
+| Postgres store (the memory tables plus an append-only audit log of events) | `extensions/memory/repo.py`, `migrations/0001_initial.sql` |
 | Recall **compression** (`select_salient` plus an optional LLM narrative) | `extensions/memory/recall.py` |
 | Access-key auth (`sk_am_`, hashed, constant-time compare) | `extensions/auth/apikey.py` |
 
@@ -31,13 +31,15 @@ All four are implemented and tested; [component status](component-status.md) has
 
 ### How memory is stored
 
-Memory is *event-sourced*: every change is recorded as an event, and readable tables are
-derived from those events.
+Every change appends one row to `investigation_events` and, in the *same transaction*,
+writes the readable tables: `findings`, `ruled_out`, `sources` and `claim_provenance`.
 
-Every change appends one row to `investigation_events`. That log is the source of truth. It
-records who did what and when, with a payload that holds **structure only**, never raw quote
-text or other personal data. In the *same transaction* the service writes the readable
-projection rows: `findings`, `ruled_out`, `sources` and `claim_provenance`.
+The event log is an append-only **audit trail**: it records who did what and when, with a
+payload that holds **structure only**, never raw quote text or other personal data. Because
+the payload leaves the content out, the tables cannot be rebuilt from the log, and there is
+no replay tool. The tables hold the memory, so **back them up together with the log**: the
+whole `agents_memory` schema in one dump
+([backup and restore](../usage/operations.md#backup-and-restore)).
 
 Raw quote text lives **only** in the `claim_content` table, which `claim_provenance.content_id`
 points to. That table can be redacted. So **forget means redact or delete the content row and
@@ -255,7 +257,7 @@ in this checkout; it belongs to the orchestrator.
 ## What exists today
 
 - **The memory and provenance service is real** (`extensions/memory/`,
-  `extensions/auth/apikey.py`): durable, event-sourced, scoped and CI-gated. See
+  `extensions/auth/apikey.py`): durable, audited, scoped and CI-gated. See
   [The memory and provenance service](#the-memory-and-provenance-service) above.
 - **Team shared memory is real.** Teams, memberships, pinned keys, per-request membership
   checks, shared reads with author-only forget and redact plus an audited owner override, and

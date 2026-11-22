@@ -5,13 +5,13 @@ from __future__ import annotations
 import inspect
 import uuid
 
+import _repo_test_support as _support
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import as_owner, requires_db
 
 from extensions.auth.apikey import Identity, generate_key
-from extensions.memory import _repo_test_support as _support
 from extensions.memory import rls
-from extensions.memory._repo_test_support import as_owner, requires_db
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.repo import MemoryRepo, Scope
 from extensions.memory.server_auth import KeyResolver

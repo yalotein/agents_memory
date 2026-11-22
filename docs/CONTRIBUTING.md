@@ -63,7 +63,7 @@ push when the gate fails:
 git config core.hooksPath scripts/hooks
 ```
 
-The steps are `ruff`, `secrets`, `collect`, `unit`, `memory-gates`, `platform-db`, `e2e`,
+The steps are `ruff`, `lock`, `secrets`, `collect`, `unit`, `memory-gates`, `platform-db`, `e2e`, `restore`,
 `coverage`, `js` and `image`. Every step runs even if an earlier one fails. The output ends
 with a `== gate_local summary ==` block: one `PASS`, `FAIL` or `SKIP` line per step, the
 commit, and the folder with the logs. Release evidence needs `mode: full`, `dirty=no`,
@@ -105,7 +105,9 @@ PATH="$PWD/.venv/bin:$PATH" bash scripts/ci/run_memory_gates.sh                #
 $PY -m pytest -q -m 'not e2e and not ragflow' tests extensions/platform extensions/testing
 $PY -m pytest -q -rs -m 'e2e or ragflow'
 env -u AGENTS_MEMORY_TEST_QA_DSN -u AGENTS_MEMORY_DSN -u AGENTS_MEMORY_MIGRATE_DSN -u AGENTS_MEMORY_REQUIRE_DB sh -c '
-  .venv/bin/ruff check . && .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&
+  .venv/bin/ruff check . && uv lock --check &&
+  uv export --frozen --extra agent --no-dev --no-emit-project | diff deploy/requirements.platform.lock - &&
+  .venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults &&
   .venv/bin/python -m pytest -p no:cacheprovider --collect-only -q &&
   .venv/bin/python -m pytest -p no:cacheprovider -q -m "not e2e and not ragflow" --cov=extensions --cov-report=term --cov-fail-under=<floor>'
 $C stop am-qa-pg && $C rm am-qa-pg

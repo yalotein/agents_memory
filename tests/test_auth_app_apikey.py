@@ -14,11 +14,11 @@ from _auth_app_support import (
     _fake_repo_factory,
     requires_db,
 )
+from _repo_test_support import _OWNER_URL
 from fastapi.testclient import TestClient
 
 from extensions.auth.apikey import generate_key
 from extensions.memory import accounts, teams
-from extensions.memory._repo_test_support import _OWNER_URL
 
 app_module = importlib.import_module("extensions.platform.app")
 

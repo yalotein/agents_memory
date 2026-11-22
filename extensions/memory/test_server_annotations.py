@@ -10,11 +10,8 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
-
-from extensions.auth.apikey import Identity
-from extensions.memory import annotations as document_annotations
-from extensions.memory._repo_test_support import owner_seed
-from extensions.memory._server_test_support import (
+from _repo_test_support import owner_seed
+from _server_test_support import (
     _is_error,
     _new_team_tenant,
     _seed_membership,
@@ -23,6 +20,9 @@ from extensions.memory._server_test_support import (
     _tool_fns,
     requires_db,
 )
+
+from extensions.auth.apikey import Identity
+from extensions.memory import annotations as document_annotations
 from extensions.memory.ragflow_noop import _NoOpRagflowIndex
 from extensions.memory.server import build_server
 

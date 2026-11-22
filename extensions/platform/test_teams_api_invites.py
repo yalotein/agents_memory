@@ -5,13 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+import _teams_api_support
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
-
-from extensions.platform import _teams_api_support
-from extensions.platform._provision_key_support import PASSWORD, trust_password
-from extensions.platform._teams_api_support import (
+from _provision_key_support import PASSWORD, trust_password
+from _teams_api_support import (
     _NOT_FOUND_BODY,
     SUB_A,
     SUB_B,
@@ -29,6 +27,8 @@ from extensions.platform._teams_api_support import (
     _verify,
     requires_db,
 )
+from fastapi.testclient import TestClient
+
 from extensions.platform.app import create_app
 from extensions.platform.auth import live_principal
 

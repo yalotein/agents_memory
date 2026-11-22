@@ -9,16 +9,16 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy as sa
-
-from extensions.auth.apikey import Identity
-from extensions.memory import annotations, prompt_templates
-from extensions.memory._repo_test_support import _team_scope, as_owner, in_context, owner_seed
-from extensions.memory._server_test_support import (
+from _repo_test_support import _team_scope, as_owner, in_context, owner_seed
+from _server_test_support import (
     _new_team_tenant,
     _seed_membership,
     _seed_team,
     requires_db,
 )
+
+from extensions.auth.apikey import Identity
+from extensions.memory import annotations, prompt_templates
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.repo import MemoryRepo
 

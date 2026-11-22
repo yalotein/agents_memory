@@ -64,6 +64,7 @@ decided in the
 | Step | Runs |
 |---|---|
 | `ruff` | `ruff check .` |
+| `lock` | `uv lock --check`, then a fresh `uv export --frozen --extra agent --no-dev --no-emit-project` must equal `deploy/requirements.platform.lock`, so the image lock cannot drift from `uv.lock` |
 | `secrets` | `scripts/security/scan_secrets.py --tracked --fail-on-defaults` |
 | `collect` | `pytest --collect-only -q` |
 | `unit` | `pytest -m "not e2e and not ragflow" --cov=extensions --cov-fail-under=$COV_FLOOR`, with the QA DSNs and `AGENTS_MEMORY_REQUIRE_DB` unset |
@@ -105,6 +106,7 @@ even after an earlier one fails, and each writes `<step>.log` under
 
 - `.venv` with `pip install -e ".[dev]"`
 - `psql`
+- `uv` on `PATH` for the `lock` step
 - A container runtime (`container` or `docker`), or an exported QA DSN (the `restore` step
   always needs a container runtime)
 - For the browser suite (`AM_UI_E2E=1`): `playwright install chromium` after the dev install

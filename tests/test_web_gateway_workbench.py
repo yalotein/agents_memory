@@ -4,8 +4,7 @@ import json
 
 import httpx
 import pytest
-
-from extensions.memory._repo_test_support import requires_db
+from _repo_test_support import requires_db
 
 PERSONAL = "u_a"  # conftest ACCOUNT_ID
 

@@ -8,15 +8,14 @@ from types import SimpleNamespace
 import httpx
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _APP_URL, requires_db
+from _teams_api_support import _unseed_team
 from fastapi.testclient import TestClient
 
 from extensions.memory import accounts, db, keymint, teams
-from extensions.memory._repo_test_support import _APP_URL, requires_db
 from extensions.platform import a2a_web
 from extensions.platform import app as app_module
 from extensions.platform.auth import live_principal
-
-from ._teams_api_support import _unseed_team
 
 
 @dataclass(frozen=True)

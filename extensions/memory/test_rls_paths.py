@@ -10,6 +10,13 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import as_owner, requires_db
+from _retention_test_support import (
+    _seed_memory,
+    _seed_policy,
+    _seed_team,
+    _team_id,
+)
 
 from extensions.auth.apikey import Identity
 from extensions.memory import (
@@ -23,13 +30,6 @@ from extensions.memory import (
     teams,
 )
 from extensions.memory import workspace_datasets as wd
-from extensions.memory._repo_test_support import as_owner, requires_db
-from extensions.memory._retention_test_support import (
-    _seed_memory,
-    _seed_policy,
-    _seed_team,
-    _team_id,
-)
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.ragflow_tenants import RagflowTenants, tenant_email
 from extensions.memory.repo import MemoryRepo, Scope

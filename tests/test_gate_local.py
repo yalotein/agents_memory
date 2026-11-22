@@ -131,3 +131,17 @@ def test_browser_suite_without_playwright_is_an_error_not_a_skip():
                        check=False, env={**os.environ, "AM_UI_E2E": "1"})
     assert r.returncode == 2, r.stdout  # collection errors, not "no tests ran"
     assert "ModuleNotFoundError" in r.stdout or "ImportError" in r.stdout
+
+def test_lock_step_fails_when_the_image_lock_drifts_from_uv_lock(tmp_path):  # MCQ-10
+    assert shutil.which("uv"), "the gate's lock step needs uv on PATH"
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "deploy").mkdir()
+    shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
+    for name in ("pyproject.toml", "uv.lock", "setup.py", "README.md"):
+        shutil.copy(ROOT / name, tmp_path / name)
+    lock = (ROOT / "deploy" / "requirements.platform.lock").read_text()
+    (tmp_path / "deploy" / "requirements.platform.lock").write_text(lock)
+    assert "lock: PASS" in _gate(tmp_path, "--only", "lock").stdout
+    (tmp_path / "deploy" / "requirements.platform.lock").write_text(lock.replace("fastapi==", "fastapi==0.1", 1))
+    r = _gate(tmp_path, "--only", "lock")
+    assert r.returncode == 1 and "lock: FAIL" in r.stdout

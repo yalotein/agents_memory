@@ -11,8 +11,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import sqlalchemy as sa
-
-from extensions.memory._repo_test_support import owner_seed
+from _repo_test_support import owner_seed
 
 OWNER = "u_ret_owner"
 

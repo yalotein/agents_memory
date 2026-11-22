@@ -27,8 +27,7 @@ Contract under test:
 from __future__ import annotations
 
 import pytest
-
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
 
 ragflow_index = pytest.importorskip(
     "extensions.memory.ragflow_index",

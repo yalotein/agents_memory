@@ -19,19 +19,19 @@ requires-python = ">=3.13"
 # direct AGENTS_MEMORY_DSN), psycopg (psycopg 3, the SQLAlchemy driver —
 # `postgresql+psycopg://`; binary build to avoid a libpq toolchain), and mcp
 # (the MCP SDK providing `mcp.server.fastmcp.FastMCP`, the MCP front door).
-# mcp is pinned <2 because mcp 2.x removed FastMCP. requests is imported by the
-# user-facing CLI scripts/chat_with_agent.py.
+# mcp is pinned <2 because mcp 2.x removed FastMCP. Every core dependency has a
+# lower bound and a next-major upper bound; deploy/requirements.platform.lock is
+# generated from uv.lock (see deploy/README.md) and the gate's lock step diffs it.
 dependencies = [
-    "fastapi",
-    "pydantic",
-    "httpx",
-    "uvicorn",
-    "requests",
-    "sqlalchemy>=2",
-    "psycopg[binary]>=3",
+    "fastapi>=0.115,<1",
+    "pydantic>=2.7,<3",
+    "httpx>=0.27,<1",
+    "uvicorn>=0.30,<1",
+    "sqlalchemy>=2,<3",
+    "psycopg[binary]>=3.2,<4",
     "mcp>=1.2,<2",
     # Gateway session sealing (AES-GCM + HKDF).
-    "cryptography",
+    "cryptography>=43,<51",
 ]
 
 [project.scripts]

@@ -6,20 +6,20 @@ import uuid
 from typing import Any
 from unittest.mock import Mock
 
+import _provision_key_support
 import pytest
+from _provision_key_support import (
+    ACCESS_TOKEN,
+    PASSWORD,
+    SUB,
+    TEAM_KEY,
+)
 from fastapi.testclient import TestClient
 
 import extensions.platform.app as app_module
 from extensions.auth.apikey import Identity
 from extensions.auth.principal import principal_from_identity
 from extensions.memory import keymint
-from extensions.platform import _provision_key_support
-from extensions.platform._provision_key_support import (
-    ACCESS_TOKEN,
-    PASSWORD,
-    SUB,
-    TEAM_KEY,
-)
 from extensions.platform.auth import live_principal
 
 # Shared fixtures, re-bound so pytest collects them in this module.

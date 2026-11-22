@@ -8,16 +8,16 @@ import re
 import uuid
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
-
-from extensions.auth.apikey import Identity
-from extensions.memory._server_test_support import (
+from _server_test_support import (
     TENANT,
     USER,
     _seed_membership,
     _seed_team,
     requires_db,
 )
+from mcp.server.fastmcp.exceptions import ToolError
+
+from extensions.auth.apikey import Identity
 from extensions.memory.server import DATASET_TOOLS, SCOPE_SENTENCE, build_server
 from extensions.memory.server_auth import acting_as
 from extensions.memory.verbs import TOOL_ORDER, tool_result

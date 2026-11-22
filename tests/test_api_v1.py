@@ -11,11 +11,11 @@ import re
 import uuid
 from types import SimpleNamespace
 
+import _repo_test_support as _support
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.memory import _repo_test_support as _support
 from extensions.memory import accounts, keymint, mail, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
 from extensions.platform import app as app_module

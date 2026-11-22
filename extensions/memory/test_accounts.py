@@ -7,9 +7,9 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import owner_seed, requires_db
 
 from extensions.memory import accounts, keymint, rls
-from extensions.memory._repo_test_support import owner_seed, requires_db
 
 PW = "pw-0123456789"
 

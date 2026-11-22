@@ -13,10 +13,10 @@ import httpx
 import pytest
 import sqlalchemy as sa
 import uvicorn
+from _repo_test_support import _OWNER_URL
 
 from extensions.memory import accounts, cli, keymint
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.memory._repo_test_support import _OWNER_URL
 
 pytestmark = pytest.mark.e2e
 

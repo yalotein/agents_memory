@@ -6,7 +6,7 @@ from scripts import chat_with_agent
 
 def test_send_message_targets_the_v1_agent_route(monkeypatch):
     calls = []
-    monkeypatch.setattr(chat_with_agent.requests, "post", lambda url, **kw: calls.append((url, kw)))
+    monkeypatch.setattr(chat_with_agent.httpx, "post", lambda url, **kw: calls.append((url, kw)))
     chat_with_agent.send_message("sk_am_test", "thread-1", "hello")
     (url, kw), = calls
     assert url.endswith("/am/v1/agent/messages")

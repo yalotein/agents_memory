@@ -44,7 +44,7 @@ is not set up. The section below explains the database rule.
 | [extensions/](extensions/README.md) | Tests of the RAGFlow client, including live ones |
 | [security/](security/README.md) | Tests of the secret scanner |
 | [ui/](ui/) | Browser tests of the Workbench and the RAGFlow viewers with Playwright; they run only with `AM_UI_E2E=1` and a live gateway |
-| [_support/](_support/) | Import-path helpers shared by tests, on the pytest `pythonpath`. [agents_memory_policy.py](_support/agents_memory_policy.py) is the repo-wide test policy (DB isolation, the DB-skip count, `free_port`), loaded for every test path by `addopts` in `pyproject.toml` |
+| [_support/](_support/) | Import-path helpers shared by tests, on the pytest `pythonpath`. [agents_memory_policy.py](_support/agents_memory_policy.py) is the repo-wide test policy (DB isolation, the DB-skip count, `free_port`), loaded for every test path by `addopts` in `pyproject.toml`. The `_*_support.py` and `_ragflow_test_fake.py` modules there are the fixtures the colocated package tests share; they live here so the wheel never ships them |
 | [conftest.py](conftest.py), `_*_support.py` | Shared fixtures for the gateway and the split test suites |
 
 ## Database-backed tests

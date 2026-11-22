@@ -26,7 +26,7 @@ import sys
 import uuid
 from pathlib import Path
 
-import requests
+import httpx
 
 # Config
 BASE_URL = os.getenv("AGENT_URL", "http://127.0.0.1:8009").rstrip("/")
@@ -126,9 +126,9 @@ def resolve_api_key() -> str:
     return key
 
 
-def send_message(api_key: str, thread_id: str, message: str) -> requests.Response:
+def send_message(api_key: str, thread_id: str, message: str) -> httpx.Response:
     """Send one chat turn to the platform's agent route; the session id is the thread id."""
-    return requests.post(
+    return httpx.post(
         f"{BASE_URL}/am/v1/agent/messages",
         headers={"Authorization": f"Bearer {api_key}"},
         json={"thread_id": thread_id, "message": message},
@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{RED}Error: HTTP {response.status_code}{RESET}")
                     print(response.text)
 
-            except requests.Timeout:
+            except httpx.TimeoutException:
                 print(f"{RED}Request timed out{RESET}")
             except Exception as e:
                 print(f"{RED}Request failed: {e}{RESET}")

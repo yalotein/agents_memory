@@ -16,18 +16,18 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _T1, _insert_memory_at, requires_db
+from _teams_api_support import (  # noqa: F401
+    World,
+    v1_app,
+)
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import DBAPIError
 
 from extensions.memory import keymint, rls
-from extensions.memory._repo_test_support import _T1, _insert_memory_at, requires_db
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.repo import MemoryRepo, Scope
 from extensions.memory.rls import RLS_EXEMPT_TABLES
-from extensions.platform._teams_api_support import (  # noqa: F401
-    World,
-    v1_app,
-)
 
 pytestmark = requires_db
 

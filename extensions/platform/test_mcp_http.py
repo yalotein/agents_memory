@@ -5,14 +5,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import _teams_api_support
 import pytest
 import sqlalchemy as sa
+from _teams_api_support import requires_db
 from fastapi.testclient import TestClient
 
 from extensions.memory import keymint
 from extensions.memory.verbs import VERBS
-from extensions.platform import _teams_api_support
-from extensions.platform._teams_api_support import requires_db
 
 engine = _teams_api_support.engine
 v1_app = _teams_api_support.v1_app

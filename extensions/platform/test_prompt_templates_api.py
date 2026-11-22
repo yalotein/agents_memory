@@ -12,6 +12,7 @@ from contextlib import contextmanager
 import pytest
 import sqlalchemy as sa
 import uvicorn
+from _repo_test_support import _OWNER_URL
 from fastapi.testclient import TestClient
 
 import extensions.platform.app as app_module
@@ -20,7 +21,6 @@ from extensions.auth.principal import Principal
 from extensions.memory import cli as memory_cli
 from extensions.memory import prompt_templates, rls
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.memory._repo_test_support import _OWNER_URL
 from extensions.memory.recall_llm import LLMConfig
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.scopes import scope_for

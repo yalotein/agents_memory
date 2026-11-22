@@ -21,9 +21,8 @@ ALLOW = {  # owner DSN (P12-5), the exempt gateway_sessions table, or the helper
 
 
 def _is_test_code(name: str) -> bool:
-    # ``_<suite>_support.py`` holds fixtures split out of test modules (500-line limit).
-    return (name.startswith("test_") or name == "conftest.py" or name == "_ragflow_test_fake.py"
-            or (name.startswith("_") and name.endswith("_support.py")))
+    # Shared test fixtures live in tests/_support, outside the scanned package.
+    return name.startswith("test_") or name == "conftest.py"
 
 
 def _src_files():

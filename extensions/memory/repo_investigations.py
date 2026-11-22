@@ -315,11 +315,11 @@ class _Investigations:
                     text(
                         f"""
                         INSERT INTO {SCHEMA}.claim_provenance
-                            (investigation_id, tenant, user_id, event_id, claim,
+                            (investigation_id, tenant, user_id, event_id, claim, claim_id,
                              source_id, source_version, locator, patent_claim_no,
                              stance, confidence, jurisdiction, content_id)
                         VALUES
-                            (:investigation_id, :tenant, :user_id, :event_id, :claim,
+                            (:investigation_id, :tenant, :user_id, :event_id, :claim, :claim_id,
                              :source_id, :source_version, CAST(:locator_json AS jsonb),
                              :patent_claim_no, :stance, :confidence, :jurisdiction,
                              :content_id)
@@ -331,6 +331,7 @@ class _Investigations:
                         **scope.as_params(),
                         "event_id": event_id,
                         "claim": claim,
+                        "claim_id": result["claim_id"],
                         "source_id": source_id,
                         "source_version": source_version,
                         "locator_json": _json(locator),

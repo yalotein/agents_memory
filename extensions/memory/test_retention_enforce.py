@@ -11,16 +11,16 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
-
-from extensions.memory import retention
-from extensions.memory._repo_test_support import as_owner
-from extensions.memory._retention_test_support import (
+from _repo_test_support import as_owner
+from _retention_test_support import (
     OWNER,
     _seed_memory,
     _seed_policy,
     _seed_team,
     _team_id,
 )
+
+from extensions.memory import retention
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.test_retention import (
     ACTOR,
@@ -229,10 +229,10 @@ def test_enforce_sweeps_only_unreferenced_claim_content(conn: sa.Connection) -> 
             sa.text(
                 """
                 INSERT INTO agents_memory.claim_provenance
-                    (investigation_id, tenant, user_id, event_id, claim,
+                    (investigation_id, tenant, user_id, event_id, claim, claim_id,
                      source_id, content_id)
                 VALUES (:investigation_id, :tenant, :user_id, :event_id,
-                        'the claim', :source_id, :content_id)
+                        'the claim', md5('the claim'), :source_id, :content_id)
                 """
             ),
             {

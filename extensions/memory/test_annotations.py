@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import pytest
-
-from extensions.auth.apikey import Identity
-from extensions.memory import annotations
-from extensions.memory._repo_test_support import in_context
-from extensions.memory._server_test_support import (
+from _repo_test_support import in_context
+from _server_test_support import (
     _new_team_tenant,
     _seed_membership,
     _seed_team,
     requires_db,
 )
+
+from extensions.auth.apikey import Identity
+from extensions.memory import annotations
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 DS, DOC = "ds-ann", "doc-1"

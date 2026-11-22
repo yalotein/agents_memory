@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import _teams_api_support
 import pytest
+from _teams_api_support import requires_db
 
 from extensions.memory.test_retention import _seed_memory, _seed_policy
-from extensions.platform import _teams_api_support
-from extensions.platform._teams_api_support import requires_db
 
 engine = _teams_api_support.engine
 v1_app = _teams_api_support.v1_app

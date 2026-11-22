@@ -44,6 +44,7 @@ policy allows them.
 | [0021_index_outbox.sql](0021_index_outbox.sql) | The `index_outbox` table: search-index copies still owed, retried by `python -m extensions.memory.index_outbox drain`. Rollback: after it, run `rebuild --workspace` for each workspace once 0021 is back |
 | [0022_debate_tenant.sql](0022_debate_tenant.sql) | `am_member_role(tenant, user)`: a member's role in a team that is not archived, for agents-debate's context gate. No grants: `agents-debate provision` grants EXECUTE to `ad_migrate`. `am_maint` also gets EXECUTE through provision's default privileges on functions; that is expected, since `am_maint` is already `BYPASSRLS` and reads memberships directly. Rollback: roll agents-debate's gate back first |
 | [0023_account_language.sql](0023_account_language.sql) | `accounts.language` (`en`, `zh` or NULL): the language a person saved with `PATCH /am/v1/me`; invite, reset and sign-in mail use it first. Rollback drops the saved languages |
+| [0024_claim_id.sql](0024_claim_id.sql) | `claim_provenance.claim_id`: the claim id Python computes at insert time, so `get_provenance` looks a claim up by one id (SQL's whitespace and case rules differed for non-ASCII text). Existing rows are backfilled with the old SQL formula. Rollback: roll the platform back first |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
 ## Rolling back

@@ -7,10 +7,9 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import _teams_api_support
 import pytest
-
-from extensions.platform import _teams_api_support
-from extensions.platform._teams_api_support import requires_db
+from _teams_api_support import requires_db
 
 engine = _teams_api_support.engine
 v1_app = _teams_api_support.v1_app

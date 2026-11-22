@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import requires_db
 from sqlalchemy.exc import IntegrityError
 
 from extensions.memory._dsn import MIGRATE_DSN_ENV, resolve_dsn
-from extensions.memory._repo_test_support import requires_db
 
 # Schema checks run as the owner on ``conn`` (see conftest.conn_as_owner).
 pytestmark = pytest.mark.usefixtures("conn_as_owner")

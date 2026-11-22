@@ -12,8 +12,7 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
-
-from extensions.memory._repo_test_support import (
+from _repo_test_support import (
     VERB_FORGET_OWNER_OVERRIDE,
     VERB_REDACT_OWNER_OVERRIDE,
     _event_log,
@@ -22,6 +21,7 @@ from extensions.memory._repo_test_support import (
     as_owner,
     requires_db,
 )
+
 from extensions.memory.errors import InvestigationNotFound
 from extensions.memory.repo import MemoryRepo, Scope
 

@@ -16,9 +16,9 @@ from urllib.parse import urlparse
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _OWNER_URL
 
 from extensions.auth.apikey import Identity
-from extensions.memory._repo_test_support import _OWNER_URL
 from extensions.memory.annotations import create_annotation, list_annotations
 from extensions.memory.ragflow_admin import RagflowAdmin
 from extensions.memory.ragflow_index import RagflowIndex

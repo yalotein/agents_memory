@@ -4,7 +4,8 @@ Narrative layer: LLM path (mocked) + deterministic fallback + config.
 
 from __future__ import annotations
 
-from extensions.memory._repo_test_support import INV, _select
+from _repo_test_support import INV, _select
+
 from extensions.memory.recall import (
     FindingRow,
     ProvenanceRow,

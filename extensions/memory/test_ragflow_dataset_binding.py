@@ -10,9 +10,9 @@ import threading
 import time
 
 import pytest
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
+from _repo_test_support import requires_db
 
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
-from extensions.memory._repo_test_support import requires_db
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.repo import MemoryRepo
 

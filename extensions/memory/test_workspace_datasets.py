@@ -13,11 +13,11 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _seed_team, owner_seed, requires_db
 
 from extensions.auth.apikey import Identity
 from extensions.memory import scope_datasets as sd
 from extensions.memory import workspace_datasets as wd
-from extensions.memory._repo_test_support import _seed_team, owner_seed, requires_db
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 pytestmark = requires_db

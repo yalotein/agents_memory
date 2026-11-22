@@ -13,8 +13,8 @@ from typing import Any
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import requires_db
 
-from extensions.memory._repo_test_support import requires_db
 from extensions.memory.repo import MemoryRepo, Scope
 
 TENANT_A = "u_write"  # a personal workspace is its own user (the RLS context check)

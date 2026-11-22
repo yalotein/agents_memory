@@ -6,8 +6,8 @@ RAGFlow is the recording ``FakeHttpClient`` standing in for the tenant's own tok
 from __future__ import annotations
 
 import pytest
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
 
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
 from extensions.memory.error_catalog import CATALOG
 from extensions.memory.errors import MemoryError
 from extensions.memory.ragflow_models import (

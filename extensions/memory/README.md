@@ -41,7 +41,7 @@ A few terms used below:
 | [scope_datasets.py](scope_datasets.py), [workspace_datasets.py](workspace_datasets.py) | Which RAGFlow datasets belong to a workspace, and named datasets an owner can create, rename and delete |
 | [errors.py](errors.py), [error_catalog.py](error_catalog.py), [envelope.py](envelope.py), [idempotency.py](idempotency.py) | The one error catalog (codes, HTTP statuses, CLI exit codes, English and Chinese text), and the `Idempotency-Key` replay check |
 | [__init__.py](__init__.py) | Package marker and overview |
-| `test_*.py`, [conftest.py](conftest.py), `_*_test_support.py`, [_ragflow_test_fake.py](_ragflow_test_fake.py) | The unit tests and their helpers |
+| `test_*.py`, [conftest.py](conftest.py) | The unit tests; their shared helpers live in [tests/_support/](../../tests/_support/), outside the wheel |
 
 ## Running the tests
 

@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import owner_seed, requires_db
 from sqlalchemy import text
 
 from extensions.memory import accounts, keymint, rls, team_lifecycle, teams
-from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.errors import ValidationError
 
 MIGRATIONS = Path(teams.__file__).parent / "migrations"

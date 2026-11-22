@@ -8,10 +8,10 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy as sa
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
+from _repo_test_support import requires_db
 
 from extensions.memory import scope_datasets as sd
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
-from extensions.memory._repo_test_support import requires_db
 from extensions.memory.ragflow_index import RagflowIndex, _NoOpRagflowIndex
 from extensions.memory.ragflow_tenants import RagflowTenants, tenant_email
 from extensions.memory.token_vault import TokenVault

@@ -12,9 +12,9 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import as_owner, requires_db
 from sqlalchemy import text
 
-from extensions.memory._repo_test_support import as_owner, requires_db
 from extensions.memory.errors import ValidationError
 from extensions.memory.recall import DEFAULT_ENVELOPE_CHAR_BUDGET, recall_fetch_limits
 from extensions.memory.repo import MemoryRepo, Scope

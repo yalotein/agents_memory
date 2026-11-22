@@ -1,11 +1,8 @@
 """List rows carry ``mine`` and ``can_delete``; ``can_delete`` agrees with delete."""
 
 import sqlalchemy as sa
-
-from extensions.auth.apikey import Identity
-from extensions.memory import annotations, rls
-from extensions.memory._repo_test_support import as_owner
-from extensions.memory._server_test_support import (
+from _repo_test_support import as_owner
+from _server_test_support import (
     _is_error,
     _new_team_tenant,
     _remove_membership,
@@ -16,6 +13,9 @@ from extensions.memory._server_test_support import (
     _tool_fns,
     requires_db,
 )
+
+from extensions.auth.apikey import Identity
+from extensions.memory import annotations, rls
 from extensions.memory.errors import MemoryError
 from extensions.memory.server import build_server
 

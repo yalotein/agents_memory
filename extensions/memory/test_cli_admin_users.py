@@ -11,9 +11,9 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _APP_URL, requires_db
 
 from extensions.memory import accounts
-from extensions.memory._repo_test_support import _APP_URL, requires_db
 from extensions.memory.cli import main
 
 PW = "pw-0123456789"

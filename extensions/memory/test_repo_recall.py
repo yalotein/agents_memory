@@ -12,8 +12,7 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
-
-from extensions.memory._repo_test_support import (
+from _repo_test_support import (
     _T0,
     _T1,
     _T2,
@@ -25,6 +24,7 @@ from extensions.memory._repo_test_support import (
     as_owner,
     requires_db,
 )
+
 from extensions.memory.errors import InvestigationNotFound, ValidationError
 from extensions.memory.repo import MemoryRepo, Recall, Scope
 

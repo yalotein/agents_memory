@@ -17,8 +17,8 @@ from urllib.parse import urlparse
 import httpx
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _APP_URL
 
-from extensions.memory._repo_test_support import _APP_URL
 from extensions.memory.ragflow_admin import RagflowAdmin, RagflowAdminError
 from extensions.memory.ragflow_models import model_profile_from_env
 from extensions.memory.ragflow_tenants import RagflowTenants

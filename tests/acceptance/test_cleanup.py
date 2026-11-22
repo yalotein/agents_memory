@@ -3,8 +3,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+from _repo_test_support import requires_db
 
-from extensions.memory._repo_test_support import requires_db
 from scripts.acceptance import cleanup, kit
 
 _REAL_DROP_ES_INDEX = cleanup._drop_es_index

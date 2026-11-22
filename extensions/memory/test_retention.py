@@ -44,16 +44,16 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy as sa
-
-from extensions.memory import retention, rls
-from extensions.memory._repo_test_support import owner_seed, requires_db
-from extensions.memory._retention_test_support import (
+from _repo_test_support import owner_seed, requires_db
+from _retention_test_support import (
     OWNER,
     _seed_memory,
     _seed_policy,
     _seed_team,
     _team_id,
 )
+
+from extensions.memory import retention, rls
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 
 MEMBER = "u_ret_member"

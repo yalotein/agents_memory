@@ -12,9 +12,9 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _scope, owner_seed, requires_db
 
 from extensions.memory import scope_datasets
-from extensions.memory._repo_test_support import _scope, owner_seed, requires_db
 from extensions.memory.move_projections import main, move_projections
 from extensions.memory.repo import MemoryRepo
 

@@ -5,8 +5,8 @@ import stat
 from types import SimpleNamespace
 
 import pytest
+from _repo_test_support import requires_db
 
-from extensions.memory._repo_test_support import requires_db
 from scripts.acceptance import kit, main, stack
 
 

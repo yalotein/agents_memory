@@ -6,7 +6,8 @@ select_salient axes, ranking, rollup, determinism.
 
 from __future__ import annotations
 
-from extensions.memory._repo_test_support import _select
+from _repo_test_support import _select
+
 from extensions.memory.recall import (
     FindingRow,
     ProvenanceRow,

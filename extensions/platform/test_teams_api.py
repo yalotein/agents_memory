@@ -24,10 +24,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from fastapi.testclient import TestClient
-
-from extensions.platform import _teams_api_support
-from extensions.platform._teams_api_support import (
+import _teams_api_support
+from _teams_api_support import (
     _TEAM_ID_RE,
     SUB_A,
     SUB_B,
@@ -40,6 +38,7 @@ from extensions.platform._teams_api_support import (
     _unseed_team,
     requires_db,
 )
+from fastapi.testclient import TestClient
 
 # Shared fixtures, re-bound so pytest collects them in this module.
 app = _teams_api_support.app

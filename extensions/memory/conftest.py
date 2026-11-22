@@ -33,11 +33,11 @@ def _force_heuristic_recall(monkeypatch: pytest.MonkeyPatch) -> None:
 # Shared rolled-back-transaction fixtures for the test_repo_* modules.
 # ---------------------------------------------------------------------------
 
+import _repo_test_support as _support
 import sqlalchemy as sa
+from _server_test_support import TENANT, USER, _tool_fns
 
 from extensions.auth.apikey import generate_key
-from extensions.memory import _repo_test_support as _support
-from extensions.memory._server_test_support import TENANT, USER, _tool_fns
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
 

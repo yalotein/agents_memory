@@ -19,8 +19,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
 
 # The module under test does not exist yet — this is the TDD contract.
 ragflow_index = pytest.importorskip(

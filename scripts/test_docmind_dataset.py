@@ -21,8 +21,8 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+import httpx
 import psycopg2
-import requests
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "http://127.0.0.1:9380/api/v1"
@@ -102,22 +102,22 @@ def main() -> int:
     unique = Path(tempfile.mkdtemp()) / pdf.name
     unique.write_bytes(pdf.read_bytes() + b"\n%" + uuid.uuid4().hex.encode() + b"\n")  # still a valid PDF
     pdf = unique
-    H = {"Authorization": "Bearer " + api_token(env())}
+    http = httpx.Client(headers={"Authorization": "Bearer " + api_token(env())}, timeout=120)
     log = ROOT / "ragflow" / "logs" / "task_executor_common_0.log"
     start = log.stat().st_size if log.exists() else 0
-    ds = requests.post(f"{BASE}/datasets", headers=H, json={"name": f"docmind-ds-{int(time.time())}"}).json()
+    ds = http.post(f"{BASE}/datasets", json={"name": f"docmind-ds-{int(time.time())}"}).json()
     if ds.get("code") != 0:
         print("DOCMIND_DATASET_FAIL create:", str(ds.get("message"))[:120])
         return 1
     ds = ds["data"]
     try:
         layout = ds["parser_config"].get("layout_recognize")
-        doc = requests.post(f"{BASE}/datasets/{ds['id']}/documents", headers=H, files={"file": (pdf.name, pdf.open("rb"), "application/pdf")}).json()["data"][0]
-        requests.post(f"{BASE}/datasets/{ds['id']}/chunks", headers=H, json={"document_ids": [doc["id"]]})
+        doc = http.post(f"{BASE}/datasets/{ds['id']}/documents", files={"file": (pdf.name, pdf.open("rb"), "application/pdf")}).json()["data"][0]
+        http.post(f"{BASE}/datasets/{ds['id']}/chunks", json={"document_ids": [doc["id"]]})
         d = {}
         for _ in range(90):
             time.sleep(10)
-            d = requests.get(f"{BASE}/datasets/{ds['id']}/documents", headers=H, params={"id": doc["id"]}).json()["data"]["docs"][0]
+            d = http.get(f"{BASE}/datasets/{ds['id']}/documents", params={"id": doc["id"]}).json()["data"]["docs"][0]
             if d["run"] in ("DONE", "FAIL"):
                 break
         jobs = docmind_jobs(doc["id"])
@@ -133,7 +133,8 @@ def main() -> int:
         print("DOCMIND_DATASET_OK" if ok else "DOCMIND_DATASET_FAIL")
         return 0 if ok else 1
     finally:
-        requests.delete(f"{BASE}/datasets", headers=H, json={"ids": [ds["id"]]})
+        http.request("DELETE", f"{BASE}/datasets", json={"ids": [ds["id"]]})  # httpx.delete takes no body
+        http.close()
 
 
 if __name__ == "__main__":

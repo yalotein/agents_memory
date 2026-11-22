@@ -13,12 +13,12 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _OWNER_URL
 from fastapi.testclient import TestClient
 
 import extensions.platform.app as app_module
 from extensions.memory import accounts, db, keymint, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.memory._repo_test_support import _OWNER_URL
 from extensions.memory.repo import MemoryRepo
 
 from .test_teams_api import _unseed_team

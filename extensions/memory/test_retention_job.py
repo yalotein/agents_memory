@@ -11,16 +11,16 @@ import os
 
 import pytest
 import sqlalchemy as sa
-
-from extensions.memory import scope_datasets
-from extensions.memory._dsn import MAINT_DSN_ENV
-from extensions.memory._repo_test_support import as_owner, requires_db, set_rls_tables
-from extensions.memory._retention_test_support import (
+from _repo_test_support import as_owner, requires_db, set_rls_tables
+from _retention_test_support import (
     _seed_memory,
     _seed_policy,
     _seed_team,
     _team_id,
 )
+
+from extensions.memory import scope_datasets
+from extensions.memory._dsn import MAINT_DSN_ENV
 from extensions.memory.retention_job import enforce_all, exit_code, main
 
 # The job runs over the owner DSN (decision 16): its tests on ``conn`` run as the owner.

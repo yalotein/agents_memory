@@ -5,9 +5,9 @@ import asyncio
 
 import pytest
 import sqlalchemy as sa
+from _ragflow_test_fake import FakeHttpClient, FakeResponse
+from _repo_test_support import owner_seed, requires_db
 
-from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
-from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.ragflow_index import RagflowIndex
 from extensions.memory.ragflow_tenants import RagflowTenants, tenant_email
 from extensions.memory.server import build_server

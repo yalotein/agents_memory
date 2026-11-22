@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import pytest
-
-from extensions.auth.apikey import generate_key
-from extensions.memory._server_test_support import (
+from _server_test_support import (
     _is_error,
     _tool_fns,
 )
+
+from extensions.auth.apikey import generate_key
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
 

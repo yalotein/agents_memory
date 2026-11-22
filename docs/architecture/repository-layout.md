@@ -24,7 +24,7 @@ agents_memory/
 │   └── {LEGACY_NEXT,MIGRATION_VUE,TIMEOUT_CONFIG_CHANGES}.md  Notes on local changes (some out of date)
 │
 ├── extensions/               Our own code: what makes this agents-memory and not plain RAGFlow
-│   ├── memory/               Memory service: MCP server (26 tools), event-sourced store and
+│   ├── memory/               Memory service: MCP server (26 tools), Postgres store and
 │   │                         migrations, the `am` CLI, teams, retention, document tools, Workbench (web/)
 │   ├── auth/                 Shared sk_am_ access-key check (apikey.py, principal.py)
 │   ├── claude-code-skills/   The agents-memory Skill (agents-memory/: SKILL.md and an MCP-stdio client)
@@ -46,8 +46,9 @@ agents_memory/
 │                                interactive_client.py, acceptance/, ci/, design/ (the shared
 │                                contrast_check.py), security/
 ├── tests/                    Unit and contract suites (including tests/extensions, tests/security)
-│   └── _support/             On the pytest `pythonpath`: ragflow_qa_support.py and
+│   └── _support/             On the pytest `pythonpath`: ragflow_qa_support.py,
 │                                agents_memory_policy.py (the repo-wide test policy plugin)
+│                                and the fixtures the package's colocated tests share
 │
 ├── README.md                 The front page (GitHub shows it)
 ├── AGENTS.md  CLAUDE.md      Short rules for coding agents; their tools read them from the root

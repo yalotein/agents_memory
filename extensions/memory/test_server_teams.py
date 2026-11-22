@@ -6,10 +6,8 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
-
-from extensions.auth.apikey import generate_key
-from extensions.memory._repo_test_support import as_owner
-from extensions.memory._server_test_support import (
+from _repo_test_support import as_owner
+from _server_test_support import (
     USER,
     _is_error,
     _new_investigation_id,
@@ -21,6 +19,8 @@ from extensions.memory._server_test_support import (
     _seed_two_member_team,
     requires_db,
 )
+
+from extensions.auth.apikey import generate_key
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.server import KeyResolver
 

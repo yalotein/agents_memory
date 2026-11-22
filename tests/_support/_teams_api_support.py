@@ -119,8 +119,7 @@ def engine() -> Any:
 def owner_engine() -> Any:
     """The owner DSN: committed seeds, checks and cleanup bypass row-level security."""
     import sqlalchemy as sa
-
-    from extensions.memory._repo_test_support import _OWNER_URL
+    from _repo_test_support import _OWNER_URL
 
     assert _OWNER_URL is not None
     eng = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory",
@@ -320,8 +319,7 @@ class World:
 def world(v1_app: Any, engine: Any):
     """Seeds and cleanup commit as the owner (row-level security); the app under test uses am_app."""
     import sqlalchemy as sa
-
-    from extensions.memory._repo_test_support import _OWNER_URL
+    from _repo_test_support import _OWNER_URL
 
     assert _OWNER_URL is not None
     owner = sa.create_engine(_OWNER_URL, connect_args={"options": "-csearch_path=agents_memory",

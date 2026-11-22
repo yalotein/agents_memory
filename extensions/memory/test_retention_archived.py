@@ -67,8 +67,8 @@ def _archived_team(conn: sa.Connection) -> tuple[str, CorpusStubIndex, list[str]
     conn.execute(
         sa.text(
             "INSERT INTO agents_memory.claim_provenance"
-            " (investigation_id, tenant, user_id, event_id, claim, content_id)"
-            " VALUES (:inv, :t, :u, :ev, 'claim', :c)"
+            " (investigation_id, tenant, user_id, event_id, claim, claim_id, content_id)"
+            " VALUES (:inv, :t, :u, :ev, 'claim', md5('claim'), :c)"
         ),
         {**params, "c": content_id},
     )

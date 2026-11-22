@@ -8,9 +8,7 @@ import inspect
 import uuid
 
 import pytest
-
-from extensions.auth.apikey import Identity
-from extensions.memory._server_test_support import (
+from _server_test_support import (
     TOOL_ORDER,
     USER,
     _FakeRepo,
@@ -23,6 +21,8 @@ from extensions.memory._server_test_support import (
     _tool_fns,
     requires_db,
 )
+
+from extensions.auth.apikey import Identity
 from extensions.memory.server import build_server
 
 CANONICAL = [

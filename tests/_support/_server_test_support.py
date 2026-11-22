@@ -10,9 +10,9 @@ import uuid
 from collections.abc import Callable
 
 import sqlalchemy as sa
+from _repo_test_support import owner_seed, requires_db
 
 from extensions.auth.apikey import AuthError, generate_key
-from extensions.memory._repo_test_support import owner_seed, requires_db
 from extensions.memory.envelope import auth_envelope
 from extensions.memory.error_catalog import hint
 from extensions.memory.errors import MemoryError

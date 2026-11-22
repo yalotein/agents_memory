@@ -13,12 +13,12 @@ import re
 from contextlib import contextmanager
 from types import SimpleNamespace
 
+import _repo_test_support as _support
 import httpx
 import pytest
 import sqlalchemy as sa
 from fastapi.testclient import TestClient
 
-from extensions.memory import _repo_test_support as _support
 from extensions.memory._dsn import APP_DSN_ENV
 from extensions.memory.db import create_engine
 from extensions.memory.ragflow_tenants import tenant_email

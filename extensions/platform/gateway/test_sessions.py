@@ -6,11 +6,11 @@ import hashlib
 import secrets
 import time
 
+import _repo_test_support as _support
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import requires_db
 
-from extensions.memory import _repo_test_support as _support
-from extensions.memory._repo_test_support import requires_db
 from extensions.memory.db import create_engine
 from extensions.platform.gateway.sessions import PgSessionStore, seal, unseal
 

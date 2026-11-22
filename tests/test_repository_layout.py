@@ -93,6 +93,12 @@ def test_product_files_exclude_ragflow_and_classify_tests():
     assert not _is_test_file(Path("scan_secrets.py"))
 
 
+def test_wheel_ships_no_test_fixture_modules():  # MCQ-08: setup.py drops only test_*.py and conftest.py
+    package = [p for p in product_files() if p.relative_to(ROOT).parts[0] == "extensions" and p.suffix == ".py"]
+    fixtures = [p.name for p in package if p.name.startswith("_") and ("support" in p.name or "fake" in p.name)]
+    assert fixtures == [], "move shared test fixtures to tests/_support"
+
+
 def test_no_product_file_exceeds_500_lines():
     over = {
         str(p.relative_to(ROOT)): _lines(p)

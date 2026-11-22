@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import pytest
+from _repo_test_support import requires_db
 
-from extensions.memory._repo_test_support import requires_db
 from extensions.memory.errors import ValidationError
 
 pytestmark = requires_db

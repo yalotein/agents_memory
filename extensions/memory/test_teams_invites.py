@@ -27,9 +27,9 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import as_owner, owner_seed, requires_db
 
 from extensions.memory import accounts, rls, team_invites, teams
-from extensions.memory._repo_test_support import as_owner, owner_seed, requires_db
 
 
 def _add_member(conn: sa.Connection, **kw):

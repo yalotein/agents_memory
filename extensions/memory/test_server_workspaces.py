@@ -5,9 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest
-
-from extensions.auth.apikey import Identity
-from extensions.memory._server_test_support import (
+from _server_test_support import (
     _is_error,
     _new_team_tenant,
     _remove_membership,
@@ -18,6 +16,8 @@ from extensions.memory._server_test_support import (
     _tool_fns,
     requires_db,
 )
+
+from extensions.auth.apikey import Identity
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.server import KeyResolver, build_server
 

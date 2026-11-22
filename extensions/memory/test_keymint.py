@@ -6,10 +6,10 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import as_owner, owner_seed, requires_db
 
 from extensions.auth.apikey import DEFAULT_PREFIX, hash_key
 from extensions.memory import rls
-from extensions.memory._repo_test_support import as_owner, owner_seed, requires_db
 from extensions.memory.keymint import (
     MAX_ACTIVE_KEYS_PER_SUB,
     KeyLimitExceeded,

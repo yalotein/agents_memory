@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import uuid
 
+import _repo_test_support as _repo_support
+import _retention_test_support as _retention_support
+import _server_test_support as _server_support
 import sqlalchemy as sa
+from _repo_test_support import as_owner, requires_db
 
-from extensions.memory import _repo_test_support as _repo_support
-from extensions.memory import _retention_test_support as _retention_support
-from extensions.memory import _server_test_support as _server_support
 from extensions.memory import rls
-from extensions.memory._repo_test_support import as_owner, requires_db
 from extensions.memory.repo import Scope
 
 pytestmark = requires_db

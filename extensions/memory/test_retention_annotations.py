@@ -10,9 +10,9 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import owner_seed
 
 from extensions.memory import retention
-from extensions.memory._repo_test_support import owner_seed
 from extensions.memory.test_retention_corpus import (
     ACTOR,
     DATASET,

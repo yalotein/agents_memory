@@ -9,15 +9,15 @@ from __future__ import annotations
 import uuid
 from types import SimpleNamespace
 
+import _teams_api_support
 import pytest
 import sqlalchemy as sa
+from _teams_api_support import requires_db
 from fastapi.testclient import TestClient
 
 from extensions.memory import keymint
 from extensions.memory import scope_datasets as sd
-from extensions.platform import _teams_api_support
 from extensions.platform import app as app_module
-from extensions.platform._teams_api_support import requires_db
 
 engine = _teams_api_support.engine
 v1_app = _teams_api_support.v1_app

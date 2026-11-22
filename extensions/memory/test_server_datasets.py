@@ -11,18 +11,18 @@ import asyncio
 import uuid
 
 import pytest
-
-from extensions.auth.apikey import Identity
-from extensions.memory import annotations as document_annotations
-from extensions.memory import scope_datasets as sd
-from extensions.memory._repo_test_support import owner_seed
-from extensions.memory._server_test_support import (
+from _repo_test_support import owner_seed
+from _server_test_support import (
     USER,
     _new_team_tenant,
     _seed_membership,
     _seed_team,
     requires_db,
 )
+
+from extensions.auth.apikey import Identity
+from extensions.memory import annotations as document_annotations
+from extensions.memory import scope_datasets as sd
 from extensions.memory.server import build_server
 from extensions.memory.server_auth import acting_as
 from extensions.memory.verbs import tool_result

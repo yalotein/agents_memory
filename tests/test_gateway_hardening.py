@@ -132,10 +132,10 @@ async def test_unreachable_platform_is_store_unavailable(free_port):
 def test_a_fault_the_platform_logs_under_a_gateway_request_counts_for_it(gateway, tenant_rows, tmp_path, caplog):
     """Entering a workspace: the gateway asks the platform for list_documents, whose first use of the
     tenant times out twice; the gateway answers its own error. Both name one id, the one the caller got."""
+    from _ragflow_test_fake import FakeHttpClient, FakeResponse
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from extensions.memory._ragflow_test_fake import FakeHttpClient, FakeResponse
     from extensions.memory.errors import MemoryError
     from extensions.memory.ragflow_models import ModelProfile, apply_model_profile
     from extensions.platform.error_handlers import add_error_handlers

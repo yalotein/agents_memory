@@ -19,7 +19,8 @@ from .repo_models import (
     _read_filter,
 )
 
-# SQL twin of _normalize_claim: collapse whitespace runs, trim, lower-case.
+# Near-match containment only (a hint, not an id): SQL's whitespace and case rules differ from
+# _normalize_claim's for non-ASCII text, so ids are never computed here (claim_provenance.claim_id).
 _NORM_CLAIM = r"lower(btrim(regexp_replace(p.claim, '\s+', ' ', 'g')))"
 
 
@@ -28,7 +29,7 @@ def _normalize_claim(claim: str) -> str:
 
 
 def claim_id(claim: str) -> str:
-    """Stable id of a claim text: md5 of the normalized claim (see :data:`_NORM_CLAIM`)."""
+    """Stable id of a claim text: md5 of the normalized claim; stored as ``claim_provenance.claim_id``."""
     return hashlib.md5(_normalize_claim(claim).encode()).hexdigest()
 
 
@@ -419,7 +420,7 @@ class _Reads:
             raise ValidationError("claim must be non-empty", details={"field": "claim"})
         cid = _claim_id(claim) if claim is not None else claim_id
         cap = ALL_PROVENANCE_CAP if cid is None else None  # LIMIT NULL: no limit for one claim
-        match_sql = "" if cid is None else f"AND md5({_NORM_CLAIM}) = :claim_id"
+        match_sql = "" if cid is None else "AND p.claim_id = :claim_id"
         filter_sql, filter_params = _read_filter(scope, alias="p.")
         params = {**filter_params, "investigation_id": scope.event_group_id(), "claim_id": cid,
                   "cap": None if cap is None else cap + 1}
@@ -449,12 +450,12 @@ class _Reads:
                 near = conn.execute(
                     text(
                         f"""
-                        SELECT DISTINCT ON (md5({_NORM_CLAIM})) md5({_NORM_CLAIM}) AS claim_id, p.claim
+                        SELECT DISTINCT ON (p.claim_id) p.claim_id, p.claim
                         FROM {SCHEMA}.claim_provenance p
                         WHERE {filter_sql}
                           AND p.investigation_id = :investigation_id
                           AND (strpos({_NORM_CLAIM}, :q) > 0 OR strpos(:q, {_NORM_CLAIM}) > 0)
-                        ORDER BY md5({_NORM_CLAIM}), p.created_at
+                        ORDER BY p.claim_id, p.created_at
                         LIMIT 5
                         """
                     ),

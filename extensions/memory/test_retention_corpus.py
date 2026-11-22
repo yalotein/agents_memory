@@ -36,9 +36,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import owner_seed, requires_db
 
 from extensions.memory import retention, scope_datasets
-from extensions.memory._repo_test_support import owner_seed, requires_db
 
 OWNER = "u_retc_owner"
 ACTOR = OWNER  # the owner route enforces; a non-member gets no RLS context

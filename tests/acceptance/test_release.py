@@ -10,8 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import requires_db
 
-from extensions.memory._repo_test_support import requires_db
 from scripts.acceptance import cleanup, kit, main, release
 
 SCOPE = "acc.0123456789ab.owner"

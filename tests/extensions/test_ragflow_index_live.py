@@ -252,8 +252,8 @@ def live_repo():
     the member path under RLS is covered by test_rls_paths.py (same recipe as test_ragflow_migrate_live.py).
     """
     import sqlalchemy as sa
+    from _repo_test_support import _OWNER_URL
 
-    from extensions.memory._repo_test_support import _OWNER_URL
     from extensions.memory.repo import MemoryRepo
 
     if not _OWNER_URL:

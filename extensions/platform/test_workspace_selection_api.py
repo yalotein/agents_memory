@@ -11,16 +11,15 @@ from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _OWNER_URL
+from _teams_api_support import _unseed_team
 from fastapi.testclient import TestClient
 
 import extensions.platform.app as app_module
 from extensions.auth.apikey import Identity
 from extensions.memory import accounts, db, keymint, prompt_templates, teams
 from extensions.memory._dsn import APP_DSN_ENV, resolve_dsn
-from extensions.memory._repo_test_support import _OWNER_URL
 from extensions.memory.repo import MemoryRepo
-
-from ._teams_api_support import _unseed_team
 
 SESSION = "sess-workspace-selection"
 

@@ -1,10 +1,12 @@
 """agents_memory — the memory + provenance wedge (Approach C).
 
 This package is the durable, provenance-tracked working-memory core that the
-MCP server (T4) and CLI (T5) sit on top of. It is event-sourced: the
-append-only ``investigation_events`` log is the source of truth; the domain
-projection tables (``findings``, ``ruled_out``, ``sources``,
-``claim_provenance``) are rebuilt from events. Raw PII (quote text) lives only
+MCP server (T4) and CLI (T5) sit on top of. Every write appends a row to the
+append-only ``investigation_events`` log, an audit trail of who did what and
+when, and writes the domain tables (``findings``, ``ruled_out``, ``sources``,
+``claim_provenance``) in the same transaction. The events carry structure only,
+so the tables cannot be rebuilt from them: back the tables up together with the
+log. Raw PII (quote text) lives only
 in the redactable ``claim_content`` table so that *forget* is a content-row
 redaction plus a tombstone event, never a rewrite of the immutable log.
 

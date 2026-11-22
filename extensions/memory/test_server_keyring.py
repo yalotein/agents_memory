@@ -36,11 +36,11 @@ from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import owner_seed, requires_db
+from _server_test_support import _tool_fns
 
 from extensions.auth.apikey import generate_key
 from extensions.memory import server as server_mod
-from extensions.memory._repo_test_support import owner_seed, requires_db
-from extensions.memory._server_test_support import _tool_fns
 from extensions.memory.errors import MemoryError, MemoryErrorCode
 from extensions.memory.keyring import KEY_ALIAS_ENV, KEYRING_PATH_ENV, Keyring
 from extensions.memory.repo import MemoryRepo

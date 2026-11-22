@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import requires_db
 
-from extensions.memory._repo_test_support import requires_db
 from extensions.memory.rls import RLS_EXEMPT_TABLES
 
 pytestmark = requires_db

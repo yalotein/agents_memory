@@ -157,7 +157,7 @@ def _am_fastmcp_class():
 # ---------------------------------------------------------------------------
 
 
-def _dispose_server_resources(repo: MemoryRepo, index: Any) -> None:
+def dispose_server_resources(repo: MemoryRepo, index: Any) -> None:
     """Best-effort disposal of the server-owned resource pools at process exit.
 
     Registered with :func:`atexit.register` ONLY on ``build_server``'s
@@ -216,7 +216,7 @@ def build_server(
         # REL-05: the env-default path owns these resources (an injected repo
         # is caller-owned). FastMCP stdio has no shutdown hook, so dispose the
         # engine pool + httpx pool at process exit.
-        atexit.register(_dispose_server_resources, repo, index)
+        atexit.register(dispose_server_resources, repo, index)
     elif index is None:
         # Injected repo (tests): reuse the index it was bound to, if any.
         index = getattr(repo, "_index", None)

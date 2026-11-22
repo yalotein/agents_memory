@@ -9,12 +9,12 @@ from __future__ import annotations
 import uuid
 from types import SimpleNamespace
 
+import _repo_test_support as _support
 import pytest
 import sqlalchemy as sa
+from _repo_test_support import _seed_team, owner_seed, requires_db
 
-from extensions.memory import _repo_test_support as _support
 from extensions.memory import scope_datasets as sd
-from extensions.memory._repo_test_support import _seed_team, owner_seed, requires_db
 from extensions.memory.repo import MemoryRepo
 from extensions.platform.agent_graph import run_graph_step
 

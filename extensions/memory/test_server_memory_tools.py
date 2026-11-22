@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import sqlalchemy as sa
-
-from extensions.auth.apikey import generate_key
-from extensions.memory._repo_test_support import as_owner
-from extensions.memory._server_test_support import (
+from _repo_test_support import as_owner
+from _server_test_support import (
     _is_error,
     _new_investigation_id,
     _tool_fns,
     requires_db,
 )
+
+from extensions.auth.apikey import generate_key
 from extensions.memory.repo import MemoryRepo
 from extensions.memory.server import build_server
 

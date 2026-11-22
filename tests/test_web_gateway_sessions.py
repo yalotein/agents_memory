@@ -1,8 +1,7 @@
 """Gateway sessions in Postgres: restart survival, fail-closed without a store, bounded caches."""
 
 import httpx
-
-from extensions.memory._repo_test_support import requires_db
+from _repo_test_support import requires_db
 
 
 @requires_db

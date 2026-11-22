@@ -89,10 +89,11 @@ def create_tools_router(
 
     def server():
         nonlocal instance
+        if server_factory:  # the factory owns caching (the app keeps one per shared repo)
+            return server_factory()
         if instance is None:
             # Never load an operator keyring or env key for a remote HTTP caller.
-            instance = server_factory() if server_factory else build_server(
-                keyring=Keyring(), env_credentials=False)
+            instance = build_server(keyring=Keyring(), env_credentials=False)
         return instance
 
     async def call(name: str, arguments: dict, identity: Identity, request: Request) -> dict:

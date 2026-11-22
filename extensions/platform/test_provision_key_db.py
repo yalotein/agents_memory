@@ -6,14 +6,9 @@ import uuid
 from typing import Any
 from unittest.mock import Mock
 
+import _provision_key_support
 import pytest
-from fastapi.testclient import TestClient
-
-from extensions.auth.apikey import AuthError as ApiKeyAuthError
-from extensions.memory.repo import MemoryRepo
-from extensions.memory.server import KeyResolver
-from extensions.platform import _provision_key_support
-from extensions.platform._provision_key_support import (
+from _provision_key_support import (
     ACCESS_TOKEN,
     PASSWORD,
     SUB,
@@ -21,6 +16,11 @@ from extensions.platform._provision_key_support import (
     requires_db,
     trust_password,
 )
+from fastapi.testclient import TestClient
+
+from extensions.auth.apikey import AuthError as ApiKeyAuthError
+from extensions.memory.repo import MemoryRepo
+from extensions.memory.server import KeyResolver
 from extensions.platform.app import create_app
 from extensions.platform.auth import live_principal
 

@@ -1,8 +1,8 @@
 """SQLAlchemy (2.x) repository over the agents_memory store (am_app / runtime).
 
-This is the durable memory core for the wedge. It is **event-sourced**: every
-mutation appends one row to the append-only ``investigation_events`` log (the
-source of truth) and, in the *same transaction*, writes the corresponding
+This is the durable memory core for the wedge. Every mutation appends one row
+to the append-only ``investigation_events`` log (an audit trail; the tables
+cannot be rebuilt from it) and, in the *same transaction*, writes the corresponding
 projection row(s) (``findings`` / ``ruled_out`` / ``sources`` /
 ``claim_provenance``). The event ``payload`` carries STRUCTURE / POINTERS only —
 never raw quote text / PII. Raw quote text lives solely in the redactable
