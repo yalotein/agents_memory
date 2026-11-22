@@ -33,6 +33,10 @@ the three-layer system; agents_debate is its tenant.
 - **Row 9.3.** The relay is frozen and no longer called the product's A2A layer; remote agents
   join debates through agents_debate's A2A 1.0 seats. Deferred findings:
   [frozen A2A relay](../issues/2026-11-22-frozen-a2a-relay.md).
+- **Row 8.4.** The memory contract is pinned on this side too: the gate's `ad-contract` step runs
+  agents_debate's `tests/contract/test_memory_front_door.py` (through its
+  `scripts/gate_contract.sh`) against this checkout, from the agents_debate checkout at
+  `GATE_AD_ROOT`; without one it is a named skip.
 - **Gate.** The image step removes the image a rebuild replaced; a Postgres container that will
   not start shows its own log.
 

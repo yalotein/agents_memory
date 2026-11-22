@@ -72,6 +72,7 @@ decided in the
 | `platform-db` | `pytest -m "not e2e and not ragflow and not browser" tests agents_memory/platform agents_memory/testing` |
 | `e2e` | `pytest -rs -m "e2e or ragflow"`; the summary quotes every skip reason under the `e2e` line, so a skipped live or browser test is visible. With `AM_UI_E2E=1` the browser suite imports Playwright directly, so a missing package is an error, not a skip |
 | `restore` | `scripts/ci/restore_drill.sh`: the database half of the [restore runbook](../usage/platform-deployment.md#database-backup-and-clean-target-restore-partial-coverage) on its own throwaway Postgres on `GATE_PG_PORT + 1`; the restored dump must equal the source |
+| `ad-contract` | The memory contract with agents_debate, its consumer (design 12 section 9.9 of agents_debate's rescue plan): agents_debate's `scripts/gate_contract.sh` from the checkout at `GATE_AD_ROOT`, in that checkout's `.venv`, with none of this gate's settings. It starts its own throwaway Postgres on `GATE_PG_PORT + 1` after `restore` is done with that port, serves this checkout on loopback, provisions agents_debate, and runs `tests/contract/test_memory_front_door.py` there: a host publishes a debate through this platform's HTTP tools, a team member recalls it and sees its sources in the Workbench (Chromium), a non-member is refused, a repeat writes nothing, a related Chinese topic recalls it by title. Without such a checkout, or without a container runtime, the step is `SKIP` with `SKIPPED: AGENTS_MEMORY_TEST_QA_DSN` and the reason |
 | `coverage` | `coverage report --fail-under=$COV_COMBINED_FLOOR` over the data the `unit` step starts and the three DB steps append to (`PYTEST_ADDOPTS=--cov=agents_memory --cov-append`) |
 | `js` | `node --input-type=module --check` on every `agents_memory/memory/web/*.js`, then the keyboard walk: `pytest -m browser tests/test_workbench_keyboard_walk.py` runs the static Workbench in Chromium against a mocked API, in en and zh, light and dark, at 1440 and 390 px. On every screen Tab must reach every shown control with a visible focus ring, text must meet WCAG AA contrast and no raw locale key may show; the new-key dialog must refuse Escape, keep focus inside and close only on "I saved it", leaving no key on the page. If Chromium cannot start the step fails with `Playwright or its Chromium is missing`; it never skips |
 | `image` | on a fresh `git clone --depth 1` of `HEAD`: compose `config` for the platform and test stacks, `docker build -f deploy/Dockerfile.platform`, a check that the image holds `/app/ragflow/web/dist/index.html`, a `python -c` that imports the four entry modules (`agents_memory.platform.app`, `agents_memory.platform.gateway.app`, `agents_memory.memory.retention_job`, `agents_memory.memory.ragflow_tenants_cli`) and calls both `create_app()`, and `docker compose -f deploy/docker-compose.test.yml build`. Each tag the step builds (`agents-memory-platform:gate` and the test stack's images) is looked up before the build; the image a rebuild replaced is removed after it, unless a container still uses it, so gate runs do not pile up dangling images |
@@ -83,7 +84,7 @@ even after an earlier one fails, and each writes `<step>.log` under
 
 ### Options and settings
 
-- `--fast` skips `image`; `--no-db` skips the three DB steps, `restore` and `coverage`; `--only STEP`
+- `--fast` skips `image`; `--no-db` skips the three DB steps, `restore`, `ad-contract` and `coverage`; `--only STEP`
   runs one step. Any other argument prints usage.
 - `COV_FLOOR` (default 56) is the coverage floor for the DB-free `unit` step. It was set on
   2026-11-21 from a measured 58.18%, minus 2; it is lower than before because the 0.3.0
@@ -92,7 +93,8 @@ even after an earlier one fails, and each writes `<step>.log` under
 - `COV_COMBINED_FLOOR` (default 87) is the floor for the unit and DB steps together, which
   measured 89.98% on 2026-11-21, minus 2.
 - `PY` (default `.venv/bin/python`), `C` (the container runtime: `container` on `PATH`, else
-  `docker`, else `~/.codex/apple-container/Payload/bin/container`), `GATE_PG_PORT` (default 55433).
+  `docker`, else `~/.codex/apple-container/Payload/bin/container`), `GATE_PG_PORT` (default 55433),
+  `GATE_AD_ROOT` (an agents_debate checkout with its own `.venv`; default `../agents_debate`).
 - **Database.** With `AGENTS_MEMORY_TEST_QA_DSN` exported, the DB steps use your QA
   environment as it is. In that case also export `SUPERUSER_DSN`,
   `AGENTS_MEMORY_MIGRATE_DSN`, `AGENTS_MEMORY_DSN`, `PGHOST`, `PGPORT`, `AM_MIGRATE_PW` and
@@ -113,6 +115,8 @@ even after an earlier one fails, and each writes `<step>.log` under
 - Chromium for Playwright (`.venv/bin/python -m playwright install chromium` after the dev
   install) for the `js` step's keyboard walk and the browser suite (`AM_UI_E2E=1`)
 - Node 20+ for the `js` step
+- For `ad-contract`: an agents_debate checkout with `uv sync --all-extras` done and Chromium for
+  its Playwright, and `openssl` and `curl` on `PATH`
 - Docker with the Compose plugin for the `image` step. If your Compose plugin is too old for
   the compose files, put a newer standalone `docker-compose` first on `PATH` behind a
   `docker` shim; if buildx is older than 0.17, also export

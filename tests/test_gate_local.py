@@ -333,3 +333,44 @@ def test_unit_and_platform_db_leave_the_browser_walk_to_the_js_step():
     gate = GATE.read_text()
     assert gate.count('-m "not e2e and not ragflow and not browser"') == 2
     assert "-m browser tests/test_workbench_keyboard_walk.py" in gate
+
+
+def _ad_contract(tmp_path, ad_root, **env):
+    (tmp_path / "scripts").mkdir(exist_ok=True)
+    shutil.copy(GATE, tmp_path / "scripts" / "gate_local.sh")
+    return subprocess.run(
+        ["bash", str(tmp_path / "scripts" / "gate_local.sh"), "--only", "ad-contract"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=120,
+        check=False,
+        env={"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp_path), "GATE_AD_ROOT": str(ad_root), **env},
+    )
+
+
+def test_ad_contract_without_an_agents_debate_checkout_is_a_named_skip(tmp_path):  # row 8.4
+    r = _ad_contract(tmp_path, tmp_path / "no-ad", C="/bin/sh")
+    assert r.returncode == 0, r.stdout
+    assert (
+        "ad-contract: SKIP SKIPPED: AGENTS_MEMORY_TEST_QA_DSN (no agents_debate checkout"
+        in r.stdout
+    )
+
+
+def test_ad_contract_runs_agents_debate_contract_script_against_this_checkout(tmp_path):
+    ad = tmp_path / "ad"
+    (ad / "scripts").mkdir(parents=True)
+    (ad / ".venv" / "bin").mkdir(parents=True)
+    _stub(ad / ".venv" / "bin", "python", "exit 0")
+    seen = tmp_path / "seen"
+    _stub(ad / "scripts", "gate_contract.sh", f'env > "{seen}"\necho "8 passed in 1.00s"')
+    gate = tmp_path / "am"
+    gate.mkdir()
+    r = _ad_contract(gate, ad, C="/bin/sh", GATE_PG_PORT="60000", AGENTS_MEMORY_TEST_QA_DSN="x")
+    assert r.returncode == 0, r.stdout
+    assert "ad-contract: PASS 8 passed in 1.00s" in r.stdout
+    env = dict(line.split("=", 1) for line in seen.read_text().splitlines() if "=" in line)
+    assert (env["AD_GATE_AM_ROOT"], env["AD_GATE_PG_PORT"]) == (str(gate), "60001")
+    assert env["PY"] == str(ad / ".venv" / "bin" / "python")
+    assert "AGENTS_MEMORY_TEST_QA_DSN" not in env  # none of this gate's settings reach it

@@ -5,12 +5,13 @@
 #
 # Usage: bash scripts/gate_local.sh [--fast] [--no-db] [--only STEP]
 #   --fast     skip the image step
-#   --no-db    skip the DB steps (memory-gates, platform-db, e2e, restore)
-#   --only S   run one step: ruff lock secrets collect unit memory-gates platform-db e2e restore coverage js image
+#   --no-db    skip the DB steps (memory-gates, platform-db, e2e, restore, ad-contract)
+#   --only S   run one step: ruff lock secrets collect unit memory-gates platform-db e2e restore ad-contract coverage js image
 # Env: PY (default $repo_root/.venv/bin/python), COV_FLOOR (DB-free unit floor, default 56),
 #      COV_COMBINED_FLOOR (unit + DB steps combined, default 87),
 #      C (container runtime; default `container` on PATH, else `docker`, else Apple Container's
-#      install path), GATE_PG_PORT (default 55433; the restore drill uses the next port).
+#      install path), GATE_PG_PORT (default 55433; the restore drill, then ad-contract, use the next port),
+#      GATE_AD_ROOT (an agents_debate checkout with its .venv; default ../agents_debate).
 # DB steps use the caller's exported QA env when AGENTS_MEMORY_TEST_QA_DSN is
 # set; otherwise they start a throwaway Postgres container, removed on exit.
 # Pre-push: `git config core.hooksPath scripts/hooks` runs the --fast gate before each push.
@@ -20,11 +21,11 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/.." && pwd)"
 cd "$repo_root" || exit 1
 
-STEPS="ruff lock secrets collect unit memory-gates platform-db e2e restore coverage js image"
+STEPS="ruff lock secrets collect unit memory-gates platform-db e2e restore ad-contract coverage js image"
 # coverage reports the data the unit and DB steps wrote, so it needs the DB steps.
 DB_STEPS="memory-gates platform-db e2e coverage"
-# restore starts its own throwaway Postgres, so --no-db skips it without the gate's DB.
-NODB_STEPS="$DB_STEPS restore"
+# restore and ad-contract start their own throwaway Postgres, so --no-db skips them without the gate's DB.
+NODB_STEPS="$DB_STEPS restore ad-contract"
 
 usage() { echo "usage: scripts/gate_local.sh [--fast] [--no-db] [--only STEP]" >&2; exit 2; }
 has() { case " $2 " in *" $1 "*) return 0 ;; esac; return 1; }
@@ -49,6 +50,7 @@ else mode="full"; fi
 PY=${PY:-$repo_root/.venv/bin/python}
 COV_FLOOR=${COV_FLOOR:-56}  # measured DB-free unit TOTAL 58.18% on 2026-11-21 (P13 exit; 0.3.0 tenant/RLS code is DB-tested), minus 2
 COV_COMBINED_FLOOR=${COV_COMBINED_FLOOR:-87}  # measured unit+DB TOTAL 89.98% on 2026-11-21 (R8, QA slot 1), minus 2
+AD_ROOT=${GATE_AD_ROOT:-$repo_root/../agents_debate}
 export PATH="$(dirname "$PY"):$PATH"  # run_memory_gates.sh calls bare `python`
 # run, exec, stop and rm take the same flags in Apple Container and Docker.
 C=${C:-$(command -v container || command -v docker || echo "$HOME/.codex/apple-container/Payload/bin/container")}
@@ -68,7 +70,7 @@ key() { echo "${1//-/_}"; }
 set_res() { printf -v "res_$(key "$1")" '%s' "$2"; printf -v "det_$(key "$1")" '%s' "$3"; }
 
 # Pytest-style steps report the log's last line on PASS; every step does on FAIL.
-LASTLINE_STEPS="unit memory-gates platform-db e2e restore coverage js"
+LASTLINE_STEPS="unit memory-gates platform-db e2e restore ad-contract coverage js"
 run() {
     local step=$1; shift
     local log="$logdir/$step.log" last
@@ -89,6 +91,10 @@ skip_reason() {
     # A host with an external QA DSN may have no container runtime; the summary says the drill did not run.
     elif [ "$1" = restore ] && { [ ! -x "$C" ] || ! command -v psql >/dev/null 2>&1; }; then
         echo "restore drill needs container or docker plus psql (C=$C)"
+    elif [ "$1" = ad-contract ] && { [ ! -f "$AD_ROOT/scripts/gate_contract.sh" ] || [ ! -x "$AD_ROOT/.venv/bin/python" ]; }; then
+        echo "SKIPPED: AGENTS_MEMORY_TEST_QA_DSN (no agents_debate checkout with scripts/gate_contract.sh and a .venv at $AD_ROOT; set GATE_AD_ROOT)"
+    elif [ "$1" = ad-contract ] && [ ! -x "$C" ]; then
+        echo "SKIPPED: AGENTS_MEMORY_TEST_QA_DSN (the contract test needs container or docker; C=$C)"
     fi
 }
 
@@ -246,6 +252,12 @@ for step in $STEPS; do
             -m "e2e or ragflow" ;;
         restore) run restore env C="$C" \
             DRILL_PG_PORT=$((${GATE_PG_PORT:-55433} + 1)) PY="$PY" bash scripts/ci/restore_drill.sh ;;
+        # The memory contract (design 12 section 9.9): agents_debate's own contract test against this
+        # checkout, in AD's venv with none of this gate's settings. It starts its own Postgres on the
+        # restore drill's port; the two run one after the other.
+        ad-contract) run ad-contract env -i PATH="$PATH" HOME="${HOME:-}" LANG="${LANG:-C.UTF-8}" TMPDIR="${TMPDIR:-/tmp}" \
+            C="$C" PY="$AD_ROOT/.venv/bin/python" AD_GATE_AM_ROOT="$repo_root" \
+            AD_GATE_PG_PORT=$((${GATE_PG_PORT:-55433} + 1)) bash "$AD_ROOT/scripts/gate_contract.sh" ;;
         coverage) run coverage cov_check ;;
         js) run js js_check ;;
         image) run image image_check ;;
