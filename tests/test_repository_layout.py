@@ -206,14 +206,13 @@ def test_package_is_agents_memory_and_extensions_is_only_an_alias():  # MCQ-04
     tracked = subprocess.run(
         ["git", "ls-files", "extensions"], cwd=ROOT, check=True, capture_output=True, text=True
     ).stdout.split()
-    # agents-debate's tier-2 gate starts only if extensions/platform/app.py exists (a marker).
-    assert tracked == ["extensions/__init__.py", "extensions/platform/app.py"]
+    assert tracked == ["extensions/__init__.py"]
     code = (
         "import extensions.memory.repo as a, agents_memory.memory.repo as b; "
         "assert a is b and b.__spec__.name == 'agents_memory.memory.repo'"
     )
     subprocess.run([sys.executable, "-W", "error::ImportWarning", "-c", code], cwd=ROOT, check=True)
-    # agents-debate's tier-2 gate runs these module paths from a checkout.
+    # Older runbooks run these module paths from a checkout.
     for module in (
         "extensions.memory.migrate",
         "extensions.memory.provision",

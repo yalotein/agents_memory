@@ -382,4 +382,4 @@ custom unit files, cron lines, MCP client configs and imports:
   import path follow the rename.
 
 A source checkout keeps a one-file `extensions/` alias, so `python -m extensions.X` still
-works there for agents-debate's gate; an installed wheel has no `extensions` package.
+works there for older commands; an installed wheel has no `extensions` package.

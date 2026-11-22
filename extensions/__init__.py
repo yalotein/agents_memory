@@ -1,12 +1,11 @@
 """Checkout-only alias: ``extensions.*`` imports and ``python -m extensions.*`` run ``agents_memory.*``.
 
-The package was renamed to ``agents_memory`` (rescue row 10.6). agents-debate's tier-2 gate
-still runs ``python -m extensions.memory.provision``, ``-m extensions.memory.migrate``,
-``-m extensions.platform`` and ``-m extensions.memory.cli`` from a checkout, so this folder
-stays in the repository; the wheel does not ship it. That gate starts only when
-``extensions/platform/app.py`` exists, hence the marker file there. Each ``extensions.X``
+The package was renamed to ``agents_memory`` (rescue row 10.6). Older commands, scripts and
+runbooks still name ``python -m extensions.X`` from a checkout, so this file stays in the
+repository; the wheel does not ship it. agents-debate's tier-2 gate now runs
+``agents_memory.*`` and checks ``agents_memory/platform/app.py``. Each ``extensions.X``
 resolves to the same module object as ``agents_memory.X`` (no second copy, so singletons stay
-single). Delete this folder once agents-debate calls ``agents_memory.*``.
+single).
 """
 
 from __future__ import annotations
