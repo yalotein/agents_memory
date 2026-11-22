@@ -48,7 +48,7 @@ class FakeIndex:
 @pytest.fixture
 def fake_index(monkeypatch):
     fake = FakeIndex()
-    monkeypatch.setattr(app_module, "RagflowIndex", SimpleNamespace(from_env=lambda **_kw: fake))
+    monkeypatch.setattr(app_module, "_shared_index", lambda: fake)
     return fake
 
 
@@ -149,6 +149,22 @@ def test_owner_lifecycle(team_api):
     assert r.status_code == 204 and t.index.deleted == [(t.team_id, ds)]
     r = t.owner.patch(t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"name": "Gone"})
     assert r.status_code == 404 and r.json()["error"]["details"]["object"] == "dataset"
+
+
+@requires_db
+def test_write_requests_use_the_shared_index_and_build_none(team_api, monkeypatch):  # MCQ-07
+    def build(**_kw):
+        raise AssertionError("a request built its own RagflowIndex")
+
+    monkeypatch.setattr(app_module, "RagflowIndex", SimpleNamespace(from_env=build))
+    t = team_api
+    r = t.owner.post(t.fmt("/am/v1/workspaces/{t}/datasets"), json={"name": "Shared"})
+    assert r.status_code == 201, r.text
+    ds = r.json()["dataset_id"]
+    r = t.owner.request(
+        "DELETE", t.fmt(f"/am/v1/workspaces/{{t}}/datasets/{ds}"), json={"confirm_name": "Shared"}
+    )
+    assert r.status_code == 204 and t.index.deleted == [(t.team_id, ds)]
 
 
 WRITES = [

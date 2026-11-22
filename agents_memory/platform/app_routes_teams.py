@@ -28,7 +28,6 @@ from agents_memory.memory import (
     teams,
 )
 from agents_memory.memory.errors import MemoryError, MemoryErrorCode, ValidationError, invalid_field
-from agents_memory.memory.repo import MemoryRepo
 
 from .app import Page, page_params
 from .app_routes_auth import _mail_ip
@@ -390,12 +389,8 @@ def create_router(*, engine, index, personal_identity) -> APIRouter:
             require_owner(conn, team_id, caller)
         if not body.dry_run and body.confirm_team_id != team_id:
             raise MemoryError(code=MemoryErrorCode.CONFIRMATION_REQUIRED)
-        idx = index()
-        attach = getattr(idx, "attach_bindings", None)
-        if attach:  # resolve the team's dataset by its stored id (0012)
-            attach(MemoryRepo(engine=engine()))
-        summary = retention.enforce_team_retention(
-            engine(), idx, team=team_id, actor=caller, dry_run=body.dry_run
+        summary = retention.enforce_team_retention(  # the shared index is bound to the shared repo
+            engine(), index(), team=team_id, actor=caller, dry_run=body.dry_run
         )
         return {key: summary[key] for key in RUN_KEYS}
 

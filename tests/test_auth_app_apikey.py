@@ -233,12 +233,8 @@ def test_team_retention_http_uses_authenticated_owner_and_isolates_member(
     owner_headers = {"Authorization": f"Bearer {owner_key}"}
     member_headers = {"Authorization": f"Bearer {member_key}"}
 
-    class _FakeRagflowIndexFactory:
-        @staticmethod
-        def from_env() -> _EmptyRetentionIndex:
-            return _EmptyRetentionIndex()
-
-    monkeypatch.setattr(app_module, "RagflowIndex", _FakeRagflowIndexFactory)
+    monkeypatch.setattr(app_module, "_shared_index", _EmptyRetentionIndex)
+    monkeypatch.setattr(app_module, "RagflowIndex", None)  # a run never builds its own index
     try:
         set_response = pg_client.put(
             f"/am/v1/teams/{team}/retention", json={"retention_days": 30}, headers=owner_headers

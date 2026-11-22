@@ -111,11 +111,14 @@ def _memory_repo() -> MemoryRepo:
     """
     repo: MemoryRepo | None = vars(_memory_repo).get("_repo")
     if repo is None:
-        from agents_memory.memory.ragflow_index import RagflowIndex
-
         repo = MemoryRepo(engine=_db_engine(), index=RagflowIndex.from_env())
         vars(_memory_repo)["_repo"] = repo
     return repo
+
+
+def _shared_index():
+    """The shared repo's RAGFlow index (bound to that repo; its HTTP client closes on shutdown)."""
+    return _memory_repo()._index
 
 
 def _remote_tools_server():
@@ -326,7 +329,7 @@ def create_app() -> FastAPI:
         app_routes_teams,
     )
 
-    # Factories are lambdas so monkeypatching app._db_engine / _memory_repo / RagflowIndex still works.
+    # Factories are lambdas so monkeypatching app._db_engine / _memory_repo / _shared_index still works.
     engine = lambda: _db_engine()
     personal = live_principal.require_personal_identity
     login_failures = app_routes_auth.LoginThrottle()  # sign-in and key re-auth share one count
@@ -337,13 +340,12 @@ def create_app() -> FastAPI:
         ),
         create_tools_router(live_principal.require_identity, lambda: _tools_server()),
         app_routes_teams.create_router(
-            engine=engine, index=lambda: RagflowIndex.from_env(), personal_identity=personal
+            engine=engine, index=lambda: _shared_index(), personal_identity=personal
         ),
         app_routes_invites.create_router(engine=engine, personal_identity=personal),
-        # shortcut: one RagflowIndex per write request (as the retention run); share one if creates get hot.
         app_routes_datasets.create_router(
             engine=engine,
-            index=lambda: RagflowIndex.from_env(bindings=MemoryRepo(engine=_db_engine())),
+            index=lambda: _shared_index(),
             principal=live_principal.require_live_principal,
         ),
         app_routes_agent.create_router(

@@ -29,6 +29,7 @@ def test_tools_route_and_mcp_transport_share_one_repo_closed_on_shutdown(monkeyp
     with TestClient(app_module.create_app()):
         repo = app_module._memory_repo()
         assert app_module._tools_server() is app_module._tools_server()
+        assert app_module._shared_index() is repo._index  # the datasets and retention routes' index
         client = repo._index._client
         assert isinstance(client, httpx.Client) and not client.is_closed
 

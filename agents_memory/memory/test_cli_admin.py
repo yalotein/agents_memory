@@ -11,7 +11,6 @@ import io
 import json
 import sys
 import uuid
-from types import SimpleNamespace
 
 import _teams_api_support
 import pytest
@@ -192,9 +191,7 @@ class _Tty(io.StringIO):
 @pytest.fixture
 def ds_team(cli_as, world, monkeypatch):
     """``(team_id, owner, member)``: the CLI acts as the owner; the team's default dataset is bound."""
-    monkeypatch.setattr(
-        app_module, "RagflowIndex", SimpleNamespace(from_env=lambda **_kw: _FakeIndex())
-    )
+    monkeypatch.setattr(app_module, "_shared_index", lambda: _FakeIndex())
     member = world.account("ds-cli-member")
     owner = cli_as("ds-cli-owner")
     team = world.team(owner, name="CLI Datasets", members=(member,))

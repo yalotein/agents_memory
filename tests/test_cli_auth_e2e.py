@@ -135,13 +135,8 @@ def test_cli_login_provision_logout_against_local_api_and_postgres(
             def delete_corpus_document(self, _dataset: str, _document: str) -> bool:
                 return True
 
-        class _IndexFactory:
-            @staticmethod
-            def from_env() -> _EmptyIndex:
-                return _EmptyIndex()
-
         app_module = __import__("agents_memory.platform.app", fromlist=["app"])
-        monkeypatch.setattr(app_module, "RagflowIndex", _IndexFactory)
+        monkeypatch.setattr(app_module, "_shared_index", _EmptyIndex)
 
         policy = run("teams", "retention", "set", team_id, "30")
         assert policy["retention_days"] == 30 and policy["document_retention_days"] is None
