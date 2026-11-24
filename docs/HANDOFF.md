@@ -9,8 +9,13 @@ where are we now, what is next, and what does done look like.
 
 **The three-layer rescue (2026-11-21 onward).** Branch `rescue/2026-11-21-memory-hardening`
 (worktree `../am-review`), not pushed: agents_memory as the memory layer and identity provider
-of agents_debate. Done: Wave 2, Wave 8 and rows 8.5, 10.3, 10.4, 10.6, 10.7 and 9.3
-([record](changelogs/2026-11-22-three-layer-rescue.md)); full gate PASS on `fbc29138`.
+of agents_debate. Done: Wave 2, Wave 8 and rows 8.5, 9.3, 10.3, 10.4, 10.6, 10.7, then the
+remainder of rows 10.3 and 10.6 (`e305c85b`, `4e6b8ccd`: `repo_reads.py` at 500 lines gives its
+provenance reads to the new `repo_provenance.py`; `formatDate` is guarded and all six Workbench
+date sites are covered; closes agents_debate's NEW-069 and NEW-070)
+([record](changelogs/2026-11-22-three-layer-rescue.md)); full gate PASS on `4e6b8ccd` (unit
+1144, memory-gates 12, platform-db 1187, e2e 14, restore 24 migrations, ad-contract 8 passed,
+coverage 90%, js 8 passed, image PASS).
 agents_debate reads and writes memory only through this platform's HTTP front door; its contract
 test runs in this gate (step `ad-contract`, from `GATE_AD_ROOT`) whenever an agents_debate
 checkout with a `.venv` and a container runtime are present; without them the result is

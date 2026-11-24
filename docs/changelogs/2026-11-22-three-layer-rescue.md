@@ -30,6 +30,12 @@ the three-layer system; agents_debate is its tenant.
   shutdown; one claim id (migration 0024); fixtures out of the wheel; a lock file generated from
   `uv.lock` with a gate check; `requests` dropped; line-length rule on; files over 500 lines
   split; the event log documented as an audit trail.
+- **Remainder of rows 10.3 and 10.6 (`e305c85b`, `4e6b8ccd`).** `repo_reads.py`, which had
+  reached exactly 500 lines, gives its provenance reads to the new `repo_provenance.py` (the
+  `_Provenance` mixin on `MemoryRepo`, 136 lines; the method bodies are unchanged and
+  `repo_reads.py` is 379 lines). `formatDate` returns a timestamp it cannot parse as text instead
+  of throwing, and one test covers all six Workbench date sites. They close two findings of
+  agents_debate's register, NEW-070 and NEW-069.
 - **Row 9.3.** The relay is frozen and no longer called the product's A2A layer; remote agents
   join debates through agents_debate's A2A 1.0 seats. Deferred findings:
   [frozen A2A relay](../issues/2026-11-22-frozen-a2a-relay.md).
@@ -49,6 +55,12 @@ the three-layer system; agents_debate is its tenant.
   not start shows its own log.
 
 ## Evidence
+
+Remainder: `bash scripts/gate_local.sh` (full mode) on `4e6b8ccd`, dirty=no, from the
+coordinator's log: unit 1144 passed; memory-gates 12 passed; platform-db 1187 passed; e2e 14
+passed; restore drill PASS (24 migrations, dump equals source, PUBLIC cannot connect);
+ad-contract PASS 8 passed (agents_debate `a1361342e710` dirty=no); coverage 90%; js 8 passed;
+image PASS; result PASS.
 
 Wave 8: `GATE_AD_ROOT=<agents_debate review branch> bash scripts/gate_local.sh` on `fbc29138`,
 dirty=no, run by the coordinator: unit 1143 passed; memory-gates 12; platform-db 1186; e2e 14;
