@@ -78,7 +78,7 @@ def create_router(*, engine, personal_identity) -> APIRouter:
 
     @router.get("/teams/{team_id}/invites", openapi_extra=PERSONAL)
     def list_team_invites(team_id: str, auth=Depends(personal_identity)) -> dict:
-        """The team's open invites (owner)."""
+        """The team's open invites (owner); each carries the invitee's ``email``."""
         with team_connect(engine(), team_id, auth[0].user_id) as conn:
             require_owner(conn, team_id, auth[0].user_id)
             return {
@@ -89,10 +89,18 @@ def create_router(*, engine, personal_identity) -> APIRouter:
 
     @router.get("/invites", openapi_extra=PERSONAL)
     def list_my_invites(auth=Depends(personal_identity)) -> dict:
-        """The caller's pending, unexpired invites."""
+        """The caller's pending, unexpired invites; each carries the inviter's ``invited_by_email``."""
         with rls.connect(engine(), tenant=auth[0].tenant_id, user=auth[0].user_id) as conn:
             rows = team_invites.list_invites_for_user(conn, user_id=auth[0].user_id)
-        keys = ("invite_id", "team_id", "team_name", "role", "invited_by", "expires_at")
+        keys = (
+            "invite_id",
+            "team_id",
+            "team_name",
+            "role",
+            "invited_by",
+            "invited_by_email",
+            "expires_at",
+        )
         return {"invites": [{k: row[k] for k in keys} for row in rows]}
 
     @router.delete("/teams/{team_id}/invites/{invite_id}", status_code=204, openapi_extra=PERSONAL)

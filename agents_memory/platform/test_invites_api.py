@@ -7,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 from _teams_api_support import requires_db
 
-from agents_memory.memory import accounts
+from agents_memory.memory import accounts, teams
 
 engine = _teams_api_support.engine
 v1_app = _teams_api_support.v1_app
@@ -131,3 +131,51 @@ def test_add_member_by_email_existing_and_new(owner, team_id, world, engine, mai
 def accounts_id(engine, email: str) -> str:
     with engine.connect() as conn:
         return accounts.find_by_email(conn, email)["user_id"]
+
+
+@requires_db
+def test_invite_lists_carry_the_emails_the_pages_need(owner, bob, team_id, world):  # I-048 b
+    carol = world.account("inv-carol")
+    for body in ({"email": carol.email}, {"user_id": bob.user_id}):
+        assert owner.post(f"/am/v1/teams/{team_id}/invites", json=body).status_code == 201
+    # A team's pending invites each carry the invitee's email.
+    listed = owner.get(f"/am/v1/teams/{team_id}/invites").json()["invites"]
+    assert {i["user_id"]: i["email"] for i in listed} == {
+        carol.user_id: carol.email,
+        bob.user_id: bob.email,
+    }
+    # A user's own invites carry the inviter's email beside the inviter's id.
+    mine = bob.get("/am/v1/invites").json()["invites"]
+    assert [(i["invited_by"], i["invited_by_email"]) for i in mine] == [
+        (owner.user_id, owner.email)
+    ]
+
+
+@requires_db
+def test_only_an_owner_reads_a_teams_invite_emails(owner, team_id, world):  # I-048 b
+    """Whoever may read the list today may read the field: the owner. A member is refused
+    with 403, a non-member with the closed 404, and neither answer carries an invite or an email."""
+    carol = world.client("inv-carol")
+    member, outsider = world.client("inv-member"), world.client("inv-outsider")
+    with world.engine.begin() as conn:
+        teams.add_member(
+            conn, team=team_id, user_id=member.user_id, role="member", created_by=owner.user_id
+        )
+    invited = owner.post(f"/am/v1/teams/{team_id}/invites", json={"email": carol.email})
+    assert invited.status_code == 201
+    assert owner.get(f"/am/v1/teams/{team_id}/invites").json()["invites"][0]["email"] == carol.email
+
+    denied = member.get(f"/am/v1/teams/{team_id}/invites")
+    assert denied.status_code == 403 and denied.json()["error"]["code"] == "OWNER_REQUIRED"
+    unknown = outsider.get(f"/am/v1/teams/{team_id}/invites")
+    assert (
+        unknown.status_code == 404 and unknown.json()["error"]["code"] == "WORKSPACE_NOT_AVAILABLE"
+    )
+    for refused in (denied, unknown):
+        assert "invites" not in refused.json() and carol.email not in refused.text
+    # The invitee's own list names the inviter; a member's or an outsider's list names nobody.
+    assert [i["invited_by_email"] for i in carol.get("/am/v1/invites").json()["invites"]] == [
+        owner.email
+    ]
+    for other in (member, outsider):
+        assert other.get("/am/v1/invites").json()["invites"] == []

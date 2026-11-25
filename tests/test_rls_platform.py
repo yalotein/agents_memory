@@ -186,8 +186,11 @@ def test_owner_team_routes(rls_on, personas):
     assert ca.get(f"/am/v1/teams/{team}/retention").json()["retention_days"] == 30
     invite = ca.post(f"/am/v1/teams/{team}/invites", json={"user_id": b.user_id})
     assert invite.status_code == 201, invite.text
-    assert len(ca.get(f"/am/v1/teams/{team}/invites").json()["invites"]) == 1
-    assert [i["team_id"] for i in cb.get("/am/v1/invites").json()["invites"]] == [team]
+    listed = ca.get(f"/am/v1/teams/{team}/invites").json()["invites"]
+    assert len(listed) == 1 and listed[0]["email"] == b.email  # I-048 b, under RLS
+    mine = cb.get("/am/v1/invites").json()["invites"]
+    assert [i["team_id"] for i in mine] == [team]
+    assert [i["invited_by_email"] for i in mine] == [a.email]  # I-048 b, under RLS
     accepted = cb.post(f"/am/v1/invites/{invite.json()['invite_id']}/accept")
     assert accepted.status_code == 200, accepted.text
     assert team in {t["team_id"] for t in cb.get("/am/v1/teams").json()["teams"]}

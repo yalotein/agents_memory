@@ -471,6 +471,12 @@ The team routes are under `/am/v1` (migration 0007 adds invites):
   against two answers racing. Demoting or removing the last owner returns 409.
 - Invites expire after 14 days, revocations record a reason (migration 0013), and answering an
   invite twice is harmless.
+- The two invite lists carry the addresses their pages need. The owner's
+  `GET /am/v1/teams/{team_id}/invites` gives each invite the invitee's `email`; `GET /am/v1/invites`
+  gives each of the caller's own invites the inviter's `invited_by_email`, beside the inviter's
+  account id. Both are read from the account row and are `null` when it has none. Whoever may
+  read the list may read them (the team's owner; the invitee for their own invites) and nobody
+  else: a member gets 403 `OWNER_REQUIRED` and a non-member the closed 404.
 - **Deleting a team** (`team_lifecycle.archive_team`, owner only, confirmed by typing the team
   name or id) archives it at once: keys are revoked as `team_deleted`, pending invites are
   revoked, memberships are deleted (audited) and a 1-day retention policy is set. Archived teams

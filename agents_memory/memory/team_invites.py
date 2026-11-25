@@ -259,13 +259,19 @@ def revoke_invite(
 
 
 def list_invites_for_user(conn: sa.Connection, *, user_id: str) -> list[dict[str, Any]]:
-    """The caller's own pending, unexpired invites, oldest first."""
+    """The caller's own pending, unexpired invites, oldest first.
+
+    Each carries the inviter's ``invited_by_email`` beside ``invited_by`` (the account
+    id): the address of the inviter's account row, or ``None`` when it has none (I-048 b).
+    """
     rows = conn.execute(
         text(
             f"""
             SELECT i.id, i.tenant, t.display_name, i.role, i.invited_by,
+                   inviter.email AS invited_by_email,
                    i.created_at, i.expires_at
             FROM {SCHEMA}.team_invites i JOIN {SCHEMA}.teams t ON t.tenant = i.tenant
+            LEFT JOIN {SCHEMA}.accounts inviter ON inviter.user_id = i.invited_by
             WHERE i.invitee_sub = :user_id AND i.status = 'pending' AND i.expires_at > now()
             ORDER BY i.created_at, i.id
             """
@@ -279,6 +285,7 @@ def list_invites_for_user(conn: sa.Connection, *, user_id: str) -> list[dict[str
             "team_name": r.display_name,
             "role": r.role,
             "invited_by": r.invited_by,
+            "invited_by_email": r.invited_by_email,
             "created_at": r.created_at,
             "expires_at": r.expires_at,
         }
@@ -291,6 +298,9 @@ def list_team_invites(
 ) -> list[dict[str, Any]]:
     """A team's invites for its owner: open ones, or every one with ``include_closed``.
 
+    Each carries the invitee's ``email``: the address of their account row, or ``None``
+    when it has none (I-048 b). Only the owner may read the list, so only the owner
+    reads these addresses.
     A member raises :class:`OwnerRequiredError`; a non-member (or unknown team)
     the closed :class:`TeamNotFoundError` (T2).
     """
@@ -302,14 +312,16 @@ def list_team_invites(
         raise TeamNotFoundError(team_id)
     if role != "owner":
         raise OwnerRequiredError(team_id, actor)
-    open_only = "" if include_closed else "AND status = 'pending' AND expires_at > now()"
+    open_only = "" if include_closed else "AND i.status = 'pending' AND i.expires_at > now()"
     rows = conn.execute(
         text(
             f"""
-            SELECT id, invitee_sub, role, invited_by, status, created_at, expires_at
-            FROM {SCHEMA}.team_invites
-            WHERE tenant = :team {open_only}
-            ORDER BY created_at, id
+            SELECT i.id, i.invitee_sub, invitee.email, i.role, i.invited_by, i.status,
+                   i.created_at, i.expires_at
+            FROM {SCHEMA}.team_invites i
+            LEFT JOIN {SCHEMA}.accounts invitee ON invitee.user_id = i.invitee_sub
+            WHERE i.tenant = :team {open_only}
+            ORDER BY i.created_at, i.id
             """
         ),
         {"team": team_id},
@@ -318,6 +330,7 @@ def list_team_invites(
         {
             "invite_id": str(r.id),
             "user_id": r.invitee_sub,
+            "email": r.email,
             "role": r.role,
             "invited_by": r.invited_by,
             "status": r.status,

@@ -178,6 +178,9 @@ The operator guide is [Accounts](../usage/accounts.md#team-membership).
 - An invite (`team_invites`) grants nothing until the invitee accepts it. Invites expire after
   14 days, and an expired invite behaves as a missing one. Invites exist in the HTTP API, the
   CLI and the Workbench.
+- The owner's invite list carries each invitee's `email`, and a user's own invites carry the
+  inviter's `invited_by_email`, both read from the account row (`null` when it has none). Only
+  whoever may read the list reads them.
 
 ## Isolation enforcement
 
