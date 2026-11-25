@@ -35,6 +35,7 @@ def test_recall_returns_compression_shape_not_timeline(repo: MemoryRepo):
     repo.start_investigation(scope, title="FTO on widget X")
     repo.record_finding(scope, summary="Prior art A anticipates claim 1", status="decided")
     repo.record_finding(scope, summary="Need to check claim 4 against ref B", status="open")
+    repo.record_finding(scope, summary="Open item with a source", status="open")
     repo.record_ruled_out(scope, direction="design-around via material swap", reason="cost")
     repo.record_claim_provenance(
         scope,
@@ -43,6 +44,9 @@ def test_recall_returns_compression_shape_not_timeline(repo: MemoryRepo):
         stance="contradict",
         locator={"page": 4, "figure": "2"},
         quote="A widget comprising a flange...",
+    )
+    repo.record_claim_provenance(
+        scope, claim="Open item with a source", source_ref="US999", stance="support", quote="holds"
     )
 
     result = repo.recall(scope)
@@ -69,12 +73,22 @@ def test_recall_returns_compression_shape_not_timeline(repo: MemoryRepo):
     assert all("Prior art A anticipates claim 1" not in s for s in d["still_open"])
 
     # CRITICAL de-alias gate: what_matters_now (ranked priorities) and still_open
-    # (evidence gaps) must NOT be the same list — that was the relabel bug.
-    assert d["what_matters_now"] != d["still_open"]
+    # (evidence gaps) must NOT be the same list — that was the relabel bug. The lists
+    # differ by what is in them, not by wording: the open item with a source is a
+    # priority and not a gap.
+    assert sorted(d["what_matters_now"]) == [
+        "Need to check claim 4 against ref B",
+        "Open item with a source",
+    ]
+    assert d["still_open"] != d["what_matters_now"]
 
-    # The open finding has no supporting provenance -> it surfaces as a GAP.
-    assert any("Need to check claim 4 against ref B" in s for s in d["still_open"])
-    assert any("no provenance" in s.lower() for s in d["still_open"])
+    # The open finding without a supporting source surfaces as a GAP: the line is the
+    # summary alone, and the gap is a code beside it (I-048 a).
+    assert d["still_open"] == ["Need to check claim 4 against ref B"]
+    coded = repo.recall(scope, with_items=True).to_dict()
+    assert coded["items"]["still_open"] == [
+        {"summary": "Need to check claim 4 against ref B", "gap": "no_provenance"}
+    ]
 
     # `why` is a real rationale grounded in citations (source + quote + stance),
     # NOT a count tally like "N provenance link(s)".

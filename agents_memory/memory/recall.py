@@ -152,6 +152,10 @@ def pack_envelope(envelope: dict[str, Any], *, limit: int) -> tuple[dict[str, An
     exactly how much of the compression it is not seeing. The four axes are
     always present in the returned envelope (possibly empty).
 
+    With ``items`` (I18N-10) in the envelope, the coded items pack FIRST: a
+    client that asks for them reads the codes and words them itself, and each
+    item repeats a line, so the lines are what waits for the budget that is left.
+
     Returns ``(packed_envelope, report)`` where report is
     ``{"limit", "used", "dropped"}`` with ``used <= limit`` guaranteed by
     construction. ``used`` counts content items under :func:`_content_cost`;
@@ -162,6 +166,21 @@ def pack_envelope(envelope: dict[str, Any], *, limit: int) -> tuple[dict[str, An
     dropped = {axis: 0 for axis in _BUDGET_AXES}
     used = 0
     packed = dict(envelope)
+
+    if "items" in envelope:
+        dropped["items"] = 0
+        items = dict(envelope["items"])
+        for axis in ("what_matters_now", "still_open", "decided"):
+            kept_items = []
+            for item in items.get(axis) or []:
+                cost = _content_cost(item["summary"] + (item.get("reason") or ""))
+                if used + cost <= limit:
+                    kept_items.append(item)
+                    used += cost
+                else:
+                    dropped["items"] += 1
+            items[axis] = kept_items
+        packed["items"] = items
 
     kept, used, dropped["what_matters_now"] = _pack_items(
         [str(x) for x in (envelope.get("what_matters_now") or [])], limit, used
@@ -189,22 +208,6 @@ def pack_envelope(envelope: dict[str, Any], *, limit: int) -> tuple[dict[str, An
         [str(x) for x in (envelope.get("decided") or [])], limit, used
     )
     packed["decided"] = kept
-
-    # The coded twin of the axes (I18N-10) packs last, item by item, under the same budget.
-    if "items" in envelope:
-        dropped["items"] = 0
-        items = dict(envelope["items"])
-        for axis in ("what_matters_now", "still_open", "decided"):
-            kept_items = []
-            for item in items.get(axis) or []:
-                cost = _content_cost(item["summary"] + (item.get("reason") or ""))
-                if used + cost <= limit:
-                    kept_items.append(item)
-                    used += cost
-                else:
-                    dropped["items"] += 1
-            items[axis] = kept_items
-        packed["items"] = items
 
     report = {"limit": limit, "used": used, "dropped": dropped}
     return packed, report

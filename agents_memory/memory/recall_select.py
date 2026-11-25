@@ -13,7 +13,8 @@ genuinely distinct axes** — fixing the old de-alias bug where
   ruled-out direction with its reason.
 * ``still_open``       — the GAPS: open findings that have **no supporting
   provenance yet** (or only uncertain support) — the "needs evidence" set.
-  Reads differently from ``what_matters_now`` by construction.
+  Reads differently from ``what_matters_now`` by construction. Each line is the
+  summary alone; why it is open is the ``gap`` code beside it in ``items``.
 * ``why``              — real RATIONALE: the actual supporting + contradicting
   citations (source + quote + stance) for the contended conclusions, not a
   count tally.
@@ -104,6 +105,10 @@ class SalientSlice:
     ``what_matters_now`` are RANKED priorities; ``still_open`` are GAPS with no
     evidence; ``decided`` are settled facts + ruled-out doors; ``why`` carries
     real citations, not counts.
+
+    A ``still_open`` line is its summary alone. Which gap it is (``no_provenance``
+    or ``weak_evidence``) is the ``gap`` code beside the summary in ``items``:
+    the note is never worded in English on the line (I-048 a, I18N-10).
     """
 
     investigation_id: str
@@ -251,15 +256,14 @@ def select_salient(
 
     # --- still_open: GAPS — open findings with NO supporting evidence ------
     # Must read DIFFERENTLY from what_matters_now: this is the "needs evidence"
-    # set, not the ranked priority set.
+    # set, not the ranked priority set. A line is its summary alone: why it is
+    # here is the code beside it in ``items`` (I-048 a), which each client words
+    # in its own language.
     still_open: list[str] = []
     for f in open_findings:
         cites = finding_cites[id(f)]
         if not has_support(f):
-            if not cites:
-                still_open.append(f"{f.summary} (no provenance recorded yet)")
-            else:
-                still_open.append(f"{f.summary} (only uncertain/contradicting evidence)")
+            still_open.append(f.summary)
             items["still_open"].append(
                 {"summary": f.summary, "gap": "weak_evidence" if cites else "no_provenance"}
             )

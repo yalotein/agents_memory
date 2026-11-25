@@ -16,6 +16,7 @@ from agents_memory.memory.recall import (
     RECALL_FETCH_HEADROOM,
     FindingRow,
     ProvenanceRow,
+    RuledOutRow,
     heuristic_narrative,
     narrate,
     pack_envelope,
@@ -323,7 +324,49 @@ def test_items_carry_codes_not_english():  # I18N-10
     text = repr(items)
     assert not any(w in text for w in ("provenance recorded", "Ruled out", "risk]", "more open"))
     packed, report = pack_envelope({**heuristic_narrative(slice_), "items": items}, limit=40)
-    assert (
-        report["dropped"]["items"] > 0 and report["used"] <= 40
-    )  # packed last, under the same budget
+    assert report["used"] <= 40 and report["used"] > 0  # packed first, under the same budget
+    assert report["dropped"]["what_matters_now"] == len(slice_.what_matters_now)
     assert packed["items"]["overflow"] == 0
+
+
+def test_items_are_packed_before_their_lines():  # a client that asks for the codes keeps them
+    slice_ = _select(
+        findings=[FindingRow(f"open finding {i}", "open", seq=i) for i in range(3)]
+        + [FindingRow("a settled conclusion", "decided", seq=3)],
+        ruled_out=[RuledOutRow("dead end", "no basis")],
+    )
+    items = slice_.items
+    # Exactly the coded items fit (the cost model: summary and reason, plus the allowance).
+    limit = sum(
+        len(i["summary"] + (i.get("reason") or "")) + 4
+        for axis in ("what_matters_now", "still_open", "decided")
+        for i in items[axis]
+    )
+    packed, report = pack_envelope({**heuristic_narrative(slice_), "items": items}, limit=limit)
+    assert packed["items"] == items and report["dropped"]["items"] == 0
+    # The lines say the same things again: they wait for what is left, here nothing.
+    assert packed["still_open"] == [] and packed["decided"] == []
+    assert report["dropped"]["still_open"] == 3 and report["dropped"]["decided"] == 2
+    assert report["used"] == limit
+
+
+def test_narrator_is_told_each_gap_as_a_code():  # the lines no longer word it in English
+    slice_ = _select(
+        findings=[FindingRow("finding with zero provenance", "open", seq=0)],
+        provenance=[
+            ProvenanceRow(
+                claim="finding with zero provenance", stance="uncertain", source_ref="S", seq=0
+            )
+        ],
+    )
+    captured = {}
+
+    def fake_client(payload):
+        captured.update(payload)
+        return heuristic_narrative(slice_)
+
+    narrate(slice_, client=fake_client)
+    assert captured["still_open"] == ["finding with zero provenance"]
+    assert captured["items"]["still_open"] == [
+        {"summary": "finding with zero provenance", "gap": "weak_evidence"}
+    ]

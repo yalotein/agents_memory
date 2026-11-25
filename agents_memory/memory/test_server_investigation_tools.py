@@ -153,6 +153,41 @@ def test_recall_investigation_returns_compression(tools, api_key):
 
 
 @requires_db
+def test_recall_gives_each_gap_as_a_code_beside_its_line(tools, api_key):  # I-048 a, I18N-10
+    inv = _new_investigation_id()
+    tools["start_investigation"](investigation_id=inv, api_key=api_key)
+    for summary in ("gap with no source", "gap with a contradicting source"):
+        tools["record_finding"](
+            investigation_id=inv, summary=summary, status="open", api_key=api_key
+        )
+    tools["record_claim_provenance"](
+        investigation_id=inv,
+        claim="gap with a contradicting source",
+        source_ref="SRC-1",
+        stance="contradict",
+        api_key=api_key,
+    )
+    res = tools["recall_investigation"](
+        investigation_id=inv, with_items=True, narrative=False, api_key=api_key
+    )
+    assert not _is_error(res)
+    # The lines are the summaries alone: no English note is glued onto them. (Two findings
+    # recorded together share a timestamp, so their order is not asserted.)
+    assert sorted(res["still_open"]) == ["gap with a contradicting source", "gap with no source"]
+    assert not any(
+        note in repr([res["still_open"], res["what_matters_now"]])
+        for note in ("provenance recorded", "contradicting evidence")
+    )
+    # Each gap is a code beside its summary, in the order of its line.
+    coded_gaps = res["items"]["still_open"]
+    assert [i["summary"] for i in coded_gaps] == res["still_open"]
+    assert {i["summary"]: i["gap"] for i in coded_gaps} == {
+        "gap with no source": "no_provenance",
+        "gap with a contradicting source": "weak_evidence",
+    }
+
+
+@requires_db
 def test_recall_investigation_narrative_false_skips_the_model(tools, api_key, monkeypatch):
     # A configured model that refuses at once: the default asks it (and falls back), false does not.
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-model-key")

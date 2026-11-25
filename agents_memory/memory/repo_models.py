@@ -203,8 +203,10 @@ class Recall:
                             the state, without replaying every event.
     * ``items``           — only when asked (``with_items``), the same axes as codes with no English text (I18N-10):
                             ``{what_matters_now: [{summary, tags}], decided: [{summary,
-                            kind, reason?}], still_open: [{summary, gap}], overflow}``;
-                            the three string lists stay for one release.
+                            kind, reason?}], still_open: [{summary, gap}], overflow}``
+                            (``gap`` is ``no_provenance`` or ``weak_evidence``); the three
+                            string lists stay for one release, and a ``still_open`` line is
+                            its summary alone (I-048 a).
     * ``budget``          — optional honesty block, present only when a
                             ``budget_chars`` pack was applied:
                             ``{limit, used, dropped: {axis: n}, fetch: {table:

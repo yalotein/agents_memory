@@ -136,12 +136,16 @@ Maintenance jobs that must cross tenants use a third role, `am_maint`; see the
 `recall_investigation` returns a four-part envelope: `{what_matters_now, decided, still_open,
 why}` (see [`recall.py`](../../agents_memory/memory/recall.py)).
 
-- With `with_items=true`, `items` repeats the first three parts as codes with no English text
-  (agents leave it off, so their recall is not twice the size; the Workbench asks), so each client words
-  them in its reader's language: `what_matters_now: [{summary, tags}]` (`contested`,
-  `risk_high`, `risk_critical`), `decided: [{summary, kind}]` (`finding`, or `ruled_out` with
-  `reason`), `still_open: [{summary, gap}]` (`no_provenance` or `weak_evidence`) and `overflow`.
-  The English string lists stay for one release. `budget_chars` packs `items` last.
+- A `still_open` line is its summary alone. Why it is open is a code beside the summary, never an
+  English sentence on the line: with `with_items=true`, `items` repeats the first three parts as
+  codes (agents leave it off, so their recall is not twice the size; the Workbench and
+  agents_debate ask), so each client words them in its reader's language:
+  `what_matters_now: [{summary, tags}]` (`contested`, `risk_high`, `risk_critical`),
+  `decided: [{summary, kind}]` (`finding`, or `ruled_out` with `reason`),
+  `still_open: [{summary, gap}]` (`no_provenance` or `weak_evidence`) and `overflow`.
+  `budget_chars` packs `items` first: a client that asks for the codes keeps them, and the
+  lines, which say the same things again, wait for what is left. The English string lists stay
+  for one release.
 - With `narrative=false`, recall skips the model even when one is configured and words the
   envelope deterministically (agents_debate sends it to stay inside its recall budget).
 

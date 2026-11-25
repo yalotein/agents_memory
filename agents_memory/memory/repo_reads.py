@@ -211,8 +211,10 @@ class _Reads:
         apply before packing; ``fetch.returned == fetch.limit`` signals the
         SQL layer may have left rows behind.
 
-        ``with_items`` adds ``items``, the axes again as codes (I18N-10), packed last under the
+        ``with_items`` adds ``items``, the axes again as codes (I18N-10), packed first under the
         same budget; agents read the strings, so it is off unless a client asks (NEW-067).
+        A ``still_open`` line is its summary alone; its gap is the ``gap`` code beside it
+        in ``items`` (I-048 a).
         """
         from .recall import (
             FindingRow,

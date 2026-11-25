@@ -143,7 +143,7 @@ should get a summary on four axes, not a timeline of every event:
 |---|---|---|
 | `what_matters_now` | Open findings, ranked. Contested and high-risk ones come first and are tagged. A finding with any contradicting evidence, or only uncertain evidence, is tagged `[contested]`. | `"… rotary coupling we use [high risk]"` |
 | `decided` | Settled findings, plus every ruled-out direction with its reason. | `"Ruled out: Design-around via magnetic coupling — fails the torque spec"` |
-| `still_open` | Open findings that have no supporting evidence yet. | `"… possible prior art (no provenance recorded yet)"` |
+| `still_open` | Open findings that have no supporting evidence yet. A line is the summary alone; pass `with_items=true` to get each one's gap as a code beside it (`no_provenance` or `weak_evidence`). | `"… possible prior art"` |
 | `why` | Real citations (source, stance and quote), not a count. | `… — support via US-1234567: "a rotary coupling comprising …"` |
 
 To check provenance, call `get_provenance` for the claim *"US-1234567 claim 1 reads on our

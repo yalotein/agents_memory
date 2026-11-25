@@ -165,8 +165,10 @@ def register(mcp: FastMCP, deps: ToolDeps) -> None:
         description=(
             "Use when resuming an investigation, first thing in the session. Returns its "
             "compressed state: what matters now, what is decided, what is still open, and cited "
-            "reasons; with_items=true adds items, the first three again as codes (tags, kind, gap) without "
-            "English. Optional since/until (ISO-8601, half-open) cover only items created in that "
+            "reasons. A still_open line is its summary alone; with_items=true adds items, the "
+            "first three again as codes (tags, kind, and each still_open gap: no_provenance or "
+            "weak_evidence) without English, packed first under budget_chars. "
+            "Optional since/until (ISO-8601, half-open) cover only items created in that "
             "window; budget_chars bounds the size by dropping whole low-salience items. "
             + SCOPE_SENTENCE
         ),

@@ -73,6 +73,7 @@ def test_select_decided_includes_settled_and_ruled_out_with_reason():
 
 
 def test_select_still_open_distinguishes_no_evidence_from_uncertain():
+    """A line is its summary alone; which gap it is travels as a code beside it (I-048 a)."""
     s = _select(
         findings=[
             FindingRow("finding with zero provenance", "open", seq=0),
@@ -80,9 +81,28 @@ def test_select_still_open_distinguishes_no_evidence_from_uncertain():
         ],
         provenance=[ProvenanceRow(claim="finding with uncertain only", stance="uncertain", seq=0)],
     )
-    gaps = "\n".join(s.still_open)
-    assert "finding with zero provenance" in gaps and "no provenance recorded" in gaps
-    assert "finding with uncertain only" in gaps and "uncertain" in gaps
+    assert s.still_open == ["finding with zero provenance", "finding with uncertain only"]
+    assert s.items["still_open"] == [
+        {"summary": "finding with zero provenance", "gap": "no_provenance"},
+        {"summary": "finding with uncertain only", "gap": "weak_evidence"},
+    ]
+
+
+def test_no_english_note_is_glued_onto_a_recalled_line():  # I-048 a, I18N-10
+    """The note of a line without a supporting source is a code in ``items``; no axis words it."""
+    s = _select(
+        findings=[
+            FindingRow("finding with zero provenance", "open", seq=0),
+            FindingRow("finding with uncertain only", "open", seq=1),
+        ],
+        provenance=[ProvenanceRow(claim="finding with uncertain only", stance="uncertain", seq=0)],
+    )
+    narrated = heuristic_narrative(s)
+    lines = [s.still_open, s.what_matters_now, s.decided, narrated["still_open"]]
+    assert not any(
+        note in repr(lines)
+        for note in ("no provenance recorded", "uncertain/contradicting", "contradicting evidence")
+    )
 
 
 def test_select_truncates_with_plus_k_rollup():

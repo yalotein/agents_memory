@@ -162,10 +162,13 @@ def _slice_payload(slice_: SalientSlice) -> dict[str, Any]:
 
     Beyond the slice itself, carries the closed ``citations`` index the
     narrative's ``[n]`` markers must reference (see
-    :func:`_narrative_citations_valid`).
+    :func:`_narrative_citations_valid``) and ``items``, the axes as codes: a
+    ``still_open`` line is its summary alone, so the model learns each gap from
+    the ``gap`` code beside it, never from English on the line (I-048 a).
     """
     payload = slice_.to_debug_dict()
     payload["citations"] = _citation_index(slice_)
+    payload["items"] = slice_.items
     return payload
 
 

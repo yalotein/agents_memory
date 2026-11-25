@@ -282,10 +282,12 @@ tools in five `server_tools_<family>.py` files.
   (under a team key the boundary is the team). The recall and list tools accept `since` and
   `until` windows.
 - **Investigations.** `recall_investigation` takes a `budget_chars` limit (default 6000) and
-  reports a `budget` block. `list_investigations` defaults to `namespace="investigation"`, and
-  that namespace is reserved for the investigation tools. `get_provenance` matches by
-  `claim_id` or by normalized claim text and lists `NEAR_MATCHES` when nothing matches exactly.
-  `redact_quote` removes quoted text from a recorded source.
+  reports a `budget` block. A `still_open` line is its summary alone: with `with_items=true`
+  each gap comes back as a code (`no_provenance` or `weak_evidence`) beside its summary, for
+  a client that words it in its reader's language. `list_investigations` defaults to
+  `namespace="investigation"`, and that namespace is reserved for the investigation tools.
+  `get_provenance` matches by `claim_id` or by normalized claim text and lists `NEAR_MATCHES`
+  when nothing matches exactly. `redact_quote` removes quoted text from a recorded source.
 - **Annotations.** Annotations are read and deleted from Postgres only (no RAGFlow call, no
   `degraded` flag). `create_annotation` checks that the document is in the bound dataset and
   writes nothing when RAGFlow is down. The author or a team owner can delete; deletes are
