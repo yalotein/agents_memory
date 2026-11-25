@@ -11,11 +11,14 @@ from _repo_test_support import as_owner, owner_seed, requires_db
 from agents_memory.auth.apikey import DEFAULT_PREFIX, hash_key
 from agents_memory.memory import rls
 from agents_memory.memory.keymint import (
+    KEY_USE_INTERVAL_S,
     MAX_ACTIVE_KEYS_PER_SUB,
     KeyLimitExceeded,
     list_keys,
+    mark_used,
     mint_key,
     revoke_key,
+    rotate_key,
 )
 
 # Fixture alignment for migration 0005 (design §4.2 fallout): the
@@ -331,3 +334,92 @@ def test_personal_mint_default_origin_unchanged(conn: sa.Connection) -> None:
     ).first()
     assert row is not None
     assert row.tenant_origin == "provisioned"
+
+
+# ---------------------------------------------------------------------------
+# A key's shape and its last use (I-055, migration 0025)
+# ---------------------------------------------------------------------------
+
+
+def _shape(conn: sa.Connection, *key_ids: str) -> dict[str, tuple]:
+    rows = conn.execute(
+        sa.text(
+            "SELECT id, key_prefix, key_last4, last_used_at FROM agents_memory.api_keys"
+            " WHERE id IN (:a, :b)"
+        ),
+        {"a": key_ids[0], "b": key_ids[-1]},
+    ).all()
+    return {str(r.id): (r.key_prefix, r.key_last4, r.last_used_at) for r in rows}
+
+
+@requires_db
+def test_mint_key_stores_a_keys_shape_and_never_enough_to_rebuild_it(conn: sa.Connection):
+    plaintext, key_id = mint_key(conn, sub=SUB, tenant=TENANT, user=USER)
+    prefix, last4, last_used = _shape(conn, key_id)[key_id]
+    assert (prefix, last4) == (plaintext[:10], plaintext[-4:])
+    # The middle of the secret is in neither part, and more than half of the key is stored nowhere.
+    assert plaintext[10:-4] not in prefix + last4
+    assert len(prefix) + len(last4) < len(plaintext) // 2
+    assert last_used is None  # minting is not a use
+
+
+@requires_db
+def test_rotate_key_gives_the_new_key_its_own_shape(conn: sa.Connection) -> None:
+    old_plaintext, old_id = mint_key(conn, sub=SUB, tenant=TENANT, user=USER)
+    row, new_plaintext = rotate_key(conn, key_id=old_id, sub=SUB)
+    assert _shape(conn, old_id, row["key_id"]) == {
+        old_id: (old_plaintext[:10], old_plaintext[-4:], None),
+        row["key_id"]: (new_plaintext[:10], new_plaintext[-4:], None),
+    }
+
+
+@requires_db
+def test_list_keys_returns_the_shape_and_the_last_use(conn: sa.Connection) -> None:
+    plaintext, shaped = mint_key(conn, sub=SUB, tenant=TENANT, user=USER)
+    _, older = mint_key(conn, sub=SUB, tenant=TENANT, user=USER)
+    with as_owner(conn):  # a key minted before 0025 has neither
+        conn.execute(
+            sa.text(
+                "UPDATE agents_memory.api_keys SET key_prefix = NULL, key_last4 = NULL,"
+                " last_used_at = NULL WHERE id = :id"
+            ),
+            {"id": older},
+        )
+    rows = {r["key_id"]: r for r in list_keys(conn, SUB)}
+    assert (
+        rows[shaped]["key_prefix"],
+        rows[shaped]["key_last4"],
+        rows[shaped]["last_used_at"],
+    ) == (
+        plaintext[:10],
+        plaintext[-4:],
+        None,
+    )
+    assert (rows[older]["key_prefix"], rows[older]["key_last4"], rows[older]["last_used_at"]) == (
+        None,
+        None,
+        None,
+    )
+
+
+@requires_db
+def test_mark_used_writes_at_most_once_per_interval(conn: sa.Connection) -> None:
+    plaintext, key_id = mint_key(conn, sub=SUB, tenant=TENANT, user=USER)
+    assert mark_used(conn, hash_key(plaintext)) == 1
+    first = _shape(conn, key_id)[key_id][2]
+    assert first is not None
+    # Inside the interval the statement matches no row: nothing is written.
+    assert mark_used(conn, hash_key(plaintext)) == 0
+    assert _shape(conn, key_id)[key_id][2] == first
+    with as_owner(conn):  # one interval later (now() is one timestamp inside this transaction)
+        conn.execute(
+            sa.text(
+                "UPDATE agents_memory.api_keys SET last_used_at = last_used_at"
+                " - make_interval(secs => :s) WHERE id = :id"
+            ),
+            {"s": KEY_USE_INTERVAL_S + 60, "id": key_id},
+        )
+    rewound = _shape(conn, key_id)[key_id][2]
+    assert mark_used(conn, hash_key(plaintext)) == 1
+    assert _shape(conn, key_id)[key_id][2] > rewound
+    assert mark_used(conn, "0" * 64) == 0  # an unknown key is nobody's write

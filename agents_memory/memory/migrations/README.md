@@ -45,6 +45,7 @@ policy allows them.
 | [0022_debate_tenant.sql](0022_debate_tenant.sql) | `am_member_role(tenant, user)`: a member's role in a team that is not archived, for agents-debate's context gate. No grants: `agents-debate provision` grants EXECUTE to `ad_migrate`. `am_maint` also gets EXECUTE through provision's default privileges on functions; that is expected, since `am_maint` is already `BYPASSRLS` and reads memberships directly. Rollback: roll agents-debate's gate back first |
 | [0023_account_language.sql](0023_account_language.sql) | `accounts.language` (`en`, `zh` or NULL): the language a person saved with `PATCH /am/v1/me`; invite, reset and sign-in mail use it first. Rollback drops the saved languages |
 | [0024_claim_id.sql](0024_claim_id.sql) | `claim_provenance.claim_id`: the claim id Python computes at insert time, so `get_provenance` looks a claim up by one id (SQL's whitespace and case rules differed for non-ASCII text). `migrate.py` then rewrites every existing row's id with Python's `claim_id()` in the same transaction. A trigger fills the id (SQL formula, exact for ASCII) for a platform build from before 0024 that still inserts without it; stop or upgrade the platform together with 0024. Rollback: roll the platform back first |
+| [0025_key_shape.sql](0025_key_shape.sql) | `api_keys.key_prefix`, `key_last4` and `last_used_at`: a key's first characters (10 at most) and last four, written when it is minted or rotated, and when it was last verified (written at most once every five minutes for one key). Never enough to rebuild a key; a key minted before 0025 keeps NULL. `am_app` gets UPDATE on `last_used_at` alone. Migrate before you deploy a platform built from 0025 on, whose key list reads the three columns. Rollback drops the three columns |
 | [rollback/](rollback/) | Hand-run rollbacks (`<name>.down.sql`) |
 
 ## Rolling back
@@ -85,7 +86,8 @@ enabling them, so the previous build keeps working after
 
 0018 also narrows what the runtime role `am_app` may update. On `api_keys`, `team_invites`
 and `memberships`, `am_app` keeps UPDATE only on the lifecycle columns (`status`,
-`revoked_at`, `revoked_reason`; `status`, `responded_at`; `role`). And `auth_mail_log` joins
+`revoked_at`, `revoked_reason`; `status`, `responded_at`; `role`). Migration 0025 later adds one
+column to that list, `api_keys.last_used_at`. And `auth_mail_log` joins
 the exempt tables listed in `agents_memory/memory/rls.py`, because it is a sign-in throttle with
 no workspace column.
 

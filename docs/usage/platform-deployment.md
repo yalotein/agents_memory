@@ -408,7 +408,9 @@ platform. The main route groups are:
   password-reset links, and `GET /am/v1/me`.
 - Access keys: `/am/v1/keys`, `DELETE /am/v1/keys/{key_id}` and
   `POST /am/v1/keys/{key_id}/rotate`. Creating and rotating need a session plus the password
-  ([Access keys and passwords](accounts.md#access-keys-and-passwords)).
+  ([Access keys and passwords](accounts.md#access-keys-and-passwords)). `GET /am/v1/keys`
+  answers a documented model: each key carries its shape (`key_prefix`, `key_last4`) and
+  `last_used_at` beside its label, host, state and expiry.
 - Workspaces: `GET /am/v1/workspaces`.
 - Tool calls: `GET /am/v1/tools` and `POST /am/v1/tools/{name}`.
 - Team, invite, retention, agent-message and A2A routes.

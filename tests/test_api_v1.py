@@ -30,6 +30,8 @@ from _api_v1_support import (  # noqa: F401 (fixtures)
     team_id,
 )
 
+from agents_memory.memory import keymint
+
 V1_ROUTES = {
     ("POST", "/am/v1/auth/session"),
     ("DELETE", "/am/v1/auth/session"),
@@ -257,6 +259,82 @@ def test_keys_pagination(personal_with_three_keys):
     ).json()
     assert len(p1["keys"]) == 2 and len(p2["keys"]) == 1 and p2["next_cursor"] is None
     assert not {k["key_id"] for k in p1["keys"]} & {k["key_id"] for k in p2["keys"]}
+
+
+KEY_ROW_FIELDS = {  # GET /am/v1/keys, one key (I-055: the last three)
+    "key_id",
+    "label",
+    "host",
+    "status",
+    "created_at",
+    "revoked_at",
+    "revoked_reason",
+    "expires_at",
+    "pinned_workspace_id",
+    "key_prefix",
+    "key_last4",
+    "last_used_at",
+}
+
+
+def _named(spec: dict, ref: str) -> dict:
+    return spec["components"]["schemas"][ref.rsplit("/", 1)[1]]
+
+
+def test_openapi_documents_a_keys_shape_and_last_use(app):
+    """The key list answers a model, so a client's generated types carry the three fields."""
+    spec = app.openapi()
+    operation = spec["paths"]["/am/v1/keys"]["get"]
+    page = _named(
+        spec, operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    )
+    row = _named(spec, page["properties"]["keys"]["items"]["$ref"])
+    assert set(row["properties"]) == KEY_ROW_FIELDS
+    # Each of the three is null for a key minted before 0025, so none is required.
+    assert not {"key_prefix", "key_last4", "last_used_at"} & set(row.get("required", []))
+    assert operation["x-am-credentials"] == ["personal"]
+
+
+@requires_db
+def test_keys_list_their_shape_and_their_last_use(app, session_client, engine, monkeypatch):
+    """One use of a key writes its last use; its shape is written when it is minted (I-055)."""
+    made = session_client.post("/am/v1/keys", json={"label": "shaped", "password": PW}).json()
+    key, made_id = made["api_key"], made["key_id"]
+
+    def listed():
+        return {k["key_id"]: k for k in session_client.get("/am/v1/keys").json()["keys"]}[made_id]
+
+    fresh = listed()
+    assert (fresh["key_prefix"], fresh["key_last4"], fresh["last_used_at"]) == (
+        key[:10],
+        key[-4:],
+        None,
+    )
+    assert _as(app, key).get("/am/v1/me").status_code == 200
+    used = listed()
+    assert used["last_used_at"]
+    assert (used["key_prefix"], used["key_last4"]) == (key[:10], key[-4:])
+    # The listing never carries enough to use the key: not its middle, not the whole.
+    every = session_client.get("/am/v1/keys", params={"include_revoked": True}).text
+    assert key[10:-4] not in every and key not in every
+
+    # A key minted before 0025 has no shape; a use writes only its last use. (This process
+    # tried the key a moment ago and tries again only after an interval: start it over.)
+    monkeypatch.setattr(keymint, "_use", keymint.KeyUseThrottle())
+    with engine.begin() as c:
+        c.execute(
+            sa.text(
+                "UPDATE agents_memory.api_keys SET key_prefix = NULL, key_last4 = NULL,"
+                " last_used_at = NULL WHERE id = :i"
+            ),
+            {"i": made_id},
+        )
+    older = listed()
+    assert (older["key_prefix"], older["key_last4"], older["last_used_at"]) == (None, None, None)
+    assert _as(app, key).get("/am/v1/me").status_code == 200
+    after = listed()
+    assert after["last_used_at"]
+    assert (after["key_prefix"], after["key_last4"]) == (None, None)
 
 
 def test_bad_cursor_is_400(client):

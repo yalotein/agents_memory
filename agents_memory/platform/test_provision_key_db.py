@@ -71,9 +71,11 @@ def test_provision_key_integration_creates_verifiable_key(
     assert row.sub == SUB
     assert row.tenant_origin == "provisioned"
 
-    # The plaintext resolves through the real KeyResolver to Identity(sub, sub).
-    repo = MemoryRepo.bound(db_conn)
-    resolver = KeyResolver(repo)
+    # The plaintext resolves through the real KeyResolver to Identity(sub, sub), as the platform
+    # resolves it: on a connection of its own. Resolving also stamps the key's last use (0025), so a
+    # resolver bound to db_conn would keep the row locked until db_conn's transaction ends, and the
+    # cleanup DELETE below (another connection) would wait for it.
+    resolver = KeyResolver(MemoryRepo(engine=engine))
     identity = resolver.resolve(plaintext)
     assert identity.tenant == SUB
     assert identity.user == SUB
@@ -438,8 +440,9 @@ def test_provision_key_team_integration_mints_resolvable_team_key(
         assert row.user_id == SUB
         assert row.tenant_origin == "team"
 
-        repo = MemoryRepo.bound(db_conn)
-        resolver = KeyResolver(repo)
+        # Resolved on a connection of its own, as the platform does: a resolver bound to db_conn
+        # would stamp the row (0025) and keep it locked from the cleanup DELETE below.
+        resolver = KeyResolver(MemoryRepo(engine=engine))
         identity = resolver.resolve(plaintext)
         assert identity.tenant == team
         assert identity.user == SUB

@@ -8,11 +8,18 @@ This module owns the ONLY code paths that INSERT rows into
 
 Keeping the INSERT logic in one place guarantees that every key is created
 with the same hashing, prefix, and schema contract.
+
+A key's shape (0025, I-055): beside the hash, a row keeps the first characters and the last
+four of the plaintext (:func:`key_shape`), enough to recognise a key on a page and never
+enough to rebuild one. A row also keeps when the key was last used (:func:`mark_used`).
 """
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 
@@ -32,9 +39,71 @@ SCHEMA = "agents_memory"
 # across hosts/agents/teams; tune per-tenant via a config table later if needed.
 MAX_ACTIVE_KEYS_PER_SUB = 10
 
+# A key's shape (0025): the characters of the plaintext a row may hold. The scheme prefix and
+# four of the secret at the head, four at the tail; migration 0025's CHECK holds the columns to
+# the same lengths.
+KEY_PREFIX_CHARS = 10
+KEY_LAST_CHARS = 4
+
+# How long one stamp of a key's last use stands, for one key. The stamp is a write on the
+# request path, so a row is written at most this often, and a process tries at most this often.
+KEY_USE_INTERVAL_S = 300
+
+# A stamp that finds its row held by another transaction gives up after this: the stamp is
+# advisory, so the request goes on and the row is tried again after the interval.
+KEY_USE_LOCK_TIMEOUT_MS = 1000
+
 
 class KeyLimitExceeded(Exception):
     """Raised when a user has hit the active-key cap and must revoke one first."""
+
+
+class KeyUseThrottle:
+    """Which keys this process tried to stamp inside the last interval.
+
+    :func:`mark_used`'s own guard bounds a row's writes everywhere. This memory keeps the
+    request path from sending a write at all for a key this process has just tried, so one
+    key is tried at most once per interval per process. ``clock`` is the monotonic time in
+    seconds.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._tried: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def due(self, key_hash: str) -> bool:
+        """True when this process may try to stamp ``key_hash`` now; saying so records the try."""
+        now = self._clock()
+        with self._lock:
+            last = self._tried.get(key_hash)
+            if last is not None and now - last < KEY_USE_INTERVAL_S:
+                return False
+            cutoff = now - KEY_USE_INTERVAL_S
+            self._tried = {h: at for h, at in self._tried.items() if at > cutoff}
+            self._tried[key_hash] = now
+            return True
+
+
+_use = KeyUseThrottle()
+
+
+def use_is_due(key_hash: str) -> bool:
+    """True when this process may try to stamp ``key_hash`` now (see :class:`KeyUseThrottle`)."""
+    return _use.due(key_hash)
+
+
+def key_shape(plaintext: str) -> tuple[str, str]:
+    """``(key_prefix, key_last4)``: what may be stored of a key so a page can recognise it.
+
+    The first :data:`KEY_PREFIX_CHARS` characters and the last :data:`KEY_LAST_CHARS`. The two
+    never cover half of the key, so they cannot rebuild it: a key shorter than the usual one
+    shows less of its head, then less of its tail.
+    """
+    half = len(plaintext) // 2
+    head = min(KEY_PREFIX_CHARS, max(0, half - KEY_LAST_CHARS))
+    tail = min(KEY_LAST_CHARS, max(0, half - head))
+    return plaintext[:head], (plaintext[len(plaintext) - tail :] if tail else "")
 
 
 def mint_key(
@@ -52,7 +121,9 @@ def mint_key(
     """Insert a new ``sk_am_`` key and return ``(plaintext, key_id)``.
 
     The plaintext is shown to the caller exactly once; only ``key_hash`` is
-    stored.  ``sub`` records the account that provisioned the key.
+    stored, with the key's shape (``key_prefix``, ``key_last4``: its first
+    characters and its last four, never enough to rebuild it). ``sub`` records
+    the account that provisioned the key.
     ``agent_id`` is stored in the label column for audit (e.g. "claude-code"),
     never in the scope isolation fields.  ``tenant_origin`` distinguishes
     personal provisioned keys ('provisioned', the default) from team keys
@@ -84,20 +155,25 @@ def mint_key(
     if not accounts.exists(conn, user):  # disabled: a still-valid legacy JWT must not re-mint
         raise accounts.AccountDisabled()
     plaintext, key_hash = generate_key("sk_am_")
+    key_prefix, key_last4 = key_shape(plaintext)
     label_value = label or (agent_id if agent_id else None)
     key_id = str(uuid.uuid4())
     conn.execute(
         text(
             f"""
             INSERT INTO {SCHEMA}.api_keys
-                (id, key_hash, tenant, user_id, sub, label, host, status, tenant_origin, expires_at)
+                (id, key_hash, key_prefix, key_last4, tenant, user_id, sub, label, host, status,
+                 tenant_origin, expires_at)
             VALUES
-                (:id, :key_hash, :tenant, :user_id, :sub, :label, :host, 'active', :tenant_origin, :expires_at)
+                (:id, :key_hash, :key_prefix, :key_last4, :tenant, :user_id, :sub, :label, :host,
+                 'active', :tenant_origin, :expires_at)
             """
         ),
         {
             "id": key_id,
             "key_hash": key_hash,
+            "key_prefix": key_prefix,
+            "key_last4": key_last4,
             "tenant": tenant,
             "user_id": user,
             "sub": sub,
@@ -147,7 +223,8 @@ def rotate_key(conn: sa.Connection, *, key_id: str, sub: str) -> tuple[dict, str
     """Replace an active key with a new one of the same label, host, pin and expiry; one transaction.
 
     The old row is revoked with ``revoked_reason='rotated'`` first, so the swap never
-    trips the active-key cap. Returns ``({key_id, label, pinned_workspace_id, replaces},
+    trips the active-key cap. The new row carries the new key's shape; the old row
+    keeps its own. Returns ``({key_id, label, pinned_workspace_id, replaces},
     plaintext)``; a key that is unknown, not the caller's or not active is
     ``NOT_FOUND``. A pinned key whose membership is gone fails in the 0005 trigger.
     """
@@ -193,11 +270,14 @@ def list_keys(
     limit: int = 500,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Return the caller's provisioned and team keys (no plaintext — metadata only), newest first.
+    """Return the caller's provisioned and team keys (no plaintext, metadata only), newest first.
 
     One page of at most ``limit`` rows from ``offset``. ``pinned_workspace_id``
     is the team of a pinned (team-origin) key and ``None`` for a personal key. An active key
     past ``expires_at`` is listed with status ``expired`` (and only with ``include_revoked``).
+    ``key_prefix`` and ``key_last4`` are the key's shape and ``last_used_at`` when it was last
+    verified; the three are ``None`` until a key minted before 0025 is used (its shape is not
+    known, so only its last use is ever filled).
     """
     conditions = ["sub = :sub", "tenant_origin IN ('provisioned', 'team')"]
     if not include_revoked:
@@ -207,6 +287,7 @@ def list_keys(
         text(
             f"""
             SELECT id, tenant, tenant_origin, label, host, created_at, revoked_at, revoked_reason, expires_at,
+                   key_prefix, key_last4, last_used_at,
                    CASE WHEN status = 'active' AND expires_at <= now() THEN 'expired' ELSE status END AS status
             FROM {SCHEMA}.api_keys
             WHERE {where_clause}
@@ -227,6 +308,38 @@ def list_keys(
             "revoked_reason": r.revoked_reason,
             "expires_at": r.expires_at.isoformat() if r.expires_at else None,
             "pinned_workspace_id": r.tenant if r.tenant_origin == "team" else None,
+            "key_prefix": r.key_prefix,
+            "key_last4": r.key_last4,
+            "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
         }
         for r in rows
     ]
+
+
+def mark_used(conn: sa.Connection, key_hash: str) -> int:
+    """Stamp when a verified key was last used: 1 when its row was written, 0 when it was not.
+
+    Written at most once every :data:`KEY_USE_INTERVAL_S` for one key, by any number of
+    processes: inside the interval the statement matches no row and writes nothing. The
+    connection's context must be the key's own, where RLS shows the row to its holder
+    (migration 0025 grants the runtime role this one column).
+
+    When the transaction is the stamp's own (not a savepoint inside a caller's), it never
+    waits longer than :data:`KEY_USE_LOCK_TIMEOUT_MS` for a row another transaction holds.
+    """
+    if not conn.in_nested_transaction():
+        conn.execute(  # SET takes no parameter; this is SET LOCAL in transaction-local form
+            text("SELECT set_config('lock_timeout', :ms, true)"),
+            {"ms": f"{KEY_USE_LOCK_TIMEOUT_MS}ms"},
+        )
+    result = conn.execute(
+        text(
+            f"""
+            UPDATE {SCHEMA}.api_keys SET last_used_at = now()
+            WHERE key_hash = :key_hash
+              AND (last_used_at IS NULL OR last_used_at <= now() - make_interval(secs => :min_age))
+            """
+        ),
+        {"key_hash": key_hash, "min_age": KEY_USE_INTERVAL_S},
+    )
+    return result.rowcount

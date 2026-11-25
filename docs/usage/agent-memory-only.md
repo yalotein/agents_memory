@@ -61,7 +61,8 @@ am --profile local --as you keys create
 The first line loads `secrets.env` into your shell. The second creates a key for the user
 named after `--as` (here `you`); `--profile local` means "talk to the database directly".
 The key starts with `sk_am_` and is shown once, so save it in `secrets.env` as
-`AGENTS_MEMORY_API_KEY`. The database keeps only a hash of it.
+`AGENTS_MEMORY_API_KEY`. The database keeps a hash of it, never the key itself (beside the
+hash it keeps the key's first characters and last four, so a page can show which key it is).
 
 ## 4. Connect your AI assistant
 

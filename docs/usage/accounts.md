@@ -183,6 +183,11 @@ their personal memory and team memberships stay theirs. Only `sk_am_` access key
 - A key may carry an expiry: `expires_days` (1-3650) on create, `--expires-days N` on the
   CLI. After it the key stops working, and `GET /am/v1/keys?include_revoked=true` lists it as
   `expired`. Rotation keeps the expiry.
+- A key keeps a shape, its first characters (`key_prefix`) and its last four (`key_last4`),
+  written when it is minted or rotated, and `last_used_at`, written when the key is verified
+  (at most once every five minutes for one key). `GET /am/v1/keys` returns the three. Neither
+  the shape nor the stored hash can rebuild a key. A key minted before migration 0025 shows no
+  shape; its last use is filled the first time it is used.
 - Setting a new password through a reset link revokes every active key of the account
   (`revoked_reason` `password_reset`), as well as its sessions and open links. Redeeming an
   invite link revokes no keys.

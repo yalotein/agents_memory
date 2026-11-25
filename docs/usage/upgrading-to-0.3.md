@@ -383,3 +383,17 @@ custom unit files, cron lines, MCP client configs and imports:
 
 A source checkout keeps a one-file `extensions/` alias, so `python -m extensions.X` still
 works there for older commands; an installed wheel has no `extensions` package.
+
+## After 0.3.1: a key's shape and its last use (migration 0025)
+
+- Run `python -m agents_memory.memory.migrate` before you deploy a platform built with
+  migration 0025: its key list, `GET /am/v1/keys`, reads the three new columns.
+- Nothing is backfilled. A key minted earlier shows no shape (`key_prefix` and `key_last4`
+  are null); its `last_used_at` is filled the first time it is used.
+- From then on a request that presents a key writes that key's `last_used_at`, at most once
+  every five minutes for one key. When the write cannot be made, the error's type is logged
+  and the request goes on.
+- To undo it, roll the platform back first, then run
+  `agents_memory/memory/migrations/rollback/0025_key_shape.down.sql` with the owner DSN
+  ([migrations](../../agents_memory/memory/migrations/README.md#rolling-back)). It drops the
+  three columns and with them every key's shape and last use.

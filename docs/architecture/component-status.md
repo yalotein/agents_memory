@@ -62,7 +62,7 @@ Each name links to its details further down.
 | [MCP server](#mcp-server) | The 26 memory, document, annotation, workspace and prompt tools that AI assistants call. | Working | `agents_memory/memory/server.py` |
 | [Event store](#event-store) | The Postgres store: the memory tables plus an append-only audit log of events. | Working | `agents_memory/memory/repo.py` |
 | [Recall summaries](#recall-summaries) | Turns an investigation into a short summary: what matters now, what was decided, what is open, and why. | Working | `agents_memory/memory/recall.py` |
-| [Access keys](#access-keys) | The `sk_am_` keys that agents and scripts use, stored only as hashes. | Working | `agents_memory/auth/apikey.py`, `agents_memory/memory/keymint.py` |
+| [Access keys](#access-keys) | The `sk_am_` keys that agents and scripts use, stored as hashes, with a shape (first characters and last four) that cannot rebuild them. | Working | `agents_memory/auth/apikey.py`, `agents_memory/memory/keymint.py` |
 | [Command-line tool (`am`)](#command-line-tool-am) | The `am <noun> <verb>` CLI, generated from the same verb list as MCP. | Working | `agents_memory/memory/cli/` |
 | [Memory Skill](#memory-skill) | The Claude Code Skill that calls the MCP server. | Working | `agents_memory/claude-code-skills/agents-memory/` |
 | [Team shared memory](#team-shared-memory) | Teams, memberships, team keys and memory that every member can read. | Working | `agents_memory/memory/teams.py`, `agents_memory/memory/scopes.py` |
@@ -339,9 +339,19 @@ Code: `agents_memory/memory/recall.py`.
 
 Code: `agents_memory/auth/apikey.py`, `agents_memory/memory/keymint.py`.
 
-- Keys start with `sk_am_`, are stored only as SHA-256 hashes, and are compared in constant time
+- Keys start with `sk_am_`, are stored as SHA-256 hashes, and are compared in constant time
   (`hmac.compare_digest`). `KeyStatus` handles revocation, and a key resolves to a
   `(tenant,user)` `Identity`.
+- A key's shape and its last use (migration 0025): a row keeps the key's first characters
+  (`key_prefix`, the scheme prefix and four of the secret) and its last four (`key_last4`),
+  written by `mint_key` and by `rotate_key` for the new key (`key_shape` never lets the two
+  cover half of a key, and the migration's CHECK holds the columns to 10 and 4 characters).
+  `KeyResolver.resolve` stamps `last_used_at` when a key is verified: `mark_used` writes at
+  most once every five minutes for one key (`KEY_USE_INTERVAL_S`), in the key's own context,
+  and a process tries at most that often (`KeyUseThrottle`), so the request path sends no
+  write for a key it has just tried. The stamp is advisory: when it cannot be written the
+  error's type is logged and the verified key goes on. `list_keys` returns the three; they are
+  null for a key minted before 0025.
 - `keymint.py` is the only code that inserts into `api_keys` (`mint_key`, `revoke_key`,
   `list_keys`). It records `sub`, `label` and `host` for audit.
 - Each person can have at most 10 active keys (`MAX_ACTIVE_KEYS_PER_SUB`). Creating one more

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import logging
 import os
 import uuid
 from collections.abc import Callable, Iterator
@@ -18,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from agents_memory.auth.apikey import (
     DEFAULT_PREFIX,
@@ -25,18 +27,27 @@ from agents_memory.auth.apikey import (
     Identity,
     KeyRecord,
     KeyStatus,
+    hash_key,
     verify_key,
 )
 from agents_memory.auth.principal import Principal, principal_from_identity, resolve_thread_id
 
-from . import teams
+from . import keymint, teams
 from .db import SCHEMA
 from .envelope import auth_envelope as _auth_envelope
 from .error_catalog import error_body, hint, warning
-from .errors import REQUEST_ID, MemoryError, MemoryErrorCode, ValidationError
+from .errors import (
+    REQUEST_ID,
+    MemoryError,
+    MemoryErrorCode,
+    MemoryStoreUnavailable,
+    ValidationError,
+)
 from .keyring import KEY_ALIAS_ENV, Keyring
 from .repo import MemoryRepo, Scope
 from .scopes import scope_for
+
+logger = logging.getLogger(__name__)
 
 # Credentials never travel as tool arguments: a transport that authenticated
 # the caller sets CALLER_IDENTITY; a stdio server falls back to this env key.
@@ -118,11 +129,39 @@ class KeyResolver:
         for *removed* members, so it leaks no team existence. Enforcement is
         per-request: removal takes effect on the next resolve, exactly like
         key revocation.
+
+        A key that resolves is then stamped as used (migration 0025): its row's
+        ``last_used_at`` is written at most once every
+        :data:`keymint.KEY_USE_INTERVAL_S`, in the key's own context.
         """
-        identity = verify_key(presented_key or "", self._lookup, prefix=self._prefix)
+        presented = presented_key or ""
+        identity = verify_key(presented, self._lookup, prefix=self._prefix)
         if identity.tenant != identity.user:
             self._assert_membership(identity)
+        self._mark_used(presented, identity)
         return identity
+
+    def _mark_used(self, presented_key: str, identity: Identity) -> None:
+        """Stamp a verified key's last use, in the key's own context.
+
+        The stamp is advisory. This process tries at most once per interval for one key
+        (:func:`keymint.use_is_due`), so the request path sends no write for a key it has just
+        tried. A stamp that cannot be written (the store dropped, a schema from before 0025, a
+        row held elsewhere) is logged by the error's type only and never fails, nor holds up,
+        a verified key. The key itself is not logged.
+        """
+        key_hash = hash_key(presented_key)
+        if not keymint.use_is_due(key_hash):
+            return
+        try:
+            with self._repo._begin(tenant=identity.tenant, user=identity.user) as conn:
+                keymint.mark_used(conn, key_hash)
+        except (MemoryStoreUnavailable, SQLAlchemyError) as exc:
+            # A store error names its cause (the class only); the text can carry SQL or a DSN.
+            cause = exc.detail.details.get("cause") if isinstance(exc, MemoryError) else None
+            logger.warning(
+                "api_keys.last_used_at was not written (%s)", cause or type(exc).__name__
+            )
 
     def _assert_membership(self, identity: Identity) -> None:
         """Assert the shared-scope membership grant still exists."""

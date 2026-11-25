@@ -52,6 +52,47 @@ class RotateKeyRequest(BaseModel):
     )
 
 
+class KeyRow(BaseModel):
+    """One key as ``GET /keys`` lists it: metadata only. The plaintext is never stored."""
+
+    key_id: str
+    label: str | None = None
+    host: str | None = None
+    status: str
+    created_at: str | None = None
+    revoked_at: str | None = None
+    revoked_reason: str | None = None
+    expires_at: str | None = None
+    pinned_workspace_id: str | None = None
+    key_prefix: str | None = Field(
+        default=None,
+        max_length=10,
+        description=(
+            "The key's first characters (its prefix and four of the secret, 10 at most). "
+            "Null for a key minted before migration 0025."
+        ),
+    )
+    key_last4: str | None = Field(
+        default=None,
+        max_length=4,
+        description="The key's last four characters. Null for a key minted before migration 0025.",
+    )
+    last_used_at: str | None = Field(
+        default=None,
+        description=(
+            "When the key was last verified (ISO-8601). Written at most once every five minutes "
+            "for one key; null until the key is used."
+        ),
+    )
+
+
+class KeyPage(BaseModel):
+    """One page of the caller's keys, newest first."""
+
+    keys: list[KeyRow]
+    next_cursor: str | None = None
+
+
 # The one message migration 0018's api_keys_shared_scope_check trigger raises (both arms).
 _SHARED_SCOPE_TRIGGER_MESSAGE = "shared-scope key rejected"
 
@@ -115,13 +156,17 @@ def create_router(*, engine, personal_identity, failures: LoginThrottle) -> APIR
     _db_engine = engine
     router = APIRouter()
 
-    @router.get("/keys", openapi_extra=PERSONAL)
+    @router.get("/keys", openapi_extra=PERSONAL, response_model=KeyPage)
     def list_keys(
         auth=Depends(personal_identity),
         include_revoked: bool = Query(False, description="Include revoked keys."),
         page: Page = Depends(page_params),
-    ) -> dict:
-        """The caller's keys, newest first (metadata only; plaintext is shown once at creation)."""
+    ) -> KeyPage:
+        """The caller's keys, newest first (metadata only; plaintext is shown once at creation).
+
+        Each key carries its shape (``key_prefix``, ``key_last4``) and ``last_used_at``;
+        the three are null for a key minted before migration 0025 until it is used.
+        """
         principal, _claims = auth
         with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:
             rows = keymint.list_keys(

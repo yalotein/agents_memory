@@ -11,7 +11,9 @@ helper:
   is built on — so its behavior is byte-for-byte identical to the pre-extraction
   inline ``hmac.compare_digest`` check.
 * **Memory MCP server** — prefix ``sk_am_``; keys are **hashed at rest**
-  (sha256). Only the hash is stored in the ``api_keys`` table; the plaintext key
+  (sha256). The ``api_keys`` table stores the hash, never the secret, and beside
+  it a *shape* (``agents_memory.memory.keymint.key_shape``: the first characters
+  and the last four, which cannot rebuild a key); the plaintext key
   (``sk_am_...``) is shown to the user exactly once at creation and never
   persisted. Verification hashes the presented key and compares hashes with
   :func:`compare_secret`, then maps the key to its ``(tenant, user)``
@@ -138,7 +140,8 @@ def hash_key(plaintext_key: str) -> str:
 def generate_key(prefix: str = DEFAULT_PREFIX) -> tuple[str, str]:
     """Mint a new API key.
 
-    Returns ``(plaintext_key, key_hash)``. **Store ONLY the hash** at rest; show
+    Returns ``(plaintext_key, key_hash)``. **Store ONLY the hash** at rest, and at
+    most the key's shape (:func:`agents_memory.memory.keymint.key_shape`); show
     the plaintext to the user exactly once. The plaintext is
     ``<prefix><url-safe-random>``; the hash is :func:`hash_key` of the full
     plaintext (prefix included), so the prefix is bound into the stored hash.
