@@ -25,10 +25,10 @@ test runs in this gate (step `ad-contract`, from `GATE_AD_ROOT`) whenever an age
 checkout with a `.venv` and a container runtime are present; without them the result is
 `INCOMPLETE`, unless `GATE_AD_ROOT=none` opts the host out. agents_debate needs this platform at
 `a9c1f205` or later on this branch (deploy it first): `recall_investigation` has taken
-`narrative` since `073737f0`, and since `a9c1f205` (wave K, row K.M1) it takes `with_items` and
-returns a still-open line's note as the `gap` code beside the line. agents_debate's handshake
-requires the argument: against a platform without it every memory call fails closed with
-`MEMORY_CONTRACT_MISMATCH`. The plan and its findings register live
+`narrative` since `073737f0` and `with_items` since row 10.4 (`8ff43c44`); since `a9c1f205`
+(wave K, row K.M1) a still-open line is its summary alone and why it is open is the `gap` code
+beside it. agents_debate's handshake requires the argument: against a platform without it every
+memory call fails closed with `MEMORY_CONTRACT_MISMATCH`. The plan and its findings register live
 in agents_debate (`docs/plans/2026-11-21-three-layer-rescue/`).
 
 **Before that:** 0.3.1 is released. On 2026-11-21 the branch `rescue/2026-11-19` and the tags `v0.1.1` to

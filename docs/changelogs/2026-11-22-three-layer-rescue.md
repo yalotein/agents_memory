@@ -92,13 +92,30 @@ no skeptic verdict was recorded for a Low:
 - **K:TRUTH-12.** The key-list row of `docs/architecture/orchestrator.md` promised a key minted
   before 0025 its masked shape once used. Fixed in `e6a06df8`; these records say the sentence
   again from the code (`agents_memory/memory/keymint.py`).
-- **K:TRUTH-6.** The handoff named `073737f0` as the platform agents_debate needs, without
-  `with_items`. Corrected with these records.
+- **K:TRUTH-6.** The handoff named `073737f0` as the platform agents_debate needs. That commit
+  has the `with_items` argument, which `recall_investigation` has taken since row 10.4
+  (`8ff43c44`); what it lacks is the still-open line as its summary alone with the `gap` code
+  beside it, which the platform sends from `a9c1f205`. The handoff names `a9c1f205` since these
+  records.
 
 **Gate.** The full `scripts/gate_local.sh` on this branch passed at `e6a06df8` in the wave's
 first run: every step PASS (the coordinator's run; its counts are not in agents_debate's
 records). With these records, `.venv/bin/python -m pytest -q tests/test_docs_truth.py
 tests/test_docs_cli_examples.py tests/test_repository_layout.py`: 58 passed.
+
+**Corrected on 2026-11-26**, after an independent reader read these records (its finding
+KREC-1): the handoff and the upgrade note below first credited `a9c1f205` with the `with_items`
+argument. Read in this checkout: `git grep -l with_items 8ff43c44^ -- extensions agents_memory`
+names no file and the same at `8ff43c44` names seven; `8ff43c44` is an ancestor of both
+`073737f0` and `a9c1f205`; `git show a9c1f205 -- agents_memory/memory/tool_args.py` changes only
+the argument's description, and `a9c1f205` is the first commit whose `recall_select.py` returns
+a still-open line as its summary alone. agents_debate's own check (`contract_mismatch` in its
+`agents_debate/memory.py`) was run on the tool catalogue built from the source of each commit:
+it passes for `073737f0` and for every commit through `a9c1f205`, and stops at `8ff43c44` and
+its parent, whose `recall_investigation` has no `narrative`. So a platform between the two
+passes agents_debate's handshake; what `a9c1f205` brings is the still-open line as its summary
+alone with the `gap` code beside it, and the pin stays. The three test files were run again
+after the correction: 58 passed.
 
 ## Evidence
 
@@ -128,8 +145,10 @@ tier-2 gate runs against this checkout.
 - Deploy this platform before agents_debate: agents_debate sends `narrative` and an older
   platform refuses every memory call with `MEMORY_CONTRACT_MISMATCH`.
 - A host without an agents_debate checkout runs the gate with `GATE_AD_ROOT=none`.
-- Deploy this platform at `a9c1f205` or later before agents_debate's wave K: agents_debate's
-  handshake names `with_items`, and against a platform without the argument every memory call
-  fails closed with `MEMORY_CONTRACT_MISMATCH`. Run `python -m agents_memory.memory.migrate`
+- Deploy this platform at `a9c1f205` or later before agents_debate's wave K: a still-open line
+  must come as its summary alone with the `gap` code beside it (row K.M1). agents_debate's
+  handshake also names `with_items`, which this platform has taken since row 10.4 (`8ff43c44`);
+  against a platform without the argument every memory call fails closed with
+  `MEMORY_CONTRACT_MISMATCH`. Run `python -m agents_memory.memory.migrate`
   before deploying a platform built with migration 0025
   ([after 0.3.1](../usage/upgrading-to-0.3.md#after-031-a-keys-shape-and-its-last-use-migration-0025)).
