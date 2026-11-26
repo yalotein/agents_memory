@@ -4,8 +4,9 @@ This module assembles the *real* authenticated front door for the orchestrator:
 
 * it wires whichever hardening middleware are present in this checkout
   (:func:`tracing.add_tracing`, :func:`rate_limit.add_rate_limiting`), each
-  guarded so a missing or awkward one never breaks startup, and always the one
-  error envelope (:func:`error_handlers.add_error_handlers`);
+  guarded so a missing or awkward one never breaks startup, always the one
+  error envelope (:func:`error_handlers.add_error_handlers`), and the request
+  body limit (:class:`body_limit.BodyLimit`, ``413`` past 1 MiB on ``/am/v1``);
 * it mounts the auth routes built on the :mod:`auth` package: native
   sign-in (``/am/v1/auth/*``), ``/am/v1/me``, and ``/agent``, the
   Bearer-verified entry point for deterministic memory and optional
@@ -73,6 +74,7 @@ from agents_memory.memory.server import build_server, dispose_server_resources
 
 from . import orchestrator  # noqa: F401 - tests patch app.orchestrator
 from .auth import live_principal
+from .body_limit import BodyLimit
 from .error_handlers import add_error_handlers
 from .mcp_http import McpHttpTransport
 
@@ -262,6 +264,9 @@ def create_app() -> FastAPI:
         lifespan=_lifespan,
     )
 
+    # Added first, so it sits innermost, just ahead of the routers: no route buffers more than
+    # ``body_limit.MAX_BODY_BYTES`` of a request body (a larger one is a 413 answer).
+    app.add_middleware(BodyLimit)
     _wire_hardening(app)
     # Added last, so its request-id middleware is outermost and the rate limiter sees the id.
     add_error_handlers(app)
@@ -274,8 +279,11 @@ def create_app() -> FastAPI:
     app.mount("/am/v1/mcp", app.state.mcp_http)
 
     @app.get("/health")
-    def health() -> dict:
-        """Liveness probe. Never touches auth or config."""
+    async def health() -> dict:
+        """Liveness probe. Never touches auth or config.
+
+        ``async`` on purpose: a ``def`` route takes a worker thread, and a dead store holds
+        every thread of the pool that the sync routes share, so the probe waited behind it."""
         return {"status": "ok", "service": SERVICE_NAME}
 
     @app.get("/ready")

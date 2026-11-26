@@ -80,10 +80,10 @@ now answer 404; see [Upgrading to 0.3](../usage/upgrading-to-0.3.md).
 |---|---|---|---|
 | `POST /am/v1/auth/session` | none | `{email, password}` | `{access_token (ams_), token_type, expires_at, user_id, email}` |
 | `DELETE /am/v1/auth/session` | session | — | 204; signs out (revokes the presented `ams_` session) |
-| `POST /am/v1/auth/magic-link` | none | `{email}` | 202; the link is mailed only to an active account |
+| `POST /am/v1/auth/magic-link` | none | `{email}` | 202 for any address, sent before the mail; the link is mailed only to an active account, after the answer |
 | `POST /am/v1/auth/magic-link/redeem` | none | `{token}` | a session, same body as sign-in |
 | `POST /am/v1/auth/password` | none | `{token, password}` | 204; redeems an invite or reset link |
-| `POST /am/v1/auth/password-reset` | none | `{email}` | 202; mails a reset link |
+| `POST /am/v1/auth/password-reset` | none | `{email}` | 202 for any address, sent before the mail; a reset link is mailed only to an active account, after the answer |
 | `POST /am/v1/auth/password-reset/confirm` | none | `{token, password}` | a session |
 | `GET /am/v1/me` | Bearer | — | `{user_id, email, auth_method (session\|key), key_kind, pinned_workspace_id, language}`; `language` is `en`, `zh` or null |
 | `PATCH /am/v1/me` | Bearer (personal) | `{language}` (`en` or `zh`) | `{user_id, language}`; mail to this person uses it first |

@@ -8,7 +8,7 @@ from __future__ import annotations
 import ipaddress
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Request, Response
 from pydantic import BaseModel, Field
 
 from agents_memory.memory import accounts, auth_links, mail, rls
@@ -112,7 +112,9 @@ def _no_context():
     return rls.connect(live_principal.engine(), tenant=None, user=None)
 
 
-def _request_link(request: Request, email: str, purpose: str) -> Response:
+def _request_link(
+    request: Request, email: str, purpose: str, background: BackgroundTasks
+) -> Response:
     # Checked before any connection or lookup: an unconfigured host says so for every email.
     if not mail.mail_configured():
         raise mail.MailNotConfigured("mail is not configured")
@@ -120,12 +122,18 @@ def _request_link(request: Request, email: str, purpose: str) -> Response:
         accounts.normalize_email(email)
     except ValueError as exc:
         raise invalid_field("email", "invalid") from exc
-    # The request language, else both; a saved account language beats either (request_link).
+    # The request language, else both; a saved account language beats either (prepare_link).
     lang = pick_lang(
         request.headers.get("accept-language"), request.cookies.get("am_ui_language"), "both"
     )
-    with _no_context() as conn:  # request_link commits itself
-        auth_links.request_link(conn, email=email, purpose=purpose, ip=_mail_ip(request), lang=lang)
+    with _no_context() as conn:  # prepare_link commits itself
+        send = auth_links.prepare_link(
+            conn, email=email, purpose=purpose, ip=_mail_ip(request), lang=lang
+        )
+    if send is not None:
+        # Sent after the answer, off the request: a provider round trip inside the request made
+        # the answer late for an active account only, which told who has one.
+        background.add_task(send)
     return Response(content="{}", status_code=202, media_type="application/json")
 
 
@@ -182,9 +190,11 @@ def create_router(*, personal_identity, failures: LoginThrottle) -> APIRouter:
         return Response(status_code=204)
 
     @router.post("/auth/magic-link", status_code=202, openapi_extra=NONE)
-    def magic_link(body: EmailRequest, request: Request):
-        """Mail a sign-in link; 202 for any email (the link goes only to an active account)."""
-        return _request_link(request, body.email, "magic")
+    def magic_link(body: EmailRequest, request: Request, background: BackgroundTasks):
+        """Mail a sign-in link; 202 for any email (the link goes only to an active account).
+
+        The answer never waits for the mail provider: the mail is sent after it."""
+        return _request_link(request, body.email, "magic", background)
 
     @router.post("/auth/magic-link/redeem", openapi_extra=NONE)
     def redeem_magic_link(body: TokenRequest) -> dict:
@@ -198,9 +208,9 @@ def create_router(*, personal_identity, failures: LoginThrottle) -> APIRouter:
         return session
 
     @router.post("/auth/password-reset", status_code=202, openapi_extra=NONE)
-    def password_reset(body: EmailRequest, request: Request):
-        """Mail a password-reset link; 202 for any email."""
-        return _request_link(request, body.email, "reset")
+    def password_reset(body: EmailRequest, request: Request, background: BackgroundTasks):
+        """Mail a password-reset link; 202 for any email, sent without waiting for the provider."""
+        return _request_link(request, body.email, "reset", background)
 
     @router.post("/auth/password-reset/confirm", openapi_extra=NONE)
     def confirm_password_reset(body: SetPasswordRequest) -> dict:

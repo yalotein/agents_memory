@@ -57,13 +57,21 @@ class CircuitBreaker:
         self._lock = asyncio.Lock()
         self._state_history: deque[tuple[CircuitState, float]] = deque(maxlen=_STATE_HISTORY_MAX)
 
-    async def call(self, func: Callable, *args, **kwargs) -> Any:
+    async def call(
+        self,
+        func: Callable,
+        *args,
+        failed: Callable[[Any], bool] | None = None,
+        **kwargs,
+    ) -> Any:
         """
         通过熔断器调用函数
 
         Args:
             func: 要调用的函数
             *args: 函数参数
+            failed: 判定 ``func`` 的返回值：为真按一次失败计（平台传「响应是 5xx」）。
+                不传时只有抛出的异常算失败。
             **kwargs: 函数关键字参数
 
         Returns:
@@ -99,8 +107,11 @@ class CircuitBreaker:
             else:
                 result = func(*args, **kwargs)
 
-            # 记录成功
-            await self.on_success()
+            # 记录结果：路由答了 5xx 与抛出异常一样是失败（其余按成功）
+            if failed is not None and failed(result):
+                await self.on_failure()
+            else:
+                await self.on_success()
 
             return result
 

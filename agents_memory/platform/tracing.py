@@ -21,6 +21,7 @@
 import contextlib
 import contextvars
 import logging
+import re
 import time
 import uuid
 from collections import OrderedDict
@@ -238,8 +239,8 @@ class Tracer:
             )
 
     def _generate_trace_id(self) -> str:
-        """生成追踪 ID"""
-        return str(uuid.uuid4())
+        """生成追踪 ID：规范的 W3C 形式（32 位十六进制），与保留的客户端 ID 同一形式"""
+        return uuid.uuid4().hex
 
     def _generate_span_id(self) -> str:
         """生成 Span ID"""
@@ -259,6 +260,24 @@ def get_tracer(service_name: str = "langchain-agent") -> Tracer:
 
 
 # ========== FastAPI 中间件 ==========
+
+
+# A W3C trace id: 32 lowercase hex digits, not all zeroes.
+_TRACE_ID = re.compile(r"(?!0{32}$)[0-9a-f]{32}")
+
+
+def inbound_trace_id(*values: str | None) -> str | None:
+    """A client's trace id, from ``X-Trace-ID`` or a ``traceparent``, only when it is a canonical
+    W3C trace id; ``None`` for anything else, which never reaches a log line or an answer header
+    (the rule ``X-Request-ID`` already follows)."""
+    for value in values:
+        candidate = value or ""
+        if candidate.startswith("00-"):  # W3C traceparent 格式: 00-traceId-parentId-flags
+            parts = candidate.split("-")
+            candidate = parts[1] if len(parts) == 4 else ""
+        if _TRACE_ID.fullmatch(candidate):
+            return candidate
+    return None
 
 
 class TracingMiddleware:
@@ -289,17 +308,11 @@ class TracingMiddleware:
         Returns:
             Response
         """
-        # 获取或生成 Trace ID
-        trace_id = request.headers.get("X-Trace-ID") or request.headers.get("traceparent")
-
-        if trace_id and trace_id.startswith("00-"):
-            # W3C traceparent 格式: 00-traceId-parentId-flags
-            parts = trace_id.split("-")
-            if len(parts) >= 2:
-                trace_id = parts[1]
-
-        if not trace_id:
-            trace_id = self.tracer._generate_trace_id()
+        # 获取或生成 Trace ID：客户端给的只有是规范的 W3C trace id 时才保留，否则换一个新的
+        trace_id = (
+            inbound_trace_id(request.headers.get("X-Trace-ID"), request.headers.get("traceparent"))
+            or self.tracer._generate_trace_id()
+        )
 
         # 开始追踪
         context = self.tracer.start_trace(
@@ -308,7 +321,7 @@ class TracingMiddleware:
             kind=SpanKind.SERVER,
             attributes={
                 "http.method": request.method,
-                "http.url": str(request.url),
+                # The path, never the full URL: a query string is the caller's text.
                 "http.scheme": request.url.scheme,
                 "http.host": request.url.hostname,
                 "http.path": request.url.path,

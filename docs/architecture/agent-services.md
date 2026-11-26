@@ -1,9 +1,9 @@
 # Hardening services: rate limits, tracing and errors
 
-This page describes the three modules that protect the platform's HTTP service: rate
-limiting with a circuit breaker, request tracing, and the shared error envelope. It also
-records how the agent step behaves under a team key. Read it if you operate the platform
-behind a proxy, tune its limits, or change how errors are reported.
+This page describes the modules that protect the platform's HTTP service: rate
+limiting with a circuit breaker, the request body limit, request tracing, and the shared error
+envelope. It also records how the agent step behaves under a team key. Read it if you operate
+the platform behind a proxy, tune its limits, or change how errors are reported.
 
 **Status: present, runnable and wired.** The modules live in `agents_memory/platform/` and are
 wired into the real app (`app.py`). They wrap the platform's front door, described in
@@ -17,14 +17,25 @@ The package `__init__` imports no submodules. `error_handlers`, `tracing` and `r
 import `fastapi` when they load.
 
 Each module is configured by a dataclass with defaults and offers an `add_*(app)` helper.
-`create_app()` in `app.py` calls `add_tracing(app)` and `add_rate_limiting(app)` through
-`_wire_hardening`, which records what it wired in `app.state.wired_hardening`. It then
-always calls `add_error_handlers(app)`. If tracing or rate limiting fails to load, the app
-logs a warning and starts anyway.
+`create_app()` in `app.py` first adds `BodyLimit` (`body_limit.py`), so that pure-ASGI
+middleware sits innermost, just ahead of the routers. It then calls `add_tracing(app)` and
+`add_rate_limiting(app)` through `_wire_hardening`, which records what it wired in
+`app.state.wired_hardening`. It then always calls `add_error_handlers(app)`. If tracing or rate
+limiting fails to load, the app logs a warning and starts anyway.
 
 These modules belong to Layer 2, the orchestrator. They are not part of RAGFlow (Layer 3)
 or the entry clients (Layer 1). Testing notes are in
 [`testing-and-development.md`](testing-and-development.md).
+
+## Request body limit
+
+A JSON route reads the whole body before it validates anything. `BodyLimit` reads at most
+`MAX_BODY_BYTES` (1 MiB) of every `/am/v1` request body itself; a larger body is answered
+`413 PAYLOAD_TOO_LARGE` with `details.limit_bytes`, and no route runs. A body within the limit
+is handed on unchanged. `/am/v1/tools/` and the `/am/v1/mcp` mount are not limited here: they
+cap their own bodies at 16 MiB. The limit reads the body first and refuses it with an ordinary
+answer, so the refusal is rate limited and traced like any other `4xx` and is never a failure to
+a circuit breaker.
 
 ## Rate limiting and the circuit breaker
 
@@ -32,7 +43,9 @@ Files: `rate_limit.py` holds the middleware. It re-exports the limiter classes f
 `rate_limit_buckets.py` and the breaker from `circuit_breaker.py`.
 
 **What it checks, in order.** `/health` and `/ready` pass straight through: probes are
-never limited and never meet a breaker. For any other request `RateLimitMiddleware` applies
+never limited and never meet a breaker. `/health` is an `async` route, so it takes no worker
+thread: it answers even while a dead store holds every thread of the pool the sync routes
+share. For any other request `RateLimitMiddleware` applies
 a per-caller sliding window, then the optional global limit (a `TokenBucket` and a
 `SlidingWindowLimiter`, which must both pass, combined as `RateLimiter`), then passes the
 request on through a `CircuitBreaker`.
@@ -52,6 +65,14 @@ request on through a `CircuitBreaker`.
 `failure_threshold` failures (default 5), moves from OPEN to HALF_OPEN after `timeout`
 (60 s), and closes again after `success_threshold` successes (default 2). While it is open,
 it raises `CircuitBreakerOpenError`.
+
+A failure is a `5xx` answer from the route, or an exception that escapes it; any other answer
+counts as a success. The error handlers turn a dead store into `503` answers inside the app, and
+the breaker counts those. One breaker serves one route, so a dead store opens the breaker of
+each route that meets it and no other. The breaker cannot shorten a first burst: requests
+already waiting on the store still wait. It refuses, at once and with
+`details.reason = circuit_open`, the requests that arrive after `failure_threshold` of them have
+answered.
 
 **Which IP counts as the client.** By default the client IP is the direct peer
 (`request.client.host`). The middleware trusts `X-Forwarded-For` and `X-Real-IP` only when
@@ -100,12 +121,16 @@ Files: `tracing.py` re-exports `Span`, `SpanKind` and `TraceContext` from
   so it is safe across async code. A `Span` records its `duration` in milliseconds. The
   `Tracer` has `start_trace`, `start_span` (which picks the parent automatically),
   `end_span` and `finish_trace`; `get_tracer` returns the shared instance.
-- **In FastAPI.** `TracingMiddleware` reads the trace id from `X-Trace-ID` or the W3C
-  `traceparent` header, opens a SERVER span named `"{method} {path}"`, adds `X-Trace-ID` and
-  `traceparent` to the response, and always finishes the span in `finally`.
-  `add_tracing(app)` also adds `GET /_internal/trace_info`.
-- **Limit.** There is **no OpenTelemetry exporter**. Spans are held in memory and dropped
-  when they finish. A context can leak if `finish_trace` is never called.
+- **In FastAPI.** `TracingMiddleware` keeps the trace id from `X-Trace-ID` or the W3C
+  `traceparent` header only when it is a canonical W3C trace id (32 lowercase hex digits) and
+  generates one otherwise, the rule `X-Request-ID` already follows: other text a client sends
+  never reaches a log line or an answer header. It opens a SERVER span named
+  `"{method} {path}"`, records `http.path` and never the full URL (a query string is the
+  caller's text), adds `X-Trace-ID` and `traceparent` to the response, and always finishes the
+  span in `finally`. `add_tracing(app)` also adds `GET /_internal/trace_info`.
+- **Limit.** There is **no OpenTelemetry exporter**. A finished trace is written once to the
+  `tracing` logger at INFO (the line `trace <id> finished`, with the trace as structured
+  `extra`) and then dropped from memory. A context can leak if `finish_trace` is never called.
 
 ## Errors: one envelope
 

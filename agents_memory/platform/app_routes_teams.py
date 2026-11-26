@@ -34,13 +34,22 @@ from .app_routes_auth import _mail_ip
 from .app_routes_keys import PERSONAL
 
 USER_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._@-]*$"
+# A team's name is written into the invite mail the platform sends, so it holds no control
+# character: line breaks there let a team owner put their own paragraph into that mail.
+TEAM_NAME_PATTERN = r"^[^\x00-\x1f\x7f]+$"
 RUN_KEYS = ("dry_run", "cutoff", "memories", "documents", "annotations_purged", "failures")
 
 
 class CreateTeamRequest(BaseModel):
     """A new team; the caller becomes its first owner."""
 
-    name: str = Field(..., min_length=1, max_length=256, description="Team name.")
+    name: str = Field(
+        ...,
+        min_length=1,
+        max_length=256,
+        pattern=TEAM_NAME_PATTERN,
+        description="Team name: no line breaks or other control characters.",
+    )
 
 
 class DeleteTeamRequest(BaseModel):

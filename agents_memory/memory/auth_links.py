@@ -14,6 +14,7 @@ Links and tokens are never logged and never returned over HTTP; only
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Literal
 
 import sqlalchemy as sa
@@ -115,18 +116,22 @@ def _send(to: str, template: str, lang: str, params: dict) -> bool:
     return True
 
 
-def request_link(
+def prepare_link(
     conn: sa.Connection,
     *,
     email: str,
     purpose: Literal["magic", "reset"],
     ip: str | None,
     lang: str,
-) -> None:
-    """Mail a magic or reset link to an active account; unknown emails get the same silence.
+) -> Callable[[], bool] | None:
+    """Prepare a magic or reset link: commit its log row and token; return the mail to send
+    afterwards, or ``None`` when the address has no active account (the same silence).
 
-    In the reader's saved language, else ``lang`` (the request's, or ``both``).
-    Commits the log row and token before sending, so a mailed link always exists.
+    In the reader's saved language, else ``lang`` (the request's, or ``both``). The send is
+    returned and not run: the route answers first and sends after, because a provider round
+    trip inside the request made the answer late for an active account only, which told who
+    has one. The log row and token are committed before the mail leaves, so a mailed link
+    always exists; the send needs nothing from ``conn``.
     """
     if purpose not in ("magic", "reset"):
         raise ValueError(f"unknown link purpose: {purpose}")
@@ -140,13 +145,28 @@ def request_link(
         else None
     )
     conn.commit()
-    if token is not None:
-        _send(
-            acct["email"],
-            purpose,
-            acct["language"] or lang,
-            {"link": link_for(purpose, token), "minutes": TTL_MINUTES[purpose]},
-        )
+    if token is None:
+        return None
+    message = {"link": link_for(purpose, token), "minutes": TTL_MINUTES[purpose]}
+    return lambda: _send(acct["email"], purpose, acct["language"] or lang, message)
+
+
+def request_link(
+    conn: sa.Connection,
+    *,
+    email: str,
+    purpose: Literal["magic", "reset"],
+    ip: str | None,
+    lang: str,
+) -> None:
+    """Mail a magic or reset link to an active account; unknown emails get the same silence.
+
+    The library form of :func:`prepare_link`: the mail is sent before this returns, so this
+    is for callers that have no one waiting on an answer. The HTTP routes answer first.
+    """
+    send = prepare_link(conn, email=email, purpose=purpose, ip=ip, lang=lang)
+    if send is not None:
+        send()
 
 
 def send_invite(
@@ -170,7 +190,14 @@ def send_invite(
     conn.commit()
     if link is None:
         return False
-    params = {"link": link, "minutes": TTL_MINUTES["invite"], "team": team_name, "inviter": inviter}
+    params = {
+        "link": link,
+        "minutes": TTL_MINUTES["invite"],
+        # One line: whitespace in a stored name (a line break, a separator character) cannot
+        # open a paragraph of the owner's text inside the platform's own mail.
+        "team": " ".join(team_name.split()),
+        "inviter": inviter,
+    }
     return _send(acct["email"], "invite", acct["language"] or "both", params)
 
 

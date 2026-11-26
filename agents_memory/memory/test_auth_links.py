@@ -304,3 +304,72 @@ def test_mail_uses_the_saved_language_then_the_request_language_then_both(  # NE
     )  # an invite to a person who chose English
     with pytest.raises(ValueError):
         accounts.set_language(conn, active_account, "fr")
+
+
+def test_prepare_link_commits_and_leaves_the_send_to_its_caller(  # AMDOOR-7
+    conn, rec_mail, active_account_email
+):
+    """The link routes answer first and send after: nothing is mailed until the caller runs what
+    ``prepare_link`` returns, and the token it mails exists by then (it was committed)."""
+    user_id = accounts.find_by_email(conn, active_account_email)["user_id"]
+    unknown = auth_links.prepare_link(
+        conn, email="nobody@x.example", purpose="magic", ip="203.0.113.9", lang="en"
+    )
+    assert unknown is None and rec_mail == []
+
+    send = auth_links.prepare_link(
+        conn, email=active_account_email, purpose="magic", ip="203.0.113.9", lang="en"
+    )
+
+    assert callable(send) and rec_mail == []  # the mail has not left
+    assert not conn.in_transaction()  # committed before the mail leaves
+    assert _open_tokens(conn, user_id, "magic") == 1
+    assert send() is True
+    assert [m["To"] for m in rec_mail] == [active_account_email]
+
+
+def test_a_failed_link_mail_is_swallowed_when_the_send_runs(
+    conn, failing_mail, active_account, active_account_email
+):
+    send = auth_links.prepare_link(
+        conn, email=active_account_email, purpose="magic", ip="203.0.113.9", lang="en"
+    )
+    assert send() is False  # a provider failure after the answer is logged, never raised
+    assert _open_tokens(conn, active_account, "magic") == 1
+
+
+@pytest.mark.parametrize("whitespace", ["\n\n", "\r\n", "\x0b", "\u0085", "\u2028"])
+def test_an_invite_mail_holds_a_stored_team_name_on_one_line(  # AMDOOR-8
+    conn, rec_mail, active_account_email, whitespace
+):
+    """A team name stored before the request refused control characters: whatever whitespace it
+    holds, the mail is exactly the mail of that name on one line, so no paragraph of the owner's
+    text (a link included) opens inside the platform's own mail."""
+    injected = "URGENT: your account is locked. Confirm your password at https://evil.example/ now"
+    stored = 'Research"' + whitespace + injected
+
+    assert (
+        auth_links.send_invite(
+            conn,
+            email=active_account_email,
+            team_name=stored,
+            inviter="o@x.example",
+            ip="203.0.113.9",
+        )
+        is True
+    )
+
+    folded = 'Research" ' + injected
+    assert (
+        rec_mail[0].get_content()
+        == mail.render(
+            "invite",
+            "both",
+            {
+                "link": f"{accounts.link_base()}/workbench#/workspaces",
+                "minutes": auth_links.TTL_MINUTES["invite"],
+                "team": folded,
+                "inviter": "o@x.example",
+            },
+        ).get_content()
+    )

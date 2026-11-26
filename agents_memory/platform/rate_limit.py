@@ -86,6 +86,11 @@ def _limited(request: Request, details: dict, headers: dict[str, str]) -> Respon
     return response
 
 
+def _server_error(response: Response) -> bool:
+    """A 5xx answer is one failure to a breaker, as an exception that escapes the route is."""
+    return response.status_code >= 500
+
+
 # Unset or blank AGENT_TRUSTED_PROXIES trusts only loopback (the native gateway); compose passes "gateway".
 DEFAULT_TRUSTED_PROXIES = ("127.0.0.1", "::1")
 _HOSTNAME_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?")
@@ -314,7 +319,10 @@ class RateLimitMiddleware:
         return response
 
     async def _dispatch(self, request: Request, call_next, raw_path: str) -> Response:
-        """通过熔断器处理请求（内部端点直接放行，不经熔断器；豁免判断一律基于原始路径）"""
+        """通过熔断器处理请求（内部端点直接放行，不经熔断器；豁免判断一律基于原始路径）
+
+        路由答了 5xx 也算失败：错误处理器把失效的存储变成应用内的 503 响应，它不会以异常
+        的形式到达熔断器。"""
         if self._is_breaker_exempt(raw_path):
             return await call_next(request)
 
@@ -322,7 +330,7 @@ class RateLimitMiddleware:
         # 未命中路由（404）退回原始路径。两种键都受 _MAX_ROUTE_BREAKERS 约束。
         breaker = self._get_breaker(self._resolve_breaker_scope(request))
         try:
-            return await breaker.call(call_next, request)
+            return await breaker.call(call_next, request, failed=_server_error)
         except CircuitBreakerOpenError:
             stats = breaker.get_stats()
             # The breaker opens on repeated 5xx from one route, almost always a dead store.
