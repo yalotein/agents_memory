@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 from sqlalchemy import text
 
 from . import idempotency
-from .errors import ValidationError
+from .errors import MemoryError, MemoryErrorCode, ValidationError
 from .repo_models import (
     SCHEMA,
     Scope,
@@ -75,11 +75,12 @@ class _Memories:
             )
 
         tags = tags or {}
+        # Structure only: a note's tags are the caller's free text. They stay out of the log, and
+        # forget clears them with the note, so a forgotten note leaves no text of its own behind.
         payload = {
             "namespace": scope.namespace,
             "thread_id": scope.thread_id,
             "kind": kind,
-            "tags": tags,
             "status": status,
         }
 
@@ -152,6 +153,16 @@ class _Memories:
                 ).first()
                 # Report the stored row: a replay onto a forgotten memory says so (status 'forgotten').
                 kind, status = memory_row[2], memory_row[3]
+            elif not created:
+                # A replay whose projection was purged (retention keeps the event and deletes the
+                # memory): the INSERT above found no row to conflict with, so left alone it would
+                # write the memory again, under any request that names the key. The key is used:
+                # CONFLICT, and the transaction rolls back.
+                raise MemoryError(
+                    "the memory written under this idempotency key was purged",
+                    code=MemoryErrorCode.CONFLICT,
+                    details={"object": "idempotency_key"},
+                )
             if created:
                 self._enqueue_index(conn, scope, event_id)
 

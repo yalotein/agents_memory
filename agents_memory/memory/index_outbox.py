@@ -151,14 +151,20 @@ def drain(
             return counts
 
 
+def has_source(conn: sa.Connection, event_id: Any) -> bool:
+    """Whether ``event_id`` still has a row to copy: not gone, forgotten or redacted. Read on
+    ``conn``, so under row-level security it is the caller's context that decides what is seen."""
+    return (
+        conn.execute(
+            sa.text(f"SELECT 1 FROM ({_SOURCES}) s WHERE s.event_id = :e"), {"e": event_id}
+        ).first()
+        is not None
+    )
+
+
 def _has_source(bind: sa.Engine | sa.Connection, event_id: Any) -> bool:
     with _tx(bind) as conn:
-        return (
-            conn.execute(
-                sa.text(f"SELECT 1 FROM ({_SOURCES}) s WHERE s.event_id = :e"), {"e": event_id}
-            ).first()
-            is not None
-        )
+        return has_source(conn, event_id)
 
 
 def rebuild(bind: sa.Engine | sa.Connection, index: Any, *, tenant: str) -> dict[str, int]:

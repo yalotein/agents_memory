@@ -47,7 +47,9 @@ leave a tombstone**, and the immutable log keeps the structure without the perso
 
 The `redact_quote` MCP tool redacts a citation's `claim_content` row through its
 `provenance_id`: it clears the content and keeps the structural link. General `remember` notes
-are redacted with `forget`.
+are redacted with `forget`: it clears the note's content and tags, and its `claim_content`
+row. A note's tags never enter the event log either, so a forgotten note leaves no text of
+its own behind.
 
 ### Who can see what
 
@@ -151,7 +153,10 @@ why}` (see [`recall.py`](../../agents_memory/memory/recall.py)).
 
 - `why` carries **real citations**: source, quote and stance.
 - Each provenance claim attaches to its **single best-matching finding**, so near-duplicate
-  findings do not collect the same quotes twice or get marked `contested` too often.
+  findings do not collect the same quotes twice or get marked `contested` too often. The
+  match is made on the label both rows carry first: agents_debate writes a claim's label into
+  the `detail` of the finding that is the claim (`kind: claim`) and into each source's
+  `metadata`. Text overlap is the fallback for rows without a label.
 
 **Try it:** [`RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) has the MCP
 configuration, how the access key is passed, a one-investigation walkthrough and the recall and

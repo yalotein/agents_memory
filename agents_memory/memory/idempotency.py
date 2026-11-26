@@ -1,8 +1,10 @@
 """Idempotency-Key reuse check: a replay must repeat the same verb and request.
 
 There is no stored fingerprint: both the stored projection and the new request
-are hashed at compare time. A projection whose content was redacted, forgotten
-or purged has no fingerprint, and the replay returns the existing id.
+are hashed at compare time. A projection whose content was redacted or forgotten
+has no fingerprint, and the replay returns the existing id. A purged one has no
+fingerprint either, and there is nothing left to return: ``record_memory`` answers
+CONFLICT for the key, so the memory is not written again.
 """
 
 from __future__ import annotations

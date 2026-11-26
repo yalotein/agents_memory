@@ -111,6 +111,28 @@ class _IndexProjection:
         except Exception as exc:  # the row stays, so the drain copies it again
             logger.warning("index outbox settle for %s failed: %s", event_id, type(exc).__name__)
 
+    def _reconcile_source(
+        self, index: Any, tenant: str, user: str | None, event_id: str
+    ) -> str | None:
+        """After a confirmed copy: the error to keep the outbox row with, or None: nothing is owed.
+
+        The copy used the text captured at write time, so it never saw a forget, a redaction or a
+        purge that landed while it waited on the worker pool. What the drain does after each copy
+        (``index_outbox.drain``) is done here: the source is checked again and, when it is gone,
+        the copy is deleted. The check runs in the writing caller's checked context, as the settle
+        does: under row-level security the drain's own plain transaction would see no source and
+        delete every fresh copy. The row stays for the drain when that check fails or the delete
+        is not confirmed; the drain re-checks and cleans up.
+        """
+        try:
+            with self._begin(tenant=tenant, user=user) as conn:
+                gone = not index_outbox.has_source(conn, event_id)
+        except Exception as exc:  # the type only: exception text can carry URLs and hostnames
+            return type(exc).__name__
+        if not gone:
+            return None
+        return None if index.delete_memory(tenant, event_id) is True else "no_success"
+
     def _project_to_index(
         self,
         fn_name: str,
@@ -146,10 +168,22 @@ class _IndexProjection:
         def _run() -> None:
             try:
                 # Under RLS a team's binding is readable only in the writing member's context.
-                succeeded = getattr(acting(self._index, user), fn_name)(*args, **kwargs) is True
+                index = acting(self._index, user)
+                succeeded = getattr(index, fn_name)(*args, **kwargs) is True
                 _index_record_result(succeeded)
-                self._settle_outbox(tenant, user, event_id, None if succeeded else "no_success")
-                if not succeeded:
+                owed = (
+                    self._reconcile_source(index, tenant, user, event_id)
+                    if succeeded
+                    else "no_success"
+                )
+                self._settle_outbox(tenant, user, event_id, owed)
+                if owed and succeeded:  # the copy is made; its row stays for the drain
+                    logger.warning(
+                        "RAGFlow index projection %s keeps its outbox row for the drain: %s",
+                        fn_name,
+                        owed,
+                    )
+                elif not succeeded:
                     logger.warning("RAGFlow index projection %s returned no success", fn_name)
             except Exception as exc:
                 _index_record_result(False)

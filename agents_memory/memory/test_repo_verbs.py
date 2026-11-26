@@ -8,12 +8,15 @@ return contracts.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 import sqlalchemy as sa
 from _repo_test_support import _scope, as_owner, requires_db
 
 from agents_memory.memory.errors import (
     InvestigationNotFound,
+    MemoryError,
     MemoryErrorCode,
     MemoryStoreUnavailable,
     ValidationError,
@@ -161,7 +164,7 @@ def test_recall_memories_kind_filter(repo: MemoryRepo):
 
 
 @requires_db
-def test_forget_memory_redacts_content(repo: MemoryRepo):
+def test_forget_memory_redacts_content(repo: MemoryRepo, conn: sa.Connection):
     scope = _scope(namespace="default", thread_id="thread-1")
     result = repo.record_memory(scope, content="sensitive note", kind="note")
     memory_id = result["memory_id"]
@@ -174,6 +177,58 @@ def test_forget_memory_redacts_content(repo: MemoryRepo):
     # The row still exists but is forgotten and content is gone.
     summaries = repo.list_memories(scope)
     assert any(s["namespace"] == "default" and s["thread_id"] == "thread-1" for s in summaries)
+
+    # Read from the tables, not inferred from the two lists above (recall filters on
+    # ``status = 'active'`` and list counts whatever the status): neither row holds the text.
+    # As the owner: row-level security hides the rows from a read that sets no caller context.
+    with as_owner(conn):
+        memory = conn.execute(
+            sa.text("SELECT status, content, tags FROM agents_memory.memories WHERE id = :id"),
+            {"id": memory_id},
+        ).one()
+        content_row = conn.execute(
+            sa.text(
+                "SELECT c.content, c.redacted FROM agents_memory.memories m"
+                " JOIN agents_memory.claim_content c ON c.id = m.content_id WHERE m.id = :id"
+            ),
+            {"id": memory_id},
+        ).one()
+    assert memory.status == "forgotten" and memory.content is None and memory.tags == {}
+    assert content_row.redacted is True and content_row.content is None
+
+
+@requires_db
+def test_forget_clears_the_tags_and_the_event_never_held_them(
+    repo: MemoryRepo, conn: sa.Connection
+):
+    """A note's tags are the caller's free text. The event log is structure only, so they are not
+    written to the ``memory_recorded`` payload, and forget clears them from the row with the
+    content: a forgotten note leaves no text of its own behind, in the tables or in the log."""
+    scope = _scope(namespace="default", thread_id="thread-1")
+    contact = "Alex Example, +1-555-0100"
+    recorded = repo.record_memory(
+        scope,
+        content="call Alex tomorrow",
+        kind="note",
+        tags={"topic": "pricing", "contact": contact},
+    )
+
+    with as_owner(conn):  # a bare app read sets no caller context: row-level security hides it
+        payload = conn.execute(
+            sa.text("SELECT payload FROM agents_memory.investigation_events WHERE id = :e"),
+            {"e": recorded["event_id"]},
+        ).scalar_one()
+    assert "tags" not in payload and "555-0100" not in json.dumps(payload)
+    assert repo.recall_memories(scope)[0]["tags"] == {"topic": "pricing", "contact": contact}
+
+    repo.forget_memory(scope, recorded["memory_id"])
+
+    with as_owner(conn):
+        tags = conn.execute(
+            sa.text("SELECT tags FROM agents_memory.memories WHERE id = :id"),
+            {"id": recorded["memory_id"]},
+        ).scalar_one()
+    assert tags == {}
 
 
 @requires_db
@@ -204,6 +259,35 @@ def test_record_memory_idempotent(repo: MemoryRepo):
     r2 = repo.record_memory(scope, content="pytest", kind="preference", idempotency_key="key-1")
     assert r1["memory_id"] == r2["memory_id"]
     assert r1["event_id"] == r2["event_id"]
+
+
+@requires_db
+def test_a_replay_under_the_key_of_a_purged_memory_is_conflict(
+    repo: MemoryRepo, conn: sa.Connection
+):
+    """Retention deletes the memory and keeps its event, so the key has no stored row to compare
+    a fingerprint with. Left alone, a replay then inserted the memory again: the same request or
+    any other, active, under the used key."""
+    scope = _scope(namespace="default", thread_id="thread-1")
+    first = repo.record_memory(scope, content="day 0", kind="note", idempotency_key="k1")
+    with as_owner(conn):  # what the retention job leaves behind: the event, and no memory row
+        conn.execute(
+            sa.text("DELETE FROM agents_memory.memories WHERE id = :id"),
+            {"id": first["memory_id"]},
+        )
+
+    for content in ("day 0", "another request under the used key"):
+        with pytest.raises(MemoryError) as refused:
+            repo.record_memory(scope, content=content, kind="note", idempotency_key="k1")
+        assert refused.value.code is MemoryErrorCode.CONFLICT
+        assert refused.value.detail.details == {"object": "idempotency_key"}
+
+    with as_owner(conn):  # a bare app read sees no row under row-level security, present or not
+        left = conn.execute(
+            sa.text("SELECT count(*) FROM agents_memory.memories WHERE event_id = :e"),
+            {"e": first["event_id"]},
+        ).scalar_one()
+    assert left == 0  # the INSERT of the replay rolled back with the answer
 
 
 @requires_db

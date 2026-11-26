@@ -77,6 +77,10 @@ class ProvenanceRow:
     confidence: float | None = None
     locator: dict[str, Any] = field(default_factory=dict)
     seq: int = 0
+    # The claim's label as the publisher wrote it into the source's metadata, when it sends one
+    # (agents_debate does). A finding that carries the same label is the claim itself, whatever
+    # other finding repeats the claim's text.
+    label: str | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +156,14 @@ def _assign_citations(
     (so the result is deterministic and a genuinely distinct finding keeps its
     own citations untouched).
 
+    The label both rows carry comes before any text is scored. agents_debate
+    writes a claim's label into the ``detail`` of the finding that is the claim
+    (``kind: claim``) and into the metadata of each source of that claim. A blind
+    spot repeats the claim's text under a label of its own that leaves more
+    tokens unmatched, so on text alone it could take the claim's sources: the
+    claim then read as ``no_provenance`` and the blind spot as supported. A
+    provenance row with a label goes to the finding of that label.
+
     Findings are iterated in a stable ``(seq, summary)`` order and a strict ``>``
     comparison is used, so on a perfect score tie the earliest finding wins. The
     returned dict keys every finding (by ``id``) — losers map to an empty list.
@@ -159,16 +171,22 @@ def _assign_citations(
     """
     cites: dict[int, list[ProvenanceRow]] = {id(f): [] for f in findings}
     ordered = sorted(findings, key=lambda f: (f.seq, f.summary))
+    claim_by_label: dict[str, FindingRow] = {}
+    for f in ordered:
+        detail = f.detail or {}
+        if detail.get("kind") == "claim" and detail.get("label"):
+            claim_by_label.setdefault(str(detail["label"]), f)
     for p in provenance:
-        best: FindingRow | None = None
+        best: FindingRow | None = claim_by_label.get(p.label) if p.label else None
         best_score: tuple[int, float] | None = None
-        for f in ordered:
-            score = _relatedness(f.summary, p.claim)
-            if score is None:
-                continue
-            if best_score is None or score > best_score:
-                best_score = score
-                best = f
+        if best is None:  # no labelled claim: the text match is the fallback
+            for f in ordered:
+                score = _relatedness(f.summary, p.claim)
+                if score is None:
+                    continue
+                if best_score is None or score > best_score:
+                    best_score = score
+                    best = f
         if best is not None:
             cites[id(best)].append(p)
     return cites

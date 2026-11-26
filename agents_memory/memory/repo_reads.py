@@ -282,12 +282,14 @@ class _Reads:
 
             # Full provenance rows (NOT just counts) so `why` carries real
             # citations. Quote is suppressed when the content row is redacted
-            # (forget = redact => the quote disappears, the link stays).
+            # (forget = redact => the quote disappears, the link stays). The source's label is the
+            # claim's own: recall_select attaches a source to the finding of that label first.
             prov = conn.execute(
                 text(
                     f"""
                     SELECT p.claim, p.stance, p.confidence, p.locator,
-                           s.source_ref, c.content AS quote, c.redacted
+                           s.source_ref, s.metadata->>'label' AS label,
+                           c.content AS quote, c.redacted
                     FROM {SCHEMA}.claim_provenance p
                     LEFT JOIN {SCHEMA}.sources s ON s.id = p.source_id
                     LEFT JOIN {SCHEMA}.claim_content c ON c.id = p.content_id
@@ -316,6 +318,7 @@ class _Reads:
                 quote=(None if bool(r.redacted) else r.quote),
                 confidence=float(r.confidence) if r.confidence is not None else None,
                 locator=dict(r.locator or {}),
+                label=r.label,
                 seq=i,
             )
             for i, r in enumerate(prov)

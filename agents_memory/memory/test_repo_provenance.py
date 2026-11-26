@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 import sqlalchemy as sa
 from _repo_test_support import (
     _scope,
@@ -207,6 +208,102 @@ def test_distinct_findings_each_keep_their_own_citation():
     by_concl = {concl: cites for (concl, cites) in s.why_items}
     assert {c.source_ref for c in by_concl["formulation increases bioavailability"]} == {"S-A"}
     assert {c.source_ref for c in by_concl["polymorph affects dissolution rate"]} == {"S-B"}
+
+
+# --------------------------------------------------------------------------
+# CITATION ATTACHMENT BY LABEL: a source goes to its own claim, never to a
+# finding that repeats the claim's text (AMMEM-2).
+# --------------------------------------------------------------------------
+
+_TEXT = "Rent controls reduce the supply of new housing"
+_CLAIM = FindingRow(
+    f"[A1 unanswered] Research Analyst (support): {_TEXT}",
+    "open",
+    detail={"kind": "claim", "label": "A1"},
+    seq=0,
+)
+_BLIND_SPOT = FindingRow(
+    f"[blind spot: unanswered_attack] {_TEXT}",
+    "open",
+    detail={"kind": "blind_spot", "source": "unanswered_attack", "basis": ["A1"]},
+    seq=1,
+)
+
+
+def test_a_source_goes_to_its_own_claim_by_label_not_to_a_blind_spot_repeating_its_text():
+    """What agents_debate publishes for an unanswered claim with a source: the claim under its
+    label and the seat's name, a blind spot whose text is the claim's, and a source whose
+    metadata carries the claim's label. On text alone a seat name of two or more words left the
+    blind spot the better match: it took the source, the claim read ``no_provenance`` and the
+    blind spot read supported."""
+    source = ProvenanceRow(
+        claim=_TEXT, stance="support", source_ref="https://example.org/pilot", label="A1", seq=0
+    )
+
+    s = _select(findings=[_CLAIM, _BLIND_SPOT], provenance=[source])
+
+    assert s.still_open == [_BLIND_SPOT.summary]  # the claim has its source; the gap is the spot
+    assert [item["gap"] for item in s.items["still_open"]] == ["no_provenance"]
+    assert [conclusion for conclusion, _ in s.why_items] == [_CLAIM.summary]
+
+
+@pytest.mark.parametrize("seat", ["Omar", "Lin", "反方", "Research Analyst", "反对方一"])
+def test_the_label_decides_whatever_the_seat_name_is(seat: str):
+    """With a label, the seat's name no longer matters; one-token and two-word names agree."""
+    claim = FindingRow(
+        f"[A1 unanswered] {seat} (support): {_TEXT}",
+        "open",
+        detail={"kind": "claim", "label": "A1"},
+    )
+    s = _select(
+        findings=[claim, _BLIND_SPOT],
+        provenance=[
+            ProvenanceRow(claim=_TEXT, stance="support", source_ref="S", label="A1", seq=0)
+        ],
+    )
+    assert s.still_open == [_BLIND_SPOT.summary]
+
+
+def test_a_label_no_finding_carries_falls_back_to_the_text_match():
+    """Rows written without labels, or by another publisher, keep the text match."""
+    s = _select(
+        findings=[_CLAIM, _BLIND_SPOT],
+        provenance=[
+            ProvenanceRow(claim=_TEXT, stance="support", source_ref="S", label="Z9", seq=0)
+        ],
+    )
+    # On text alone the blind spot out-scores the claim here: three label tokens against the
+    # claim's five go unmatched. That is the fallback, and the label is what overrides it.
+    assert [conclusion for conclusion, _ in s.why_items] == [_BLIND_SPOT.summary]
+    assert s.still_open == [_CLAIM.summary]
+
+
+@requires_db
+def test_recall_reads_the_sources_label_and_gives_a_source_to_its_own_claim(repo: MemoryRepo):
+    """Through the recall SELECT: the label comes from the source's metadata."""
+    scope = _scope()
+    repo.start_investigation(scope)
+    repo.record_finding(
+        scope, summary=_CLAIM.summary, detail=dict(_CLAIM.detail), idempotency_key="ad:d:claim:A1"
+    )
+    repo.record_finding(
+        scope,
+        summary=_BLIND_SPOT.summary,
+        detail=dict(_BLIND_SPOT.detail),
+        idempotency_key="ad:d:blind_spot:1",
+    )
+    repo.record_claim_provenance(
+        scope,
+        claim=_TEXT,
+        source_ref="https://example.org/pilot",
+        stance="support",
+        source_metadata={"schema": "debate/1", "label": "A1"},
+        idempotency_key="ad:d:source:A1:support:s1",
+    )
+
+    recalled = repo.recall(scope)
+
+    assert recalled.still_open == [_BLIND_SPOT.summary]
 
 
 @requires_db

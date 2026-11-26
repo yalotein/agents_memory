@@ -35,7 +35,11 @@ class _MemoryForget:
         )
 
     def forget_memory(self, scope: Scope, memory_id: str) -> dict[str, Any]:
-        """Soft-delete a memory: mark forgotten and redact its content.
+        """Soft-delete a memory: mark it forgotten and leave no text of its own behind.
+
+        The row keeps its structure (scope, kind, event id) and loses its content and its
+        tags, which are the caller's free text; its ``claim_content`` row is marked redacted
+        and cleared, as :meth:`redact_claim_content` clears a citation's.
 
         Author-only by default: the row must belong to the caller's
         ``(tenant, user_id, namespace, thread_id)`` — a teammate's attempt
@@ -142,7 +146,8 @@ class _MemoryForget:
                     text(
                         f"""
                         UPDATE {SCHEMA}.memories
-                        SET status = 'forgotten', content = NULL, updated_at = now()
+                        SET status = 'forgotten', content = NULL, tags = '{{}}'::jsonb,
+                            updated_at = now()
                         WHERE id = :memory_id
                           AND tenant = :tenant
                         """
@@ -154,7 +159,8 @@ class _MemoryForget:
                     text(
                         f"""
                         UPDATE {SCHEMA}.memories
-                        SET status = 'forgotten', content = NULL, updated_at = now()
+                        SET status = 'forgotten', content = NULL, tags = '{{}}'::jsonb,
+                            updated_at = now()
                         WHERE id = :memory_id
                           AND tenant = :tenant
                           AND user_id = :user_id
@@ -176,7 +182,7 @@ class _MemoryForget:
                     text(
                         f"""
                         UPDATE {SCHEMA}.claim_content
-                        SET redacted = true
+                        SET redacted = true, content = NULL
                         WHERE id = :content_id
                         """
                     ),
