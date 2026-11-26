@@ -164,8 +164,9 @@ def create_router(*, engine, personal_identity, failures: LoginThrottle) -> APIR
     ) -> KeyPage:
         """The caller's keys, newest first (metadata only; plaintext is shown once at creation).
 
-        Each key carries its shape (``key_prefix``, ``key_last4``) and ``last_used_at``;
-        the three are null for a key minted before migration 0025 until it is used.
+        Each key carries its shape (``key_prefix``, ``key_last4``) and ``last_used_at``. A key
+        minted before migration 0025 never shows a shape; its ``last_used_at`` is filled the
+        first time it is used.
         """
         principal, _claims = auth
         with rls.connect(_db_engine(), tenant=principal.tenant_id, user=principal.user_id) as conn:

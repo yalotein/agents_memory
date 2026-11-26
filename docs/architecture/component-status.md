@@ -350,8 +350,9 @@ Code: `agents_memory/auth/apikey.py`, `agents_memory/memory/keymint.py`.
   most once every five minutes for one key (`KEY_USE_INTERVAL_S`), in the key's own context,
   and a process tries at most that often (`KeyUseThrottle`), so the request path sends no
   write for a key it has just tried. The stamp is advisory: when it cannot be written the
-  error's type is logged and the verified key goes on. `list_keys` returns the three; they are
-  null for a key minted before 0025.
+  error's type is logged and the verified key goes on. `list_keys` returns the three: a key
+  minted before 0025 never shows a shape, and its `last_used_at` is filled the first time it is
+  used.
 - `keymint.py` is the only code that inserts into `api_keys` (`mint_key`, `revoke_key`,
   `list_keys`). It records `sub`, `label` and `host` for audit.
 - Each person can have at most 10 active keys (`MAX_ACTIVE_KEYS_PER_SUB`). Creating one more

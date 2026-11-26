@@ -81,3 +81,31 @@ def test_claude_mcp_add_lines_read_the_key_from_the_environment():  # review F4
         text = (ROOT / rel).read_text()
         headers = [line for line in text.splitlines() if "--header" in line]
         assert headers and all(safe in line for line in headers), (rel, headers)
+
+
+# Rescue wave K review K:TRUTH-12: keymint.mark_used writes last_used_at and nothing else, so a
+# key minted before migration 0025 never shows a shape. One sentence, copied into five places,
+# promised that all three were filled when the key is used.
+OLDER_KEY_DOCS = [
+    "docs/architecture/orchestrator.md",
+    "docs/architecture/component-status.md",
+    "agents_memory/platform/app_routes_keys.py",  # the OpenAPI description of GET /am/v1/keys
+    "agents_memory/memory/migrations/0025_key_shape.sql",
+    "agents_memory/memory/migrations/README.md",
+]
+OLDER_KEY_FORBIDDEN = [
+    "before migration 0025 until it is used",
+    "before 0025 keeps NULL",
+    "null for a key minted before 0025",
+]
+OLDER_KEY_REQUIRED = "never shows a shape"
+
+
+def test_older_key_docs_promise_only_its_last_use():
+    problems = []
+    for rel in OLDER_KEY_DOCS:
+        text = (ROOT / rel).read_text()
+        problems += [f"{rel}: forbidden {p!r}" for p in OLDER_KEY_FORBIDDEN if p in text]
+        if OLDER_KEY_REQUIRED not in text:
+            problems.append(f"{rel}: missing {OLDER_KEY_REQUIRED!r}")
+    assert not problems, problems
