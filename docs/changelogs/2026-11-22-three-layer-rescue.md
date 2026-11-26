@@ -54,6 +54,52 @@ the three-layer system; agents_debate is its tenant.
 - **Gate.** The image step removes the image a rebuild replaced; a Postgres container that will
   not start shows its own log.
 
+## Wave K (2026-11-26)
+
+Wave K of agents_debate's rescue plan closed the rows the join row had left on its board. Three
+are this platform's (K.M1 to K.M3): built on 2026-11-25 and cherry-picked onto this branch, each
+commit with the same patch as its source, with two review fixes on 2026-11-26. The plan, the
+findings and the rulings are in agents_debate's records.
+
+- **K.M1, a recalled line's note as a code (`a9c1f205`; `52a58962`).** A `still_open` line that
+  `recall_investigation` returns is its summary alone; why it is open is the `gap` code beside it
+  in `items.still_open` (`no_provenance` or `weak_evidence`), so no English is glued onto a line
+  of another language. When items are asked for, `pack_envelope` packs the coded items first
+  under `budget_chars`, and the narrator's payload carries `items`. The description of
+  `recall_investigation` is back within the schema test's 80 words (`52a58962`).
+- **K.M2, the invite emails (`1881c097`).** `list_team_invites` returns each invitee's `email`
+  (a left join on the account row; null when the account has none), and `list_invites_for_user`,
+  with `GET /am/v1/invites`, the inviter's `invited_by_email` beside `invited_by`. Neither
+  route's identity check changes.
+- **K.M3, a key's shape and its last use (`fa280405`; `e6a06df8`).** Migration `0025_key_shape.sql`
+  adds nullable `key_prefix`, `key_last4` and `last_used_at` to `api_keys`, with CHECKs on the
+  two shape columns and a grant of `last_used_at` alone to `am_app`. `mint_key` and `rotate_key`
+  write the new key's shape; `mark_used` stamps a verified key at most once every five minutes
+  for one key; `list_keys` and `GET /am/v1/keys` return the three fields. A key minted before
+  0025 never shows a shape, since a shape is written only when a key is minted or rotated; only
+  its `last_used_at` is filled, when the key is next verified. `e6a06df8` corrected that sentence
+  in the five places that promised more and holds it with `tests/test_docs_truth.py`.
+
+**Review.** The wave's review filed three findings on this side, all Low; none was refuted, and
+no skeptic verdict was recorded for a Low:
+
+- **K:MEM-2.** The narrator's payload carries `items`, but `_bounded_prompt` shrank only the
+  top-level lists, so a slice whose coded items alone exceeded the cap was sent as text cut at
+  24,000 characters that was no longer JSON. Fixed in `826e3b81`: the lists inside `items` are
+  trimmed too (`agents_memory/memory/recall_llm.py`;
+  `agents_memory/memory/test_recall_llm_bounds.py`, 6 passed by the review's independent
+  reader).
+- **K:TRUTH-12.** The key-list row of `docs/architecture/orchestrator.md` promised a key minted
+  before 0025 its masked shape once used. Fixed in `e6a06df8`; these records say the sentence
+  again from the code (`agents_memory/memory/keymint.py`).
+- **K:TRUTH-6.** The handoff named `073737f0` as the platform agents_debate needs, without
+  `with_items`. Corrected with these records.
+
+**Gate.** The full `scripts/gate_local.sh` on this branch passed at `e6a06df8` in the wave's
+first run: every step PASS (the coordinator's run; its counts are not in agents_debate's
+records). With these records, `.venv/bin/python -m pytest -q tests/test_docs_truth.py
+tests/test_docs_cli_examples.py tests/test_repository_layout.py`: 58 passed.
+
 ## Evidence
 
 Remainder: `bash scripts/gate_local.sh` (full mode) on `4e6b8ccd`, dirty=no, from the
@@ -82,3 +128,8 @@ tier-2 gate runs against this checkout.
 - Deploy this platform before agents_debate: agents_debate sends `narrative` and an older
   platform refuses every memory call with `MEMORY_CONTRACT_MISMATCH`.
 - A host without an agents_debate checkout runs the gate with `GATE_AD_ROOT=none`.
+- Deploy this platform at `a9c1f205` or later before agents_debate's wave K: agents_debate's
+  handshake names `with_items`, and against a platform without the argument every memory call
+  fails closed with `MEMORY_CONTRACT_MISMATCH`. Run `python -m agents_memory.memory.migrate`
+  before deploying a platform built with migration 0025
+  ([after 0.3.1](../usage/upgrading-to-0.3.md#after-031-a-keys-shape-and-its-last-use-migration-0025)).
