@@ -152,6 +152,62 @@ def test_session_open_and_close_are_logged(gateway, caplog):
         assert secret not in caplog.text
 
 
+def test_the_log_names_a_personal_workspace_without_its_account_id(caplog):
+    """A personal workspace's id is its owner's account id (``list_workspaces``). Printed as the
+    workspace, it put that id in clear on the line whose account is a hash of the same id."""
+    from agents_memory.platform.gateway import proxy
+
+    caplog.set_level(logging.INFO, logger="agents_memory.gateway")
+    account = "7f3c2a10-5b4e-4c3d-9a21-0f1e2d3c4b5a"  # a throwaway
+    hashed = f"account={hashlib.sha256(account.encode()).hexdigest()[:12]}"
+
+    def log(workspace_id):
+        proxy.log_decision(
+            decision="allow",
+            code=None,
+            scope="session",
+            method="GET",
+            api_path="/system/version",
+            workspace_id=workspace_id,
+            account_id=account,
+            status=200,
+            request_id="00000000-0000-0000-0000-000000000000",
+        )
+
+    log(account)  # a personal workspace
+    log("team_" + "a" * 32)  # a team
+    log(None)  # no session
+    personal, team, anonymous = caplog.messages
+
+    assert "workspace=personal " in personal and hashed in personal
+    assert "workspace=team_" + "a" * 32 + " " in team and hashed in team
+    assert "workspace=- " in anonymous
+    assert account not in caplog.text
+
+
+def test_a_personal_workspace_session_is_logged_as_personal(entered_by_session, caplog):
+    """The same through the gateway: its fixtures enter a team workspace, where the raw id never
+    showed; a personal workspace is the case the account hash was meant for. Here that workspace
+    has no RAGFlow scope, so the call is denied; a denial is logged like an allow."""
+    caplog.set_level(logging.INFO, logger="agents_memory.gateway")
+    gateway = entered_by_session
+    assert gateway.put_session(bearer=gateway.bearer).status_code == 200  # opens: personal
+    assert (
+        gateway.client.get("/api/v1/system/version").json()["error"]["code"] == "OUTSIDE_WORKSPACE"
+    )
+
+    lines = [m for m in caplog.messages if "gateway decision=" in m]
+    assert {line.split(" decision=", 1)[1].split(" ", 1)[0] for line in lines} == {
+        "session_open",
+        "deny",
+    }
+    assert all("workspace=personal " in line for line in lines)
+    assert all(
+        f"account={hashlib.sha256(ACCOUNT_ID.encode()).hexdigest()[:12]}" in line for line in lines
+    )
+    assert ACCOUNT_ID not in caplog.text
+
+
 def test_forwards_use_stream_pool_and_policy_calls_short_pool(entered):
     n_platform, n_ragflow = len(entered.platform_calls), len(entered.ragflow_calls)
     entered.client.get("/api/v1/datasets/ds-a/documents")

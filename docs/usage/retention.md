@@ -6,8 +6,10 @@ retention run deletes, and how deleting a team works from start to finish.
 A few terms first:
 
 - A *team* is a group of people who share one workspace. A team *owner* manages it.
-- A *retention window* is the number of days a team keeps its memories. An owner can also set
-  a separate window for documents.
+- A *retention window* is the number of days a team keeps its memories, meaning the notes an
+  agent stores with `remember`. An owner can also set a separate window for documents.
+  Investigations, a published debate included, are outside the window: see
+  [What the window does not reach](#what-the-window-does-not-reach).
 - *Enforcing* retention means deleting what is older than the window. The platform does this
   only when the retention job runs.
 - *Archiving* a team is the first step of deleting it. The team disappears at once, and the
@@ -84,6 +86,16 @@ then stays for the next run and is counted as an index failure.
   (older than the memory window), and as orphans. An annotation is an orphan when a complete
   listing of the team dataset no longer contains its document. Annotations in other datasets
   are never swept as orphans.
+
+### What the window does not reach
+
+A run purges memories, opted-in documents and annotations only. An investigation holds its
+findings, ruled-out lines, sources and their quotes in other tables, and no run reads them for
+a team that is not archived. A debate a team published through agents_debate is such an
+investigation: it stays, and is recalled in full, however long ago it was published. Those
+rows go when the team is archived, in [Purge the data](#purge-the-data). Extending the window
+to investigations is an open decision in
+[`retention-window-skips-investigations`](../issues/2026-11-27-retention-window-skips-investigations.md).
 
 The summary reports what matched (`memories`, `documents` and `annotations_purged`) next to
 the deletion counters `purged`, `corpus_purged`, `index_failures` and `corpus_failures`.

@@ -173,8 +173,13 @@ def log_decision(
     status: int,
     request_id: str,
 ) -> None:
-    """One INFO line per final decision: never a query string, header, body, cookie or key."""
+    """One INFO line per final decision: never a query string, header, body, cookie or key.
+
+    A personal workspace is named by its owner's account id (``list_workspaces``), so it is not
+    printed as the workspace either: that would put in clear the id the same line hashes.
+    """
     account = hashlib.sha256(account_id.encode()).hexdigest()[:12] if account_id else "-"
+    personal = workspace_id is not None and workspace_id == account_id
     decision_log.info(
         "gateway decision=%s code=%s scope=%s method=%s path=%s workspace=%s account=%s status=%s request_id=%s",
         decision,
@@ -182,7 +187,7 @@ def log_decision(
         scope,
         method,
         api_path.encode("unicode_escape").decode(),  # no log-line injection
-        workspace_id or "-",
+        "personal" if personal else (workspace_id or "-"),
         account,
         status,
         request_id,
