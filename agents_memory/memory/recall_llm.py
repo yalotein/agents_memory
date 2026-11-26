@@ -251,6 +251,9 @@ def _bounded_prompt(payload: Mapping[str, Any]) -> str:
     text = json.dumps(data, ensure_ascii=False)
     while len(text) > PROMPT_MAX_CHARS:
         lists = [v for v in data.values() if isinstance(v, list) and v]
+        items = data.get("items")
+        if isinstance(items, Mapping):  # the axes as codes sit one level down: their lists too
+            lists += [v for v in items.values() if isinstance(v, list) and v]
         if not lists:
             return text[:PROMPT_MAX_CHARS]
         max(lists, key=len).pop()  # lists are salience-ordered: drop the least salient
