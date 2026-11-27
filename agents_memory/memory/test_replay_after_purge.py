@@ -4,11 +4,15 @@
 ``INSERT ... ON CONFLICT (event_id) DO NOTHING``, the statement shape ``record_memory`` had when a
 replay under the key of a purged memory wrote the memory again (AMDOOR-4). For the three records
 a replay cannot reach the statement: the purge keeps the event (the ledger survives), the replay
-finds it and is not a create, and each INSERT runs only when the event was created. Before that,
-as deployed, the replay does not get that far: the archive revoked the team's keys, and the
-context gate refuses an archived team. These tests pin the last of the three, the one in the
-code: the replay is run past the context gate, in the state the kill switch leaves (row-level
-security off, the rollback of 0019), where the application role itself reaches the event append.
+finds it and is not a create, and each INSERT runs only when the event was created. The
+provenance's raw quote is written by an INSERT of its own, into ``claim_content``, which has no
+conflict clause: it is under ``created`` as well, and a replay that reached it would put the quote
+back under the purged team, where no later purge looks for it. The provenance test pins it both
+ways, by the statement the replay runs and by the row the team keeps. Before that, as deployed,
+the replay does not get that far: the archive revoked the team's keys, and the context gate
+refuses an archived team. These tests pin the last of the three, the one in the code: the replay
+is run past the context gate, in the state the kill switch leaves (row-level security off, the
+rollback of 0019), where the application role itself reaches the event append.
 
 Real QA Postgres on the rolled-back ``conn`` fixture; the index is the no-op stand-in, so RAGFlow
 is never started.
@@ -33,8 +37,9 @@ from agents_memory.memory.test_retention import NoopRetentionIndex
 
 OWNER = "u_new689_owner"
 KEY = "k-new689"
-# The purge's own list, minus the tables no investigation record writes.
-TABLES = ("claim_provenance", "sources", "findings", "ruled_out")
+# The purge's own list, minus the tables no investigation record writes, and ``claim_content``:
+# the provenance's raw quote, whose rows the purge deletes by the ids its provenance rows named.
+TABLES = ("claim_content", "claim_provenance", "sources", "findings", "ruled_out")
 Write = Callable[[Scope], dict[str, str]]
 
 
@@ -84,7 +89,7 @@ def _statements(conn: sa.Connection) -> Iterator[list[str]]:
 
 
 def _nothing_written(conn: sa.Connection, scope: Scope, event_id: str) -> bool:
-    """The team has no row in the four tables, and its key still names the one event."""
+    """The team has no row in ``TABLES``, and its key still names the one event."""
     return _rows(conn, scope.tenant) == 0 and _events(conn, scope) == [event_id]
 
 
@@ -130,6 +135,11 @@ def _pin(conn: sa.Connection, repo: MemoryRepo, *, table: str, write: Write, oth
         assert not any(s.startswith(f"INSERT INTO agents_memory.{table} ") for s in inserts), (
             "the replay reached the projection INSERT"
         )
+        # The provenance's quote has an INSERT of its own, with no conflict clause: not under
+        # ``created``, it would put the quote back under the purged team.
+        assert not any(s.startswith("INSERT INTO agents_memory.claim_content ") for s in inserts), (
+            "the replay reached the quote's INSERT"
+        )
         assert _nothing_written(conn, scope, event_id), "the replay wrote under the purged team"
 
 
@@ -174,7 +184,9 @@ def test_a_provenance_row_replayed_under_the_key_of_a_purged_row_is_not_written_
     repo: MemoryRepo, conn: sa.Connection
 ) -> None:
     """The provenance's INSERT, its quote and its source are in the branch of a created event
-    (``record_claim_provenance``)."""
+    (``record_claim_provenance``). The quote's own INSERT, into ``claim_content``, has no
+    conflict clause: past the gate a replay would write the quote again under the purged team,
+    so this fails on the statement the replay runs and on the row the team keeps."""
     _pin(
         conn,
         repo,
