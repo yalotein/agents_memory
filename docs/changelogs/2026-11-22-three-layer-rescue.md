@@ -136,6 +136,88 @@ passed; e2e 14 passed; restore drill PASS (24 migrations, dump equals source, PU
 connect); coverage 90%; js 8 passed (keyboard walk); image PASS; result PASS. agents_debate's
 tier-2 gate runs against this checkout.
 
+
+## Final whole-system review (2026-11-27)
+
+The final whole-system review of the three-layer rescue (agents_debate's goal condition 6) read
+the final trees of both repositories in three rounds on 2026-11-27. Its agents_memory findings
+were fixed on the lane branch `rescue/final-review` and cherry-picked onto this branch with `-x`,
+each commit the same patch as its source (checked with `git patch-id --stable`): `670e4911` to
+`917fe882`, 15 commits. The plan, the findings (agents_debate's NEW-530 to NEW-691), the skeptic's
+verdicts and both gates are in agents_debate's records (its
+`docs/changelogs/2026-11-27-final-whole-system-review.md` on `review/2026-11-21-three-layer-review`).
+
+Round 1 (2026-11-27):
+
+- **`670e4911`, the front door.** `BodyLimit` (`agents_memory/platform/body_limit.py`) reads at
+  most 1 MiB of every `/am/v1` request body itself and answers `413 PAYLOAD_TOO_LARGE`
+  (`/am/v1/tools/` and the MCP mount keep their 16 MiB); the breaker takes a judge of what the
+  route returned, so a dead store's 503 answers open it; `/health` is an async route, so a dead
+  store no longer holds the liveness probe; a client's trace id is kept only when it is a
+  canonical W3C one and the span records `http.path`, no longer `http.url`; the sign-in and reset
+  link routes answer first and send the mail in a background task; a team's display name refuses
+  control characters, and the invite mail folds a stored name's whitespace onto one line. Tests:
+  `tests/test_body_limit.py`, `tests/test_rate_limit.py`, `tests/test_tracing_inbound.py`,
+  `tests/test_auth_link_routes.py`, `tests/test_team_name.py`.
+- **`6763b7c1`, the store.** `forget` clears a note's stored text and its tags, and the tags never
+  enter the event log; a `remember` replayed under the key of a purged memory answers CONFLICT
+  instead of writing the memory again; a memory forgotten while its index copy waited is not
+  copied back; in recall a provenance row with a label goes to the finding of that label before
+  any text is scored.
+- **`f4860974`.** The gateway's decision log names a personal workspace as `personal`, never by
+  its owner's account id; the retention page says what a team's window does not reach (the open
+  issue `retention-window-skips-investigations`).
+- **`984b8262`.** The breaker tests move to their own file.
+- **`5c04b070`.** The breaker judges an answer by its code (only `STORE_UNAVAILABLE` is a
+  failure), a body FastAPI cannot parse is 400 `VALIDATION_ERROR`, and routes included under a
+  prefix share one breaker by template.
+- **`3ef13fb6`.** Migration `0026_claim_provenance_source_label.sql`: a citation keeps its own
+  label (`claim_provenance.source_label`), filled from the citation's metadata; a document cited
+  for several claims keeps NULL and recall matches by text. Rollback file and migration test.
+- **`4f5e5462`.** The one-off cleanup of notes forgotten before the clear is recorded in a new
+  issue (`notes-forgotten-before-the-clear`), and the comment and the page that said tags enter
+  the event payload now say the strip keeps reserved keys out of the stored tags.
+- **`b1e111b2`.** The gateway answers 400 to a body its parser cannot take too.
+
+Round 2 (2026-11-27):
+
+- **`6043b5bd`.** The tools RPC answers 400 to a body nested past the parser's depth; a 3xx
+  answer is neither a success nor a failure for the breaker, so the mount's redirects no longer
+  erase its refusals.
+- **`3f3bbecf`.** Postgres 15 is the minimum, as the migrations need.
+- **`c08c0e26`.** The MCP mount answers 400 to a body the parser cannot take; the page states the
+  count; the guide drops the Postgres 13 and 14 step.
+- **`ca9bfcf3`.** The mount sends the error handlers' answer to a refused bearer.
+
+Round 3 (2026-11-27):
+
+- **`75abe092`.** The mount answers 400 to every body the parser cannot take (an integer literal
+  past the interpreter's digit limit among them), and both 16 MiB doors bound how deep a body may
+  nest: `agents_memory/memory/json_body.py`, `MAX_JSON_DEPTH = 64`. Tests: `tests/test_json_body.py`,
+  `tests/test_memory_web_api.py`, `agents_memory/platform/test_mcp_http.py`.
+- **`fc11862a`.** The document tool pages teach `warnings[]` (the four codes), not the removed
+  `degraded` flag; a doc test holds them to it.
+- **`917fe882`.** The deployment page states each door's answer to a malformed body, and the
+  warning the document tools answer without a key.
+
+Gate: the coordinator's full `bash scripts/gate_local.sh` on `917fe882` (dirty=no), every step
+PASS:
+
+```
+commit: 917fe882eb364863b3c95fdc0f175f5f18a8f8b2 dirty=no; mode: full; ruff: PASS; lock: PASS; secrets: PASS; collect: PASS; unit: PASS 1266 passed, 1268 skipped, 49 deselected, 7 warnings in 66.21s; memory-gates: PASS 12 passed in 5.35s; platform-db: PASS 1283 passed, 19 skipped, 49 deselected in 177.05s; e2e: PASS 14 passed, 32 skipped, 2537 deselected in 4.37s; restore: PASS restore drill: PASS 26 migrations, restored dump equals the source, PUBLIC cannot connect; ad-contract: PASS 11 passed in 10.50s (agents_debate 3d9d49cda0e4 dirty=no); coverage: PASS TOTAL 10377 / 996 / 90%; js: PASS 8 passed in 5.74s; image: PASS; result: PASS
+```
+
+Not run: the browser suite (the four `tests/ui` modules skipped, as without `AM_UI_E2E=1` they
+do), and the two gates by the records step.
+
+Open issues of this half after the review and its records: `notes-forgotten-before-the-clear`
+(AMFIX-5), `retention-window-skips-investigations` (AMMEM-4, the owner's decision),
+`workbench-browser-suite-never-run` (CRITIC-3 of round 1),
+`replay-after-purge-may-recreate-investigation-rows` (an observation under AMDOOR-4),
+`breaker-ignores-dead-index-and-model` (an observation under AMFIX-2, the owner's decision) and
+the frozen relay (`frozen-a2a-relay`). This half of the plan has a plan file since these records:
+[the plan](../plans/2026-11-21-three-layer-rescue.md).
+
 ## Upgrade notes
 
 - Import `agents_memory.*` (for example `python -m agents_memory.memory.migrate`); the
@@ -152,3 +234,8 @@ tier-2 gate runs against this checkout.
   `MEMORY_CONTRACT_MISMATCH`. Run `python -m agents_memory.memory.migrate`
   before deploying a platform built with migration 0025
   ([after 0.3.1](../usage/upgrading-to-0.3.md#after-031-a-keys-shape-and-its-last-use-migration-0025)).
+- Deploy this platform at `3ef13fb6` or later before agents_debate's final-review build: a labelled
+  source attaches to the finding of its label (migration `0026_claim_provenance_source_label.sql` in
+  `3ef13fb6`; an older platform down to `a9c1f205` matches a source by its text). Run
+  `python -m agents_memory.memory.migrate` before deploying a platform built with migration 0026
+  ([after 0.3.1](../usage/upgrading-to-0.3.md#after-031-a-citation-keeps-its-own-label-migration-0026)).

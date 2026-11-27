@@ -8,7 +8,7 @@ where are we now, what is next, and what does done look like.
 ## Finishing
 
 **The three-layer rescue (2026-11-21 onward).** Branch `rescue/2026-11-21-memory-hardening`
-(worktree `../am-review`), not pushed: agents_memory as the memory layer and identity provider
+, not pushed: agents_memory as the memory layer and identity provider
 of agents_debate. Done: Wave 2, Wave 8 and rows 8.5, 9.3, 10.3, 10.4, 10.6, 10.7, then the
 remainder of rows 10.3 and 10.6 (`e305c85b`, `4e6b8ccd`: `repo_reads.py` at 500 lines gives its
 provenance reads to the new `repo_provenance.py`; `formatDate` is guarded and all six Workbench
@@ -19,17 +19,27 @@ coverage 90%, js 8 passed, image PASS); then wave K (`a9c1f205` to `e6a06df8`, 2
 recalled line's note as a `gap` code beside the line, the invite emails, a key's shape and its
 last use with migration 0025;
 [record](changelogs/2026-11-22-three-layer-rescue.md#wave-k-2026-11-26)), full gate PASS on
-`e6a06df8` in the wave's first run (the coordinator's run; its counts are not in these records).
+`e6a06df8` in the wave's first run (the coordinator's run; its counts are not in these records). Then the
+final whole-system review (2026-11-27; agents_debate's goal condition 6): its agents_memory fixes were
+made on the lane branch `rescue/final-review` and cherry-picked onto this branch as `670e4911`..`917fe882`
+(15 commits, each the same patch as its source;
+[record](changelogs/2026-11-22-three-layer-rescue.md#final-whole-system-review-2026-11-27)), among them
+migration 0026 (`claim_provenance.source_label`, `3ef13fb6`) and the depth bound of the two 16 MiB doors
+(`agents_memory/memory/json_body.py`, `75abe092`); the coordinator's full gate on `917fe882` passed every
+step (unit 1266 passed, memory-gates 12, platform-db 1283, e2e 14, restore 26 migrations, ad-contract 11
+passed, coverage 90%, js 8 passed, image PASS).
 agents_debate reads and writes memory only through this platform's HTTP front door; its contract
 test runs in this gate (step `ad-contract`, from `GATE_AD_ROOT`) whenever an agents_debate
 checkout with a `.venv` and a container runtime are present; without them the result is
 `INCOMPLETE`, unless `GATE_AD_ROOT=none` opts the host out. agents_debate needs this platform at
-`a9c1f205` or later on this branch (deploy it first): `recall_investigation` has taken
+`3ef13fb6` or later on this branch (deploy it first): a labelled source attaches to the finding of
+its label (migration 0026), and an older platform down to `a9c1f205` matches a source by its text; `recall_investigation` has taken
 `narrative` since `073737f0` and `with_items` since row 10.4 (`8ff43c44`); since `a9c1f205`
 (wave K, row K.M1) a still-open line is its summary alone and why it is open is the `gap` code
 beside it. agents_debate's handshake requires the argument: against a platform without it every
 memory call fails closed with `MEMORY_CONTRACT_MISMATCH`. The plan and its findings register live
-in agents_debate (`docs/plans/2026-11-21-three-layer-rescue/`).
+in agents_debate (`docs/plans/2026-11-21-three-layer-rescue/`); this repository's half of the plan is
+[the plan file](plans/2026-11-21-three-layer-rescue.md) since 2026-11-27.
 
 **Before that:** 0.3.1 is released. On 2026-11-21 the branch `rescue/2026-11-19` and the tags `v0.1.1` to
 `v0.3.1` were pushed and merged into `main` (pull requests #3 to #13), the `demo-2026-11-17`
@@ -85,14 +95,9 @@ one release (owner decision 23), with no 0.2.3 or 0.3.0-rc tags. Record:
   ([issue](issues/2026-11-21-acceptance-provider-latency.md)): re-run until two consecutive
   passes.
 - **Owner actions that remain:**
-  - Tick the `### 0.1.2` to `### 0.3.0` blocks of the
-    [release gate record](plans/2026-11-17-github-refresh.md#release-gate-record), review the
-    upgrade notes, and push the local tags (`v0.3.0` and `v0.3.1` included); tick `### 0.3.1`.
-  - Rotate the RAGFlow service API key (P0-10, owner decision 2) on every host that ran
-    `0e8de3a` before deploying there
-    ([runbook](usage/platform-deployment.md#rotate-the-ragflow-service-key)), or record a waiver
-    in [`issues/2026-09-04-git-history-secrets.md`](issues/2026-09-04-git-history-secrets.md).
-  - Publish the `demo-2026-11-17` release with the six media files before the squash merge.
+  - Review the upgrade notes of 0.1.2 to 0.3.1. (The tags were pushed, the release records ticked, the
+    service-key waiver recorded and the `demo-2026-11-17` release published on 2026-11-21, as the
+    Finishing section and the issue index say; they are no longer listed here.)
 - **Local setup:** `secrets.env` uses the annotated
   [`config/secrets.env.example`](../config/secrets.env.example). Provider key runbooks (DashScope,
   OpenRouter) are in [`usage/keys/`](usage/keys/README.md).
@@ -105,12 +110,21 @@ Open issues ([index](issues/README.md)):
   product retry is done (R5); acceptance still fails on slow embedding-provider calls from the dev
   host (3 of 5 runs in 0.3.1), so a stable provider route remains. It also records an unexplained
   `assistant.llm.retrieval` miss to inspect next time.
-- [`chat-client-root-agent-route`](issues/2026-11-21-chat-client-root-agent-route.md) (low, new):
-  `scripts/chat_with_agent.py` posts to the removed root `/agent` route.
-- [Secrets reachable in git history](issues/2026-09-04-git-history-secrets.md) (owner-gated
-  rotation or waiver).
-- [Multirole review umbrella](issues/2026-10-03-multirole-review-followups.md) (small
-  non-blocking residuals).
+- [`workbench-browser-suite-never-run`](issues/2026-11-27-workbench-browser-suite-never-run.md) (medium): the
+  four `tests/ui` modules skip without `AM_UI_E2E=1`, and no record shows them run against the restyle and
+  the later pages; one run on the final tree with the live stack closes it.
+- [`retention-window-skips-investigations`](issues/2026-11-27-retention-window-skips-investigations.md) (medium):
+  a team's retention window does not reach a published debate; whether it should is the owner's decision.
+- [`notes-forgotten-before-the-clear`](issues/2026-11-27-notes-forgotten-before-the-clear.md) (low): a one-off
+  maintenance statement, after a backup, and the owner's decision on the tags already in the event log.
+- [`replay-after-purge-may-recreate-investigation-rows`](issues/2026-11-27-replay-after-purge-may-recreate-investigation-rows.md)
+  (low): three investigation records write with the statement shape that let a purged memory be written
+  again; to trace on the tier-2 database.
+- [`breaker-ignores-dead-index-and-model`](issues/2026-11-27-breaker-ignores-dead-index-and-model.md) (low, the
+  owner's decision): a dead RAGFlow or model provider closes no route.
+- [`frozen-a2a-relay`](issues/2026-11-22-frozen-a2a-relay.md) (deferred on purpose): the private relay and the
+  demo fleet.
+- [Multirole review umbrella](issues/2026-10-03-multirole-review-followups.md) (small non-blocking residuals).
 
 ## Done looks like
 
