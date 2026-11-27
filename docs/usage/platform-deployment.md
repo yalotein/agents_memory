@@ -474,8 +474,11 @@ The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` over the 
 guarded tools as stdio MCP. Operator aliases and body-supplied credentials are rejected.
 JSON request size is bounded to 1 MiB on every `/am/v1` route of the platform, and to 16 MiB
 on `/am/v1/tools/*` and the MCP mount. On those two a body that nests lists or objects deeper
-than 64 levels, or that the JSON parser cannot take, is `400 VALIDATION_ERROR` naming the body.
-Bodies the gateway reads itself (`/workbench/*`, the
+than 64 levels, or that the JSON parser refuses for a reason other than malformed JSON (an
+integer literal past the interpreter's digit limit, for instance), is `400 VALIDATION_ERROR`
+naming the body. A malformed body gets that answer on `/am/v1/tools/*` too. The MCP mount hands
+it on instead, and the `mcp` package answers its own `400`, a JSON-RPC parse error (`-32700`)
+that is not the platform's error envelope. Bodies the gateway reads itself (`/workbench/*`, the
 RAGFlow language change, chat and search configuration) are bounded to 1 MiB. Anything larger
 is `413` `PAYLOAD_TOO_LARGE` with `details.limit_bytes`, answered before any route reads the
 body. Uploads stream through unbounded by the gateway.
@@ -553,9 +556,11 @@ docker compose --env-file secrets.env -f deploy/docker-compose.test.yml up -d --
 
 Document features need a configured RAGFlow and working model provider access.
 `AM_PLATFORM_RAGFLOW_URL` selects the RAGFlow URL. `RAGFLOW_API_KEY` is required for
-document operations. Without it, the document tools report `ragflow_not_configured`
-instead of fabricated results, and memory-only operation keeps working. The platform's
-private database is separate from any database you already run.
+document operations. Without it, the document tools answer with a `RAGFLOW_UNCONFIGURED`
+warning: nothing is stored and a search returns no results, never fabricated ones, and
+memory-only operation keeps working. The other warnings the tools answer are listed in
+[corpus-file-ingest.md](corpus-file-ingest.md#when-the-index-cannot-be-reached-all-four-tools).
+The platform's private database is separate from any database you already run.
 
 The optional LangGraph agent runs model-directed follow-up retrieval through the same
 workspace index as `search_documents`, routed to the workspace's RAGFlow tenant. The model

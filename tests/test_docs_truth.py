@@ -8,6 +8,9 @@ FORBIDDEN = {
         "forwarding only the caller's",
         "does not inject operator keys",
         "`RAGFLOW_API_KEY` is optional",
+        # R3 fixes:AMFIX-4: no document tool answer carries that reason any more, and no log
+        # line writes it; the tools answer a RAGFLOW_UNCONFIGURED warning.
+        "report `ragflow_not_configured`",
     ],
     "docs/usage/workspaces-and-annotations.md": [
         "setting\noperations use the configured RAGFlow service identity",
@@ -135,3 +138,22 @@ def test_document_tool_pages_teach_warnings_not_the_removed_degraded_flag():
         assert f"| `{code}` |" in corpus, code
     for code in ("RAGFLOW_UNCONFIGURED", "RAGFLOW_UNAVAILABLE"):  # what create_annotation answers
         assert code in annotations, code
+
+
+# Final review, after round 3 (R3 fixes:AMFIX-3): the two 16 MiB doors do not answer a malformed
+# body alike. The tools RPC answers ``400 VALIDATION_ERROR`` naming the body. The mount hands the
+# body on, and the ``mcp`` package answers its own ``400``, a JSON-RPC parse error (``-32700``)
+# that is not the platform's envelope (``agents_memory/platform/test_mcp_http.py``,
+# ``test_every_other_body_is_handed_on_as_it_came``). The page said both doors answered
+# ``VALIDATION_ERROR`` to any body "the JSON parser cannot take", so a client written against it
+# read a catalog code and a request id that are not there.
+BODY_RULE_OVERBROAD = (
+    "or that the JSON parser cannot take, is `400 VALIDATION_ERROR` naming the body"
+)
+BODY_RULE_PAGE = "docs/usage/platform-deployment.md"
+
+
+def test_the_body_rule_tells_the_two_doors_apart_on_a_malformed_body():
+    text = (ROOT / BODY_RULE_PAGE).read_text()
+    assert BODY_RULE_OVERBROAD not in text
+    assert "`-32700`" in text  # the package's own answer, which the page must name
