@@ -66,11 +66,16 @@ request on through a `CircuitBreaker`.
 (60 s), and closes again after `success_threshold` successes (default 2). While it is open,
 it raises `CircuitBreakerOpenError`.
 
-A failure is a `5xx` answer from the route, or an exception that escapes it; any other answer
-counts as a success. The error handlers turn a dead store into `503` answers inside the app, and
-the breaker counts those. One breaker serves one route, so a dead store opens the breaker of
-each route that meets it and no other. The breaker cannot shorten a first burst: requests
-already waiting on the store still wait. It refuses, at once and with
+A failure is an answer that says the store is dead (`STORE_UNAVAILABLE`, whichever funnel of the
+platform rendered it: the error handlers, the tools RPC or the MCP mount), or an exception that
+escapes the route. Any other answer counts as a success, whatever its status: a `5xx` of the
+caller's own making (a body the parser cannot take answers `400`, not `500`) or of the host (an
+unset mail service answers `503 MAIL_NOT_CONFIGURED` to every request) must not close a route for
+everyone. One breaker serves one route template, so a parameterized route such as
+`/am/v1/teams/{team_id}/members` has a single breaker for every team id: a burst spread over ids
+collects on it, and rotating an id does not mint a breaker per path. A dead store opens the
+breaker of each route that meets it and no other. The breaker cannot shorten a first burst:
+requests already waiting on the store still wait. It refuses, at once and with
 `details.reason = circuit_open`, the requests that arrive after `failure_threshold` of them have
 answered.
 

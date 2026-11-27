@@ -20,7 +20,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from agents_memory.auth import apikey
 from agents_memory.memory import accounts, auth_links, keymint, mail, team_invites, teams
 from agents_memory.memory.error_catalog import error_body, http_status, pick_lang
-from agents_memory.memory.errors import REQUEST_ID, MemoryError
+from agents_memory.memory.errors import REQUEST_ID, MemoryError, note_dead_store
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,10 @@ def classify(exc: Exception) -> tuple[str, dict | None]:
             return "NOT_FOUND", {"object": "route"}
         if exc.status_code == 405:
             return "METHOD_NOT_ALLOWED", None
+        if exc.status_code == 400:
+            # FastAPI's own: it could not read or parse the body (e.g. JSON nested past its
+            # limit). No route raises it; the caller's body is at fault, so it is not a 500.
+            return "VALIDATION_ERROR", {"fields": [{"field": "body", "reason": "json_invalid"}]}
         return "INTERNAL_ERROR", None
     for cls, code, details in _DOMAIN_ERRORS:
         if isinstance(exc, cls):
@@ -90,7 +94,12 @@ def classify(exc: Exception) -> tuple[str, dict | None]:
 
 
 def render_error(request: Request, code: str, details: dict | None = None) -> JSONResponse:
-    """The catalog envelope in the caller's language, with the contract's headers."""
+    """The catalog envelope in the caller's language, with the contract's headers.
+
+    A ``STORE_UNAVAILABLE`` answer is rendered here, inside the app, and never reaches a route's
+    breaker as an exception: it flags the request (:func:`note_dead_store`), which is what the
+    breaker counts."""
+    note_dead_store(request.state, code)
     lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
     request_id = getattr(request.state, "request_id", None) or str(uuid.uuid4())
     body = error_body(code, lang, details, request_id)

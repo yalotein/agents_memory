@@ -33,11 +33,14 @@ import re
 import socket
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from starlette.routing import Match
+
+from agents_memory.memory.errors import DEAD_STORE_ANSWER
 
 from .circuit_breaker import (  # noqa: F401  re-exported
     _STATE_HISTORY_MAX,
@@ -86,9 +89,13 @@ def _limited(request: Request, details: dict, headers: dict[str, str]) -> Respon
     return response
 
 
-def _server_error(response: Response) -> bool:
-    """A 5xx answer is one failure to a breaker, as an exception that escapes the route is."""
-    return response.status_code >= 500
+def _dead_store_answer(request: Request) -> Callable[[Response], bool]:
+    """The breaker's judge for one request: its answer said the store is dead.
+
+    The answer is rendered inside the app, so the status cannot tell. The handlers and the tools
+    RPC flag it on the request's state (:func:`agents_memory.memory.errors.note_dead_store`); any
+    other answer, 5xx or not, is not a failure. An exception still counts as one."""
+    return lambda _response: getattr(request.state, DEAD_STORE_ANSWER, False)
 
 
 # Unset or blank AGENT_TRUSTED_PROXIES trusts only loopback (the native gateway); compose passes "gateway".
@@ -321,8 +328,9 @@ class RateLimitMiddleware:
     async def _dispatch(self, request: Request, call_next, raw_path: str) -> Response:
         """通过熔断器处理请求（内部端点直接放行，不经熔断器；豁免判断一律基于原始路径）
 
-        路由答了 5xx 也算失败：错误处理器把失效的存储变成应用内的 503 响应，它不会以异常
-        的形式到达熔断器。"""
+        路由答了失效的存储也算失败：错误处理器把存储错误变成应用内的 503 响应，它不会以
+        异常的形式到达熔断器，所以熔断器读响应留在请求上的标记。其他 5xx 响应（调用方自己
+        无法解析的请求体、未配置的邮件服务）不是存储的错，不算失败。"""
         if self._is_breaker_exempt(raw_path):
             return await call_next(request)
 
@@ -330,10 +338,10 @@ class RateLimitMiddleware:
         # 未命中路由（404）退回原始路径。两种键都受 _MAX_ROUTE_BREAKERS 约束。
         breaker = self._get_breaker(self._resolve_breaker_scope(request))
         try:
-            return await breaker.call(call_next, request, failed=_server_error)
+            return await breaker.call(call_next, request, failed=_dead_store_answer(request))
         except CircuitBreakerOpenError:
             stats = breaker.get_stats()
-            # The breaker opens on repeated 5xx from one route, almost always a dead store.
+            # The breaker opens on repeated dead-store answers from one route.
             response = render_error(
                 request, "STORE_UNAVAILABLE", {"reason": "circuit_open", **stats}
             )
@@ -351,28 +359,42 @@ class RateLimitMiddleware:
         return template if template is not None else request.url.path
 
     def _match_route_template(self, request: Request) -> str | None:
-        """在应用路由表中预匹配当前请求的路由模板（如 ``/teams/{team_id}``）。
+        """Pre-match the app's route table for the request's route template (``/teams/{team_id}``).
 
-        本中间件运行在 Starlette 路由分发之前，``request.scope['route']``
-        此刻尚未设置，因此用与路由器相同的 ``matches`` 语义自行预匹配：
-        优先返回 FULL 匹配的路由模板；无 FULL 时返回首个 PARTIAL（405 方法
-        不允许也归属于该路由）；全部未命中（即 404）返回 ``None``，由调用方
-        退回原始路径。
-        """
+        The middleware runs before Starlette routes, so ``request.scope['route']`` is not set yet;
+        this matches with the router's own ``matches`` semantics. A FULL match's template wins;
+        without one, the first PARTIAL (a 405 belongs to that route too). No match (a 404) is
+        ``None``: the caller falls back to the raw path."""
         if self._app is None:
             return None
         partial: str | None = None
+        for template, matches in self._route_table():
+            match, _child_scope = matches(request.scope)
+            if match == Match.FULL:
+                return template
+            if match == Match.PARTIAL and partial is None:
+                partial = template
+        return partial
+
+    def _route_table(self):
+        """``(template, matches)`` for every route the app would dispatch to, in its own order.
+
+        A router included under a prefix (``app.include_router(r, prefix="/am/v1")``) is one entry
+        of ``app.routes`` with no ``path`` of its own, which is where the platform's parameterized
+        routes live. Its routes are its effective route contexts, nested includes flattened
+        depth-first, each carrying the full template."""
         for route in self._app.routes:
+            contexts = getattr(route, "effective_route_contexts", None)
+            if callable(contexts):
+                for leaf in contexts():
+                    starlette = getattr(leaf, "starlette_route", None)
+                    yield getattr(starlette, "path_format", None) or leaf.path_format, leaf.matches
+                continue
             matches = getattr(route, "matches", None)
             path = getattr(route, "path", None)
             if matches is None or not isinstance(path, str):
                 continue
-            match, _child_scope = matches(request.scope)
-            if match == Match.FULL:
-                return path
-            if match == Match.PARTIAL and partial is None:
-                partial = path
-        return partial
+            yield path, matches
 
     def _get_breaker(self, path: str) -> CircuitBreaker:
         """按路由路径获取（或惰性创建）熔断器，实现失败隔离。
@@ -451,26 +473,8 @@ class RateLimitMiddleware:
 
 
 def add_rate_limiting(app, config: MiddlewareConfig | None = None) -> RateLimitMiddleware:
-    """
-    为 FastAPI 应用添加限流中间件
-
-    Args:
-        app: FastAPI 应用
-        config: 中间件配置
-
-    Returns:
-        RateLimitMiddleware 实例
-
-    Example:
-        ```python
-        from fastapi import FastAPI
-        from rate_limit import add_rate_limiting
-
-        app = FastAPI()
-        middleware = add_rate_limiting(app)
-        ```
-    """
+    """Add the limiter to ``app`` as an HTTP middleware and return it (``get_stats()`` in process:
+    per-caller counters are not public, MSEC-09)."""
     middleware = RateLimitMiddleware(config, app=app)
-    # No statistics route: per-caller counters are not public (MSEC-09); call middleware.get_stats() in process.
     app.middleware("http")(middleware)
     return middleware

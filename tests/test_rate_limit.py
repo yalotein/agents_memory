@@ -34,7 +34,7 @@ from __future__ import annotations
 import importlib
 
 import pytest
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import APIRouter, FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 rl = importlib.import_module("agents_memory.platform.rate_limit")
@@ -265,6 +265,82 @@ def test_parameterized_paths_share_one_template_breaker() -> None:
     assert "retry-after" in tripped.headers
 
     assert list(middleware.circuit_breakers) == ["/teams/{team_id}"]
+
+
+def _scope(method: str, path: str) -> dict:
+    return {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "scheme": "http",
+        "headers": [],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+    }
+
+
+def test_an_included_router_is_matched_by_its_routes_templates() -> None:
+    """REL-02, in the shape the platform app has: ``app.include_router(router, prefix="/am/v1")``
+    puts one entry with no ``path`` of its own into ``app.routes``. Skipped, every concrete path
+    under it was a breaker of its own and no template ever collected a burst."""
+    inner = APIRouter()
+
+    @inner.get("/items/{item_id}")
+    def item(item_id: str):
+        return {}
+
+    outer = APIRouter()
+    outer.include_router(inner, prefix="/nested")
+
+    @outer.get("/teams/{team_id}/members")
+    def members(team_id: str):
+        return {}
+
+    @outer.delete("/teams/{team_id}/members", status_code=204)
+    def remove(team_id: str):
+        return None
+
+    app = FastAPI()
+    app.include_router(outer, prefix="/am/v1")
+    middleware = rl.RateLimitMiddleware(rl.MiddlewareConfig(), app=app)
+    assert any(not isinstance(getattr(r, "path", None), str) for r in app.routes)  # the shape
+
+    template = middleware._match_route_template
+
+    assert template(Request(_scope("GET", "/am/v1/teams/team_a/members"))) == (
+        "/am/v1/teams/{team_id}/members"
+    )
+    assert template(Request(_scope("DELETE", "/am/v1/teams/team_b/members"))) == (
+        "/am/v1/teams/{team_id}/members"
+    )
+    assert template(Request(_scope("PATCH", "/am/v1/teams/team_b/members"))) == (
+        "/am/v1/teams/{team_id}/members"
+    )  # a 405 belongs to that route too
+    assert (
+        template(Request(_scope("GET", "/am/v1/nested/items/7"))) == "/am/v1/nested/items/{item_id}"
+    )
+    assert template(Request(_scope("GET", "/am/v1/no/such/route"))) is None
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "scope_key"),
+    [
+        ("GET", "/am/v1/teams/team_a/members", "/am/v1/teams/{team_id}/members"),
+        ("POST", "/am/v1/tools/recall", "/am/v1/tools/{mcp}"),
+        ("POST", "/am/v1/mcp/", "/am/v1/mcp"),
+        ("GET", "/health", "/health"),
+        ("GET", "/am/v1/no/such/route", "/am/v1/no/such/route"),  # a 404 keeps its raw path
+    ],
+)
+def test_the_wired_app_is_matched_by_template(method: str, path: str, scope_key: str) -> None:
+    from agents_memory.platform import app as app_module
+
+    middleware = rl.RateLimitMiddleware(rl.MiddlewareConfig(), app=app_module.create_app())
+
+    assert middleware._resolve_breaker_scope(Request(_scope(method, path))) == scope_key
 
 
 def test_unknown_paths_fall_back_to_raw_path_breakers() -> None:

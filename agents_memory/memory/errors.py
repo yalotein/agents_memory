@@ -26,6 +26,8 @@ MemoryErrorCode = Enum("MemoryErrorCode", {code: code for code in CATALOG}, type
 MemoryErrorCode.__doc__ = "Closed set of error codes: exactly ``error_catalog.CATALOG``."
 # The platform request being served ("-" outside one); set by the platform's request-id middleware.
 REQUEST_ID: ContextVar[str] = ContextVar("am_request_id", default="-")
+# Name of the request-state flag that :func:`note_dead_store` raises for the platform's route breaker.
+DEAD_STORE_ANSWER = "dead_store_answer"
 
 
 @dataclass
@@ -110,3 +112,16 @@ def invalid_field(field: str, reason: str, **extra: Any) -> MemoryError:
         code=MemoryErrorCode.VALIDATION_ERROR,
         details={"fields": [{"field": field, "reason": reason, **extra}]},
     )
+
+
+def note_dead_store(state: Any, code: str) -> None:
+    """Flag a request whose answer says the store is dead, for the platform's route breaker.
+
+    A ``STORE_UNAVAILABLE`` envelope is rendered inside the app (the error handlers, the tools
+    RPC, the MCP mount), so nothing escapes to the breaker as an exception: it reads this flag on
+    the request's state instead. The answer is judged by its code, never its status: a 5xx to the
+    caller's own bad request (a body the parser cannot take) or to an unset mail service is not
+    the store's fault, and must not close the route for everyone.
+    """
+    if code == MemoryErrorCode.STORE_UNAVAILABLE.value:
+        setattr(state, DEAD_STORE_ANSWER, True)

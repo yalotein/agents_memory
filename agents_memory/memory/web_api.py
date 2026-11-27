@@ -21,7 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from agents_memory.auth.apikey import Identity
 
 from .error_catalog import error_body, http_status, pick_lang
-from .errors import MemoryError, MemoryErrorCode, invalid_field
+from .errors import MemoryError, MemoryErrorCode, invalid_field, note_dead_store
 from .keyring import Keyring
 from .server import build_server
 from .server_auth import acting_as
@@ -43,11 +43,15 @@ PRIVATE_HEADERS = {
 
 
 def _response(payload: dict, request: Request) -> JSONResponse:
-    """A tool result, or its catalog envelope re-rendered in the caller's language."""
+    """A tool result, or its catalog envelope re-rendered in the caller's language.
+
+    A tool's dead-store envelope is rendered here rather than by the error handlers, so the route's
+    breaker learns of it from the flag this raises on the request."""
     error = payload.get("error")
     if not isinstance(error, dict):
         return JSONResponse(payload, headers=PRIVATE_HEADERS)
     code = str(error.get("code"))
+    note_dead_store(request.state, code)
     lang = pick_lang(request.headers.get("accept-language"), request.cookies.get("am_ui_language"))
     body = error_body(code, lang, error.get("details"), getattr(request.state, "request_id", None))
     headers = {**PRIVATE_HEADERS, **({"Retry-After": "5"} if code == "WORKSPACE_PREPARING" else {})}

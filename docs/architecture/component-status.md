@@ -738,9 +738,11 @@ Code: `agents_memory/platform/` (importable as `agents_memory.platform.*`). See
   `{"error": {code, message, message_zh, request_id, details}}` from one catalog,
   `agents_memory/memory/error_catalog.py`, which holds the English and Chinese text, the HTTP
   status and the CLI exit code. `Accept-Language` or `am_ui_language` choose the `message`
-  language. Request validation errors are 400 `VALIDATION_ERROR` and name only the fields. A
+  language. Request validation errors are 400 `VALIDATION_ERROR` and name only the fields,
+  including a request body the parser cannot take. A
   removed member or a foreign workspace gets `WORKSPACE_NOT_AVAILABLE` (404).
-- **Circuit breaker.** It is scoped per route path, with `/health` and `/_internal/*` exempt.
+- **Circuit breaker.** It is scoped per route template (a raw path only when no route matches;
+  see [agent services](agent-services.md)), with `/health` and `/_internal/*` exempt.
   Its state history and the per-IP limiter table are bounded, and state changes are logged.
 - **Tracing.** Spans are written as structured INFO logs by design; exporting them to
   OpenTelemetry needs an owner decision.
