@@ -50,7 +50,8 @@ The records commits between the rows (`9b9c5c77`, `1386a090`, `c2316e6c`, `2052e
   (low): a one-off maintenance statement, after a backup, and the owner's decision on the tags
   already in the event log.
 - [`replay-after-purge-may-recreate-investigation-rows`](../issues/2026-11-27-replay-after-purge-may-recreate-investigation-rows.md)
-  (low): to trace on the tier-2 database.
+  (low): resolved 2026-11-28 (`4a319deb`). Traced on a real Postgres: no replay reaches the
+  three statements and no row comes back; three tests pin why.
 - [`breaker-ignores-dead-index-and-model`](../issues/2026-11-27-breaker-ignores-dead-index-and-model.md)
   (low): the owner's decision on the breaker's scope.
 - [`frozen-a2a-relay`](../issues/2026-11-22-frozen-a2a-relay.md): deferred on purpose (ruling

@@ -227,6 +227,32 @@ Open issues of this half after the review and its records: `notes-forgotten-befo
 the frozen relay (`frozen-a2a-relay`). This half of the plan has a plan file since these records:
 [the plan](../plans/2026-11-21-three-layer-rescue.md).
 
+## Final review remainder (2026-11-28)
+
+One low finding of the final review was the dev worker's to close: the observation under
+AMDOOR-4 that a call replayed under the key of a finding, a ruled-out line or a provenance row
+might write the row again after the purge of an archived team (agents_debate's NEW-689). Traced
+on a real Postgres 16 through the real functions: each record written as `am_app`, the team
+archived as the route archives it, the purge run as the job runs it, then each call replayed
+under the same key with the same request and with another one. No replay reaches the three
+statements and no row comes back. As deployed the replay is refused before the store (the
+archive revoked the team's key; the context gate answers `NOT_FOUND` to an archived team). Past
+the gate (the kill switch, the rollback of 0019) the replay meets the key's event, which the
+purge keeps, so it is not a create, and each `INSERT` runs only when the event was created. No
+product code changed.
+
+- **`4a319deb`.** Three Postgres tests pin why, one per record, in
+  `agents_memory/memory/test_replay_after_purge.py`: each replays past the context gate and
+  checks that the replay reaches the event `INSERT`, never the projection `INSERT`, and that the
+  team keeps no row. With each road opened on purpose in a working tree, all three fail.
+
+The issue [`replay-after-purge-may-recreate-investigation-rows`](../issues/2026-11-27-replay-after-purge-may-recreate-investigation-rows.md)
+is resolved; its Outcome section holds the trace and what such a replay answers past the gate
+(nothing is written; left as it is). Checks run for this entry: the three tests and the database
+tests of the purge guard and the investigations repo on a throwaway Postgres (90 passed), and
+`GATE_AD_ROOT=none bash scripts/gate_local.sh --fast --no-db` on `4a319deb` (`result: PASS`).
+The full gate is the coordinator's, after these records.
+
 ## Upgrade notes
 
 - Import `agents_memory.*` (for example `python -m agents_memory.memory.migrate`); the

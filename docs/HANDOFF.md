@@ -119,8 +119,9 @@ Open issues ([index](issues/README.md)):
 - [`notes-forgotten-before-the-clear`](issues/2026-11-27-notes-forgotten-before-the-clear.md) (low): a one-off
   maintenance statement, after a backup, and the owner's decision on the tags already in the event log.
 - [`replay-after-purge-may-recreate-investigation-rows`](issues/2026-11-27-replay-after-purge-may-recreate-investigation-rows.md)
-  (low): three investigation records write with the statement shape that let a purged memory be written
-  again; to trace on the tier-2 database.
+  (low): resolved 2026-11-28. Traced on a real Postgres: no replay reaches the three statements
+  and no row comes back (the purge keeps the event, so a replay is not a create); three tests
+  pin why (`4a319deb`).
 - [`breaker-ignores-dead-index-and-model`](issues/2026-11-27-breaker-ignores-dead-index-and-model.md) (low, the
   owner's decision): a dead RAGFlow or model provider closes no route.
 - [`frozen-a2a-relay`](issues/2026-11-22-frozen-a2a-relay.md) (deferred on purpose): the private relay and the
