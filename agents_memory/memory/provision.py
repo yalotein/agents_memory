@@ -1,4 +1,4 @@
-"""Provision the agents_memory database, roles and schema on any Postgres 13+.
+"""Provision the agents_memory database, roles and schema on any Postgres 15+.
 
 One idempotent step before ``python -m agents_memory.memory.migrate``:
 
@@ -103,8 +103,10 @@ def provision(
     with psycopg.connect(owner_dsn, autocommit=True) as conn:
         cur = conn.cursor()
         version = int(cur.execute("SHOW server_version_num").fetchone()[0])
-        if version < 130000:  # gen_random_uuid() is core from 13, so no extension is needed
-            raise RuntimeError(f"Postgres 13 or newer is required (server_version_num={version})")
+        # Migration 0004 builds a unique index with NULLS NOT DISTINCT, which Postgres has from
+        # 15. Under that, provisioning passed and the first migrate failed, whole.
+        if version < 150000:
+            raise RuntimeError(f"Postgres 15 or newer is required (server_version_num={version})")
         created["app_role"] = _ensure_role(cur, app_role, app_password, reset_passwords)
         created["migrate_role"] = _ensure_role(cur, migrate_role, migrate_password, reset_passwords)
         cur.execute(

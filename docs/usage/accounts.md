@@ -29,8 +29,8 @@ table comes from migration
 ## Provision the database
 
 Do this once per environment, before `python -m agents_memory.memory.migrate`. It works on any
-Postgres 13 or newer: plain Postgres, Pigsty, or a managed provider's Postgres used as plain
-Postgres. It creates:
+Postgres 15 or newer (migration 0004 builds an index with `NULLS NOT DISTINCT`): plain Postgres,
+Pigsty, or a managed provider's Postgres used as plain Postgres. It creates:
 
 - the `agents_memory` database and the `agents_memory` schema;
 - the `am_migrate` role, which changes tables (DDL);

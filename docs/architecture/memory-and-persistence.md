@@ -11,7 +11,7 @@ The page has two parts:
    That orchestrator is design-only in this checkout ([`orchestrator.md`](orchestrator.md)).
    The design's source is `ragflow/memory.md`.
 
-Both use Postgres (any Postgres 13+; see [`../usage/accounts.md`](../usage/accounts.md)).
+Both use Postgres (any Postgres 15+; see [`../usage/accounts.md`](../usage/accounts.md)).
 
 ## The memory and provenance service
 

@@ -288,7 +288,7 @@ The `Dockerfile` uses `python:3.11-slim`, exposes port 8000 and health-checks `/
 | Script | Purpose |
 |--------|---------|
 | `scripts/start_all.sh` / `stop_all.sh` | start and stop the single-agent path |
-| `scripts/provision_postgres.py` | creates the database, roles and schema on any Postgres 13+ (`am_migrate` DDL role, `am_app` runtime role, `agents_memory` schema); safe to re-run. Run it once per environment, before `python -m agents_memory.memory.migrate`. It wraps `python -m agents_memory.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
+| `scripts/provision_postgres.py` | creates the database, roles and schema on any Postgres 15+ (`am_migrate` DDL role, `am_app` runtime role, `agents_memory` schema); safe to re-run. Run it once per environment, before `python -m agents_memory.memory.migrate`. It wraps `python -m agents_memory.memory.provision`, which compose and `scripts/ci/run_memory_gates.sh` also run. Usage: [accounts.md](../usage/accounts.md#provision-the-database) |
 | `scripts/chat_with_agent.py` | terminal chat with the agent (`AGENTS_MEMORY_API_KEY` bearer); sends each line to `POST /am/v1/agent/messages` |
 | `scripts/interactive_client.py` | REPL that drives the 3 demo agents |
 | `scripts/acceptance/run.sh` | the live acceptance suite, the release oracle — see [Release oracle](#release-oracle-the-live-acceptance-suite) |

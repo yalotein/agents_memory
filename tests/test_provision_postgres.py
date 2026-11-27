@@ -48,6 +48,66 @@ def test_bad_names_and_passwords_fail_before_connecting():
         )
 
 
+class _FirstWrite(Exception):
+    """The stand-in stops ``provision`` at the first statement after its version gate."""
+
+
+def _server_answering(version: str, statements: list):
+    """A stand-in for ``psycopg.connect``: the server answers ``SHOW server_version_num`` with
+    ``version``; every other statement is recorded and stops the run."""
+
+    class Cursor:
+        def execute(self, statement, params=None):
+            statements.append(statement)
+            if statement == "SHOW server_version_num":
+                return self
+            raise _FirstWrite
+
+        def fetchone(self):
+            return (version,)
+
+    class Connection:
+        def cursor(self):
+            return Cursor()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    return lambda *_args, **_kwargs: Connection()
+
+
+@pytest.mark.parametrize("version", ["140000", "130000"])
+def test_provision_refuses_a_postgres_older_than_15_before_writing_anything(monkeypatch, version):
+    """Migration 0004 builds a unique index with NULLS NOT DISTINCT, which Postgres has from 15.
+    The gate said 13: on a 13 or 14 server provisioning passed, created the roles and the
+    database, and the first migrate failed, whole."""
+    statements: list = []
+    monkeypatch.setattr(psycopg, "connect", _server_answering(version, statements))
+
+    with pytest.raises(RuntimeError) as refused:
+        provision.provision(
+            "postgresql://127.0.0.1:1/x", app_password="a" * 20, migrate_password="m" * 20
+        )
+
+    assert str(refused.value) == f"Postgres 15 or newer is required (server_version_num={version})"
+    assert statements == ["SHOW server_version_num"]  # no role, database or schema was touched
+
+
+def test_provision_goes_past_its_gate_on_postgres_15(monkeypatch):
+    statements: list = []
+    monkeypatch.setattr(psycopg, "connect", _server_answering("150000", statements))
+
+    with pytest.raises(_FirstWrite):  # the run went on to its first write
+        provision.provision(
+            "postgresql://127.0.0.1:1/x", app_password="a" * 20, migrate_password="m" * 20
+        )
+
+    assert statements[0] == "SHOW server_version_num" and len(statements) == 2
+
+
 def test_missing_env_exits_2(monkeypatch, capsys):
     monkeypatch.delenv("AM_PG_OWNER_DSN", raising=False)
     assert provision.main([]) == 2 and "AM_PG_OWNER_DSN" in capsys.readouterr().err

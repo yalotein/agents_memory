@@ -29,7 +29,7 @@ All settings live in `secrets.env`. The [secrets guide](secrets.md) explains eac
 ## 2. Prepare the database
 
 agents-memory keeps its data in its own database, schema and roles. One script creates
-them on any Postgres 13 or newer: plain Postgres, [Pigsty](https://pigsty.cc), or a
+them on any Postgres 15 or newer: plain Postgres, [Pigsty](https://pigsty.cc), or a
 managed service.
 
 ```bash
