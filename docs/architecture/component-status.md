@@ -271,8 +271,9 @@ tools in five `server_tools_<family>.py` files.
 - **Documents.** `upload_document`, `parse_document`, `list_documents` and `search_documents`
   work on the caller's workspace. The dataset is chosen on the server (`ensure_dataset`), and a
   foreign dataset id looks like NOT_FOUND. `RAGFLOW_CORPUS_DATASET_ID` is no longer read. When
-  RAGFlow is not configured, `search_documents` returns an honest `degraded` envelope rather
-  than fake results. `search_documents` hits include `document_id` and `dataset_id`. Six tools
+  RAGFlow is not configured, `search_documents` returns empty results with a
+  `RAGFLOW_UNCONFIGURED` warning rather than fake results. `search_documents` hits include
+  `document_id` and `dataset_id`. Six tools
   take an optional `dataset_id`; see [Several datasets per workspace](#several-datasets-per-workspace).
 - **Memory.** `forget` takes only `memory_id` (any namespace or thread) and also removes the
   memory from the search index, reporting `index_purged` or `index_warning`. `search_memory`
@@ -288,9 +289,10 @@ tools in five `server_tools_<family>.py` files.
   `namespace="investigation"`, and that namespace is reserved for the investigation tools.
   `get_provenance` matches by `claim_id` or by normalized claim text and lists `NEAR_MATCHES`
   when nothing matches exactly. `redact_quote` removes quoted text from a recorded source.
-- **Annotations.** Annotations are read and deleted from Postgres only (no RAGFlow call, no
-  `degraded` flag). `create_annotation` checks that the document is in the bound dataset and
-  writes nothing when RAGFlow is down. The author or a team owner can delete; deletes are
+- **Annotations.** Annotations are read and deleted from Postgres only (no RAGFlow call, so no
+  warning either). `create_annotation` checks that the document is in the bound dataset and
+  writes nothing when RAGFlow is down, answering a `RAGFLOW_UNAVAILABLE` warning. The author or
+  a team owner can delete; deletes are
   audited and idempotent (`already_deleted`, `owner_override`).
 - **Errors.** Every path returns the closed error envelope; see
   [Hardening and errors](#hardening-and-errors).

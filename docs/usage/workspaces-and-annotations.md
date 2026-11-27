@@ -390,9 +390,12 @@ Annotations are stored in Postgres, so what works depends on the operation:
   dataset never hides annotations: each row keeps its `dataset_id` for information, not as
   a filter.
 - Creating needs RAGFlow to confirm that the document exists in the workspace dataset. An
-  unknown document returns `NOT_FOUND`. When RAGFlow cannot be reached, the call returns
-  `degraded: true` and saves nothing. A workspace with no documents dataset returns
-  `NOT_FOUND`; creating an annotation never creates a dataset.
+  unknown document returns `NOT_FOUND`. When RAGFlow is not configured or cannot be reached,
+  the call keeps its success shape with a `RAGFLOW_UNCONFIGURED` or `RAGFLOW_UNAVAILABLE`
+  warning, and saves nothing: check `warnings`, as for the
+  [document tools](corpus-file-ingest.md#when-the-index-cannot-be-reached-all-four-tools). A
+  workspace with no documents dataset returns `NOT_FOUND`; creating an annotation never creates
+  a dataset.
 
 With the Skill:
 

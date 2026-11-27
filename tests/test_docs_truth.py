@@ -109,3 +109,29 @@ def test_older_key_docs_promise_only_its_last_use():
         if OLDER_KEY_REQUIRED not in text:
             problems.append(f"{rel}: missing {OLDER_KEY_REQUIRED!r}")
     assert not problems, problems
+
+
+# The document tools stopped answering ``degraded: true`` with a ``reason`` on 2026-11-20: the
+# guard turns that into ``warnings[]`` (server_auth._degraded_warning).
+DOCUMENT_TOOL_PAGES = (
+    "docs/usage/corpus-file-ingest.md",
+    "docs/usage/workspaces-and-annotations.md",
+)
+WARNING_CODES = (
+    "RAGFLOW_UNCONFIGURED",
+    "RAGFLOW_UNAVAILABLE",
+    "DATASET_UNAVAILABLE",
+    "WORKSPACE_PREPARING",
+)
+
+
+def test_document_tool_pages_teach_warnings_not_the_removed_degraded_flag():
+    """A page that teaches the old check makes an unconfigured or failed RAGFlow read as a
+    healthy empty answer: the flag it names is never in the answer."""
+    corpus, annotations = ((ROOT / rel).read_text() for rel in DOCUMENT_TOOL_PAGES)
+    for rel, text in zip(DOCUMENT_TOOL_PAGES, (corpus, annotations), strict=True):
+        assert "degraded" not in text.lower(), rel
+    for code in WARNING_CODES:  # the table names each code the tools answer with
+        assert f"| `{code}` |" in corpus, code
+    for code in ("RAGFLOW_UNCONFIGURED", "RAGFLOW_UNAVAILABLE"):  # what create_annotation answers
+        assert code in annotations, code
