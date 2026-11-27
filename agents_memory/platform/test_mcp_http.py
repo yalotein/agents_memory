@@ -1,7 +1,13 @@
-"""P6-7: the memory tools over authenticated streamable HTTP at ``/am/v1/mcp/`` (real QA Postgres)."""
+"""P6-7: the memory tools over authenticated streamable HTTP at ``/am/v1/mcp/`` (real QA Postgres).
+
+The last three tests need no store: the mount over the real ``mcp`` package with a tool-less
+server and a stand-in for the bearer check.
+"""
 
 from __future__ import annotations
 
+import json
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 
@@ -9,10 +15,17 @@ import _teams_api_support
 import pytest
 import sqlalchemy as sa
 from _teams_api_support import requires_db
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from mcp.server.fastmcp import FastMCP
 
+from agents_memory.auth.apikey import Identity
 from agents_memory.memory import keymint
+from agents_memory.memory._dsn import APP_DSN_ENV
 from agents_memory.memory.verbs import VERBS
+from agents_memory.platform import mcp_http
+from agents_memory.platform.error_handlers import add_error_handlers
+from agents_memory.platform.mcp_http import McpHttpTransport
 
 engine = _teams_api_support.engine
 v1_app = _teams_api_support.v1_app
@@ -120,3 +133,129 @@ def test_a_tool_call_runs_under_the_request_id_the_caller_gets_back(platform, mo
     }
     r = platform.client.post("/am/v1/mcp/", json=call, headers=_bearer(_key(platform.alice)))
     assert r.status_code == 200 and seen == [r.headers["x-request-id"]]
+
+
+# ---- The mount's body hand-off: the real package, a tool-less server, no store ----
+
+STAND_IN_BEARER = "Bearer sk_am_" + "x" * 43  # a throwaway: the stand-in accepts any bearer
+
+
+def _mount(monkeypatch) -> McpHttpTransport:
+    """The mount over the real ``mcp`` package: a tool-less server and a stand-in for the
+    bearer check, so no store is needed."""
+    # A throwaway: the mount only checks that a DSN is configured, nothing connects.
+    monkeypatch.setenv(APP_DSN_ENV, "postgresql://u:p@127.0.0.1:1/x")
+    monkeypatch.setattr(
+        mcp_http.live_principal, "require_live_principal", lambda authorization: authorization
+    )
+    monkeypatch.setattr(
+        mcp_http.live_principal,
+        "require_identity",
+        lambda principal: Identity(tenant="u_test", user="u_test"),
+    )
+    return mcp_http.McpHttpTransport(lambda: FastMCP("stand-in"))
+
+
+def _app_with(mount: McpHttpTransport) -> FastAPI:
+    app = FastAPI()
+    add_error_handlers(app)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        async with mount.running():
+            yield
+
+    app.router.lifespan_context = lifespan
+    app.mount("/am/v1/mcp", mount)
+    return app
+
+
+def test_a_body_the_parser_cannot_take_is_a_400_at_the_mount(monkeypatch):
+    """The package's POST handler catches only ``JSONDecodeError``. JSON nested past the parser's
+    depth, and bytes that are not text, reached its outer handler, which logged a traceback and
+    answered HTTP 500 where a malformed body is its own 400. The mount answers the platform's 400
+    to such a body itself; the gateway and the tools RPC answer the same."""
+    with TestClient(_app_with(_mount(monkeypatch))) as client:
+        for body in (b"[" * 100_000 + b"]" * 100_000, b'{"a":"\xff"}'):
+            answered = client.post(
+                "/am/v1/mcp/", content=body, headers={**HDR, "Authorization": STAND_IN_BEARER}
+            )
+            assert answered.status_code == 400
+            assert answered.json()["error"]["code"] == "VALIDATION_ERROR"
+            assert answered.json()["error"]["details"] == {
+                "fields": [{"field": "body", "reason": "json_invalid"}]
+            }
+            assert answered.headers["x-request-id"] == answered.json()["error"]["request_id"]
+
+
+def test_every_other_body_is_handed_on_as_it_came(monkeypatch):
+    """A malformed body keeps the package's own 400, a body past the cap its own 413, a request
+    that is not JSON its own refusal, and an ordinary request is parsed and answered by the
+    package."""
+    headers = {**HDR, "Authorization": STAND_IN_BEARER}
+    with TestClient(_app_with(_mount(monkeypatch))) as client:
+        malformed = client.post("/am/v1/mcp/", content=b"{not json", headers=headers)
+        assert malformed.status_code == 400 and malformed.json()["error"]["code"] == -32700
+        plain = client.post(
+            "/am/v1/mcp/", content=b"[", headers={**headers, "content-type": "text/plain"}
+        )
+        assert plain.status_code == 400 and plain.text == "Invalid Content-Type header"
+        ordinary = client.post("/am/v1/mcp/", json=RPC, headers=headers)
+        assert ordinary.status_code == 200
+        assert ordinary.json() == {"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}
+
+    monkeypatch.setattr(mcp_http, "MAX_BODY_BYTES", 8)  # the mount reads the cap when it starts
+    with TestClient(_app_with(_mount(monkeypatch))) as small:
+        too_big = small.post("/am/v1/mcp/", content=b"[" * 9, headers=headers)
+        assert too_big.status_code == 413 and too_big.text == "Request body too large"
+
+
+async def test_a_body_that_arrives_in_pieces_is_handed_on_whole(monkeypatch):
+    """The hand-off keeps each piece's framing. The package's own cap middleware reads the stream
+    the buffer hands on, so it must see the same pieces, ``more_body`` flags included."""
+    mount = _mount(monkeypatch)
+    request = b'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+    cut = request.index(b'"method"')
+    pieces = iter(
+        [
+            {"type": "http.request", "body": request[:cut], "more_body": True},
+            {"type": "http.request", "body": request[cut:], "more_body": False},
+        ]
+    )
+    sent: list[dict] = []
+
+    async def receive() -> dict:
+        return next(pieces, {"type": "http.disconnect"})
+
+    async def send(message: dict) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/am/v1/mcp/",
+        "raw_path": b"/am/v1/mcp/",
+        "query_string": b"",
+        "root_path": "/am/v1/mcp",
+        "headers": [
+            (b"authorization", STAND_IN_BEARER.encode()),
+            (b"content-type", b"application/json"),
+            (b"accept", b"application/json, text/event-stream"),
+        ],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+    }
+
+    async with mount.running():
+        await mount(scope, receive, send)
+
+    status = sent[0]["status"]
+    body = b"".join(message.get("body", b"") for message in sent[1:])
+    assert status == 200 and json.loads(body) == {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {"tools": []},
+    }

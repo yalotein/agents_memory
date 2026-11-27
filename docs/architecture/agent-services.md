@@ -33,7 +33,10 @@ A JSON route reads the whole body before it validates anything. `BodyLimit` read
 `MAX_BODY_BYTES` (1 MiB) of every `/am/v1` request body itself; a larger body is answered
 `413 PAYLOAD_TOO_LARGE` with `details.limit_bytes`, and no route runs. A body within the limit
 is handed on unchanged. `/am/v1/tools/` and the `/am/v1/mcp` mount are not limited here: they
-cap their own bodies at 16 MiB. The limit reads the body first and refuses it with an ordinary
+cap their own bodies at 16 MiB. The mount also reads a JSON body before the `mcp` package
+parses it, to answer the platform's own `400 VALIDATION_ERROR` to a body the parser cannot
+take (`mcp_http.py`); every other body is handed on as it came, and a malformed one keeps the
+package's own `400`. The limit reads the body first and refuses it with an ordinary
 answer, so the refusal is rate limited and traced like any other `4xx` and is never a failure to
 a circuit breaker.
 
@@ -77,12 +80,13 @@ one route template, so a parameterized route such as
 collects on it, and rotating an id does not mint a breaker per path. A dead store opens the
 breaker of each route that meets it and no other. The breaker cannot shorten a first burst:
 requests already waiting on the store still wait. It refuses, at once and with
-`details.reason = circuit_open`, the requests that arrive once `failure_threshold` dead-store
-answers have collected with no other answer of that route between them: another answer of the
-route (a `401` to a request without a bearer, for instance) takes one off the count, and a
-redirect takes nothing off it. The MCP mount reached by its exact path answers a `307` and then,
-on the same breaker, the refused slash form, so a client that follows the redirect is refused
-from its next call after `failure_threshold` such calls.
+`details.reason = circuit_open`, the requests that arrive once the breaker's count of failures
+reaches `failure_threshold`: a dead-store answer adds one, another answer of the route (a `401`
+to a request without a bearer, for instance) takes one off, and a redirect takes nothing off it.
+So four dead-store answers, a `401` and two more dead-store answers open it. The MCP mount
+reached by its exact path answers a `307` and then, on the same breaker, the refused slash form,
+so a client that follows the redirect is refused from its next call after `failure_threshold`
+such calls.
 
 **Which IP counts as the client.** By default the client IP is the direct peer
 (`request.client.host`). The middleware trusts `X-Forwarded-For` and `X-Real-IP` only when

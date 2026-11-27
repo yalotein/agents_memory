@@ -56,8 +56,7 @@ The script prints what it created. On the first run every `created` value is `tr
   database is left as it is.
 - **Warnings.** `warnings` lists `public schema CREATE not revoked (not owner)` when the
   owner role does not own the `public` schema. On Postgres 15+ `PUBLIC` cannot create
-  there anyway. On 13 and 14, ask the schema owner to run
-  `REVOKE CREATE ON SCHEMA public FROM PUBLIC`.
+  there anyway.
 - **Docker.** `deploy/docker-compose.platform.yml` runs the same module as the one-shot
   `provision` service before `migrate`.
 

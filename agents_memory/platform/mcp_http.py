@@ -13,6 +13,7 @@ same ``build_server`` registry as stdio, with no operator keyring or env key.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import Any
@@ -21,6 +22,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
+from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
@@ -30,6 +32,7 @@ from agents_memory.memory.server_auth import acting_as
 from agents_memory.memory.web_api import MAX_BODY_BYTES
 
 from .auth import live_principal
+from .body_limit import Message, replay
 from .error_handlers import _handle, render_error
 
 MCP_IDENTITY_STATE_KEY = "am_identity"
@@ -58,6 +61,44 @@ def _install_call_handler(server: FastMCP) -> None:
         return await run_in_threadpool(run)
 
     lowlevel.call_tool(validate_input=False)(call)
+
+
+async def _hand_off(request: Request, receive: Receive) -> Receive | Response:
+    """Buffer a JSON POST body before the package gets it.
+
+    The package's own POST handler catches only ``JSONDecodeError``: JSON nested past the
+    parser's depth (``RecursionError``) and bytes that are not text reached its outer handler,
+    which logs the traceback and answers HTTP 500, where a malformed body is its own 400. Such a
+    body gets the platform's 400 here, as the gateway and the tools RPC answer it. Every other
+    body is handed on as it came, so the package parses it and answers as before, its own body
+    cap included.
+    """
+    media_types = [
+        part.strip() for part in request.headers.get("content-type", "").split(";")[0].split(",")
+    ]
+    if request.method != "POST" or "application/json" not in media_types:  # the package's own test
+        return receive
+    messages: list[Message] = []
+    size = 0
+    while True:
+        message = await receive()
+        messages.append(message)
+        if message["type"] != "http.request":  # the caller went away mid-body
+            return replay(messages, receive)
+        size += len(message.get("body", b""))
+        if size > MAX_BODY_BYTES or not message.get("more_body", False):
+            break
+    if size > MAX_BODY_BYTES:
+        return replay(messages, receive)  # past the cap the package answers its own 413
+    try:
+        json.loads(b"".join(part.get("body", b"") for part in messages))
+    except (RecursionError, UnicodeDecodeError):
+        return render_error(
+            request, "VALIDATION_ERROR", {"fields": [{"field": "body", "reason": "json_invalid"}]}
+        )
+    except ValueError:  # malformed JSON: the package answers its own 400
+        pass
+    return replay(messages, receive)
 
 
 class McpHttpTransport:
@@ -114,6 +155,10 @@ class McpHttpTransport:
                     scope.setdefault("state", {}).update(
                         {MCP_IDENTITY_STATE_KEY: identity, "authenticated": True}
                     )
-                    await self._app(scope, receive, send)
-                    return
+                    handed = await _hand_off(request, receive)
+                    if isinstance(handed, Response):
+                        await handed(scope, receive, send)
+                    else:
+                        await self._app(scope, handed, send)
+                return
         await response(scope, receive, send)

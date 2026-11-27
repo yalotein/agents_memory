@@ -35,17 +35,16 @@ def _limited(path: str) -> bool:
     return path.startswith(LIMITED_PREFIX) and not path.startswith(SELF_CAPPED_PREFIXES)
 
 
-def _replay(chunks: list[bytes], receive: Receive) -> Receive:
-    """A ``receive`` that yields the buffered body, then answers whatever the real one does."""
-    index = 0
+def replay(messages: list[Message], receive: Receive) -> Receive:
+    """A ``receive`` that yields the buffered messages as they came, then answers whatever the
+    real one does. The framing (each message's ``more_body``) is kept, so an app that caps bodies
+    itself, as the MCP package does, reads the same stream it would have (also used by
+    :mod:`agents_memory.platform.mcp_http`)."""
+    left = iter(messages)
 
     async def replayed() -> Message:
-        nonlocal index
-        if index < len(chunks):
-            chunk = chunks[index]
-            index += 1
-            return {"type": "http.request", "body": chunk, "more_body": index < len(chunks)}
-        return await receive()
+        message = next(left, None)
+        return await receive() if message is None else message
 
     return replayed
 
@@ -63,7 +62,7 @@ class BodyLimit:
         if scope["type"] != "http" or not _limited(scope["path"]):
             await self.app(scope, receive, send)
             return
-        buffered: list[bytes] = []
+        buffered: list[Message] = []
         size = 0
         while True:
             message = await receive()
@@ -77,7 +76,7 @@ class BodyLimit:
                 )
                 await response(scope, receive, send)
                 return
-            buffered.append(message.get("body", b""))
+            buffered.append(message)
             if not message.get("more_body", False):
                 break
-        await self.app(scope, _replay(buffered, receive), send)
+        await self.app(scope, replay(buffered, receive), send)

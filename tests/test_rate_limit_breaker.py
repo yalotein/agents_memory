@@ -257,6 +257,28 @@ async def test_a_redirect_is_neither_a_success_nor_a_failure() -> None:
     assert breaker.get_state() is rl.CircuitState.OPEN
 
 
+def test_another_answer_of_the_route_takes_one_off_the_count(monkeypatch) -> None:
+    """The count the page describes, run on the wired app. The breaker counts: a dead-store answer
+    adds one and another answer of the route takes one off, so four dead-store answers, a ``401``
+    to a request without a bearer (the store is never asked) and two more dead-store answers
+    reach the threshold: the request after them is refused."""
+    from agents_memory.platform import app as app_module
+
+    monkeypatch.setattr(app_module, "_db_engine", _dead_store)
+    client = TestClient(app_module.create_app())
+
+    first = [client.get("/am/v1/me", headers=BEARER) for _ in range(4)]
+    assert [r.json()["error"]["code"] for r in first] == ["STORE_UNAVAILABLE"] * 4
+    assert client.get("/am/v1/me").status_code == 401  # no bearer: the route needs no store
+
+    more = [client.get("/am/v1/me", headers=BEARER) for _ in range(2)]
+    assert [r.json()["error"]["code"] for r in more] == ["STORE_UNAVAILABLE"] * 2
+    assert [r.json()["error"].get("details", {}) for r in more] == [{}, {}]  # the route's answers
+
+    refused = client.get("/am/v1/me", headers=BEARER)
+    assert refused.json()["error"]["details"]["reason"] == "circuit_open"
+
+
 def test_parameterized_wired_routes_share_one_template_breaker(monkeypatch) -> None:
     """The ``/am/v1`` routes live in routers included under a prefix, which the template match
     skipped: every concrete path had a breaker of its own, so a burst spread over team ids never
