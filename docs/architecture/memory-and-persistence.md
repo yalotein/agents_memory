@@ -155,8 +155,13 @@ why}` (see [`recall.py`](../../agents_memory/memory/recall.py)).
 - Each provenance claim attaches to its **single best-matching finding**, so near-duplicate
   findings do not collect the same quotes twice or get marked `contested` too often. The
   match is made on the label both rows carry first: agents_debate writes a claim's label into
-  the `detail` of the finding that is the claim (`kind: claim`) and into each source's
-  `metadata`. Text overlap is the fallback for rows without a label.
+  the `detail` of the finding that is the claim (`kind: claim`) and, with each citation, into
+  that citation's source metadata. The citation keeps its label on its own provenance row
+  (`claim_provenance.source_label`, migration 0026). The `sources` row is one per document and
+  holds only the newest citation's metadata, so it cannot say which claim a citation belongs
+  to: read from there, one document cited for two claims moved the first claim's citations to
+  the second. A citation recorded before 0026 has its label only where its source has that one
+  citation; every other citation without a label falls back to text overlap.
 
 **Try it:** [`RUNBOOK_ANALYST_DOGFOOD.md`](../RUNBOOK_ANALYST_DOGFOOD.md) has the MCP
 configuration, how the access key is passed, a one-investigation walkthrough and the recall and

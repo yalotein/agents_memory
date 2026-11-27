@@ -397,3 +397,20 @@ works there for older commands; an installed wheel has no `extensions` package.
   `agents_memory/memory/migrations/rollback/0025_key_shape.down.sql` with the owner DSN
   ([migrations](../../agents_memory/memory/migrations/README.md#rolling-back)). It drops the
   three columns and with them every key's shape and last use.
+
+## After 0.3.1: a citation keeps its own label (migration 0026)
+
+- Run `python -m agents_memory.memory.migrate` before you deploy a platform built with
+  migration 0026: its `recall_investigation` reads the new column,
+  `claim_provenance.source_label`, to attach each citation to the finding that carries its
+  label. A platform from before this change matches a citation by the claim's text only, so it
+  runs against the migrated schema unchanged.
+- The migration gives the label to a citation that is the only one of its document. A document
+  cited for several claims leaves every one of them without a label (which claim the label
+  belonged to can no longer be told), and recall matches those citations by text. The same holds
+  for a citation that a platform from before 0026 records between the two steps.
+- To undo it, roll the platform back first, then run
+  `agents_memory/memory/migrations/rollback/0026_claim_provenance_source_label.down.sql` with
+  the owner DSN
+  ([migrations](../../agents_memory/memory/migrations/README.md#rolling-back)). It drops the
+  column, and with it the label of every citation.

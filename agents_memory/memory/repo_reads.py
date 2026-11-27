@@ -282,13 +282,15 @@ class _Reads:
 
             # Full provenance rows (NOT just counts) so `why` carries real
             # citations. Quote is suppressed when the content row is redacted
-            # (forget = redact => the quote disappears, the link stays). The source's label is the
-            # claim's own: recall_select attaches a source to the finding of that label first.
+            # (forget = redact => the quote disappears, the link stays). The label is the
+            # citation's own (claim_provenance.source_label): recall_select attaches a source to
+            # the finding of that label first. The shared sources row keeps only the newest
+            # citation's, which moved one document's citations to the last claim it backed.
             prov = conn.execute(
                 text(
                     f"""
                     SELECT p.claim, p.stance, p.confidence, p.locator,
-                           s.source_ref, s.metadata->>'label' AS label,
+                           s.source_ref, p.source_label AS label,
                            c.content AS quote, c.redacted
                     FROM {SCHEMA}.claim_provenance p
                     LEFT JOIN {SCHEMA}.sources s ON s.id = p.source_id

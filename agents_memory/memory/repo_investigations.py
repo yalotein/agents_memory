@@ -201,8 +201,11 @@ class _Investigations:
         ``source_ref`` is given, a ``sources`` projection row is upserted (by
         scope + ref + version) so the provenance can FK to it — repeated
         citations of the same document share ONE row, and the newest citation's
-        ``source_title``/``source_metadata`` refresh it (last write wins). All
-        in one transaction.
+        ``source_title``/``source_metadata`` refresh it (last write wins). The
+        citation's own label (``source_metadata['label']``, a string) is kept
+        on its provenance row: recall attaches a source to the finding of that
+        label, and the shared row holds only the newest citation's. All in one
+        transaction.
         """
         if not claim or not claim.strip():
             raise ValidationError("claim must be non-empty")
@@ -292,6 +295,7 @@ class _Investigations:
                 # citation's title/metadata refresh the row (last write wins);
                 # the row keeps the FIRST event_id that introduced it.
                 source_id: str | None = None
+                source_label: str | None = None
                 if source_ref:
                     source_id = conn.execute(
                         text(
@@ -322,6 +326,10 @@ class _Investigations:
                         },
                     ).scalar_one()
                     source_id = str(source_id)
+                    # This citation's own label (migration 0026): the sources row above is
+                    # every citation's of the document and keeps the newest one's metadata.
+                    label = (source_metadata or {}).get("label")
+                    source_label = label if isinstance(label, str) else None
 
                 provenance_id = conn.execute(
                     text(
@@ -329,12 +337,12 @@ class _Investigations:
                         INSERT INTO {SCHEMA}.claim_provenance
                             (investigation_id, tenant, user_id, event_id, claim, claim_id,
                              source_id, source_version, locator, patent_claim_no,
-                             stance, confidence, jurisdiction, content_id)
+                             stance, confidence, jurisdiction, content_id, source_label)
                         VALUES
                             (:investigation_id, :tenant, :user_id, :event_id, :claim, :claim_id,
                              :source_id, :source_version, CAST(:locator_json AS jsonb),
                              :patent_claim_no, :stance, :confidence, :jurisdiction,
-                             :content_id)
+                             :content_id, :source_label)
                         ON CONFLICT (event_id) DO NOTHING
                         RETURNING id
                         """
@@ -352,6 +360,7 @@ class _Investigations:
                         "confidence": confidence,
                         "jurisdiction": jurisdiction,
                         "content_id": content_id,
+                        "source_label": source_label,
                     },
                 ).scalar_one()
 

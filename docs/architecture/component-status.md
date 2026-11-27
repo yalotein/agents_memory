@@ -329,11 +329,14 @@ Code: `agents_memory/memory/recall.py`.
   and it may only cite what the deterministic `why` part cites; a narrative with an
   out-of-range citation marker is discarded for the deterministic text.
 - Each claim is attached to the single finding that matches it best, so near-duplicate
-  findings do not all collect the same citation.
+  findings do not all collect the same citation. The label a citation keeps on its own row
+  (`claim_provenance.source_label`, migration 0026) decides first and its text is the
+  fallback, so one document cited for two claims gives each claim its own citation.
 - Database reads have limits (10 times headroom, with a fixed tiebreak), and the result is
   packed under `budget_chars` with an honest `budget` report (limit, used, dropped, fetch).
-- `sources` are upserted by `(source_ref, source_version)` with their `title` and `metadata`,
-  and `confidence` must be between 0 and 1.
+- `sources` are upserted by `(source_ref, source_version)` with their `title` and `metadata`
+  (the newest citation's: a citation's own label lives on its `claim_provenance` row), and
+  `confidence` must be between 0 and 1.
 
 ### Access keys
 
