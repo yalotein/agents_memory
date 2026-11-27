@@ -86,6 +86,22 @@ def test_session_entry_requires_json_and_same_origin(gateway):
     assert not gateway.platform_calls
 
 
+def test_a_body_the_parser_cannot_take_is_a_400_on_the_gateway_too(gateway_without_store):
+    """Valid JSON, within the body limit, nested far deeper than the parser takes. ``read_json``
+    let the ``RecursionError`` past every route's ``ValueError`` handler, and the gateway answered
+    a bare ``500 Internal Server Error`` where a malformed body gets the catalog's 400."""
+    deep = b"[" * 100_000 + b"]" * 100_000
+    same_origin = {"Content-Type": "application/json", "Origin": "http://testserver"}
+
+    answered = gateway_without_store.put("/workbench/language", content=deep, headers=same_origin)
+
+    assert answered.status_code == 400
+    assert answered.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert answered.json()["error"]["details"] == {
+        "fields": [{"field": "body", "reason": "json_invalid"}]
+    }
+
+
 def test_workbench_language_and_leave_require_same_origin(entered):
     assert (
         entered.client.post(

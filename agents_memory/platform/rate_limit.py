@@ -377,12 +377,14 @@ class RateLimitMiddleware:
         return partial
 
     def _route_table(self):
-        """``(template, matches)`` for every route the app would dispatch to, in its own order.
+        """``(template, matches)`` for the app's routes, in the router's own dispatch order.
 
         A router included under a prefix (``app.include_router(r, prefix="/am/v1")``) is one entry
         of ``app.routes`` with no ``path`` of its own, which is where the platform's parameterized
         routes live. Its routes are its effective route contexts, nested includes flattened
-        depth-first, each carrying the full template."""
+        depth-first, each carrying the full template. A static frontend build served with
+        ``router.frontend`` is matched after these and is not listed: its paths keep a raw-path
+        breaker, like any path no route matches."""
         for route in self._app.routes:
             contexts = getattr(route, "effective_route_contexts", None)
             if callable(contexts):

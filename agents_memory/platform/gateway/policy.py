@@ -16,7 +16,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from agents_memory.memory.error_catalog import error_body, http_status, pick_lang
-from agents_memory.memory.errors import REQUEST_ID, MemoryError, MemoryErrorCode
+from agents_memory.memory.errors import REQUEST_ID, MemoryError, MemoryErrorCode, invalid_field
 
 MAX_BODY_BYTES = 1024 * 1024  # bodies the gateway parses itself
 Scope = Literal["public", "session", "tenant", "dataset", "owned_chat", "owned_search", "deny"]
@@ -95,6 +95,9 @@ async def read_json(request: Request):
     """``request.json()`` with the 1 MiB cap counted before parsing (B14, ADV-06).
 
     For every body the gateway parses itself; streamed forwards (uploads, /am/v1) never come here.
+    A body the parser cannot take is the caller's ``VALIDATION_ERROR``: JSON nested far deeper
+    than it allows raises ``RecursionError``, which passed the routes' ``ValueError`` handlers and
+    came out as a bare 500.
     """
     chunks, size = [], 0
     async for chunk in request.stream():
@@ -107,7 +110,10 @@ async def read_json(request: Request):
     request._body = b"".join(
         chunks
     )  # Starlette's own cache: request.json() and a later forward reuse it
-    return await request.json()
+    try:
+        return await request.json()
+    except RecursionError as exc:
+        raise invalid_field("body", "json_invalid") from exc
 
 
 def gateway_error(
