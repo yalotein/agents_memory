@@ -7,6 +7,7 @@ server and a stand-in for the bearer check.
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
@@ -22,6 +23,7 @@ from mcp.server.fastmcp import FastMCP
 from agents_memory.auth.apikey import AuthError, Identity
 from agents_memory.memory import keymint
 from agents_memory.memory._dsn import APP_DSN_ENV
+from agents_memory.memory.json_body import MAX_JSON_DEPTH
 from agents_memory.memory.verbs import VERBS
 from agents_memory.platform import mcp_http
 from agents_memory.platform.error_handlers import add_error_handlers
@@ -194,22 +196,44 @@ def test_a_bearer_the_live_check_refuses_gets_its_answer_at_the_mount(monkeypatc
     assert no_bearer.json()["error"]["details"] == {"reason": "missing"}
 
 
-def test_a_body_the_parser_cannot_take_is_a_400_at_the_mount(monkeypatch):
-    """The package's POST handler catches only ``JSONDecodeError``. JSON nested past the parser's
-    depth, and bytes that are not text, reached its outer handler, which logged a traceback and
-    answered HTTP 500 where a malformed body is its own 400. The mount answers the platform's 400
-    to such a body itself; the gateway and the tools RPC answer the same."""
+def _tools_call_with_title_nested(depth: int) -> bytes:
+    return (
+        b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"start_investigation",'
+        b'"arguments":{"title":' + b"[" * depth + b"1" + b"]" * depth + b"}}}"
+    )
+
+
+def test_a_body_the_parser_cannot_take_is_a_400_at_the_mount(monkeypatch, caplog):
+    """The package's POST handler answers ``JSONDecodeError`` alone. Everything else the parser
+    refuses (JSON nested past its depth, bytes that are not text, an integer literal past the
+    interpreter's digit limit, a plain ``ValueError``) reached its outer handler, which logged a
+    traceback and answered HTTP 500. A value the parser takes but that nests deeper than
+    ``MAX_JSON_DEPTH`` went further still: the package's validation fails on it and its own error
+    report needs the value's ``repr``, which the interpreter gives up on first, so the request
+    was left with no answer at all. The mount answers the platform's 400 to each of them and the
+    package never sees the body; the tools RPC answers the same."""
+    bodies = [
+        b"[" * 100_000 + b"]" * 100_000,  # past the parser's depth
+        b'{"a":"\xff"}',  # bytes that are not text
+        b'{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"x":' + b"9" * 5000 + b"}}",
+        _tools_call_with_title_nested(MAX_JSON_DEPTH + 1),  # one level past the bound
+        _tools_call_with_title_nested(35_000),  # taken by the parser; the package cannot report it
+        _tools_call_with_title_nested(70_000),
+    ]
     with TestClient(_app_with(_mount(monkeypatch))) as client:
-        for body in (b"[" * 100_000 + b"]" * 100_000, b'{"a":"\xff"}'):
+        for body in bodies:
             answered = client.post(
                 "/am/v1/mcp/", content=body, headers={**HDR, "Authorization": STAND_IN_BEARER}
             )
-            assert answered.status_code == 400
+            assert answered.status_code == 400, body[:70]
             assert answered.json()["error"]["code"] == "VALIDATION_ERROR"
             assert answered.json()["error"]["details"] == {
                 "fields": [{"field": "body", "reason": "json_invalid"}]
             }
             assert answered.headers["x-request-id"] == answered.json()["error"]["request_id"]
+    assert [
+        record.getMessage() for record in caplog.records if record.levelno >= logging.ERROR
+    ] == []
 
 
 def test_every_other_body_is_handed_on_as_it_came(monkeypatch):

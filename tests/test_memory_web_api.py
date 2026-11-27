@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from agents_memory.auth.apikey import AuthError, Identity
 from agents_memory.memory.errors import MemoryError, MemoryErrorCode
+from agents_memory.memory.json_body import MAX_JSON_DEPTH
 from agents_memory.memory.server_auth import CALLER_IDENTITY
 from agents_memory.memory.web_api import WORKBENCH_ASSETS, create_assets_router, create_tools_router
 from agents_memory.platform.error_handlers import add_error_handlers
@@ -155,6 +156,27 @@ def test_a_body_nested_past_the_parser_depth_is_a_400_like_a_malformed_one():
     answered = c.post(
         "/am/v1/tools/start_investigation",
         content=deep,
+        headers={"Authorization": "Bearer caller-key", "Content-Type": "application/json"},
+    )
+
+    assert answered.status_code == 400
+    assert answered.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert answered.json()["error"]["details"] == {
+        "fields": [{"field": "body", "reason": "json_object"}]
+    }
+    assert server.calls == []
+
+
+def test_an_argument_value_nested_too_deep_never_reaches_the_tool():
+    """The bound the MCP mount keeps too. The parser takes a value nested tens of thousands deep,
+    and the interpreter cannot ``repr`` one that deep, which is where a validator's own error
+    report gives up. So the depth is bounded here, before any tool sees the value."""
+    c, server = client()
+    too_deep = b"[" * (MAX_JSON_DEPTH + 1) + b"1" + b"]" * (MAX_JSON_DEPTH + 1)
+
+    answered = c.post(
+        "/am/v1/tools/start_investigation",
+        content=b'{"title":' + too_deep + b"}",
         headers={"Authorization": "Bearer caller-key", "Content-Type": "application/json"},
     )
 

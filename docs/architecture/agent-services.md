@@ -33,12 +33,17 @@ A JSON route reads the whole body before it validates anything. `BodyLimit` read
 `MAX_BODY_BYTES` (1 MiB) of every `/am/v1` request body itself; a larger body is answered
 `413 PAYLOAD_TOO_LARGE` with `details.limit_bytes`, and no route runs. A body within the limit
 is handed on unchanged. `/am/v1/tools/` and the `/am/v1/mcp` mount are not limited here: they
-cap their own bodies at 16 MiB. The mount also reads a JSON body before the `mcp` package
-parses it, to answer the platform's own `400 VALIDATION_ERROR` to a body the parser cannot
-take (`mcp_http.py`); every other body is handed on as it came, and a malformed one keeps the
-package's own `400`. The limit reads the body first and refuses it with an ordinary
-answer, so the refusal is rate limited and traced like any other `4xx` and is never a failure to
-a circuit breaker.
+cap their own bodies at 16 MiB. Both also bound how deep a body may nest: a value nested deeper
+than `MAX_JSON_DEPTH` (64) levels is `400 VALIDATION_ERROR` naming the body. The parser takes a
+value nested tens of thousands deep, and one that deep cannot even be written out again, which
+is where the `mcp` package's own error report gives up and a request is left with no answer.
+The mount reads a JSON body before the package parses it (`mcp_http.py`) and answers the
+platform's own `400` to such a body and to one the parser cannot take; the package answers only
+a malformed body itself. Every other body is handed on as it came, and a malformed one keeps the
+package's own `400`. The tools RPC keeps the same bound (`json_body.py`).
+
+The limit reads the body first and refuses it with an ordinary answer, so the refusal is rate
+limited and traced like any other `4xx` and is never a failure to a circuit breaker.
 
 ## Rate limiting and the circuit breaker
 

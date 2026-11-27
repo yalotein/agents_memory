@@ -26,6 +26,7 @@ from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from agents_memory.memory._dsn import APP_DSN_ENV, resolve_dsn
+from agents_memory.memory.json_body import parse_json_body
 from agents_memory.memory.keyring import Keyring
 from agents_memory.memory.server import build_server
 from agents_memory.memory.server_auth import acting_as
@@ -66,12 +67,15 @@ def _install_call_handler(server: FastMCP) -> None:
 async def _hand_off(request: Request, receive: Receive) -> Receive | Response:
     """Buffer a JSON POST body before the package gets it.
 
-    The package's own POST handler catches only ``JSONDecodeError``: JSON nested past the
-    parser's depth (``RecursionError``) and bytes that are not text reached its outer handler,
-    which logs the traceback and answers HTTP 500, where a malformed body is its own 400. Such a
-    body gets the platform's 400 here, as the gateway and the tools RPC answer it. Every other
-    body is handed on as it came, so the package parses it and answers as before, its own body
-    cap included.
+    The package's own POST handler answers only ``json.JSONDecodeError``, with its 400. Every
+    other body the parser cannot take (JSON nested past its depth, an integer literal past the
+    interpreter's digit limit, bytes that are not text) reached its outer handler, which logs the
+    traceback and answers HTTP 500. A value the parser takes but that nests deeper than
+    ``MAX_JSON_DEPTH`` is refused too: the package's validation fails on it, and its own error
+    report needs the value's ``repr``, which the interpreter gives up on first, so the request
+    is left with no answer. Such bodies get the platform's 400 here, as the tools RPC answers
+    them. Every other body is handed on as it came, so the package parses it and answers as
+    before, its own body cap included.
     """
     media_types = [
         part.strip() for part in request.headers.get("content-type", "").split(";")[0].split(",")
@@ -91,13 +95,13 @@ async def _hand_off(request: Request, receive: Receive) -> Receive | Response:
     if size > MAX_BODY_BYTES:
         return replay(messages, receive)  # past the cap the package answers its own 413
     try:
-        json.loads(b"".join(part.get("body", b"") for part in messages))
-    except (RecursionError, UnicodeDecodeError):
+        parse_json_body(b"".join(part.get("body", b"") for part in messages))
+    except json.JSONDecodeError:  # malformed JSON, the one body the package answers itself
+        pass
+    except (ValueError, RecursionError):
         return render_error(
             request, "VALIDATION_ERROR", {"fields": [{"field": "body", "reason": "json_invalid"}]}
         )
-    except ValueError:  # malformed JSON: the package answers its own 400
-        pass
     return replay(messages, receive)
 
 

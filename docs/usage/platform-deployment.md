@@ -473,7 +473,9 @@ add members by email or account ID, or remove them. How to use each screen:
 The browser transport exposes `/am/v1/tools` and `/am/v1/tools/{name}` over the same
 guarded tools as stdio MCP. Operator aliases and body-supplied credentials are rejected.
 JSON request size is bounded to 1 MiB on every `/am/v1` route of the platform, and to 16 MiB
-on `/am/v1/tools/*` and the MCP mount. Bodies the gateway reads itself (`/workbench/*`, the
+on `/am/v1/tools/*` and the MCP mount. On those two a body that nests lists or objects deeper
+than 64 levels, or that the JSON parser cannot take, is `400 VALIDATION_ERROR` naming the body.
+Bodies the gateway reads itself (`/workbench/*`, the
 RAGFlow language change, chat and search configuration) are bounded to 1 MiB. Anything larger
 is `413` `PAYLOAD_TOO_LARGE` with `details.limit_bytes`, answered before any route reads the
 body. Uploads stream through unbounded by the gateway.

@@ -8,7 +8,6 @@ still pass through the same MCP guard and scoped repository.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -22,6 +21,7 @@ from agents_memory.auth.apikey import Identity
 
 from .error_catalog import error_body, http_status, pick_lang
 from .errors import MemoryError, MemoryErrorCode, invalid_field, note_dead_store
+from .json_body import parse_json_body
 from .keyring import Keyring
 from .server import build_server
 from .server_auth import acting_as
@@ -146,9 +146,10 @@ def create_tools_router(
                 )
             chunks.append(chunk)
         try:
-            arguments = json.loads(b"".join(chunks))
+            arguments = parse_json_body(b"".join(chunks))
         except (ValueError, UnicodeDecodeError, RecursionError) as exc:
-            # RecursionError: JSON nested deeper than the parser takes. It is the caller's body
+            # Not JSON, bytes that are not text, an integer literal past the interpreter's digit
+            # limit, JSON nested past the parser's depth or past MAX_JSON_DEPTH: the caller's body
             # like a malformed one, and left alone it reached the handlers as a 500.
             raise invalid_field("body", "json_object") from exc
         if not isinstance(arguments, dict):
