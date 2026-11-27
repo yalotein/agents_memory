@@ -71,13 +71,18 @@ platform rendered it: the error handlers, the tools RPC or the MCP mount), or an
 escapes the route. Any other answer counts as a success, whatever its status: a `5xx` of the
 caller's own making (a body the parser cannot take answers `400`, not `500`) or of the host (an
 unset mail service answers `503 MAIL_NOT_CONFIGURED` to every request) must not close a route for
-everyone. One breaker serves one route template, so a parameterized route such as
+everyone. A redirect (`3xx`) counts as neither: it is not the route's answer. One breaker serves
+one route template, so a parameterized route such as
 `/am/v1/teams/{team_id}/members` has a single breaker for every team id: a burst spread over ids
 collects on it, and rotating an id does not mint a breaker per path. A dead store opens the
 breaker of each route that meets it and no other. The breaker cannot shorten a first burst:
 requests already waiting on the store still wait. It refuses, at once and with
-`details.reason = circuit_open`, the requests that arrive after `failure_threshold` of them have
-answered.
+`details.reason = circuit_open`, the requests that arrive once `failure_threshold` dead-store
+answers have collected with no other answer of that route between them: another answer of the
+route (a `401` to a request without a bearer, for instance) takes one off the count, and a
+redirect takes nothing off it. The MCP mount reached by its exact path answers a `307` and then,
+on the same breaker, the refused slash form, so a client that follows the redirect is refused
+from its next call after `failure_threshold` such calls.
 
 **Which IP counts as the client.** By default the client IP is the direct peer
 (`request.client.host`). The middleware trusts `X-Forwarded-For` and `X-Real-IP` only when

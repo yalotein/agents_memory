@@ -144,6 +144,28 @@ def test_malformed_and_oversized_bodies_fail_closed(monkeypatch):
     assert server.calls == []
 
 
+def test_a_body_nested_past_the_parser_depth_is_a_400_like_a_malformed_one():
+    """Valid JSON, within the body limit, nested far deeper than the parser takes. ``json.loads``
+    raised ``RecursionError``, which the route's handler for a malformed body did not catch, so
+    the tools RPC answered 500 INTERNAL_ERROR (and logged an error line) where ``{not json``
+    answers 400. The sign-in route and the gateway answer 400 to the same body."""
+    c, server = client()
+    deep = b"[" * 100_000 + b"]" * 100_000
+
+    answered = c.post(
+        "/am/v1/tools/start_investigation",
+        content=deep,
+        headers={"Authorization": "Bearer caller-key", "Content-Type": "application/json"},
+    )
+
+    assert answered.status_code == 400
+    assert answered.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert answered.json()["error"]["details"] == {
+        "fields": [{"field": "body", "reason": "json_object"}]
+    }
+    assert server.calls == []
+
+
 def test_workbench_assets_do_not_allow_path_traversal():
     c, _ = client()
     r = c.get("/workbench")

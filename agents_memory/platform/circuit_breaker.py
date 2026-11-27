@@ -70,8 +70,9 @@ class CircuitBreaker:
         Args:
             func: 要调用的函数
             *args: 函数参数
-            failed: 判定 ``func`` 的返回值：为真按一次失败计（平台传「响应是 5xx」）。
-                不传时只有抛出的异常算失败。
+            failed: 判定 ``func`` 的返回值：为真按一次失败计。平台传的是「答案说了存储已失效」，
+                按答案的 code 判，不看状态码；只有这样的答案与抛出的异常算失败。
+                不传时只有抛出的异常算失败。3xx 答案（重定向）两者都不算。
             **kwargs: 函数关键字参数
 
         Returns:
@@ -107,10 +108,14 @@ class CircuitBreaker:
             else:
                 result = func(*args, **kwargs)
 
-            # 记录结果：路由答了 5xx 与抛出异常一样是失败（其余按成功）
+            # 记录结果：被判定为失败的答案与抛出异常一样是失败；重定向（3xx）既不算成功
+            # 也不算失败——它不说明这条路由的状况（挂载点的精确路径每次都是 307，跟随
+            # 重定向后的那次答案才是路由的回答；算成功会把它之后的失败计数减回去）；
+            # 其余按成功。
+            status = getattr(result, "status_code", None)
             if failed is not None and failed(result):
                 await self.on_failure()
-            else:
+            elif not (status is not None and 300 <= status < 400):
                 await self.on_success()
 
             return result

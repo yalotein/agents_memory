@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import threading
+from types import SimpleNamespace
 
 import anyio
 import httpx
@@ -218,18 +219,42 @@ def test_a_dead_store_behind_the_tools_rpc_opens_its_breaker() -> None:
 
 
 def test_the_mcp_mount_without_a_store_opens_its_breaker() -> None:
-    """The MCP mount renders its own dead-store answer; it counts like the handlers' do.
-    (The mount's exact path is a 307 to this one, and each followed redirect is a success on the
-    same breaker, so a client that keeps calling the exact path never collects five in a row.)"""
+    """The MCP mount renders its own dead-store answer; it counts like the handlers' do. The
+    mount's exact path is a 307 to the slash form on every call, and a client that follows it
+    makes both on one breaker. Counted as a success, the 307 stepped the failure count back
+    after every refusal, so for such a client a dead store never opened the breaker."""
     from agents_memory.platform import app as app_module
 
     client = TestClient(app_module.create_app())  # no lifespan entered: the mount has no store
+    exact = client.post("/am/v1/mcp", json={}, headers=BEARER, follow_redirects=False)
+    assert exact.status_code == 307  # the shape: the exact path only redirects
 
-    answers = [client.post("/am/v1/mcp/", json={}, headers=BEARER) for _ in range(5)]
+    answers = [client.post("/am/v1/mcp", json={}, headers=BEARER) for _ in range(5)]
     assert [(r.status_code, r.json()["error"]["code"]) for r in answers] == [DEAD_STORE] * 5
 
-    refused = client.post("/am/v1/mcp/", json={}, headers=BEARER)
+    refused = client.post("/am/v1/mcp", json={}, headers=BEARER)
     assert refused.json()["error"]["details"]["reason"] == "circuit_open"
+
+
+async def test_a_redirect_is_neither_a_success_nor_a_failure() -> None:
+    """A redirect says nothing about its route. Counted as a success it stepped the failure count
+    back (``on_success`` takes one off in the closed state), so a refusal and a redirect in turn
+    never reached the threshold."""
+    breaker = rl.CircuitBreaker(rl.CircuitBreakerConfig(failure_threshold=3))
+
+    async def answer(status: int):
+        return SimpleNamespace(status_code=status)
+
+    def dead(answered) -> bool:
+        return answered.status_code == 503
+
+    for _ in range(2):
+        await breaker.call(answer, 503, failed=dead)
+        await breaker.call(answer, 307, failed=dead)
+
+    assert breaker.get_stats()["failure_count"] == 2  # both refusals kept
+    await breaker.call(answer, 503, failed=dead)
+    assert breaker.get_state() is rl.CircuitState.OPEN
 
 
 def test_parameterized_wired_routes_share_one_template_breaker(monkeypatch) -> None:

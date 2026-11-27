@@ -147,7 +147,9 @@ def create_tools_router(
             chunks.append(chunk)
         try:
             arguments = json.loads(b"".join(chunks))
-        except (ValueError, UnicodeDecodeError) as exc:
+        except (ValueError, UnicodeDecodeError, RecursionError) as exc:
+            # RecursionError: JSON nested deeper than the parser takes. It is the caller's body
+            # like a malformed one, and left alone it reached the handlers as a 500.
             raise invalid_field("body", "json_object") from exc
         if not isinstance(arguments, dict):
             raise invalid_field("body", "json_object")
