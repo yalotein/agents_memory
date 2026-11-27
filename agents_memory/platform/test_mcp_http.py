@@ -1,6 +1,6 @@
 """P6-7: the memory tools over authenticated streamable HTTP at ``/am/v1/mcp/`` (real QA Postgres).
 
-The last three tests need no store: the mount over the real ``mcp`` package with a tool-less
+The last four tests need no store: the mount over the real ``mcp`` package with a tool-less
 server and a stand-in for the bearer check.
 """
 
@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from mcp.server.fastmcp import FastMCP
 
-from agents_memory.auth.apikey import Identity
+from agents_memory.auth.apikey import AuthError, Identity
 from agents_memory.memory import keymint
 from agents_memory.memory._dsn import APP_DSN_ENV
 from agents_memory.memory.verbs import VERBS
@@ -168,6 +168,30 @@ def _app_with(mount: McpHttpTransport) -> FastAPI:
     app.router.lifespan_context = lifespan
     app.mount("/am/v1/mcp", mount)
     return app
+
+
+def test_a_bearer_the_live_check_refuses_gets_its_answer_at_the_mount(monkeypatch):
+    """Checked before the body is read. Over the store a removed member's key is a 404 and an
+    unknown key a 401, from the error handlers, and the mount must send that answer. An early
+    return placed on this path once left the request with no answer at all (a 500): the tests
+    with a store caught it, and these could not, since their stand-in accepts every bearer."""
+
+    def refused(authorization: str):
+        raise AuthError("bad key", reason="unknown")
+
+    mount = _mount(monkeypatch)  # its stand-in accepts every bearer: this one refuses
+    monkeypatch.setattr(mcp_http.live_principal, "require_live_principal", refused)
+    with TestClient(_app_with(mount), raise_server_exceptions=False) as client:
+        refused_bearer = client.post(
+            "/am/v1/mcp/", json=RPC, headers={**HDR, "Authorization": STAND_IN_BEARER}
+        )
+        no_bearer = client.post("/am/v1/mcp/", json=RPC, headers=HDR)
+
+    assert refused_bearer.status_code == 401
+    assert refused_bearer.json()["error"]["code"] == "UNAUTHORIZED"
+    assert refused_bearer.headers["www-authenticate"] == "Bearer"
+    assert no_bearer.status_code == 401
+    assert no_bearer.json()["error"]["details"] == {"reason": "missing"}
 
 
 def test_a_body_the_parser_cannot_take_is_a_400_at_the_mount(monkeypatch):

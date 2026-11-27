@@ -160,5 +160,5 @@ class McpHttpTransport:
                         await handed(scope, receive, send)
                     else:
                         await self._app(scope, handed, send)
-                return
+                    return  # the answers prepared above are sent by the last line
         await response(scope, receive, send)
