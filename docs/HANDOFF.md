@@ -19,7 +19,8 @@ coverage 90%, js 8 passed, image PASS); then wave K (`a9c1f205` to `e6a06df8`, 2
 recalled line's note as a `gap` code beside the line, the invite emails, a key's shape and its
 last use with migration 0025;
 [record](changelogs/2026-11-22-three-layer-rescue.md#wave-k-2026-11-26)), full gate PASS on
-`e6a06df8` in the wave's first run (the coordinator's run; its counts are not in these records). Then the
+`e6a06df8` in the wave's first run (the coordinator's run; its counts are in the changelog's Evidence section
+since 2026-11-27). Then the
 final whole-system review (2026-11-27; agents_debate's goal condition 6): its agents_memory fixes were
 made on the lane branch `rescue/final-review` and cherry-picked onto this branch as `670e4911`..`917fe882`
 (15 commits, each the same patch as its source;

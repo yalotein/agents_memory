@@ -119,6 +119,15 @@ after the correction: 58 passed.
 
 ## Evidence
 
+Wave K (read by the final review's records on 2026-11-27): the coordinator's full `bash
+scripts/gate_local.sh` on `e6a06df8`, from its step logs (a folder named for the commit, files of
+2026-11-26 10:41 to 10:48): ruff All checks passed (765 files already formatted); lock matches uv.lock;
+secrets OK; unit 1169 passed, 1251 skipped, 49 deselected; memory-gates 1189 passed and the kill-switch
+rehearsal 12 passed; platform-db 1192 passed, 19 skipped, 49 deselected; e2e 14 passed, 32 skipped; restore
+drill PASS (25 migrations, dump equals source, PUBLIC cannot connect); ad-contract 8 passed; coverage 90%
+(TOTAL 10207 / 1002); js 8 passed; image built. The gate was not run again for it; a full gate ran later
+on the merged tree (`917fe882`), above.
+
 Remainder: `bash scripts/gate_local.sh` (full mode) on `4e6b8ccd`, dirty=no, from the
 coordinator's log: unit 1144 passed; memory-gates 12 passed; platform-db 1187 passed; e2e 14
 passed; restore drill PASS (24 migrations, dump equals source, PUBLIC cannot connect);
