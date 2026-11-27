@@ -128,9 +128,10 @@ transaction as the row lookup, so a role change during the request cannot be use
 override is recorded under its own event verb, `memory_forgotten_owner_override` or
 `claim_content_redacted_owner_override`, which only the repository writes.
 
-Callers cannot fake that audit trail. The server drops the reserved tag keys
-`owner_override`, `actor_sub` and anything starting with `am_` from caller tags before they
-reach the append-only event log (`_sanitize_tags` in `server_auth.py`).
+Callers cannot fake that audit trail. Caller tags never enter the event log, and the server
+also drops the reserved tag keys `owner_override`, `actor_sub` and anything starting with
+`am_` from caller tags before they are stored on a note (`_sanitize_tags` in `server_auth.py`),
+so that no member's tag reads as the server's own signal.
 
 Both `forget` and `redact_quote` also delete the matching copy from the RAGFlow search index,
 and report the result as `index_purged` or `index_warning`. Once a quote is redacted, every

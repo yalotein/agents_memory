@@ -35,10 +35,11 @@ Every change appends one row to `investigation_events` and, in the *same transac
 writes the readable tables: `findings`, `ruled_out`, `sources` and `claim_provenance`.
 
 The event log is an append-only **audit trail**: it records who did what and when, with a
-payload that holds **structure only**, never raw quote text or other personal data. Because
-the payload leaves the content out, the tables cannot be rebuilt from the log, and there is
-no replay tool. The tables hold the memory, so **back them up together with the log**: the
-whole `agents_memory` schema in one dump
+payload that holds **structure only**, never raw quote text or other personal data. A
+`memory_recorded` event written before the change described below is the one exception: it holds
+its note's tags, and the log is never rewritten. Because the payload leaves the content out,
+the tables cannot be rebuilt from the log, and there is no replay tool. The tables hold the
+memory, so **back them up together with the log**: the whole `agents_memory` schema in one dump
 ([backup and restore](../usage/operations.md#backup-and-restore)).
 
 Raw quote text lives **only** in the `claim_content` table, which `claim_provenance.content_id`
@@ -48,8 +49,11 @@ leave a tombstone**, and the immutable log keeps the structure without the perso
 The `redact_quote` MCP tool redacts a citation's `claim_content` row through its
 `provenance_id`: it clears the content and keeps the structural link. General `remember` notes
 are redacted with `forget`: it clears the note's content and tags, and its `claim_content`
-row. A note's tags never enter the event log either, so a forgotten note leaves no text of
-its own behind.
+row. A note's tags never enter the event log either, so a note forgotten since that change
+leaves no text of its own behind. A note forgotten before it keeps its tags and its stored text
+until a one-off maintenance statement has run, and no run of it is recorded here; the
+statements are in
+[Notes forgotten before the clear](../issues/2026-11-27-notes-forgotten-before-the-clear.md).
 
 ### Who can see what
 

@@ -394,21 +394,22 @@ def _paged(
     return {key: rows[:limit], "next_cursor": nxt}
 
 
-# Tag keys the server owns as audit signal (design §5 T13). A caller must
-# never be able to forge them into the append-only event payload through
-# caller-supplied tags — the real override is a repo-emitted event verb, and
-# ``actor_sub``/``am_*`` keys are reserved for the platform. Any future
-# reserved key takes the ``am_`` prefix, so the startswith rule covers it.
+# Tag keys the server owns as audit signal (design §5 T13). ``owner_override`` and
+# ``actor_sub`` belong to a real owner override, which only the repository writes, as its
+# own event verb, and ``am_*`` keys are reserved for the platform. A caller's tags never
+# reach the event log (the repo keeps them out of the payload); the strip below keeps these
+# keys out of the note's stored ``tags`` row, where one would read as the server's own
+# signal. Any future reserved key takes the ``am_`` prefix, so the startswith rule covers it.
 _RESERVED_TAG_KEYS = frozenset({"owner_override", "actor_sub"})
 
 
 def _sanitize_tags(tags: dict[str, Any] | None) -> dict[str, Any] | None:
     """Strip reserved keys from caller-supplied ``tags`` before the repo call.
 
-    Stripped keys are dropped silently — never echoed back, never stored. The
-    repo writes ``tags`` verbatim into the append-only event payload, so
-    without this layer any member could fabricate
-    ``{"owner_override": true, "actor_sub": ...}`` audit trail entries.
+    Stripped keys are dropped silently — never echoed back, never stored. Caller tags are
+    written to the note's ``memories.tags`` row and never to the event log, and the real
+    override is a repository-written verb; without this layer a member could still store
+    ``{"owner_override": true, "actor_sub": ...}`` on a note, reading as the server's own.
     """
     if not tags:
         return tags
