@@ -145,6 +145,16 @@ def test_cli_control_routes_exist_on_the_platform():
         )
 
 
+def _without_request_id(body):
+    """The whole envelope as one text, apart from ``error.request_id`` (NEW-698).
+
+    That id is random (a UUID), so it can hold the characters of a short value by chance: ``abc``
+    was read inside ``...-8abc-1ed6...`` in the gate of 2026-11-28, and nothing was echoed.
+    Every other key and value the server writes stays in the text."""
+    error = {k: v for k, v in body["error"].items() if k != "request_id"}
+    return json.dumps({**body, "error": error}, ensure_ascii=False)
+
+
 @pytest.mark.parametrize(
     "args,expected",
     [
@@ -159,7 +169,9 @@ def test_cli_control_routes_exist_on_the_platform():
 def test_validation_error_is_one_envelope_on_http_and_mcp(rpc_client, args, expected):
     r = rpc_client.post("/am/v1/tools/recall_memory", json=args, headers=VALID)
     assert r.status_code == 400 and r.json()["error"]["details"] == {"fields": expected}
-    assert str(args[next(iter(args))]) not in r.text  # the rejected value is never echoed
+    # The rejected value is never echoed: it is searched in every field of the body but
+    # ``error.request_id``. That id is random, so it may hold the value's characters by chance.
+    assert str(args[next(iter(args))]) not in _without_request_id(r.json())
     server = server_mod.build_server(repo=SimpleNamespace(), keyring=Keyring())
     request = CallToolRequest(
         method="tools/call", params=CallToolRequestParams(name="recall_memory", arguments=args)
