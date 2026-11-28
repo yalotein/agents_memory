@@ -351,42 +351,32 @@ Checks run for this entry (on the tree of this commit): `GATE_AD_ROOT=none .venv
 commit-shaped tokens of their added lines, each a commit on one of the two review branches; their 370 relative
 links, each resolving. The gate itself was not run.
 
-### Pushed and on review (2026-11-28, after the final records)
+### Pushed; the pull request is open (2026-11-28, after the final records)
 
-The branch was pushed on 2026-11-28, at 11:44 by the host's clock, 80 commits over `main`, and is on review in
-[pull request #16](https://github.com/yalotein/agents_memory/pull/16), with agents_debate's
-[pull request #3](https://github.com/yalotein/agents_debate/pull/3); neither is merged, and nothing was tagged or released. The pre-push hook was not
-installed on the machine that pushed, so no gate ran at the push: the gate's result is the clean-environment run
-above, and the commits after it changed documents only. Before the push, every blob of this branch was read with a
-scanner for credential-shaped strings against everything the remote holds outside it: fourteen values, each already
-held by the remote. This commit also corrects the sentences that said the branch was not pushed: the handoff's first
-paragraph, the plans board (its list and its table), this entry's opening and its final-records section, and the plan
-file's status and its next action.
+The branch was pushed on 2026-11-28, at 11:44 by the host's clock, 80 commits over `main`, and is open in
+[pull request #16](https://github.com/yalotein/agents_memory/pull/16), awaiting the owner's review, with agents_debate's
+[pull request #3](https://github.com/yalotein/agents_debate/pull/3); neither is merged, nobody has been asked to review them, and nothing was tagged or
+released. Each holds the commit before the records that name it, `c11abba5` here and `8ab7b6d` in agents_debate; the
+records commits follow on the same branches. The pre-push hook was not installed on the machine that pushed, so no
+local gate ran at the push: the gate's result is the clean-environment run above, and the commits after it changed
+documents only.
 
-Checks for this commit: in this checkout, with `GATE_AD_ROOT=none`,
-`.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_docs_truth.py tests/test_docs_cli_examples.py
-tests/test_repository_layout.py` printed `60 passed`; `.venv/bin/python scripts/security/scan_secrets.py --tracked
---fail-on-defaults` printed `OK: no known insecure default secrets found.`; and every relative link of the four changed
-documents resolves. No gate ran for this commit: it changed documents only.
+Before the push, every text blob of the branch was read with agents_debate's scanner (`scripts/scan_secrets.py`, its
+`scan_text`; this platform's own scanner has another interface), and each value it flags was looked for in the blobs
+of the remote's other tracking refs: 1626 blobs read, three left out by the scanner's path rule and three that are not
+text; fourteen values flagged, ten hostnames under its endpoint rule and four assigned test values, each found
+again in the blobs reachable from the remote's own heads (fifteen, this branch left out), so the push added none.
+The first commit of this subsection said "a scanner for credential-shaped
+strings" and "on review": an independent read of it, before it was pushed, corrected both here, named the pushed
+head, and corrected the handoff's line on the branch `chore/root-layout`, merged as pull request #15 on 2026-11-21 and
+still called "not pushed yet" there. The sentences that said this branch was not pushed are corrected as that commit
+lists: the handoff's first paragraph, the plans board (its list and its table), this entry's opening and its
+final-records section, and the plan file's status and its next action.
+
+Checks for this correction: in this checkout, with `GATE_AD_ROOT=none`, the three documentation test files
+(`tests/test_docs_truth.py`, `tests/test_docs_cli_examples.py`, `tests/test_repository_layout.py`) printed `60 passed`;
+`.venv/bin/python scripts/security/scan_secrets.py --tracked --fail-on-defaults` printed `OK: no known insecure default
+secrets found.`; the redaction patterns of the coordinator's tooling were run over every line added since the pushed
+head, with no hit; and every relative link of the four changed documents resolves. No gate ran: documents only.
 
 ## Upgrade notes
-
-- Import `agents_memory.*` (for example `python -m agents_memory.memory.migrate`); the
-  `extensions.*` alias works from a checkout only and goes away in a later release.
-- An editable install needs `uv sync` (or `pip install -e .`) again for the `am` entry point.
-- Migration 0024 fills `claim_id` for existing claims.
-- Deploy this platform before agents_debate: agents_debate sends `narrative` and an older
-  platform refuses every memory call with `MEMORY_CONTRACT_MISMATCH`.
-- A host without an agents_debate checkout runs the gate with `GATE_AD_ROOT=none`.
-- Deploy this platform at `a9c1f205` or later before agents_debate's wave K: a still-open line
-  must come as its summary alone with the `gap` code beside it (row K.M1). agents_debate's
-  handshake also names `with_items`, which this platform has taken since row 10.4 (`8ff43c44`);
-  against a platform without the argument every memory call fails closed with
-  `MEMORY_CONTRACT_MISMATCH`. Run `python -m agents_memory.memory.migrate`
-  before deploying a platform built with migration 0025
-  ([after 0.3.1](../usage/upgrading-to-0.3.md#after-031-a-keys-shape-and-its-last-use-migration-0025)).
-- Deploy this platform at `3ef13fb6` or later before agents_debate's final-review build: a labelled
-  source attaches to the finding of its label (migration `0026_claim_provenance_source_label.sql` in
-  `3ef13fb6`; an older platform down to `a9c1f205` matches a source by its text). Run
-  `python -m agents_memory.memory.migrate` before deploying a platform built with migration 0026
-  ([after 0.3.1](../usage/upgrading-to-0.3.md#after-031-a-citation-keeps-its-own-label-migration-0026)).

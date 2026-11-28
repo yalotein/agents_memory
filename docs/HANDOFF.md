@@ -8,8 +8,8 @@ where are we now, what is next, and what does done look like.
 ## Finishing
 
 **The three-layer rescue (2026-11-21 onward).** Branch `rescue/2026-11-21-memory-hardening`, pushed on
-2026-11-28 and on review in [pull request #16](https://github.com/yalotein/agents_memory/pull/16) against `main` (not merged): agents_memory as the memory
-layer and identity provider
+2026-11-28 and open in [pull request #16](https://github.com/yalotein/agents_memory/pull/16) against `main`, awaiting the owner's review (not merged):
+agents_memory as the memory layer and identity provider
 of agents_debate. Done: Wave 2, Wave 8 and rows 8.5, 9.3, 10.3, 10.4, 10.6, 10.7, then the
 remainder of rows 10.3 and 10.6 (`e305c85b`, `4e6b8ccd`: `repo_reads.py` at 500 lines gives its
 provenance reads to the new `repo_provenance.py`; `formatDate` is guarded and all six Workbench
@@ -67,7 +67,7 @@ keys in git history were checked and waived: none of them works any more
 (`0e8de3a`) that the [2026-11-19 review](review/2026-11-19-release-candidate-review/README.md)
 found not pilot-ready: 204 of 204 findings mapped, 0 deferred.
 
-The repo root tidy-up is on branch `chore/root-layout` (not pushed yet): [record](changelogs/2026-11-21-root-layout.md).
+The repo root tidy-up was merged as pull request #15 on 2026-11-21: [record](changelogs/2026-11-21-root-layout.md).
 
 ## Where things stand
 

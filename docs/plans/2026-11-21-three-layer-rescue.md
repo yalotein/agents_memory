@@ -4,7 +4,7 @@
 |---|---|
 | **Date started** | 2026-11-21 |
 | **Owner** | dev worker (agents_debate's coordinator ran the rows); the owner's items are on agents_debate's tracker and in [the issue index](../issues/README.md) |
-| **Status** | `In progress`: every row of this half is done on `rescue/2026-11-21-memory-hardening` (`4a980994`), with the final review's fixes and its remainder; the full gate passed every step on `917fe882`, and the fast gate passed every step on `4a980994` in a clean environment (2026-11-28); the image step has no run on the last commit, for want of the owner's Docker engine; the branch was pushed on 2026-11-28 and is on review in pull request #16 against `main`, not merged |
+| **Status** | `In progress`: every row of this half is done on `rescue/2026-11-21-memory-hardening` (`4a980994`), with the final review's fixes and its remainder; the full gate passed every step on `917fe882`, and the fast gate passed every step on `4a980994` in a clean environment (2026-11-28); the image step has no run on the last commit, for want of the owner's Docker engine; the branch was pushed on 2026-11-28 (head `c11abba5`, the records of this tree) and is open in pull request #16 against `main`, awaiting the owner's review, not merged |
 | **Related** | [the rescue changelog](../changelogs/2026-11-22-three-layer-rescue.md), [the issue index](../issues/README.md); agents_debate's plan, design and findings register (its branch `review/2026-11-21-three-layer-review`) |
 
 ## Goal
